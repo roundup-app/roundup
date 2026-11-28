@@ -48,6 +48,7 @@ export const RenameMark = (props: { object: string }) => {
 /** The check, shown or not: the live one is pressed, the leaving one is only drawn. */
 const Check = (props: { shown: boolean; save?: () => void }) => (
   <IconButton
+    bare
     class="rename-check"
     tabindex="-1"
     aria-label={copy.save}
@@ -94,10 +95,13 @@ const leave = (box: DOMRect, shown: boolean, doc: Document) => {
     host,
   );
 
-  setTimeout(() => {
-    dispose();
-    host.remove();
-  }, durationMs("--duration-crossfade", doc.documentElement));
+  setTimeout(
+    () => {
+      dispose();
+      host.remove();
+    },
+    durationMs("--duration-crossfade", doc.documentElement),
+  );
 };
 
 /**
@@ -117,7 +121,8 @@ export const RenameShell = (props: { changed: boolean; save: () => void }) => {
   );
 
   onCleanup(() => {
-    if (shell?.isConnected && !reduced?.()) leave(shell.getBoundingClientRect(), shown, shell.ownerDocument);
+    if (shell?.isConnected && !reduced?.())
+      leave(shell.getBoundingClientRect(), shown, shell.ownerDocument);
   });
 
   return (
