@@ -360,3 +360,10 @@
 .diff-rank { margin: 0; color: var(--grey); }
 .risk-reason, .risk-credit { display: block; }
 .risk-credit { color: var(--grey); }
+
+.selection-bar { display: flex; gap: var(--space-2); padding: var(--space-2); min-width: 0; }
+
+/* U8033a: the bar's icons are bare, as the links reveal's are: one box, no pill per icon. The tripled class outranks the floating-button recipe. */
+.app-popover.selection-bar.selection-bar button[data-button="icon"] {
+  --button-surface: var(--transparent);
+}

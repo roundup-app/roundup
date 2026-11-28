@@ -68,6 +68,9 @@ const asked = (app: { calls: { method: string; params?: unknown }[] }) => app.ca
 
 const diffContent = () => content(NEW) ?? document.body;
 
+/** U8033a: the bar's buttons show beside selected lines, so a test selects the first changed line before it asks. */
+const select = async () => { press("]"); await marks(at("old", 6)); };
+
 const wordsButton = () => screen.getByRole("button", { name: copy.explainWords });
 
 const explanation = () => screen.getByRole("region", { name: copy.explanation });
@@ -97,14 +100,13 @@ it("u7698b_asking_keeps_the_view_usable_and_the_answer_shows_under_the_lines", a
   const daemon = waiting();
   const { app } = await open(daemon);
 
+  await select();
   fireEvent.click(wordsButton());
   expect((await screen.findByText(copy.readingBack)).getAttribute("role")).toBe("status");
 
   // The view answers a key while it waits.
-  press("]");
-  await marks(at("old", 6));
-  press("w", diffContent());
-  expect(asked(app)).toEqual([expect.objectContaining({ start: 1 }), expect.objectContaining({ start: 6 })]);
+  press("d", diffContent());
+  expect(asked(app)).toEqual([expect.objectContaining({ form: "words" }), expect.objectContaining({ form: "diagram" })]);
 
   daemon.answer(words("It adds a retry."));
   expect((await screen.findAllByText("It adds a retry.")).length).toBe(2);
@@ -116,6 +118,7 @@ it("u7698b_asking_keeps_the_view_usable_and_the_answer_shows_under_the_lines", a
 it("u7698b_a_diagram_answer_draws_its_calls_as_words", async () => {
   await open({ blobs: {}, explain: () => diagram });
 
+  await select();
   fireEvent.click(screen.getByRole("button", { name: copy.explainDiagram }));
   expect(await screen.findByText(copy.diagramCalls("run", "load"))).toBeTruthy();
   expect(screen.getByText(copy.diagramCalls("cache", "load"))).toBeTruthy();
@@ -126,6 +129,7 @@ it("u7698b_a_failed_ask_says_why_and_retry_asks_once", async () => {
   const outcomes: Explanation[] = [{ state: "failed", kind: "badAnswer", cause: CAUSE }, words("Second try.")];
   const { app } = await open({ blobs: {}, explain: () => outcomes.shift() ?? words("none") });
 
+  await select();
   fireEvent.click(wordsButton());
   await screen.findByText(copy.explainFailed, { exact: false });
   await within(explanation()).findByText(CAUSE);
@@ -139,6 +143,7 @@ it("u7698c_a_write_to_the_file_makes_the_answer_stale_and_ask_again_asks_once", 
   const daemon: Daemon = { blobs: {}, explain: () => replies.shift() ?? words("none") };
   const { app } = await open(daemon);
 
+  await select();
   fireEvent.click(wordsButton());
   await screen.findByText("First.");
 
@@ -161,6 +166,7 @@ it("u7698c_a_write_to_the_file_makes_the_answer_stale_and_ask_again_asks_once", 
 it("u7698d_an_explanation_is_in_no_note_or_message", async () => {
   const { app } = await open({ blobs: {}, explain: () => words("It adds a retry.") });
 
+  await select();
   fireEvent.click(wordsButton());
   await screen.findByText("It adds a retry.");
 
@@ -173,6 +179,7 @@ it("u7698d_an_explanation_is_in_no_note_or_message", async () => {
 it("u7698e_an_answer_outlives_the_view_for_the_session", async () => {
   const { app } = await open({ blobs: {}, explain: () => words("Kept for now.") });
 
+  await select();
   fireEvent.click(wordsButton());
   await screen.findByText("Kept for now.");
 

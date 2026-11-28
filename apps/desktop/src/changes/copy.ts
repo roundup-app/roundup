@@ -197,7 +197,7 @@ export const copy = {
   sendNotesTo: (name: string) => `Send notes: ${name}`,
   lineNote: "Line note",
   /** U7691a: the icon and the form's name by the item's kind, and the meta line's kind with its file count. */
-  noteOn: { module: "Note on module", flow: "Note on flow", file: "Note on file" },
+  noteOn: { module: "Note on module", flow: "Note on flow", file: "Note on file", lines: "Note on lines" },
   itemMeta: (kind: "module" | "flow" | "file", count: number) => kind === "file" ? "File" : sharedCopy.dotted(kind === "module" ? "Module" : "Flow", filesOf(count)),
   /** U7690a: the label's words, by data value; the group, the replacement button and field (U7690b). */
   label: "Label",
@@ -287,6 +287,7 @@ export const copy = {
   padFlowchart: "flowchart LR",
   padDate: "Date",
   /** U7698: a selection's explanation: its icon buttons, its section and its failure; the credit is the readback's. */
+  selectionBar: "Selected lines",
   explainWords: "Explain in words",
   explainDiagram: "Explain as diagram",
   explanation: "Explanation",
