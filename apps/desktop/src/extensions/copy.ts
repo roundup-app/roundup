@@ -1,3 +1,4 @@
+import { copy as sharedCopy } from "../sharedCopy";
 import type { Capability } from "@contracts/extension/Capability";
 
 const words = new Map(Object.entries({
@@ -15,5 +16,6 @@ export const copy = {
   beforeShow: "This Extension has not shown a panel yet.",
   panel: (name: string) => `${name} panel`,
   waits: "Waits",
+  sending: sharedCopy.sending,
   refused: (message: string) => `Not allowed: ${message}`,
 } as const;

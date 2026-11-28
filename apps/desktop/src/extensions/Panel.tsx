@@ -10,7 +10,6 @@ import { BusyButton } from "../ui/BusyButton";
 import { Listbox, ListboxItem } from "../ui/Listbox";
 import { icons } from "./icons";
 import { copy } from "./copy";
-import { copy as shared } from "../sharedCopy";
 
 type Context = { panel: Panel; render: string; dir: string; down: boolean; chosen: string | undefined; choose: (id: string) => void; click: (element: string) => Promise<void> };
 
@@ -65,7 +64,7 @@ const drawRow = (element: Of<"row">, _id: string, context: Context): JSX.Element
   <div class="panel-row"><span class="panel-row-title">{element.title}</span>{element.chip ? <span class="panel-chip" data-tone="neutral">{element.chip}</span> : null}{element.since ? <span class="panel-since">{element.since}</span> : null}{drawAll(element.children, context)}</div>;
 
 const drawButton = (element: Of<"button">, id: string, context: Context): JSX.Element =>
-  <BusyButton kind="quiet" busyLabel={shared.sending} aria-disabled={context.down ? "true" : undefined} onClick={() => context.down ? undefined : context.click(id)}>{element.label}</BusyButton>;
+  <BusyButton kind="quiet" busyLabel={copy.sending} aria-disabled={context.down ? "true" : undefined} onClick={() => context.down ? undefined : context.click(id)}>{element.label}</BusyButton>;
 
 type Drawers = { [K in Element["kind"]]: (element: Of<K>, id: string, context: Context) => JSX.Element };
 
