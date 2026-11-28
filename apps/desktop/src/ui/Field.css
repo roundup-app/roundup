@@ -147,7 +147,7 @@
   cursor: pointer;
 }
 [data-renamed] { position: relative; }
-[data-renamed]::after {
+[data-renamed]::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -158,7 +158,7 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-rename-shell]:not([data-reduced])::before { animation: rename-frame var(--duration-crossfade) var(--easing-out); }
   [data-rename-shell]:not([data-reduced]) .rename-check { animation: rename-check var(--duration-press) var(--easing-out); }
-  [data-renamed]::after { animation: rename-highlight var(--duration-ring) var(--easing-out); }
+  [data-renamed]::before { animation: rename-highlight var(--duration-ring) var(--easing-out); }
 }
 @keyframes rename-frame { from { opacity: 0; } }
 @keyframes rename-check { from { opacity: 0; scale: var(--scale-small); } }
