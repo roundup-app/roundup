@@ -31,7 +31,7 @@ pub(super) enum Phase {
         cause: String,
     },
     /// The owner stopped it.
-    Held,
+    UserStopped,
 }
 
 pub(super) struct Supervision {
@@ -108,7 +108,7 @@ impl Phase {
                 ),
             ),
             Self::Refused { cause } => (ExtensionState::Refused, format!("Refused: {cause}")),
-            Self::Held => (ExtensionState::Stopped, "Stopped by you".into()),
+            Self::UserStopped => (ExtensionState::Stopped, "Stopped by you".into()),
         }
     }
 }
@@ -116,34 +116,34 @@ impl Phase {
 /// EP15: the folders the owner stopped, kept beside the Extensions folder, never inside it.
 pub(super) struct Holds {
     path: Option<PathBuf>,
-    held: BTreeSet<String>,
+    stopped_set: BTreeSet<String>,
 }
 
 impl Holds {
     pub(super) fn load(path: Option<PathBuf>) -> Self {
-        let held = path
+        let stopped_set = path
             .as_ref()
             .and_then(|path| std::fs::read(path).ok())
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
-        Self { path, held }
+        Self { path, stopped_set }
     }
 
     pub(super) fn holds(&self, folder: &str) -> bool {
-        self.held.contains(folder)
+        self.stopped_set.contains(folder)
     }
 
-    fn set(&mut self, folder: &str, held: bool) -> std::io::Result<()> {
-        let changed = if held {
-            self.held.insert(folder.to_owned())
+    fn set(&mut self, folder: &str, stopped_set: bool) -> std::io::Result<()> {
+        let changed = if stopped_set {
+            self.stopped_set.insert(folder.to_owned())
         } else {
-            self.held.remove(folder)
+            self.stopped_set.remove(folder)
         };
         let Some(path) = self.path.as_ref().filter(|_| changed) else {
             return Ok(());
         };
         let temp = path.with_extension("tmp");
-        std::fs::write(&temp, serde_json::to_vec(&self.held)?)?;
+        std::fs::write(&temp, serde_json::to_vec(&self.stopped_set)?)?;
         std::fs::rename(&temp, path)
     }
 }
@@ -178,7 +178,7 @@ impl Host {
             .entry(folder.to_owned())
             .or_insert_with(Supervision::new);
         supervision.cancel_timer();
-        supervision.phase = Phase::Held;
+        supervision.phase = Phase::UserStopped;
     }
 
     /// The child ended and the owner did not ask: wait, then start it again.
@@ -204,7 +204,7 @@ impl Host {
         let Some(supervision) = state.supervised.get_mut(folder) else {
             return;
         };
-        if matches!(supervision.phase, Phase::Held) {
+        if matches!(supervision.phase, Phase::UserStopped) {
             return;
         }
         let wait = supervision.exit_wait();
@@ -270,10 +270,10 @@ impl Host {
         }
     }
 
-    fn set_hold(&self, folder: &str, held: bool) -> Result<(), RpcError> {
+    fn set_hold(&self, folder: &str, stopped_set: bool) -> Result<(), RpcError> {
         self.holds
             .lock()
-            .set(folder, held)
+            .set(folder, stopped_set)
             .map_err(RpcError::internal)
     }
 
@@ -293,8 +293,8 @@ impl Host {
     }
 
     /// EP15: the owner's Stop. The Extension is told to stop and killed after five seconds, and
-    /// nothing starts it again until `start_held`.
-    pub(crate) async fn stop_held(&self, folder: &str) -> Result<(), RpcError> {
+    /// nothing starts it again until `start_stopped`.
+    pub(crate) async fn stop_stopped(&self, folder: &str) -> Result<(), RpcError> {
         self.service_folder(folder)?;
         let daemon = self.daemon()?;
         self.set_hold(folder, true)?;
@@ -307,7 +307,7 @@ impl Host {
     }
 
     /// EP15: the owner's Start of a stopped Extension.
-    pub(crate) async fn start_held(&self, folder: &str) -> Result<(), RpcError> {
+    pub(crate) async fn start_stopped(&self, folder: &str) -> Result<(), RpcError> {
         self.service_folder(folder)?;
         if !self.holds.lock().holds(folder) {
             return Ok(());

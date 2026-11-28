@@ -356,7 +356,7 @@ impl Daemon {
     ) -> Result<(), RpcError> {
         self.ctx(conn.actor.clone())
             .touch(Verb::Wrote, &format!("extension:{}", p.dir))?;
-        self.extensions.start_held(&p.dir).await
+        self.extensions.start_stopped(&p.dir).await
     }
 
     pub(super) async fn extension_stop(
@@ -366,7 +366,7 @@ impl Daemon {
     ) -> Result<(), RpcError> {
         self.ctx(conn.actor.clone())
             .touch(Verb::Wrote, &format!("extension:{}", p.dir))?;
-        self.extensions.stop_held(&p.dir).await
+        self.extensions.stop_stopped(&p.dir).await
     }
 
     /// EP9: behind `Gate::Attested`, so only the App's connection presses a button.
