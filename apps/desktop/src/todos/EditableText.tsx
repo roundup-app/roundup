@@ -5,9 +5,8 @@ import { applying } from "../app/pending";
 import { captureFocus } from "../keys/focus";
 import { queueFocus } from "../keys/focus";
 import { Editable } from "../ui/Editable";
-import { markUserRename, RenameCheck, sendsRename } from "../ui/RenameShell";
-import { renamedAttr } from "../ui/renameMark";
-import { ReducedMotionContext } from "../app/reducedMotion";
+import { RenameCheck, sendsRename } from "../ui/RenameShell";
+import { useTitleFrame } from "./titleFrame";
 import { copy } from "./copy";
 import { createBodySaver, type Saving } from "./bodySaver";
 import * as v from "valibot";
@@ -19,7 +18,7 @@ import { doesClearTodoFailure } from "../app/failureOf";
 import { dismissable } from "../ink/recovery";
 import { StatusNote } from "../ink/MountedLine";
 import { createMessageToast } from "../ink/messageToast";
-import { createEffect, createMemo, createSignal, lazy, Loading, onCleanup, Show, untrack, useContext } from "solid-js";
+import { createEffect, createMemo, createSignal, lazy, Loading, onCleanup, Show, untrack } from "solid-js";
 
 import type { PadEditorHandle } from "../pads/PadRichEditor";
 import "../pads/styles.css";
@@ -146,7 +145,7 @@ export const EditableText = (props: {
   latest?: () => Promise<number | null>;
 }) => {
   const connected = useConnectedProject();
-  const reduced = useContext(ReducedMotionContext);
+  const frame = useTitleFrame(() => props.todo.id, () => props.multiline === true);
   // The Drawer keys its body by Todo, so the field's destination never changes.
   const draftDestination = untrack(() => ({ surface: "todos", object: String(props.todo.id), recipient: props.name }));
   const draft = createDraftField(connected.drafts, draftDestination, formSchema);
@@ -309,10 +308,7 @@ export const EditableText = (props: {
         return;
       }
 
-      if (sent.kind === "applied") {
-        if (!props.multiline && submittedValue.trim() !== started.form.base) markUserRename(`todo-title:${props.todo.id}`, reduced?.() === true);
-        acknowledge(restoreFocus, retryFocus);
-      } else refuse(sent, retryFocus);
+      if (sent.kind === "applied") { frame.mark(submittedValue, started.form.base); acknowledge(restoreFocus, retryFocus); } else refuse(sent, retryFocus);
     };
 
     key = event => {
@@ -382,7 +378,7 @@ export const EditableText = (props: {
       return () => { release(); bound.release(); };
     });
 
-    return <Editable.Root edit={editing() !== null} data-rename-shell="" data-reduced={reduced?.() ? "" : undefined} data-renamed={renamedAttr(`todo-title:${props.todo.id}`)} activationMode="none" selectOnFocus={false} value={editing() ? typed() : props.todo[props.name]}
+    return <Editable.Root edit={editing() !== null} {...frame.attrs()} activationMode="none" selectOnFocus={false} value={editing() ? typed() : props.todo[props.name]}
       submitMode="none" onValueChange={({ value }) => setTyped(value)} placeholder={copy.noField(props.name)}
       translations={{ edit: props.todo[props.name] || copy.noField(props.name) }}>
       <Editable.Area style={{ display: "grid", width: "100%" }}>
@@ -408,8 +404,7 @@ export const EditableText = (props: {
             } else if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); void save?.(); }
           }}
           style={{ "letter-spacing": "inherit", "line-height": "inherit", "text-align": "inherit", "white-space": "pre-wrap", "overflow-wrap": "anywhere", "min-height": "1.4em", padding: "0", "border-width": "0", resize: "none", overflow: "hidden", "caret-color": "var(--accent)" }} />
-      </Editable.Area>
-      <RenameCheck shown={editing() !== null && sendsRename(typed(), props.todo.title)} send={() => void save?.()} />
+      </Editable.Area><RenameCheck shown={editing() !== null && sendsRename(typed(), props.todo.title)} send={() => void save?.()} />
     </Editable.Root>;
   };
 
