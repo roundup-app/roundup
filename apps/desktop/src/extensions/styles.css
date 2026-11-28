@@ -46,7 +46,9 @@
   cursor: default;
 }
 
-.panel-wait[aria-selected="true"] { background-color: var(--panel-wash); box-shadow: 0 0 0 var(--space-2) var(--panel-wash); }
+.panel-wait { position: relative; z-index: 0; }
+
+.panel-wait[aria-selected="true"]::before { content: ""; position: absolute; inset: 0 calc(var(--space-2) * -1); z-index: -1; border-radius: var(--radius-row); background-color: var(--panel-wash); }
 
 .panel-icon { display: inline-flex; flex: none; width: var(--space-4); height: var(--space-4); }
 
