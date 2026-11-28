@@ -1,6 +1,7 @@
 import { alertLevel } from "./alertLevel";
 import { createCopyFeedback } from "../ui/CopyButton";
 import { NameField as NameFieldShared } from "../ui/NameField";
+import { renamedObject } from "../ui/renameMark";
 import { openOnRelease } from "../ui/contextMenu";
 import { isDoor } from "../state/doorNode";
 import { useConnectedProject } from "../state/connectedProject";
@@ -240,6 +241,7 @@ export const RailRowView = (props: {
       props.onEditing(true);
     },
     "data-reveal": reveal["data-reveal"],
+    "data-renamed": renamedObject() === props.row.node.id ? "" : undefined,
     onPointerEnter: reveal.onPointerEnter,
     onPointerLeave: reveal.onPointerLeave,
     onFocusIn: (event: FocusEvent) => { reveal.onFocusIn(); glyphFocusOn(event, glyphFocus?.onFocusIn); },
