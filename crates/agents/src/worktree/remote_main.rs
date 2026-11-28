@@ -43,17 +43,7 @@ impl Git {
             )
             .ok()?;
         let name = full.strip_prefix("origin/")?.to_owned();
-        let id = self
-            .run(
-                repo,
-                &[
-                    "rev-parse",
-                    "--verify",
-                    "--quiet",
-                    &format!("refs/remotes/origin/{name}^{{commit}}"),
-                ],
-            )
-            .ok()?;
+        let id = self.commit_at(repo, &format!("refs/remotes/origin/{name}^{{commit}}"))?;
         Some(Fetched { name, id })
     }
 

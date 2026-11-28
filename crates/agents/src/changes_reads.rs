@@ -94,11 +94,6 @@ impl Shared {
     }
 
     pub(crate) fn recorded_edits(&self, id: &str) -> Result<Vec<String>, RpcError> {
-        self.node(id)?;
-        Ok(self
-            .runs()
-            .agent(id)
-            .map(|agent| agent.facts.edits.clone())
-            .unwrap_or_default())
+        Ok(self.recorded_writes(id)?.0)
     }
 }

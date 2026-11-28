@@ -44,9 +44,7 @@ impl Git {
     /// repository or before the first commit.
     pub fn start_of(&self, edit: &str) -> Option<(PathBuf, String)> {
         let (top, _) = self.locate(Path::new(edit), &mut HashMap::new())?;
-        let head = self
-            .run(&top, &["rev-parse", "--verify", "--quiet", "HEAD"])
-            .ok()?;
+        let head = self.commit_at(&top, "HEAD")?;
         Some((top, head))
     }
 
@@ -111,8 +109,8 @@ impl Git {
             .find(|((repo, top), _)| {
                 repo == Path::new(&group.repo)
                     && self
-                        .run(top, &["rev-parse", "--abbrev-ref", "HEAD"])
-                        .is_ok_and(|branch| branch == group.branch)
+                        .branch_of(top)
+                        .is_some_and(|branch| branch == group.branch)
             })
             .ok_or_else(|| {
                 invalid(
@@ -137,9 +135,10 @@ impl Git {
         if branch == default
             && let Some(start) = starts
                 .iter()
-                .find_map(|(each, start)| (each == top).then(|| start.clone()))
+                .find(|(each, _)| each == top)
+                .map(|(_, start)| start.clone())
                 .or_else(|| self.reflog_start(top, branch, written))
-            && self.run(top, &["cat-file", "-e", &start]).is_ok()
+                .and_then(|start| self.commit_at(top, &start))
         {
             return Ok((start, "since the Agent started"));
         }
@@ -169,15 +168,16 @@ impl Git {
             .duration_since(std::time::UNIX_EPOCH)
             .ok()?
             .as_secs();
-        self.run(
-            top,
-            &[
-                "rev-parse",
-                "--verify",
-                &format!("refs/heads/{branch}@{{{first}}}"),
-            ],
-        )
-        .ok()
+        self.commit_at(top, &format!("refs/heads/{branch}@{{{first}}}"))
+    }
+
+    fn branch_of(&self, top: &Path) -> Option<String> {
+        self.run(top, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()
+    }
+
+    pub(super) fn commit_at(&self, top: &Path, rev: &str) -> Option<String> {
+        self.run(top, &["rev-parse", "--verify", "--quiet", rev])
+            .ok()
     }
 
     /// LH25: the top of the linked git worktree holding the newest of `edits` (oldest first) whose
@@ -256,24 +256,13 @@ impl Git {
             top,
             &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
         ) && let Some(name) = full.strip_prefix("origin/")
-            && self
-                .run(top, &["rev-parse", "--verify", "--quiet", &full])
-                .is_ok()
+            && self.commit_at(top, &full).is_some()
         {
             return Some((name.to_owned(), full));
         }
         ["main", "master"].iter().find_map(|name| {
-            self.run(
-                top,
-                &[
-                    "rev-parse",
-                    "--verify",
-                    "--quiet",
-                    &format!("refs/heads/{name}"),
-                ],
-            )
-            .ok()
-            .map(|_| ((*name).to_owned(), (*name).to_owned()))
+            self.commit_at(top, &format!("refs/heads/{name}"))
+                .map(|_| ((*name).to_owned(), (*name).to_owned()))
         })
     }
 
@@ -284,7 +273,7 @@ impl Git {
         written: &BTreeSet<PathBuf>,
         starts: &[(PathBuf, String)],
     ) -> Option<OwnedGroup> {
-        let branch = self.run(top, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
+        let branch = self.branch_of(top)?;
         let (base, name) = self.group_base(top, &branch, written, starts).ok()?;
         let mut files = self.files_against(top, &base, None).ok()?;
         files.retain(|file| written.contains(Path::new(&file.path)));
