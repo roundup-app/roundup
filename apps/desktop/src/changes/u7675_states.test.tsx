@@ -8,7 +8,7 @@ import { notices } from "../testing/notices";
 import { copy } from "./copy";
 import { mountControl, WORKTREE } from "./harness";
 import { saveNote, take, treeRow, startNote } from "./noteHarness";
-import { MODS, THREE, absent, at, calls, closeButton, comparison, content, counted, drawn, drawnIn, edited, file, fileRows, fresh, gone, isOpen, lineKinds, marks, moduleRow, mountRailWith, multi, noiseRows, offsets, open, openPaths, owning, pane, press, region, scrolled, scrolledTo, scroller, scrolls, section, setUpView, showing, slot, switchedTo, text, there, treeFocus, written } from "./viewHarness";
+import { MODS, THREE, absent, at, calls, closeButton, comparison, content, counted, drawn, drawnIn, edited, file, fileRows, fresh, gone, isOpen, lineKinds, linesDrawn, marks, moduleRow, mountRailWith, multi, noiseRows, offsets, open, openPaths, owning, pane, press, region, scrolled, scrolledTo, scroller, scrolls, section, setUpView, showing, slot, switchedTo, text, there, treeFocus, written } from "./viewHarness";
 import type { Listing } from "./viewHarness";
 
 setUpView();
@@ -49,6 +49,10 @@ it("u7675a_opening_names_comparing_only_after_150_ms", async () => {
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   connected.showView("changes");
+  // The view mounts a frame and then a task after the click (U8075): the frame runs on the real clock, the task on the fake one, and the 150 ms count from the mount.
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  await vi.advanceTimersByTimeAsync(0);
+  screen.getByRole("region", { name: copy.changes });
   await vi.advanceTimersByTimeAsync(149);
   absent(() => screen.queryByText(copy.comparing));
   await vi.advanceTimersByTimeAsync(1);
@@ -232,7 +236,7 @@ it("u7675b_too_large_offers_show_anyway", async () => {
   await screen.findByText(copy.tooLarge);
   expect(lineKinds()).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: copy.showAnyway }));
-  await drawn();
+  await linesDrawn();
   await gone(() => screen.queryByText(copy.tooLarge));
 });
 
@@ -316,7 +320,6 @@ it("u7678d_each_module_keeps_its_scroll_and_line_across_switches", async () => {
   const { connected } = await open(() => ({ files: MODS.map(each => ({ ...each, blob: revision })) }), path => multi(path, revision));
 
   await drawn();
-  await new Promise(resolve => setTimeout(resolve));
   press("]");
   press("]");
   await marks(at("new", 21));
@@ -374,7 +377,6 @@ it("u7675e_left_and_right_fold_a_folder", async () => {
 it("u7675e_tab_moves_from_the_list_to_the_diff", async () => {
   await open(() => ({ files: MODS.slice(0, 2) }), path => multi(path));
   await drawn();
-  await new Promise(resolve => setTimeout(resolve));
   press("]");
   await marks(at("old", 3));
   const row = moduleRow("a");
@@ -403,7 +405,6 @@ it("u7678d_bracket_keys_step_changes_across_a_modules_files", async () => {
   const { app } = await open(() => ({ files: [file("m/a.ts"), file("m/b.ts")] }), path => multi(path));
 
   await drawn("m/a.ts");
-  await new Promise(resolve => setTimeout(resolve));
   const tops: number[] = [];
 
   for (const change of CHANGES) {

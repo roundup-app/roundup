@@ -114,14 +114,28 @@ export const content = (path: string) => section(path)?.querySelector<HTMLElemen
 
 export const lineKinds = (path?: string) => [...new Set(drawnIn(path).flatMap(each => [...each.shadowRoot?.querySelectorAll("[data-line-type]") ?? []]).map(line => line.getAttribute("data-line-type")))];
 
-/** Pierre has drawn the lines of the open file. */
-export const drawn = (path?: string) => waitFor(() => expect(lineKinds(path).length).toBeGreaterThan(0));
+/** The lines Pierre marks as selected, in the drawn diff of `path`, else of every file the open scroll has read. */
+const selectedLines = (path?: string) => drawnIn(path).flatMap(each => [...each.shadowRoot?.querySelectorAll("[data-selected-line]") ?? []]);
+
+const hasLines = (path?: string) => { expect(lineKinds(path).length).toBeGreaterThan(0); };
+
+/** Pierre has drawn lines of the open file. A huge diff's window may not hold the focused line, so no mark is asked for: `drawn` is the wait for a reader that takes keys. */
+export const linesDrawn = (path?: string) => waitFor(() => { hasLines(path); });
+
+/**
+ * The reader of the open file takes keys: Pierre has drawn its lines and marked the focused one. The lines show a task before the reader wires its keys and note field
+ * (DiffReader draws in `renderedApart`, yields, then `setRenderer`, `setSelectedLines` and `moveTo` in one step), and a key in between does nothing.
+ */
+export const drawn = (path?: string) => waitFor(() => {
+  hasLines(path);
+  expect(selectedLines(path).length).toBeGreaterThan(0);
+});
 
 export const at = (side: "old" | "new", line: number) => ({ side, line });
 
 /** U7676a: Pierre marks the selected line in its own DOM, inside the file's section. */
 export const marks = (want: { side: "old" | "new"; line: number }, path?: string) => waitFor(() => {
-  const marked = drawnIn(path).flatMap(each => [...each.shadowRoot?.querySelectorAll("[data-selected-line]") ?? []]).map(element => ({ line: Number(element.getAttribute("data-line")), deleted: element.getAttribute("data-line-type") === "change-deletion" }));
+  const marked = selectedLines(path).map(element => ({ line: Number(element.getAttribute("data-line")), deleted: element.getAttribute("data-line-type") === "change-deletion" }));
 
   expect(marked).toContainEqual({ line: want.line, deleted: want.side === "old" });
 });
