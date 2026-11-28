@@ -274,17 +274,16 @@ impl Git {
         path: &str,
         to: CompareTarget,
     ) -> Result<contracts::agent::FileComparison, RpcError> {
-        let base = self.comparison_base(dir)?;
-        self.compare_file_from(dir, path, to, &base)
+        self.compare_file_from(dir, path, to, None)
     }
 
-    /// U8041b: `compare_file` against the commit `base`, the one a listing named.
+    /// U8041b: `compare_file` against the commit `base` a listing named; `None` takes the merge base.
     pub(super) fn compare_file_from(
         &self,
         dir: &Path,
         path: &str,
         to: CompareTarget,
-        base: &str,
+        base: Option<&str>,
     ) -> Result<contracts::agent::FileComparison, RpcError> {
         use contracts::agent::FileComparison;
         // Validate and open before Git: no untracked-content sniffing may follow an escaping link.
@@ -293,6 +292,14 @@ impl Git {
             CompareTarget::Branch => {
                 validate_comparison_path(path)?;
                 self.read_head_file(dir, path)?
+            }
+        };
+        let merge_base;
+        let base = match base {
+            Some(base) => base,
+            None => {
+                merge_base = self.comparison_base(dir)?;
+                &merge_base
             }
         };
         let end = (to == CompareTarget::Branch).then_some("HEAD");

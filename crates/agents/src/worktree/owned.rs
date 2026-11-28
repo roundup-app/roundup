@@ -64,7 +64,7 @@ impl Git {
     ) -> Result<FileComparison, RpcError> {
         let ((_, top), written) = self.group_site(edits, group, to)?;
         let (base, _) = self.group_base(&top, &group.branch, &written, starts)?;
-        self.compare_file_from(&top, path, to, &base)
+        self.compare_file_from(&top, path, to, Some(&base))
     }
 
     /// U7955a: the checkout of the group `group` names, as a Worktree the reads that take one run
