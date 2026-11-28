@@ -5,6 +5,9 @@ import ChevronsUp from "@lucide/solid/icons/chevrons-up";
 import Equal from "@lucide/solid/icons/equal";
 import Bot from "@lucide/solid/icons/bot";
 import Workflow from "@lucide/solid/icons/workflow";
+// Lucide names this glyph letter-text but ships its types and module only as text-initial.
+import LetterText from "@lucide/solid/icons/text-initial";
+import Network from "@lucide/solid/icons/network";
 import LayoutDashboard from "@lucide/solid/icons/layout-dashboard";
 import Code from "@lucide/solid/icons/code";
 import FolderOpen from "@lucide/solid/icons/folder-open";
@@ -52,7 +55,7 @@ import Unlink from "@lucide/solid/icons/unlink";
 import BookOpenText from "@lucide/solid/icons/book-open-text";
 import "./styles.css";
 
-const icons = { bug: Bug, bot: Bot, workflow: Workflow, "layout-dashboard": LayoutDashboard, play: Play, "rotate-cw": RotateCw, check: Check, down: ChevronDown, left: ChevronLeft, "panel-left-close": PanelLeftClose, "panel-left-open": PanelLeftOpen, right: ChevronRight, circle: Circle, diamond: Diamond, owned: DiamondPlus, dot: Dot, export: FileDown, talk: MessageSquare, "note-plus": MessageSquarePlus, trash: Trash, pause: Pause, plus: Plus, minus: Minus, x: X, more: Ellipsis, clear: Eraser, order: FileText, "file-plus": FilePlus, "sticky-note": StickyNote, messages: MessagesSquare, folder: FolderOpen, editor: Code, memory: MemoryStick, cpu: Cpu, disk: HardDrive, edit: Pencil, branch: GitBranch, server: Server, copy: Copy, reply: Reply, send: Send, unlink: Unlink, read: BookOpenText, "arrow-down": ArrowDown, equal: Equal, "arrow-up": ArrowUp, "chevrons-up": ChevronsUp, "rotate-ccw": RotateCcw, route: Route, info: Info, home: House };
+const icons = { bug: Bug, bot: Bot, workflow: Workflow, "layout-dashboard": LayoutDashboard, play: Play, "rotate-cw": RotateCw, check: Check, down: ChevronDown, left: ChevronLeft, "panel-left-close": PanelLeftClose, "panel-left-open": PanelLeftOpen, right: ChevronRight, circle: Circle, diamond: Diamond, owned: DiamondPlus, dot: Dot, export: FileDown, talk: MessageSquare, "note-plus": MessageSquarePlus, trash: Trash, pause: Pause, plus: Plus, minus: Minus, x: X, more: Ellipsis, clear: Eraser, order: FileText, "file-plus": FilePlus, "sticky-note": StickyNote, messages: MessagesSquare, folder: FolderOpen, editor: Code, memory: MemoryStick, cpu: Cpu, disk: HardDrive, edit: Pencil, branch: GitBranch, server: Server, copy: Copy, reply: Reply, send: Send, unlink: Unlink, read: BookOpenText, "letter-text": LetterText, network: Network, "arrow-down": ArrowDown, equal: Equal, "arrow-up": ArrowUp, "chevrons-up": ChevronsUp, "rotate-ccw": RotateCcw, route: Route, info: Info, home: House };
 
 export type IconName = keyof typeof icons;
 

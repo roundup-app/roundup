@@ -154,7 +154,7 @@ export const NoteBatch = (props: { id: string; name: string; fallback?: () => vo
 
 /** Project-local access stays available when the original Agent or Worktree is gone. */
 export const NoteRecovery = (props: { compact?: boolean | undefined; notes: Notes; available: (id: string) => boolean; name: (id: string) => string; open: boolean; onOpenChange: (open: boolean) => void }) => {
-  const { app } = useConnectedProject();
+  const { app, owned } = useConnectedProject();
   const [element, setElement] = createSignal<HTMLElement>();
   const { rail } = useConnectedProject();
   const [comparisons, setComparisons] = createSignal<ReadonlyMap<string, FileComparison | "unreadable">>(new Map());
@@ -169,11 +169,11 @@ export const NoteRecovery = (props: { compact?: boolean | undefined; notes: Note
     for (const [id, value] of untrack(() => props.notes.entries().filter(([id]) => props.available(id) || rail.nodes.some(node => node.id === id)))) {
       const paths = new Set([...value.forms, ...value.notes, ...value.submissions.flatMap(submission => submission.notes), ...value.recovered.flatMap(record => [...record.data.forms, ...record.data.notes])].flatMap(note => isLine(note) ? [note.comparison.newPath] : []));
 
-      // U7873a: a file is read through the group that lists it, so an Agent with no Worktree reads as one with its own.
-      const groups = reply(() => app.rpc("agent.ownedChanges", { id }));
+      // U7873a, U8041b: a file is read through the group of the one owned-changes read that lists it, so an Agent with no Worktree reads as one with its own.
+      const groups = owned.refresh(id).then(next => next ?? owned.read(id));
 
-      for (const path of paths) void groups.then(async owned => {
-        const found = owned.kind === "ok" ? owned.value.groups.find(group => group.files.some(file => file.path === path)) : undefined;
+      for (const path of paths) void groups.then(async read => {
+        const found = read?.failure === null ? read.groups.find(group => group.files.some(file => file.path === path)) : undefined;
         const result = found ? await reply(() => app.rpc("agent.compareFile", { id, path, group: { repo: found.repo, branch: found.branch } })) : undefined;
 
         if (active) setComparisons(previous => new Map(previous).set(`${id}:${path}`, result?.kind === "ok" ? result.value : "unreadable"));

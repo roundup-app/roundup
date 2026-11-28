@@ -426,6 +426,11 @@ const afterMount = () => {
   return drawn;
 };
 
+// U8041a: the head names the base the Daemon listed the group from (`OwnedGroup.base`).
+const baseName = (base: string | undefined) => base === "since the Agent started" ? copy.baseStarted : base === "the local main" ? copy.baseLocal : copy.remoteMain;
+
+const toLabelOf = (target: string) => target === "tree" ? copy.targetTree : target === "branch" ? copy.targetBranch : copy.changes;
+
 /** U7186c, U7672c: the centre's diff of what one Agent owns, from the remote's main to the switch's value. */
 const Surface = (props: { id: string; name: string }) => {
   const { app, events, hideView, showView, project, drafts, changeTargets, changePlaces } = useConnectedProject();
@@ -480,7 +485,7 @@ const Surface = (props: { id: string; name: string }) => {
     });
   });
 
-  const toLabel = () => target() === "tree" ? copy.targetTree : target() === "branch" ? copy.targetBranch : copy.changes;
+  const from = () => baseName(group()?.base);
 
   const empty = () => !pending() && failure() === null && files().length === 0;
 
@@ -595,7 +600,7 @@ const Surface = (props: { id: string; name: string }) => {
   return <section class="changes-view" aria-label={copy.changes} tabindex="-1" onKeyDown={onKeyDown} ref={element => { section = element; }}>
     <header class="changes-head">
       <span class="changes-name">{props.name}</span>
-      <span class="changes-from"><span>{copy.compareFrom}</span> {copy.remoteMain}</span>
+      <span class="changes-from"><span>{copy.compareFrom}</span> {from()}</span>
       <Show when={remote.chip()}>{chip => <RemoteChip chip={chip()} fetch={remote.fetch} retry={remote.retry} />}</Show>
       <Show when={worktree() !== null} fallback={<span class="changes-to"><span>{copy.compareTo}</span> <span class="changes-to-value">{copy.changes}</span></span>}>
         <SegmentGroup label={copy.compareTo} segments={segmentsOf(worktree() !== null)} value={target()} onValueChange={choose} />
@@ -608,11 +613,11 @@ const Surface = (props: { id: string; name: string }) => {
     </header>
     <Show when={remote.chip()}>{chip => <Show when={causeOf(chip()) !== ""}><p class="changes-remote-cause">{causeOf(chip())}</p></Show>}</Show>
     <Show when={failure() !== null}>
-      <BlockedFailure message={missing() ? copy.folderGone(props.name) : `${copy.compareFailed(copy.remoteMain, toLabel())}: ${failure()}`} recover={{ run: retry }} />
+      <BlockedFailure message={missing() ? copy.folderGone(props.name) : `${copy.compareFailed(from(), toLabelOf(target()))}: ${failure()}`} recover={{ run: retry }} />
       <StatusNote text={missing() && checked() ? copy.stillMissing : null} />
     </Show>
-    <StatusNote text={pending() && late() ? copy.comparing : empty() ? own() === "tree" ? copy.folderMatches(props.name, copy.remoteMain) : copy.noChangesAgainst(copy.remoteMain) : null} />
-    <Show when={left()}>{gone => <StatusNote text={copy.fileGone(gone().slice(2), copy.remoteMain)} />}</Show>
+    <StatusNote text={pending() && late() ? copy.comparing : empty() ? own() === "tree" ? copy.folderMatches(props.name, from()) : copy.noChangesAgainst(from()) : null} />
+    <Show when={left()}>{gone => <StatusNote text={copy.fileGone(gone().slice(2), from())} />}</Show>
     <Show when={help()}><KeysHelp /></Show>
     {jump.list()}
     <div class="changes-body">

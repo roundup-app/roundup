@@ -928,6 +928,7 @@ mod comparison;
 mod hunks;
 pub use hunks::{DiffInput, Hunk};
 mod owned;
+pub use owned::Starts;
 mod remote_main;
 mod repeat;
 mod spots;

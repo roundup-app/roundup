@@ -274,6 +274,17 @@ impl Git {
         path: &str,
         to: CompareTarget,
     ) -> Result<contracts::agent::FileComparison, RpcError> {
+        self.compare_file_from(dir, path, to, None)
+    }
+
+    /// U8041b: `compare_file` against the commit `base` a listing named; `None` takes the merge base.
+    pub(super) fn compare_file_from(
+        &self,
+        dir: &Path,
+        path: &str,
+        to: CompareTarget,
+        base: Option<&str>,
+    ) -> Result<contracts::agent::FileComparison, RpcError> {
         use contracts::agent::FileComparison;
         // Validate and open before Git: no untracked-content sniffing may follow an escaping link.
         let current = match to {
@@ -283,7 +294,10 @@ impl Git {
                 self.read_head_file(dir, path)?
             }
         };
-        let base = self.comparison_base(dir)?;
+        let base = match base {
+            Some(base) => base.to_owned(),
+            None => self.comparison_base(dir)?,
+        };
         let end = (to == CompareTarget::Branch).then_some("HEAD");
         let ends: Vec<&str> = std::iter::once(base.as_str()).chain(end).collect();
         let names = self

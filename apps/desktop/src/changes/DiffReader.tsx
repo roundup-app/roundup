@@ -30,6 +30,7 @@ import { isMark } from "./diffDraw";
 import type { Annotated, Composer, Shared, Stamped } from "./diffDraw";
 import { LineMark } from "./LineMark";
 import { createExplaining } from "./explain";
+import { SelectionBar, createBarOwner } from "./SelectionBar";
 import type { Explanations } from "./explain";
 import { createFinding, type FindingsState } from "./findings";
 import type { ExplainForm } from "@contracts/agent/ExplainForm";
@@ -247,7 +248,7 @@ export const DiffReader = (props: { waiting?: boolean | undefined; shared?: Shar
 
   const finding = createFinding({ findings: () => props.findings, path: () => props.path, value: read });
 
-  const explaining = createExplaining({ explain: () => props.explain, path: () => props.path, blob: () => props.blob, value: read, selection });
+  const bar = createBarOwner(); const explaining = createExplaining({ explain: () => props.explain, path: () => props.path, blob: () => props.blob, value: read, selection });
 
   onCleanup(() => sweep(undefined));
 
@@ -298,7 +299,7 @@ export const DiffReader = (props: { waiting?: boolean | undefined; shared?: Shar
     let current = true;
     let dispose: (() => void) | undefined;
     void failureOf(async () => {
-      const drawn = await drawDiff(value, mount, { current: () => current, shared, selection, pick: range => { setSelection(range); changes.place(range); onFocus?.(); remember(); }, note: range => openNote(range), annotation, only: props.only, dark });
+      const drawn = await drawDiff(value, mount, { current: () => current, shared, selection, pick: range => { setSelection(range); bar.show(); changes.place(range); onFocus?.(); remember(); }, note: range => openNote(range), annotation, only: props.only, dark });
 
       if (!drawn) return;
       const { view, virtualizer, container, fileDiff, coarse } = drawn;
@@ -339,7 +340,7 @@ export const DiffReader = (props: { waiting?: boolean | undefined; shared?: Shar
         const position = view.getLinePosition(line, sideName(side));
 
         if (position) scrollTo(mount, position.top);
-        onFocus?.();
+        bar.show(); onFocus?.();
         remember();
       };
 
@@ -423,15 +424,15 @@ export const DiffReader = (props: { waiting?: boolean | undefined; shared?: Shar
 
   const reload = () => { setShown(undefined); reread(); };
 
-  return <section class="diff-reader" aria-label={props.waiting ? undefined : copy.diff} data-waiting={props.waiting || undefined}>
+  return <section class="diff-reader" aria-label={props.waiting ? undefined : copy.diff} data-waiting={props.waiting || undefined} onKeyDown={event => { if (event.key === "Escape" && bar.shown()) { bar.hide(); event.preventDefault(); } }}>
     <header class="diff-header">
       <DiffIdentity read={read()} path={props.path} rank={props.rank} />
-      <Show when={props.counts}>{counts => <p class="diff-counts">{copy.addedLines(counts().added)} {copy.removedLines(counts().removed)}</p>}</Show><Show when={props.explain?.offered() && drawableOf(read(), hidden())}><IconButton aria-label={copy.explainWords} onClick={() => explaining.ask("words")}><Icon name="read" /></IconButton><IconButton aria-label={copy.explainDiagram} onClick={() => explaining.ask("diagram")}><Icon name="workflow" /></IconButton></Show><Show when={props.onNote}>{note => <IconButton aria-label={copy.noteOn.file} onClick={event => note()(event.currentTarget)}><Icon name="note-plus" /></IconButton>}</Show>
+      <Show when={props.counts}>{counts => <p class="diff-counts">{copy.addedLines(counts().added)} {copy.removedLines(counts().removed)}</p>}</Show><Show when={props.onNote}>{note => <IconButton aria-label={copy.noteOn.file} onClick={event => note()(event.currentTarget)}><Icon name="note-plus" /></IconButton>}</Show>
     </header>{props.under}
     <BlockedFailure message={failure() && `${copy.fileReadFailed(props.path)}: ${failure()}`} content={copy.fileReadFailed(props.path)} recover={loading() ? undefined : { run: retry }} />
     <StatusNote text={failure() || props.waiting ? null : notice()} />
     <Show when={updated()}><div class="mounted-line" role="status"><span>{copy.updatedFile(props.name)}</span> <IconButton aria-label={copy.reload} onClick={reload}><Icon name="rotate-cw" /></IconButton></div></Show>
-    <Show when={hidden() === "whitespace" || hidden() === "large"}><div class="mounted-line"><IconButton aria-label={hidden() === "large" ? copy.showAnyway : copy.showWhitespace} onClick={() => setShown({ path: props.path, kind: hidden() === "large" ? "large" : "whitespace" })}><Icon name="down" /></IconButton></div></Show><Show when={props.waiting}><div class="diff-waiting" /></Show>
+    <Show when={hidden() === "whitespace" || hidden() === "large"}><div class="mounted-line"><IconButton aria-label={hidden() === "large" ? copy.showAnyway : copy.showWhitespace} onClick={() => setShown({ path: props.path, kind: hidden() === "large" ? "large" : "whitespace" })}><Icon name="down" /></IconButton></div></Show><Show when={props.waiting}><div class="diff-waiting" /></Show> <SelectionBar open={bar.shown() && renderer() !== undefined} host={host()} explain={props.explain?.offered() === true} ask={form => explaining.ask(form)} note={() => openNote(selection())} dismiss={bar.hide} />
     <Show when={read()}>{value => <Show when={value().status !== null && drawsLines(value())}><div class="diff-content" tabindex="-1" ref={setHost} /></Show>}</Show>
     <Show when={read()}>{value => <Show when={value().status !== null && imageHidden(value()) === null ? imageSides(value()) : null} keyed>{sides => <ImagePane sides={sides} />}</Show>}</Show>
     <Unshown id={props.id} notes={props.notes} gathered={gathered()} read={read()} spots={props.spots ?? []} drawable={drawableOf(read(), hidden())} only={props.only} />
