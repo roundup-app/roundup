@@ -53,6 +53,7 @@ impl Agents {
             NodeKind::Workstream => Role::Door,
             NodeKind::Agent => Role::Agent,
             NodeKind::Group => return Err(RpcError::conflict("a Group has no model")),
+            NodeKind::Extension => return Err(RpcError::conflict("an Extension has no model")),
         };
         let pair = models::resolve(&self.project_models()?, role, model, effort);
         let parked = self.shared.node(id)?;

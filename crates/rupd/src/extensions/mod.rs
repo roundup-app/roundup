@@ -5,6 +5,7 @@
 mod approvals;
 mod child;
 mod manifest;
+mod node;
 mod panels;
 #[cfg(test)]
 mod tests;
@@ -54,6 +55,8 @@ pub(crate) struct Host {
     renders: Mutex<Option<Renders>>,
     /// EP9: makes each click's id unique within this start.
     clicks: AtomicU64,
+    /// EP13: the Agents an Extension granted `agents.place` started, by id, to its folder.
+    placements: Mutex<HashMap<String, String>>,
     daemon: Mutex<Weak<Daemon>>,
     /// One scan at a time.
     scanning: tokio::sync::Mutex<()>,
@@ -100,6 +103,7 @@ impl Host {
             store: Mutex::default(),
             renders: Mutex::new(None),
             clicks: AtomicU64::new(0),
+            placements: Mutex::default(),
             daemon: Mutex::new(Weak::new()),
             scanning: tokio::sync::Mutex::new(()),
         }
@@ -531,6 +535,13 @@ impl Host {
             "agents" | "todos" | "pads" => {
                 let namespace = permission.trim_end_matches('s');
                 let method = format!("{namespace}.{function}");
+                let place = permission == "agents"
+                    && function == "spawn"
+                    && manifest.granted.contains(&Capability::AgentsPlace);
+                let mut params = params;
+                if place {
+                    Self::without_parent(&mut params);
+                }
                 let mut conn = Conn {
                     attested: false,
                     settings_granted: manifest.granted.contains(&Capability::AgentsSettings),
@@ -556,7 +567,15 @@ impl Host {
                 match reply.get("error") {
                     Some(error) => Err(serde_json::from_value(error.clone())
                         .unwrap_or_else(|_| RpcError::internal("the call failed"))),
-                    None => Ok(reply.get("result").cloned().unwrap_or(Value::Null)),
+                    None => {
+                        let result = reply.get("result").cloned().unwrap_or(Value::Null);
+                        if let Some(id) = result.get("id").and_then(Value::as_str).filter(|_| place)
+                        {
+                            self.placed(id.to_owned(), &manifest.dir);
+                            daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+                        }
+                        Ok(result)
+                    }
                 }
             }
             _ => Err(RpcError::method_not_found(path)),

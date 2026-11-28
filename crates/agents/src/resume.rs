@@ -39,7 +39,10 @@ impl Agents {
         mode: Option<contracts::agent::ResumeMode>,
         permission_mode: Option<contracts::agent::PermissionMode>,
     ) -> Result<RailNode, RpcError> {
-        if self.shared.rail().node(crate::rail::agent_id(id)?)?.kind() == NodeKind::Group {
+        if matches!(
+            self.shared.rail().node(crate::rail::agent_id(id)?)?.kind(),
+            NodeKind::Group | NodeKind::Extension
+        ) {
             return Err(RpcError::conflict("a Group has no program to resume"));
         }
         models::check_permissions(&ctx.actor, permission_mode)?;
@@ -49,7 +52,9 @@ impl Agents {
             let node = rail.node(crate::rail::agent_id(id)?)?;
             match (node.kind(), mode) {
                 (_, Some(mode)) => Some(mode),
-                (NodeKind::Group, _) => return Err(RpcError::conflict("a Group has no program")),
+                (NodeKind::Group | NodeKind::Extension, _) => {
+                    return Err(RpcError::conflict("a Group has no program"));
+                }
                 (NodeKind::Agent, None) => None,
                 (NodeKind::Workstream, None) => {
                     if matches!(self.shared.runs().slot(id), Some(Slot::Running(run)) if !run.ended())

@@ -514,6 +514,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
       case "workstream": return { ...base, kind: "workstream" };
       case "group": return { ...base, kind: "group" };
       case "agent": return agentActions(node, base);
+      case "extension": return { ...base, kind: "group" };
     }
   };
 

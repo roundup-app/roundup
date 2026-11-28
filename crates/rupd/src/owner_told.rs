@@ -241,7 +241,7 @@ impl Told {
 
 fn is_agent(node: &RailNode) -> bool {
     match node.kind() {
-        NodeKind::Group => false,
+        NodeKind::Group | NodeKind::Extension => false,
         NodeKind::Agent => true,
         NodeKind::Workstream => node.attempt().is_some(),
     }

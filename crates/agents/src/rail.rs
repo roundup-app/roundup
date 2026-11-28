@@ -686,6 +686,7 @@ fn kind_name(kind: NodeKind) -> &'static str {
         NodeKind::Group => "group",
         NodeKind::Workstream => "workstream",
         NodeKind::Agent => "agent",
+        NodeKind::Extension => "extension",
     }
 }
 
@@ -746,6 +747,7 @@ fn check_parent(
             parent.id
         ))),
         (NodeKind::Agent, _) => Ok(()),
+        (NodeKind::Extension, _) => Err(StoreError::conflict("an Extension's node is not stored")),
     }
 }
 
