@@ -1,0 +1,6 @@
+{
+  "name": "epc8068e_catalogue",
+  "module": "index.mjs",
+  "permissions": [],
+  "uses": ["panel"]
+}
