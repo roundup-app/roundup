@@ -273,7 +273,7 @@ async fn u3078a_g_delivered_instruction_identity_survives_moves_removal_and_reop
     external
         .request(
             "daemon.identify",
-            json!({"actor":{"kind":"ext","id":"reviewer","parent":null}}),
+            json!({"actor":{"kind":"agent","id":homes[1],"parent":null}}),
         )
         .await
         .unwrap();

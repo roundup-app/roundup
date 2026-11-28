@@ -455,3 +455,25 @@ async fn ep16_identify_refuses_an_ext_claim() {
             .contains(&"pad:pad-of-hum".to_owned())
     );
 }
+
+#[tokio::test]
+async fn ep16_identify_allows_only_the_apps_relay_claim_after_attest() {
+    let fx = Fx::start(&[]).await;
+    let claim = |id: &str| json!({"actor": {"kind": "ext", "id": id, "parent": null}});
+    let unattested = fx.user().await;
+    let refused = unattested
+        .request("daemon.identify", claim("app"))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, rpc::code::FORBIDDEN);
+    let attested = fx.attested().await;
+    let refused = attested
+        .request("daemon.identify", claim("ext:hum"))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, rpc::code::FORBIDDEN);
+    attested
+        .request("daemon.identify", claim("app"))
+        .await
+        .unwrap();
+}

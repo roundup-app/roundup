@@ -177,7 +177,7 @@ for line in sys.stdin:
     let ext = Client::connect(&socket).await.unwrap();
     ext.request(
         "daemon.identify",
-        json!({"actor":{"kind":"ext","id":"observer","parent":null}}),
+        json!({"actor":{"kind":"agent","id":"observer","parent":null}}),
     )
     .await
     .unwrap();

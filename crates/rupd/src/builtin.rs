@@ -53,7 +53,9 @@ impl Daemon {
                 "no connection claims to be the user; the App attests with app.attest",
             ));
         }
-        if p.actor.kind == contracts::ActorKind::Ext {
+        // LK6: the App's relayed `link.read` is the one Ext claim, fixed and made only after attest.
+        let relay = conn.attested && p.actor.id == "app" && p.actor.parent.is_none();
+        if p.actor.kind == contracts::ActorKind::Ext && !relay {
             return Err(RpcError::forbidden(
                 "no connection claims an Extension; an Extension's calls come on its own stdio",
             ));
