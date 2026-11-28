@@ -20,7 +20,8 @@ use std::time::Duration;
 const MODULE: &str = r#"import { readFileSync, appendFileSync } from "node:fs";
 const at = (file) => new URL(file, import.meta.url);
 const log = (file, value) => appendFileSync(at(file), JSON.stringify(value) + "\n");
-export function register(on) {
+export function register(on, hello) {
+  log("hello.log", hello);
   on("click", async (_$, click) => log("clicks.log", click));
   on("action", { name: "panel.show", label: "Show" }, async () => {
     const panel = JSON.parse(readFileSync(at("panel.json"), "utf8"));
@@ -578,4 +579,154 @@ async fn ep10_a_show_raises_no_problem_toast_or_alert_event() {
             assert!(!name.contains(word), "{names:?}");
         }
     }
+}
+
+/// One element of each new kind, the default button of the bar being `go`.
+fn catalogue() -> Value {
+    json!({
+        "root": "page",
+        "elements": {
+            "page": {"kind": "stack", "children": ["wait"]},
+            "wait": {"kind": "wait-row", "icon": "git-pull-request", "title": "Review #12", "selected": true,
+                     "children": ["head", "track", "fact", "value", "choice", "error", "bar", "fold"]},
+            "head": {"kind": "decision-head", "question": "Approve this change?", "reason": "The owner reviews it."},
+            "track": {"kind": "step-track", "steps": ["Build", "Review", "Merge"], "at": 1, "passed": [0], "tone": "amber", "label": "Step 2 of 3"},
+            "fact": {"kind": "fact-row", "icon": "list-checks", "label": "Checks", "glyph": "partial", "value": "4 of 5", "mono": true, "note": "one still runs", "tone": "amber"},
+            "value": {"kind": "value-chip", "text": "2h 10m", "tone": "red"},
+            "choice": {"kind": "choice-row", "title": "Which parser", "run": "spike", "beat": "the old one"},
+            "error": {"kind": "error-excerpt", "first": "boom", "hidden": 3, "full": "boom\nat a\nat b\nat c"},
+            "bar": {"kind": "action-bar", "default": "go", "children": ["go", "again"]},
+            "go": {"kind": "button", "label": "Approve", "icon": "circle-check", "action": {"name": "do.it", "args": {"secret": "stored"}}},
+            "again": {"kind": "button", "label": "Retry", "icon": "rotate-ccw", "action": {"name": "do.again", "args": {}}},
+            "fold": {"kind": "history-fold", "summary": "7 runs", "outcomes": ["pass", "fail", "none"], "recent": ["run 7", "run 6", "run 5"], "earlier": 4},
+        },
+    })
+}
+
+#[tokio::test]
+async fn epc8068a_each_new_kind_with_valid_fields_is_shown() {
+    let fx = Fx::start().await;
+    let shown = fx.show(&catalogue()).await;
+    let render = shown["render"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{shown}"));
+    let read = fx
+        .plain()
+        .await
+        .request("panel.read", json!({"dir": "hum"}))
+        .await
+        .unwrap();
+    assert_eq!(read["render"], render);
+    assert_eq!(read["panel"], catalogue());
+}
+
+#[tokio::test]
+async fn epc8068b_an_unknown_kind_icon_or_field_is_refused_with_a_cause() {
+    let fx = Fx::start().await;
+    let with = |id: &str, patch: Value| {
+        let mut panel = catalogue();
+        for (key, value) in patch.as_object().unwrap() {
+            panel["elements"][id][key] = value.clone();
+        }
+        panel
+    };
+    for (bad, cause) in [
+        (with("wait", json!({"kind": "carousel"})), "carousel"),
+        (with("wait", json!({"icon": "skull"})), "skull"),
+        (with("go", json!({"icon": "skull"})), "skull"),
+        (with("fact", json!({"glyph": "maybe"})), "maybe"),
+        (with("value", json!({"tone": "green"})), "green"),
+        (with("fact", json!({"cost": "3 dollars"})), "cost"),
+    ] {
+        let shown = fx.show(&bad).await;
+        let said = shown["refused"]["cause"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{shown}"));
+        assert!(said.contains(cause), "{said}");
+        assert!(shown["render"].is_null(), "{shown}");
+    }
+    let read = fx
+        .plain()
+        .await
+        .request("panel.read", json!({"dir": "hum"}))
+        .await
+        .unwrap();
+    assert!(read["render"].is_null(), "{read}");
+}
+
+#[tokio::test]
+async fn epc8068b_a_missing_required_field_is_refused_with_a_cause() {
+    let fx = Fx::start().await;
+    for (id, field) in [
+        ("wait", "title"),
+        ("track", "label"),
+        ("head", "question"),
+        ("fact", "glyph"),
+        ("value", "tone"),
+        ("choice", "title"),
+        ("error", "full"),
+        ("bar", "default"),
+        ("fold", "earlier"),
+    ] {
+        let mut bad = catalogue();
+        bad["elements"][id].as_object_mut().unwrap().remove(field);
+        let shown = fx.show(&bad).await;
+        let said = shown["refused"]["cause"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{shown}"));
+        assert!(said.contains(field), "{id}: {said}");
+        assert!(shown["render"].is_null(), "{shown}");
+    }
+}
+
+#[tokio::test]
+async fn epc8068c_the_first_set_still_validates_and_the_snapshot_only_grows() {
+    let fx = Fx::start().await;
+    let first = json!({
+        "root": "page",
+        "elements": {
+            "page": {"kind": "stack", "children": ["title", "note", "row", "name", "go"]},
+            "title": {"kind": "heading", "text": "Hum"},
+            "note": {"kind": "text", "text": "hi"},
+            "row": {"kind": "row", "title": "Wait", "since": "2m", "chip": "chip", "children": []},
+            "chip": {"kind": "chip", "text": "waiting", "tone": "waiting"},
+            "name": {"kind": "input", "label": "Name", "name": "name"},
+            "go": {"kind": "button", "label": "Go", "action": {"name": "do.it", "args": {}}},
+        },
+    });
+    let shown = fx.show(&first).await;
+    assert!(shown["render"].is_string(), "{shown}");
+}
+
+#[tokio::test]
+async fn epc8068d_hello_components_lists_the_first_set_and_the_nine() {
+    let fx = Fx::start().await;
+    let hello = fx.until_lines("hello.log", 1).await.remove(0);
+    let components: Vec<_> = hello["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|kind| kind.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        components,
+        [
+            "stack",
+            "heading",
+            "text",
+            "row",
+            "chip",
+            "button",
+            "input",
+            "wait-row",
+            "step-track",
+            "decision-head",
+            "fact-row",
+            "value-chip",
+            "choice-row",
+            "error-excerpt",
+            "action-bar",
+            "history-fold",
+        ]
+    );
 }

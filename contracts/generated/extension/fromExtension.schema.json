@@ -148,6 +148,7 @@
       "oneOf": [
         {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "children": {
               "type": "array",
@@ -167,6 +168,7 @@
         },
         {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "text": {
               "type": "string",
@@ -184,6 +186,7 @@
         },
         {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "text": {
               "type": "string",
@@ -201,6 +204,7 @@
         },
         {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "title": {
               "type": "string",
@@ -238,6 +242,7 @@
         },
         {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "text": {
               "type": "string",
@@ -259,6 +264,7 @@
         },
         {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "label": {
               "type": "string",
@@ -266,6 +272,16 @@
             },
             "action": {
               "$ref": "#/$defs/PanelAction"
+            },
+            "icon": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Icon"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "kind": {
               "type": "string",
@@ -280,6 +296,7 @@
         },
         {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "label": {
               "type": "string",
@@ -298,6 +315,326 @@
             "kind",
             "label",
             "name"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "icon": {
+              "$ref": "#/$defs/Icon"
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "selected": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "wait-row"
+            }
+          },
+          "required": [
+            "kind",
+            "icon",
+            "title"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 12
+            },
+            "at": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "passed": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              },
+              "default": []
+            },
+            "tone": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Shade"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "kind": {
+              "type": "string",
+              "const": "step-track"
+            }
+          },
+          "required": [
+            "kind",
+            "steps",
+            "at",
+            "label"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "question": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "kind": {
+              "type": "string",
+              "const": "decision-head"
+            }
+          },
+          "required": [
+            "kind",
+            "question"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "icon": {
+              "$ref": "#/$defs/Icon"
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "glyph": {
+              "$ref": "#/$defs/Glyph"
+            },
+            "value": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "mono": {
+              "type": "boolean",
+              "default": false
+            },
+            "note": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "tone": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Shade"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "fact-row"
+            }
+          },
+          "required": [
+            "kind",
+            "icon",
+            "label",
+            "glyph",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "tone": {
+              "$ref": "#/$defs/Shade"
+            },
+            "kind": {
+              "type": "string",
+              "const": "value-chip"
+            }
+          },
+          "required": [
+            "kind",
+            "text",
+            "tone"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "pick": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "run": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Settling"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "beat": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "kind": {
+              "type": "string",
+              "const": "choice-row"
+            }
+          },
+          "required": [
+            "kind",
+            "title"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "first": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "hidden": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "full": {
+              "type": "string",
+              "maxLength": 4000
+            },
+            "kind": {
+              "type": "string",
+              "const": "error-excerpt"
+            }
+          },
+          "required": [
+            "kind",
+            "first",
+            "hidden",
+            "full"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "type": "string"
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "action-bar"
+            }
+          },
+          "required": [
+            "kind",
+            "default",
+            "children"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "summary": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "outcomes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Glyph"
+              },
+              "maxItems": 40
+            },
+            "recent": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 3
+            },
+            "earlier": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "history-fold"
+            }
+          },
+          "required": [
+            "kind",
+            "summary",
+            "outcomes",
+            "recent",
+            "earlier"
           ]
         }
       ]
@@ -323,6 +660,58 @@
       },
       "required": [
         "name"
+      ]
+    },
+    "Icon": {
+      "type": "string",
+      "enum": [
+        "scan-eye",
+        "list-checks",
+        "file-diff",
+        "message-square-text",
+        "scale",
+        "square-terminal",
+        "file",
+        "triangle-alert",
+        "gauge",
+        "history",
+        "message-circle-question",
+        "split",
+        "search",
+        "flask-conical",
+        "circle-check",
+        "circle-x",
+        "contrast",
+        "rotate-ccw",
+        "message-square-diff",
+        "square-pen",
+        "square-stop",
+        "git-pull-request",
+        "wrench"
+      ]
+    },
+    "Shade": {
+      "type": "string",
+      "enum": [
+        "text",
+        "amber",
+        "red"
+      ]
+    },
+    "Glyph": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail",
+        "partial",
+        "none"
+      ]
+    },
+    "Settling": {
+      "type": "string",
+      "enum": [
+        "find",
+        "spike"
       ]
     }
   },

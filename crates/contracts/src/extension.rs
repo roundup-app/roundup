@@ -16,7 +16,34 @@ pub const MAX_NOTE: u32 = 80;
 pub const MAX_LABEL: u32 = 200;
 
 /// The element kinds roundup draws, as `hello.components` names them.
-pub const COMPONENTS: [&str; 7] = ["stack", "heading", "text", "row", "chip", "button", "input"];
+pub const COMPONENTS: [&str; 16] = [
+    "stack",
+    "heading",
+    "text",
+    "row",
+    "chip",
+    "button",
+    "input",
+    "wait-row",
+    "step-track",
+    "decision-head",
+    "fact-row",
+    "value-chip",
+    "choice-row",
+    "error-excerpt",
+    "action-bar",
+    "history-fold",
+];
+
+/// EPC8068a: the most characters an `error-excerpt`'s full text holds.
+pub const MAX_EXCERPT: u32 = 4000;
+
+/// EPC8068a: the most steps a `step-track` holds, and the most run outcomes a `history-fold` strips.
+pub const MAX_STEPS: u32 = 12;
+pub const MAX_OUTCOMES: u32 = 40;
+
+/// EPC8068a: the runs a `history-fold` lists by name; the rest are its `earlier` count.
+pub const MAX_RECENT: u32 = 3;
 
 /// What an Extension declares it uses (`uses`) and roundup states it offers (`hello`).
 #[derive(
@@ -104,6 +131,62 @@ pub enum Tone {
     Fault,
 }
 
+/// EPC8068b: the closed, add-only list of icons a panel names; roundup draws each one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Icon {
+    ScanEye,
+    ListChecks,
+    FileDiff,
+    MessageSquareText,
+    Scale,
+    SquareTerminal,
+    File,
+    TriangleAlert,
+    Gauge,
+    History,
+    MessageCircleQuestion,
+    Split,
+    Search,
+    FlaskConical,
+    CircleCheck,
+    CircleX,
+    Contrast,
+    RotateCcw,
+    MessageSquareDiff,
+    SquarePen,
+    SquareStop,
+    GitPullRequest,
+    Wrench,
+}
+
+/// EPC8068a: how a fact or a run ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Glyph {
+    Pass,
+    Fail,
+    Partial,
+    None,
+}
+
+/// EPC8068a: how a value or a step reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Shade {
+    Text,
+    Amber,
+    Red,
+}
+
+/// EPC8068a: the run that settled a `choice-row`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Settling {
+    Find,
+    Spike,
+}
+
 /// What a button does when the user presses it: the Extension's action `name` with `args`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PanelAction {
@@ -117,7 +200,7 @@ pub struct PanelAction {
 /// One element of a `Panel`: plain text only, no markup, link or image. Children name other
 /// elements by id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
-#[serde(tag = "kind", rename_all = "lowercase")]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Element {
     Stack {
         #[serde(default)]
@@ -153,12 +236,111 @@ pub enum Element {
         #[schemars(length(max = 200))]
         label: String,
         action: PanelAction,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        icon: Option<Icon>,
     },
     Input {
         #[schemars(length(max = 200))]
         label: String,
         #[schemars(length(max = 200))]
         name: String,
+    },
+    /// EPC8068a: one wait of the list; its children are the open wait's detail.
+    WaitRow {
+        icon: Icon,
+        #[schemars(length(max = 200))]
+        title: String,
+        #[serde(default)]
+        children: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        selected: Option<bool>,
+    },
+    /// EPC8068a: the steps of a run, where it stands and which passed.
+    StepTrack {
+        #[schemars(length(max = 12))]
+        steps: Vec<String>,
+        at: u32,
+        #[serde(default)]
+        passed: Vec<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        tone: Option<Shade>,
+        #[schemars(length(max = 200))]
+        label: String,
+    },
+    /// EPC8068a: the one question of a wait and, optionally, why it is asked.
+    DecisionHead {
+        #[schemars(length(max = 200))]
+        question: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        #[schemars(length(max = 200))]
+        reason: Option<String>,
+    },
+    /// EPC8068a: one fact of a wait.
+    FactRow {
+        icon: Icon,
+        #[schemars(length(max = 200))]
+        label: String,
+        glyph: Glyph,
+        #[schemars(length(max = 200))]
+        value: String,
+        #[serde(default)]
+        mono: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        #[schemars(length(max = 200))]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        tone: Option<Shade>,
+    },
+    /// EPC8068a: a short value with a tone.
+    ValueChip {
+        #[schemars(length(max = 200))]
+        text: String,
+        tone: Shade,
+    },
+    /// EPC8068a: one choice, picked or settled by a run, and the option it beat.
+    ChoiceRow {
+        #[schemars(length(max = 200))]
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        #[schemars(length(max = 200))]
+        pick: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        run: Option<Settling>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        #[schemars(length(max = 200))]
+        beat: Option<String>,
+    },
+    /// EPC8068a: an error's first line, how many lines are hidden and the full text.
+    ErrorExcerpt {
+        #[schemars(length(max = 200))]
+        first: String,
+        hidden: u32,
+        #[schemars(length(max = 4000))]
+        full: String,
+    },
+    /// EPC8068a: the buttons of a wait; `default` names the filled one among the children.
+    ActionBar {
+        default: String,
+        children: Vec<String>,
+    },
+    /// EPC8068a: the runs behind one fold.
+    HistoryFold {
+        #[schemars(length(max = 200))]
+        summary: String,
+        #[schemars(length(max = 40))]
+        outcomes: Vec<Glyph>,
+        #[schemars(length(max = 3))]
+        recent: Vec<String>,
+        earlier: u32,
     },
 }
 

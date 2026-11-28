@@ -233,6 +233,66 @@ async fn run_greeter(folder: &Path) {
     assert_eq!(text_of(&next, "greeting"), "Hello, ada");
 }
 
+/// Runs the catalogue fixture: the panel of all nine kinds is shown and its default button's click
+/// reaches the Extension with the stored action and args.
+async fn run_catalogue(folder: &Path) {
+    let name = manifest_name(folder);
+    let fx = Fx::start(folder, "catalogue").await;
+    let app = fx.attested().await;
+    let mut tick = tokio::time::interval(Duration::from_millis(25));
+    for _ in 0..600 {
+        let listed = app
+            .request("extension.capabilities", Value::Null)
+            .await
+            .unwrap();
+        if listed[0]["waiting"] == json!(["panel"]) {
+            break;
+        }
+        tick.tick().await;
+    }
+    app.request(
+        "extension.approve",
+        json!({"dir": "catalogue", "name": name, "uses": ["panel"]}),
+    )
+    .await
+    .unwrap();
+    let first = fx.panel_after(&app, "catalogue", None).await;
+    let mut kinds: Vec<_> = first["panel"]["elements"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|element| element["kind"].as_str().unwrap())
+        .collect();
+    kinds.sort_unstable();
+    kinds.dedup();
+    for kind in [
+        "wait-row",
+        "step-track",
+        "decision-head",
+        "fact-row",
+        "value-chip",
+        "choice-row",
+        "error-excerpt",
+        "action-bar",
+        "history-fold",
+    ] {
+        assert!(kinds.contains(&kind), "{kind} is not in the panel");
+    }
+    app.request(
+        "panel.click",
+        json!({"render": first["render"], "element": "go", "inputs": {}}),
+    )
+    .await
+    .unwrap();
+    let next = fx
+        .panel_after(&app, "catalogue", first["render"].as_str())
+        .await;
+    assert_eq!(
+        next["panel"]["elements"]["fact"]["value"],
+        r#"catalogue.go {"pr":12}"#
+    );
+}
+
 #[tokio::test]
 async fn ep18_second_fixture() {
     let wrong = mismatches(&fixtures());
@@ -246,6 +306,16 @@ async fn ep18_second_fixture() {
         }
     }
     assert!(ran, "no ep18_second_fixture folder");
+}
+
+#[tokio::test]
+async fn epc8068e_catalogue() {
+    let folder = std::fs::read_dir(fixtures())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|folder| manifest_name(folder) == "epc8068e_catalogue")
+        .expect("the catalogue fixture folder");
+    run_catalogue(&folder).await;
 }
 
 #[tokio::test]
