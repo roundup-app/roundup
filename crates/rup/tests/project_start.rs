@@ -193,12 +193,14 @@ async fn a5765a_an_agent_starts_each_kind_in_open_b_and_gets_its_id() {
                     .ok()
                     .is_some_and(|text| {
                         text.lines().any(|line| {
-                            serde_json::from_str::<Value>(line).unwrap()["prompt"]
-                                .as_str()
-                                .unwrap()
-                                .split("\n\n<roundup-context>\n")
-                                .next()
-                                == Some(prompt.as_str())
+                            let line: Value = serde_json::from_str(line).unwrap();
+                            line["inbox"].is_null()
+                                && line["prompt"]
+                                    .as_str()
+                                    .unwrap()
+                                    .split("\n\n<roundup-context>\n")
+                                    .next()
+                                    == Some(prompt.as_str())
                         })
                     })
                     .then_some(())
@@ -495,4 +497,68 @@ async fn a5765b_unopened_c_has_no_effect_until_open() {
         target.close().await;
     }
     server.abort();
+}
+
+#[tokio::test]
+async fn a5765g_each_kind_gets_its_first_turn_with_no_user_input() {
+    let logs = tempfile::tempdir().unwrap();
+    let input = logs.path().join("input.jsonl");
+    let target = daemon::start(&[
+        ("FAKE_CLAUDE_PROMPT_LOG", input.to_str().unwrap()),
+        ("FAKE_CLAUDE_EXACT_PROMPTS", "1"),
+        ("ROUNDUP_CHANNEL_DEADLINE_MS", "100"),
+    ]);
+    let client = target.client().await;
+    let long = "line of the long prompt, with detail.\n".repeat(300);
+    let cases = [
+        ("agent", "short"),
+        ("agent", "long"),
+        ("workstream", "short"),
+        ("workstream", "long"),
+    ];
+    for (index, (kind, size)) in cases.into_iter().enumerate() {
+        let body = if size == "long" {
+            long.clone()
+        } else {
+            "short prompt".to_owned()
+        };
+        let prompt = format!("{kind} {index} {body}");
+        let request = json!({"id":index,"params":{"kind":kind,"name":format!("g-{kind}-{index}"),"prompt":prompt,"source":"/src","agent":{"id":"a","name":"builder"}}});
+        let made = start_target(&client, target.dir.path(), &request, None).await;
+        waiting::until(
+            std::time::Duration::from_secs(15),
+            "first turn input",
+            || {
+                std::fs::read_to_string(&input).ok().and_then(|text| {
+                    let seen = text
+                        .lines()
+                        .filter(|line| {
+                            let line: Value = serde_json::from_str(line).unwrap();
+                            line["inbox"].is_null()
+                                && line["prompt"]
+                                    .as_str()
+                                    .unwrap()
+                                    .split("\n\n<roundup-context>\n")
+                                    .next()
+                                    == Some(prompt.as_str())
+                        })
+                        .count();
+                    (seen > 0).then_some(seen)
+                })
+            },
+        )
+        .await;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let text = std::fs::read_to_string(&input).unwrap();
+        let seen = text
+            .lines()
+            .filter(|line| {
+                serde_json::from_str::<Value>(line).unwrap()["prompt"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with(prompt.as_str())
+            })
+            .count();
+        assert_eq!(seen, 1, "{kind} {size} {}", made["id"]);
+    }
 }
