@@ -48,14 +48,15 @@ async fn within<T>(what: &str, future: impl Future<Output = io::Result<T>>) -> i
 /// The render `panel.read` holds for the Extension once it is not `after`.
 async fn render_after(client: &Client, after: Option<&str>) -> io::Result<String> {
     within("the Extension's first panel", async {
+        let mut tick = tokio::time::interval(Duration::from_millis(5));
         loop {
+            tick.tick().await;
             let read = ask(client, "panel.read", json!({ "dir": DIR })).await?;
             if let Some(render) = field(&read, "render").as_str()
                 && Some(render) != after
             {
                 return Ok(render.to_owned());
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
         }
     })
     .await
@@ -114,7 +115,9 @@ pub async fn click_latencies(rupd: &Path, clicks: usize, discarded: usize) -> io
         ask(&app, "app.attest", json!({ "secret": secret })).await?;
 
         within("the Extension's pending approval", async {
+            let mut tick = tokio::time::interval(Duration::from_millis(10));
             loop {
+                tick.tick().await;
                 let listed = ask(&app, "extension.capabilities", Value::Null).await?;
                 if listed
                     .get(0)
@@ -122,7 +125,6 @@ pub async fn click_latencies(rupd: &Path, clicks: usize, discarded: usize) -> io
                 {
                     return Ok(());
                 }
-                tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await?;
