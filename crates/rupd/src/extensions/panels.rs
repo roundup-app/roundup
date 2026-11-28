@@ -57,6 +57,8 @@ impl Host {
             match frame {
                 FromChild::Health { note } => {
                     daemon.extensions.health(&dir, &child, &note);
+                    // Only the node's note changes: told to the App's Rail read, no alert.
+                    daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
                 }
                 FromChild::Panel { ask, panel } => {
                     let outcome = daemon.extensions.show(&dir, &child, panel);

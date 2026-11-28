@@ -629,9 +629,9 @@ impl Agents {
                 .ok_or_else(|| RpcError::new(code::NOT_FOUND, format!("no_worktree: {id}")))?;
             return Ok(worktree::Worktree::from(&record));
         };
-        let edits = self.recorded_edits(id)?;
+        let (edits, starts) = self.shared.recorded_writes(id)?;
         let git = self.shared.git.bounded();
-        tokio::task::spawn_blocking(move || git.group_worktree(&edits, &group, to))
+        tokio::task::spawn_blocking(move || git.group_worktree(&edits, &group, to, &starts))
             .await
             .map_err(|err| RpcError::from(worktree::WorktreeError::Failed(err.to_string())))?
     }

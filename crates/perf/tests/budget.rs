@@ -134,6 +134,7 @@ fn r8_the_committed_limits_are_rule_sevens_budgets() {
     assert_eq!(budgets["cold_start_ms"].limit, Some(300.0));
     assert_eq!(budgets["cold_plugin_materialization_ms"].limit, Some(300.0));
     assert_eq!(budgets["rss_extra_mb"].limit, Some(150.0));
+    assert_eq!(budgets["panel_click_p95_ms"].limit, Some(50.0));
     assert_eq!(budgets["write_to_output_p95_ms"].limit, Some(16.0));
 }
 

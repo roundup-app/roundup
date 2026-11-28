@@ -431,7 +431,8 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
   const hasLiveTerminal = (node: RailNode) => isDoor(node) && node.terminal_id !== null && !(node.terminal_id in model.exited);
 
   const fetchTree = async () => {
-    const tree = await app.rpc("rail.tree", null);
+    // EP12: the node of an Extension's Mode is drawn by a later change; the App holds none until then.
+    const tree = (await app.rpc("rail.tree", null)).filter(node => node.kind !== "extension");
     const before = model.tree.map(({ id, kind, parent }) => ({ id, kind, parent }));
 
     reconcileAsked(tree);

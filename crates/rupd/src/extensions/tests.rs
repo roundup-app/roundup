@@ -849,3 +849,21 @@ async fn mc46_a_finished_action_raises_no_alert_of_its_own() {
         );
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn ep14_sixty_seconds_alive_resets_the_wait() {
+    use super::supervise::Supervision;
+    let secs = |s| Duration::from_secs(s);
+    let mut supervision = Supervision::for_test();
+    let mut waits = Vec::new();
+    for ran in [1, 1, 1, 1, 1, 1, 1, 60, 59] {
+        tokio::time::advance(secs(ran)).await;
+        waits.push(supervision.exit_wait());
+        supervision.mark_running();
+    }
+    assert_eq!(
+        waits,
+        [1, 2, 4, 8, 16, 30, 30, 1, 2].map(secs),
+        "doubling to 30 s, 60 s alive starts over, 59 s does not"
+    );
+}

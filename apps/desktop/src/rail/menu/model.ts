@@ -317,7 +317,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
   /** U2694b: a row's items in the table's order; a Group (a Workstream with no Agent at it) offers Rename and the extras only. */
   const entries = (node: RailNode, exit: ExitState | null, removed?: () => void): MenuEntry[] => {
-    if (node.kind === "group") return [renameEntry(node), ...extra(node)];
+    if (node.kind === "group" || node.kind === "extension") return [renameEntry(node), ...extra(node)];
 
     const remove: MenuEntry = { id: "remove", label: copy.remove, shortcut: "⇧⌘⌫", run: () => requestRemove(node, exit, removed) };
     const queued = node.kind === "workstream" ? queue.entryOf(node.id) : null;

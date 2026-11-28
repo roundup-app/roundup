@@ -103,7 +103,7 @@ impl Messages {
                             nodes.iter().any(|n| n.id == parent && n.parent.is_none())
                         })
                 }
-                contracts::agent::NodeKind::Group => false,
+                contracts::agent::NodeKind::Group | contracts::agent::NodeKind::Extension => false,
             };
             if !retained_target {
                 return Err(Error::invalid_params(

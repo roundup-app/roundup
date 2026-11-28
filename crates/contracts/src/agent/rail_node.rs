@@ -36,6 +36,7 @@ impl RailNode {
             Role::Group => NodeKind::Group,
             Role::Workstream(_) => NodeKind::Workstream,
             Role::Agent(_) => NodeKind::Agent,
+            Role::Extension(_) => NodeKind::Extension,
         }
     }
 
@@ -172,7 +173,7 @@ impl RailNode {
 impl Role {
     pub fn door(&self) -> Option<&DoorFacts> {
         match self {
-            Role::Group => None,
+            Role::Group | Role::Extension(_) => None,
             Role::Workstream(w) => Some(&w.door),
             Role::Agent(a) => Some(&a.door),
         }
@@ -180,7 +181,7 @@ impl Role {
 
     pub fn door_mut(&mut self) -> Option<&mut DoorFacts> {
         match self {
-            Role::Group => None,
+            Role::Group | Role::Extension(_) => None,
             Role::Workstream(w) => Some(&mut w.door),
             Role::Agent(a) => Some(&mut a.door),
         }
@@ -212,6 +213,38 @@ pub enum Role {
     Group,
     Workstream(WorkstreamNode),
     Agent(AgentNode),
+    /// EP12: an Extension's Mode, whose centre is its panel; it has no Agent and no Terminal.
+    Extension(ExtensionNode),
+}
+
+/// EP12, EP14: whether an Extension's process runs; the other states are a supervised
+/// `service`'s: its start is under way, its wait before a restart, or a start that was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExtensionState {
+    Running,
+    Stopped,
+    Starting,
+    Restarting,
+    Refused,
+}
+
+/// EP12: the facts only an Extension's Mode has. They change what the node shows and raise no
+/// alert, Toast, badge, count or Inbox row.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ExtensionNode {
+    pub state: ExtensionState,
+    /// EP14: what supervision reads of a `service`: `Running`, `Restarting in N s, exited (code)`,
+    /// `Stopped by you` or `Refused: cause`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub supervision: Option<String>,
+    /// Its latest `health` note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub health: Option<String>,
+    /// Whether it shows a panel now.
+    pub panel: bool,
 }
 
 /// RO5: what an Agent and a Workstream's Door share.

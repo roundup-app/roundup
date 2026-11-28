@@ -1,4 +1,4 @@
-# UI: the Changes view compares the remote's main with the Agent's work (U7672a–U7672d, U7853a, U7952a, U7955a, U8041a–U8041d)
+# UI: the Changes view compares the remote's main with the Agent's work (U7672a–U7672d, U7853a, U7952a, U7955a, U8041a–U8041d, U8119a)
 
 Module: `crates/agents` and `crates/contracts` (U7672a, U7672b), `apps/desktop/src/changes/` and `apps/desktop/src/state/` (U7672c, U7672d). Ids: U7672a, U7672b, U7672c, U7672d, U7853a, U7952a, U7955a. Work order: [#7672](https://github.com/roundup-app/roundup/issues/7672), blocked by #7671. Owner, 2026-11-18: each Rail item owns its changes, Solo-style, and the view compares the remote's main with the Agent's work. This replaces U7186b's and U7186d's free compare: the From and To pickers go and so does the choice of any worktree or branch head. Remote freshness and a warning when it has moved are #7693, never this order.
 
@@ -75,6 +75,10 @@ Contract change (rule 4): `project.compareRefs`, `CompareRefs`, `CompareRef`, `C
 - **Quiet.** The list does not drop a file with a word: with the Since it started base the committed file stays, so no row leaves on commit. No Refresh button. Policy.
 
 **U8041d the guard.** A behaviour test with a fake checkout on `main` and no remote, run with no real `claude` (rule 10): an Agent writes a file, then commits it through a non-writing tool. It fails when the list is not re-read, or when a listed file's compare returns no difference. Asserted in `u8041d_commit_through_bash_keeps_the_file_listed_with_its_lines` (Vitest, fake App, with the Rust half in `u8041a_a_committed_change_on_the_default_branch_still_lists_with_its_lines`); it fails on today's `main` and passes with the implementation.
+
+**U8119a the Readback reads from the base Changes listed the file from.** Completes U8041b's Audit for the Readback's files. `crates/agents/src/worktree/owned.rs` (`group_worktree`) and its caller `readback_worktree` in `crates/agents/src/readback.rs` change in the implementation PR; no contract change. Work order: [#8119](https://github.com/roundup-app/roundup/issues/8119). Given an Agent on the default branch of a repository with no remote that wrote a file and committed it, whose Changes list the file (U8041a), then:
+- **Same base.** The Worktree a group read runs on takes its base from the same `group_base` as `agent.ownedChanges` and `agent.compareFile` (the Agent's start commit on the default branch, U7672a's base elsewhere), so the Readback's diff holds the committed file with its lines and its files equal the files Changes lists. Asserted in `u8119a_the_readback_of_a_committed_change_on_the_default_branch_lists_its_files`.
+- **Off the default branch.** U7672a's base stands: the Readback's files equal Changes' files. Asserted in `u8119a_the_readback_off_the_default_branch_keeps_the_remote_main_base`.
 
 Not wanted: a Refresh button; files leaving the list without a word when the Agent commits.
 

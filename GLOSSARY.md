@@ -64,7 +64,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Workstream | same | room, folder |
 | Workstream state (`WorkstreamState`, `RailNode.workstream_state`; apart from the Door's own Status Kind) | same | — |
 | Group (`NodeKind::Group`, `GroupParams`, `rail.group`, `Rail::group`) | same | — |
-| Mode (`agent.createMode`, `agent.setModePrompt`, `agent.restartMode`, `RailNode.mode_prompt`, `CreateModeParams`, `ModePromptParams`, `ModeRestartParams`, `SpawnRole::Mode`: the `agent.spawn` role that starts a Mode beneath a root Agent) | same | — |
+| Mode (`agent.createMode`, `agent.setModePrompt`, `agent.restartMode`, `RailNode.mode_prompt`, `CreateModeParams`, `ModePromptParams`, `ModeRestartParams`, `SpawnRole::Mode`: the `agent.spawn` role that starts a Mode beneath a root Agent; `Role::Extension`, `NodeKind::Extension`, `ExtensionNode`, `ExtensionState`: an Extension's Mode, EP12) | same | — |
 | Handoff (`agent.handoff`, `agent_handoff`, `HandoffParams`, `/handoff`, `Daemon::handoff`, `Agents::start_handoff`, `Agents::end_caller`) | Hand off | — |
 | Make a Workstream (`agent.makeWorkstream`, `Agents::make_workstream`) | Make a Workstream | — |
 | Save as Mode (`agent.saveAsMode`, `SaveAsModeParams`, `Agents::save_as_mode`) | Save as Mode… | — |
@@ -340,6 +340,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Panel catalogue (`contracts::extension::COMPONENTS`, `Element`: the sixteen kinds a panel names, the first seven and `wait-row`, `step-track`, `decision-head`, `fact-row`, `value-chip`, `choice-row`, `error-excerpt`, `action-bar`, `history-fold`; their fields `icon`, `selected`, `steps`, `at`, `passed`, `question`, `reason`, `glyph`, `mono`, `note`, `tone`, `pick`, `run`, `beat`, `first`, `hidden`, `full`, `default`, `outcomes`, `recent`, `earlier`; the closed enums `Icon`, `Glyph`, `Shade`, `Settling`; the caps `MAX_EXCERPT`, `MAX_STEPS`, `MAX_OUTCOMES`, `MAX_RECENT`) | none | — |
 | Render (`panel.click`, `panel.read`, `panel.changed`, `PanelClick`, `CurrentPanel`, `panel_render`: one drawing of an Extension's panel, numbered from a counter in `project.db` that never repeats; a click names the render it pressed) | none | — |
 | Extension approval (`extension.approve` behind `Gate::Attested`, `extension.capabilities`, `ExtensionCapabilities`, `ApproveParams`, `Conn::settings_granted`, `extensions::approvals`: the owner's attested grant of `panel`, `agents.place` and `agents.settings` to one Extension folder, name and set of capabilities asked) | none | — |
+| Extension supervision (`extension.restart`, `extension.stop`, `extension.start` behind `Gate::Attested`, `SupervisionParams`, `ExtensionNode.supervision`, `ExtensionState::{Starting, Restarting, Refused}`, `extensions::supervise`: rupd keeping a `service` Extension running, with the owner's Stop held across a Daemon restart) | none | — |
 | Extension frame (`FromExtension`, `ToExtension`, `contracts::extension::schemas`: every JSON line between rupd and an Extension, grown only by `contracts/extension/history/`) | none | — |
 | User action (`UserAction`, `action.userList`, `action.userChanged`) | action | — |
 | Extension host (`crates/rupd` `src/extensions/`, `extension.problem`) | none | — |
