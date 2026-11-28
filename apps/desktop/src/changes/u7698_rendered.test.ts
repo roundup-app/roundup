@@ -99,7 +99,13 @@ it("u7698f_the_explanation_is_captured_for_the_critic", async () => {
     await until("!!document.querySelector('diffs-container')?.shadowRoot?.querySelector('[data-line]')");
   };
 
-  const ask = (name: string) => read(`document.querySelector('.changes-view button[aria-label="${name}"]')?.click() ?? false`);
+  /** Selects the first change with `]`, then clicks the named button of the selection bar. */
+  const ask = async (name: string) => {
+    await browser("press", "]");
+    await until("!!document.querySelector('.selection-bar')");
+
+    return read(`document.querySelector('.selection-bar button[aria-label="${name}"]')?.click() ?? false`);
+  };
 
   const states: { name: string; blob: string; answer: Explanation | "never"; run: () => Promise<void> }[] = [
     { name: "asking", blob: "one", answer: "never", run: async () => { await ask(copy.explainWords); await shot("asking", said(copy.readingBack)); } },
