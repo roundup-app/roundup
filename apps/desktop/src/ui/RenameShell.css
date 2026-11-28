@@ -22,12 +22,12 @@
 /* The frame is the only box: it takes the focus colour and the field draws no outline of its own. */
 :has(.rename-field:focus-visible) .rename-shell::before { border-color: var(--accent); }
 
-/* The field's own frame gives way to the shell's: it draws no border, keeps its box by taking the border's width as padding, and reserves the room the check takes from the start, so text never runs under it. */
+/* The field's own frame gives way to the shell's: it draws no border, its text keeps the place the border's width gave it, and it reserves the room the check takes from the start, so text never runs under it. */
 .rename-field.rename-field {
   border: 0;
   background: var(--transparent);
-  padding-block: calc(var(--space-1) + var(--hairline-width));
-  padding-inline: calc(var(--space-2) + var(--hairline-width)) var(--space-5);
+  padding: var(--space-1) var(--space-5) var(--space-1) var(--space-2);
+  text-indent: var(--hairline-width);
 }
 .rename-field.rename-field:focus-visible { outline: none; }
 
