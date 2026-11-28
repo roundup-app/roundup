@@ -17,6 +17,11 @@ export type OwnedRead = { failure: null; groups: OwnedGroup[] } | { failure: str
 /** The tools whose finished call writes a file, for every adapter (U7186a, U7186c): a finished call of one changes the Agent's Worktree. */
 export const WRITING = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
+/** U8041c: a Bash command that moves the checkout under the Agent. */
+const GIT_MOVES = /\bgit\b[^;&|\n]*\b(commit|checkout|switch|reset|stash)\b/;
+
+export const movesCheckout = (call: { tool: string; arguments: string }): boolean => call.tool === "Bash" && GIT_MOVES.test(call.arguments);
+
 const TURN_ENDS = ["done", "idle", "error"];
 
 /** U7683b, U7685f: tells `on` when a file-writing call of Agent `id` finishes and when its turn ends; returns what stops the watch. */
@@ -63,7 +68,8 @@ export const createOwnedChanges = (app: AppSeam, events: Events, daemonExit: Acc
   const wanted = new Map<string, number>();
 
   const stop = events.subscribe(event => {
-    if (event.name === "agent.toolCall" && WRITING.has(event.data.call.tool) && event.data.call.state !== "running") { if (wanted.has(event.data.id)) void refresh(event.data.id); }
+    if (event.name === "agent.toolCall" && event.data.call.state !== "running" && movesCheckout(event.data.call)) { if (wanted.has(event.data.id) || reads.has(event.data.id)) void refresh(event.data.id); }
+    else if (event.name === "agent.toolCall" && WRITING.has(event.data.call.tool) && event.data.call.state !== "running") { if (wanted.has(event.data.id)) void refresh(event.data.id); }
     else if (event.name === "agent.status" && ["done", "idle", "error"].includes(event.data.status.kind) && wanted.has(event.data.id)) void refresh(event.data.id);
   });
 
