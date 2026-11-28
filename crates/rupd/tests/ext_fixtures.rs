@@ -283,6 +283,54 @@ async fn ep11_echo() {
     }
 }
 
+/// Runs the second fixture: its panel holds an `input`, and a click's value for it comes back in
+/// `inputs` and is shown on the next panel.
+async fn run_second(folder: &Path) {
+    let name = manifest_name(folder);
+    let fx = Fx::start(folder, "second").await;
+    let app = fx.attested().await;
+    let mut tick = tokio::time::interval(Duration::from_millis(25));
+    for _ in 0..600 {
+        let listed = app
+            .request("extension.capabilities", Value::Null)
+            .await
+            .unwrap();
+        if listed[0]["waiting"] == json!(["panel"]) {
+            break;
+        }
+        tick.tick().await;
+    }
+    app.request(
+        "extension.approve",
+        json!({"dir": "second", "name": name, "uses": ["panel"]}),
+    )
+    .await
+    .unwrap();
+    let first = fx.panel_after(&app, "second", None).await;
+    assert_eq!(first["panel"]["elements"]["who"]["kind"], "input");
+    assert_eq!(text_of(&first, "greeting"), "Nobody greeted yet");
+    app.request(
+        "panel.click",
+        json!({"render": first["render"], "element": "greet", "inputs": {"who": "ada"}}),
+    )
+    .await
+    .unwrap();
+    let next = fx
+        .panel_after(&app, "second", first["render"].as_str())
+        .await;
+    assert_eq!(text_of(&next, "greeting"), "Hello, ada");
+}
+
+#[tokio::test]
+async fn ep18_second_fixture() {
+    let folder = std::fs::read_dir(fixtures())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|folder| manifest_name(folder) == "ep18_second_fixture")
+        .expect("the second fixture folder");
+    run_second(&folder).await;
+}
+
 #[test]
 fn ep11_a_fixture_whose_name_hash_differs_from_its_content_fails() {
     let root = tempfile::tempdir().unwrap();

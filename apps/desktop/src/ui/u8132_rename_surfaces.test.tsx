@@ -190,8 +190,11 @@ it.each(CASES(["acknowledged", "refused", "cancelled"]))("u8132b_only_an_acknowl
 
   if (how === "acknowledged") {
     await waitFor(() => expect(marked()).not.toBeNull());
-    // Let the highlight's one tick pass so the next test starts without it.
+    // The highlight plays once: a remount of the same surface after it carries none.
     await new Promise(resolve => setTimeout(resolve, 30));
+    cleanup();
+    await open();
+    expect(marked()).toBeNull();
 
     return;
   }
