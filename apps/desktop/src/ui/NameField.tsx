@@ -9,8 +9,8 @@ import { useConnectedProject } from "../state/connectedProject";
 import { createDraftField } from "../state/draftField";
 import { copy } from "./copy";
 import { Icon } from "../ink/Icon";
-import { copy as sharedCopy } from "../sharedCopy";
 import { Editable } from "./Editable";
+import { IconButton } from "./IconButton";
 import { markRenamed } from "./renameMark";
 
 const HIGHLIGHT_MS = 560;
@@ -126,13 +126,13 @@ export const NameField = (props: {
     onSelect={event => { if (event.currentTarget.isConnected && draft.draft()?.status === "draft") capture(event.currentTarget); }}
     onBlur={() => props.close(false)} />
     <Show when={changed()}>
-      <button type="button" class="rename-check" tabindex="-1" aria-label={sharedCopy.save}
+      <IconButton bare class="rename-check" tabindex="-1" aria-label={copy.save}
         onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()}
         onClick={event => {
           event.stopPropagation();
 
           if (input) void submit(input);
-        }}><Icon name="check" /></button>
+        }}><Icon name="check" /></IconButton>
     </Show>
     <StatusNote text={conflict() ? copy.railDraftConflict : null} />
   </Editable.Root>;
