@@ -217,12 +217,16 @@ pub enum Role {
     Extension(ExtensionNode),
 }
 
-/// EP12: whether an Extension's process runs.
+/// EP12, EP14: whether an Extension's process runs; the other states are a supervised
+/// `service`'s: its start is under way, its wait before a restart, or a start that was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum ExtensionState {
     Running,
     Stopped,
+    Starting,
+    Restarting,
+    Refused,
 }
 
 /// EP12: the facts only an Extension's Mode has. They change what the node shows and raise no
@@ -230,6 +234,11 @@ pub enum ExtensionState {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ExtensionNode {
     pub state: ExtensionState,
+    /// EP14: what supervision reads of a `service`: `Running`, `Restarting in N s, exited (code)`,
+    /// `Stopped by you` or `Refused: cause`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub supervision: Option<String>,
     /// Its latest `health` note.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
