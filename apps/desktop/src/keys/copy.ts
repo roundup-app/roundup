@@ -74,6 +74,7 @@ export const copy = {
   leaderWaitsForAKey: "More keys…",
   switchToARowByName: "Find row",
   openTheSwitcher: "Find anything",
+  reopenClosedTab: "Reopen closed tab",
   sendFeedback: "Send feedback…",
   jumpToWhatNeedsYouInAnotherProject: "Needs you elsewhere",
   exportMd: sharedCopy.exportMd,

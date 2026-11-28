@@ -436,7 +436,7 @@ it.skipIf(!captureDir("U3299a")).each(["names", "retention"] as const)("u5014a_u
       await lane.browser("fill", ".ask-input", "Exact Ask /Users/authored/path");
       await lane.until("!!document.querySelector('.ask-send-status [role=alert]')");
       await capture("U3299c", side!, "retained-ask");
-      await lane.evaluate("(() => { document.dispatchEvent(new KeyboardEvent('keydown',{key:'t',code:'KeyT',metaKey:true,shiftKey:true,bubbles:true})); return true; })()");
+      await lane.evaluate("(() => { document.dispatchEvent(new KeyboardEvent('keydown',{key:'t',code:'KeyT',metaKey:true,altKey:true,bubbles:true})); return true; })()");
       await lane.until("!!document.querySelector('.capture-field')");
       await lane.browser("fill", ".capture-field", "Exact Todo /Users/authored/path");
       await lane.until("!!document.querySelector('.capture [role=alert]')");

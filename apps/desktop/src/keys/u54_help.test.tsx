@@ -108,11 +108,11 @@ const boundPresses = async (from: Element, modSets: readonly KeyboardEventInit[]
         document.querySelector(".ask-input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 
         // The dialog acknowledges the controlled opening before the sweep can dismiss its field.
-        if (press.defaultPrevented && code === "KeyT" && mods.metaKey && mods.shiftKey) {
+        if (press.defaultPrevented && code === "KeyT" && mods.metaKey && mods.altKey) {
           await waitFor(() => expect(document.querySelector(".capture-field")).not.toBeNull());
         }
 
-        // `⇧⌘T` opens the capture field, a modal layer that would take every later probe.
+        // `⌥⌘T` opens the capture field, a modal layer that would take every later probe.
         document.querySelector(".capture-field")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 
         // U3799's App view must close before the next scope probe, preserving its original focus.
@@ -242,7 +242,7 @@ describe("u54 keyboard help", () => {
     // Arrow keys are probed for `⌘` alone: the Terminal tabs bind them with other modifiers too (U2230).
     const outsideTerminal = document.querySelector<HTMLElement>(".rail-tree")!;
     outsideTerminal.focus();
-    const bound = [...new Set([...(await boundPresses(outsideTerminal)), ...(await boundPresses(outsideTerminal, [{ metaKey: true }], ["ArrowUp", "ArrowDown"])), ...(await boundPresses(outsideTerminal, [{ altKey: true, metaKey: true }], ["KeyN"]))])].sort();
+    const bound = [...new Set([...(await boundPresses(outsideTerminal)), ...(await boundPresses(outsideTerminal, [{ metaKey: true }], ["ArrowUp", "ArrowDown"])), ...(await boundPresses(outsideTerminal, [{ altKey: true, metaKey: true }], ["KeyN", "KeyT"]))])].sort();
 
     expect(bound).toEqual(listed);
 

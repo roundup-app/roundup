@@ -53,7 +53,7 @@ const schema = storageSchema("roundup:app-settings", v.object({
   focusMarkers: v.fallback(v.boolean(), false),
   // U6372a: the bundle id of the code editor; "" is Automatic.
   codeEditor: v.fallback(v.string(), ""),
-  quickAdd: v.fallback(v.pipe(v.string(), v.regex(/^(?=.*(?:meta|ctrl)\+)(?:ctrl\+)?(?:alt\+)?(?:meta\+)?(?:shift\+)?[A-Za-z][A-Za-z0-9]*$/)), "meta+shift+KeyT"),
+  quickAdd: v.fallback(v.pipe(v.string(), v.regex(/^(?=.*(?:meta|ctrl)\+)(?:ctrl\+)?(?:alt\+)?(?:meta\+)?(?:shift\+)?[A-Za-z][A-Za-z0-9]*$/)), "alt+meta+KeyT"),
   quickAddKey: v.fallback(v.string(), ""),
   // Mac-wide quick add: "" is none, and none registers no global shortcut.
   quickAddAnywhere: v.fallback(v.pipe(v.string(), v.regex(/^(?:(?=.*(?:meta|ctrl)\+)(?:ctrl\+)?(?:alt\+)?(?:meta\+)?(?:shift\+)?[A-Za-z][A-Za-z0-9]*)?$/)), ""),

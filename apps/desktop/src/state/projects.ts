@@ -48,6 +48,8 @@ export type ProjectsState = {
   /** True from a `reopen` call until it answers, so a second click cannot ask for a second Daemon. */
   reopening: Accessor<boolean>;
   connected(path: string, generation: number): void;
+  /** U8130: opens the Project closed most recently, at the index it had, skipping any already open; with none left it does nothing. */
+  reopenClosed(): Promise<void>;
   /** Ends the Project's Daemon and drops its tab; the tab to its left opens (U184). */
   close(path: string): Promise<void>;
   /** Last authoritative name for an open original, excluding pending optimistic names. */
@@ -147,14 +149,21 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
     generation: exit.recovery === "connecting" ? tab.generation + 1 : tab.generation,
   }))));
 
-  const openPath = (path: string) => untrack(async () => {
+  // U8130b: the Projects closed since the App started, latest last, each with the index its tab had.
+  const closedTabs: { path: string; index: number }[] = [];
+
+  const openPath = (path: string, index?: number) => untrack(async () => {
     const project = await app.openProject(path);
     const known = tabs().find((tab) => tab.project.path === project.path);
 
     setFailure(null);
 
     if (known) update(project.path, (tab) => ({ ...tab, project, exit: null, reopenFailure: null, generation: tab.exit ? tab.generation + 1 : tab.generation }));
-    else setTabs((all) => [...all, { project, exit: null, reopenFailure: null, generation: 0 }]);
+    else if (index === undefined) setTabs((all) => [...all, { project, exit: null, reopenFailure: null, generation: 0 }]);
+    else {
+      setTabs((all) => all.toSpliced(Math.min(index, all.length), 0, { project, exit: null, reopenFailure: null, generation: 0 }));
+      void order.write(tabs().map(tab => tab.project.path));
+    }
 
     show(project.path);
 
@@ -183,6 +192,8 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
   }), { fail });
 
   const opening = command(openPath, { fail });
+
+  const reopeningClosed = command((path: string, index: number) => openPath(path, index), { fail });
 
   const openingRequested = command(openPath, { fail, rethrow: true });
   let reopenTarget = "";
@@ -273,6 +284,15 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
       reopenTarget = path;
       await reopenCall(path);
     },
+    reopenClosed: async () => {
+      for (let entry = closedTabs.pop(); entry; entry = closedTabs.pop()) {
+        if (tabs().some(tab => tab.project.path === entry.path)) continue;
+
+        await reopeningClosed(entry.path, entry.index);
+
+        return;
+      }
+    },
     close: async (path) => {
       if ((await closing(path)).kind !== "applied") return;
 
@@ -281,7 +301,15 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
       // Several closes answer together (Close Others): each takes the list as the one before it left it, which `tabs()` shows only at the next flush.
       let closed!: ReturnType<typeof closeTab>;
 
-      setTabs((all) => (closed = closeTab(all, path)).rest);
+      setTabs((all) => {
+        closed = closeTab(all, path);
+
+        const index = all.findIndex(tab => tab.project.path === path);
+
+        if (index !== -1) closedTabs.splice(0, closedTabs.length, ...closedTabs.filter(entry => entry.path !== path), { path, index });
+
+        return closed.rest;
+      });
 
       if (active() === path) {
         if (closed.next) show(closed.next.project.path);

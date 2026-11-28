@@ -328,6 +328,8 @@ export const App = (props: {
     setCaptureOpen(true);
   };
 
+  registerKeys({ kind: "app" }, [{ action: CHORDS["tab.reopen"], capture: () => ({ available: () => true, invoke: () => void projects.reopenClosed() }) }]);
+
   // The quick-add press is a setting: the registration follows it.
   createEffect(() => chordsOf(CHORDS["todo.capture"]), chords => runWithOwner(owner, () => createRoot(dispose => {
     registerKeys({ kind: "app" }, [{

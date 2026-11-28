@@ -46,7 +46,7 @@ const mount = async () => {
 const field = (): HTMLTextAreaElement | null => screen.queryByRole<HTMLTextAreaElement>("textbox", { name: "Capture a Todo" });
 
 const chord = (target: Element) => {
-  fireEvent.keyDown(target, { code: "KeyT", key: "T", metaKey: true, shiftKey: true });
+  fireEvent.keyDown(target, { code: "KeyT", key: "T", metaKey: true, altKey: true });
   flush();
 };
 
@@ -68,7 +68,7 @@ describe("u3737 the chord opens the capture field", () => {
       const from = screen.getByTestId(id);
 
       from.focus();
-      const press = new KeyboardEvent("keydown", { code: "KeyT", key: "T", metaKey: true, shiftKey: true, bubbles: true, cancelable: true });
+      const press = new KeyboardEvent("keydown", { code: "KeyT", key: "T", metaKey: true, altKey: true, bubbles: true, cancelable: true });
 
 
       from.dispatchEvent(press);

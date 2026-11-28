@@ -210,7 +210,7 @@ it.each(["help", "switcher", "capture", "recording"])("u4692_modal_layers_block_
 
   if (layer === "help") key("Slash", { key: "?", shiftKey: true });
   else if (layer === "switcher") { key("KeyK", { metaKey: true }); key("KeyK"); }
-  else if (layer === "capture") key("KeyT", { metaKey: true, shiftKey: true });
+  else if (layer === "capture") key("KeyT", { metaKey: true, altKey: true });
   else {
     window.dispatchEvent(new Event("open-app-settings"));
     const settings = within(await screen.findByRole("region", { name: "Settings" }));
