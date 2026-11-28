@@ -14,14 +14,14 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 
 /// PG4: the first wait, doubled for each exit in a row, up to the cap.
-const FIRST_WAIT: Duration = Duration::from_secs(1);
-const MAX_WAIT: Duration = Duration::from_secs(30);
+pub(crate) const FIRST_WAIT: Duration = Duration::from_secs(1);
+pub(crate) const MAX_WAIT: Duration = Duration::from_secs(30);
 /// PG4: a program that ran this long counts as healthy: its next exit is a first one again.
-const HEALTHY: Duration = Duration::from_secs(60);
+pub(crate) const HEALTHY: Duration = Duration::from_secs(60);
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
 
-fn waits() -> ExponentialBackoff {
+pub(crate) fn waits() -> ExponentialBackoff {
     ExponentialBuilder::default()
         .with_min_delay(FIRST_WAIT)
         .with_factor(2.0)
@@ -32,7 +32,7 @@ fn waits() -> ExponentialBackoff {
 
 /// PG4: the wait after an exit that came `ran` after the last start: a healthy run starts the
 /// waits over.
-fn next_wait(backoff: &mut ExponentialBackoff, ran: Duration) -> Duration {
+pub(crate) fn next_wait(backoff: &mut ExponentialBackoff, ran: Duration) -> Duration {
     if ran >= HEALTHY {
         *backoff = waits();
     }
