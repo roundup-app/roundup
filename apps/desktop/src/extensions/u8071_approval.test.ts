@@ -18,7 +18,7 @@ const listing = (dir: string, waiting: Capability[], name = dir): ExtensionCapab
 let projects = 0;
 
 // SAFETY: the watcher reads only `name`; the rest of the Event is never looked at.
-const problem: Event = { name: "extension.problem", data: { extension: "x", cause: "c" }, actor: { kind: "user", id: "you" } } as Event;
+const problem: Event = { name: "action.userChanged", actor: { kind: "user", id: "you" } } as Event;
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 

@@ -69,7 +69,7 @@ export const watchApprovals = (connected: Door, fail: (extension: string, line: 
   };
 
   void refresh();
-  const stop = events.subscribe(event => { if (event.name === "extension.problem") void refresh(); });
+  const stop = events.subscribe(event => { if (event.name === "action.userChanged" || event.name === "extension.problem") void refresh(); });
 
   return () => { stopped = true; stop(); };
 };
