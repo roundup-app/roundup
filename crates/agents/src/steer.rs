@@ -37,9 +37,19 @@ impl Shared {
                     eprintln!("agents: no delivery state for {id}: {err}");
                     None
                 });
-            let result = shared
-                .coordinate(Actor::daemon(), &id, Some(&attempt), prompt)
-                .await;
+            // A5765g: a row `project.start` made has no user to type its first turn, and an inbox
+            // note leaves an idle Claude waiting, so its prompt is typed and submitted.
+            let started_by_agent = shared.node(&id).is_ok_and(|node| {
+                node.door()
+                    .is_some_and(|door| door.start_attribution.is_some())
+            });
+            let result = if started_by_agent {
+                shared.type_first_prompt(&id, &attempt, &prompt).await
+            } else {
+                shared
+                    .coordinate(Actor::daemon(), &id, Some(&attempt), prompt)
+                    .await
+            };
             if let Some(delivery) = &delivery {
                 let state = match &result {
                     Ok(()) => Some(contracts::agent::InstructionState::Submitted),
@@ -154,6 +164,52 @@ impl Shared {
 }
 
 impl Shared {
+    /// A5765g: once the Attempt's session has started and is idle, type `text` as its first prompt
+    /// and submit it, as a Mode's is typed; the wait is bounded and nothing is typed if it ends.
+    async fn type_first_prompt(
+        &self,
+        id: &str,
+        attempt: &str,
+        text: &str,
+    ) -> Result<(), SteerError> {
+        let ready = async {
+            loop {
+                let observed = self.events.observed.notified();
+                match self.runs().slot(id) {
+                    Some(Slot::Running(run))
+                        if run.attempt() == attempt && !run.ended() && !run.closing() =>
+                    {
+                        if run.session_started().is_some()
+                            && run
+                                .view()
+                                .status
+                                .as_ref()
+                                .is_some_and(|status| status.kind == Kind::Idle)
+                        {
+                            return;
+                        }
+                    }
+                    _ => return,
+                }
+                observed.await;
+            }
+        };
+        let _ = tokio::time::timeout(self.ready_bound, ready).await;
+        self.prompt(
+            id,
+            text,
+            Some(attempt),
+            true,
+            Some(PromptRecord {
+                attempt: None,
+                revision: None,
+                written: None,
+                retry_enter: true,
+            }),
+        )
+        .await
+    }
+
     /// A7498a: write one `\r` alone to `id`'s Terminal, only while its Kind is still idle and no
     /// Signal has arrived since its prompt was written; a working Agent may sit at a permission
     /// prompt that an Enter would answer (H16). A failed write is logged and the wait runs on.

@@ -10,6 +10,7 @@ import { contextMenu, linkEntries, openOnRelease } from "../ui/contextMenu";
 import * as v from "valibot";
 import { Editable } from "../ui/Editable";
 import { NameField } from "../ui/NameField";
+import { renamedObject } from "../ui/renameMark";
 import { createCutTitle } from "../ui/cutTitle";
 import { copy } from "./copy";
 import { createSelection } from "../shelf/selection";
@@ -441,6 +442,7 @@ const PadRow = (props: Parameters<typeof PadRows>[0] & { pad: Pad; mark: PadMark
             }}
             data-incarnation={pad.incarnation}
             data-editing={String(editing())}
+            data-renamed={renamedObject() === `pad:${pad.incarnation}` ? "" : undefined}
             data-selected={props.isSelected(pad.incarnation) ? "true" : undefined}
             data-shelf-row
             onContextMenu={(event: MouseEvent) => openOnRelease(event, (x, y) => void contextMenu(connected.app, [

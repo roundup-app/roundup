@@ -7,6 +7,7 @@ mod child;
 mod manifest;
 mod node;
 mod panels;
+mod supervise;
 #[cfg(test)]
 mod tests;
 
@@ -20,7 +21,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use contracts::action::{ActionArg, ActionRow, ArgType, ExtensionProblem, RunParams};
-use contracts::extension::{ApproveParams, Capability, ExtensionCapabilities};
+use contracts::extension::{ApproveParams, Capability, ExtensionCapabilities, StopReason};
 use contracts::{Actor, ActorKind, EventData};
 use rpc::{RpcError, code};
 use serde_json::{Map, Value, json};
@@ -28,9 +29,10 @@ use tokio::sync::mpsc;
 
 use crate::{Conn, Daemon};
 use approvals::Approvals;
-use child::{Child, Started};
+use child::{Child, Ended, Started};
 use manifest::Manifest;
 use panels::Renders;
+use supervise::{Holds, Supervision};
 
 /// UA6, UA8: how long a `register` or a hook may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -49,6 +51,8 @@ pub(crate) struct Host {
     state: Mutex<State>,
     /// EP5: what the owner approved, by folder.
     approvals: Mutex<Approvals>,
+    /// EP15: the folders the owner stopped.
+    holds: Mutex<Holds>,
     /// `$.store`: kept across a reload, per Extension folder (EP6).
     store: Mutex<HashMap<String, Map<String, Value>>>,
     /// EP8: the render counter, open once the Daemon has its Project database.
@@ -72,6 +76,8 @@ struct State {
     reported: HashSet<(String, String, &'static str)>,
     /// The User actions now listed, with the folder that owns each.
     listed: Vec<(ActionRow, String)>,
+    /// EP14: how each `service` Extension is doing, by folder name.
+    supervised: HashMap<String, Supervision>,
 }
 
 struct Loaded {
@@ -89,12 +95,14 @@ struct Loaded {
 
 impl Host {
     pub(crate) fn new(dir: PathBuf) -> Self {
-        let approvals = dir
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .map(|parent| parent.join("extension-approvals.json"));
+        let beside = |name: &str| {
+            dir.parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .map(|parent| parent.join(name))
+        };
         Self {
-            approvals: Mutex::new(Approvals::load(approvals)),
+            approvals: Mutex::new(Approvals::load(beside("extension-approvals.json"))),
+            holds: Mutex::new(Holds::load(beside("extension-stopped.json"))),
             dir,
             node: "node".into(),
             timeout: CALL_TIMEOUT,
@@ -182,7 +190,11 @@ impl Host {
         };
         let mut removed = false;
         for folder in gone {
-            let old = self.state.lock().loaded.remove(&folder);
+            let old = {
+                let mut state = self.state.lock();
+                state.supervised.remove(&folder);
+                state.loaded.remove(&folder)
+            };
             if let Some(old) = old {
                 if let Some(child) = old.live {
                     child.stop();
@@ -241,17 +253,42 @@ impl Host {
             }
             Err(cause) => {
                 self.problem(daemon, &folder_name, cause);
-                self.remember_failed(&folder_name, print);
+                self.remember(&folder_name, print, None);
                 return;
             }
         };
         let name = manifest.name.clone();
-        let outcome = self.register(daemon, &folder, &manifest).await;
+        let service = manifest.granted.contains(&Capability::Service);
+        if service {
+            if self.holds.lock().holds(&folder_name) {
+                self.hold(&folder_name);
+                self.remember(&folder_name, print, Some(&manifest));
+                if let Some(old) = self.take_live(daemon, &folder_name) {
+                    old.end(StopReason::Reload).await;
+                }
+                daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+                return;
+            }
+            self.begin(&folder_name);
+            // EP14: a reload is a stop and a start, so the old process ends before the new one starts.
+            if let Some(old) = self.take_live(daemon, &folder_name) {
+                old.end(StopReason::Reload).await;
+            }
+        }
+        let outcome = self
+            .register(daemon, &folder_name, &folder, &manifest)
+            .await;
         let (started, (declared, causes)) = match outcome {
             Ok(registered) => registered,
+            Err(cause) if service => {
+                self.remember(&folder_name, print, Some(&manifest));
+                self.refuse(daemon, &folder_name, cause);
+                daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+                return;
+            }
             Err(cause) => {
                 self.problem(daemon, &name, cause);
-                self.remember_failed(&folder_name, print);
+                self.remember(&folder_name, print, None);
                 return;
             }
         };
@@ -278,6 +315,10 @@ impl Host {
         }
         self.problems_of_declaring(daemon, &name, causes);
         self.reconcile(daemon, true);
+        if service {
+            self.running(&folder_name);
+            daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+        }
         let Started {
             calls,
             shown,
@@ -295,34 +336,36 @@ impl Host {
         tokio::spawn(Self::answer_calls(calls_host, calls_child, manifest, calls));
         let daemon = Arc::clone(daemon);
         tokio::spawn(async move {
-            let in_flight = ended.await.unwrap_or(0);
+            let ended = ended.await.unwrap_or(Ended {
+                in_flight: 0,
+                code: None,
+            });
             daemon
                 .extensions
-                .exited(&daemon, &folder_name, &child, in_flight);
+                .exited(&daemon, &folder_name, &child, ended);
         });
     }
 
     /// A folder that failed to load stays known, so an unchanged one is not tried again; what was
-    /// last good stays too.
-    fn remember_failed(&self, folder: &str, print: String) {
+    /// last good stays too. A service that did not start keeps its manifest's facts, so its node
+    /// reads why.
+    fn remember(&self, folder: &str, print: String, manifest: Option<&Manifest>) {
         let mut state = self.state.lock();
-        match state.loaded.get_mut(folder) {
-            Some(loaded) => loaded.fingerprint = print,
-            None => {
-                state.loaded.insert(
-                    folder.into(),
-                    Loaded {
-                        fingerprint: print,
-                        name: folder.into(),
-                        uses: Vec::new(),
-                        granted: Vec::new(),
-                        declared: Vec::new(),
-                        live: None,
-                        shown: None,
-                        health: None,
-                    },
-                );
-            }
+        let loaded = state.loaded.entry(folder.into()).or_insert_with(|| Loaded {
+            fingerprint: String::new(),
+            name: folder.into(),
+            uses: Vec::new(),
+            granted: Vec::new(),
+            declared: Vec::new(),
+            live: None,
+            shown: None,
+            health: None,
+        });
+        loaded.fingerprint = print;
+        if let Some(manifest) = manifest {
+            loaded.name.clone_from(&manifest.name);
+            loaded.uses.clone_from(&manifest.uses);
+            loaded.granted.clone_from(&manifest.granted);
         }
     }
 
@@ -330,12 +373,23 @@ impl Host {
     async fn register(
         &self,
         daemon: &Arc<Daemon>,
+        name: &str,
         folder: &std::path::Path,
         manifest: &Manifest,
     ) -> Result<(Started, (Vec<ActionRow>, Vec<String>)), String> {
         let _ = daemon;
         let module = folder.join(&manifest.module);
-        let started = match Child::start(&self.node, folder, &module, manifest.granted.clone()) {
+        let log = self
+            .dir
+            .parent()
+            .map(|parent| parent.join("extension-logs").join(format!("{name}.log")));
+        let started = match Child::start(
+            &self.node,
+            folder,
+            &module,
+            manifest.granted.clone(),
+            log.as_deref(),
+        ) {
             Ok(started) => started,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 return Err(NODE_MISSING.into());
@@ -376,8 +430,8 @@ impl Host {
     }
 
     /// The child ended (UA6): its actions leave the list until it reloads.
-    fn exited(&self, daemon: &Arc<Daemon>, folder: &str, child: &Arc<Child>, in_flight: usize) {
-        let name = {
+    fn exited(&self, daemon: &Arc<Daemon>, folder: &str, child: &Arc<Child>, ended: Ended) {
+        let (name, service) = {
             let mut state = self.state.lock();
             let Some(loaded) = state.loaded.get_mut(folder) else {
                 return;
@@ -388,10 +442,14 @@ impl Host {
             loaded.live = None;
             loaded.shown = None;
             loaded.declared.clear();
-            loaded.name.clone()
+            (loaded.name.clone(), Self::is_service(loaded))
         };
-        // A run in flight raises the problem of its own failure.
-        if in_flight == 0 {
+        if service {
+            // EP14: a service's exit shows on its own node, never as a problem.
+            self.after_exit(daemon, folder, ended.code);
+            daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+        } else if ended.in_flight == 0 {
+            // A run in flight raises the problem of its own failure.
             self.problem(
                 daemon,
                 &name,
