@@ -116,6 +116,12 @@
     "kind": "real",
     "sha256": "b54a333ff5a66e98909588e7d3cc2aad8492e333921751e2dfb0c436d4d5410f"
   },
+  "crates/perf/src/panel_click.rs": {
+    "cleanup": "kill_on_drop reaps the Daemon before the owned tempdir closes, on success and failure.",
+    "data": "Run-owned canonical tempdir sets RUPD_SOCKET, HOME, ROUNDUP_DATA_DIR and CLAUDE_CONFIG_DIR for the one Daemon.",
+    "issue": 1557,
+    "kind": "real"
+  },
   "crates/perf/tests/n7.rs": {
     "cleanup": "Asserts probe data removed and PIDs exited on success/failure; indirect App and orphaned Daemon coverage.",
     "data": "Invokes perf probes under nested temporary seeded HOME/XDG and caller redirection; probes replace data override.",
