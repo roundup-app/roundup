@@ -11,6 +11,7 @@ export const copy = {
   minimise: sharedCopy.minimise,
   close: sharedCopy.close,
   keep: sharedCopy.keep,
+  save: sharedCopy.save,
   dontAskAgain: sharedCopy.dontAskAgain,
   newAgent: sharedCopy.newAgent,
   nativeRemovalAlertUnavailable: "The removal alert is unavailable. Retry.",
