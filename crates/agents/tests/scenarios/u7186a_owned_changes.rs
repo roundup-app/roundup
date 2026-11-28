@@ -123,7 +123,7 @@ fn u7672b_changes_lists_only_files_the_agent_wrote_in_its_own_worktree() {
     assert_eq!(groups.len(), 1);
     assert_eq!(
         (groups[0].branch.as_str(), groups[0].base.as_str()),
-        ("own/x", "main")
+        ("own/x", "the local main")
     );
     assert_eq!(paths(&groups[0]), ["a.txt"]);
 }
@@ -208,7 +208,7 @@ fn u7186a_the_default_branch_is_the_repository_default() {
     let groups = Git::from_env().owned_groups(&[mine]);
     assert_eq!(
         (groups[0].branch.as_str(), groups[0].base.as_str()),
-        ("master", "master")
+        ("master", "since the Agent started")
     );
     assert_eq!(paths(&groups[0]), ["seed.txt"]);
 }
@@ -260,7 +260,7 @@ fn u7672b_a_later_remote_commit_never_shows_as_a_change() {
     git(&dir, &["fetch", "-q", "origin"]);
     let landed = write(&tree, "landed.txt", "l\n");
     let groups = Git::from_env().owned_groups(&[mine, landed]);
-    assert_eq!(groups[0].base, "main");
+    assert_eq!(groups[0].base, "the remote's main");
     assert_eq!(paths(&groups[0]), ["landed.txt", "mine.txt"]);
     let base = git(&tree, &["merge-base", "origin/main", "HEAD"]);
     assert_eq!(
