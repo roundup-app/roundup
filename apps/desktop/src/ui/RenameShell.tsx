@@ -5,6 +5,7 @@ import {
   Show,
   useContext,
 } from "solid-js";
+import { render } from "@solidjs/web";
 import { ReducedMotionContext } from "../app/reducedMotion";
 import { Icon } from "../ink/Icon";
 import { copy } from "./copy";
@@ -44,29 +45,59 @@ export const RenameMark = (props: { object: string }) => {
   );
 };
 
-/** The frame fades out and the check scales out where the field was, as its own copy fixed in place; the field is gone and takes no key. */
-const leave = (shell: HTMLElement) => {
-  if (!shell.isConnected) return;
-  const rect = shell.getBoundingClientRect();
-  const ghost = shell.cloneNode(true);
+/** The check, shown or not: the live one is pressed, the leaving one is only drawn. */
+const Check = (props: { shown: boolean; save?: () => void }) => (
+  <IconButton
+    class="rename-check"
+    tabindex="-1"
+    aria-label={copy.save}
+    data-shown={String(props.shown)}
+    aria-hidden={props.shown ? undefined : "true"}
+    inert={!props.shown}
+    onPointerDown={(event) => event.preventDefault()}
+    onMouseDown={(event) => event.preventDefault()}
+    onClick={(event) => {
+      event.stopPropagation();
+      props.save?.();
+    }}
+  >
+    <Icon name="check" />
+  </IconButton>
+);
 
-  if (!(ghost instanceof HTMLElement)) return;
-  ghost.setAttribute("inert", "");
-  ghost.setAttribute("aria-hidden", "true");
-  ghost.setAttribute("data-leaving", "");
-  Object.assign(ghost.style, {
-    position: "fixed",
-    inset: "auto",
-    top: `${rect.top}px`,
-    left: `${rect.left}px`,
-    width: `${rect.width}px`,
-    height: `${rect.height}px`,
-  });
-  shell.ownerDocument.body.append(ghost);
-  setTimeout(
-    () => ghost.remove(),
-    durationMs("--duration-crossfade", shell.ownerDocument.documentElement),
+/** The frame fades out and the check scales out where the field was, drawn fixed from the field's last box; the field is gone and takes no key. */
+const leave = (box: DOMRect, shown: boolean, doc: Document) => {
+  // `render` empties its container, so the ghost gets one of its own.
+  const host = doc.createElement("div");
+  host.style.display = "contents";
+  doc.body.append(host);
+
+  const dispose = render(
+    () => (
+      <span
+        class="rename-shell"
+        data-leaving=""
+        aria-hidden="true"
+        inert
+        style={{
+          position: "fixed",
+          inset: "auto",
+          top: `${box.top}px`,
+          left: `${box.left}px`,
+          width: `${box.width}px`,
+          height: `${box.height}px`,
+        }}
+      >
+        <Check shown={shown} />
+      </span>
+    ),
+    host,
   );
+
+  setTimeout(() => {
+    dispose();
+    host.remove();
+  }, durationMs("--duration-crossfade", doc.documentElement));
 };
 
 /**
@@ -75,9 +106,18 @@ const leave = (shell: HTMLElement) => {
 export const RenameShell = (props: { changed: boolean; save: () => void }) => {
   const reduced = useContext(ReducedMotionContext);
   let shell: HTMLSpanElement | undefined;
+  // The cleanup cannot read `changed`: its owner may be gone with the field.
+  let shown = false;
+
+  createEffect(
+    () => props.changed,
+    (changed) => {
+      shown = changed;
+    },
+  );
 
   onCleanup(() => {
-    if (shell && !reduced?.()) leave(shell);
+    if (shell?.isConnected && !reduced?.()) leave(shell.getBoundingClientRect(), shown, shell.ownerDocument);
   });
 
   return (
@@ -88,22 +128,7 @@ export const RenameShell = (props: { changed: boolean; save: () => void }) => {
         shell = element;
       }}
     >
-      <IconButton
-        class="rename-check"
-        tabindex="-1"
-        aria-label={copy.save}
-        data-shown={String(props.changed)}
-        aria-hidden={props.changed ? undefined : "true"}
-        inert={!props.changed}
-        onPointerDown={(event) => event.preventDefault()}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={(event) => {
-          event.stopPropagation();
-          props.save();
-        }}
-      >
-        <Icon name="check" />
-      </IconButton>
+      <Check shown={props.changed} save={props.save} />
     </span>
   );
 };

@@ -239,8 +239,8 @@ it.each(CASES(["escape", "click away", "emptied"]))("u8132c_escape_and_a_click_a
 it("u8132c_a_closed_frame_fades_out_where_the_field_was", async () => {
   const { field } = await padRow();
   fireEvent.keyDown(field, { key: "Escape" });
-  await waitFor(() => expect(document.body.querySelector(":scope > .rename-shell[data-leaving]")).not.toBeNull());
-  await waitFor(() => expect(document.body.querySelector(":scope > .rename-shell[data-leaving]")).toBeNull());
+  await waitFor(() => expect(document.querySelector(".rename-shell[data-leaving]")).not.toBeNull());
+  await waitFor(() => expect(document.querySelector(".rename-shell[data-leaving]")).toBeNull());
 });
 
 it("u8132d_a_renamed_pad_starts_one_layout_projection", async () => {
