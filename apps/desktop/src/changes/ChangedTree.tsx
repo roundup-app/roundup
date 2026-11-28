@@ -70,6 +70,18 @@ const folderOf = (module: ModuleGroup, shared: ReadonlySet<string>) => {
   return parent === "" ? copy.rootFolder : `${parent}/`;
 };
 
+/** U8027a: a file's own name, the last segment of its path. */
+const fileName = (path: string) => path.split("/").at(-1) ?? path;
+
+/** U8027b: the folder a file row shares its name under; none for a row whose name is its own. */
+const fileFolder = (path: string, shared: ReadonlySet<string>) => {
+  if (!shared.has(fileName(path))) return undefined;
+
+  const parent = path.split("/").slice(0, -1).join("/");
+
+  return parent === "" ? copy.rootFolder : `${parent}/`;
+};
+
 /** A file row's tree value: its path under the item that holds it; a file two flows hold is two rows. */
 export const fileValue = (owner: string, path: string) => `f:${owner}\0${path}`;
 
@@ -210,9 +222,21 @@ export const ChangedTree = (props: { grouped: Grouped; lens: Lens; finding: bool
   // Opening lands focus on the open row, so Escape and the keys act from the list.
   onSettled(() => { if (props.selected && props.selected !== OVERVIEW) controller.focus(props.selected); });
 
-  const File = (each: { file: ChangedFile; value: string; key: string; owner: string; noise?: true }) => <TreeItem value={each.value} class={each.noise ? "changes-row changes-noise row-wash" : "changes-row row-wash"} data-row="file" data-key={each.key} data-owner={each.owner} data-path={each.file.path} aria-label={copy.rowLabel(each.file.path, statusText[each.file.status])}
+  /** U8027b: the file names that more than one shown file row ends in. */
+  const sharedFiles = createMemo(() => {
+    const seen = new Map<string, number>();
+    const shown = [...props.grouped.modules.filter(module => open(moduleKey(module.name))).flatMap(module => module.files), ...props.grouped.noise.filter(noise => open(kindValue(noise.kind))).flatMap(noise => noise.files)];
+
+    for (const file of shown) seen.set(fileName(file.path), (seen.get(fileName(file.path)) ?? 0) + 1);
+
+    return new Set([...seen].flatMap(([name, count]) => count > 1 ? [name] : []));
+  });
+
+  /** U8027a, U8027b: a file row's name; its folder only when another shown row shares the name. */
+  const File = (each: { file: ChangedFile; value: string; key: string; owner: string; noise?: true }) => <TreeItem value={each.value} class={each.noise ? "changes-row changes-noise row-wash" : "changes-row row-wash"} data-row="file" data-key={each.key} data-owner={each.owner} data-path={each.file.path} aria-label={copy.rowLabel(`${fileFolder(each.file.path, sharedFiles()) ?? ""}${fileName(each.file.path)}`, statusText[each.file.status])}
     onDblClick={() => props.onEdit(each.file.path)} onKeyDown={event => { if (event.key === "Enter") props.onEdit(each.file.path); }}>
-    <Name text={each.file.path} />
+    <Show when={fileFolder(each.file.path, sharedFiles())}>{folder => <span class="changes-row-folder">{folder()}</span>}</Show>
+    <Name text={fileName(each.file.path)} />
     <Show when={isNew(each.file.status)}><span class="changes-row-status">{statusText[each.file.status]}</span></Show>
     <Show when={each.file.counts}>{counts => <Counts added={counts().added} removed={counts().removed} />}</Show>
   </TreeItem>;
