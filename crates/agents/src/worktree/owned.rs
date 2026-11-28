@@ -30,13 +30,15 @@ impl Git {
         edits: &[String],
         starts: &[(PathBuf, String)],
     ) -> Vec<OwnedGroup> {
-        let mut groups = Vec::new();
+        let mut groups: Vec<OwnedGroup> = Vec::new();
         for ((repo, top), written) in self.sites(edits) {
             if let Some(group) = self.owned_group(&repo, &top, &written, starts) {
-                groups.push(group);
+                let at = groups.partition_point(|each| {
+                    (&each.repo, &each.branch) <= (&group.repo, &group.branch)
+                });
+                groups.insert(at, group);
             }
         }
-        groups.sort_by(|a, b| (&a.repo, &a.branch).cmp(&(&b.repo, &b.branch)));
         groups
     }
 
@@ -138,7 +140,6 @@ impl Git {
                 .find(|(each, _)| each == top)
                 .map(|(_, start)| start.clone())
                 .or_else(|| self.reflog_start(top, branch, written))
-                .and_then(|start| self.commit_at(top, &start))
         {
             return Ok((start, "since the Agent started"));
         }

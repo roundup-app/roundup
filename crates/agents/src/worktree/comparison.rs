@@ -294,16 +294,12 @@ impl Git {
                 self.read_head_file(dir, path)?
             }
         };
-        let merge_base;
         let base = match base {
-            Some(base) => base,
-            None => {
-                merge_base = self.comparison_base(dir)?;
-                &merge_base
-            }
+            Some(base) => base.to_owned(),
+            None => self.comparison_base(dir)?,
         };
         let end = (to == CompareTarget::Branch).then_some("HEAD");
-        let ends: Vec<&str> = std::iter::once(base).chain(end).collect();
+        let ends: Vec<&str> = std::iter::once(base.as_str()).chain(end).collect();
         let names = self
             .run(
                 dir,
@@ -340,7 +336,7 @@ impl Git {
                     "--literal-pathspecs",
                     "ls-tree",
                     "-z",
-                    base,
+                    &base,
                     "--",
                     &old_path,
                 ],
@@ -385,7 +381,7 @@ impl Git {
             return Err(RpcError::new(code::NOT_FOUND, "file_missing"));
         }
         Ok(FileComparison {
-            base: base.to_owned(),
+            base,
             old_path,
             new_path: path.to_owned(),
             status,
