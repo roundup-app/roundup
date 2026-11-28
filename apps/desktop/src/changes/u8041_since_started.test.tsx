@@ -43,7 +43,7 @@ it("u8041d_commit_through_bash_keeps_the_file_listed_with_its_lines", async () =
   await within(rowOf("a")).findByRole("button", { name: "1 changed file" });
   fireEvent.click(icon);
   await openFirstModule();
-  await screen.findByText("since it started", { selector: ".changes-from" });
+  await screen.findByText("where it started", { selector: ".changes-from" });
   await waitFor(() => expect(diffsLoaded()).toBe(true));
   const compares = app.calls.filter(call => call.method === "agent.compareFile");
 

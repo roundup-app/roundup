@@ -69,7 +69,7 @@ export const copy = {
   rowLabel: sharedCopy.named,
   noiseRow: (kind: string, count: number) => sharedCopy.dotted(kind, filesOf(count)),
   remoteMain: "remote main",
-  baseStarted: "since it started",
+  baseStarted: "where it started",
   baseLocal: "local main",
   changeGroups: "Repositories and branches",
   compareFrom: "From",

@@ -427,7 +427,7 @@ const afterMount = () => {
 };
 
 // U8041a: the head names the base the Daemon listed the group from (`OwnedGroup.base`).
-const baseName = (owned: boolean, base: string | undefined) => owned ? copy.remoteMain : base === "since the Agent started" ? copy.baseStarted : base === "the local main" ? copy.baseLocal : copy.remoteMain;
+const baseName = (base: string | undefined) => base === "since the Agent started" ? copy.baseStarted : base === "the local main" ? copy.baseLocal : copy.remoteMain;
 
 const toLabelOf = (target: string) => target === "tree" ? copy.targetTree : target === "branch" ? copy.targetBranch : copy.changes;
 
@@ -485,7 +485,7 @@ const Surface = (props: { id: string; name: string }) => {
     });
   });
 
-  const from = () => baseName(own() !== null, group()?.base);
+  const from = () => baseName(group()?.base);
 
   const empty = () => !pending() && failure() === null && files().length === 0;
 
