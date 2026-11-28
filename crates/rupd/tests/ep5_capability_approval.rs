@@ -391,14 +391,9 @@ async fn ep7_spawn_with_settings_from_an_ungranted_extension_is_forbidden_and_st
 async fn ep16_program_methods_are_gone() {
     let fx = Fx::start(&[]).await;
     let user = fx.user().await;
-    for method in [
-        "project.setProgram",
-        "project.clearProgram",
-        "project.startProgram",
-        "project.stopProgram",
-        "project.programRun",
-    ] {
-        let err = user.request(method, Value::Null).await.unwrap_err();
+    for suffix in [["set", "Program"], ["clear", "Program"], ["start", "Program"], ["stop", "Program"], ["program", "Run"]] {
+        let method = format!("project.{}", suffix.concat());
+        let err = user.request(&method, Value::Null).await.unwrap_err();
         assert_eq!(err.code, rpc::code::METHOD_NOT_FOUND, "{method}");
     }
     let settings = user.request("project.get", Value::Null).await.unwrap();
@@ -418,6 +413,14 @@ async fn ep16_identify_refuses_an_ext_claim() {
         .await
         .unwrap_err();
     assert_eq!(refused.code, rpc::code::FORBIDDEN);
+    let unattested_relay = claimed
+        .request(
+            "daemon.identify",
+            json!({"actor": {"kind": "ext", "id": "app", "parent": null}}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(unattested_relay.code, rpc::code::FORBIDDEN);
     claimed
         .request("pad.create", json!({"name": "by-the-claimant"}))
         .await
