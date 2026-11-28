@@ -43,9 +43,9 @@ pub(crate) enum Gate {
     RailRemove,
     SetVisibility,
     Spawn,
-    /// G14: the user's pick, or the Project's program inside its directory.
+    /// G10: the user's own pick.
     Adopt,
-    /// G14: the rows for the user, or those inside the program's directory.
+    /// G10: the rows for the user.
     Adoptable,
 }
 

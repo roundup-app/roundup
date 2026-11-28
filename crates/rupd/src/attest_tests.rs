@@ -74,11 +74,12 @@ async fn ep2_identify_refuses_a_user_claim() {
         .unwrap_err();
     assert_eq!(refused.code, rpc::code::FORBIDDEN);
     assert_eq!(conn.actor.kind, ActorKind::Agent);
-    daemon
+    let refused = daemon
         .route(&mut conn, "daemon.identify", claim("ext"))
         .await
-        .unwrap();
-    assert_eq!(conn.actor.kind, ActorKind::Ext);
+        .unwrap_err();
+    assert_eq!(refused.code, rpc::code::FORBIDDEN);
+    assert_eq!(conn.actor.kind, ActorKind::Agent);
     let mut fresh = self::conn();
     let refused = daemon
         .route(&mut fresh, "daemon.identify", claim("user"))
