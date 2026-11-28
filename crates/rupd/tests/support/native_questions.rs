@@ -657,3 +657,88 @@ async fn a5482c_plain_text_question_reaches_the_lead_and_gets_an_inbox_answer() 
             .unwrap();
     }
 }
+
+impl Peer {
+    async fn signal(&self, run: &Run, payload: Value) {
+        run.user
+            .request(
+                "agent.signal",
+                json!({"id":self.id,"attempt":self.attempt,"payload":payload}),
+            )
+            .await
+            .unwrap();
+    }
+
+    async fn rail_kind(&self, run: &Run) -> String {
+        let tree = run.user.request("rail.tree", json!({})).await.unwrap();
+        tree.as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == self.id.as_str())
+            .unwrap()["status"]["kind"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+}
+
+// U8030b: a Message to an Agent with an open question leaves it `needs-you` on the Rail, which
+// every count reads, and the user's answer moves it on.
+#[tokio::test]
+async fn u8030b_an_agent_with_an_open_question_that_receives_a_message_stays_needs_you_in_every_reader()
+ {
+    let (run, peer, _) = waiting_peer("AskUserQuestion").await;
+    run.user
+        .request(
+            "message.send",
+            json!({"to":peer.id,"kind":"note","body":"Any news?"}),
+        )
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(peer.rail_kind(&run).await, "needs-you");
+    peer.signal(
+        &run,
+        json!({"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion"}),
+    )
+    .await;
+    assert_ne!(peer.rail_kind(&run).await, "needs-you");
+}
+
+// U8030c: every wait kind survives every other event of U8030a, through the Daemon.
+#[tokio::test]
+async fn u8030c_every_wait_kind_survives_every_event_kind() {
+    let run = Run::open(1, false).await;
+    std::fs::write(run.dir.path().join("per-agent"), "").unwrap();
+    let kinds = [
+        json!({"hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion"}),
+        json!({"hook_event_name":"PermissionRequest","tool_name":"Bash"}),
+        json!({"hook_event_name":"PermissionRequest","tool_name":"ExitPlanMode"}),
+        json!({"hook_event_name":"Elicitation","mcp_server_name":"files","message":"Which?"}),
+    ];
+    let events = [
+        ("PreToolUse", "Read"),
+        ("PostToolUse", "Read"),
+        ("PostToolUseFailure", "Read"),
+        ("SubagentStart", ""),
+        ("SubagentStop", ""),
+        ("Notification", ""),
+        ("PreCompact", ""),
+        ("PostCompact", ""),
+        ("MessageDisplay", ""),
+    ];
+    for (n, opening) in kinds.into_iter().enumerate() {
+        let peer = peer(&run, &format!("waiter{n}")).await;
+        peer.signal(&run, opening.clone()).await;
+        assert_eq!(peer.rail_kind(&run).await, "needs-you");
+        for (event, tool) in events {
+            peer.signal(&run, json!({"hook_event_name":event,"tool_name":tool}))
+                .await;
+            assert_eq!(
+                peer.rail_kind(&run).await,
+                "needs-you",
+                "{event} after {opening}"
+            );
+        }
+    }
+}

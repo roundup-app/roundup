@@ -51,8 +51,8 @@ pub use profiles::{
     DOOR_TOOLS, DOOR_TOOLS_NO_MCP, PROFILES, Profile, SCOUT_TOOLS, SCOUT_TOOLS_NO_MCP, profile,
 };
 pub use skills::{BANNED, skill_body, skills};
-use status_label::hook_status;
 pub use status_label::transient_cause;
+use status_label::{Wait, hook_status};
 pub use vendor_list::{Listed, Listing, Live};
 
 /// F4, F5: the program names this Adapter's vendor CLI is started by. The shim and the process
@@ -157,6 +157,8 @@ pub struct ClaudeCode {
     asking: Option<String>,
     /// A7180: the last Stop's turn, start and text while the model reads what the rules could not.
     unclear: Option<Arc<(String, i64, String)>>,
+    /// U8030a: the dialog the vendor blocks on, from its opening Signal until its end.
+    waiting: Option<Wait>,
 }
 
 impl ClaudeCode {
@@ -186,6 +188,7 @@ impl ClaudeCode {
             last_compaction: None,
             asking: None,
             unclear: None,
+            waiting: None,
         }
     }
 
@@ -328,6 +331,9 @@ impl ClaudeCode {
     /// A parked star that no `PermissionRequest` followed was a plain idle, and so is a spinner
     /// title that nothing followed for `SPINNER_HOLD`.
     fn tick(&mut self) -> Option<Status> {
+        if self.waiting.is_some() {
+            return None;
+        }
         if self
             .spinner_at
             .is_some_and(|at| (self.clock)() - at >= SPINNER_HOLD)
@@ -363,6 +369,11 @@ impl ClaudeCode {
             return None;
         }
         self.background.hook(payload);
+        if let Some(wait) = &self.waiting
+            && !wait.ends_with(payload)
+        {
+            return None;
+        }
         if event == Some("SubagentStop") {
             return self.release_hold();
         }
@@ -433,6 +444,7 @@ impl ClaudeCode {
             self.compacting = false;
         }
         let (mut kind, mut label) = hook_status(payload)?;
+        self.waiting = Wait::opened_by(payload);
         if event == Some("Stop") {
             self.background.stopped = true;
         }
@@ -524,6 +536,9 @@ impl ClaudeCode {
             return None;
         }
         self.background.observe(root, snapshot);
+        if self.waiting.is_some() {
+            return None;
+        }
         if self.background.stopped && self.background.holds() {
             return self.settle(Kind::Working, self.background.label());
         }
@@ -625,9 +640,13 @@ impl ClaudeCode {
     fn fold(&mut self, observation: Observation) -> (Option<Status>, bool) {
         let mut completion_changed = false;
         let status = match observation {
-            Observation::Exit { code } => self.exit(code),
+            Observation::Exit { code } => {
+                self.waiting = None;
+                self.exit(code)
+            }
             Observation::Stopped if self.ending != Ending::Running => None,
             Observation::Stopped => {
+                self.waiting = None;
                 self.ending = Ending::Stopped;
                 self.star_parked_since = None;
                 self.spinner_at = None;
@@ -656,9 +675,11 @@ impl ClaudeCode {
                 self.active_at = (self.clock)();
                 self.retitle(&title)
             }
+            Observation::Program(_) if self.waiting.is_some() => None,
             Observation::Program(status) => self.settle(status.kind, status.label),
             Observation::Delivered => self.delivered(),
             Observation::Interrupted => {
+                self.waiting = None;
                 self.delivered = false;
                 self.compacting = false;
                 None
