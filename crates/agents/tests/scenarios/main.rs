@@ -51,5 +51,6 @@ mod u7853a_group_read;
 mod u7955a_group_reads;
 mod u7960_open_cost;
 mod u8041_since_started;
+mod u8030;
 mod worktree_state;
 mod worktrees;
