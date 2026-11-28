@@ -67,8 +67,10 @@ const drawRow = (element: Of<"row">, _id: string, context: Context): JSX.Element
 const drawButton = (element: Of<"button">, id: string, context: Context): JSX.Element =>
   <BusyButton kind="quiet" busyLabel={shared.sending} aria-disabled={context.down ? "true" : undefined} onClick={() => context.down ? undefined : context.click(id)}>{element.label}</BusyButton>;
 
+type Drawers = { [K in Element["kind"]]: (element: Of<K>, id: string, context: Context) => JSX.Element };
+
 /** #8070 draws the other eight kinds, and the panel has no text field (P16). */
-const drawers: { [K in Element["kind"]]: (element: Of<K>, id: string, context: Context) => JSX.Element } = {
+const drawers: Drawers = {
   stack: drawStack, "wait-row": drawWait, row: drawRow, button: drawButton,
   heading: element => <h2 class="panel-title">{element.text}</h2>,
   text: element => <p class="panel-text">{element.text}</p>,
