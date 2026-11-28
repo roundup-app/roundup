@@ -17,3 +17,5 @@ export const clearRenameMark = () => {
   clearTimeout(clear);
   setMarked(null);
 };
+
+export const renamedAttr = (object: string) => (marked() === object ? "" : undefined);
