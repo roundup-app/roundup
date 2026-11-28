@@ -168,17 +168,27 @@ impl Intake {
         });
         let fixed = lock(&self.fixed, "fixed Projects")?.remove(&ask.id);
         let scope = lock(&self.scopes, "Ask scopes")?.remove(&ask.id);
+        let attested = lock(&self.attested, "attested Asks")?.remove(&ask.id);
+        let modes = self
+            .extensions
+            .0
+            .get()
+            .map(|host| host.modes())
+            .unwrap_or_default();
         if captured.is_none()
-            && let Some(part) = self.ask_to_extension(&ask, &rail, scope.as_ref()).await?
+            && let Some(part) = self
+                .ask_to_extension(&ask, &rail, scope.as_ref(), attested)
+                .await?
         {
             self.store()?.replace(&ask.id, &[part])?;
             self.emit(&ask.id)?;
             return Ok(());
         }
-        let marked = if ask.text.starts_with('@') || captured.is_some() {
+        let marked = if captured.is_some() {
             None
         } else {
-            tokens::read(&ask.text, &rail, scope.as_ref(), fixed.as_deref())
+            tokens::read(&ask.text, &rail, scope.as_ref(), fixed.as_deref(), &modes)
+                .filter(|read| !ask.text.starts_with('@') || !read.modes.is_empty())
         };
         let fixed = marked
             .as_ref()
@@ -293,10 +303,15 @@ impl Intake {
                 None => placement::place(self.placement.as_ref(), &ask.id, &request, log).await,
             }
         };
-        let parts: Vec<_> = parts
+        let mut parts: Vec<_> = parts
             .into_iter()
             .map(|part| stored_part(part, fixed.as_deref()))
             .collect();
+        for part in &mut parts {
+            if matches!(part.placement, Place::Extension { .. }) {
+                *part = self.deliver_placed(part.clone(), &modes, attested).await;
+            }
+        }
         self.store()?.replace(&ask.id, &parts)?;
         self.emit(&ask.id)?;
         self.dispatch(&ctx, &ask.id, parts)?;

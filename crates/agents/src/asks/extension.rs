@@ -44,14 +44,48 @@ impl Intake {
         ask: &Ask,
         rail: &[RailNode],
         scope: Option<&tokens::Scope>,
+        attested: bool,
     ) -> Result<Option<Part>, RpcError> {
-        let attested = lock(&self.attested, "attested Asks")?.remove(&ask.id);
         let Some(host) = self.extensions.0.get() else {
             return Ok(None);
         };
         let Some(mode) = tokens::read_mode(&ask.text, rail, scope, &host.modes()) else {
             return Ok(None);
         };
+        Ok(Some(self.send_to_mode(host.as_ref(), mode, attested).await))
+    }
+
+    /// A part Placement placed on an Extension: its token and item cut as for a lone `@<name>`, then delivered.
+    pub(super) async fn deliver_placed(
+        &self,
+        part: Part,
+        modes: &[(String, String)],
+        attested: bool,
+    ) -> Part {
+        let (Place::Extension { extension, .. }, Some(host)) =
+            (&part.placement, self.extensions.0.get())
+        else {
+            return part;
+        };
+        let own: Vec<_> = modes
+            .iter()
+            .filter(|(id, _)| id == extension)
+            .cloned()
+            .collect();
+        let mode = tokens::read_mode(&part.text, &[], None, &own).unwrap_or(tokens::ModeAsk {
+            mode: extension.clone(),
+            text: part.text.clone(),
+            item: None,
+        });
+        self.send_to_mode(host.as_ref(), mode, attested).await
+    }
+
+    async fn send_to_mode(
+        &self,
+        host: &dyn ExtensionModes,
+        mode: tokens::ModeAsk,
+        attested: bool,
+    ) -> Part {
         let sent = if attested {
             host.deliver(&mode.mode, &mode.text, mode.item.as_deref())
                 .await
@@ -65,7 +99,7 @@ impl Intake {
             Ok(()) => (State::Typed, None),
             Err(cause) => (State::Failed, Some(cause)),
         };
-        Ok(Some(Part {
+        Part {
             text: mode.text,
             placement: Place::Extension {
                 extension: mode.mode,
@@ -73,6 +107,6 @@ impl Intake {
             },
             state,
             reason,
-        }))
+        }
     }
 }

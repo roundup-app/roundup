@@ -48,6 +48,10 @@ pub(super) fn stored_part(part: placement::AskPart, fixed: Option<&str>) -> Part
             workstream: None,
             project: part.project.or_else(|| fixed.map(str::to_owned)),
         },
+        Destination::Extension { extension } => Place::Extension {
+            extension,
+            item: None,
+        },
         Destination::Unclear {
             question,
             candidates,

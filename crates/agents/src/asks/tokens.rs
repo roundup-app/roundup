@@ -123,6 +123,8 @@ pub struct Read {
     pub route: Option<Route>,
     /// The Workstream ids Placement may offer, when two `@` tokens narrowed them.
     only: Option<HashSet<String>>,
+    /// EP19: the Extension Modes the Ask's `@` tokens name, offered to Placement beside the Workstreams.
+    pub modes: Vec<(String, String)>,
 }
 
 impl Route {
@@ -185,6 +187,7 @@ pub fn read(
     rail: &[RailNode],
     scope: Option<&Scope>,
     fixed: Option<&str>,
+    modes: &[(String, String)],
 ) -> Option<Read> {
     let mut hashes: Vec<String> = Vec::new();
     let projects: Vec<&str> = scope
@@ -224,7 +227,12 @@ pub fn read(
         .filter(|node| node.kind() == NodeKind::Workstream)
         .map(|node| node.name.as_str())
         .collect();
-    for word in words(text, '@', &workstreams) {
+    let names: Vec<&str> = workstreams
+        .iter()
+        .copied()
+        .chain(modes.iter().map(|(_, name)| name.as_str()))
+        .collect();
+    for word in words(text, '@', &names) {
         if !asked
             .iter()
             .any(|each| each.to_lowercase() == word.to_lowercase())
@@ -244,14 +252,37 @@ pub fn read(
             })
             .collect()
     };
+    let mode_of = |word: &str| -> Option<&(String, String)> {
+        let mut found = modes
+            .iter()
+            .filter(|(_, name)| name.to_lowercase() == word.to_lowercase());
+        found.next().filter(|_| found.next().is_none())
+    };
+    let named_modes: Vec<(String, String)> = asked
+        .iter()
+        .filter(|word| matching(word).is_empty())
+        .filter_map(|word| mode_of(word).cloned())
+        .collect();
     let named: Vec<(&str, Found)> = asked
         .iter()
         .map(|word| (*word, matching(word)))
         .filter(|(_, found)| !found.is_empty())
         .collect();
-    let unmatched = asked.iter().find(|word| matching(word).is_empty());
+    let unmatched = asked
+        .iter()
+        .find(|word| matching(word).is_empty() && mode_of(word).is_none());
+    let places_on_mode = asked.len() >= 2 && !named_modes.is_empty() && unmatched.is_none();
     let (route, only) = match (asked.as_slice(), named.as_slice()) {
         ([], _) => (None, None),
+        _ if places_on_mode => (
+            None,
+            Some(
+                named
+                    .iter()
+                    .flat_map(|(_, found)| found.iter().map(|(_, id)| id.clone()))
+                    .collect(),
+            ),
+        ),
         _ if unmatched.is_some() => (
             Some(Route {
                 destination: Destination::Unclear {
@@ -312,6 +343,11 @@ pub fn read(
         hashes,
         route,
         only,
+        modes: if places_on_mode {
+            named_modes
+        } else {
+            Vec::new()
+        },
     })
 }
 
@@ -347,6 +383,7 @@ pub fn request(
     read: Option<&Read>,
 ) -> Request {
     let (trees, spans) = offered(rail, scope, fixed, read);
+    let modes = read.map_or(&[][..], |read| read.modes.as_slice());
 
     match (fixed, spans) {
         (Some(project), _) => Request::across(text, earlier, trees, Some(project)),
@@ -357,6 +394,7 @@ pub fn request(
             trees.into_iter().flat_map(|(_, rail)| rail).collect(),
         ),
     }
+    .with_modes(modes)
 }
 
 #[cfg(test)]
