@@ -149,6 +149,13 @@ async fn n16_all_stores_share_one_project_database() {
             _ => unreachable!(),
         };
         initialize(&mut current, Path::new(name)).unwrap();
+        if name == "agents" {
+            current
+                .execute_batch(include_str!(
+                    "../../storage/migrations/project/0068-drop-project-program.sql"
+                ))
+                .unwrap();
+        }
         for (table, sql) in standalone::schema(&current) {
             let (table, sql) = if name == "pads" && table == "settings" {
                 (

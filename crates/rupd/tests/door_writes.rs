@@ -291,7 +291,7 @@ async fn door_a_full_terminal_refuses_interrupt_before_bytes() {
     observer
         .request(
             "daemon.identify",
-            json!({"actor":{"kind":"ext","id":"b6-observer"}}),
+            json!({"actor":{"kind":"agent","id":"b6-observer"}}),
         )
         .await
         .unwrap();
