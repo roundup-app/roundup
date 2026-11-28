@@ -36,7 +36,7 @@ test('u8027c_the_lint_fails_a_row_with_a_fixed_height_and_passes_auto_and_min_he
   assert.equal(run('.todo-row-mark { height: var(--space-3); }').status, 0);
 });
 
-test('u8027c_the_librarys_fixed_label_height_fails_until_an_app_rule_beats_it', () => {
+test('u8027c_the_library_fixed_label_height_fails_until_an_app_rule_beats_it', () => {
   const lost = run('.app-tree { gap: 0; }', LIBRARY);
 
   assert.equal(lost.status, 1);
