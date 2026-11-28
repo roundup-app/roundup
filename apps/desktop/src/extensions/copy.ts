@@ -12,5 +12,8 @@ export const copy = {
   allow: "Allow",
   cancel: "Not now",
   message: (dir: string, name: string, waiting: Capability[]) => [`${name} (${dir}) asks to:`, ...waiting.map(each => `• ${words.get(each) ?? each}`)].join("\n"),
+  beforeShow: "This Extension has not shown a panel yet.",
+  panel: (name: string) => `${name} panel`,
+  waits: "Waits",
   refused: (message: string) => `Not allowed: ${message}`,
 } as const;

@@ -2,6 +2,7 @@ import Hourglass from "@lucide/solid/icons/hourglass";
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Bubbles } from "../bubbles/Bubbles";
+import { ExtensionCentre } from "../extensions/Panel";
 import { copy } from "./copy";
 import { InProject } from "./InProject";
 import { BlockedFailure } from "../ink/MountedLine";
@@ -22,7 +23,7 @@ export const ProjectCentre = (props: {
   <div class="centre-stack">
     <div class="project-center-area">
       <div class="project-center-content" inert={props.open?.settingsView.open()} style={{ visibility: props.open?.settingsView.open() ? "hidden" : "visible" }}>
-        <div class="pane-stack">{props.panes.view()}</div>
+        <div class="pane-stack">{props.panes.view()}<InProject open={props.open}>{() => <ExtensionCentre />}</InProject></div>
         <InProject open={props.open}>{() => props.children}</InProject>
       </div>
       <InProject
