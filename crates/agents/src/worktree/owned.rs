@@ -24,7 +24,7 @@ impl Git {
     }
 
     /// U8041a: `owned_groups`, where a group on the default branch lists from the start commit
-    /// `starts` holds for its checkout, else the one the branch's reflog held at the first write.
+    /// `starts` records for its checkout, else the one the branch's reflog recorded at the first write.
     pub fn owned_groups_since(&self, edits: &[String], starts: &Starts) -> Vec<OwnedGroup> {
         let mut groups = Vec::new();
         for ((repo, top), written) in self.sites(edits) {

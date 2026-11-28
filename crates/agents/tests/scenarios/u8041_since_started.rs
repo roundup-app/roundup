@@ -91,7 +91,7 @@ fn u8041a_a_committed_change_on_the_default_branch_still_lists_with_its_lines() 
     let mine = write(&dir, "mine.txt", "one\ntwo\n");
     let starts = Starts::from([(dir.clone(), git(&dir, &["rev-parse", "HEAD"]))]);
     commit(&dir, "mine", None);
-    let groups = Git::from_env().owned_groups_since(&[mine.clone()], &starts);
+    let groups = Git::from_env().owned_groups_since(std::slice::from_ref(&mine), &starts);
     assert_eq!(groups[0].base, "since the Agent started");
     assert_eq!(groups[0].files.len(), 1);
     assert_eq!(groups[0].files[0].line, Some(1));
