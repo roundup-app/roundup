@@ -11,9 +11,9 @@ impl Agents {
         &self,
         id: &str,
     ) -> Result<contracts::agent::OwnedChanges, RpcError> {
-        let edits = self.recorded_edits(id)?;
+        let (edits, starts) = self.shared.recorded_writes(id)?;
         let git = self.shared.git.bounded();
-        let groups = tokio::task::spawn_blocking(move || git.owned_groups(&edits))
+        let groups = tokio::task::spawn_blocking(move || git.owned_groups_since(&edits, &starts))
             .await
             .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?;
         Ok(contracts::agent::OwnedChanges { groups })
@@ -42,9 +42,9 @@ impl Agents {
         let path = path.to_owned();
         let read = match group {
             Some(group) => {
-                let edits = self.recorded_edits(id)?;
+                let (edits, starts) = self.shared.recorded_writes(id)?;
                 tokio::task::spawn_blocking(move || {
-                    git.compare_group_file(&edits, &group, &path, to)
+                    git.compare_group_file(&edits, &group, &path, to, &starts)
                 })
                 .await
             }
@@ -78,6 +78,19 @@ impl Shared {
             .unwrap_or_else(|| self.project_dir.clone())
             .to_string_lossy()
             .into_owned())
+    }
+
+    /// U8041a: the recorded edits with the start commit of each checkout they sit in.
+    pub(crate) fn recorded_writes(
+        &self,
+        id: &str,
+    ) -> Result<(Vec<String>, crate::worktree::Starts), RpcError> {
+        self.node(id)?;
+        Ok(self
+            .runs()
+            .agent(id)
+            .map(|agent| (agent.facts.edits.clone(), agent.facts.starts.clone()))
+            .unwrap_or_default())
     }
 
     pub(crate) fn recorded_edits(&self, id: &str) -> Result<Vec<String>, RpcError> {

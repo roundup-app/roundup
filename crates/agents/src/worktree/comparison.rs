@@ -274,6 +274,18 @@ impl Git {
         path: &str,
         to: CompareTarget,
     ) -> Result<contracts::agent::FileComparison, RpcError> {
+        let base = self.comparison_base(dir)?;
+        self.compare_file_from(dir, path, to, &base)
+    }
+
+    /// U8041b: `compare_file` against the commit `base`, the one a listing named.
+    pub(super) fn compare_file_from(
+        &self,
+        dir: &Path,
+        path: &str,
+        to: CompareTarget,
+        base: &str,
+    ) -> Result<contracts::agent::FileComparison, RpcError> {
         use contracts::agent::FileComparison;
         // Validate and open before Git: no untracked-content sniffing may follow an escaping link.
         let current = match to {
@@ -283,9 +295,8 @@ impl Git {
                 self.read_head_file(dir, path)?
             }
         };
-        let base = self.comparison_base(dir)?;
         let end = (to == CompareTarget::Branch).then_some("HEAD");
-        let ends: Vec<&str> = std::iter::once(base.as_str()).chain(end).collect();
+        let ends: Vec<&str> = std::iter::once(base).chain(end).collect();
         let names = self
             .run(
                 dir,
@@ -322,7 +333,7 @@ impl Git {
                     "--literal-pathspecs",
                     "ls-tree",
                     "-z",
-                    &base,
+                    base,
                     "--",
                     &old_path,
                 ],
@@ -367,7 +378,7 @@ impl Git {
             return Err(RpcError::new(code::NOT_FOUND, "file_missing"));
         }
         Ok(FileComparison {
-            base,
+            base: base.to_owned(),
             old_path,
             new_path: path.to_owned(),
             status,

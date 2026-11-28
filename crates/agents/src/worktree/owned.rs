@@ -12,19 +12,38 @@ use super::{Git, Worktree, failed, invalid};
 /// files of `top` the Agent wrote, relative to it.
 type Sites = BTreeMap<(PathBuf, PathBuf), BTreeSet<PathBuf>>;
 
+/// U8041a: the commit HEAD stood at before the Agent's first write, per checkout top.
+pub type Starts = BTreeMap<PathBuf, String>;
+
 impl Git {
     /// One group per repository and branch the absolute `edits` sit in, sorted by repo then branch.
     /// Each group lists only the edited files that now differ from the merge base with the remote's
     /// main (U7672b). A missing repository or an unreadable one is omitted. Runs no command that writes.
     pub fn owned_groups(&self, edits: &[String]) -> Vec<OwnedGroup> {
+        self.owned_groups_since(edits, &Starts::new())
+    }
+
+    /// U8041a: `owned_groups`, where a group on the default branch lists from the start commit
+    /// `starts` holds for its checkout, else the one the branch's reflog held at the first write.
+    pub fn owned_groups_since(&self, edits: &[String], starts: &Starts) -> Vec<OwnedGroup> {
         let mut groups = Vec::new();
         for ((repo, top), written) in self.sites(edits) {
-            if let Some(group) = self.owned_group(&repo, &top, &written) {
+            if let Some(group) = self.owned_group(&repo, &top, &written, starts) {
                 groups.push(group);
             }
         }
         groups.sort_by(|a, b| (&a.repo, &a.branch).cmp(&(&b.repo, &b.branch)));
         groups
+    }
+
+    /// U8041a: the checkout `edit` sits in and the commit its HEAD stands at; none outside a
+    /// repository or before the first commit.
+    pub fn start_of(&self, edit: &str) -> Option<(PathBuf, String)> {
+        let (top, _) = self.locate(Path::new(edit), &mut HashMap::new())?;
+        let head = self
+            .run(&top, &["rev-parse", "--verify", "--quiet", "HEAD"])
+            .ok()?;
+        Some((top, head))
     }
 
     /// The canonical checkout roots the absolute `edits` sit in.
@@ -41,9 +60,11 @@ impl Git {
         group: &OwnedGroupKey,
         path: &str,
         to: CompareTarget,
+        starts: &Starts,
     ) -> Result<FileComparison, RpcError> {
-        let top = self.group_top(edits, group, to)?;
-        self.compare_file(&top, path, to)
+        let ((_, top), written) = self.group_site(edits, group, to)?;
+        let (base, _) = self.group_base(&top, &group.branch, &written, starts)?;
+        self.compare_file_from(&top, path, to, &base)
     }
 
     /// U7955a: the checkout of the group `group` names, as a Worktree the reads that take one run
@@ -55,7 +76,7 @@ impl Git {
         group: &OwnedGroupKey,
         to: CompareTarget,
     ) -> Result<Worktree, RpcError> {
-        let path = self.group_top(edits, group, to)?;
+        let ((_, path), _) = self.group_site(edits, group, to)?;
         let (_, base) = self
             .default_branch(&path)
             .ok_or_else(|| failed("no default branch"))?;
@@ -67,13 +88,14 @@ impl Git {
         })
     }
 
-    /// The checkout the `edits` sit in that `group` names: a group is read as Changes, not Branch.
-    fn group_top(
+    /// The checkout and written files the `edits` hold for `group`: a group is read as Changes,
+    /// not Branch.
+    fn group_site(
         &self,
         edits: &[String],
         group: &OwnedGroupKey,
         to: CompareTarget,
-    ) -> Result<PathBuf, RpcError> {
+    ) -> Result<((PathBuf, PathBuf), BTreeSet<PathBuf>), RpcError> {
         if to == CompareTarget::Branch {
             return Err(invalid(
                 "group_target",
@@ -81,20 +103,93 @@ impl Git {
             ));
         }
         self.sites(edits)
-            .into_keys()
-            .find(|(repo, top)| {
+            .into_iter()
+            .find(|((repo, top), _)| {
                 repo == Path::new(&group.repo)
                     && self
                         .run(top, &["rev-parse", "--abbrev-ref", "HEAD"])
                         .is_ok_and(|branch| branch == group.branch)
             })
-            .map(|(_, top)| top)
             .ok_or_else(|| {
                 invalid(
                     "unsafe_path",
                     "not a repository and branch the Agent wrote in",
                 )
             })
+    }
+
+    /// U8041a, U8041b: the commit a group on `branch` lists from, and its name. On the default
+    /// branch it is where the Agent started; otherwise the merge base with the default branch.
+    fn group_base(
+        &self,
+        top: &Path,
+        branch: &str,
+        written: &BTreeSet<PathBuf>,
+        starts: &Starts,
+    ) -> Result<(String, &'static str), RpcError> {
+        let (default, reference) = self
+            .default_branch(top)
+            .ok_or_else(|| failed("no default branch"))?;
+        if branch == default
+            && let Some(start) = starts
+                .get(top)
+                .cloned()
+                .or_else(|| self.reflog_start(top, branch, written))
+            && self
+                .run(
+                    top,
+                    &[
+                        "rev-parse",
+                        "--verify",
+                        "--quiet",
+                        &format!("{start}^{{commit}}"),
+                    ],
+                )
+                .is_ok()
+        {
+            return Ok((start, "since the Agent started"));
+        }
+        let base = self
+            .run(top, &["merge-base", &reference, "HEAD"])
+            .map_err(failed)?;
+        let name = if reference.starts_with("origin/") {
+            "the remote's main"
+        } else {
+            "the local main"
+        };
+        Ok((base, name))
+    }
+
+    /// U8041a: for an Agent that started before starts were recorded, the commit `branch` stood at
+    /// when the oldest written file was last modified; the first write itself left no time.
+    fn reflog_start(
+        &self,
+        top: &Path,
+        branch: &str,
+        written: &BTreeSet<PathBuf>,
+    ) -> Option<String> {
+        let first = written
+            .iter()
+            .filter_map(|rel| std::fs::metadata(top.join(rel)).ok()?.modified().ok())
+            .min()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs();
+        self.run(
+            top,
+            &[
+                "log",
+                "-g",
+                "--format=%H %ct",
+                &format!("refs/heads/{branch}"),
+            ],
+        )
+        .ok()?
+        .lines()
+        .find_map(|line| {
+            let (commit, time) = line.split_once(' ')?;
+            (time.parse::<u64>().ok()? <= first).then(|| commit.to_owned())
+        })
     }
 
     /// LH25: the top of the linked git worktree holding the newest of `edits` (oldest first) whose
@@ -199,17 +294,17 @@ impl Git {
         repo: &Path,
         top: &Path,
         written: &BTreeSet<PathBuf>,
+        starts: &Starts,
     ) -> Option<OwnedGroup> {
         let branch = self.run(top, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
-        let (default, reference) = self.default_branch(top)?;
-        let base = self.run(top, &["merge-base", &reference, "HEAD"]).ok()?;
+        let (base, name) = self.group_base(top, &branch, written, starts).ok()?;
         let mut files = self.files_against(top, &base, None).ok()?;
         files.retain(|file| written.contains(Path::new(&file.path)));
         Some(OwnedGroup {
             repo: repo.display().to_string(),
             checkout: top.display().to_string(),
             branch,
-            base: default,
+            base: name.to_owned(),
             files,
         })
     }
