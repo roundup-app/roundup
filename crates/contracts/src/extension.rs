@@ -77,13 +77,13 @@ pub struct PanelClick {
 /// EP8: what the App reads to draw one Extension's panel.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PanelRead {
-    pub folder: String,
+    pub dir: String,
 }
 
 /// EP8: the panel an Extension shows now, if any, and its latest `health` note.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CurrentPanel {
-    pub folder: String,
+    pub dir: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub render: Option<String>,

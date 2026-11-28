@@ -2,5 +2,5 @@
 -- after its row is pruned, so a render id is never minted twice across restarts.
 CREATE TABLE IF NOT EXISTS panel_render (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    folder TEXT NOT NULL
+    dir TEXT NOT NULL
 );

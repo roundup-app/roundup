@@ -33,9 +33,9 @@ impl Renders {
     }
 
     /// The next render id, greater than every one minted before it, whatever restarted since.
-    pub(super) fn mint(&self, folder: &str) -> rusqlite::Result<u64> {
+    pub(super) fn mint(&self, dir: &str) -> rusqlite::Result<u64> {
         let db = self.0.lock();
-        db.execute("INSERT INTO panel_render(folder) VALUES (?1)", [folder])?;
+        db.execute("INSERT INTO panel_render(dir) VALUES (?1)", [dir])?;
         let id = db.last_insert_rowid();
         // The counter is AUTOINCREMENT, so pruning the rows before this one keeps no id from
         // returning.
@@ -48,17 +48,17 @@ impl Host {
     /// EP8, EP10: the panels and `health` notes of one child, in the order it sent them.
     pub(super) async fn answer_shows(
         daemon: Arc<Daemon>,
-        folder: String,
+        dir: String,
         child: Arc<Child>,
         mut shown: mpsc::UnboundedReceiver<FromChild>,
     ) {
         while let Some(frame) = shown.recv().await {
             match frame {
                 FromChild::Health { note } => {
-                    daemon.extensions.health(&folder, &child, &note);
+                    daemon.extensions.health(&dir, &child, &note);
                 }
                 FromChild::Panel { ask, panel } => {
-                    let outcome = daemon.extensions.show(&folder, &child, panel);
+                    let outcome = daemon.extensions.show(&dir, &child, panel);
                     let (render, refused) = match outcome {
                         Ok(render) => (Some(render.to_string()), None),
                         Err(refused) => (None, Some(refused)),
@@ -74,7 +74,7 @@ impl Host {
                         daemon.bus.emit(
                             Actor::daemon(),
                             EventData::PanelChanged {
-                                folder: folder.clone(),
+                                dir: dir.clone(),
                                 render,
                             },
                         );
@@ -84,9 +84,9 @@ impl Host {
         }
     }
 
-    fn health(&self, folder: &str, child: &Child, note: &str) {
+    fn health(&self, dir: &str, child: &Child, note: &str) {
         let mut state = self.state.lock();
-        if let Some(loaded) = state.loaded.get_mut(folder)
+        if let Some(loaded) = state.loaded.get_mut(dir)
             && loaded.live.as_ref().is_some_and(|live| live.id == child.id)
         {
             loaded.health = Some(
@@ -99,7 +99,7 @@ impl Host {
 
     /// EP8: validates and stores a panel, minting its render. The grant is read now, so an
     /// Extension not approved for `panel` is refused whatever it sends.
-    fn show(&self, folder: &str, child: &Child, panel: Panel) -> Result<u64, Refused> {
+    fn show(&self, dir: &str, child: &Child, panel: Panel) -> Result<u64, Refused> {
         let refuse = |code: &str, cause: String| Refused {
             code: code.into(),
             cause,
@@ -110,7 +110,7 @@ impl Host {
         let mut state = self.state.lock();
         let loaded = state
             .loaded
-            .get_mut(folder)
+            .get_mut(dir)
             .filter(|loaded| loaded.live.as_ref().is_some_and(|live| live.id == child.id))
             .ok_or_else(|| refuse("stale", "this process is no longer the Extension's".into()))?;
         if !loaded.granted.contains(&Capability::Panel) {
@@ -124,7 +124,7 @@ impl Host {
             .lock()
             .as_ref()
             .ok_or_else(|| refuse("internal", "the render counter is not open".into()))?
-            .mint(folder)
+            .mint(dir)
             .map_err(|err| refuse("internal", err.to_string()))?;
         loaded.shown = Some(Shown {
             render,
@@ -134,13 +134,13 @@ impl Host {
         Ok(render)
     }
 
-    /// EP8: the panel `folder` shows now and its `health` note.
-    pub(crate) fn panel(&self, folder: &str) -> CurrentPanel {
+    /// EP8: the panel `dir` shows now and its `health` note.
+    pub(crate) fn panel(&self, dir: &str) -> CurrentPanel {
         let state = self.state.lock();
-        let loaded = state.loaded.get(folder);
+        let loaded = state.loaded.get(dir);
         let shown = loaded.and_then(|loaded| loaded.shown.as_ref());
         CurrentPanel {
-            folder: folder.into(),
+            dir: dir.into(),
             render: shown.map(|shown| shown.render.to_string()),
             panel: shown.map(|shown| shown.panel.clone()),
             health: loaded.and_then(|loaded| loaded.health.clone()),

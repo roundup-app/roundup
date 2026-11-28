@@ -117,7 +117,7 @@ pub enum EventData {
     /// EP8: an Extension's panel is a new render; read `panel.read`. Nothing is raised: no Toast,
     /// badge, count or Inbox row.
     #[serde(rename = "panel.changed")]
-    PanelChanged { folder: String, render: String },
+    PanelChanged { dir: String, render: String },
     /// MC40, MC41: the Config's look or keys changed; read `config.read`.
     #[serde(rename = "config.changed")]
     ConfigChanged,

@@ -355,8 +355,8 @@ impl Daemon {
         p: contracts::extension::PanelRead,
     ) -> Result<contracts::extension::CurrentPanel, RpcError> {
         self.ctx(conn.actor.clone())
-            .touch(Verb::Read, &format!("panel:{}", p.folder))?;
-        Ok(self.extensions.panel(&p.folder))
+            .touch(Verb::Read, &format!("panel:{}", p.dir))?;
+        Ok(self.extensions.panel(&p.dir))
     }
 
     pub(super) async fn extension_capabilities(

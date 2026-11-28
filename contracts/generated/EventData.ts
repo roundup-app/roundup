@@ -82,7 +82,7 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
  *  badge, count or Inbox row.
  */
 { "name": "panel.changed", "data": {
-	folder: string,
+	dir: string,
 	render: string,
 } } | 
 /**  MC40, MC41: the Config's look or keys changed; read `config.read`. */

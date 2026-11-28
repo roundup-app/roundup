@@ -248,7 +248,7 @@ async fn ep8_a_show_is_answered_with_a_render_and_panel_changed() {
             .unwrap();
         let event = serde_json::to_value(event).unwrap();
         if event["name"] == "panel.changed" {
-            assert_eq!(event["data"]["folder"], "hum", "{event}");
+            assert_eq!(event["data"]["dir"], "hum", "{event}");
             assert_eq!(event["data"]["render"], render, "{event}");
             break;
         }
@@ -256,7 +256,7 @@ async fn ep8_a_show_is_answered_with_a_render_and_panel_changed() {
     let read = fx
         .plain()
         .await
-        .request("panel.read", json!({"folder": "hum"}))
+        .request("panel.read", json!({"dir": "hum"}))
         .await
         .unwrap();
     assert_eq!(read["render"], render);
@@ -266,7 +266,7 @@ async fn ep8_a_show_is_answered_with_a_render_and_panel_changed() {
         let read = fx
             .plain()
             .await
-            .request("panel.read", json!({"folder": "hum"}))
+            .request("panel.read", json!({"dir": "hum"}))
             .await
             .unwrap();
         if read["health"] == "fine" {
@@ -299,7 +299,7 @@ async fn ep8_an_invalid_panel_is_refused_with_a_cause() {
     let read = fx
         .plain()
         .await
-        .request("panel.read", json!({"folder": "hum"}))
+        .request("panel.read", json!({"dir": "hum"}))
         .await
         .unwrap();
     assert!(read["render"].is_null(), "{read}");
@@ -327,7 +327,7 @@ async fn ep8_render_ids_keep_counting_across_an_extension_restart() {
     let app = fx.app().await;
     for _ in 0..400 {
         let read = app
-            .request("panel.read", json!({"folder": "hum"}))
+            .request("panel.read", json!({"dir": "hum"}))
             .await
             .unwrap();
         if read["render"].is_null() {
@@ -389,7 +389,7 @@ async fn ep9_a_click_on_a_replaced_render_or_across_a_restart_is_refused_stale()
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     for _ in 0..400 {
         let read = app
-            .request("panel.read", json!({"folder": "hum"}))
+            .request("panel.read", json!({"dir": "hum"}))
             .await
             .unwrap();
         if read["render"].is_null() {

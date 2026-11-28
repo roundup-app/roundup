@@ -3,7 +3,7 @@
 import type * as extension$Panel from "./Panel";
 /**  EP8: the panel an Extension shows now, if any, and its latest `health` note. */
 export type CurrentPanel = {
-	folder: string,
+	dir: string,
 	render?: string | null,
 	panel?: extension$Panel.Panel | null,
 	health?: string | null,

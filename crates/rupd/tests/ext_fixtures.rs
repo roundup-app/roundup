@@ -143,7 +143,7 @@ impl Fx {
         let mut tick = tokio::time::interval(Duration::from_millis(25));
         for _ in 0..600 {
             let read = client
-                .request("panel.read", json!({ "folder": ext }))
+                .request("panel.read", json!({ "dir": ext }))
                 .await
                 .unwrap();
             if read["render"].is_string() && read["render"].as_str() != after {
