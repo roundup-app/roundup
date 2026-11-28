@@ -183,8 +183,19 @@ pub fn read(
         .map(|word| (*word, matching(word)))
         .filter(|(_, found)| !found.is_empty())
         .collect();
+    let unmatched = asked.iter().find(|word| matching(word).is_empty());
     let (route, only) = match (asked.as_slice(), named.as_slice()) {
         ([], _) => (None, None),
+        _ if unmatched.is_some() => (
+            Some(Route {
+                destination: Destination::Unclear {
+                    question: format!("No Workstream is named {}", unmatched.unwrap_or(&"")),
+                    candidates: Vec::new(),
+                },
+                project: None,
+            }),
+            None,
+        ),
         (_, [(_, found)]) if found.len() == 1 => {
             let (project, id) = found.first().cloned().unwrap_or_default();
             (

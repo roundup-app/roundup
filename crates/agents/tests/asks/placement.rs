@@ -401,6 +401,21 @@ async fn u8045d_an_unknown_mid_text_at_name_asks_back() {
 }
 
 #[tokio::test]
+async fn u8045d_an_unmatched_at_token_beside_a_match_asks_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::open(dir.path());
+    let tree = tree_with(&h, "auth").await;
+    let projects = json!([{"name":"Education","tree":tree},{"name":"Work","tree":[]}]);
+    let ask = sent(&h, "fix @auth and @nosuch", projects).await;
+    assert_eq!(ask["parts"][0]["state"], "waiting");
+    assert_eq!(
+        ask["parts"][0]["placement"]["question"],
+        "No Workstream is named nosuch"
+    );
+    assert_eq!(h.count.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn u8045d_two_at_workstreams_offer_only_those_to_placement() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = Harness::open(dir.path());
