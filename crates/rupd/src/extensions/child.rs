@@ -7,15 +7,22 @@ use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use contracts::extension::{CallError, Capability, FromExtension, Panel, Refused, ToExtension};
+use contracts::extension::{
+    CallError, Capability, FromExtension, Panel, Refused, StopReason, ToExtension,
+};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 pub(super) const RUNNER: &str = include_str!("runner.js");
+/// EP15: how long a child gets, after `stop` and a closed stdin, to end before it is killed.
+pub(super) const GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+/// EP14: the most of a child's stderr kept in its log.
+const LOG_CAP: u64 = 256 * 1024;
 /// A line longer than this is not the protocol; the rest of it is dropped.
 const LINE_CAP: usize = 1 << 20;
+const EXIT_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// What the child made of one run.
 pub(super) struct Ran {
@@ -45,16 +52,23 @@ pub(super) struct Child {
     pending: Mutex<HashMap<u64, oneshot::Sender<Ran>>>,
     next: AtomicU64,
     stop: Notify,
+    /// True once the process has ended.
+    gone: tokio::sync::watch::Sender<bool>,
 }
 
-/// A started child: the handle, the answer of its `register`, its calls, and its end. `ended`
-/// carries how many runs were in flight when the process ended.
+/// How the process ended: the runs in flight, and its exit code (none when a signal ended it).
+pub(super) struct Ended {
+    pub in_flight: usize,
+    pub code: Option<i32>,
+}
+
+/// A started child: the handle, the answer of its `register`, its calls, and its end.
 pub(super) struct Started {
     pub child: std::sync::Arc<Child>,
     pub registered: oneshot::Receiver<Registered>,
     pub calls: mpsc::UnboundedReceiver<Call>,
     pub shown: mpsc::UnboundedReceiver<Shown>,
-    pub ended: oneshot::Receiver<usize>,
+    pub ended: oneshot::Receiver<Ended>,
 }
 
 static IDS: AtomicU64 = AtomicU64::new(1);
@@ -65,17 +79,27 @@ impl Child {
         folder: &Path,
         module: &Path,
         granted: Vec<Capability>,
+        log: Option<&Path>,
     ) -> std::io::Result<Started> {
         let mut process = Command::new(node)
+            .arg("--disable-sigusr1")
             .arg("-e")
             .arg(RUNNER)
             .arg(module)
             .current_dir(folder)
+            .env_remove("NODE_OPTIONS")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()?;
+        if let Some(stderr) = process.stderr.take() {
+            let file = log.and_then(|path| {
+                std::fs::create_dir_all(path.parent()?).ok()?;
+                std::fs::File::create(path).ok()
+            });
+            tokio::spawn(keep_log(stderr, file));
+        }
         let stdin = process
             .stdin
             .take()
@@ -90,6 +114,7 @@ impl Child {
             pending: Mutex::default(),
             next: AtomicU64::new(1),
             stop: Notify::new(),
+            gone: tokio::sync::watch::channel(false).0,
         });
         let (registered_tx, registered) = oneshot::channel();
         let (calls_tx, calls) = mpsc::unbounded_channel();
@@ -130,9 +155,17 @@ impl Child {
                     Err(err) => driven.refuse_malformed_show(&line, &err).await,
                 }
             }
-            let _ = process.kill().await;
+            // The end of its output is usually its exit; give the code a moment to arrive.
+            let code = match tokio::time::timeout(EXIT_WAIT, process.wait()).await {
+                Ok(Ok(status)) => status.code(),
+                _ => {
+                    let _ = process.kill().await;
+                    None
+                }
+            };
             let in_flight = std::mem::take(&mut *driven.pending.lock()).len();
-            let _ = ended_tx.send(in_flight);
+            driven.gone.send_replace(true);
+            let _ = ended_tx.send(Ended { in_flight, code });
         });
         Ok(Started {
             child,
@@ -277,9 +310,47 @@ impl Child {
         let _ = self.send(&message).await;
     }
 
-    /// Ends the process.
+    /// Ends the process now.
     pub(super) fn stop(&self) {
         self.stop.notify_one();
+    }
+
+    /// EP15: tells the process to stop, closes its stdin, and kills it if it is still there
+    /// after `GRACE`. Returns once the process is gone.
+    pub(super) async fn end(&self, reason: StopReason) {
+        let _ = self.send(&ToExtension::Stop { reason }).await;
+        let _ = self.stdin.lock().await.shutdown().await;
+        let mut gone = self.gone.subscribe();
+        if tokio::time::timeout(GRACE, gone.wait_for(|gone| *gone))
+            .await
+            .is_err()
+        {
+            self.stop();
+            let _ = gone.wait_for(|gone| *gone).await;
+        }
+    }
+}
+
+/// EP14: the child's stderr, copied to `file` up to `LOG_CAP` bytes and then only drained.
+async fn keep_log(mut stderr: tokio::process::ChildStderr, mut file: Option<std::fs::File>) {
+    use std::io::Write;
+    use tokio::io::AsyncReadExt;
+    let mut kept = 0;
+    let mut buffer = [0u8; 8192];
+    while let Ok(read) = stderr.read(&mut buffer).await {
+        if read == 0 {
+            break;
+        }
+        if let Some(out) = file.as_mut().filter(|_| kept < LOG_CAP) {
+            let room = usize::try_from(LOG_CAP - kept).unwrap_or(read).min(read);
+            if out
+                .write_all(buffer.get(..room).unwrap_or_default())
+                .is_err()
+            {
+                file = None;
+            }
+            kept += u64::try_from(room).unwrap_or(LOG_CAP);
+        }
     }
 }
 

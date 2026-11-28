@@ -94,6 +94,7 @@ import type { CurrentPanel as extension_CurrentPanel } from "./extension/Current
 import type { ExtensionCapabilities as extension_ExtensionCapabilities } from "./extension/ExtensionCapabilities";
 import type { PanelClick as extension_PanelClick } from "./extension/PanelClick";
 import type { PanelRead as extension_PanelRead } from "./extension/PanelRead";
+import type { SupervisionParams as extension_SupervisionParams } from "./extension/SupervisionParams";
 import type { Check as feedback_Check } from "./feedback/Check";
 import type { Filed as feedback_Filed } from "./feedback/Filed";
 import type { SendParams as feedback_SendParams } from "./feedback/SendParams";
@@ -354,6 +355,9 @@ export type RpcMethods = {
   "daemon.getNaming": { params: null; result: project_NamingSettings };
   "daemon.setNaming": { params: project_NamingSettings; result: null };
   "extension.approve": { params: extension_ApproveParams; result: null };
+  "extension.restart": { params: extension_SupervisionParams; result: null };
+  "extension.start": { params: extension_SupervisionParams; result: null };
+  "extension.stop": { params: extension_SupervisionParams; result: null };
   "extension.capabilities": { params: null; result: extension_ExtensionCapabilities[] };
   "panel.click": { params: extension_PanelClick; result: null };
   "panel.read": { params: extension_PanelRead; result: extension_CurrentPanel };

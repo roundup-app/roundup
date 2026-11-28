@@ -72,18 +72,17 @@ impl Git {
     }
 
     /// U7955a: the checkout of the group `group` names, as a Worktree the reads that take one run
-    /// on: its HEAD's branch, and the remote's main (else the local default branch) as its base.
+    /// on: its HEAD's branch, and the base `agent.ownedChanges` lists from (U8119a).
     /// Refused as `compare_group_file` refuses; no path of the caller is opened.
     pub fn group_worktree(
         &self,
         edits: &[String],
         group: &OwnedGroupKey,
         to: CompareTarget,
+        starts: &[(PathBuf, String)],
     ) -> Result<Worktree, RpcError> {
-        let ((_, path), _) = self.group_site(edits, group, to)?;
-        let (_, base) = self
-            .default_branch(&path)
-            .ok_or_else(|| failed("no default branch"))?;
+        let ((_, path), written) = self.group_site(edits, group, to)?;
+        let (base, _) = self.group_base(&path, &group.branch, &written, starts)?;
         Ok(Worktree {
             path,
             branch: group.branch.clone(),

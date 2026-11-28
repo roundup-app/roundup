@@ -7,6 +7,11 @@ import type * as agent$ExtensionState from "./ExtensionState";
  */
 export type ExtensionNode = {
 	state: agent$ExtensionState.ExtensionState,
+	/**
+	 *  EP14: what supervision reads of a `service`: `Running`, `Restarting in N s, exited (code)`,
+	 *  `Stopped by you` or `Refused: cause`.
+	 */
+	supervision?: string | null,
 	/**  Its latest `health` note. */
 	health?: string | null,
 	/**  Whether it shows a panel now. */

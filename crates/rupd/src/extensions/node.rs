@@ -32,21 +32,30 @@ impl Host {
             .loaded
             .iter()
             .filter(|(_, loaded)| has_node(loaded))
-            .map(|(dir, loaded)| RailNode {
-                base: NodeBase {
-                    id: node_id(dir),
-                    name: loaded.name.clone(),
-                    ..NodeBase::default()
-                },
-                role: Role::Extension(ExtensionNode {
-                    state: if loaded.live.is_some() {
-                        ExtensionState::Running
-                    } else {
-                        ExtensionState::Stopped
+            .map(|(dir, loaded)| {
+                let supervised = state
+                    .supervised
+                    .get(dir)
+                    .filter(|_| Self::is_service(loaded))
+                    .map(|supervision| supervision.phase.read());
+                let (state, supervision) = match supervised {
+                    Some((state, line)) => (state, Some(line)),
+                    None if loaded.live.is_some() => (ExtensionState::Running, None),
+                    None => (ExtensionState::Stopped, None),
+                };
+                RailNode {
+                    base: NodeBase {
+                        id: node_id(dir),
+                        name: loaded.name.clone(),
+                        ..NodeBase::default()
                     },
-                    health: loaded.health.clone(),
-                    panel: loaded.shown.is_some(),
-                }),
+                    role: Role::Extension(ExtensionNode {
+                        state,
+                        supervision,
+                        health: loaded.health.clone(),
+                        panel: loaded.shown.is_some(),
+                    }),
+                }
             })
             .collect();
         drop(state);

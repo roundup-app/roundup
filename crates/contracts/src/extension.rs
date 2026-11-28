@@ -104,6 +104,12 @@ pub struct PanelClick {
     pub inputs: Value,
 }
 
+/// EP14: the Extension folder `extension.restart`, `extension.stop` and `extension.start` act on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SupervisionParams {
+    pub dir: String,
+}
+
 /// EP8: what the App reads to draw one Extension's panel.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PanelRead {
