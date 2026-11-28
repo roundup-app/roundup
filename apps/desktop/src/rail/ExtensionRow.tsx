@@ -36,7 +36,7 @@ export const ExtensionRow = (props: { row: NodeRow; tabbable: boolean; onOpen: (
     <p class="line">
       <span class="row-state"><Puzzle size={16} aria-hidden="true" /></span>
       <span class="name-group"><span class="name">{node().name}</span></span>
-      <span class="row-tail">{down() ? <KindGlyph kind="blocked" label={copy.blocked} /> : null}</span>
+      <span class="row-tail">{down() ? <KindGlyph kind="blocked" label={copy.blocked} /> : <KindGlyph kind="idle" decorative />}</span>
     </p>
   </TreeItem>;
 };
