@@ -332,9 +332,12 @@ impl Daemon {
             }
             Gate::None | Gate::UserOnly | Gate::Attested | Gate::RefTarget => {}
         }
-        let outcome = module
-            .call(&self.ctx(conn.actor.clone()), method, params.clone())
-            .await;
+        let ctx = self.ctx(conn.actor.clone());
+        let outcome = if method == "ask.send" {
+            agents::with_attestation(conn.attested, module.call(&ctx, method, params.clone())).await
+        } else {
+            module.call(&ctx, method, params.clone()).await
+        };
         match row.after {
             After::TodoCreate | After::PadCreate if conn.actor.kind == ActorKind::Agent => {
                 return self

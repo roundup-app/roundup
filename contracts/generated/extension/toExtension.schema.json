@@ -163,6 +163,40 @@
     {
       "type": "object",
       "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "item": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "by": {
+          "$ref": "#/$defs/By"
+        },
+        "via": {
+          "$ref": "#/$defs/Via"
+        },
+        "t": {
+          "type": "string",
+          "const": "ask"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "text",
+        "by",
+        "via"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "reason": {
           "$ref": "#/$defs/StopReason"
         },
@@ -179,12 +213,20 @@
   ],
   "$defs": {
     "Capability": {
-      "type": "string",
-      "enum": [
-        "panel",
-        "service",
-        "agents.place",
-        "agents.settings"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "panel",
+            "service",
+            "agents.place",
+            "agents.settings"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "asks"
+        }
       ]
     },
     "CallError": {

@@ -69,6 +69,9 @@ pub enum Capability {
     AgentsPlace,
     #[serde(rename = "agents.settings")]
     AgentsSettings,
+    /// EP19, EP21: an Ask the owner sent to the Extension's Mode.
+    #[serde(rename = "asks")]
+    Asks,
 }
 
 /// EP5: what one Extension folder asked (`uses`), what the Daemon granted it and what waits for the owner.
@@ -195,6 +198,17 @@ pub struct PanelAction {
     #[serde(default)]
     #[specta(type = BTreeMap<String, specta_typescript::Unknown>)]
     pub args: Value,
+    /// EP20: the press opens the Ask bar on the item and sends nothing; `name` is then `ask`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub ask: Option<AskAction>,
+}
+
+/// EP20: the item an ask action opens the Ask bar on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct AskAction {
+    #[schemars(length(max = 200))]
+    pub item: String,
 }
 
 /// One element of a `Panel`: plain text only, no markup, link or image. Children name other
@@ -482,6 +496,16 @@ pub enum ToExtension {
         args: Value,
         #[specta(type = BTreeMap<String, specta_typescript::Unknown>)]
         inputs: Value,
+        by: By,
+        via: Via,
+    },
+    /// EP19: the owner's Ask to the Extension's Mode, sent only from the attested App.
+    Ask {
+        id: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        item: Option<String>,
         by: By,
         via: Via,
     },

@@ -7,9 +7,13 @@ use contracts::ask::{
 use placement::{Destination, EarlierAsk, Placement, Request};
 use std::collections::{HashMap, HashSet};
 
+mod extension;
+mod parts;
 mod placed;
 mod store;
 mod tokens;
+pub use extension::{ExtensionModes, ExtensionSlot, with_attestation};
+use parts::{earlier_part, stored_part, user_ctx};
 use placed::placed_parts;
 use store::Store;
 
@@ -31,6 +35,9 @@ struct Intake {
     fixed: Mutex<HashMap<String, String>>,
     /// U8045c: the open Projects an Ask's tokens are read against, for an Ask whose Placement is still pending.
     scopes: Mutex<HashMap<String, tokens::Scope>>,
+    /// EP19: the Asks whose `ask.send` came on an attested connection, until each is placed.
+    attested: Mutex<HashSet<String>>,
+    extensions: ExtensionSlot,
 }
 
 impl Agents {
@@ -62,8 +69,15 @@ impl Asks {
                 doors: Mutex::new(HashSet::new()),
                 fixed: Mutex::new(HashMap::new()),
                 scopes: Mutex::new(HashMap::new()),
+                attested: Mutex::new(HashSet::new()),
+                extensions: ExtensionSlot::default(),
             }),
         })
+    }
+
+    /// EP19: where the Daemon binds the Extension host Asks to a Mode are delivered through.
+    pub fn extension_slot(&self) -> ExtensionSlot {
+        self.shared.extensions.clone()
     }
 }
 
@@ -154,6 +168,13 @@ impl Intake {
         });
         let fixed = lock(&self.fixed, "fixed Projects")?.remove(&ask.id);
         let scope = lock(&self.scopes, "Ask scopes")?.remove(&ask.id);
+        if captured.is_none()
+            && let Some(part) = self.ask_to_extension(&ask, &rail, scope.as_ref()).await?
+        {
+            self.store()?.replace(&ask.id, &[part])?;
+            self.emit(&ask.id)?;
+            return Ok(());
+        }
         let marked = if ask.text.starts_with('@') || captured.is_some() {
             None
         } else {
@@ -249,7 +270,7 @@ impl Intake {
                 .take(5)
                 .map(|ask| EarlierAsk {
                     at: ask.at,
-                    parts: ask.parts.into_iter().map(earlier_part).collect(),
+                    parts: ask.parts.into_iter().filter_map(earlier_part).collect(),
                 })
                 .collect();
             let request = tokens::request(
@@ -620,81 +641,6 @@ impl Intake {
     }
 }
 
-fn earlier_part(part: Part) -> placement::AskPart {
-    let (project, destination) = match part.placement {
-        Place::Routed {
-            workstream,
-            project,
-        } => (project, Destination::Routed { workstream }),
-        Place::New {
-            title,
-            workstream,
-            project,
-        } => (
-            project,
-            workstream.map_or(Destination::New { title }, |workstream| {
-                Destination::Routed { workstream }
-            }),
-        ),
-        Place::Unclear {
-            question,
-            candidates,
-        } => (
-            None,
-            Destination::Unclear {
-                question,
-                candidates,
-            },
-        ),
-    };
-    placement::AskPart {
-        project,
-        text: part.text,
-        destination,
-    }
-}
-
-/// A checked part as stored: a `new` part without a Project of its own starts in `fixed`.
-fn stored_part(part: placement::AskPart, fixed: Option<&str>) -> Part {
-    let placement = match part.destination {
-        Destination::Routed { workstream } => Place::Routed {
-            workstream,
-            project: part.project,
-        },
-        Destination::New { title } => Place::New {
-            title,
-            workstream: None,
-            project: part.project.or_else(|| fixed.map(str::to_owned)),
-        },
-        Destination::Unclear {
-            question,
-            candidates,
-        } => Place::Unclear {
-            question,
-            candidates,
-        },
-    };
-    let state = if matches!(placement, Place::Unclear { .. }) {
-        State::Waiting
-    } else {
-        State::Queued
-    };
-    Part {
-        text: part.text,
-        placement,
-        state,
-        reason: None,
-    }
-}
-
-fn user_ctx(ctx: &Ctx) -> Ctx {
-    Ctx {
-        actor: Actor::user(),
-        bus: ctx.bus.clone(),
-        touches: ctx.touches.clone(),
-    }
-}
-
 #[async_trait]
 impl Module for Asks {
     fn namespaces(&self) -> &'static [&'static str] {
@@ -775,6 +721,7 @@ impl Asks {
                 if let Some(project) = project.filter(|_| first_state == State::Placing) {
                     lock(&shared.fixed, "fixed Projects")?.insert(ask.id.clone(), project);
                 }
+                shared.note_attestation(&ask.id)?;
                 if let Some(projects) = projects.filter(|_| first_state == State::Placing) {
                     let scope = projects
                         .into_iter()
@@ -831,7 +778,7 @@ impl Asks {
             .take(5)
             .map(|ask| EarlierAsk {
                 at: ask.at,
-                parts: ask.parts.into_iter().map(earlier_part).collect(),
+                parts: ask.parts.into_iter().filter_map(earlier_part).collect(),
             })
             .collect();
         // The owner of each Workstream, for a `routed` part the call left without a Project.
