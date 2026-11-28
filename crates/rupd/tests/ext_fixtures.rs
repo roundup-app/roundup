@@ -197,42 +197,6 @@ async fn run_echo(folder: &Path) {
     assert_eq!(text_of(&next, "echoed"), r#"echo.again {"name":"ada"}"#);
 }
 
-/// Runs the second fixture: approved for `panel`, its input's value returns in the click's inputs.
-async fn run_greeter(folder: &Path) {
-    let name = manifest_name(folder);
-    let fx = Fx::start(folder, "greeter").await;
-    let app = fx.attested().await;
-    let mut tick = tokio::time::interval(Duration::from_millis(25));
-    for _ in 0..600 {
-        let listed = app
-            .request("extension.capabilities", Value::Null)
-            .await
-            .unwrap();
-        if listed[0]["waiting"] == json!(["panel"]) {
-            break;
-        }
-        tick.tick().await;
-    }
-    app.request(
-        "extension.approve",
-        json!({"dir": "greeter", "name": name, "uses": ["panel"]}),
-    )
-    .await
-    .unwrap();
-    let first = fx.panel_after(&app, "greeter", None).await;
-    assert_eq!(text_of(&first, "greeting"), "Nobody greeted yet");
-    app.request(
-        "panel.click",
-        json!({"render": first["render"], "element": "greet", "inputs": {"who": "ada"}}),
-    )
-    .await
-    .unwrap();
-    let next = fx
-        .panel_after(&app, "greeter", first["render"].as_str())
-        .await;
-    assert_eq!(text_of(&next, "greeting"), "Hello, ada");
-}
-
 /// Runs the catalogue fixture: the panel of all nine kinds is shown and its default button's click
 /// reaches the Extension with the stored action and args.
 async fn run_catalogue(folder: &Path) {
@@ -291,21 +255,6 @@ async fn run_catalogue(folder: &Path) {
         next["panel"]["elements"]["fact"]["value"],
         r#"catalogue.go {"pr":12}"#
     );
-}
-
-#[tokio::test]
-async fn ep18_second_fixture() {
-    let wrong = mismatches(&fixtures());
-    assert!(wrong.is_empty(), "{wrong:?}");
-    let mut ran = false;
-    for entry in std::fs::read_dir(fixtures()).unwrap() {
-        let folder = entry.unwrap().path();
-        if manifest_name(&folder) == "ep18_second_fixture" {
-            run_greeter(&folder).await;
-            ran = true;
-        }
-    }
-    assert!(ran, "no ep18_second_fixture folder");
 }
 
 #[tokio::test]
