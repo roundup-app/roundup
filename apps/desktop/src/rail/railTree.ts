@@ -191,7 +191,7 @@ export const createRailTree = (connected: ConnectedProject, unfolded: Accessor<R
   const byKey = createMemo(() => new Map(rows().map((row) => [row.key, row])));
 
   // Built on the first drop asked about after a move landed: the topology is a new object whenever a node's parent changes.
-  let placed: { from: ReturnType<typeof topology>; map: Map<string, { id: string; kind: ProjectNode["kind"]; parent: string | null }> } | undefined;
+  let placed: { from: ReturnType<typeof topology>; map: Map<string, PlaceNode> } | undefined;
 
   const placeNodes = () => {
     if (placed?.from !== topology()) placed = { from: topology(), map: new Map(rail.nodes.flatMap((node): [string, PlaceNode][] => node.kind === "extension" ? [] : [[node.id, { id: node.id, kind: node.kind, parent: node.parent }]])) };
