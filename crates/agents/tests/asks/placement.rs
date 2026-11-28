@@ -559,7 +559,9 @@ async fn ep19_a_second_at_token_places_a_part_on_the_mode_and_delivers_it() {
     )
     .await
     .unwrap();
+    eprintln!("DBG sent");
     let call = h.calls.recv().await.unwrap();
+    eprintln!("DBG call");
     let wire = serde_json::to_value(&call.request).unwrap();
     assert_eq!(wire["modes"], json!([{"id":"ext:echo","name":"echo"}]));
     call.answer
@@ -578,6 +580,7 @@ async fn ep19_a_second_at_token_places_a_part_on_the_mode_and_delivers_it() {
             ),
         ])
         .unwrap();
+    eprintln!("DBG answered");
     let ask = placed(&mut events, &ask["id"]).await;
     assert_eq!(ask["parts"][0]["placement"]["kind"], "extension");
     assert_eq!(ask["parts"][0]["state"], "typed");

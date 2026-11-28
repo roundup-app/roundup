@@ -217,7 +217,7 @@ async fn ep5_an_extension_asking_panel_is_granted_it_only_after_an_attested_appr
     let hello = fx.hello_granted("hum", &[]).await;
     assert_eq!(
         hello["offers"],
-        json!(["panel", "service", "agents.place", "agents.settings"])
+        json!(["panel", "service", "agents.place", "agents.settings", "asks"])
     );
     let listed = fx
         .user()
