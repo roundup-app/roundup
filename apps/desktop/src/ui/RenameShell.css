@@ -16,24 +16,31 @@
   border: var(--hairline-width) solid var(--form-border);
   border-radius: var(--radius-control);
   background: var(--form-ground);
-  animation: rename-frame var(--duration-crossfade) var(--easing-out);
 }
-.rename-shell[data-reduced]::before { animation: none; }
+.rename-shell:not([data-reduced], [data-leaving])::before { animation: rename-frame var(--duration-crossfade) var(--easing-out); }
+
+/* The frame is the only box: it takes the focus colour and the field draws no outline. */
+:has(> .rename-shell):has(> .rename-field:focus-visible) > .rename-shell::before { border-color: var(--accent); }
+.rename-field.rename-field:focus-visible { outline: none; }
 
 /* The field's own paint gives way to the frame, and it reserves the room the check takes from the start, so text never runs under it. */
 .rename-field.rename-field {
-  border-color: var(--transparent);
-  background: var(--transparent);
+  border: 0;
+  background: none;
+  padding: calc(var(--space-1) + var(--hairline-width)) calc(var(--space-2) + var(--hairline-width));
   padding-inline-end: var(--space-5);
 }
 
-.rename-check {
+.rename-check.rename-check {
   position: absolute;
   inset-block: 0;
-  inset-inline-end: 0;
+  inset-inline-end: var(--space-2);
+  margin-block: auto;
   display: grid;
   place-items: center;
   width: var(--space-5);
+  height: var(--space-5);
+  min-height: 0;
   padding: 0;
   border: 0;
   background: none;
@@ -42,22 +49,21 @@
   opacity: 0;
   scale: var(--scale-small);
   pointer-events: none;
-  transition: opacity var(--duration-press) var(--easing-out), scale var(--duration-press) var(--easing-out);
 }
+.rename-shell:not([data-reduced]) .rename-check { transition: opacity var(--duration-press) var(--easing-out), scale var(--duration-press) var(--easing-out); }
 .rename-check[data-shown="true"] {
   opacity: 1;
   scale: 1;
   pointer-events: auto;
 }
-.rename-shell[data-reduced] .rename-check { transition: none; }
 
 /* The frame fades out where the field was, and the check scales out with it. */
 .rename-shell[data-leaving] {
   z-index: 1;
   animation: rename-leave var(--duration-crossfade) var(--easing-out) forwards;
 }
-.rename-shell[data-leaving]::before { background: none; animation: none; }
-.rename-shell[data-leaving] .rename-check { transition: none; animation: rename-check-out var(--duration-press) var(--easing-out) forwards; }
+.rename-shell[data-leaving]::before { background: none; }
+.rename-shell[data-leaving] .rename-check { animation: rename-check-out var(--duration-press) var(--easing-out) forwards; }
 
 .rename-mark {
   position: absolute;

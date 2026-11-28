@@ -49,6 +49,7 @@ export const RenameMark = (props: { object: string }) => {
 const Check = (props: { shown: boolean; save?: () => void }) => (
   <IconButton
     class="rename-check"
+    bare
     tabindex="-1"
     aria-label={copy.save}
     data-shown={String(props.shown)}
