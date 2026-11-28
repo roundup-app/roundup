@@ -360,3 +360,5 @@
 .diff-rank { margin: 0; color: var(--grey); }
 .risk-reason, .risk-credit { display: block; }
 .risk-credit { color: var(--grey); }
+
+.selection-bar { display: flex; gap: var(--space-2); padding: var(--space-2); min-width: 0; }
