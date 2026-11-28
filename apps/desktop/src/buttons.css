@@ -28,6 +28,17 @@ button {
   white-space: nowrap;
 }
 
+/* U8079a, U8079c: a button that holds a row's content wraps; its height is its 18 px lines plus equal block padding, so rows sit 12 px apart whatever their line count. */
+[data-button][data-wrap] {
+  flex-shrink: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: calc(var(--text-body) * 18 / 13);
+  padding-block: calc(var(--space-3) / 2);
+  min-height: 0;
+  gap: var(--space-2);
+}
+
 /* primary: the one action of a state. */
 [data-button="primary"] {
   color: var(--accent);

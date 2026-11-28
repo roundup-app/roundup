@@ -42,7 +42,7 @@ const Row = (props: { step: WalkStep; done: boolean; current: boolean; onPick: (
   return (
     <Tip kind="changing" text={props.step.title} cut={cut}>
       {trigger => (
-        <button {...trigger()} type="button" data-button="quiet" class="walk-item" data-done={props.done ? "" : undefined} aria-current={props.current ? "step" : undefined} onClick={props.onPick}>
+        <button {...trigger()} type="button" data-button="quiet" data-wrap class="walk-item" data-done={props.done ? "" : undefined} aria-current={props.current ? "step" : undefined} onClick={props.onPick}>
           <span class="walk-mark" aria-hidden="true"><Show when={props.done}><Icon name="check" /></Show></span>
           <span class="walk-item-title" ref={ref}><Marks marks={props.step.marks} /></span>
         </button>
