@@ -391,7 +391,13 @@ async fn ep7_spawn_with_settings_from_an_ungranted_extension_is_forbidden_and_st
 async fn ep16_program_methods_are_gone() {
     let fx = Fx::start(&[]).await;
     let user = fx.user().await;
-    for suffix in [["set", "Program"], ["clear", "Program"], ["start", "Program"], ["stop", "Program"], ["program", "Run"]] {
+    for suffix in [
+        ["set", "Program"],
+        ["clear", "Program"],
+        ["start", "Program"],
+        ["stop", "Program"],
+        ["program", "Run"],
+    ] {
         let method = format!("project.{}", suffix.concat());
         let err = user.request(&method, Value::Null).await.unwrap_err();
         assert_eq!(err.code, rpc::code::METHOD_NOT_FOUND, "{method}");
