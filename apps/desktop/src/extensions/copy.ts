@@ -1,0 +1,16 @@
+import type { Capability } from "@contracts/extension/Capability";
+
+const words = new Map(Object.entries({
+  panel: "Show a panel in the middle of its own Mode",
+  "agents.place": "Start Agents under its Mode",
+  "agents.settings": "Start Agents with Claude Code settings, including a permission mode",
+  asks: "Receive what you type in the Ask bar when you name its Mode",
+}));
+
+export const copy = {
+  title: "Allow this Extension?",
+  allow: "Allow",
+  cancel: "Cancel",
+  message: (dir: string, name: string, waiting: Capability[]) => [`${name} (${dir}) asks to:`, ...waiting.map(each => `• ${words.get(each) ?? each}`)].join("\n"),
+  refused: (message: string) => `✕ ${message}`,
+} as const;
