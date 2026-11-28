@@ -1,19 +1,14 @@
 import { makeEventListener } from "@solid-primitives/event-listener";
-import { createEffect, createSignal, onCleanup, Show, untrack, useContext } from "solid-js";
+import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
 import * as v from "valibot";
 import { applying } from "../app/pending";
-import { ReducedMotionContext } from "../app/reducedMotion";
 import { StatusNote } from "../ink/MountedLine";
 import { captureFocus, queueFocus } from "../keys/focus";
 import { useConnectedProject } from "../state/connectedProject";
 import { createDraftField } from "../state/draftField";
 import { copy } from "./copy";
-import { Icon } from "../ink/Icon";
 import { Editable } from "./Editable";
-import { IconButton } from "./IconButton";
-import { markRenamed } from "./renameMark";
-
-const HIGHLIGHT_MS = 560;
+import { markRenamed, RenameShell } from "./RenameShell";
 
 const nameSchema = v.strictObject({ text: v.string(), base: v.string(), version: v.optional(v.nullable(v.string()), null) });
 
@@ -32,7 +27,6 @@ export const NameField = (props: {
   fail: (message: string | null) => void;
 }) => {
   const { drafts, project } = useConnectedProject();
-  const reduced = useContext(ReducedMotionContext);
   let input: HTMLInputElement | undefined;
   // The field is made for one row and the name it has now: it reads both once.
   const { object, current, surface, read, commit } = untrack(() => ({ object: props.object, current: props.name, surface: props.surface ?? "row-name", read: props.version, commit: props.commit }));
@@ -83,11 +77,11 @@ export const NameField = (props: {
     const sent = await draft.send(() => applying(() => commit(value, base, expected)));
 
     if (sent.kind === "refused") props.fail(sent.error.message);
-    else if (field.isConnected && sent.kind === "applied" && draft.draft()?.status !== "draft") {
+    else if (sent.kind === "applied" && draft.draft()?.status !== "draft") {
+      // The name is acknowledged: a surface that follows the rename may already have drawn another field in its place.
+      markRenamed(object);
 
-      if (!reduced?.()) markRenamed(object, HIGHLIGHT_MS);
-      props.fail(null);
-      props.close();
+      if (field.isConnected) { props.fail(null); props.close(); }
     }
   };
 
@@ -96,8 +90,8 @@ export const NameField = (props: {
   });
 
   // This editor restores its own selection; the editable's deferred select-all would overwrite it.
-  return <Editable.Root edit selectOnFocus={false} value={text()} submitMode="none" class="row-name-editor" data-rename-shell="" data-reduced={reduced?.() ? "" : undefined}>
-    <Editable.Input spellcheck="false" autocorrect="off" autocapitalize="off" type="text" class={`${props.plain ? "" : "shelf-title "}field-inline`} aria-label={copy.name} aria-invalid={conflict() || draft.draft()?.status === "failed" ? "true" : undefined} aria-busy={!ready() ? "true" : "false"} ref={field => {
+  return <Editable.Root edit selectOnFocus={false} value={text()} submitMode="none" class="row-name-editor">
+    <Editable.Input spellcheck="false" autocorrect="off" autocapitalize="off" type="text" placeholder={current} class={`${props.plain ? "" : "shelf-title "}field-inline rename-field`} aria-label={copy.name} aria-invalid={conflict() || draft.draft()?.status === "failed" ? "true" : undefined} aria-busy={!ready() ? "true" : "false"} ref={field => {
       input = field;
       // A native listener: the stop must also reach document-level key handlers, which a delegated one cannot.
       makeEventListener(field, "keydown", event => {
@@ -125,15 +119,7 @@ export const NameField = (props: {
     }} onClick={event => event.stopPropagation()} onInput={event => capture(event.currentTarget)}
     onSelect={event => { if (event.currentTarget.isConnected && draft.draft()?.status === "draft") capture(event.currentTarget); }}
     onBlur={() => props.close(false)} />
-    <Show when={changed()}>
-      <IconButton bare class="rename-check" tabindex="-1" aria-label={copy.save}
-        onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()}
-        onClick={event => {
-          event.stopPropagation();
-
-          if (input) void submit(input);
-        }}><Icon name="check" /></IconButton>
-    </Show>
+    <RenameShell changed={changed()} save={() => { if (input) void submit(input); }} />
     <StatusNote text={conflict() ? copy.railDraftConflict : null} />
   </Editable.Root>;
 };

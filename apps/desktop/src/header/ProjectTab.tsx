@@ -20,6 +20,7 @@ import { CHORDS, TAB_CLOSE, ariaChord } from "../keys/chords";
 import { MARKS, markOf, nameParts } from "./tab";
 import { PROJECT_ALERTS, type ProjectAlerts } from "../state/projectAlerts";
 import { createDraftField } from "../state/draftField";
+import { markRenamed, RenameMark, RenameShell } from "../ui/RenameShell";
 import type { Applied } from "../app/pending";
 import type { StripTab } from "./tab";
 
@@ -60,10 +61,18 @@ const sendRename = async (draft: Field | undefined, rename: () => ReturnType<Pro
 };
 
 /** Rename keeps authored keystrokes out of Project shortcuts while leaving native text editing intact. */
-const RenameField = (props: { name: string; restored: "none" | "current"; selection: { start: number; end: number; direction: "forward" | "backward" | "none" } | null; onEdit: (field: HTMLInputElement) => void; onDone: (saved: string | null, refocus: boolean) => void }) => {
+const RenameField = (props: { name: string; current: string; conflicted: () => boolean; restored: "none" | "current"; selection: { start: number; end: number; direction: "forward" | "backward" | "none" } | null; onEdit: (field: HTMLInputElement) => void; onDone: (saved: string | null, refocus: boolean) => void }) => {
   let field: HTMLInputElement | undefined;
   let finished = false;
   let changed = false;
+  const [typed, setTyped] = createSignal<string | null>(null);
+
+  // The check shows exactly when Enter would send a new name (U8132a).
+  const sendable = () => {
+    const name = (typed() ?? props.name).trim();
+
+    return name !== "" && name !== props.current && !props.conflicted();
+  };
 
   const finish = (saved: string | null, refocus: boolean) => {
     if (finished) return;
@@ -86,8 +95,9 @@ const RenameField = (props: { name: string; restored: "none" | "current"; select
     else field?.select();
   });
 
-  return <input spellcheck="false" autocorrect="off" autocapitalize="off" class="tab-rename field-inline" aria-label={copy.projectName} value={props.name} ref={field}
-    onInput={event => { changed = true; props.onEdit(event.currentTarget); }}
+  return <>
+    <input spellcheck="false" autocorrect="off" autocapitalize="off" class="tab-rename field-inline rename-field" aria-label={copy.projectName} placeholder={props.current} value={props.name} ref={field}
+    onInput={event => { changed = true; setTyped(event.currentTarget.value); props.onEdit(event.currentTarget); }}
     onSelect={event => { if (!finished && document.activeElement === event.currentTarget) props.onEdit(event.currentTarget); }}
     onBlur={event => {
       // Keep the tab geometry until Ark receives the destination tab's click; selection closes this editor.
@@ -98,7 +108,9 @@ const RenameField = (props: { name: string; restored: "none" | "current"; select
       }
 
       finish((event.relatedTarget instanceof Element && event.relatedTarget.closest(".strip")) || (props.restored === "current" && !changed) ? null : field?.value ?? "", false);
-    }} />;
+    }} />
+    <RenameShell changed={sendable()} save={() => finish(field?.value ?? "", true)} />
+  </>;
 };
 
 /** One Project's library-owned tab, with a sibling close control. */
@@ -236,7 +248,7 @@ export const ProjectTab = (props: {
       const expected = base;
       const onRename = props.onRename;
 
-      await sendRename(draft, () => onRename(saved, expected), () => {});
+      await sendRename(draft, () => onRename(saved, expected), renamed => { if (renamed.status === "acknowledged") markRenamed(path); });
     }
   };
 
@@ -255,7 +267,7 @@ export const ProjectTab = (props: {
       <Show when={editing() === null} fallback={<Show when={editing()} keyed>{session => {
         const draft = drafts && createDraftField(drafts, destination, schema, session.from);
 
-        return <RenameField name={initialName} restored={restored} selection={restoredSelection} onEdit={field => capture(draft, field)} onDone={(saved, refocus) => finishRename(draft, saved, refocus)} />;
+        return <RenameField name={initialName} current={props.tab.name} conflicted={() => base !== undefined && props.tab.base !== base} restored={restored} selection={restoredSelection} onEdit={field => capture(draft, field)} onDone={(saved, refocus) => finishRename(draft, saved, refocus)} />;
       }}</Show>}>
         <Tabs.Trigger value={props.tab.path} class="tab-name-button"
           aria-description={mark() ? props.tab.causes.map(cause => cause.text).join(copy.comma) || undefined : undefined} data-selected={props.selected ? "true" : undefined} aria-busy={props.tab.busy ? "true" : "false"} aria-keyshortcuts={ariaChord(TAB_CLOSE)}
@@ -274,6 +286,7 @@ export const ProjectTab = (props: {
         <IconButton icon="close" chord={TAB_CLOSE} class="tab-close" aria-hidden="true" tabindex={-1} aria-label={copy.closeProject(props.tab.name)} data-visible={String(near() || props.selected || props.closeFocus === true)} onClick={() => props.onClose()}><Icon name="x" /></IconButton>
         </div>
       </Show>
+      <RenameMark object={path} />
     </FlatTab>
   </>;
 };
