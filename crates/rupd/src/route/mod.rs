@@ -322,14 +322,7 @@ impl Daemon {
                 }
             }
             Gate::Spawn => self.guard_spawn(conn, &params)?,
-            Gate::Adopt | Gate::Adoptable => {
-                if let Some(reply) = self
-                    .adopt_as_program(conn, row.gate == Gate::Adoptable, &params)
-                    .await?
-                {
-                    return Ok(reply);
-                }
-            }
+            Gate::Adopt | Gate::Adoptable => self.guard_adopt(conn)?,
             Gate::None | Gate::UserOnly | Gate::Attested | Gate::RefTarget => {}
         }
         let outcome = module

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use backon::ExponentialBackoff;
+use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
 use contracts::agent::ExtensionState;
 use contracts::extension::{Capability, StopReason};
 use contracts::{Actor, EventData};
@@ -17,7 +17,29 @@ use tokio::time::Instant;
 
 use super::{Host, Loaded};
 use crate::Daemon;
-use crate::project_program::{next_wait, waits};
+
+const FIRST_WAIT: Duration = Duration::from_secs(1);
+const MAX_WAIT: Duration = Duration::from_secs(30);
+/// An Extension that ran this long counts as healthy: its next exit is a first one again.
+const HEALTHY: Duration = Duration::from_secs(60);
+
+fn waits() -> ExponentialBackoff {
+    ExponentialBuilder::default()
+        .with_min_delay(FIRST_WAIT)
+        .with_factor(2.0)
+        .with_max_delay(MAX_WAIT)
+        .with_max_times(usize::MAX)
+        .build()
+}
+
+/// The wait after an exit that came `ran` after the last start: a healthy run starts the waits
+/// over.
+fn next_wait(backoff: &mut ExponentialBackoff, ran: Duration) -> Duration {
+    if ran >= HEALTHY {
+        *backoff = waits();
+    }
+    backoff.next().unwrap_or(MAX_WAIT)
+}
 
 /// Where a supervised Extension is in its life.
 pub(super) enum Phase {

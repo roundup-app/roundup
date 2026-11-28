@@ -53,6 +53,11 @@ impl Daemon {
                 "no connection claims to be the user; the App attests with app.attest",
             ));
         }
+        if p.actor.kind == contracts::ActorKind::Ext {
+            return Err(RpcError::forbidden(
+                "no connection claims an Extension; an Extension's calls come on its own stdio",
+            ));
+        }
         conn.actor = p.actor;
         Ok(())
     }

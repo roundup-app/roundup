@@ -149,20 +149,15 @@ export const settingsEntries = ({
       description: copy.focusMarkersHint,
       hiddenHint: true,
     },
-    ...([
-      ["workstreams", copy.workstreams],
-      ["program", copy.programCommand],
-      ["program-folder", copy.programFolder],
-      ["program-worktree", copy.programAdopt],
-    ] as const).map(([id, label]) => ({
-      id,
+    {
+      id: "workstreams",
       page: copy.settingsProject,
-      group: id === "workstreams" ? copy.workstreams : copy.program,
-      label,
-      description: label,
+      group: copy.workstreams,
+      label: copy.workstreams,
+      description: copy.workstreams,
       linkOnly: true,
       when: () => !!viewed(),
-    })),
+    },
   ];
 
   return all.filter((entry) => entry.when?.() ?? true);
