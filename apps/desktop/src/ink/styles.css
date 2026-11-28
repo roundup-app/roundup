@@ -153,12 +153,11 @@ p.ink[data-kind="notice"] {
   display: flex;
   align-items: center;
   min-width: 0;
-  height: var(--space-5);
+  min-height: var(--space-5);
 }
 .shelf-row :is(.todo-row-button, .pad-name) {
   flex: 1;
   min-width: 0;
-  height: var(--space-5);
   overflow: hidden;
 }
 :is(.todo-row, .pad-inset) .shelf-title {
