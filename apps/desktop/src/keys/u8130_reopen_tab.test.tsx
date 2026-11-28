@@ -35,8 +35,14 @@ it("u8130a_the_chord_reopens_the_last_closed_tab_at_its_index_and_selects_it", a
   await state.close(path("b"));
   state.select(path("d"));
   const opens: string[] = [];
+
   const open = app.openProject;
-  app.openProject = async target => { opens.push(target); return open(target); };
+
+  app.openProject = async target => {
+    opens.push(target);
+
+    return open(target);
+  };
 
   await state.reopenClosed();
 
@@ -68,11 +74,14 @@ it("u8130a_the_chord_does_nothing_under_a_modal_layer", async () => {
   const { app } = await openTabs({ a: [], b: [] });
 
   await app.closeProject(path("b"));
-  fireEvent.keyDown(document.activeElement!, { code: "Slash", key: "?", shiftKey: true });
+  // SAFETY: openTabs leaves a focused element in the document.
+  const focused = document.activeElement as Element;
+
+  fireEvent.keyDown(focused, { code: "Slash", key: "?", shiftKey: true });
   await waitFor(() => expect(document.querySelector(".help")).not.toBeNull());
   const before = names();
 
-  fireEvent.keyDown(document.activeElement!, { code: "KeyT", key: "t", metaKey: true, shiftKey: true });
+  fireEvent.keyDown(focused, { code: "KeyT", key: "t", metaKey: true, shiftKey: true });
   flush();
 
   expect(names()).toEqual(before);
@@ -102,8 +111,14 @@ it("u8130b_repeated_presses_walk_back_through_every_closed_tab", async () => {
 it("u8130b_an_empty_list_makes_no_call", async () => {
   const { app, state } = await stateOf("a", "b");
   let calls = 0;
+
   const open = app.openProject;
-  app.openProject = async target => { calls++; return open(target); };
+
+  app.openProject = async target => {
+    calls++;
+
+    return open(target);
+  };
 
   state.select(path("a"));
   await state.reopenClosed();
