@@ -510,11 +510,13 @@ li[aria-selected="true"] svg {
 
 .walk-title code,
 .walk-fold code,
-code.walk-code {
+.walk code.walk-code,
+.walk-item[data-button] code.walk-code {
   font-family: var(--font-mono); /* taste-skill-ignore: literal code uses the code face. */
 }
 
-code.walk-code {
+.walk code.walk-code,
+.walk-item[data-button] code.walk-code {
   font-size: inherit;
 }
 
