@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use contracts::extension::{
-    By, Capability, CurrentPanel, Element, MAX_LABEL, Panel, PanelClick, Refused, ToExtension, Via,
+    By, Capability, CurrentPanel, Element, MAX_EXCERPT, MAX_LABEL, MAX_OUTCOMES, MAX_RECENT,
+    MAX_STEPS, Panel, PanelClick, Refused, ToExtension, Via,
 };
 use contracts::{Actor, EventData};
 use parking_lot::Mutex;
@@ -244,7 +245,9 @@ pub(super) fn invalid(panel: &Panel) -> Option<String> {
             {
                 Some("title")
             }
-            Element::Button { label, action } if long(label) || long(&action.name) => Some("label"),
+            Element::Button { label, action, .. } if long(label) || long(&action.name) => {
+                Some("label")
+            }
             Element::Button { action, .. }
                 if action.name.is_empty()
                     || !(action.args.is_null() || action.args.is_object()) =>
@@ -253,6 +256,62 @@ pub(super) fn invalid(panel: &Panel) -> Option<String> {
             }
             Element::Input { label, name } if long(label) || long(name) || name.is_empty() => {
                 Some("input")
+            }
+            Element::WaitRow { title, .. } if long(title) => Some("title"),
+            Element::StepTrack {
+                steps,
+                at,
+                passed,
+                label,
+                ..
+            } if long(label)
+                || steps.len() > MAX_STEPS as usize
+                || steps.iter().any(|step| step.is_empty() || long(step))
+                || usize::try_from(*at).map_or(true, |at| at >= steps.len())
+                || passed.iter().any(|step| {
+                    usize::try_from(*step).map_or(true, |step| step >= steps.len())
+                }) =>
+            {
+                Some("steps")
+            }
+            Element::DecisionHead { question, reason }
+                if question.is_empty() || long(question) || reason.as_deref().is_some_and(long) =>
+            {
+                Some("question")
+            }
+            Element::FactRow {
+                label, value, note, ..
+            } if long(label) || long(value) || note.as_deref().is_some_and(long) => Some("label"),
+            Element::ValueChip { text, .. } if long(text) => Some("text"),
+            Element::ChoiceRow {
+                title,
+                pick,
+                run,
+                beat,
+            } if title.is_empty()
+                || long(title)
+                || pick.as_deref().is_some_and(long)
+                || beat.as_deref().is_some_and(long)
+                || (pick.is_some() && run.is_some()) =>
+            {
+                Some("choice")
+            }
+            Element::ErrorExcerpt { first, full, .. }
+                if long(first) || full.chars().count() > MAX_EXCERPT as usize =>
+            {
+                Some("excerpt")
+            }
+            Element::HistoryFold {
+                summary,
+                outcomes,
+                recent,
+                ..
+            } if long(summary)
+                || outcomes.len() > MAX_OUTCOMES as usize
+                || recent.len() > MAX_RECENT as usize
+                || recent.iter().any(|run| long(run)) =>
+            {
+                Some("history")
             }
             _ => None,
         };
@@ -268,6 +327,16 @@ pub(super) fn invalid(panel: &Panel) -> Option<String> {
                 ));
             }
         }
+        if let Element::ActionBar { default, children } = element
+            && (!children.contains(default)
+                || children
+                    .iter()
+                    .any(|id| !matches!(panel.elements.get(id), Some(Element::Button { .. }))))
+        {
+            return Some(format!(
+                "element `{id}`: its children are not all buttons, or `{default}` is not one of them"
+            ));
+        }
         if let Element::Row {
             chip: Some(chip), ..
         } = element
@@ -281,7 +350,10 @@ pub(super) fn invalid(panel: &Panel) -> Option<String> {
 
 fn children(element: &Element) -> &[String] {
     match element {
-        Element::Stack { children } | Element::Row { children, .. } => children,
+        Element::Stack { children }
+        | Element::Row { children, .. }
+        | Element::WaitRow { children, .. }
+        | Element::ActionBar { children, .. } => children,
         _ => &[],
     }
 }
