@@ -3,6 +3,7 @@ import { appSettings } from "../settings/preferences";
 import { createEffect, createRoot, lazy, untrack } from "solid-js";
 import type { ActivationSource } from "../keys/registry";
 import { copy } from "./copy";
+import { watchApprovals } from "../extensions/approval";
 import type { Actor } from "@contracts/Actor";
 import type { Kind } from "@contracts/Kind";
 import type { Todo } from "@contracts/todo/Todo";
@@ -30,6 +31,8 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
   const push = (candidate: Candidate) => pushCandidate({ ...candidate, key: owned(candidate.key), item: owned(candidate.item), project: connected.project.path });
   // The Kind each Agent last had, so a load or a repeat makes no Toast.
   const seen = new Map<string, Kind>(untrack(() => rail.nodes.flatMap((node) => (isDoor(node) && node.status ? [[node.id, node.status.kind] as const] : []))));
+
+  const stopApprovals = watchApprovals(connected, (extension, line) => { const item = `extension:${extension}:approval`; push({ key: item, item, kind: "error", name: extension, line, selected: false, open: () => null }); });
 
   const stopFiltering = createRoot(dispose => {
     createEffect(() => rail.nodes.filter((node) => node.alert_level === "quiet").map((node) => node.id), (quiet) => {
@@ -158,5 +161,5 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
     }
   });
 
-  return () => { stopConfig(); stopEvents(); stopFiltering(); };
+  return () => { stopConfig(); stopEvents(); stopFiltering(); stopApprovals(); };
 };
