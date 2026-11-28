@@ -30,7 +30,9 @@ pub use digest::{Digest, DigestEntry, DigestItem};
 mod ordinal;
 pub use ordinal::Ordinal;
 mod rail_node;
-pub use rail_node::{AgentNode, DoorFacts, NodeBase, RailNode, Role, WorkstreamNode};
+pub use rail_node::{
+    AgentNode, DoorFacts, ExtensionNode, ExtensionState, NodeBase, RailNode, Role, WorkstreamNode,
+};
 mod launch;
 pub use launch::{
     CreateModeParams, CreateWorkstreamParams, Extras, ExtrasAddParams, HandoffParams, LaunchParams,
@@ -43,6 +45,7 @@ pub enum NodeKind {
     Group,
     Workstream,
     Agent,
+    Extension,
 }
 /// The git worktree Provisioning made for a node's Agent (G2, `scenarios/worktrees.md`).
 /// `base` is the branch that was checked out in the Project when it was made.

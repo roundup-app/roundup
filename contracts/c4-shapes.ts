@@ -300,7 +300,7 @@ type BeforeMethodSelectors = { [K in keyof BeforeRpcMethods]: K extends Selector
 
 // U7610a adds `counts` to ChangedFile; T7708a adds `pr` to Todo.
 // G11 adds `adopted` to Worktree.
-// U5690c adds exactly one Rail NodeKind; nested Rail replies keep every other field.
+// U5690c adds one Rail NodeKind and EP12 another; nested Rail replies keep every other field.
 // RO5 replaces the flat RailNode with a union discriminated on `kind`; its fields are pinned in the Daemon's tests.
 type WithGroups<T> = [T] extends [Before["agent/RailNode"]]
   ? ([Before["agent/RailNode"]] extends [T] ? import("./generated/agent/RailNode").RailNode : T)
@@ -315,7 +315,7 @@ type WithGroups<T> = [T] extends [Before["agent/RailNode"]]
   : [T] extends [Before["agent/Worktree"]]
   ? ([Before["agent/Worktree"]] extends [T] ? import("./generated/agent/Worktree").Worktree : T)
   : [T] extends [Before["agent/NodeKind"]]
-  ? ([Before["agent/NodeKind"]] extends [T] ? T | "group" : T)
+  ? ([Before["agent/NodeKind"]] extends [T] ? T | "group" | "extension" : T)
   : T extends object ? { [K in keyof T]: WithGroups<T[K]> } : T;
 
 // Both directions retain optionality, nulls, numeric types, tags and flattened fields.
