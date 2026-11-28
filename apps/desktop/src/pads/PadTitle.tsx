@@ -3,7 +3,7 @@ import { applying } from "../app/pending";
 import { useConnectedProject } from "../state/connectedProject";
 import { createCutTitle } from "../ui/cutTitle";
 import { NameField } from "../ui/NameField";
-import { renamedObject } from "../ui/renameMark";
+import { RenameMark } from "../ui/RenameShell";
 import { copy } from "./copy";
 
 /** A Pad's title in the open Pad: a double-click edits it in place (U7641a), and the Pad's Drawer follows the new name. */
@@ -38,7 +38,7 @@ export const PadTitle = (props: {
     if (restore) queueMicrotask(props.returnFocus);
   };
 
-  return <Show when={renaming()} fallback={<span {...cut.attrs()} class="pad-head-name" data-renamed={renamedObject() === `pad:${props.incarnation}` ? "" : undefined} onDblClick={() => setRenaming(props.onRenamed !== undefined && !props.locked)}>{props.name}</span>}>
+  return <Show when={renaming()} fallback={<span {...cut.attrs()} class="pad-head-name" onDblClick={() => setRenaming(props.onRenamed !== undefined && !props.locked)}>{props.name}<RenameMark object={`pad:${props.incarnation}`} /></span>}>
     <NameField object={`pad:${props.incarnation}`} name={props.name} version={() => Promise.resolve(props.incarnation)} commit={rename} close={close} fail={props.fail} />
   </Show>;
 };

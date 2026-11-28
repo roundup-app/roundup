@@ -121,6 +121,8 @@
   flex-basis: 100%;
 }
 
+.fork-edit-host { display: block; position: relative; }
+
 .fork-colours-full {
   margin: 0;
   color: var(--grey);

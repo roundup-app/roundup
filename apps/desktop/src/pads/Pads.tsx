@@ -10,7 +10,9 @@ import { contextMenu, linkEntries, openOnRelease } from "../ui/contextMenu";
 import * as v from "valibot";
 import { Editable } from "../ui/Editable";
 import { NameField } from "../ui/NameField";
-import { renamedObject } from "../ui/renameMark";
+import { RenameMark } from "../ui/RenameShell";
+import { slideRow } from "../ui/rowSlide";
+import { ReducedMotionContext } from "../app/reducedMotion";
 import { createCutTitle } from "../ui/cutTitle";
 import { copy } from "./copy";
 import { createSelection } from "../shelf/selection";
@@ -388,6 +390,19 @@ const PadRow = (props: Parameters<typeof PadRows>[0] & { pad: Pad; mark: PadMark
   createEffect(() => pad.name, () => { setAsked(null); }, { defer: true });
 
   let row: HTMLButtonElement | undefined;
+  const reduced = useContext(ReducedMotionContext);
+  const frame = () => row?.closest<HTMLElement>("[data-incarnation]");
+
+  const renamePad = async (text: string, base: string, version: string | null) => {
+    const result = await applying(() => connected.app.rpc("pad.rename", { name: base, newName: text, expectedIncarnation: version! }));
+
+    if (result.kind === "refused") throw result.error;
+
+    if (result.kind === "pending") setAsked(text);
+
+    // The renamed row slides to its new place in one projection (U8132d).
+    await useList.reload(update => slideRow({ scope: frame()?.closest("section") ?? document.body, rows: "[data-incarnation]", moved: frame, update, reduced: reduced?.() === true }));
+  };
 
   const closeName = (restore = true) => { setEditing(false);
 
@@ -442,7 +457,6 @@ const PadRow = (props: Parameters<typeof PadRows>[0] & { pad: Pad; mark: PadMark
             }}
             data-incarnation={pad.incarnation}
             data-editing={String(editing())}
-            data-renamed={renamedObject() === `pad:${pad.incarnation}` ? "" : undefined}
             data-selected={props.isSelected(pad.incarnation) ? "true" : undefined}
             data-shelf-row
             onContextMenu={(event: MouseEvent) => openOnRelease(event, (x, y) => void contextMenu(connected.app, [
@@ -454,19 +468,11 @@ const PadRow = (props: Parameters<typeof PadRows>[0] & { pad: Pad; mark: PadMark
             // A row the list owns, with no tab stop of its own, so the drag library stamps it neither a button nor a second tab stop (U7276c).
             class="pad-inset" role="treeitem" aria-level={props.nested ? PAD_LEVEL + 1 : PAD_LEVEL} style={props.nested ? { "--todo-depth": 1 } : undefined} tabindex="-1"
             glyph={<Icon name={PAD_ICON} />}
-            connections={props.nested ? <Trunks depth={1} trail={[!props.nested.last]} stem={false} /> : undefined}
+            connections={<>{props.nested ? <Trunks depth={1} trail={[!props.nested.last]} stem={false} /> : undefined}<RenameMark object={`pad:${pad.incarnation}`} /></>}
           >
             <div class="pad-row-head">
             <Show when={!editing()} fallback={<NameField object={`pad:${pad.incarnation}`} name={pad.name}
-              version={async () => pad.incarnation} commit={async (text, base, version) => {
-                const result = await applying(() => connected.app.rpc("pad.rename", { name: base, newName: text, expectedIncarnation: version! }));
-
-                if (result.kind === "refused") throw result.error;
-
-                if (result.kind === "pending") setAsked(text);
-
-                await useList.reload();
-              }} close={closeName} fail={message => props.onItemFailure(pad, message, copy.rename)} />}>
+              version={() => Promise.resolve(pad.incarnation)} commit={renamePad} close={closeName} fail={message => props.onItemFailure(pad, message, copy.rename)} />}>
             <button
               type="button"
               class="pad-name"

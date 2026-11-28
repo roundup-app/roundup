@@ -552,6 +552,8 @@
 /* U7205h: the chips sit --space-2 after the name in one group, left of the Changes icon; the name gives way first. */
 .rail-row .name-group { display: flex; flex: 1 1 0; min-width: 0; overflow: hidden; align-items: center; }
 .name-group .name { flex: 0 1 auto; }
+/* U8132: the rename frame reaches past the field, so a name group holding one does not clip it. */
+.rail-row .name-group:has(.rename-shell) { overflow: visible; }
 .rail-row .worktree-chips { flex: none; max-width: none; padding-inline-start: var(--space-2); }
 /* U7205h: at rest the chips stay readable to assistive tech but take no width, so they never cut a name that fits. */
 .rail-row:not(:focus-within, [data-selected="true"]) .worktree-chips { max-width: 0; padding-inline-start: 0; overflow: hidden; }

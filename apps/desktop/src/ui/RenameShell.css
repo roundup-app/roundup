@@ -1,0 +1,82 @@
+/* U8132: one shell frames every rename. The host (the element that holds the field) is the frame's and the highlight's containing block. */
+:has(> .rename-shell) { position: relative; isolation: isolate; }
+:has(> .rename-mark) { position: relative; }
+
+/* The frame is drawn around the field's own box and reaches past it, so nothing in the row, tab or title changes size or moves. */
+.rename-shell {
+  position: absolute;
+  inset: calc(var(--space-1) * -1) calc(var(--space-2) * -1);
+  pointer-events: none;
+}
+.rename-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: var(--hairline-width) solid var(--form-border);
+  border-radius: var(--radius-control);
+  background: var(--form-ground);
+}
+/* Reduced motion and the leaving ghost draw the frame at once: no animation is declared for them. */
+.rename-shell:not([data-reduced], [data-leaving])::before { animation: rename-frame var(--duration-crossfade) var(--easing-out); }
+/* The frame is the only box: it takes the focus colour and the field draws no outline of its own. */
+:has(.rename-field:focus-visible) .rename-shell::before { border-color: var(--accent); }
+
+/* The field's own frame gives way to the shell's: it draws no border, its text keeps the place the border's width gave it, and it reserves the room the check takes from the start, so text never runs under it. */
+.rename-field.rename-field {
+  border: 0;
+  background: var(--transparent);
+  padding: var(--space-1) var(--space-5) var(--space-1) var(--space-2);
+  text-indent: var(--hairline-width);
+}
+.rename-field.rename-field:focus-visible { outline: none; }
+
+/* The check sits inside the field's end padding, centred on the field's height: the frame reaches --space-2 past the field. */
+.rename-shell .rename-check {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-2);
+  margin-block: auto;
+  block-size: var(--space-5);
+  display: grid;
+  place-items: center;
+  width: var(--space-5);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  opacity: 0;
+  scale: var(--scale-small);
+  pointer-events: none;
+  transition: opacity var(--duration-press) var(--easing-out), scale var(--duration-press) var(--easing-out);
+}
+.rename-check[data-shown="true"] {
+  opacity: 1;
+  scale: 1;
+  pointer-events: auto;
+}
+.rename-shell[data-reduced] .rename-check { transition: none; }
+
+/* The frame fades out where the field was, and the check scales out with it. */
+.rename-shell[data-leaving] {
+  z-index: 1;
+  animation: rename-leave var(--duration-crossfade) var(--easing-out) forwards;
+}
+.rename-shell[data-leaving]::before { background: none; }
+.rename-shell[data-leaving] .rename-check { transition: none; animation: rename-check-out var(--duration-press) var(--easing-out) forwards; }
+
+.rename-mark {
+  position: absolute;
+  inset: 0 var(--row-inset, 0);
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  animation: rename-highlight var(--duration-ring) var(--easing-out);
+}
+
+@keyframes rename-frame { from { opacity: 0; } }
+@keyframes rename-leave { to { opacity: 0; } }
+@keyframes rename-check-out { to { opacity: 0; scale: var(--scale-small); } }
+@keyframes rename-highlight { from { opacity: var(--highlight-peak); } to { opacity: 0; } }

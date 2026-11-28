@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createRoot, createSignal, createStore, onCleanup, reconcile, refresh, runWithOwner, untrack, type Accessor } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, createStore, flush, onCleanup, reconcile, refresh, runWithOwner, untrack, type Accessor } from "solid-js";
 import type { Pad } from "@contracts/pad/Pad";
 import { useConnectedProject } from "../state/connectedProject";
 import type { ConnectedProject } from "../state/connectedProject";
@@ -10,9 +10,23 @@ export type PadList = {
   loaded: Accessor<boolean>;
   /** The message of the newest `pad.list` if it failed, until a later one succeeds. */
   failure: Accessor<string | null>;
-  reload: () => Promise<void>;
+  /** `landing` receives the one update that draws a changed order, and runs it however it likes (U8132d); a reply that keeps the order draws at once. */
+  reload: (landing?: Landing) => Promise<void>;
   /** Joins the current read without issuing another RPC. */
   settled: () => Promise<void>;
+};
+
+/** Takes the update that draws the new order and resolves when its movement ends. */
+export type Landing = (update: () => Promise<void>) => Promise<void>;
+
+/** Whether the Pads both lists hold stand in another order. */
+const reordered = (before: readonly Pad[], after: readonly Pad[]) => {
+  const kept = new Set(after.map(pad => pad.incarnation));
+  const known = new Set(before.map(pad => pad.incarnation));
+  const was = before.flatMap(pad => kept.has(pad.incarnation) ? [pad.incarnation] : []);
+  const now = after.flatMap(pad => known.has(pad.incarnation) ? [pad.incarnation] : []);
+
+  return was.some((incarnation, at) => incarnation !== now[at]);
 };
 
 type Shared = { list: PadList; users: number; dispose: () => void };
@@ -29,6 +43,7 @@ const open = (connected: ConnectedProject): Shared =>
     const [rows, setRows] = createSignal<Pad[] | undefined>(undefined, { equals: false });
     const [failure, setFailure] = createSignal<string | null>(null);
     let reading = true;
+    let landing: Landing | undefined;
     const waiting: (() => void)[] = [];
 
     // A superseded read never answers, so `reading` ends only when the newest read has.
@@ -44,10 +59,24 @@ const open = (connected: ConnectedProject): Shared =>
 
     createEffect(answer, {
       effect: (reply) => {
-        setShelf((draft) => { reconcile(reply, "incarnation")(draft); });
-        setRows(shelf);
-        setFailure(null);
-        answered();
+        const draw = () => {
+          setShelf((draft) => { reconcile(reply, "incarnation")(draft); });
+          setRows(shelf);
+          setFailure(null);
+          answered();
+        };
+
+        const land = landing;
+
+        landing = undefined;
+
+        if (land && reordered(shelf, reply)) {
+          void land(async () => { draw(); flush(); });
+
+          return;
+        }
+
+        draw();
       },
       error: (thrown) => {
         if (!(thrown instanceof Error)) throw thrown;
@@ -60,8 +89,9 @@ const open = (connected: ConnectedProject): Shared =>
     const settled = () => reading ? new Promise<void>((resolve) => { waiting.push(resolve); }) : Promise.resolve();
 
     // The write of an event handler lands before the read it asks for; a burst waits one microtask and shares one read.
-    const reload = async () => {
+    const reload = async (landed?: Landing) => {
       await Promise.resolve();
+      landing = landed;
       reading = true;
       refresh(answer);
       await settled();

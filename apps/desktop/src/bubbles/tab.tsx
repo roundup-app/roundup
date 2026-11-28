@@ -14,6 +14,7 @@ import { contextMenu, linkEntries, openOnRelease } from "../ui/contextMenu";
 import { Icon } from "../ink/Icon";
 import { createCut } from "../ink/Tip";
 import { Tip } from "../ui/Tip";
+import { markRenamed, RenameMark, RenameShell } from "../ui/RenameShell";
 import { ProgramStatusMark, tabLabel } from "../terminal/programStatus";
 import { age } from "../shelf/Age";
 import { useDisplayNow } from "../state/clock";
@@ -95,6 +96,7 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
   let selection: ListedDraft["selection"] = null;
   let restored: "none" | "current" = "none";
   const [changed, change] = createSignal(false);
+  const [typed, setTyped] = createSignal("");
   // One draft field per rename: a new session opens a new one over the retained revision it started from.
   /** Whether this rename holds a draft: it opened on a retained one, or the owner has typed. */
   const kept = () => restored !== "none" || changed();
@@ -119,6 +121,7 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
     ({ initial, base } = names(saved));
     ({ from, selection } = origin(retained));
     change(false);
+    setTyped(initial);
     setEditing({ id });
   };
 
@@ -155,11 +158,16 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
     if (sent.kind === "applied") {
       clearItemFailure(live);
 
+      if (value.trim() !== "" && value !== base) markRenamed(`terminal:${id}`);
+
       return;
     }
 
     if (sent.kind === "refused") setFailure({ message: sent.error.message, terminal: live });
   };
+
+  // The check shows exactly when Enter would send a new name (U8132a).
+  const sendable = () => typed().trim() !== "" && typed().trim() !== name() && base === name();
 
   const now = useDisplayNow(() => terminal().status !== undefined);
 
@@ -231,11 +239,11 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
                 if (event.key === "Enter" && !event.isComposing && event.currentTarget.value === initial) void commit(draft, initial);
               };
 
-              return <Editable.Area><Editable.Preview /><Editable.Input class="field-inline" spellcheck="false" autocorrect="off" autocapitalize="off" aria-label={copy.terminalName}
+              return <><Editable.Area><Editable.Preview /><Editable.Input class="field-inline rename-field" placeholder={name()} spellcheck="false" autocorrect="off" autocapitalize="off" aria-label={copy.terminalName}
               onFocusIn={event => select(event.currentTarget)}
               onBlur={() => { if (!cancelling && submitMode() === "enter") setEditing(null); }}
               onKeyDown={enterOnUnchanged}
-              onInput={event => { change(true); capture(draft, event.currentTarget); }}
+              onInput={event => { change(true); setTyped(event.currentTarget.value); capture(draft, event.currentTarget); }}
               onSelect={event => { if (document.activeElement === event.currentTarget && kept()) capture(draft, event.currentTarget); }} ref={(input: HTMLInputElement) => {
               field = input;
               makeEventListener(input, "keydown", event => {
@@ -248,13 +256,14 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
                 event.stopPropagation();
                 api().cancel();
               });
-            }} /></Editable.Area>;
+            }} /></Editable.Area><RenameShell changed={sendable()} save={() => api().submit()} /></>;
             }}</Editable.Context>
           </Editable.Root>
           <span class="terminal-tab-slot"><Show when={props.screens.unseen(id)}><span id={`terminal-state-${id}`} class="terminal-tab-unseen" data-state="" role="img" aria-label={copy.unseenOutput} /></Show></span>
         </div>;
       }}
       </Show>
+      <RenameMark object={`terminal:${id}`} />
       <IconButton icon="close" ref={closeButton} aria-label={copy.closeTerminal(name())} onClick={() => void close(id)}><Icon name="x" /></IconButton>
     </FlatTab>
   </>;
