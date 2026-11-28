@@ -7,6 +7,7 @@ import { useConnectedProject } from "../state/connectedProject";
 import { dirOf } from "../state/panels";
 import { registerKeys } from "../keys/registry";
 import { BusyButton } from "../ui/BusyButton";
+import { Listbox, ListboxItem } from "../ui/Listbox";
 import { icons } from "./icons";
 import { copy } from "./copy";
 import { copy as shared } from "../sharedCopy";
@@ -45,20 +46,19 @@ const drawStack = (element: Of<"stack">, _id: string, context: Context): JSX.Ele
     {drawAll(others, context)}
     <Show when={waits.length > 0}>
       <div class="panel-split">
-        <ul class="panel-waits" role="listbox" aria-label={copy.waits}>{drawAll(waits, context)}</ul>
+        <Listbox class="panel-waits" label={copy.waits} disabled={context.down} value={context.chosen} onValueChange={context.choose}>{drawAll(waits, context)}</Listbox>
         <div class="panel-detail">{detail()}</div>
       </div>
     </Show>
   </div>;
 };
 
-const drawWait = (element: Of<"wait-row">, id: string, context: Context): JSX.Element => {
+const drawWait = (element: Of<"wait-row">, id: string, _context: Context): JSX.Element => {
   const Icon = icons[element.icon];
-  const chosen = () => context.chosen === id;
 
-  return <li class="panel-wait" role="option" aria-selected={chosen() ? "true" : "false"} data-chosen={chosen() ? "" : undefined} aria-disabled={context.down ? "true" : undefined} onClick={() => { if (!context.down) context.choose(id); }}>
+  return <ListboxItem class="panel-wait" value={id}>
     <span class="panel-icon"><Icon size={16} aria-hidden="true" /></span><span class="panel-wait-title">{element.title}</span>
-  </li>;
+  </ListboxItem>;
 };
 
 const drawRow = (element: Of<"row">, _id: string, context: Context): JSX.Element =>
@@ -97,7 +97,10 @@ const ExtensionPanel = (props: { id: string; name: string; down: boolean; health
   registerKeys({ kind: "region", element: () => section }, [{
     chords: ["ArrowUp", "ArrowDown"],
     when: () => !props.down,
-    run: event => { event.preventDefault(); panels.move(dir(), event.key === "ArrowDown" ? 1 : -1); },
+    run: event => {
+      if (event.target instanceof Element && event.target.closest("[role=listbox]")) return;
+
+      event.preventDefault(); panels.move(dir(), event.key === "ArrowDown" ? 1 : -1); },
   }]);
 
   const drawing = createMemo(() => {

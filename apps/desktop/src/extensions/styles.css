@@ -46,7 +46,7 @@
   cursor: default;
 }
 
-.panel-wait[data-chosen] { background-color: var(--panel-wash); }
+.panel-wait[aria-selected="true"] { background-color: var(--panel-wash); }
 
 .panel-icon { display: inline-flex; flex: none; width: var(--space-4); height: var(--space-4); }
 
