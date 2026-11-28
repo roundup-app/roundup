@@ -548,7 +548,12 @@ async fn a5765g_each_kind_gets_its_first_turn_with_no_user_input() {
             },
         )
         .await;
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        waiting::idle(
+            std::time::Duration::from_secs(15),
+            &client,
+            made["id"].as_str().unwrap(),
+        )
+        .await;
         let text = std::fs::read_to_string(&input).unwrap();
         let seen = text
             .lines()
