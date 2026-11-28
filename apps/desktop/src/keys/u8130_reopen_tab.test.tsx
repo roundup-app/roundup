@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
 import { createRoot, flush } from "solid-js";
+import { makeEventListener } from "@solid-primitives/event-listener";
 import { afterEach, expect, it } from "vitest";
 import { RpcError } from "../app/seam";
 import { openTabs, path, projectTabs } from "../header/stripFixture";
@@ -57,7 +58,7 @@ it("u8130a_the_chord_writes_nothing_to_a_terminal", async () => {
   const reached: Event[] = [];
 
   terminal.className = "xterm-helper-textarea";
-  terminal.addEventListener("keydown", press => reached.push(press));
+  makeEventListener(terminal, "keydown", press => reached.push(press));
   terminal.focus();
 
   const press = new KeyboardEvent("keydown", { code: "KeyT", key: "t", metaKey: true, shiftKey: true, bubbles: true, cancelable: true });

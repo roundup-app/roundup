@@ -5,6 +5,7 @@ import type { App, DaemonExit, Project } from "../app/seam";
 import { retryRead, RpcError } from "../app/seam";
 import { captureFocus } from "../keys/focus";
 import { modalOpen, questionPending } from "../keys/registry";
+import { createClosedTabs } from "./closedTabs";
 import { copy } from "./copy";
 import { storageSchema, storedValue } from "./storage";
 
@@ -90,6 +91,23 @@ const closeTab = (all: OpenTab[], path: string) => {
   return { rest, next: rest[Math.max(all.findIndex((tab) => tab.project.path === path) - 1, 0)] };
 };
 
+const listedTab = ({ name, path, running }: { name: string; path: string; running: boolean }): OpenTab => (
+  { project: { name, path }, exit: running ? null : { code: null }, notRunning: !running, reopenFailure: null, generation: 0 }
+);
+
+const openedProject = async (app: App, all: OpenTab[], path: string): Promise<Project | undefined> => {
+  const live = all.filter(tab => !tab.exit);
+  const exact = live.find(tab => tab.project.path === path);
+
+  if (exact) return exact.project;
+
+  for (const tab of live) {
+    if (await app.canonicalProjectPath(tab.project.path) === path) return tab.project;
+  }
+
+  return undefined;
+};
+
 const folderOf = (path: string): string => path.split("/").filter(Boolean).at(-1) ?? path;
 
 export const createProjectsState = (app: App, saved = openTabStorage(), order = tabOrderStorage()): ProjectsState => {
@@ -120,14 +138,7 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
   const read = command(() => untrack(async () => {
     const listed = await retryRead(() => app.projects());
 
-    setTabs(inOrder(
-      listed.map(({ name, path, running }) => {
-        const known = tabs().find(tab => tab.project.path === path);
-
-        return known ?? { project: { name, path }, exit: running ? null : { code: null }, notRunning: !running, reopenFailure: null, generation: 0 };
-      }),
-      order.read() ?? [],
-    ));
+    setTabs(inOrder(listed.map(entry => tabs().find(tab => tab.project.path === entry.path) ?? listedTab(entry)), order.read() ?? []));
 
     const last = active() ?? saved.read();
     setReadFailure(null);
@@ -149,8 +160,7 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
     generation: exit.recovery === "connecting" ? tab.generation + 1 : tab.generation,
   }))));
 
-  // U8130b: the Projects closed since the App started, latest last, each with the index its tab had.
-  const closedTabs: { path: string; index: number }[] = [];
+  const closedTabs = createClosedTabs();
 
   const openPath = (path: string, index?: number) => untrack(async () => {
     const project = await app.openProject(path);
@@ -161,7 +171,7 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
     if (known) update(project.path, (tab) => ({ ...tab, project, exit: null, reopenFailure: null, generation: tab.exit ? tab.generation + 1 : tab.generation }));
     else if (index === undefined) setTabs((all) => [...all, { project, exit: null, reopenFailure: null, generation: 0 }]);
     else {
-      setTabs((all) => all.toSpliced(Math.min(index, all.length), 0, { project, exit: null, reopenFailure: null, generation: 0 }));
+      setTabs((all) => all.toSpliced(index, 0, { project, exit: null, reopenFailure: null, generation: 0 }));
       void order.write(tabs().map(tab => tab.project.path));
     }
 
@@ -169,19 +179,6 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
 
     return project;
   });
-
-  const opened = async (path: string): Promise<Project | undefined> => {
-    const live = tabs().filter(tab => !tab.exit);
-    const exact = live.find(tab => tab.project.path === path);
-
-    if (exact) return exact.project;
-
-    for (const tab of live) {
-      if (await app.canonicalProjectPath(tab.project.path) === path) return tab.project;
-    }
-
-    return undefined;
-  };
 
   const fail = setFailure;
 
@@ -192,8 +189,6 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
   }), { fail });
 
   const opening = command(openPath, { fail });
-
-  const reopeningClosed = command((path: string, index: number) => openPath(path, index), { fail });
 
   const openingRequested = command(openPath, { fail, rethrow: true });
   let reopenTarget = "";
@@ -233,7 +228,7 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
   const reopening = () => reopenCall.state().kind === "pending";
 
   return {
-    opened,
+    opened: path => openedProject(app, tabs(), path),
     loaded,
     tabs,
     active,
@@ -264,7 +259,7 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
       await choosing();
     },
     openRequested: async (path) => {
-      const known = await opened(path);
+      const known = await openedProject(app, tabs(), path);
 
       if (known) return { ...known, path };
 
@@ -285,13 +280,9 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
       await reopenCall(path);
     },
     reopenClosed: async () => {
-      for (let entry = closedTabs.pop(); entry; entry = closedTabs.pop()) {
-        if (tabs().some(tab => tab.project.path === entry.path)) continue;
+      const entry = closedTabs.take(tabs().map(tab => tab.project.path));
 
-        await reopeningClosed(entry.path, entry.index);
-
-        return;
-      }
+      if (entry) await opening(entry.path, entry.index);
     },
     close: async (path) => {
       if ((await closing(path)).kind !== "applied") return;
@@ -302,13 +293,11 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
       let closed!: ReturnType<typeof closeTab>;
 
       setTabs((all) => {
-        closed = closeTab(all, path);
-
         const index = all.findIndex(tab => tab.project.path === path);
 
-        if (index !== -1) closedTabs.splice(0, closedTabs.length, ...closedTabs.filter(entry => entry.path !== path), { path, index });
+        if (index !== -1) closedTabs.record(path, index);
 
-        return closed.rest;
+        return (closed = closeTab(all, path)).rest;
       });
 
       if (active() === path) {
