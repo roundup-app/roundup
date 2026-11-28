@@ -63,6 +63,38 @@ pub struct ApproveParams {
     pub uses: Vec<Capability>,
 }
 
+/// EP9: what the App sends when the owner presses a button: the render it drew, the element and
+/// the values of the panel's inputs. The action and its arguments are never the App's to send.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PanelClick {
+    pub render: String,
+    pub element: String,
+    #[serde(default)]
+    #[specta(type = BTreeMap<String, specta_typescript::Unknown>)]
+    pub inputs: Value,
+}
+
+/// EP8: what the App reads to draw one Extension's panel.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PanelRead {
+    pub dir: String,
+}
+
+/// EP8: the panel an Extension shows now, if any, and its latest `health` note.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct CurrentPanel {
+    pub dir: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub render: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub panel: Option<Panel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub health: Option<String>,
+}
+
 /// How a chip reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "lowercase")]

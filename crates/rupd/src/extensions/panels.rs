@@ -1,0 +1,318 @@
+//! EP8, EP9: the panel an Extension shows. The render counter lives in `project.db`, so a render
+//! id is never minted twice; the checks of a panel and of a click are here.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use contracts::extension::{
+    By, Capability, CurrentPanel, Element, MAX_LABEL, Panel, PanelClick, Refused, ToExtension, Via,
+};
+use contracts::{Actor, EventData};
+use parking_lot::Mutex;
+use rpc::{RpcError, code};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use super::child::{Child, Shown as FromChild};
+use super::{Daemon, Host};
+
+/// The most elements one panel holds.
+const MAX_ELEMENTS: usize = 500;
+
+/// The render counter.
+pub(super) struct Renders(Mutex<Connection>);
+
+impl Renders {
+    pub(super) fn open(path: &Path) -> rusqlite::Result<Self> {
+        let db = Connection::open(path)?;
+        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        Ok(Self(Mutex::new(db)))
+    }
+
+    /// The next render id, greater than every one minted before it, whatever restarted since.
+    pub(super) fn mint(&self, dir: &str) -> rusqlite::Result<u64> {
+        let db = self.0.lock();
+        db.execute("INSERT INTO panel_render(dir) VALUES (?1)", [dir])?;
+        let id = db.last_insert_rowid();
+        // The counter is AUTOINCREMENT, so pruning the rows before this one keeps no id from
+        // returning.
+        db.execute("DELETE FROM panel_render WHERE id < ?1", [id])?;
+        Ok(u64::try_from(id).unwrap_or_default())
+    }
+}
+
+impl Host {
+    /// EP8, EP10: the panels and `health` notes of one child, in the order it sent them.
+    pub(super) async fn answer_shows(
+        daemon: Arc<Daemon>,
+        dir: String,
+        child: Arc<Child>,
+        mut shown: mpsc::UnboundedReceiver<FromChild>,
+    ) {
+        while let Some(frame) = shown.recv().await {
+            match frame {
+                FromChild::Health { note } => {
+                    daemon.extensions.health(&dir, &child, &note);
+                }
+                FromChild::Panel { ask, panel } => {
+                    let outcome = daemon.extensions.show(&dir, &child, panel);
+                    let (render, refused) = match outcome {
+                        Ok(render) => (Some(render.to_string()), None),
+                        Err(refused) => (None, Some(refused)),
+                    };
+                    let answer = ToExtension::Shown {
+                        ask,
+                        render: render.clone(),
+                        refused,
+                    };
+                    let _ = child.send(&answer).await;
+                    if let Some(render) = render {
+                        // Told only the App's panel read: no Toast, badge, count or Inbox row.
+                        daemon.bus.emit(
+                            Actor::daemon(),
+                            EventData::PanelChanged {
+                                dir: dir.clone(),
+                                render,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn health(&self, dir: &str, child: &Child, note: &str) {
+        let mut state = self.state.lock();
+        if let Some(loaded) = state.loaded.get_mut(dir)
+            && loaded.live.as_ref().is_some_and(|live| live.id == child.id)
+        {
+            loaded.health = Some(
+                note.chars()
+                    .take(contracts::extension::MAX_NOTE as usize)
+                    .collect(),
+            );
+        }
+    }
+
+    /// EP8: validates and stores a panel, minting its render. The grant is read now, so an
+    /// Extension not approved for `panel` is refused whatever it sends.
+    fn show(&self, dir: &str, child: &Child, panel: Panel) -> Result<u64, Refused> {
+        let refuse = |code: &str, cause: String| Refused {
+            code: code.into(),
+            cause,
+        };
+        if let Some(cause) = invalid(&panel) {
+            return Err(refuse("invalid", cause));
+        }
+        let mut state = self.state.lock();
+        let loaded = state
+            .loaded
+            .get_mut(dir)
+            .filter(|loaded| loaded.live.as_ref().is_some_and(|live| live.id == child.id))
+            .ok_or_else(|| refuse("stale", "this process is no longer the Extension's".into()))?;
+        if !loaded.granted.contains(&Capability::Panel) {
+            return Err(refuse(
+                "forbidden",
+                format!("{} is not granted the panel capability", loaded.name),
+            ));
+        }
+        let render = self
+            .renders
+            .lock()
+            .as_ref()
+            .ok_or_else(|| refuse("internal", "the render counter is not open".into()))?
+            .mint(dir)
+            .map_err(|err| refuse("internal", err.to_string()))?;
+        loaded.shown = Some(Shown {
+            render,
+            panel,
+            used: false,
+        });
+        Ok(render)
+    }
+
+    /// EP8: the panel `dir` shows now and its `health` note.
+    pub(crate) fn panel(&self, dir: &str) -> CurrentPanel {
+        let state = self.state.lock();
+        let loaded = state.loaded.get(dir);
+        let shown = loaded.and_then(|loaded| loaded.shown.as_ref());
+        CurrentPanel {
+            dir: dir.into(),
+            render: shown.map(|shown| shown.render.to_string()),
+            panel: shown.map(|shown| shown.panel.clone()),
+            health: loaded.and_then(|loaded| loaded.health.clone()),
+        }
+    }
+
+    /// EP9: passes a press only for the render an Extension shows now, once, with the action and
+    /// arguments of the element it stored, never the App's.
+    pub(crate) async fn click(&self, p: PanelClick) -> Result<(), RpcError> {
+        let invalid = |message: String| RpcError::new(code::INVALID_PARAMS, message);
+        let stale = || {
+            RpcError::conflict(format!(
+                "stale: render {} is not what any Extension shows now",
+                p.render
+            ))
+        };
+        let render: u64 = p.render.parse().map_err(|_| stale())?;
+        let inputs = match &p.inputs {
+            Value::Null => json!({}),
+            inputs @ Value::Object(_) => inputs.clone(),
+            _ => return Err(invalid("inputs must be an object".into())),
+        };
+        let (child, action, args) = {
+            let mut state = self.state.lock();
+            let (child, shown) = state
+                .loaded
+                .values_mut()
+                .find_map(|loaded| {
+                    let live = loaded.live.clone()?;
+                    loaded
+                        .shown
+                        .as_mut()
+                        .filter(|shown| shown.render == render)
+                        .map(|shown| (live, shown))
+                })
+                .ok_or_else(stale)?;
+            let Some(Element::Button { action, .. }) = shown.panel.elements.get(&p.element) else {
+                return Err(invalid(format!("element `{}` is no button", p.element)));
+            };
+            if shown.used {
+                return Err(RpcError::conflict(format!(
+                    "used: render {} was already pressed",
+                    p.render
+                )));
+            }
+            let args = Some(action.args.clone())
+                .filter(|args| !args.is_null())
+                .unwrap_or_else(|| json!({}));
+            let action = action.name.clone();
+            shown.used = true;
+            (child, action, args)
+        };
+        let id = format!(
+            "c{}-{}",
+            provenance::now_ms(),
+            self.clicks.fetch_add(1, Ordering::Relaxed)
+        );
+        child
+            .send(&ToExtension::Click {
+                id,
+                render: p.render,
+                element: p.element,
+                action,
+                args,
+                inputs,
+                by: By::User,
+                via: Via::App,
+            })
+            .await
+            .map_err(|_| RpcError::conflict("stale: the Extension's process ended"))
+    }
+}
+
+/// What an Extension's panel is now: its render, the panel and whether its click was spent.
+pub(super) struct Shown {
+    pub render: u64,
+    pub panel: Panel,
+    pub used: bool,
+}
+
+/// Why `panel` is not a panel roundup draws, or `None`. The kinds, and so plain text without
+/// markup, links or images, are the type's; these are what a type cannot say.
+pub(super) fn invalid(panel: &Panel) -> Option<String> {
+    if panel.elements.len() > MAX_ELEMENTS {
+        return Some(format!("a panel holds at most {MAX_ELEMENTS} elements"));
+    }
+    if !panel.elements.contains_key(&panel.root) {
+        return Some(format!("the root `{}` is no element", panel.root));
+    }
+    let cap = MAX_LABEL as usize;
+    let long = |text: &str| text.chars().count() > cap;
+    for (id, element) in &panel.elements {
+        let cause = match element {
+            Element::Heading { text } | Element::Text { text } | Element::Chip { text, .. }
+                if long(text) =>
+            {
+                Some("text")
+            }
+            Element::Row { title, since, .. }
+                if long(title) || since.as_deref().is_some_and(long) =>
+            {
+                Some("title")
+            }
+            Element::Button { label, action } if long(label) || long(&action.name) => Some("label"),
+            Element::Button { action, .. }
+                if action.name.is_empty()
+                    || !(action.args.is_null() || action.args.is_object()) =>
+            {
+                Some("action")
+            }
+            Element::Input { label, name } if long(label) || long(name) || name.is_empty() => {
+                Some("input")
+            }
+            _ => None,
+        };
+        if let Some(what) = cause {
+            return Some(format!(
+                "element `{id}`: its {what} is empty, too long (at most {MAX_LABEL} characters) or not plain"
+            ));
+        }
+        for child in children(element) {
+            if !panel.elements.contains_key(child) {
+                return Some(format!(
+                    "element `{id}` names `{child}`, which is no element"
+                ));
+            }
+        }
+        if let Element::Row {
+            chip: Some(chip), ..
+        } = element
+            && !matches!(panel.elements.get(chip), Some(Element::Chip { .. }))
+        {
+            return Some(format!("element `{id}`: `{chip}` is no chip"));
+        }
+    }
+    cycle(panel)
+}
+
+fn children(element: &Element) -> &[String] {
+    match element {
+        Element::Stack { children } | Element::Row { children, .. } => children,
+        _ => &[],
+    }
+}
+
+/// A cycle among the elements reachable from the root, as a cause.
+fn cycle(panel: &Panel) -> Option<String> {
+    fn walk<'a>(
+        elements: &'a BTreeMap<String, Element>,
+        id: &'a str,
+        path: &mut Vec<&'a str>,
+        done: &mut Vec<&'a str>,
+    ) -> bool {
+        if path.contains(&id) {
+            return true;
+        }
+        if done.contains(&id) {
+            return false;
+        }
+        path.push(id);
+        let found = elements
+            .get(id)
+            .is_some_and(|el| children(el).iter().any(|c| walk(elements, c, path, done)));
+        path.pop();
+        done.push(id);
+        found
+    }
+    walk(
+        &panel.elements,
+        &panel.root,
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .then(|| "the elements contain themselves".to_owned())
+}

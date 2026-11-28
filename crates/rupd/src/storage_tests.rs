@@ -288,6 +288,8 @@ async fn n16_all_stores_share_one_project_database() {
     actual.remove("pad_publications_revoked");
     // DCL6: the Daemon's settlement markers have no standalone store; they are proved through its RPC.
     actual.remove("door_settlement");
+    // EP8: the panel render counter is the Daemon's own; the EP8 tests prove it through the Daemon.
+    actual.remove("panel_render");
     // M5159c: no migration drops the retired Checkpoint tables; no store creates or reads them.
     actual.remove("checkpoints");
     actual.remove("marks");

@@ -260,6 +260,8 @@ type AutomaticChanges = { name: "deliverable.changed" }
   | { name: "agent.made"; data: import("./generated/agent/NodeId").NodeId }
   // T7708b adds the pull request read.
   | { name: "todo.prChecked"; data: import("./generated/todo/PrCheck").PrCheck }
+  // EP8 adds the panel event.
+  | { name: "panel.changed"; data: { dir: string; render: string } }
   | { name: "config.changed" }
   | { name: "config.problem"; data: { file: string; cause: string } };
 

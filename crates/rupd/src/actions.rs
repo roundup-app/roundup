@@ -338,6 +338,27 @@ impl Daemon {
         self.extensions.approve(p)
     }
 
+    /// EP9: behind `Gate::Attested`, so only the App's connection presses a button.
+    pub(super) async fn panel_click(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::PanelClick,
+    ) -> Result<(), RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Wrote, &format!("panel:{}", p.render))?;
+        self.extensions.click(p).await
+    }
+
+    pub(super) async fn panel_read(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::PanelRead,
+    ) -> Result<contracts::extension::CurrentPanel, RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Read, &format!("panel:{}", p.dir))?;
+        Ok(self.extensions.panel(&p.dir))
+    }
+
     pub(super) async fn extension_capabilities(
         &self,
         conn: &mut Conn,

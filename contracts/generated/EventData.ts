@@ -77,6 +77,14 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 { "name": "action.userChanged" } | 
 /**  UA2, UA6, UA8: an Extension failed; the App shows one Toast. */
 { "name": "extension.problem", "data": ExtensionProblem } | 
+/**
+ *  EP8: an Extension's panel is a new render; read `panel.read`. Nothing is raised: no Toast,
+ *  badge, count or Inbox row.
+ */
+{ "name": "panel.changed", "data": {
+	dir: string,
+	render: string,
+} } | 
 /**  MC40, MC41: the Config's look or keys changed; read `config.read`. */
 { "name": "config.changed" } | 
 /**  MC40, MC41: a Config file was refused; the App shows one Toast. */

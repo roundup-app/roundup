@@ -121,6 +121,8 @@ export const CONTRACT = {
     "pad.setStorage": "8c74d5bf421a56c9",
     "pad.setVisibility": "e87c5e4a5edd2431",
     "pad.write": "199ebeaeca039911",
+    "panel.click": "85a87529b26d101e",
+    "panel.read": "736ff77405bd3c94",
     "project.clearProgram": "f94d653b04b4a1af",
     "project.get": "9e13168ca3fdc9f9",
     "project.importCommit": "4e0b7f511051067a",

@@ -114,6 +114,10 @@ pub enum EventData {
     /// UA2, UA6, UA8: an Extension failed; the App shows one Toast.
     #[serde(rename = "extension.problem")]
     ExtensionProblem(crate::action::ExtensionProblem),
+    /// EP8: an Extension's panel is a new render; read `panel.read`. Nothing is raised: no Toast,
+    /// badge, count or Inbox row.
+    #[serde(rename = "panel.changed")]
+    PanelChanged { dir: String, render: String },
     /// MC40, MC41: the Config's look or keys changed; read `config.read`.
     #[serde(rename = "config.changed")]
     ConfigChanged,

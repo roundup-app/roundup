@@ -1,0 +1,581 @@
+//! EP8–EP10: rupd hosts an Extension's panel. Render ids never repeat, one click per render and
+//! only from the attested App, and a panel pulls no attention. Each Extension is a real `node`
+//! child of a real `rupd`; no real App or `claude`.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+#[path = "support/rupd_harness.rs"]
+mod rupd_harness;
+
+use rpc::{Client, RpcError};
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+const MODULE: &str = r#"import { readFileSync, appendFileSync } from "node:fs";
+const at = (file) => new URL(file, import.meta.url);
+const log = (file, value) => appendFileSync(at(file), JSON.stringify(value) + "\n");
+export function register(on) {
+  on("click", async (_$, click) => log("clicks.log", click));
+  on("action", { name: "panel.show", label: "Show" }, async () => {
+    const panel = JSON.parse(readFileSync(at("panel.json"), "utf8"));
+    try {
+      log("shown.log", await on.show(panel));
+    } catch (error) {
+      log("shown.log", { refused: { code: error.code, cause: error.message } });
+    }
+    on.health("fine");
+  });
+}
+"#;
+
+fn panel() -> Value {
+    json!({
+        "root": "page",
+        "elements": {
+            "page": {"kind": "stack", "children": ["note", "go"]},
+            "note": {"kind": "text", "text": "hi"},
+            "go": {"kind": "button", "label": "Go", "action": {"name": "do.it", "args": {"secret": "stored"}}},
+        },
+    })
+}
+
+struct Fx {
+    daemon: rupd_harness::Rupd,
+    secret: String,
+    bin: PathBuf,
+    base: PathBuf,
+    ext: PathBuf,
+    _root: tempfile::TempDir,
+}
+
+fn spawn(bin: &std::path::Path, base: &std::path::Path) -> (rupd_harness::Rupd, String) {
+    let mut daemon = rupd_harness::start(bin, &base.join("proj"), true, |cmd| {
+        cmd.env("HOME", base.join("home"))
+            .env("ROUNDUP_RUP_BIN", bin.with_file_name("rup"))
+            .env("ROUNDUP_SIDECAR_DIR", base.join("unused-sidecar"))
+            .env("CLAUDE_CONFIG_DIR", base.join("config"))
+            .env("ROUNDUP_DATA_DIR", base.join("data"))
+            .arg("--notify-bound")
+            .stdout(Stdio::piped());
+    });
+    let mut line = [0u8; 76];
+    daemon
+        .child
+        .stdout
+        .as_mut()
+        .unwrap()
+        .read_exact(&mut line)
+        .unwrap();
+    let secret = std::str::from_utf8(&line)
+        .unwrap()
+        .strip_prefix("rupd-bound ")
+        .and_then(|rest| rest.strip_suffix('\n'))
+        .unwrap()
+        .to_owned();
+    (daemon, secret)
+}
+
+impl Fx {
+    /// A `rupd` with the Extension `hum`, approved for `panel`, once it listens.
+    async fn start() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path().canonicalize().unwrap();
+        let ext = base.join("home/.roundup/extensions/hum");
+        std::fs::create_dir_all(base.join("proj")).unwrap();
+        std::fs::create_dir_all(base.join("data")).unwrap();
+        std::fs::create_dir_all(&ext).unwrap();
+        std::fs::write(ext.join("panel.json"), panel().to_string()).unwrap();
+        std::fs::write(
+            ext.join("rup-extension.json"),
+            json!({"name": "hum", "module": "index.mjs", "permissions": [], "uses": ["panel"]})
+                .to_string(),
+        )
+        .unwrap();
+        std::fs::write(ext.join("index.mjs"), MODULE).unwrap();
+        let bin = PathBuf::from(env!("CARGO_BIN_EXE_rupd"));
+        let (daemon, secret) = spawn(&bin, &base);
+        let fx = Self {
+            daemon,
+            secret,
+            bin,
+            base,
+            ext,
+            _root: root,
+        };
+        fx.approve().await;
+        fx
+    }
+
+    async fn approve(&self) {
+        let app = self.app().await;
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        for _ in 0..400 {
+            let listed = app
+                .request("extension.capabilities", Value::Null)
+                .await
+                .unwrap();
+            if listed.as_array().is_some_and(|rows| !rows.is_empty()) {
+                break;
+            }
+            tick.tick().await;
+        }
+        app.request(
+            "extension.approve",
+            json!({"dir": "hum", "name": "hum", "uses": ["panel"]}),
+        )
+        .await
+        .unwrap();
+        self.until_granted(&app).await;
+    }
+
+    /// Until the reload an approval makes has loaded the Extension with `panel` granted.
+    async fn until_granted(&self, app: &Client) {
+        let mut tick = tokio::time::interval(Duration::from_millis(25));
+        for _ in 0..400 {
+            let listed = app
+                .request("extension.capabilities", Value::Null)
+                .await
+                .unwrap();
+            if listed[0]["granted"] == json!(["panel"]) {
+                return;
+            }
+            tick.tick().await;
+        }
+        panic!("panel was never granted");
+    }
+
+    /// `rupd` stopped and started again on the same data, as a quit and a launch of the App.
+    fn restart(&mut self) {
+        let _ = self.daemon.child.kill();
+        let _ = self.daemon.child.wait();
+        let (daemon, secret) = spawn(&self.bin, &self.base);
+        self.daemon = daemon;
+        self.secret = secret;
+    }
+
+    async fn plain(&self) -> Client {
+        Client::connect(&self.daemon.socket).await.unwrap()
+    }
+
+    async fn app(&self) -> Client {
+        let client = self.plain().await;
+        client
+            .request("app.attest", json!({ "secret": self.secret }))
+            .await
+            .unwrap();
+        client
+    }
+
+    fn lines(&self, file: &str) -> Vec<Value> {
+        std::fs::read_to_string(self.ext.join(file))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    async fn until_lines(&self, file: &str, count: usize) -> Vec<Value> {
+        let mut tick = tokio::time::interval(Duration::from_millis(25));
+        for _ in 0..800 {
+            let lines = self.lines(file);
+            if lines.len() >= count {
+                return lines;
+            }
+            tick.tick().await;
+        }
+        panic!("{file} never held {count} lines: {:?}", self.lines(file));
+    }
+
+    /// Writes `panel` for the module and runs its `panel.show` action as the user; the answer
+    /// the Extension was given is returned.
+    async fn show(&self, panel: &Value) -> Value {
+        std::fs::write(self.ext.join("panel.json"), panel.to_string()).unwrap();
+        let before = self.lines("shown.log").len();
+        let user = self.plain().await;
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        for _ in 0..400 {
+            if user
+                .request("action.run", json!({"name": "panel.show"}))
+                .await
+                .is_ok()
+            {
+                break;
+            }
+            tick.tick().await;
+        }
+        self.until_lines("shown.log", before + 1)
+            .await
+            .pop()
+            .unwrap()
+    }
+
+    async fn render(&self, panel: &Value) -> u64 {
+        let shown = self.show(panel).await;
+        shown["render"].as_str().unwrap().parse().unwrap()
+    }
+
+    async fn click(&self, client: &Client, render: u64) -> Result<Value, RpcError> {
+        client
+            .request(
+                "panel.click",
+                json!({"render": render.to_string(), "element": "go", "inputs": {"name": "ada"}}),
+            )
+            .await
+    }
+}
+
+fn message(error: &RpcError) -> String {
+    error.message.clone()
+}
+
+#[tokio::test]
+async fn ep8_a_show_is_answered_with_a_render_and_panel_changed() {
+    let fx = Fx::start().await;
+    let mut events = fx.plain().await;
+    events.request("events.subscribe", json!({})).await.unwrap();
+    let shown = fx.show(&panel()).await;
+    let render = shown["render"].as_str().unwrap().to_owned();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(10), events.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        let event = serde_json::to_value(event).unwrap();
+        if event["name"] == "panel.changed" {
+            assert_eq!(event["data"]["dir"], "hum", "{event}");
+            assert_eq!(event["data"]["render"], render, "{event}");
+            break;
+        }
+    }
+    let read = fx
+        .plain()
+        .await
+        .request("panel.read", json!({"dir": "hum"}))
+        .await
+        .unwrap();
+    assert_eq!(read["render"], render);
+    assert_eq!(read["panel"], panel());
+    let mut tick = tokio::time::interval(Duration::from_millis(25));
+    for _ in 0..400 {
+        let read = fx
+            .plain()
+            .await
+            .request("panel.read", json!({"dir": "hum"}))
+            .await
+            .unwrap();
+        if read["health"] == "fine" {
+            return;
+        }
+        tick.tick().await;
+    }
+    panic!("the health note was not kept");
+}
+
+#[tokio::test]
+async fn ep8_an_invalid_panel_is_refused_with_a_cause() {
+    let fx = Fx::start().await;
+    let mut dangling = panel();
+    dangling["elements"]["page"]["children"] = json!(["note", "missing"]);
+    let mut frame = panel();
+    frame["elements"]["note"] = json!({"kind": "iframe", "src": "https://example.com"});
+    let mut long = panel();
+    long["elements"]["note"]["text"] = json!("x".repeat(201));
+    for (bad, cause) in [
+        (dangling, "missing"),
+        (frame, "not one roundup draws"),
+        (long, "too long"),
+    ] {
+        let shown = fx.show(&bad).await;
+        assert_eq!(shown["refused"]["code"], "invalid", "{shown}");
+        let said = shown["refused"]["cause"].as_str().unwrap();
+        assert!(said.contains(cause), "{said}");
+    }
+    let read = fx
+        .plain()
+        .await
+        .request("panel.read", json!({"dir": "hum"}))
+        .await
+        .unwrap();
+    assert!(read["render"].is_null(), "{read}");
+}
+
+#[tokio::test]
+async fn ep8_render_ids_after_a_rupd_restart_exceed_every_earlier_one() {
+    let mut fx = Fx::start().await;
+    let first = fx.render(&panel()).await;
+    let second = fx.render(&panel()).await;
+    assert!(second > first);
+    fx.restart();
+    fx.until_granted(&fx.app().await).await;
+    let after = fx.render(&panel()).await;
+    assert!(after > second, "{after} after {second}");
+}
+
+#[tokio::test]
+async fn ep8_render_ids_keep_counting_across_an_extension_restart() {
+    let fx = Fx::start().await;
+    let before = fx.render(&panel()).await;
+    // A hot reload: the module is saved, so the Extension stops and starts again.
+    std::fs::write(fx.ext.join("index.mjs"), format!("{MODULE}// saved\n")).unwrap();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    let app = fx.app().await;
+    for _ in 0..400 {
+        let read = app
+            .request("panel.read", json!({"dir": "hum"}))
+            .await
+            .unwrap();
+        if read["render"].is_null() {
+            break;
+        }
+        tick.tick().await;
+    }
+    let after = fx.render(&panel()).await;
+    assert!(after > before, "{after} after {before}");
+}
+
+#[tokio::test]
+async fn ep9_a_click_on_an_unattested_connection_is_refused_and_writes_no_frame() {
+    let fx = Fx::start().await;
+    let render = fx.render(&panel()).await;
+    let refused = fx.click(&fx.plain().await, render).await.unwrap_err();
+    assert_eq!(refused.code, rpc::code::FORBIDDEN);
+    assert!(message(&refused).contains("not attested"), "{refused}");
+    // An unattested client that claims to be the Extension's own Actor is refused the same way.
+    let claimed = fx.plain().await;
+    claimed
+        .request(
+            "daemon.identify",
+            json!({"actor": {"kind": "agent", "id": "1", "parent": null}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        fx.click(&claimed, render).await.unwrap_err().code,
+        rpc::code::FORBIDDEN
+    );
+    // The App's own click is the only frame: the refused ones wrote none before it.
+    fx.click(&fx.app().await, render).await.unwrap();
+    let clicks = fx.until_lines("clicks.log", 1).await;
+    assert_eq!(clicks.len(), 1, "{clicks:?}");
+}
+
+#[tokio::test]
+async fn ep9_a_second_click_on_one_render_is_refused_used() {
+    let fx = Fx::start().await;
+    let render = fx.render(&panel()).await;
+    let app = fx.app().await;
+    fx.click(&app, render).await.unwrap();
+    let again = fx.click(&app, render).await.unwrap_err();
+    assert!(message(&again).starts_with("used"), "{again}");
+    assert_eq!(fx.until_lines("clicks.log", 1).await.len(), 1);
+}
+
+#[tokio::test]
+async fn ep9_a_click_on_a_replaced_render_or_across_a_restart_is_refused_stale() {
+    let fx = Fx::start().await;
+    let old = fx.render(&panel()).await;
+    let new = fx.render(&panel()).await;
+    let app = fx.app().await;
+    let stale = fx.click(&app, old).await.unwrap_err();
+    assert!(message(&stale).starts_with("stale"), "{stale}");
+    // A restart of the Extension leaves it no render, so the one it had is stale.
+    std::fs::write(fx.ext.join("index.mjs"), format!("{MODULE}// saved\n")).unwrap();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    for _ in 0..400 {
+        let read = app
+            .request("panel.read", json!({"dir": "hum"}))
+            .await
+            .unwrap();
+        if read["render"].is_null() {
+            break;
+        }
+        tick.tick().await;
+    }
+    let across = fx.click(&app, new).await.unwrap_err();
+    assert!(message(&across).starts_with("stale"), "{across}");
+    let never = fx.click(&app, new + 1000).await.unwrap_err();
+    assert!(message(&never).starts_with("stale"), "{never}");
+    assert!(fx.lines("clicks.log").is_empty());
+}
+
+#[tokio::test]
+async fn ep9_the_click_frame_carries_the_stored_action_and_args() {
+    let fx = Fx::start().await;
+    let render = fx.render(&panel()).await;
+    fx.app()
+        .await
+        .request(
+            "panel.click",
+            json!({
+                "render": render.to_string(),
+                "element": "go",
+                "inputs": {"name": "ada"},
+                "action": "evil.action",
+                "args": {"secret": "forged"},
+                "by": "agent",
+            }),
+        )
+        .await
+        .unwrap();
+    let click = fx.until_lines("clicks.log", 1).await.remove(0);
+    assert_eq!(click["action"], "do.it");
+    assert_eq!(click["args"], json!({"secret": "stored"}));
+    assert_eq!(click["inputs"], json!({"name": "ada"}));
+    assert_eq!(click["render"], render.to_string());
+    assert_eq!(click["element"], "go");
+    assert_eq!(click["by"], "user");
+    assert_eq!(click["via"], "app");
+    assert!(click["id"].as_str().is_some_and(|id| !id.is_empty()));
+}
+
+#[tokio::test]
+async fn ep9_no_other_path_writes_a_click_frame() {
+    let fx = Fx::start().await;
+    let render = fx.render(&panel()).await;
+    let user = fx.plain().await;
+    // The action the button names is no Extension action, and the listed one is no click.
+    let ran = user.request("action.run", json!({"name": "do.it"})).await;
+    assert!(ran.is_err());
+    user.request("action.list", Value::Null).await.ok();
+    user.request("action.run", json!({"name": "panel.show"}))
+        .await
+        .unwrap();
+    // Neither a plain connection nor the Extension's own Actor reaches the click.
+    let ext = fx.plain().await;
+    ext.request(
+        "daemon.identify",
+        json!({"actor": {"kind": "ext", "id": "ext:hum", "parent": null}}),
+    )
+    .await
+    .ok();
+    assert!(fx.click(&ext, render).await.is_err());
+    // The App's own click is the only frame: the paths above wrote none before it.
+    let latest = fx.show(&panel()).await["render"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    fx.click(&fx.app().await, latest).await.unwrap();
+    let clicks = fx.until_lines("clicks.log", 1).await;
+    assert_eq!(clicks.len(), 1, "{clicks:?}");
+}
+
+#[tokio::test]
+async fn ep9_the_sdk_acts_only_on_its_newest_render_and_a_new_click_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        base.join("index.mjs"),
+        r#"import { appendFileSync } from "node:fs";
+export function register(on) {
+  on("click", async (_$, click) => appendFileSync(new URL("seen.log", import.meta.url), click.id + "\n"));
+  const p = { root: "r", elements: { r: { kind: "text", text: "x" } } };
+  on.show(p).catch(() => {});
+  on.show(p).catch(() => {});
+}
+"#,
+    )
+    .unwrap();
+    let runner = include_str!("../src/extensions/runner.js");
+    let mut node = std::process::Command::new("node")
+        .arg("-e")
+        .arg(runner)
+        .arg(base.join("index.mjs"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = node.stdin.take().unwrap();
+    let mut out = BufReader::new(node.stdout.take().unwrap());
+    let mut say = |frame: Value| writeln!(stdin, "{frame}").unwrap();
+    // The next `show`; the `registered` frame comes in whichever order.
+    let mut next = || loop {
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        let frame = serde_json::from_str::<Value>(&line).unwrap();
+        if frame["t"] == "show" {
+            return frame;
+        }
+    };
+    let click = |render: &str, id: &str| {
+        json!({"t": "click", "id": id, "render": render, "element": "e", "action": "a",
+               "args": {}, "inputs": {}, "by": "user", "via": "app"})
+    };
+    say(json!({"t": "hello", "offers": [], "granted": ["panel"], "components": []}));
+    let first = next();
+    assert_eq!(first["t"], "show");
+    // The second `show` waits until the first is answered, so one is unanswered at a time.
+    say(json!({"t": "shown", "ask": first["ask"], "render": "5"}));
+    let second = next();
+    assert_eq!(second["t"], "show");
+    // A newer `show` is unanswered: not even the newest render acts.
+    say(click("5", "early"));
+    say(json!({"t": "shown", "ask": second["ask"], "render": "6"}));
+    say(click("5", "old"));
+    say(click("6", "c1"));
+    say(click("6", "c1"));
+    say(click("6", "c2"));
+    let seen = base.join("seen.log");
+    let mut tick = tokio::time::interval(Duration::from_millis(20));
+    let mut acted = String::new();
+    for _ in 0..500 {
+        acted = std::fs::read_to_string(&seen).unwrap_or_default();
+        if acted.contains("c2") {
+            break;
+        }
+        tick.tick().await;
+    }
+    assert_eq!(acted, "c1\nc2\n");
+    let _ = node.kill();
+    let _ = node.wait();
+}
+
+#[tokio::test]
+async fn ep10_a_show_raises_no_problem_toast_or_alert_event() {
+    let fx = Fx::start().await;
+    let mut events = fx.plain().await;
+    events.request("events.subscribe", json!({})).await.unwrap();
+    // Refused for a wrong panel, and shown for a right one; neither raises anything.
+    let mut bad = panel();
+    bad["root"] = json!("nowhere");
+    fx.show(&bad).await;
+    let shown = fx.show(&panel()).await;
+    let mut names = Vec::new();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(10), events.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        let event = serde_json::to_value(event).unwrap();
+        let name = event["name"].as_str().unwrap().to_owned();
+        let last = name == "panel.changed" && event["data"]["render"] == shown["render"];
+        names.push(name);
+        if last {
+            break;
+        }
+    }
+    // The events the panel itself made, read after the shown one.
+    while let Ok(Some(event)) =
+        tokio::time::timeout(Duration::from_millis(200), events.next_event()).await
+    {
+        names.push(
+            serde_json::to_value(event).unwrap()["name"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        );
+    }
+    for name in &names {
+        for word in [
+            "problem", "toast", "alert", "inbox", "badge", "message", "note",
+        ] {
+            assert!(!name.contains(word), "{names:?}");
+        }
+    }
+}

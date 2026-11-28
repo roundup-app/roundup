@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use contracts::extension::{CallError, Capability, FromExtension, ToExtension};
+use contracts::extension::{CallError, Capability, FromExtension, Panel, Refused, ToExtension};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
@@ -33,6 +33,12 @@ pub(super) struct Call {
     pub params: Value,
 }
 
+/// What the child showed: a panel to draw for Ask `ask`, or a line of its own state.
+pub(super) enum Shown {
+    Panel { ask: u32, panel: Panel },
+    Health { note: String },
+}
+
 pub(super) struct Child {
     pub id: u64,
     stdin: tokio::sync::Mutex<ChildStdin>,
@@ -47,6 +53,7 @@ pub(super) struct Started {
     pub child: std::sync::Arc<Child>,
     pub registered: oneshot::Receiver<Registered>,
     pub calls: mpsc::UnboundedReceiver<Call>,
+    pub shown: mpsc::UnboundedReceiver<Shown>,
     pub ended: oneshot::Receiver<usize>,
 }
 
@@ -86,6 +93,7 @@ impl Child {
         });
         let (registered_tx, registered) = oneshot::channel();
         let (calls_tx, calls) = mpsc::unbounded_channel();
+        let (shown_tx, shown) = mpsc::unbounded_channel();
         let (ended_tx, ended) = oneshot::channel();
         let driven = std::sync::Arc::clone(&child);
         tokio::spawn(async move {
@@ -114,10 +122,12 @@ impl Child {
                 if !matches!(read, Ok(true)) {
                     break;
                 }
-                let Ok(message) = serde_json::from_slice::<FromExtension>(&line) else {
-                    continue;
-                };
-                driven.message(message, &mut registered_tx, &calls_tx);
+                match serde_json::from_slice::<FromExtension>(&line) {
+                    Ok(message) => {
+                        driven.message(message, &mut registered_tx, &calls_tx, &shown_tx);
+                    }
+                    Err(err) => driven.refuse_malformed_show(&line, &err).await,
+                }
             }
             let _ = process.kill().await;
             let in_flight = std::mem::take(&mut *driven.pending.lock()).len();
@@ -127,6 +137,7 @@ impl Child {
             child,
             registered,
             calls,
+            shown,
             ended,
         })
     }
@@ -136,6 +147,7 @@ impl Child {
         message: FromExtension,
         registered: &mut Option<oneshot::Sender<Registered>>,
         calls: &mpsc::UnboundedSender<Call>,
+        shown: &mpsc::UnboundedSender<Shown>,
     ) {
         match message {
             FromExtension::Registered { actions } => {
@@ -168,11 +180,45 @@ impl Child {
             FromExtension::Call { id, path, params } => {
                 let _ = calls.send(Call { id, path, params });
             }
-            FromExtension::Show { .. } | FromExtension::Health { .. } => {}
+            FromExtension::Show { ask, panel } => {
+                let _ = shown.send(Shown::Panel { ask, panel });
+            }
+            FromExtension::Health { note } => {
+                let _ = shown.send(Shown::Health { note });
+            }
         }
     }
 
-    async fn send(&self, message: &ToExtension) -> std::io::Result<()> {
+    /// EP8: a `show` whose panel is not a panel (an unknown kind, a missing field) is answered
+    /// `refused` with the cause, so its Extension is never left waiting; any other frame this
+    /// side does not know is ignored.
+    async fn refuse_malformed_show(&self, line: &[u8], err: &serde_json::Error) {
+        let Ok(frame) = serde_json::from_slice::<Value>(line) else {
+            return;
+        };
+        if frame.get("t").and_then(Value::as_str) != Some("show") {
+            return;
+        }
+        let Some(ask) = frame
+            .get("ask")
+            .and_then(Value::as_u64)
+            .and_then(|ask| u32::try_from(ask).ok())
+        else {
+            return;
+        };
+        let _ = self
+            .send(&ToExtension::Shown {
+                ask,
+                render: None,
+                refused: Some(Refused {
+                    code: "invalid".into(),
+                    cause: format!("the panel is not one roundup draws: {err}"),
+                }),
+            })
+            .await;
+    }
+
+    pub(super) async fn send(&self, message: &ToExtension) -> std::io::Result<()> {
         let mut line = serde_json::to_vec(message)?;
         line.push(b'\n');
         self.stdin.lock().await.write_all(&line).await
