@@ -682,30 +682,92 @@ impl Peer {
     }
 }
 
-// U8030b: a Message to an Agent with an open question leaves it `needs-you` on the Rail, which
-// every count reads, and the user's answer moves it on.
+// U8030b: a Message to an Agent with an open question leaves it `needs-you` in every reader: the
+// Rail, its Door's Digest and the notes its Door takes; the user's answer moves it on.
 #[tokio::test]
 async fn u8030b_an_agent_with_an_open_question_that_receives_a_message_stays_needs_you_in_every_reader()
  {
-    let (run, peer, _) = waiting_peer("AskUserQuestion").await;
-    run.user
+    let (run, lead, child) = family().await;
+    child.prompts(&run, "AskUserQuestion").await;
+    until("the Door is told", async || {
+        lead.entries()
+            .iter()
+            .any(|e| {
+                e["message"]["content"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("needs-you"))
+            })
+            .then_some(())
+    })
+    .await;
+    let sent = run
+        .user
         .request(
             "message.send",
-            json!({"to":peer.id,"kind":"note","body":"Any news?"}),
+            json!({"to":child.id,"kind":"note","body":"Any news?"}),
         )
         .await
         .unwrap();
+    let id = u32::try_from(sent["id"].as_u64().unwrap()).unwrap();
     tokio::time::sleep(Duration::from_millis(600)).await;
-    assert_eq!(peer.rail_kind(&run).await, "needs-you");
-    peer.signal(
-        &run,
-        json!({"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion"}),
-    )
-    .await;
-    assert_ne!(peer.rail_kind(&run).await, "needs-you");
+    assert_eq!(run.status(id).await.0, "pending");
+    let readers = async || {
+        let digest = lead
+            .client
+            .request("agent.digest", json!({"id":lead.id}))
+            .await
+            .unwrap();
+        let entry = digest["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "builder")
+            .unwrap()
+            .clone();
+        let notes: Vec<String> = lead
+            .entries()
+            .iter()
+            .filter_map(|e| e["message"]["content"].as_str().map(str::to_owned))
+            .collect();
+        (
+            child.rail_kind(&run).await,
+            entry["kind"].as_str().unwrap().to_owned(),
+            notes,
+        )
+    };
+    let (rail, digest, notes) = readers().await;
+    assert_eq!(
+        (rail.as_str(), digest.as_str()),
+        ("needs-you", "needs-you"),
+        "{notes:?}"
+    );
+    assert!(
+        notes.iter().all(|n| !n.contains("builder is working")),
+        "{notes:?}"
+    );
+    assert_eq!(
+        notes
+            .iter()
+            .filter(|n| n.contains("builder is needs-you"))
+            .count(),
+        1,
+        "{notes:?}"
+    );
+    child
+        .signal(
+            &run,
+            json!({"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion"}),
+        )
+        .await;
+    let (rail, digest, _) = readers().await;
+    assert_ne!(rail, "needs-you");
+    assert_ne!(digest, "needs-you");
 }
 
-// U8030c: every wait kind survives every other event of U8030a, through the Daemon.
+// U8030c: every wait kind survives every other event of U8030a, through the Daemon: Signals,
+// a Message and a Todo here; the Observation kinds that no RPC reaches (titles, ticks, delivery,
+// process snapshots, the stop check answer, the program report) are the cells of `u8030a_` in
+// `crates/agents/tests/scenarios/u8030.rs`.
 #[tokio::test]
 async fn u8030c_every_wait_kind_survives_every_event_kind() {
     let run = Run::open(1, false).await;
@@ -740,5 +802,21 @@ async fn u8030c_every_wait_kind_survives_every_event_kind() {
                 "{event} after {opening}"
             );
         }
+        run.user
+            .request(
+                "message.send",
+                json!({"to":peer.id,"kind":"note","body":"Any news?"}),
+            )
+            .await
+            .unwrap();
+        peer.client
+            .request("todo.create", json!({"title":"Meanwhile"}))
+            .await
+            .unwrap();
+        assert_eq!(
+            peer.rail_kind(&run).await,
+            "needs-you",
+            "a Message and a Todo after {opening}"
+        );
     }
 }
