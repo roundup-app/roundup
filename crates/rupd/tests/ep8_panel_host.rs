@@ -54,7 +54,7 @@ struct Fx {
     _root: tempfile::TempDir,
 }
 
-fn spawn(bin: &PathBuf, base: &std::path::Path) -> (rupd_harness::Rupd, String) {
+fn spawn(bin: &std::path::Path, base: &std::path::Path) -> (rupd_harness::Rupd, String) {
     let mut daemon = rupd_harness::start(bin, &base.join("proj"), true, |cmd| {
         cmd.env("HOME", base.join("home"))
             .env("ROUNDUP_RUP_BIN", bin.with_file_name("rup"))
