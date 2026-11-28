@@ -184,3 +184,9 @@
   z-index: 1;
   background-color: var(--sunken);
 }
+
+.tab-rename-shell {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+}

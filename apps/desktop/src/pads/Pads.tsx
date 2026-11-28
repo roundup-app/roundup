@@ -10,7 +10,9 @@ import { contextMenu, linkEntries, openOnRelease } from "../ui/contextMenu";
 import * as v from "valibot";
 import { Editable } from "../ui/Editable";
 import { NameField } from "../ui/NameField";
+import { ReducedMotionContext } from "../app/reducedMotion";
 import { renamedObject } from "../ui/renameMark";
+import { rowMoves, slideRenamed } from "../ui/renameSlide";
 import { createCutTitle } from "../ui/cutTitle";
 import { copy } from "./copy";
 import { createSelection } from "../shelf/selection";
@@ -381,13 +383,33 @@ const PadRow = (props: Parameters<typeof PadRows>[0] & { pad: Pad; mark: PadMark
   const pad = props.pad;
   const copied = createCopyFeedback();
   const useList = usePadList();
+  const reduced = useContext(ReducedMotionContext);
   const [editing, setEditing] = createSignal(false);
   // U5172a: a rename that got no reply shows the asked name, marked busy, until the Daemon's Event or a re-read changes the name.
   const [asked, setAsked] = createSignal<string | null>(null);
 
   createEffect(() => pad.name, () => { setAsked(null); }, { defer: true });
 
+  const reloadAfterRename = async (text: string) => {
+    const { above, motionless, current } = untrack(() => ({ current: pad.name, above: props.folded().above.map(each => each.pad.name), motionless: reduced?.() === true }));
+    const scope = shelfRow?.closest(".shelf-list");
+
+    if (scope && above.includes(current) && rowMoves(above, current, text)) await slideRenamed(scope, shelfRow ?? null, motionless, () => useList.reload());
+    else await useList.reload();
+  };
+
+  const renameThrough = async (text: string, base: string, version: string | null) => {
+    const result = await applying(() => connected.app.rpc("pad.rename", { name: base, newName: text, expectedIncarnation: version! }));
+
+    if (result.kind === "refused") throw result.error;
+
+    if (result.kind === "pending") setAsked(text);
+
+    await reloadAfterRename(text);
+  };
+
   let row: HTMLButtonElement | undefined;
+  let shelfRow: HTMLElement | undefined;
 
   const closeName = (restore = true) => { setEditing(false);
 
@@ -432,7 +454,7 @@ const PadRow = (props: Parameters<typeof PadRows>[0] & { pad: Pad; mark: PadMark
           <ShelfRow
             {...reveal}
             // A row in a fold has no sortable parts. Solid's compiler drops an optional-chain ref, so the ref is a function.
-            ref={element => props.parts?.ref(element)}
+            ref={element => { shelfRow = element; props.parts?.ref(element); }}
             data-pad={pad.name}
             onClick={event => {
               if (!editing() && !props.bulk.pending() && event.target instanceof Element && !event.target.closest("button, input")) { props.selection.click(pad.incarnation, event); row?.focus(); }
@@ -458,15 +480,7 @@ const PadRow = (props: Parameters<typeof PadRows>[0] & { pad: Pad; mark: PadMark
           >
             <div class="pad-row-head">
             <Show when={!editing()} fallback={<NameField object={`pad:${pad.incarnation}`} name={pad.name}
-              version={async () => pad.incarnation} commit={async (text, base, version) => {
-                const result = await applying(() => connected.app.rpc("pad.rename", { name: base, newName: text, expectedIncarnation: version! }));
-
-                if (result.kind === "refused") throw result.error;
-
-                if (result.kind === "pending") setAsked(text);
-
-                await useList.reload();
-              }} close={closeName} fail={message => props.onItemFailure(pad, message, copy.rename)} />}>
+              version={() => Promise.resolve(pad.incarnation)} commit={renameThrough} close={closeName} fail={message => props.onItemFailure(pad, message, copy.rename)} />}>
             <button
               type="button"
               class="pad-name"

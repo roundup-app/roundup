@@ -1,8 +1,11 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show, untrack, useContext } from "solid-js";
 import type { ForkColour } from "@contracts/data/ForkColour";
 import type { App, ForkListed } from "../app/seam";
 import { DialogFailure } from "../ink/MountedLine";
 import { Field } from "../ui/Field";
+import { markUserRename, RenameShell } from "../ui/RenameShell";
+import { renamedAttr } from "../ui/renameMark";
+import { ReducedMotionContext } from "../app/reducedMotion";
 import { RadioGroup } from "../ui/RadioGroup";
 import { forkCopy } from "./copy";
 
@@ -12,11 +15,15 @@ type Editing = "rename" | "recolour" | null;
 const ForkRow = (props: { app: App; fork: ForkListed; colours: readonly ForkColour[]; done: () => void }) => {
   const [editing, setEditing] = createSignal<Editing>(null);
   const [refusal, setRefusal] = createSignal<string | null>(null);
+  const reduced = useContext(ReducedMotionContext);
+  const [text, setText] = createSignal(untrack(() => props.fork.name));
   const toggle = (next: Exclude<Editing, null>) => { setRefusal(null); setEditing(editing() === next ? null : next); };
 
-  const run = async (action: Promise<void>) => {
+  const run = async (action: Promise<void>, renamed = false) => {
     try {
       await action;
+
+      if (renamed) markUserRename(`fork:${props.fork.path}`, reduced?.() === true);
       setRefusal(null);
       setEditing(null);
       props.done();
@@ -26,7 +33,7 @@ const ForkRow = (props: { app: App; fork: ForkListed; colours: readonly ForkColo
     }
   };
 
-  return <li class="fork-row">
+  return <li class="fork-row" data-renamed={renamedAttr(`fork:${props.fork.path}`)}>
     <span class="fork-dot" data-colour={props.fork.colour} role="img" aria-label={props.fork.colour} />
     <span class="fork-name">{props.fork.name}</span>
     <Show when={props.fork.collides}>{holder => <span class="fork-collides">{forkCopy.collides(holder())}</span>}</Show>
@@ -37,13 +44,15 @@ const ForkRow = (props: { app: App; fork: ForkListed; colours: readonly ForkColo
     <Show when={editing() === "rename"}>
       <Field.Root class="fork-edit" invalid={refusal() !== null}>
         <Field.Label>{forkCopy.renameField(props.fork.name)}</Field.Label>
-        <Field.Input type="text" value={props.fork.name} ref={element => queueMicrotask(() => { element.focus(); element.select(); })} onKeyDown={event => {
+        <RenameShell text={text()} current={props.fork.name} send={() => void run(props.app.forkRename(props.fork.path, text()), true)}>
+        <Field.Input type="text" value={props.fork.name} onInput={event => setText(event.currentTarget.value)} ref={element => queueMicrotask(() => { element.focus(); element.select(); })} onKeyDown={event => {
           event.stopPropagation();
 
-          if (event.key === "Enter") { event.preventDefault(); void run(props.app.forkRename(props.fork.path, event.currentTarget.value)); }
+          if (event.key === "Enter") { event.preventDefault(); void run(props.app.forkRename(props.fork.path, event.currentTarget.value), true); }
 
           if (event.key === "Escape") { event.preventDefault(); setEditing(null); }
         }} />
+        </RenameShell>
         <Field.ErrorText>{refusal()}</Field.ErrorText>
       </Field.Root>
     </Show>

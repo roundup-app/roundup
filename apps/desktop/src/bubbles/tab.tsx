@@ -1,6 +1,6 @@
 import { makeEventListener } from "@solid-primitives/event-listener";
 import * as v from "valibot";
-import { createEffect, createMemo, createSignal, onCleanup, onSettled, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onSettled, Show, untrack, useContext } from "solid-js";
 import type { ConnectedProject } from "../state/connectedProject";
 import { createDraftField } from "../state/draftField";
 import type { Applied } from "../app/pending";
@@ -9,6 +9,9 @@ import type { Screens } from "../terminal/screens";
 import { createCopyFeedback } from "../ui/CopyButton";
 import { Editable } from "../ui/Editable";
 import { FlatTab } from "../ui/FlatTab";
+import { markUserRename, RenameCheck, sendsRename } from "../ui/RenameShell";
+import { renamedAttr } from "../ui/renameMark";
+import { ReducedMotionContext } from "../app/reducedMotion";
 import { IconButton } from "../ui/IconButton";
 import { contextMenu, linkEntries, openOnRelease } from "../ui/contextMenu";
 import { Icon } from "../ink/Icon";
@@ -94,7 +97,9 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
   let from: { revision: string } | undefined;
   let selection: ListedDraft["selection"] = null;
   let restored: "none" | "current" = "none";
+  const reduced = useContext(ReducedMotionContext);
   const [changed, change] = createSignal(false);
+  const [typed, setTyped] = createSignal("");
   // One draft field per rename: a new session opens a new one over the retained revision it started from.
   /** Whether this rename holds a draft: it opened on a retained one, or the owner has typed. */
   const kept = () => restored !== "none" || changed();
@@ -119,6 +124,7 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
     ({ initial, base } = names(saved));
     ({ from, selection } = origin(retained));
     change(false);
+    setTyped(initial);
     setEditing({ id });
   };
 
@@ -154,6 +160,8 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
 
     if (sent.kind === "applied") {
       clearItemFailure(live);
+
+      if (value.trim() !== base) markUserRename(`bubble:${id}`, reduced?.() === true);
 
       return;
     }
@@ -192,7 +200,7 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
   onCleanup(() => bubbleMenus.delete(id));
 
   return <>
-    <FlatTab class="terminal-tab-pair" onContextMenu={menu} selected={!placeOf(id).min} data-bubble={id}>
+    <FlatTab class="terminal-tab-pair" data-renamed={renamedAttr(`bubble:${id}`)} onContextMenu={menu} selected={!placeOf(id).min} data-bubble={id}>
       <Show when={editing()?.id === id ? editing() : null} keyed fallback={
         <Tip kind="changing" class="ink-tip terminal-tab-tip" content={<span class="terminal-tab-tip-label">{tip()}</span>} cut={() => nameCut() || !!terminal().status}>
           {(trigger) => (
@@ -208,7 +216,7 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
         const draft = createDraftField(drafts, destination, schema, from);
 
         return <div class="terminal-tab terminal-tab-editor" data-bubble={id} data-pressed={String(!placeOf(id).min)}>
-          <Editable.Root selectOnFocus={false} defaultValue={initial} activationMode="none" submitMode={submitMode()} finalFocusEl={tab}
+          <Editable.Root data-rename-shell="" data-reduced={reduced?.() ? "" : undefined} selectOnFocus={false} defaultValue={initial} activationMode="none" submitMode={submitMode()} finalFocusEl={tab}
             onValueCommit={({ value }) => commit(draft, value)}
             onEditChange={({ edit }) => { if (!edit) setEditing(null); }}>
             <Editable.Context>{(api) => {
@@ -231,11 +239,11 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
                 if (event.key === "Enter" && !event.isComposing && event.currentTarget.value === initial) void commit(draft, initial);
               };
 
-              return <Editable.Area><Editable.Preview /><Editable.Input class="field-inline" spellcheck="false" autocorrect="off" autocapitalize="off" aria-label={copy.terminalName}
+              return <><Editable.Area><Editable.Preview /><Editable.Input class="field-inline" spellcheck="false" autocorrect="off" autocapitalize="off" aria-label={copy.terminalName}
               onFocusIn={event => select(event.currentTarget)}
               onBlur={() => { if (!cancelling && submitMode() === "enter") setEditing(null); }}
               onKeyDown={enterOnUnchanged}
-              onInput={event => { change(true); capture(draft, event.currentTarget); }}
+              onInput={event => { change(true); setTyped(event.currentTarget.value); capture(draft, event.currentTarget); }}
               onSelect={event => { if (document.activeElement === event.currentTarget && kept()) capture(draft, event.currentTarget); }} ref={(input: HTMLInputElement) => {
               field = input;
               makeEventListener(input, "keydown", event => {
@@ -248,7 +256,8 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
                 event.stopPropagation();
                 api().cancel();
               });
-            }} /></Editable.Area>;
+            }} /></Editable.Area>
+              <RenameCheck shown={sendsRename(typed(), base)} send={() => api().submit()} /></>;
             }}</Editable.Context>
           </Editable.Root>
           <span class="terminal-tab-slot"><Show when={props.screens.unseen(id)}><span id={`terminal-state-${id}`} class="terminal-tab-unseen" data-state="" role="img" aria-label={copy.unseenOutput} /></Show></span>

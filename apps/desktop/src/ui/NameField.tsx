@@ -1,5 +1,5 @@
 import { makeEventListener } from "@solid-primitives/event-listener";
-import { createEffect, createSignal, onCleanup, Show, untrack, useContext } from "solid-js";
+import { createEffect, createSignal, onCleanup, untrack, useContext } from "solid-js";
 import * as v from "valibot";
 import { applying } from "../app/pending";
 import { ReducedMotionContext } from "../app/reducedMotion";
@@ -8,12 +8,8 @@ import { captureFocus, queueFocus } from "../keys/focus";
 import { useConnectedProject } from "../state/connectedProject";
 import { createDraftField } from "../state/draftField";
 import { copy } from "./copy";
-import { Icon } from "../ink/Icon";
 import { Editable } from "./Editable";
-import { IconButton } from "./IconButton";
-import { markRenamed } from "./renameMark";
-
-const HIGHLIGHT_MS = 560;
+import { markUserRename, RenameCheck, sendsRename } from "./RenameShell";
 
 const nameSchema = v.strictObject({ text: v.string(), base: v.string(), version: v.optional(v.nullable(v.string()), null) });
 
@@ -60,9 +56,7 @@ export const NameField = (props: {
 
   // The check shows exactly when Enter would send (U8132a).
   const changed = () => {
-    const value = text().trim();
-
-    return value !== "" && value !== props.name && !conflict();
+    return sendsRename(text(), props.name) && !conflict();
   };
 
   const caretOf = (field: HTMLInputElement) => ({ start: field.selectionStart ?? 0, end: field.selectionEnd ?? 0, direction: field.selectionDirection ?? "none" });
@@ -85,7 +79,7 @@ export const NameField = (props: {
     if (sent.kind === "refused") props.fail(sent.error.message);
     else if (field.isConnected && sent.kind === "applied" && draft.draft()?.status !== "draft") {
 
-      if (!reduced?.()) markRenamed(object, HIGHLIGHT_MS);
+      markUserRename(object, reduced?.() === true);
       props.fail(null);
       props.close();
     }
@@ -125,15 +119,7 @@ export const NameField = (props: {
     }} onClick={event => event.stopPropagation()} onInput={event => capture(event.currentTarget)}
     onSelect={event => { if (event.currentTarget.isConnected && draft.draft()?.status === "draft") capture(event.currentTarget); }}
     onBlur={() => props.close(false)} />
-    <Show when={changed()}>
-      <IconButton bare class="rename-check" tabindex="-1" aria-label={copy.save}
-        onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()}
-        onClick={event => {
-          event.stopPropagation();
-
-          if (input) void submit(input);
-        }}><Icon name="check" /></IconButton>
-    </Show>
+    <RenameCheck shown={changed()} send={() => { if (input) void submit(input); }} />
     <StatusNote text={conflict() ? copy.railDraftConflict : null} />
   </Editable.Root>;
 };
