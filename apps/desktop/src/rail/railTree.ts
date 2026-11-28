@@ -9,7 +9,7 @@ import { branchesOf, railItems } from "./collection";
 import { copy } from "./copy";
 import { foldIdOf, layoutRail, type NodeRow, type RailRow } from "./layout";
 import { isWorkstream } from "../state/railTopology";
-import { placeable } from "./placement";
+import { placeable, type PlaceNode } from "./placement";
 import type { RailSection } from "../state/railStorage";
 
 export const sections: { id: RailSection; label: string; icon: typeof KIND_ICON[keyof typeof KIND_ICON] }[] = [
@@ -191,10 +191,10 @@ export const createRailTree = (connected: ConnectedProject, unfolded: Accessor<R
   const byKey = createMemo(() => new Map(rows().map((row) => [row.key, row])));
 
   // Built on the first drop asked about after a move landed: the topology is a new object whenever a node's parent changes.
-  let placed: { from: ReturnType<typeof topology>; map: Map<string, { id: string; kind: ProjectNode["kind"]; parent: string | null }> } | undefined;
+  let placed: { from: ReturnType<typeof topology>; map: Map<string, PlaceNode> } | undefined;
 
   const placeNodes = () => {
-    if (placed?.from !== topology()) placed = { from: topology(), map: new Map(rail.nodes.map((node) => [node.id, { id: node.id, kind: node.kind, parent: node.parent }])) };
+    if (placed?.from !== topology()) placed = { from: topology(), map: new Map(rail.nodes.flatMap((node): [string, PlaceNode][] => node.kind === "extension" ? [] : [[node.id, { id: node.id, kind: node.kind, parent: node.parent }]])) };
 
     return placed.map;
   };

@@ -210,6 +210,7 @@ impl Daemon {
             }
         }
         crate::workstream_state::present(&mut nodes, &counts, &stalled, self.sender.get());
+        let nodes = self.extensions.on_rail(nodes);
         Ok(rpc::Reply::Value(rpc::reply(&nodes)?))
     }
 

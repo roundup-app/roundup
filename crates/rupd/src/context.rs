@@ -12,7 +12,7 @@ use rpc::RpcError;
 /// An Agent, or a Workstream whose Door has run: only these have a Context.
 fn is_agent(node: &RailNode) -> bool {
     match node.kind() {
-        NodeKind::Group => false,
+        NodeKind::Group | NodeKind::Extension => false,
         NodeKind::Agent => true,
         NodeKind::Workstream => node.attempt().is_some(),
     }
@@ -264,7 +264,7 @@ mod tests {
             ..Default::default()
         };
         let role = match kind {
-            NodeKind::Group => Role::Group,
+            NodeKind::Group | NodeKind::Extension => Role::Group,
             NodeKind::Workstream => Role::Workstream(WorkstreamNode {
                 door: facts,
                 ..Default::default()

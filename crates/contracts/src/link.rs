@@ -34,7 +34,7 @@ pub fn node_link(key: &str, node: &RailNode) -> Option<String> {
     let kind = match node.kind() {
         NodeKind::Agent => "agent",
         NodeKind::Workstream => "workstream",
-        NodeKind::Group => return None,
+        NodeKind::Group | NodeKind::Extension => return None,
     };
     Some(object_link(kind, &node.id, key))
 }

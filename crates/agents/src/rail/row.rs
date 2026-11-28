@@ -152,7 +152,8 @@ impl NodeRow {
             start_attribution: self.start_attribution,
         };
         let role = match self.kind {
-            NodeKind::Group => Role::Group,
+            // An Extension's node is built by the Daemon, never stored.
+            NodeKind::Group | NodeKind::Extension => Role::Group,
             NodeKind::Workstream => Role::Workstream(WorkstreamNode {
                 door: door(Some(self.work.unwrap_or_else(workstream_order))),
                 workstream_state: None,
