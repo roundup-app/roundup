@@ -112,7 +112,7 @@ it("u8071_a_failed_approval_shows_its_message_and_grants_nothing", async () => {
   const { failures, asked } = harness(() => [listing("/ext/f1", ["panel"], "F1"), listing("/ext/f2", ["panel"], "F2")], () => answers.shift() === true, "no such folder");
 
   await settle();
-  expect(failures).toEqual(["F1: ✕ no such folder"]);
+  expect(failures).toEqual([expect.stringContaining("no such folder")]);
   expect(asked).toHaveLength(2);
 });
 

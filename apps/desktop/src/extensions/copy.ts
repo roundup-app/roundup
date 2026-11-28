@@ -10,7 +10,7 @@ const words = new Map(Object.entries({
 export const copy = {
   title: "Allow this Extension?",
   allow: "Allow",
-  cancel: "Cancel",
+  cancel: "Not now",
   message: (dir: string, name: string, waiting: Capability[]) => [`${name} (${dir}) asks to:`, ...waiting.map(each => `• ${words.get(each) ?? each}`)].join("\n"),
-  refused: (message: string) => `✕ ${message}`,
+  refused: (message: string) => `Not allowed: ${message}`,
 } as const;
