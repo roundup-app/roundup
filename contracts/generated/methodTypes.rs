@@ -133,6 +133,8 @@
     Method { name: "daemon.setNaming", params: "project_NamingSettings", result: "null" },
     Method { name: "extension.approve", params: "extension_ApproveParams", result: "null" },
     Method { name: "extension.capabilities", params: "null", result: "extension_ExtensionCapabilities[]" },
+    Method { name: "panel.click", params: "extension_PanelClick", result: "null" },
+    Method { name: "panel.read", params: "extension_PanelRead", result: "extension_CurrentPanel" },
     Method { name: "project.setProgram", params: "project_ProjectProgram", result: "null" },
     Method { name: "project.clearProgram", params: "null", result: "null" },
     Method { name: "project.startProgram", params: "null", result: "null" },

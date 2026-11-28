@@ -256,6 +256,8 @@ static TABLE: &[(&str, Policy)] = &[
     ("pad.setStorage", Policy { serial: Serial::Yes, ..PLAIN }),
     ("pad.setVisibility", Policy { serial: Serial::Yes, ..PLAIN }),
     ("pad.write", Policy { serial: Serial::Yes, ..PLAIN }),
+    ("panel.click", Policy { gate: Gate::Attested, ..PLAIN }),
+    ("panel.read", PLAIN),
     ("project.clearProgram", Policy { actor: Actor::Caller, gate: Gate::UserOnly, ..PLAIN }),
     ("project.get", PLAIN),
     ("project.importCommit", Policy { inputs: Inputs::Agent, ..PLAIN }),

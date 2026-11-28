@@ -1,0 +1,6 @@
+{
+  "name": "ep11_echo",
+  "module": "index.mjs",
+  "permissions": [],
+  "uses": ["panel"]
+}

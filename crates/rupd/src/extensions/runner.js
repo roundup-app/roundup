@@ -30,7 +30,56 @@ const namespace = (ns) =>
 
 const $ = new Proxy({}, { get: (_, ns) => (isText(ns) ? namespace(ns) : undefined) });
 
+const clickHooks = [];
+
+// EP8: one `show` waits for its answer at a time; `shows` holds the ones not yet answered.
+const shows = new Map();
+
+let nextAsk = 1;
+
+let showQueue = Promise.resolve();
+
+// EP9: the newest render roundup answered, and the click ids this process already acted on.
+let newest = null;
+
+const seenClicks = new Set();
+
+function show(panel) {
+  const ask = nextAsk++;
+  const answered = new Promise((resolve, reject) => shows.set(ask, { resolve, reject }));
+
+  showQueue = showQueue.then(() => {
+    send({ t: "show", ask, panel });
+
+    return answered.catch(() => {});
+  });
+
+  return answered;
+}
+
+function health(note) {
+  send({ t: "health", note: String(note).slice(0, 80) });
+}
+
+// A click acts only when its render is the newest, no newer `show` is unanswered and its id is unseen.
+async function click(message) {
+  if (message.render !== newest || shows.size > 0 || seenClicks.has(message.id)) return;
+
+  seenClicks.add(message.id);
+
+  for (const hook of clickHooks) {
+    try { await hook($, message); } catch (error) { console.error(cause(error)); }
+  }
+}
+
 function on(event, matcher, hook) {
+  if (event === "click") {
+    if (!(matcher instanceof Function)) throw new Error('on("click") needs a hook function');
+    clickHooks.push(matcher);
+
+    return { catch: () => ({}) };
+  }
+
   // The interface only grows: an event this host does not know is ignored, never a load failure.
   if (event !== "action") {
     const ignored = { catch: () => ignored };
@@ -56,6 +105,8 @@ function on(event, matcher, hook) {
 
   return handle;
 }
+
+Object.assign(on, { show, health });
 
 const cause = (error) => String((error && error.message) || error);
 
@@ -106,6 +157,19 @@ input.on("line", (line) => {
   } else if (message.t === "run") {
     run(message.id, message.name, message.args).catch((error) =>
       send({ t: "result", id: message.id, answer: null, failure: cause(error) }));
+  } else if (message.t === "shown") {
+    const waiting = shows.get(message.ask);
+    shows.delete(message.ask);
+
+    if (!waiting) return;
+
+    if (message.refused) waiting.reject(Object.assign(new Error(message.refused.cause), { code: message.refused.code }));
+    else {
+      newest = message.render;
+      waiting.resolve({ render: message.render });
+    }
+  } else if (message.t === "click") {
+    click(message).catch((error) => console.error(cause(error)));
   } else if (message.t === "callResult") {
     const pending = calls.get(message.id);
     calls.delete(message.id);

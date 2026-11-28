@@ -5,6 +5,7 @@
 mod approvals;
 mod child;
 mod manifest;
+mod panels;
 #[cfg(test)]
 mod tests;
 
@@ -13,7 +14,7 @@ use parking_lot::Mutex;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -28,6 +29,7 @@ use crate::{Conn, Daemon};
 use approvals::Approvals;
 use child::{Child, Started};
 use manifest::Manifest;
+use panels::Renders;
 
 /// UA6, UA8: how long a `register` or a hook may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -48,6 +50,10 @@ pub(crate) struct Host {
     approvals: Mutex<Approvals>,
     /// `$.store`: kept across a reload, per Extension folder (EP6).
     store: Mutex<HashMap<String, Map<String, Value>>>,
+    /// EP8: the render counter, open once the Daemon has its Project database.
+    renders: Mutex<Option<Renders>>,
+    /// EP9: makes each click's id unique within this start.
+    clicks: AtomicU64,
     daemon: Mutex<Weak<Daemon>>,
     /// One scan at a time.
     scanning: tokio::sync::Mutex<()>,
@@ -72,6 +78,10 @@ struct Loaded {
     granted: Vec<Capability>,
     declared: Vec<ActionRow>,
     live: Option<Arc<Child>>,
+    /// EP8: the panel it shows now; a reload or an exit leaves none, so an old click is stale.
+    shown: Option<panels::Shown>,
+    /// EP10: its latest `health` note, for its node.
+    health: Option<String>,
 }
 
 impl Host {
@@ -88,6 +98,8 @@ impl Host {
             started: AtomicBool::new(false),
             state: Mutex::default(),
             store: Mutex::default(),
+            renders: Mutex::new(None),
+            clicks: AtomicU64::new(0),
             daemon: Mutex::new(Weak::new()),
             scanning: tokio::sync::Mutex::new(()),
         }
@@ -108,6 +120,10 @@ impl Host {
             return;
         }
         *self.daemon.lock() = Arc::downgrade(daemon);
+        match Renders::open(&daemon.data_dir.join("project.db")) {
+            Ok(renders) => *self.renders.lock() = Some(renders),
+            Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),
+        }
         let daemon = Arc::clone(daemon);
         tokio::spawn(async move {
             let host = &daemon.extensions;
@@ -248,6 +264,8 @@ impl Host {
                     granted: manifest.granted.clone(),
                     declared: declared.clone(),
                     live: Some(Arc::clone(&child)),
+                    shown: None,
+                    health: None,
                 },
             )
         };
@@ -256,7 +274,18 @@ impl Host {
         }
         self.problems_of_declaring(daemon, &name, causes);
         self.reconcile(daemon, true);
-        let Started { calls, ended, .. } = started;
+        let Started {
+            calls,
+            shown,
+            ended,
+            ..
+        } = started;
+        tokio::spawn(Self::answer_shows(
+            Arc::clone(daemon),
+            folder_name.clone(),
+            Arc::clone(&child),
+            shown,
+        ));
         let calls_host = Arc::clone(daemon);
         let calls_child = Arc::clone(&child);
         tokio::spawn(Self::answer_calls(calls_host, calls_child, manifest, calls));
@@ -285,6 +314,8 @@ impl Host {
                         granted: Vec::new(),
                         declared: Vec::new(),
                         live: None,
+                        shown: None,
+                        health: None,
                     },
                 );
             }
@@ -351,6 +382,7 @@ impl Host {
                 return;
             }
             loaded.live = None;
+            loaded.shown = None;
             loaded.declared.clear();
             loaded.name.clone()
         };
@@ -469,7 +501,8 @@ impl Host {
         let topic = params
             .as_str()
             .or_else(|| params.get("topic").and_then(Value::as_str));
-        let refused = crate::attention::refusal(path).or_else(|| {
+        let panel_granted = manifest.granted.contains(&Capability::Panel);
+        let refused = crate::attention::refusal_for(path, panel_granted).or_else(|| {
             topic
                 .and_then(crate::attention::refusal)
                 .filter(|_| permission == "bus")
