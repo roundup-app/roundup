@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use agents::worktree::{Git, Starts};
+use agents::worktree::Git;
 use contracts::agent::{CompareTarget, OwnedGroupKey};
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -89,7 +89,7 @@ fn u8041a_the_start_commit_is_recorded_at_the_first_write_and_read_from_the_refl
 fn u8041a_a_committed_change_on_the_default_branch_still_lists_with_its_lines() {
     let (_tmp, dir) = repo();
     let mine = write(&dir, "mine.txt", "one\ntwo\n");
-    let starts = Starts::from([(dir.clone(), git(&dir, &["rev-parse", "HEAD"]))]);
+    let starts = vec![(dir.clone(), git(&dir, &["rev-parse", "HEAD"]))];
     commit(&dir, "mine", None);
     let groups = Git::from_env().owned_groups_since(std::slice::from_ref(&mine), &starts);
     assert_eq!(groups[0].base, "since the Agent started");
@@ -104,7 +104,7 @@ fn u8041a_a_committed_change_on_the_default_branch_still_lists_with_its_lines() 
 #[test]
 fn u8041a_a_file_with_no_remaining_difference_is_never_listed() {
     let (_tmp, dir) = repo();
-    let starts = Starts::from([(dir.clone(), git(&dir, &["rev-parse", "HEAD"]))]);
+    let starts = vec![(dir.clone(), git(&dir, &["rev-parse", "HEAD"]))];
     let seed = write(&dir, "seed.txt", "seed\n");
     let groups = Git::from_env().owned_groups_since(&[seed], &starts);
     assert!(groups[0].files.is_empty());
@@ -114,7 +114,7 @@ fn u8041a_a_file_with_no_remaining_difference_is_never_listed() {
 fn u8041b_a_listed_file_always_shows_its_lines() {
     let (_tmp, dir) = repo();
     let mine = write(&dir, "mine.txt", "one\ntwo\n");
-    let starts = Starts::from([(dir.clone(), git(&dir, &["rev-parse", "HEAD"]))]);
+    let starts = vec![(dir.clone(), git(&dir, &["rev-parse", "HEAD"]))];
     commit(&dir, "mine", None);
     let edits = [mine];
     let groups = Git::from_env().owned_groups_since(&edits, &starts);

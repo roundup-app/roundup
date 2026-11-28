@@ -423,11 +423,11 @@ impl Shared {
         if let Some(path) = claude_code::toolcall::written_path(payload) {
             if !agent_facts
                 .starts
-                .keys()
-                .any(|top| Path::new(&path).starts_with(top))
+                .iter()
+                .any(|(top, _)| Path::new(&path).starts_with(top))
                 && let Some((top, head)) = self.git.start_of(&path)
             {
-                agent_facts.starts.insert(top, head);
+                agent_facts.starts.push((top, head));
             }
             agent_facts.edits.retain(|each| *each != path);
             agent_facts.edits.push(path);

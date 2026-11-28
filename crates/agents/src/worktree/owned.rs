@@ -13,19 +13,23 @@ use super::{Git, Worktree, failed, invalid};
 type Sites = BTreeMap<(PathBuf, PathBuf), BTreeSet<PathBuf>>;
 
 /// U8041a: the commit HEAD stood at before the Agent's first write, per checkout top.
-pub type Starts = BTreeMap<PathBuf, String>;
+pub type Starts = Vec<(PathBuf, String)>;
 
 impl Git {
     /// One group per repository and branch the absolute `edits` sit in, sorted by repo then branch.
     /// Each group lists only the edited files that now differ from the merge base with the remote's
     /// main (U7672b). A missing repository or an unreadable one is omitted. Runs no command that writes.
     pub fn owned_groups(&self, edits: &[String]) -> Vec<OwnedGroup> {
-        self.owned_groups_since(edits, &Starts::new())
+        self.owned_groups_since(edits, &[])
     }
 
     /// U8041a: `owned_groups`, where a group on the default branch lists from the start commit
     /// `starts` records for its checkout, else the one the branch's reflog recorded at the first write.
-    pub fn owned_groups_since(&self, edits: &[String], starts: &Starts) -> Vec<OwnedGroup> {
+    pub fn owned_groups_since(
+        &self,
+        edits: &[String],
+        starts: &[(PathBuf, String)],
+    ) -> Vec<OwnedGroup> {
         let mut groups = Vec::new();
         for ((repo, top), written) in self.sites(edits) {
             if let Some(group) = self.owned_group(&repo, &top, &written, starts) {
@@ -60,7 +64,7 @@ impl Git {
         group: &OwnedGroupKey,
         path: &str,
         to: CompareTarget,
-        starts: &Starts,
+        starts: &[(PathBuf, String)],
     ) -> Result<FileComparison, RpcError> {
         let ((_, top), written) = self.group_site(edits, group, to)?;
         let (base, _) = self.group_base(&top, &group.branch, &written, starts)?;
@@ -125,27 +129,17 @@ impl Git {
         top: &Path,
         branch: &str,
         written: &BTreeSet<PathBuf>,
-        starts: &Starts,
+        starts: &[(PathBuf, String)],
     ) -> Result<(String, &'static str), RpcError> {
         let (default, reference) = self
             .default_branch(top)
             .ok_or_else(|| failed("no default branch"))?;
         if branch == default
             && let Some(start) = starts
-                .get(top)
-                .cloned()
+                .iter()
+                .find_map(|(each, start)| (each == top).then(|| start.clone()))
                 .or_else(|| self.reflog_start(top, branch, written))
-            && self
-                .run(
-                    top,
-                    &[
-                        "rev-parse",
-                        "--verify",
-                        "--quiet",
-                        &format!("{start}^{{commit}}"),
-                    ],
-                )
-                .is_ok()
+            && self.run(top, &["cat-file", "-e", &start]).is_ok()
         {
             return Ok((start, "since the Agent started"));
         }
@@ -178,18 +172,12 @@ impl Git {
         self.run(
             top,
             &[
-                "log",
-                "-g",
-                "--format=%H %ct",
-                &format!("refs/heads/{branch}"),
+                "rev-parse",
+                "--verify",
+                &format!("refs/heads/{branch}@{{{first}}}"),
             ],
         )
-        .ok()?
-        .lines()
-        .find_map(|line| {
-            let (commit, time) = line.split_once(' ')?;
-            (time.parse::<u64>().ok()? <= first).then(|| commit.to_owned())
-        })
+        .ok()
     }
 
     /// LH25: the top of the linked git worktree holding the newest of `edits` (oldest first) whose
@@ -294,7 +282,7 @@ impl Git {
         repo: &Path,
         top: &Path,
         written: &BTreeSet<PathBuf>,
-        starts: &Starts,
+        starts: &[(PathBuf, String)],
     ) -> Option<OwnedGroup> {
         let branch = self.run(top, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
         let (base, name) = self.group_base(top, &branch, written, starts).ok()?;
