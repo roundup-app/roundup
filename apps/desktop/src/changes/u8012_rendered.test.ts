@@ -123,11 +123,11 @@ it("u8012c_the_map_is_captured_for_the_critic", async () => {
     if (wide) {
       await read("(() => { document.querySelector('.diff-content').focus(); return true; })()");
       await browser("press", "v");
-      await until(present(".change-map-block[data-viewed]"));
+      await until(present(".change-map-hit[data-viewed]"));
     }
 
     await browser("mouse", "move", "400", "800");
-    await shot("modules-map", present(".change-map-block[data-open]") + " && " + present(".change-map-block:not([data-viewed]):not([data-open])"));
+    await shot("modules-map", present(".change-map-hit[data-open]") + " && " + present(".change-map-block:not([data-viewed]):not([data-open])"));
   };
 
   const lanes = [{ name: "dark-wide", scheme: "dark", wide: true }, { name: "dark-centre", scheme: "dark", wide: false }, { name: "light-wide", scheme: "light", wide: true }, { name: "light-centre", scheme: "light", wide: false }];
