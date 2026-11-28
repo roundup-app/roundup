@@ -88,6 +88,7 @@ Starting values. The thresholds in the checks are fixed; a value that fails a th
 | `--ease-todo` / `--ease-pop` | `cubic-bezier(0.22, 1, 0.36, 1)` / `cubic-bezier(0.34, 1.56, 0.64, 1)` | same | a finishing Todo's tick, strike, bar and count / the ring's overshoot (`docs/motion.md`, U3771) |
 | `--duration-tick` / `--delay-tick` | `420ms` / `160ms` | same | the tick draw (U3771) |
 | `--duration-ring` | `560ms` | same | the ring pop (U3771) |
+| `--highlight-peak` | `0.12` | same | the opening opacity of a rename's highlight (U8132b) |
 | `--duration-strike` / `--delay-strike` | `620ms` / `220ms` | same | the label strike (U3771) |
 | `--strike-thickness` / `--strike-offset` / `--stroke-tick` | `1px` / `55%` / `1.5` | same | the label strike line's thickness and height in the label, and the tick mark's stroke width (U3769) |
 | `--duration-bar` / `--duration-count` | `1100ms` / `560ms` | same | the progress bar fill / the count roll (U3771) |

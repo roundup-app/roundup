@@ -184,6 +184,7 @@
   --duration-tick: 420ms;
   --delay-tick: 160ms;
   --duration-ring: 560ms;
+  --highlight-peak: 0.12;
   --duration-strike: 620ms;
   --delay-strike: 220ms;
   --duration-bar: 1100ms;

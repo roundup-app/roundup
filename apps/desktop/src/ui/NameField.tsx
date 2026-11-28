@@ -1,13 +1,19 @@
 import { makeEventListener } from "@solid-primitives/event-listener";
-import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show, untrack, useContext } from "solid-js";
 import * as v from "valibot";
 import { applying } from "../app/pending";
+import { ReducedMotionContext } from "../app/reducedMotion";
 import { StatusNote } from "../ink/MountedLine";
 import { captureFocus, queueFocus } from "../keys/focus";
 import { useConnectedProject } from "../state/connectedProject";
 import { createDraftField } from "../state/draftField";
 import { copy } from "./copy";
+import { Icon } from "../ink/Icon";
+import { copy as sharedCopy } from "../sharedCopy";
 import { Editable } from "./Editable";
+import { markRenamed } from "./renameMark";
+
+const HIGHLIGHT_MS = 560;
 
 const nameSchema = v.strictObject({ text: v.string(), base: v.string(), version: v.optional(v.nullable(v.string()), null) });
 
@@ -26,6 +32,8 @@ export const NameField = (props: {
   fail: (message: string | null) => void;
 }) => {
   const { drafts, project } = useConnectedProject();
+  const reduced = useContext(ReducedMotionContext);
+  let input: HTMLInputElement | undefined;
   // The field is made for one row and the name it has now: it reads both once.
   const { object, current, surface, read, commit } = untrack(() => ({ object: props.object, current: props.name, surface: props.surface ?? "row-name", read: props.version, commit: props.commit }));
   const destination = { surface, object, recipient: null };
@@ -50,6 +58,13 @@ export const NameField = (props: {
 
   const conflict = () => props.name !== base;
 
+  // The check shows exactly when Enter would send (U8132a).
+  const changed = () => {
+    const value = text().trim();
+
+    return value !== "" && value !== props.name && !conflict();
+  };
+
   const caretOf = (field: HTMLInputElement) => ({ start: field.selectionStart ?? 0, end: field.selectionEnd ?? 0, direction: field.selectionDirection ?? "none" });
 
   const capture = (field: HTMLInputElement) => draft.keep({ text: field.value, base, version: version() }, caretOf(field));
@@ -68,7 +83,12 @@ export const NameField = (props: {
     const sent = await draft.send(() => applying(() => commit(value, base, expected)));
 
     if (sent.kind === "refused") props.fail(sent.error.message);
-    else if (field.isConnected && sent.kind === "applied" && draft.draft()?.status !== "draft") { props.fail(null); props.close(); }
+    else if (field.isConnected && sent.kind === "applied" && draft.draft()?.status !== "draft") {
+
+      if (!reduced?.()) markRenamed(object, HIGHLIGHT_MS);
+      props.fail(null);
+      props.close();
+    }
   };
 
   createEffect(() => ({ problem: drafts.problem(), name: project.name }), ({ problem, name }) => {
@@ -76,8 +96,9 @@ export const NameField = (props: {
   });
 
   // This editor restores its own selection; the editable's deferred select-all would overwrite it.
-  return <Editable.Root edit selectOnFocus={false} value={text()} submitMode="none" class="row-name-editor">
+  return <Editable.Root edit selectOnFocus={false} value={text()} submitMode="none" class="row-name-editor" data-rename-shell="" data-reduced={reduced?.() ? "" : undefined}>
     <Editable.Input spellcheck="false" autocorrect="off" autocapitalize="off" type="text" class={`${props.plain ? "" : "shelf-title "}field-inline`} aria-label={copy.name} aria-invalid={conflict() || draft.draft()?.status === "failed" ? "true" : undefined} aria-busy={!ready() ? "true" : "false"} ref={field => {
+      input = field;
       // A native listener: the stop must also reach document-level key handlers, which a delegated one cannot.
       makeEventListener(field, "keydown", event => {
         event.stopPropagation();
@@ -104,6 +125,15 @@ export const NameField = (props: {
     }} onClick={event => event.stopPropagation()} onInput={event => capture(event.currentTarget)}
     onSelect={event => { if (event.currentTarget.isConnected && draft.draft()?.status === "draft") capture(event.currentTarget); }}
     onBlur={() => props.close(false)} />
+    <Show when={changed()}>
+      <button type="button" class="rename-check" tabindex="-1" aria-label={sharedCopy.save}
+        onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()}
+        onClick={event => {
+          event.stopPropagation();
+
+          if (input) void submit(input);
+        }}><Icon name="check" /></button>
+    </Show>
     <StatusNote text={conflict() ? copy.railDraftConflict : null} />
   </Editable.Root>;
 };

@@ -3,6 +3,7 @@ import { Age } from "../shelf/Age";
 import { OpenButton } from "../ink/OpenButton";
 import { createCopyFeedback } from "../ui/CopyButton";
 import { NameField } from "../ui/NameField";
+import { renamedObject } from "../ui/renameMark";
 import { type Accessor, createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { Todo } from "@contracts/todo/Todo";
@@ -217,6 +218,7 @@ export const OpenRow = (props: {
       data-motion={props.motion ? "play" : undefined}
       data-shelf-row={props.nested ? undefined : ""}
       data-editing={String(editing())}
+      data-renamed={renamedObject() === `todo:${props.todo.id}` ? "" : undefined}
       data-selected={props.pressed || picked() || props.selected ? "true" : undefined}
       role={props.treeItem?.role}
       aria-level={props.treeItem?.["aria-level"]}
