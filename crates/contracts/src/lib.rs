@@ -7,6 +7,7 @@ extern crate self as contracts;
 pub mod action;
 pub mod agent;
 pub mod ask;
+pub mod ci;
 pub mod common;
 pub mod config;
 pub mod data;
