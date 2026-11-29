@@ -5,6 +5,7 @@ import { createEffect, createSignal, untrack, type Accessor } from "solid-js";
 import type { Actor } from "@contracts/Actor";
 import type { ConnectedProject } from "../state/connectedProject";
 import { ownersOnRail, sameOwner, type Owner } from "../shelf/scope";
+import { createExtensionOwners } from "./extensionOwners";
 import type { Advance } from "./choosing";
 import type { TodosState } from "./state";
 import { rowButtonOf } from "./triage";
@@ -147,4 +148,10 @@ export const ownersToOffer = (connected: ConnectedProject, current: Todo | undef
   const at = owners.findIndex(owner => owner.id === "unassigned");
 
   return [...owners.slice(0, at < 0 ? owners.length : at), ...extensions.filter(owner => !current || !sameOwner(owner.actor, current.owner)), ...owners.slice(at < 0 ? owners.length : at)];
+};
+
+export const createOwnersToOffer = (connected: ConnectedProject, current: () => Todo | undefined) => {
+  const extensions = createExtensionOwners(connected);
+
+  return () => ownersToOffer(connected, current(), extensions());
 };

@@ -1,11 +1,12 @@
 import { createMemo } from "solid-js";
 import type { Actor } from "@contracts/Actor";
 import type { ConnectedProject } from "../state/connectedProject";
-import type { Owner } from "../shelf/scope";
+import { ownersOnRail, sameOwner, type Owner } from "../shelf/scope";
+import { copy } from "./copy";
 import { createReply } from "../state/read";
 import { dirOf } from "../state/panels";
 
-export type ExtensionOwner = Owner & { place: "mac" | "ci" };
+type ExtensionOwner = Owner & { place: "mac" | "ci" };
 
 const RUNS_ON = "runsOn";
 
@@ -31,4 +32,16 @@ export const createExtensionOwners = (connected: Pick<ConnectedProject, "app" | 
 
     return node ? [{ id: actor.id, name: node.name, actor, place: each.place }] : [];
   }));
+};
+
+/** HU6: the name and place a Todo's owner shows with, Extensions included. */
+export const createOwnerShown = (connected: ConnectedProject) => {
+  const extensions = createExtensionOwners(connected);
+
+  return (owner: Actor | null) => {
+    const extension = extensions().find(each => sameOwner(each.actor, owner));
+    const found = extension ?? ownersOnRail(connected).find(each => sameOwner(each.actor, owner));
+
+    return { owner: found?.name ?? copy.unassigned, place: extension?.place };
+  };
 };

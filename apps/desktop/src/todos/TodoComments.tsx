@@ -25,7 +25,7 @@ import { doesClearTodoFailure, failureOf } from "../app/failureOf";
 import { commentSchema, createSavedFailure, sentFailure } from "./EditableText";
 import { createDraftField } from "../state/draftField";
 import { rowButtonOf, triage } from "./triage";
-import { icons as factIcons } from "../extensions/icons";
+import { TodoQuestion } from "./TodoQuestion";
 
 // Rows are keyed by id so fold state, focus and fade survive an arrival.
 const byId = "id";
@@ -194,27 +194,7 @@ export const TodoComments = (props: { id: number; onSent?: ((focus: ReturnType<t
 
   const renderEntry = (entry: Entry) => renderComment(entry.comment);
 
-  const renderQuestion = (comment: Comment, question: NonNullable<Comment["question"]>) => {
-    const [first = "", ...rest] = comment.body.split("\n");
-    const detail = rest.join("\n").trim();
-
-    return <div class="todo-comment todo-question" data-comment={comment.id}>
-      <p class="todo-comment-head"><KindGlyph kind={question.open ? "needs-you" : "idle"} /><span class="todo-comment-author">{author(comment)}</span> <time datetime={new Date(comment.created_at).toISOString()}>{copy.commentTime(comment.created_at, now())}</time></p>
-      <p class="todo-question-text">{first}</p>
-      <Show when={detail !== ""}><Markdown class="todo-comment-body" body={detail} /></Show>
-      <Show when={question.facts.length > 0}><ul class="todo-facts"><For each={question.facts}>{fact => {
-        const Fact = factIcons[fact.icon];
-
-        return <li class="todo-fact"><span class="todo-fact-icon"><Fact size={14} aria-hidden="true" /></span><span class="todo-fact-label">{fact.label}</span><span class="todo-fact-value">{fact.value}</span></li>;
-      }}</For></ul></Show>
-      <Show when={question.open} fallback={<Show when={answerOf(comment)}>{chosen => <p class="todo-answered"><Icon name="check" /><span>{copy.answeredWith(chosen())}</span></p>}</Show>}>
-        <Show when={question.choices.length > 0}><div class="todo-choices" role="group" aria-label={copy.questionChoices}><For each={question.choices}>{(choice, at) =>
-          <button type="button" class="todo-choice" data-first={at() === 0 ? "" : undefined} disabled={sending()} onClick={() => void answer({ choice })}>{choice}</button>}</For></div></Show>
-      </Show>
-    </div>;
-  };
-
-  const renderComment = (comment: Comment) => comment.question ? renderQuestion(comment, comment.question) : renderPlain(comment);
+  const renderComment = (comment: Comment) => comment.question ? <TodoQuestion comment={comment} question={comment.question} author={author(comment)} time={copy.commentTime(comment.created_at, now())} answered={answerOf(comment)} disabled={sending()} choose={choice => void answer({ choice })} /> : renderPlain(comment);
 
   const renderPlain = (comment: Comment) => <div class="todo-comment" data-comment={comment.id}>
       <p class="todo-comment-head"><Show when={glyphOf(comment)} fallback={<Show when={comment.author.kind === "agent"}><span class="todo-comment-glyph-gap" aria-hidden="true" /></Show>}>{(node) => <KindGlyph kind={shownKind(node().status, rail.dismissed(node()))} />}</Show><span class="todo-comment-author">{author(comment)}</span> <time datetime={new Date(comment.created_at).toISOString()}>{copy.commentTime(comment.created_at, now())}</time>

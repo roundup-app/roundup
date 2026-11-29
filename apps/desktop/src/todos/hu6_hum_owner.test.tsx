@@ -60,7 +60,7 @@ it("hu6_a_comment_sent_while_asked_calls_todo_answer", async () => {
   const m = await mount(USER_ACTOR, "This Mac", [question(true)]);
   const field = await within(panel()).findByRole<HTMLTextAreaElement>("textbox", { name: "Write a comment" });
 
-  await waitFor(() => expect(field.placeholder).toBe("Your comment answers hum"));
+  await waitFor(() => expect(field.placeholder).toBe("Answer hum"));
   fireEvent.input(field, { target: { value: "ship it" } });
   fireEvent.click(within(panel()).getByRole("button", { name: "Comment" }));
 

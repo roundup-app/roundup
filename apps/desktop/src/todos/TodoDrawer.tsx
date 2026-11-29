@@ -3,7 +3,6 @@ import { historyRegion } from "../keys/focus";
 import { captureFocus, keepRegionFocus } from "../keys/focus";
 import { TodoHeader } from "./TodoHeader";
 import { TodoMeta } from "./TodoMeta";
-import { ownersOnRail, sameOwner } from "../shelf/scope";
 import { copy } from "./copy";
 import { createEffect, createMemo, createRoot, createSignal, onCleanup, Show } from "solid-js";
 import type { Change } from "@contracts/todo/Change";
@@ -17,7 +16,7 @@ import "./drawer.styles.css";
 import { useConnectedProject } from "../state/connectedProject";
 import { createDraftField } from "../state/draftField";
 import { useTodoList } from "./todoList";
-import { createExtensionOwners } from "./extensionOwners";
+import { createOwnerShown } from "./extensionOwners";
 import { EditableText, useTodoDraftFailure, todoDraftSchema, blockerSchema, sentFailure } from "./EditableText";
 import { doesClearTodoFailure, failureOf } from "../app/failureOf";
 import type { TodosState } from "./state";
@@ -47,8 +46,7 @@ const RestorePending = (props: { refusal: string | null; uncertain: boolean; pre
 /** `navigation` names the header button that had focus when the body was replaced, so the new body returns focus to it. */
 const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
   const connected = useConnectedProject();
-  const extensionOwners = createExtensionOwners(connected);
-  const { app, drawer, drafts, project, events } = connected;
+  const { app, drawer, drafts, project, events } = connected, shownOwner = createOwnerShown(connected);
   drafts.validate("todos", todoDraftSchema);
 
   const [titleFailure, setTitleFailure] = createSignal<string | null>(null);
@@ -268,8 +266,7 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
                   />
                 </div>
                 <TodoMeta todo={{ ...(props.todos.byId().get(props.id) ?? current()), blockers: (answered() ?? current()).blockers }} graph={props.todos.blockerGraph()} toggle={toggle} change={changeBlockers}
-                  owner={[...ownersOnRail(connected), ...extensionOwners()].find(owner => sameOwner(owner.actor, current().owner))?.name ?? copy.unassigned}
-                  place={extensionOwners().find(owner => sameOwner(owner.actor, current().owner))?.place}
+                  {...shownOwner(current().owner)}
                   assign={anchor => openOwner?.(anchor)} fail={setFailure} />
                 <div class="todo-detail-body">
                 <EditableText
