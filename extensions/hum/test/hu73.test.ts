@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { register } from "../src/index.ts";
 import { SETUP_STEPS } from "../src/setup.ts";
 import { type Dollar, fakeDollar } from "./dollar.ts";
@@ -10,6 +10,7 @@ const manifest = JSON.parse(readFileSync(new URL("../rup-extension.json", import
 
 /** hum registered against a store and an Agent count, with the hooks it declared. */
 const start = async (recorded: boolean) => {
+	vi.stubEnv("GITHUB_RUN_ID", undefined);
 	const saved: unknown[] = [];
 	const kept = new Map<string, unknown>(recorded ? [["setup", true]] : []);
 	const spawned: Spawn[] = [];

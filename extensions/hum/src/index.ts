@@ -126,7 +126,8 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 		});
 	}
 
-	setup.first().catch((error: Error) => console.error("hum setup:", error));
+	// The CI runner is no Project to set up: its Agents belong to the step.
+	if (process.env.GITHUB_RUN_ID === undefined) setup.first().catch((error: Error) => console.error("hum setup:", error));
 
 	on<CiStepArgs>("action", { name: "ci.step", label: "Step" }, async (_dollar, { args }) => {
 		await runs.step({ todo: args.todo.id, step: args.step, branch: args.branch, answer: args.answer });
