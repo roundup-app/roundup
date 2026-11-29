@@ -48,6 +48,57 @@ impl Git {
         )
     }
 
+    /// HU33: `branch` fetched from `origin` as the Project's own branch of that name, and the
+    /// conversation `conversation` (`<run key>/<agent>`) saved on origin: its session id and the
+    /// file's records.
+    pub fn fetch_ci_continue(
+        &self,
+        project: &Path,
+        branch: &str,
+        conversation: &str,
+    ) -> Result<(String, Vec<u8>), RpcError> {
+        let saved = format!("refs/roundup/conversations/{conversation}");
+        let kept = format!(
+            "refs/roundup/changes/{}-conversation",
+            conversation.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_")
+        );
+        for name in [format!("refs/heads/{branch}"), saved.clone()] {
+            if name.contains("/-") || self.run(project, &["check-ref-format", &name]).is_err() {
+                return Err(invalid("unsafe_branch", "not a branch name"));
+            }
+        }
+        for refspec in [
+            format!("refs/heads/{branch}:refs/heads/{branch}"),
+            format!("+{saved}:{kept}"),
+        ] {
+            self.network(
+                project,
+                &[
+                    "fetch",
+                    "--no-tags",
+                    "--no-write-fetch-head",
+                    "origin",
+                    &refspec,
+                ],
+                FETCH_LIMIT,
+            )?;
+        }
+        let files = self
+            .run(project, &["ls-tree", "--name-only", &kept])
+            .map_err(failed)?;
+        let session = files
+            .lines()
+            .find_map(|file| file.strip_suffix(".jsonl"))
+            .ok_or_else(|| failed("the run saved no conversation"))?;
+        let shown = self
+            .output(project, &["show", &format!("{kept}:{session}.jsonl")], None)
+            .map_err(failed)?;
+        if !shown.status.success() {
+            return Err(failed("the saved conversation could not be read"));
+        }
+        Ok((session.to_owned(), shown.stdout))
+    }
+
     /// Fetch `branch` into `refs/roundup/changes/<agent>`: that ref, its merge base with the
     /// default branch, and the default branch's name.
     fn fetch_ci_branch(

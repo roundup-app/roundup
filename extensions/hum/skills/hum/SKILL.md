@@ -15,6 +15,8 @@ hum runs only in Projects where it is on.
 2. Set `Where it runs` to `This Mac` or `GitHub CI`. GitHub CI is refused for a public repo; the page says why.
 3. Leave the two opt-in switches (`Note to a running CI Agent`, `Continue a CI Agent on this Mac`) off unless the user asks.
 
+The first time hum runs in a Project, it starts one setup Agent the user talks with: it asks where hum runs, sets up GitHub CI where chosen, and sets the Project's check command and the kind a Todo with no `Kind:` line takes. `rup hum setup` starts it again. The user, not an Agent, changes hum's settings on the Project settings page.
+
 ## Make hum a Todo's owner
 
 Assign the Todo to hum, with the `todo_assign` tool or the owner list on the Todo:

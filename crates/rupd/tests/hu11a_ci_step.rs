@@ -46,8 +46,9 @@ const at = (file) => new URL(file, import.meta.url);
 export function register(on) {
   on("action", { name: "ci.step", label: "Step" }, async ($, { args }) => {
     const todo = await $.todos.get({ id: args.todo.id });
+    const thread = await $.todos.comments({ id: args.todo.id });
     const pad = await $.pads.read({ name: args.pads[0].name });
-    writeFileSync(at("seen.json"), JSON.stringify({ args, todo, pad }));
+    writeFileSync(at("seen.json"), JSON.stringify({ args, todo, pad, thread }));
     await $.agents.spawn({
       cwd: args.project,
       prompt: "Do the step",
@@ -160,7 +161,10 @@ fn start_with(
     git(&seed, &["init", "-q"]);
     let mut payload = json!({
         "run_key": "k1", "hold": "h1",
-        "todo": { "id": 77, "title": TITLE, "body": BODY, "change": 5 },
+        "todo": { "id": 77, "title": TITLE, "body": BODY, "change": 5, "comments": [
+            { "author": "you", "body": "first-thread-3318" },
+            { "author": "agent-9", "body": "second-thread-3318" }
+        ] },
         "pads": [{ "name": "plan", "text": "pad text", "revision": 3 }],
         "step": "build", "branch": "hum/todo-77",
         "extension": { "name": "fixture", "grants": [] },
@@ -335,6 +339,19 @@ async fn hu11a_ci_seeds_a_scratch_project_from_the_payload() {
     assert_eq!(args["todo"]["payloadId"], 77);
     assert_eq!(args["pads"], json!([{ "name": "plan", "revision": 3 }]));
     assert!(run.runner.join(".git").is_dir());
+}
+
+#[tokio::test]
+async fn hu69_a_ci_step_prompt_carries_the_thread() {
+    let run = start(false, true);
+    let seen = until("the step to run", || run.seen()).await;
+    let bodies: Vec<&str> = seen["thread"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|comment| comment["body"].as_str().unwrap())
+        .collect();
+    assert_eq!(bodies, ["first-thread-3318", "agent-9: second-thread-3318"]);
 }
 
 #[tokio::test]

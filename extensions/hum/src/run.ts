@@ -14,7 +14,8 @@ export type StepSpawn = { readonly prompt: string; readonly name: string; readon
 export type Host = {
 	readonly todo: (id: number) => Promise<TodoText>;
 	readonly pad: (ref: string) => Promise<string>;
-	readonly settings: () => Promise<{ readonly todosAtOnce: number; readonly runCap: number; readonly runsOn?: string }>;
+	readonly comments: (id: number) => Promise<readonly { readonly author: string; readonly body: string }[]>;
+	readonly settings: () => Promise<{ readonly todosAtOnce: number; readonly runCap: number; readonly runsOn?: string; readonly defaultKind?: string }>;
 	readonly spawn: (params: StepSpawn) => Promise<{ readonly id: string }>;
 	readonly ask: (params: { readonly id: number; readonly text: string; readonly choices: readonly string[] }) => Promise<void>;
 	/** HU63: `todo.complete`, where a Todo's kind reached `done` on this Mac. */
@@ -86,6 +87,9 @@ const KIND_LINE = /^Kind:\s*(\S+)\s*$/m;
 /** The kind a Todo's text names with a `Kind: <name>` line. */
 const declaredKind = (text: string): string | undefined => KIND_LINE.exec(text)?.[1];
 
+/** HU73: the `defaultKind` setting names a kind a Todo with no `Kind:` line takes; "Ask" or nothing leaves it to the question. */
+const takenKind = (setting: string | undefined): string | undefined => (setting === "Ask" ? undefined : setting);
+
 const interactionOf = (kind: Kind, state: string) => {
 	const node = kind.machine.states[state];
 
@@ -127,6 +131,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 	const promptOf = async (todo: TodoText, role: string, events: readonly string[], onEvents: boolean): Promise<string> => {
 		const pads = await Promise.all(todo.refs.map(async (ref) => `## ${ref}\n${await host.pad(ref)}`));
+		const thread = await host.comments(todo.id);
 		const skills = library.skills?.[role] ?? [];
 		const reports = events.map((event) => `- \`rup hum step-ended --event ${event} --agent "$ROUNDUP_AGENT_ID"\`: ${EVENT_MEANINGS.get(event) ?? event}`);
 
@@ -136,6 +141,7 @@ export const createRuns = (host: Host, library: Library) => {
 			...(onEvents ? [`## Report how the step went\nWhen the step ends, run exactly one of these. Add \`--check "<command>"\` to name the command that checks the change.\n${reports.join("\n")}`] : []),
 			`# ${todo.title}\n${todo.body}`,
 			...pads,
+			...(thread.length === 0 ? [] : [`## Comments\n${thread.map((comment) => `- ${comment.author}: ${comment.body}`).join("\n")}`]),
 		].join("\n\n");
 	};
 
@@ -177,7 +183,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 			queue.shift();
 			const todo = await host.todo(id);
-			const named = declaredKind(`${todo.title}\n${todo.body}`);
+			const named = declaredKind(`${todo.title}\n${todo.body}`) ?? takenKind((await host.settings()).defaultKind);
 			const kind = chosen.get(id) ?? (named === undefined ? undefined : library.kinds[named]);
 
 			chosen.delete(id);
@@ -287,7 +293,7 @@ export const createRuns = (host: Host, library: Library) => {
 		/** HU25, on the runner: runs the step the payload names, and `ended` then runs the steps after it in this job until one needs the user or the change is ready to land. */
 		step: async ({ todo: id, step, branch, answer }: CiStart): Promise<void> => {
 			const todo = await host.todo(id);
-			const named = declaredKind(`${todo.title}\n${todo.body}`);
+			const named = declaredKind(`${todo.title}\n${todo.body}`) ?? takenKind((await host.settings()).defaultKind);
 			const kind = named === undefined ? undefined : library.kinds[named];
 
 			if (kind === undefined) return ask(id, undefined, "Which kind of work is this?", Object.keys(library.kinds));

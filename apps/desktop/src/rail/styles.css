@@ -743,5 +743,8 @@
 /* U7205a: Retry, Open and Resume stay as one quiet control in the row's one line; their reasons are the glyph's Tooltip. */
 .rail-row .rail-unreachable, .rail-row .rail-resume { flex: none; white-space: nowrap; }
 
+/* HU33: Continue here sits in the row's one line like Resume, so the tail's Stop, Changes and Pads stay reachable and the busy label stays visible. */
+.rail-row .rail-continue { flex: none; white-space: nowrap; }
+
 /* U7915a: the amber dot marks the row done on a pointer click; it stays state, never a control. */
 .rail-row .row-mark { cursor: pointer; }
