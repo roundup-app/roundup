@@ -26,6 +26,7 @@ const setup = (runCap = 8) => {
 		show: async (panel) => void panels.push(panel),
 		openPr: async () => ({ number: 1 }),
 		armAutoMerge: async () => undefined,
+		has: async () => true,
 	};
 
 	return { panels, runs: createRuns(host, library) };

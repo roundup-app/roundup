@@ -14,7 +14,6 @@ const hum = (todosAtOnce = 2) => {
 
 	const $ = fakeDollar({
 		todos: { get: async ({ id }: { id: number }) => ({ id, title: `Todo ${id}`, body: "Kind: fix", refs: ["plan"] }), ask: async () => ({}) },
-		messages: { send: async () => ({}) },
 		pads: { read: async () => ({ text: "pad" }) },
 		agents: {
 			spawn: async (params: { todo: number }) => {
