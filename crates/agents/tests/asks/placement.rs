@@ -549,38 +549,38 @@ async fn ep19_a_second_at_token_places_a_part_on_the_mode_and_delivers_it() {
         .bind(Arc::new(Echo(Arc::clone(&delivered))));
     let mut events = h.ctx.bus.subscribe();
     let text = "@echo @loop fix it";
-    let ask = agents::with_attestation(
-        true,
-        h.asks.call(
-            &h.ctx,
-            "ask.send",
-            json!({"text":text,"projects":[{"name":"P","tree":tree}]}),
+    let (ask, _) = tokio::join!(
+        agents::with_attestation(
+            true,
+            h.asks.call(
+                &h.ctx,
+                "ask.send",
+                json!({"text":text,"projects":[{"name":"P","tree":tree}]}),
+            ),
         ),
-    )
-    .await
-    .unwrap();
-    eprintln!("DBG sent");
-    let call = h.calls.recv().await.unwrap();
-    eprintln!("DBG call");
-    let wire = serde_json::to_value(&call.request).unwrap();
-    assert_eq!(wire["modes"], json!([{"id":"ext:echo","name":"echo"}]));
-    call.answer
-        .send(vec![
-            AskPart::new(
-                "@echo",
-                Destination::Extension {
-                    extension: "ext:echo".into(),
-                },
-            ),
-            AskPart::new(
-                " @loop fix it",
-                Destination::New {
-                    title: "Fix".into(),
-                },
-            ),
-        ])
-        .unwrap();
-    eprintln!("DBG answered");
+        async {
+            let call = h.calls.recv().await.unwrap();
+            let wire = serde_json::to_value(&call.request).unwrap();
+            assert_eq!(wire["modes"], json!([{"id":"ext:echo","name":"echo"}]));
+            call.answer
+                .send(vec![
+                    AskPart::new(
+                        "@echo",
+                        Destination::Extension {
+                            extension: "ext:echo".into(),
+                        },
+                    ),
+                    AskPart::new(
+                        " @loop fix it",
+                        Destination::New {
+                            title: "Fix".into(),
+                        },
+                    ),
+                ])
+                .unwrap();
+        }
+    );
+    let ask = ask.unwrap();
     let ask = placed(&mut events, &ask["id"]).await;
     assert_eq!(ask["parts"][0]["placement"]["kind"], "extension");
     assert_eq!(ask["parts"][0]["state"], "typed");
