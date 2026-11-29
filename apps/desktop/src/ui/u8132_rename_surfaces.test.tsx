@@ -296,3 +296,42 @@ it("u8132e_reduced_motion_shows_no_scale_and_no_highlight", async () => {
   await waitFor(() => expect(marked()).not.toBeNull());
   lively.unmount();
 });
+
+it("u8132b_two_renames_within_560ms_each_run_their_own_highlight", async () => {
+  vi.useFakeTimers();
+
+  try {
+    render(() => <div><RenameMark object="one" /><RenameMark object="two" /></div>);
+    markRenamed("one");
+    flush();
+    vi.advanceTimersByTime(300);
+    markRenamed("two");
+    flush();
+    expect(document.querySelectorAll("[data-renamed]")).toHaveLength(2);
+
+    // A second acknowledged rename of the same object restarts its one layer; a remount inside the window carries none.
+    vi.advanceTimersByTime(300);
+    const layer = document.querySelector("[data-renamed]");
+    markRenamed("one");
+    flush();
+    expect(document.querySelector("[data-renamed]")).toBe(layer);
+    vi.advanceTimersByTime(10);
+    cleanup();
+    render(() => <RenameMark object="one" />);
+    flush();
+    expect(marked()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("u8132c_a_frame_detached_with_its_field_still_fades_out", async () => {
+  const view = render(() => <div><RenameShell changed save={() => {}} /></div>);
+  const shell = document.querySelector(".rename-shell") ?? fail("no shell");
+  shell.getBoundingClientRect = () => new DOMRect(10, 10, 100, 20);
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  document.body.replaceChildren();
+  view.unmount();
+  expect(document.querySelector(".rename-shell[data-leaving]")).not.toBeNull();
+  await waitFor(() => expect(document.querySelector(".rename-shell[data-leaving]")).toBeNull());
+});
