@@ -15,6 +15,7 @@ Policy; the critic judges it (U7854f).
 **U7854b one label per group, never clipped.** Given two repository groups, then the switcher shows one label per group, `<repo> · <branch>`, each whole: a label too long for its row wraps and never ends in a cut. Policy; the critic judges it (U7854f).
 
 **U7854c the header, the tree rows and each diff's path are inset by the spacing Tokens.** Given the open view, then no text of the header, a tree row or a diff header sits on the edge of its ground: each is inset by `--space-2` or `--space-3`, as the prototype's `.ch-head`, `.row` and `.path-line` are. Tokens only (rule 8). Policy; the critic judges it (U7854f).
+- **Amended by U8333** (`scenarios/ui-changes-heads.md`): the header is gone; the tabs row and the diff's first row are inset by the Tokens.
 
 **U7854d a file the Agent created is labelled New.** Given an Agent that created a file (status `added` or `untracked`), then:
 - **Tree.** The file's row says "New" and never git's letter. Asserted in `u7854d_a_new_file_is_labelled_new`.

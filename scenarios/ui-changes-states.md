@@ -24,6 +24,7 @@ Module: `apps/desktop/src/changes/`, the fake App and its fixtures. Ids: U7675a,
 - **Left the list.** An open file that leaves the list says "<file> no longer differs from <From>". Asserted in `u7675c_when_the_open_file_leaves_its_pane_says_so`.
 
 **U7675c the list moves under a reader without moving the reader.** Given an open view and the fake App's listing changing, then:
+- **Amended by U8333** (`scenarios/ui-changes-heads.md`): the header's file count is gone; the totals are the diff's first row's.
 - **Focus and scroll stay.** A file that appears in or leaves the list moves neither the tree's focused row nor its scroll offset, when the changed file is not the focused row. Asserted in `u7675c_a_changing_list_leaves_the_trees_focus_and_scroll_alone`.
 - **The open file leaves.** The pane says so (U7675b's last clause) and focus moves to the file's neighbour in tree order, the next, else the previous; with no file left, to the view's empty state (U7675a). Asserted in `u7675c_when_the_open_file_leaves_focus_moves_to_its_neighbour`.
 - **Counts follow.** The Rail icon's count (U7186c) and the header's file count and totals (U7674b) follow the new list. Asserted in `u7675c_the_rail_count_and_header_totals_follow_the_list`.

@@ -47,6 +47,10 @@ pub struct ActionRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub source: Option<String>,
+    /// HU61: the one-line summary of an Extension's `rup` command; absent on every other row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub summary: Option<String>,
 }
 
 /// UA2, UA6: an Extension that failed to load or run; `cause` names the file, action or rule.
