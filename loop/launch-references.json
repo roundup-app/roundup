@@ -725,5 +725,10 @@
     "cleanup": "Launches no executable; it imports the rupd crate and drives a fake gh script in its own TempDir, removed with the test.",
     "data": "Uses the rupd library with a fake gh and a TempDir repository; no Daemon launch and no fallback data resolver.",
     "kind": "reference"
+  },
+  "crates/rup/src/ci_setup/tests.rs": {
+    "cleanup": "Launches no executable; it unit-tests the generated workflow text and writes only into its own TempDir, removed with the test.",
+    "data": "Reads the embedded roundup-ci.yml and a TempDir repository; no Daemon launch and no fallback data resolver.",
+    "kind": "reference"
   }
 }
