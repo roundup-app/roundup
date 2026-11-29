@@ -1,5 +1,5 @@
 import type { Panel } from "../../../contracts/generated/extension/Panel";
-import { nextStep } from "./machine.ts";
+import { alwaysStep, eventsOf, nextStep } from "./machine.ts";
 import { type CapEntry, runCapAsk, runCapReached, runsSinceAnswer } from "./run-cap.ts";
 import { panelOf, type Wait } from "./panel.ts";
 import type { Kind } from "./schema.ts";
@@ -17,6 +17,10 @@ export type Host = {
 	readonly settings: () => Promise<{ readonly todosAtOnce: number; readonly runCap: number; readonly runsOn?: string; readonly defaultKind?: string }>;
 	readonly spawn: (params: StepSpawn) => Promise<{ readonly id: string }>;
 	readonly ask: (params: { readonly id: number; readonly text: string; readonly choices: readonly string[] }) => Promise<void>;
+	/** HU63: `todo.complete`, where a Todo's kind reached `done` on this Mac. */
+	readonly complete: (id: number) => Promise<void>;
+	/** HU63: `todo.assign` to the user, where the user stopped the Todo. */
+	readonly handToUser: (id: number) => Promise<void>;
 	readonly send: (agent: string, body: string) => Promise<void>;
 	/** HU28: draws the panel of the open questions. */
 	readonly show?: (panel: Panel) => Promise<void>;
@@ -39,9 +43,43 @@ export type ReadyChange = { readonly branch: string; readonly base: string; read
 export type Answer = { readonly text?: string; readonly choice?: string };
 
 /** The kinds by name, and each role's prompt by the name a step's `invoke.src` gives. */
-export type Library = { readonly kinds: Readonly<Record<string, Kind>>; readonly roles: Readonly<Record<string, string>> };
+export type Library = {
+	readonly kinds: Readonly<Record<string, Kind>>;
+	readonly roles: Readonly<Record<string, string>>;
+	/** The skills each role lists in `defaults/hum.json`, by role name. */
+	readonly skills?: Readonly<Record<string, readonly string[]>>;
+};
 
-type Run = { readonly kind: Kind; state: string; readonly branch?: string; agent?: string; waiting?: string; readonly log: CapEntry[] };
+type Run = {
+	readonly kind: Kind;
+	state: string;
+	readonly branch?: string;
+	/** Whether the run can talk with the owner: true on this Mac, false on the runner (`talks`). */
+	readonly talks: boolean;
+	agent?: string;
+	waiting?: string;
+	/** What the open question on the Todo asks (HU63): the kind ended `stuck`, or the run cap held the step back. */
+	held?: "stuck" | "cap";
+	/** The events a step's Agent ended without reporting, which the user was asked to pick from. */
+	unreported?: readonly string[];
+	/** The check command a step's report gave, for later steps (HU65). */
+	check?: string;
+	readonly log: CapEntry[];
+};
+
+/** What an Agent's `step-ended` report is answered with: the cause when hum refuses it. */
+export type Report = { readonly deny: string } | { readonly done: true };
+
+/** What each event a step reports means, as its prompt tells the Agent. */
+const EVENT_MEANINGS = new Map(Object.entries({
+	"plan-ready": "the plan is complete and the work can be built from it",
+	"needs-split": "the work is too big for one change and should be split into smaller Todos",
+	"plan-blocked": "the plan cannot go on without an answer from the owner",
+	approve: "the change is right as it stands and can land",
+	"request-changes": "the change needs fixes, each citing a changed line",
+	"needs-owner": "you are unsure, and the owner should judge the change",
+	"run-cap": "the run reached its cap before the step was done",
+}));
 
 const KIND_LINE = /^Kind:\s*(\S+)\s*$/m;
 
@@ -67,6 +105,9 @@ export const createRuns = (host: Host, library: Library) => {
 	const runs = new Map<number, Run>();
 	const queue: number[] = [];
 	const open = new Map<number, Wait>();
+	const parked = new Map<number, Run>();
+	const kindAsked = new Set<number>();
+	const chosen = new Map<number, Kind>();
 	const onCi = new Map<number, { step: string; branch: string }>();
 	let starting = 0;
 
@@ -87,15 +128,42 @@ export const createRuns = (host: Host, library: Library) => {
 		if (open.delete(id)) await redraw();
 	};
 
-	const promptOf = async (todo: TodoText, role: string): Promise<string> => {
+	const promptOf = async (todo: TodoText, role: string, events: readonly string[], onEvents: boolean): Promise<string> => {
 		const pads = await Promise.all(todo.refs.map(async (ref) => `## ${ref}\n${await host.pad(ref)}`));
+		const skills = library.skills?.[role] ?? [];
+		const reports = events.map((event) => `- \`rup hum step-ended --event ${event} --agent "$ROUNDUP_AGENT_ID"\`: ${EVENT_MEANINGS.get(event) ?? event}`);
 
-		return [library.roles[role] ?? `Step: ${role}`, `# ${todo.title}\n${todo.body}`, ...pads].join("\n\n");
+		return [
+			library.roles[role] ?? `Step: ${role}`,
+			...(skills.length === 0 ? [] : [`## Skills\nReach for ${skills.map((skill) => `\`${skill}\``).join(", ")}.`]),
+			...(onEvents ? [`## Report how the step went\nWhen the step ends, run exactly one of these. Add \`--check "<command>"\` to name the command that checks the change.\n${reports.join("\n")}`] : []),
+			`# ${todo.title}\n${todo.body}`,
+			...pads,
+		].join("\n\n");
 	};
+
+	/** Follows the `always` transitions of states that run no role and ask nothing, to the first state that does. */
+	const settled = (run: Run, from: string): string | undefined => {
+		let state: string | undefined = from;
+
+		for (let hops = 0; state !== undefined && hops <= Object.keys(run.kind.machine.states).length; hops += 1) {
+			const node = run.kind.machine.states[state];
+
+			if (node?.invoke !== undefined || node?.always === undefined || interactionOf(run.kind, state) !== undefined) return state;
+
+			state = alwaysStep(run.kind, state, { touched: () => [], talks: run.talks });
+		}
+
+		return state;
+	};
+
+	const reads = (run: Run) => ({ touched: () => [], talks: run.talks });
 
 	const startStep = async (id: number, run: Run, answer?: string): Promise<void> => {
 		const todo = await host.todo(id);
-		const prompt = await promptOf(todo, run.kind.machine.states[run.state]?.invoke?.src ?? run.state);
+		const node = run.kind.machine.states[run.state];
+		const events = node?.invoke !== undefined && node.invoke.onDone === undefined ? eventsOf(run.kind, run.state) : [];
+		const prompt = await promptOf(todo, node?.invoke?.src ?? run.state, events, events.length > 0);
 		const agent = await host.spawn({ prompt: answer === undefined ? prompt : `${prompt}\n\n## The user's answer\n${answer}`, name: `${todo.title} · ${run.state}`.slice(0, 42), todo: id, worktree: { branch: run.branch ?? branchOf(id) } });
 
 		run.agent = agent.id;
@@ -113,15 +181,18 @@ export const createRuns = (host: Host, library: Library) => {
 			queue.shift();
 			const todo = await host.todo(id);
 			const named = declaredKind(`${todo.title}\n${todo.body}`) ?? takenKind((await host.settings()).defaultKind);
-			const kind = named === undefined ? undefined : library.kinds[named];
+			const kind = chosen.get(id) ?? (named === undefined ? undefined : library.kinds[named]);
+
+			chosen.delete(id);
 
 			if (kind === undefined) {
+				kindAsked.add(id);
 				await ask(id, undefined, "Which kind of work is this?", Object.keys(library.kinds));
 
 				continue;
 			}
 
-			const run: Run = { kind, state: kind.machine.initial, log: [] };
+			const run: Run = { kind, state: kind.machine.initial, talks: true, log: [] };
 
 			if ((await host.settings()).runsOn === "GitHub CI" && host.startCi !== undefined) {
 				const started = { todo: id, step: run.state, branch: branchOf(id) };
@@ -133,6 +204,15 @@ export const createRuns = (host: Host, library: Library) => {
 				}
 			}
 
+			const first = settled(run, run.state);
+
+			if (first === undefined || run.kind.machine.states[first]?.invoke === undefined) {
+				await finish(id);
+
+				continue;
+			}
+
+			run.state = first;
 			runs.set(id, run);
 			starting += 1;
 
@@ -149,8 +229,37 @@ export const createRuns = (host: Host, library: Library) => {
 		await settle();
 	};
 
-	const advance = async (id: number, run: Run, next: string | undefined, agent?: string, answer?: string): Promise<void> => {
-		if (next === undefined) return finish(id);
+	/** A Todo whose question the user answers next keeps its run but not its place (HU24c), so a waiting Todo starts. */
+	const park = async (id: number, run: Run, held: "stuck" | "cap", text: string, choices: readonly string[], cap?: Wait["cap"]): Promise<void> => {
+		run.held = held;
+		parked.set(id, run);
+		await ask(id, run, text, choices, cap);
+
+		return finish(id);
+	};
+
+	const stop = async (id: number): Promise<void> => {
+		parked.delete(id);
+		await host.handToUser(id);
+		await settle();
+	};
+
+	const end = async (id: number, run: Run, state: string | undefined): Promise<void> => {
+		const node = state === undefined ? undefined : run.kind.machine.states[state];
+
+		if (node?.tags?.includes("stuck")) {
+			return park(id, run, "stuck", `The step ${run.state} ended stuck. Run again, or stop?`, ["Run again", "Stop"]);
+		}
+
+		if (node?.type === "final" && run.talks) await host.complete(id);
+
+		return finish(id);
+	};
+
+	const advance = async (id: number, run: Run, to: string | undefined, agent?: string, answer?: string): Promise<void> => {
+		const next = to === undefined ? undefined : settled(run, to);
+
+		if (next === undefined) return end(id, run, undefined);
 
 		const interaction = interactionOf(run.kind, next);
 
@@ -162,7 +271,7 @@ export const createRuns = (host: Host, library: Library) => {
 			return;
 		}
 
-		if (run.kind.machine.states[next]?.invoke === undefined) return finish(id);
+		if (run.kind.machine.states[next]?.invoke === undefined) return end(id, run, next);
 
 		run.state = next;
 
@@ -171,9 +280,7 @@ export const createRuns = (host: Host, library: Library) => {
 		if (runCapReached(run.log, runCap)) {
 			const { question, choices } = runCapAsk(runCap);
 
-			await ask(id, run, question, choices, { runs: runsSinceAnswer(run.log) });
-
-			return finish(id);
+			return park(id, run, "cap", question, choices, { runs: runsSinceAnswer(run.log) });
 		}
 
 		await startStep(id, run, answer);
@@ -188,7 +295,9 @@ export const createRuns = (host: Host, library: Library) => {
 
 			if (kind === undefined) return ask(id, undefined, "Which kind of work is this?", Object.keys(library.kinds));
 
-			const run: Run = { kind, state: step, branch, log: [] };
+			const run: Run = { kind, state: step, branch, talks: false, log: [] };
+
+			run.state = settled(run, step) ?? step;
 			const [resumed] = answer === undefined ? [] : ((await host.agents?.()) ?? []);
 
 			runs.set(id, run);
@@ -220,13 +329,43 @@ export const createRuns = (host: Host, library: Library) => {
 			if (found === undefined) return;
 
 			const [id, run] = found;
-			const next = nextStep(run.kind, run.state, result, { touched: () => [], talks: true });
+			const next = nextStep(run.kind, run.state, result, reads(run));
 			const waiting = run.agent;
+			const events = eventsOf(run.kind, run.state);
 
 			run.agent = undefined;
 
+			if (result === "done" && next === undefined && events.length > 0) {
+				run.unreported = events;
+				await ask(id, run, "Which way did the step go?", events);
+
+				return;
+			}
+
 			return advance(id, run, next, waiting);
 		},
+
+		/** A step's Agent reported `event` (HU62): hum moves the Todo's machine on it and starts what comes next. Only the Todo's current step Agent is heard. */
+		reported: async ({ agent, event, check }: { agent: string; event: string; check?: string }): Promise<Report> => {
+			const found = [...runs].find(([, run]) => run.agent === agent);
+
+			if (found === undefined) return { deny: "no Todo's current step is run by this Agent, so the report changes nothing" };
+
+			const [id, run] = found;
+			const takes = eventsOf(run.kind, run.state);
+
+			if (!takes.includes(event)) return { deny: `the step ${run.state} takes ${takes.length === 0 ? "no events" : `only ${takes.join(", ")}`}, not ${event}` };
+
+			if (check !== undefined) run.check = check;
+
+			run.agent = undefined;
+			await advance(id, run, nextStep(run.kind, run.state, event, reads(run)), agent);
+
+			return { done: true };
+		},
+
+		/** The check command the latest report of the Todo's run gave (HU65). */
+		check: (id: number): string | undefined => runs.get(id)?.check,
 
 		/** The user answered the question hum asked on the Todo (HU5): a still living waiting Agent gets it as a Message, a new step gets it in its prompt where roundup ended the Agent, and the machine takes its answer event. */
 		answered: async (id: number, answer: Answer): Promise<void> => {
@@ -239,15 +378,68 @@ export const createRuns = (host: Host, library: Library) => {
 				return;
 			}
 
-			const run = runs.get(id);
+			const run = runs.get(id) ?? parked.get(id);
 			const interaction = run && interactionOf(run.kind, run.state);
 
 			await close(id);
 
-			if (run === undefined || interaction === undefined) return;
+			if (run === undefined) {
+				if (!kindAsked.has(id)) return;
+
+				const said = answer.choice ?? answer.text ?? "";
+				const kind = library.kinds[said] ?? Object.entries(library.kinds).find(([name]) => said.split(/\W+/).includes(name))?.[1];
+
+				if (kind === undefined) return ask(id, undefined, "Which kind of work is this?", Object.keys(library.kinds));
+
+				kindAsked.delete(id);
+				chosen.set(id, kind);
+				queue.push(id);
+
+				return settle();
+			}
+
+			if (run.held !== undefined) {
+				const held = run.held;
+				const picked = answer.choice ?? answer.text ?? "";
+				const again = held === "stuck" ? "Run again" : "Continue";
+
+				if (picked === "Stop") return stop(id);
+
+				if (picked !== again) return ask(id, run, held === "stuck" ? "Run again, or stop?" : runCapAsk((await host.settings()).runCap).question, held === "stuck" ? ["Run again", "Stop"] : [...runCapAsk(0).choices]);
+
+				run.held = undefined;
+
+				parked.delete(id);
+
+				if (held === "stuck") {
+					chosen.set(id, run.kind);
+					queue.unshift(id);
+
+					return settle();
+				}
+
+				run.log.push("answered");
+				runs.set(id, run);
+
+				return startStep(id, run);
+			}
+
+			if (run.unreported !== undefined) {
+				const picked = run.unreported.find((event) => event === answer.choice);
+				const to = picked === undefined ? undefined : nextStep(run.kind, run.state, picked, reads(run));
+
+				if (to === undefined) return;
+
+				run.unreported = undefined;
+				run.log.push("answered");
+
+				return advance(id, run, to);
+			}
+
+			if (interaction === undefined) return;
 
 			const event = answer.choice === undefined ? interaction.textEvent : interaction.choices?.find((c) => c.label === answer.choice)?.event.type;
-			const next = event === undefined ? undefined : nextStep(run.kind, run.state, event, { touched: () => [], talks: true });
+			const next = event === undefined ? undefined : nextStep(run.kind, run.state, event, reads(run));
 
 			if (next === undefined) return;
 
@@ -269,6 +461,9 @@ export const createRuns = (host: Host, library: Library) => {
 			if (at >= 0) queue.splice(at, 1);
 
 			onCi.delete(id);
+			kindAsked.delete(id);
+			chosen.delete(id);
+			parked.delete(id);
 
 			await close(id);
 

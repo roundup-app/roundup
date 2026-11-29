@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { type Answer, createRuns, type Host, type Library, type ReadyChange, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
+import { type Answer, createRuns, type Host, type Library, type ReadyChange, type Report, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { z } from "zod";
 import { LandArgs, landOnRunner } from "./ci-land.ts";
@@ -14,9 +14,12 @@ const defaults = (path: string) => new URL(`../defaults/${path}`, import.meta.ur
 const loadLibrary = (): Library => {
 	const files = (dir: string) => readdirSync(defaults(dir)).map((name) => [basename(name).replace(/\.[^.]+$/, ""), readFileSync(new URL(`${dir}/${name}`, defaults("")), "utf8")] as const);
 
+	const { roles }: { roles: Record<string, { file: string; skills: string[] }> } = JSON.parse(readFileSync(defaults("hum.json"), "utf8"));
+
 	return {
 		kinds: Object.fromEntries(files("kinds").map(([name, text]) => [name, Kind.parse(JSON.parse(text))])),
-		roles: Object.fromEntries(files("roles")),
+		roles: { ...Object.fromEntries(files("roles")), ...Object.fromEntries(Object.entries(roles).map(([name, { file }]) => [name, readFileSync(defaults(file), "utf8")])) },
+		skills: Object.fromEntries(Object.entries(roles).map(([name, { skills }]) => [name, skills])),
 	};
 };
 
@@ -25,6 +28,8 @@ type Dollar = {
 	readonly todos: {
 		get(p: { id: number }): Promise<TodoText>;
 		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
+		complete(p: { id: number }): Promise<object>;
+		assign(p: { id: number; owner: { kind: "user"; id: string; parent: null } }): Promise<object>;
 	};
 	readonly messages: { send(p: { to: string; kind: "note"; body: string }): Promise<object> };
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
@@ -48,12 +53,15 @@ type CiStepArgs = { readonly todo: { readonly id: number }; readonly step: strin
 
 type Hello = { readonly granted: readonly string[] };
 
+/** What `rup hum step-ended` passes: the event, the Agent's `ROUNDUP_AGENT_ID` (the hook does not learn the caller) and a check command. */
+type StepEndedArgs = { readonly event: string; readonly agent: string; readonly check?: string };
+
 /** The `agent` frame (HU4b) hum reads. */
 type AgentFrame = { readonly event: string; readonly agent: string; readonly result: "done" | "error" };
 
 type On = {
 	show(panel: Panel): Promise<void>;
-	(event: "action", spec: { name: string; label: string }, hook: (dollar: Dollar, request: { args: CiStepArgs }) => Promise<void>): object;
+	<Args>(event: "action", spec: { name: string; label: string }, hook: (dollar: Dollar, request: { args: Args }) => Promise<void | Report>): object;
 	(event: "todo", hook: (dollar: Dollar, frame: TodoFrame) => Promise<void>): object;
 	(event: "agent", hook: (dollar: Dollar, frame: AgentFrame) => Promise<void>): object;
 };
@@ -68,6 +76,12 @@ const hostOf = (on: On, $: Dollar): Host => ({
 	},
 	ask: async (params) => {
 		await $.todos.ask(params);
+	},
+	complete: async (id) => {
+		await $.todos.complete({ id });
+	},
+	handToUser: async (id) => {
+		await $.todos.assign({ id, owner: { kind: "user", id: "you", parent: null } });
 	},
 	openPr: async (change) => {
 		return $.github.prCreate({ head: change.branch, base: change.base, title: change.title, body: change.body });
@@ -114,13 +128,15 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 
 	setup.first().catch((error: Error) => console.error("hum setup:", error));
 
-	on("action", { name: "ci.step", label: "Step" }, async (_dollar, { args }) => {
+	on<CiStepArgs>("action", { name: "ci.step", label: "Step" }, async (_dollar, { args }) => {
 		await runs.step({ todo: args.todo.id, step: args.step, branch: args.branch, answer: args.answer });
 	});
 
-	on("action", { name: "ci.land", label: "Land" }, async (_dollar, { args }) => {
+	on<unknown>("action", { name: "ci.land", label: "Land" }, async (_dollar, { args }) => {
 		await landOnRunner(LandArgs.parse(args));
 	});
+
+	on<StepEndedArgs>("action", { name: "hum.step-ended", label: "Report how a step went" }, async (_dollar, { args }) => runs.reported(args));
 
 	on("todo", async (_dollar, frame) => {
 		if (frame.event === "owned") await runs.owned(frame.id);

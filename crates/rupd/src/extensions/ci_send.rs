@@ -149,7 +149,8 @@ impl Host {
             step: start.step,
             branch: start.branch,
             extension: CiExtension {
-                dir: manifest.dir.clone(),
+                dir: String::new(),
+                name: manifest.name.clone(),
                 grants: manifest.granted.clone(),
             },
             settings,

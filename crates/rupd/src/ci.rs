@@ -568,6 +568,19 @@ fn record(out: &Path, payload: &CiPayload, ended: Result<&Ended, ()>) -> io::Res
     std::fs::write(out.join("outcome.json"), serde_json::to_vec(&body)?)
 }
 
+/// HU71: the folder of the bundled Extension `name`, in the roundup checkout the runner built rupd
+/// from (`$RUNNER_TEMP/roundup`).
+fn bundled(name: &str, runner_temp: Option<&Path>) -> io::Result<PathBuf> {
+    let plain = !name.is_empty() && !name.contains(['/', '\\']) && !name.starts_with('.');
+    let checkout = runner_temp.map(|temp| temp.join("roundup"));
+    checkout
+        .filter(|_| plain)
+        .map(|checkout| checkout.join("extensions").join(name))
+        .filter(|dir| dir.join("rup-extension.json").is_file())
+        .ok_or_else(|| fail(&format!("the Extension {name} is not bundled with roundup")))?
+        .canonicalize()
+}
+
 /// Runs the step `run_key` names. The scratch Project and `outcome.json` live in `out`.
 pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     log(&format!("run {run_key}"));
@@ -584,19 +597,20 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     std::fs::create_dir_all(&project)?;
     std::fs::create_dir_all(&extensions)?;
 
-    let dir = PathBuf::from(&payload.extension.dir).canonicalize()?;
-    let name = dir
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .ok_or_else(|| fail("the Extension directory has no name"))?;
+    let name = payload.extension.name.clone();
+    let mut observers = Observers::from_env();
+    let dir = bundled(&name, observers.ci_runner_temp.as_deref())?;
     std::os::unix::fs::symlink(&dir, extensions.join(&name))?;
 
-    let mut observers = Observers::from_env();
     let run_id = observers.ci_run_id.take();
     let (repo, base) = (observers.ci_repo.take(), observers.ci_base.take());
     observers.home = Some(home);
     let (daemon, watchers) = Daemon::open_observed(&project, &out.join("data"), observers)
         .map_err(|err| fail(&format!("the scratch Project did not open: {err}")))?;
+    daemon
+        .agents
+        .set_extension_on(&name, true)
+        .map_err(|_| fail("the Extension could not be turned on"))?;
     daemon
         .extensions
         .grant_for_ci(&extensions.join(&name), &payload.extension.grants)

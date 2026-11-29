@@ -3,6 +3,17 @@
   "module": "dist/index.js",
   "permissions": ["agents", "todos", "pads", "store"],
   "uses": ["service", "todos.own", "ci", "github"],
+  "commands": [
+    {
+      "name": "step-ended",
+      "summary": "Report which way a step went",
+      "args": [
+        { "key": "event", "type": "string", "required": true },
+        { "key": "agent", "type": "string", "required": true },
+        { "key": "check", "type": "string" }
+      ]
+    }
+  ],
   "settings": [
     { "name": "on", "label": "hum", "type": "bool", "default": false },
     { "name": "runsOn", "label": "Where it runs", "type": "choice", "default": "This Mac", "choices": ["This Mac", "GitHub CI"] },
