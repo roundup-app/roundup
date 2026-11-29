@@ -524,3 +524,45 @@ async fn g2_spawn_at_the_project_root_runs_in_the_worktree_root() {
         std::fs::canonicalize(node.worktree().unwrap().path).unwrap()
     );
 }
+
+async fn spawn_on(f: &Fixture, branch: &str) -> RailNode {
+    let cwd = f.dir.path().to_string_lossy().into_owned();
+    let params = json!({"cwd": cwd, "worktree": {"branch": branch}});
+    serde_json::from_value(f.call("agent.spawn", params).await.unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn hu8_spawn_with_a_branch_makes_a_worktree_whatever_the_setting() {
+    let f = Fixture::in_git_project("sleep 30", Git::from_env());
+    assert!(!project_get(&f).await.worktrees.on);
+
+    let node = spawn_on(&f, "step-1").await;
+
+    let worktree = node.worktree().expect("a Worktree");
+    assert_eq!(worktree.branch, "step-1");
+    assert!(!worktree.adopted);
+    let path = PathBuf::from(&worktree.path);
+    assert!(path.is_dir());
+    assert!(
+        git_output(f.dir.path(), &["worktree", "list"]).contains(path.to_string_lossy().as_ref())
+    );
+    assert!(git_output(f.dir.path(), &["branch", "--list", "step-1"]).contains("step-1"));
+    assert!(!project_get(&f).await.worktrees.on, "the setting stays off");
+}
+
+#[tokio::test]
+async fn hu8_a_second_spawn_reuses_the_branch_worktree() {
+    let f = Fixture::in_git_project("sleep 30", Git::from_env());
+
+    let first = spawn_on(&f, "step-1").await;
+    let second = spawn_on(&f, "step-1").await;
+
+    assert_ne!(first.id, second.id);
+    assert_eq!(first.worktree(), second.worktree());
+    assert_eq!(
+        git_output(f.dir.path(), &["branch", "--list", "step-1"])
+            .lines()
+            .count(),
+        1
+    );
+}

@@ -511,6 +511,7 @@ impl Agents {
                 permission_mode.into()
             },
             size,
+            branch: None,
         };
         let spawned = self.start(launch).await;
         if spawned.is_err() {

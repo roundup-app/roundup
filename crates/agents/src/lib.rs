@@ -403,6 +403,7 @@ mod registration;
 mod removal;
 mod resume_wait;
 pub use resume_wait::RESUME_BODY;
+mod branch_worktree;
 mod printed_run;
 mod remote_wiring;
 mod resume;
