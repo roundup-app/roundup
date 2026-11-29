@@ -2,12 +2,17 @@
 //! answered on a Todo it owns, and a loss ends the Agents it started for that Todo.
 
 use contracts::Actor;
-use contracts::extension::{ToExtension, TodoEvent};
+use std::sync::Weak;
+
+use contracts::extension::{AgentEvent, AgentResult, Capability, ToExtension, TodoEvent};
+use contracts::{EventData, Kind};
 use serde_json::json;
 use todos::Notice;
+use tokio::sync::broadcast::{Receiver, error::RecvError};
 
 use super::Host;
 use super::child::Child;
+use super::manifest::Manifest;
 use super::node::node_id;
 use crate::Daemon;
 
@@ -76,6 +81,72 @@ impl Host {
             if let Err(err) = agent.call(&ctx, "agent.stop", json!({ "id": id })).await {
                 eprintln!("extension agent {id} not stopped: {err}");
             }
+        }
+    }
+}
+
+/// HU4b: tells each Extension that started an Agent when it ends, until the Bus closes.
+pub(super) async fn hear_agents_end(mut events: Receiver<contracts::Event>, daemon: Weak<Daemon>) {
+    loop {
+        match events.recv().await {
+            Ok(event) => {
+                let EventData::AgentStatus(status) = event.data else {
+                    continue;
+                };
+                if !status.ended {
+                    continue;
+                }
+                let Some(daemon) = daemon.upgrade() else {
+                    return;
+                };
+                let result = if status.status.kind == Kind::Error {
+                    AgentResult::Error
+                } else {
+                    AgentResult::Done
+                };
+                daemon.extensions.tell_ended(&status.id, result).await;
+            }
+            Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => return,
+        }
+    }
+}
+
+impl Host {
+    /// Remembers `agent`, which `manifest`'s Extension started, so its end is told once, when the
+    /// Extension is granted `todos.own`.
+    pub(super) fn hear_end_of(&self, agent: &str, manifest: &Manifest) {
+        if manifest.granted.contains(&Capability::TodosOwn) {
+            self.heard_agents
+                .lock()
+                .insert(agent.to_owned(), manifest.dir.clone());
+        }
+    }
+
+    /// Writes `ended` once to the Extension that started `agent`, if it still holds `todos.own`.
+    async fn tell_ended(&self, agent: &str, result: AgentResult) {
+        let Some(dir) = self.heard_agents.lock().remove(agent) else {
+            return;
+        };
+        let child = {
+            let state = self.state.lock();
+            state.loaded.get(&dir).and_then(|loaded| {
+                loaded
+                    .granted
+                    .contains(&Capability::TodosOwn)
+                    .then(|| loaded.live.clone())
+                    .flatten()
+            })
+        };
+        let frame = ToExtension::Agent {
+            event: AgentEvent::Ended,
+            agent: agent.to_owned(),
+            result,
+        };
+        if let Some(child) = child
+            && let Err(err) = child.send(&frame).await
+        {
+            eprintln!("extension {dir} did not hear {agent} end: {err}");
         }
     }
 }

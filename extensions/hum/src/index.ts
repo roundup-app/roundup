@@ -30,7 +30,13 @@ type TodoFrame = { readonly id: number; readonly event: string };
 
 type Hello = { readonly granted: readonly string[] };
 
-type On = (event: "todo", hook: (dollar: Dollar, frame: TodoFrame) => Promise<void>) => object;
+/** The `agent` frame (HU4b) hum reads. */
+type AgentFrame = { readonly event: string; readonly agent: string; readonly result: "done" | "error" };
+
+type On = {
+	(event: "todo", hook: (dollar: Dollar, frame: TodoFrame) => Promise<void>): object;
+	(event: "agent", hook: (dollar: Dollar, frame: AgentFrame) => Promise<void>): object;
+};
 
 const hostOf = ($: Dollar): Host => ({
 	todo: (id) => $.todos.get({ id }),
@@ -47,5 +53,9 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 
 	on("todo", async (_dollar, frame) => {
 		if (frame.event === "owned") await runs.owned(frame.id);
+	});
+
+	on("agent", async (_dollar, frame) => {
+		if (frame.event === "ended") await runs.ended(frame.agent, frame.result);
 	});
 }

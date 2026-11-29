@@ -17,6 +17,9 @@ export function register(on) {
   on("action", { name: "user.hum", label: "Hum" }, async () => ({}));
   on("action", { name: "user.quit", label: "Die" }, async () => process.exit(0));
   let asked = false;
+  on("agent", async ($, frame) => {
+    appendFileSync(new URL("frames.log", import.meta.url), JSON.stringify(frame) + "\n");
+  });
   on("todo", async ($, frame) => {
     appendFileSync(new URL("frames.log", import.meta.url), JSON.stringify(frame) + "\n");
     if (frame.event === "owned" && !asked) {
@@ -208,4 +211,64 @@ async fn hu4_taken_and_lapsed_end_only_the_holders_agents_for_that_todo() {
         .map(|(_, _, agent)| agent.clone())
         .collect();
     assert_eq!(kept, ["c", "d", "e"]);
+}
+
+fn ended(agent: &str, kind: &str) -> contracts::EventData {
+    let status = serde_json::from_value(json!({"id": agent, "attempt": "1", "status_revision": "1", "ended": true, "status": {"kind": kind, "label": "", "since": 0, "finished": "0"}})).unwrap();
+    contracts::EventData::AgentStatus(Box::new(status))
+}
+
+#[tokio::test]
+async fn hu4b_the_agent_frame_says_ended_with_the_result() {
+    let fx = with(|root| hum(root, &["service", "todos.own"])).await;
+    fx.hum_owns_todos().await;
+    for agent in ["a", "b"] {
+        fx.daemon
+            .extensions
+            .heard_agents
+            .lock()
+            .insert(agent.into(), "hum".into());
+    }
+    fx.daemon.bus.emit(Actor::daemon(), ended("a", "done"));
+    fx.daemon.bus.emit(Actor::daemon(), ended("a", "done"));
+    fx.daemon.bus.emit(Actor::daemon(), ended("b", "error"));
+    let frames = fx.frames(2).await;
+    assert_eq!(
+        frames,
+        [
+            json!({"t": "agent", "event": "ended", "agent": "a", "result": "done"}),
+            json!({"t": "agent", "event": "ended", "agent": "b", "result": "error"}),
+        ]
+    );
+    assert_eq!(fx.frames(3).await.len(), 0, "a repeat end says nothing");
+}
+
+#[tokio::test]
+async fn hu4b_only_the_starting_extension_hears_its_agents_end() {
+    let fx = with(|root| hum(root, &["service", "todos.own"])).await;
+    fx.hum_owns_todos().await;
+    fx.daemon
+        .bus
+        .emit(Actor::daemon(), ended("stranger", "done"));
+    assert!(fx.frames(1).await.is_empty());
+
+    let without = with(|root| hum(root, &[])).await;
+    without
+        .daemon
+        .extensions
+        .heard_agents
+        .lock()
+        .insert("a".into(), "hum".into());
+    without.daemon.bus.emit(Actor::daemon(), ended("a", "done"));
+    assert!(without.frames(1).await.is_empty());
+}
+
+#[test]
+fn hu4b_the_generated_schema_equals_the_newest_snapshot() {
+    let (_, to) = contracts::extension::schemas();
+    let newest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../contracts/extension/history/0007/toExtension.schema.json");
+    let snapshot: Value = serde_json::from_str(&std::fs::read_to_string(newest).unwrap()).unwrap();
+    assert_eq!(to, snapshot);
+    assert!(to.to_string().contains("\"agent\""));
 }

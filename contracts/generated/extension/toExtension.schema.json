@@ -231,6 +231,30 @@
     {
       "type": "object",
       "properties": {
+        "event": {
+          "$ref": "#/$defs/AgentEvent"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/AgentResult"
+        },
+        "t": {
+          "type": "string",
+          "const": "agent"
+        }
+      },
+      "required": [
+        "t",
+        "event",
+        "agent",
+        "result"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "reason": {
           "$ref": "#/$defs/StopReason"
         },
@@ -332,6 +356,21 @@
           "type": "string",
           "const": "answered"
         }
+      ]
+    },
+    "AgentEvent": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "ended"
+        }
+      ]
+    },
+    "AgentResult": {
+      "type": "string",
+      "enum": [
+        "done",
+        "error"
       ]
     },
     "StopReason": {
