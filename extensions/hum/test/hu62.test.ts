@@ -1,0 +1,121 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { createRuns, type Host, type Library, type StepSpawn } from "../src/run.ts";
+import { Kind } from "../src/schema.ts";
+
+const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+
+const library: Library = {
+	kinds: { feature: Kind.parse(JSON.parse(read("defaults/kinds/feature.json"))) },
+	roles: { ideate: "IDEATE", plan: "PLAN", build: "BUILD", review: "REVIEW" },
+	skills: { plan: ["hope:intent", "hope:shape"] },
+};
+
+const fakeHost = () => {
+	const spawns: StepSpawn[] = [];
+	const asks: { text: string; choices: readonly string[] }[] = [];
+
+	const host: Host = {
+		todo: async (id) => ({ id, title: `Todo ${id}`, body: "Kind: feature", refs: [] }),
+		pad: async () => "",
+		settings: async () => ({ todosAtOnce: 2, runCap: 8 }),
+		spawn: async (params) => {
+			spawns.push(params);
+
+			return { id: `agent-${spawns.length}` };
+		},
+		ask: async ({ text, choices }) => void asks.push({ text, choices }),
+		send: async () => undefined,
+		has: async () => false,
+		openPr: async () => ({ number: 0 }),
+		armAutoMerge: async () => undefined,
+	};
+
+	return { host, spawns, asks };
+};
+
+/** A feature Todo whose step Agent works the `planning` state (the `talks` guard fails on the runner, so `opening` goes to `planning`). */
+const planning = async () => {
+	const fake = fakeHost();
+	const runs = createRuns(fake.host, library);
+
+	await runs.step({ todo: 1, step: "opening", branch: "hum/1" });
+
+	return { ...fake, runs };
+};
+
+describe("HU62", () => {
+	it("hu62_the_prompt_names_the_states_events_and_the_command", async () => {
+		const { spawns } = await planning();
+		const prompt = spawns[0]?.prompt ?? "";
+
+		for (const event of ["plan-ready", "needs-split", "plan-blocked"]) expect(prompt).toContain(`rup hum step-ended --event ${event}`);
+
+		expect(prompt).toContain("the plan is complete");
+	});
+
+	it("hu62_a_reported_event_moves_the_machine", async () => {
+		const { runs, spawns } = await planning();
+
+		expect(await runs.reported({ agent: "agent-1", event: "plan-ready" })).toEqual({ done: true });
+		expect(spawns).toHaveLength(2);
+		expect(spawns[1]?.prompt).toContain("BUILD");
+	});
+
+	it("hu62_an_event_the_state_does_not_take_is_refused", async () => {
+		const { runs, spawns } = await planning();
+		const refused = await runs.reported({ agent: "agent-1", event: "approve" });
+
+		expect(refused).toEqual({ deny: expect.stringContaining("plan-ready, needs-split, plan-blocked") });
+		expect(spawns).toHaveLength(1);
+	});
+
+	it("hu62_a_report_from_another_agent_changes_nothing", async () => {
+		const { runs, spawns } = await planning();
+
+		expect(await runs.reported({ agent: "stranger", event: "plan-ready" })).toHaveProperty("deny");
+		expect(spawns).toHaveLength(1);
+		expect(await runs.reported({ agent: "agent-1", event: "plan-ready" })).toEqual({ done: true });
+	});
+
+	it("hu62_an_unreported_end_asks_the_user", async () => {
+		const { runs, spawns, asks } = await planning();
+
+		await runs.ended("agent-1", "done");
+
+		expect(asks).toEqual([{ text: "Which way did the step go?", choices: ["plan-ready", "needs-split", "plan-blocked"] }]);
+
+		await runs.answered(1, { choice: "plan-ready" });
+
+		expect(spawns).toHaveLength(2);
+		expect(spawns[1]?.prompt).toContain("BUILD");
+	});
+
+	it("hu62_an_always_state_starts_no_agent", async () => {
+		const here = fakeHost();
+
+		await createRuns(here.host, library).owned(1);
+
+		expect(here.spawns).toHaveLength(1);
+		expect(here.spawns[0]?.prompt).toContain("IDEATE");
+
+		const ci = await planning();
+
+		expect(ci.spawns).toHaveLength(1);
+		expect(ci.spawns[0]?.prompt).toContain("PLAN");
+	});
+
+	it("hu62_the_prompt_names_the_roles_skills", async () => {
+		const { spawns } = await planning();
+
+		expect(spawns[0]?.prompt).toContain("`hope:intent`, `hope:shape`");
+	});
+
+	it("hu62_a_report_keeps_its_check", async () => {
+		const { runs } = await planning();
+
+		await runs.reported({ agent: "agent-1", event: "plan-ready", check: "pnpm test" });
+
+		expect(runs.check(1)).toBe("pnpm test");
+	});
+});
