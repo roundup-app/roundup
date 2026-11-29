@@ -20,6 +20,8 @@ import { modalOpen, modalOutside, registerKeys, type KeyScope } from "../keys/re
 import { useConnectedProject } from "../state/connectedProject";
 import { createProjectPick } from "./projectPick";
 import { replaceToken } from "../state/askTokens";
+import { createAskSlash } from "./slashField";
+import { isSlashRow, SlashRowView } from "../ui/SlashRow";
 import { createTokenLists } from "./tokenLists";
 import { createModeList, watchAsks } from "./modeAsks";
 import { Mentions } from "../ui/Mentions";
@@ -195,8 +197,7 @@ export const AskBar = () => {
   void rail.settled().then(() => setTreeReady(true));
 
   const names = createMemo(() => rail.nodes.filter((node) => node.kind === "workstream").map((node) => ({ value: node.id, label: node.name })));
-
-  const { setCaret, workstreams, modeRows, typing, matching, tinted } = createTokenLists({ text, dismissed, names, projects: asks.projects, known: asks.workstreams, modes: createModeList(connected, over) });
+  const { setCaret, workstreams, modeRows, typing, matching, tinted } = createTokenLists({ text, dismissed, names, projects: asks.projects, known: asks.workstreams, modes: createModeList(connected, over), slash: createAskSlash(connected, text, copy.askCommandSource) });
 
   const [highlighted, setHighlighted] = createWritableMemo<string | null>(previous => {
     const list = matching();
@@ -270,7 +271,7 @@ export const AskBar = () => {
 
   const complete = (value: string): void => {
     const token = typing();
-    const pick = token?.sigil === "#" ? { name: value, id: undefined } : [...workstreams(), ...modeRows()].flatMap(found => found.value === value ? [{ name: found.label, id: workstreams().includes(found) ? value : undefined }] : [])[0];
+    const pick = token?.sigil === "#" || token?.sigil === "/" ? { name: value, id: undefined } : [...workstreams(), ...modeRows()].flatMap(found => found.value === value ? [{ name: found.label, id: workstreams().includes(found) ? value : undefined }] : [])[0];
 
     if (!token || !pick) return;
     const written = replaceToken(text(), token, `${token.sigil}${pick.name} `);
@@ -307,12 +308,14 @@ export const AskBar = () => {
       <DialogContent class="ask-bar" data-mode="over" aria-label={copy.askBarLabel} initialFocus={initialFocus} finalFocus={finalFocus} ref={setPanel}>
         <div class="ask-compose">
         <Mentions.Root inputValue={text()} onDismiss={() => setDismissed(true)} items={matching()} highlightedValue={highlighted()} onHighlightChange={setHighlighted} onSelect={complete}>
-          <div class="ask-field"><div class="ask-body"><div class="ask-tint" role="presentation"><For each={tinted()} keyed={false}>{segment => <Show when={segment().mark} fallback={segment().text}>{mark => <mark class="ask-token" data-token={mark()} aria-label={mark() === "project" ? copy.askProjectToken(segment().text.slice(1)) : mark() === "mode" ? copy.askModeToken(segment().text.slice(1)) : copy.askWorkstreamToken(segment().text.slice(1))}>{segment().text}</mark>}</Show>}</For></div>
+          <div class="ask-field"><div class="ask-body"><div class="ask-tint" role="presentation"><For each={tinted()} keyed={false}>{segment => <Show when={segment().mark} fallback={segment().text}>{mark => <mark class="ask-token" data-token={mark()} aria-label={mark() === "project" ? copy.askProjectToken(segment().text.slice(1)) : mark() === "mode" ? copy.askModeToken(segment().text.slice(1)) : mark() === "command" ? copy.askCommandToken(segment().text.slice(1)) : copy.askWorkstreamToken(segment().text.slice(1))}>{segment().text}</mark>}</Show>}</For></div>
           <Mentions.Field class="ask-input" ref={restoreSelection}
             rows={1} aria-label={copy.askBarLabel} placeholder={copy.askBarPlaceholder} value={text()} open={matching().length > 0}
             onInput={(event) => { setDismissed(false); setText(event.currentTarget.value); setCaret(event.currentTarget.selectionStart); followScroll(event.currentTarget); }} onScroll={(event) => followScroll(event.currentTarget)} onSelect={retainSelection} onKeyUp={retainSelection} onClick={retainSelection} onKey={onKey} /></div>
           <Show when={projectPick.label()}>{label => <span class="ask-pick">{label()}</span>}</Show></div>
-          <Show when={matching().length > 0}><Mentions.List label={typing()?.sigil === "#" ? copy.askProjectMentions : copy.askMentions} items={matching()} row={item => {
+          <Show when={matching().length > 0}><Mentions.List label={typing()?.sigil === "/" ? copy.askCommands : typing()?.sigil === "#" ? copy.askProjectMentions : copy.askMentions} items={matching()} wide={typing()?.sigil === "/"} row={item => {
+            if (isSlashRow(item)) return <SlashRowView row={item} word={typing()?.word ?? ""} />;
+
             const node = () => rail.nodes.find(node => node.id === item.value);
 
             const parent = () => names().filter(other => other.label === item.label).length > 1

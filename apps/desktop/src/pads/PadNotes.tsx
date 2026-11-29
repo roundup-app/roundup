@@ -3,6 +3,10 @@ import type { Actor } from "@contracts/Actor";
 import { BusyButton } from "../ui/BusyButton";
 import { Combobox } from "../ui/Combobox";
 import { Popover } from "../ui/Popover";
+import { Mentions } from "../ui/Mentions";
+import { isSlashRow, SlashRowView } from "../ui/SlashRow";
+import { createSessionCommands } from "../state/sessionCommands";
+import { createSlashField } from "../ask/slashField";
 import { StatusNote } from "../ink/MountedLine";
 import { useConnectedProject } from "../state/connectedProject";
 import { copy } from "./copy";
@@ -31,6 +35,16 @@ export const PadNotes = (props: { name: string; revision: () => number; selectio
 
     return actor?.kind === "agent" ? agents().find(node => node.id === actor.id) : undefined;
   };
+
+  // HU36: `/` in the note lists the commands and skills of the session its receiver, the Pad's last writer, runs.
+  const commands = createSessionCommands(connected, () => receiver()?.id ?? null, copy.noteCommandSource);
+  let noteField: HTMLTextAreaElement | undefined;
+
+  const slash = createSlashField({ text: () => draft()?.text ?? "", rows: () => receiver() ? commands() : null, field: () => noteField, write: next => {
+    const value = draft();
+
+    if (value) setDraft({ ...value, text: next });
+  } });
 
   // The receiver is the Pad's last writer; a rewrite by another Actor moves it.
   const loadWriter = () => connected.app.rpc("provenance.history", { item: `pad:${name}` }).then(history => setWriter(lastWriter(history)), () => setWriter(null));
@@ -63,6 +77,7 @@ export const PadNotes = (props: { name: string; revision: () => number; selectio
 
     anchor = rect && (rect.width > 0 || rect.height > 0) ? rect : addButton?.getBoundingClientRect();
     saved = false;
+    void loadWriter();
     setDraft({ quote: props.selection(), revision: props.revision(), text: "" });
   };
 
@@ -85,7 +100,11 @@ export const PadNotes = (props: { name: string; revision: () => number; selectio
       <Popover.Content class="pad-note-popover" aria-label={copy.padNote} anchor={{ getBoundingClientRect: () => anchor ?? new DOMRect() }} side="bottom" align="start">
         <Show when={draft()}>{value => <form class="pad-note-form" aria-label={copy.padNote} onSubmit={event => { event.preventDefault(); save(); }}>
           <blockquote class="pad-note-quote" aria-label={copy.padNoteQuote} tabindex="0">{value().quote}</blockquote>
-          <label class="note-field">{copy.padNoteText}<textarea class="field-frame" spellcheck="false" value={value().text} onInput={event => setDraft({ ...value(), text: event.currentTarget.value })} /></label>
+          <Mentions.Root inputValue={value().text} onDismiss={slash.close} items={slash.items()} highlightedValue={slash.highlighted()} onHighlightChange={slash.setHighlighted} onSelect={slash.complete}>
+            <label class="note-field">{copy.padNoteText}<Mentions.Field ref={(element: HTMLTextAreaElement) => { noteField = element; }} value={value().text} open={slash.items().length > 0} onKey={slash.escaped}
+              onInput={event => { slash.typed(event.currentTarget); setDraft({ ...value(), text: event.currentTarget.value }); }} onSelect={event => slash.caret(event.currentTarget.selectionStart)} /></label>
+            <Mentions.List label={copy.noteCommands} items={slash.items()} wide row={item => isSlashRow(item) ? <SlashRowView row={item} word={slash.word()} /> : item.label} />
+          </Mentions.Root>
           <div class="diff-actions">
             <button type="button" data-button="quiet" onClick={close}>{copy.cancelNote}</button>
             <button type="submit" data-button="primary" disabled={value().text.trim() === ""}>{copy.saveNote}</button>

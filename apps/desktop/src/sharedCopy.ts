@@ -111,6 +111,8 @@ export const copy = {
   importTitle: "Import Claude Code",
   rename: "Rename",
   projects: "Projects",
+  slashCommands: "Commands and skills",
+  slashSource: "Claude Code",
   openAFolder: "Open Project",
   error: word.error,
   needsYou: "Needs you",
