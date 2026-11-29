@@ -102,6 +102,18 @@ const StateDot = (props: { kind: Kind; text: string; markable: boolean; onMark: 
   }}</Tip>
 );
 
+const ContinueButton = (props: { node: RailNode; onFailure: (message: string) => void }) => {
+  const connected = useConnectedProject();
+
+  const act = (event: MouseEvent) => {
+    event.stopPropagation();
+
+    return connected.rail.continueHere(props.node.id).then(failed => { if (failed !== null) props.onFailure(copy.failed(copy.continueHere, failed)); });
+  };
+
+  return <Show when={props.node.kind === "agent" && props.node.can_continue_here}><BusyButton kind="quiet" class="rail-continue" busyLabel={copy.continuing} aria-label={copy.continueHereAgent(props.node.name)} onClick={act}>{copy.continueHere}</BusyButton></Show>;
+};
+
 export const RailRowView = (props: {
   actions: RowActions; doorAction?: JSX.Element;
   topology: RailTopology; todos: { done: number; total: number }; selected: boolean;
@@ -288,6 +300,7 @@ export const RailRowView = (props: {
       <Show when={!isGroup()}><MachineIcon node={props.row.node} /></Show>
       <Show when={unreachable()}>{reached => <BusyButton kind="quiet" class="rail-unreachable" busyLabel={retry() ? copy.retrying : copy.opening} aria-label={`${reachLabel()} ${reached().name}`} onClick={reachAct}>{reachLabel()}</BusyButton>}</Show>
       <Show when={!workstream() && resumeWait() && !resumeWait()?.at && doorStatus()?.kind === "error"}><BusyButton kind="quiet" class="rail-resume" busyLabel={copy.resuming} aria-label={copy.resumeAgent(props.row.node.name)} onClick={resumeAct}>{copy.resume}</BusyButton></Show>
+      <ContinueButton node={props.row.node} onFailure={props.onFailure} />
       <span class="row-tail">
         <Show when={!isGroup()}>
           <span class="action-slot" data-slot="todos"><Show when={!isContainer()}><PadsControl todos={props.todos} agent={props.row.node.id} /></Show></span>

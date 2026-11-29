@@ -84,6 +84,7 @@ async fn hu19_changes_diffs_a_ci_agents_branch_without_a_worktree() {
                 agent: "run1/step",
                 hold: "h",
                 todo: 1,
+                dir: "hum",
                 place: Place::GithubCi {
                     repo: "acme/app".into(),
                     run: "1".into(),

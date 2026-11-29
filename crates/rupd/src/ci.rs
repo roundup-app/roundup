@@ -197,7 +197,7 @@ async fn call(daemon: &Daemon, method: &str, params: Value) -> io::Result<Value>
     Ok(reply.get("result").cloned().unwrap_or(Value::Null))
 }
 
-/// The scratch Project holds the Todo and its Pads as the payload read them.
+/// The scratch Project holds the Todo, its comment thread and its Pads as the payload read them.
 async fn seed(daemon: &Daemon, payload: &CiPayload) -> io::Result<u64> {
     let todo = call(
         daemon,
@@ -205,6 +205,23 @@ async fn seed(daemon: &Daemon, payload: &CiPayload) -> io::Result<u64> {
         json!({ "title": payload.todo.title, "body": payload.todo.body }),
     )
     .await?;
+    let scratch = todo
+        .get("id")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| fail("todo.create gave no id"))?;
+    for comment in &payload.todo.comments {
+        let body = if comment.author == "you" {
+            comment.body.clone()
+        } else {
+            format!("{}: {}", comment.author, comment.body)
+        };
+        call(
+            daemon,
+            "todo.comment",
+            json!({ "id": scratch, "body": body }),
+        )
+        .await?;
+    }
     for pad in &payload.pads {
         call(
             daemon,
@@ -213,9 +230,7 @@ async fn seed(daemon: &Daemon, payload: &CiPayload) -> io::Result<u64> {
         )
         .await?;
     }
-    todo.get("id")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| fail("todo.create gave no id"))
+    Ok(scratch)
 }
 
 fn step_args(payload: &CiPayload, project: &Path, scratch_todo: u64) -> Value {
@@ -736,6 +751,7 @@ mod tests {
                 id: 1,
                 title: "t".into(),
                 body: String::new(),
+                comments: vec![],
                 change: 1,
             },
             pads: vec![],
