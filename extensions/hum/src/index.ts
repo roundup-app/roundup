@@ -25,7 +25,8 @@ type Dollar = {
 		get(p: { id: number }): Promise<TodoText>;
 		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
 		complete(p: { id: number }): Promise<object>;
-		assign(p: { id: number; owner: { kind: "user"; id: string; parent: null } }): Promise<object>;
+		assign(p: { id: number; owner: { kind: "user" | "ext"; id: string; parent: null } }): Promise<object>;
+		create(p: { title: string; body: string; blockers: number[] }): Promise<{ id: number }>;
 	};
 	readonly messages: { send(p: { to: string; kind: "note"; body: string }): Promise<object> };
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
@@ -61,6 +62,9 @@ type On = {
 	(event: "agent", hook: (dollar: Dollar, frame: AgentFrame) => Promise<void>): object;
 };
 
+/** hum's own Actor id: roundup names an Extension `ext:` and its folder. */
+const SELF = "ext:hum";
+
 const hostOf = (on: On, $: Dollar): Host => ({
 	todo: (id) => $.todos.get({ id }),
 	pad: async (ref) => (await $.pads.read({ name: ref })).text,
@@ -77,6 +81,12 @@ const hostOf = (on: On, $: Dollar): Host => ({
 	},
 	handToUser: async (id) => {
 		await $.todos.assign({ id, owner: { kind: "user", id: "you", parent: null } });
+	},
+	parts: {
+		create: async (part) => (await $.todos.create({ title: part.title, body: part.body, blockers: [...part.blockers] })).id,
+		own: async (id) => {
+			await $.todos.assign({ id, owner: { kind: "ext", id: SELF, parent: null } });
+		},
 	},
 	openPr: async (change) => {
 		return $.github.prCreate({ head: change.branch, base: change.base, title: change.title, body: change.body });
@@ -117,6 +127,7 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 
 	on("todo", async (_dollar, frame) => {
 		if (frame.event === "owned") await runs.owned(frame.id);
+		else if (frame.event === "unblocked") await runs.unblocked(frame.id);
 		else if (frame.event === "ready" && frame.ready !== undefined) await runs.ready(frame.ready);
 		else if (frame.event === "answered" && frame.answer !== undefined) await runs.answered(frame.id, frame.answer);
 		else if (frame.event === "taken" || frame.event === "lapsed") await runs.dropped(frame.id);

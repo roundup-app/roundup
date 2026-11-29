@@ -1,11 +1,12 @@
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { alwaysStep, eventsOf, nextStep } from "./machine.ts";
 import { type CapEntry, runCapAsk, runCapReached, runsSinceAnswer } from "./run-cap.ts";
+import { partsOf } from "./split.ts";
 import { panelOf, type Wait } from "./panel.ts";
 import type { Kind } from "./schema.ts";
 
 /** A Todo as hum reads it: its text and the Pads it links. */
-export type TodoText = { readonly id: number; readonly title: string; readonly body: string; readonly refs: readonly string[] };
+export type TodoText = { readonly id: number; readonly title: string; readonly body: string; readonly refs: readonly string[]; readonly blocked?: boolean };
 
 /** What a step Agent starts with: the Todo it works for places it under hum's Mode (EP13), and the branch gives it a Worktree (HU8). */
 export type StepSpawn = { readonly prompt: string; readonly name: string; readonly todo: number; readonly worktree: { readonly branch: string } };
@@ -31,6 +32,11 @@ export type Host = {
 	readonly agents?: () => Promise<readonly string[]>;
 	readonly openPr: (change: ReadyChange) => Promise<{ readonly number: number }>;
 	readonly armAutoMerge: (number: number) => Promise<void>;
+	/** HU68: files a split's parts. `create` makes a Todo with its blockers, and `own` makes hum its owner. */
+	readonly parts?: {
+		readonly create: (part: { readonly title: string; readonly body: string; readonly blockers: readonly number[] }) => Promise<number>;
+		readonly own: (id: number) => Promise<void>;
+	};
 };
 
 /** What `ci.start` is given (HU13): the step to run on CI and, on an answer, what the user said. */
@@ -73,7 +79,7 @@ export type Report = { readonly deny: string } | { readonly done: true };
 /** What each event a step reports means, as its prompt tells the Agent. */
 const EVENT_MEANINGS = new Map(Object.entries({
 	"plan-ready": "the plan is complete and the work can be built from it",
-	"needs-split": "the work is too big for one change and should be split into smaller Todos",
+	"needs-split": "the work is too big for one change and should be split into smaller Todos: first write a Pad linked to this Todo holding JSON `{\"parts\": [{\"title\": \"…\", \"body\": \"…\", \"waitsOn\": [1]}]}`, at least two parts, each waitsOn naming parts listed before it by their place from 1",
 	"plan-blocked": "the plan cannot go on without an answer from the owner",
 	approve: "the change is right as it stands and can land",
 	"request-changes": "the change needs fixes, each citing a changed line",
@@ -104,6 +110,7 @@ export const createRuns = (host: Host, library: Library) => {
 	const open = new Map<number, Wait>();
 	const parked = new Map<number, Run>();
 	const kindAsked = new Set<number>();
+	const waiting = new Set<number>();
 	const chosen = new Map<number, Kind>();
 	const onCi = new Map<number, { step: string; branch: string }>();
 	let starting = 0;
@@ -221,6 +228,13 @@ export const createRuns = (host: Host, library: Library) => {
 		}
 	};
 
+	/** HU68: a part whose blockers are all done starts. */
+	const release = async (): Promise<void> => {
+		for (const id of [...waiting]) {
+			if ((await host.todo(id)).blocked !== true && waiting.delete(id)) queue.push(id);
+		}
+	};
+
 	const finish = async (id: number): Promise<void> => {
 		runs.delete(id);
 		await settle();
@@ -248,9 +262,36 @@ export const createRuns = (host: Host, library: Library) => {
 			return park(id, run, "stuck", `The step ${run.state} ended stuck. Run again, or stop?`, ["Run again", "Stop"]);
 		}
 
-		if (node?.type === "final" && run.talks) await host.complete(id);
+		if (node?.type === "final" && run.talks) {
+			await host.complete(id);
+
+			if (waiting.size > 0) await release();
+		}
 
 		return finish(id);
+	};
+
+	/** HU68: files the parts the plan's Pad lists as Todos hum owns, each blocked on the parts it waits on. */
+	const split = async (id: number, run: Run): Promise<void> => {
+		const todo = await host.todo(id);
+		const listed = partsOf(await Promise.all(todo.refs.map((ref) => host.pad(ref))));
+
+		if ("refused" in listed || host.parts === undefined) {
+			return park(id, run, "stuck", `The plan's parts cannot be filed: ${"refused" in listed ? listed.refused : "this host files no Todos"}. Run again to plan anew, or stop?`, ["Run again", "Stop"]);
+		}
+
+		const kind = declaredKind(`${todo.title}\n${todo.body}`);
+		const made: number[] = [];
+
+		for (const part of listed.parts) {
+			const body = kind === undefined || KIND_LINE.test(part.body) ? part.body : `${part.body}\n\nKind: ${kind}`;
+
+			made.push(await host.parts.create({ title: part.title, body, blockers: part.waitsOn.map((place) => made[place - 1] ?? 0) }));
+		}
+
+		for (const part of made) await host.parts.own(part);
+
+		return advance(id, run, nextStep(run.kind, run.state, "done", reads(run)));
 	};
 
 	const advance = async (id: number, run: Run, to: string | undefined, agent?: string, answer?: string): Promise<void> => {
@@ -271,6 +312,8 @@ export const createRuns = (host: Host, library: Library) => {
 		if (run.kind.machine.states[next]?.invoke === undefined) return end(id, run, next);
 
 		run.state = next;
+
+		if (run.kind.machine.states[next]?.invoke?.src === "split") return split(id, run);
 
 		const { runCap } = await host.settings();
 
@@ -315,6 +358,20 @@ export const createRuns = (host: Host, library: Library) => {
 
 		/** hum became the Todo's owner (HU4): it starts the kind's first step, or waits its turn. */
 		owned: async (id: number): Promise<void> => {
+			if ((await host.todo(id)).blocked === true) {
+				waiting.add(id);
+
+				return;
+			}
+
+			queue.push(id);
+			await settle();
+		},
+
+		/** HU68: the last open blocker of a Todo hum owns is done, so a part that waited starts. */
+		unblocked: async (id: number): Promise<void> => {
+			if (!waiting.delete(id)) return;
+
 			queue.push(id);
 			await settle();
 		},
@@ -458,6 +515,7 @@ export const createRuns = (host: Host, library: Library) => {
 			if (at >= 0) queue.splice(at, 1);
 
 			onCi.delete(id);
+			waiting.delete(id);
 			kindAsked.delete(id);
 			chosen.delete(id);
 			parked.delete(id);

@@ -45,6 +45,7 @@ impl Daemon {
         let ctx = self.ctx(Actor::daemon());
         if let Some(at) = merged_at {
             self.todos.complete_merged(&ctx, id, pr, &at).await?;
+            self.extensions.tell_notices(self).await;
         }
         ctx.emit(EventData::TodoPrChecked(read.clone()));
         Ok(read)

@@ -373,6 +373,10 @@
         {
           "type": "string",
           "const": "ready"
+        },
+        {
+          "type": "string",
+          "const": "unblocked"
         }
       ]
     },

@@ -5,7 +5,7 @@ use contracts::todo::{CreateParams, SetBlockersParams, Todo, TodoId, UpdateParam
 use contracts::{EventData, Verb};
 use rpc::Ctx;
 
-use super::{Todos, cycle, item};
+use super::{Notice, Todos, cycle, item};
 use crate::error::Error;
 
 impl Todos {
@@ -70,7 +70,7 @@ impl Todos {
         let todo = store.set_done(p.id, true, ctx.touches.sequence()?, &ctx.actor)?;
         ctx.touch(Verb::Wrote, &item(p.id))?;
         ctx.emit(EventData::TodoUpdated(todo.clone().into()));
-        emit_unblocked(ctx, &was_blocked, &store.blocked_ids()?);
+        self.emit_unblocked(ctx, &was_blocked, &store.blocked_ids()?)?;
         Ok(todo)
     }
 
@@ -96,7 +96,7 @@ impl Todos {
             store.set_done_by_merge(id, pr, merged_at, ctx.touches.sequence()?, &ctx.actor)?;
         ctx.touch(Verb::Wrote, &item(id))?;
         ctx.emit(EventData::TodoUpdated(todo.clone().into()));
-        emit_unblocked(ctx, &was_blocked, &store.blocked_ids()?);
+        self.emit_unblocked(ctx, &was_blocked, &store.blocked_ids()?)?;
         Ok(Some(todo))
     }
 
@@ -136,7 +136,7 @@ impl Todos {
         )?;
         ctx.touch(Verb::Wrote, &item(p.id))?;
         ctx.emit(EventData::TodoUpdated(todo.clone().into()));
-        emit_unblocked(ctx, &was_blocked, &store.blocked_ids()?);
+        self.emit_unblocked(ctx, &was_blocked, &store.blocked_ids()?)?;
         Ok(todo)
     }
 }
@@ -149,9 +149,28 @@ fn require_pr(pr: Option<u32>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Emit `todo.unblocked` for every Todo that was blocked before and is not now.
-fn emit_unblocked(ctx: &Ctx, before: &BTreeSet<u32>, after: &BTreeSet<u32>) {
-    for id in before.difference(after) {
-        ctx.emit(EventData::TodoUnblocked(TodoId { id: *id }));
+impl Todos {
+    /// Emit `todo.unblocked` for every Todo that was blocked before and is not now, and tell the
+    /// Extension that holds it (HU68), so it never has to poll.
+    fn emit_unblocked(
+        &self,
+        ctx: &Ctx,
+        before: &BTreeSet<u32>,
+        after: &BTreeSet<u32>,
+    ) -> Result<(), Error> {
+        for id in before.difference(after) {
+            ctx.emit(EventData::TodoUnblocked(TodoId { id: *id }));
+            if let Some(lease) = self.store()?.lease(*id)? {
+                self.notify(Notice {
+                    holder: lease.holder,
+                    todo: *id,
+                    hold: lease.hold,
+                    event: contracts::extension::TodoEvent::Unblocked,
+                    answer: None,
+                    ready: None,
+                })?;
+            }
+        }
+        Ok(())
     }
 }

@@ -173,7 +173,7 @@
 						"target": "building"
 					},
 					"needs-split": {
-						"target": "done"
+						"target": "splitting"
 					},
 					"plan-blocked": {
 						"target": "asking"
@@ -193,10 +193,22 @@
 						"target": "building"
 					},
 					"needs-split": {
-						"target": "done"
+						"target": "splitting"
 					},
 					"plan-blocked": {
 						"target": "asking"
+					}
+				}
+			},
+			"splitting": {
+				"description": "Files the plan's parts as Todos hum owns, then completes this Todo with no change of its own.",
+				"invoke": {
+					"src": "split",
+					"onDone": {
+						"target": "done"
+					},
+					"onError": {
+						"target": "stuck"
 					}
 				}
 			},

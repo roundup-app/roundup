@@ -568,6 +568,8 @@ pub enum TodoEvent {
     Answered,
     /// HU27: a CI step is ready to land and its pull request waits to be opened; the frame's `branch` names it.
     Ready,
+    /// HU68: the last open blocker of a Todo the Extension owns is done.
+    Unblocked,
 }
 
 /// HU27: a pushed branch whose pull request roundup opens. `title` and `body` are the landing
