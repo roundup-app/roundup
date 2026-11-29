@@ -342,12 +342,13 @@ async fn hu4_taken_and_lapsed_stop_the_extensions_agents() {
     user.request("todo.assign", json!({"id": todo, "owner": null}))
         .await
         .unwrap();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
     let mut state = states().await;
     for _ in 0..100 {
         if state[0] == json!(false) {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tick.tick().await;
         state = states().await;
     }
     assert_eq!(state, json!([false, true]));

@@ -34,7 +34,7 @@ impl Todos {
             return Ok(todo);
         }
         let asked = store.open_question(p.id)?;
-        let held = store.lease(p.id)?;
+        let before = store.lease(p.id)?;
         let todo = store.set_owner(
             p.id,
             owner.as_ref(),
@@ -43,8 +43,8 @@ impl Todos {
             &ctx.actor,
         )?;
         let now = store.lease(p.id)?;
-        let before = held.as_ref().map(|lease| lease.hold);
-        if let Some(old) = held.filter(|old| {
+        let before_hold = before.as_ref().map(|lease| lease.hold);
+        if let Some(old) = before.filter(|old| {
             old.holder != ctx.actor && now.as_ref().map(|lease| lease.hold) != Some(old.hold)
         }) {
             self.notify(Notice {
@@ -55,7 +55,7 @@ impl Todos {
                 answer: None,
             })?;
         }
-        if let Some(new) = now.filter(|new| Some(new.hold) != before) {
+        if let Some(new) = now.filter(|new| Some(new.hold) != before_hold) {
             self.notify(Notice {
                 holder: new.holder,
                 todo: p.id,

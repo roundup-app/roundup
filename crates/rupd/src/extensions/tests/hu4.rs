@@ -38,12 +38,13 @@ fn hum(root: &Path, uses: &[&str]) {
 impl Fx {
     /// Approves `hum`'s `todos.own` and waits until it runs with it granted.
     async fn hum_owns_todos(&self) {
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
         let mut user = self.user().await;
         while user.call("action.userList", Value::Null).await["result"]
             .as_array()
             .is_some_and(Vec::is_empty)
         {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tick.tick().await;
         }
         let approve = ApproveParams {
             dir: "hum".into(),
@@ -54,7 +55,7 @@ impl Fx {
             if self.daemon.extensions.approve(approve.clone()).is_ok() {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tick.tick().await;
         }
         for _ in 0..200 {
             if self.daemon.extensions.may_own_todos("ext:hum")
@@ -62,7 +63,7 @@ impl Fx {
             {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tick.tick().await;
         }
         panic!("hum never ran with todos.own");
     }
@@ -70,6 +71,7 @@ impl Fx {
     /// The frames `hum` has heard once there are `count`, or after a quiet 2 s.
     async fn frames(&self, count: usize) -> Vec<Value> {
         let file = extensions(self.root.path()).join("hum/frames.log");
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
         for _ in 0..40 {
             let frames: Vec<Value> = std::fs::read_to_string(&file)
                 .unwrap_or_default()
@@ -79,7 +81,7 @@ impl Fx {
             if frames.len() >= count {
                 return frames;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tick.tick().await;
         }
         Vec::new()
     }
@@ -89,6 +91,7 @@ impl Fx {
 async fn hu4_the_todo_frame_says_owned_taken_lapsed_and_answered() {
     let fx = with(|root| hum(root, &["service", "todos.own"])).await;
     fx.hum_owns_todos().await;
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
     let mut user = fx.user().await;
     let hum = json!({"kind": "ext", "id": "ext:hum", "parent": null});
     let id = user.call("todo.create", json!({"title": "t"})).await["result"]["id"].clone();
@@ -107,7 +110,7 @@ async fn hu4_the_todo_frame_says_owned_taken_lapsed_and_answered() {
         if answered["error"].is_null() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tick.tick().await;
     }
     assert!(answered["error"].is_null(), "{answered}");
     let frames = fx.frames(2).await;
@@ -129,7 +132,7 @@ async fn hu4_the_todo_frame_says_owned_taken_lapsed_and_answered() {
         if !fx.daemon.extensions.is_live("ext:hum") {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tick.tick().await;
     }
     fx.daemon
         .extensions
@@ -144,11 +147,12 @@ async fn hu4_the_todo_frame_says_owned_taken_lapsed_and_answered() {
 #[tokio::test]
 async fn hu4_an_extension_without_todos_own_hears_nothing() {
     let fx = with(|root| hum(root, &[])).await;
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
     for _ in 0..200 {
         if fx.daemon.extensions.is_live("ext:hum") {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tick.tick().await;
     }
     let mut user = fx.user().await;
     let hum = json!({"kind": "ext", "id": "ext:hum", "parent": null});
