@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -8,7 +9,11 @@ import { test } from "node:test";
 const repo = fileURLToPath(new URL("../../../../", import.meta.url));
 
 test("u7776b_lint_flags_unguarded_async_reactive_read", () => {
-  const dir = mkdtempSync(resolve(repo, "apps/desktop/src/.u7776b-"));
+  // The rules match the path segment /apps/desktop/src/, so the cases live in a mirror of it under the OS temp dir: no tsc, lint or test glob of the repo sees them.
+  const root = mkdtempSync(resolve(tmpdir(), "u7776b-"));
+  const dir = resolve(root, "apps/desktop/src");
+
+  mkdirSync(dir, { recursive: true });
   const cases = [
     ["flagged.ts", "createMemo(async () => (await rpc()).refs);", 1],
     ["flagged.ts", "createSignal(async () => await rpc());", 1],
@@ -27,5 +32,5 @@ test("u7776b_lint_flags_unguarded_async_reactive_read", () => {
       assert.equal(flagged, expected === 1, `${name}: ${source}\n${result.stdout}`);
       if (flagged) assert.match(result.stdout, /flagged\.ts/);
     }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

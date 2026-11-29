@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -8,7 +9,11 @@ import { test } from "node:test";
 const repo = fileURLToPath(new URL("../../../../", import.meta.url));
 
 test("u3791c_swallowed_catch_lint", () => {
-  const dir = mkdtempSync(resolve(repo, "apps/desktop/src/.u3791c-"));
+  // The rules match the path segment /apps/desktop/src/, so the cases live in a mirror of it under the OS temp dir: no tsc, lint or test glob of the repo sees them.
+  const root = mkdtempSync(resolve(tmpdir(), "u3791c-"));
+  const dir = resolve(root, "apps/desktop/src");
+
+  mkdirSync(dir, { recursive: true });
   const cases = [
     ["production.ts", "request.catch(() => undefined);", 1],
     ["production.ts", "request.catch(console.warn);", 1],
@@ -28,5 +33,5 @@ test("u3791c_swallowed_catch_lint", () => {
       assert.equal(result.status, expected, `${path}: ${source}\n${result.stdout}\n${result.stderr}`);
       if (expected) assert.match(result.stdout, /anti-slop\(no-swallowed-catch\)/);
     }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
