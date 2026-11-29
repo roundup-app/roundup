@@ -210,7 +210,7 @@ async fn wait_for_end(
                     None => std::future::pending().await,
                 }
             } => {
-                if outbox.push().is_err() {
+                if outbox.push(false).is_err() {
                     log("the outbox push failed, it will be tried again");
                 }
                 continue;
@@ -390,7 +390,7 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
         Err(_) => Err(fail("the Extension did not load")),
     };
     tap(&daemon, &mut outbox, &mut read).await;
-    let pushed = outbox.push();
+    let pushed = outbox.push(true);
     record(out, &payload, ended.as_ref().map_err(|_| ()))?;
     let stopping = daemon.stop_terminals().await.map_err(io::Error::other);
     serving.abort();

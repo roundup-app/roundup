@@ -130,10 +130,9 @@ impl Outbox {
     }
 
     fn waiting(&self) -> bool {
-        !self.homeless.is_empty()
-            || self.lanes.values().any(|lane| {
-                !lane.queued.is_empty() || !lane.unpushed.is_empty() || !lane.bytes.bytes.is_empty()
-            })
+        self.lanes.values().any(|lane| {
+            !lane.queued.is_empty() || !lane.unpushed.is_empty() || !lane.bytes.bytes.is_empty()
+        })
     }
 
     /// When the next push is due, or `None` with nothing waiting.
@@ -147,10 +146,11 @@ impl Outbox {
         Some(tokio::time::Instant::from_std(at))
     }
 
-    /// Pushes what waits. A failed push keeps its reports for the next one.
-    pub(super) fn push(&mut self) -> io::Result<()> {
+    /// Pushes what waits. A failed push keeps its reports for the next one. Reports naming no
+    /// Agent wait for the first one to speak; `last` gives them the `step` lane instead.
+    pub(super) fn push(&mut self, last: bool) -> io::Result<()> {
         self.last_push = Some(Instant::now());
-        if self.last_agent.is_none() && !self.homeless.is_empty() {
+        if last && self.last_agent.is_none() && !self.homeless.is_empty() {
             let kinds = std::mem::take(&mut self.homeless);
             let bytes = std::mem::take(&mut self.homeless_bytes);
             let lane = self.lanes.entry(NO_AGENT.to_owned()).or_default();
@@ -338,7 +338,7 @@ mod tests {
             let mut outbox = Outbox::new(&payload(), Some(format!("run-{round}")), runner.clone());
             outbox.report(Some("a-1"), CiKind::StepDone);
             outbox.report(None, CiKind::Capped);
-            outbox.push().unwrap();
+            outbox.push(true).unwrap();
         }
         assert_eq!(
             ids(&origin),
