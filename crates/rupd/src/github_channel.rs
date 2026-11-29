@@ -131,8 +131,11 @@ impl Channel {
         apply: &mut impl FnMut(&CiReport) -> Result<(), RpcError>,
     ) -> Result<(), RpcError> {
         let mut failed = self.poll(apply).await.err();
+        let mut ticks =
+            tokio::time::interval_at(tokio::time::Instant::now() + self.every, self.every);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         while self.unfinished() {
-            tokio::time::sleep(self.every).await;
+            ticks.tick().await;
             if let Err(err) = self.poll(apply).await {
                 failed.get_or_insert(err);
             }

@@ -111,9 +111,9 @@ esac
             .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
-        write!(
+        writeln!(
             mktree.stdin.take().unwrap(),
-            "100644 blob {blob}\treports.jsonl\n"
+            "100644 blob {blob}\treports.jsonl"
         )
         .unwrap();
         let tree = String::from_utf8(mktree.wait_with_output().unwrap().stdout).unwrap();
