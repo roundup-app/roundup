@@ -44,6 +44,7 @@ import { ScopeAction } from "../shelf/ScopeAction";
 import { OwnerGroups } from "../shelf/OwnerGroups";
 import { NewWorkstream } from "./NewWorkstream";
 import { OwnerCommand, OwnerPicker } from "./OwnerPicker";
+import { createExtensionOwners } from "./extensionOwners";
 import { CHORDS, CHORD_ROWS, type ChordName, chordsOf } from "../keys/chords";
 import { HomePicker } from "./HomePicker";
 import { afterElseBefore, nearest } from "../keys/survivor";
@@ -372,7 +373,8 @@ export const Todos = () => {
 
   createOwnerKeys({ connected, todos, active, assign });
 
-  const offers = () => ownersToOffer(connected, todos.byId().get(picking()?.id ?? -1));
+  const extensionOwners = createExtensionOwners(connected);
+  const offers = () => ownersToOffer(connected, todos.byId().get(picking()?.id ?? -1), extensionOwners());
 
   // U138: a completed Todo leaves the open list only once its `todo.updated` Event has refetched it, so the row to focus
   // is saved here until this list no longer carries `id`, then it is given to that target, else to the `+` button — but

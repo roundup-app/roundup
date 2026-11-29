@@ -25,6 +25,7 @@ import { doesClearTodoFailure, failureOf } from "../app/failureOf";
 import { commentSchema, createSavedFailure, sentFailure } from "./EditableText";
 import { createDraftField } from "../state/draftField";
 import { rowButtonOf, triage } from "./triage";
+import { icons as factIcons } from "../extensions/icons";
 
 // Rows are keyed by id so fold state, focus and fade survive an arrival.
 const byId = "id";
@@ -129,8 +130,31 @@ export const TodoComments = (props: { id: number; onSent?: ((focus: ReturnType<t
     }
   });
 
-  const author = (comment: Comment) => comment.author.kind === "agent" ? rail.nodes.find((node) => node.id === comment.author.id)?.name ?? comment.author.id : copy.me;
+  const author = (comment: Comment) => comment.author.kind === "user" ? copy.me : rail.nodes.find((node) => node.id === comment.author.id)?.name ?? comment.author.id;
   const glyphOf = (comment: Comment) => comment.author.kind === "agent" ? rail.nodes.filter(isDoor).find((node) => node.id === comment.author.id) : undefined;
+
+  // HU5, HU6: while a question is open, a sent comment and a choice answer it.
+  const open = () => thread.find(comment => comment.question?.open === true);
+  const answerOf = (comment: Comment) => entries().map(entry => entry.comment).find(later => later.id > comment.id && later.author.kind === "user")?.body;
+
+  const answer = async (reply: { choice: string } | { text: string }) => {
+    const focus = captureFocus();
+    const id = props.id;
+    setSending(true);
+    const sent = await applying(() => app.rpc("todo.answer", { id, ...reply }));
+    setSending(false);
+
+    if (drawer.content() !== content || sent.kind === "pending") return;
+
+    const message = sent.kind === "applied" ? null : sentFailure(sent);
+    setSendFailure(message);
+
+    if (message === null) {
+      if ("text" in reply) { props.onSaved?.(); props.onSent?.(focus); }
+
+      await refetch();
+    }
+  };
 
   const send = async () => {
     const focus = captureFocus();
@@ -138,10 +162,11 @@ export const TodoComments = (props: { id: number; onSent?: ((focus: ReturnType<t
 
     if (body.trim() === "" || sending()) return;
     const id = props.id;
+    const answering = open() !== undefined;
     setSending(true);
     // Comment and Enter are the user's Save: a recovered comment goes out only on them.
     draft.save();
-    const sent = await draft.send(() => applying(() => app.rpc("todo.comment", { id, body })));
+    const sent = await draft.send(() => applying(() => answering ? app.rpc("todo.answer", { id, text: body }) : app.rpc("todo.comment", { id, body })));
     setSending(false);
 
     if (sent.kind === "skipped" || drawer.content() !== content) return;
@@ -169,7 +194,29 @@ export const TodoComments = (props: { id: number; onSent?: ((focus: ReturnType<t
 
   const renderEntry = (entry: Entry) => renderComment(entry.comment);
 
-  const renderComment = (comment: Comment) => <div class="todo-comment" data-comment={comment.id}>
+  const renderQuestion = (comment: Comment, question: NonNullable<Comment["question"]>) => {
+    const [first = "", ...rest] = comment.body.split("\n");
+    const detail = rest.join("\n").trim();
+
+    return <div class="todo-comment todo-question" data-comment={comment.id}>
+      <p class="todo-comment-head"><KindGlyph kind={question.open ? "needs-you" : "idle"} /><span class="todo-comment-author">{author(comment)}</span> <time datetime={new Date(comment.created_at).toISOString()}>{copy.commentTime(comment.created_at, now())}</time></p>
+      <p class="todo-question-text">{first}</p>
+      <Show when={detail !== ""}><Markdown class="todo-comment-body" body={detail} /></Show>
+      <Show when={question.facts.length > 0}><ul class="todo-facts"><For each={question.facts}>{fact => {
+        const Fact = factIcons[fact.icon];
+
+        return <li class="todo-fact"><span class="todo-fact-icon"><Fact size={14} aria-hidden="true" /></span><span class="todo-fact-label">{fact.label}</span><span class="todo-fact-value">{fact.value}</span></li>;
+      }}</For></ul></Show>
+      <Show when={question.open} fallback={<Show when={answerOf(comment)}>{chosen => <p class="todo-answered"><Icon name="check" /><span>{copy.answeredWith(chosen())}</span></p>}</Show>}>
+        <Show when={question.choices.length > 0}><div class="todo-choices" role="group" aria-label={copy.questionChoices}><For each={question.choices}>{(choice, at) =>
+          <button type="button" class="todo-choice" data-first={at() === 0 ? "" : undefined} disabled={sending()} onClick={() => void answer({ choice })}>{choice}</button>}</For></div></Show>
+      </Show>
+    </div>;
+  };
+
+  const renderComment = (comment: Comment) => comment.question ? renderQuestion(comment, comment.question) : renderPlain(comment);
+
+  const renderPlain = (comment: Comment) => <div class="todo-comment" data-comment={comment.id}>
       <p class="todo-comment-head"><Show when={glyphOf(comment)} fallback={<Show when={comment.author.kind === "agent"}><span class="todo-comment-glyph-gap" aria-hidden="true" /></Show>}>{(node) => <KindGlyph kind={shownKind(node().status, rail.dismissed(node()))} />}</Show><span class="todo-comment-author">{author(comment)}</span> <time datetime={new Date(comment.created_at).toISOString()}>{copy.commentTime(comment.created_at, now())}</time>
         <span class="todo-comment-actions"><CopyButton data-button="icon" class="word" app={app} text={comment.body} aria-label={copy.copy} onSuccess={() => failCopy(null)} onFailure={error => failCopy(error.message)}><Icon name="copy" /></CopyButton>
           <Show when={comment.author.kind === "agent"}><IconButton aria-label={copy.reply} onClick={() => field?.focus()}><Icon name="reply" /></IconButton></Show></span></p>
@@ -198,7 +245,7 @@ export const TodoComments = (props: { id: number; onSent?: ((focus: ReturnType<t
     <div class="todo-activity-entries"><For each={recent()}>{renderEntry}</For></div>
     {/* A live region announces only a change to a region already in the page (U3776), so it stays mounted and empty until a comment arrives; it is hidden and holds no place. */}
     <p class="todo-comments-live" role="status" aria-live="polite" aria-atomic="true">{announcement()}</p>
-    <div class="todo-composer"><textarea spellcheck="false" autocorrect="off" autocapitalize="off" class="todo-comment-field field-frame" rows={2} aria-label={copy.commentField} placeholder={copy.commentPlaceholder} value={text()}
+    <div class="todo-composer"><textarea spellcheck="false" autocorrect="off" autocapitalize="off" class="todo-comment-field field-frame" rows={2} aria-label={copy.commentField} placeholder={open() ? copy.answerPlaceholder(author(open()!)) : copy.commentPlaceholder} value={text()}
       ref={(element) => { field = element; }}
       onInput={(event) => { const typed = event.currentTarget; draft.keep({ text: typed.value }, { start: typed.selectionStart, end: typed.selectionEnd, direction: typed.selectionDirection }); }}
       onKeyDown={(event) => {
