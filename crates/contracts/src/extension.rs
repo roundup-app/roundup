@@ -284,6 +284,18 @@ pub struct PanelAction {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub ask: Option<AskAction>,
+    /// HU7: the press answers the open question of `todo` with `choice` through the App's `todo.answer` and sends nothing; `name` is then `answer`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub answer: Option<AnswerAction>,
+}
+
+/// HU7: the Todo and the choice an answer action answers with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct AnswerAction {
+    pub todo: u32,
+    #[schemars(length(max = 200))]
+    pub choice: String,
 }
 
 /// EP20: the item an ask action opens the Ask bar on.

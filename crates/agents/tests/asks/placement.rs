@@ -586,3 +586,72 @@ async fn ep19_a_second_at_token_places_a_part_on_the_mode_and_delivers_it() {
     assert_eq!(ask["parts"][0]["state"], "typed");
     assert_eq!(delivered.lock().unwrap().len(), 1);
 }
+
+/// HU7: Todo 7 has `echo`'s question open; each call lands in `answered` or `delivered`.
+#[derive(Default)]
+struct Asked {
+    answered: std::sync::Mutex<Vec<(String, String)>>,
+    delivered: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl agents::ExtensionModes for Asked {
+    fn modes(&self) -> Vec<(String, String)> {
+        vec![("ext:echo".into(), "echo".into())]
+    }
+    async fn deliver(&self, _mode: &str, text: &str, _item: Option<&str>) -> Result<(), String> {
+        self.delivered.lock().unwrap().push(text.into());
+        Ok(())
+    }
+    async fn answer_open(&self, mode: &str, todo: &str, text: &str) -> Result<bool, String> {
+        if (mode, todo) != ("ext:echo", "7") {
+            return Ok(false);
+        }
+        self.answered
+            .lock()
+            .unwrap()
+            .push((todo.into(), text.into()));
+        Ok(true)
+    }
+}
+
+async fn send_lone(h: &Harness, host: &Arc<Asked>, attested: bool, text: &str) -> Value {
+    h.asks.extension_slot().bind(host.clone());
+    let mut events = h.ctx.bus.subscribe();
+    let ask = agents::with_attestation(
+        attested,
+        h.asks.call(&h.ctx, "ask.send", json!({"text": text})),
+    )
+    .await
+    .unwrap();
+    placed(&mut events, &ask["id"]).await["parts"][0].clone()
+}
+
+#[tokio::test]
+async fn hu7_an_ask_naming_the_todo_answers_its_open_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::open(dir.path());
+    let host = Arc::new(Asked::default());
+    let part = send_lone(&h, &host, true, "@echo #7 use the second plan").await;
+    assert_eq!(part["state"], "typed", "{part}");
+    assert_eq!(
+        *host.answered.lock().unwrap(),
+        [("7".to_owned(), "use the second plan".to_owned())]
+    );
+    assert!(host.delivered.lock().unwrap().is_empty());
+    let part = send_lone(&h, &host, true, "@echo #8 use the second plan").await;
+    assert_eq!(part["state"], "typed", "{part}");
+    assert_eq!(host.answered.lock().unwrap().len(), 1);
+    assert_eq!(host.delivered.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn hu7_an_unattested_ask_answers_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::open(dir.path());
+    let host = Arc::new(Asked::default());
+    let part = send_lone(&h, &host, false, "@echo #7 use the second plan").await;
+    assert_eq!(part["state"], "failed", "{part}");
+    assert!(host.answered.lock().unwrap().is_empty());
+    assert!(host.delivered.lock().unwrap().is_empty());
+}

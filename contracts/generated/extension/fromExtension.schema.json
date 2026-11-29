@@ -666,6 +666,16 @@
               "type": "null"
             }
           ]
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnswerAction"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -682,6 +692,24 @@
       },
       "required": [
         "item"
+      ]
+    },
+    "AnswerAction": {
+      "type": "object",
+      "properties": {
+        "todo": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "choice": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "todo",
+        "choice"
       ]
     },
     "Icon": {
