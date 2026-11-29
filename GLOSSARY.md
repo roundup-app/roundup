@@ -40,7 +40,6 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Terminal | same | process, console |
 | Terminal preparation (`TerminalPreparation`, `prepareTerminal`, `prepare`, `bind`) | none | — |
 | Terminal labels (`terminal::reconcile::labels`, `Listed`, `Step`, `plan`, `reconcile`, `for_agent`, `Terminals::spawn_labelled`: the Project, Agent and Attempt a Terminal in the core carries, and the steps that make the core's live list match the Agents) | none | — |
-| Project program (`ProjectProgram`, `ProgramRun`, `project.setProgram`, `project.clearProgram`, `project.startProgram`, `project.stopProgram`, `project.programRun`: the one outside program a Project names, its `argv`, its `dir` and its `adoptDir`, the folder in which it adopts worktrees with no pick in the App; started in a Terminal by the Daemon) | Program | — |
 | Terminal dimensions (`cols`, `rows`, `terminal::window`) | same | — |
 | Keystroke sample (`KeystrokeSample`) | keystroke sample | — |
 | Keystroke measurement (`MeasureParams`, `Measurement`, `terminal.measure`) | keystroke measurement | — |
@@ -90,7 +89,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Settled note | none | — |
 | Digest | same | — |
 | Wake request (`agent.wake`) | same | — |
-| GitHub tool (`github.prGet`, `github.issueGet`, `github.prSetBody`, `github.prReady`, `github.prAutoMerge`; the Door's tools `github_pr_get`, `github_issue_get`, `github_pr_set_body`, `github_pr_ready`, `github_pr_auto_merge`) | same | — |
+| GitHub tool (`github.prGet`, `github.issueGet`, `github.prSetBody`, `github.prReady`, `github.prAutoMerge`, `github.prCreate`, `github.branchRules`; the Door's tools `github_pr_get`, `github_issue_get`, `github_pr_set_body`, `github_pr_ready`, `github_pr_auto_merge`) | same | — |
 | Quiet Digest (`is_quiet_digest`) | same | — |
 | Rewind (`workstream.rewind`, `RewindTurn`; the provider's own rewind, M5159b) | same | roll back |
 | Block | same | — |
@@ -112,6 +111,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Conversation card (`ConversationCard`, `ConversationOverview.card`) | same | — |
 | Worktree | same | — |
 | Adopted Worktree (`agent.adopt`, `agent.adoptable`, `Worktree.adopted`) | same | — |
+| Spawn Worktree (`SpawnParams.worktree {branch}`) | same | — |
 | Prepared directory | same | — |
 | Worktree state | same | — |
 | Changed file (`ChangedFile`, `ChangedFile.counts`, `ChangedFile.blob`, `LineCounts`) | same | — |

@@ -365,7 +365,7 @@ impl Agents {
         ctx: &Ctx,
         _p: (),
     ) -> Result<Vec<contracts::agent::Adoptable>, RpcError> {
-        self.adoptable_by(ctx, crate::AdoptBy::User).await
+        self.adoptable(ctx).await
     }
 
     async fn agent_offshoot(
@@ -381,7 +381,7 @@ impl Agents {
         ctx: &Ctx,
         p: contracts::agent::AdoptParams,
     ) -> Result<contracts::agent::RailNode, RpcError> {
-        self.adopt_by(ctx, crate::AdoptBy::User, p).await
+        self.adopt(ctx, p).await
     }
 
     async fn agent_discard(&self, ctx: &Ctx, p: contracts::agent::NodeId) -> Result<(), RpcError> {
@@ -814,14 +814,12 @@ impl Agents {
             let mcp = shared.rail().get_mcp()?;
             let machine = shared.rail().get_machine()?;
             let workstream_cap = shared.rail().get_workstream_cap()?;
-            let program = shared.rail().get_program()?;
             Ok(ProjectSettings {
                 machine,
                 worktrees,
                 models,
                 mcp,
                 workstream_cap,
-                program,
             })
         }
     }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -8,7 +9,11 @@ import { test } from "node:test";
 const repo = fileURLToPath(new URL("../../../../", import.meta.url));
 
 test("u6416_state_holder_lints", () => {
-  const dir = mkdtempSync(resolve(repo, "apps/desktop/src/.u6416-"));
+  // The rules match the path segment /apps/desktop/src/, so the cases live in a mirror of it under the OS temp dir: no tsc, lint or test glob of the repo sees them.
+  const root = mkdtempSync(resolve(tmpdir(), "u6416-"));
+  const dir = resolve(root, "apps/desktop/src");
+
+  mkdirSync(dir, { recursive: true });
   const cases = [
     ["no-signal-poke", "setVersion(previous => previous + 1);", 1],
     ["no-signal-poke", "setAll(all => [...all]);", 1],
@@ -40,5 +45,5 @@ test("u6416_state_holder_lints", () => {
       const hit = result.stdout.includes(`anti-slop(${rule})`);
       assert.equal(hit, expected === 1, `${rule}: ${source}\n${result.stdout}\n${result.stderr}`);
     });
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

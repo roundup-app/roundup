@@ -72,6 +72,9 @@ pub enum Capability {
     /// EP19, EP21: an Ask the owner sent to the Extension's Mode.
     #[serde(rename = "asks")]
     Asks,
+    /// HU26: `github.prCreate`, `github.branchRules` and `github.prAutoMerge`, through the owner's `gh`.
+    #[serde(rename = "github")]
+    Github,
 }
 
 /// EP5: what one Extension folder asked (`uses`), what the Daemon granted it and what waits for the owner.

@@ -51,3 +51,32 @@ pub struct Issue {
     #[serde(rename = "stateReason")]
     pub state_reason: Option<String>,
 }
+
+/// HU26: open a PR from `head` into `base`.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PrCreateParams {
+    pub head: String,
+    pub base: String,
+    pub title: String,
+    pub body: String,
+}
+
+/// HU26: a branch by name.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct BranchParams {
+    pub branch: String,
+}
+
+/// HU26: what the repository's rules ask of a change that lands on a branch.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct BranchRules {
+    /// A rule requires a PR to change the branch.
+    #[serde(rename = "requiresPr")]
+    pub requires_pr: bool,
+    /// The checks that must pass first.
+    #[serde(rename = "requiredChecks")]
+    pub required_checks: Vec<String>,
+    /// The merge methods the PR rule allows; empty when it names none.
+    #[serde(rename = "mergeMethods")]
+    pub merge_methods: Vec<String>,
+}

@@ -2,7 +2,7 @@
 
 import type * as agent$Order from "./Order";
 import type * as agent$RailVisibility from "./RailVisibility";
-/**  G13: the launch fields `agent.spawn` and `agent.adopt` share, so a field one gains reaches both. */
+/**  G10: the launch fields `agent.spawn` and `agent.adopt` share, so a field one gains reaches both. */
 export type LaunchParams = {
 	visibility?: agent$RailVisibility.RailVisibility,
 	parent: string | null,

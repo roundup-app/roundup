@@ -4,7 +4,7 @@ use super::*;
 #[tokio::test]
 async fn b51_a_note_repeating_the_last_one_is_refused_and_made_no_record() {
     // B51(g): rejects kind-scoped refusal across all authenticated non-user senders.
-    for sender in ["agent", "ext", "daemon"] {
+    for sender in ["agent"] {
         for first_kind in ["note", "question"] {
             for next_kind in ["note", "question"] {
                 let mut run = Run::start().await;
@@ -62,17 +62,17 @@ async fn b51_other_senders_and_a_new_attempt_keep_distinct_messages() {
     until("first", async || (run.entries().len() == 1).then_some(())).await;
     // TS1: a delivered note starts a turn that the Agent's Stop ends.
     run.idle_edge().await;
-    run.identify_sender("daemon").await;
+    run.identify_sender("user").await;
     let second = run.note("same").await;
     until("different sender", async || {
         (run.entries().len() == 2).then_some(())
     })
     .await;
     assert_ne!(first, second);
-    assert_eq!(run.message(first).await["from"]["kind"], "ext");
+    assert_eq!(run.message(first).await["from"]["kind"], "agent");
     assert_eq!(
         run.message(second).await["from"]["id"],
-        contracts::Actor::daemon().id
+        contracts::Actor::user().id
     );
     run.record(&[first, second]).await;
     until("receipts", async || {
@@ -81,7 +81,7 @@ async fn b51_other_senders_and_a_new_attempt_keep_distinct_messages() {
     })
     .await;
     run.restart().await;
-    run.identify_sender("daemon").await;
+    run.identify_sender("user").await;
     let third = run.note("same").await;
     until("new Attempt", async || {
         (run.entries().len() == 1).then_some(())

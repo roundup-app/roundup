@@ -288,13 +288,6 @@ async fn door_a_full_terminal_refuses_interrupt_before_bytes() {
     .unwrap();
     run.user.request("agent.signal", json!({"id":run.child,"attempt":run.attempt,"payload":{"hook_event_name":"UserPromptSubmit","prompt":"working"}})).await.unwrap();
     let observer = Client::connect(&run.daemon.socket).await.unwrap();
-    observer
-        .request(
-            "daemon.identify",
-            json!({"actor":{"kind":"ext","id":"b6-observer"}}),
-        )
-        .await
-        .unwrap();
     let mut queued = 0;
     loop {
         match observer

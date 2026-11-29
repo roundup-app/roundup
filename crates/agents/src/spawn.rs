@@ -33,6 +33,8 @@ pub(super) struct Launch<'a> {
     pub attach: Attach,
     pub permission: Permission,
     pub size: (u16, u16),
+    /// HU8: the branch of the Worktree the Agent starts in.
+    pub branch: Option<&'a str>,
 }
 
 /// A spawn after parsing: every value the new Agent starts with.
@@ -53,6 +55,7 @@ pub(super) struct SpawnRequest {
     settle_name: bool,
     pub(super) size: (u16, u16),
     cwd: String,
+    branch: Option<String>,
     machine: Option<String>,
     pub(super) permission: Permission,
     /// H7200a: the caller's row, which the new Agent takes the place of.
@@ -112,6 +115,7 @@ impl Agents {
                     attach: Attach::Now,
                     permission: request.permission,
                     size: request.size,
+                    branch: request.branch.as_deref(),
                 },
                 None,
                 true,
@@ -214,6 +218,7 @@ impl Agents {
             start_attribution: params.start_attribution,
             size,
             cwd: params.cwd,
+            branch: params.worktree.map(|worktree| worktree.branch),
             // MC30: an Agent runs where its Project's folder is, unless the caller says otherwise.
             machine: match params.machine {
                 Some(machine) => Some(machine),
@@ -556,17 +561,24 @@ impl Agents {
             (node, prompt)
         };
 
-        let retained = node.worktree().map(|w| PathBuf::from(w.path));
+        let mut retained = node.worktree().map(|w| PathBuf::from(w.path));
         if let Some(path) = &retained
             && !self.shared.git.is_dir(path)
         {
             return Err(worktree::WorktreeError::Missing(path.display().to_string()).into());
         }
-        let provisioned = if retained.is_none() {
-            self.provision_worktree(id, cwd).await?
-        } else {
-            None
-        };
+        let mut provisioned = None;
+        match (retained.is_some(), launch.branch) {
+            (false, Some(branch)) => {
+                let (mapped, made) = self.provision_branch(id, cwd, branch).await?;
+                match made {
+                    Some(made) => provisioned = Some((mapped, made)),
+                    None => retained = Some(mapped),
+                }
+            }
+            (false, None) => provisioned = self.provision_worktree(id, cwd).await?,
+            (true, _) => {}
+        }
         let effective_cwd = provisioned.as_ref().map_or_else(
             || retained.unwrap_or_else(|| cwd.to_owned()),
             |(cwd, _)| cwd.clone(),
@@ -637,6 +649,7 @@ impl Agents {
             attach,
             permission,
             size,
+            ..
         } = launch;
         let (resume, forking) = match origin {
             Origin::Fresh => (None, false),

@@ -40,6 +40,8 @@ pub struct Project {
     pub dir: tempfile::TempDir,
     /// The App's data folder (`ROUNDUP_DATA_DIR`, N1), kept outside the Project folder.
     pub data: tempfile::TempDir,
+    /// The attest secret of a Daemon `start_for_app` started, as the App holds it (EP1).
+    secret: Option<String>,
 }
 
 /// Start `rupd --attached` and return once it is serving. `fake` is the environment the fake
@@ -56,6 +58,25 @@ pub fn start(fake: &[(&str, &str)]) -> Project {
 pub const CORE_PERSIST: &str = "ROUNDUP_TEST_CORE_PERSIST";
 
 pub fn start_in(dir: tempfile::TempDir, data: tempfile::TempDir, fake: &[(&str, &str)]) -> Project {
+    launch(dir, data, fake, false)
+}
+
+/// A Daemon started as the App starts one (`--notify-bound`), so `Project::app` can attest to it.
+pub fn start_for_app(fake: &[(&str, &str)]) -> Project {
+    launch(
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        fake,
+        true,
+    )
+}
+
+fn launch(
+    dir: tempfile::TempDir,
+    data: tempfile::TempDir,
+    fake: &[(&str, &str)],
+    notify_bound: bool,
+) -> Project {
     let packaged = std::env::var_os("ROUNDUP_TEST_APP_BIN").map(PathBuf::from);
     let rup = packaged
         .as_ref()
@@ -108,6 +129,28 @@ pub fn start_in(dir: tempfile::TempDir, data: tempfile::TempDir, fake: &[(&str, 
         if persist {
             command.env("TMPDIR", &core_tmp);
         }
+        if notify_bound {
+            command
+                .arg("--notify-bound")
+                .stdout(std::process::Stdio::piped());
+        }
+    });
+    let secret = notify_bound.then(|| {
+        use std::io::Read;
+        let mut line = [0u8; 76];
+        daemon
+            .child
+            .stdout
+            .as_mut()
+            .unwrap()
+            .read_exact(&mut line)
+            .unwrap();
+        std::str::from_utf8(&line)
+            .unwrap()
+            .strip_prefix("rupd-bound ")
+            .and_then(|rest| rest.strip_suffix('\n'))
+            .unwrap()
+            .to_owned()
     });
     let mut stderr = daemon.stderr.take().unwrap();
     // Left unread, the pipe would fill and block the Daemon's logging.
@@ -117,10 +160,24 @@ pub fn start_in(dir: tempfile::TempDir, data: tempfile::TempDir, fake: &[(&str, 
         dir,
         data,
         model: None,
+        secret,
     }
 }
 
 impl Project {
+    /// A connection that has attested as the App (EP1); only a Daemon from `start_for_app` has a secret.
+    pub async fn app(&self) -> Client {
+        let client = self.client().await;
+        client
+            .request(
+                "app.attest",
+                json!({ "secret": self.secret.as_deref().unwrap() }),
+            )
+            .await
+            .unwrap();
+        client
+    }
+
     /// D1/D5: close the App's lifetime pipe and require a clean, bounded shutdown.
     pub async fn close(&mut self) {
         drop(self.daemon.stdin.take());
@@ -230,6 +287,7 @@ impl Project {
             scout: None,
             extras: None,
             machine: None,
+            worktree: None,
         };
         let node = client.request("agent.spawn", params).await.unwrap();
         serde_json::from_value(node).unwrap()

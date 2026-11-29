@@ -74,7 +74,7 @@ pub struct Adoptable {
 pub struct AdoptParams {
     pub path: String,
     pub branch: String,
-    /// G13: the launch fields of `agent.spawn`; the program sends them, the App's pick sends none.
+    /// G10: the launch fields of `agent.spawn`; the App's pick sends none.
     #[serde(flatten)]
     pub launch: LaunchParams,
 }

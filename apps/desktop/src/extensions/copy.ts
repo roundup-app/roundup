@@ -5,6 +5,7 @@ const words = new Map(Object.entries({
   panel: "Show a panel in the middle of its own Mode",
   "agents.place": "Start Agents under its Mode",
   "agents.settings": "Start Agents with Claude Code settings, including a permission mode",
+  github: "Open pull requests, read branch rules and turn on auto-merge through your GitHub sign-in (gh)",
   asks: "Receive what you type in the Ask bar when you name its Mode",
 }));
 
@@ -17,5 +18,10 @@ export const copy = {
   panel: (name: string) => `${name} panel`,
   waits: "Waits",
   sending: sharedCopy.sending,
+  footFocused: "↑ ↓ move · ↵ action",
+  footUnfocused: "Click the panel to use keys",
+  moreLines: (lines: number, characters: number) => `${lines} more lines · ${characters} characters`,
+  showEarlier: (count: number) => `Show ${count} earlier`,
+  beat: (option: string) => `beat ${option}`,
   refused: (message: string) => `Not allowed: ${message}`,
 } as const;

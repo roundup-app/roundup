@@ -182,6 +182,20 @@ impl Git {
     }
 
     pub fn plan(&self, project: &Path, id: &str) -> Result<Provision, RpcError> {
+        self.plan_on(project, id, None)
+    }
+
+    /// `plan`, on the caller's `branch` when given, which git must accept as a branch name.
+    pub fn plan_on(
+        &self,
+        project: &Path,
+        id: &str,
+        branch: Option<&str>,
+    ) -> Result<Provision, RpcError> {
+        if let Some(branch) = branch {
+            self.run(project, &["check-ref-format", "--branch", branch])
+                .map_err(|_| invalid("bad_branch", branch))?;
+        }
         let commit = self.run(project, &["rev-parse", "HEAD"]).map_err(|err| {
             if self.check_deadline().is_err() {
                 failed(err)
@@ -200,7 +214,7 @@ impl Git {
             })?;
         let worktree = Worktree {
             path: worktree_path(project, id),
-            branch: format!("roundup/agent-{id}"),
+            branch: branch.map_or_else(|| format!("roundup/agent-{id}"), str::to_owned),
             base,
             adopted: false,
         };
