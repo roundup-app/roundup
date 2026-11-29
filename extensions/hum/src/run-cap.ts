@@ -2,7 +2,7 @@
 export type CapEntry = "run" | "answered";
 
 /** The step runs since the user's last answer. */
-const runsSinceAnswer = (log: readonly CapEntry[]): number => log.length - (log.lastIndexOf("answered") + 1);
+export const runsSinceAnswer = (log: readonly CapEntry[]): number => log.length - (log.lastIndexOf("answered") + 1);
 
 /** Whether the run just counted reaches the run cap, so hum asks the user instead of going on. */
 export const runCapReached = (log: readonly CapEntry[], cap: number): boolean => runsSinceAnswer(log) >= cap;

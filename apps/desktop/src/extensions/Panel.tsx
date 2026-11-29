@@ -106,8 +106,8 @@ const drawQuiet = (element: Of<"button">, id: string, context: Context): JSX.Ele
 };
 
 const drawDefault = (element: Of<"button">, id: string, context: Context): JSX.Element =>
-  <BusyButton kind="primary" class="panel-default" busyLabel={copy.sending} aria-disabled={off(context) ? "true" : undefined} onClick={() => off(context) ? undefined : context.click(id)}>
-    {element.label}<Show when={context.focused && !off(context)}><KeyChip keys={PANEL_KEYS.act} /></Show>
+  <BusyButton kind="primary" class="panel-default" busyLabel={copy.sending} aria-disabled={off(context) ? "true" : undefined} onClick={() => off(context) ? undefined : press(element, id, context)}>
+    {element.label}<Show when={context.focused && !off(context) && !element.action.answer}><KeyChip keys={PANEL_KEYS.act} /></Show>
   </BusyButton>;
 
 const shadeTone = (shade: Shade | null | undefined) => shade === "amber" ? "waiting" : shade === "red" ? "fault" : "neutral";
@@ -209,7 +209,7 @@ const drawActions = (element: Of<"action-bar">, _id: string, context: Context): 
 
       if (child?.kind !== "button") return draw(id, context);
 
-      return id === element.default && !asking(child) ? drawDefault(child, id, context) : drawQuiet(child, id, context);
+      return id === element.default && (!asking(child) || child.action.answer) ? drawDefault(child, id, context) : drawQuiet(child, id, context);
     }}</For>
   </div>;
 

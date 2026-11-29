@@ -14,6 +14,7 @@ const hum = (todosAtOnce = 2) => {
 
 	const $: Dollar = {
 		todos: { get: async ({ id }: { id: number }) => ({ id, title: `Todo ${id}`, body: "Kind: fix", refs: ["plan"] }), ask: async () => ({}) },
+		messages: { send: async () => ({}) },
 		pads: { read: async () => ({ text: "pad" }) },
 		agents: {
 			spawn: async (params: { todo: number }) => {
@@ -31,6 +32,8 @@ const hum = (todosAtOnce = 2) => {
 
 		return {};
 	}) as Parameters<typeof register>[0];
+
+	on.show = async () => undefined;
 
 	register(on, null, $);
 
