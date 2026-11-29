@@ -66,7 +66,7 @@ pub(super) struct Ended {
 pub(super) struct Started {
     pub child: std::sync::Arc<Child>,
     pub registered: oneshot::Receiver<Registered>,
-    pub calls: mpsc::UnboundedReceiver<Call>,
+    pub calls: Option<mpsc::UnboundedReceiver<Call>>,
     pub shown: mpsc::UnboundedReceiver<Shown>,
     pub ended: oneshot::Receiver<Ended>,
 }
@@ -170,7 +170,7 @@ impl Child {
         Ok(Started {
             child,
             registered,
-            calls,
+            calls: Some(calls),
             shown,
             ended,
         })
