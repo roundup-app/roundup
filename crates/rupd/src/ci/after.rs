@@ -151,6 +151,13 @@ pub async fn after(gh: &OsStr, repo: &Path, run_id: &str) -> io::Result<After> {
     }
 
     let resume = format!("{base}-r{next}");
+    let resumed = format!("refs/roundup/inbox/{resume}");
+    if !git_in(&repo, &["ls-remote", "origin", &resumed], None)?
+        .trim()
+        .is_empty()
+    {
+        return Ok(After::Resumed(resume));
+    }
     payload.run_key.clone_from(&resume);
     payload.retries = u32::try_from(next).unwrap_or(u32::MAX);
     payload.resume_of = Some(run_key);
