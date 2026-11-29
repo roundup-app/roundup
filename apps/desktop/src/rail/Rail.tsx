@@ -28,6 +28,7 @@ import { RailConfirm } from "./menu/RailConfirm";
 import { createRailMenu } from "./menu/model";
 import { offered } from "./menu/entries";
 import { isMode } from "./layout";
+import { ExtensionRow } from "./ExtensionRow";
 import { ancestorsOf, descendantsOf, isWorkstream, siblingsOf } from "../state/railTopology";
 import { RailRowView } from "./RailRow";
 import { focusedRowId, keyedRowIdAt, ROW, rowIdAt, strandedRow, type RowActions } from "./rows";
@@ -725,8 +726,8 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
                         const below = createMemo(() => topology(), { equals: (a, b) => sameList(descendantsOf(a, id), descendantsOf(b, id)) });
 
                         return (
-                        <Sortable.Item id={view().node.id} index={indexOf().get(view().node.id) ?? 0} disabled={daemonExit() !== null} fixed={isMode(view().node)}>{(parts) =>
-                        <RailRowView
+                        <Sortable.Item id={view().node.id} index={indexOf().get(view().node.id) ?? 0} disabled={daemonExit() !== null} fixed={isMode(view().node) || view().node.kind === "extension"}>{(parts) =>
+                        <Show when={view().node.kind === "extension"} fallback={<RailRowView
                           row={view()}
                           topology={below()}
                           todos={todoCount(view().node.id)} selected={isSelected(view().node.id)}
@@ -757,7 +758,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
                           lifted={parts.isDragging()} folded={lifted() === view().node.id}
                           sortRef={parts.ref}
                           onOpenMenu={(x, y) => void openSelectionMenu(view().node, x, y)}
-                        />
+                        />}><ExtensionRow row={view()} tabbable={tabbableId() === view().node.id} onOpen={() => openRow(view().node.id)} sortRef={parts.ref} /></Show>
                         }</Sortable.Item>
                         );
                       }}

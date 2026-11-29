@@ -21,6 +21,7 @@ const adoptRefusals = new Map([
 
 export const copy = {
   opening: "Opening…",
+  blocked: sharedCopy.blocked,
   retrying: sharedCopy.retrying,
   resuming: sharedCopy.resuming,
   creating: sharedCopy.creating,

@@ -1,0 +1,67 @@
+/* U8069: the panel is the centre of its Mode. Columns: the waits list, then the open wait's detail (U8070). */
+.extension-panel.extension-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--ground);
+  color: var(--text);
+  outline: none;
+  --panel-wash: var(--hover);
+}
+
+.extension-panel[data-focused] { --panel-wash: var(--selected); }
+
+.pane-stack:has(.extension-panel) .pane-host { visibility: hidden; pointer-events: none; }
+
+.extension-panel[data-down] { color: var(--disabled); }
+
+.extension-panel[data-down] :is(.panel-title, .panel-wait, .panel-text, .panel-row, .panel-chip) { color: var(--disabled); }
+
+.panel-health,
+.panel-empty,
+.panel-text,
+.panel-since { margin: 0; color: var(--grey); font-size: var(--text-small); }
+
+.panel-title { margin: 0; font-size: var(--text-title); font-weight: 600; }
+
+.panel-stack { display: flex; flex-direction: column; gap: var(--space-5); min-height: 0; }
+
+.panel-split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--space-5); min-height: 0; }
+
+.extension-panel .panel-waits { align-self: stretch; width: 100%; min-width: 0; border: 0; background: none; opacity: 1; display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+
+.panel-detail { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-5); min-width: 0; }
+
+.panel-wait {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: calc(var(--space-6) + var(--space-1));
+  padding: 0;
+  border-radius: var(--radius-row);
+  font-size: var(--text-row);
+  cursor: default;
+}
+
+.panel-wait { position: relative; z-index: 0; }
+
+.panel-wait[aria-selected="true"]::before { content: ""; position: absolute; inset: 0 calc(var(--space-2) * -1); z-index: -1; border-radius: var(--radius-row); background-color: var(--panel-wash); }
+
+.panel-icon { display: inline-flex; flex: none; width: var(--space-4); height: var(--space-4); }
+
+.panel-wait-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.panel-row { display: flex; align-items: center; gap: var(--space-2); }
+
+.panel-chip { padding: 0 var(--space-1); border-radius: var(--radius-chip); background: var(--key-chip-fill); font-size: var(--text-caption); }
+
+.panel-chip[data-tone="waiting"] { color: var(--amber); }
+
+.panel-chip[data-tone="fault"] { color: var(--red); }
+
+.extension-panel [aria-disabled="true"] { color: var(--disabled); cursor: default; }

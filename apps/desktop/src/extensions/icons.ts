@@ -1,0 +1,36 @@
+import type { Component } from "solid-js";
+import type { Icon } from "@contracts/extension/Icon";
+import CircleCheck from "@lucide/solid/icons/circle-check";
+import CircleX from "@lucide/solid/icons/circle-x";
+import ClockArrowLeft from "@lucide/solid/icons/clock-arrow-left";
+import Contrast from "@lucide/solid/icons/contrast";
+import File from "@lucide/solid/icons/file";
+import FileDiff from "@lucide/solid/icons/file-diff";
+import FlaskConical from "@lucide/solid/icons/flask-conical";
+import Gauge from "@lucide/solid/icons/gauge";
+import GitPullRequest from "@lucide/solid/icons/git-pull-request";
+import ListChecks from "@lucide/solid/icons/list-checks";
+import MessageCircleQuestionMark from "@lucide/solid/icons/message-circle-question-mark";
+import MessageSquareDiff from "@lucide/solid/icons/message-square-diff";
+import MessageSquareText from "@lucide/solid/icons/message-square-text";
+import RotateCcw from "@lucide/solid/icons/rotate-ccw";
+import Scale from "@lucide/solid/icons/scale";
+import ScanEye from "@lucide/solid/icons/scan-eye";
+import Search from "@lucide/solid/icons/search";
+import Split from "@lucide/solid/icons/split";
+import SquarePen from "@lucide/solid/icons/square-pen";
+import SquareStop from "@lucide/solid/icons/square-stop";
+import SquareTerminal from "@lucide/solid/icons/square-terminal";
+import TriangleExclamationPoint from "@lucide/solid/icons/triangle-exclamation-point";
+import Wrench from "@lucide/solid/icons/wrench";
+
+type Drawing = Component<{ size?: number; "aria-hidden"?: "true" }>;
+
+/** EPC8068b: roundup draws each icon of the closed list a panel names. */
+export const icons: Record<Icon, Drawing> = {
+  "scan-eye": ScanEye, "list-checks": ListChecks, "file-diff": FileDiff, "message-square-text": MessageSquareText, scale: Scale,
+  "square-terminal": SquareTerminal, file: File, "triangle-alert": TriangleExclamationPoint, gauge: Gauge, history: ClockArrowLeft,
+  "message-circle-question": MessageCircleQuestionMark, split: Split, search: Search, "flask-conical": FlaskConical, "circle-check": CircleCheck,
+  "circle-x": CircleX, contrast: Contrast, "rotate-ccw": RotateCcw, "message-square-diff": MessageSquareDiff, "square-pen": SquarePen,
+  "square-stop": SquareStop, "git-pull-request": GitPullRequest, wrench: Wrench,
+};
