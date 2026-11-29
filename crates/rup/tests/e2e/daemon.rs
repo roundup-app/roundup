@@ -230,6 +230,7 @@ impl Project {
             scout: None,
             extras: None,
             machine: None,
+            worktree: None,
         };
         let node = client.request("agent.spawn", params).await.unwrap();
         serde_json::from_value(node).unwrap()

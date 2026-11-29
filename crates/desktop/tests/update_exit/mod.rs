@@ -138,6 +138,7 @@ impl Real {
             scout: None,
             extras: None,
             machine: None,
+            worktree: None,
         };
         let node = self.rpc("agent.spawn", json!(params)).unwrap();
         let id = node["id"].as_str().unwrap().to_owned();
