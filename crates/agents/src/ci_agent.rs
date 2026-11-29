@@ -52,9 +52,8 @@ impl Agents {
             agent: ci.agent.to_owned(),
             hold: ci.hold.to_owned(),
             todo: ci.todo,
-            dir: ci.dir.to_owned(),
             place: ci.place.clone(),
-            dir: None,
+            dir: Some(ci.dir.to_owned()),
             status: None,
         };
         let name = ci.agent.rsplit('/').next().unwrap_or(ci.agent);

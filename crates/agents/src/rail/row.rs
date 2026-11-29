@@ -184,16 +184,14 @@ impl NodeRow {
 }
 
 /// HU14: what a CI Agent's node keeps of the report that made it: the agent key of its reports,
-/// the hold and Todo they name, the folder of the Extension that holds it (HU33), and where it runs.
+/// the hold and Todo they name, and where it runs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CiLink {
     pub agent: String,
     pub hold: String,
     pub todo: u32,
-    #[serde(default)]
-    pub dir: String,
     pub place: contracts::agent::Place,
-    /// HU41: the Extension folder whose Mode the node sits under.
+    /// HU41, HU33: the Extension folder whose Mode the node sits under.
     #[serde(default)]
     pub dir: Option<String>,
     /// HU41: the last Status a report set, which a restart reads back.

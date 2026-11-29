@@ -12,7 +12,10 @@ use crate::rail::{CiLink, Rail};
 const SWITCH: &str = "continueCiOnMac";
 
 /// Whether the Extension in folder `dir` has the switch on in this Project.
-pub(crate) fn switched_on(rail: &Rail, dir: &str) -> Result<bool, RpcError> {
+pub(crate) fn switched_on(rail: &Rail, dir: &Option<String>) -> Result<bool, RpcError> {
+    let Some(dir) = dir.as_deref() else {
+        return Ok(false);
+    };
     Ok(rail.get_extension_on(dir)?
         && rail.get_extension_settings(dir)?.get(SWITCH) == Some(&Value::Bool(true)))
 }
