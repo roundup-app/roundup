@@ -129,7 +129,7 @@ async fn tap(daemon: &Daemon, outbox: &mut Outbox, read: &mut BTreeMap<String, u
                     outbox.terminal(info.owner.as_deref(), at, &bytes);
                 }
             }
-            Ok(CatchUp::Gap { after: resumes, .. }) => {
+            Ok(CatchUp::Gap { from: resumes, .. }) => {
                 read.insert(info.id, resumes);
                 let at = u64::try_from(provenance::now_ms()).unwrap_or(0);
                 outbox.terminal_gap(info.owner.as_deref(), at, after, resumes);
