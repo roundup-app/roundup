@@ -890,6 +890,25 @@ pub struct SpawnPrompt {
     pub role: Option<SpawnRole>,
 }
 
+/// HU34: one `/` command or skill of an Agent's Claude Code session, as `agent.commands` lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCommand {
+    pub name: String,
+    pub description: String,
+    pub argument_hint: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    #[serde(default)]
+    pub builtin: bool,
+}
+
+/// HU34: what `agent.commands` returns; empty when the Agent's Adapter offers none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SessionCommands {
+    pub commands: Vec<SessionCommand>,
+}
+
 /// U5531a: presentation only; never changes execution or Home.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "lowercase")]
