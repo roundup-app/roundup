@@ -743,10 +743,8 @@
 /* U7205a: Retry, Open and Resume stay as one quiet control in the row's one line; their reasons are the glyph's Tooltip. */
 .rail-row .rail-unreachable, .rail-row .rail-resume { flex: none; white-space: nowrap; }
 
-/* HU33: Continue here takes no inline width; on hover or its own focus it covers the row's tail and age, as the chevron swaps with the state glyph. */
-.rail-row .rail-continue { position: absolute; inset-block: 0; inset-inline-end: 0; margin-block: auto; block-size: fit-content; white-space: nowrap; opacity: 0; pointer-events: none; }
-.rail-row:is(:hover, :has(.rail-continue:focus-visible)) .rail-continue { opacity: 1; pointer-events: auto; }
-.rail-row:has(.rail-continue):is(:hover, :has(.rail-continue:focus-visible)) :is(.row-tail, .row-age) { opacity: 0; visibility: hidden; }
+/* HU33: Continue here sits in the row's one line like Resume, so the tail's Stop, Changes and Pads stay reachable and the busy label stays visible. */
+.rail-row .rail-continue { flex: none; white-space: nowrap; }
 
 /* U7915a: the amber dot marks the row done on a pointer click; it stays state, never a control. */
 .rail-row .row-mark { cursor: pointer; }
