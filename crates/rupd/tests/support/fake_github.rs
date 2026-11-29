@@ -1,0 +1,142 @@
+//! A fake GitHub for the tests of HU12a, HU12b, HU13, HU20 and HU31: a bare repo as `origin`, a
+//! fake `gh` that lists `refs/roundup/runs/` with ETags (200, or 304 on a matching
+//! `If-None-Match`) and accepts `workflow run` and `run cancel`, and a Project clone. Every `gh`
+//! call is appended to `gh.log`.
+#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
+
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub struct FakeGithub {
+    root: tempfile::TempDir,
+}
+
+pub fn git(dir: &Path, args: &[&str]) -> String {
+    let done = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "git {args:?}: {done:?}");
+    String::from_utf8_lossy(&done.stdout).trim().to_owned()
+}
+
+impl FakeGithub {
+    pub fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let this = Self { root };
+        git(this.root.path(), &["init", "--bare", "-q", "origin.git"]);
+        git(this.root.path(), &["init", "-q", "project"]);
+        git(
+            &this.project(),
+            &["remote", "add", "origin", this.origin().to_str().unwrap()],
+        );
+        let script = format!(
+            r#"#!/bin/sh
+echo "$@" >> '{log}'
+case "$1 $2" in
+"api -i")
+  list=$(git --git-dir='{origin}' for-each-ref --format='%(objectname) %(refname)' refs/roundup/runs/)
+  etag="\"$(printf %s "$list" | git hash-object --stdin)\""
+  shift 3
+  while [ $# -gt 0 ]; do
+    [ "$1" = -H ] && [ "$2" = "If-None-Match: $etag" ] && {{ echo "gh: HTTP 304" >&2; exit 1; }}
+    shift
+  done
+  printf 'HTTP/2.0 200 OK\r\nEtag: %s\r\n\r\n[' "$etag"
+  sep=
+  printf '%s\n' "$list" | while read sha name; do
+    printf '%s{{"ref":"%s","object":{{"sha":"%s"}}}}' "$sep" "$name" "$sha"; sep=,
+  done
+  printf ']'
+  ;;
+"workflow run"|"run cancel") ;;
+*) echo "gh: the fake does not know $1 $2" >&2; exit 1 ;;
+esac
+"#,
+            log = this.log_path().display(),
+            origin = this.origin().display(),
+        );
+        let gh = this.gh();
+        std::fs::write(&gh, script).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        this
+    }
+
+    pub fn origin(&self) -> PathBuf {
+        self.root.path().join("origin.git")
+    }
+
+    pub fn project(&self) -> PathBuf {
+        self.root.path().join("project")
+    }
+
+    pub fn gh(&self) -> PathBuf {
+        self.root.path().join("gh")
+    }
+
+    fn log_path(&self) -> PathBuf {
+        self.root.path().join("gh.log")
+    }
+
+    /// Every `gh` call so far, one line each.
+    pub fn calls(&self) -> Vec<String> {
+        std::fs::read_to_string(self.log_path())
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    pub fn listings(&self) -> Vec<String> {
+        self.calls()
+            .into_iter()
+            .filter(|call| call.starts_with("api -i "))
+            .collect()
+    }
+
+    /// Replaces the ref `refs/roundup/runs/<run key>/<agent>` with a commit whose `reports.jsonl`
+    /// holds `lines`, as the runner's outbox does.
+    pub fn push_reports(&self, run_key: &str, agent: &str, lines: &[String]) {
+        let project = self.project();
+        std::fs::write(project.join("reports.jsonl"), lines.join("\n") + "\n").unwrap();
+        let blob = git(&project, &["hash-object", "-w", "reports.jsonl"]);
+        let mut mktree = Command::new("git")
+            .args(["mktree"])
+            .current_dir(&project)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        write!(
+            mktree.stdin.take().unwrap(),
+            "100644 blob {blob}\treports.jsonl\n"
+        )
+        .unwrap();
+        let tree = String::from_utf8(mktree.wait_with_output().unwrap().stdout).unwrap();
+        let commit = git(&project, &["commit-tree", tree.trim(), "-m", "reports"]);
+        git(
+            &project,
+            &[
+                "push",
+                "--quiet",
+                "--force",
+                "origin",
+                &format!("{commit}:refs/roundup/runs/{run_key}/{agent}"),
+            ],
+        );
+    }
+}
+
+/// One outbox line of the shape `CiReport` serialises to.
+pub fn report(hold: &str, run_key: &str, agent: &str, seq: u64, kind: serde_json::Value) -> String {
+    serde_json::json!({
+        "hold": hold,
+        "report": format!("{run_key}/{agent}:{seq}"),
+        "kind": kind,
+    })
+    .to_string()
+}
