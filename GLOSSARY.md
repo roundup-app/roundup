@@ -322,6 +322,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | CI Agent (`CiPayload`, `rupd --ci`) | CI Agent | — |
 | Machine (`Machine`, `machine.list`, `machine.add`, `machine.remove`, `machine.update`, `machine.sshHosts`, `MachineList`, a Machine's `outdated`, `project.setMachine`, a Project's, Agent's or Terminal's `machine`, a Machine's `reachable`) | same | — |
 | Place (`Place`, an Agent's `place`: `github-ci {repo, run, branch}` for a CI Agent, absent for this Mac or a Machine; `agents::CiAgent`, `Agents::ci_agent`, `Agents::ci_status`: the Rail node a CI report makes and the Status Kind it sets) | none | — |
+| CI note (`AgentNode.takes_notes`, `ci_notes`: a note to a running CI Agent, pushed to `refs/roundup/notes/<run key>/<n>` and given to the Agent once when its turn ends; `takes_notes` says on a CI Agent's node whether the Project's switch lets it take one) | Note to a running CI Agent | — |
 | Exec (`herdr::Conn::exec`, `worktree::Machines`) | same | — |
 | Bridge (`Bridges`, `bridge::Link`) | same | tunnel |
 | Spool (`rup`'s `spool`, `~/.rupq/spool`) | same | — |

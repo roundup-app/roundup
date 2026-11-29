@@ -249,7 +249,6 @@ impl Store {
     }
 
     pub(crate) fn require_generation(&self, agent: &str, binding: Binding) -> Result<(), Error> {
-        eprintln!("DBG {agent} {binding:?} {:?}", self.generation(agent).unwrap().map(|s| (s.attempt,s.revision,s.closed_revision,s.closed)));
         if self.generation(agent)?.is_some_and(|state| {
             state.attempt == binding.0 && !state.closed && binding.1 > state.closed_revision
         }) {
