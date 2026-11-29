@@ -61,6 +61,8 @@ pub(crate) enum After {
     PadDelete,
     /// A7494a: a `mode` spawn starts the Mode it saved.
     Spawn,
+    /// HU5: an Extension hears the `taken` or `answered` the call caused.
+    TodoNotice,
 }
 
 /// Whether Auto's gate serializes the call.
@@ -146,6 +148,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("agent.callPaths", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.changedFiles", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.channelUp", Policy { inputs: Inputs::Id, ..PLAIN }),
+    ("agent.commands", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.compareFile", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.context", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.createMode", Policy { observes: true, ..PLAIN }),
@@ -214,6 +217,9 @@ static TABLE: &[(&str, Policy)] = &[
     ("extension.approve", Policy { gate: Gate::Attested, ..PLAIN }),
     ("extension.capabilities", PLAIN),
     ("extension.restart", Policy { gate: Gate::Attested, ..PLAIN }),
+    ("extension.setOn", Policy { gate: Gate::Attested, ..PLAIN }),
+    ("extension.setSetting", Policy { gate: Gate::Attested, ..PLAIN }),
+    ("extension.settings", PLAIN),
     ("extension.start", Policy { gate: Gate::Attested, ..PLAIN }),
     ("extension.stop", Policy { gate: Gate::Attested, ..PLAIN }),
     ("feedback.check", PLAIN),
@@ -313,10 +319,12 @@ static TABLE: &[(&str, Policy)] = &[
     ("terminal.spawn", PLAIN),
     ("terminal.write", Policy { actor: Actor::TerminalWriter, gate: Gate::TerminalWrite, ..PLAIN }),
     ("todo.addRef", Policy { gate: Gate::RefTarget, observes: true, serial: Serial::Yes, ..PLAIN }),
-    ("todo.assign", Policy { gate: Gate::Owner, observes: true, serial: Serial::Yes, inputs: Inputs::Owner, ..PLAIN }),
+    ("todo.answer", Policy { gate: Gate::UserOnly, after: After::TodoNotice, observes: true, serial: Serial::Yes, ..PLAIN }),
+    ("todo.ask", Policy { observes: true, serial: Serial::Yes, ..PLAIN }),
+    ("todo.assign", Policy { gate: Gate::Owner, after: After::TodoNotice, observes: true, serial: Serial::Yes, inputs: Inputs::Owner, ..PLAIN }),
     ("todo.checkPr", Policy { observes: true, ..PLAIN }),
     ("todo.checkPrs", Policy { observes: true, ..PLAIN }),
-    ("todo.comment", Policy { observes: true, serial: Serial::Yes, ..PLAIN }),
+    ("todo.comment", Policy { after: After::TodoNotice, observes: true, serial: Serial::Yes, ..PLAIN }),
     ("todo.comments", Policy { observes: true, serial: Serial::Yes, ..PLAIN }),
     ("todo.complete", Policy { observes: true, serial: Serial::Yes, ..PLAIN }),
     ("todo.create", Policy { gate: Gate::Owner, after: After::TodoCreate, observes: true, serial: Serial::Yes, inputs: Inputs::Owner, ..PLAIN }),

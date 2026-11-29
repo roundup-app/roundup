@@ -48,6 +48,9 @@ impl Todos {
                 "an Agent comment is one line of at most {MAX_AGENT_COMMENT} characters, then at most one closed `{FOLD_OPEN}` fold of at most {MAX_AGENT_COMMENT_FOLD} bytes"
             )));
         }
+        if ctx.actor == contracts::Actor::user() && self.is_asked(p.id)? {
+            return self.close_with(ctx, p.id, body);
+        }
         let store = self.store()?;
         store.add_comment(p.id, &ctx.actor, body)?;
         ctx.touch(Verb::Wrote, &item(p.id))?;

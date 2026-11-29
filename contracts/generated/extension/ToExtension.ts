@@ -22,6 +22,8 @@ export type ToExtension =
 /**  EP19: the owner's Ask to the Extension's Mode, sent only from the attested App. */
 { t: "ask"; id: string; text: string; item?: string | null; by: extension$By.By; via: extension$Via.Via } | 
 /**  HU4: a Todo changed hands for an Extension granted `todos.own`. `hold` is the hold's id. */
-{ t: "todo"; id: number; hold: number; event: extension$TodoEvent.TodoEvent } | 
+{ t: "todo"; id: number; hold: number; event: extension$TodoEvent.TodoEvent; 
+/**  HU5: the user's text or choice, on `answered` only. */
+answer?: string | null } | 
 /**  The Extension ends. */
 { t: "stop"; reason: extension$StopReason.StopReason };

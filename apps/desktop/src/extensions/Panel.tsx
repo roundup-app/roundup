@@ -17,7 +17,7 @@ import type { Glyph } from "@contracts/extension/Glyph";
 import type { Shade } from "@contracts/extension/Shade";
 import { copy } from "./copy";
 
-type Context = { panel: Panel; render: string; dir: string; down: boolean; focused: boolean; spent: boolean; chosen: string | undefined; choose: (id: string) => void; click: (element: string) => Promise<void> };
+type Context = { panel: Panel; render: string; dir: string; down: boolean; focused: boolean; spent: boolean; chosen: string | undefined; choose: (id: string) => void; click: (element: string) => Promise<void>; ask: (item: string) => void };
 
 const draw = (id: string, context: Context): JSX.Element => {
   const element = context.panel.elements[id];
@@ -74,16 +74,27 @@ const drawRow = (element: Of<"row">, _id: string, context: Context): JSX.Element
 
 const asking = (element: Of<"button">): boolean => element.action.name === "ask";
 
+/** EP20: an ask button opens the Ask bar on its item and calls no `panel.click`. */
+const press = (element: Of<"button">, id: string, context: Context): void => {
+  if (asking(element)) {
+    if (element.action.ask) context.ask(element.action.ask.item);
+
+    return;
+  }
+
+  if (!off(context)) void context.click(id);
+};
+
 const off = (context: Context): boolean => context.down || context.spent;
 
 const drawButton = (element: Of<"button">, id: string, context: Context): JSX.Element =>
-  <BusyButton kind="quiet" busyLabel={copy.sending} aria-disabled={off(context) ? "true" : undefined} onClick={() => off(context) ? undefined : context.click(id)}>{element.label}</BusyButton>;
+  <BusyButton kind="quiet" busyLabel={copy.sending} aria-disabled={off(context) ? "true" : undefined} onClick={() => press(element, id, context)}>{element.label}</BusyButton>;
 
 const drawQuiet = (element: Of<"button">, id: string, context: Context): JSX.Element => {
   const Icon = element.icon ? icons[element.icon] : undefined;
   const disabled = () => !asking(element) && off(context);
 
-  return <IconButton class="panel-quiet" aria-label={element.label} aria-disabled={disabled() ? "true" : undefined} onClick={() => asking(element) || disabled() ? undefined : void context.click(id)}>
+  return <IconButton class="panel-quiet" aria-label={element.label} aria-disabled={disabled() ? "true" : undefined} onClick={() => press(element, id, context)}>
     {Icon ? <Icon size={16} aria-hidden="true" /> : element.label}
   </IconButton>;
 };
@@ -285,7 +296,7 @@ const ExtensionPanel = (props: { id: string; name: string; down: boolean; health
     onFocusIn={() => setFocused(true)} onFocusOut={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
     <Show when={props.down}><p class="panel-health">{props.health}</p></Show>
     <Show when={drawing()} keyed fallback={<p class="panel-empty">{copy.beforeShow}</p>}>
-      {({ panel, render }) => draw(panel.root, { panel, render, dir: dir(), get down() { return props.down; }, get focused() { return focused(); }, get spent() { return spent(); }, get chosen() { return panels.chosen(dir()); }, choose: id => panels.choose(dir(), id), click: element => click(render, element) })}
+      {({ panel, render }) => draw(panel.root, { panel, render, dir: dir(), get down() { return props.down; }, get focused() { return focused(); }, get spent() { return spent(); }, get chosen() { return panels.chosen(dir()); }, choose: id => panels.choose(dir(), id), click: element => click(render, element), ask: item => panels.askOn(props.name, item) })}
     </Show>
   </section>;
 };

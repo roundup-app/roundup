@@ -99,6 +99,76 @@ pub struct ApproveParams {
     pub uses: Vec<Capability>,
 }
 
+/// HU9: the type of a setting an Extension's manifest declares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SettingKind {
+    Bool,
+    Count,
+    Choice,
+}
+
+/// HU9: one entry of a manifest's `settings`: its default is of its `type`, and a `choice` lists
+/// the values it takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SettingDecl {
+    pub name: String,
+    pub label: String,
+    #[serde(rename = "type")]
+    pub kind: SettingKind,
+    #[specta(type = specta_typescript::Unknown)]
+    pub default: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub choices: Option<Vec<String>>,
+}
+
+/// HU9: a declared setting with the value this Project holds for it (the default until set).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SettingValue {
+    #[serde(flatten)]
+    pub decl: SettingDecl,
+    #[specta(type = specta_typescript::Unknown)]
+    pub value: Value,
+}
+
+/// HU9: `extension.settings`' params.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SettingsRead {
+    pub dir: String,
+}
+
+/// HU9: an Extension's on or off in this Project, and its settings there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ExtensionSettings {
+    pub dir: String,
+    pub on: bool,
+    pub settings: Vec<SettingValue>,
+}
+
+/// HU9: `extension.setSetting`'s params.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SetSettingParams {
+    pub dir: String,
+    pub name: String,
+    #[specta(type = specta_typescript::Unknown)]
+    pub value: Value,
+}
+
+/// HU9: `extension.setOn`'s params.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SetOnParams {
+    pub dir: String,
+    pub on: bool,
+}
+
+/// HU9: what `extension.setOn` leaves for the owner: the capabilities still waiting for the
+/// approval (EP5), which the App asks about once; empty when the approval holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SetOnResult {
+    pub waiting: Vec<Capability>,
+}
+
 /// EP9: what the App sends when the owner presses a button: the render it drew, the element and
 /// the values of the panel's inputs. The action and its arguments are never the App's to send.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
@@ -467,6 +537,10 @@ pub enum TodoEvent {
     Owned,
     /// Its lease lapsed and the Todo went back to whoever made it owner.
     Lapsed,
+    /// The user or an Agent made someone else the owner (HU4); never on its own `todo.ask`.
+    Taken,
+    /// The user answered its question (HU5); the frame's `answer` holds the answer.
+    Answered,
 }
 
 /// A frame roundup writes to an Extension. An Extension ignores a `t` it does not know.
@@ -537,6 +611,10 @@ pub enum ToExtension {
         #[specta(type = specta_typescript::Number)]
         hold: u64,
         event: TodoEvent,
+        /// HU5: the user's text or choice, on `answered` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        answer: Option<String>,
     },
     /// The Extension ends.
     Stop { reason: StopReason },

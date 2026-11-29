@@ -338,6 +338,40 @@ impl Daemon {
         self.extensions.approve(p)
     }
 
+    pub(super) async fn extension_settings(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::SettingsRead,
+    ) -> Result<contracts::extension::ExtensionSettings, RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Read, &format!("extension:{}", p.dir))?;
+        self.extensions.settings(self, &p.dir)
+    }
+
+    /// HU9: behind `Gate::Attested`, so only the App's connection sets a value.
+    pub(super) async fn extension_set_setting(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::SetSettingParams,
+    ) -> Result<(), RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Wrote, &format!("extension:{}", p.dir))?;
+        self.extensions.set_setting(self, p)
+    }
+
+    /// HU9: behind `Gate::Attested`, like `extension.approve`.
+    pub(super) async fn extension_set_on(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::SetOnParams,
+    ) -> Result<contracts::extension::SetOnResult, RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Wrote, &format!("extension:{}", p.dir))?;
+        let loading = self.extensions.set_on(&p)?;
+        let _ = loading.await;
+        Ok(self.extensions.waiting(&p.dir))
+    }
+
     /// EP14: behind `Gate::Attested`, like the Start and Stop beside it.
     pub(super) async fn extension_restart(
         &self,

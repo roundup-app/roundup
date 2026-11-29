@@ -345,6 +345,9 @@ impl Daemon {
             After::PadDelete if outcome.is_ok() => {
                 self.publications.invalidate_revoked()?;
             }
+            After::TodoNotice if outcome.is_ok() => {
+                self.extensions.tell_notices(self).await;
+            }
             _ => {}
         }
         outcome

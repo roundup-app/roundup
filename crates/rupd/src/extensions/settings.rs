@@ -1,0 +1,151 @@
+//! HU9: an Extension's settings are the Project's: whether it is on here and the values of what
+//! its manifest declares, kept in the Rail by folder (EP6).
+
+use std::sync::Arc;
+
+use contracts::extension::{
+    ExtensionSettings, SetOnParams, SetOnResult, SetSettingParams, SettingValue, StopReason,
+};
+use contracts::{Actor, EventData};
+use rpc::{RpcError, code};
+use serde_json::{Map, Value};
+
+use super::{Host, manifest};
+use crate::Daemon;
+
+impl Host {
+    /// Whether this Project turned on the Extension in `dir`; off until it does.
+    pub(super) fn is_on(daemon: &Daemon, dir: &str) -> bool {
+        daemon.agents.extension_state(dir).is_ok_and(|(on, _)| on)
+    }
+
+    /// An Extension with settings runs only in a Project that turned it on: when this one has
+    /// not, the Extension is remembered with its manifest, any process of it ends and it has no
+    /// node, action or panel here. `true` when it stays off.
+    pub(super) async fn stay_off(
+        &self,
+        daemon: &Arc<Daemon>,
+        folder: &str,
+        print: &str,
+        manifest: &manifest::Manifest,
+    ) -> bool {
+        if manifest.settings.is_empty() || Self::is_on(daemon, folder) {
+            return false;
+        }
+        self.remember(folder, print.to_owned(), Some(manifest));
+        if let Some(loaded) = self.state.lock().loaded.get_mut(folder) {
+            loaded.off = true;
+        }
+        if let Some(old) = self.take_live(daemon, folder) {
+            old.end(StopReason::Reload).await;
+        }
+        self.state.lock().supervised.remove(folder);
+        daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+        true
+    }
+
+    /// `$.settings.get()`: each declared setting, the Project's value or else its default.
+    pub(super) fn settings_get(
+        daemon: &Daemon,
+        manifest: &manifest::Manifest,
+    ) -> Result<Value, RpcError> {
+        let (_, set) = daemon.agents.extension_state(&manifest.dir)?;
+        let values: Map<String, Value> = manifest
+            .settings
+            .iter()
+            .map(|decl| {
+                let value = set.get(&decl.name).unwrap_or(&decl.default);
+                (decl.name.clone(), value.clone())
+            })
+            .collect();
+        Ok(Value::Object(values))
+    }
+
+    /// `extension.settings`: the Extension's on or off here and each declared setting with its value.
+    pub(crate) fn settings(
+        &self,
+        daemon: &Daemon,
+        dir: &str,
+    ) -> Result<ExtensionSettings, RpcError> {
+        let declared = self.declared_settings(dir)?;
+        let (on, set) = daemon.agents.extension_state(dir)?;
+        let settings = declared
+            .into_iter()
+            .map(|decl| {
+                let value = set.get(&decl.name).unwrap_or(&decl.default).clone();
+                SettingValue { decl, value }
+            })
+            .collect();
+        Ok(ExtensionSettings {
+            dir: dir.into(),
+            on,
+            settings,
+        })
+    }
+
+    pub(crate) fn set_setting(&self, daemon: &Daemon, p: SetSettingParams) -> Result<(), RpcError> {
+        let declared = self.declared_settings(&p.dir)?;
+        let decl = declared
+            .iter()
+            .find(|decl| decl.name == p.name)
+            .ok_or_else(|| {
+                RpcError::new(
+                    code::INVALID_PARAMS,
+                    format!("{} declares no setting \"{}\"", p.dir, p.name),
+                )
+            })?;
+        manifest::check_value(decl, &p.value).map_err(|cause| {
+            RpcError::new(
+                code::INVALID_PARAMS,
+                format!("setting \"{}\" {cause}", p.name),
+            )
+        })?;
+        daemon
+            .agents
+            .set_extension_setting(&p.dir, &p.name, &p.value)
+    }
+
+    /// Turns the Extension on or off here and starts loading it again; the task ends when it has.
+    pub(crate) fn set_on(&self, p: &SetOnParams) -> Result<tokio::task::JoinHandle<()>, RpcError> {
+        self.declared_settings(&p.dir)?;
+        let daemon = self.daemon()?;
+        daemon.agents.set_extension_on(&p.dir, p.on)?;
+        if let Some(loaded) = self.state.lock().loaded.get_mut(&p.dir) {
+            loaded.fingerprint.clear();
+        }
+        Ok(tokio::spawn(async move {
+            daemon.extensions.scan(&daemon).await;
+        }))
+    }
+
+    /// What still waits for the owner's approval (EP5) after `dir` loaded, which the App asks
+    /// about once.
+    pub(crate) fn waiting(&self, dir: &str) -> SetOnResult {
+        let state = self.state.lock();
+        let waiting = state.loaded.get(dir).map_or_else(Vec::new, |loaded| {
+            loaded
+                .uses
+                .iter()
+                .copied()
+                .filter(|capability| !loaded.granted.contains(capability))
+                .collect()
+        });
+        SetOnResult { waiting }
+    }
+
+    /// The settings the loaded Extension in `dir` declares; only an Extension that declares some
+    /// has Project settings.
+    fn declared_settings(
+        &self,
+        dir: &str,
+    ) -> Result<Vec<contracts::extension::SettingDecl>, RpcError> {
+        match self.state.lock().loaded.get(dir) {
+            None => Err(RpcError::not_found(format!("Extension {dir}"))),
+            Some(loaded) if loaded.settings.is_empty() => Err(RpcError::conflict(format!(
+                "{} declares no settings",
+                loaded.name
+            ))),
+            Some(loaded) => Ok(loaded.settings.clone()),
+        }
+    }
+}
