@@ -54,7 +54,7 @@ case "$1 $2" in
   printf ']'
   ;;
 "workflow run"|"run cancel") ;;
-"repo view") printf '{{"visibility":"%s"}}' "$(cat '{visibility}' 2>/dev/null || echo PRIVATE)" ;;
+"repo view") printf '{{"visibility":"%s","nameWithOwner":"acme/app"}}' "$(cat '{visibility}' 2>/dev/null || echo PRIVATE)" ;;
 *) echo "gh: the fake does not know $1 $2" >&2; exit 1 ;;
 esac
 "#,

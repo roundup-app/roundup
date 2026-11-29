@@ -7,6 +7,7 @@ mod asks;
 mod bundle;
 mod child;
 mod ci;
+mod ci_rail;
 mod ci_send;
 mod github;
 mod lease;
@@ -159,6 +160,10 @@ impl Host {
         daemon
             .ask_extensions
             .bind(Arc::new(asks::Modes(Arc::downgrade(daemon))));
+        daemon
+            .agents
+            .ci_stop_slot()
+            .bind(Arc::new(ci_rail::Stops(Arc::downgrade(daemon))));
         match Renders::open(&daemon.data_dir.join("project.db")) {
             Ok(renders) => *self.renders.lock() = Some(renders),
             Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),

@@ -24,6 +24,12 @@ const ATTEMPTS: i64 = 3;
 /// One send at a time, so two callers never send the same owed row twice.
 static SENDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// What `gh repo view` says of the Project's repo.
+pub struct RepoView {
+    pub public: bool,
+    pub name: String,
+}
+
 pub struct Sender {
     db: parking_lot::Mutex<Connection>,
     dir: PathBuf,
@@ -60,23 +66,36 @@ impl Sender {
         })
     }
 
-    /// Whether the Project's repo is public: no CI run for it.
-    pub async fn repo_is_public(&self) -> Result<bool, RpcError> {
+    /// The Project's repo as `gh` names it, and whether it is public: no CI run for it.
+    pub async fn repo_view(&self) -> Result<RepoView, RpcError> {
         let out = github::run(
             &self.gh,
             &self.dir,
-            &["repo", "view", "--json", "visibility"],
+            &["repo", "view", "--json", "visibility,nameWithOwner"],
             None,
         )
         .await?;
         let seen: serde_json::Value = serde_json::from_str(&out)
             .map_err(|_| RpcError::internal("gh printed a repo view that is not JSON"))?;
-        Ok(seen
-            .get("visibility")
-            .and_then(serde_json::Value::as_str)
-            .is_none_or(|v| {
+        let text = |key: &str| seen.get(key).and_then(serde_json::Value::as_str);
+        Ok(RepoView {
+            public: text("visibility").is_none_or(|v| {
                 !v.eq_ignore_ascii_case("private") && !v.eq_ignore_ascii_case("internal")
-            }))
+            }),
+            name: text("nameWithOwner").unwrap_or_default().to_owned(),
+        })
+    }
+
+    /// HU14: the repo `run_key`'s run is on, which its Agents' `place` names.
+    pub fn note_repo(&self, run_key: &str, repo: &str) -> Result<(), RpcError> {
+        self.db
+            .lock()
+            .execute(
+                "UPDATE ci_run SET repo = ?2 WHERE run_key = ?1",
+                params![run_key, repo],
+            )
+            .map(drop)
+            .map_err(internal)
     }
 
     /// The retries a new start of `todo`'s `step` carries: the runs it already had.
@@ -99,8 +118,14 @@ impl Sender {
         let mut db = self.db.lock();
         let tx = db.transaction().map_err(internal)?;
         tx.execute(
-            "INSERT INTO ci_run(run_key, hold, todo, step) VALUES (?1, ?2, ?3, ?4)",
-            params![payload.run_key, payload.hold, payload.todo.id, payload.step],
+            "INSERT INTO ci_run(run_key, hold, todo, step, branch) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                payload.run_key,
+                payload.hold,
+                payload.todo.id,
+                payload.step,
+                payload.branch
+            ],
         )
         .map_err(internal)?;
         tx.execute(
