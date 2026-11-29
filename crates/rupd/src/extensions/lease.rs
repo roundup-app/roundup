@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use contracts::Actor;
-use contracts::extension::{Capability, ToExtension, TodoEvent};
+use contracts::extension::{Capability, TodoEvent};
 
 use super::Host;
 use super::node::node_id;
@@ -40,7 +40,7 @@ impl Host {
         })
     }
 
-    fn is_live(&self, actor_id: &str) -> bool {
+    pub(super) fn is_live(&self, actor_id: &str) -> bool {
         self.state
             .lock()
             .loaded
@@ -61,20 +61,8 @@ impl Host {
             }
         };
         for each in lapsed {
-            let child = self.state.lock().loaded.iter().find_map(|(dir, loaded)| {
-                (node_id(dir) == each.holder.id)
-                    .then(|| loaded.live.clone())
-                    .flatten()
-            });
-            if let Some(child) = child {
-                let _ = child
-                    .send(&ToExtension::Todo {
-                        id: each.todo.id,
-                        hold: each.hold,
-                        event: TodoEvent::Lapsed,
-                    })
-                    .await;
-            }
+            self.lost(daemon, &each.holder, each.todo.id, each.hold, TodoEvent::Lapsed)
+                .await;
         }
     }
 

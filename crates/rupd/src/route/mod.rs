@@ -326,6 +326,12 @@ impl Daemon {
             Gate::None | Gate::UserOnly | Gate::Attested | Gate::RefTarget => {}
         }
         let ctx = self.ctx(conn.actor.clone());
+        let held = row.after == After::TodoAssign;
+        let todo = params
+            .get("id")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|id| u32::try_from(id).ok());
+        let before = todo.filter(|_| held).and_then(|id| self.todos.lease(id).ok().flatten());
         let outcome =
             agents::with_attestation(conn.attested, module.call(&ctx, method, params.clone()))
                 .await;
@@ -341,6 +347,13 @@ impl Daemon {
             }
             After::Spawn if params.get("role").is_some_and(|role| role == "mode") => {
                 return self.start_nested_mode(outcome?).await;
+            }
+            After::TodoAssign if outcome.is_ok() => {
+                if let Some(id) = todo {
+                    self.extensions
+                        .owner_changed(self, id, before, &conn.actor)
+                        .await;
+                }
             }
             After::PadDelete if outcome.is_ok() => {
                 self.publications.invalidate_revoked()?;

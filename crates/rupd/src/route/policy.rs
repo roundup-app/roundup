@@ -59,6 +59,8 @@ pub(crate) enum After {
     PadCreate,
     RailRemove,
     PadDelete,
+    /// HU4: the Extensions that held or now hold the Todo hear of the change.
+    TodoAssign,
     /// A7494a: a `mode` spawn starts the Mode it saved.
     Spawn,
 }
@@ -313,7 +315,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("terminal.spawn", PLAIN),
     ("terminal.write", Policy { actor: Actor::TerminalWriter, gate: Gate::TerminalWrite, ..PLAIN }),
     ("todo.addRef", Policy { gate: Gate::RefTarget, observes: true, serial: Serial::Yes, ..PLAIN }),
-    ("todo.assign", Policy { gate: Gate::Owner, observes: true, serial: Serial::Yes, inputs: Inputs::Owner, ..PLAIN }),
+    ("todo.assign", Policy { gate: Gate::Owner, after: After::TodoAssign, observes: true, serial: Serial::Yes, inputs: Inputs::Owner, ..PLAIN }),
     ("todo.checkPr", Policy { observes: true, ..PLAIN }),
     ("todo.checkPrs", Policy { observes: true, ..PLAIN }),
     ("todo.comment", Policy { observes: true, serial: Serial::Yes, ..PLAIN }),

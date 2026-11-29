@@ -34,6 +34,7 @@ const clickHooks = [];
 
 // EP19: the ask ids this process already acted on, so an `ask` seen twice acts once.
 const askHooks = [];
+const todoHooks = [];
 
 const seenAsks = new Set();
 
@@ -87,7 +88,20 @@ async function ask(message) {
   }
 }
 
+async function todo(message) {
+  for (const hook of todoHooks) {
+    try { await hook($, message); } catch (error) { console.error(cause(error)); }
+  }
+}
+
 function on(event, matcher, hook) {
+  if (event === "todo") {
+    if (!(matcher instanceof Function)) throw new Error('on("todo") needs a hook function');
+    todoHooks.push(matcher);
+
+    return { catch: () => ({}) };
+  }
+
   if (event === "ask") {
     if (!(matcher instanceof Function)) throw new Error('on("ask") needs a hook function');
     askHooks.push(matcher);
@@ -194,6 +208,8 @@ input.on("line", (line) => {
     click(message).catch((error) => console.error(cause(error)));
   } else if (message.t === "ask") {
     ask(message).catch((error) => console.error(cause(error)));
+  } else if (message.t === "todo") {
+    todo(message).catch((error) => console.error(cause(error)));
   } else if (message.t === "callResult") {
     const pending = calls.get(message.id);
     calls.delete(message.id);

@@ -14,6 +14,8 @@ use tokio::net::{UnixListener, UnixStream};
 
 use crate::Daemon;
 
+mod hu4;
+
 struct Wire {
     lines: tokio::io::Lines<BufReader<OwnedReadHalf>>,
     write: OwnedWriteHalf,
