@@ -72,6 +72,9 @@ pub enum Capability {
     /// EP19, EP21: an Ask the owner sent to the Extension's Mode.
     #[serde(rename = "asks")]
     Asks,
+    /// HU3: a Todo's owner may be the Extension's own stdio Actor, which holds it on a lease.
+    #[serde(rename = "todos.own")]
+    TodosOwn,
     /// HU26: `github.prCreate`, `github.branchRules` and `github.prAutoMerge`, through the owner's `gh`.
     #[serde(rename = "github")]
     Github,
@@ -456,6 +459,16 @@ pub enum FromExtension {
     },
 }
 
+/// What a `todo` frame says (HU4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum TodoEvent {
+    /// The Extension became the Todo's owner.
+    Owned,
+    /// Its lease lapsed and the Todo went back to whoever made it owner.
+    Lapsed,
+}
+
 /// A frame roundup writes to an Extension. An Extension ignores a `t` it does not know.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "t", rename_all = "camelCase")]
@@ -517,6 +530,13 @@ pub enum ToExtension {
         item: Option<String>,
         by: By,
         via: Via,
+    },
+    /// HU4: a Todo changed hands for an Extension granted `todos.own`. `hold` is the hold's id.
+    Todo {
+        id: u32,
+        #[specta(type = specta_typescript::Number)]
+        hold: u64,
+        event: TodoEvent,
     },
     /// The Extension ends.
     Stop { reason: StopReason },

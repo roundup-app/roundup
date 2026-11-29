@@ -5,6 +5,7 @@ import type * as extension$CallError from "./CallError";
 import type * as extension$Capability from "./Capability";
 import type * as extension$Refused from "./Refused";
 import type * as extension$StopReason from "./StopReason";
+import type * as extension$TodoEvent from "./TodoEvent";
 import type * as extension$Via from "./Via";
 /**  A frame roundup writes to an Extension. An Extension ignores a `t` it does not know. */
 export type ToExtension = 
@@ -20,5 +21,7 @@ export type ToExtension =
 { t: "click"; id: string; render: string; element: string; action: string; args: { [key in string]: unknown }; inputs: { [key in string]: unknown }; by: extension$By.By; via: extension$Via.Via } | 
 /**  EP19: the owner's Ask to the Extension's Mode, sent only from the attested App. */
 { t: "ask"; id: string; text: string; item?: string | null; by: extension$By.By; via: extension$Via.Via } | 
+/**  HU4: a Todo changed hands for an Extension granted `todos.own`. `hold` is the hold's id. */
+{ t: "todo"; id: number; hold: number; event: extension$TodoEvent.TodoEvent } | 
 /**  The Extension ends. */
 { t: "stop"; reason: extension$StopReason.StopReason };
