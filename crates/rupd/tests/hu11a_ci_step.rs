@@ -202,11 +202,12 @@ fn start(stop: bool, token: bool) -> Run {
 
 async fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
     let begun = Instant::now();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
     while begun.elapsed() < BOUND {
+        tick.tick().await;
         if let Some(value) = found() {
             return value;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("timed out waiting for {what}");
 }
@@ -273,13 +274,14 @@ async fn needs_you(run: &Run) {
     })
     .await;
     let client = Client::connect(&client).await.unwrap();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
     let node = loop {
+        tick.tick().await;
         let tree = client.request("rail.tree", Value::Null).await.unwrap();
         let nodes: Vec<RailNode> = serde_json::from_value(tree).unwrap();
         if let Some(node) = nodes.into_iter().find(|node| node.attempt().is_some()) {
             break node;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
     };
     client
         .request(

@@ -242,7 +242,9 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
 
     let args = step_args(&payload, &project, scratch_todo);
     let started = tokio::time::timeout(LOAD_BOUND, async {
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
         loop {
+            tick.tick().await;
             if let Some(ran) = daemon
                 .extensions
                 .run_for_ci(&name, STEP_ACTION, args.clone())
@@ -250,7 +252,6 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
             {
                 return ran;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
         }
     })
     .await;
