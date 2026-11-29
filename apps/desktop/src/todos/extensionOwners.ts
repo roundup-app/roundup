@@ -10,11 +10,9 @@ type ExtensionOwner = Owner & { place: "mac" | "ci" };
 
 const RUNS_ON = "runsOn";
 
-const CI_VALUE = "GitHub CI";
-
 /** HU6: each Extension on the Rail that holds `todos.own` and is turned on in this Project, as an owner the pickers offer. */
 export const createExtensionOwners = (connected: Pick<ConnectedProject, "app" | "rail">) => {
-  const listed = createReply(() => connected.rail.nodes.filter(node => node.kind === "extension").map(node => node.id).join("\n"), async () => {
+  const listed = createReply(() => connected.rail.nodes.filter(node => node.kind === "extension").map(node => node.id).join("\n") || false, async () => {
     const capabilities = await connected.app.rpc("extension.capabilities", null);
     const owning = capabilities.filter(each => each.granted.includes("todos.own"));
     const settings = await Promise.all(owning.map(each => connected.app.rpc("extension.settings", { dir: each.dir })));
@@ -22,7 +20,7 @@ export const createExtensionOwners = (connected: Pick<ConnectedProject, "app" | 
     return owning.flatMap((each, at) => {
       const read = settings[at];
 
-      return read?.on ? [{ dir: each.dir, place: read.settings.find(setting => setting.name === RUNS_ON)?.value === CI_VALUE ? "ci" as const : "mac" as const }] : [];
+      return read?.on ? [{ dir: each.dir, place: read.settings.find(setting => setting.name === RUNS_ON)?.value === copy.askerPlace.ci ? "ci" as const : "mac" as const }] : [];
     });
   });
 
