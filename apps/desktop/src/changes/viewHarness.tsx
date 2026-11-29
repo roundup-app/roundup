@@ -66,11 +66,12 @@ export const fresh = () => {
 
 export type Listing = { files: ChangedFile[] };
 
-/** Opens the view over `changed`: it lands on the Overview and reads no file (U7679c); `answer` reads each file later (default: a small change). */
-export const landed = async (changed: () => Listing | Promise<Listing>, answer: (path: string) => FileComparison | Promise<FileComparison> = path => comparison(path)) => {
+/** Opens the view over `changed`: it lands on the Overview and reads no file (U7679c); `answer` reads each file later (default: a small change); `before` sets the Daemon's other answers up before the view opens, since it asks at once. */
+export const landed = async (changed: () => Listing | Promise<Listing>, answer: (path: string) => FileComparison | Promise<FileComparison> = path => comparison(path), before?: (app: Awaited<ReturnType<typeof mountControl>>["app"]) => void) => {
   const mounted = await mountControl(changed, fresh());
 
   mounted.app.handlers["agent.compareFile"] = ({ path }) => answer(path);
+  before?.(mounted.app);
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
   await new Promise(resolve => setTimeout(resolve));

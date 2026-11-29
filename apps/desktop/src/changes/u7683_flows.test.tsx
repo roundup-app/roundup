@@ -42,9 +42,8 @@ const deferred = <T,>() => {
 
 /** The view over the Tree target, in Flows. */
 const flowsOpen = async (handler: Handler = answers()) => {
-  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
+  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison, app => serve(app, handler));
 
-  serve(mounted.app, handler);
   await chooseLens(copy.lenses.flows);
 
   return mounted;
@@ -81,14 +80,8 @@ it("u7683a_the_flows_overview_lists_the_flows_in_list_order", async () => {
 });
 
 it("u7683b_opening_the_view_asks_the_lookup_once_and_traces_typescript_once_and_rust_never", async () => {
-  const { app } = await landed(() => ({ files: FLOW_FILES }), flowComparison);
-
-  serve(app, answers());
+  await landed(() => ({ files: FLOW_FILES }), flowComparison, each => serve(each, answers()));
   await chooseLens(copy.lenses.flows);
-
-  // The listing has no owned group to read through: nothing is asked.
-  await tick();
-  expect(asked()).toEqual([]);
 
   await waitFor(() => expect(asked()).toEqual(["lookup", "typescript"]));
   await traced();
@@ -161,9 +154,8 @@ it("u7683c_flows_are_named_in_path_order_then_unplaced_then_not_traced_then_nois
 
 it("u7923a_a_hunk_outside_every_function_sits_under_unplaced_though_its_functions_are_in_flows", async () => {
   // Line 12 of run.ts sits in neither `run` (1 to 5) nor `other` (18 to 22).
-  const mounted = await landed(() => ({ files: FLOW_FILES }), path => flowComparison(path, path === RUN.path ? [2, 12] : [2]));
+  await landed(() => ({ files: FLOW_FILES }), path => flowComparison(path, path === RUN.path ? [2, 12] : [2]), app => serve(app, answers()));
 
-  serve(mounted.app, answers());
   await chooseLens(copy.lenses.flows);
   await waitFor(() => expect(moduleKeys()).toContain("m:~unplaced"));
 
@@ -304,13 +296,13 @@ it("u8032b_a_click_or_enter_on_a_call_row_aims_the_scroll_at_that_function", asy
 
 it("u7683f_tracing_shows_after_150_ms_a_failed_trace_says_why_and_retry_asks_again", async () => {
   const slow = deferred<CallPaths>();
+  const lookup = deferred<CallPaths>();
 
-  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
-
-  serve(mounted.app, ({ language }) => language === "typescript" ? slow.promise : LOOKUP);
+  await landed(() => ({ files: FLOW_FILES }), flowComparison, app => serve(app, ({ language }) => language === "typescript" ? slow.promise : lookup.promise));
+  await chooseLens(copy.lenses.flows);
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  fireEvent.click(lensGroup().getByRole("radio", { name: tabNamed(copy.lenses.flows) }));
+  lookup.resolve(LOOKUP);
   await vi.advanceTimersByTimeAsync(149);
   expect(asked()).toEqual(["lookup", "typescript"]);
   expect(screen.queryByText(copy.tracing("TypeScript"))).toBeNull();
