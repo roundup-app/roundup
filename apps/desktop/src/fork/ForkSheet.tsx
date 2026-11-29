@@ -103,12 +103,12 @@ const Form = (props: { app: App; rows: ForkRow[]; onClose: () => void; inputRef:
   let input: HTMLInputElement | undefined;
   const items = createMemo(() => forkItems(props.rows));
 
-  const reload = () => void props.app.forkList().then(setForks, () => {});
+  const reload = () => props.app.forkList().then(list => { setForks(list); }, () => {});
 
   onSettled(() => {
     let alive = true;
 
-    reload();
+    void reload();
     void props.app.forkBranch().then(branch => {
       if (!alive) return;
       setName(branch);

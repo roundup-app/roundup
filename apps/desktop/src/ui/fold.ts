@@ -28,7 +28,8 @@ export type FoldEngine = {
 
 type Ease = [number, number, number, number];
 
-const motion: FoldEngine = {
+/** The real `motion` engine, as the folds and a renamed row's slide use it. */
+export const motion: FoldEngine = {
   animate: (element, keyframes, options) => motionAnimate(element, keyframes, options),
   animateLayout: async (scope, update, options) => {
     const group = await motionLayout(scope, update, options);

@@ -1,7 +1,22 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { ESC, kitty, open } from "./imageHarness";
+import { expect, it } from "vitest";
+import { createXtermEmulators } from "./emulator";
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+const ESC = "\x1b";
+
+const open = () => {
+  const emulator = createXtermEmulators(undefined, () => ({
+    activate() {}, dispose() {}, onContextLoss() { return { dispose() {} }; },
+  }))("t-replies");
+
+  const replies: string[] = [];
+
+  emulator.onInput(bytes => replies.push(new TextDecoder().decode(bytes)));
+
+  const write = (text: string) => new Promise<void>(resolve => emulator.write(new TextEncoder().encode(text), resolve));
+  const settle = () => new Promise(resolve => setTimeout(resolve, 100));
+
+  return { write, replies, settle };
+};
 
 const asked = async (query: string) => {
   const { write, replies, settle } = open();
@@ -25,6 +40,8 @@ it.each([
   // The emulator reports no cell size and obeys no Kitty keyboard flags, so it does not claim either.
   ["csi_16_t", `${ESC}[16t`],
   ["kitty_keyboard", `${ESC}[?u`],
+  // The emulator draws no pictures, so it answers no Kitty graphics query, whatever its medium (U5984a).
+  ["kitty_graphics", `${ESC}_Gi=1,s=1,v=1,a=q,t=d,f=24;AAAA${ESC}\\`],
 ])("u6146_%s_reply_matches_the_emulator", async (_name, query) => {
   expect(await asked(query)).toEqual([]);
 });
@@ -40,13 +57,4 @@ it.each([2026, 1016])("u6146_decrpm_%i_reply_matches_the_emulator", async (code)
   await settle();
   // Reset, set, reset: the emulator implements both modes.
   expect(replies).toEqual([report(code, 2), report(code, 1), report(code, 2)]);
-});
-
-it("u6145_the_emulator_answers_each_medium", async () => {
-  const unsupported = `${ESC}_Gi=1;EINVAL:unsupported transmission medium${ESC}\\`;
-
-  for (const medium of ["f", "t", "s"]) expect(await asked(kitty(`i=1,s=1,v=1,a=q,t=${medium},f=24`, "AAAA"))).toEqual([unsupported]);
-
-  // The direct medium is read: its `OK` is the emulator's, and the Screens drop it for the Daemon's, which comes first.
-  expect(await asked(kitty("i=1,s=1,v=1,a=q,t=d,f=24", "AAAA"))).toEqual([`${ESC}_Gi=1;OK${ESC}\\`]);
 });

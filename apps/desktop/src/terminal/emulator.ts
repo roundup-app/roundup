@@ -22,8 +22,6 @@ import { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { ImageAddon } from "@xterm/addon-image";
-import { recordDrawnImages } from "./drawnImages";
 import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { LigaturesAddon } from "@xterm/addon-ligatures";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -243,18 +241,6 @@ export const createXtermEmulators = (
       readText: () => "",
       writeText: (selection, text) => selection === "c" ? copy?.(text) : undefined,
     }));
-    // Bound each Terminal's decoded cache (16 MB) and decoder workspace (4 Mpx), including idle Agents.
-    terminal.loadAddon(new ImageAddon({
-      storageLimit: 16,
-      pixelLimit: 4_194_304,
-      sixelSizeLimit: 1_048_576,
-      iipSizeLimit: 2_097_152,
-      // U5984: Claude Code draws a picture only when the Terminal answers its Kitty graphics query.
-      kittySizeLimit: 8_388_608,
-      enableSizeReports: false,
-    }));
-    const drawnImages = recordDrawnImages(terminal, SCROLLBACK_LINES);
-    // A Terminal that reopens from saved output draws its images again.
     terminal.loadAddon(new Unicode11Addon());
     terminal.unicode.activeVersion = "11";
     const fitter = new FitAddon();
@@ -675,7 +661,7 @@ export const createXtermEmulators = (
         });
       },
       onLink: (listener) => { linkListener = listener; },
-      serialize: () => ({ cols: terminal.cols, rows: terminal.rows, data: drawnImages.serialized(serializer.serialize({ scrollback: SCROLLBACK_LINES })) }),
+      serialize: () => ({ cols: terminal.cols, rows: terminal.rows, data: serializer.serialize({ scrollback: SCROLLBACK_LINES }) }),
       selection: () => terminal.getSelection(),
       find: (query, backwards = false) => query !== "" && (backwards ? searcher.findPrevious(query) : searcher.findNext(query)),
       turns: shellTurns.turns, playLines: (printed) => playLines(terminal, printed), onFrame: (listener) => { terminal.onRender(() => listener()); },

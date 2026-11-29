@@ -28,7 +28,7 @@ it("u511a_double_click_selects_the_current_name", async () => {
   await edit("2");
   expect(field()!.value).toBe("zsh");
   await waitFor(() => expect([field()!.selectionStart, field()!.selectionEnd]).toEqual([0, 3]));
-  expect(document.querySelector(".terminal-tab-editor button")).toBeNull();
+  expect(document.querySelector(".terminal-tab-editor .rename-check[data-shown='true']")).toBeNull();
 });
 
 it("u511a_every_name_surface_updates", async () => {
@@ -242,7 +242,7 @@ it("u511a_context_rename_uses_the_same_editor", async () => {
   await app.pickMenu("Rename");
   await waitFor(() => expect(document.activeElement).toBe(field()));
   expect(field()!.value).toBe("zsh");
-  expect(document.querySelector(".terminal-tab-editor button")).toBeNull();
+  expect(document.querySelector(".terminal-tab-editor .rename-check[data-shown='true']")).toBeNull();
 });
 
 it("u511a_editing_keys_do_not_reach_the_terminal", async () => {

@@ -202,7 +202,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
       if (userInput) returnToBottom();
 
-      type(bytes, userInput);
+      type(bytes);
     });
 
     const holder: Holder = {
