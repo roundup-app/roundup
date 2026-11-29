@@ -16,6 +16,7 @@ export type StepSpawn = { readonly prompt: string; readonly name: string; readon
 export type Host = {
 	readonly todo: (id: number) => Promise<TodoText>;
 	readonly pad: (ref: string) => Promise<string>;
+	readonly comments: (id: number) => Promise<readonly { readonly author: string; readonly body: string }[]>;
 	readonly settings: () => Promise<{ readonly todosAtOnce: number; readonly runCap: number; readonly runsOn?: string; readonly defaultKind?: string }>;
 	readonly spawn: (params: StepSpawn) => Promise<{ readonly id: string }>;
 	readonly ask: (params: { readonly id: number; readonly text: string; readonly choices: readonly string[] }) => Promise<void>;
@@ -140,6 +141,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 	const promptOf = async (todo: TodoText, role: string, events: readonly string[], onEvents: boolean): Promise<string> => {
 		const pads = await Promise.all(todo.refs.map(async (ref) => `## ${ref}\n${await host.pad(ref)}`));
+		const thread = await host.comments(todo.id);
 		const skills = library.skills?.[role] ?? [];
 		const reports = events.map((event) => `- \`rup hum step-ended --event ${event} --agent "$ROUNDUP_AGENT_ID"\`: ${EVENT_MEANINGS.get(event) ?? event}`);
 
@@ -149,6 +151,7 @@ export const createRuns = (host: Host, library: Library) => {
 			...(onEvents ? [`## Report how the step went\nWhen the step ends, run exactly one of these. Add \`--check "<command>"\` to name the command that checks the change.\n${reports.join("\n")}`] : []),
 			`# ${todo.title}\n${todo.body}`,
 			...pads,
+			...(thread.length === 0 ? [] : [`## Comments\n${thread.map((comment) => `- ${comment.author}: ${comment.body}`).join("\n")}`]),
 		].join("\n\n");
 	};
 

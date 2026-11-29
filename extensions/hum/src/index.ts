@@ -29,6 +29,7 @@ const loadLibrary = (): Library => {
 type Dollar = {
 	readonly todos: {
 		get(p: { id: number }): Promise<TodoText>;
+		comments(p: { id: number }): Promise<readonly { author: { id: string }; body: string }[]>;
 		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
 		complete(p: { id: number }): Promise<object>;
 		assign(p: { id: number; owner: { kind: "user"; id: string; parent: null } }): Promise<object>;
@@ -83,6 +84,7 @@ const worktreeOf = (branch: string): string => {
 const hostOf = (on: On, $: Dollar): Host => ({
 	todo: (id) => $.todos.get({ id }),
 	pad: async (ref) => (await $.pads.read({ name: ref })).text,
+	comments: async (id) => (await $.todos.comments({ id })).map((comment) => ({ author: comment.author.id, body: comment.body })),
 	settings: () => $.settings.get(),
 	checkCommand: async () => (await $.project.get()).worktrees.check ?? undefined,
 	runCheck: ({ command, branch, onBase }) => runCheck(command, onBase ? process.cwd() : worktreeOf(branch)),

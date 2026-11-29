@@ -38,6 +38,7 @@ fn mac_payload(name: &str) -> CiPayload {
             title: "Mend the sprocket".into(),
             body: "body".into(),
             change: 5,
+            comments: Vec::new(),
         },
         pads: Vec::new(),
         step: "build".into(),
