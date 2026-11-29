@@ -433,4 +433,14 @@ mod tests {
         let found = read_mode("a @echo b", &[], None, &modes()).unwrap();
         assert_eq!((found.text.as_str(), found.item), ("a b", None));
     }
+
+    #[test]
+    fn hu7_the_item_after_the_mode_is_never_a_project() {
+        let scope: Scope = vec![("7".into(), vec![])];
+        let found = read_mode("@echo #7 pick two", &[], Some(&scope), &modes()).unwrap();
+        assert_eq!(
+            (found.text.as_str(), found.item.as_deref()),
+            ("pick two", Some("7"))
+        );
+    }
 }

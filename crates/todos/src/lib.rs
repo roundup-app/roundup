@@ -69,6 +69,31 @@ impl Todos {
         Ok(self.get(ctx, contracts::todo::TodoId { id }).await?)
     }
 
+    /// HU7: answers Todo `id`'s open question with `text` when `asker` asked it; `false` when it has
+    /// no question open from `asker`.
+    pub async fn answer_open(
+        &self,
+        ctx: &Ctx,
+        asker: &str,
+        id: u32,
+        text: &str,
+    ) -> Result<bool, RpcError> {
+        let open = self
+            .store()
+            .ok()
+            .and_then(|s| s.open_question(id).ok().flatten());
+        if open.is_none_or(|open| open.asker.id != asker) {
+            return Ok(false);
+        }
+        let params = contracts::todo::AnswerParams {
+            id,
+            text: Some(text.to_owned()),
+            choice: None,
+        };
+        self.answer(ctx, params).await?;
+        Ok(true)
+    }
+
     /// `todo.move`: the Daemon has checked `home` against the Rail (T13).
     pub async fn set_home(
         &self,

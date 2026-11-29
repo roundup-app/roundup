@@ -24,6 +24,14 @@ export function register(on, hello) {
   log("hello.log", hello);
   on("ask", async (_$, ask) => log("asks.log", ask));
   on("click", async (_$, click) => log("clicks.log", click));
+  on("action", { name: "todo.ask", label: "Ask" }, async ($, _click, args) => {
+    const todo = JSON.parse(readFileSync(at("todo.json"), "utf8"));
+    try {
+      await $.todos.ask({ id: todo.id, text: "Which plan?", choices: ["first", "second"] });
+    } catch (error) {
+      log("todo-ask.log", { refused: error.message });
+    }
+  });
   on("action", { name: "ext.die", label: "Die" }, async () => process.exit(0));
   on("action", { name: "panel.show", label: "Show" }, async () => {
     const panel = JSON.parse(readFileSync(at("panel.json"), "utf8"));
@@ -94,7 +102,7 @@ impl Fx {
         std::fs::write(ext.join("panel.json"), panel().to_string()).unwrap();
         std::fs::write(
             ext.join("rup-extension.json"),
-            json!({"name": "echo", "module": "index.mjs", "permissions": [], "uses": uses})
+            json!({"name": "echo", "module": "index.mjs", "permissions": ["todos"], "uses": uses})
                 .to_string(),
         )
         .unwrap();
@@ -406,4 +414,118 @@ async fn ep21_asks_is_offered_and_granted_by_approval() {
         tick.tick().await;
     }
     panic!("the widened manifest was never read");
+}
+
+/// Todo `id` made, owned by `echo`, with `echo`'s question open on it.
+async fn asked_todo(fx: &Fx, app: &Client) -> u64 {
+    let todo = app
+        .request("todo.create", json!({"title": "plan"}))
+        .await
+        .unwrap();
+    let id = todo["id"].as_u64().unwrap();
+    app.request(
+        "todo.assign",
+        json!({"id": id, "owner": {"kind": "ext", "id": "ext:echo", "parent": null}}),
+    )
+    .await
+    .unwrap();
+    std::fs::write(fx.ext.join("todo.json"), json!({"id": id}).to_string()).unwrap();
+    app.request("action.run", json!({"name": "todo.ask"}))
+        .await
+        .unwrap();
+    let mut tick = tokio::time::interval(Duration::from_millis(25));
+    for _ in 0..400 {
+        let thread = app
+            .request("todo.comments", json!({"id": id}))
+            .await
+            .unwrap();
+        if thread.as_array().is_some_and(|rows| !rows.is_empty()) {
+            return id;
+        }
+        tick.tick().await;
+    }
+    panic!(
+        "the question was never posted: {:?}",
+        fx.lines("todo-ask.log")
+    );
+}
+
+#[tokio::test]
+async fn hu7_an_ask_naming_the_todo_answers_its_open_question() {
+    let fx = Fx::start(&["panel", "asks", "todos.own"]).await;
+    let app = fx.app().await;
+    let id = asked_todo(&fx, &app).await;
+    let part = fx
+        .sent(&app, &format!("@echo #{id} use the second plan"))
+        .await;
+    assert_eq!(part["state"], "typed", "{part}");
+    let thread = app
+        .request("todo.comments", json!({"id": id}))
+        .await
+        .unwrap();
+    assert_eq!(thread[1]["body"], "use the second plan");
+    assert_eq!(thread[0]["question"]["open"], false);
+    let todo = app.request("todo.get", json!({"id": id})).await.unwrap();
+    assert_eq!(todo["owner"]["id"], "ext:echo");
+    assert!(asks(&fx).is_empty(), "{:?}", asks(&fx));
+    let part = fx.sent(&app, &format!("@echo #{id} again")).await;
+    assert_eq!(part["state"], "typed", "{part}");
+    assert_eq!(
+        fx.until_lines("asks.log", 1).await[0]["item"],
+        json!(id.to_string())
+    );
+}
+
+#[tokio::test]
+async fn hu7_an_unattested_ask_answers_nothing() {
+    let fx = Fx::start(&["panel", "asks", "todos.own"]).await;
+    let app = fx.app().await;
+    let id = asked_todo(&fx, &app).await;
+    let part = fx
+        .sent(
+            &fx.plain().await,
+            &format!("@echo #{id} use the second plan"),
+        )
+        .await;
+    assert_eq!(part["state"], "failed", "{part}");
+    let thread = app
+        .request("todo.comments", json!({"id": id}))
+        .await
+        .unwrap();
+    assert_eq!(thread.as_array().unwrap().len(), 1);
+    assert_eq!(thread[0]["question"]["open"], true);
+}
+
+fn answer_panel() -> Value {
+    json!({
+        "root": "page",
+        "elements": {
+            "page": {"kind": "stack", "children": ["go"]},
+            "go": {"kind": "button", "label": "Second", "action": {"name": "answer", "args": {}, "answer": {"todo": 7, "choice": "second"}}},
+        },
+    })
+}
+
+#[tokio::test]
+async fn hu7_an_answer_button_calls_todo_answer_and_no_click() {
+    let fx = Fx::start(&["panel", "asks", "todos.own"]).await;
+    let render = fx.render(&answer_panel()).await;
+    let app = fx.app().await;
+    let err = fx.click(&app, render).await.unwrap_err();
+    assert!(err.message.contains("todo.answer"), "{err:?}");
+    assert!(fx.lines("clicks.log").is_empty());
+}
+
+#[tokio::test]
+async fn hu7_a_show_holding_an_answer_button_is_refused_without_todos_own() {
+    let fx = Fx::start(&["panel", "asks"]).await;
+    let shown = fx.show(&answer_panel()).await;
+    assert_eq!(shown["refused"]["code"], "forbidden", "{shown}");
+    assert!(
+        shown["refused"]["cause"]
+            .as_str()
+            .unwrap()
+            .contains("todos.own"),
+        "{shown}"
+    );
 }

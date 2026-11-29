@@ -4,6 +4,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 
+use contracts::Actor;
 use contracts::extension::{By, Capability, ToExtension, Via};
 
 use super::node::node_id;
@@ -24,6 +25,23 @@ impl agents::ExtensionModes for Modes {
     async fn deliver(&self, mode: &str, text: &str, item: Option<&str>) -> Result<(), String> {
         let daemon: Arc<Daemon> = self.0.upgrade().ok_or("roundup is closing")?;
         daemon.extensions.write_ask(mode, text, item).await
+    }
+
+    async fn answer_open(&self, mode: &str, todo: &str, text: &str) -> Result<bool, String> {
+        let daemon: Arc<Daemon> = self.0.upgrade().ok_or("roundup is closing")?;
+        let Ok(id) = todo.parse::<u32>() else {
+            return Ok(false);
+        };
+        let ctx = daemon.ctx(Actor::user());
+        let answered = daemon
+            .todos
+            .answer_open(&ctx, mode, id, text)
+            .await
+            .map_err(|err| err.message)?;
+        if answered {
+            daemon.extensions.tell_notices(&daemon).await;
+        }
+        Ok(answered)
     }
 }
 

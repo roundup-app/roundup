@@ -131,6 +131,15 @@ impl Host {
                 format!("{} is not granted the asks capability", loaded.name),
             ));
         }
+        let answers = panel.elements.values().any(
+            |element| matches!(element, Element::Button { action, .. } if action.answer.is_some()),
+        );
+        if answers && !loaded.granted.contains(&Capability::TodosOwn) {
+            return Err(refuse(
+                "forbidden",
+                format!("{} is not granted the todos.own capability", loaded.name),
+            ));
+        }
         let render = self
             .renders
             .lock()
@@ -195,6 +204,12 @@ impl Host {
             if action.ask.is_some() {
                 return Err(invalid(format!(
                     "element `{}` opens the Ask bar and is never pressed",
+                    p.element
+                )));
+            }
+            if action.answer.is_some() {
+                return Err(invalid(format!(
+                    "element `{}` answers through the App's `todo.answer` and is never pressed",
                     p.element
                 )));
             }
