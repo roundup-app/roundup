@@ -1,0 +1,273 @@
+//! HU11a: `rupd --ci --run <run key>` runs one step of a Todo headless on a CI runner. It reads
+//! the run's payload from `origin`, seeds a scratch Project from it, loads the Extension the
+//! payload names with the capabilities it granted and lets that Extension start the step's Agent.
+//! The log holds the run key, step names and errors, never Todo text or Agent output.
+
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
+
+use contracts::ci::CiPayload;
+use contracts::{Actor, EventData, Kind};
+use serde_json::{Value, json};
+use tokio::net::{UnixListener, UnixStream};
+
+use crate::{Conn, Daemon, Observers};
+
+/// How long the Extension has to load before the step is given up.
+const LOAD_BOUND: Duration = Duration::from_secs(30);
+
+/// The action every CI-capable Extension declares; its args are the step's context.
+const STEP_ACTION: &str = "ci.step";
+
+/// How a step ended.
+enum Ended {
+    Done,
+    Question { agent: String, text: String },
+}
+
+fn log(line: &str) {
+    let _ = writeln!(io::stderr(), "rupd --ci: {line}");
+}
+
+fn fail(what: &str) -> io::Error {
+    io::Error::other(what.to_owned())
+}
+
+fn git(args: &[&str]) -> io::Result<std::process::Output> {
+    Command::new("git").args(args).output()
+}
+
+/// A key or hold id goes into a ref name; anything else could name another ref.
+fn ref_safe(part: &str) -> bool {
+    !part.is_empty()
+        && part
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        && !part.starts_with('.')
+}
+
+fn read_payload(run_key: &str) -> io::Result<CiPayload> {
+    if !ref_safe(run_key) {
+        return Err(fail("the run key is not a ref-safe name"));
+    }
+    let fetched = git(&[
+        "fetch",
+        "--no-tags",
+        "--quiet",
+        "origin",
+        &format!("refs/roundup/inbox/{run_key}"),
+    ])?;
+    if !fetched.status.success() {
+        return Err(fail("the inbox ref could not be fetched from origin"));
+    }
+    let shown = git(&["show", "FETCH_HEAD:payload.json"])?;
+    if !shown.status.success() {
+        return Err(fail("the inbox ref holds no payload.json"));
+    }
+    let payload: CiPayload = serde_json::from_slice(&shown.stdout)
+        .map_err(|_| fail("the payload is not a CiPayload"))?;
+    if payload.run_key != run_key || !ref_safe(&payload.hold) {
+        return Err(fail("the payload names another run or an unsafe hold"));
+    }
+    Ok(payload)
+}
+
+/// StopEndsRuns: `refs/roundup/stop/<hold>` on `origin` means no step runs.
+fn stopped(hold: &str) -> io::Result<bool> {
+    let listed = git(&[
+        "ls-remote",
+        "--exit-code",
+        "origin",
+        &format!("refs/roundup/stop/{hold}"),
+    ])?;
+    match listed.status.code() {
+        Some(0) => Ok(true),
+        Some(2) => Ok(false),
+        _ => Err(fail("origin could not be asked for the stop ref")),
+    }
+}
+
+async fn call(daemon: &Daemon, method: &str, params: Value) -> io::Result<Value> {
+    let mut conn = Conn {
+        attested: false,
+        settings_granted: false,
+        actor: Actor::user(),
+        peer: None,
+        events: tokio::sync::mpsc::unbounded_channel().0,
+        output: None,
+    };
+    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+    let actor = conn.actor.clone();
+    let reply = daemon
+        .dispatch_parsed(&mut conn, request, Some(actor))
+        .await
+        .map_or(Ok(Value::Null), |frame| frame.into_value())
+        .map_err(io::Error::other)?;
+    if reply.get("error").is_some() {
+        return Err(fail(&format!("{method} was refused")));
+    }
+    Ok(reply.get("result").cloned().unwrap_or(Value::Null))
+}
+
+/// The scratch Project holds the Todo and its Pads as the payload read them.
+async fn seed(daemon: &Daemon, payload: &CiPayload) -> io::Result<u64> {
+    let todo = call(
+        daemon,
+        "todo.create",
+        json!({ "title": payload.todo.title, "body": payload.todo.body }),
+    )
+    .await?;
+    for pad in &payload.pads {
+        call(
+            daemon,
+            "pad.create",
+            json!({ "name": pad.name, "text": pad.text }),
+        )
+        .await?;
+    }
+    todo.get("id")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| fail("todo.create gave no id"))
+}
+
+fn step_args(payload: &CiPayload, project: &Path, scratch_todo: u64) -> Value {
+    json!({
+        "runKey": payload.run_key,
+        "hold": payload.hold,
+        "step": payload.step,
+        "branch": payload.branch,
+        "retries": payload.retries,
+        "settings": payload.settings,
+        "project": project,
+        "todo": { "id": scratch_todo, "payloadId": payload.todo.id, "change": payload.todo.change },
+        "pads": payload.pads.iter().map(|pad| json!({ "name": pad.name, "revision": pad.revision })).collect::<Vec<_>>(),
+    })
+}
+
+/// Waits for the step's Agent to finish or to need the user, whichever comes first.
+async fn wait_for_end(
+    mut events: tokio::sync::broadcast::Receiver<contracts::Event>,
+) -> io::Result<Ended> {
+    let mut worked = std::collections::HashSet::new();
+    loop {
+        let event = match events.recv().await {
+            Ok(event) => event,
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(_) => return Err(fail("the event stream ended")),
+        };
+        match event.data {
+            EventData::ExtensionProblem(_) => return Err(fail("the Extension reported a problem")),
+            EventData::AgentStatus(status) => match status.status.kind {
+                Kind::NeedsYou => {
+                    return Ok(Ended::Question {
+                        agent: status.id,
+                        text: status.status.label,
+                    });
+                }
+                Kind::Error => return Err(fail("the Agent ended in error")),
+                Kind::Working => {
+                    worked.insert(status.id);
+                }
+                Kind::Done => return Ok(Ended::Done),
+                Kind::Idle if worked.contains(&status.id) => return Ok(Ended::Done),
+                Kind::Idle | Kind::Blocked => {}
+            },
+            _ => {}
+        }
+    }
+}
+
+fn record(out: &Path, payload: &CiPayload, ended: Result<&Ended, ()>) -> io::Result<()> {
+    let outcome = match ended {
+        Ok(Ended::Done) => json!({ "outcome": "done" }),
+        Ok(Ended::Question { agent, text }) => {
+            json!({ "outcome": "question", "agent": agent, "question": text })
+        }
+        Err(()) => json!({ "outcome": "error" }),
+    };
+    let mut body = json!({ "runKey": payload.run_key, "hold": payload.hold, "step": payload.step });
+    if let (Some(body), Some(outcome)) = (body.as_object_mut(), outcome.as_object()) {
+        body.extend(outcome.clone());
+    }
+    std::fs::write(out.join("outcome.json"), serde_json::to_vec(&body)?)
+}
+
+/// Runs the step `run_key` names. The scratch Project and `outcome.json` live in `out`.
+pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
+    log(&format!("run {run_key}"));
+    let payload = read_payload(run_key)?;
+    if stopped(&payload.hold)? {
+        log("stop ref present, no step runs");
+        return Ok(());
+    }
+    log(&format!("step {}", payload.step));
+    std::fs::create_dir_all(out)?;
+    let project = out.join("project");
+    let home = out.join("home");
+    let extensions = home.join(".roundup/extensions");
+    std::fs::create_dir_all(&project)?;
+    std::fs::create_dir_all(&extensions)?;
+
+    let dir = PathBuf::from(&payload.extension.dir).canonicalize()?;
+    let name = dir
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .ok_or_else(|| fail("the Extension directory has no name"))?;
+    std::os::unix::fs::symlink(&dir, extensions.join(&name))?;
+
+    let mut observers = Observers::from_env();
+    observers.home = Some(home);
+    let (daemon, watchers) = Daemon::open_observed(&project, &out.join("data"), observers)
+        .map_err(|err| fail(&format!("the scratch Project did not open: {err}")))?;
+    daemon
+        .extensions
+        .grant_for_ci(&extensions.join(&name), &payload.extension.grants)
+        .map_err(|_| fail("the Extension could not be approved"))?;
+    let scratch_todo = seed(&daemon, &payload).await?;
+
+    let socket = rpc::socket_path()?;
+    if let Some(dir) = socket.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    if socket.exists() && UnixStream::connect(&socket).await.is_err() {
+        std::fs::remove_file(&socket)?;
+    }
+    let listener = UnixListener::bind(&socket)?;
+    let daemon = Arc::new(daemon);
+    let events = daemon.subscribe().0;
+    let serving = tokio::spawn(crate::serve(listener, Arc::clone(&daemon), watchers));
+
+    let args = step_args(&payload, &project, scratch_todo);
+    let started = tokio::time::timeout(LOAD_BOUND, async {
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        loop {
+            tick.tick().await;
+            if let Some(ran) = daemon
+                .extensions
+                .run_for_ci(&name, STEP_ACTION, args.clone())
+                .await
+            {
+                return ran;
+            }
+        }
+    })
+    .await;
+    let ended = match started {
+        Ok(Ok(())) => wait_for_end(events).await,
+        Ok(Err(_)) => Err(fail("the Extension's step failed")),
+        Err(_) => Err(fail("the Extension did not load")),
+    };
+    record(out, &payload, ended.as_ref().map_err(|_| ()))?;
+    let stopping = daemon.stop_terminals().await.map_err(io::Error::other);
+    serving.abort();
+    let _ = std::fs::remove_file(&socket);
+    match &ended {
+        Ok(Ended::Done) => log("step done"),
+        Ok(Ended::Question { .. }) => log("step ended on a question"),
+        Err(_) => {}
+    }
+    ended.map(drop).and(stopping)
+}

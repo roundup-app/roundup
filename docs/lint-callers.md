@@ -63,7 +63,7 @@ Run `just app <project>` for development or `just app-release <project>` to obse
 
 To run named Rust tests, compiling only the test binaries that hold them, run `just test-rust-ids <test id>…` (T7188a): each id is the start of a test `fn` name, such as `b21_start`.
 
-To refresh the existing web-shard timing data after a representative successful main check run, find its id with `gh run list --branch main --workflow check.yml`, then run `just web-durations <main-check-run-id>`. Review the resulting duration changes before committing.
+To refresh the existing web-shard timing data after a representative successful main check run (at least two full ones, so a file without an entry stays the exception, CI8181a), find its id with `gh run list --branch main --workflow check.yml`, then run `just web-durations <main-check-run-id>…`. Review the resulting duration changes before committing.
 
 For the cleanup's observers run `just lint-rust origin/main`, `just lint-web` and `just contracts-test`. The last command executes both C4 observers; a committed-tree freshness check alone does not replace them.
 

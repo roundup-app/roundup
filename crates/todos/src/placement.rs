@@ -3,7 +3,7 @@ use contracts::todo::{AssignParams, MoveParams, ReorderParams, Todo};
 use contracts::{EventData, Verb};
 use rpc::Ctx;
 
-use super::{Todos, item};
+use super::{Notice, Todos, item};
 use crate::error::Error;
 
 impl Todos {
@@ -33,6 +33,8 @@ impl Todos {
             store.require_change(p.id, p.expected_change)?;
             return Ok(todo);
         }
+        let asked = store.open_question(p.id)?;
+        let held = store.lease(p.id)?;
         let todo = store.set_owner(
             p.id,
             owner.as_ref(),
@@ -40,6 +42,37 @@ impl Todos {
             ctx.touches.sequence()?,
             &ctx.actor,
         )?;
+        let now = store.lease(p.id)?;
+        let before = held.as_ref().map(|lease| lease.hold);
+        if let Some(old) = held.filter(|old| {
+            old.holder != ctx.actor && now.as_ref().map(|lease| lease.hold) != Some(old.hold)
+        }) {
+            self.notify(Notice {
+                holder: old.holder,
+                todo: p.id,
+                hold: old.hold,
+                event: contracts::extension::TodoEvent::Taken,
+                answer: None,
+            })?;
+        }
+        if let Some(new) = now.filter(|new| Some(new.hold) != before) {
+            self.notify(Notice {
+                holder: new.holder,
+                todo: p.id,
+                hold: new.hold,
+                event: contracts::extension::TodoEvent::Owned,
+                answer: None,
+            })?;
+        }
+        if let Some(asked) = asked.filter(|asked| Some(&asked.asker) != owner.as_ref()) {
+            self.notify(Notice {
+                holder: asked.asker,
+                todo: p.id,
+                hold: asked.hold,
+                event: contracts::extension::TodoEvent::Taken,
+                answer: None,
+            })?;
+        }
         ctx.touch(Verb::Wrote, &item(p.id))?;
         ctx.emit(EventData::TodoUpdated(todo.clone().into()));
         Ok(todo)

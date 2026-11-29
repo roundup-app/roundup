@@ -8,6 +8,8 @@ use contracts::Actor;
 use contracts::extension::{Capability, TodoEvent};
 
 use super::Host;
+use todos::Notice;
+
 use super::node::node_id;
 use crate::Daemon;
 
@@ -61,8 +63,24 @@ impl Host {
             }
         };
         for each in lapsed {
-            self.lost(daemon, &each.holder, each.todo.id, each.hold, TodoEvent::Lapsed)
-                .await;
+            self.tell(
+                daemon,
+                Notice {
+                    holder: each.holder,
+                    todo: each.todo.id,
+                    hold: each.hold,
+                    event: TodoEvent::Lapsed,
+                    answer: None,
+                },
+            )
+            .await;
+        }
+    }
+
+    /// Sends what the Todo calls since the last drain owe Extensions (HU4, HU5).
+    pub(crate) async fn tell_notices(&self, daemon: &Daemon) {
+        for notice in daemon.todos.take_notices() {
+            self.tell(daemon, notice).await;
         }
     }
 

@@ -3,7 +3,7 @@
 use crate::field::Field;
 use std::path::{Component, Path};
 
-use contracts::extension::Capability;
+use contracts::extension::{Capability, SettingDecl, SettingKind};
 use serde_json::Value;
 
 pub(super) const FILE: &str = "rup-extension.json";
@@ -29,6 +29,9 @@ pub(super) struct Manifest {
     pub dir: String,
     /// EP5: what the Daemon granted; set by the loader from the owner's approvals.
     pub granted: Vec<Capability>,
+    /// HU9: the settings the manifest declares; an Extension that declares any is on only in the
+    /// Projects where the owner turned it on.
+    pub settings: Vec<SettingDecl>,
 }
 
 /// What changes when the owner saves the manifest or the module; `None` for a folder with no
@@ -65,6 +68,7 @@ pub(super) fn read(path: &Path) -> Result<(std::path::PathBuf, Manifest), String
             uses: Vec::new(),
             dir: String::new(),
             granted: Vec::new(),
+            settings: Vec::new(),
         };
         return Ok((path.parent().unwrap_or(path).to_path_buf(), manifest));
     }
@@ -126,7 +130,48 @@ fn read_folder(folder: &Path) -> Result<Manifest, String> {
         uses: uses(&value, &at)?,
         dir: String::new(),
         granted: Vec::new(),
+        settings: settings(&value, &at)?,
     })
+}
+
+/// HU9: `settings`, absent for none; each entry has a name, a label, a type and a default of that
+/// type, and a `choice` lists its choices, with the default among them.
+fn settings(manifest: &Value, at: &str) -> Result<Vec<SettingDecl>, String> {
+    let Some(listed) = manifest.get("settings").filter(|listed| !listed.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let decls: Vec<SettingDecl> = serde_json::from_value(listed.clone()).map_err(|err| {
+        format!("{at}: \"settings\" is not a list of {{name, label, type, default}}: {err}")
+    })?;
+    for (index, decl) in decls.iter().enumerate() {
+        let name = &decl.name;
+        if decl.name.is_empty() || decls.iter().take(index).any(|before| before.name == *name) {
+            return Err(format!(
+                "{at}: setting \"{name}\" has no name or repeats one"
+            ));
+        }
+        if let Err(cause) = check_value(decl, &decl.default) {
+            return Err(format!("{at}: setting \"{name}\" default: {cause}"));
+        }
+    }
+    Ok(decls)
+}
+
+/// HU9: `value` is what `decl`'s type takes, or why not.
+pub(super) fn check_value(decl: &SettingDecl, value: &Value) -> Result<(), String> {
+    match decl.kind {
+        SettingKind::Bool if value.is_boolean() => Ok(()),
+        SettingKind::Bool => Err("must be true or false".into()),
+        SettingKind::Count if value.as_u64().is_some_and(|n| u32::try_from(n).is_ok()) => Ok(()),
+        SettingKind::Count => Err("must be a whole number of 0 or more".into()),
+        SettingKind::Choice => {
+            let choices = decl.choices.as_deref().unwrap_or_default();
+            match value.as_str() {
+                Some(text) if choices.iter().any(|choice| choice == text) => Ok(()),
+                _ => Err(format!("must be one of {}", choices.join(", "))),
+            }
+        }
+    }
 }
 
 /// `uses`, absent for none. A name this roundup does not know asks for nothing it can grant: the

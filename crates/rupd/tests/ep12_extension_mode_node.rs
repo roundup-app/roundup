@@ -329,19 +329,26 @@ async fn hu4_taken_and_lapsed_stop_the_extensions_agents() {
     let other = fx.spawn_as("hum", &json!({})).await;
     assert!(for_todo["error"].is_null() && other["error"].is_null());
 
+    let states = || async {
+        let tree = fx.tree().await;
+        let of = |id: &Value| {
+            let node = tree.iter().find(|n| n["id"] == *id).unwrap();
+            node["terminal_id"].is_string()
+        };
+        json!([of(&for_todo["id"]), of(&other["id"])])
+    };
+    assert_eq!(states().await, json!([true, true]));
+
     user.request("todo.assign", json!({"id": todo, "owner": null}))
         .await
         .unwrap();
-    let mut state = Value::Null;
+    let mut state = states().await;
     for _ in 0..100 {
-        let tree = fx.tree().await;
-        let of = |id: &Value| tree.iter().find(|n| n["id"] == *id).map(|n| n["state"].clone());
-        state = json!([of(&for_todo["id"]), of(&other["id"])]);
-        if state[0] != json!("running") {
+        if state[0] == json!(false) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
+        state = states().await;
     }
-    assert_ne!(state[0], json!("running"), "{state}");
-    assert_eq!(state[1], json!("running"), "{state}");
+    assert_eq!(state, json!([false, true]));
 }

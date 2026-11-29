@@ -12,6 +12,7 @@ mod auto;
 mod auto_tests;
 pub mod bridge;
 mod builtin;
+pub mod ci;
 mod config;
 mod connection;
 mod context;

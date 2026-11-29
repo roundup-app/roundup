@@ -561,6 +561,9 @@ button, diffs-container {
 .drawer[data-open="true"] {
   box-shadow: var(--elevation)
 }
+.ask-bar[data-mode="over"] {
+  box-shadow: var(--elevation)
+}
 .rail[data-peek] .rail-body {
   box-shadow: var(--elevation)
 }

@@ -61,6 +61,8 @@ jobs:
       base: ${{ steps.base.outputs.base }}
       depth: ${{ steps.base.outputs.depth }}
       reason: ${{ steps.base.outputs.reason }}
+      daemon_key: ${{ steps.daemon-key.outputs.key }}
+      daemon_hit: ${{ steps.daemon-cache.outputs.cache-hit }}
     permissions: { contents: read, actions: read }
     steps:
       - uses: actions/checkout@v5
@@ -140,13 +142,12 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: 'false'
-      # CI7295a: the fewest shards whose measured time, heavy files counted whole, stays within BUDGET. Run 44165190898's
-      # 180 s of measured tests ran 153 s in the test step (0.85), so 280 s measured is about 238 s there, inside CI7297c's 240 s:
-      # every shard fewer saves its 60 s of setup and a runner slot, and the wide run's 40 jobs wait less for one (CI7297a).
+      # CI7295a: the fewest shards whose measured time, heavy files counted whole, stays within BUDGET. On the fresh durations of
+      # runs 46217846231, 46215196251, 46210843457 and 46208851179 a test step ran 0.99 of its planned time (CI8181a), inside CI7297c's 240 s.
       - id: shards
         env:
           COUNT: ${{ steps.plan.outputs.count }}
-          BUDGET: '280'
+          BUDGET: '225'
         run: |
           count=all
           if [ -n "$COUNT" ]; then
@@ -157,6 +158,20 @@ jobs:
             count=$(SOURCES="$sources" MAX="$max" python3 loop/app-data.py pnpm --filter desktop exec node ciShards.mjs | tail -n 1)
           fi
           echo "web_shards=$(python3 loop/affected.py shards "$count")" >>"$GITHUB_OUTPUT"
+      # CI8181b: `web` waits for the `daemon` build only on a cache miss; a skipped `daemon` is a hit.
+      - id: daemon-key
+        env:
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+        run: |
+          # CI7295a: the key holds what shapes the binaries, not the whole setup action, whose edits sent most PRs to a cold build.
+          tree=$({ git ls-tree -r HEAD -- crates Cargo.toml Cargo.lock rust-toolchain.toml | grep -v $'\tcrates/perf/evidence/'; grep -hE 'toolchain: |cargo build -p rupd' .github/actions/setup/action.yml; echo "$CARGO_PROFILE_DEV_DEBUG"; } | sha256sum)
+          echo "key=daemon-$RUNNER_OS-${tree%% *}" >>"$GITHUB_OUTPUT"
+      - id: daemon-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DAEMON_BINARIES }}
+          key: ${{ steps.daemon-key.outputs.key }}
+          lookup-only: true
 
   # L89: the Rust suite in nine lanes, one test thread per vCPU of the 4-vCPU runner: more threads than vCPUs starve
   # the timed waits of daemons, fake Claude and sqlite. Lane N runs profile `ciN` of `.config/nextest.toml`, which names
@@ -550,14 +565,13 @@ jobs:
   # that changes no Rust restores the build `main` saved, so no web lane installs a toolchain or compiles (154 s of each
   # lane's setup in run 43959571073); a PR that changes Rust builds once here, not once per lane.
   daemon:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: plan
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.plan.outputs.daemon_hit != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       CARGO_TARGET_DIR: target
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
-    outputs:
-      key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -565,28 +579,14 @@ jobs:
           sparse-checkout: |
             /*
             !/crates/perf/evidence/
-      - id: key
-        run: |
-          # CI7295a: the key holds what shapes the binaries (the sources, the toolchain, the build line and profile), not the
-          # whole setup action, which changes with every cache or lane edit and sent most PRs to a 150 s cold build.
-          tree=$({ git ls-tree -r HEAD -- crates Cargo.toml Cargo.lock rust-toolchain.toml | grep -v $'\tcrates/perf/evidence/'; grep -hE 'toolchain: |cargo build -p rupd' .github/actions/setup/action.yml; echo "$CARGO_PROFILE_DEV_DEBUG"; } | sha256sum)
-          echo "key=daemon-$RUNNER_OS-${tree%% *}" >>"$GITHUB_OUTPUT"
-      - id: cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ env.DAEMON_BINARIES }}
-          key: ${{ steps.key.outputs.key }}
-          lookup-only: true
-      - if: steps.cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup
+      - uses: ./.github/actions/setup
         with:
           rust: 'build'
           node: 'false'
-      - if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+      - uses: actions/cache/save@v4
         with:
           path: ${{ env.DAEMON_BINARIES }}
-          key: ${{ steps.key.outputs.key }}
+          key: ${{ needs.plan.outputs.daemon_key }}
 
   # CI7297b: a PR's changed web test files, and only those, at once after `plan`, so the author reads the failure of their
   # own test before the full verdict. Only the `app` and `webkit-guards` projects run, which start no Chrome or daemon; the
@@ -614,7 +614,7 @@ jobs:
   # diff usually reaches far fewer.
   web:
     needs: [plan, daemon]
-    if: ${{ !github.event.pull_request.draft && needs.plan.outputs.web == 'true' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.plan.result == 'success' && needs.plan.outputs.web == 'true' && contains(fromJSON('["success","skipped"]'), needs.daemon.result) }}
     # CI7295b reads this run's step times.
     permissions:
       contents: read
@@ -652,7 +652,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.DAEMON_BINARIES }}
-          key: ${{ needs.daemon.outputs.key }}
+          key: ${{ needs.plan.outputs.daemon_key }}
           fail-on-cache-miss: true
       # `realDaemonFixture.ts` reads this receipt as a finished build and builds nothing itself.
       - if: runner.environment != 'self-hosted'
@@ -901,7 +901,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
         run: |
-          jq -e --arg event "$EVENT" 'map_values(.result) | ., (.plan == "success" and all(to_entries[]; .value == "success" or (.value == "skipped" and (.key == "first" or ($event | IN("pull_request", "push", "schedule")) or ($event == "workflow_dispatch" and (.key == "mac-package" or .key == "cache" or .key == "cache-sweep"))))))' <<<"$NEEDS"
+          jq -e --arg event "$EVENT" 'map_values(.result) | ., (.plan == "success" and all(to_entries[]; .value == "success" or (.value == "skipped" and (.key == "first" or .key == "daemon" or ($event | IN("pull_request", "push", "schedule")) or ($event == "workflow_dispatch" and (.key == "mac-package" or .key == "cache" or .key == "cache-sweep"))))))' <<<"$NEEDS"
 
   # DF7078a-c: a green push to `main` builds both flavours, one macOS job each (CI5458d), signed with the repo secrets.
   bundle:

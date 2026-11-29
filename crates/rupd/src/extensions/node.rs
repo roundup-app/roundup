@@ -10,11 +10,13 @@ pub(super) fn node_id(dir: &str) -> String {
     format!("ext:{dir}")
 }
 
-/// EP12: an Extension granted `panel` or `service` has a Mode node.
+/// EP12: an Extension granted `panel` or `service` has a Mode node, unless it is off in this
+/// Project (HU9).
 pub(super) fn has_node(loaded: &super::Loaded) -> bool {
-    [Capability::Panel, Capability::Service]
-        .iter()
-        .any(|capability| loaded.granted.contains(capability))
+    !loaded.off
+        && [Capability::Panel, Capability::Service]
+            .iter()
+            .any(|capability| loaded.granted.contains(capability))
 }
 
 impl Host {

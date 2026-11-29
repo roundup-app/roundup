@@ -214,6 +214,58 @@ pub struct Comment {
     pub created_at: i64,
     /// An Agent's comment is unread until the user opens the Todo (T23); the user's own is born read.
     pub read: bool,
+    /// HU5: set on the comment `todo.ask` posted; a comment from before HU5 reads none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub question: Option<Question>,
+}
+
+/// HU5: one fact the App draws under a question, in the `fact-row` shape of an Extension's panel (HU6).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct Fact {
+    pub icon: crate::extension::Icon,
+    #[schemars(length(max = 200))]
+    pub label: String,
+    #[schemars(length(max = 200))]
+    pub value: String,
+}
+
+/// HU5: the most facts a question holds.
+pub const MAX_FACTS: usize = 4;
+
+/// HU5: what the question comment of a Todo adds to the comment.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct Question {
+    pub choices: Vec<String>,
+    pub facts: Vec<Fact>,
+    /// False once an answer or an owner change closed it (QuestionMeansYou).
+    pub open: bool,
+}
+
+/// HU5: the Todo's holder asks the user on the Todo's thread. The user becomes the owner and the lease ends until the user answers.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct AskParams {
+    pub id: u32,
+    pub text: String,
+    #[serde(default)]
+    #[specta(optional, type = Vec<String>)]
+    pub choices: Option<Vec<String>>,
+    /// At most four.
+    #[serde(default)]
+    #[specta(optional, type = Vec<Fact>)]
+    pub facts: Option<Vec<Fact>>,
+}
+
+/// HU5: closes the Todo's open question with `text` or with one of its `choice`s, and returns the Todo to the asking Extension.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct AnswerParams {
+    pub id: u32,
+    #[serde(default)]
+    #[specta(optional, type = String)]
+    pub text: Option<String>,
+    #[serde(default)]
+    #[specta(optional, type = String)]
+    pub choice: Option<String>,
 }
 
 /// Adds a comment to a Todo. The author is the calling Actor, never a param. An Agent's body is one line of at most 280 characters, then at most one closed `For Agents` fold (T21).

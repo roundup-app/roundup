@@ -5,15 +5,17 @@
 mod approvals;
 mod asks;
 mod child;
+mod ci;
 mod github;
 mod lease;
 mod manifest;
 mod node;
 mod panels;
+mod settings;
 mod supervise;
-mod todo_frame;
 #[cfg(test)]
 mod tests;
+mod todo_frame;
 
 use crate::field::Field;
 use parking_lot::Mutex;
@@ -99,6 +101,10 @@ struct Loaded {
     shown: Option<panels::Shown>,
     /// EP10: its latest `health` note, for its node.
     health: Option<String>,
+    /// HU9: the settings its manifest declares.
+    settings: Vec<contracts::extension::SettingDecl>,
+    /// HU9: it declares settings and this Project has not turned it on, so it runs nowhere here.
+    off: bool,
 }
 
 impl Host {
@@ -272,6 +278,9 @@ impl Host {
             }
         };
         let name = manifest.name.clone();
+        if self.stay_off(daemon, &folder_name, &print, &manifest).await {
+            return;
+        }
         let service = manifest.granted.contains(&Capability::Service);
         if service {
             if self.holds.lock().holds(&folder_name) {
@@ -321,6 +330,8 @@ impl Host {
                     live: Some(Arc::clone(&child)),
                     shown: None,
                     health: None,
+                    settings: manifest.settings.clone(),
+                    off: false,
                 },
             )
         };
@@ -367,12 +378,15 @@ impl Host {
             live: None,
             shown: None,
             health: None,
+            settings: Vec::new(),
+            off: false,
         });
         loaded.fingerprint = print;
         if let Some(manifest) = manifest {
             loaded.name.clone_from(&manifest.name);
             loaded.uses.clone_from(&manifest.uses);
             loaded.granted.clone_from(&manifest.granted);
+            loaded.settings.clone_from(&manifest.settings);
         }
     }
 
@@ -592,6 +606,12 @@ impl Host {
                 "$.{path} of {}: {cause}",
                 manifest.name
             )));
+        }
+        if permission == "settings" {
+            return match function {
+                "get" => Self::settings_get(daemon, manifest),
+                _ => Err(RpcError::method_not_found(path)),
+            };
         }
         if !manifest
             .permissions

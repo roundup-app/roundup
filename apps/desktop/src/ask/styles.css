@@ -1,4 +1,4 @@
-/* U504: the home screen fills the centre; `⌘/` floats the same panel over it, opaque with Help's hairline (D8: no shadow). */
+/* U504: the home screen fills the centre; `⌘/` floats the same panel over it, opaque with Help's hairline and the App's elevation (tokens.css): without one it reads as cut into the list below (D8). */
 .ask-bar {
   display: flex;
   flex-direction: column;

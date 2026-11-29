@@ -46,17 +46,21 @@ export const hashProjects = (text: string, projects: readonly string[]): string[
   return [...new Set(named)];
 };
 
-export type Segment = { text: string; mark?: "project" | "workstream" };
+export type Segment = { text: string; mark?: "project" | "workstream" | "mode" };
 
-/** U8045b: the text cut into plain runs and set tokens; a token naming neither an open Project nor a Workstream stays plain. */
-export const segments = (text: string, projects: readonly string[], workstreams: readonly string[]): Segment[] => {
+const markOf = (token: Token, projects: readonly string[], workstreams: readonly string[], modes: readonly string[]): Segment["mark"] => {
+  if (token.sigil === "#") return projectNamed(token.word, projects) ? "project" : undefined;
+
+  return workstreams.some(name => same(name, token.word)) ? "workstream" : modes.some(name => same(name, token.word)) ? "mode" : undefined;
+};
+
+/** U8045b, U8072e: the text cut into plain runs and set tokens; a token naming no open Project, Workstream or Extension Mode stays plain. */
+export const segments = (text: string, projects: readonly string[], workstreams: readonly string[], modes: readonly string[] = []): Segment[] => {
   const out: Segment[] = [];
   let at = 0;
 
-  for (const token of tokensOf(text, { "#": projects, "@": workstreams })) {
-    const mark = token.sigil === "#"
-      ? (projectNamed(token.word, projects) ? "project" : undefined)
-      : (workstreams.some(name => same(name, token.word)) ? "workstream" : undefined);
+  for (const token of tokensOf(text, { "#": projects, "@": [...workstreams, ...modes] })) {
+    const mark = markOf(token, projects, workstreams, modes);
 
     if (!mark) continue;
 
