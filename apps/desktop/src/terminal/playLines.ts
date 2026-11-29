@@ -12,16 +12,12 @@ const spelled = (text: string, commands: ReadonlySet<string>): string | null => 
   return null;
 };
 
-/**
- * U7889a: the view's lines that equal a printed command, a wrapped long line as one. A line that equals none, however it is
- * coloured, gets nothing: the commands come from the Agent's record, never from how the screen looks.
- */
-export const playLines = (terminal: Pick<Terminal, "buffer" | "rows">, printed: readonly string[]): PlayLine[] => {
-  if (printed.length === 0) return [];
+type Logical = { first: number; last: number; text: string };
 
-  const commands = new Set(printed);
+/** The view's rows grouped as the lines they wrap: first and last row, and the text. */
+const logicalLines = (terminal: Pick<Terminal, "buffer" | "rows">): Logical[] => {
   const buffer = terminal.buffer.active;
-  const logical: { first: number; last: number; text: string }[] = [];
+  const logical: Logical[] = [];
   let first = buffer.viewportY;
 
   while (first > 0 && buffer.getLine(first)?.isWrapped) first--;
@@ -43,39 +39,68 @@ export const playLines = (terminal: Pick<Terminal, "buffer" | "rows">, printed: 
     first = last + 1;
   }
 
+  return logical;
+};
+
+/** A line ending in `\` joins the next, as the record's command does; the longest chain that spells a command wins. */
+const chain = (logical: readonly Logical[], at: number, commands: ReadonlySet<string>): { upTo: number; command: string } | null => {
+  let joined = "";
+  let match: { upTo: number; command: string } | null = null;
+
+  for (let to = at; to < logical.length; to++) {
+    const text = (logical[to]?.text ?? "").trim();
+    const open = text.endsWith("\\");
+    const part = (to === at ? text : text.replace(/^\$ /, "")).replace(/\\$/, "").trim();
+
+    joined = to === at ? part : `${joined} ${part}`;
+
+    const command = open ? null : spelled(joined, commands);
+
+    if (command !== null) match = { upTo: to, command };
+
+    if (!open) break;
+  }
+
+  return match;
+};
+
+/** The command the line at `at` starts, with the last logical line it runs to: a lone line's own spelling beats a chain's. */
+const resolve = (logical: readonly Logical[], at: number, commands: ReadonlySet<string>): { command: string; upTo: number } | null => {
+  const start = logical[at];
+
+  if (!start) return null;
+
+  const match = chain(logical, at, commands);
+  const single = match === null || match.upTo === at ? spelled(start.text, commands) : null;
+  const command = single ?? match?.command ?? null;
+
+  return command === null ? null : { command, upTo: match?.upTo ?? at };
+};
+
+/**
+ * U7889a: the view's lines that equal a printed command, a wrapped long line as one. A line that equals none, however it is
+ * coloured, gets nothing: the commands come from the Agent's record, never from how the screen looks.
+ */
+export const playLines = (terminal: Pick<Terminal, "buffer" | "rows">, printed: readonly string[]): PlayLine[] => {
+  if (printed.length === 0) return [];
+
+  const commands = new Set(printed);
+  const viewportY = terminal.buffer.active.viewportY;
+  const end = viewportY + terminal.rows;
+  const logical = logicalLines(terminal);
   const found: PlayLine[] = [];
 
   for (let at = 0; at < logical.length; at++) {
-    const start = logical[at];
+    const hit = resolve(logical, at, commands);
 
-    if (!start) continue;
+    if (hit === null) continue;
 
-    // A line ending in `\` joins the next, as the record's command does; the longest chain that spells a command wins.
-    let joined = "";
-    let match: { upTo: number; command: string } | null = null;
+    const top = Math.max(logical[at]?.first ?? 0, viewportY);
+    const last = logical[hit.upTo]?.last ?? 0;
 
-    for (let to = at; to < logical.length; to++) {
-      const text = (logical[to]?.text ?? "").trim();
-      const open = text.endsWith("\\");
-      const part = (to === at ? text : text.replace(/^\$ /, "")).replace(/\\$/, "").trim();
+    if (last >= viewportY) found.push({ row: top - viewportY, span: Math.min(last, end - 1) - top + 1, command: hit.command });
 
-      joined = to === at ? part : `${joined} ${part}`;
-
-      const command = open ? null : spelled(joined, commands);
-
-      if (command !== null) match = { upTo: to, command };
-
-      if (!open) break;
-    }
-
-    const last = match === null ? start.last : (logical[match.upTo]?.last ?? start.last);
-    const single = match === null || match.upTo === at ? spelled(start.text, commands) : null;
-    const command = single ?? match?.command ?? null;
-    const top = Math.max(start.first, buffer.viewportY);
-
-    if (command !== null && last >= buffer.viewportY) found.push({ row: top - buffer.viewportY, span: Math.min(last, end - 1) - top + 1, command });
-
-    if (command !== null && match !== null) at = match.upTo;
+    at = hit.upTo;
   }
 
   return found;
