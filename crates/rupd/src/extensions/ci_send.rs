@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use contracts::Actor;
 use contracts::ActorKind;
-use contracts::ci::{CiExtension, CiPad, CiPayload, CiStart, CiStop, CiTodo};
+use contracts::ci::{CiComment, CiExtension, CiPad, CiPayload, CiStart, CiStop, CiTodo};
 use contracts::extension::Capability;
 use rpc::{RpcError, code};
 use serde_json::{Value, json};
@@ -143,6 +143,15 @@ impl Host {
                 title: todo.title,
                 body: todo.body,
                 change: u64::from(change),
+                comments: daemon
+                    .todos
+                    .thread(todo.id)?
+                    .into_iter()
+                    .map(|comment| CiComment {
+                        author: comment.author.id,
+                        body: comment.body,
+                    })
+                    .collect(),
             },
             pads,
             retries: sender.runs_of(todo.id, &start.step)?,

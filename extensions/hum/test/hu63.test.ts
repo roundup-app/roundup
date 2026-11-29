@@ -37,6 +37,7 @@ const setup = (body = "Kind: fix", runCap = 8, todosAtOnce = 1) => {
 	const host: Host = {
 		todo: async (id) => ({ id, title: `Todo ${id}`, body, refs: [] }),
 		pad: async () => "",
+		comments: async () => [],
 		settings: async () => ({ todosAtOnce, runCap }),
 		spawn: async (params) => {
 			spawns.push(params);

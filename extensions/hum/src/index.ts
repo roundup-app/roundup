@@ -27,6 +27,7 @@ const loadLibrary = (): Library => {
 type Dollar = {
 	readonly todos: {
 		get(p: { id: number }): Promise<TodoText>;
+		comments(p: { id: number }): Promise<readonly { author: { id: string }; body: string }[]>;
 		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
 		complete(p: { id: number }): Promise<object>;
 		assign(p: { id: number; owner: { kind: "user"; id: string; parent: null } }): Promise<object>;
@@ -69,6 +70,7 @@ type On = {
 const hostOf = (on: On, $: Dollar): Host => ({
 	todo: (id) => $.todos.get({ id }),
 	pad: async (ref) => (await $.pads.read({ name: ref })).text,
+	comments: async (id) => (await $.todos.comments({ id })).map((comment) => ({ author: comment.author.id, body: comment.body })),
 	settings: () => $.settings.get(),
 	spawn: (params) => $.agents.spawn({ cwd: process.cwd(), ...params }),
 	show: async (panel) => {
