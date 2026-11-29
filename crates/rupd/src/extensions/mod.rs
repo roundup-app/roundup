@@ -9,12 +9,14 @@ mod child;
 mod ci;
 mod ci_rail;
 mod ci_send;
+mod commands;
 mod github;
 mod lease;
 mod manifest;
 mod node;
 mod panels;
 mod settings;
+mod skills;
 mod supervise;
 #[cfg(test)]
 mod tests;
@@ -164,6 +166,7 @@ impl Host {
             .agents
             .ci_stop_slot()
             .bind(Arc::new(ci_rail::Stops(Arc::downgrade(daemon))));
+        skills::bind(daemon);
         match Renders::open(&daemon.data_dir.join("project.db")) {
             Ok(renders) => *self.renders.lock() = Some(renders),
             Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),
@@ -454,10 +457,7 @@ impl Host {
                 manifest.module
             )),
             Ok(Ok(Err(cause))) => Err(format!("{}: register failed: {cause}", manifest.module)),
-            Ok(Ok(Ok(actions))) => {
-                let declared = declared_rows(&actions);
-                Ok((started, declared))
-            }
+            Ok(Ok(Ok(actions))) => Ok((started, commands::declared(&actions, manifest))),
         }
     }
 
@@ -543,19 +543,21 @@ impl Host {
         uses.dedup();
         {
             let mut state = self.state.lock();
-            let shown = state
-                .loaded
-                .get(&p.dir)
-                .is_some_and(|loaded| loaded.name == p.name && loaded.uses == uses);
-            if !shown {
+            let shown = state.loaded.get(&p.dir).filter(|loaded| {
+                loaded.name == p.name
+                    && (loaded.uses == uses
+                        || approvals::waiting(&loaded.uses, &loaded.granted) == uses)
+            });
+            let Some(shown) = shown else {
                 return Err(RpcError::conflict(format!(
                     "{} no longer asks for exactly these capabilities under this name; read extension.capabilities again",
                     p.dir
                 )));
-            }
+            };
+            let asked = shown.uses.clone();
             self.approvals
                 .lock()
-                .record(&p.dir, &p.name, &uses)
+                .record(&p.dir, &p.name, &asked)
                 .map_err(RpcError::internal)?;
             if let Some(loaded) = state.loaded.get_mut(&p.dir) {
                 loaded.fingerprint.clear();
@@ -578,12 +580,7 @@ impl Host {
                 name: loaded.name.clone(),
                 asked: loaded.uses.clone(),
                 granted: loaded.granted.clone(),
-                waiting: loaded
-                    .uses
-                    .iter()
-                    .copied()
-                    .filter(|capability| !loaded.granted.contains(capability))
-                    .collect(),
+                waiting: approvals::waiting(&loaded.uses, &loaded.granted),
             })
             .collect()
     }
@@ -793,31 +790,32 @@ impl Host {
         state.listed.iter().map(|(row, _)| row.clone()).collect()
     }
 
-    /// UA5: runs a listed User action. `None` when `name` is not one, so the App's relay goes on.
+    /// UA5: runs a listed User action as `caller`. `None` when `name` is not one, so the App's relay goes on.
     pub(crate) async fn run(
         &self,
         daemon: &Daemon,
         run: &RunParams,
+        caller: &Actor,
     ) -> Option<Result<Value, RpcError>> {
-        let (row, child, extension) = {
+        let listed = {
             let state = self.state.lock();
             let (row, folder) = state.listed.iter().find(|(row, _)| row.name == run.name)?;
             let loaded = state.loaded.get(folder)?;
             (row.clone(), loaded.live.clone()?, loaded.name.clone())
         };
-        Some(self.run_listed(daemon, run, &row, &child, &extension).await)
+        Some(self.run_listed(daemon, run, caller, listed).await)
     }
 
     async fn run_listed(
         &self,
         daemon: &Daemon,
         run: &RunParams,
-        row: &ActionRow,
-        child: &Arc<Child>,
-        extension: &str,
+        caller: &Actor,
+        (row, child, extension): (ActionRow, Arc<Child>, String),
     ) -> Result<Value, RpcError> {
+        let (row, child, extension) = (&row, &child, extension.as_str());
         let args = check_args(row, run)?;
-        let ctx = daemon.ctx(Actor::user());
+        let ctx = daemon.ctx(caller.clone());
         ctx.touch(contracts::Verb::Wrote, &format!("action:{}", run.name))?;
         for pair in &run.args {
             ctx.touch(
@@ -905,6 +903,7 @@ fn declared_rows(actions: &[Value]) -> (Vec<ActionRow>, Vec<String>) {
             available: true,
             cause: None,
             source: Some("user".into()),
+            summary: None,
         });
     }
     (rows, causes)

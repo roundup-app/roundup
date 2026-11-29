@@ -463,13 +463,14 @@ impl Daemon {
         run: RunParams,
     ) -> Result<contracts::action::RunResult, RpcError> {
         let ctx = self.ctx(conn.actor.clone());
-        if conn.actor.kind != ActorKind::User {
+        // HU61: an Extension's own `rup` command is the one action an Agent runs too.
+        if conn.actor.kind != ActorKind::User && !self.extensions.is_command(&run.name) {
             return Err(RpcError::forbidden(
                 "only the user runs an action; typing and keys stay the user's",
             ));
         }
         // UA5: a User action runs in the host and does not need the App.
-        if let Some(result) = self.extensions.run(self, &run).await {
+        if let Some(result) = self.extensions.run(self, &run, &conn.actor).await {
             return serde_json::from_value(result?).map_err(RpcError::internal);
         }
         // Decode-only: the rows are read here, never re-encoded.

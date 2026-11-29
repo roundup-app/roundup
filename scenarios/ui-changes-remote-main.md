@@ -22,6 +22,7 @@ Contract change (rule 4): `project.compareRefs`, `CompareRefs`, `CompareRef`, `C
 - **Kept.** U7186a's shared-checkout, merged-is-empty, several-repositories and read-only clauses stand, and the default-branch clause now reads: the remote's main (`origin/HEAD`), else `main`, else `master` when there is no remote. Asserted in the U7186a tests named there, with `u7186a_the_default_branch_is_the_repository_default` edited to the remote's main.
 
 **U7672c the Changes header has a quiet From label and one switch.** Given the open Changes view for an Agent, then:
+- **Amended by U8333** (`scenarios/ui-changes-heads.md`): the view always lists Changes; the From label and the switch are retired.
 - **From label.** The header shows From as a fixed label naming the remote's main (the local default branch when there is no remote), not a control: it has no button, select or menu role. Asserted in `u7672c_from_is_a_label_not_a_control`.
 - **Switch.** One switch holds **Tree**, **Branch** and **Changes**, and replaces the pickers in the header. Changes is selected when the view first opens for an Agent. Choosing Tree or Branch lists `agent.changedFiles` for that `to`; choosing Changes lists `agent.ownedChanges`; each choice clears the open file. Asserted in `u7672c_the_switch_has_three_values_and_opens_on_changes` and `u7672c_choosing_a_value_lists_that_values_files`.
 - **No Worktree.** For an Agent in a shared checkout (no Worktree of its own) the switch offers Changes alone. Asserted in `u7672c_a_shared_checkout_offers_changes_alone`.
@@ -30,6 +31,7 @@ Contract change (rule 4): `project.compareRefs`, `CompareRefs`, `CompareRef`, `C
 - **No free compare.** Opening, switching and choosing a file call `project.compareRefs` never and send no `from`. Asserted in `u7672c_no_compare_refs_call_and_no_from`.
 
 **U7672d the choice is remembered per Agent.** Given two Agents, then:
+- **Amended by U8333** (`scenarios/ui-changes-heads.md`): there is no pick to remember; the view always lists Changes.
 - **Per Agent.** Choosing Branch for one Agent leaves another's switch at Changes, and each shows its own choice when selected again. Asserted in `u7672d_one_agents_choice_never_changes_another`.
 - **Kept.** The remembered choice survives closing and reopening the view; an Agent never chosen for opens on Changes. A remembered Tree or Branch for an Agent that has lost its Worktree falls back to Changes. Asserted in `u7672d_the_choice_is_remembered_and_falls_back_without_a_worktree`.
 - **Counts and rows follow the value.** The Rail icon count stays `agent.ownedChanges`' (U7186c), and each row's `+added -removed` follows the selected value (U7610b). The lazy reader and 10,000-line fallback, Enter or a double click opening the editor (U2539d) and U2539a's status, `line`, path order, read-only rule and `.roundup/` exclusion are unchanged. Asserted in `u7672d_rows_and_reader_keep_their_rules_for_every_value`.
@@ -64,6 +66,7 @@ Contract change (rule 4): `project.compareRefs`, `CompareRefs`, `CompareRef`, `C
 - **Start commit.** The Daemon records the commit HEAD stood at before the Agent's first file write in each checkout. For an Agent that started before the record existed, it reads that commit from the reflog of the branch at the time of the first recorded write; with neither, the base of U7672a stays and the head says so (Head clause). Asserted in `u8041a_the_start_commit_is_recorded_at_the_first_write_and_read_from_the_reflog_for_an_older_agent` (Rust, temporary repositories).
 - **Since it started.** On the default branch the group's From is the start commit: the Agent's commits and its open edits all list, whether or not a remote exists, and a file the Agent wrote then committed still lists with its lines. Off the default branch U7672a's From stands. Asserted in `u8041a_a_committed_change_on_the_default_branch_still_lists_with_its_lines`.
 - **Head.** The head names the base used: the remote's main, the local main, or since the Agent started; it never says "remote" when the repository has no remote (amends U8026b's Button clause and U7693c's chip). Words come from `copy.ts`. Asserted in `u8041a_the_head_never_says_remote_without_a_remote`.
+- **Amended by U8333** (`scenarios/ui-changes-heads.md`): no head shows; the remote line (U8333c) never says "remote" when the repository has no remote.
 - **No empty rows.** A file with no remaining difference is never listed. Asserted in `u8041a_a_file_with_no_remaining_difference_is_never_listed`.
 
 **U8041b the list, its counts and the open file come from one read.** Amends U7610a and U7853a's Group read clause. Given a listed file, then:

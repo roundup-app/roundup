@@ -218,6 +218,14 @@ impl Daemon {
                 agent.takes_notes = Some(takes_notes);
             }
         }
+        for node in &nodes {
+            if node.parent.is_none()
+                && let Some(link) = self.agents.ci_link_of(&node.id)?
+                && let Some(dir) = link.dir
+            {
+                self.extensions.placed_if_new(&node.id, &dir);
+            }
+        }
         let nodes = self.extensions.on_rail(nodes);
         Ok(rpc::Reply::Value(rpc::reply(&nodes)?))
     }

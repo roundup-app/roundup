@@ -54,6 +54,8 @@ impl Agents {
             todo: ci.todo,
             dir: ci.dir.to_owned(),
             place: ci.place.clone(),
+            dir: None,
+            status: None,
         };
         let name = ci.agent.rsplit('/').next().unwrap_or(ci.agent);
         let (node, made) = self.shared.rail().ensure_ci_agent(name, &link)?;
@@ -108,6 +110,11 @@ impl Shared {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(id.to_owned(), status.clone());
+        if let Ok(node) = crate::rail::agent_id(id) {
+            let _ = self
+                .rail()
+                .update_ci_link(node, |link| link.status = Some(status.clone()));
+        }
         self.bus.emit(
             Actor::daemon(),
             EventData::AgentStatus(Box::new(StatusEvent {
@@ -122,6 +129,16 @@ impl Shared {
 }
 
 impl Agents {
+    /// HU41: keeps the Extension folder `dir` that CI Agent `id` sits under, for after a restart.
+    pub fn set_ci_dir(&self, id: &str, dir: &str) -> Result<(), RpcError> {
+        self.shared
+            .rail()
+            .update_ci_link(crate::rail::agent_id(id)?, |link| {
+                link.dir = Some(dir.to_owned());
+            })?;
+        Ok(())
+    }
+
     /// HU32: the link of `id` when it names a CI Agent; `None` for any other id.
     pub fn ci_link_of(&self, id: &str) -> Result<Option<CiLink>, RpcError> {
         let Ok(id) = crate::rail::agent_id(id) else {

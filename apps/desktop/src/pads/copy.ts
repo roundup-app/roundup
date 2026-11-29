@@ -31,6 +31,8 @@ export const copy = {
   noEarlierVersion: "No earlier version kept",
   addNote: "Add note",
   padNote: "Note on selection",
+  noteCommands: sharedCopy.slashCommands,
+  noteCommandSource: sharedCopy.slashSource,
   padNoteText: sharedCopy.note,
   padNoteQuote: "Selected text",
   padNotes: "Pad notes",

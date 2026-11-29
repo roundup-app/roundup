@@ -131,7 +131,11 @@ impl Launcher {
     ) -> Result<Facts, RpcError> {
         let Checked { id, project, .. } = checked;
         let delivery = match &request.facts.lean {
-            Some(lean) => extras::resolve(&self.extras_sources(project), &lean.extras)?,
+            Some(lean) => {
+                let mut delivery = extras::resolve(&self.extras_sources(project), &lean.extras)?;
+                delivery.skills.extend(self.extension_skills());
+                delivery
+            }
             None => extras::Delivery::default(),
         };
         let carried = user_settings(&self.conversation_dir, project).map_err(RpcError::internal)?;

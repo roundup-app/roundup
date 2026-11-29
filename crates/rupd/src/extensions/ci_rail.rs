@@ -54,6 +54,7 @@ impl CiRail for OnRail<'_> {
         }
         if let Some(dir) = dir {
             self.0.extensions.placed(node.id.clone(), dir);
+            self.0.agents.set_ci_dir(&node.id, dir)?;
         }
         Ok(())
     }
