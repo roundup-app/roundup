@@ -1,5 +1,7 @@
+import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { nextStep } from "./machine.ts";
-import { type CapEntry, runCapAsk, runCapReached } from "./run-cap.ts";
+import { type CapEntry, runCapAsk, runCapReached, runsSinceAnswer } from "./run-cap.ts";
+import { panelOf, type Wait } from "./panel.ts";
 import type { Kind } from "./schema.ts";
 
 /** A Todo as hum reads it: its text and the Pads it links. */
@@ -16,6 +18,8 @@ export type Host = {
 	readonly spawn: (params: StepSpawn) => Promise<{ readonly id: string }>;
 	readonly ask: (params: { readonly id: number; readonly text: string; readonly choices: readonly string[] }) => Promise<void>;
 	readonly send: (agent: string, body: string) => Promise<void>;
+	/** HU28: draws the panel of the open questions. */
+	readonly show?: (panel: Panel) => Promise<void>;
 	readonly has: (agent: string) => Promise<boolean>;
 	readonly openPr: (change: ReadyChange) => Promise<{ readonly number: number }>;
 	readonly armAutoMerge: (number: number) => Promise<void>;
@@ -52,7 +56,25 @@ const branchOf = (todo: number): string => `hum/${todo}`;
 export const createRuns = (host: Host, library: Library) => {
 	const runs = new Map<number, Run>();
 	const queue: number[] = [];
+	const open = new Map<number, Wait>();
 	let starting = 0;
+
+	const redraw = async (): Promise<void> => {
+		await host.show?.(panelOf([...open.values()]));
+	};
+
+	const ask = async (id: number, run: Run | undefined, text: string, choices: readonly string[], cap?: Wait["cap"]): Promise<void> => {
+		const todo = await host.todo(id);
+		const steps = run === undefined ? [] : Object.keys(run.kind.machine.states);
+
+		open.set(id, { todo: id, title: todo.title, text, choices, steps, at: Math.max(0, steps.indexOf(run?.state ?? "")), step: run?.state ?? "", cap });
+		await host.ask({ id, text, choices });
+		await redraw();
+	};
+
+	const close = async (id: number): Promise<void> => {
+		if (open.delete(id)) await redraw();
+	};
 
 	const promptOf = async (todo: TodoText, role: string): Promise<string> => {
 		const pads = await Promise.all(todo.refs.map(async (ref) => `## ${ref}\n${await host.pad(ref)}`));
@@ -83,7 +105,7 @@ export const createRuns = (host: Host, library: Library) => {
 			const kind = named === undefined ? undefined : library.kinds[named];
 
 			if (kind === undefined) {
-				await host.ask({ id, text: "Which kind of work is this?", choices: Object.keys(library.kinds) });
+				await ask(id, undefined, "Which kind of work is this?", Object.keys(library.kinds));
 
 				continue;
 			}
@@ -114,7 +136,7 @@ export const createRuns = (host: Host, library: Library) => {
 		if (interaction !== undefined) {
 			run.state = next;
 			run.waiting = agent;
-			await host.ask({ id, text: interaction.label, choices: interaction.choices?.map((c) => c.label) ?? [] });
+			await ask(id, run, interaction.label, interaction.choices?.map((c) => c.label) ?? []);
 
 			return;
 		}
@@ -128,7 +150,7 @@ export const createRuns = (host: Host, library: Library) => {
 		if (runCapReached(run.log, runCap)) {
 			const { question, choices } = runCapAsk(runCap);
 
-			await host.ask({ id, text: question, choices });
+			await ask(id, run, question, choices, { runs: runsSinceAnswer(run.log) });
 
 			return finish(id);
 		}
@@ -170,6 +192,8 @@ export const createRuns = (host: Host, library: Library) => {
 			const run = runs.get(id);
 			const interaction = run && interactionOf(run.kind, run.state);
 
+			await close(id);
+
 			if (run === undefined || interaction === undefined) return;
 
 			const event = answer.choice === undefined ? interaction.textEvent : interaction.choices?.find((c) => c.label === answer.choice)?.event.type;
@@ -193,6 +217,8 @@ export const createRuns = (host: Host, library: Library) => {
 			const at = queue.indexOf(id);
 
 			if (at >= 0) queue.splice(at, 1);
+
+			await close(id);
 
 			if (runs.has(id)) await finish(id);
 		},

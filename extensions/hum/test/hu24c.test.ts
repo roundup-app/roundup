@@ -32,6 +32,8 @@ const hum = (todosAtOnce = 2) => {
 		return {};
 	}) as Parameters<typeof register>[0];
 
+	on.show = async () => undefined;
+
 	register(on, null, $);
 
 	const send = (event: string, frame: Frame) => hooks[event]?.($, frame) ?? Promise.reject(new Error(`no ${event} hook`));

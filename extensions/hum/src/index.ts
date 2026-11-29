@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { type Answer, createRuns, type Host, type Library, type ReadyChange, type StepSpawn, type TodoText } from "./run.ts";
+import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { Kind } from "./schema.ts";
 
 const defaults = (path: string) => new URL(`../defaults/${path}`, import.meta.url);
@@ -41,15 +42,19 @@ type Hello = { readonly granted: readonly string[] };
 type AgentFrame = { readonly event: string; readonly agent: string; readonly result: "done" | "error" };
 
 type On = {
+	show(panel: Panel): Promise<void>;
 	(event: "todo", hook: (dollar: Dollar, frame: TodoFrame) => Promise<void>): object;
 	(event: "agent", hook: (dollar: Dollar, frame: AgentFrame) => Promise<void>): object;
 };
 
-const hostOf = ($: Dollar): Host => ({
+const hostOf = (on: On, $: Dollar): Host => ({
 	todo: (id) => $.todos.get({ id }),
 	pad: async (ref) => (await $.pads.read({ name: ref })).text,
 	settings: () => $.settings.get(),
 	spawn: (params) => $.agents.spawn({ cwd: process.cwd(), ...params }),
+	show: async (panel) => {
+		await on.show(panel);
+	},
 	ask: async (params) => {
 		await $.todos.ask(params);
 	},
@@ -66,7 +71,7 @@ const hostOf = ($: Dollar): Host => ({
 });
 
 export function register(on: On, _hello: Hello | null, $: Dollar): void {
-	const runs = createRuns(hostOf($), loadLibrary());
+	const runs = createRuns(hostOf(on, $), loadLibrary());
 
 	on("todo", async (_dollar, frame) => {
 		if (frame.event === "owned") await runs.owned(frame.id);
