@@ -163,6 +163,8 @@ pub fn types() -> specta::Types {
         .register::<crate::extension::PanelAction>()
         .register::<crate::extension::Capability>()
         .register::<crate::ci::CiPayload>()
+        .register::<crate::ci::CiKind>()
+        .register::<crate::ci::CiReport>()
         .register::<crate::extension::Tone>()
         .register::<crate::extension::Refused>()
         .register::<crate::extension::CallError>()

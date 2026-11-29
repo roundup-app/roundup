@@ -48,3 +48,55 @@ pub struct CiPayload {
     #[specta(type = specta_typescript::Number)]
     pub retries: u32,
 }
+
+/// What one report says happened on the runner. A Todo write carries the change counter and a Pad
+/// write the Revision the payload read, which roundup compares before it applies the write (HU12b).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum CiKind {
+    Status {
+        status_kind: crate::Kind,
+        label: String,
+    },
+    TodoWrite {
+        todo: u32,
+        #[specta(type = specta_typescript::Number)]
+        change: u64,
+        title: String,
+        body: String,
+        done: bool,
+    },
+    PadWrite {
+        name: String,
+        /// `None` for a Pad the payload did not hold.
+        #[specta(type = Option<specta_typescript::Number>)]
+        revision: Option<u64>,
+        text: String,
+    },
+    BranchPushed {
+        branch: String,
+    },
+    ConversationSaved {
+        session: String,
+    },
+    StepDone,
+    Question {
+        text: String,
+        choices: Vec<String>,
+    },
+    Landed,
+    Capped,
+}
+
+/// One line of an Agent's outbox on `refs/roundup/runs/<run key>/<agent>`. `report` is
+/// `<run key>/<agent>:<seq>`, `seq` from 1 and strictly rising, so a resumed step never reuses an
+/// id roundup already marked. `run` is GitHub's run id, on the first report a runner pushes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct CiReport {
+    pub hold: String,
+    pub report: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub run: Option<String>,
+    pub kind: CiKind,
+}

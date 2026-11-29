@@ -21,6 +21,8 @@ pub struct Observers {
     pub(crate) memory_budget: Option<u64>,
     /// CH7077c: the herdr-core session for this Daemon's Terminals, from `RUPD_CORE_SESSION`.
     pub(crate) core_session: Option<String>,
+    /// HU11b: GitHub's run id for a `rupd --ci` run, from `GITHUB_RUN_ID`.
+    pub(crate) ci_run_id: Option<String>,
 }
 
 impl Observers {
@@ -50,6 +52,9 @@ impl Observers {
             core_session: std::env::var("RUPD_CORE_SESSION")
                 .ok()
                 .filter(|session| !session.is_empty()),
+            ci_run_id: std::env::var("GITHUB_RUN_ID")
+                .ok()
+                .filter(|id| !id.is_empty()),
         }
     }
 }
