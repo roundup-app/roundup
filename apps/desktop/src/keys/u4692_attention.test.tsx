@@ -215,7 +215,8 @@ it.each(["help", "switcher", "capture", "recording"])("u4692_modal_layers_block_
     window.dispatchEvent(new Event("open-app-settings"));
     const settings = within(await screen.findByRole("region", { name: "Settings" }));
     fireEvent.click(settings.getByRole("tab", { name: "Shortcuts" }));
-    fireEvent.click(await settings.findByRole("button", { name: /^Quick add Todo/ }));
+    // A role query computes each name from computed styles, which cost the first Settings render seconds on a loaded runner; the caption's text finds the same button.
+    fireEvent.click((await settings.findByText(/^Quick add Todo/)).closest(".settings-field")!.querySelector("button")!);
   }
 
   if (layer !== "recording") await screen.findByRole("dialog");
@@ -231,7 +232,7 @@ it.each(["help", "switcher", "capture", "recording"])("u4692_modal_layers_block_
 
   key("Escape", { key: "Escape" });
 
-  if (layer === "recording") fireEvent.click(screen.getByRole("button", { name: "← Back" }));
+  if (layer === "recording") fireEvent.click(screen.getByText("← Back"));
   await openAsk();
   expect(await screen.findByLabelText("Ask", { selector: '[role="textbox"]' })).toHaveProperty("value", draft);
 });
