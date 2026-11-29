@@ -17,5 +17,10 @@ export const copy = {
   panel: (name: string) => `${name} panel`,
   waits: "Waits",
   sending: sharedCopy.sending,
+  footFocused: "↑ ↓ move · ↵ action",
+  footUnfocused: "Click the panel to use keys",
+  moreLines: (lines: number, characters: number) => `${lines} more lines · ${characters} characters`,
+  showEarlier: (count: number) => `Show ${count} earlier`,
+  beat: (option: string) => `beat ${option}`,
   refused: (message: string) => `Not allowed: ${message}`,
 } as const;

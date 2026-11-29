@@ -242,6 +242,9 @@ export const SWITCHER_RECORD = [["Meta", "Enter"].join("+")];
 
 /** U5240c: the keys the Switcher's footer lists, read by its bindings above (`⌘⏎` joins while its row can take a key). */
 // SAFETY: navigation text is defined only in this registry.
+/** U8070: the key that fires an Extension panel's default action. */
+export const PANEL_KEYS = { act: textOf("⏎") };
+
 export const SWITCHER_KEYS = { move: textOf("↑ ↓"), choose: textOf("⏎"), close: textOf("Esc"), record: textOf("⌘⏎") };
 
 export const ASK_CLOSE = "Escape".split(" ");
