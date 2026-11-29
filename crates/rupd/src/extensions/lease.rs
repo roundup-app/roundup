@@ -78,7 +78,7 @@ impl Host {
         }
     }
 
-    /// Ticks the lease clock for as long as rupd runs.
+    /// Ticks the lease clock for as long as the Daemon runs.
     pub(super) fn run_leases(daemon: Arc<Daemon>) {
         tokio::spawn(async move {
             let mut last = Instant::now();

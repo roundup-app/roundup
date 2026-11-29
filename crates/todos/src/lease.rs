@@ -23,7 +23,7 @@ pub struct Lease {
 
 /// What the Daemon knows that the store does not.
 pub trait Judge {
-    /// The holder's connection to rupd is live.
+    /// The holder's connection to the Daemon is live.
     fn connected(&self, holder: &Actor) -> bool;
     /// A report of this hold waits to apply (ReportsBeforeLapse).
     fn report_waits(&self, lease: &Lease) -> bool;
