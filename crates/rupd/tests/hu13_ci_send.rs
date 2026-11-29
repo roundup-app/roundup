@@ -31,7 +31,8 @@ fn payload(run_key: &str, hold: &str) -> CiPayload {
         step: "build".into(),
         branch: "hum/todo-7".into(),
         extension: CiExtension {
-            dir: "hum".into(),
+            dir: String::new(),
+            name: "hum".into(),
             grants: Vec::new(),
         },
         settings: json!({}),

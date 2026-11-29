@@ -393,7 +393,8 @@ mod tests {
             step: "s".into(),
             branch: "b".into(),
             extension: CiExtension {
-                dir: "x".into(),
+                dir: String::new(),
+                name: "x".into(),
                 grants: vec![],
             },
             settings: serde_json::Value::Null,

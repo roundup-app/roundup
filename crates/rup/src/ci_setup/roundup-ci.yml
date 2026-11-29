@@ -25,10 +25,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/cache@v4
         id: rupd
         with:
-          path: ~/.roundup/bin
+          path: |
+            ~/.roundup/bin
+            ${{ runner.temp }}/roundup/extensions
           key: rupd-${{ runner.os }}-${{ env.ROUNDUP_COMMIT }}
       - if: steps.rupd.outputs.cache-hit != 'true'
         run: |
@@ -36,9 +41,9 @@ jobs:
           git -C "$RUNNER_TEMP/roundup" checkout "$ROUNDUP_COMMIT"
           cargo build --release -p rupd --manifest-path "$RUNNER_TEMP/roundup/Cargo.toml"
           install -D "$RUNNER_TEMP/roundup/target/release/rupd" ~/.roundup/bin/rupd
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
+          corepack enable
+          (cd "$RUNNER_TEMP/roundup" && CI=true pnpm install --frozen-lockfile && pnpm --filter "./extensions/*" --if-present run build)
+          rm -rf "$RUNNER_TEMP"/roundup/extensions/*/node_modules
       - run: npm install -g @anthropic-ai/claude-code
       - run: |
           @PLUGINS@
@@ -52,10 +57,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/cache@v4
         id: rupd
         with:
-          path: ~/.roundup/bin
+          path: |
+            ~/.roundup/bin
+            ${{ runner.temp }}/roundup/extensions
           key: rupd-${{ runner.os }}-${{ env.ROUNDUP_COMMIT }}
       - if: steps.rupd.outputs.cache-hit != 'true'
         run: |
@@ -63,6 +73,9 @@ jobs:
           git -C "$RUNNER_TEMP/roundup" checkout "$ROUNDUP_COMMIT"
           cargo build --release -p rupd --manifest-path "$RUNNER_TEMP/roundup/Cargo.toml"
           install -D "$RUNNER_TEMP/roundup/target/release/rupd" ~/.roundup/bin/rupd
+          corepack enable
+          (cd "$RUNNER_TEMP/roundup" && CI=true pnpm install --frozen-lockfile && pnpm --filter "./extensions/*" --if-present run build)
+          rm -rf "$RUNNER_TEMP"/roundup/extensions/*/node_modules
       - env:
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: ~/.roundup/bin/rupd --ci --after "$RUN_ID"
