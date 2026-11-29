@@ -7,7 +7,7 @@ const words = new Map(Object.entries({
   "agents.settings": "Start Agents with Claude Code settings, including a permission mode",
   github: "Open pull requests, read branch rules and turn on auto-merge through your GitHub sign-in (gh)",
   asks: "Receive what you type in the Ask bar when you name its Mode",
-  "todos.own": "Own Todos while it works on them, and give them back when it stops",
+  "todos.own": "Own the Todos you hand it, and ask you on their threads",
 }));
 
 export const copy = {

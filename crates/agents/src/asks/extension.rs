@@ -17,6 +17,11 @@ pub trait ExtensionModes: Send + Sync {
     fn modes(&self) -> Vec<(String, String)>;
     /// Writes the `ask` frame to the Extension of Mode `mode`; the cause when it cannot.
     async fn deliver(&self, mode: &str, text: &str, item: Option<&str>) -> Result<(), String>;
+    /// HU7: answers Todo `todo`'s open question from Extension `mode` with `text`; `Ok(false)` when
+    /// that Extension has none open there.
+    async fn answer_open(&self, _mode: &str, _todo: &str, _text: &str) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 /// Where the Daemon binds its Extension host once it can serve one.
@@ -87,8 +92,18 @@ impl Intake {
         attested: bool,
     ) -> Part {
         let sent = if attested {
-            host.deliver(&mode.mode, &mode.text, mode.item.as_deref())
-                .await
+            let answered = match mode.item.as_deref() {
+                Some(item) => host.answer_open(&mode.mode, item, &mode.text).await,
+                None => Ok(false),
+            };
+            match answered {
+                Ok(true) => Ok(()),
+                Ok(false) => {
+                    host.deliver(&mode.mode, &mode.text, mode.item.as_deref())
+                        .await
+                }
+                Err(cause) => Err(cause),
+            }
         } else {
             Err(
                 "not attested: only the App's own connection may send an Ask to an Extension"

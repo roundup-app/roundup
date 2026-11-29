@@ -143,6 +143,7 @@ export const copy = {
   noSettingsControl: (control: string, page: string) => `There is no control "${control}" on the ${page} page.`,
   settingsAgents: "Agents",
   settingsProject: "Project",
+  settingsExtensions: "Extensions",
   workstreams: sharedCopy.workstreams,
   settingsTerminal: sharedCopy.terminal,
   settingsEditor: "Editor",

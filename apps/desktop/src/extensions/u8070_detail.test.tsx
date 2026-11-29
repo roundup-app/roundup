@@ -116,3 +116,19 @@ it("u8070_the_foot_and_the_enter_chip_follow_panel_focus", async () => {
   await screen.findByText("↑ ↓ move · ↵ action");
   expect(panel().getElementsByClassName("key-chip")).toHaveLength(1);
 });
+
+it("hu7_an_answer_button_calls_todo_answer_and_no_click", async () => {
+  const current = shown("r1");
+  const elements = current.panel?.elements ?? {};
+  const answer = { kind: "button" as const, label: "Second", action: { name: "answer", args: {}, answer: { todo: 7, choice: "second" } } };
+  elements.answer = answer;
+  elements.actions = { kind: "action-bar", default: "approve", children: ["approve", "answer"] };
+  const { app } = await mount(extension(), () => current);
+
+  // SAFETY: the panel reads nothing from the reply.
+  app.handlers["todo.answer"] = () => ({} as never);
+  fireEvent.click(await screen.findByRole("button", { name: "Second" }));
+  await waitFor(() => expect(app.calls.filter(call => call.method === "todo.answer")).toHaveLength(1));
+  expect(app.calls.find(call => call.method === "todo.answer")?.params).toEqual({ id: 7, choice: "second" });
+  expect(clicks(app)).toHaveLength(0);
+});
