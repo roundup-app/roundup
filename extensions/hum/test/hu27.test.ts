@@ -25,6 +25,9 @@ const fixture = () => {
 	mkdirSync(origin);
 	git(origin, "init", "--bare", "-b", "main");
 	git(root, "clone", origin, clone);
+	// The runner's git rebases with the clone's own identity: a CI runner has no global one to fall back on.
+	git(clone, "config", "user.name", "t");
+	git(clone, "config", "user.email", "t@t");
 	writeFileSync(join(clone, "a.txt"), "a\n");
 	git(clone, "add", ".");
 	git(clone, "commit", "-m", "base");
