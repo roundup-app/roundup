@@ -111,6 +111,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Conversation card (`ConversationCard`, `ConversationOverview.card`) | same | — |
 | Worktree | same | — |
 | Adopted Worktree (`agent.adopt`, `agent.adoptable`, `Worktree.adopted`) | same | — |
+| Spawn Worktree (`SpawnParams.worktree {branch}`) | same | — |
 | Prepared directory | same | — |
 | Worktree state | same | — |
 | Changed file (`ChangedFile`, `ChangedFile.counts`, `ChangedFile.blob`, `LineCounts`) | same | — |
