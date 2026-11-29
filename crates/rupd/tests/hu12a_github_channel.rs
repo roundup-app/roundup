@@ -160,6 +160,21 @@ async fn hu12a_reading_stops_after_the_last_report_is_applied() {
 }
 
 #[tokio::test]
+async fn hu12a_a_hold_ended_with_no_run_left_stops_reading() {
+    let fake = FakeGithub::new();
+    fake.push_reports("k1", "a", &[report("h1", "k1", "a", 1, status("one"))]);
+    let mut channel = channel(&fake);
+    channel.watch("h1");
+    assert!(channel.unfinished());
+    channel.ended("h1");
+    assert!(!channel.unfinished());
+    let mut apply = |_: &CiReport| Ok(());
+    let read = tokio::time::timeout(TICK * 40, channel.run(&mut apply));
+    read.await.expect("reading ended by itself").unwrap();
+    assert_eq!(fake.listings().len(), 1);
+}
+
+#[tokio::test]
 async fn hu12a_the_fake_github_serves_refs_dispatch_and_cancel() {
     let fake = FakeGithub::new();
     fake.push_reports("k1", "a", &[report("h1", "k1", "a", 1, status("one"))]);

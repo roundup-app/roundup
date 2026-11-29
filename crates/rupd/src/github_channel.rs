@@ -93,10 +93,6 @@ async fn git(dir: &std::path::Path, args: &[&str]) -> Result<String, RpcError> {
 }
 
 impl Channel {
-    pub fn new(dir: PathBuf) -> Self {
-        Self::with_gh(dir, github::program(), EVERY)
-    }
-
     /// A channel running `gh` as `gh` and listing every `every`; a test names a fake.
     pub fn with_gh(dir: PathBuf, gh: OsString, every: Duration) -> Self {
         Self {
