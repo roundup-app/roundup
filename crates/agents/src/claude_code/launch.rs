@@ -349,6 +349,27 @@ impl Launcher {
         Ok(launcher)
     }
 
+    /// HU34: the `/` commands and skills of Agent `id`'s own session, asked in its folder with its
+    /// own settings file. No bundled runtime offers none.
+    pub async fn commands(
+        &self,
+        dir: &Path,
+        id: &str,
+        cwd: &Path,
+    ) -> Result<Vec<contracts::agent::SessionCommand>, RpcError> {
+        let (Some(sidecar), Some(id)) = (&self.sidecar, AgentId::parse(id)) else {
+            return Ok(Vec::new());
+        };
+        sidecar
+            .commands(
+                &self.conversation_dir,
+                cwd,
+                &settings_path(dir, id),
+                &self.bin,
+            )
+            .await
+    }
+
     /// Delete what `prepare` wrote for Agent `id`, for an Agent that never started.
     pub fn discard(dir: &Path, id: &str) -> std::io::Result<()> {
         // `prepare` writes nothing for an id that is not a node id.
