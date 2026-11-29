@@ -17,7 +17,7 @@ import type { Glyph } from "@contracts/extension/Glyph";
 import type { Shade } from "@contracts/extension/Shade";
 import { copy } from "./copy";
 
-type Context = { panel: Panel; render: string; dir: string; down: boolean; focused: boolean; spent: boolean; chosen: string | undefined; choose: (id: string) => void; click: (element: string) => Promise<void>; ask: (item: string) => void };
+type Context = { panel: Panel; render: string; dir: string; down: boolean; focused: boolean; spent: boolean; chosen: string | undefined; choose: (id: string) => void; click: (element: string) => Promise<void>; ask: (item: string) => void; answer: (todo: number, choice: string) => void };
 
 const draw = (id: string, context: Context): JSX.Element => {
   const element = context.panel.elements[id];
@@ -72,10 +72,16 @@ const drawWait = (element: Of<"wait-row">, id: string, _context: Context): JSX.E
 const drawRow = (element: Of<"row">, _id: string, context: Context): JSX.Element =>
   <div class="panel-row"><span class="panel-row-title">{element.title}</span>{element.chip ? <span class="panel-chip" data-tone="neutral">{element.chip}</span> : null}{element.since ? <span class="panel-since">{element.since}</span> : null}{drawAll(element.children, context)}</div>;
 
-const asking = (element: Of<"button">): boolean => element.action.name === "ask";
+const asking = (element: Of<"button">): boolean => element.action.name === "ask" || element.action.name === "answer";
 
-/** EP20: an ask button opens the Ask bar on its item and calls no `panel.click`. */
+/** EP20, HU7: an ask button opens the Ask bar on its item and an answer button calls `todo.answer`; neither calls `panel.click`. */
 const press = (element: Of<"button">, id: string, context: Context): void => {
+  if (element.action.answer) {
+    context.answer(element.action.answer.todo, element.action.answer.choice);
+
+    return;
+  }
+
   if (asking(element)) {
     if (element.action.ask) context.ask(element.action.ask.item);
 
@@ -296,7 +302,7 @@ const ExtensionPanel = (props: { id: string; name: string; down: boolean; health
     onFocusIn={() => setFocused(true)} onFocusOut={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
     <Show when={props.down}><p class="panel-health">{props.health}</p></Show>
     <Show when={drawing()} keyed fallback={<p class="panel-empty">{copy.beforeShow}</p>}>
-      {({ panel, render }) => draw(panel.root, { panel, render, dir: dir(), get down() { return props.down; }, get focused() { return focused(); }, get spent() { return spent(); }, get chosen() { return panels.chosen(dir()); }, choose: id => panels.choose(dir(), id), click: element => click(render, element), ask: item => panels.askOn(props.name, item) })}
+      {({ panel, render }) => draw(panel.root, { panel, render, dir: dir(), get down() { return props.down; }, get focused() { return focused(); }, get spent() { return spent(); }, get chosen() { return panels.chosen(dir()); }, choose: id => panels.choose(dir(), id), click: element => click(render, element), ask: item => panels.askOn(props.name, item), answer: (todo, choice) => { void app.rpc("todo.answer", { id: todo, choice }); } })}
     </Show>
   </section>;
 };
