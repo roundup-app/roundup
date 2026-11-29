@@ -11,11 +11,13 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use crate::error::Error;
 use crate::lease::Lease;
+use crate::question::Notice;
 use crate::store::{Store, item, values};
 
 /// A connection of its own to the Project database, for the apply of CI reports.
 pub struct Reports {
     store: Mutex<Store>,
+    told: Mutex<Vec<Notice>>,
 }
 
 /// What a report's apply may do inside its transaction; events and Touches follow the commit.
@@ -24,6 +26,7 @@ pub struct Writer<'a> {
     ctx: &'a Ctx,
     wrote: BTreeSet<u32>,
     commented: BTreeSet<u32>,
+    told: Vec<Notice>,
 }
 
 impl Reports {
@@ -31,7 +34,16 @@ impl Reports {
     pub fn open(dir: &Path) -> Result<Self, OpenError> {
         Ok(Self {
             store: Mutex::new(Store::open(dir)?),
+            told: Mutex::new(Vec::new()),
         })
+    }
+
+    /// HU27: what the reports applied since the last call owe Extensions; each is owed only once its report committed.
+    pub fn take_told(&self) -> Vec<Notice> {
+        self.told
+            .lock()
+            .map(|mut told| std::mem::take(&mut *told))
+            .unwrap_or_default()
     }
 
     /// Runs `work` in one write transaction on this connection: what it writes through the
@@ -51,9 +63,13 @@ impl Reports {
             ctx,
             wrote: BTreeSet::new(),
             commented: BTreeSet::new(),
+            told: Vec::new(),
         };
         let out = work(&mut writer)?;
         tx.commit()?;
+        if let Ok(mut told) = self.told.lock() {
+            told.append(&mut writer.told);
+        }
         for id in writer.wrote {
             ctx.touch(Verb::Wrote, &item(id))?;
             ctx.emit(EventData::TodoUpdated(store.get(id)?.into()));
@@ -131,6 +147,18 @@ impl Writer<'_> {
         )?;
         self.wrote.insert(todo);
         Ok(())
+    }
+
+    /// HU27: the lease's holder hears that a step of its hold is ready to land.
+    pub fn tell_ready(&mut self, lease: &Lease, change: &contracts::extension::ReadyChange) {
+        self.told.push(Notice {
+            holder: lease.holder.clone(),
+            todo: lease.todo,
+            hold: lease.hold,
+            event: contracts::extension::TodoEvent::Ready,
+            answer: None,
+            ready: Some(change.clone()),
+        });
     }
 
     /// A line on the Todo's thread by `author`.

@@ -20,7 +20,12 @@ export type Host = {
 	readonly send: (agent: string, body: string) => Promise<void>;
 	/** HU28: draws the panel of the open questions. */
 	readonly show?: (panel: Panel) => Promise<void>;
+	readonly openPr: (change: ReadyChange) => Promise<{ readonly number: number }>;
+	readonly armAutoMerge: (number: number) => Promise<void>;
 };
+
+/** A pushed branch and its summary, which a CI step is ready to land (HU27). */
+export type ReadyChange = { readonly branch: string; readonly base: string; readonly title: string; readonly body: string };
 
 /** What the user answered a question with (HU4): a written text, or the label of a choice. */
 export type Answer = { readonly text?: string; readonly choice?: string };
@@ -152,6 +157,13 @@ export const createRuns = (host: Host, library: Library) => {
 	};
 
 	return {
+		/** A CI step pushed its branch and could not open the pull request (HU27): roundup opens it through the user's `gh`, and arms auto-merge once it is open. */
+		ready: async (change: ReadyChange): Promise<void> => {
+			const { number } = await host.openPr(change);
+
+			await host.armAutoMerge(number);
+		},
+
 		/** hum became the Todo's owner (HU4): it starts the kind's first step, or waits its turn. */
 		owned: async (id: number): Promise<void> => {
 			queue.push(id);

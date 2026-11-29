@@ -25,6 +25,8 @@ const fakeHost = (todosAtOnce = 2, body = "Kind: fix") => {
 		},
 		ask: async (params) => void asks.push(params),
 		send: async (agent, body) => void sent.push({ agent, body }),
+		openPr: async () => ({ number: 0 }),
+		armAutoMerge: async () => {},
 	};
 
 	return { host, spawns, asks, sent };
