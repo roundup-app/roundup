@@ -14,21 +14,21 @@ impl Agents {
         self.shared
             .rail()
             .closed_recovery_ready(Some(crate::rail::agent_id(id)?))?;
-        let held = self
+        let existing = self
             .shared
             .rail()
             .tree()?
             .into_iter()
             .filter_map(|node| node.worktree())
-            .find(|held| held.branch == branch);
-        if let Some(held) = held {
-            if !self.shared.git.is_dir(Path::new(&held.path)) {
-                return Err(WorktreeError::Missing(held.path).into());
+            .find(|existing| existing.branch == branch);
+        if let Some(existing) = existing {
+            if !self.shared.git.is_dir(Path::new(&existing.path)) {
+                return Err(WorktreeError::Missing(existing.path).into());
             }
             self.shared
                 .rail()
-                .set_worktree(crate::rail::agent_id(id)?, &held)?;
-            return Ok((PathBuf::from(held.path), None));
+                .set_worktree(crate::rail::agent_id(id)?, &existing)?;
+            return Ok((PathBuf::from(existing.path), None));
         }
         let (mapped, made) = self.provision_on(id, cwd, Some(branch)).await?;
         Ok((mapped, Some(made)))
