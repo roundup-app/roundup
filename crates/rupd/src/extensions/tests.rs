@@ -14,6 +14,7 @@ use tokio::net::{UnixListener, UnixStream};
 
 use crate::Daemon;
 
+mod hu13;
 mod hu4;
 
 struct Wire {

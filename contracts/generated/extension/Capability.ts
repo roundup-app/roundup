@@ -6,4 +6,6 @@ export type Capability = "panel" | "service" | "agents.place" | "agents.settings
 /**  HU3: a Todo's owner may be the Extension's own stdio Actor, which holds it on a lease. */
 "todos.own" | 
 /**  HU26: `github.prCreate`, `github.branchRules` and `github.prAutoMerge`, through the owner's `gh`. */
-"github";
+"github" | 
+/**  HU13: `$.ci.start` and `$.ci.stop`, which start, answer and cancel a Todo's CI run through the owner's `gh`. */
+"ci";

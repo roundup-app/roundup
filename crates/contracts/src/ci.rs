@@ -47,6 +47,10 @@ pub struct CiPayload {
     pub settings: Value,
     #[specta(type = specta_typescript::Number)]
     pub retries: u32,
+    /// HU13: the user's answer to the question that ended the last step; `None` on a first start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub answer: Option<String>,
 }
 
 /// What one report says happened on the runner. A Todo write carries the change counter and a Pad
@@ -105,4 +109,22 @@ pub struct CiReport {
     #[specta(optional, type = String)]
     pub run: Option<String>,
     pub kind: CiKind,
+}
+
+/// HU13: `$.ci.start`: start the step of a Todo the Extension holds on CI, or answer it with the
+/// user's `answer`. The run key, hold, Pads and settings come from roundup, never from the caller.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct CiStart {
+    pub todo: u32,
+    pub step: String,
+    pub branch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub answer: Option<String>,
+}
+
+/// HU13: `$.ci.stop`: end every CI run of the Todo.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct CiStop {
+    pub todo: u32,
 }

@@ -6,6 +6,7 @@ const words = new Map(Object.entries({
   "agents.place": "Start Agents under its Mode",
   "agents.settings": "Start Agents with Claude Code settings, including a permission mode",
   github: "Open pull requests, read branch rules and turn on auto-merge through your GitHub sign-in (gh)",
+  ci: "Start, answer and stop a Todo's run on GitHub CI through your GitHub sign-in (gh)",
   asks: "Receive what you type in the Ask bar when you name its Mode",
   "todos.own": "Own the Todos you hand it, and ask you on their threads",
 }));

@@ -1,6 +1,6 @@
 //! A fake GitHub for the tests of HU12a, HU12b, HU13, HU20 and HU31: a bare repo as `origin`, a
 //! fake `gh` that lists `refs/roundup/runs/` with ETags (200, or 304 on a matching
-//! `If-None-Match`) and accepts `workflow run` and `run cancel`, and a Project clone. Every `gh`
+//! `If-None-Match`) and accepts `workflow run`, `run cancel` and `repo view`, and a Project clone. Every `gh`
 //! call is appended to `gh.log`.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
@@ -54,10 +54,12 @@ case "$1 $2" in
   printf ']'
   ;;
 "workflow run"|"run cancel") ;;
+"repo view") printf '{{"visibility":"%s"}}' "$(cat '{visibility}' 2>/dev/null || echo PRIVATE)" ;;
 *) echo "gh: the fake does not know $1 $2" >&2; exit 1 ;;
 esac
 "#,
             log = this.log_path().display(),
+            visibility = this.root.path().join("visibility").display(),
             origin = this.origin().display(),
         );
         let gh = this.gh();
@@ -76,6 +78,11 @@ esac
 
     pub fn gh(&self) -> PathBuf {
         self.root.path().join("gh")
+    }
+
+    /// What `gh repo view` reports from now on: `PUBLIC` or `PRIVATE`.
+    pub fn set_visibility(&self, visibility: &str) {
+        std::fs::write(self.root.path().join("visibility"), visibility).unwrap();
     }
 
     fn log_path(&self) -> PathBuf {
