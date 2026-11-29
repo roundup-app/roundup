@@ -15,17 +15,27 @@ export type Host = {
 	readonly settings: () => Promise<{ readonly todosAtOnce: number; readonly runCap: number }>;
 	readonly spawn: (params: StepSpawn) => Promise<{ readonly id: string }>;
 	readonly ask: (params: { readonly id: number; readonly text: string; readonly choices: readonly string[] }) => Promise<void>;
+	readonly send: (agent: string, body: string) => Promise<void>;
 };
+
+/** What the user answered a question with (HU4): a written text, or the label of a choice. */
+export type Answer = { readonly text?: string; readonly choice?: string };
 
 /** The kinds by name, and each role's prompt by the name a step's `invoke.src` gives. */
 export type Library = { readonly kinds: Readonly<Record<string, Kind>>; readonly roles: Readonly<Record<string, string>> };
 
-type Run = { readonly kind: Kind; state: string; agent?: string; readonly log: CapEntry[] };
+type Run = { readonly kind: Kind; state: string; agent?: string; waiting?: string; readonly log: CapEntry[] };
 
 const KIND_LINE = /^Kind:\s*(\S+)\s*$/m;
 
 /** The kind a Todo's text names with a `Kind: <name>` line. */
 const declaredKind = (text: string): string | undefined => KIND_LINE.exec(text)?.[1];
+
+const interactionOf = (kind: Kind, state: string) => {
+	const node = kind.machine.states[state];
+
+	return node?.invoke === undefined ? node?.meta?.interaction : undefined;
+};
 
 const branchOf = (todo: number): string => `hum/${todo}`;
 
@@ -89,6 +99,36 @@ export const createRuns = (host: Host, library: Library) => {
 		await settle();
 	};
 
+	const advance = async (id: number, run: Run, next: string | undefined, agent?: string): Promise<void> => {
+		if (next === undefined) return finish(id);
+
+		const interaction = interactionOf(run.kind, next);
+
+		if (interaction !== undefined) {
+			run.state = next;
+			run.waiting = agent;
+			await host.ask({ id, text: interaction.label, choices: interaction.choices?.map((c) => c.label) ?? [] });
+
+			return;
+		}
+
+		if (run.kind.machine.states[next]?.invoke === undefined) return finish(id);
+
+		run.state = next;
+
+		const { runCap } = await host.settings();
+
+		if (runCapReached(run.log, runCap)) {
+			const { question, choices } = runCapAsk(runCap);
+
+			await host.ask({ id, text: question, choices });
+
+			return finish(id);
+		}
+
+		await startStep(id, run);
+	};
+
 	return {
 		/** hum became the Todo's owner (HU4): it starts the kind's first step, or waits its turn. */
 		owned: async (id: number): Promise<void> => {
@@ -104,24 +144,40 @@ export const createRuns = (host: Host, library: Library) => {
 
 			const [id, run] = found;
 			const next = nextStep(run.kind, run.state, result, { touched: () => [], talks: true });
+			const waiting = run.agent;
 
 			run.agent = undefined;
 
-			if (next === undefined || run.kind.machine.states[next]?.invoke === undefined) return finish(id);
+			return advance(id, run, next, waiting);
+		},
 
-			run.state = next;
+		/** The user answered the question hum asked on the Todo (HU5): the waiting Agent gets it as a Message and the machine takes its answer event. */
+		answered: async (id: number, answer: Answer): Promise<void> => {
+			const run = runs.get(id);
+			const interaction = run && interactionOf(run.kind, run.state);
 
-			const { runCap } = await host.settings();
+			if (run === undefined || interaction === undefined) return;
 
-			if (runCapReached(run.log, runCap)) {
-				const { question, choices } = runCapAsk(runCap);
+			const event = answer.choice === undefined ? interaction.textEvent : interaction.choices?.find((c) => c.label === answer.choice)?.event.type;
+			const next = event === undefined ? undefined : nextStep(run.kind, run.state, event, { touched: () => [], talks: true });
 
-				await host.ask({ id, text: question, choices });
+			if (next === undefined) return;
 
-				return finish(id);
-			}
+			if (run.waiting !== undefined) await host.send(run.waiting, answer.choice ?? answer.text ?? "");
 
-			await startStep(id, run);
+			run.waiting = undefined;
+			run.log.push("answered");
+
+			return advance(id, run, next);
+		},
+
+		/** The user or an Agent took the Todo back, or its lease lapsed (HU4): roundup stopped the Agents, and hum drops the Todo's run and starts nothing more for it. */
+		dropped: async (id: number): Promise<void> => {
+			const at = queue.indexOf(id);
+
+			if (at >= 0) queue.splice(at, 1);
+
+			if (runs.has(id)) await finish(id);
 		},
 	};
 };

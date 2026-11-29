@@ -12,6 +12,7 @@ const library: Library = { kinds: { fix: Kind.parse(JSON.parse(read("defaults/ki
 const fakeHost = (todosAtOnce = 2, body = "Kind: fix") => {
 	const spawns: StepSpawn[] = [];
 	const asks: { id: number; text: string; choices: readonly string[] }[] = [];
+	const sent: { agent: string; body: string }[] = [];
 
 	const host: Host = {
 		todo: async (id) => ({ id, title: `Todo ${id}`, body, refs: ["plan"] }),
@@ -23,9 +24,10 @@ const fakeHost = (todosAtOnce = 2, body = "Kind: fix") => {
 			return { id: `agent-${spawns.length}` };
 		},
 		ask: async (params) => void asks.push(params),
+		send: async (agent, body) => void sent.push({ agent, body }),
 	};
 
-	return { host, spawns, asks };
+	return { host, spawns, asks, sent };
 };
 
 describe("HU24a", () => {

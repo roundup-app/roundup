@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { createRuns, type Host, type Library, type StepSpawn, type TodoText } from "./run.ts";
+import { type Answer, createRuns, type Host, type Library, type StepSpawn, type TodoText } from "./run.ts";
 import { Kind } from "./schema.ts";
 
 const defaults = (path: string) => new URL(`../defaults/${path}`, import.meta.url);
@@ -20,13 +20,14 @@ type Dollar = {
 		get(p: { id: number }): Promise<TodoText>;
 		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
 	};
+	readonly messages: { send(p: { to: string; kind: "note"; body: string }): Promise<object> };
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
 	readonly agents: { spawn(p: StepSpawn & { cwd: string }): Promise<{ id: string }> };
 	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number }> };
 };
 
 /** The `todo` frame (HU4) hum reads. */
-type TodoFrame = { readonly id: number; readonly event: string };
+type TodoFrame = { readonly id: number; readonly event: string; readonly answer?: Answer };
 
 type Hello = { readonly granted: readonly string[] };
 
@@ -40,6 +41,9 @@ const hostOf = ($: Dollar): Host => ({
 	ask: async (params) => {
 		await $.todos.ask(params);
 	},
+	send: async (agent, body) => {
+		await $.messages.send({ to: agent, kind: "note", body });
+	},
 });
 
 export function register(on: On, _hello: Hello | null, $: Dollar): void {
@@ -47,5 +51,7 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 
 	on("todo", async (_dollar, frame) => {
 		if (frame.event === "owned") await runs.owned(frame.id);
+		else if (frame.event === "answered" && frame.answer !== undefined) await runs.answered(frame.id, frame.answer);
+		else if (frame.event === "taken" || frame.event === "lapsed") await runs.dropped(frame.id);
 	});
 }
