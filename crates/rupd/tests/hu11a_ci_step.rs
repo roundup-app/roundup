@@ -227,7 +227,25 @@ fn start_with(
                 fake.display()
             )
         },
-        |script| format!("#!/bin/sh\n{}\n", script.replace("{FAKE}", &fake.display().to_string())),
+        |script| {
+            let cmds = base.join("cmds");
+            std::fs::create_dir_all(cmds.join(".claude/commands")).unwrap();
+            std::fs::create_dir_all(cmds.join(".claude/skills")).unwrap();
+            std::fs::write(
+                cmds.join(".claude/commands/deploy.md"),
+                "---\ndescription: Deploy it\nargument-hint: <env>\n---\nGo.\n",
+            )
+            .unwrap();
+            let mine = base.join("home/.claude/skills/mine-7731");
+            std::fs::create_dir_all(&mine).unwrap();
+            std::fs::write(mine.join("SKILL.md"), "---\nname: mine-7731\n---\nMine.\n").unwrap();
+            let script = script
+                .replace("{FAKE}", &fake.display().to_string())
+                .replace("{CONV}", &writes_conversation(&base))
+                .replace("{CMDS}", &cmds.display().to_string())
+                .replace("{HANDSHAKE}", &sidecar().join("fake-claude.mjs").display().to_string());
+            format!("#!/bin/sh\n{script}\n")
+        },
     );
     std::fs::write(&wrapper, body).unwrap();
     std::fs::set_permissions(
@@ -754,4 +772,111 @@ async fn hu38_chunks_and_gap_records_cover_every_offset_once() {
     }
     assert!(gaps >= 1);
     assert!(covered > 3_000_000, "{covered}");
+}
+
+/// The usual fake, except that the SDK's handshake is answered by the stand-in that lists a
+/// folder's own commands (`cmds/`, which holds one), never the user's `~/.claude`.
+const HANDSHAKE: &str = "case \"$1\" in plugin) exec {FAKE} \"$@\";; esac\ncase \"$*\" in *--input-format*) cd {CMDS} && exec node {HANDSHAKE};; esac\n{CONV}printf 'AGENT-SCREEN-8830 '\nexec {FAKE} \"$@\"";
+
+fn commands_reports(run: &Run) -> Vec<Value> {
+    let shown = Command::new("git")
+        .args(["for-each-ref", "--format=%(refname)", "refs/roundup/runs/"])
+        .current_dir(run.path("origin.git"))
+        .output()
+        .unwrap();
+    let refs = String::from_utf8(shown.stdout).unwrap();
+    let Some(name) = refs.lines().next() else {
+        return Vec::new();
+    };
+    let shown = Command::new("git")
+        .args(["show", &format!("{name}:reports.jsonl")])
+        .current_dir(run.path("origin.git"))
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&shown.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|report| report["kind"]["type"] == "commands")
+        .collect()
+}
+
+fn names(report: &Value) -> Vec<String> {
+    report["kind"]["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A step whose list is reported at its start and again after a `commands_changed` push.
+async fn listed_run() -> Run {
+    let mut run = start_with(false, true, None, true, Some(HANDSHAKE));
+    until("the step to run", || run.seen()).await;
+    let (client, node) = agent_node(&run).await;
+    let first = until("the first list", || {
+        Some(commands_reports(&run)).filter(|reports| !reports.is_empty())
+    })
+    .await;
+    assert_eq!(first.len(), 1, "{first:?}");
+    let row = json!({"name": "review", "description": "d", "argumentHint": "", "aliases": [], "builtin": false});
+    client
+        .request(
+            "agent.signal",
+            serde_json::to_value(SignalParams {
+                id: node.id.clone(),
+                attempt: node.attempt().unwrap(),
+                payload: json!({"type": "system", "subtype": "commands_changed", "commands": [row]}),
+                report: None,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    until("the changed list", || {
+        Some(()).filter(|()| commands_reports(&run).len() >= 2)
+    })
+    .await;
+    needs_you(&run).await;
+    until("the run to end", || run.child.try_wait().unwrap()).await;
+    run
+}
+
+#[tokio::test]
+async fn hu35_the_list_goes_into_the_outbox_once_per_step_and_on_change() {
+    let run = listed_run().await;
+    let reports = commands_reports(&run);
+    assert_eq!(reports.len(), 2, "{reports:?}");
+    assert!(names(&reports[0]).contains(&"deploy".to_owned()));
+    assert_eq!(names(&reports[1]), ["review"]);
+}
+
+#[tokio::test]
+async fn hu35_the_users_own_skills_never_go_to_ci() {
+    let run = listed_run().await;
+    let origin = run.path("origin.git");
+    for name in ["refs/roundup/inbox/k1"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(
+            String::from_utf8(
+                Command::new("git")
+                    .args(["for-each-ref", "--format=%(refname)", "refs/roundup/runs/"])
+                    .current_dir(&origin)
+                    .output()
+                    .unwrap()
+                    .stdout,
+            )
+            .unwrap()
+            .lines()
+            .map(str::to_owned),
+        )
+    {
+        let found = Command::new("git")
+            .args(["grep", "-q", "mine-7731", &name])
+            .current_dir(&origin)
+            .status()
+            .unwrap();
+        assert!(!found.success(), "{name} holds the user's own skill");
+    }
 }

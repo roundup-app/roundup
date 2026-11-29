@@ -142,6 +142,36 @@ async fn tap(daemon: &Daemon, outbox: &mut Outbox, read: &mut BTreeMap<String, u
     }
 }
 
+/// HU35: reads each step Agent's `/` list from the runner's own session (HU34) and reports it when
+/// it is the first non-empty one or differs from the last reported. `listed` holds, per Agent, the
+/// list last reported.
+async fn commands(
+    daemon: &Daemon,
+    outbox: &mut Outbox,
+    agents: &std::collections::BTreeSet<String>,
+    listed: &mut BTreeMap<String, Vec<contracts::agent::SessionCommand>>,
+) {
+    for agent in agents {
+        let Ok(read) = call(daemon, "agent.commands", json!({ "id": agent })).await else {
+            continue;
+        };
+        let Ok(read) = serde_json::from_value::<contracts::agent::SessionCommands>(read) else {
+            continue;
+        };
+        let before = listed.get(agent);
+        if before == Some(&read.commands) || (before.is_none() && read.commands.is_empty()) {
+            continue;
+        }
+        listed.insert(agent.clone(), read.commands.clone());
+        outbox.report(
+            Some(agent),
+            CiKind::Commands {
+                commands: read.commands,
+            },
+        );
+    }
+}
+
 async fn call(daemon: &Daemon, method: &str, params: Value) -> io::Result<Value> {
     let mut conn = Conn {
         attested: false,
@@ -318,12 +348,14 @@ async fn wait_for_end(
     let mut worked = std::collections::HashSet::new();
     let mut agents = std::collections::BTreeSet::new();
     let mut tapping = tokio::time::interval(TAP_EVERY);
+    let mut listed = BTreeMap::new();
     loop {
         let due = outbox.due();
         let event = tokio::select! {
             event = events.recv() => event,
             _ = tapping.tick() => {
                 tap(daemon, outbox, read).await;
+                commands(daemon, outbox, &agents, &mut listed).await;
                 continue;
             }
             () = async {
