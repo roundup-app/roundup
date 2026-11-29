@@ -1,0 +1,23 @@
+{
+  "name": "hum",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "is-git-ref-name-valid": "1.0.0",
+    "picomatch": "4.0.7",
+    "xstate": "6.0.0-beta.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.4",
+    "@types/picomatch": "^4.0.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.0.3"
+  }
+}

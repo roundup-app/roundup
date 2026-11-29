@@ -1,0 +1,77 @@
+import picomatch from "picomatch";
+import { type AnyActorLogic, type AnyStateMachine, createAsyncLogic, machineFromJSON } from "xstate";
+import { z } from "zod";
+import { Json } from "./json.ts";
+import type { Kind } from "./schema.ts";
+
+const placeholder = createAsyncLogic({ run: async () => {} });
+
+/** The paths the item's change touches as its machine runs: what a `touches` guard reads. */
+type Touched = () => readonly string[];
+
+/** Where no run is at hand, a guard has no change to read: the machine is broken, and the guard throws rather than pass or fail. */
+const noChange: Touched = () => {
+	throw new Error("a guard read the change's paths where no run is at hand");
+};
+
+const GUARD_PARAMS = {
+	/** Passes when the change touches a path one of `paths` matches. */
+	touches: z.strictObject({ paths: z.array(z.string().min(1)).min(1) }),
+	/** Passes where a run can talk with the owner: hum's runs are Rail rows the owner sees. */
+	talks: z.undefined(),
+} as const;
+
+/** What a kind's guards read as its machine runs: the paths the change touches, and whether a run can talk with the owner. */
+type MachineReads = { readonly touched: Touched; readonly talks: boolean };
+
+/** Where no run is at hand: no change to read, and no run that talks. */
+const NO_RUN: MachineReads = { touched: noChange, talks: false };
+
+type Guard = (args: { readonly event: { readonly type: string } }, params: Json) => boolean;
+
+/** The guards' implementations, reading the change and the runs through `reads`. */
+const guardsOf = ({ touched, talks }: MachineReads) => ({
+	touches: (_, params) => {
+		const { paths } = GUARD_PARAMS.touches.parse(params);
+
+		return touched().some((path) => paths.some((glob) => picomatch(glob, { dot: true })(path)));
+	},
+	talks: () => talks,
+} satisfies Record<string, Guard>);
+
+/** An actor for each source the kind's machine invokes: the one `sources` gives, else `fallback`. */
+const invokedSources = (kind: Kind, fallback: AnyActorLogic, sources: Readonly<Record<string, AnyActorLogic>>): Record<string, AnyActorLogic> =>
+	Object.fromEntries(Object.values(kind.machine.states).flatMap(({ invoke }) => (invoke ? [[invoke.src, sources[invoke.src] ?? fallback]] : [])));
+
+/**
+ * A kind's machine. `machineFromJSON` needs an actor for every `invoke.src`; any
+ * `sources` not given stand in as placeholders, which is enough to check the graph.
+ * Its guards read the change and the runs through `reads`; a guard that reads the change throws where none is given.
+ * Throws with xstate's message when the machine is illegal.
+ */
+export const kindMachine = (kind: Kind, sources: Readonly<Record<string, AnyActorLogic>> = {}, reads: MachineReads = NO_RUN): AnyStateMachine => {
+	// SAFETY: the zod machine schema is a subset of xstate's MachineJSON, and machineFromJSON validates the rest.
+	return machineFromJSON(kind.machine as Parameters<typeof machineFromJSON>[0], { actors: invokedSources(kind, placeholder, sources), guards: guardsOf(reads) });
+};
+
+/** What a state's run ended with, or the event that reached the state: a run's `done` or `error`, else an event's type. */
+type StepResult = "done" | "error" | (string & {});
+
+/** The state the kind's machine moves to from `state` on the result: the first transition whose guard passes; undefined where the state has none. */
+export const nextStep = (kind: Kind, state: string, result: StepResult, reads: MachineReads = NO_RUN): string | undefined => {
+	const node = kind.machine.states[state];
+	const transitions = result === "done" ? node?.invoke?.onDone : result === "error" ? node?.invoke?.onError : node?.on?.[result];
+	const guards: Record<string, Guard> = guardsOf(reads);
+
+	const passes = ({ guard }: NonNullable<typeof transitions>[number]): boolean => {
+		if (guard === undefined) return true;
+
+		const check = guards[guard.type];
+
+		if (check === undefined) throw new Error(`the guard ${guard.type} is not one of hum's guards`);
+
+		return check({ event: { type: result } }, Json.parse(guard.params ?? null));
+	};
+
+	return transitions?.find(passes)?.target;
+};
