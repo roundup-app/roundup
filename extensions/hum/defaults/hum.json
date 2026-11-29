@@ -109,7 +109,7 @@
 		"plan-blocked": {
 			"source": "plan"
 		},
-		"token-cap": {
+		"run-cap": {
 			"source": "worker"
 		},
 		"approve": {

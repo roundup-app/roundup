@@ -31,7 +31,7 @@ const MERGE_METHODS = ["merge", "squash", "rebase"] as const;
 
 
 /** Who reviews a change before it merges: no one, a fresh agent review run, or that run and then the owner. */
-const REVIEWS = ["none", "agent", "owner"] as const;
+export const REVIEWS = ["none", "agent", "owner"] as const;
 
 /** When a merged change ships: at once, or once the proof its path names arrives. */
 const RELEASES = ["at-once", "after-proof"] as const;
@@ -66,7 +66,7 @@ const Launch = z.union([
 	z.strictObject({ glob: name, level: name, base: name }),
 ]);
 
-type Launch = z.infer<typeof Launch>;
+export type Launch = z.infer<typeof Launch>;
 
 /** Every setting an owner may change, each described for the schema's readers. `defaults/hum.json` holds the shipped value of each. */
 const Shipped = z.object({
@@ -167,7 +167,7 @@ const Level = z.strictObject({
 	onBreak: z.enum(BREAKS),
 });
 
-type Level = z.infer<typeof Level>;
+export type Level = z.infer<typeof Level>;
 
 const PathRule = z.strictObject({
 	glob: name,
@@ -178,7 +178,7 @@ const PathRule = z.strictObject({
 	limit: z.strictObject({ fixes: z.int().nonnegative(), of: count }).optional(),
 });
 
-type PathRule = z.infer<typeof PathRule>;
+export type PathRule = z.infer<typeof PathRule>;
 
 export const HumConfig = z.strictObject({
 	schemaVersion: z.literal(SCHEMA_VERSION),
@@ -194,7 +194,7 @@ export const HumConfig = z.strictObject({
 	...withShippedDefaults(Shipped.shape),
 });
 
-type HumConfig = z.infer<typeof HumConfig>;
+export type HumConfig = z.infer<typeof HumConfig>;
 
 const Transition = z.strictObject({
 	target: name.optional(),
@@ -267,8 +267,6 @@ export const Kind = z.strictObject({
 			effort: z.enum(EFFORTS),
 		}),
 	),
-	/** The token cap, and the machine state a run goes to when it passes the cap. */
-	tokenCap: z.strictObject({ tokens: z.number().int().positive(), overCap: name }),
 	/** Per earlier machine version: renamed or removed states, old name → new name. */
 	stateMap: z.record(name, z.record(name, name)).optional(),
 	machine: MachineJSON,
