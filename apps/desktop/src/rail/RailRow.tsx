@@ -206,6 +206,14 @@ export const RailRowView = (props: {
     return connected.rail.resumeTurn(props.row.node.id).then(failed => { if (failed !== null) props.onFailure(copy.failed(copy.resume, failed)); });
   };
 
+  const continueAct = (event: MouseEvent) => {
+    event.stopPropagation();
+
+    return connected.rail.continueHere(props.row.node.id).then(failed => { if (failed !== null) props.onFailure(copy.failed(copy.continueHere, failed)); });
+  };
+
+  const continuable = () => props.row.node.kind === "agent" && props.row.node.can_continue_here;
+
   let glyphFocus: Pick<TriggerProps, "onFocusIn" | "onFocusOut"> | undefined;
 
   // The row takes keyboard focus for its glyph, so the glyph's Tooltip opens on it as well.
@@ -288,6 +296,7 @@ export const RailRowView = (props: {
       <Show when={!isGroup()}><MachineIcon node={props.row.node} /></Show>
       <Show when={unreachable()}>{reached => <BusyButton kind="quiet" class="rail-unreachable" busyLabel={retry() ? copy.retrying : copy.opening} aria-label={`${reachLabel()} ${reached().name}`} onClick={reachAct}>{reachLabel()}</BusyButton>}</Show>
       <Show when={!workstream() && resumeWait() && !resumeWait()?.at && doorStatus()?.kind === "error"}><BusyButton kind="quiet" class="rail-resume" busyLabel={copy.resuming} aria-label={copy.resumeAgent(props.row.node.name)} onClick={resumeAct}>{copy.resume}</BusyButton></Show>
+      <Show when={continuable()}><BusyButton kind="quiet" class="rail-continue" busyLabel={copy.continuing} aria-label={copy.continueHereAgent(props.row.node.name)} onClick={continueAct}>{copy.continueHere}</BusyButton></Show>
       <span class="row-tail">
         <Show when={!isGroup()}>
           <span class="action-slot" data-slot="todos"><Show when={!isContainer()}><PadsControl todos={props.todos} agent={props.row.node.id} /></Show></span>

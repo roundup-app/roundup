@@ -20,10 +20,16 @@ pub(crate) struct OnRail<'a>(pub(crate) &'a Daemon);
 
 impl CiRail for OnRail<'_> {
     fn show(&self, ctx: &Ctx, shown: &Shown) -> Result<(), RpcError> {
+        let dir = shown
+            .holder
+            .id
+            .strip_prefix("ext:")
+            .filter(|dir| node_id(dir) == shown.holder.id);
         let ci = CiAgent {
             agent: &shown.agent,
             hold: &shown.hold,
             todo: shown.todo,
+            dir: dir.unwrap_or_default(),
             place: shown.place.clone(),
         };
         let status = shown
@@ -43,12 +49,7 @@ impl CiRail for OnRail<'_> {
             };
             terminals.append(&id, bytes)?;
         }
-        if let Some(dir) = shown
-            .holder
-            .id
-            .strip_prefix("ext:")
-            .filter(|dir| node_id(dir) == shown.holder.id)
-        {
+        if let Some(dir) = dir {
             self.0.extensions.placed(node.id.clone(), dir);
         }
         Ok(())

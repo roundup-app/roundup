@@ -97,6 +97,8 @@ export type RailState = {
   retryDelivery(id: string): Promise<string | null>;
   /** U6248c: send the resume Message to an Agent whose resumes ran out. */
   resumeTurn(id: string): Promise<string | null>;
+  /** HU33: cancel a CI Agent's run and resume its conversation on this Mac; resolves `null` once the Daemon did, else the failure message. */
+  continueHere(id: string): Promise<string | null>;
   /** U9/U62: creates a root Workstream, then selects it and starts its Door once `rail.tree` returns it. */
   createWorkstream(): Promise<void>;
   /** U5241: creates a root Workstream named `name`; resolves `null` once the Daemon made it, else the failure message, shown nowhere on the Rail. */
@@ -214,7 +216,7 @@ const provisionalRow = (tree: readonly RailNode[], kind: "agent" | "workstream",
     work: null,
   };
 
-  return kind === "agent" ? { ...door, kind, can_make_workstream: false, can_save_as_mode: false } : { ...door, kind, auto: true };
+  return kind === "agent" ? { ...door, kind, can_make_workstream: false, can_save_as_mode: false, can_continue_here: false } : { ...door, kind, auto: true };
 };
 
 /** U5991f: the Row a pending change adds, as the Daemon's own Row will arrive: of `kind`, under `parent`, with an id not in `known`. */
@@ -689,6 +691,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     doorRetryable: (id) => doors[id]?.failure != null && !doors[id]!.failure!.unknown,
     startDoor,
     resumeTurn: id => app.rpc("message.send", { to: id, kind: "note", body: copy.resumeNote, replyTo: null }).then(() => null, (error: Error) => error.message),
+    continueHere: id => app.rpc("agent.continueHere", { id }).then(() => null, (error: Error) => error.message),
     retryDelivery: id => app.rpc("message.retryDelivery", { id }).then(() => null, (error: Error) => error.message),
     adding: wantedRows.adding,
     createWorkstream,

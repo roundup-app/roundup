@@ -173,6 +173,7 @@ impl NodeRow {
                 place: self.ci.map(|ci| ci.place),
                 can_make_workstream: false,
                 can_save_as_mode: false,
+                can_continue_here: false,
                 door: door(self.work),
             }),
         };
@@ -181,12 +182,14 @@ impl NodeRow {
 }
 
 /// HU14: what a CI Agent's node keeps of the report that made it: the agent key of its reports,
-/// the hold and Todo they name, and where it runs.
+/// the hold and Todo they name, the folder of the Extension that holds it (HU33), and where it runs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CiLink {
     pub agent: String,
     pub hold: String,
     pub todo: u32,
+    #[serde(default)]
+    pub dir: String,
     pub place: contracts::agent::Place,
 }
 

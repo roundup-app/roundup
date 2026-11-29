@@ -34,6 +34,8 @@ pub struct CiAgent<'a> {
     pub agent: &'a str,
     pub hold: &'a str,
     pub todo: u32,
+    /// The folder of the Extension that holds the Todo.
+    pub dir: &'a str,
     pub place: Place,
 }
 
@@ -50,6 +52,7 @@ impl Agents {
             agent: ci.agent.to_owned(),
             hold: ci.hold.to_owned(),
             todo: ci.todo,
+            dir: ci.dir.to_owned(),
             place: ci.place.clone(),
         };
         let name = ci.agent.rsplit('/').next().unwrap_or(ci.agent);

@@ -17,4 +17,9 @@ export type AgentNode = {
 	can_make_workstream: boolean,
 	/**  A5287: true exactly when `agent.saveAsMode` would not refuse the node: an Agent roundup started. */
 	can_save_as_mode: boolean,
+	/**
+	 *  HU33: true exactly when `agent.continueHere` would not refuse the node: a CI Agent of an
+	 *  Extension whose "continue a CI Agent on this Mac" switch is on in this Project.
+	 */
+	can_continue_here: boolean,
 } & agent$DoorFacts.DoorFacts;

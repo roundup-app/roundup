@@ -149,6 +149,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("agent.changedFiles", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.channelUp", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.commands", Policy { inputs: Inputs::Id, ..PLAIN }),
+    ("agent.continueHere", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.compareFile", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.context", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.createMode", Policy { observes: true, ..PLAIN }),
