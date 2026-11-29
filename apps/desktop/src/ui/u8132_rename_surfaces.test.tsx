@@ -297,7 +297,7 @@ it("u8132e_reduced_motion_shows_no_scale_and_no_highlight", async () => {
   lively.unmount();
 });
 
-it("u8132b_two_renames_within_560ms_each_run_their_own_highlight", async () => {
+it("u8132f_two_renames_within_560ms_each_run_their_own_highlight", async () => {
   vi.useFakeTimers();
 
   try {
@@ -325,7 +325,7 @@ it("u8132b_two_renames_within_560ms_each_run_their_own_highlight", async () => {
   }
 });
 
-it("u8132c_a_frame_detached_with_its_field_still_fades_out", async () => {
+it("u8132f_a_frame_detached_with_its_field_still_fades_out", async () => {
   const view = render(() => <div><RenameShell changed save={() => {}} /></div>);
   const shell = document.querySelector(".rename-shell") ?? fail("no shell");
   shell.getBoundingClientRect = () => new DOMRect(10, 10, 100, 20);
