@@ -5,9 +5,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use contracts::Actor;
-use contracts::extension::{Capability, ToExtension, TodoEvent};
+use contracts::extension::{Capability, TodoEvent};
 
 use super::Host;
+use todos::Notice;
+
 use super::node::node_id;
 use crate::Daemon;
 
@@ -40,7 +42,7 @@ impl Host {
         })
     }
 
-    fn is_live(&self, actor_id: &str) -> bool {
+    pub(super) fn is_live(&self, actor_id: &str) -> bool {
         self.state
             .lock()
             .loaded
@@ -61,54 +63,24 @@ impl Host {
             }
         };
         for each in lapsed {
-            self.tell_todo(
-                &each.holder.id,
-                each.todo.id,
-                each.hold,
-                TodoEvent::Lapsed,
-                None,
+            self.tell(
+                daemon,
+                Notice {
+                    holder: each.holder,
+                    todo: each.todo.id,
+                    hold: each.hold,
+                    event: TodoEvent::Lapsed,
+                    answer: None,
+                },
             )
             .await;
         }
     }
 
-    /// HU4, HU5: tells the live Extension `actor_id` what happened on a Todo it holds or lost.
-    async fn tell_todo(
-        &self,
-        actor_id: &str,
-        id: u32,
-        hold: u64,
-        event: TodoEvent,
-        answer: Option<String>,
-    ) {
-        let child = self.state.lock().loaded.iter().find_map(|(dir, loaded)| {
-            (node_id(dir) == actor_id)
-                .then(|| loaded.live.clone())
-                .flatten()
-        });
-        if let Some(child) = child {
-            let _ = child
-                .send(&ToExtension::Todo {
-                    id,
-                    hold,
-                    event,
-                    answer,
-                })
-                .await;
-        }
-    }
-
-    /// Sends what the Todo calls since the last drain owe Extensions (HU5: `taken`, `answered`).
+    /// Sends what the Todo calls since the last drain owe Extensions (HU4, HU5).
     pub(crate) async fn tell_notices(&self, daemon: &Daemon) {
         for notice in daemon.todos.take_notices() {
-            self.tell_todo(
-                &notice.holder.id,
-                notice.todo,
-                notice.hold,
-                notice.event,
-                notice.answer,
-            )
-            .await;
+            self.tell(daemon, notice).await;
         }
     }
 

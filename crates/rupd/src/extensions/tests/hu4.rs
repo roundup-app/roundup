@@ -1,0 +1,211 @@
+//! HU4: the `todo` frame an Extension granted `todos.own` hears, over a real `node` child.
+
+use std::path::Path;
+use std::time::Duration;
+
+use contracts::extension::TodoEvent;
+use contracts::extension::{ApproveParams, Capability};
+use contracts::{Actor, ActorKind};
+use serde_json::{Value, json};
+use todos::Notice;
+
+use super::{Fx, extensions, with};
+use crate::auto_tests::running_daemon;
+
+const HUM: &str = r#"import { appendFileSync } from "node:fs";
+export function register(on) {
+  on("action", { name: "user.hum", label: "Hum" }, async () => ({}));
+  on("action", { name: "user.quit", label: "Die" }, async () => process.exit(0));
+  let asked = false;
+  on("todo", async ($, frame) => {
+    appendFileSync(new URL("frames.log", import.meta.url), JSON.stringify(frame) + "\n");
+    if (frame.event === "owned" && !asked) {
+      asked = true;
+      await $.todos.ask({ id: frame.id, text: "go?" });
+    }
+  });
+}
+"#;
+
+fn hum(root: &Path, uses: &[&str]) {
+    let dir = extensions(root).join("hum");
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest = json!({"name": "hum", "module": "index.mjs", "permissions": ["store", "todos"], "uses": uses});
+    std::fs::write(dir.join("rup-extension.json"), manifest.to_string()).unwrap();
+    std::fs::write(dir.join("index.mjs"), HUM).unwrap();
+}
+
+impl Fx {
+    /// Approves `hum`'s `todos.own` and waits until it runs with it granted.
+    async fn hum_owns_todos(&self) {
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        let mut user = self.user().await;
+        while user.call("action.userList", Value::Null).await["result"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+        {
+            tick.tick().await;
+        }
+        let approve = ApproveParams {
+            dir: "hum".into(),
+            name: "hum".into(),
+            uses: vec![Capability::Service, Capability::TodosOwn],
+        };
+        for _ in 0..200 {
+            if self.daemon.extensions.approve(approve.clone()).is_ok() {
+                break;
+            }
+            tick.tick().await;
+        }
+        for _ in 0..200 {
+            if self.daemon.extensions.may_own_todos("ext:hum")
+                && self.daemon.extensions.is_live("ext:hum")
+            {
+                return;
+            }
+            tick.tick().await;
+        }
+        panic!("hum never ran with todos.own");
+    }
+
+    /// The frames `hum` has heard once there are `count`, or after a quiet 2 s.
+    async fn frames(&self, count: usize) -> Vec<Value> {
+        let file = extensions(self.root.path()).join("hum/frames.log");
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        for _ in 0..40 {
+            let frames: Vec<Value> = std::fs::read_to_string(&file)
+                .unwrap_or_default()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            if frames.len() >= count {
+                return frames;
+            }
+            tick.tick().await;
+        }
+        Vec::new()
+    }
+}
+
+#[tokio::test]
+async fn hu4_the_todo_frame_says_owned_taken_lapsed_and_answered() {
+    let fx = with(|root| hum(root, &["service", "todos.own"])).await;
+    fx.hum_owns_todos().await;
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    let mut user = fx.user().await;
+    let hum = json!({"kind": "ext", "id": "ext:hum", "parent": null});
+    let id = user.call("todo.create", json!({"title": "t"})).await["result"]["id"].clone();
+    user.call("todo.assign", json!({"id": id, "owner": hum}))
+        .await;
+    let frames = fx.frames(1).await;
+    assert_eq!(frames[0]["event"], "owned");
+    assert_eq!(frames[0]["id"], id);
+
+    // The Extension asks on `owned`; its own ask is not `taken`, so the next frame is the answer.
+    let mut answered = Value::Null;
+    for _ in 0..100 {
+        answered = user
+            .call("todo.answer", json!({"id": id, "text": "yes"}))
+            .await;
+        if answered["error"].is_null() {
+            break;
+        }
+        tick.tick().await;
+    }
+    assert!(answered["error"].is_null(), "{answered}");
+    let frames = fx.frames(2).await;
+    assert_eq!(frames[1]["event"], "answered");
+    assert_eq!(frames[1]["answer"], "yes");
+    let hold = frames[1]["hold"].clone();
+
+    user.call("todo.assign", json!({"id": id, "owner": null}))
+        .await;
+    let frames = fx.frames(3).await;
+    assert_eq!(frames[2]["event"], "taken");
+    assert_eq!(frames[2]["hold"], hold);
+
+    user.call("todo.assign", json!({"id": id, "owner": hum}))
+        .await;
+    assert_eq!(fx.frames(4).await[3]["event"], "owned");
+    user.call("action.run", json!({"name": "user.quit"})).await;
+    for _ in 0..200 {
+        if !fx.daemon.extensions.is_live("ext:hum") {
+            break;
+        }
+        tick.tick().await;
+    }
+    fx.daemon
+        .extensions
+        .tick_leases(&fx.daemon, Duration::from_secs(11 * 60))
+        .await;
+    fx.hum_owns_todos().await;
+    let frames = fx.frames(5).await;
+    assert_eq!(frames[4]["event"], "lapsed");
+    assert_eq!(frames[4]["id"], id);
+}
+
+#[tokio::test]
+async fn hu4_an_extension_without_todos_own_hears_nothing() {
+    let fx = with(|root| hum(root, &[])).await;
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    for _ in 0..200 {
+        if fx.daemon.extensions.is_live("ext:hum") {
+            break;
+        }
+        tick.tick().await;
+    }
+    let mut user = fx.user().await;
+    let hum = json!({"kind": "ext", "id": "ext:hum", "parent": null});
+    let id = user.call("todo.create", json!({"title": "t"})).await["result"]["id"].clone();
+    let refused = user
+        .call("todo.assign", json!({"id": id, "owner": hum}))
+        .await;
+    assert!(refused["error"].is_object());
+    assert!(fx.frames(1).await.is_empty());
+}
+
+#[tokio::test]
+async fn hu4_taken_and_lapsed_end_only_the_holders_agents_for_that_todo() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = running_daemon(dir.path());
+    let hum = Actor {
+        kind: ActorKind::Ext,
+        id: "ext:hum".into(),
+        parent: None,
+    };
+    // (Todo, Extension folder, Agent): hum's agents for Todos 1 to 4, and another Extension's for 1.
+    let started = [
+        (1, "hum", "a"),
+        (2, "hum", "b"),
+        (3, "hum", "c"),
+        (4, "hum", "d"),
+        (1, "other", "e"),
+    ];
+    daemon
+        .extensions
+        .todo_agents
+        .lock()
+        .extend(started.map(|(todo, folder, agent)| (todo, folder.to_owned(), agent.to_owned())));
+    for (todo, event) in [
+        (1, TodoEvent::Taken),
+        (2, TodoEvent::Lapsed),
+        (3, TodoEvent::Answered),
+    ] {
+        let notice = Notice {
+            holder: hum.clone(),
+            todo,
+            hold: 1,
+            event,
+            answer: None,
+        };
+        daemon.extensions.tell(&daemon, notice).await;
+    }
+    let kept: Vec<_> = daemon
+        .extensions
+        .todo_agents
+        .lock()
+        .iter()
+        .map(|(_, _, agent)| agent.clone())
+        .collect();
+    assert_eq!(kept, ["c", "d", "e"]);
+}

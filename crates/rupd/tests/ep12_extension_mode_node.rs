@@ -310,3 +310,46 @@ async fn ep13_without_the_grant_the_agent_goes_to_the_project_root() {
     let placed = tree.iter().find(|n| n["id"] == named["id"]).unwrap();
     assert!(placed["parent"].is_null(), "{placed}");
 }
+
+#[tokio::test]
+async fn hu4_taken_and_lapsed_stop_the_extensions_agents() {
+    let fx = Fx::start(&[("hum", &["agents.place", "todos.own"])]).await;
+    fx.granted("hum", &["agents.place", "todos.own"]).await;
+    let user = fx.user().await;
+    let todo = user
+        .request("todo.create", json!({"title": "t"}))
+        .await
+        .unwrap()["id"]
+        .clone();
+    let hum = json!({"kind": "ext", "id": "ext:hum", "parent": null});
+    user.request("todo.assign", json!({"id": todo, "owner": hum}))
+        .await
+        .unwrap();
+    let for_todo = fx.spawn_as("hum", &json!({"todo": todo})).await;
+    let other = fx.spawn_as("hum", &json!({})).await;
+    assert!(for_todo["error"].is_null() && other["error"].is_null());
+
+    let states = || async {
+        let tree = fx.tree().await;
+        let of = |id: &Value| {
+            let node = tree.iter().find(|n| n["id"] == *id).unwrap();
+            node["terminal_id"].is_string()
+        };
+        json!([of(&for_todo["id"]), of(&other["id"])])
+    };
+    assert_eq!(states().await, json!([true, true]));
+
+    user.request("todo.assign", json!({"id": todo, "owner": null}))
+        .await
+        .unwrap();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    let mut state = states().await;
+    for _ in 0..100 {
+        if state[0] == json!(false) {
+            break;
+        }
+        tick.tick().await;
+        state = states().await;
+    }
+    assert_eq!(state, json!([false, true]));
+}

@@ -1,5 +1,7 @@
 use std::cell::Cell;
 
+use contracts::extension::TodoEvent;
+
 use super::*;
 
 const MIN: u64 = 60_000;
@@ -234,4 +236,40 @@ async fn hu3_a_lease_exists_only_while_the_extension_owns_the_open_todo() {
     let created = made(&h, json!({"title": "c", "owner": owner_of(&hum())})).await;
     let created = u32::try_from(created["id"].as_u64().unwrap()).unwrap();
     assert!(h.todos.lease(created).unwrap().is_some());
+}
+
+/// HU4: the notices `todo.assign` queues, read by the host as the `todo` frame.
+#[tokio::test]
+async fn hu4_a_new_owner_hears_owned_and_the_holder_hears_taken_unless_it_made_the_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::new(dir.path());
+    let id = owned_by_hum(&h, Actor::user()).await;
+    let hold = h.todos.lease(id).unwrap().unwrap().hold;
+    let heard = h.todos.take_notices();
+    assert_eq!(heard.len(), 1);
+    assert_eq!(
+        (heard[0].event, &heard[0].holder, heard[0].hold),
+        (TodoEvent::Owned, &hum(), hold)
+    );
+
+    h.call_as(
+        agent("a"),
+        "todo.assign",
+        json!({"id": id, "owner": owner_of(&agent("a"))}),
+    )
+    .await
+    .unwrap();
+    let heard = h.todos.take_notices();
+    assert_eq!(heard.len(), 1);
+    assert_eq!(
+        (heard[0].event, &heard[0].holder, heard[0].hold),
+        (TodoEvent::Taken, &hum(), hold)
+    );
+
+    owned_by_hum(&h, Actor::user()).await;
+    h.todos.take_notices();
+    h.call_as(hum(), "todo.assign", json!({"id": id, "owner": null}))
+        .await
+        .unwrap();
+    assert!(h.todos.take_notices().is_empty());
 }

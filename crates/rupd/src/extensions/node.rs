@@ -110,4 +110,10 @@ impl Host {
             object.remove("parent");
         }
     }
+
+    /// HU4: `agents.place` may name the Todo the Agent works for, which `taken` and `lapsed` end.
+    pub(super) fn without_todo(params: &mut Value) -> Option<u32> {
+        let todo = params.as_object_mut()?.remove("todo")?;
+        todo.as_u64().and_then(|todo| u32::try_from(todo).ok())
+    }
 }

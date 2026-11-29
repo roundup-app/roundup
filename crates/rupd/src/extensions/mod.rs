@@ -15,6 +15,7 @@ mod settings;
 mod supervise;
 #[cfg(test)]
 mod tests;
+mod todo_frame;
 
 use crate::field::Field;
 use parking_lot::Mutex;
@@ -66,6 +67,10 @@ pub(crate) struct Host {
     clicks: AtomicU64,
     /// EP13: the Agents an Extension granted `agents.place` started, by id, to its folder.
     placements: Mutex<HashMap<String, String>>,
+    /// HU4: `(Todo, Extension folder, Agent id)` for each placed Agent started for a Todo.
+    todo_agents: Mutex<Vec<(u32, String, String)>>,
+    /// HU4: `todo` frames for an Extension that was not running, by Actor id, sent once it runs.
+    unheard: Mutex<Vec<(String, contracts::extension::ToExtension)>>,
     daemon: Mutex<Weak<Daemon>>,
     /// One scan at a time.
     scanning: tokio::sync::Mutex<()>,
@@ -121,6 +126,8 @@ impl Host {
             renders: Mutex::new(None),
             clicks: AtomicU64::new(0),
             placements: Mutex::default(),
+            todo_agents: Mutex::default(),
+            unheard: Mutex::default(),
             daemon: Mutex::new(Weak::new()),
             scanning: tokio::sync::Mutex::new(()),
         }
@@ -331,6 +338,7 @@ impl Host {
         if let Some(child) = old.and_then(|old| old.live) {
             child.stop();
         }
+        self.tell_unheard(&folder_name, &child).await;
         self.problems_of_declaring(daemon, &name, causes);
         self.reconcile(daemon, true);
         if service {
@@ -627,12 +635,19 @@ impl Host {
                     && function == "spawn"
                     && manifest.granted.contains(&Capability::AgentsPlace);
                 let mut params = params;
+                let mut for_todo = None;
                 if place {
                     Self::without_parent(&mut params);
+                    for_todo = Self::without_todo(&mut params);
                 }
                 let result = Self::dispatch_as(daemon, manifest, &method, params).await?;
                 if let Some(id) = result.get("id").and_then(Value::as_str).filter(|_| place) {
                     self.placed(id.to_owned(), &manifest.dir);
+                    if let Some(todo) = for_todo {
+                        self.todo_agents
+                            .lock()
+                            .push((todo, manifest.dir.clone(), id.to_owned()));
+                    }
                     daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
                 }
                 Ok(result)
