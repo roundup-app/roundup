@@ -106,6 +106,7 @@ impl Agents {
                         attach: Attach::Now,
                         permission: request.permission,
                         size: request.size,
+                        branch: None,
                     },
                     None,
                     true,

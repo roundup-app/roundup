@@ -4,7 +4,7 @@ Policy amendment — owner decision of 2026-11-05 (#6244, `scenarios/ui-project-
 
 Policy amendment — owner decision of 2026-11-02 (#5730): U504 defines one list of Project changes since the last visit under Ask. It replaces #4966's four-section accordion and section-unseen rules, and #4901's Earlier disclosure and Ask history presentation. U505 retains Sent-part acknowledgement, delivery, routing and recovery; acknowledged parts leave Overview. Full Made remains on demand through its existing Project menu action. U504's composition also governs U2539b and DV5/DV6 where they previously required Overview sections.
 
-Module: `crates/agents` (the Ask store, placement and delivery; the Placement call under `claude_code/`), `crates/contracts`, `crates/rupd` (registration), `contracts/generated/`, `crates/rup/tests/` (the real-Claude observers) and `apps/desktop` (U504 to U506). Ids: A39, A40, A41, A42, A8048, U504, U505, U506, U8046a, U8046b, U8046c, U8046d, U8047a, U8047b, U8047c, U8047d, U8047e, U8048a, U8048b, U8048c, U8048d.
+Module: `crates/agents` (the Ask store, placement and delivery; the Placement call under `claude_code/`), `crates/contracts`, `crates/rupd` (registration), `contracts/generated/`, `crates/rup/tests/` (the real-Claude observers) and `apps/desktop` (U504 to U506). Ids: A39, A40, A41, A42, A8048, U504, U505, U506, U8046a, U8046b, U8046c, U8046d, U8047a, U8047b, U8047c, U8047d, U8047e, U8048a, U8048b, U8048c, U8048d, U8072a, U8072b, U8072c, U8072d, U8072e.
 
 Source: the user's choices of 2026-10-15, recorded on the work Issues. Terms: Workstream, Door, Agent, Steer, Work order, Order title, Status, Kind, Adapter, Model, Effort, Rail, Reach (`GLOSSARY.md`). New terms, added to `GLOSSARY.md` by the PR that builds A40: **Ask** (one message the user sends from the Ask bar), **Ask part** (the span of an Ask that one Workstream takes), **Placement** (where an Ask part goes: `routed`, `new` or `unclear`) and **Placement call** (the Adapter's one-shot call that returns an Ask's parts and their Placements). Acceptance only; work ownership and dependencies live in GitHub Issues. No implementation is claimed by this specification.
 
@@ -282,5 +282,34 @@ Checks on main:
 1. `apps/desktop/src/ask/u504_ask_bar.test.tsx`, `u504_at_lists_workstreams_and_writes_the_name`: the lists.
 2. `crates/agents/tests/asks.rs`, `a41_the_door_gets_the_users_words_byte_for_byte`: Enter delivers the typed words only.
 3. `scenarios/ask-bar-tokens.md`, U8045a: Enter or Tab picks a list row.
+
+No implementation is delivered by this specification.
+
+Policy amendment — owner decision of 2026-11-27 (#8072, frame D-ask, "Yes, build this"): "`@hum` in the Ask bar files a new hum item, and Write a note / Request changes in hum's panel open the same Ask bar aimed at the open item. The panel keeps no text field of its own." Write a note and Request changes open the Ask bar on `@<mode> #<item> ` with the caret after it; the bar stays one line with one border (U8046a). Builds after #8061 (EP19, EP20, EP21 in `scenarios/extension-panels.md`), #8046 and #8070 (U8070, `scenarios/ui-extension-panel.md`).
+
+**Precedence.** A design check that reads a decision here as a defect changes how it is drawn, never the decision. When two cannot both hold, `ask` (`flag:needs-user`). Every word shown is read from `copy.ts`. No new RPC method, type or contract: the Daemon side is EP19 to EP21.
+
+**U8072a `@` also lists an Extension's Mode that is granted `asks`.** Amends U8045a's `@` rule: the list holds each Workstream of every open Project and each loaded Extension's Mode (EP12) whose `hello.granted` holds `asks` (EP21), and no Mode without it. Given the Ask bar, then:
+- **Listed.** Text `fix @h` lists a Mode named `hum` granted `asks`, and a Mode not granted `asks` is absent. Test: `u8072a_at_lists_a_mode_granted_asks_and_no_other`.
+- **Pick.** Picking the Mode writes `@hum ` in place of the token being typed, leaving the text around it. Test: `u8072a_picking_a_mode_writes_its_name_and_a_space`.
+- **One name.** A name that is both a Workstream's and a Mode's lists the Workstream once and no Mode row (EP19). Test: `u8072a_a_name_of_a_workstream_and_a_mode_lists_the_workstream`.
+
+**U8072b a Mode token fixes no Project pick.** Amends U8046b: while the text holds an `@<name>` token naming a Mode, the Project pick at the line's right end is not drawn, as it is not for a Workstream's token, and returns when the token is gone. Test: `u8072b_the_project_pick_hides_while_the_text_names_a_mode`. Tint and look are U8072e (policy).
+
+**U8072c a panel button holding `ask` opens the Ask bar on its item.** Given a button whose action is `{ask: {item}}` (EP20) in the panel of Extension `hum` (U8070), when the owner clicks it or presses Return or Space on it, then the Ask bar opens over the panel with exactly `@hum #<item> ` and the caret after it; no `panel.click` is called, no render is spent and nothing is sent: the owner types and sends the Ask. Given a draft already in the bar (U2773), then the draft stays and `@hum #<item> ` is put at its start. Given the bar already open on that text, a second click moves the caret after it and adds no second copy. `#<item>` is plain text, not a Project token (U8045b): only `@hum` is tinted. Tests: `u8072c_an_ask_button_opens_the_bar_on_the_mode_and_item_and_calls_no_panel_click`, `u8072c_a_draft_stays_with_the_prefix_at_its_start`, `u8072c_a_second_click_adds_no_second_prefix`.
+
+**U8072d Esc closes the bar and the item stays chosen.** Given the bar opened by U8072c, when the owner presses Esc (U6175c: the first Esc closes an open list, the next closes the bar), then the bar closes, focus returns as U6175a says and the panel still shows the same item chosen; nothing is sent. Test: `u8072d_esc_closes_the_bar_and_keeps_the_chosen_item`.
+
+**U8072e the rendered bar for the critic.** Given the U26 harness with the hum fixture, then at 1512 by 950 and at 388 px, dark and light: the panel before Request changes, and the bar over the panel holding `@hum #140 ` with the caret after it, match frame D-ask: one border, `@hum` tinted and `#140` plain, no Project pick. The bar casts the App's `--elevation` shadow in this over-panel state (assumed: without one it reads as cut into the list below; D8 gains the Ask bar in over mode), uses only Tokens, and D1, D2, D6, D8, D15 and every Check passing on `main` still pass. Run `just capture U8072e`; evidence under `artifacts/ux/U8072e/`, uncommitted. Policy; the critic judges looks against the frame, never a Vitest test (rule 10).
+
+Scope (policy): `apps/desktop/src/ask/` (`AskBar.tsx`, `styles.css`), `apps/desktop/src/ui/Mentions.tsx`, `apps/desktop/src/extensions/` (the ask action's click), `apps/desktop/src/tokens.css` only if the shadow needs no new Token.
+
+Not wanted: a text field in a panel; a note sent without the Ask bar; a Placement call for an Ask that names a Mode (EP19); a Vitest test of looks.
+
+Checks on main (numbered references, not claims that this specification implements them):
+
+1. `scenarios/extension-panels.md`, heading `EP20 a panel button may open the Ask bar on an item`: the action's contract.
+2. `apps/desktop/src/ask/u504_ask_bar.test.tsx`, `u504_at_lists_workstreams_and_writes_the_name`: the lists.
+3. `scenarios/ask-bar.md`, U8046a and U8046b: one border; the Project pick.
 
 No implementation is delivered by this specification.
