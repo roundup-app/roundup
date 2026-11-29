@@ -897,7 +897,7 @@ async fn hu26_github_calls_run_through_the_users_gh() {
     let fake = crate::github::tests::fake_gh(
         bin.path(),
         &format!(
-            "case \"$1 $2\" in 'pr create') echo https://github.com/o/r/pull/7;; 'pr view') echo '{pr}';; api*) echo '{rules}';; esac; exit 0"
+            "case \"$1 $2\" in 'pr create') cp \"$0.stdin\" \"$0.create\"; echo https://github.com/o/r/pull/7;; 'pr view') echo '{pr}';; api*) echo '{rules}';; esac; exit 0"
         ),
     );
     crate::github::tests::FAKE.with(|f| *f.borrow_mut() = Some(fake));
@@ -921,8 +921,8 @@ async fn hu26_github_calls_run_through_the_users_gh() {
         "pr create --head b --base main --title T --body-file -"
     );
     assert_eq!(
-        std::fs::read_to_string(bin.path().join("gh.stdin")).unwrap_or_default(),
-        ""
+        std::fs::read_to_string(bin.path().join("gh.create")).unwrap(),
+        "B"
     );
 
     let before = argv().lines().count();
