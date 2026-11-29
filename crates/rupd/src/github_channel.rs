@@ -357,7 +357,8 @@ fn apply_to(
         CiKind::Status { .. }
         | CiKind::BranchPushed { .. }
         | CiKind::ConversationSaved { .. }
-        | CiKind::StepDone => {}
+        | CiKind::StepDone
+        | CiKind::Terminal { .. } => {}
     }
     Ok(Some(lease.holder))
 }

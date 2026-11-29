@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use contracts::agent::{RailNode, SignalParams};
 use rpc::Client;
 use serde_json::{Value, json};
@@ -93,6 +95,11 @@ impl Drop for Run {
 /// A bare `origin` holding the run's inbox ref (and a stop ref when `stop`), then `rupd --ci`
 /// started in a checkout of it.
 fn start(stop: bool, token: bool) -> Run {
+    start_with(stop, token, None)
+}
+
+/// As `start`, with `script` as the whole of the fake `claude` when given.
+fn start_with(stop: bool, token: bool, script: Option<&str>) -> Run {
     let root = tempfile::tempdir().unwrap();
     let base = root.path().canonicalize().unwrap();
     let ext = base.join("ext/fixture");
@@ -161,15 +168,17 @@ fn start(stop: bool, token: bool) -> Run {
     assert!(rup.is_file(), "cargo build -p rup first");
     let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rup/tests/e2e/fake_claude.py");
     let wrapper = base.join("claude");
-    std::fs::write(
-        &wrapper,
-        format!(
-            "#!/bin/sh\nprintf %s \"$CLAUDE_CODE_OAUTH_TOKEN\" > {}\nprintf 'AGENT-SCREEN-8830 '\nexec {} \"$@\"\n",
-            base.join("seen-token").display(),
-            fake.display()
-        ),
-    )
-    .unwrap();
+    let body = script.map_or_else(
+        || {
+            format!(
+                "#!/bin/sh\nprintf %s \"$CLAUDE_CODE_OAUTH_TOKEN\" > {}\nprintf 'AGENT-SCREEN-8830 '\nexec {} \"$@\"\n",
+                base.join("seen-token").display(),
+                fake.display()
+            )
+        },
+        |script| format!("#!/bin/sh\n{}\n", script.replace("{FAKE}", &fake.display().to_string())),
+    );
+    std::fs::write(&wrapper, body).unwrap();
     std::fs::set_permissions(
         &wrapper,
         std::os::unix::fs::PermissionsExt::from_mode(0o755),
@@ -460,4 +469,66 @@ async fn hu11b_a_report_names_its_hold_so_an_ended_hold_can_be_refused() {
     effects_then_question(&mut run).await;
     let (_, reports) = outbox(&run);
     assert!(reports.iter().all(|report| report["hold"] == "h1"));
+}
+
+/// The usual fake runs beside a script that prints 50 marks, one every 0.2 s; its title escape
+/// still opens the gate, so its output stays. The runtime probe (`plugin test`) runs
+/// the fake alone: the marks are the Agent's, and a probe that waits them out takes 10 s, longer
+/// than the step's own call bound.
+const MARKS: &str = "case \"$1\" in plugin) exec {FAKE} \"$@\";; esac; {FAKE} \"$@\" <&0 & i=0; while [ $i -lt 50 ]; do printf 'M%03d-' $i; i=$((i+1)); sleep 0.2; done; wait";
+
+fn marks() -> Vec<u8> {
+    (0..50)
+        .flat_map(|i| format!("M{i:03}-").into_bytes())
+        .collect()
+}
+
+/// The marks among `bytes`, in the order they came.
+fn marks_in(bytes: &[u8]) -> Vec<u8> {
+    bytes
+        .windows(5)
+        .filter(|w| w[0] == b'M' && w[1..4].iter().all(u8::is_ascii_digit) && w[4] == b'-')
+        .flatten()
+        .copied()
+        .collect()
+}
+
+#[tokio::test]
+async fn hu16_raw_bytes_go_to_the_outbox_in_stamped_chunks() {
+    let mut run = start_with(false, true, Some(MARKS));
+    let began = u64::try_from(provenance::now_ms()).unwrap();
+    until("the step to run", || run.seen()).await;
+    tokio::time::sleep(Duration::from_secs(11)).await;
+    needs_you(&run).await;
+    until("the run to end", || run.child.try_wait().unwrap()).await;
+    let (_, reports) = outbox(&run);
+    let chunks: Vec<(u64, Vec<u8>)> = reports
+        .iter()
+        .filter(|report| report["kind"]["type"] == "terminal")
+        .map(|report| {
+            let kind = &report["kind"];
+            let bytes = STANDARD.decode(kind["bytes"].as_str().unwrap()).unwrap();
+            (kind["at"].as_u64().unwrap(), bytes)
+        })
+        .collect();
+    let joined: Vec<u8> = chunks.iter().flat_map(|(_, bytes)| bytes.clone()).collect();
+    assert_eq!(marks_in(&joined), marks());
+    assert!(chunks.len() >= 3, "{} chunks", chunks.len());
+    for pair in chunks.windows(2) {
+        let gap = pair[1].0.saturating_sub(pair[0].0);
+        assert!((1..=4500).contains(&gap), "chunks {gap} ms apart");
+    }
+    assert!(chunks.iter().all(|(at, _)| *at >= began));
+}
+
+#[tokio::test]
+async fn hu16_the_job_log_holds_none_of_the_bytes() {
+    let mut run = start_with(false, true, Some(MARKS));
+    until("the step to run", || run.seen()).await;
+    tokio::time::sleep(Duration::from_secs(11)).await;
+    needs_you(&run).await;
+    until("the run to end", || run.child.try_wait().unwrap()).await;
+    let (out, err) = run.child.wait_with_output_taken();
+    let log = String::from_utf8_lossy(&out).into_owned() + &String::from_utf8_lossy(&err);
+    assert!(!log.contains("M000-") && !log.contains("M049-"), "{log}");
 }
