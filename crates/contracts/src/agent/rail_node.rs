@@ -330,6 +330,18 @@ pub struct WorkstreamNode {
     pub waiting: Option<u32>,
 }
 
+/// HU14: a place an Agent runs that is neither this Mac nor a Machine.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Place {
+    /// A GitHub CI run of `repo`, on `branch`.
+    GithubCi {
+        repo: String,
+        run: String,
+        branch: String,
+    },
+}
+
 /// RO5: an Agent.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentNode {
@@ -343,6 +355,10 @@ pub struct AgentNode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub machine: Option<String>,
+    /// HU14: where a CI Agent runs; absent is this Mac or a Machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Place)]
+    pub place: Option<Place>,
     /// A5287: true exactly when `agent.makeWorkstream` would not refuse the node: an Agent with a
     /// saved conversation that is no child of a Workstream, running or exited.
     #[serde(default)]

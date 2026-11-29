@@ -13,7 +13,7 @@ const HUM: &str = r#"export function register(on) {
 }
 "#;
 
-fn hum(root: &std::path::Path) {
+pub(super) fn hum(root: &std::path::Path) {
     let dir = extensions(root).join("hum");
     std::fs::create_dir_all(&dir).unwrap();
     let manifest = json!({"name": "hum", "module": "index.mjs", "permissions": [], "uses": ["service", "todos.own", "ci"]});
@@ -34,7 +34,7 @@ fn manifest(granted: Vec<Capability>) -> super::super::manifest::Manifest {
 }
 
 impl Fx {
-    async fn hum_may_start_ci(&self) {
+    pub(super) async fn hum_may_start_ci(&self) {
         let mut tick = tokio::time::interval(Duration::from_millis(50));
         let mut user = self.user().await;
         while user.call("action.userList", Value::Null).await["result"]

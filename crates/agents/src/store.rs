@@ -128,6 +128,7 @@ impl Agents {
                 runs: Mutex::new(HashMap::new()),
                 door_lifecycle: tokio::sync::RwLock::new(()),
                 bus,
+                ci_stops: Default::default(),
                 ending: ending::State {
                     kill: Arc::clone(&terminals) as Arc<dyn KillsTerminals>,
                 },
@@ -141,7 +142,6 @@ impl Agents {
                 readbacks: Default::default(),
                 posted: Default::default(),
                 rail_view: rail_view::State {
-                    #[cfg(feature = "test-support")]
                     statuses: Default::default(),
                     opened: now_ms().max(0),
                     data_dir: dir.to_owned(),
@@ -590,6 +590,7 @@ pub(super) mod tests {
             runs: Mutex::new(HashMap::new()),
             door_lifecycle: tokio::sync::RwLock::new(()),
             bus: bus.clone(),
+            ci_stops: Default::default(),
             ending: ending::State {
                 kill: Arc::clone(&terminals) as Arc<dyn crate::KillsTerminals>,
             },
@@ -600,7 +601,6 @@ pub(super) mod tests {
             readbacks: Default::default(),
             posted: Default::default(),
             rail_view: rail_view::State {
-                #[cfg(feature = "test-support")]
                 statuses: Default::default(),
                 opened: 0,
                 data_dir: dir.path().to_owned(),
@@ -655,6 +655,7 @@ pub(super) mod tests {
             door_lifecycle: tokio::sync::RwLock::new(()),
             bus: bus.clone(),
             terminals: Arc::new(Terminals::open(dir.path(), bus).unwrap()),
+            ci_stops: Default::default(),
             ending: ending::State {
                 kill: Arc::new(FailingKill),
             },
@@ -664,7 +665,6 @@ pub(super) mod tests {
             readbacks: Default::default(),
             posted: Default::default(),
             rail_view: rail_view::State {
-                #[cfg(feature = "test-support")]
                 statuses: Default::default(),
                 opened: 0,
                 data_dir: dir.path().to_owned(),
@@ -753,6 +753,7 @@ pub(super) mod tests {
             door_lifecycle: tokio::sync::RwLock::new(()),
             bus: bus.clone(),
             terminals: Arc::new(Terminals::open(dir.path(), bus).unwrap()),
+            ci_stops: Default::default(),
             ending: ending::State {
                 kill: Arc::new(FlakyKill(std::sync::atomic::AtomicBool::new(false))),
             },
@@ -762,7 +763,6 @@ pub(super) mod tests {
             readbacks: Default::default(),
             posted: Default::default(),
             rail_view: rail_view::State {
-                #[cfg(feature = "test-support")]
                 statuses: Default::default(),
                 opened: 0,
                 data_dir: dir.path().to_owned(),

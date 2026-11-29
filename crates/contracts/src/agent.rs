@@ -31,7 +31,8 @@ mod ordinal;
 pub use ordinal::Ordinal;
 mod rail_node;
 pub use rail_node::{
-    AgentNode, DoorFacts, ExtensionNode, ExtensionState, NodeBase, RailNode, Role, WorkstreamNode,
+    AgentNode, DoorFacts, ExtensionNode, ExtensionState, NodeBase, Place, RailNode, Role,
+    WorkstreamNode,
 };
 mod launch;
 pub use launch::{

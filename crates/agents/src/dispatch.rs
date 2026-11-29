@@ -126,6 +126,10 @@ impl Agents {
         let shared = &self.shared;
         {
             let NodeId { id } = p;
+            let ci = shared.rail().ci_link(crate::rail::agent_id(&id)?)?;
+            if let Some(link) = ci {
+                return self.stop_ci(ctx, &id, &link).await;
+            }
             shared.guard_reach(&ctx.actor, &id, false)?;
             shared.stop(ctx.actor.clone(), &id).await?;
             Self::touch_rail(ctx, &id)?;

@@ -1,0 +1,65 @@
+//! HU14: a CI Agent on the Rail. A hold's reports make its node under the Extension's Mode, and a
+//! Stop on it cancels the run and makes the user the Todo's owner.
+
+use std::sync::{Arc, Weak};
+
+use agents::{CiAgent, CiLink};
+use contracts::Actor;
+use rpc::{Ctx, RpcError};
+
+use super::node::node_id;
+use crate::Daemon;
+use crate::github_channel::{CiRail, Shown};
+
+/// The Daemon as the apply of CI reports shows an Agent on the Rail.
+pub(crate) struct OnRail<'a>(pub(crate) &'a Daemon);
+
+impl CiRail for OnRail<'_> {
+    fn show(&self, ctx: &Ctx, shown: &Shown) -> Result<(), RpcError> {
+        let ci = CiAgent {
+            agent: &shown.agent,
+            hold: &shown.hold,
+            todo: shown.todo,
+            place: shown.place.clone(),
+        };
+        let status = shown
+            .status
+            .as_ref()
+            .map(|(kind, label)| (*kind, label.as_str()));
+        let (node, _) = self.0.agents.ci_agent(ctx, &ci, status)?;
+        if let Some(dir) = shown
+            .holder
+            .id
+            .strip_prefix("ext:")
+            .filter(|dir| node_id(dir) == shown.holder.id)
+        {
+            self.0.extensions.placed(node.id.clone(), dir);
+        }
+        Ok(())
+    }
+}
+
+/// The Daemon as `agents` reaches it to stop a CI Agent.
+pub(crate) struct Stops(pub(crate) Weak<Daemon>);
+
+#[async_trait::async_trait]
+impl agents::CiStops for Stops {
+    async fn stop(&self, ctx: &Ctx, link: &CiLink) -> Result<(), RpcError> {
+        let daemon: Arc<Daemon> = self
+            .0
+            .upgrade()
+            .ok_or_else(|| RpcError::internal("roundup is closing"))?;
+        let current = daemon
+            .todos
+            .lease(link.todo)?
+            .is_some_and(|lease| lease.hold.to_string() == link.hold);
+        if current {
+            daemon
+                .todos
+                .set_owner(ctx, link.todo, Some(Actor::user()))
+                .await?;
+            daemon.extensions.tell_notices(&daemon).await;
+        }
+        Ok(())
+    }
+}
