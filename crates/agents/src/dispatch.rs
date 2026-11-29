@@ -574,21 +574,26 @@ impl Agents {
         shared.guard_reach(&ctx.actor, &p.id, true)?;
         let read = || match shared.runs().slot(&p.id) {
             Some(Slot::Running(run)) => {
-                Some((run.attempt().to_owned(), run.view().commands.to_vec()))
+                let view = run.view();
+                Some((
+                    run.attempt().to_owned(),
+                    view.commands.to_vec(),
+                    view.commands_asked,
+                ))
             }
             _ => None,
         };
-        let Some((attempt, mut commands)) = read() else {
+        let Some((attempt, mut commands, asked)) = read() else {
             return Ok(contracts::agent::SessionCommands {
                 commands: Vec::new(),
             });
         };
-        if commands.is_empty() {
+        if commands.is_empty() && !asked {
             let saved = shared.rail().conversation(crate::rail::agent_id(&p.id)?);
             if let Ok(Some((_, cwd))) = saved {
                 self.ask_commands(&p.id, &attempt, std::path::Path::new(&cwd))
                     .await;
-                commands = read().map(|(_, list)| list).unwrap_or_default();
+                commands = read().map(|(_, list, _)| list).unwrap_or_default();
             }
         }
         Ok(contracts::agent::SessionCommands { commands })
