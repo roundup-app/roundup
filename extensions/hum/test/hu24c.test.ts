@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { register } from "../src/index.ts";
+import { type Dollar, fakeDollar } from "./dollar.ts";
 
 type Frame = { readonly id: number; readonly event: string } | { readonly event: string; readonly agent: string; readonly result: "done" | "error" };
 
 type Hook = (dollar: Dollar, frame: Frame) => Promise<void>;
 
-type Dollar = Parameters<typeof register>[2];
 
 /** Registers hum against a fake `$` whose spawns are kept, and returns the frames it can be given. */
 const hum = (todosAtOnce = 2) => {
 	const hooks: Record<string, Hook> = {};
 	const spawns: { todo: number }[] = [];
 
-	const $: Dollar = {
+	const $ = fakeDollar({
 		todos: { get: async ({ id }: { id: number }) => ({ id, title: `Todo ${id}`, body: "Kind: fix", refs: ["plan"] }), ask: async () => ({}) },
 		messages: { send: async () => ({}) },
 		pads: { read: async () => ({ text: "pad" }) },
@@ -24,10 +24,7 @@ const hum = (todosAtOnce = 2) => {
 			},
 		},
 		settings: { get: async () => ({ todosAtOnce, runCap: 8 }) },
-		messages: { send: async () => ({}) },
-		rail: { tree: async () => [] },
-		github: { prCreate: async () => ({ number: 0 }), branchRules: async () => ({ requiresPr: false }), prAutoMerge: async () => ({}) },
-	};
+	});
 
 	// SAFETY: the fake keeps each hook by event name, and the two events hum registers are the only ones sent.
 	const on = ((event: string, hook: Hook) => {
