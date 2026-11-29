@@ -1,5 +1,5 @@
 /** U8045a: a token is `#` or `@` plus the non-space characters after it, starting the text or following a space. */
-export type Token = { sigil: "#" | "@"; word: string; start: number; end: number };
+export type Token = { sigil: "#" | "@" | "/"; word: string; start: number; end: number };
 
 const TOKEN = /(?<lead>^|\s)(?<sigil>[#@])(?<word>\S*)/g;
 
@@ -26,6 +26,23 @@ export const tokensOf = (text: string, names: { "#"?: readonly string[]; "@"?: r
 export const tokenAt = (text: string, caret: number): Token | null =>
   tokensOf(text).find(token => caret > token.start && caret <= token.end) ?? null;
 
+/** HU36: the `/` token a field's text opens with from `from` (0, or the end of an Ask's `@<mode> #<todo> `), when the caret sits in it. */
+export const slashAt = (text: string, caret: number, from: number): Token | null => {
+  const found = /^\/(\S*)/.exec(text.slice(from));
+
+  if (!found) return null;
+  const end = from + found[0].length;
+
+  return caret > from && caret <= end ? { sigil: "/", word: found[1] ?? "", start: from, end } : null;
+};
+
+/** HU36: where the `/` list may open in an Ask's text: after `@<mode> #<todo> `, with the Todo it names. */
+export const askedTodo = (text: string): { from: number; todo: number } | null => {
+  const found = /^@\S+ #(\d+) /.exec(text);
+
+  return found ? { from: found[0].length, todo: Number(found[1]) } : null;
+};
+
 /** Writes `replacement` in place of `token`, leaving the text around it, and says where the caret goes. */
 export const replaceToken = (text: string, token: Token, replacement: string) => {
   const after = text.slice(token.end);
@@ -46,7 +63,7 @@ export const hashProjects = (text: string, projects: readonly string[]): string[
   return [...new Set(named)];
 };
 
-export type Segment = { text: string; mark?: "project" | "workstream" | "mode" };
+export type Segment = { text: string; mark?: "project" | "workstream" | "mode" | "command" };
 
 const markOf = (token: Token, projects: readonly string[], workstreams: readonly string[], modes: readonly string[]): Segment["mark"] => {
   if (token.sigil === "#") return projectNamed(token.word, projects) ? "project" : undefined;
@@ -55,12 +72,15 @@ const markOf = (token: Token, projects: readonly string[], workstreams: readonly
 };
 
 /** U8045b, U8072e: the text cut into plain runs and set tokens; a token naming no open Project, Workstream or Extension Mode stays plain. */
-export const segments = (text: string, projects: readonly string[], workstreams: readonly string[], modes: readonly string[] = []): Segment[] => {
+export const segments = (text: string, projects: readonly string[], workstreams: readonly string[], modes: readonly string[] = [], slash?: { from: number; names: readonly string[] }): Segment[] => {
   const out: Segment[] = [];
   let at = 0;
+  const opened = slash ? slashAt(text, slash.from + 1, slash.from) : null;
+  const command: Token[] = opened && slash?.names.includes(opened.word) && text.charAt(opened.end) !== "" ? [opened] : [];
+  const tokens = [...tokensOf(text, { "#": projects, "@": [...workstreams, ...modes] }), ...command].sort((a, b) => a.start - b.start);
 
-  for (const token of tokensOf(text, { "#": projects, "@": [...workstreams, ...modes] })) {
-    const mark = markOf(token, projects, workstreams, modes);
+  for (const token of tokens) {
+    const mark = token.sigil === "/" ? "command" : markOf(token, projects, workstreams, modes);
 
     if (!mark) continue;
 

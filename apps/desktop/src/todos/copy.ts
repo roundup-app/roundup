@@ -111,6 +111,8 @@ export const copy = {
   activity: "Activity",
   historyEntries: (count: number) => count === 1 ? "1 change" : `${count} changes`,
   olderActivity: (count: number) => `${count} older ${count === 1 ? "entry" : "entries"}`,
+  commentCommands: sharedCopy.slashCommands,
+  commentCommandSource: sharedCopy.slashSource,
   commentField: "Write a comment",
   commentPlaceholder: "Add a comment",
   answerPlaceholder: (asker: string) => `Answer ${asker}`,
