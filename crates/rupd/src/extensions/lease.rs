@@ -82,8 +82,10 @@ impl Host {
     pub(super) fn run_leases(daemon: Arc<Daemon>) {
         tokio::spawn(async move {
             let mut last = Instant::now();
+            let mut tick = tokio::time::interval(TICK);
+            tick.tick().await;
             loop {
-                tokio::time::sleep(TICK).await;
+                tick.tick().await;
                 let now = Instant::now();
                 let elapsed = now.duration_since(last).min(MAX_TICK);
                 last = now;
