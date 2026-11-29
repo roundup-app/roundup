@@ -24,6 +24,7 @@ fn payload(run_key: &str, cap: u64) -> CiPayload {
             title: "secret title".into(),
             body: "secret body".into(),
             change: 2,
+            comments: Vec::new(),
         },
         pads: vec![],
         step: "build".into(),

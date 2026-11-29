@@ -64,6 +64,31 @@ impl Host {
         Ok(Value::Object(values))
     }
 
+    /// HU73: `$.settings.set({ name, value })` changes a setting this Extension declares, in its own
+    /// folder only; no other Extension's setting and no roundup setting is reachable from it.
+    pub(super) fn settings_set(
+        &self,
+        daemon: &Daemon,
+        manifest: &manifest::Manifest,
+        params: Value,
+    ) -> Result<Value, RpcError> {
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| RpcError::new(code::INVALID_PARAMS, "$.settings.set needs a name"))?
+            .to_owned();
+        let value = params.get("value").cloned().unwrap_or(Value::Null);
+        self.set_setting(
+            daemon,
+            SetSettingParams {
+                dir: manifest.dir.clone(),
+                name,
+                value,
+            },
+        )?;
+        Ok(Value::Null)
+    }
+
     /// HU32: whether a loaded Extension has its "note to a running CI Agent" switch on here.
     pub(crate) fn takes_notes(&self, daemon: &Daemon) -> bool {
         let dirs: Vec<String> = self.state.lock().loaded.keys().cloned().collect();

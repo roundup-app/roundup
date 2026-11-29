@@ -121,13 +121,13 @@ async fn r16_rail_reply_preserves_every_field_and_row_order_on_the_socket() {
          "terminal_id":"terminal-1", "worktree":{"path":"/tmp/p", "branch":"b", "base":"main", "adopted":false},
          "can_resume":false, "has_conversation":false, "yolo":false, "channel":"missing", "work":{"kind":"work", "ask":"Continue", "limits":["Preserve files"]},
          "stray":[{"pid":123,"command":"claude \t--resume"}], "model":"model", "effort":"high",
-         "can_make_workstream":false, "can_save_as_mode":false},
+         "can_make_workstream":false, "can_save_as_mode":false, "can_continue_here":false},
         {"id":"sibling", "name":"Exited", "parent":"door", "order":1,
          "visibility":"shown", "alert_level":"default", "kind":"agent",
          "status":null, "attempt":"2", "status_revision":null,
          "terminal_id":null, "worktree":null, "can_resume":true, "has_conversation":false, "yolo":false, "channel":null,
          "work":null, "stray":[], "model":null, "effort":null,
-         "can_make_workstream":false, "can_save_as_mode":false}
+         "can_make_workstream":false, "can_save_as_mode":false, "can_continue_here":false}
     ]);
 
     serde_json::from_value::<Vec<contracts::agent::RailNode>>(nodes.clone()).unwrap();

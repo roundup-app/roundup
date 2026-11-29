@@ -99,7 +99,7 @@ export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false,
       model: null,
       effort: null,
       work: null,
-      ...onRail ? { kind: "agent" as const, can_make_workstream: false, can_save_as_mode: false } : { kind: "workstream" as const, auto: false },
+      ...onRail ? { kind: "agent" as const, can_make_workstream: false, can_save_as_mode: false, can_continue_here: false } : { kind: "workstream" as const, auto: false },
     },
   ]);
   Object.assign(app.handlers, padHandlers(state, () => {}));
