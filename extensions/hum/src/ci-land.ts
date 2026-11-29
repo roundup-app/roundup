@@ -11,7 +11,7 @@ export type LandLine =
 	| { readonly type: "ready"; readonly branch: string; readonly base: string; readonly title: string; readonly body: string }
 	| { readonly type: "question"; readonly text: string; readonly choices: readonly string[] };
 
-export const gh: Gh = (args) =>
+const gh: Gh = (args) =>
 	new Promise((resolve) => {
 		execFile("gh", [...args], (error, stdout, stderr) => resolve({ ok: error === null, out: error === null ? stdout : `${stdout}${stderr}` }));
 	});
