@@ -463,6 +463,33 @@ struct SteerSettings {
 use store::tests;
 
 impl Agents {
+    /// HU20a: Agent `id`'s saved conversation: its session id and the complete records of the file
+    /// the Adapter resumes from; `None` before the Agent's session started.
+    pub fn saved_conversation(&self, id: &str) -> Result<Option<(String, Vec<u8>)>, RpcError> {
+        let saved = self.shared.rail().conversation(rail::agent_id(id)?)?;
+        saved
+            .map(|(session, cwd)| {
+                let records = self
+                    .launcher
+                    .record_conversation(Path::new(&cwd), &session)?;
+                Ok((session, records))
+            })
+            .transpose()
+    }
+
+    /// HU20a: put `records` where the Adapter looks for session `session` of the Project's folder
+    /// `cwd`, for `project.importCommit` to bring in.
+    pub fn place_conversation(
+        &self,
+        cwd: &Path,
+        session: &str,
+        records: &[u8],
+    ) -> Result<(), RpcError> {
+        self.launcher
+            .place_conversation(cwd, session, records)
+            .map(drop)
+    }
+
     /// PS9.2: Terminal `terminal` now reports `status`; the Agent running in it takes it as an
     /// Observation when its adapter has no hook Signal, and no other Agent changes.
     pub fn observe_program_status(&self, terminal: &str, status: Status) {

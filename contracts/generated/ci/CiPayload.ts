@@ -16,4 +16,6 @@ export type CiPayload = {
 	retries: number,
 	/**  HU13: the user's answer to the question that ended the last step; `None` on a first start. */
 	answer?: string,
+	/**  HU20a: the run this one resumes; `None` on a step that starts fresh. */
+	resume_of?: string,
 };

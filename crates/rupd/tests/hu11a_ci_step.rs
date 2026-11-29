@@ -54,6 +54,25 @@ export function register(on) {
 }
 "#;
 
+fn sidecar() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../agents/sidecar")
+        .canonicalize()
+        .unwrap()
+}
+
+/// One complete record, as Claude Code writes it to its saved conversation.
+fn transcript(cwd: &Path, text: &str) -> String {
+    format!(
+        "{}\n",
+        json!({
+            "type": "user", "uuid": "00000000-0000-4000-8000-0000000000a1", "sessionId": SESSION,
+            "cwd": cwd, "timestamp": "2026-11-28T10:00:00.000Z",
+            "message": { "role": "user", "content": text },
+        })
+    )
+}
+
 struct Run {
     root: tempfile::TempDir,
     runner: PathBuf,
@@ -93,6 +112,13 @@ impl Drop for Run {
 /// A bare `origin` holding the run's inbox ref (and a stop ref when `stop`), then `rupd --ci`
 /// started in a checkout of it.
 fn start(stop: bool, token: bool) -> Run {
+    start_with(stop, token, None, false)
+}
+
+const SESSION: &str = "00000000-0000-4000-8000-000000000036";
+
+/// `resume_of` makes the payload a resume of run `k0`, whose saved conversation sits on origin.
+fn start_with(stop: bool, token: bool, resume_of: Option<&str>, real_sidecar: bool) -> Run {
     let root = tempfile::tempdir().unwrap();
     let base = root.path().canonicalize().unwrap();
     let ext = base.join("ext/fixture");
@@ -122,7 +148,7 @@ fn start(stop: bool, token: bool) -> Run {
     let seed = base.join("seed");
     std::fs::create_dir_all(&seed).unwrap();
     git(&seed, &["init", "-q"]);
-    let payload = json!({
+    let mut payload = json!({
         "run_key": "k1", "hold": "h1",
         "todo": { "id": 77, "title": TITLE, "body": BODY, "change": 5 },
         "pads": [{ "name": "plan", "text": "pad text", "revision": 3 }],
@@ -130,6 +156,9 @@ fn start(stop: bool, token: bool) -> Run {
         "extension": { "dir": ext, "grants": [] },
         "settings": { "cap": 8 }, "retries": 1
     });
+    if let Some(resume_of) = resume_of {
+        payload["resume_of"] = json!(resume_of);
+    }
     std::fs::write(seed.join("payload.json"), payload.to_string()).unwrap();
     git(&seed, &["add", "."]);
     git(&seed, &["commit", "-q", "-m", "payload"]);
@@ -145,6 +174,25 @@ fn start(stop: bool, token: bool) -> Run {
         git(
             &seed,
             &["push", "-q", "origin", "HEAD:refs/roundup/stop/h1"],
+        );
+    }
+    if let Some(resume_of) = resume_of {
+        let project = base.join("out/project");
+        std::fs::write(
+            seed.join(format!("{SESSION}.jsonl")),
+            transcript(&project, "saved earlier"),
+        )
+        .unwrap();
+        git(&seed, &["add", "."]);
+        git(&seed, &["commit", "-q", "-m", "conversation"]);
+        git(
+            &seed,
+            &[
+                "push",
+                "-q",
+                "origin",
+                &format!("HEAD:refs/roundup/conversations/{resume_of}/agent-1"),
+            ],
         );
     }
 
@@ -164,8 +212,9 @@ fn start(stop: bool, token: bool) -> Run {
     std::fs::write(
         &wrapper,
         format!(
-            "#!/bin/sh\nprintf %s \"$CLAUDE_CODE_OAUTH_TOKEN\" > {}\nprintf 'AGENT-SCREEN-8830 '\nexec {} \"$@\"\n",
+            "#!/bin/sh\nprintf %s \"$CLAUDE_CODE_OAUTH_TOKEN\" > {}\nprintf 'AGENT-SCREEN-8830 '\n{}exec {} \"$@\"\n",
             base.join("seen-token").display(),
+            writes_conversation(&base),
             fake.display()
         ),
     )
@@ -186,7 +235,14 @@ fn start(stop: bool, token: bool) -> Run {
         .env("ROUNDUP_DATA_DIR", base.join("data"))
         .env("ROUNDUP_RUP_BIN", &rup)
         .env("ROUNDUP_CLAUDE_BIN", &wrapper)
-        .env("ROUNDUP_SIDECAR_DIR", base.join("unused-sidecar"))
+        .env(
+            "ROUNDUP_SIDECAR_DIR",
+            if real_sidecar {
+                sidecar()
+            } else {
+                base.join("unused-sidecar")
+            },
+        )
         .env("CLAUDE_CONFIG_DIR", base.join("config"))
         .env("FAKE_CLAUDE_LAUNCH_LOG", base.join("launches"))
         .stdout(Stdio::piped())
@@ -201,6 +257,17 @@ fn start(stop: bool, token: bool) -> Run {
         runner,
         child,
     }
+}
+
+/// Claude Code keeps a session's conversation at `projects/<folder with `-` for each other
+/// character>/<session>.jsonl` under its config dir; the fake claude writes it there as it starts.
+fn writes_conversation(base: &Path) -> String {
+    let record = transcript(&base.join("out/project"), "Do the step");
+    format!(
+        "case \" $* \" in *\" --settings \"*)\ndir=\"{config}/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')\"\nmkdir -p \"$dir\"\nprintf %s '{record}' > \"$dir/{SESSION}.jsonl\";;\nesac\n",
+        config = base.join("config").display(),
+        record = record.replace('\'', "")
+    )
 }
 
 async fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
@@ -269,23 +336,32 @@ async fn hu11a_the_agent_runs_through_the_adapter_with_the_jobs_credential() {
     assert!(launch.contains("--settings"), "{launch}");
 }
 
-/// The fake Agent turns needs-you the way Claude Code's `PermissionRequest` hook does.
-async fn needs_you(run: &Run) {
-    let client = until("the socket", || {
+/// The step's Agent, once it has spoken and its conversation is saved.
+async fn agent_node(run: &Run) -> (Client, RailNode) {
+    let socket = until("the socket", || {
         let socket = run.socket();
         socket.exists().then_some(socket)
     })
     .await;
-    let client = Client::connect(&client).await.unwrap();
+    let client = Client::connect(&socket).await.unwrap();
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     let node = loop {
         tick.tick().await;
         let tree = client.request("rail.tree", Value::Null).await.unwrap();
         let nodes: Vec<RailNode> = serde_json::from_value(tree).unwrap();
-        if let Some(node) = nodes.into_iter().find(|node| node.attempt().is_some()) {
+        if let Some(node) = nodes
+            .into_iter()
+            .find(|node| node.attempt().is_some() && node.has_conversation())
+        {
             break node;
         }
     };
+    (client, node)
+}
+
+/// The fake Agent turns needs-you the way Claude Code's `PermissionRequest` hook does.
+async fn needs_you(run: &Run) {
+    let (client, node) = agent_node(run).await;
     client
         .request(
             "agent.signal",
@@ -353,12 +429,7 @@ impl Taken for Child {
 async fn effects_then_question(run: &mut Run) {
     let seen = until("the step to run", || run.seen()).await;
     let todo = seen["args"]["todo"]["id"].clone();
-    let socket = until("the socket", || {
-        let socket = run.socket();
-        socket.exists().then_some(socket)
-    })
-    .await;
-    let client = Client::connect(&socket).await.unwrap();
+    let (client, _) = agent_node(run).await;
     client
         .request("todo.update", json!({ "id": todo, "body": "new body" }))
         .await
@@ -460,4 +531,86 @@ async fn hu11b_a_report_names_its_hold_so_an_ended_hold_can_be_refused() {
     effects_then_question(&mut run).await;
     let (_, reports) = outbox(&run);
     assert!(reports.iter().all(|report| report["hold"] == "h1"));
+}
+
+/// The saved conversations on origin: each ref below `refs/roundup/conversations/` with the
+/// name and text of its one file.
+fn conversations(run: &Run) -> Vec<(String, String, String)> {
+    let origin = run.path("origin.git");
+    let out = |args: &[&str]| {
+        let done = Command::new("git")
+            .args(args)
+            .current_dir(&origin)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}: {done:?}");
+        String::from_utf8(done.stdout).unwrap()
+    };
+    out(&[
+        "for-each-ref",
+        "--format=%(refname)",
+        "refs/roundup/conversations/",
+    ])
+    .lines()
+    .map(|name| {
+        let file = out(&["ls-tree", "--name-only", name]).trim().to_owned();
+        let text = out(&["show", &format!("{name}:{file}")]);
+        (name.to_owned(), file, text)
+    })
+    .collect()
+}
+
+#[tokio::test]
+async fn hu20a_a_finished_step_pushes_the_saved_conversation() {
+    let mut run = start_with(false, true, None, true);
+    effects_then_question(&mut run).await;
+    let saved = conversations(&run);
+    let (lane, reports) = outbox(&run);
+    assert_eq!(saved.len(), 1, "{saved:?}");
+    let (name, file, text) = &saved[0];
+    let agent = lane.strip_prefix("refs/roundup/runs/k1/").unwrap();
+    assert_eq!(name, &format!("refs/roundup/conversations/k1/{agent}"));
+    assert_eq!(file, &format!("{SESSION}.jsonl"));
+    assert_eq!(text, &transcript(&run.path("out/project"), "Do the step"));
+    let kinds = types(&reports);
+    assert_eq!(
+        kinds
+            .iter()
+            .filter(|kind| **kind == "conversation_saved")
+            .count(),
+        1,
+        "{kinds:?}"
+    );
+    let at = kinds
+        .iter()
+        .position(|kind| *kind == "conversation_saved")
+        .unwrap();
+    assert!(at < kinds.iter().position(|kind| *kind == "question").unwrap());
+    assert_eq!(reports[at]["kind"]["session"], SESSION);
+}
+
+#[tokio::test]
+async fn hu20a_a_resume_ends_at_once_on_a_stop_ref() {
+    let mut run = start_with(true, true, Some("k0"), true);
+    let status = until("the run to end", || run.child.try_wait().unwrap()).await;
+    assert!(status.success(), "{status:?}");
+    assert!(run.seen().is_none());
+    assert!(!run.path("launches").exists());
+}
+
+#[tokio::test]
+async fn hu20a_the_resume_runs_agent_resume_from_the_saved_conversation() {
+    let mut run = start_with(false, true, Some("k0"), true);
+    let launch = until("the fake claude to start", || {
+        std::fs::read_to_string(run.path("launches"))
+            .ok()
+            .filter(|text| text.contains("--resume"))
+    })
+    .await;
+    assert!(launch.contains("--resume"), "{launch}");
+    assert!(run.seen().is_none(), "a resume starts no new step");
+    needs_you(&run).await;
+    until("the run to end", || run.child.try_wait().unwrap()).await;
+    let (_, reports) = outbox(&run);
+    assert_eq!(types(&reports).last(), Some(&"question"));
 }

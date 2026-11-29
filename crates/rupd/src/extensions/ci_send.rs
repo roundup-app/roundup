@@ -152,6 +152,7 @@ impl Host {
             },
             settings,
             answer: start.answer,
+            resume_of: None,
         })
     }
 
