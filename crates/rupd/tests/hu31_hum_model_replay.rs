@@ -490,6 +490,7 @@ impl Rig {
             retries: 0,
             answer,
             resume_of: None,
+            base: None,
         }
     }
 
