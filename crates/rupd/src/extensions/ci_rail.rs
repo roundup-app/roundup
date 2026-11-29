@@ -11,6 +11,10 @@ use super::node::node_id;
 use crate::Daemon;
 use crate::github_channel::{CiRail, Shown};
 
+/// The size of a CI Agent's Terminal, which the runner's Claude Code drew at.
+const CI_COLS: u16 = 120;
+const CI_ROWS: u16 = 40;
+
 /// The Daemon as the apply of CI reports shows an Agent on the Rail.
 pub(crate) struct OnRail<'a>(pub(crate) &'a Daemon);
 
@@ -27,6 +31,18 @@ impl CiRail for OnRail<'_> {
             .as_ref()
             .map(|(kind, label)| (*kind, label.as_str()));
         let (node, _) = self.0.agents.ci_agent(ctx, &ci, status)?;
+        if let Some(bytes) = &shown.terminal {
+            let terminals = &self.0.terminals;
+            let id = match node.terminal_id() {
+                Some(id) => id,
+                None => {
+                    let id = terminals.open_read_only(&node.id, CI_COLS, CI_ROWS)?;
+                    self.0.agents.attach_ci_terminal(ctx, &node.id, &id)?;
+                    id
+                }
+            };
+            terminals.append(&id, bytes)?;
+        }
         if let Some(dir) = shown
             .holder
             .id

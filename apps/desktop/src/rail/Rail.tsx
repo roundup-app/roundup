@@ -502,7 +502,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
       },
     };
 
-    if (menu.isRunning(node, exit)) actions.stop = () => menu.requestStop(node, exit);
+    if (menu.isRunning(node, exit)) Object.assign(actions, { stop: () => menu.requestStop(node, exit), ci: node.kind === "agent" && node.place !== undefined });
     else if (isMode(node) ? hasConversation(node) : isDoor(node) && node.can_resume) actions.play = () => (isMode(node) ? menu.playRow(node.id) : menu.requestRestart(node, exit));
 
     return actions;

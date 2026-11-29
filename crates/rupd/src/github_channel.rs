@@ -250,6 +250,8 @@ pub struct Shown {
     pub todo: u32,
     pub place: Place,
     pub status: Option<(Kind, String)>,
+    /// HU17: the raw bytes of a `terminal` report.
+    pub terminal: Option<Vec<u8>>,
 }
 
 /// HU14: where a CI Agent's node is made, once the report that names it has committed.
@@ -385,6 +387,12 @@ fn shown_of(
         CiKind::Status { status_kind, label } => Some((*status_kind, label.clone())),
         _ => None,
     };
+    let terminal = match &report.kind {
+        CiKind::Terminal { bytes, .. } => {
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, bytes).ok()
+        }
+        _ => None,
+    };
     Ok(Shown {
         holder,
         agent: agent.to_owned(),
@@ -396,6 +404,7 @@ fn shown_of(
             branch,
         },
         status,
+        terminal,
     })
 }
 

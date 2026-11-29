@@ -12,7 +12,7 @@ const questionOf = (confirming: Confirming | null) => {
 
   switch (confirming.kind) {
     case "reading-selection": return null;
-    case "stop": return { title: copy.stopQuestion(confirming.node.name), message: "", okLabel: copy.stop, cancelLabel: copy.keep };
+    case "stop": return { title: copy.stopQuestion(confirming.node.name), message: confirming.node.kind === "agent" && confirming.node.place !== undefined ? copy.stopCiMessage : "", okLabel: copy.stop, cancelLabel: copy.keep };
     case "restart": return { title: copy.restartQuestion(confirming.node.name), message: "", okLabel: copy.restart, cancelLabel: copy.keep };
     case "remove-selection": return { title: copy.removeSelectionQuestion, message: confirming.summary, okLabel: copy.removeAll, cancelLabel: copy.keep };
     case "remove":
