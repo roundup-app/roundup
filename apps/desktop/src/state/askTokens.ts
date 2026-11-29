@@ -51,7 +51,9 @@ export type Segment = { text: string; mark?: "project" | "workstream" | "mode" }
 const markOf = (token: Token, projects: readonly string[], workstreams: readonly string[], modes: readonly string[]): Segment["mark"] => {
   if (token.sigil === "#") return projectNamed(token.word, projects) ? "project" : undefined;
 
-  if (workstreams.some(name => same(name, token.word))) return "workstream";
+  const workstream = workstreams.some(name => same(name, token.word));
+
+  if (workstream) return token.sigil === "@" ? "workstream" : undefined;
 
   return modes.some(name => same(name, token.word)) ? "mode" : undefined;
 };
