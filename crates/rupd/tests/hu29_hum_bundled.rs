@@ -26,13 +26,22 @@ struct Project {
     secret: String,
 }
 
+fn hum_manifest() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/hum/rup-extension.json")
+}
+
+/// The capabilities hum's manifest asks for, so a capability a later PR adds needs no edit here.
+fn hum_uses() -> Vec<String> {
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(hum_manifest()).unwrap()).unwrap();
+    serde_json::from_value(manifest["uses"].clone()).unwrap()
+}
+
 /// The repo's own manifest for hum, with a stand-in module that lists the action `probe.hum`.
 fn write_bundle(bundle: &Path) {
     let dir = bundle.join("extensions/hum");
     std::fs::create_dir_all(dir.join("dist")).unwrap();
-    let manifest =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/hum/rup-extension.json");
-    std::fs::copy(manifest, dir.join("rup-extension.json")).unwrap();
+    std::fs::copy(hum_manifest(), dir.join("rup-extension.json")).unwrap();
     std::fs::write(dir.join("package.json"), r#"{"type":"module"}"#).unwrap();
     std::fs::write(
         dir.join("dist/index.js"),
@@ -129,7 +138,7 @@ impl Project {
             .unwrap()
     }
 
-    async fn approve(&self, dir: &str, uses: &[&str]) {
+    async fn approve(&self, dir: &str, uses: &[String]) {
         self.attested()
             .await
             .request(
@@ -185,9 +194,16 @@ async fn hu29_hum_runs_only_where_it_is_on() {
     let b = home.project("b");
 
     a.settings("hum").await;
-    let first = a.set_on("hum", true).await;
-    assert_eq!(first, json!({"waiting": ["todos.own", "github"]}));
-    a.approve("hum", &["service", "todos.own", "github"]).await;
+    let uses = hum_uses();
+    // `service` is granted without approval; every other capability waits for the owner.
+    let mut asked: Vec<String> = uses.iter().filter(|c| *c != "service").cloned().collect();
+    asked.sort();
+    assert!(!asked.is_empty());
+    let mut waiting: Vec<String> =
+        serde_json::from_value(a.set_on("hum", true).await["waiting"].clone()).unwrap();
+    waiting.sort();
+    assert_eq!(waiting, asked);
+    a.approve("hum", &uses).await;
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     for _ in 0..400 {
         tick.tick().await;
