@@ -44,6 +44,9 @@ impl Host {
                 _ => self.unheard.lock().push((holder.id.clone(), frame)),
             }
         }
+        if event == TodoEvent::Taken {
+            self.stop_ci_of_hold(daemon, hold).await;
+        }
         if matches!(event, TodoEvent::Taken | TodoEvent::Lapsed) {
             self.stop_agents_for(daemon, &holder, todo).await;
         }

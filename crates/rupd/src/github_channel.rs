@@ -80,12 +80,30 @@ fn split_response(text: &str) -> (Option<String>, &str) {
     (etag, body)
 }
 
-async fn git(dir: &std::path::Path, args: &[&str]) -> Result<String, RpcError> {
-    let out = tokio::process::Command::new("git")
+pub(crate) async fn git(
+    dir: &std::path::Path,
+    args: &[&str],
+    input: Option<&str>,
+) -> Result<String, RpcError> {
+    use tokio::io::AsyncWriteExt;
+    let mut child = tokio::process::Command::new("git")
         .args(args)
         .current_dir(dir)
-        .stdin(std::process::Stdio::null())
-        .output()
+        .stdin(if input.is_some() {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::null()
+        })
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|err| RpcError::internal(format!("git could not run: {err}")))?;
+    if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
+        let _ = pipe.write_all(text.as_bytes()).await;
+    }
+    let out = child
+        .wait_with_output()
         .await
         .map_err(|err| RpcError::internal(format!("git could not run: {err}")))?;
     if !out.status.success() {
@@ -180,6 +198,7 @@ impl Channel {
             git(
                 &self.dir,
                 &["fetch", "--no-tags", "--quiet", "origin", &spec],
+                None,
             )
             .await?;
         }
@@ -199,7 +218,7 @@ impl Channel {
         remote: &str,
         apply: &mut impl FnMut(&CiReport) -> Result<(), RpcError>,
     ) -> Result<(), RpcError> {
-        let text = git(&self.dir, &["show", &format!("{local}:{FILE}")]).await?;
+        let text = git(&self.dir, &["show", &format!("{local}:{FILE}")], None).await?;
         let mut reports: Vec<CiReport> = text
             .lines()
             .filter_map(|line| serde_json::from_str(line).ok())
@@ -235,6 +254,13 @@ pub fn apply(reports: &Reports, ctx: &Ctx, todo: u32, report: &CiReport) -> Resu
     reports.atomically(ctx, |w| {
         if n <= read_mark(w.db(), agent)? {
             return Ok(());
+        }
+        if let Some(run) = &report.run {
+            crate::github_send::note_run(
+                w.db(),
+                report.report.split('/').next().unwrap_or(""),
+                run,
+            )?;
         }
         if w.exists(todo)? {
             apply_to(w, &ctx.actor, todo, report, &mut pads)?;

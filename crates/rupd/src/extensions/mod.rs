@@ -6,6 +6,7 @@ mod approvals;
 mod asks;
 mod child;
 mod ci;
+mod ci_send;
 mod github;
 mod lease;
 mod manifest;
@@ -159,6 +160,7 @@ impl Host {
             Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),
         }
         Self::run_leases(Arc::clone(daemon));
+        Self::run_owed_ci(Arc::clone(daemon));
         tokio::spawn(todo_frame::hear_agents_end(
             daemon.bus.subscribe(),
             Arc::downgrade(daemon),
@@ -595,8 +597,8 @@ impl Host {
         params: Value,
     ) -> Result<Value, RpcError> {
         let (permission, function) = path.split_once('.').unwrap_or((path, ""));
-        if permission == "github" {
-            return self.github_call(daemon, manifest, function, params).await;
+        if matches!(permission, "github" | "ci") {
+            return self.github_call(daemon, manifest, path, params).await;
         }
         // MC45, MC46: no permission reaches an alert, a Message topic or a way to interrupt.
         let topic = params

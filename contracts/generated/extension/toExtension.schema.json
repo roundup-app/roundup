@@ -292,6 +292,10 @@
         {
           "type": "string",
           "const": "github"
+        },
+        {
+          "type": "string",
+          "const": "ci"
         }
       ]
     },
