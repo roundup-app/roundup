@@ -543,8 +543,8 @@ async fn ep16_identify_allows_only_the_apps_relay_claim_after_attest() {
 
 #[tokio::test]
 async fn hu3_identify_still_refuses_ext() {
-    let fx = Fx::start(&[("hum", "hum", &["panel", "todos.own"])]).await;
-    fx.hello_granted("hum", &["todos.own"]).await;
+    let fx = Fx::start(&[("hum", "hum", &["panel"])]).await;
+    fx.hello_granted("hum", &[]).await;
     let refused = fx
         .user()
         .await
