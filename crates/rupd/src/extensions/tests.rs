@@ -876,6 +876,7 @@ fn github_manifest(granted: Vec<contracts::extension::Capability>) -> super::man
         uses: granted.clone(),
         dir: "hum".into(),
         granted,
+        settings: Vec::new(),
     }
 }
 
