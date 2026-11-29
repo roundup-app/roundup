@@ -588,8 +588,14 @@ impl Agents {
             _ => None,
         };
         let Some((attempt, mut commands, asked)) = read() else {
+            let kept = shared
+                .ci_commands
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&p.id)
+                .cloned();
             return Ok(contracts::agent::SessionCommands {
-                commands: Vec::new(),
+                commands: kept.unwrap_or_default(),
             });
         };
         if commands.is_empty() && !asked {

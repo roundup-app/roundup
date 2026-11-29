@@ -117,6 +117,11 @@ pub enum CiKind {
         #[specta(type = specta_typescript::Number)]
         resumes: u64,
     },
+    /// HU35: the `/` commands and skills of the runner's own Claude Code session, as `agent.commands`
+    /// lists them; the whole list replaces the one before.
+    Commands {
+        commands: Vec<crate::agent::SessionCommand>,
+    },
 }
 
 /// One line of an Agent's outbox on `refs/roundup/runs/<run key>/<agent>`. `report` is
