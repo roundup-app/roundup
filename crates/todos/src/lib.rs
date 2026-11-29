@@ -66,6 +66,11 @@ impl Todos {
         Ok(self.store()?.list()?)
     }
 
+    /// HU69: a Todo's comment thread oldest first, as `todo.comments` replies. It logs no Touch.
+    pub fn thread(&self, id: u32) -> Result<Vec<contracts::todo::Comment>, RpcError> {
+        Ok(self.store()?.comments(id)?)
+    }
+
     /// `todo.get`: the Todo, and `ctx.actor` has read its History to here.
     pub async fn read(&self, ctx: &Ctx, id: u32) -> Result<contracts::todo::Todo, RpcError> {
         Ok(self.get(ctx, contracts::todo::TodoId { id }).await?)

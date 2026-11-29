@@ -15,6 +15,16 @@ pub struct CiTodo {
     pub body: String,
     #[specta(type = specta_typescript::Number)]
     pub change: u64,
+    /// HU69: the Todo's comment thread, oldest first.
+    #[serde(default)]
+    pub comments: Vec<CiComment>,
+}
+
+/// HU69: one comment of the thread, with the id of the Actor that wrote it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct CiComment {
+    pub author: String,
+    pub body: String,
 }
 
 /// A Pad the step reads, with the Revision the Mac read.

@@ -14,6 +14,7 @@ export const CONTRACT = {
     "agent.commands": "1ae5f83122fed49f",
     "agent.compareFile": "0fa0a30f9a7d6897",
     "agent.context": "5afea722eb616445",
+    "agent.continueHere": "d1384507716a865c",
     "agent.createMode": "eab4bbd3d3e14718",
     "agent.digest": "03bc0665308ea78d",
     "agent.dir": "fa9443b2d57dbc50",

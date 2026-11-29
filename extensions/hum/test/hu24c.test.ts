@@ -10,19 +10,19 @@ type Hook = (dollar: Dollar, frame: Frame) => Promise<void>;
 /** Registers hum against a fake `$` whose spawns are kept, and returns the frames it can be given. */
 const hum = (todosAtOnce = 2) => {
 	const hooks: Record<string, Hook> = {};
-	const spawns: { todo: number }[] = [];
+	const spawns: { todo?: number }[] = [];
 
 	const $ = fakeDollar({
-		todos: { get: async ({ id }: { id: number }) => ({ id, title: `Todo ${id}`, body: "Kind: fix", refs: ["plan"] }), ask: async () => ({}), complete: async () => ({}), assign: async () => ({}), create: async () => ({ id: 0 }) },
+		todos: { get: async ({ id }: { id: number }) => ({ id, title: `Todo ${id}`, body: "Kind: fix", refs: ["plan"] }), comments: async () => [], ask: async () => ({}), complete: async () => ({}), assign: async () => ({}), create: async () => ({ id: 0 }) },
 		pads: { read: async () => ({ text: "pad" }) },
 		agents: {
-			spawn: async (params: { todo: number }) => {
+			spawn: async (params: { todo?: number }) => {
 				spawns.push(params);
 
 				return { id: `agent-${spawns.length}` };
 			},
 		},
-		settings: { get: async () => ({ todosAtOnce, runCap: 8 }) },
+		settings: { get: async () => ({ todosAtOnce, runCap: 8 }), set: async () => ({}) },
 	});
 
 	// SAFETY: the fake keeps each hook by event name, and the two events hum registers are the only ones sent.
