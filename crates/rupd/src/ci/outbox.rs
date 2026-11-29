@@ -42,6 +42,7 @@ struct Lane {
 struct Pending {
     at: u64,
     bytes: Vec<u8>,
+    sealed: Vec<CiKind>,
 }
 
 impl Pending {
@@ -52,11 +53,37 @@ impl Pending {
         self.bytes.extend_from_slice(bytes);
     }
 
-    fn chunk(&mut self) -> Option<CiKind> {
-        (!self.bytes.is_empty()).then(|| CiKind::Terminal {
-            at: self.at,
-            bytes: STANDARD.encode(std::mem::take(&mut self.bytes)),
-        })
+    /// HU38: ends the chunk so far and puts the gap record after it, keeping the order of the
+    /// chunks and the gap.
+    fn gap(&mut self, at: u64, from: u64, resumes: u64) {
+        self.seal();
+        self.sealed.push(CiKind::TerminalGap { at, from, resumes });
+    }
+
+    fn seal(&mut self) {
+        if !self.bytes.is_empty() {
+            let chunk = CiKind::Terminal {
+                at: self.at,
+                bytes: STANDARD.encode(std::mem::take(&mut self.bytes)),
+            };
+            self.sealed.push(chunk);
+        }
+    }
+
+    fn chunks(&mut self) -> Vec<CiKind> {
+        self.seal();
+        std::mem::take(&mut self.sealed)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.bytes.is_empty() && self.sealed.is_empty()
+    }
+
+    fn take_from(&mut self, mut early: Pending) {
+        let mut sealed = std::mem::take(&mut early.sealed);
+        early.seal();
+        sealed.append(&mut early.sealed);
+        self.sealed.splice(0..0, sealed);
     }
 }
 
@@ -115,7 +142,7 @@ impl Outbox {
             let early_bytes = std::mem::take(&mut self.homeless_bytes);
             let entry = self.lanes.entry(lane.clone()).or_default();
             entry.queued.extend(early);
-            entry.bytes.absorb(early_bytes.at, &early_bytes.bytes);
+            entry.bytes.take_from(early_bytes);
             self.last_agent = Some(lane);
         }
         match self.last_agent.clone() {
@@ -134,9 +161,24 @@ impl Outbox {
         }
     }
 
+    /// HU38: the Terminal's read found its offset evicted: the bytes from `from` up to `resumes`
+    /// were lost, and the next chunk starts at `resumes`.
+    pub(super) fn terminal_gap(&mut self, agent: Option<&str>, at: u64, from: u64, resumes: u64) {
+        let lane = agent.map(lane_name).or_else(|| self.last_agent.clone());
+        match lane {
+            Some(lane) => self
+                .lanes
+                .entry(lane)
+                .or_default()
+                .bytes
+                .gap(at, from, resumes),
+            None => self.homeless_bytes.gap(at, from, resumes),
+        }
+    }
+
     fn waiting(&self) -> bool {
         self.lanes.values().any(|lane| {
-            !lane.queued.is_empty() || !lane.unpushed.is_empty() || !lane.bytes.bytes.is_empty()
+            !lane.queued.is_empty() || !lane.unpushed.is_empty() || !lane.bytes.is_empty()
         })
     }
 
@@ -160,7 +202,7 @@ impl Outbox {
             let bytes = std::mem::take(&mut self.homeless_bytes);
             let lane = self.lanes.entry(NO_AGENT.to_owned()).or_default();
             lane.queued = kinds;
-            lane.bytes.absorb(bytes.at, &bytes.bytes);
+            lane.bytes.take_from(bytes);
         }
         let mut failed = None;
         let names: Vec<String> = self.lanes.keys().cloned().collect();
@@ -232,8 +274,8 @@ impl Outbox {
         if !lane.synced {
             sync(&repo, &refname, lane)?;
         }
-        let chunk = lane.bytes.chunk();
-        for kind in chunk.into_iter().chain(std::mem::take(&mut lane.queued)) {
+        let chunks = lane.bytes.chunks();
+        for kind in chunks.into_iter().chain(std::mem::take(&mut lane.queued)) {
             lane.seq += 1;
             let report = CiReport {
                 hold: hold.clone(),
@@ -403,5 +445,26 @@ mod tests {
             ids(&origin),
             ["k9/a-1:1", "k9/a-1:2", "k9/a-1:3", "k9/a-1:4"]
         );
+    }
+
+    #[test]
+    fn hu38_a_gap_record_sits_between_the_chunks_it_separates() {
+        let mut outbox = Outbox::new(&payload(), None, PathBuf::new());
+        outbox.terminal(Some("a-1"), 1, b"one");
+        outbox.terminal_gap(Some("a-1"), 2, 3, 900);
+        outbox.terminal(Some("a-1"), 3, b"two");
+        let lane = outbox.lanes.get_mut("a-1").unwrap();
+        let kinds = lane.bytes.chunks();
+        let [
+            CiKind::Terminal { bytes: one, .. },
+            CiKind::TerminalGap { from, resumes, .. },
+            CiKind::Terminal { bytes: two, .. },
+        ] = kinds.as_slice()
+        else {
+            panic!("{kinds:?}");
+        };
+        assert_eq!(STANDARD.decode(one).unwrap(), b"one");
+        assert_eq!((*from, *resumes), (3, 900));
+        assert_eq!(STANDARD.decode(two).unwrap(), b"two");
     }
 }

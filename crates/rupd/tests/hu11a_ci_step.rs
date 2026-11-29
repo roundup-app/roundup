@@ -687,3 +687,71 @@ async fn hu16_the_job_log_holds_none_of_the_bytes() {
     let log = String::from_utf8_lossy(&out).into_owned() + &String::from_utf8_lossy(&err);
     assert!(!log.contains("M000-") && !log.contains("M049-"), "{log}");
 }
+
+/// The usual fake beside a script that prints 3 MB at once, more than the Terminal keeps between
+/// two reads, then a closing mark.
+const BURST: &str = "case \"$1\" in plugin) exec {FAKE} \"$@\";; esac; {FAKE} \"$@\" <&0 & sleep 1; head -c 3000000 /dev/zero | tr '\\0' x; printf 'END-'; sleep 3; wait";
+
+/// The run's Terminal reports in order: a chunk's bytes, or a gap's offsets and stamp.
+async fn burst_reports() -> Vec<(Option<Vec<u8>>, Value)> {
+    let mut run = start_with(false, true, None, false, Some(BURST));
+    until("the step to run", || run.seen()).await;
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    needs_you(&run).await;
+    until("the run to end", || run.child.try_wait().unwrap()).await;
+    let (_, reports) = outbox(&run);
+    reports
+        .iter()
+        .filter(|report| {
+            matches!(
+                report["kind"]["type"].as_str(),
+                Some("terminal" | "terminal_gap")
+            )
+        })
+        .map(|report| {
+            let kind = report["kind"].clone();
+            let bytes = kind["bytes"]
+                .as_str()
+                .map(|text| STANDARD.decode(text).unwrap());
+            (bytes, kind)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn hu38_an_evicted_read_puts_a_stamped_gap_record_into_the_outbox() {
+    let began = u64::try_from(provenance::now_ms()).unwrap();
+    let reports = burst_reports().await;
+    let at = reports
+        .iter()
+        .position(|(bytes, _)| bytes.is_none())
+        .expect("a gap record");
+    let gap = &reports[at].1;
+    assert!(gap["at"].as_u64().unwrap() >= began);
+    assert!(gap["resumes"].as_u64().unwrap() > gap["from"].as_u64().unwrap());
+    let after: Vec<u8> = reports[at + 1..]
+        .iter()
+        .filter_map(|(bytes, _)| bytes.clone())
+        .flatten()
+        .collect();
+    assert!(after.ends_with(b"END-") || after.windows(4).any(|w| w == b"END-"));
+}
+
+#[tokio::test]
+async fn hu38_chunks_and_gap_records_cover_every_offset_once() {
+    let reports = burst_reports().await;
+    let mut covered = 0u64;
+    let mut gaps = 0;
+    for (bytes, kind) in &reports {
+        match bytes {
+            Some(bytes) => covered += bytes.len() as u64,
+            None => {
+                gaps += 1;
+                assert_eq!(kind["from"].as_u64().unwrap(), covered);
+                covered = kind["resumes"].as_u64().unwrap();
+            }
+        }
+    }
+    assert!(gaps >= 1);
+    assert!(covered > 3_000_000, "{covered}");
+}
