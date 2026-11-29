@@ -5,8 +5,8 @@
 mod approvals;
 mod asks;
 mod child;
-mod lease;
 mod github;
+mod lease;
 mod manifest;
 mod node;
 mod panels;
