@@ -142,14 +142,11 @@ async function commands(request) {
     await new Promise(() => {});
   })();
 
-  const session = query({
-    prompt: idle,
-    options: {
-      cwd: request.cwd,
-      settings: request.settings,
-      ...(request.claude ? { pathToClaudeCodeExecutable: request.claude } : {}),
-    },
-  });
+  const options = { cwd: request.cwd, settings: request.settings };
+
+  if (request.claude) options.pathToClaudeCodeExecutable = request.claude;
+
+  const session = query({ prompt: idle, options });
 
   try {
     const terminal = new Set((await session.initializationResult()).terminal_slash_commands ?? []);
