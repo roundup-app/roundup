@@ -647,6 +647,18 @@ fn m2219_on_brief_is_unchanged() {
 }
 
 #[test]
+fn u7889f_every_brief_tells_the_agent_to_label_commands_sh() {
+    let s = setup();
+    for role in [Role::Agent, Role::Door] {
+        let text = brief(&s, "7", role);
+        assert!(
+            text.contains("fenced block labelled `sh`, one command per line"),
+            "{role:?}"
+        );
+    }
+}
+
+#[test]
 fn b53_the_door_brief_says_to_show_not_read() {
     let s = setup();
     let text = brief(&s, "7", Role::Door);

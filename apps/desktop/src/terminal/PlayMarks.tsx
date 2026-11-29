@@ -112,7 +112,7 @@ export const PlayMarksHost = (props: { connected: ConnectedProject; selected: ()
     const node = props.selected();
     const terminal = doorTerminalId(node);
 
-    return node?.kind === "agent" && terminal !== null && props.screen() !== undefined ? `${node.id}\n${terminal}` : null;
+    return node && terminal !== null && props.screen() !== undefined ? `${node.id}\n${terminal}` : null;
   });
 
   return (
