@@ -25,6 +25,8 @@ const fakeHost = (thread: { author: string; body: string }[]) => {
 		has: async () => true,
 		openPr: async () => ({ number: 0 }),
 		armAutoMerge: async () => {},
+		complete: async () => undefined,
+		handToUser: async () => undefined,
 	};
 
 	return { host, spawns, thread };

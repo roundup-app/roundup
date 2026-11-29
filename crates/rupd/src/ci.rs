@@ -751,6 +751,7 @@ mod tests {
                 id: 1,
                 title: "t".into(),
                 body: String::new(),
+                comments: vec![],
                 change: 1,
             },
             pads: vec![],
