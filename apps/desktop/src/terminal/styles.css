@@ -332,17 +332,11 @@
   right: var(--space-2);
   z-index: 1;
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  inline-size: var(--line);
-  block-size: var(--line);
-  border-radius: var(--radius-row);
-  background: var(--hover);
   color: var(--grey);
   cursor: default;
 }
 
 .pane-read-only ~ .links-header {
-  inset-inline-end: calc(var(--space-2) + var(--line) + var(--space-1));
-  max-inline-size: calc(100% - 2 * var(--space-2) - var(--line) - var(--space-1));
+  inset-inline-end: calc(var(--space-2) + var(--space-4) + var(--space-1));
+  max-inline-size: calc(100% - 2 * var(--space-2) - var(--space-4) - var(--space-1));
 }
