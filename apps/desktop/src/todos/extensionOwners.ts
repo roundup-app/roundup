@@ -10,6 +10,9 @@ type ExtensionOwner = Owner & { place: "mac" | "ci" };
 
 const RUNS_ON = "runsOn";
 
+/** The `runsOn` choice of extensions/hum/rup-extension.json that runs on GitHub CI. */
+const RUNS_ON_CI = "GitHub CI";
+
 /** HU6: each Extension on the Rail that holds `todos.own` and is turned on in this Project, as an owner the pickers offer. */
 export const createExtensionOwners = (connected: Pick<ConnectedProject, "app" | "rail">) => {
   const listed = createReply(() => connected.rail.nodes.filter(node => node.kind === "extension").map(node => node.id).join("\n") || false, async () => {
@@ -20,7 +23,7 @@ export const createExtensionOwners = (connected: Pick<ConnectedProject, "app" | 
     return owning.flatMap((each, at) => {
       const read = settings[at];
 
-      return read?.on ? [{ dir: each.dir, place: read.settings.find(setting => setting.name === RUNS_ON)?.value === copy.askerPlace.ci ? "ci" as const : "mac" as const }] : [];
+      return read?.on ? [{ dir: each.dir, place: read.settings.find(setting => setting.name === RUNS_ON)?.value === RUNS_ON_CI ? "ci" as const : "mac" as const }] : [];
     });
   });
 

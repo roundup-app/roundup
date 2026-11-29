@@ -20,14 +20,14 @@ export const TodoQuestion = (props: { comment: Comment; question: Question; auth
     <p class="todo-comment-head"><KindGlyph kind={props.question.open ? "needs-you" : "idle"} /><span class="todo-comment-author">{props.author}</span> <time datetime={new Date(props.comment.created_at).toISOString()}>{props.time}</time></p>
     <p class="todo-question-text">{parts().first}</p>
     <Show when={parts().detail !== ""}><Markdown class="todo-comment-body" body={parts().detail} /></Show>
-    <Show when={props.question.facts.length > 0}><ul class="todo-facts"><For each={props.question.facts}>{fact => {
+    <Show when={props.question.facts.length > 0}><dl class="todo-facts"><For each={props.question.facts}>{fact => {
       const Fact = factIcons[fact.icon];
 
-      return <li class="todo-fact"><span class="todo-fact-icon"><Fact size={14} aria-hidden="true" /></span><span class="todo-fact-label">{fact.label}</span><span class="todo-fact-value">{fact.value}</span></li>;
-    }}</For></ul></Show>
+      return <div class="todo-fact"><span class="todo-fact-icon"><Fact size={14} aria-hidden="true" /></span><dt class="todo-fact-label">{fact.label}</dt><dd class="todo-fact-value">{fact.value}</dd></div>;
+    }}</For></dl></Show>
     <Show when={props.question.open} fallback={<Show when={props.answered}>{chosen => <p class="todo-answered"><Icon name="check" /><span>{copy.answeredWith(chosen())}</span></p>}</Show>}>
       <Show when={props.question.choices.length > 0}><div class="todo-choices" role="group" aria-label={copy.questionChoices}><For each={props.question.choices}>{(choice, at) =>
-        <button type="button" class="todo-choice" data-first={at() === 0 ? "" : undefined} disabled={props.disabled} onClick={() => props.choose(choice)}>{choice}</button>}</For></div></Show>
+        <button type="button" data-button={at() === 0 ? "primary" : "quiet"} disabled={props.disabled} onClick={() => props.choose(choice)}>{choice}</button>}</For></div></Show>
     </Show>
   </div>;
 };

@@ -64,6 +64,6 @@ export const TodoMeta = (props: {
 
  if (target) props.change("remove", props.todo.id, target); }} />
     <button data-button="quiet" type="button" class="word todo-meta-chip" disabled={props.todo.done} onClick={event => props.assign(event.currentTarget)}><Icon name="bot" /><span class="todo-meta-name" {...ownerCut.attrs()}>{props.owner}</span></button>
-    <Show when={props.place}>{place => <span class="word todo-meta-chip todo-meta-place" aria-label={copy.askerPlaceLabel}><Icon name={place() === "ci" ? "cloud" : "laptop"} />{copy.askerPlace[place()]}</span>}</Show>
+    <Show when={props.place}>{place => <span class="word todo-meta-place" aria-label={copy.askerPlaceLabel}>{copy.askerPlace[place()]}</span>}</Show>
   </div>;
 };

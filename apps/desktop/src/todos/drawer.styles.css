@@ -149,12 +149,10 @@ p.todo-comment-body { white-space: pre-wrap; }
 .priority-urgent { color: var(--red); }
 
 /* HU6: hum's question on the thread. */
-.todo-meta-place { color: var(--grey); height: var(--space-5); }
+.todo-meta-place { color: var(--grey); font-size: var(--text-body); margin-inline-start: calc(var(--space-2) * -1); }
 .todo-question-text { font-size: var(--text-title); font-weight: 600; color: var(--text); }
-.todo-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.todo-facts { margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .todo-fact { display: grid; grid-template-columns: var(--space-4) minmax(0, 6fr) minmax(0, 14fr); column-gap: var(--space-2); align-items: baseline; font-size: var(--text-small); color: var(--grey); }
-.todo-fact-value { color: var(--text); }
+.todo-fact-value { color: var(--text); margin: 0; }
 .todo-choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.todo-choice { height: calc(var(--space-6) - var(--space-1)); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-control); background: var(--button-neutral); color: var(--text); font-size: var(--text-body); font-weight: 500; }
-.todo-choice[data-first] { background: var(--button-accent-fill); color: var(--button-accent-ink); }
 .todo-answered { display: flex; align-items: center; gap: var(--space-2); color: var(--grey); font-size: var(--text-body); }
