@@ -1,8 +1,8 @@
 {
   "name": "hum",
   "module": "dist/index.js",
-  "permissions": [],
-  "uses": ["todos.own", "github"],
+  "permissions": ["agents", "todos", "pads"],
+  "uses": ["service", "todos.own", "ci", "github"],
   "settings": [
     { "name": "on", "label": "hum", "type": "bool", "default": false },
     { "name": "runsOn", "label": "Where it runs", "type": "choice", "default": "This Mac", "choices": ["This Mac", "GitHub CI"] },

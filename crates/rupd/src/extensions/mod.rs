@@ -4,6 +4,7 @@
 
 mod approvals;
 mod asks;
+mod bundle;
 mod child;
 mod ci;
 mod github;
@@ -59,6 +60,8 @@ pub(crate) struct Host {
     approvals: Mutex<Approvals>,
     /// EP15: the folders the owner stopped.
     holds: Mutex<Holds>,
+    /// HU29: the folder of the Extensions that come with roundup, loaded beside the owner's own.
+    bundled: Option<PathBuf>,
     /// `$.store`: kept across a reload, per Extension folder (EP6).
     store: Mutex<HashMap<String, Map<String, Value>>>,
     /// EP8: the render counter, open once the Daemon has its Project database.
@@ -120,6 +123,7 @@ impl Host {
             approvals: Mutex::new(Approvals::load(beside("extension-approvals.json"))),
             holds: Mutex::new(Holds::load(beside("extension-stopped.json"))),
             dir,
+            bundled: None,
             node: "node".into(),
             timeout: CALL_TIMEOUT,
             started: AtomicBool::new(false),
@@ -196,16 +200,7 @@ impl Host {
     /// Loads what changed since the last scan: a new or saved Extension, a removed one.
     async fn scan(&self, daemon: &Arc<Daemon>) {
         let _one = self.scanning.lock().await;
-        let mut folders = BTreeMap::new();
-        for entry in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
-            let folder = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with('.')
-                && let Some(print) = manifest::fingerprint(&folder)
-            {
-                folders.insert(name, (folder, print));
-            }
-        }
+        let folders = self.discover();
         let gone: Vec<String> = {
             let state = self.state.lock();
             state

@@ -379,6 +379,14 @@ impl Daemon {
         self
     }
 
+    /// HU29: loads the Extensions that come with roundup from `folder`, run by `node` when given.
+    #[must_use]
+    pub fn with_bundled_extensions(mut self, folder: &Path, node: Option<&Path>) -> Self {
+        self.extensions
+            .bundle(folder.to_path_buf(), node.map(Path::to_path_buf));
+        self
+    }
+
     /// Reads `look.json` and `keys.json` from `dir` instead of the Daemon's own default (MC40).
     #[must_use]
     pub fn with_config(mut self, dir: &Path) -> Self {
