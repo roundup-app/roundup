@@ -12,6 +12,7 @@ export const fakeDollar = (over: Partial<Dollar> = {}): Dollar => ({
 	messages: { send: async () => ({}) },
 	pads: { read: async () => ({ text: "" }) },
 	agents: { spawn: async () => ({ id: "a" }) },
+	store: { get: async () => true, set: async () => ({}) },
 	rail: { tree: async () => [] },
 	settings: { get: async () => ({ todosAtOnce: 1, runCap: 8, runsOn: "This Mac" }) },
 	ci: { start: async () => ({}) },

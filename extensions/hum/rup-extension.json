@@ -1,15 +1,17 @@
 {
   "name": "hum",
   "module": "dist/index.js",
-  "permissions": ["agents", "todos", "pads"],
+  "permissions": ["agents", "todos", "pads", "store"],
   "uses": ["service", "todos.own", "ci", "github"],
   "settings": [
     { "name": "on", "label": "hum", "type": "bool", "default": false },
     { "name": "runsOn", "label": "Where it runs", "type": "choice", "default": "This Mac", "choices": ["This Mac", "GitHub CI"] },
+    { "name": "defaultKind", "label": "Kind of a Todo with no Kind line", "type": "choice", "default": "Ask", "choices": ["Ask", "check", "docs", "feature", "fix", "hotfix"] },
     { "name": "todosAtOnce", "label": "Todos at once", "type": "count", "default": 2 },
     { "name": "ciRetryCap", "label": "CI retry cap", "type": "count", "default": 3 },
     { "name": "runCap", "label": "Run cap", "type": "count", "default": 8 },
     { "name": "noteToCiAgent", "label": "Note to a running CI Agent", "type": "bool", "default": false },
     { "name": "continueCiOnMac", "label": "Continue a CI Agent on this Mac", "type": "bool", "default": false }
-  ]
+  ],
+  "commands": [{ "name": "setup", "summary": "Start the setup Agent for this Project", "args": [] }]
 }

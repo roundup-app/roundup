@@ -4,6 +4,7 @@ import { type Answer, createRuns, type Host, type Library, type ReadyChange, typ
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { LandArgs, landOnRunner } from "./ci-land.ts";
 import { Kind } from "./schema.ts";
+import { createSetup, RECORD } from "./setup.ts";
 
 const defaults = (path: string) => new URL(`../defaults/${path}`, import.meta.url);
 
@@ -24,7 +25,8 @@ type Dollar = {
 	};
 	readonly messages: { send(p: { to: string; kind: "note"; body: string }): Promise<object> };
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
-	readonly agents: { spawn(p: StepSpawn & { cwd: string }): Promise<{ id: string }> };
+	readonly agents: { spawn(p: Partial<StepSpawn> & { prompt: string; cwd: string; visibility?: "shown" }): Promise<{ id: string }> };
+	readonly store: { get(p: { key: string }): Promise<true | null>; set(p: { key: string; value: true }): Promise<object> };
 	readonly rail: { tree(): Promise<readonly { id: string; kind: string }[]> };
 	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number; runsOn?: string }> };
 	readonly ci: { start(p: CiStart): Promise<object> };
@@ -90,6 +92,18 @@ const hostOf = (on: On, $: Dollar): Host => ({
 
 export function register(on: On, _hello: Hello | null, $: Dollar): void {
 	const runs = createRuns(hostOf(on, $), loadLibrary());
+
+	const setup = createSetup({
+		recorded: async () => (await $.store.get({ key: RECORD })) != null,
+		record: async () => void (await $.store.set({ key: RECORD, value: true })),
+		spawn: ({ prompt, name }) => $.agents.spawn({ cwd: process.cwd(), prompt, name, visibility: "shown" }),
+	});
+
+	on("action", { name: "hum.setup", label: "Set hum up" }, async () => {
+		await setup.again();
+	});
+
+	setup.first().catch((error: Error) => console.error("hum setup:", error));
 
 	on("action", { name: "ci.step", label: "Step" }, async (_dollar, { args }) => {
 		await runs.step({ todo: args.todo.id, step: args.step, branch: args.branch, answer: args.answer });

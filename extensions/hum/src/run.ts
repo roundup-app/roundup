@@ -14,7 +14,7 @@ export type StepSpawn = { readonly prompt: string; readonly name: string; readon
 export type Host = {
 	readonly todo: (id: number) => Promise<TodoText>;
 	readonly pad: (ref: string) => Promise<string>;
-	readonly settings: () => Promise<{ readonly todosAtOnce: number; readonly runCap: number; readonly runsOn?: string }>;
+	readonly settings: () => Promise<{ readonly todosAtOnce: number; readonly runCap: number; readonly runsOn?: string; readonly defaultKind?: string }>;
 	readonly spawn: (params: StepSpawn) => Promise<{ readonly id: string }>;
 	readonly ask: (params: { readonly id: number; readonly text: string; readonly choices: readonly string[] }) => Promise<void>;
 	readonly send: (agent: string, body: string) => Promise<void>;
@@ -47,6 +47,9 @@ const KIND_LINE = /^Kind:\s*(\S+)\s*$/m;
 
 /** The kind a Todo's text names with a `Kind: <name>` line. */
 const declaredKind = (text: string): string | undefined => KIND_LINE.exec(text)?.[1];
+
+/** HU73: the `defaultKind` setting names a kind a Todo with no `Kind:` line takes; "Ask" or nothing leaves it to the question. */
+const takenKind = (setting: string | undefined): string | undefined => (setting === "Ask" ? undefined : setting);
 
 const interactionOf = (kind: Kind, state: string) => {
 	const node = kind.machine.states[state];
@@ -109,7 +112,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 			queue.shift();
 			const todo = await host.todo(id);
-			const named = declaredKind(`${todo.title}\n${todo.body}`);
+			const named = declaredKind(`${todo.title}\n${todo.body}`) ?? takenKind((await host.settings()).defaultKind);
 			const kind = named === undefined ? undefined : library.kinds[named];
 
 			if (kind === undefined) {
@@ -180,7 +183,7 @@ export const createRuns = (host: Host, library: Library) => {
 		/** HU25, on the runner: runs the step the payload names, and `ended` then runs the steps after it in this job until one needs the user or the change is ready to land. */
 		step: async ({ todo: id, step, branch, answer }: CiStart): Promise<void> => {
 			const todo = await host.todo(id);
-			const named = declaredKind(`${todo.title}\n${todo.body}`);
+			const named = declaredKind(`${todo.title}\n${todo.body}`) ?? takenKind((await host.settings()).defaultKind);
 			const kind = named === undefined ? undefined : library.kinds[named];
 
 			if (kind === undefined) return ask(id, undefined, "Which kind of work is this?", Object.keys(library.kinds));
