@@ -1,2 +1,51 @@
-/** HU24a gives the Extension its work. */
-export function register(): void {}
+import { readdirSync, readFileSync } from "node:fs";
+import { basename } from "node:path";
+import { createRuns, type Host, type Library, type StepSpawn, type TodoText } from "./run.ts";
+import { Kind } from "./schema.ts";
+
+const defaults = (path: string) => new URL(`../defaults/${path}`, import.meta.url);
+
+const loadLibrary = (): Library => {
+	const files = (dir: string) => readdirSync(defaults(dir)).map((name) => [basename(name).replace(/\.[^.]+$/, ""), readFileSync(new URL(`${dir}/${name}`, defaults("")), "utf8")] as const);
+
+	return {
+		kinds: Object.fromEntries(files("kinds").map(([name, text]) => [name, Kind.parse(JSON.parse(text))])),
+		roles: Object.fromEntries(files("roles")),
+	};
+};
+
+/** The calls of `$` hum makes. */
+type Dollar = {
+	readonly todos: {
+		get(p: { id: number }): Promise<TodoText>;
+		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
+	};
+	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
+	readonly agents: { spawn(p: StepSpawn & { cwd: string }): Promise<{ id: string }> };
+	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number }> };
+};
+
+/** The `todo` frame (HU4) hum reads. */
+type TodoFrame = { readonly id: number; readonly event: string };
+
+type Hello = { readonly granted: readonly string[] };
+
+type On = (event: "todo", hook: (dollar: Dollar, frame: TodoFrame) => Promise<void>) => object;
+
+const hostOf = ($: Dollar): Host => ({
+	todo: (id) => $.todos.get({ id }),
+	pad: async (ref) => (await $.pads.read({ name: ref })).text,
+	settings: () => $.settings.get(),
+	spawn: (params) => $.agents.spawn({ cwd: process.cwd(), ...params }),
+	ask: async (params) => {
+		await $.todos.ask(params);
+	},
+});
+
+export function register(on: On, _hello: Hello | null, $: Dollar): void {
+	const runs = createRuns(hostOf($), loadLibrary());
+
+	on("todo", async (_dollar, frame) => {
+		if (frame.event === "owned") await runs.owned(frame.id);
+	});
+}
