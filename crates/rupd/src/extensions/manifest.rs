@@ -3,7 +3,7 @@
 use crate::field::Field;
 use std::path::{Component, Path};
 
-use contracts::extension::{Capability, SettingDecl, SettingKind};
+use contracts::extension::{Capability, CommandDecl, SettingDecl, SettingKind};
 use serde_json::Value;
 
 pub(super) const FILE: &str = "rup-extension.json";
@@ -32,6 +32,23 @@ pub(super) struct Manifest {
     /// HU9: the settings the manifest declares; an Extension that declares any is on only in the
     /// Projects where the owner turned it on.
     pub settings: Vec<SettingDecl>,
+    /// HU61: the `rup <name> <command>` subcommands the manifest declares.
+    pub commands: Vec<CommandDecl>,
+}
+
+/// HU61: the words `rup` takes first, which no Extension that declares commands may be named: each
+/// noun of a method, and the commands that are no method.
+pub(super) fn rup_nouns() -> Vec<&'static str> {
+    macro_rules! wires {
+        ([] $($wire:literal: $params:ty => $result:ty, $handler:ident, $role:ident($($tool:tt)*);)*) => {
+            vec![$($wire),*]
+        };
+    }
+    contracts::all_methods!(wires)
+        .into_iter()
+        .filter_map(|wire| wire.split_once('.').map(|(noun, _)| noun))
+        .chain(["actions", "do", "help", "data", "events"])
+        .collect()
 }
 
 /// What changes when the owner saves the manifest or the module; `None` for a folder with no
@@ -69,6 +86,7 @@ pub(super) fn read(path: &Path) -> Result<(std::path::PathBuf, Manifest), String
             dir: String::new(),
             granted: Vec::new(),
             settings: Vec::new(),
+            commands: Vec::new(),
         };
         return Ok((path.parent().unwrap_or(path).to_path_buf(), manifest));
     }
@@ -123,6 +141,7 @@ fn read_folder(folder: &Path) -> Result<Manifest, String> {
             "{at}: \"module\" \"{module}\" is outside the Extension's own folder"
         ));
     }
+    let commands = commands(&value, &at, &name)?;
     Ok(Manifest {
         name,
         module,
@@ -131,7 +150,40 @@ fn read_folder(folder: &Path) -> Result<Manifest, String> {
         dir: String::new(),
         granted: Vec::new(),
         settings: settings(&value, &at)?,
+        commands,
     })
+}
+
+/// HU61: `commands`, absent for none; each has a name, a one-line summary and its arguments, and the
+/// Extension is no built-in `rup` noun.
+fn commands(manifest: &Value, at: &str, extension: &str) -> Result<Vec<CommandDecl>, String> {
+    let Some(listed) = manifest.get("commands").filter(|listed| !listed.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let decls: Vec<CommandDecl> = serde_json::from_value(listed.clone()).map_err(|err| {
+        format!("{at}: \"commands\" is not a list of {{name, summary, args}}: {err}")
+    })?;
+    if rup_nouns().contains(&extension) {
+        return Err(format!(
+            "{at}: \"{extension}\" is a built-in rup command, so the Extension cannot add commands under it"
+        ));
+    }
+    for (index, decl) in decls.iter().enumerate() {
+        let name = &decl.name;
+        let word = !name.is_empty()
+            && name
+                .split('-')
+                .all(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase()));
+        if !word || decls.iter().take(index).any(|before| before.name == *name) {
+            return Err(format!(
+                "{at}: command \"{name}\" must be lowercase words joined by \"-\", once"
+            ));
+        }
+        if decl.summary.trim().is_empty() || decl.summary.contains('\n') {
+            return Err(format!("{at}: command \"{name}\" needs a one-line summary"));
+        }
+    }
+    Ok(decls)
 }
 
 /// HU9: `settings`, absent for none; each entry has a name, a label, a type and a default of that

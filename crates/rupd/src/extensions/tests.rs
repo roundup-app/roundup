@@ -18,6 +18,7 @@ mod hu13;
 mod hu14;
 mod hu32;
 mod hu4;
+mod hu61;
 mod hu72;
 
 struct Wire {
@@ -883,6 +884,7 @@ fn github_manifest(granted: Vec<contracts::extension::Capability>) -> super::man
         dir: "hum".into(),
         granted,
         settings: Vec::new(),
+        commands: Vec::new(),
     }
 }
 

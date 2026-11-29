@@ -190,6 +190,12 @@ pub struct CiLink {
     pub hold: String,
     pub todo: u32,
     pub place: contracts::agent::Place,
+    /// HU41: the Extension folder whose Mode the node sits under.
+    #[serde(default)]
+    pub dir: Option<String>,
+    /// HU41: the last Status a report set, which a restart reads back.
+    #[serde(default)]
+    pub status: Option<contracts::Status>,
 }
 
 /// A new Agent, every column it starts with.
@@ -288,6 +294,22 @@ impl Rail {
         };
         tx.commit()?;
         Ok((self.node(agent_id(&id.to_string())?)?, made))
+    }
+
+    /// HU41: rewrites the link of CI Agent `id`'s node through `change`; a node with no link stays.
+    pub fn update_ci_link(
+        &mut self,
+        id: AgentId,
+        change: impl FnOnce(&mut CiLink),
+    ) -> Result<(), StoreError> {
+        if let Some(mut link) = self.ci_link(id)? {
+            change(&mut link);
+            self.db.execute(
+                "UPDATE nodes SET ci = ? WHERE id = ?",
+                params![serde_json::to_string(&link)?, id.get()],
+            )?;
+        }
+        Ok(())
     }
 
     /// HU14: the link of a CI Agent's node; `None` for any other node.

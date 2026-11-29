@@ -30,6 +30,7 @@ fn manifest(granted: Vec<Capability>) -> super::super::manifest::Manifest {
         dir: "hum".into(),
         granted,
         settings: Vec::new(),
+        commands: Vec::new(),
     }
 }
 
@@ -143,4 +144,113 @@ async fn hu13_a_public_repo_is_refused_and_the_thread_says_why() {
         .await
         .to_string();
     assert!(thread.contains("public"), "{thread}");
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) {
+    let done = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "git {args:?}: {done:?}");
+}
+
+fn ci_payload(hold: &str) -> contracts::ci::CiPayload {
+    contracts::ci::CiPayload {
+        run_key: "k1".into(),
+        hold: hold.into(),
+        todo: contracts::ci::CiTodo {
+            id: 7,
+            title: "t".into(),
+            body: String::new(),
+            change: 1,
+        },
+        pads: Vec::new(),
+        step: "build".into(),
+        branch: "hum/todo-7".into(),
+        extension: contracts::ci::CiExtension {
+            dir: "hum".into(),
+            grants: Vec::new(),
+        },
+        settings: json!({}),
+        retries: 0,
+        answer: None,
+        resume_of: None,
+    }
+}
+
+/// A Daemon whose Project is a git clone of a bare origin, and whose `gh` is a fake; `hold` 5 has a
+/// CI run with the first report `777` when `reported`.
+fn ci_daemon(
+    root: &std::path::Path,
+    bin: &std::path::Path,
+    reported: bool,
+) -> (std::sync::Arc<crate::Daemon>, std::path::PathBuf) {
+    let fake = crate::github::tests::fake_gh(bin, "exit 0");
+    crate::github::tests::FAKE.with(|f| *f.borrow_mut() = Some(fake));
+    let origin = root.join("origin.git");
+    git(root, &["init", "--bare", "-q", "origin.git"]);
+    let daemon = std::sync::Arc::new(crate::auto_tests::running_daemon(root));
+    git(root, &["init", "-q", "."]);
+    git(root, &["remote", "add", "origin", origin.to_str().unwrap()]);
+    if reported {
+        let sender = crate::github_send::Sender::open(
+            &daemon.data_dir,
+            daemon.project.clone(),
+            crate::github::program(),
+        )
+        .unwrap();
+        sender.owe_start(&ci_payload("5")).unwrap();
+        rusqlite::Connection::open(daemon.data_dir.join("project.db"))
+            .unwrap()
+            .execute("UPDATE ci_run SET run_id = '777' WHERE run_key = 'k1'", [])
+            .unwrap();
+    }
+    (daemon, origin)
+}
+
+async fn taken(daemon: &crate::Daemon) {
+    let notice = todos::Notice {
+        holder: contracts::Actor {
+            kind: contracts::ActorKind::Ext,
+            id: "ext:hum".into(),
+            parent: None,
+        },
+        todo: 7,
+        hold: 5,
+        event: contracts::extension::TodoEvent::Taken,
+        answer: None,
+        ready: None,
+    };
+    daemon.extensions.tell(daemon, notice).await;
+}
+
+fn stop_ref(origin: &std::path::Path) -> bool {
+    std::process::Command::new("git")
+        .arg("--git-dir")
+        .arg(origin)
+        .args(["rev-parse", "--verify", "-q", "refs/roundup/stop/5"])
+        .output()
+        .unwrap()
+        .status
+        .success()
+}
+
+#[tokio::test]
+async fn hu40_a_taken_change_pushes_the_stop_ref_then_cancels_the_run() {
+    let (root, bin) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (daemon, origin) = ci_daemon(root.path(), bin.path(), true);
+    taken(&daemon).await;
+    assert!(stop_ref(&origin));
+    let argv = std::fs::read_to_string(bin.path().join("gh.argv")).unwrap();
+    assert_eq!(argv.lines().last(), Some("run cancel 777"));
+}
+
+#[tokio::test]
+async fn hu40_a_taken_change_with_no_ci_run_sends_nothing() {
+    let (root, bin) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (daemon, origin) = ci_daemon(root.path(), bin.path(), false);
+    taken(&daemon).await;
+    assert!(!stop_ref(&origin));
+    assert!(!bin.path().join("gh.argv").exists());
 }

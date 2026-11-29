@@ -11,4 +11,6 @@ export type ActionRow = {
 	cause?: string,
 	/**  UA1: `user` for an action an Extension declared; absent on the App's own rows. */
 	source?: string,
+	/**  HU61: the one-line summary of an Extension's `rup` command; absent on every other row. */
+	summary?: string,
 };

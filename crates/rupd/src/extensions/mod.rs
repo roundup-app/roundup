@@ -9,6 +9,7 @@ mod child;
 mod ci;
 mod ci_rail;
 mod ci_send;
+mod commands;
 mod github;
 mod lease;
 mod manifest;
@@ -456,10 +457,7 @@ impl Host {
                 manifest.module
             )),
             Ok(Ok(Err(cause))) => Err(format!("{}: register failed: {cause}", manifest.module)),
-            Ok(Ok(Ok(actions))) => {
-                let declared = declared_rows(&actions);
-                Ok((started, declared))
-            }
+            Ok(Ok(Ok(actions))) => Ok((started, commands::declared(&actions, manifest))),
         }
     }
 
@@ -792,31 +790,32 @@ impl Host {
         state.listed.iter().map(|(row, _)| row.clone()).collect()
     }
 
-    /// UA5: runs a listed User action. `None` when `name` is not one, so the App's relay goes on.
+    /// UA5: runs a listed User action as `caller`. `None` when `name` is not one, so the App's relay goes on.
     pub(crate) async fn run(
         &self,
         daemon: &Daemon,
         run: &RunParams,
+        caller: &Actor,
     ) -> Option<Result<Value, RpcError>> {
-        let (row, child, extension) = {
+        let listed = {
             let state = self.state.lock();
             let (row, folder) = state.listed.iter().find(|(row, _)| row.name == run.name)?;
             let loaded = state.loaded.get(folder)?;
             (row.clone(), loaded.live.clone()?, loaded.name.clone())
         };
-        Some(self.run_listed(daemon, run, &row, &child, &extension).await)
+        Some(self.run_listed(daemon, run, caller, listed).await)
     }
 
     async fn run_listed(
         &self,
         daemon: &Daemon,
         run: &RunParams,
-        row: &ActionRow,
-        child: &Arc<Child>,
-        extension: &str,
+        caller: &Actor,
+        (row, child, extension): (ActionRow, Arc<Child>, String),
     ) -> Result<Value, RpcError> {
+        let (row, child, extension) = (&row, &child, extension.as_str());
         let args = check_args(row, run)?;
-        let ctx = daemon.ctx(Actor::user());
+        let ctx = daemon.ctx(caller.clone());
         ctx.touch(contracts::Verb::Wrote, &format!("action:{}", run.name))?;
         for pair in &run.args {
             ctx.touch(
@@ -904,6 +903,7 @@ fn declared_rows(actions: &[Value]) -> (Vec<ActionRow>, Vec<String>) {
             available: true,
             cause: None,
             source: Some("user".into()),
+            summary: None,
         });
     }
     (rows, causes)

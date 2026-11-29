@@ -12,6 +12,7 @@ Module: `apps/desktop/src/changes/`. Ids: U7674a, U7674b, U7674c, U7674d, U7674e
 - **Kept.** Enter or a double click on a file opens the editor (U2539d). Asserted in the U2539d tests of `u2539d_choose.test.tsx`.
 
 **U7674b the header is one line.** Given the open view, then:
+- **Amended by U8333** (`scenarios/ui-changes-heads.md`): there is no header; its Content and From clauses are retired, and Escape and close stay (U8333a).
 - **Content.** The header holds the Agent's name, From, the switch (U7672c), the shown group's file count with `+added -removed` totals summed from each entry's `counts` (U7610a), U7680a's "N of M viewed" when the lens lists a module, and one close button; no title apart from the Agent's name, no `Changes: <Agent> vs <base>` text (amends U7186c's title), no Back, no status line. Asserted in `u7674b_the_header_holds_name_from_switch_totals_and_one_close`.
 - **From.** From is a quiet fixed label, not a control (kept from U7672c). Asserted in `u7672c_from_is_a_label_not_a_control`.
 - **Totals.** Choosing another group or switch value changes the count and totals to that listing's; an entry whose `counts` is `null` adds nothing to the totals. Asserted in `u7674b_totals_follow_the_shown_group`.
@@ -32,6 +33,7 @@ Module: `apps/desktop/src/changes/`. Ids: U7674a, U7674b, U7674c, U7674d, U7674e
 - **Lazy.** The reader chunk loads when the view opens, never at startup, and the 10,000-line fallback stands (amends U2540d's and U7186c's Reader clause: it loaded on choosing a file). Asserted in `u7186c_the_reader_stays_lazy` and `u2540d_lazy`, edited to the open.
 
 **U7674f the rendered view at 1512 by 950 and at 388 px.** Given the U26 harness, dark App, dense fixture (500 changed files, a 120-character path, 100 notes, a 10,000-line diff; `u2540.html?dense` extended), then at 1512 by 950 and at the centre's 388 px minimum: no sideways scroll, the diff reaches the view's bottom edge, one header line, the tree told from the diff by space or ground and no new border (D8), chrome in ghost buttons in `--grey` (U510). D2, D5, D6 and every Check passing on `main` still pass. Run `just capture U7674f`; evidence under `artifacts/ux/U7674f/`, uncommitted. Policy; the design critic judges layout and looks, never a Vitest test (rule 10).
+- **Amended by U8333** (`scenarios/ui-changes-heads.md`): the header line is gone; U8333d's capture holds the rendered view.
 
 **U8005a opening Changes folds the sidebars.** Owner, 2026-11-26: "When the changes of a rail open the sidebars should always auto collapse". "Sidebars" are the Rail (left) and the Bench (right, Todos and Pads). Given the fake App with an Agent selected, then:
 - **Fold.** Opening Changes by the Rail's Changes icon or by `leader.changes` (U7671a) folds the Rail to its strip, as the Rail toggle does, and closes the Bench. Asserted in `u8005a_opening_changes_folds_the_rail_and_closes_the_bench`.
