@@ -183,3 +183,45 @@ async fn hu20c_a_second_after_for_the_same_run_dispatches_nothing() {
         ["workflow run roundup-ci.yml -f run=rk-r1"]
     );
 }
+
+#[tokio::test]
+async fn hu20d_a_failed_dispatch_leaves_no_inbox_ref() {
+    let fake = FakeGithub::new();
+    cut_off(&fake, "rk", 3);
+    fake.fail_next_dispatch();
+
+    let failed = after(fake.gh().as_os_str(), &fake.project(), "100").await;
+
+    assert!(
+        failed
+            .unwrap_err()
+            .to_string()
+            .contains("the resume could not be dispatched")
+    );
+    assert_eq!(
+        git(
+            &fake.origin(),
+            &["for-each-ref", "refs/roundup/inbox/rk-r1"]
+        ),
+        ""
+    );
+}
+
+#[tokio::test]
+async fn hu20d_a_retry_after_a_failed_dispatch_dispatches_the_resume() {
+    let fake = FakeGithub::new();
+    cut_off(&fake, "rk", 3);
+    fake.fail_next_dispatch();
+    let _ = after(fake.gh().as_os_str(), &fake.project(), "100").await;
+
+    assert_eq!(judge(&fake).await, After::Resumed("rk-r1".into()));
+
+    assert_eq!(dispatches(&fake).len(), 2, "the failed call and the retry");
+    assert!(
+        !git(
+            &fake.origin(),
+            &["for-each-ref", "refs/roundup/inbox/rk-r1"]
+        )
+        .is_empty()
+    );
+}

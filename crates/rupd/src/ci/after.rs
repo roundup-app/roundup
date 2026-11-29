@@ -178,13 +178,21 @@ pub async fn after(gh: &OsStr, repo: &Path, run_id: &str) -> io::Result<After> {
         ],
         None,
     )?;
-    github::run(
+    let dispatched = github::run(
         gh,
         &repo,
         &["workflow", "run", WORKFLOW, "-f", &format!("run={resume}")],
         None,
     )
-    .await
-    .map_err(|_| fail("the resume could not be dispatched"))?;
+    .await;
+    if dispatched.is_err() {
+        // The ref means "dispatched" to HU20c, so a failed dispatch takes it back.
+        let _ = git_in(
+            &repo,
+            &["push", "--quiet", "origin", &format!(":{resumed}")],
+            None,
+        );
+        return Err(fail("the resume could not be dispatched"));
+    }
     Ok(After::Resumed(resume))
 }

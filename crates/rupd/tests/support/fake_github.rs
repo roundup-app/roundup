@@ -55,7 +55,8 @@ case "$1 $2" in
   done
   printf ']'
   ;;
-"workflow run"|"run cancel") ;;
+"workflow run") [ -f '{fail_dispatch}' ] && {{ rm '{fail_dispatch}'; echo "gh: HTTP 502" >&2; exit 1; }}; true ;;
+"run cancel") ;;
 "run view") cat '{runs}'/"$3" ;;
 "repo view") printf '{{"visibility":"%s","nameWithOwner":"acme/app"}}' "$(cat '{visibility}' 2>/dev/null || echo PRIVATE)" ;;
 *) echo "gh: the fake does not know $1 $2" >&2; exit 1 ;;
@@ -63,6 +64,7 @@ esac
 "#,
             runs = this.root.path().join("runs").display(),
             log = this.log_path().display(),
+            fail_dispatch = this.root.path().join("fail_dispatch").display(),
             visibility = this.root.path().join("visibility").display(),
             origin = this.origin().display(),
         );
@@ -82,6 +84,11 @@ esac
 
     pub fn gh(&self) -> PathBuf {
         self.root.path().join("gh")
+    }
+
+    /// Makes the next `gh workflow run` fail; the ones after it answer.
+    pub fn fail_next_dispatch(&self) {
+        std::fs::write(self.root.path().join("fail_dispatch"), "").unwrap();
     }
 
     /// What `gh repo view` reports from now on: `PUBLIC` or `PRIVATE`.
