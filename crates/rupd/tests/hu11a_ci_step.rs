@@ -257,11 +257,13 @@ fn start_with(
         )
         .env("CLAUDE_CONFIG_DIR", base.join("config"))
         .env("FAKE_CLAUDE_LAUNCH_LOG", base.join("launches"))
-        .env("FAKE_CLAUDE_PROMPT_LOG", base.join("prompts"))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if token {
         command.env("CLAUDE_CODE_OAUTH_TOKEN", TOKEN);
+    }
+    if resume_of.is_some() {
+        command.env("FAKE_CLAUDE_PROMPT_LOG", base.join("prompts"));
     }
     std::fs::create_dir_all(base.join("home")).unwrap();
     let child = command.spawn().unwrap();
