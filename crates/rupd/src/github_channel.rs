@@ -252,6 +252,8 @@ pub struct Shown {
     pub status: Option<(Kind, String)>,
     /// HU17: the raw bytes of a `terminal` report.
     pub terminal: Option<Vec<u8>>,
+    /// HU35: the list of a `commands` report.
+    pub commands: Option<Vec<contracts::agent::SessionCommand>>,
 }
 
 /// HU14: where a CI Agent's node is made, once the report that names it has committed.
@@ -360,7 +362,9 @@ fn apply_to(
         | CiKind::BranchPushed { .. }
         | CiKind::ConversationSaved { .. }
         | CiKind::StepDone
-        | CiKind::Terminal { .. } => {}
+        | CiKind::Terminal { .. }
+        | CiKind::TerminalGap { .. }
+        | CiKind::Commands { .. } => {}
     }
     Ok(Some(lease.holder))
 }
@@ -393,6 +397,10 @@ fn shown_of(
         }
         _ => None,
     };
+    let commands = match &report.kind {
+        CiKind::Commands { commands } => Some(commands.clone()),
+        _ => None,
+    };
     Ok(Shown {
         holder,
         agent: agent.to_owned(),
@@ -405,6 +413,7 @@ fn shown_of(
         },
         status,
         terminal,
+        commands,
     })
 }
 

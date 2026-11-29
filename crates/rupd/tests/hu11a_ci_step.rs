@@ -167,6 +167,7 @@ fn start_with(
     });
     if let Some(resume_of) = resume_of {
         payload["resume_of"] = json!(resume_of);
+        payload["answer"] = json!("use the second approach");
     }
     std::fs::write(seed.join("payload.json"), payload.to_string()).unwrap();
     git(&seed, &["add", "."]);
@@ -227,7 +228,25 @@ fn start_with(
                 fake.display()
             )
         },
-        |script| format!("#!/bin/sh\n{}\n", script.replace("{FAKE}", &fake.display().to_string())),
+        |script| {
+            let cmds = base.join("cmds");
+            std::fs::create_dir_all(cmds.join(".claude/commands")).unwrap();
+            std::fs::create_dir_all(cmds.join(".claude/skills")).unwrap();
+            std::fs::write(
+                cmds.join(".claude/commands/deploy.md"),
+                "---\ndescription: Deploy it\nargument-hint: <env>\n---\nGo.\n",
+            )
+            .unwrap();
+            let mine = base.join("home/.claude/skills/mine-7731");
+            std::fs::create_dir_all(&mine).unwrap();
+            std::fs::write(mine.join("SKILL.md"), "---\nname: mine-7731\n---\nMine.\n").unwrap();
+            let script = script
+                .replace("{FAKE}", &fake.display().to_string())
+                .replace("{CONV}", &writes_conversation(&base))
+                .replace("{CMDS}", &cmds.display().to_string())
+                .replace("{HANDSHAKE}", &sidecar().join("fake-claude.mjs").display().to_string());
+            format!("#!/bin/sh\n{script}\n")
+        },
     );
     std::fs::write(&wrapper, body).unwrap();
     std::fs::set_permissions(
@@ -260,6 +279,9 @@ fn start_with(
         .stderr(Stdio::piped());
     if token {
         command.env("CLAUDE_CODE_OAUTH_TOKEN", TOKEN);
+    }
+    if resume_of.is_some() {
+        command.env("FAKE_CLAUDE_PROMPT_LOG", base.join("prompts"));
     }
     std::fs::create_dir_all(base.join("home")).unwrap();
     let child = command.spawn().unwrap();
@@ -626,6 +648,19 @@ async fn hu20a_the_resume_runs_agent_resume_from_the_saved_conversation() {
     assert_eq!(types(&reports).last(), Some(&"question"));
 }
 
+#[tokio::test]
+async fn hu25_the_answer_reaches_the_resumed_agent_as_a_message() {
+    let run = start_with(false, true, Some("k0"), true, None);
+    let log = run.path("prompts");
+    let seen = until("the answer to reach the Agent", || {
+        std::fs::read_to_string(&log)
+            .ok()
+            .filter(|text| text.contains("use the second approach"))
+    })
+    .await;
+    assert!(seen.contains("\"resume\": true"), "{seen}");
+}
+
 /// The usual fake runs beside a script that prints 50 marks, one every 0.2 s; its title escape
 /// still opens the gate, so its output stays. The runtime probe (`plugin test`) runs
 /// the fake alone: the marks are the Agent's, and a probe that waits them out takes 10 s, longer
@@ -686,4 +721,179 @@ async fn hu16_the_job_log_holds_none_of_the_bytes() {
     let (out, err) = run.child.wait_with_output_taken();
     let log = String::from_utf8_lossy(&out).into_owned() + &String::from_utf8_lossy(&err);
     assert!(!log.contains("M000-") && !log.contains("M049-"), "{log}");
+}
+
+/// The usual fake beside a script that prints 3 MB at once, more than the Terminal keeps between
+/// two reads, then a closing mark.
+const BURST: &str = "case \"$1\" in plugin) exec {FAKE} \"$@\";; esac; {FAKE} \"$@\" <&0 & sleep 1; head -c 3000000 /dev/zero | tr '\\0' x; printf 'END-'; sleep 3; wait";
+
+/// The run's Terminal reports in order: a chunk's bytes, or a gap's offsets and stamp.
+async fn burst_reports() -> Vec<(Option<Vec<u8>>, Value)> {
+    let mut run = start_with(false, true, None, false, Some(BURST));
+    until("the step to run", || run.seen()).await;
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    needs_you(&run).await;
+    until("the run to end", || run.child.try_wait().unwrap()).await;
+    let (_, reports) = outbox(&run);
+    reports
+        .iter()
+        .filter(|report| {
+            matches!(
+                report["kind"]["type"].as_str(),
+                Some("terminal" | "terminal_gap")
+            )
+        })
+        .map(|report| {
+            let kind = report["kind"].clone();
+            let bytes = kind["bytes"]
+                .as_str()
+                .map(|text| STANDARD.decode(text).unwrap());
+            (bytes, kind)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn hu38_an_evicted_read_puts_a_stamped_gap_record_into_the_outbox() {
+    let began = u64::try_from(provenance::now_ms()).unwrap();
+    let reports = burst_reports().await;
+    let at = reports
+        .iter()
+        .position(|(bytes, _)| bytes.is_none())
+        .expect("a gap record");
+    let gap = &reports[at].1;
+    assert!(gap["at"].as_u64().unwrap() >= began);
+    assert!(gap["resumes"].as_u64().unwrap() > gap["from"].as_u64().unwrap());
+    let after: Vec<u8> = reports[at + 1..]
+        .iter()
+        .filter_map(|(bytes, _)| bytes.clone())
+        .flatten()
+        .collect();
+    assert!(after.ends_with(b"END-") || after.windows(4).any(|w| w == b"END-"));
+}
+
+#[tokio::test]
+async fn hu38_chunks_and_gap_records_cover_every_offset_once() {
+    let reports = burst_reports().await;
+    let mut covered = 0u64;
+    let mut gaps = 0;
+    for (bytes, kind) in &reports {
+        match bytes {
+            Some(bytes) => covered += bytes.len() as u64,
+            None => {
+                gaps += 1;
+                assert_eq!(kind["from"].as_u64().unwrap(), covered);
+                covered = kind["resumes"].as_u64().unwrap();
+            }
+        }
+    }
+    assert!(gaps >= 1);
+    assert!(covered > 3_000_000, "{covered}");
+}
+
+/// The usual fake, except that the SDK's handshake is answered by the stand-in that lists a
+/// folder's own commands (`cmds/`, which holds one), never the user's `~/.claude`.
+const HANDSHAKE: &str = "case \"$1\" in plugin) exec {FAKE} \"$@\";; esac\ncase \"$*\" in *--input-format*) cd {CMDS} && exec node {HANDSHAKE};; esac\n{CONV}printf 'AGENT-SCREEN-8830 '\nexec {FAKE} \"$@\"";
+
+fn commands_reports(run: &Run) -> Vec<Value> {
+    let shown = Command::new("git")
+        .args(["for-each-ref", "--format=%(refname)", "refs/roundup/runs/"])
+        .current_dir(run.path("origin.git"))
+        .output()
+        .unwrap();
+    let refs = String::from_utf8(shown.stdout).unwrap();
+    let Some(name) = refs.lines().next() else {
+        return Vec::new();
+    };
+    let shown = Command::new("git")
+        .args(["show", &format!("{name}:reports.jsonl")])
+        .current_dir(run.path("origin.git"))
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&shown.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|report| report["kind"]["type"] == "commands")
+        .collect()
+}
+
+fn names(report: &Value) -> Vec<String> {
+    report["kind"]["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A step whose list is reported at its start and again after a `commands_changed` push.
+async fn listed_run() -> Run {
+    let mut run = start_with(false, true, None, true, Some(HANDSHAKE));
+    until("the step to run", || run.seen()).await;
+    let (client, node) = agent_node(&run).await;
+    let first = until("the first list", || {
+        Some(commands_reports(&run)).filter(|reports| !reports.is_empty())
+    })
+    .await;
+    assert_eq!(first.len(), 1, "{first:?}");
+    let row = json!({"name": "review", "description": "d", "argumentHint": "", "aliases": [], "builtin": false});
+    client
+        .request(
+            "agent.signal",
+            serde_json::to_value(SignalParams {
+                id: node.id.clone(),
+                attempt: node.attempt().unwrap(),
+                payload: json!({"type": "system", "subtype": "commands_changed", "commands": [row]}),
+                report: None,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    until("the changed list", || {
+        Some(()).filter(|()| commands_reports(&run).len() >= 2)
+    })
+    .await;
+    needs_you(&run).await;
+    until("the run to end", || run.child.try_wait().unwrap()).await;
+    run
+}
+
+#[tokio::test]
+async fn hu35_the_list_goes_into_the_outbox_once_per_step_and_on_change() {
+    let run = listed_run().await;
+    let reports = commands_reports(&run);
+    assert_eq!(reports.len(), 2, "{reports:?}");
+    assert!(names(&reports[0]).contains(&"deploy".to_owned()));
+    assert_eq!(names(&reports[1]), ["review"]);
+}
+
+#[tokio::test]
+async fn hu35_the_users_own_skills_never_go_to_ci() {
+    let run = listed_run().await;
+    let origin = run.path("origin.git");
+    for name in ["refs/roundup/inbox/k1"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(
+            String::from_utf8(
+                Command::new("git")
+                    .args(["for-each-ref", "--format=%(refname)", "refs/roundup/runs/"])
+                    .current_dir(&origin)
+                    .output()
+                    .unwrap()
+                    .stdout,
+            )
+            .unwrap()
+            .lines()
+            .map(str::to_owned),
+        )
+    {
+        let found = Command::new("git")
+            .args(["grep", "-q", "mine-7731", &name])
+            .current_dir(&origin)
+            .status()
+            .unwrap();
+        assert!(!found.success(), "{name} holds the user's own skill");
+    }
 }

@@ -129,6 +129,7 @@ impl Agents {
                 door_lifecycle: tokio::sync::RwLock::new(()),
                 bus,
                 ci_stops: Default::default(),
+                ci_commands: Default::default(),
                 ending: ending::State {
                     kill: Arc::clone(&terminals) as Arc<dyn KillsTerminals>,
                 },
@@ -591,6 +592,7 @@ pub(super) mod tests {
             door_lifecycle: tokio::sync::RwLock::new(()),
             bus: bus.clone(),
             ci_stops: Default::default(),
+            ci_commands: Default::default(),
             ending: ending::State {
                 kill: Arc::clone(&terminals) as Arc<dyn crate::KillsTerminals>,
             },
@@ -656,6 +658,7 @@ pub(super) mod tests {
             bus: bus.clone(),
             terminals: Arc::new(Terminals::open(dir.path(), bus).unwrap()),
             ci_stops: Default::default(),
+            ci_commands: Default::default(),
             ending: ending::State {
                 kill: Arc::new(FailingKill),
             },
@@ -754,6 +757,7 @@ pub(super) mod tests {
             bus: bus.clone(),
             terminals: Arc::new(Terminals::open(dir.path(), bus).unwrap()),
             ci_stops: Default::default(),
+            ci_commands: Default::default(),
             ending: ending::State {
                 kill: Arc::new(FlakyKill(std::sync::atomic::AtomicBool::new(false))),
             },

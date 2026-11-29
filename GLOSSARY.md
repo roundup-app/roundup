@@ -224,7 +224,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Adapter | same | — |
 | Signal | same | notification |
 | Report id (`report`, `<agent>:<seq>`, `seq::next`) | same | — |
-| Outbox (`CiReport`, `CiKind`, `ci::Outbox`) | same | — |
+| Outbox (`CiReport`, `CiKind`, `CiKind::TerminalGap`, `CiKind::Commands`, `ci::Outbox`) | same | — |
 | GitHub channel (`github_channel::Channel`: rupd's read of the CI reports a run pushed to `refs/roundup/runs/`, through the user's `gh` with ETags and by git, handed to the apply function in `seq` order) | none | — |
 | GitHub send (`github_send::Sender`: rupd's saved-then-sent starts and stops of a CI run, a start pushing `refs/roundup/inbox/<run key>` then dispatching `roundup-ci.yml`, a stop pushing `refs/roundup/stop/<hold>` then cancelling the run) | none | — |
 | Mark (`report_marks`, `read_mark`, `write_mark`) | same | — |

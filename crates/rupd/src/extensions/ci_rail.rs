@@ -49,6 +49,9 @@ impl CiRail for OnRail<'_> {
             };
             terminals.append(&id, bytes)?;
         }
+        if let Some(list) = &shown.commands {
+            self.0.agents.set_ci_commands(&node.id, list.clone());
+        }
         if let Some(dir) = dir {
             self.0.extensions.placed(node.id.clone(), dir);
         }

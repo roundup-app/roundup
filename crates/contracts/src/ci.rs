@@ -107,6 +107,21 @@ pub enum CiKind {
         at: u64,
         bytes: String,
     },
+    /// HU38: the Terminal printed more than it keeps between two reads. The bytes from `from` up
+    /// to `resumes` are lost; the next chunk starts at `resumes`.
+    TerminalGap {
+        #[specta(type = specta_typescript::Number)]
+        at: u64,
+        #[specta(type = specta_typescript::Number)]
+        from: u64,
+        #[specta(type = specta_typescript::Number)]
+        resumes: u64,
+    },
+    /// HU35: the `/` commands and skills of the runner's own Claude Code session, as `agent.commands`
+    /// lists them; the whole list replaces the one before.
+    Commands {
+        commands: Vec<crate::agent::SessionCommand>,
+    },
 }
 
 /// One line of an Agent's outbox on `refs/roundup/runs/<run key>/<agent>`. `report` is

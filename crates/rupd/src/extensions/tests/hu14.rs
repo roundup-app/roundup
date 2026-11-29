@@ -262,3 +262,45 @@ async fn hu17_a_ci_agents_chunks_reach_its_terminal_once_each() {
             .is_err_and(|err| err.message.contains("read-only"))
     );
 }
+
+fn command(name: &str) -> contracts::agent::SessionCommand {
+    contracts::agent::SessionCommand {
+        name: name.into(),
+        description: "d".into(),
+        argument_hint: "<x>".into(),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn hu35_the_ci_node_keeps_the_list() {
+    let mut run = started().await;
+    run.apply(&run.status(1, contracts::Kind::Working, "building"));
+    let (nodes, _) = run.ci_nodes().await;
+    let id = nodes[0]["id"].clone();
+    let names = |read: Value| -> Vec<String> {
+        read["result"]["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let before = run.user.call("agent.commands", json!({ "id": id })).await;
+    assert!(names(before).is_empty());
+    let list = |run: &Run, seq, rows: &[&str]| {
+        run.report(
+            seq,
+            CiKind::Commands {
+                commands: rows.iter().map(|name| command(name)).collect(),
+            },
+        )
+    };
+    run.apply(&list(&run, 2, &["deploy", "ship"]));
+    let read = run.user.call("agent.commands", json!({ "id": id })).await;
+    assert_eq!(read["result"]["commands"][0]["argumentHint"], "<x>");
+    assert_eq!(names(read), ["deploy", "ship"]);
+    run.apply(&list(&run, 3, &["review"]));
+    let read = run.user.call("agent.commands", json!({ "id": id })).await;
+    assert_eq!(names(read), ["review"]);
+}

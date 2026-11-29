@@ -132,11 +132,43 @@ async fn tap(daemon: &Daemon, outbox: &mut Outbox, read: &mut BTreeMap<String, u
                     outbox.terminal(info.owner.as_deref(), at, &bytes);
                 }
             }
-            Ok(CatchUp::Gap { after, .. }) => {
-                read.insert(info.id, after);
+            Ok(CatchUp::Gap { from: resumes, .. }) => {
+                read.insert(info.id, resumes);
+                let at = u64::try_from(provenance::now_ms()).unwrap_or(0);
+                outbox.terminal_gap(info.owner.as_deref(), at, after, resumes);
             }
             Err(_) => {}
         }
+    }
+}
+
+/// HU35: reads each step Agent's `/` list from the runner's own session (HU34) and reports it when
+/// it is the first non-empty one or differs from the last reported. `listed` holds, per Agent, the
+/// list last reported.
+async fn commands(
+    daemon: &Daemon,
+    outbox: &mut Outbox,
+    agents: &std::collections::BTreeSet<String>,
+    listed: &mut BTreeMap<String, Vec<contracts::agent::SessionCommand>>,
+) {
+    for agent in agents {
+        let Ok(read) = call(daemon, "agent.commands", json!({ "id": agent })).await else {
+            continue;
+        };
+        let Ok(read) = serde_json::from_value::<contracts::agent::SessionCommands>(read) else {
+            continue;
+        };
+        let before = listed.get(agent);
+        if before == Some(&read.commands) || (before.is_none() && read.commands.is_empty()) {
+            continue;
+        }
+        listed.insert(agent.clone(), read.commands.clone());
+        outbox.report(
+            Some(agent),
+            CiKind::Commands {
+                commands: read.commands,
+            },
+        );
     }
 }
 
@@ -190,6 +222,7 @@ fn step_args(payload: &CiPayload, project: &Path, scratch_todo: u64) -> Value {
         "step": payload.step,
         "branch": payload.branch,
         "retries": payload.retries,
+        "answer": payload.answer,
         "settings": payload.settings,
         "project": project,
         "todo": { "id": scratch_todo, "payloadId": payload.todo.id, "change": payload.todo.change },
@@ -253,8 +286,14 @@ fn fetch_conversations(resume_of: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
 }
 
 /// HU20a: puts the conversations `resume_of` saved where the Adapter looks, brings each in as an
-/// Agent of the scratch Project and continues it with `agent.resume`.
-async fn resume(daemon: &Daemon, project: &Path, resume_of: &str) -> io::Result<()> {
+/// Agent of the scratch Project and continues it with `agent.resume`; the user's `answer`, when the
+/// payload carries one, reaches each as a roundup Message (HU25).
+async fn resume(
+    daemon: &Daemon,
+    project: &Path,
+    resume_of: &str,
+    answer: Option<&str>,
+) -> io::Result<()> {
     let saved = fetch_conversations(resume_of)?;
     if saved.is_empty() {
         return Err(fail("the run to resume saved no conversation"));
@@ -299,6 +338,10 @@ async fn resume(daemon: &Daemon, project: &Path, resume_of: &str) -> io::Result<
             .filter(|_| outcome.error.is_none())
             .ok_or_else(|| fail("a saved conversation could not be imported"))?;
         call(daemon, "agent.resume", json!({ "id": agent })).await?;
+        if let Some(answer) = answer {
+            let sent = json!({ "to": agent, "kind": "note", "body": answer });
+            call(daemon, "message.send", sent).await?;
+        }
     }
     Ok(())
 }
@@ -316,12 +359,14 @@ async fn wait_for_end(
     let mut worked = std::collections::HashSet::new();
     let mut agents = std::collections::BTreeSet::new();
     let mut tapping = tokio::time::interval(TAP_EVERY);
+    let mut listed = BTreeMap::new();
     loop {
         let due = outbox.due();
         let event = tokio::select! {
             event = events.recv() => event,
             _ = tapping.tick() => {
                 tap(daemon, outbox, read).await;
+                commands(daemon, outbox, &agents, &mut listed).await;
                 continue;
             }
             () = async {
@@ -485,7 +530,7 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     let mut read = BTreeMap::new();
     let args = step_args(&payload, &project, scratch_todo);
     let ended = if let Some(resume_of) = &payload.resume_of {
-        match resume(&daemon, &project, resume_of).await {
+        match resume(&daemon, &project, resume_of, payload.answer.as_deref()).await {
             Ok(()) => {
                 wait_for_end(
                     events,

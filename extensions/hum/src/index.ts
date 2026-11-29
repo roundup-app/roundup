@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { type Answer, createRuns, type Host, type Library, type ReadyChange, type StepSpawn, type TodoText } from "./run.ts";
+import { type Answer, createRuns, type Host, type Library, type ReadyChange, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { Kind } from "./schema.ts";
 
@@ -25,7 +25,8 @@ type Dollar = {
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
 	readonly agents: { spawn(p: StepSpawn & { cwd: string }): Promise<{ id: string }> };
 	readonly rail: { tree(): Promise<readonly { id: string; kind: string }[]> };
-	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number }> };
+	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number; runsOn?: string }> };
+	readonly ci: { start(p: CiStart): Promise<object> };
 	readonly github: {
 		prCreate(p: { head: string; base: string; title: string; body: string }): Promise<{ number: number }>;
 		branchRules(p: { branch: string }): Promise<{ requiresPr: boolean }>;
@@ -36,6 +37,9 @@ type Dollar = {
 /** The `todo` frame (HU4) hum reads. */
 type TodoFrame = { readonly id: number; readonly event: string; readonly answer?: Answer; readonly ready?: ReadyChange };
 
+/** What the runner passes `ci.step` (HU11a): the scratch Todo, the step and the branch. */
+type CiStepArgs = { readonly todo: { readonly id: number }; readonly step: string; readonly branch: string; readonly answer?: string };
+
 type Hello = { readonly granted: readonly string[] };
 
 /** The `agent` frame (HU4b) hum reads. */
@@ -43,6 +47,7 @@ type AgentFrame = { readonly event: string; readonly agent: string; readonly res
 
 type On = {
 	show(panel: Panel): Promise<void>;
+	(event: "action", spec: { name: string; label: string }, hook: (dollar: Dollar, request: { args: CiStepArgs }) => Promise<void>): object;
 	(event: "todo", hook: (dollar: Dollar, frame: TodoFrame) => Promise<void>): object;
 	(event: "agent", hook: (dollar: Dollar, frame: AgentFrame) => Promise<void>): object;
 };
@@ -67,11 +72,27 @@ const hostOf = (on: On, $: Dollar): Host => ({
 	send: async (agent, body) => {
 		await $.messages.send({ to: agent, kind: "note", body });
 	},
+	startCi: async (params) => {
+		try {
+			await $.ci.start(params);
+
+			return { refused: false };
+		} catch (error) {
+			if (error instanceof Error && error.message.startsWith("public_repo")) return { refused: true };
+
+			throw error;
+		}
+	},
+	agents: async () => (await $.rail.tree()).filter((node) => node.kind === "agent").map((node) => node.id),
 	has: async (agent) => (await $.rail.tree()).some((node) => node.kind === "agent" && node.id === agent),
 });
 
 export function register(on: On, _hello: Hello | null, $: Dollar): void {
 	const runs = createRuns(hostOf(on, $), loadLibrary());
+
+	on("action", { name: "ci.step", label: "Step" }, async (_dollar, { args }) => {
+		await runs.step({ todo: args.todo.id, step: args.step, branch: args.branch, answer: args.answer });
+	});
 
 	on("todo", async (_dollar, frame) => {
 		if (frame.event === "owned") await runs.owned(frame.id);
