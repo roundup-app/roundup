@@ -1,5 +1,5 @@
 // The Extension host's side of the process boundary: loads the owner's module, runs
-// `register(on)` and answers the host's runs, speaking JSON lines over stdio.
+// `register(on, hello, $)` and answers the host's runs, speaking JSON lines over stdio.
 const { pathToFileURL } = require("node:url");
 
 const readline = require("node:readline");
@@ -186,7 +186,7 @@ input.on("line", (line) => {
     const module = await import(pathToFileURL(process.argv[process.argv.length - 1]).href);
 
     if (!(module.register instanceof Function)) throw new Error("the module exports no register function");
-    await module.register(on, await hello);
+    await module.register(on, await hello, $);
     send({ t: "registered", actions: entries.map((entry) => entry.spec) });
   } catch (error) {
     send({ t: "failed", cause: cause(error) });
