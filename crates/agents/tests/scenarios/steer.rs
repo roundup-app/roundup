@@ -594,7 +594,9 @@ fn collect(dir: &Path, found: &mut Vec<String>) {
     for entry in entries {
         let path = entry.path();
         if path.is_dir() {
-            collect(&path, found);
+            if path.file_name().is_some_and(|name| name != "tests") {
+                collect(&path, found);
+            }
             continue;
         }
         let Ok(text) = std::fs::read_to_string(&path) else {

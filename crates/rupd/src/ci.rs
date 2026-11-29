@@ -1,7 +1,9 @@
 //! HU11a: `rupd --ci --run <run key>` runs one step of a Todo headless on a CI runner. It reads
 //! the run's payload from `origin`, seeds a scratch Project from it, loads the Extension the
 //! payload names with the capabilities it granted and lets that Extension start the step's Agent.
-//! The log holds the run key, step names and errors, never Todo text or Agent output.
+//! The log holds the run key, step names and errors, never Todo text or Agent output. HU20a: a
+//! finished step pushes each Agent's saved conversation, and a payload with `resume_of` continues
+//! the conversation the run it names saved instead of starting the Extension's step.
 
 use std::collections::BTreeMap;
 use std::io::{self, Write};
@@ -81,8 +83,16 @@ fn read_payload(run_key: &str) -> io::Result<CiPayload> {
     }
     let payload: CiPayload = serde_json::from_slice(&shown.stdout)
         .map_err(|_| fail("the payload is not a CiPayload"))?;
-    if payload.run_key != run_key || !ref_safe(&payload.hold) {
-        return Err(fail("the payload names another run or an unsafe hold"));
+    if payload.run_key != run_key
+        || !ref_safe(&payload.hold)
+        || payload
+            .resume_of
+            .as_deref()
+            .is_some_and(|run| !ref_safe(run))
+    {
+        return Err(fail(
+            "the payload names another run, an unsafe hold or an unsafe resume",
+        ));
     }
     Ok(payload)
 }
@@ -212,6 +222,112 @@ async fn hand_over_notes(
     }
 }
 
+/// HU20a: each step Agent's saved conversation goes to origin and is reported. A conversation
+/// that cannot be saved costs only the resume from it, never the step.
+fn save_conversations(
+    daemon: &Daemon,
+    outbox: &mut Outbox,
+    agents: &std::collections::BTreeSet<String>,
+) {
+    for agent in agents {
+        match daemon.agents.saved_conversation(agent) {
+            Ok(Some((session, records))) => {
+                if outbox.save_conversation(agent, &session, &records).is_err() {
+                    log("a conversation could not be pushed");
+                }
+            }
+            Ok(None) => {}
+            Err(err) => log(&format!("a conversation could not be read {err:?}")),
+        }
+    }
+}
+
+/// HU20a: the conversations `resume_of` last saved, as (session, records).
+fn fetch_conversations(resume_of: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
+    let pattern = format!("{}{resume_of}/*", outbox::CONVERSATIONS);
+    let listed = git(&["ls-remote", "origin", &pattern])?;
+    if !listed.status.success() {
+        return Err(fail(
+            "origin could not be asked for the saved conversations",
+        ));
+    }
+    let mut found = Vec::new();
+    for refname in String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| line.split_once('\t').map(|(_, name)| name.to_owned()))
+    {
+        if !git(&["fetch", "--no-tags", "--quiet", "origin", &refname])?
+            .status
+            .success()
+        {
+            return Err(fail("a saved conversation could not be fetched"));
+        }
+        let files = git(&["ls-tree", "--name-only", "FETCH_HEAD"])?;
+        for file in String::from_utf8_lossy(&files.stdout).lines() {
+            let Some(session) = file.strip_suffix(".jsonl") else {
+                continue;
+            };
+            let shown = git(&["show", &format!("FETCH_HEAD:{file}")])?;
+            if !shown.status.success() {
+                return Err(fail("a saved conversation could not be read"));
+            }
+            found.push((session.to_owned(), shown.stdout));
+        }
+    }
+    Ok(found)
+}
+
+/// HU20a: puts the conversations `resume_of` saved where the Adapter looks, brings each in as an
+/// Agent of the scratch Project and continues it with `agent.resume`.
+async fn resume(daemon: &Daemon, project: &Path, resume_of: &str) -> io::Result<()> {
+    let saved = fetch_conversations(resume_of)?;
+    if saved.is_empty() {
+        return Err(fail("the run to resume saved no conversation"));
+    }
+    for (session, records) in &saved {
+        daemon
+            .agents
+            .place_conversation(project, session, records)
+            .map_err(|_| fail("a saved conversation could not be put in place"))?;
+    }
+    let listed: contracts::project::ImportDiscovery = serde_json::from_value(
+        call(daemon, "project.importDiscover", json!({ "period": "day" })).await?,
+    )
+    .map_err(|_| fail("project.importDiscover gave no list"))?;
+    let selections: Vec<_> = listed
+        .candidates
+        .iter()
+        .filter(|found| {
+            saved
+                .iter()
+                .any(|(session, _)| found.source.contains(session))
+        })
+        .map(|found| json!({ "source": found.source, "revision": found.revision }))
+        .collect();
+    if selections.len() != saved.len() {
+        return Err(fail(
+            "a saved conversation was not found where the Adapter looks",
+        ));
+    }
+    let imported: contracts::project::ImportResult = serde_json::from_value(
+        call(
+            daemon,
+            "project.importCommit",
+            json!({ "selections": selections }),
+        )
+        .await?,
+    )
+    .map_err(|_| fail("project.importCommit gave no result"))?;
+    for outcome in imported.outcomes {
+        let agent = outcome
+            .agent
+            .filter(|_| outcome.error.is_none())
+            .ok_or_else(|| fail("a saved conversation could not be imported"))?;
+        call(daemon, "agent.resume", json!({ "id": agent })).await?;
+    }
+    Ok(())
+}
+
 /// Waits for the step's Agent to finish or to need the user, whichever comes first, and queues a
 /// report for each effect on the way. The step's last report goes in last.
 async fn wait_for_end(
@@ -224,6 +340,7 @@ async fn wait_for_end(
 ) -> io::Result<Ended> {
     let mut worked = std::collections::HashSet::new();
     let mut delivered = std::collections::BTreeSet::new();
+    let mut agents = std::collections::BTreeSet::new();
     let mut tapping = tokio::time::interval(TAP_EVERY);
     loop {
         let due = outbox.due();
@@ -283,6 +400,7 @@ async fn wait_for_end(
                 );
             }
             EventData::AgentStatus(status) => {
+                agents.insert(status.id.clone());
                 outbox.report(
                     Some(&status.id),
                     CiKind::Status {
@@ -293,6 +411,7 @@ async fn wait_for_end(
                 match status.status.kind {
                     Kind::NeedsYou => {
                         let text = status.status.label;
+                        save_conversations(daemon, outbox, &agents);
                         outbox.report(
                             None,
                             CiKind::Question {
@@ -310,6 +429,7 @@ async fn wait_for_end(
                         worked.insert(status.id);
                     }
                     Kind::Done => {
+                        save_conversations(daemon, outbox, &agents);
                         outbox.report(None, CiKind::StepDone);
                         return Ok(Ended::Done);
                     }
@@ -319,6 +439,7 @@ async fn wait_for_end(
                         {
                             worked.remove(&status.id);
                         } else {
+                            save_conversations(daemon, outbox, &agents);
                             outbox.report(None, CiKind::StepDone);
                             return Ok(Ended::Done);
                         }
@@ -395,34 +516,51 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     let mut outbox = Outbox::new(&payload, run_id, std::env::current_dir()?);
     let mut read = BTreeMap::new();
     let args = step_args(&payload, &project, scratch_todo);
-    let started = tokio::time::timeout(LOAD_BOUND, async {
-        let mut tick = tokio::time::interval(Duration::from_millis(50));
-        loop {
-            tick.tick().await;
-            if let Some(ran) = daemon
-                .extensions
-                .run_for_ci(&name, STEP_ACTION, args.clone())
+    let ended = if let Some(resume_of) = &payload.resume_of {
+        match resume(&daemon, &project, resume_of).await {
+            Ok(()) => {
+                wait_for_end(
+                    events,
+                    &daemon,
+                    &payload,
+                    scratch_todo,
+                    &mut outbox,
+                    &mut read,
+                )
                 .await
-            {
-                return ran;
             }
+            Err(err) => Err(err),
         }
-    })
-    .await;
-    let ended = match started {
-        Ok(Ok(())) => {
-            wait_for_end(
-                events,
-                &daemon,
-                &payload,
-                scratch_todo,
-                &mut outbox,
-                &mut read,
-            )
-            .await
+    } else {
+        let started = tokio::time::timeout(LOAD_BOUND, async {
+            let mut tick = tokio::time::interval(Duration::from_millis(50));
+            loop {
+                tick.tick().await;
+                if let Some(ran) = daemon
+                    .extensions
+                    .run_for_ci(&name, STEP_ACTION, args.clone())
+                    .await
+                {
+                    return ran;
+                }
+            }
+        })
+        .await;
+        match started {
+            Ok(Ok(())) => {
+                wait_for_end(
+                    events,
+                    &daemon,
+                    &payload,
+                    scratch_todo,
+                    &mut outbox,
+                    &mut read,
+                )
+                .await
+            }
+            Ok(Err(_)) => Err(fail("the Extension's step failed")),
+            Err(_) => Err(fail("the Extension did not load")),
         }
-        Ok(Err(_)) => Err(fail("the Extension's step failed")),
-        Err(_) => Err(fail("the Extension did not load")),
     };
     tap(&daemon, &mut outbox, &mut read).await;
     let pushed = outbox.push(true);
