@@ -274,7 +274,7 @@ while True:
         observer
             .request(
                 "daemon.identify",
-                json!({"actor":{"kind":"ext","id":"b6-observer"}}),
+                json!({"actor":{"kind":"agent","id":"b6-observer"}}),
             )
             .await
             .unwrap();

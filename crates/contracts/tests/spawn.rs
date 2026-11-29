@@ -58,7 +58,7 @@ fn u378_spawn_calls_compile_with_project_defaults() {
 }
 
 #[test]
-fn g13_spawn_and_adopt_share_launch_params() {
+fn g10_spawn_and_adopt_share_launch_params() {
     let launch = json!({
         "parent": "7", "order": null, "model": "m", "effort": "e",
         "settings": {"env": {"A": "1"}}, "visibility": "internal"

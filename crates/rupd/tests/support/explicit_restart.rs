@@ -19,7 +19,7 @@ impl Run {
         self.sender
             .request(
                 "daemon.identify",
-                json!({"actor":{"kind":"ext","id":"b50"}}),
+                json!({"actor":{"kind":"agent","id":"b50"}}),
             )
             .await
             .unwrap();

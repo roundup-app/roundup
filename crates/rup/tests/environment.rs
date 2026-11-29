@@ -198,6 +198,7 @@ async fn agent_env(method: &str) -> String {
                     scout: None,
                     extras: None,
                     machine: None,
+                    worktree: None,
                 },
             )
             .await

@@ -399,6 +399,7 @@ impl Agents {
                     attach: Attach::Now,
                     permission: permission_mode.into(),
                     size: (size.cols, size.rows),
+                    branch: None,
                 },
                 first,
                 startup_context,

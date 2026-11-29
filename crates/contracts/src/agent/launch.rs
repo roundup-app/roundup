@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-/// G13: the launch fields `agent.spawn` and `agent.adopt` share, so a field one gains reaches both.
+/// G10: the launch fields `agent.spawn` and `agent.adopt` share, so a field one gains reaches both.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, Type, JsonSchema)]
 pub struct LaunchParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -77,6 +77,11 @@ pub struct SpawnParams {
     #[specta(optional, type = String)]
     pub machine: Option<String>,
     pub cwd: String,
+    /// HU8: start the Agent in a roundup Worktree on this branch, whatever the Project's Worktrees
+    /// setting; a later spawn naming the same branch starts in the same Worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = SpawnWorktree)]
+    pub worktree: Option<SpawnWorktree>,
     pub prompt: Option<String>,
     /// DCL9: an Agent's spawn names the Subagent's role, `job`, `consult` or `mode`; without one
     /// the call is refused. The user's own spawn has no role. A `mode` (A7494a) takes `name` and
@@ -105,6 +110,12 @@ pub struct SpawnParams {
     #[serde(default)]
     #[specta(optional, type = Extras)]
     pub extras: Option<Extras>,
+}
+
+/// HU8: the Worktree an `agent.spawn` asks for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SpawnWorktree {
+    pub branch: String,
 }
 
 /// DCL9: what a Subagent is for. A Job owns one bounded outcome and ends with a report; a Consult

@@ -151,8 +151,8 @@ test-web-since base *args:
     files=$(python3 loop/affected.py web {{quote(base)}})
     case $files in
         all) exec just packages test {{args}} ;;
-        '') echo "no web test reaches the diff since {{base}}" ;;
-        *) exec pnpm --filter desktop exec vitest related --run {{args}} $files ;;
+        '') echo "no web test reaches the diff since {{base}}"; exec pnpm --filter "./extensions/*" --if-present test ;;
+        *) pnpm --filter "./extensions/*" --if-present test; exec pnpm --filter desktop exec vitest related --run {{args}} $files ;;
     esac
 
 # L89: rewrites the web shard durations from the vitest reports in the logs of the `web` jobs of one or more full runs of check.yml (pick them with `gh run list --branch main --workflow check.yml`), each file averaged over the runs (CI7295a).
@@ -176,7 +176,7 @@ contracts-test:
 contracts-fresh:
     python3 tools/contracts/fresh.py
 
-# Runs a script in every pnpm workspace package (apps/*, ext/*), passing it <args>; packages without it are skipped, no packages is a pass.
+# Runs a script in every pnpm workspace package (apps/*, ext/*, extensions/*), passing it <args>; packages without it are skipped, no packages is a pass.
 packages script *args:
     pnpm -r --if-present {{script}} {{args}}
 

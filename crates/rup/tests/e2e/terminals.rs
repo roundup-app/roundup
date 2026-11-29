@@ -257,8 +257,6 @@ pub(super) async fn t14_an_agent_under_a_workstream_creates_todos_with_the_neare
     let by_bare = client_as(&project, actor(ActorKind::Agent, &bare)).await;
     assert_eq!(create(by_bare).await, Value::Null);
     assert_eq!(create(project.client().await).await, Value::Null);
-    let by_ext = client_as(&project, actor(ActorKind::Ext, "x")).await;
-    assert_eq!(create(by_ext).await, Value::Null);
     let listed = client.request("todo.list", json!(null)).await.unwrap();
     assert_eq!(listed[0]["home"], json!(outer));
 }
@@ -293,7 +291,6 @@ pub(super) async fn p12_create_homes_a_pad_at_the_nearest_workstream() {
         (actor(ActorKind::Agent, &nested), json!(outer)),
         (actor(ActorKind::Agent, &deeper), json!(outer)),
         (actor(ActorKind::Agent, &bare), Value::Null),
-        (actor(ActorKind::Ext, "x"), Value::Null),
     ] {
         let name = format!("pad-{}", who.id);
         let made = client_as(&project, who)
