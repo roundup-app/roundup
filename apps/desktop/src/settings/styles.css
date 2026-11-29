@@ -437,3 +437,38 @@
 .settings-group + .settings-group {
   margin-top: var(--space-5);
 }
+
+/* HU10: an Extension's page draws its declared settings as rows of the one inset box. */
+.extension-row {
+  box-sizing: border-box;
+  padding: var(--space-3) var(--space-4);
+}
+.extension-row:not(:first-child) {
+  border-top: var(--hairline-width) solid var(--hairline);
+}
+.extension-row .app-switch,
+.extension-row .app-select {
+  padding: 0;
+  border-top: 0;
+}
+.extension-number {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  color: var(--text);
+}
+.extension-number .field-frame {
+  inline-size: calc(var(--space-6) * 2);
+}
+.extension-row[data-invalid] :is(.app-select-trigger, .field-frame) {
+  border-color: var(--red);
+}
+.extension-refusal {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-caption);
+  color: var(--red);
+}
