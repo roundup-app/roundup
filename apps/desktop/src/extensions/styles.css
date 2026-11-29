@@ -80,7 +80,7 @@
 .panel-decision,
 .panel-fact,
 .panel-choice,
-.panel-error { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-size: var(--text-row); }
+.panel-error { display: flex; align-items: baseline; gap: var(--space-2); align-self: stretch; min-width: 0; font-size: var(--text-row); }
 
 .panel-decision-text,
 .panel-error-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
