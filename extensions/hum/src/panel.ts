@@ -38,16 +38,13 @@ const addWait = (elements: Panel["elements"], each: Wait): void => {
 
 	children.push(`${id}-actions`);
 
-	if (runs !== undefined) children.push(`${id}-history`);
-
 	elements[id] = { kind: "wait-row", icon: runs === undefined ? "message-circle-question" : "gauge", title: each.text, children };
 	elements[`${id}-head`] = { kind: "decision-head", question: each.text, reason: `#${each.todo} ${each.title}` };
 
 	if (runs !== undefined) {
-		elements[`${id}-track`] = { kind: "step-track", steps: [...each.steps], at: each.at, passed: [], tone: "amber", label: `${each.step} · run cap` };
-		elements[`${id}-cap`] = { kind: "fact-row", icon: "gauge", label: "Run cap", glyph: "none", value: "reached", mono: false, note: `${runs} runs · Project setting`, tone: "amber" };
+		elements[`${id}-track`] = { kind: "step-track", steps: [...each.steps], at: each.at, passed: [], tone: "amber", label: "run cap" };
+		elements[`${id}-cap`] = { kind: "fact-row", icon: "gauge", label: "Run cap", glyph: "none", value: "reached", mono: false, note: "Project setting", tone: "amber" };
 		elements[`${id}-runs`] = { kind: "fact-row", icon: "history", label: "Runs", glyph: "none", value: String(runs), mono: false, note: "since your last answer" };
-		elements[`${id}-history`] = { kind: "history-fold", summary: `${runs} runs · no pull request`, outcomes: [], recent: [], earlier: 0 };
 	}
 
 	elements[`${id}-actions`] = { kind: "action-bar", default: buttons[0]?.[0] ?? "", children: buttons.map(([key]) => key) };

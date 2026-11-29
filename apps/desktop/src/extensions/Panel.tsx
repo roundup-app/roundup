@@ -98,10 +98,13 @@ const drawButton = (element: Of<"button">, id: string, context: Context): JSX.El
 
 const drawQuiet = (element: Of<"button">, id: string, context: Context): JSX.Element => {
   const Icon = element.icon ? icons[element.icon] : undefined;
+
+  if (!Icon) return drawButton(element, id, context);
+
   const disabled = () => !asking(element) && off(context);
 
   return <IconButton class="panel-quiet" aria-label={element.label} aria-disabled={disabled() ? "true" : undefined} onClick={() => press(element, id, context)}>
-    {Icon ? <Icon size={16} aria-hidden="true" /> : element.label}
+    <Icon size={16} aria-hidden="true" />
   </IconButton>;
 };
 
