@@ -9,7 +9,7 @@ const RowIcon = (props: { name: "rotate-cw" | "pause" | "play" | "more"; label: 
   <IconButton
     icon={props.name === "more" ? "more" : undefined}
     aria-label={props.label}
-    tooltip={props.tooltip}
+    {...(props.tooltip ? { tooltip: props.tooltip } : {})}
     aria-disabled={props.disabled ? "true" : undefined}
     {...ownKeys}
     onClick={(click) => {

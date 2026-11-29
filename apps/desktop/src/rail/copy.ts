@@ -1,7 +1,6 @@
 import type { Kind } from "@contracts/Kind";
 import type { WorktreeCiState } from "@contracts/agent/WorktreeCiState";
 
-import { copy as todosCopy } from "../todos/copy";
 import { copy as sharedCopy, staleSuffix, type CopyValue } from "../sharedCopy";
 
 const work = "Work";
@@ -135,7 +134,7 @@ export const copy = {
   startMachine: "Machine",
   startMachineAuto: "Picked for you",
   machineOffline: "offline",
-  ciMark: todosCopy.askerPlace.ci,
+  ciMark: "GitHub CI",
   ciMarkTip: (repo: string) => `GitHub CI, ${repo}`,
   stopCancelsRun: "Ends GitHub run",
   stopCiMessage: "This ends its run on GitHub CI. Its Todo comes back to you.",
