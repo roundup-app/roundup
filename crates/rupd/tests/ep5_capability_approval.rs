@@ -1,4 +1,4 @@
-//! EP5–EP7: an Extension is granted `panel`, `agents.place` and `agents.settings` only by the
+//! EP5–EP7, EP16: an Extension is granted `panel`, `agents.place` and `agents.settings` only by the
 //! owner's attested approval of its folder, name and capabilities; its store and Actor are its
 //! folder's; `agents.settings` lets it start an Agent with Claude Code settings. Each Extension is
 //! a real `node` child of a real `rupd`, with a fake vendor.
@@ -268,7 +268,7 @@ async fn ep5_the_approval_call_on_an_unattested_connection_is_forbidden() {
             json!({"actor": {"kind": "ext", "id": "ext:hum", "parent": null}}),
         )
         .await
-        .unwrap();
+        .unwrap_err();
     let refused = claimed
         .request(
             "extension.approve",
@@ -391,4 +391,104 @@ async fn ep7_spawn_with_settings_from_an_ungranted_extension_is_forbidden_and_st
     let probed = fx.probe("hum").await;
     assert_eq!(probed["spawned"]["error"], rpc::code::FORBIDDEN);
     assert_eq!(fx.agents().await, 0);
+}
+
+#[tokio::test]
+async fn ep16_program_methods_are_gone() {
+    let fx = Fx::start(&[]).await;
+    let user = fx.user().await;
+    for suffix in [
+        ["set", "Program"],
+        ["clear", "Program"],
+        ["start", "Program"],
+        ["stop", "Program"],
+        ["program", "Run"],
+    ] {
+        let method = format!("project.{}", suffix.concat());
+        let err = user.request(&method, Value::Null).await.unwrap_err();
+        assert_eq!(err.code, rpc::code::METHOD_NOT_FOUND, "{method}");
+    }
+    let settings = user.request("project.get", Value::Null).await.unwrap();
+    assert!(settings.get("program").is_none(), "{settings}");
+}
+
+#[tokio::test]
+async fn ep16_identify_refuses_an_ext_claim() {
+    let fx = Fx::start(&[("hum", "hum", &["panel"])]).await;
+    fx.hello_granted("hum", &[]).await;
+    let claimed = fx.user().await;
+    let refused = claimed
+        .request(
+            "daemon.identify",
+            json!({"actor": {"kind": "ext", "id": "ext:hum", "parent": null}}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, rpc::code::FORBIDDEN);
+    let unattested_relay = claimed
+        .request(
+            "daemon.identify",
+            json!({"actor": {"kind": "ext", "id": "app", "parent": null}}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(unattested_relay.code, rpc::code::FORBIDDEN);
+    claimed
+        .request("pad.create", json!({"name": "by-the-claimant"}))
+        .await
+        .unwrap();
+    fx.probe("hum").await;
+    let touched = |actor_id: &'static str| {
+        let user = fx.user();
+        async move {
+            let touched = user
+                .await
+                .request("provenance.touched", json!({ "actor_id": actor_id }))
+                .await
+                .unwrap();
+            touched
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|touch| touch["item"].as_str().map(str::to_owned))
+                .collect::<Vec<_>>()
+        }
+    };
+    assert!(
+        touched("you")
+            .await
+            .contains(&"pad:by-the-claimant".to_owned())
+    );
+    assert!(
+        !touched("ext:hum")
+            .await
+            .contains(&"pad:by-the-claimant".to_owned())
+    );
+    assert!(
+        touched("ext:hum")
+            .await
+            .contains(&"pad:pad-of-hum".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn ep16_identify_allows_only_the_apps_relay_claim_after_attest() {
+    let fx = Fx::start(&[]).await;
+    let claim = |id: &str| json!({"actor": {"kind": "ext", "id": id, "parent": null}});
+    let unattested = fx.user().await;
+    let refused = unattested
+        .request("daemon.identify", claim("app"))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, rpc::code::FORBIDDEN);
+    let attested = fx.attested().await;
+    let refused = attested
+        .request("daemon.identify", claim("ext:hum"))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, rpc::code::FORBIDDEN);
+    attested
+        .request("daemon.identify", claim("app"))
+        .await
+        .unwrap();
 }

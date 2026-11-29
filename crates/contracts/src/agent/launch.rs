@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-/// G13: the launch fields `agent.spawn` and `agent.adopt` share, so a field one gains reaches both.
+/// G10: the launch fields `agent.spawn` and `agent.adopt` share, so a field one gains reaches both.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, Type, JsonSchema)]
 pub struct LaunchParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]

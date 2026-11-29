@@ -68,12 +68,6 @@ for line in sys.stdin:
         )),
         terminals: terminals.clone(),
         program_statuses: Default::default(),
-        program: Arc::new(crate::project_program::ProgramHost::new(
-            terminals.clone(),
-            agents.clone(),
-            bus.clone(),
-            &dir,
-        )),
         modules: Default::default(),
         todos: Arc::clone(&todos),
         pads: Arc::clone(&pads),
@@ -184,7 +178,7 @@ for line in sys.stdin:
     let ext = Client::connect(&socket).await.unwrap();
     ext.request(
         "daemon.identify",
-        json!({"actor":{"kind":"ext","id":"observer","parent":null}}),
+        json!({"actor":{"kind":"agent","id":"observer","parent":null}}),
     )
     .await
     .unwrap();

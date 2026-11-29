@@ -48,14 +48,37 @@ it("u6550d_escape_after_a_pointer_lift_slides_each_row_once", async () => {
 
   const lifted = await read<Record<string, number>>(`Object.fromEntries([...document.querySelectorAll('.rail-row[data-id]')].map(row => [row.dataset.id, row.getBoundingClientRect().top]))`);
 
+  // A slide lasts a few hundred milliseconds and the read below follows two round trips; on a loaded runner it ended before the read and counted none. The page notes each translate animation as it starts, so the count does not depend on when the read runs.
+  await read<boolean>(`(() => {
+    const seen = window.__slides = {};
+    const note = (row, from) => { if (row.dataset?.id) (seen[row.dataset.id] ??= []).push(from); };
+    const animate = Element.prototype.animate;
+
+    Element.prototype.animate = function (...args) {
+      const animation = animate.apply(this, args);
+      const frames = animation.effect.getKeyframes();
+
+      if (frames.some(frame => "translate" in frame)) note(this, frames[0].translate);
+
+      return animation;
+    };
+    document.addEventListener("transitionrun", event => {
+      if (event.propertyName !== "translate") return;
+      const slide = event.target.getAnimations().find(animation => animation instanceof CSSTransition && animation.transitionProperty === "translate");
+
+      note(event.target, slide?.effect.getKeyframes()[0].translate);
+    }, true);
+
+    return true;
+  })()`);
   await page.press("Escape", "Escape");
   await wait(`document.querySelector('.rail-row[data-id="auth"]')`);
 
   const rows = await read<Slide[]>(`[...document.querySelectorAll('.rail-row[data-id]')].map(row => {
-    const translates = row.getAnimations().filter(a => a.effect instanceof KeyframeEffect && a.effect.getKeyframes().some(frame => "translate" in frame));
+    const seen = window.__slides[row.dataset.id] ?? [];
     const now = parseFloat(getComputedStyle(row).translate.split(" ")[1] ?? "0") || 0;
-    const first = translates[0]?.effect.getKeyframes()[0].translate;
-    return { id: row.dataset.id, translates: translates.length, from: first === undefined ? null : parseFloat(String(first).split(" ")[1]), layout: row.getBoundingClientRect().top - now };
+    const first = seen[0];
+    return { id: row.dataset.id, translates: seen.length, from: first === undefined ? null : parseFloat(String(first).split(" ")[1]), layout: row.getBoundingClientRect().top - now };
   })`);
 
   const moved = rows.filter(row => row.id !== "backend" && row.id in lifted && Math.abs(lifted[row.id]! - row.layout) >= 1);

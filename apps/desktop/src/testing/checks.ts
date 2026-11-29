@@ -341,7 +341,7 @@ const resolveAt = (page: Page, el: Element, value: string, depth = 0): string =>
 };
 
 const colourTokens = (page: Page, el: Element): Rgba[] | null => {
-  const names = ["red", "amber", "accent", "selected", "selected-hover"];
+  const names = ["red", "amber", "accent", "selected", "selected-hover", "green"];
 
   if (el.closest(".pad-rich-editor .ProseMirror")) names.push("pad-blue", "pad-amber", "pad-green", "pad-purple", "pad-highlight", "pad-highlight-ink", "blue-12", "green-12", "purple-12", "red-12", "amber-12");
 

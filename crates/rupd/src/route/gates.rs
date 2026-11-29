@@ -14,52 +14,16 @@ impl Daemon {
         }
     }
 
-    /// ST3: the caller is the Project's program when its process descends from the program's
-    /// running Terminal and no Agent's `claude` is between; never by a name it claims.
-    fn is_program(&self, conn: &Conn) -> bool {
-        let Some(peer) = conn.peer else { return false };
-        self.agents.agent_of_peer(peer).is_none()
-            && self
-                .program
-                .pid()
-                .is_some_and(|root| agents::descends_from(peer, root))
-    }
-
-    /// G14: `agent.adopt` and `agent.adoptable` come from the user's pick or from the Project's
-    /// program, never from an Agent's process tree or a caller that claims a name. The program
-    /// is answered here, inside its directory (G13); the user's pick goes on to the module.
-    pub(crate) async fn adopt_as_program(
-        &self,
-        conn: &Conn,
-        listing: bool,
-        params: &Value,
-    ) -> Result<Option<Value>, RpcError> {
-        if !self.is_program(conn) {
-            if self.terminal_writer(conn).kind != ActorKind::User
-                || conn.actor.kind != ActorKind::User
-            {
-                return Err(RpcError::forbidden(
-                    "only the user's own pick or the Project's program adopts a worktree",
-                ));
-            }
-            return Ok(None);
+    /// G10: `agent.adopt` and `agent.adoptable` come from the user's own pick, never from an
+    /// Agent's process tree or a caller that claims a name.
+    pub(crate) fn guard_adopt(&self, conn: &Conn) -> Result<(), RpcError> {
+        if self.terminal_writer(conn).kind != ActorKind::User || conn.actor.kind != ActorKind::User
+        {
+            return Err(RpcError::forbidden(
+                "only the user's own pick adopts a worktree",
+            ));
         }
-        let dir = self.program.adopt_dir().ok_or_else(|| {
-            RpcError::new(
-                code::INVALID_PARAMS,
-                "outside_program_directory: the Project's program names no directory to adopt in",
-            )
-        })?;
-        let ctx = self.ctx(Actor::user());
-        let by = agents::AdoptBy::Program { dir };
-        if listing {
-            return rpc::reply(&self.agents.adoptable_by(&ctx, by).await?).map(Some);
-        }
-        let adopted = self
-            .agents
-            .adopt_by(&ctx, by, rpc::params(params.clone())?)
-            .await?;
-        rpc::reply(&adopted).map(Some)
+        Ok(())
     }
 
     /// ST4: `settings` come from the user, the Project's program or an Extension the owner approved
@@ -71,15 +35,9 @@ impl Daemon {
         if !settings && !sent("permissionMode") {
             return Ok(());
         }
-        let program = self.is_program(conn);
-        if settings && !program && conn.actor.kind != ActorKind::User && !conn.settings_granted {
+        if settings && conn.actor.kind != ActorKind::User && !conn.settings_granted {
             return Err(RpcError::forbidden(
-                "only the user, the Project's program or an Extension approved for agents.settings starts an Agent with settings",
-            ));
-        }
-        if program && sent("permissionMode") {
-            return Err(RpcError::forbidden(
-                "only the user selects a permission mode: the program sends it in settings",
+                "only the user or an Extension approved for agents.settings starts an Agent with settings",
             ));
         }
         Ok(())

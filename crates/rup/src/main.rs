@@ -23,32 +23,7 @@ mod seq;
 /// What comes before the command.
 #[derive(Default)]
 struct Options {
-    ext: Option<Actor>,
     json: bool,
-}
-
-impl Options {
-    fn actor(&self) -> Actor {
-        self.ext.clone().unwrap_or_else(Actor::user)
-    }
-}
-
-/// CL2: `ext:<name>`, the name 1 to 64 of lowercase letters, digits, `-` and `_`.
-fn ext_actor(value: &str) -> Result<Actor, String> {
-    let rule = "--as takes ext:<name>, the name 1 to 64 of a-z, 0-9, - and _";
-    let name = value.strip_prefix("ext:").ok_or(rule)?;
-    let valid = (1..=64).contains(&name.len())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
-    if !valid {
-        return Err(rule.into());
-    }
-    Ok(Actor {
-        kind: ActorKind::Ext,
-        id: value.to_owned(),
-        parent: None,
-    })
 }
 
 /// H15: `rup` never runs more than one task at a time, so one OS thread is enough; the thread test in
@@ -61,30 +36,11 @@ async fn main() -> ExitCode {
     while let Some(&option) = rest.peek() {
         match option {
             "--json" => options.json = true,
-            "--as" => {
-                rest.next();
-                match rest
-                    .peek()
-                    .map_or_else(|| Err("--as needs a value".to_owned()), |v| ext_actor(v))
-                {
-                    Ok(actor) => options.ext = Some(actor),
-                    Err(why) => {
-                        eprintln!("rup: {why}");
-                        return ExitCode::from(2);
-                    }
-                }
-            }
             _ => break,
         }
         rest.next();
     }
     let command: Vec<&str> = rest.collect();
-    let hook = options.ext.is_some() && matches!(command.first(), Some(&("signal" | "context")));
-    if hook {
-        // Exit 2 would tell Claude Code to block its tool call or prompt (H8, E3, H15).
-        eprintln!("rup: signal and context are Agent hooks; --as does not apply");
-        return ExitCode::FAILURE;
-    }
     if options.json && matches!(command.first(), Some(&("mcp" | "signal" | "context"))) {
         eprintln!(
             "rup: --json applies to ping and the commands of rup help; mcp owns stdout for the protocol"
@@ -113,11 +69,7 @@ async fn main() -> ExitCode {
         ["context", agent_id] if !agent_id.starts_with('-') => return context(agent_id).await,
         // As for `signal`: only exit 1, never 2.
         ["context", ..] => Err("usage: rup context <agent-id>".into()),
-        ["mcp"] => return mcp::run(options.actor()).await,
-        ["mcp", _] if options.ext.is_some() => {
-            eprintln!("rup: an Agent id and --as ext:<name> cannot both be given");
-            return ExitCode::from(2);
-        }
+        ["mcp"] => return mcp::run(Actor::user()).await,
         ["mcp", agent_id] => {
             let agent = Actor {
                 kind: ActorKind::Agent,
@@ -155,13 +107,7 @@ async fn ping(options: &Options) -> Result<(), String> {
     let client = rpc::Client::connect(&socket)
         .await
         .map_err(|err| format!("no Daemon at {}: {err}", socket.display()))?;
-    let actor = options.actor();
-    if options.ext.is_some() {
-        client
-            .request("daemon.identify", json!({ "actor": actor }))
-            .await
-            .map_err(hung_up)?;
-    }
+    let actor = Actor::user();
     let reply = client
         .request("daemon.ping", Value::Null)
         .await

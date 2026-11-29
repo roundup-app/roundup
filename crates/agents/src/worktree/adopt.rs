@@ -51,24 +51,16 @@ impl Git {
 
     /// G10: a row for each listed worktree but the primary checkout. `busy` holds the directories
     /// an Agent or Terminal of this Rail works in; `recorded` those any Agent's node records.
-    /// G14: `within` keeps the rows inside the program's directory.
     pub fn adoptable(
         &self,
         project: &Path,
         busy: &[PathBuf],
         recorded: &[PathBuf],
-        within: Option<&Path>,
     ) -> Result<Vec<Adoptable>, RpcError> {
         let base = self.adoption_base(project)?;
-        let within = within.map(canonical_path);
         self.listed(project)?
             .into_iter()
             .skip(1)
-            .filter(|entry| {
-                within
-                    .as_deref()
-                    .is_none_or(|dir| entry.path.starts_with(dir))
-            })
             .map(|entry| {
                 let refusal = self.refusal(&entry, busy, recorded);
                 let (ahead, dirty, changed) = match (&entry.branch, self.exists(&entry.path)) {
@@ -100,15 +92,9 @@ impl Git {
         branch: &str,
         busy: &[PathBuf],
         recorded: &[PathBuf],
-        within: Option<&Path>,
     ) -> Result<Worktree, RpcError> {
         let listed = self.listed(project)?;
         let path = self.listed_path(path);
-        if let Some(dir) = within
-            && !path.starts_with(canonical_path(dir))
-        {
-            return Err(invalid("outside_program_directory", path.display()));
-        }
         let Some(position) = listed.iter().position(|entry| entry.path == path) else {
             return Err(if self.in_other_repository(project, &path) {
                 invalid("other_repository", path.display())
