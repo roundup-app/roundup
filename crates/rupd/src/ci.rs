@@ -192,6 +192,7 @@ fn step_args(payload: &CiPayload, project: &Path, scratch_todo: u64) -> Value {
         "step": payload.step,
         "branch": payload.branch,
         "retries": payload.retries,
+        "answer": payload.answer,
         "settings": payload.settings,
         "project": project,
         "todo": { "id": scratch_todo, "payloadId": payload.todo.id, "change": payload.todo.change },
@@ -255,8 +256,14 @@ fn fetch_conversations(resume_of: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
 }
 
 /// HU20a: puts the conversations `resume_of` saved where the Adapter looks, brings each in as an
-/// Agent of the scratch Project and continues it with `agent.resume`.
-async fn resume(daemon: &Daemon, project: &Path, resume_of: &str) -> io::Result<()> {
+/// Agent of the scratch Project and continues it with `agent.resume`; the user's `answer`, when the
+/// payload carries one, reaches each as a roundup Message (HU25).
+async fn resume(
+    daemon: &Daemon,
+    project: &Path,
+    resume_of: &str,
+    answer: Option<&str>,
+) -> io::Result<()> {
     let saved = fetch_conversations(resume_of)?;
     if saved.is_empty() {
         return Err(fail("the run to resume saved no conversation"));
@@ -301,6 +308,10 @@ async fn resume(daemon: &Daemon, project: &Path, resume_of: &str) -> io::Result<
             .filter(|_| outcome.error.is_none())
             .ok_or_else(|| fail("a saved conversation could not be imported"))?;
         call(daemon, "agent.resume", json!({ "id": agent })).await?;
+        if let Some(answer) = answer {
+            let sent = json!({ "to": agent, "kind": "note", "body": answer });
+            call(daemon, "message.send", sent).await?;
+        }
     }
     Ok(())
 }
@@ -487,7 +498,7 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     let mut read = BTreeMap::new();
     let args = step_args(&payload, &project, scratch_todo);
     let ended = if let Some(resume_of) = &payload.resume_of {
-        match resume(&daemon, &project, resume_of).await {
+        match resume(&daemon, &project, resume_of, payload.answer.as_deref()).await {
             Ok(()) => {
                 wait_for_end(
                     events,
