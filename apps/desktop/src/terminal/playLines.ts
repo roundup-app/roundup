@@ -21,7 +21,7 @@ export const playLines = (terminal: Pick<Terminal, "buffer" | "rows">, printed: 
 
   const commands = new Set(printed);
   const buffer = terminal.buffer.active;
-  const found: PlayLine[] = [];
+  const logical: { first: number; last: number; text: string }[] = [];
   let first = buffer.viewportY;
 
   while (first > 0 && buffer.getLine(first)?.isWrapped) first--;
@@ -39,13 +39,43 @@ export const playLines = (terminal: Pick<Terminal, "buffer" | "rows">, printed: 
     }
 
     text += buffer.getLine(last)?.translateToString(true) ?? "";
+    logical.push({ first, last, text });
+    first = last + 1;
+  }
 
-    const command = spelled(text, commands);
-    const top = Math.max(first, buffer.viewportY);
+  const found: PlayLine[] = [];
+
+  for (let at = 0; at < logical.length; at++) {
+    const start = logical[at];
+
+    if (!start) continue;
+
+    // A line ending in `\` joins the next, as the record's command does; the longest chain that spells a command wins.
+    let joined = "";
+    let match: { upTo: number; command: string } | null = null;
+
+    for (let to = at; to < logical.length; to++) {
+      const text = (logical[to]?.text ?? "").trim();
+      const open = text.endsWith("\\");
+      const part = (to === at ? text : text.replace(/^\$ /, "")).replace(/\\$/, "").trim();
+
+      joined = to === at ? part : `${joined} ${part}`;
+
+      const command = open ? null : spelled(joined, commands);
+
+      if (command !== null) match = { upTo: to, command };
+
+      if (!open) break;
+    }
+
+    const last = match === null ? start.last : (logical[match.upTo]?.last ?? start.last);
+    const single = match === null || match.upTo === at ? spelled(start.text, commands) : null;
+    const command = single ?? match?.command ?? null;
+    const top = Math.max(start.first, buffer.viewportY);
 
     if (command !== null && last >= buffer.viewportY) found.push({ row: top - buffer.viewportY, span: Math.min(last, end - 1) - top + 1, command });
 
-    first = last + 1;
+    if (command !== null && match !== null) at = match.upTo;
   }
 
   return found;

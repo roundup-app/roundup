@@ -1,4 +1,4 @@
-//! U7889: a click runs a command an Agent printed, in a shell the Agent owns.
+//! U7889: a click runs a command an Agent or Door printed, in a shell it owns.
 
 use super::*;
 use std::collections::BTreeMap;
@@ -29,10 +29,10 @@ impl Agents {
     ) -> Result<Opened, RpcError> {
         let contracts::agent::RunPrintedParams { id, command } = params;
         let node = self.shared.rail().node(crate::rail::agent_id(&id)?)?;
-        if node.kind() != NodeKind::Agent {
+        if !matches!(node.kind(), NodeKind::Agent | NodeKind::Workstream) {
             return Err(RpcError::new(
                 code::INVALID_PARAMS,
-                format!("{id} is not an Agent"),
+                format!("{id} is neither an Agent nor a Workstream"),
             ));
         }
         if !self.printed_commands(&id)?.contains(&command) {

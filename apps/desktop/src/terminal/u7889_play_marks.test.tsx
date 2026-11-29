@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor } from "@solidjs/testing-library";
 import { flush } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import * as xtermModule from "@xterm/xterm";
-import { info, node } from "../testing/nodes";
+import { door, info, node } from "../testing/nodes";
 import { createXtermEmulators } from "./emulator";
 import { callsTo, mountPane } from "./paneHarness";
 
@@ -68,6 +68,46 @@ it("u7889a_a_screen_line_matches_only_a_printed_command_wrapped_or_not", () => {
     expect(emulator.playLines?.([])).toEqual([]);
     emulator.dispose();
   });
+});
+
+it("u7889a_a_door_terminal_shows_a_play_mark_beside_a_printed_shell_line", async () => {
+  const MERGE = "gh pr merge 8251 -R roundup-app/roundup --admin --merge";
+  const mounted = await mountPane([door("w", "working", "working")], [info("t-w")]);
+
+  mounted.app.handlers["agent.printedCommands"] = () => ({ commands: [MERGE] });
+  mounted.connected.rail.select("w");
+  flush();
+
+  const emulator = await vi.waitFor(() => {
+    const found = mounted.emulators.get("t-w");
+
+    expect(found?.onFrame).toBeDefined();
+
+    // SAFETY: the expectation above fails the poll until the emulator exists.
+    return found as NonNullable<typeof found>;
+  });
+
+  emulator.screenLines = ["Run this:", `  ${MERGE}`];
+  await waitFor(() => {
+    emulator.frame();
+    flush();
+    expect(screen.getAllByRole("button", { name: `Run ${MERGE}` })).toHaveLength(1);
+  });
+});
+
+it("u7889a_one_play_mark_spans_a_command_the_record_joined_from_continued_lines", async () => {
+  const spy = vi.spyOn(xtermModule, "Terminal");
+  const emulator = createXtermEmulators(undefined, () => ({ activate() {}, dispose() {}, onContextLoss() { return { dispose() {} }; } }))("t");
+  // SAFETY: the Terminal constructor ran once when the emulator was created.
+  const terminal = spy.mock.instances[0] as (typeof spy.mock.instances)[number];
+
+  spy.mockRestore();
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  emulator.show(document.body.appendChild(document.createElement("div")), false);
+  terminal.resize(20, 10);
+  await new Promise<void>((resolve) => emulator.write(new TextEncoder().encode("cargo build \\\r\n  --release\r\n"), resolve));
+  expect(emulator.playLines?.(["cargo build --release"])).toEqual([{ row: 0, span: 2, command: "cargo build --release" }]);
+  emulator.dispose();
 });
 
 it("u7889b_click_writes_the_command_once_to_the_shell_never_the_agent", async () => {

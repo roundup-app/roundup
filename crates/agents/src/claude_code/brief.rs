@@ -484,6 +484,12 @@ const REDUCE: &str = include_str!("../../assets/reduce.md");
 const SHOW_ME: &str = include_str!("../../assets/show-me.md");
 
 /// A5482: questions follow the coordinator from Context, without changing native permissions.
+/// U7889f: the Daemon reads a command from a fenced block labelled `sh`, so the Brief asks for one.
+const COMMAND_RULE: &str = "\
+Each command you hand the user to run goes in a fenced block labelled `sh`, one command per line, with no prose or `#` comment inside; roundup puts a ▶ on each such line.
+
+";
+
 const ASK_RULE: &str = "\
 ## Asking
 
@@ -731,6 +737,7 @@ fn with_tools(role: Role, mcp: bool) -> String {
     }
     text.push('\n');
     text.push_str(TERMINAL_HABIT);
+    text.push_str(COMMAND_RULE);
     text.push_str(ASK_RULE);
     text.push_str(REDUCE_RULE);
     if role != Role::Scout {
