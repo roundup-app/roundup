@@ -565,6 +565,21 @@ impl Agents {
         Ok(shared.events.links.get(&p.id))
     }
 
+    async fn agent_commands(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::NodeId,
+    ) -> Result<contracts::agent::SessionCommands, RpcError> {
+        let shared = &self.shared;
+        shared.guard_reach(&ctx.actor, &p.id, true)?;
+        let runs = shared.runs();
+        let commands = match runs.slot(&p.id) {
+            Some(Slot::Running(run)) => run.view().commands.to_vec(),
+            _ => Vec::new(),
+        };
+        Ok(contracts::agent::SessionCommands { commands })
+    }
+
     async fn agent_spawn_prompt(
         &self,
         ctx: &Ctx,

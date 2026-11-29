@@ -49,6 +49,7 @@ import type { RunParams as agent_RunParams } from "./agent/RunParams";
 import type { RunPrintedParams as agent_RunPrintedParams } from "./agent/RunPrintedParams";
 import type { SaveAsModeParams as agent_SaveAsModeParams } from "./agent/SaveAsModeParams";
 import type { ScanSpots as agent_ScanSpots } from "./agent/ScanSpots";
+import type { SessionCommands as agent_SessionCommands } from "./agent/SessionCommands";
 import type { SetAlertLevelParams as agent_SetAlertLevelParams } from "./agent/SetAlertLevelParams";
 import type { SetModelParams as agent_SetModelParams } from "./agent/SetModelParams";
 import type { SetOrderParams as agent_SetOrderParams } from "./agent/SetOrderParams";
@@ -253,6 +254,7 @@ export type RpcMethods = {
   "agent.adopt": { params: agent_AdoptParams; result: agent_RailNode };
   "agent.discard": { params: agent_NodeId; result: null };
   "agent.links": { params: agent_NodeId; result: links_LinkSet };
+  "agent.commands": { params: agent_NodeId; result: agent_SessionCommands };
   "agent.spawnPrompt": { params: agent_NodeId; result: agent_SpawnPrompt };
   "agent.setOrder": { params: agent_SetOrderParams; result: agent_RailNode };
   "agent.setVisibility": { params: agent_SetVisibilityParams; result: agent_RailNode };

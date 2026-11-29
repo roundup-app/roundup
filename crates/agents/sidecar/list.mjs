@@ -1,6 +1,7 @@
 // U3523a, U3523f: the vendor listing sidecar. One request per stdin line, one JSON answer per
-// stdout line; it ends when stdin closes. Only the Claude Code Adapter spawns it (P4), and only
-// for Import work. The SDK reads the vendor storage `CLAUDE_CONFIG_DIR` names; no Model is called.
+// stdout line; it ends when stdin closes. Only the Claude Code Adapter spawns it (P4), for Import
+// work and, with `commands`, for HU34's list of a session's own `/` commands. The SDK reads the
+// vendor storage `CLAUDE_CONFIG_DIR` names; no Model is called.
 import { readFileSync } from 'node:fs';
 import { open, stat, unlink } from 'node:fs/promises';
 import * as vendor from '@anthropic-ai/claude-agent-sdk';
@@ -9,6 +10,7 @@ import {
   getSessionInfo,
   getSessionMessages,
   listSessions,
+  query,
 } from '@anthropic-ai/claude-agent-sdk';
 
 // The package pins the SDK exactly, so its dependency is the version that runs.
@@ -134,7 +136,42 @@ async function destination(request) {
   return { sdk, path, revision: current };
 }
 
-const ops = { list, read, snapshot, destination, resolve };
+// The initialize handshake alone describes the folder's commands: no prompt is ever sent.
+async function commands(request) {
+  const idle = (async function* () {
+    await new Promise(() => {});
+  })();
+
+  const session = query({
+    prompt: idle,
+    options: {
+      cwd: request.cwd,
+      settings: request.settings,
+      ...(request.claude ? { pathToClaudeCodeExecutable: request.claude } : {}),
+    },
+  });
+
+  try {
+    const terminal = new Set((await session.initializationResult()).terminal_slash_commands ?? []);
+
+    const rows = (await session.supportedCommands()).filter((row) => !terminal.has(row.name));
+
+    return {
+      sdk,
+      commands: rows.map((row) => ({
+        name: row.name,
+        description: row.description,
+        argumentHint: row.argumentHint,
+        aliases: row.aliases ?? [],
+        builtin: row.builtin === true,
+      })),
+    };
+  } finally {
+    session.close();
+  }
+}
+
+const ops = { commands, list, read, snapshot, destination, resolve };
 
 for await (const line of createInterface({ input: process.stdin })) {
   if (!line.trim()) continue;

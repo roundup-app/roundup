@@ -157,6 +157,8 @@ pub struct ClaudeCode {
     asking: Option<String>,
     /// A7180: the last Stop's turn, start and text while the model reads what the rules could not.
     unclear: Option<Arc<(String, i64, String)>>,
+    /// HU34: the session's own `/` commands and skills; an Observation, never a fourth seam (P4).
+    commands: Arc<Vec<contracts::agent::SessionCommand>>,
     /// U8030a: the dialog the vendor blocks on, from its opening Signal until its end.
     waiting: Option<Wait>,
 }
@@ -188,6 +190,7 @@ impl ClaudeCode {
             last_compaction: None,
             asking: None,
             unclear: None,
+            commands: Arc::default(),
             waiting: None,
         }
     }
@@ -652,6 +655,14 @@ impl ClaudeCode {
                 self.spinner_at = None;
                 self.settle_counting(Kind::Done, "stopped".into(), false)
             }
+            Observation::Commands(list) => {
+                self.commands = Arc::new(list);
+                None
+            }
+            Observation::Signal(payload) if commands_changed(&payload).is_some() => {
+                self.commands = Arc::new(commands_changed(&payload).unwrap_or_default());
+                None
+            }
             Observation::Program(_) if self.hooked => None,
             Observation::Signal(_)
             | Observation::Title(_)
@@ -750,8 +761,17 @@ impl ClaudeCode {
             needs_snapshot: self.ending == Ending::Running && self.background.stopped,
             quiet_since: self.quiet_since(),
             unclear: self.unclear.clone(),
+            commands: Arc::clone(&self.commands),
         }
     }
+}
+
+/// HU34: the list a `system`/`commands_changed` push carries, which replaces the stored one.
+fn commands_changed(payload: &Value) -> Option<Vec<contracts::agent::SessionCommand>> {
+    if payload["type"] != "system" || payload["subtype"] != "commands_changed" {
+        return None;
+    }
+    serde_json::from_value(payload["commands"].clone()).ok()
 }
 
 impl AgentAdapter for ClaudeCode {

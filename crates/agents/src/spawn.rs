@@ -622,6 +622,7 @@ impl Agents {
             attempt.clone(),
             spawned.events,
         ));
+        self.ask_commands(id, attempt, &effective_cwd);
         Ok(spawned.id)
     }
 

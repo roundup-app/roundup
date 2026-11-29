@@ -140,6 +140,8 @@ pub enum Observation {
         started: i64,
         question: String,
     },
+    /// HU34: the `/` commands and skills of the Agent's own session, which replace the stored list.
+    Commands(Vec<contracts::agent::SessionCommand>),
 }
 
 /// What one fold of an Observation left: the Status change, if any, and the Agent's state as the
@@ -179,6 +181,8 @@ pub struct View {
     pub(crate) quiet_since: Option<i64>,
     /// A7180b: the last Stop's turn, start and text, until the model has read it.
     pub(crate) unclear: Option<Arc<(String, i64, String)>>,
+    /// HU34: the session's own `/` commands and skills.
+    pub(crate) commands: Arc<Vec<contracts::agent::SessionCommand>>,
 }
 
 /// Turns one vendor's program into an Agent's Status. It emits `error`, `needs-you`, `working`,
@@ -406,6 +410,7 @@ pub use resume_wait::RESUME_BODY;
 mod printed_run;
 mod remote_wiring;
 mod resume;
+mod session_commands;
 mod spawn;
 mod spots;
 mod steer;

@@ -88,6 +88,8 @@ struct Found {
     found: Option<bool>,
     #[serde(default)]
     error: Option<String>,
+    #[serde(default)]
+    commands: Vec<contracts::agent::SessionCommand>,
 }
 
 /// The sidecar child: killed if dropped, so a cancelled or superseded listing reaps it.
@@ -194,6 +196,23 @@ impl Sidecar {
                 .join()
                 .map_err(|_| RpcError::internal("SDK storage worker stopped"))?
         })
+    }
+
+    /// HU34: the `/` commands and skills of the session `cwd` and `settings` start, from the SDK's
+    /// initialize handshake alone, which sends the Model no turn.
+    pub(super) async fn commands(
+        &self,
+        config: &Path,
+        cwd: &Path,
+        settings: &Path,
+        claude: &str,
+    ) -> Result<Vec<contracts::agent::SessionCommand>, RpcError> {
+        let mut running = self.start(config, Instant::now() + BUDGET).await?;
+        let found = running
+            .ask(&json!({"op": "commands", "cwd": cwd, "settings": settings, "claude": claude}))
+            .await;
+        running.finish().await;
+        Ok(found?.commands)
     }
 
     fn node(&self) -> PathBuf {

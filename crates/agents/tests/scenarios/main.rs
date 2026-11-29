@@ -17,6 +17,7 @@ mod door;
 mod fork_open;
 mod g10;
 mod g13;
+mod hu34_commands;
 mod interrupt;
 mod landing;
 mod lh25_dir;
