@@ -41,7 +41,7 @@ async function cacheInputs(title, number = 4018, sha = 'first-head', options = {
     github: { event_name: 'pull_request', ref: 'refs/pull/4018/merge', sha,
       event: { pull_request: { title, number } } },
     runner: { os: 'Linux', environment: 'github-hosted' },
-    steps: {}, ...options,
+    needs: { plan: { outputs: {} } }, steps: {}, ...options,
   };
 
   context.env = Object.fromEntries(Object.entries(workflow.env).map(([key, item]) => [key, render(item, context)]));
@@ -216,5 +216,24 @@ exit 0
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  }
+});
+
+test('test_ci8179g_the_nightly_saves_the_caches_a_selected_push_skips', async () => {
+  const runner = { os: 'Linux', environment: 'github-hosted' };
+  const vendored = setup.runs.steps.find(step => step.if?.includes('inputs.save-vendored') && !step.if.includes('!('));
+  const node = setup.runs.steps.find(step => step.if?.includes('inputs.save-node'));
+
+  for (const [event, ref, saves] of [['push', 'refs/heads/main', true], ['schedule', 'refs/heads/main', true],
+    ['pull_request', 'refs/pull/4018/merge', false], ['workflow_dispatch', 'refs/heads/main', false]]) {
+    const github = { event_name: event, ref, event: { pull_request: { title: 'ordinary change', number: 4018 } } };
+    const { inputs } = await cacheInputs('ordinary change', 4018, 'head', { github, runner });
+
+    const context = { github, runner, inputs: { 'save-vendored': 'true', 'save-node': 'true', node: 'true' },
+      steps: { vendored: { outcome: 'success' }, 'node-modules': { outputs: {} } } };
+
+    assert.equal(inputs['save-if'] === 'true', saves, `${event}: Rust cache`);
+    assert.equal(evaluate(vendored.if, context), String(saves), `${event}: vendored cache`);
+    assert.equal(evaluate(node.if, context), String(saves), `${event}: Node cache`);
   }
 });

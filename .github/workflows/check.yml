@@ -10,11 +10,13 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+  schedule:
+    - cron: '17 3 * * *'
 
 # L82: a newer push cancels an older PR run. A push to `main` cancels no running `main` run: GitHub keeps that one running
 # and one waiting, and the newest push replaces the waiting one, so each started run ends (scenarios/ci-mac.md).
 concurrency:
-  group: check-${{ github.event_name == 'push' && 'push-main' || (github.event_name == 'pull_request' && github.event.pull_request.draft && format('draft-{0}', github.ref) || github.ref) }}
+  group: check-${{ github.event_name == 'push' && 'push-main' || github.event_name == 'schedule' && 'nightly' || (github.event_name == 'pull_request' && github.event.pull_request.draft && format('draft-{0}', github.ref) || github.ref) }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 # L24: on a PR, the lanes start with the push, alongside `pre`, the review run and the design critic run. Merge waits for
@@ -22,7 +24,7 @@ concurrency:
 # supersedes this run (L82).
 #
 # L89: a PR's lanes test only what its diff reaches (`loop/affected.py`): the merge ref's first parent is the `main` it
-# merges into. An empty base, on every other event, tests everything.
+# merges into; a push's is the newest green `main` commit (CI8179a). An empty base, the nightly's, tests everything.
 env:
   # A new experiment title starts an isolated cache; pushes with the same title restore it.
   CI3781_CACHE: >-
@@ -56,12 +58,22 @@ jobs:
       web: ${{ steps.plan.outputs.web }}
       first: ${{ steps.plan.outputs.first }}
       web_shards: ${{ steps.shards.outputs.web_shards }}
+      base: ${{ steps.base.outputs.base }}
+      depth: ${{ steps.base.outputs.depth }}
+      reason: ${{ steps.base.outputs.reason }}
+    permissions: { contents: read, actions: read }
     steps:
       - uses: actions/checkout@v5
         with:
-          # Depth 2 holds HEAD and HEAD^1, all that BASE, affected.py and the migration guard read; a full fetch of
-          # every branch took 1 to 47 min on 2026-10-28.
+          # Depth 2 holds HEAD and HEAD^1, all a PR's BASE, affected.py and the migration guard read; the `base` step
+          # deepens a push run to its base. A full fetch of every branch took 1 to 47 min on 2026-10-28.
           fetch-depth: 2
+      # CI8179a: a push tests what changed since the newest green `main` commit; a replaced or red run leaves it behind.
+      - id: base
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/ci/base.sh
       # SZ5455h: a branch revived from a PR closed before the 2026-11-03 history rewrite holds the old history.
       - name: SZ5455h the PR builds on main's history
         if: github.event_name == 'pull_request'
@@ -142,21 +154,7 @@ jobs:
             # Run 40977204278 counted only --changed and timed out both undersized web shards after 15 minutes.
             sources=$(python3 loop/affected.py web "$BASE")
             max=$(python3 loop/affected.py shards all | jq length)
-            count=$(SOURCES="$sources" MAX="$max" python3 loop/app-data.py pnpm --filter desktop exec node --input-type=module - <<'JS' | tail -n 1
-          import { relative } from 'node:path';
-          import { createVitest } from 'vitest/node';
-          import durations from './src/testing/shardDurations.json' with { type: 'json' };
-          import { serialFiles, shardCount } from './src/testing/shardSequencer.ts';
-          const ctx = await createVitest({ related: process.env.SOURCES.split('\n'), watch: false, run: true });
-          try {
-            const specs = await ctx.getRelevantTestSpecifications();
-            const file = (spec) => relative(ctx.config.root, spec.moduleId);
-            console.log(shardCount(specs.map(file), durations, Number(process.env.BUDGET), Number(process.env.MAX), serialFiles(specs, ctx.config.root)));
-          } finally {
-            await ctx.close();
-          }
-          JS
-            )
+            count=$(SOURCES="$sources" MAX="$max" python3 loop/app-data.py pnpm --filter desktop exec node --input-type=module - <.github/ci/shards.mjs | tail -n 1)
           fi
           echo "web_shards=$(python3 loop/affected.py shards "$count")" >>"$GITHUB_OUTPUT"
 
@@ -168,7 +166,7 @@ jobs:
   # beside the lanes in `contracts` and `observers`.
   rust:
     needs: plan
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.plan.outputs.rust == 'true')
+    if: ${{ !github.event.pull_request.draft && needs.plan.outputs.rust == 'true' }}
     # CI7295b reads this run's step times.
     permissions:
       contents: read
@@ -176,7 +174,7 @@ jobs:
     env:
       CARGO_TARGET_DIR: target
       BASE: >-
-        ${{ github.event_name == 'pull_request' && !startsWith(github.event.pull_request.title, 'CI3781 experiment: ') && 'HEAD^1' || '' }}
+        ${{ github.event_name == 'pull_request' && !startsWith(github.event.pull_request.title, 'CI3781 experiment: ') && 'HEAD^1' || needs.plan.outputs.base }}
     name: rust ${{ matrix.partition }}
     strategy:
       fail-fast: false
@@ -190,7 +188,7 @@ jobs:
         with:
           clean: ${{ runner.environment != 'self-hosted' }}
           # Empty BASE makes the unchanged R26 baseline guard read origin/main.
-          fetch-depth: ${{ env.CI3781_CACHE != '' && '0' || '2' }}
+          fetch-depth: ${{ env.CI3781_CACHE != '' && '0' || needs.plan.outputs.depth || '2' }}
           # Repeated experiment pushes retain their source tree despite unrelated main merges.
           ref: ${{ env.CI3781_CACHE != '' && github.event.pull_request.head.sha || '' }}
       # Hosted runners set SHELL; the boxd runner starts with a filtered environment without it, so rupd's Terminal
@@ -253,7 +251,7 @@ jobs:
   # `target/c4-fresh`; they start from the dependencies setup restored, moved there, so only the workspace crates compile.
   contracts:
     needs: plan
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.plan.outputs.rust == 'true')
+    if: ${{ !github.event.pull_request.draft && needs.plan.outputs.rust == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -281,7 +279,7 @@ jobs:
   # The observers of the release build, the sidecar's storage, the Rust cache, E14 and the proof toolchains, beside the lanes.
   observers:
     needs: plan
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.plan.outputs.rust == 'true')
+    if: ${{ !github.event.pull_request.draft && needs.plan.outputs.rust == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -335,7 +333,7 @@ jobs:
   cache:
     needs: plan
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' && startsWith(github.event.pull_request.title, 'CI3781 experiment: '))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -360,9 +358,7 @@ jobs:
   # `mac` saves the cache, with clippy's checks and the smoke test's binaries.
   mac-clippy:
     needs: plan
-    if: >-
-      github.event_name != 'pull_request' ||
-      (!github.event.pull_request.draft && (needs.plan.outputs.rust == 'true' || needs.plan.outputs.ping == 'true'))
+    if: ${{ !github.event.pull_request.draft && (needs.plan.outputs.rust == 'true' || needs.plan.outputs.ping == 'true') }}
     # CI7297d: the lane ends within 300 s; CI7295b reads this run's step times.
     permissions:
       contents: read
@@ -381,7 +377,7 @@ jobs:
           node: 'false'
           vendored-cache: debug
       # CI7295h: clippy runs on a PR whose diff reaches Rust; the ping only when the diff reaches what it proves.
-      - if: github.event_name != 'pull_request' || needs.plan.outputs.rust == 'true'
+      - if: needs.plan.outputs.rust == 'true'
         run: just clippy
       - name: CI7295b lane time budget
         if: github.event_name == 'push'
@@ -419,17 +415,19 @@ jobs:
   # L89: the tests that take a macOS path, on the OS the App ships on.
   mac:
     needs: plan
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.plan.outputs.rust == 'true')
+    if: ${{ !github.event.pull_request.draft && needs.plan.outputs.rust == 'true' }}
     # CI7295b reads this run's step times.
     permissions:
       contents: read
       actions: read
+    env:
+      BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || needs.plan.outputs.base }}
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ needs.plan.outputs.depth || '2' }}
           # CI5458c: run 41353339920 spent 108 s checking out 2.3 GB of historical perf evidence.
           # Keep every build/test input; these archives are not inputs to this lane's commands.
           sparse-checkout-cone-mode: false
@@ -616,13 +614,14 @@ jobs:
   # diff usually reaches far fewer.
   web:
     needs: [plan, daemon]
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.plan.outputs.web == 'true')
+    if: ${{ !github.event.pull_request.draft && needs.plan.outputs.web == 'true' }}
     # CI7295b reads this run's step times.
     permissions:
       contents: read
       actions: read
     env:
       CARGO_TARGET_DIR: target
+      BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || needs.plan.outputs.base }}
     name: web ${{ matrix.partition }}
     strategy:
       fail-fast: false
@@ -635,7 +634,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           clean: ${{ runner.environment != 'self-hosted' }}
-          fetch-depth: 2
+          fetch-depth: ${{ needs.plan.outputs.depth || '2' }}
       # Hosted runners set SHELL; the boxd runner starts with a filtered environment without it, so rupd's Terminal
       # would start /bin/sh instead of the login shell a user's session names. Name it as a session does.
       - name: Name the login shell
@@ -778,7 +777,7 @@ jobs:
   # shards, and not in every shard.
   chromium:
     needs: plan
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.plan.outputs.web == 'true')
+    if: ${{ !github.event.pull_request.draft && needs.plan.outputs.web == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -842,8 +841,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PLAN: ${{ needs.plan.result }}
           EVENT: ${{ github.event_name }}
+          REASON: ${{ needs.plan.outputs.reason }}
         run: |
           [ "$PLAN" = success ] || { echo "::error::plan ended $PLAN"; exit 1; }
+          [ -z "$REASON" ] || echo "This run tested everything: $REASON." >>"$GITHUB_STEP_SUMMARY"
           while sleep 30; do
             # `filter=latest`: a re-run job counts by its newest attempt. A failed read is retried, never a verdict.
             jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
@@ -872,7 +873,7 @@ jobs:
   # and reads PRs; a failed read of the open PRs deletes nothing and fails the job.
   cache-sweep:
     needs: [plan, first, rust, contracts, observers, cache, mac-clippy, mac, mac-package, daemon, web, chromium]
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -889,8 +890,8 @@ jobs:
           sparse-checkout-cone-mode: false
       - run: python3 loop/cache-sweep.py
 
-  # Every lane's result. `plan` must succeed; only PRs accept planned lane skips (L89), plus dispatch accepts the
-  # push-only `mac-package` and `cache` skips (CI5915a). Failed or cancelled lanes never pass.
+  # Every lane's result. `plan` must succeed; a PR, a push and the nightly accept planned lane skips (L89, CI8179d), plus
+  # dispatch accepts the push-only `mac-package` and `cache` skips (CI5915a). Failed or cancelled lanes never pass.
   lanes:
     needs: [plan, first, rust, contracts, observers, cache, cache-sweep, mac-clippy, mac, mac-package, daemon, web, chromium]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
@@ -900,7 +901,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
         run: |
-          jq -e --arg event "$EVENT" 'map_values(.result) | ., (.plan == "success" and all(to_entries[]; .value == "success" or (.value == "skipped" and (.key == "first" or $event == "pull_request" or ($event == "workflow_dispatch" and (.key == "mac-package" or .key == "cache" or .key == "cache-sweep"))))))' <<<"$NEEDS"
+          jq -e --arg event "$EVENT" 'map_values(.result) | ., (.plan == "success" and all(to_entries[]; .value == "success" or (.value == "skipped" and (.key == "first" or ($event | IN("pull_request", "push", "schedule")) or ($event == "workflow_dispatch" and (.key == "mac-package" or .key == "cache" or .key == "cache-sweep"))))))' <<<"$NEEDS"
 
   # DF7078a-c: a green push to `main` builds both flavours, one macOS job each (CI5458d), signed with the repo secrets.
   bundle:
@@ -983,3 +984,17 @@ jobs:
       - env:
           NEEDS: ${{ toJSON(needs) }}
         run: python3 tools/release/main_jobs.py <<<"$NEEDS"
+
+  # CI8179f: `watch.yml` reads only `push` runs, so a red nightly is rerun here, as a dispatch (a run in progress cannot
+  # rerun itself; it needs `actions: write` and writes no cache, CI7335c), and filed once if red too.
+  nightly-red:
+    needs: [lanes]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.lanes.result != 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions: { actions: write, contents: read, issues: write }
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: .github/ci }
+      - run: bash .github/ci/nightly-red.sh
