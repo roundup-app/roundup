@@ -82,6 +82,29 @@ pub fn source_state(db: &Connection, incarnation: i64) -> rusqlite::Result<PadSo
 
 const FILES_SETTING: &str = "files";
 
+/// HU12b: `Store::set_text` on the caller's connection, so a coordinator's transaction holds it.
+pub fn set_text_in(db: &Connection, name: &str, text: &str, at: i64) -> rusqlite::Result<bool> {
+    let changed = db.execute(
+        "UPDATE pads SET revision = revision + (text <> ?2),
+             updated_at = CASE WHEN text = ?2 THEN updated_at ELSE ?3 END,
+             text = ?2 WHERE key = ?1",
+        params![key(name), text, at],
+    )?;
+    Ok(changed == 1)
+}
+
+/// HU12b: whether Pads are stored as files, read on the caller's connection.
+pub fn files_on(db: &Connection) -> rusqlite::Result<bool> {
+    let value: Option<String> = db
+        .query_row(
+            "SELECT value FROM pad_settings WHERE key = ?1",
+            [FILES_SETTING],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(value.as_deref() == Some("true"))
+}
+
 pub struct Store {
     pub(crate) db: Connection,
 }
@@ -178,13 +201,7 @@ impl Store {
     }
 
     pub fn set_text(&self, name: &str, text: &str, at: i64) -> rusqlite::Result<bool> {
-        let changed = self.db.execute(
-            "UPDATE pads SET revision = revision + (text <> ?2),
-                 updated_at = CASE WHEN text = ?2 THEN updated_at ELSE ?3 END,
-                 text = ?2 WHERE key = ?1",
-            params![key(name), text, at],
-        )?;
-        Ok(changed == 1)
+        set_text_in(&self.db, name, text, at)
     }
 
     /// Leaves Revision and `updated_at` alone: a visibility is not an edit of the text.
@@ -236,15 +253,7 @@ impl Store {
     }
 
     pub fn files(&self) -> rusqlite::Result<bool> {
-        let value: Option<String> = self
-            .db
-            .query_row(
-                "SELECT value FROM pad_settings WHERE key = ?1",
-                [FILES_SETTING],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(value.as_deref() == Some("true"))
+        files_on(&self.db)
     }
 
     pub fn set_files(&self, files: bool) -> rusqlite::Result<()> {

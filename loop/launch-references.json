@@ -690,5 +690,10 @@
     "cleanup": "Launches no executable; it imports the rupd crate and drives a fake gh script in its own TempDir, removed with the test.",
     "data": "Uses the rupd library with a fake gh and a TempDir repository; no Daemon launch and no fallback data resolver.",
     "kind": "reference"
+  },
+  "crates/rupd/tests/hu12b_ci_report_apply.rs": {
+    "cleanup": "Launches no executable; it imports the rupd crate and drives a fake gh script in its own TempDir, removed with the test.",
+    "data": "Uses the rupd library with a fake gh and a TempDir repository; no Daemon launch and no fallback data resolver.",
+    "kind": "reference"
   }
 }

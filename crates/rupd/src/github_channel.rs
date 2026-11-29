@@ -2,6 +2,8 @@
 //! with the last ETag, fetches a changed run's refs by git, and hands each CI report to the apply
 //! function in `seq` order. It reads on opening and then every `EVERY` while a hold has unfinished
 //! CI work; a 304 answer reads nothing, and GitHub does not count it against the user's allowance.
+//! HU12b: `apply` is the function it hands each report to, and `read_before_lapse` reads before
+//! a lease is judged.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -9,9 +11,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use contracts::ci::{CiKind, CiReport};
-use rpc::RpcError;
+use contracts::{Actor, EventData};
+use rpc::{Ctx, RpcError};
 use serde::Deserialize;
+use todos::{Lease, Reports, Writer};
 
+use crate::data::{read_mark, write_mark};
 use crate::github;
 
 /// The wait between two listings while a hold has unfinished CI work.
@@ -213,4 +218,122 @@ impl Channel {
         }
         Ok(())
     }
+}
+
+/// HU12b: applies `report` of Todo `todo` and raises its Mark in one database transaction on the
+/// one connection of `reports`, which the Todo, comment, Pad and Mark writes all go through; so a
+/// failure anywhere leaves neither effect nor Mark, and a report at or below the Mark is skipped
+/// (OnceEach). Only a report of the Todo's current hold changes anything; an ended hold's posts
+/// its text on the thread (LeaseOnlyHum, TakeBackWins).
+pub fn apply(reports: &Reports, ctx: &Ctx, todo: u32, report: &CiReport) -> Result<(), RpcError> {
+    let agent = report
+        .report
+        .rsplit_once(':')
+        .map_or("", |(agent, _)| agent);
+    let n = seq(report);
+    let mut pads = Vec::new();
+    reports.atomically(ctx, |w| {
+        if n <= read_mark(w.db(), agent)? {
+            return Ok(());
+        }
+        if w.exists(todo)? {
+            apply_to(w, &ctx.actor, todo, report, &mut pads)?;
+        }
+        write_mark(w.db(), agent, n)?;
+        Ok(())
+    })?;
+    for name in pads {
+        ctx.touch(contracts::Verb::Wrote, &format!("pad:{name}"))?;
+        ctx.emit(EventData::PadChanged(contracts::pad::PadName { name }));
+    }
+    Ok(())
+}
+
+fn apply_to(
+    w: &mut Writer<'_>,
+    poster: &Actor,
+    todo: u32,
+    report: &CiReport,
+    pads: &mut Vec<String>,
+) -> Result<(), todos::Error> {
+    let Some(lease) = w
+        .lease(todo)?
+        .filter(|lease| lease.hold.to_string() == report.hold)
+    else {
+        if let Some(text) = thread_text(&report.kind) {
+            w.say(todo, poster, &text)?;
+        }
+        return Ok(());
+    };
+    w.renew(todo)?;
+    match &report.kind {
+        CiKind::TodoWrite {
+            todo: target,
+            change,
+            title,
+            body,
+            done,
+        } => {
+            if w.exists(*target)? && u64::from(w.change(*target)?) == *change {
+                w.write(*target, title, body, *done)?;
+            } else if let Some(text) = thread_text(&report.kind) {
+                w.say(todo, poster, &text)?;
+            }
+        }
+        CiKind::PadWrite {
+            name,
+            revision,
+            text,
+        } => {
+            let now = pads::source(w.db(), name)?.map(|source| source.pad.revision);
+            if now.is_some() && now == *revision && !pads::files_on(w.db())? {
+                pads::set_text_in(w.db(), name, text, provenance::now_ms().max(0))?;
+                pads.push(name.clone());
+            } else if let Some(text) = thread_text(&report.kind) {
+                w.say(todo, poster, &text)?;
+            }
+        }
+        CiKind::Question { text, choices } => w.ask(&lease, text, choices)?,
+        CiKind::Capped => w.hand_to_user(todo)?,
+        CiKind::Landed => w.finish(todo)?,
+        CiKind::Status { .. }
+        | CiKind::BranchPushed { .. }
+        | CiKind::ConversationSaved { .. }
+        | CiKind::StepDone => {}
+    }
+    Ok(())
+}
+
+/// What a report that changes nothing leaves on the thread.
+fn thread_text(kind: &CiKind) -> Option<String> {
+    match kind {
+        CiKind::Status { label, .. } => Some(label.clone()),
+        CiKind::TodoWrite {
+            todo, title, body, ..
+        } => Some(format!("Todo {todo}: {title}\n{body}")),
+        CiKind::PadWrite { name, text, .. } => Some(format!("Pad {name}:\n{text}")),
+        CiKind::Question { text, .. } => Some(text.clone()),
+        _ => None,
+    }
+}
+
+/// HU3, ReportsBeforeLapse: reads GitHub once and applies every report waiting for a lease whose
+/// time is up, so judging the lease afterwards sees each renewal. A report of a hold that is not
+/// in `due` carries no Todo here and waits.
+pub async fn read_before_lapse(
+    channel: &mut Channel,
+    reports: &Reports,
+    ctx: &Ctx,
+    due: &[Lease],
+) -> Result<(), RpcError> {
+    let todos: BTreeMap<String, u32> = due
+        .iter()
+        .map(|lease| (lease.hold.to_string(), lease.todo))
+        .collect();
+    channel
+        .poll(&mut |report: &CiReport| match todos.get(&report.hold) {
+            Some(todo) => apply(reports, ctx, *todo, report),
+            None => Ok(()),
+        })
+        .await
 }

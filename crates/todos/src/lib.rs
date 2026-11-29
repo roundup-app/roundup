@@ -11,6 +11,7 @@ mod lease;
 mod placement;
 mod question;
 mod references;
+mod report;
 #[doc(hidden)]
 mod store;
 mod values;
@@ -23,6 +24,7 @@ use contracts::EventData;
 pub use error::Error;
 pub use lease::{Judge, LEASE_MS, Lapsed, Lease};
 pub use question::Notice;
+pub use report::{Reports, Writer};
 use rpc::{Bus, Ctx, Module, OpenError, RpcError};
 use serde_json::Value;
 use store::{Store, item};

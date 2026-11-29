@@ -64,7 +64,7 @@ impl Store {
             .optional()?)
     }
 
-    fn leases(&self) -> Result<Vec<Lease>, Error> {
+    pub(crate) fn leases(&self) -> Result<Vec<Lease>, Error> {
         self.db
             .execute("DELETE FROM todo_lease WHERE todo NOT IN (SELECT l.todo FROM todo_lease l JOIN todos t ON t.id = l.todo WHERE t.done = 0 AND t.owner = l.holder)", [])?;
         let mut stmt = self.db.prepare(&format!("{VALID} ORDER BY l.hold"))?;
@@ -90,7 +90,7 @@ impl Store {
         Ok(())
     }
 
-    fn set_idle(&self, todo: u32, idle_ms: u64) -> Result<(), Error> {
+    pub(crate) fn set_idle(&self, todo: u32, idle_ms: u64) -> Result<(), Error> {
         self.db.execute(
             "UPDATE todo_lease SET idle_ms = ?2 WHERE todo = ?1",
             params![todo, i64::try_from(idle_ms).unwrap_or(i64::MAX)],
@@ -103,6 +103,11 @@ impl Todos {
     /// The lease the Todo's owner holds now, if any.
     pub fn lease(&self, id: u32) -> Result<Option<Lease>, Error> {
         self.store()?.lease(id)
+    }
+
+    /// Every lease whose holder owns its open Todo, oldest hold first.
+    pub fn leases(&self) -> Result<Vec<Lease>, Error> {
+        self.store()?.leases()
     }
 
     /// Counts `elapsed_ms` of roundup's running time against every lease whose holder is not
