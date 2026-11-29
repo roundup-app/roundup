@@ -305,3 +305,64 @@ async fn hu35_the_ci_node_keeps_the_list() {
     let read = run.user.call("agent.commands", json!({ "id": id })).await;
     assert_eq!(names(read), ["review"]);
 }
+
+impl Run {
+    /// A second Daemon over the same data folder, as after a Daemon restart.
+    async fn restart(self) -> Self {
+        let Run {
+            fx, gh, todo, hold, ..
+        } = self;
+        let Fx { root, socket, .. } = fx;
+        std::fs::remove_file(&socket).unwrap();
+        let fx = super::open(root, "node", std::time::Duration::from_secs(10), |_| ()).await;
+        fx.hum_may_start_ci().await;
+        let user = fx.user().await;
+        Run {
+            fx,
+            user,
+            gh,
+            todo,
+            hold,
+        }
+    }
+}
+
+#[tokio::test]
+async fn hu41_a_ci_node_keeps_its_mode_and_kind_across_a_restart() {
+    let run = started().await;
+    run.apply(&run.status(1, contracts::Kind::Working, "building"));
+    let mut run = run.restart().await;
+    let (nodes, mode) = run.ci_nodes().await;
+    assert_eq!(nodes.len(), 1, "{nodes:?}");
+    assert_eq!(nodes[0]["parent"], mode["id"]);
+    assert_eq!(nodes[0]["place"]["branch"], "hum/todo");
+    assert_eq!(nodes[0]["status"]["kind"], "working");
+    assert_eq!(nodes[0]["status"]["label"], "building");
+}
+
+#[tokio::test]
+async fn hu41_a_report_after_a_restart_folds_from_the_kept_kind() {
+    let run = started().await;
+    run.apply(&run.status(1, contracts::Kind::Working, "building"));
+    let mut run = run.restart().await;
+    run.apply(&run.status(2, contracts::Kind::NeedsYou, "needs-you"));
+    let (nodes, mode) = run.ci_nodes().await;
+    assert_eq!(nodes.len(), 1, "{nodes:?}");
+    assert_eq!(nodes[0]["parent"], mode["id"]);
+    assert_eq!(nodes[0]["status"]["kind"], "needs-you");
+}
+
+#[tokio::test]
+async fn hu41_an_ended_hold_stays_off_the_rail_after_a_restart() {
+    let mut run = started().await;
+    run.apply(&run.status(1, contracts::Kind::Working, "building"));
+    let (nodes, _) = run.ci_nodes().await;
+    let removed = run
+        .user
+        .call("rail.remove", json!({"id": nodes[0]["id"]}))
+        .await;
+    assert!(removed["error"].is_null(), "{removed}");
+    let mut run = run.restart().await;
+    let (nodes, _) = run.ci_nodes().await;
+    assert!(nodes.is_empty(), "{nodes:?}");
+}

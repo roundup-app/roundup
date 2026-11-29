@@ -34,6 +34,8 @@ const LOAD_BOUND: Duration = Duration::from_secs(30);
 
 /// The action every CI-capable Extension declares; its args are the step's context.
 const STEP_ACTION: &str = "ci.step";
+const LAND_ACTION: &str = "ci.land";
+const LAND_FILE: &str = "land.jsonl";
 
 /// How often the Agents' Terminals are read for new bytes; the outbox pushes them every
 /// `PUSH_EVERY`.
@@ -500,6 +502,57 @@ async fn wait_for_end(
     }
 }
 
+/// HU39: a step that ended done lands its change through the Extension's `ci.land`, whose report
+/// lines become outbox reports; the outbox adds the hold and the report id.
+async fn land(
+    daemon: &Daemon,
+    name: &str,
+    payload: &CiPayload,
+    scratch_todo: u64,
+    out: &Path,
+    outbox: &mut Outbox,
+    target: (Option<String>, Option<String>),
+) {
+    let (repo, base) = target;
+    let Some(repo) = repo else {
+        return;
+    };
+    let Ok(cwd) = std::env::current_dir() else {
+        return;
+    };
+    let title = call(daemon, "todo.get", json!({ "id": scratch_todo }))
+        .await
+        .ok()
+        .and_then(|todo| todo.get("title").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_else(|| payload.todo.title.clone());
+    let file = out.join(LAND_FILE);
+    let args = json!({
+        "cwd": cwd,
+        "repo": repo,
+        "base": base.unwrap_or_else(|| "main".into()),
+        "branch": payload.branch,
+        "title": title,
+        "body": "",
+        "checks": payload.settings.get("checks").cloned().unwrap_or_else(|| json!([])),
+        "out": file,
+    });
+    if !matches!(
+        daemon.extensions.run_for_ci(name, LAND_ACTION, args).await,
+        Some(Ok(()))
+    ) {
+        log("the Extension has no ci.land, nothing lands");
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(&file) else {
+        return;
+    };
+    for line in text.lines() {
+        if let Ok(kind) = serde_json::from_str::<CiKind>(line) {
+            outbox.report(None, kind);
+        }
+    }
+}
+
 fn record(out: &Path, payload: &CiPayload, ended: Result<&Ended, ()>) -> io::Result<()> {
     let outcome = match ended {
         Ok(Ended::Done) => json!({ "outcome": "done" }),
@@ -550,6 +603,7 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
 
     let mut observers = Observers::from_env();
     let run_id = observers.ci_run_id.take();
+    let (repo, base) = (observers.ci_repo.take(), observers.ci_base.take());
     observers.home = Some(home);
     let (daemon, watchers) = Daemon::open_observed(&project, &out.join("data"), observers)
         .map_err(|err| fail(&format!("the scratch Project did not open: {err}")))?;
@@ -625,6 +679,18 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
         }
     };
     tap(&daemon, &mut outbox, &mut read).await;
+    if matches!(ended, Ok(Ended::Done)) {
+        land(
+            &daemon,
+            &name,
+            &payload,
+            scratch_todo,
+            out,
+            &mut outbox,
+            (repo, base),
+        )
+        .await;
+    }
     let pushed = outbox.push(true);
     record(out, &payload, ended.as_ref().map_err(|_| ()))?;
     let stopping = daemon.stop_terminals().await.map_err(io::Error::other);

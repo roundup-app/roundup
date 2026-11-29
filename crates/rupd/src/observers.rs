@@ -27,6 +27,8 @@ pub struct Observers {
     pub(crate) core_session: Option<String>,
     /// HU11b: GitHub's run id for a `--ci` run, from `GITHUB_RUN_ID`.
     pub(crate) ci_run_id: Option<String>,
+    pub(crate) ci_repo: Option<String>,
+    pub(crate) ci_base: Option<String>,
 }
 
 impl Observers {
@@ -73,6 +75,10 @@ impl Observers {
             ci_run_id: std::env::var("GITHUB_RUN_ID")
                 .ok()
                 .filter(|id| !id.is_empty()),
+            ci_repo: std::env::var("GITHUB_REPOSITORY").ok(),
+            ci_base: std::env::var("GITHUB_BASE_REF")
+                .ok()
+                .filter(|base| !base.is_empty()),
         }
     }
 }

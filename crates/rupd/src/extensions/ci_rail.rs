@@ -53,6 +53,7 @@ impl CiRail for OnRail<'_> {
             .filter(|dir| node_id(dir) == shown.holder.id)
         {
             self.0.extensions.placed(node.id.clone(), dir);
+            self.0.agents.set_ci_dir(&node.id, dir)?;
         }
         Ok(())
     }

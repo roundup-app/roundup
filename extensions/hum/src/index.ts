@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { type Answer, createRuns, type Host, type Library, type ReadyChange, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
+import { LandArgs, landOnRunner } from "./ci-land.ts";
 import { Kind } from "./schema.ts";
 
 const defaults = (path: string) => new URL(`../defaults/${path}`, import.meta.url);
@@ -92,6 +93,10 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 
 	on("action", { name: "ci.step", label: "Step" }, async (_dollar, { args }) => {
 		await runs.step({ todo: args.todo.id, step: args.step, branch: args.branch, answer: args.answer });
+	});
+
+	on("action", { name: "ci.land", label: "Land" }, async (_dollar, { args }) => {
+		await landOnRunner(LandArgs.parse(args));
 	});
 
 	on("todo", async (_dollar, frame) => {
