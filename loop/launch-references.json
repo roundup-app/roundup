@@ -735,5 +735,10 @@
     "cleanup": "Launches no executable; it unit-tests the generated workflow text and writes only into its own TempDir, removed with the test.",
     "data": "Reads the embedded roundup-ci.yml and a TempDir repository; no Daemon launch and no fallback data resolver.",
     "kind": "reference"
+  },
+  "crates/rupd/tests/hu71_ci_runner_bundled_hum.rs": {
+    "cleanup": "Runs rupd --ci as a child in its own TempDir; the run ends the child and the TempDir is removed with the test.",
+    "data": "ROUNDUP_DATA_DIR, RUPD_SOCKET and HOME all point into the test's TempDir, with a fake claude; no fallback data resolver.",
+    "kind": "fake"
   }
 }

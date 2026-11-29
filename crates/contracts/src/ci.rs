@@ -27,7 +27,7 @@ pub struct CiPad {
 }
 
 /// The Extension a run loads: the name of one bundled in the roundup checkout the runner built
-/// rupd from (HU71), and the capabilities the user's approval granted it.
+/// the daemon from (HU71), and the capabilities the user's approval granted it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CiExtension {
     /// Unused since HU71: a Mac path means nothing on the runner, so a payload leaves it empty.

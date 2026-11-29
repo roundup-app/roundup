@@ -3,7 +3,7 @@
 import type * as extension$Capability from "../extension/Capability";
 /**
  *  The Extension a run loads: the name of one bundled in the roundup checkout the runner built
- *  rupd from (HU71), and the capabilities the user's approval granted it.
+ *  the daemon from (HU71), and the capabilities the user's approval granted it.
  */
 export type CiExtension = {
 	/**  Unused since HU71: a Mac path means nothing on the runner, so a payload leaves it empty. */
