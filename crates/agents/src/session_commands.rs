@@ -8,16 +8,17 @@ use crate::{Agents, Observation};
 
 impl Agents {
     /// HU34: learn the session's `/` commands, without a Model turn, when a reader first finds the
-    /// list empty. A failed ask leaves the list empty, which `agent.commands` answers as no commands.
+    /// list empty. A failed or empty ask marks the session asked (HU37), so `agent.commands` answers no commands without asking again.
     pub(crate) async fn ask_commands(&self, id: &str, attempt: &str, cwd: &Path) {
-        match self.launcher.commands(&self.dir, id, cwd).await {
-            Ok(list) if !list.is_empty() => {
-                let _ =
-                    self.shared
-                        .observe(Actor::daemon(), id, attempt, Observation::Commands(list));
+        let list = match self.launcher.commands(&self.dir, id, cwd).await {
+            Ok(list) => list,
+            Err(err) => {
+                eprintln!("agents: {id}: no session commands: {err}");
+                Vec::new()
             }
-            Ok(_) => {}
-            Err(err) => eprintln!("agents: {id}: no session commands: {err}"),
-        }
+        };
+        let _ = self
+            .shared
+            .observe(Actor::daemon(), id, attempt, Observation::Commands(list));
     }
 }
