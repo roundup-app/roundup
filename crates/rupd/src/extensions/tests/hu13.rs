@@ -170,12 +170,14 @@ fn ci_payload(hold: &str) -> contracts::ci::CiPayload {
         branch: "hum/todo-7".into(),
         extension: contracts::ci::CiExtension {
             dir: "hum".into(),
+            name: String::new(),
             grants: Vec::new(),
         },
         settings: json!({}),
         retries: 0,
         answer: None,
         resume_of: None,
+        base: None,
     }
 }
 

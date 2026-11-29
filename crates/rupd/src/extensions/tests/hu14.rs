@@ -95,13 +95,15 @@ pub(super) async fn started() -> Run {
             step: "build".into(),
             branch: "hum/todo".into(),
             extension: CiExtension {
-                dir: "hum".into(),
+                dir: String::new(),
+                name: "hum".into(),
                 grants: Vec::new(),
             },
             settings: json!({}),
             retries: 0,
             answer: None,
             resume_of: None,
+            base: None,
         })
         .unwrap();
     sender.note_repo("k1", "acme/app").unwrap();

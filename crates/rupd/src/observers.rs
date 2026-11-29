@@ -29,6 +29,8 @@ pub struct Observers {
     pub(crate) ci_run_id: Option<String>,
     pub(crate) ci_repo: Option<String>,
     pub(crate) ci_base: Option<String>,
+    /// HU71: the runner's temp folder, whose `roundup` checkout holds the bundled Extensions.
+    pub(crate) ci_runner_temp: Option<PathBuf>,
 }
 
 impl Observers {
@@ -79,6 +81,7 @@ impl Observers {
             ci_base: std::env::var("GITHUB_BASE_REF")
                 .ok()
                 .filter(|base| !base.is_empty()),
+            ci_runner_temp: path("RUNNER_TEMP"),
         }
     }
 }

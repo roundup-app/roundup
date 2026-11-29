@@ -87,7 +87,8 @@ impl Run {
     }
 
     fn seen(&self) -> Option<Value> {
-        let text = std::fs::read_to_string(self.path("ext/fixture/seen.json")).ok()?;
+        let text =
+            std::fs::read_to_string(self.path("tmp/roundup/extensions/fixture/seen.json")).ok()?;
         serde_json::from_str(&text).ok()
     }
 
@@ -130,7 +131,7 @@ fn start_with(
 ) -> Run {
     let root = tempfile::tempdir().unwrap();
     let base = root.path().canonicalize().unwrap();
-    let ext = base.join("ext/fixture");
+    let ext = base.join("tmp/roundup/extensions/fixture");
     std::fs::create_dir_all(&ext).unwrap();
     std::fs::write(
         ext.join("rup-extension.json"),
@@ -139,7 +140,7 @@ fn start_with(
     )
     .unwrap();
     std::fs::write(ext.join("index.mjs"), FIXTURE).unwrap();
-    let decoy = base.join("ext/decoy");
+    let decoy = base.join("tmp/roundup/extensions/decoy");
     std::fs::create_dir_all(&decoy).unwrap();
     std::fs::write(
         decoy.join("rup-extension.json"),
@@ -162,7 +163,7 @@ fn start_with(
         "todo": { "id": 77, "title": TITLE, "body": BODY, "change": 5 },
         "pads": [{ "name": "plan", "text": "pad text", "revision": 3 }],
         "step": "build", "branch": "hum/todo-77",
-        "extension": { "dir": ext, "grants": [] },
+        "extension": { "name": "fixture", "grants": [] },
         "settings": { "cap": 8 }, "retries": 1
     });
     if let Some(resume_of) = resume_of {
@@ -260,6 +261,7 @@ fn start_with(
         .arg(base.join("out"))
         .current_dir(&runner)
         .env("HOME", base.join("home"))
+        .env("RUNNER_TEMP", base.join("tmp"))
         .env("GITHUB_RUN_ID", RUN_ID)
         .env("RUPD_SOCKET", base.join("rupd.sock"))
         .env("ROUNDUP_DATA_DIR", base.join("data"))
@@ -339,7 +341,7 @@ async fn hu11a_ci_seeds_a_scratch_project_from_the_payload() {
 async fn hu11a_ci_loads_the_named_extension() {
     let run = start(false, true);
     until("the step to run", || run.seen()).await;
-    assert!(!run.path("ext/decoy/loaded").exists());
+    assert!(!run.path("tmp/roundup/extensions/decoy/loaded").exists());
 }
 
 #[tokio::test]
