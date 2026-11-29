@@ -143,11 +143,11 @@ jobs:
         with:
           rust: 'false'
       # CI7295a: the fewest shards whose measured time, heavy files counted whole, stays within BUDGET. On the fresh durations of
-      # runs 46222528693 and 46226723587 a serial second cost 1.5 parallel ones (`SERIAL_WEIGHT`, CI8181a); BUDGET is the full run's 28 shards at that weight.
+      # runs 46215196251 to 46234439377 a serial second cost 1.3 parallel ones (`SERIAL_WEIGHT`, CI8181a); BUDGET is the full run's 28 shards at that weight.
       - id: shards
         env:
           COUNT: ${{ steps.plan.outputs.count }}
-          BUDGET: '285'
+          BUDGET: '265'
         run: |
           count=all
           if [ -n "$COUNT" ]; then
