@@ -120,7 +120,7 @@ impl Outbox {
     }
 
     /// HU16: queues PTY bytes read at `at`. Bytes naming no Agent ride the lane of the Agent that
-    /// spoke last. Each push turns what waits into one chunk.
+    /// spoke last, and wait for the first one when none has. Each push turns what waits into one chunk.
     pub(super) fn terminal(&mut self, agent: Option<&str>, at: u64, bytes: &[u8]) {
         let lane = agent.map(lane_name).or_else(|| self.last_agent.clone());
         match lane {
@@ -131,7 +131,6 @@ impl Outbox {
 
     fn waiting(&self) -> bool {
         !self.homeless.is_empty()
-            || !self.homeless_bytes.bytes.is_empty()
             || self.lanes.values().any(|lane| {
                 !lane.queued.is_empty() || !lane.unpushed.is_empty() || !lane.bytes.bytes.is_empty()
             })
@@ -151,14 +150,12 @@ impl Outbox {
     /// Pushes what waits. A failed push keeps its reports for the next one.
     pub(super) fn push(&mut self) -> io::Result<()> {
         self.last_push = Some(Instant::now());
-        if self.last_agent.is_none() {
+        if self.last_agent.is_none() && !self.homeless.is_empty() {
             let kinds = std::mem::take(&mut self.homeless);
             let bytes = std::mem::take(&mut self.homeless_bytes);
-            if !kinds.is_empty() || !bytes.bytes.is_empty() {
-                let lane = self.lanes.entry(NO_AGENT.to_owned()).or_default();
-                lane.queued = kinds;
-                lane.bytes.absorb(bytes.at, &bytes.bytes);
-            }
+            let lane = self.lanes.entry(NO_AGENT.to_owned()).or_default();
+            lane.queued = kinds;
+            lane.bytes.absorb(bytes.at, &bytes.bytes);
         }
         let mut failed = None;
         let names: Vec<String> = self.lanes.keys().cloned().collect();
