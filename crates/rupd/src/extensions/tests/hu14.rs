@@ -57,6 +57,7 @@ async fn started() -> Run {
         .as_u64()
         .unwrap();
     let todo = u32::try_from(todo).unwrap();
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
     for _ in 0..100 {
         let assigned = user
             .call("todo.assign", json!({"id": todo, "owner": hum_actor}))
@@ -64,7 +65,7 @@ async fn started() -> Run {
         if assigned["error"].is_null() {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        tick.tick().await;
     }
     let hold = fx
         .daemon
