@@ -274,7 +274,7 @@ impl Host {
         })
     }
 
-    fn daemon(&self) -> Result<Arc<Daemon>, RpcError> {
+    pub(super) fn daemon(&self) -> Result<Arc<Daemon>, RpcError> {
         self.daemon
             .lock()
             .upgrade()

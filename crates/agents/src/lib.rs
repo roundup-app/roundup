@@ -388,6 +388,7 @@ mod adoption;
 mod changes_reads;
 mod ending;
 mod events;
+mod extension_state;
 mod handoff;
 mod import_work;
 mod jobs;
