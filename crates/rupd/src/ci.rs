@@ -377,7 +377,17 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     })
     .await;
     let ended = match started {
-        Ok(Ok(())) => wait_for_end(events, &daemon, &payload, scratch_todo, &mut outbox, &mut read).await,
+        Ok(Ok(())) => {
+            wait_for_end(
+                events,
+                &daemon,
+                &payload,
+                scratch_todo,
+                &mut outbox,
+                &mut read,
+            )
+            .await
+        }
         Ok(Err(_)) => Err(fail("the Extension's step failed")),
         Err(_) => Err(fail("the Extension did not load")),
     };

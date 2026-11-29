@@ -476,7 +476,9 @@ async fn hu11b_a_report_names_its_hold_so_an_ended_hold_can_be_refused() {
 const MARKS: &str = "{FAKE} \"$@\" >/dev/null & i=0; while [ $i -lt 50 ]; do printf 'M%03d-' $i; i=$((i+1)); sleep 0.2; done; wait";
 
 fn marks() -> Vec<u8> {
-    (0..50).flat_map(|i| format!("M{i:03}-").into_bytes()).collect()
+    (0..50)
+        .flat_map(|i| format!("M{i:03}-").into_bytes())
+        .collect()
 }
 
 #[tokio::test]

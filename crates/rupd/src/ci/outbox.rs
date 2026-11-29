@@ -132,12 +132,9 @@ impl Outbox {
     fn waiting(&self) -> bool {
         !self.homeless.is_empty()
             || !self.homeless_bytes.bytes.is_empty()
-            || self
-                .lanes
-                .values()
-                .any(|lane| {
-                    !lane.queued.is_empty() || !lane.unpushed.is_empty() || !lane.bytes.bytes.is_empty()
-                })
+            || self.lanes.values().any(|lane| {
+                !lane.queued.is_empty() || !lane.unpushed.is_empty() || !lane.bytes.bytes.is_empty()
+            })
     }
 
     /// When the next push is due, or `None` with nothing waiting.
