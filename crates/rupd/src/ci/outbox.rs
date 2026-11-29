@@ -179,7 +179,7 @@ impl Outbox {
             sync(&repo, &refname, lane)?;
         }
         let chunk = lane.bytes.chunk();
-        for kind in std::mem::take(&mut lane.queued).into_iter().chain(chunk) {
+        for kind in chunk.into_iter().chain(std::mem::take(&mut lane.queued)) {
             lane.seq += 1;
             let report = CiReport {
                 hold: hold.clone(),

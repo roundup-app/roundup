@@ -471,13 +471,23 @@ async fn hu11b_a_report_names_its_hold_so_an_ended_hold_can_be_refused() {
     assert!(reports.iter().all(|report| report["hold"] == "h1"));
 }
 
-/// The usual fake runs with its output dropped, so the Terminal shows only the 50 marks the
-/// script prints, one every 0.2 s.
-const MARKS: &str = "{FAKE} \"$@\" >/dev/null & i=0; while [ $i -lt 50 ]; do printf 'M%03d-' $i; i=$((i+1)); sleep 0.2; done; wait";
+/// The usual fake runs beside a script that prints 50 marks, one every 0.2 s; its title escape
+/// still opens the gate, so its output stays.
+const MARKS: &str = "{FAKE} \"$@\" <&0 & i=0; while [ $i -lt 50 ]; do printf 'M%03d-' $i; i=$((i+1)); sleep 0.2; done; wait";
 
 fn marks() -> Vec<u8> {
     (0..50)
         .flat_map(|i| format!("M{i:03}-").into_bytes())
+        .collect()
+}
+
+/// The marks among `bytes`, in the order they came.
+fn marks_in(bytes: &[u8]) -> Vec<u8> {
+    bytes
+        .windows(5)
+        .filter(|w| w[0] == b'M' && w[1..4].iter().all(u8::is_ascii_digit) && w[4] == b'-')
+        .flatten()
+        .copied()
         .collect()
 }
 
@@ -500,7 +510,7 @@ async fn hu16_raw_bytes_go_to_the_outbox_in_stamped_chunks() {
         })
         .collect();
     let joined: Vec<u8> = chunks.iter().flat_map(|(_, bytes)| bytes.clone()).collect();
-    assert_eq!(joined, marks());
+    assert_eq!(marks_in(&joined), marks());
     assert!(chunks.len() >= 3, "{} chunks", chunks.len());
     for pair in chunks.windows(2) {
         let gap = pair[1].0.saturating_sub(pair[0].0);
