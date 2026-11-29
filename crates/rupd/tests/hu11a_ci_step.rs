@@ -167,6 +167,7 @@ fn start_with(
     });
     if let Some(resume_of) = resume_of {
         payload["resume_of"] = json!(resume_of);
+        payload["answer"] = json!("use the second approach");
     }
     std::fs::write(seed.join("payload.json"), payload.to_string()).unwrap();
     git(&seed, &["add", "."]);
@@ -256,6 +257,7 @@ fn start_with(
         )
         .env("CLAUDE_CONFIG_DIR", base.join("config"))
         .env("FAKE_CLAUDE_LAUNCH_LOG", base.join("launches"))
+        .env("FAKE_CLAUDE_PROMPT_LOG", base.join("prompts"))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if token {
@@ -624,6 +626,19 @@ async fn hu20a_the_resume_runs_agent_resume_from_the_saved_conversation() {
     until("the run to end", || run.child.try_wait().unwrap()).await;
     let (_, reports) = outbox(&run);
     assert_eq!(types(&reports).last(), Some(&"question"));
+}
+
+#[tokio::test]
+async fn hu25_the_answer_reaches_the_resumed_agent_as_a_message() {
+    let run = start_with(false, true, Some("k0"), true, None);
+    let log = run.path("prompts");
+    let seen = until("the answer to reach the Agent", || {
+        std::fs::read_to_string(&log)
+            .ok()
+            .filter(|text| text.contains("use the second approach"))
+    })
+    .await;
+    assert!(seen.contains("\"resume\": true"), "{seen}");
 }
 
 /// The usual fake runs beside a script that prints 50 marks, one every 0.2 s; its title escape

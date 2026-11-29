@@ -32,9 +32,6 @@ export type Host = {
 /** What `ci.start` is given (HU13): the step to run on CI and, on an answer, what the user said. */
 export type CiStart = { readonly todo: number; readonly step: string; readonly branch: string; readonly answer?: string };
 
-/** The runner's call of `ci.step` (HU11a): the step to run, and the user's answer when a resume carries one. */
-export type RunnerStep = { readonly todo: number; readonly step: string; readonly branch: string; readonly answer?: string };
-
 /** A pushed branch and its summary, which a CI step is ready to land (HU27). */
 export type ReadyChange = { readonly branch: string; readonly base: string; readonly title: string; readonly body: string };
 
@@ -181,7 +178,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 	return {
 		/** HU25, on the runner: runs the step the payload names, and `ended` then runs the steps after it in this job until one needs the user or the change is ready to land. */
-		step: async ({ todo: id, step, branch, answer }: RunnerStep): Promise<void> => {
+		step: async ({ todo: id, step, branch, answer }: CiStart): Promise<void> => {
 			const todo = await host.todo(id);
 			const named = declaredKind(`${todo.title}\n${todo.body}`);
 			const kind = named === undefined ? undefined : library.kinds[named];

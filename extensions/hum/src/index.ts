@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { type Answer, createRuns, type Host, type Library, type ReadyChange, type StepSpawn, type TodoText, type CiStart, type RunnerStep } from "./run.ts";
+import { type Answer, createRuns, type Host, type Library, type ReadyChange, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { Kind } from "./schema.ts";
 
