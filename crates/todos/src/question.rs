@@ -62,7 +62,7 @@ impl Store {
         Ok(())
     }
 
-    fn put_question(
+    pub(crate) fn put_question(
         &self,
         comment: u32,
         todo: u32,

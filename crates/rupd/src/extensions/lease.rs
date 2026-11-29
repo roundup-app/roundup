@@ -6,12 +6,14 @@ use std::time::{Duration, Instant};
 
 use contracts::Actor;
 use contracts::extension::{Capability, TodoEvent};
+use rpc::RpcError;
 
 use super::Host;
 use todos::Notice;
 
 use super::node::node_id;
 use crate::Daemon;
+use crate::github_channel::{Channel, read_before_lapse};
 
 /// How often the lease clock ticks.
 const TICK: Duration = Duration::from_secs(5);
@@ -28,7 +30,7 @@ impl todos::Judge for Judge<'_> {
         self.host.is_live(&holder.id)
     }
 
-    /// HU12b wires the GitHub channel here; until then no CI hold exists.
+    /// `read_before_lapse` applied every waiting report first, and each one renewed its lease.
     fn report_waits(&self, _lease: &todos::Lease) -> bool {
         false
     }
@@ -50,11 +52,41 @@ impl Host {
             .any(|(dir, loaded)| node_id(dir) == actor_id && loaded.live.is_some())
     }
 
+    /// HU3, HU12b: before a lease whose time is up is judged, applies the CI reports waiting for it.
+    async fn read_before_lapse(&self, daemon: &Daemon, ctx: &rpc::Ctx, millis: u64) {
+        let due: Vec<todos::Lease> = match daemon.todos.leases() {
+            Ok(leases) => leases
+                .into_iter()
+                .filter(|lease| {
+                    !self.is_live(&lease.holder.id)
+                        && lease.idle_ms.saturating_add(millis) >= todos::LEASE_MS
+                })
+                .collect(),
+            Err(_) => return,
+        };
+        if due.is_empty() {
+            return;
+        }
+        let read = async {
+            let reports = todos::Reports::open(&daemon.data_dir).map_err(RpcError::internal)?;
+            let mut channel = Channel::with_gh(
+                daemon.project.clone(),
+                crate::github::program(),
+                crate::github_channel::EVERY,
+            );
+            read_before_lapse(&mut channel, &reports, ctx, &due).await
+        };
+        if let Err(err) = read.await {
+            eprintln!("CI reports not read before the lease lapsed: {err}");
+        }
+    }
+
     /// Counts `elapsed` of roundup's running time against the leases and tells each Extension
     /// whose lease lapsed.
     pub(crate) async fn tick_leases(&self, daemon: &Daemon, elapsed: Duration) {
         let ctx = daemon.ctx(Actor::daemon());
         let millis = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+        self.read_before_lapse(daemon, &ctx, millis).await;
         let lapsed = match daemon.todos.advance(&ctx, millis, &Judge { host: self }) {
             Ok(lapsed) => lapsed,
             Err(err) => {

@@ -327,6 +327,20 @@ impl Store {
         actor: &Actor,
     ) -> Result<Todo, Error> {
         let tx = self.db.unchecked_transaction()?;
+        self.set_owner_in(id, owner, expected_change, after_touch, actor)?;
+        tx.commit()?;
+        self.get(id)
+    }
+
+    /// `set_owner` inside the caller's transaction (HU12b).
+    pub(crate) fn set_owner_in(
+        &self,
+        id: u32,
+        owner: Option<&Actor>,
+        expected_change: Option<u32>,
+        after_touch: i64,
+        actor: &Actor,
+    ) -> Result<(), Error> {
         let before = values(&self.get(id)?);
         self.require_change(id, expected_change)?;
         self.db.execute(
@@ -334,15 +348,12 @@ impl Store {
             params![id, owner.map(creator_json).transpose()?],
         )?;
         self.record_change(id, Some(before), after_touch, actor)?;
-        tx.execute(
+        self.db.execute(
             "DELETE FROM rail_removal_items WHERE kind='todo-owner' AND id=? AND operation IN (SELECT operation FROM rail_deletions WHERE restored=0)",
             [id.to_string()],
-        )
-        ?;
+        )?;
         self.rehold(id, owner, actor)?;
-        self.close_question(id)?;
-        tx.commit()?;
-        self.get(id)
+        self.close_question(id)
     }
 
     /// T25, T26: records a hand-off Change for the first open, unblocked Todo `agent` owns that no
