@@ -17,6 +17,7 @@ pub struct Notice {
     pub hold: u64,
     pub event: TodoEvent,
     pub answer: Option<String>,
+    pub ready: Option<contracts::extension::ReadyChange>,
 }
 
 /// The open question of a Todo and who asked it.
@@ -213,6 +214,7 @@ impl Todos {
             hold,
             event: TodoEvent::Answered,
             answer: Some(text.to_owned()),
+            ready: None,
         })?;
         ctx.touch(Verb::Wrote, &item(id))?;
         ctx.emit(EventData::TodoUpdated(todo.into()));
