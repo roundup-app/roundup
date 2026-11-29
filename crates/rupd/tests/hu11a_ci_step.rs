@@ -484,10 +484,7 @@ fn marks() -> Vec<u8> {
 #[tokio::test]
 async fn hu16_raw_bytes_go_to_the_outbox_in_stamped_chunks() {
     let mut run = start_with(false, true, Some(MARKS));
-    let began = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64;
+    let began = u64::try_from(provenance::now_ms()).unwrap();
     until("the step to run", || run.seen()).await;
     tokio::time::sleep(Duration::from_secs(11)).await;
     needs_you(&run).await;

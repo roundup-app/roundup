@@ -115,9 +115,7 @@ async fn tap(daemon: &Daemon, outbox: &mut Outbox, read: &mut BTreeMap<String, u
             Ok(CatchUp::Contiguous { after, data, .. }) => {
                 read.insert(info.id, after);
                 if let Ok(bytes) = STANDARD.decode(data) {
-                    let at = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(0));
+                    let at = u64::try_from(provenance::now_ms()).unwrap_or(0);
                     outbox.terminal(info.owner.as_deref(), at, &bytes);
                 }
             }
