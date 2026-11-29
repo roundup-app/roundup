@@ -1,6 +1,5 @@
 //! HU11a: the two calls `rupd --ci` makes on the Extension host.
 
-
 use contracts::extension::Capability;
 use serde_json::Value;
 
