@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use contracts::extension::{ApproveParams, Capability};
+use contracts::extension::{ApproveParams, Capability, SetOnParams};
 use rpc::code;
 use serde_json::{Value, json};
 
@@ -16,7 +16,7 @@ const HUM: &str = r#"export function register(on) {
 pub(super) fn hum(root: &std::path::Path) {
     let dir = extensions(root).join("hum");
     std::fs::create_dir_all(&dir).unwrap();
-    let manifest = json!({"name": "hum", "module": "index.mjs", "permissions": [], "uses": ["service", "todos.own", "ci"]});
+    let manifest = json!({"name": "hum", "module": "index.mjs", "permissions": [], "uses": ["service", "todos.own", "ci"], "settings": [{"name": "noteToCiAgent", "label": "Note to a running CI Agent", "type": "bool", "default": false}]});
     std::fs::write(dir.join("rup-extension.json"), manifest.to_string()).unwrap();
     std::fs::write(dir.join("index.mjs"), HUM).unwrap();
 }
@@ -35,6 +35,20 @@ fn manifest(granted: Vec<Capability>) -> super::super::manifest::Manifest {
 
 impl Fx {
     pub(super) async fn hum_may_start_ci(&self) {
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        let loading = loop {
+            let on = SetOnParams {
+                dir: "hum".into(),
+                on: true,
+            };
+            match self.daemon.extensions.set_on(&on) {
+                Ok(loading) => break loading,
+                Err(_) => {
+                    tick.tick().await;
+                }
+            }
+        };
+        loading.await.unwrap();
         let mut tick = tokio::time::interval(Duration::from_millis(50));
         let mut user = self.user().await;
         while user.call("action.userList", Value::Null).await["result"]
