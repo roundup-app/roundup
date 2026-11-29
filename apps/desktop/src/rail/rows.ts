@@ -35,5 +35,5 @@ export type RowActions = {
 } & (
   | { kind: "workstream"; restart?: { pending: boolean; run: () => void; menu: (click: MouseEvent) => void } }
   | { kind: "group" }
-  | { kind: "agent"; restart?: { pending: boolean; run: () => void; menu: (click: MouseEvent) => void }; stop?: () => void; play?: () => void }
+  | { kind: "agent"; restart?: { pending: boolean; run: () => void; menu: (click: MouseEvent) => void }; stop?: () => void; /** HU15: the Agent runs on GitHub CI, so its Stop cancels that run. */ ci?: boolean; play?: () => void }
 );

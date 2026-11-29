@@ -64,9 +64,13 @@ const MachineIcon = (props: { node: RailNode }) => {
   const machine = () => props.node.kind === "agent" && props.node.status !== null ? props.node.machine : undefined;
   const text = (name: string) => connected.machines.offline(name) ? copy.machineOffline : name;
 
-  return <Show when={machine()}>{name => <span class="row-slot row-machine">
+  const place = () => props.node.kind === "agent" ? props.node.place : undefined;
+
+  return <><Show when={place()}>{ci => <span class="row-slot row-machine">
+    <Tip kind="changing" text={copy.ciMarkTip(ci().repo)}>{trigger => <span {...trigger()} class="machine-icon" role="img" aria-label={copy.ciMark}><Icon name="cloud" /></span>}</Tip>
+  </span>}</Show><Show when={machine()}>{name => <span class="row-slot row-machine">
     <Tip kind="changing" text={text(name())}>{trigger => <span {...trigger()} class="machine-icon" data-offline={connected.machines.offline(name()) ? "" : undefined} role="img" aria-label={text(name())}><Icon name="server" /></span>}</Tip>
-  </span>}</Show>;
+  </span>}</Show></>;
 };
 
 /** U7205c: the age in the row's one trailing slot. */
