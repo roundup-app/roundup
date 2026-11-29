@@ -8,4 +8,6 @@ export type TodoEvent =
 /**  The user or an Agent made someone else the owner (HU4); never on its own `todo.ask`. */
 "taken" | 
 /**  The user answered its question (HU5); the frame's `answer` holds the answer. */
-"answered";
+"answered" | 
+/**  HU27: a CI step is ready to land and its pull request waits to be opened; the frame's `branch` names it. */
+"ready";
