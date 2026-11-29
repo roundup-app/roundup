@@ -10,12 +10,11 @@ import { failureOf } from "../app/failureOf";
 import { Tabs } from "../ui/Tabs";
 import { Checkbox } from "../ui/Checkbox";
 import { createDraftField } from "../state/draftField";
-import { ProgramSettings } from "./ProgramSettings";
 
 /** a whole number of 1 or more, else `null`. */
 const capOf = (text: string): number | null => /^\d+$/.test(text.trim()) && Number(text) >= 1 ? Number(text) : null;
 
-/** U7887a: the Project page of Settings, for the connection it sits in: the `Workstreams at once` cap, then the Program.
+/** U7887a: the Project page of Settings, for the connection it sits in: the `Workstreams at once` cap.
  * The cap: Enter or blur with a changed value, or the `No limit` toggle, is one `project.setWorkstreamCap`; a bad entry is refused in the field and calls nothing. */
 export const ProjectPage = () => {
   const { app, drafts } = useConnectedProject();
@@ -100,7 +99,6 @@ export const ProjectPage = () => {
       {capField()}
       <Checkbox class="app-dialog-checkbox" checked={saved() === null} onCheckedChange={checked => void save(checked ? null : (capOf(text()) ?? 1))}>{copy.noLimit}</Checkbox>
     </div></SettingsGroup>
-    <ProgramSettings />
   </>;
 };
 

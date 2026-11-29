@@ -238,12 +238,6 @@
     "kind": "indirect",
     "sha256": "f16c6b7dad34a515d865256f2fc4981be8f0084304a60e987c8e64b52ebfb18a"
   },
-  "crates/rupd/tests/project_program.rs": {
-    "cleanup": "The fixture serves within the test runtime and its TempDirs drop after the Daemon and terminal owner stop.",
-    "data": "Daemon::open_project receives explicit TempDir project and data paths; no fallback data resolver.",
-    "kind": "in-process",
-    "sha256": "84e21618682290caf37829bb0631eff1f6f12adda44d487f8955e8c1d23ca564"
-  },
   "crates/rupd/tests/fixtures/store-migrations/generate.rs": {
     "cleanup": "In-process Daemon drops before seeding; the caller owns the output folder; no built executable launch.",
     "data": "Daemon::open receives the caller-given output path; no fallback data resolver.",

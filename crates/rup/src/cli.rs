@@ -247,22 +247,21 @@ fn verb_command(spec: &Spec) -> Command {
 const WHO_MAY_RUN: &str = "\
 rup drives rupd, the roundup Daemon, from a shell or an MCP client.
 
-usage: rup [--as ext:<name>] [--json] <command>
+usage: rup [--json] <command>
 
-commands, and who may run each (User: a shell outside every Agent; Ext: --as ext:<name>):
+commands, and whether a shell outside every Agent (the User) may run each:
   ping        show which Daemon answered
-              User: yes   Ext: yes
+              User: yes
   mcp         serve the roundup tools over MCP on stdio (rup mcp <agent-id> for an Agent)
-              User: yes   Ext: yes
+              User: yes
   signal      an Agent's hook (rup signal <agent-id>)
-              User: no    Ext: no
+              User: no
   context     an Agent's hook (rup context <agent-id>)
-              User: no    Ext: no
+              User: no
   help        print this text
 
 options, before the command:
-  --as ext:<name>  act as the Ext Actor ext:<name> (1 to 64 of a-z 0-9 - _), so calls are Touches under that name
-  --json           with ping, print {actor, socket, result}, who rup acted as included
+  --json  with ping, print {actor, socket, result}, who rup acted as included
 
 RUPD_SOCKET names the Daemon's socket; unset, rup uses ~/.roundup/rupd.sock.
 `rup ping` shows which Daemon answered.

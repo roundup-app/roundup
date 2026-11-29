@@ -325,21 +325,13 @@ impl Host {
             self.running(&folder_name);
             daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
         }
-        let Started {
-            calls,
-            shown,
-            ended,
-            ..
-        } = started;
+        let Started { shown, ended, .. } = started;
         tokio::spawn(Self::answer_shows(
             Arc::clone(daemon),
             folder_name.clone(),
             Arc::clone(&child),
             shown,
         ));
-        let calls_host = Arc::clone(daemon);
-        let calls_child = Arc::clone(&child);
-        tokio::spawn(Self::answer_calls(calls_host, calls_child, manifest, calls));
         let daemon = Arc::clone(daemon);
         tokio::spawn(async move {
             let ended = ended.await.unwrap_or(Ended {
@@ -381,9 +373,8 @@ impl Host {
         daemon: &Arc<Daemon>,
         name: &str,
         folder: &std::path::Path,
-        manifest: &Manifest,
+        manifest: &Arc<Manifest>,
     ) -> Result<(Started, (Vec<ActionRow>, Vec<String>)), String> {
-        let _ = daemon;
         let module = folder.join(&manifest.module);
         let log = self
             .dir
@@ -403,6 +394,15 @@ impl Host {
             Err(err) => return Err(format!("{}: could not start: {err}", manifest.module)),
         };
         let mut started = started;
+        // HU2: `register` may call roundup, so calls are answered before it returns, under the same gates.
+        if let Some(calls) = started.calls.take() {
+            tokio::spawn(Self::answer_calls(
+                Arc::clone(daemon),
+                Arc::clone(&started.child),
+                Arc::clone(manifest),
+                calls,
+            ));
+        }
         let registered = tokio::time::timeout(self.timeout, &mut started.registered).await;
         let fail = |started: &Started, cause: String| {
             started.child.stop();

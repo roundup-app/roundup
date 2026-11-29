@@ -1,6 +1,6 @@
 # Extension interface
 
-An Extension is one module exporting `register(on)`, named by one path in its manifest. The host runs action Hooks, and draws a panel for an Extension granted `panel`.
+An Extension is one module exporting `register(on, hello, $)`, named by one path in its manifest. The host runs action Hooks, and draws a panel for an Extension granted `panel`.
 
 ## Manifest
 
@@ -12,6 +12,7 @@ An Extension is one module exporting `register(on)`, named by one path in its ma
 - `e` — `{ name, args }`, the action request as plain data.
 - `next(e)` passes on. `next({...e, changed})` rewrites what later Hooks see. Returning without `next` answers for yourself.
 - Results: `{ done: true }` completes the action; `{ deny: "cause" }` refuses it.
+- `register(on, hello, $)`: `hello` is the host's first line and stays second; `$` is the same handle the Hooks get, so `await $.todos.list(...)` works before `register` returns, under the same permission gates as from a Hook.
 - Registration: `on("action", { name, label, args? }, hook)`.
 - Hot reload on save: the host starts a new child and publishes its actions only after registration succeeds. A bad save keeps the last good registration. State lives in `$.store`, persisted per Extension.
 - A throwing runtime Hook is skipped (fail open), raising one `extension.problem`. `.catch` can answer in its place.

@@ -101,6 +101,8 @@
   --doodle-ground: color-mix(in srgb, var(--ground) 95%, #000000);
   --amber: var(--amber-11);
   --red: var(--red-11);
+  --green: var(--green-11);
+  --meta: #747474;
   --hairline: rgba(0, 0, 0, 0.1);
   --scrollbar-thumb: rgba(0, 0, 0, 0.3);
   --root-ground: var(--ground);
@@ -319,6 +321,8 @@
     --doodle-ground: color-mix(in srgb, var(--ground) 95%, #ffffff);
     --amber: var(--amber-11);
     --red: var(--red-11);
+    --green: var(--green-11);
+    --meta: #999999;
     --hairline: rgba(255, 255, 255, 0.12);
     --scrollbar-thumb: rgba(255, 255, 255, 0.3);
     --elevation-contact: 0 2px 4px 0 rgba(0, 0, 0, 0.28);
@@ -406,6 +410,8 @@ button, diffs-container {
   --doodle-ground: color-mix(in srgb, var(--ground) 95%, #000000);
   --amber: var(--amber-11);
   --red: var(--red-11);
+  --green: var(--green-11);
+  --meta: #747474;
   --hairline: rgba(0, 0, 0, 0.1);
   --scrollbar-thumb: rgba(0, 0, 0, 0.3);
   --elevation-contact: 0 2px 4px 0 rgba(0, 0, 0, 0.12);
@@ -454,6 +460,8 @@ button, diffs-container {
     --doodle-ground: color-mix(in srgb, var(--ground) 95%, #ffffff);
     --amber: var(--amber-11);
     --red: var(--red-11);
+    --green: var(--green-11);
+    --meta: #999999;
     --hairline: rgba(255, 255, 255, 0.12);
     --scrollbar-thumb: rgba(255, 255, 255, 0.3);
     --elevation-contact: 0 2px 4px 0 rgba(0, 0, 0, 0.28);

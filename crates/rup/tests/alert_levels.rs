@@ -209,44 +209,6 @@ async fn u5501_bad_level_or_project_changes_nothing() {
 }
 
 #[tokio::test]
-async fn u5501_non_user_calls_cannot_change_any_level() {
-    use contracts::{Actor, ActorKind, IdentifyParams};
-    let p = daemon::start(&[]);
-    let c = p.client().await;
-    let home = workstream(&c, "Home").await;
-    let a = spawn(&p, &c, &home).await;
-    let other = spawn(&p, &c, &home).await;
-    for id in [&a, &other] {
-        c.request("agent.stop", json!({"id":id})).await.unwrap();
-    }
-    let before = levels(&c).await;
-    let head = c.request("events.subscribe", Value::Null).await.unwrap();
-    for kind in [ActorKind::Ext] {
-        let non_user = p.client().await;
-        non_user
-            .request(
-                "daemon.identify",
-                IdentifyParams {
-                    actor: Actor {
-                        kind,
-                        id: a.clone(),
-                        parent: None,
-                    },
-                },
-            )
-            .await
-            .unwrap();
-        for id in [&a, &other, &home] {
-            let result = non_user.request("rail.setAlertLevel", json!({"project":p.dir.path(),"id":id,"level":"all","actor":Actor::user(),"user":true})).await.unwrap_err();
-            assert_eq!(result.code, rpc::code::FORBIDDEN);
-        }
-    }
-    assert_eq!(levels(&c).await, before);
-    let end = c.request("events.subscribe", Value::Null).await.unwrap();
-    assert_eq!(end, head, "refused changes emit no success events");
-}
-
-#[tokio::test]
 async fn u5501_an_empty_workstream_cannot_set_a_future_doors_level() {
     let p = daemon::start(&[]);
     let c = p.client().await;

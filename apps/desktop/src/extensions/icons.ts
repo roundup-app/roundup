@@ -1,5 +1,6 @@
 import type { Component } from "solid-js";
 import type { Icon } from "@contracts/extension/Icon";
+import type { Settling } from "@contracts/extension/Settling";
 import CircleCheck from "@lucide/solid/icons/circle-check";
 import CircleX from "@lucide/solid/icons/circle-x";
 import ClockArrowLeft from "@lucide/solid/icons/clock-arrow-left";
@@ -34,3 +35,9 @@ export const icons: Record<Icon, Drawing> = {
   "circle-x": CircleX, contrast: Contrast, "rotate-ccw": RotateCcw, "message-square-diff": MessageSquareDiff, "square-pen": SquarePen,
   "square-stop": SquareStop, "git-pull-request": GitPullRequest, wrench: Wrench,
 };
+
+/** The icon of a `choice-row`: the run that settled it, else a plain pick. */
+export const choiceIcon = (run: Settling | null | undefined): Icon => run === "find" ? "search" : run === "spike" ? "flask-conical" : "split";
+
+/** Where a step of a `step-track` stands. */
+export const stepState = (index: number, at: number, passed: readonly number[]): "now" | "past" | "later" => index === at ? "now" : passed.includes(index) ? "past" : "later";
