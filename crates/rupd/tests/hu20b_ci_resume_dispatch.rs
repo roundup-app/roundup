@@ -166,3 +166,17 @@ async fn hu20b_past_the_cap_the_run_reports_capped() {
     );
     assert!(dispatches(&fake).is_empty());
 }
+
+#[tokio::test]
+async fn hu20c_a_second_after_for_the_same_run_dispatches_nothing() {
+    let fake = FakeGithub::new();
+    cut_off(&fake, "rk", 3);
+
+    assert_eq!(judge(&fake).await, After::Resumed("rk-r1".into()));
+    assert_eq!(judge(&fake).await, After::Resumed("rk-r1".into()));
+
+    assert_eq!(
+        dispatches(&fake),
+        ["workflow run roundup-ci.yml -f run=rk-r1"]
+    );
+}
