@@ -197,7 +197,7 @@ impl Intake {
         let named = ask
             .text
             .strip_prefix('@')
-            .filter(|_| captured.is_none())
+            .filter(|_| captured.is_none() && marked.is_none())
             .and_then(|rest| {
                 // Names may contain spaces. Match the longest supplied name before its separator.
                 let max_prefix = rail
