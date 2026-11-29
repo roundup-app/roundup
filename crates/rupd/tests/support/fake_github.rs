@@ -50,6 +50,7 @@ case "$1 $2" in
   printf 'HTTP/2.0 200 OK\r\nEtag: %s\r\n\r\n[' "$etag"
   sep=
   printf '%s\n' "$list" | while read sha name; do
+    [ -n "$name" ] || continue
     printf '%s{{"ref":"%s","object":{{"sha":"%s"}}}}' "$sep" "$name" "$sha"; sep=,
   done
   printf ']'
