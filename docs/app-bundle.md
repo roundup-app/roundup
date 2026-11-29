@@ -44,8 +44,7 @@ universal binaries and platform appearance variants are outside this command.
 
 rupd loads `extensions/` beside it as the built-in Extension folder (HU29) and runs each
 Extension with the `sidecar/node` beside it, so the App needs no Node on the user's `PATH`;
-`ROUNDUP_BUNDLED_EXTENSIONS` names another folder. A build run from a checkout's `target/<profile>/`
-loads the repo's `extensions/` and the Node on `PATH`. hum's `dist/index.js` is built by esbuild with its
+`ROUNDUP_BUNDLED_EXTENSIONS` names another folder. A build run from a checkout loads none unless `ROUNDUP_BUNDLED_EXTENSIONS` names a folder; it then uses the Node on `PATH`. hum's `dist/index.js` is built by esbuild with its
 dependencies inlined, so the folder holds no `node_modules`. hum is off in every Project until
 the owner turns it on (HU9).
 

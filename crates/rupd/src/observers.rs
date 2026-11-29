@@ -31,14 +31,12 @@ pub struct Observers {
 
 impl Observers {
     /// HU29: the folder of bundled Extensions and the node to run them with. The App's bundle
-    /// holds `extensions/` and `sidecar/node` beside the Daemon; a build from a checkout finds the
-    /// repo's `extensions/` above `target/<profile>/`, and runs them with the node on `PATH`.
+    /// holds `extensions/` and `sidecar/node` beside the Daemon; no lookup reaches a checkout, or
+    /// every test Daemon built under `target/` would load hum.
     pub(crate) fn bundled(&self) -> Option<(PathBuf, Option<PathBuf>)> {
         let beside = self.exe.as_deref()?.parent()?;
         let folder = self.bundled_extensions.clone().or_else(|| {
-            [beside.join("extensions"), beside.join("../../extensions")]
-                .into_iter()
-                .find(|folder| folder.join("hum").is_dir())
+            Some(beside.join("extensions")).filter(|folder| folder.join("hum").is_dir())
         })?;
         let node = Some(beside.join("sidecar/node")).filter(|node| node.is_file());
         Some((folder, node))
