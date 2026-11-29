@@ -21,6 +21,7 @@ import { useConnectedProject } from "../state/connectedProject";
 import { createProjectPick } from "./projectPick";
 import { replaceToken } from "../state/askTokens";
 import { createTokenLists } from "./tokenLists";
+import { createModeList, watchAsks } from "./modeAsks";
 import { Mentions } from "../ui/Mentions";
 import { KindGlyph } from "../ink/KindGlyph";
 import { errorCause, shownKind } from "../ink/FailureLine";
@@ -195,7 +196,7 @@ export const AskBar = () => {
 
   const names = createMemo(() => rail.nodes.filter((node) => node.kind === "workstream").map((node) => ({ value: node.id, label: node.name })));
 
-  const { setCaret, workstreams, typing, matching, tinted } = createTokenLists({ text, dismissed, names, projects: asks.projects, known: asks.workstreams });
+  const { setCaret, workstreams, modeRows, typing, matching, tinted } = createTokenLists({ text, dismissed, names, projects: asks.projects, known: asks.workstreams, modes: createModeList(connected, over) });
 
   const [highlighted, setHighlighted] = createWritableMemo<string | null>(previous => {
     const list = matching();
@@ -220,6 +221,8 @@ export const AskBar = () => {
     openingFocus = captureFocus(true);
     setOpening("over");
   };
+
+  watchAsks(connected.panels.asking, { open, text, setText, current, drafts, field: () => field, setCaret });
 
   registerKeys({ kind: "app" }, [{
     action: CHORDS["ask.open"],
@@ -267,8 +270,8 @@ export const AskBar = () => {
 
   const complete = (value: string): void => {
     const token = typing();
-    const found = workstreams().find(item => item.value === value);
-    const pick = token?.sigil === "#" ? { name: value, id: undefined } : found && { name: found.label, id: value };
+    const found = [...workstreams(), ...modeRows()].find(item => item.value === value);
+    const pick = token?.sigil === "#" ? { name: value, id: undefined } : found && { name: found.label, id: workstreams().includes(found) ? value : undefined };
 
     if (!token || !pick) return;
     const written = replaceToken(text(), token, `${token.sigil}${pick.name} `);
@@ -305,7 +308,7 @@ export const AskBar = () => {
       <DialogContent class="ask-bar" data-mode="over" aria-label={copy.askBarLabel} initialFocus={initialFocus} finalFocus={finalFocus} ref={setPanel}>
         <div class="ask-compose">
         <Mentions.Root inputValue={text()} onDismiss={() => setDismissed(true)} items={matching()} highlightedValue={highlighted()} onHighlightChange={setHighlighted} onSelect={complete}>
-          <div class="ask-field"><div class="ask-body"><div class="ask-tint" role="presentation"><For each={tinted()} keyed={false}>{segment => <Show when={segment().mark} fallback={segment().text}>{mark => <mark class="ask-token" data-token={mark()} aria-label={mark() === "project" ? copy.askProjectToken(segment().text.slice(1)) : copy.askWorkstreamToken(segment().text.slice(1))}>{segment().text}</mark>}</Show>}</For></div>
+          <div class="ask-field"><div class="ask-body"><div class="ask-tint" role="presentation"><For each={tinted()} keyed={false}>{segment => <Show when={segment().mark} fallback={segment().text}>{mark => <mark class="ask-token" data-token={mark()} aria-label={mark() === "project" ? copy.askProjectToken(segment().text.slice(1)) : mark() === "mode" ? copy.askModeToken(segment().text.slice(1)) : copy.askWorkstreamToken(segment().text.slice(1))}>{segment().text}</mark>}</Show>}</For></div>
           <Mentions.Field class="ask-input" ref={restoreSelection}
             rows={1} aria-label={copy.askBarLabel} placeholder={copy.askBarPlaceholder} value={text()} open={matching().length > 0}
             onInput={(event) => { setDismissed(false); setText(event.currentTarget.value); setCaret(event.currentTarget.selectionStart); followScroll(event.currentTarget); }} onScroll={(event) => followScroll(event.currentTarget)} onSelect={retainSelection} onKeyUp={retainSelection} onClick={retainSelection} onKey={onKey} /></div>
@@ -323,7 +326,7 @@ export const AskBar = () => {
 
             const dismissed = () => node() !== undefined && rail.dismissed(node()!);
 
-            if (typing()?.sigil === "#") return <span class="app-mention-name">{item.label.slice(0, start())}<mark>{item.label.slice(start(), end())}</mark>{item.label.slice(end())}</span>;
+            if (typing()?.sigil === "#" || node()?.kind === "extension") return <span class="app-mention-name">{item.label.slice(0, start())}<mark>{item.label.slice(start(), end())}</mark>{item.label.slice(end())}</span>;
 
             return <><KindGlyph decorative kind={shownKind(doorStatus(node()), dismissed())} /><Tip kind="changing" text={item.label} cut={cut}>{trigger => <span {...trigger({ ref: cutRef })} class="app-mention-name">{item.label.slice(0, start())}<mark>{item.label.slice(start(), end())}</mark>{item.label.slice(end())}</span>}</Tip><Show when={parent()}>{name => <span class="app-mention-parent">{name()}</span>}</Show><Show when={!dismissed()}><Show when={errorCause(doorStatus(node()), false)}>{cause => <Line label={cause()} />}</Show></Show></>;
           }} /></Show>
