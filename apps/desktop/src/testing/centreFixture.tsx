@@ -9,6 +9,7 @@ import { Rail } from "../rail/Rail";
 import { connectProject, ConnectedProjectContext } from "../state/connectedProject";
 import { fakeEmulators } from "../terminal/paneHarness";
 import { Pane } from "../terminal/Pane";
+import { ExtensionCentre } from "../extensions/Panel";
 import { createFakeApp } from "./fakeApp";
 import type { FakeApp } from "./fakeApp";
 import { info, NOW, USER } from "./nodes";
@@ -60,6 +61,7 @@ export const mountCentre = async (tree: RailNode[], options: Options = {}) => {
         <section class="centre">
           <div class="centre-stack">
             <Pane createEmulator={factory} />
+            <ExtensionCentre />
           </div>
         </section>
         <section class="shelf"><Todos /><Pads /></section>
