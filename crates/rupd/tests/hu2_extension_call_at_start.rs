@@ -52,11 +52,12 @@ async fn seen(permissions: &[&str]) -> Value {
             .env("ROUNDUP_DATA_DIR", base.join("data"));
     });
     let file = extensions.join("early/seen.json");
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
     for _ in 0..400 {
+        tick.tick().await;
         if let Ok(text) = std::fs::read_to_string(&file) {
             return serde_json::from_str(&text).unwrap();
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("register never finished");
 }
