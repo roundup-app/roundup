@@ -178,6 +178,8 @@ export const CONTRACT = {
     "terminal.spawn": "cf9df73e787b6b72",
     "terminal.write": "90c430ee23f85879",
     "todo.addRef": "57fe6e3d95a39a2e",
+    "todo.answer": "c8ae402dd7a17734",
+    "todo.ask": "a2d7dfb5aceaa9e0",
     "todo.assign": "cc38b1dba37ce6a9",
     "todo.checkPr": "4561f07b8ab64956",
     "todo.checkPrs": "698c391d9674b3f0",

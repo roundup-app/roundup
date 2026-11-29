@@ -61,20 +61,54 @@ impl Host {
             }
         };
         for each in lapsed {
-            let child = self.state.lock().loaded.iter().find_map(|(dir, loaded)| {
-                (node_id(dir) == each.holder.id)
-                    .then(|| loaded.live.clone())
-                    .flatten()
-            });
-            if let Some(child) = child {
-                let _ = child
-                    .send(&ToExtension::Todo {
-                        id: each.todo.id,
-                        hold: each.hold,
-                        event: TodoEvent::Lapsed,
-                    })
-                    .await;
-            }
+            self.tell_todo(
+                &each.holder.id,
+                each.todo.id,
+                each.hold,
+                TodoEvent::Lapsed,
+                None,
+            )
+            .await;
+        }
+    }
+
+    /// HU4, HU5: tells the live Extension `actor_id` what happened on a Todo it holds or lost.
+    async fn tell_todo(
+        &self,
+        actor_id: &str,
+        id: u32,
+        hold: u64,
+        event: TodoEvent,
+        answer: Option<String>,
+    ) {
+        let child = self.state.lock().loaded.iter().find_map(|(dir, loaded)| {
+            (node_id(dir) == actor_id)
+                .then(|| loaded.live.clone())
+                .flatten()
+        });
+        if let Some(child) = child {
+            let _ = child
+                .send(&ToExtension::Todo {
+                    id,
+                    hold,
+                    event,
+                    answer,
+                })
+                .await;
+        }
+    }
+
+    /// Sends what the Todo calls since the last drain owe Extensions (HU5: `taken`, `answered`).
+    pub(crate) async fn tell_notices(&self, daemon: &Daemon) {
+        for notice in daemon.todos.take_notices() {
+            self.tell_todo(
+                &notice.holder.id,
+                notice.todo,
+                notice.hold,
+                notice.event,
+                notice.answer,
+            )
+            .await;
         }
     }
 

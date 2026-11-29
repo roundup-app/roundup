@@ -4,4 +4,8 @@ export type TodoEvent =
 /**  The Extension became the Todo's owner. */
 "owned" | 
 /**  Its lease lapsed and the Todo went back to whoever made it owner. */
-"lapsed";
+"lapsed" | 
+/**  The user or an Agent made someone else the owner (HU4); never on its own `todo.ask`. */
+"taken" | 
+/**  The user answered its question (HU5); the frame's `answer` holds the answer. */
+"answered";
