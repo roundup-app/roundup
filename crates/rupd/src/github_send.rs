@@ -16,7 +16,7 @@ use crate::github;
 use crate::github_channel::git;
 
 /// The workflow file `rup ci setup` writes (HU21).
-const WORKFLOW: &str = "roundup-ci.yml";
+pub(crate) const WORKFLOW: &str = "roundup-ci.yml";
 
 /// A send that failed this many times is given up: its run is over, or GitHub refuses it.
 const ATTEMPTS: i64 = 3;

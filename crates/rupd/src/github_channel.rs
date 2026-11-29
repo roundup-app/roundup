@@ -360,7 +360,8 @@ fn apply_to(
         | CiKind::BranchPushed { .. }
         | CiKind::ConversationSaved { .. }
         | CiKind::StepDone
-        | CiKind::Terminal { .. } => {}
+        | CiKind::Terminal { .. }
+        | CiKind::TerminalGap { .. } => {}
     }
     Ok(Some(lease.holder))
 }

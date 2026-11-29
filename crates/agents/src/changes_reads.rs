@@ -11,12 +11,33 @@ impl Agents {
         &self,
         id: &str,
     ) -> Result<contracts::agent::OwnedChanges, RpcError> {
+        if let Some(branch) = self.ci_branch(id)? {
+            let git = self.shared.git.clone();
+            let (dir, agent) = (self.shared.project_dir.clone(), id.to_owned());
+            let group =
+                tokio::task::spawn_blocking(move || git.ci_branch_group(&dir, &agent, &branch))
+                    .await
+                    .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))??;
+            return Ok(contracts::agent::OwnedChanges {
+                groups: vec![group],
+            });
+        }
         let (edits, starts) = self.shared.recorded_writes(id)?;
         let git = self.shared.git.bounded();
         let groups = tokio::task::spawn_blocking(move || git.owned_groups_since(&edits, &starts))
             .await
             .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?;
         Ok(contracts::agent::OwnedChanges { groups })
+    }
+
+    /// HU19: the branch a CI Agent pushed, which its Changes read in place of a Worktree.
+    fn ci_branch(&self, id: &str) -> Result<Option<String>, RpcError> {
+        Ok(match self.shared.node(id)?.role {
+            contracts::agent::Role::Agent(agent) => agent
+                .place
+                .map(|contracts::agent::Place::GithubCi { branch, .. }| branch),
+            _ => None,
+        })
     }
 
     /// LH25: the folder of a Rail node.
@@ -38,8 +59,17 @@ impl Agents {
         to: CompareTarget,
         group: Option<OwnedGroupKey>,
     ) -> Result<contracts::agent::FileComparison, RpcError> {
-        let git = self.shared.git.bounded();
         let path = path.to_owned();
+        if let Some(branch) = self.ci_branch(id)? {
+            let git = self.shared.git.clone();
+            let (dir, agent) = (self.shared.project_dir.clone(), id.to_owned());
+            return tokio::task::spawn_blocking(move || {
+                git.compare_ci_file(&dir, &agent, &branch, &path)
+            })
+            .await
+            .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?;
+        }
+        let git = self.shared.git.bounded();
         let read = match group {
             Some(group) => {
                 let (edits, starts) = self.shared.recorded_writes(id)?;

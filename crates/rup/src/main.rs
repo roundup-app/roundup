@@ -15,6 +15,7 @@ const CONTEXT_DEADLINE: Duration = Duration::from_secs(4);
 /// What `rup signal` says when it cannot know whether the Daemon took the Signal.
 const MAYBE_ARRIVED: &str = "the Signal may or may not have arrived";
 
+mod ci_setup;
 mod cli;
 mod machine;
 mod mcp;
@@ -53,6 +54,7 @@ async fn main() -> ExitCode {
             println!("rup {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
+        ["ci", "setup", ref flags @ ..] => ci_setup::run(flags),
         ["relay"] => machine::relay().await,
         ["ping"] => ping(&options).await,
         ["signal", agent_id] if !agent_id.starts_with('-') => match signal(agent_id).await {
