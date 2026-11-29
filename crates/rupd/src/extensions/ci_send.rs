@@ -156,6 +156,7 @@ impl Host {
             settings,
             answer: start.answer,
             resume_of: None,
+            base: project_branch(&daemon.project),
         })
     }
 
@@ -185,4 +186,16 @@ impl Host {
             eprintln!("CI run of hold {hold} not stopped: {err}");
         }
     }
+}
+
+fn project_branch(project: &std::path::Path) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(project)
+        .args(["symbolic-ref", "--short", "HEAD"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())?;
+    let name = String::from_utf8(out.stdout).ok()?;
+    Some(name.trim().to_owned()).filter(|name| !name.is_empty())
 }
