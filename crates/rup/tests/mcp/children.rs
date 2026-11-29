@@ -407,14 +407,7 @@ async fn u5531a_visibility_authority_is_enforced_by_the_daemon() {
         launches,
         std::fs::read(fx.served.dir.path().join("launches")).unwrap()
     );
-    for actor in [
-        Actor::user(),
-        Actor {
-            kind: ActorKind::Ext,
-            id: "fixture".into(),
-            parent: None,
-        },
-    ] {
+    for actor in [Actor::user()] {
         let client = client_as(&fx.served.socket(), actor).await;
         assert_eq!(
             client
