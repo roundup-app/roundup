@@ -306,7 +306,7 @@ async fn hu35_the_ci_node_keeps_the_list() {
 }
 
 impl Run {
-    /// A second Daemon over the same data folder, as after a rupd restart.
+    /// A second Daemon over the same data folder, as after a Daemon restart.
     async fn restart(self) -> Self {
         let Run {
             fx, gh, todo, hold, ..
