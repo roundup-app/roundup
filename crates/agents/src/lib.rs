@@ -45,7 +45,7 @@ mod models;
 pub mod placement;
 mod pr_checks;
 mod reach;
-pub use asks::Asks;
+pub use asks::{Asks, ExtensionModes, ExtensionSlot, with_attestation};
 pub use models::mcp_on;
 mod name;
 pub use name::given as agent_name;
