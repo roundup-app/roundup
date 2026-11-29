@@ -26,6 +26,7 @@ impl Host {
             hold,
             event,
             answer,
+            ready,
         } = notice;
         if self.may_own_todos(&holder.id) {
             let frame = ToExtension::Todo {
@@ -33,6 +34,7 @@ impl Host {
                 hold,
                 event,
                 answer,
+                ready,
             };
             let child = self.state.lock().loaded.iter().find_map(|(dir, loaded)| {
                 (node_id(dir) == holder.id)
