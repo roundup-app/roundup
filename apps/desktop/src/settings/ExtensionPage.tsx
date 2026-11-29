@@ -1,4 +1,4 @@
-import { createSignal, For, Show, onSettled, untrack } from "solid-js";
+import { createEffect, createSignal, For, Show, onSettled, untrack } from "solid-js";
 import { Tabs } from "../ui/Tabs";
 import type { JSX } from "@solidjs/web";
 import type { SettingValue } from "@contracts/extension/SettingValue";
@@ -16,25 +16,31 @@ type ExtensionEntry = { dir: string; name: string };
 export const createExtensionEntries = (connection: () => ConnectedProject | undefined) => {
   const [entries, setEntries] = createSignal<ExtensionEntry[]>([]);
 
-  onSettled(() => void (async () => {
-    const open = connection();
+  createEffect(connection, open => {
+    setEntries([]);
 
     if (!open) return;
 
-    const found: ExtensionEntry[] = [];
+    let stale = false;
 
-    try {
-      for (const { dir, name } of await open.app.rpc("extension.capabilities", null)) {
-        const read = await open.app.rpc("extension.settings", { dir }).catch(() => null);
+    void (async () => {
+      const found: ExtensionEntry[] = [];
 
-        if (read && read.settings.length > 0) found.push({ dir, name });
+      try {
+        for (const { dir, name } of await open.app.rpc("extension.capabilities", null)) {
+          const read = await open.app.rpc("extension.settings", { dir }).catch(() => null);
+
+          if (read && read.settings.length > 0) found.push({ dir, name });
+        }
+      } catch {
+        return;
       }
-    } catch {
-      return;
-    }
 
-    setEntries(found);
-  })());
+      if (!stale) setEntries(found);
+    })();
+
+    return () => { stale = true; };
+  });
 
   return entries;
 };
@@ -44,7 +50,7 @@ const wholeNumber = (text: string): number | null => /^\d+$/.test(text.trim()) &
 const Row = (props: { refused?: string | null | undefined; children: JSX.Element }) => (
   <div class="extension-row" data-invalid={props.refused ? "" : undefined}>
     {props.children}
-    <Show when={props.refused}>{reason => <p class="extension-refusal" role="alert"><X aria-hidden="true" size={12} />{reason()}</p>}</Show>
+    <Show when={props.refused}>{reason => <p class="extension-refusal" role="status"><X aria-hidden="true" size={12} />{reason()}</p>}</Show>
   </div>
 );
 

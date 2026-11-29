@@ -49,7 +49,7 @@ it("hu10_a_public_repo_refuses_github_ci_with_its_reason", async () => {
   fireEvent.click(screen.getByRole("combobox", { name: "Runs on" }));
   fireEvent.click(await screen.findByRole("option", { name: "GitHub CI" }));
 
-  await waitFor(() => expect(screen.getAllByRole("alert").map(each => each.textContent)).toContain(refusal.message));
+  await waitFor(() => expect(screen.getAllByRole("status").map(each => each.textContent)).toContain(refusal.message));
 });
 
 it("hu10_changing_a_value_writes_the_setting", async () => {
