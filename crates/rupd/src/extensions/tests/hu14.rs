@@ -14,9 +14,9 @@ use crate::extensions::ci_rail::OnRail;
 use crate::github_channel::apply;
 use crate::github_send::Sender;
 
-struct Run {
-    fx: Fx,
-    user: Wire,
+pub(super) struct Run {
+    pub(super) fx: Fx,
+    pub(super) user: Wire,
     gh: tempfile::TempDir,
     todo: u32,
     hold: String,
@@ -41,7 +41,7 @@ fn project_with_origin(root: &std::path::Path) {
 }
 
 /// A Todo hum holds, whose run `k1` the Mac started on branch `hum/todo`.
-async fn started() -> Run {
+pub(super) async fn started() -> Run {
     let gh = tempfile::tempdir().unwrap();
     let fake = crate::github::tests::fake_gh(gh.path(), "exit 0");
     crate::github::tests::FAKE.with(|f| *f.borrow_mut() = Some(fake));
@@ -129,14 +129,14 @@ impl Run {
         }
     }
 
-    fn apply(&self, report: &CiReport) {
+    pub(super) fn apply(&self, report: &CiReport) {
         let daemon = &self.fx.daemon;
         let reports = Reports::open(&daemon.data_dir).unwrap();
         let ctx = daemon.ctx(Actor::daemon());
         apply(&reports, &OnRail(daemon), &ctx, self.todo, report).unwrap();
     }
 
-    fn status(&self, seq: u32, kind: contracts::Kind, label: &str) -> CiReport {
+    pub(super) fn status(&self, seq: u32, kind: contracts::Kind, label: &str) -> CiReport {
         self.report(
             seq,
             CiKind::Status {
@@ -147,7 +147,7 @@ impl Run {
     }
 
     /// The CI Agents on the Rail, and the Extension's Mode they sit under.
-    async fn ci_nodes(&mut self) -> (Vec<Value>, Value) {
+    pub(super) async fn ci_nodes(&mut self) -> (Vec<Value>, Value) {
         let tree = self.user.call("rail.tree", Value::Null).await["result"]
             .as_array()
             .unwrap()

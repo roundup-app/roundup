@@ -313,21 +313,26 @@ impl Sender {
     }
 
     async fn commit(&self, tree: &str) -> Result<String, RpcError> {
-        git(
-            &self.dir,
-            &[
-                "-c",
-                "user.name=roundup",
-                "-c",
-                "user.email=roundup@localhost",
-                "commit-tree",
-                tree,
-                "-m",
-                "ci",
-            ],
-            None,
-        )
-        .await
-        .map(|sha| sha.trim().to_owned())
+        commit_tree(&self.dir, tree).await
     }
+}
+
+/// A commit of `tree` with no parent, authored by roundup.
+pub(crate) async fn commit_tree(dir: &Path, tree: &str) -> Result<String, RpcError> {
+    git(
+        dir,
+        &[
+            "-c",
+            "user.name=roundup",
+            "-c",
+            "user.email=roundup@localhost",
+            "commit-tree",
+            tree,
+            "-m",
+            "ci",
+        ],
+        None,
+    )
+    .await
+    .map(|sha| sha.trim().to_owned())
 }

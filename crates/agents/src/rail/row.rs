@@ -136,9 +136,10 @@ impl NodeRow {
             visibility: self.visibility,
             alert_level: self.alert_level,
         };
+        let attempt = Ordinal::new(self.attempt).or_else(|| self.ci.is_some().then(Ordinal::first));
         let door = |work| DoorFacts {
             status: None,
-            attempt: Ordinal::new(self.attempt),
+            attempt,
             status_revision: None,
             final_text: None,
             terminal_id: self.terminal_id,
@@ -171,6 +172,7 @@ impl NodeRow {
                 mode_prompt: self.mode_prompt,
                 machine: self.machine,
                 place: self.ci.map(|ci| ci.place),
+                takes_notes: None,
                 can_make_workstream: false,
                 can_save_as_mode: false,
                 can_continue_here: false,

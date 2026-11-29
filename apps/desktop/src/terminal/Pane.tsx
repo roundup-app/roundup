@@ -15,6 +15,7 @@ import { dismissable } from "../ink/recovery";
 import { createMessageToast } from "../ink/messageToast";
 import type { Recovery } from "../ink/recovery";
 import { Icon } from "../ink/Icon";
+import { ReadOnlyMark } from "./ReadOnlyMark";
 import { doorStateOf, doorStateText } from "../rail/doorState";
 import { useConnectedProject } from "../state/connectedProject";
 import type { ConnectedProject } from "../state/connectedProject";
@@ -302,7 +303,7 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
         }}
       >
         <div class="pane-screen" {...centreState(connected, selected())} ref={element => { setScreen(element); resizeObserver?.observe(element); }} />
-        <div class="pane-over">{props.over}</div>{props.header}<PlayMarksHost connected={connected} selected={selected} screens={screens} screen={screen} /><StoppedBar selected={selected} />
+        <div class="pane-over">{props.over}</div><ReadOnlyMark selected={selected()} terminal={terminalId()} />{props.header}<PlayMarksHost connected={connected} selected={selected} screens={screens} screen={screen} /><StoppedBar selected={selected} />
         <Show when={!preparing() && selected()?.kind === "agent" && terminalId() === null && (notice() === null || notice()?.kind === "command")}>
           <EmptyState art="sitting-reading" {...{ title: copy.noOutputKeptFromAnEarlierRun }} line={copy.emptyOutputLine} />
         </Show>

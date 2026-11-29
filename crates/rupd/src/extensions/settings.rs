@@ -13,6 +13,9 @@ use serde_json::{Map, Value};
 use super::{Host, manifest};
 use crate::Daemon;
 
+/// The setting a CI-capable Extension declares for HU32's switch.
+const NOTE_SWITCH: &str = "noteToCiAgent";
+
 impl Host {
     /// Whether this Project turned on the Extension in `dir`; off until it does.
     pub(super) fn is_on(daemon: &Daemon, dir: &str) -> bool {
@@ -59,6 +62,17 @@ impl Host {
             })
             .collect();
         Ok(Value::Object(values))
+    }
+
+    /// HU32: whether a loaded Extension has its "note to a running CI Agent" switch on here.
+    pub(crate) fn takes_notes(&self, daemon: &Daemon) -> bool {
+        let dirs: Vec<String> = self.state.lock().loaded.keys().cloned().collect();
+        dirs.iter().any(|dir| {
+            daemon
+                .agents
+                .extension_state(dir)
+                .is_ok_and(|(_, set)| set.get(NOTE_SWITCH) == Some(&Value::Bool(true)))
+        })
     }
 
     /// `extension.settings`: the Extension's on or off here and each declared setting with its value.

@@ -16,6 +16,7 @@ export const copy = {
   done: sharedCopy.done,
   tabWithStatus: sharedCopy.named,
   newAgent: sharedCopy.newAgent,
+  readOnlyTip: "Read-only: runs on GitHub CI",
   noSelectionTitle: "Nothing selected",
   noSelectionLine: "Pick an Agent in the Rail, or start one.",
   ask: sharedCopy.askBarLabel,
