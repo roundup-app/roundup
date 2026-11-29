@@ -9,7 +9,7 @@ import { lookColours, setByFile, setFileKeys, setFileLook } from "./configFile";
 import { copy } from "./copy";
 import { appSettings, saveAppSettings, storedSettings } from "./preferences";
 
-afterEach(async () => { cleanup(); setFileLook({}); setFileKeys({}); await saveAppSettings({ quickAdd: "meta+shift+KeyT" }); });
+afterEach(async () => { cleanup(); setFileLook({}); setFileKeys({}); await saveAppSettings({ quickAdd: "alt+meta+KeyT" }); });
 
 it("mc40_saved_look_applies_without_restart", () => {
   const chosen = appSettings().mode;
@@ -39,11 +39,11 @@ it("mc40_deleting_the_file_restores_defaults", () => {
 it("mc41_saved_keys_apply_without_restart", () => {
   const before = [...CHORDS["todo.add"].presses];
 
-  setFileKeys({ "todo.add": "meta+shift+KeyT" });
+  setFileKeys({ "todo.add": "alt+meta+KeyY" });
   flush();
 
-  expect(CHORDS["todo.add"].presses).toEqual(["meta+shift+KeyT"]);
-  expect(appSettings().shortcuts).toEqual({ "todo.add": "meta+shift+KeyT" });
+  expect(CHORDS["todo.add"].presses).toEqual(["alt+meta+KeyY"]);
+  expect(appSettings().shortcuts).toEqual({ "todo.add": "alt+meta+KeyY" });
   expect(storedSettings().shortcuts).toEqual({});
 
   setFileKeys({});
@@ -55,7 +55,7 @@ it("mc41_saved_keys_apply_without_restart", () => {
 it("mc41_unknown_name_or_bad_press_refuses_the_file", async () => {
   // U5239d: a press the App owns is free once quick add moves off it.
   await saveAppSettings({ quickAdd: "meta+shift+KeyY" });
-  expect(refuseKeys({ "todo.add": "meta+shift+KeyT" })).toBeNull();
+  expect(refuseKeys({ "todo.add": "alt+meta+KeyT" })).toBeNull();
   expect(refuseKeys({ "no.such.action": "meta+KeyN" })).toMatch(/^no\.such\.action/);
   // another action's key
   expect(refuseKeys({ "todo.add": "meta+KeyK" })).toMatch(/^todo\.add/);

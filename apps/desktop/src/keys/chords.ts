@@ -54,6 +54,7 @@ const CHORD_TABLE = {
   "workstream.new": { name: "workstream.new", keys: "⌥⌘N", what: copy.newWorkstreamTitle, presses: ["alt+meta+KeyN"] },
   "mode.new": { name: "mode.new", keys: "⇧⌘M", what: copy.newMode, presses: ["meta+shift+KeyM"] },
   "terminal.new": { name: "terminal.new", keys: "⌘T", what: copy.newTerminal, presses: ["meta+KeyT"] },
+  "tab.reopen": { name: "tab.reopen", keys: "⇧⌘T", what: copy.reopenClosedTab, presses: ["meta+shift+KeyT"] },
   "leader.open": { name: "leader.open", keys: "⌘K", what: copy.leaderWaitsForAKey, presses: ["meta+KeyK"], hint: { label: copy.leaderWaitsForAKey, at: { rail: 3, agent: 2, bubble: 1, pad: 1, drawer: 1 } } },
   "switcher.open": { name: "switcher.open", keys: "⇧⌘P", what: copy.openTheSwitcher, presses: ["meta+shift+KeyP"] },
   "feedback.open": { name: "feedback.open", keys: "⇧⌘F", what: copy.sendFeedback, presses: ["meta+shift+KeyF"] },
