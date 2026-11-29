@@ -163,6 +163,8 @@
     Method { name: "github.prSetBody", params: "github_SetBodyParams", result: "github_Pr" },
     Method { name: "github.prReady", params: "github_Number", result: "github_Pr" },
     Method { name: "github.prAutoMerge", params: "github_Number", result: "github_Pr" },
+    Method { name: "github.prCreate", params: "github_PrCreateParams", result: "github_Pr" },
+    Method { name: "github.branchRules", params: "github_BranchParams", result: "github_BranchRules" },
     Method { name: "feedback.send", params: "feedback_SendParams", result: "feedback_Filed" },
     Method { name: "feedback.check", params: "null", result: "feedback_Check" },
     Method { name: "project.open", params: "project_OpenParams", result: "project_Opened" },

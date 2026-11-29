@@ -226,6 +226,10 @@
         {
           "type": "string",
           "const": "asks"
+        },
+        {
+          "type": "string",
+          "const": "github"
         }
       ]
     },

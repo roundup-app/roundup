@@ -2,4 +2,6 @@
 /**  What an Extension declares it uses (`uses`) and roundup states it offers (`hello`). */
 export type Capability = "panel" | "service" | "agents.place" | "agents.settings" | 
 /**  EP19, EP21: an Ask the owner sent to the Extension's Mode. */
-"asks";
+"asks" | 
+/**  HU26: `github.prCreate`, `github.branchRules` and `github.prAutoMerge`, through the owner's `gh`. */
+"github";
