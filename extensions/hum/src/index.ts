@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { type Answer, createRuns, type Host, type Library, type ReadyChange, type Report, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
+import { execFileSync } from "node:child_process";
+import { runCheck } from "./checks.ts";
 import { LandArgs, landOnRunner } from "./ci-land.ts";
 import { Kind } from "./schema.ts";
 
@@ -27,6 +29,7 @@ type Dollar = {
 		complete(p: { id: number }): Promise<object>;
 		assign(p: { id: number; owner: { kind: "user"; id: string; parent: null } }): Promise<object>;
 	};
+	readonly project: { get(): Promise<{ worktrees: { on: boolean; check: string | null } }> };
 	readonly messages: { send(p: { to: string; kind: "note"; body: string }): Promise<object> };
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
 	readonly agents: { spawn(p: StepSpawn & { cwd: string }): Promise<{ id: string }> };
@@ -61,10 +64,23 @@ type On = {
 	(event: "agent", hook: (dollar: Dollar, frame: AgentFrame) => Promise<void>): object;
 };
 
+/** The path of the Worktree on `branch`, read from git's own list. */
+const worktreeOf = (branch: string): string => {
+	const listed = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: process.cwd(), encoding: "utf8" });
+	const block = listed.split("\n\n").find((entry) => entry.split("\n").includes(`branch refs/heads/${branch}`));
+	const path = block?.split("\n")[0]?.replace(/^worktree /, "");
+
+	if (path === undefined) throw new Error(`no Worktree on ${branch}`);
+
+	return path;
+};
+
 const hostOf = (on: On, $: Dollar): Host => ({
 	todo: (id) => $.todos.get({ id }),
 	pad: async (ref) => (await $.pads.read({ name: ref })).text,
 	settings: () => $.settings.get(),
+	checkCommand: async () => (await $.project.get()).worktrees.check ?? undefined,
+	runCheck: ({ command, branch, onBase }) => runCheck(command, onBase ? process.cwd() : worktreeOf(branch)),
 	spawn: (params) => $.agents.spawn({ cwd: process.cwd(), ...params }),
 	show: async (panel) => {
 		await on.show(panel);

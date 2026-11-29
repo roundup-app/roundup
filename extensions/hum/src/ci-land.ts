@@ -93,7 +93,7 @@ export const landStep = async (runner: Runner | undefined, change: Change | unde
 	return line === undefined ? [] : [JSON.stringify(line)];
 };
 
-/** What the runner's `ci.land` action is given: the clone, the repository, the base, the step's summary and hum's `checks`, and the file its report lines go to. */
+/** What the runner's `ci.land` action is given: the clone, the repository, the base, the step's summary and the Project's check command, and the file its report lines go to. */
 export const LandArgs = z.object({
 	cwd: z.string(),
 	repo: z.string(),
@@ -101,7 +101,7 @@ export const LandArgs = z.object({
 	branch: z.string(),
 	title: z.string(),
 	body: z.string(),
-	checks: z.array(z.string()),
+	check: z.string().optional(),
 	out: z.string(),
 });
 
@@ -111,7 +111,7 @@ export const landOnRunner = async (args: z.infer<typeof LandArgs>, env: NodeJS.P
 		try {
 			const runner = await ghRunner(gh, env, args.cwd, args.repo, args.base);
 
-			return await landStep(runner, { branch: args.branch, base: args.base, title: args.title, body: args.body, checks: args.checks });
+			return await landStep(runner, { branch: args.branch, base: args.base, title: args.title, body: args.body, check: args.check });
 		} catch (error) {
 			return [JSON.stringify({ type: "question", text: `Landing failed: ${error instanceof Error ? error.message : "no cause"}`, choices: [] })];
 		}
