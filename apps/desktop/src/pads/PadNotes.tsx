@@ -52,7 +52,7 @@ export const PadNotes = (props: { name: string; revision: () => number; selectio
   // Only a Pad with notes needs its receiver: opening a Pad reads nothing more.
   const hasNotes = () => store.list(name).length > 0;
 
-  createEffect(hasNotes, has => { if (has) void loadWriter(); });
+  createEffect(() => hasNotes() || draft() !== null, has => { if (has) void loadWriter(); });
   onCleanup(connected.events.subscribe(event => { if (event.name === "pad.changed" && event.data.name === name && hasNotes()) void loadWriter(); }));
 
   const failure = (note: PadNote) => {
@@ -77,7 +77,6 @@ export const PadNotes = (props: { name: string; revision: () => number; selectio
 
     anchor = rect && (rect.width > 0 || rect.height > 0) ? rect : addButton?.getBoundingClientRect();
     saved = false;
-    void loadWriter();
     setDraft({ quote: props.selection(), revision: props.revision(), text: "" });
   };
 
