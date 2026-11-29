@@ -511,8 +511,10 @@ async fn land(
     scratch_todo: u64,
     out: &Path,
     outbox: &mut Outbox,
+    target: (Option<String>, Option<String>),
 ) {
-    let Ok(repo) = std::env::var("GITHUB_REPOSITORY") else {
+    let (repo, base) = target;
+    let Some(repo) = repo else {
         return;
     };
     let Ok(cwd) = std::env::current_dir() else {
@@ -527,7 +529,7 @@ async fn land(
     let args = json!({
         "cwd": cwd,
         "repo": repo,
-        "base": std::env::var("GITHUB_BASE_REF").ok().filter(|base| !base.is_empty()).unwrap_or_else(|| "main".into()),
+        "base": base.unwrap_or_else(|| "main".into()),
         "branch": payload.branch,
         "title": title,
         "body": "",
@@ -591,6 +593,7 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
 
     let mut observers = Observers::from_env();
     let run_id = observers.ci_run_id.take();
+    let (repo, base) = (observers.ci_repo.take(), observers.ci_base.take());
     observers.home = Some(home);
     let (daemon, watchers) = Daemon::open_observed(&project, &out.join("data"), observers)
         .map_err(|err| fail(&format!("the scratch Project did not open: {err}")))?;
@@ -663,7 +666,16 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     };
     tap(&daemon, &mut outbox, &mut read).await;
     if matches!(ended, Ok(Ended::Done)) {
-        land(&daemon, &name, &payload, scratch_todo, out, &mut outbox).await;
+        land(
+            &daemon,
+            &name,
+            &payload,
+            scratch_todo,
+            out,
+            &mut outbox,
+            (repo, base),
+        )
+        .await;
     }
     let pushed = outbox.push(true);
     record(out, &payload, ended.as_ref().map_err(|_| ()))?;
