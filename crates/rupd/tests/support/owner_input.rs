@@ -78,13 +78,7 @@ impl Run {
             .await
             .unwrap();
         self.sender = Client::connect(&self.daemon.socket).await.unwrap();
-        self.sender
-            .request(
-                "daemon.identify",
-                json!({"actor":contracts::Actor::daemon()}),
-            )
-            .await
-            .unwrap();
+        self.identify_sender("agent").await;
         if !self.child.is_empty() {
             let node = self.rail_node().await;
             assert_eq!(node["attempt"], self.attempt);
@@ -103,22 +97,13 @@ impl Run {
             link: None,
             pads: vec![],
         });
-        for (sender, body) in [
-            ("agent", format!("peer {round}")),
-            ("daemon", digest),
-            ("daemon", format!("accepted Daemon Note {round}")),
+        // No connection claims the Daemon (EP16); every automatic sender class claims an Agent.
+        self.identify_sender("agent").await;
+        for body in [
+            format!("peer {round}"),
+            digest,
+            format!("accepted Daemon Note {round}"),
         ] {
-            if sender == "daemon" {
-                self.sender
-                    .request(
-                        "daemon.identify",
-                        json!({"actor":contracts::Actor::daemon()}),
-                    )
-                    .await
-                    .unwrap();
-            } else {
-                self.identify_sender(sender).await;
-            }
             ids.push(self.note(&body).await);
         }
         ids
