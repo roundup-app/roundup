@@ -154,7 +154,7 @@ jobs:
             # Run 40977204278 counted only --changed and timed out both undersized web shards after 15 minutes.
             sources=$(python3 loop/affected.py web "$BASE")
             max=$(python3 loop/affected.py shards all | jq length)
-            count=$(SOURCES="$sources" MAX="$max" python3 loop/app-data.py pnpm --filter desktop exec node --input-type=module - <.github/ci/shards.mjs | tail -n 1)
+            count=$(SOURCES="$sources" MAX="$max" python3 loop/app-data.py pnpm --filter desktop exec node ciShards.mjs | tail -n 1)
           fi
           echo "web_shards=$(python3 loop/affected.py shards "$count")" >>"$GITHUB_OUTPUT"
 
