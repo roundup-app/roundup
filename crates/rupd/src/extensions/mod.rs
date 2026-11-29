@@ -15,6 +15,7 @@ mod manifest;
 mod node;
 mod panels;
 mod settings;
+mod skills;
 mod supervise;
 #[cfg(test)]
 mod tests;
@@ -164,6 +165,7 @@ impl Host {
             .agents
             .ci_stop_slot()
             .bind(Arc::new(ci_rail::Stops(Arc::downgrade(daemon))));
+        skills::bind(daemon);
         match Renders::open(&daemon.data_dir.join("project.db")) {
             Ok(renders) => *self.renders.lock() = Some(renders),
             Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),
