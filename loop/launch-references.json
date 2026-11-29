@@ -685,5 +685,10 @@
     "cleanup": "Each test removes its owned TempDir base, and the child rupd it spawns exits on its own before that.",
     "data": "Spawns `rupd --ci` with ROUNDUP_DATA_DIR in the test TempDir; no fallback data resolver.",
     "kind": "reference"
+  },
+  "crates/rupd/tests/hu12a_github_channel.rs": {
+    "cleanup": "Launches no executable; it imports the rupd crate and drives a fake gh script in its own TempDir, removed with the test.",
+    "data": "Uses the rupd library with a fake gh and a TempDir repository; no Daemon launch and no fallback data resolver.",
+    "kind": "reference"
   }
 }

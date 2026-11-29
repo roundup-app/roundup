@@ -80,7 +80,7 @@ pub(crate) async fn gh(
 }
 
 /// The `gh` on the Daemon's `PATH`; a test names a fake on its own thread.
-fn program() -> std::ffi::OsString {
+pub(crate) fn program() -> std::ffi::OsString {
     #[cfg(test)]
     if let Some(fake) = tests::FAKE.with(|fake| fake.borrow().clone()) {
         return fake.into();
@@ -89,7 +89,7 @@ fn program() -> std::ffi::OsString {
 }
 
 /// `program` is `gh` itself; a test names a fake.
-async fn run(
+pub(crate) async fn run(
     program: &std::ffi::OsStr,
     dir: &std::path::Path,
     args: &[&str],

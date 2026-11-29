@@ -36,6 +36,7 @@ mod fork;
 #[cfg(test)]
 mod fork_tests;
 mod github;
+pub mod github_channel;
 #[cfg(test)]
 mod group_tests;
 mod handoff;
