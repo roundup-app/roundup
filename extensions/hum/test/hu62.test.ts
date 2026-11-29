@@ -18,6 +18,7 @@ const fakeHost = () => {
 	const host: Host = {
 		todo: async (id) => ({ id, title: `Todo ${id}`, body: "Kind: feature", refs: [] }),
 		pad: async () => "",
+		comments: async () => [],
 		settings: async () => ({ todosAtOnce: 2, runCap: 8 }),
 		spawn: async (params) => {
 			spawns.push(params);

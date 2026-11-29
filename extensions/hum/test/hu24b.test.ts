@@ -15,6 +15,7 @@ const fakeHost = (todosAtOnce = 2) => {
 	const host: Host = {
 		todo: async (id) => ({ id, title: `Todo ${id}`, body: "Kind: fix", refs: [] }),
 		pad: async () => "",
+		comments: async () => [],
 		settings: async () => ({ todosAtOnce, runCap: 8 }),
 		spawn: async (params) => {
 			spawns.push(params);

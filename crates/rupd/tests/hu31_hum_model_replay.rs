@@ -477,6 +477,7 @@ impl Rig {
                 title: "t".into(),
                 body: "b".into(),
                 change: self.change(),
+                comments: Vec::new(),
             },
             pads: Vec::new(),
             step: "build".into(),

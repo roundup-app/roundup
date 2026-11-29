@@ -388,6 +388,7 @@ mod tests {
                 title: "t".into(),
                 body: "b".into(),
                 change: 1,
+                comments: Vec::new(),
             },
             pads: vec![],
             step: "s".into(),

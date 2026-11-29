@@ -164,6 +164,7 @@ fn ci_payload(hold: &str) -> contracts::ci::CiPayload {
             title: "t".into(),
             body: String::new(),
             change: 1,
+            comments: Vec::new(),
         },
         pads: Vec::new(),
         step: "build".into(),

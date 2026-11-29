@@ -90,6 +90,7 @@ pub(super) async fn started() -> Run {
                 title: "t".into(),
                 body: String::new(),
                 change: 0,
+                comments: Vec::new(),
             },
             pads: Vec::new(),
             step: "build".into(),

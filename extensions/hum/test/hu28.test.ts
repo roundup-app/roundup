@@ -19,6 +19,7 @@ const setup = (runCap = 8) => {
 	const host: Host = {
 		todo: async (id) => ({ id, title: `Todo ${id}`, body: "Kind: fix", refs: [] }),
 		pad: async () => "",
+		comments: async () => [],
 		settings: async () => ({ todosAtOnce: 2, runCap }),
 		spawn: async () => ({ id: `agent-${++n}` }),
 		ask: async () => undefined,
