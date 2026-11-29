@@ -472,8 +472,10 @@ async fn hu11b_a_report_names_its_hold_so_an_ended_hold_can_be_refused() {
 }
 
 /// The usual fake runs beside a script that prints 50 marks, one every 0.2 s; its title escape
-/// still opens the gate, so its output stays.
-const MARKS: &str = "{FAKE} \"$@\" <&0 & i=0; while [ $i -lt 50 ]; do printf 'M%03d-' $i; i=$((i+1)); sleep 0.2; done; wait";
+/// still opens the gate, so its output stays. The runtime probe (`plugin test`) runs
+/// the fake alone: the marks are the Agent's, and a probe that waits them out takes 10 s, longer
+/// than the step's own call bound.
+const MARKS: &str = "case \"$1\" in plugin) exec {FAKE} \"$@\";; esac; {FAKE} \"$@\" <&0 & i=0; while [ $i -lt 50 ]; do printf 'M%03d-' $i; i=$((i+1)); sleep 0.2; done; wait";
 
 fn marks() -> Vec<u8> {
     (0..50)
