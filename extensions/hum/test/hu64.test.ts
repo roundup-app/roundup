@@ -33,6 +33,7 @@ const setup = (command: string | undefined, ran: (onBase: boolean, call: number)
 	const host: Host = {
 		todo: async (id) => ({ id, title: `Todo ${id}`, body: "Kind: loop", refs: [] }),
 		pad: async () => "",
+		comments: async () => [],
 		settings: async () => ({ todosAtOnce: 1, runCap: 99 }),
 		spawn: async (params) => {
 			spawns.push(params);
