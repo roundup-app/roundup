@@ -132,6 +132,7 @@ impl Child {
                         Capability::AgentsPlace,
                         Capability::AgentsSettings,
                         Capability::Asks,
+                        Capability::TodosOwn,
                         Capability::Github,
                     ],
                     granted,

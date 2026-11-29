@@ -17,7 +17,7 @@ export type Todo = {
 	creator: Actor.Actor,
 	/**  The Workstream (a Rail id) this Todo belongs to; `None` is the Project root. A Todo from before this field reads as `None`. */
 	home: string | null,
-	/**  Who does the work (T16): the user, one Agent, or `None` for Unassigned. Never `creator`. */
+	/**  Who does the work (T16): the user, one Agent, an Extension granted `todos.own` (HU3), or `None` for Unassigned. Never `creator`. */
 	owner: Actor.Actor | null,
 	/**  Links to Pads and Pad sections (T27), in the order added. A Todo from before refs reads none. */
 	refs: string[],

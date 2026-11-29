@@ -3,5 +3,7 @@
 export type Capability = "panel" | "service" | "agents.place" | "agents.settings" | 
 /**  EP19, EP21: an Ask the owner sent to the Extension's Mode. */
 "asks" | 
+/**  HU3: a Todo's owner may be the Extension's own stdio Actor, which holds it on a lease. */
+"todos.own" | 
 /**  HU26: `github.prCreate`, `github.branchRules` and `github.prAutoMerge`, through the owner's `gh`. */
 "github";
