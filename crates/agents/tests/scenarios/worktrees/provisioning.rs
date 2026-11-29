@@ -566,3 +566,42 @@ async fn hu8_a_second_spawn_reuses_the_branch_worktree() {
         1
     );
 }
+
+#[tokio::test]
+async fn hu8_spawn_on_an_existing_unchecked_out_branch_makes_a_worktree_on_it() {
+    let f = Fixture::in_git_project("sleep 30", Git::from_env());
+    git_output(f.dir.path(), &["branch", "kept"]);
+    let tip = git_output(f.dir.path(), &["rev-parse", "kept"]);
+
+    let node = spawn_on(&f, "kept").await;
+
+    let worktree = node.worktree().expect("a Worktree");
+    assert_eq!(worktree.branch, "kept");
+    assert!(PathBuf::from(&worktree.path).is_dir());
+    assert_eq!(git_output(f.dir.path(), &["rev-parse", "kept"]), tip);
+}
+
+#[tokio::test]
+async fn hu8_spawn_on_a_branch_another_checkout_holds_fails_naming_it() {
+    let f = Fixture::in_git_project("sleep 30", Git::from_env());
+    let held = git_output(f.dir.path(), &["symbolic-ref", "--short", "HEAD"])
+        .trim()
+        .to_owned();
+    let before = git_output(f.dir.path(), &["worktree", "list"]);
+    let cwd = f.dir.path().to_string_lossy().into_owned();
+
+    let err = f
+        .call(
+            "agent.spawn",
+            json!({"cwd": cwd, "worktree": {"branch": held}}),
+        )
+        .await
+        .unwrap_err();
+
+    assert!(format!("{err:?}").contains(&held));
+    assert_eq!(git_output(f.dir.path(), &["worktree", "list"]), before);
+    assert_eq!(
+        git_output(f.dir.path(), &["symbolic-ref", "--short", "HEAD"]).trim(),
+        held
+    );
+}

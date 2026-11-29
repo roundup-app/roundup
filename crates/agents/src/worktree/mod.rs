@@ -31,6 +31,13 @@ pub struct Provision {
     pub owner: String,
 }
 
+impl Provision {
+    /// The branch existed before this plan, so no failure path may delete it (HU8).
+    fn keeps_branch(&self) -> bool {
+        self.owner.contains("/existing-")
+    }
+}
+
 impl From<&contracts::agent::Worktree> for Worktree {
     fn from(record: &contracts::agent::Worktree) -> Self {
         Self {
@@ -218,13 +225,20 @@ impl Git {
             base,
             adopted: false,
         };
-        if self.exists(&worktree.path)
-            || self
-                .reference(project, &format!("refs/heads/{}", worktree.branch))?
-                .is_some()
-        {
+        let branch_ref = format!("refs/heads/{}", worktree.branch);
+        let existing = self.reference(project, &branch_ref)?;
+        if self.exists(&worktree.path) || (existing.is_some() && branch.is_none()) {
             return Err(failed("provisioning destination already exists"));
         }
+        if existing.is_some()
+            && self
+                .registered_worktrees(project)?
+                .iter()
+                .any(|(_, held)| held.as_deref() == Some(&branch_ref))
+        {
+            return Err(invalid("branch_checked_out", &worktree.branch));
+        }
+        let commit = existing.clone().unwrap_or(commit);
         // Provisioning can precede the first launch. A fresh ownership ref also prevents a
         // stale recovery plan from claiming a later reservation for the same Agent.
         let mut nonce = [0u8; 16];
@@ -233,15 +247,29 @@ impl Git {
         Ok(Provision {
             worktree,
             commit,
-            owner: format!("refs/roundup/provisioning/{id}/{ownership}"),
+            owner: format!(
+                "refs/roundup/provisioning/{id}/{}{ownership}",
+                if existing.is_some() { "existing-" } else { "" }
+            ),
         })
     }
 
     pub fn provision(&self, project: &Path, plan: &Provision) -> Result<Worktree, RpcError> {
         self.refuse_in_fork()?;
+        let create_branch = if plan.keeps_branch() {
+            format!(
+                "verify refs/heads/{} {}\n",
+                plan.worktree.branch, plan.commit
+            )
+        } else {
+            format!(
+                "create refs/heads/{} {}\n",
+                plan.worktree.branch, plan.commit
+            )
+        };
         let input = format!(
-            "start\ncreate refs/heads/{} {}\ncreate {} {}\nprepare\ncommit\n",
-            plan.worktree.branch, plan.commit, plan.owner, plan.commit
+            "start\n{create_branch}create {} {}\nprepare\ncommit\n",
+            plan.owner, plan.commit
         );
         self.update_refs(project, &input)?;
         let result = (|| {
@@ -324,7 +352,7 @@ impl Git {
         let branch = self.reference(project, &branch_ref)?;
         let owner = self.reference(project, &plan.owner)?;
         if owner.is_none() {
-            if branch.is_some() || self.exists(&plan.worktree.path) {
+            if (branch.is_some() && !plan.keeps_branch()) || self.exists(&plan.worktree.path) {
                 return Err(failed("unowned provisioning destination; preserving it"));
             }
             return Ok(());
@@ -367,7 +395,7 @@ impl Git {
             )
             .map_err(failed)?;
         }
-        if branch.is_some() {
+        if branch.is_some() && !plan.keeps_branch() {
             self.run(project, &["update-ref", "-d", &branch_ref, &plan.commit])
                 .map_err(failed)?;
         }
