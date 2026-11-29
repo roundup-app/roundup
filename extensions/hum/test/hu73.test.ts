@@ -56,7 +56,8 @@ describe("HU73", () => {
 
 		expect(spawned).toHaveLength(1);
 		expect(spawned[0]?.prompt).toBe(SETUP_STEPS);
-		expect(manifest.commands[0]).toMatchObject({ name: "setup", args: [] });
+		expect(manifest.commands.map((c: { name: string }) => c.name)).toEqual(["step-ended", "setup", "runs-on", "default-kind"]);
+		expect(manifest.commands[1]).toMatchObject({ name: "setup", args: [] });
 	});
 
 	it("hu73_setup_writes_where_hum_runs", async () => {
