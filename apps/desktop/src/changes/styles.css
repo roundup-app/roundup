@@ -122,8 +122,9 @@
 }
 
 /* The corner stands over the diff's first row, whose own buttons stop short of it. */
-.changes-view .module-head { flex: none; box-sizing: border-box; block-size: var(--changes-row); padding-inline-end: calc(var(--space-5) + var(--space-3)); }
-.changes-view:has(.changes-send) .module-head { padding-inline-end: calc(var(--space-5) * 2 + var(--space-3)); }
+.changes-view .module-head { flex: none; box-sizing: border-box; block-size: var(--changes-row); }
+.changes-view .module-head::after { content: ""; flex: none; width: calc(var(--space-5) + var(--space-3)); }
+.changes-view:has(.changes-send) .module-head::after { width: calc(var(--space-5) * 2 + var(--space-3)); }
 .changes-view .changes-overview { margin-block-start: var(--changes-row); }
 
 /* The list's first row: the lens tabs, then the toggle that shows viewed items. */
