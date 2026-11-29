@@ -202,23 +202,11 @@ fn hu71_the_runner_loads_the_bundled_extension_by_name() {
 #[tokio::test]
 async fn hu71_an_unbundled_extension_is_refused() {
     let mut run = start("stranger");
-    let output = loop {
-        if run.child.try_wait().unwrap().is_some() {
-            break std::mem::replace(
-                &mut run.child,
-                Command::new("true")
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .spawn()
-                    .unwrap(),
-            )
-            .wait_with_output()
-            .unwrap();
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("stranger"));
+    let status = until("the runner to refuse", || run.child.try_wait().unwrap()).await;
+    let mut stderr = String::new();
+    std::io::Read::read_to_string(&mut run.child.stderr.take().unwrap(), &mut stderr).unwrap();
+    assert!(!status.success());
+    assert!(stderr.contains("stranger"));
     assert!(!run.path("launches").exists());
 }
 
