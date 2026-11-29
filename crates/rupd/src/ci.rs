@@ -570,9 +570,9 @@ fn record(out: &Path, payload: &CiPayload, ended: Result<&Ended, ()>) -> io::Res
 
 /// HU71: the folder of the bundled Extension `name`, in the roundup checkout the runner built rupd
 /// from (`$RUNNER_TEMP/roundup`).
-fn bundled(name: &str) -> io::Result<PathBuf> {
+fn bundled(name: &str, runner_temp: Option<&Path>) -> io::Result<PathBuf> {
     let plain = !name.is_empty() && !name.contains(['/', '\\']) && !name.starts_with('.');
-    let checkout = std::env::var_os("RUNNER_TEMP").map(|temp| PathBuf::from(temp).join("roundup"));
+    let checkout = runner_temp.map(|temp| temp.join("roundup"));
     checkout
         .filter(|_| plain)
         .map(|checkout| checkout.join("extensions").join(name))
@@ -598,10 +598,10 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     std::fs::create_dir_all(&extensions)?;
 
     let name = payload.extension.name.clone();
-    let dir = bundled(&name)?;
+    let mut observers = Observers::from_env();
+    let dir = bundled(&name, observers.ci_runner_temp.as_deref())?;
     std::os::unix::fs::symlink(&dir, extensions.join(&name))?;
 
-    let mut observers = Observers::from_env();
     let run_id = observers.ci_run_id.take();
     let (repo, base) = (observers.ci_repo.take(), observers.ci_base.take());
     observers.home = Some(home);
