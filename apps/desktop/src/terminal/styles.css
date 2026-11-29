@@ -171,7 +171,7 @@
   position: absolute;
   /* LH12: Find takes the inset's place at its left, as tall as the inset, never a row below it. */
   top: 0;
-  right: var(--space-2);
+  left: var(--space-4);
   z-index: 1;
   box-sizing: border-box;
   display: flex;
@@ -302,7 +302,7 @@
 .pane .stopped-bar {
   position: absolute;
   top: 0;
-  right: var(--space-2);
+  left: var(--space-4);
   z-index: 1;
   display: flex;
   align-items: center;
