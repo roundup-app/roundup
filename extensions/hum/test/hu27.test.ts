@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { register } from "../src/index.ts";
+import { type Dollar, fakeDollar } from "./dollar.ts";
 import type { ReadyChange } from "../src/run.ts";
 import { type Change, cloneTools, landFromRunner, type Runner } from "../src/land.ts";
 
-type Dollar = Parameters<typeof register>[2];
 
 type Hook = (dollar: Dollar, frame: { readonly id: number; readonly event: string; readonly ready: ReadyChange }) => Promise<void>;
 
@@ -112,12 +112,7 @@ describe("HU27", () => {
 		const order: string[] = [];
 		const hooks: Record<string, Hook> = {};
 
-		const $: Dollar = {
-			todos: { get: async ({ id }) => ({ id, title: "", body: "", refs: [] }), ask: async () => ({}) },
-			messages: { send: async () => ({}) },
-			pads: { read: async () => ({ text: "" }) },
-			agents: { spawn: async () => ({ id: "a" }) },
-			settings: { get: async () => ({ todosAtOnce: 1, runCap: 8 }) },
+		const $ = fakeDollar({
 			github: {
 				prCreate: async (p) => {
 					order.push(`create ${p.head} ${p.base} ${p.title}`);
@@ -131,7 +126,7 @@ describe("HU27", () => {
 				},
 				branchRules: async () => ({ requiresPr: true }),
 			},
-		};
+		});
 
 		// SAFETY: the fake keeps each hook by event name, and the `ready` frame goes only to the `todo` hook.
 		const on = ((event: string, hook: Hook) => {
