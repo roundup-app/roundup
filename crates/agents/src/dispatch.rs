@@ -572,11 +572,25 @@ impl Agents {
     ) -> Result<contracts::agent::SessionCommands, RpcError> {
         let shared = &self.shared;
         shared.guard_reach(&ctx.actor, &p.id, true)?;
-        let runs = shared.runs();
-        let commands = match runs.slot(&p.id) {
-            Some(Slot::Running(run)) => run.view().commands.to_vec(),
-            _ => Vec::new(),
+        let read = || match shared.runs().slot(&p.id) {
+            Some(Slot::Running(run)) => {
+                Some((run.attempt().to_owned(), run.view().commands.to_vec()))
+            }
+            _ => None,
         };
+        let Some((attempt, mut commands)) = read() else {
+            return Ok(contracts::agent::SessionCommands {
+                commands: Vec::new(),
+            });
+        };
+        if commands.is_empty() {
+            let saved = shared.rail().conversation(crate::rail::agent_id(&p.id)?);
+            if let Ok(Some((_, cwd))) = saved {
+                self.ask_commands(&p.id, &attempt, std::path::Path::new(&cwd))
+                    .await;
+                commands = read().map(|(_, list)| list).unwrap_or_default();
+            }
+        }
         Ok(contracts::agent::SessionCommands { commands })
     }
 
