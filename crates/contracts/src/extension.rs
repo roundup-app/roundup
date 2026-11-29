@@ -467,6 +467,10 @@ pub enum TodoEvent {
     Owned,
     /// Its lease lapsed and the Todo went back to whoever made it owner.
     Lapsed,
+    /// The user or an Agent made someone else the owner (HU4); never on its own `todo.ask`.
+    Taken,
+    /// The user answered its question (HU5); the frame's `answer` holds the answer.
+    Answered,
 }
 
 /// A frame roundup writes to an Extension. An Extension ignores a `t` it does not know.
@@ -537,6 +541,10 @@ pub enum ToExtension {
         #[specta(type = specta_typescript::Number)]
         hold: u64,
         event: TodoEvent,
+        /// HU5: the user's text or choice, on `answered` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        answer: Option<String>,
     },
     /// The Extension ends.
     Stop { reason: StopReason },

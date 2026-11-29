@@ -678,6 +678,7 @@ mod tests {
             body: body.into(),
             created_at: now_ms().max(0),
             read: false,
+            question: None,
         }
     }
 

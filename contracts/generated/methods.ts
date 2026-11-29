@@ -192,6 +192,8 @@ import type { SpawnParams as terminal_SpawnParams } from "./terminal/SpawnParams
 import type { TerminalId as terminal_TerminalId } from "./terminal/TerminalId";
 import type { TerminalInfo as terminal_TerminalInfo } from "./terminal/TerminalInfo";
 import type { WriteParams as terminal_WriteParams } from "./terminal/WriteParams";
+import type { AnswerParams as todo_AnswerParams } from "./todo/AnswerParams";
+import type { AskParams as todo_AskParams } from "./todo/AskParams";
 import type { AssignParams as todo_AssignParams } from "./todo/AssignParams";
 import type { Comment as todo_Comment } from "./todo/Comment";
 import type { CommentParams as todo_CommentParams } from "./todo/CommentParams";
@@ -309,6 +311,8 @@ export type RpcMethods = {
   "todo.restore": { params: todo_DeletionParams; result: todo_Deletion };
   "todo.comment": { params: todo_CommentParams; result: todo_Comment };
   "todo.comments": { params: todo_TodoId; result: todo_Comment[] };
+  "todo.ask": { params: todo_AskParams; result: todo_Comment };
+  "todo.answer": { params: todo_AnswerParams; result: todo_Comment };
   "todo.unread": { params: null; result: todo_UnreadComment[] };
   "todo.markCommentsRead": { params: todo_TodoId; result: null };
   "todo.addRef": { params: todo_RefParams; result: todo_Todo };

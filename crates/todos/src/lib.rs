@@ -9,6 +9,7 @@ mod handoff;
 mod history;
 mod lease;
 mod placement;
+mod question;
 mod references;
 #[doc(hidden)]
 mod store;
@@ -21,6 +22,7 @@ use async_trait::async_trait;
 use contracts::EventData;
 pub use error::Error;
 pub use lease::{Judge, LEASE_MS, Lapsed, Lease};
+pub use question::Notice;
 use rpc::{Bus, Ctx, Module, OpenError, RpcError};
 use serde_json::Value;
 use store::{Store, item};
@@ -29,6 +31,8 @@ pub struct Todos {
     store: Mutex<Store>,
     /// T7708b: when each Todo's linked PR was last read, for `todo.checkPrs`' rate limit.
     pr_reads: Mutex<std::collections::HashMap<u32, std::time::Instant>>,
+    /// HU4, HU5: what the calls since the last `take_notices` owe Extensions.
+    notices: Mutex<Vec<Notice>>,
 }
 
 /// T7708b: `todo.checkPrs` reads at most this many Todos per call, and none read this recently.

@@ -85,6 +85,8 @@
     Method { name: "todo.restore", params: "todo_DeletionParams", result: "todo_Deletion" },
     Method { name: "todo.comment", params: "todo_CommentParams", result: "todo_Comment" },
     Method { name: "todo.comments", params: "todo_TodoId", result: "todo_Comment[]" },
+    Method { name: "todo.ask", params: "todo_AskParams", result: "todo_Comment" },
+    Method { name: "todo.answer", params: "todo_AnswerParams", result: "todo_Comment" },
     Method { name: "todo.unread", params: "null", result: "todo_UnreadComment[]" },
     Method { name: "todo.markCommentsRead", params: "todo_TodoId", result: "null" },
     Method { name: "todo.addRef", params: "todo_RefParams", result: "todo_Todo" },

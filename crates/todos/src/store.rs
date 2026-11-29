@@ -340,6 +340,7 @@ impl Store {
         )
         ?;
         self.rehold(id, owner, actor)?;
+        self.close_question(id)?;
         tx.commit()?;
         self.get(id)
     }
@@ -421,7 +422,7 @@ impl Store {
     }
 
     /// T20: appends a line to the thread. It is no Change: no field of the Todo moves.
-    pub(crate) fn add_comment(&self, id: u32, author: &Actor, body: &str) -> Result<(), Error> {
+    pub(crate) fn add_comment(&self, id: u32, author: &Actor, body: &str) -> Result<u32, Error> {
         self.get(id)?;
         // An Agent's comment waits for the user to read it (T23); the user's own is born read.
         let read = author.kind == contracts::ActorKind::User;
@@ -431,7 +432,7 @@ impl Store {
                 params![id, creator_json(author)?, body, now_ms().max(0), read],
             )
             ?;
-        Ok(())
+        Ok(u32::try_from(self.db.last_insert_rowid()).unwrap_or(0))
     }
 
     /// T27: the links in the order added. An unknown Todo has none; callers check it first.
@@ -467,7 +468,7 @@ impl Store {
     /// Oldest first.
     pub(crate) fn comments(&self, id: u32) -> Result<Vec<Comment>, Error> {
         self.get(id)?;
-        self.comment_rows("WHERE todo = ?1 ORDER BY id", params![id])
+        self.with_questions(self.comment_rows("WHERE todo = ?1 ORDER BY id", params![id])?)
     }
 
     /// Every unread comment with its Todo, oldest first.
@@ -479,10 +480,14 @@ impl Store {
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, comment_row(r, 2)?)))?;
         rows.map(|row| {
             let (todo, title, raw) = row?;
+            let comment = self
+                .with_questions(vec![comment_of(raw)?])?
+                .pop()
+                .ok_or_else(|| Error::internal("one comment in, one out"))?;
             Ok(UnreadComment {
                 todo,
                 title,
-                comment: comment_of(raw)?,
+                comment,
             })
         })
         .collect()
@@ -730,6 +735,7 @@ fn comment_of((id, author, body, created_at, read): CommentRow) -> Result<Commen
         body,
         created_at,
         read,
+        question: None,
     })
 }
 
@@ -758,6 +764,7 @@ impl super::Todos {
         Ok(Self {
             store: Mutex::new(Store::open(dir)?),
             pr_reads: Mutex::default(),
+            notices: Mutex::default(),
         })
     }
 
