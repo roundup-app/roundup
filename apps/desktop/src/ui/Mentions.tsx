@@ -64,11 +64,11 @@ const Field = (props: Omit<JSX.TextareaHTMLAttributes<HTMLTextAreaElement>, "onK
 };
 
 /** `wide` sets the list as wide as its field, for rows that carry a description. */
-const List = (props: { label: string; items: readonly Mention[]; row: (item: Mention) => JSX.Element; wide?: boolean }) => {
+const List = (props: { label: string; items: readonly Mention[]; row: (item: Mention) => JSX.Element; wide?: boolean; side?: "top" | "bottom" }) => {
   const mentions = useContext(Suggestions);
 
   return <Show when={props.items.length > 0 && mentions.field()}>{field =>
-    <PopoverContent anchor={field()} initialFocus="none" finalFocus="none" side="bottom" align="start" sideOffset={4} class={`app-popover app-mentions-panel${props.wide ? " app-mentions-wide" : ""}`}
+    <PopoverContent anchor={field()} initialFocus="none" finalFocus="none" side={props.side ?? "bottom"} align="start" sideOffset={4} class={`app-popover app-mentions-panel${props.wide ? " app-mentions-wide" : ""}`}
       render={attributes => {
         const panel = omit(attributes, "role", "aria-labelledby", "aria-describedby");
 

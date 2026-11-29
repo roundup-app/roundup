@@ -243,7 +243,7 @@ export const TodoComments = (props: { id: number; onSent?: ((focus: ReturnType<t
 
           if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); }
         }} />
-      <Mentions.List label={copy.commentCommands} items={slash.items()} wide row={item => isSlashRow(item) ? <SlashRowView row={item} word={slash.word()} /> : item.label} />
+      <Mentions.List label={copy.commentCommands} items={slash.items()} wide side="top" row={item => isSlashRow(item) ? <SlashRowView row={item} word={slash.word()} /> : item.label} />
     </Mentions.Root></div>
     <p class="todo-comments-send"><BusyButton kind="icon" class="word" busy={sending()} disabled={text().trim() === ""} busyLabel={copy.sending} aria-label={copy.comment} onClick={() => send()}><Icon name="send" /></BusyButton></p>
   </section>;

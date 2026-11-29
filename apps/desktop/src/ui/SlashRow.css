@@ -1,4 +1,4 @@
-.app-mentions-wide {
+.app-mentions-panel.app-mentions-wide {
   width: var(--anchor-width);
   max-width: none;
   background: var(--surface);
@@ -7,7 +7,7 @@
 }
 
 .app-mentions-wide .app-mentions {
-  max-height: calc(var(--space-6) * 5);
+  max-height: calc((var(--space-6) - var(--space-1)) * 6);
 }
 
 .app-mentions-wide .app-combobox-item {
