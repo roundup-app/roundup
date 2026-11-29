@@ -48,12 +48,12 @@ test("t_l89_web_shards_balance_serial_files_after_parallel_work", () => {
   const serial = new Set(["heavy-a", "heavy-b"]);
   const shards = assignShards(Object.keys(measured), measured, 2, serial);
 
-  // Each heavy file occupies its worker alone, after App work. Putting both on one shard exceeds 250 seconds.
+  // Each heavy file occupies its worker alone, after App work. Putting both on one shard takes over 370 seconds; one each takes 240.
   for (const shard of shards) {
     const parallel = shard.flatMap(file => serial.has(file) ? [] : weights.get(file) ?? 0);
     const seconds = shardTime(parallel, shard.flatMap(file => serial.has(file) ? weights.get(file) ?? 0 : []));
 
-    expect(seconds).toBeLessThan(210);
+    expect(seconds).toBeLessThan(250);
   }
 });
 
