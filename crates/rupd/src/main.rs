@@ -129,8 +129,24 @@ async fn ci(args: &[std::ffi::OsString]) -> io::Result<()> {
             .position(|arg| arg == flag)
             .and_then(|at| args.get(at + 1))
     };
+    if let Some(run_id) = after("--after").and_then(|id| id.to_str()) {
+        let here = std::env::current_dir()?;
+        match rupd::ci::after("gh".as_ref(), &here, run_id).await {
+            Ok(done) => {
+                let _ = writeln!(io::stderr(), "rupd --ci: after {run_id}: {done:?}");
+                return Ok(());
+            }
+            Err(err) => {
+                let _ = writeln!(io::stderr(), "rupd --ci: {err}");
+                std::process::exit(1)
+            }
+        }
+    }
     let Some(key) = after("--run").and_then(|key| key.to_str()) else {
-        let _ = writeln!(io::stderr(), "rupd --ci: needs --run <run key>");
+        let _ = writeln!(
+            io::stderr(),
+            "rupd --ci: needs --run <run key> or --after <run id>"
+        );
         std::process::exit(2)
     };
     let out = after("--out").map_or_else(

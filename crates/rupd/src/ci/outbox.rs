@@ -312,7 +312,7 @@ fn commit(repo: &PathBuf, text: &str, parent: Option<&str>) -> io::Result<String
     Ok(git_in(repo, &args, None)?.trim().to_owned())
 }
 
-fn git_in(repo: &PathBuf, args: &[&str], input: Option<&str>) -> io::Result<String> {
+pub(super) fn git_in(repo: &PathBuf, args: &[&str], input: Option<&str>) -> io::Result<String> {
     let mut child = Command::new("git")
         .args(args)
         .current_dir(repo)

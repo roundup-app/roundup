@@ -23,7 +23,10 @@ use tokio::net::{UnixListener, UnixStream};
 use crate::{Conn, Daemon, Observers};
 use outbox::Outbox;
 
+mod after;
 mod outbox;
+
+pub use after::{After, after};
 
 /// How long the Extension has to load before the step is given up.
 const LOAD_BOUND: Duration = Duration::from_secs(30);
