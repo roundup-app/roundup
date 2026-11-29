@@ -25,6 +25,7 @@ const fakeHost = (todosAtOnce = 2, body = "Kind: fix") => {
 		},
 		ask: async (params) => void asks.push(params),
 		send: async (agent, body) => void sent.push({ agent, body }),
+		has: async () => true,
 	};
 
 	return { host, spawns, asks, sent };
