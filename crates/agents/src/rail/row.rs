@@ -171,6 +171,7 @@ impl NodeRow {
                 mode_prompt: self.mode_prompt,
                 machine: self.machine,
                 place: self.ci.map(|ci| ci.place),
+                takes_notes: None,
                 can_make_workstream: false,
                 can_save_as_mode: false,
                 door: door(self.work),

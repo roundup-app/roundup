@@ -93,6 +93,14 @@ impl Shared {
 }
 
 impl Agents {
+    /// HU32: the link of `id` when it names a CI Agent; `None` for any other id.
+    pub fn ci_link_of(&self, id: &str) -> Result<Option<CiLink>, RpcError> {
+        let Ok(id) = crate::rail::agent_id(id) else {
+            return Ok(None);
+        };
+        Ok(self.shared.rail().ci_link(id)?)
+    }
+
     /// Where the Daemon binds what a Stop on a CI Agent does.
     pub fn ci_stop_slot(&self) -> CiStopSlot {
         self.shared.ci_stops.clone()

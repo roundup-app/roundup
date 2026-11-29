@@ -18,6 +18,7 @@ use contracts::{Actor, EventData, Kind};
 use serde_json::{Value, json};
 use tokio::net::{UnixListener, UnixStream};
 
+use crate::ci_notes as notes;
 use crate::{Conn, Daemon, Observers};
 use outbox::Outbox;
 
@@ -52,7 +53,7 @@ fn git(args: &[&str]) -> io::Result<std::process::Output> {
 }
 
 /// A key or hold id goes into a ref name; anything else could name another ref.
-fn ref_safe(part: &str) -> bool {
+pub(crate) fn ref_safe(part: &str) -> bool {
     !part.is_empty()
         && part
             .bytes()
@@ -184,6 +185,33 @@ fn step_args(payload: &CiPayload, project: &Path, scratch_todo: u64) -> Value {
     })
 }
 
+/// HU32: the Agent's turn ended; each note the user sent to the run goes to it as a Message,
+/// once. True when it was given any, so its next turn is the step's end instead of this one.
+async fn hand_over_notes(
+    daemon: &Daemon,
+    run_key: &str,
+    delivered: &mut std::collections::BTreeSet<String>,
+    agent: &str,
+) -> bool {
+    let given = notes::deliver(Path::new("."), run_key, delivered, |body| async move {
+        call(
+            daemon,
+            "message.send",
+            json!({ "to": agent, "kind": "note", "body": body }),
+        )
+        .await
+        .map(drop)
+    })
+    .await;
+    match given {
+        Ok(count) => count > 0,
+        Err(_) => {
+            log("the run's notes could not be given, the step ends");
+            false
+        }
+    }
+}
+
 /// Waits for the step's Agent to finish or to need the user, whichever comes first, and queues a
 /// report for each effect on the way. The step's last report goes in last.
 async fn wait_for_end(
@@ -195,6 +223,7 @@ async fn wait_for_end(
     read: &mut BTreeMap<String, u64>,
 ) -> io::Result<Ended> {
     let mut worked = std::collections::HashSet::new();
+    let mut delivered = std::collections::BTreeSet::new();
     let mut tapping = tokio::time::interval(TAP_EVERY);
     loop {
         let due = outbox.due();
@@ -285,8 +314,14 @@ async fn wait_for_end(
                         return Ok(Ended::Done);
                     }
                     Kind::Idle if worked.contains(&status.id) => {
-                        outbox.report(None, CiKind::StepDone);
-                        return Ok(Ended::Done);
+                        if hand_over_notes(daemon, &payload.run_key, &mut delivered, &status.id)
+                            .await
+                        {
+                            worked.remove(&status.id);
+                        } else {
+                            outbox.report(None, CiKind::StepDone);
+                            return Ok(Ended::Done);
+                        }
                     }
                     Kind::Idle | Kind::Blocked => {}
                 }

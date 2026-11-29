@@ -359,6 +359,10 @@ pub struct AgentNode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = Place)]
     pub place: Option<Place>,
+    /// HU32: on a CI Agent, whether it takes a note while it runs; absent on every other Agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = bool)]
+    pub takes_notes: Option<bool>,
     /// A5287: true exactly when `agent.makeWorkstream` would not refuse the node: an Agent with a
     /// saved conversation that is no child of a Workstream, running or exited.
     #[serde(default)]

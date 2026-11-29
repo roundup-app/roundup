@@ -23,7 +23,8 @@ export const PadNotes = (props: { name: string; revision: () => number; selectio
   // The field anchors to the selection as it stood when the note began.
   let anchor: DOMRect | undefined;
 
-  const agents = () => connected.rail.nodes.filter(node => node.kind === "agent");
+  // HU32: a CI Agent whose Project has the note switch off takes no note, so no picker offers it.
+  const agents = () => connected.rail.nodes.filter(node => node.kind === "agent" && node.takes_notes !== false);
 
   const receiver = () => {
     const actor = writer();

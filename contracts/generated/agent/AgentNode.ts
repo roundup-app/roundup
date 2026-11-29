@@ -10,6 +10,8 @@ export type AgentNode = {
 	machine?: string,
 	/**  HU14: where a CI Agent runs; absent is this Mac or a Machine. */
 	place?: agent$Place.Place,
+	/**  HU32: on a CI Agent, whether it takes a note while it runs; absent on every other Agent. */
+	takes_notes?: boolean,
 	/**
 	 *  A5287: true exactly when `agent.makeWorkstream` would not refuse the node: an Agent with a
 	 *  saved conversation that is no child of a Workstream, running or exited.

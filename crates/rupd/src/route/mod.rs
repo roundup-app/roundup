@@ -210,6 +210,14 @@ impl Daemon {
             }
         }
         crate::workstream_state::present(&mut nodes, &counts, &stalled, self.sender.get());
+        let takes_notes = self.extensions.takes_notes(self);
+        for node in &mut nodes {
+            if let contracts::agent::Role::Agent(agent) = &mut node.role
+                && agent.place.is_some()
+            {
+                agent.takes_notes = Some(takes_notes);
+            }
+        }
         let nodes = self.extensions.on_rail(nodes);
         Ok(rpc::Reply::Value(rpc::reply(&nodes)?))
     }
@@ -325,10 +333,22 @@ impl Daemon {
             Gate::Adopt | Gate::Adoptable => self.guard_adopt(conn)?,
             Gate::None | Gate::UserOnly | Gate::Attested | Gate::RefTarget => {}
         }
+        let note_run = if method == "message.send" {
+            self.ci_note_run(&params)?
+        } else {
+            None
+        };
         let ctx = self.ctx(conn.actor.clone());
         let outcome =
             agents::with_attestation(conn.attested, module.call(&ctx, method, params.clone()))
                 .await;
+        if let (Some(run_key), Ok(_)) = (&note_run, &outcome) {
+            let body = params
+                .get("body")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            crate::ci_notes::push(&self.project, run_key, body).await?;
+        }
         match row.after {
             After::TodoCreate | After::PadCreate if conn.actor.kind == ActorKind::Agent => {
                 return self
