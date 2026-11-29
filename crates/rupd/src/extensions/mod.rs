@@ -69,6 +69,8 @@ pub(crate) struct Host {
     placements: Mutex<HashMap<String, String>>,
     /// HU4: `(Todo, Extension folder, Agent id)` for each placed Agent started for a Todo.
     todo_agents: Mutex<Vec<(u32, String, String)>>,
+    /// HU4b: the Agents an Extension granted `todos.own` started and that have not ended, by id, to its folder.
+    heard_agents: Mutex<HashMap<String, String>>,
     /// HU4: `todo` frames for an Extension that was not running, by Actor id, sent once it runs.
     unheard: Mutex<Vec<(String, contracts::extension::ToExtension)>>,
     daemon: Mutex<Weak<Daemon>>,
@@ -127,6 +129,7 @@ impl Host {
             clicks: AtomicU64::new(0),
             placements: Mutex::default(),
             todo_agents: Mutex::default(),
+            heard_agents: Mutex::default(),
             unheard: Mutex::default(),
             daemon: Mutex::new(Weak::new()),
             scanning: tokio::sync::Mutex::new(()),
@@ -156,6 +159,10 @@ impl Host {
             Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),
         }
         Self::run_leases(Arc::clone(daemon));
+        tokio::spawn(todo_frame::hear_agents_end(
+            daemon.bus.subscribe(),
+            Arc::downgrade(daemon),
+        ));
         let daemon = Arc::clone(daemon);
         tokio::spawn(async move {
             let host = &daemon.extensions;
@@ -641,7 +648,12 @@ impl Host {
                     for_todo = Self::without_todo(&mut params);
                 }
                 let result = Self::dispatch_as(daemon, manifest, &method, params).await?;
-                if let Some(id) = result.get("id").and_then(Value::as_str).filter(|_| place) {
+                let started = result.get("id").and_then(Value::as_str);
+                if let Some(id) = started.filter(|_| permission == "agents" && function == "spawn")
+                {
+                    self.hear_end_of(id, manifest);
+                }
+                if let Some(id) = started.filter(|_| place) {
                     self.placed(id.to_owned(), &manifest.dir);
                     if let Some(todo) = for_todo {
                         self.todo_agents

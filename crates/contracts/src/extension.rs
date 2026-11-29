@@ -555,6 +555,22 @@ pub enum TodoEvent {
     Answered,
 }
 
+/// What an `agent` frame says (HU4b).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentEvent {
+    /// The Agent the Extension started ended.
+    Ended,
+}
+
+/// How an Agent ended, in an `agent` frame (HU4b).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentResult {
+    Done,
+    Error,
+}
+
 /// A frame roundup writes to an Extension. An Extension ignores a `t` it does not know.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "t", rename_all = "camelCase")]
@@ -627,6 +643,12 @@ pub enum ToExtension {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[specta(optional)]
         answer: Option<String>,
+    },
+    /// HU4b: an Agent an Extension granted `todos.own` started ended.
+    Agent {
+        event: AgentEvent,
+        agent: String,
+        result: AgentResult,
     },
     /// The Extension ends.
     Stop { reason: StopReason },

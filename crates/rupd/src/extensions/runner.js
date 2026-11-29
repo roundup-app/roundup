@@ -38,6 +38,9 @@ const askHooks = [];
 // HU4: the hooks of `on("todo", hook)`, run for each `todo` frame.
 const todoHooks = [];
 
+// HU4b: the hooks of `on("agent", hook)`, run for each `agent` frame.
+const agentHooks = [];
+
 const seenAsks = new Set();
 
 // EP8: one `show` waits for its answer at a time; `shows` holds the ones not yet answered.
@@ -96,7 +99,20 @@ async function todo(message) {
   }
 }
 
+async function agent(message) {
+  for (const hook of agentHooks) {
+    try { await hook($, message); } catch (error) { console.error(cause(error)); }
+  }
+}
+
 function on(event, matcher, hook) {
+  if (event === "agent") {
+    if (!(matcher instanceof Function)) throw new Error('on("agent") needs a hook function');
+    agentHooks.push(matcher);
+
+    return { catch: () => ({}) };
+  }
+
   if (event === "todo") {
     if (!(matcher instanceof Function)) throw new Error('on("todo") needs a hook function');
     todoHooks.push(matcher);
@@ -212,6 +228,8 @@ input.on("line", (line) => {
     ask(message).catch((error) => console.error(cause(error)));
   } else if (message.t === "todo") {
     todo(message).catch((error) => console.error(cause(error)));
+  } else if (message.t === "agent") {
+    agent(message).catch((error) => console.error(cause(error)));
   } else if (message.t === "callResult") {
     const pending = calls.get(message.id);
     calls.delete(message.id);
