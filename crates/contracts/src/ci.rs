@@ -84,6 +84,12 @@ pub enum CiKind {
         session: String,
     },
     StepDone,
+    /// HU27: the step is ready to land but its runner could not open the pull request; roundup
+    /// opens it on this Mac from `branch`.
+    Ready {
+        #[serde(flatten)]
+        change: crate::extension::ReadyChange,
+    },
     Question {
         text: String,
         choices: Vec<String>,

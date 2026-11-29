@@ -556,6 +556,18 @@ pub enum TodoEvent {
     Taken,
     /// The user answered its question (HU5); the frame's `answer` holds the answer.
     Answered,
+    /// HU27: a CI step is ready to land and its pull request waits to be opened; the frame's `branch` names it.
+    Ready,
+}
+
+/// HU27: a pushed branch whose pull request roundup opens. `title` and `body` are the landing
+/// step's own summary of the change and quote no Todo thread.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ReadyChange {
+    pub branch: String,
+    pub base: String,
+    pub title: String,
+    pub body: String,
 }
 
 /// What an `agent` frame says (HU4b).
@@ -646,6 +658,10 @@ pub enum ToExtension {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[specta(optional)]
         answer: Option<String>,
+        /// HU27: the change to open a pull request for, on `ready` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        ready: Option<ReadyChange>,
     },
     /// HU4b: an Agent an Extension granted `todos.own` started ended.
     Agent {

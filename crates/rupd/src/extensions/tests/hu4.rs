@@ -200,6 +200,7 @@ async fn hu4_taken_and_lapsed_end_only_the_holders_agents_for_that_todo() {
             hold: 1,
             event,
             answer: None,
+            ready: None,
         };
         daemon.extensions.tell(&daemon, notice).await;
     }

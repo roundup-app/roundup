@@ -322,6 +322,7 @@ fn apply_to(
         CiKind::Question { text, choices } => w.ask(&lease, text, choices)?,
         CiKind::Capped => w.hand_to_user(todo)?,
         CiKind::Landed => w.finish(todo)?,
+        CiKind::Ready { change } => w.tell_ready(&lease, change),
         CiKind::Status { .. }
         | CiKind::BranchPushed { .. }
         | CiKind::ConversationSaved { .. }

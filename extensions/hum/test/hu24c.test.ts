@@ -23,6 +23,9 @@ const hum = (todosAtOnce = 2) => {
 			},
 		},
 		settings: { get: async () => ({ todosAtOnce, runCap: 8 }) },
+		messages: { send: async () => ({}) },
+		rail: { tree: async () => [] },
+		github: { prCreate: async () => ({ number: 0 }), branchRules: async () => ({ requiresPr: false }), prAutoMerge: async () => ({}) },
 	};
 
 	// SAFETY: the fake keeps each hook by event name, and the two events hum registers are the only ones sent.
