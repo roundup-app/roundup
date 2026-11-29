@@ -5,7 +5,7 @@ use contracts::todo::{CreateParams, SetBlockersParams, Todo, TodoId, UpdateParam
 use contracts::{EventData, Verb};
 use rpc::Ctx;
 
-use super::{Notice, Todos, cycle, item};
+use super::{Notice, Store, Todos, cycle, item};
 use crate::error::Error;
 
 impl Todos {
@@ -70,7 +70,7 @@ impl Todos {
         let todo = store.set_done(p.id, true, ctx.touches.sequence()?, &ctx.actor)?;
         ctx.touch(Verb::Wrote, &item(p.id))?;
         ctx.emit(EventData::TodoUpdated(todo.clone().into()));
-        self.emit_unblocked(ctx, &was_blocked, &store.blocked_ids()?)?;
+        self.emit_unblocked(ctx, &store, &was_blocked)?;
         Ok(todo)
     }
 
@@ -96,7 +96,7 @@ impl Todos {
             store.set_done_by_merge(id, pr, merged_at, ctx.touches.sequence()?, &ctx.actor)?;
         ctx.touch(Verb::Wrote, &item(id))?;
         ctx.emit(EventData::TodoUpdated(todo.clone().into()));
-        self.emit_unblocked(ctx, &was_blocked, &store.blocked_ids()?)?;
+        self.emit_unblocked(ctx, &store, &was_blocked)?;
         Ok(Some(todo))
     }
 
@@ -136,7 +136,7 @@ impl Todos {
         )?;
         ctx.touch(Verb::Wrote, &item(p.id))?;
         ctx.emit(EventData::TodoUpdated(todo.clone().into()));
-        self.emit_unblocked(ctx, &was_blocked, &store.blocked_ids()?)?;
+        self.emit_unblocked(ctx, &store, &was_blocked)?;
         Ok(todo)
     }
 }
@@ -155,12 +155,13 @@ impl Todos {
     fn emit_unblocked(
         &self,
         ctx: &Ctx,
+        store: &Store,
         before: &BTreeSet<u32>,
-        after: &BTreeSet<u32>,
     ) -> Result<(), Error> {
-        for id in before.difference(after) {
+        let after = store.blocked_ids()?;
+        for id in before.difference(&after) {
             ctx.emit(EventData::TodoUnblocked(TodoId { id: *id }));
-            if let Some(lease) = self.store()?.lease(*id)? {
+            if let Some(lease) = store.lease(*id)? {
                 self.notify(Notice {
                     holder: lease.holder,
                     todo: *id,
