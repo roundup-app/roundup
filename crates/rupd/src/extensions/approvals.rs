@@ -57,3 +57,11 @@ impl Approvals {
         std::fs::rename(&temp, path)
     }
 }
+
+/// EP5: the capabilities asked and not yet granted, the set the App's prompt shows.
+pub(super) fn waiting(uses: &[Capability], granted: &[Capability]) -> Vec<Capability> {
+    let asked = uses.iter().copied();
+    asked
+        .filter(|capability| !granted.contains(capability))
+        .collect()
+}

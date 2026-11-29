@@ -16,6 +16,7 @@ use crate::Daemon;
 
 mod hu13;
 mod hu14;
+mod hu32;
 mod hu4;
 
 struct Wire {

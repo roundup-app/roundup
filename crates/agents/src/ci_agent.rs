@@ -67,6 +67,15 @@ impl Agents {
 }
 
 impl Agents {
+    /// HU35: keeps the `/` list the runner reported for CI Agent `id`, which `agent.commands` reads.
+    pub fn set_ci_commands(&self, id: &str, list: Vec<contracts::agent::SessionCommand>) {
+        self.shared
+            .ci_commands
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id.to_owned(), list);
+    }
+
     /// HU17: the read-only Terminal `terminal_id` is the Terminal of CI Agent `id`'s node.
     pub fn attach_ci_terminal(
         &self,
@@ -110,6 +119,14 @@ impl Shared {
 }
 
 impl Agents {
+    /// HU32: the link of `id` when it names a CI Agent; `None` for any other id.
+    pub fn ci_link_of(&self, id: &str) -> Result<Option<CiLink>, RpcError> {
+        let Ok(id) = crate::rail::agent_id(id) else {
+            return Ok(None);
+        };
+        Ok(self.shared.rail().ci_link(id)?)
+    }
+
     /// Where the Daemon binds what a Stop on a CI Agent does.
     pub fn ci_stop_slot(&self) -> CiStopSlot {
         self.shared.ci_stops.clone()

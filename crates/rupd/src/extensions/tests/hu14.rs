@@ -14,9 +14,9 @@ use crate::extensions::ci_rail::OnRail;
 use crate::github_channel::apply;
 use crate::github_send::Sender;
 
-struct Run {
-    fx: Fx,
-    user: Wire,
+pub(super) struct Run {
+    pub(super) fx: Fx,
+    pub(super) user: Wire,
     gh: tempfile::TempDir,
     todo: u32,
     hold: String,
@@ -41,7 +41,7 @@ fn project_with_origin(root: &std::path::Path) {
 }
 
 /// A Todo hum holds, whose run `k1` the Mac started on branch `hum/todo`.
-async fn started() -> Run {
+pub(super) async fn started() -> Run {
     let gh = tempfile::tempdir().unwrap();
     let fake = crate::github::tests::fake_gh(gh.path(), "exit 0");
     crate::github::tests::FAKE.with(|f| *f.borrow_mut() = Some(fake));
@@ -129,14 +129,14 @@ impl Run {
         }
     }
 
-    fn apply(&self, report: &CiReport) {
+    pub(super) fn apply(&self, report: &CiReport) {
         let daemon = &self.fx.daemon;
         let reports = Reports::open(&daemon.data_dir).unwrap();
         let ctx = daemon.ctx(Actor::daemon());
         apply(&reports, &OnRail(daemon), &ctx, self.todo, report).unwrap();
     }
 
-    fn status(&self, seq: u32, kind: contracts::Kind, label: &str) -> CiReport {
+    pub(super) fn status(&self, seq: u32, kind: contracts::Kind, label: &str) -> CiReport {
         self.report(
             seq,
             CiKind::Status {
@@ -147,7 +147,7 @@ impl Run {
     }
 
     /// The CI Agents on the Rail, and the Extension's Mode they sit under.
-    async fn ci_nodes(&mut self) -> (Vec<Value>, Value) {
+    pub(super) async fn ci_nodes(&mut self) -> (Vec<Value>, Value) {
         let tree = self.user.call("rail.tree", Value::Null).await["result"]
             .as_array()
             .unwrap()
@@ -261,4 +261,46 @@ async fn hu17_a_ci_agents_chunks_reach_its_terminal_once_each() {
             .await
             .is_err_and(|err| err.message.contains("read-only"))
     );
+}
+
+fn command(name: &str) -> contracts::agent::SessionCommand {
+    contracts::agent::SessionCommand {
+        name: name.into(),
+        description: "d".into(),
+        argument_hint: "<x>".into(),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn hu35_the_ci_node_keeps_the_list() {
+    let mut run = started().await;
+    run.apply(&run.status(1, contracts::Kind::Working, "building"));
+    let (nodes, _) = run.ci_nodes().await;
+    let id = nodes[0]["id"].clone();
+    let names = |read: Value| -> Vec<String> {
+        read["result"]["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let before = run.user.call("agent.commands", json!({ "id": id })).await;
+    assert!(names(before).is_empty());
+    let list = |run: &Run, seq, rows: &[&str]| {
+        run.report(
+            seq,
+            CiKind::Commands {
+                commands: rows.iter().map(|name| command(name)).collect(),
+            },
+        )
+    };
+    run.apply(&list(&run, 2, &["deploy", "ship"]));
+    let read = run.user.call("agent.commands", json!({ "id": id })).await;
+    assert_eq!(read["result"]["commands"][0]["argumentHint"], "<x>");
+    assert_eq!(names(read), ["deploy", "ship"]);
+    run.apply(&list(&run, 3, &["review"]));
+    let read = run.user.call("agent.commands", json!({ "id": id })).await;
+    assert_eq!(names(read), ["review"]);
 }

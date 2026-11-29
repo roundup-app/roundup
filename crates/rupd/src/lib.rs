@@ -13,6 +13,7 @@ mod auto_tests;
 pub mod bridge;
 mod builtin;
 pub mod ci;
+pub mod ci_notes;
 mod config;
 mod connection;
 mod context;
