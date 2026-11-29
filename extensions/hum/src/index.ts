@@ -23,6 +23,7 @@ type Dollar = {
 	readonly messages: { send(p: { to: string; kind: "note"; body: string }): Promise<object> };
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
 	readonly agents: { spawn(p: StepSpawn & { cwd: string }): Promise<{ id: string }> };
+	readonly rail: { tree(): Promise<readonly { id: string; kind: string }[]> };
 	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number }> };
 	readonly github: {
 		prCreate(p: { head: string; base: string; title: string; body: string }): Promise<{ number: number }>;
@@ -61,6 +62,7 @@ const hostOf = ($: Dollar): Host => ({
 	send: async (agent, body) => {
 		await $.messages.send({ to: agent, kind: "note", body });
 	},
+	has: async (agent) => (await $.rail.tree()).some((node) => node.kind === "agent" && node.id === agent),
 });
 
 export function register(on: On, _hello: Hello | null, $: Dollar): void {
