@@ -16,6 +16,7 @@ export type Host = {
 	readonly spawn: (params: StepSpawn) => Promise<{ readonly id: string }>;
 	readonly ask: (params: { readonly id: number; readonly text: string; readonly choices: readonly string[] }) => Promise<void>;
 	readonly send: (agent: string, body: string) => Promise<void>;
+	readonly has: (agent: string) => Promise<boolean>;
 	readonly openPr: (change: ReadyChange) => Promise<{ readonly number: number }>;
 	readonly armAutoMerge: (number: number) => Promise<void>;
 };
@@ -59,9 +60,10 @@ export const createRuns = (host: Host, library: Library) => {
 		return [library.roles[role] ?? `Step: ${role}`, `# ${todo.title}\n${todo.body}`, ...pads].join("\n\n");
 	};
 
-	const startStep = async (id: number, run: Run): Promise<void> => {
+	const startStep = async (id: number, run: Run, answer?: string): Promise<void> => {
 		const todo = await host.todo(id);
-		const agent = await host.spawn({ prompt: await promptOf(todo, run.kind.machine.states[run.state]?.invoke?.src ?? run.state), name: `${todo.title} · ${run.state}`.slice(0, 42), todo: id, worktree: { branch: branchOf(id) } });
+		const prompt = await promptOf(todo, run.kind.machine.states[run.state]?.invoke?.src ?? run.state);
+		const agent = await host.spawn({ prompt: answer === undefined ? prompt : `${prompt}\n\n## The user's answer\n${answer}`, name: `${todo.title} · ${run.state}`.slice(0, 42), todo: id, worktree: { branch: branchOf(id) } });
 
 		run.agent = agent.id;
 		run.log.push("run");
@@ -104,7 +106,7 @@ export const createRuns = (host: Host, library: Library) => {
 		await settle();
 	};
 
-	const advance = async (id: number, run: Run, next: string | undefined, agent?: string): Promise<void> => {
+	const advance = async (id: number, run: Run, next: string | undefined, agent?: string, answer?: string): Promise<void> => {
 		if (next === undefined) return finish(id);
 
 		const interaction = interactionOf(run.kind, next);
@@ -131,7 +133,7 @@ export const createRuns = (host: Host, library: Library) => {
 			return finish(id);
 		}
 
-		await startStep(id, run);
+		await startStep(id, run, answer);
 	};
 
 	return {
@@ -163,7 +165,7 @@ export const createRuns = (host: Host, library: Library) => {
 			return advance(id, run, next, waiting);
 		},
 
-		/** The user answered the question hum asked on the Todo (HU5): the waiting Agent gets it as a Message and the machine takes its answer event. */
+		/** The user answered the question hum asked on the Todo (HU5): a still living waiting Agent gets it as a Message, a new step gets it in its prompt where roundup ended the Agent, and the machine takes its answer event. */
 		answered: async (id: number, answer: Answer): Promise<void> => {
 			const run = runs.get(id);
 			const interaction = run && interactionOf(run.kind, run.state);
@@ -175,12 +177,15 @@ export const createRuns = (host: Host, library: Library) => {
 
 			if (next === undefined) return;
 
-			if (run.waiting !== undefined) await host.send(run.waiting, answer.choice ?? answer.text ?? "");
+			const said = answer.choice ?? answer.text ?? "";
+			const living = run.waiting !== undefined && (await host.has(run.waiting));
+
+			if (living && run.waiting !== undefined) await host.send(run.waiting, said);
 
 			run.waiting = undefined;
 			run.log.push("answered");
 
-			return advance(id, run, next);
+			return advance(id, run, next, undefined, living ? undefined : said);
 		},
 
 		/** The user or an Agent took the Todo back, or its lease lapsed (HU4): roundup stopped the Agents, and hum drops the Todo's run and starts nothing more for it. */
