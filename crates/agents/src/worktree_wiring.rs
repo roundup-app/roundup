@@ -183,6 +183,15 @@ impl Agents {
         if let Some(prepared) = self.prepared_mode()? {
             return self.assign_prepared(id, cwd, prepared).await.map(Some);
         }
+        self.provision_on(id, cwd, None).await.map(Some)
+    }
+
+    pub(super) async fn provision_on(
+        &self,
+        id: &str,
+        cwd: &Path,
+        branch: Option<&str>,
+    ) -> Result<(PathBuf, worktree::Worktree), RpcError> {
         let project = self.project_dir().to_owned();
         let (real_project, real_cwd) = real_paths(&self.shared.git, &project, cwd)?;
         self.shared
@@ -190,9 +199,12 @@ impl Agents {
             .resource_node(crate::rail::agent_id(id)?)?;
         let (git, plan_project, plan_id) =
             (self.shared.git.bounded(), project.clone(), id.to_owned());
-        let plan = tokio::task::spawn_blocking(move || git.plan(&plan_project, &plan_id))
-            .await
-            .map_err(RpcError::internal)??;
+        let branch = branch.map(str::to_owned);
+        let plan = tokio::task::spawn_blocking(move || {
+            git.plan_on(&plan_project, &plan_id, branch.as_deref())
+        })
+        .await
+        .map_err(RpcError::internal)??;
         self.shared
             .rail()
             .mark_worktree_provisioning(crate::rail::agent_id(id)?, &plan)?;
@@ -236,7 +248,7 @@ impl Agents {
                 ));
             }
         };
-        Ok(Some((mapped, made)))
+        Ok((mapped, made))
     }
 
     /// Commit provisioning without starting a program. Mark ready before releasing the git

@@ -4,6 +4,7 @@ import type * as agent$Extras from "./Extras";
 import type * as agent$LaunchParams from "./LaunchParams";
 import type * as agent$PermissionMode from "./PermissionMode";
 import type * as agent$SpawnRole from "./SpawnRole";
+import type * as agent$SpawnWorktree from "./SpawnWorktree";
 import type * as agent$StartAttribution from "./StartAttribution";
 export type SpawnParams = {
 	/**  A5765e: immutable source names and identities, supplied only by the target user connection. */
@@ -19,6 +20,11 @@ export type SpawnParams = {
 	/**  MC13: the Machine the Agent runs on, an ssh name from `machine.list`; absent runs it on this Mac. */
 	machine?: string,
 	cwd: string,
+	/**
+	 *  HU8: start the Agent in a roundup Worktree on this branch, whatever the Project's Worktrees
+	 *  setting; a later spawn naming the same branch starts in the same Worktree.
+	 */
+	worktree?: agent$SpawnWorktree.SpawnWorktree,
 	prompt: string | null,
 	/**
 	 *  DCL9: an Agent's spawn names the Subagent's role, `job`, `consult` or `mode`; without one
