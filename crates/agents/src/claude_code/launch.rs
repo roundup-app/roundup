@@ -285,7 +285,9 @@ impl Launcher {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        bound.map_or_else(Vec::new, |skills| skills())
+        let mut skills = bound.map_or_else(Vec::new, |skills| skills());
+        skills.retain(|(_, folder)| folder.join("SKILL.md").is_file());
+        skills
     }
 
     /// MC43: this Launcher reading the Door's extra instructions from `file`.

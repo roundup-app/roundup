@@ -912,7 +912,12 @@ fn hu72_a_bound_extension_skill_joins_the_extras_plugin() {
     let skill = s.dir.join("ext-skill");
     std::fs::create_dir_all(&skill).unwrap();
     std::fs::write(skill.join("SKILL.md"), "---\nname: hum\n---\n").unwrap();
-    let bound = vec![("hum:hum".to_owned(), skill)];
+    let hollow = s.dir.join("ext-hollow");
+    std::fs::create_dir_all(&hollow).unwrap();
+    let bound = vec![
+        ("hum:hum".to_owned(), skill),
+        ("hum:empty".to_owned(), hollow),
+    ];
     let launcher = s.launcher();
     launcher.bind_extension_skills(std::sync::Arc::new(move || bound.clone()));
     let argv = launcher
@@ -932,4 +937,5 @@ fn hu72_a_bound_extension_skill_joins_the_extras_plugin() {
         .map(|pair| pair[1].clone())
         .unwrap();
     assert!(Path::new(&dir).join("skills/hum:hum/SKILL.md").is_file());
+    assert!(!Path::new(&dir).join("skills/hum:empty").exists());
 }

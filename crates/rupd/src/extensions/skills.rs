@@ -1,4 +1,4 @@
-//! HU72: the skills in an Extension's `skills/<name>/SKILL.md` reach the Agents of a Project
+//! HU72: the skills in an Extension's `skills/<name>/` reach the Agents of a Project
 //! where the Extension is on, named `<extension>:<name>`.
 
 use std::path::PathBuf;
@@ -25,7 +25,7 @@ pub(super) fn on_skills(daemon: &Daemon) -> Vec<(String, PathBuf)> {
             .into_iter()
             .flatten()
             .flatten()
-            .filter(|entry| entry.path().join("SKILL.md").is_file())
+            .filter(|entry| entry.path().is_dir())
             .filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry.path())))
             .collect();
         skills.sort();
