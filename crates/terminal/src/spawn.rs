@@ -360,6 +360,7 @@ impl Terminals {
                 events: sender,
                 output: Some(output.clone()),
                 handle: Some(Arc::clone(&handle)),
+                read_only: false,
                 screen: Arc::clone(&screen),
             },
         );

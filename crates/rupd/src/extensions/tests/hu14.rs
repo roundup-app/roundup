@@ -216,3 +216,48 @@ async fn hu14_stop_cancels_the_run_and_makes_the_user_owner() {
     assert_eq!(todo["owner"]["kind"], "user", "{todo}");
     assert_eq!(run.cancels(), ["run cancel 555"]);
 }
+
+#[tokio::test]
+async fn hu17_a_ci_agents_chunks_reach_its_terminal_once_each() {
+    use base64::Engine;
+    let mut run = started().await;
+    let chunk = |seq: u32, bytes: &[u8]| {
+        run.report(
+            seq,
+            CiKind::Terminal {
+                at: 1,
+                bytes: base64::engine::general_purpose::STANDARD.encode(bytes),
+            },
+        )
+    };
+    let reports = [chunk(1, b"one "), chunk(2, b"two "), chunk(3, b"three")];
+    for report in &reports {
+        run.apply(report);
+    }
+    // A restart reads the outbox again from its start: the Marks keep each chunk to one append.
+    for report in &reports {
+        run.apply(report);
+    }
+    let (nodes, _) = run.ci_nodes().await;
+    let id = nodes[0]["terminal_id"].as_str().unwrap().to_owned();
+    let read = run
+        .fx
+        .daemon
+        .terminals
+        .read(&contracts::terminal::ReadParams {
+            id: id.clone(),
+            after: Some(0),
+            reader: None,
+            max: None,
+        })
+        .unwrap();
+    assert_eq!(read.text.trim_end(), "one two three");
+    assert!(
+        run.fx
+            .daemon
+            .terminals
+            .write(&id, b"x")
+            .await
+            .is_err_and(|err| err.message.contains("read-only"))
+    );
+}

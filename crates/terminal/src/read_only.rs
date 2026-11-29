@@ -1,0 +1,100 @@
+//! HU17: a Terminal with no PTY and no input, fed by appending bytes. It serves `terminal_read`,
+//! the snapshot and the output stream as any Terminal does; Claude Code's bytes reach readers as
+//! they came.
+use super::*;
+
+impl Terminals {
+    /// Make a read-only Terminal of `owner`, `cols` x `rows`, and return its id.
+    pub fn open_read_only(&self, owner: &str, cols: u16, rows: u16) -> Result<String, RpcError> {
+        Ok(self.open_read_only_in(owner, cols, rows)?)
+    }
+
+    fn open_read_only_in(&self, owner: &str, cols: u16, rows: u16) -> Result<String, Error> {
+        window(cols, rows)?;
+        let mut nonce = [0u8; 32];
+        getrandom::fill(&mut nonce).map_err(Error::internal)?;
+        let number = self.next.fetch_add(1, Ordering::SeqCst);
+        let (events, _) = broadcast::channel(EVENT_BACKLOG);
+        let (output, _) = broadcast::channel(OUTPUT_BACKLOG);
+        self.shared.table()?.insert(
+            number,
+            Entry {
+                pid: None,
+                info: TerminalInfo {
+                    program_pid: None,
+                    id: number.to_string(),
+                    incarnation: nonce.iter().map(|byte| format!("{byte:02x}")).collect(),
+                    cwd: String::new(),
+                    title: None,
+                    program: "claude".to_owned(),
+                    running: true,
+                    exit_code: None,
+                    owner: Some(owner.to_owned()),
+                    status: None,
+                },
+                events,
+                output: Some(output),
+                handle: None,
+                read_only: true,
+                screen: Arc::new(Mutex::new(ScreenState::new(cols, rows))),
+            },
+        );
+        self.shared
+            .bus
+            .emit(Actor::daemon(), EventData::TerminalChanged);
+        Ok(number.to_string())
+    }
+
+    /// Append `bytes` to read-only Terminal `id`. `CONFLICT` for a Terminal that has a PTY.
+    pub fn append(&self, id: &str, bytes: &[u8]) -> Result<(), RpcError> {
+        Ok(self.append_in(id, bytes)?)
+    }
+
+    fn append_in(&self, id: &str, bytes: &[u8]) -> Result<(), Error> {
+        let number = parse_terminal_number(id)?;
+        let (screen, output) = {
+            let table = self.shared.table()?;
+            let entry = table
+                .get(&number)
+                .ok_or_else(|| Error::not_found(format!("terminal {id}")))?;
+            if !entry.read_only {
+                return Err(Error::conflict(format!("terminal {id} has a PTY")));
+            }
+            (Arc::clone(&entry.screen), entry.output.clone())
+        };
+        let mut state = screen.locked("terminal screen lock")?;
+        let offset = state.after;
+        let parsed = state.ensure_parser().map(|parser| {
+            catch_unwind(AssertUnwindSafe(|| {
+                parser.process(bytes);
+            }))
+        });
+        if matches!(parsed, Some(Err(_))) {
+            eprintln!("terminal {number}: screen parser panicked; snapshots are off");
+            state.parser = ScreenParser::Failed;
+        }
+        state.after += bytes.len() as u64;
+        state.log.push(bytes);
+        if let Some(output) = output {
+            let _ = output.send(Chunk {
+                offset,
+                bytes: Arc::from(bytes),
+            });
+        }
+        Ok(())
+    }
+
+    /// `CONFLICT` when Terminal `id` is read-only: it takes no input and has no window to resize.
+    pub(super) fn refuse_read_only(&self, id: &str) -> Result<(), Error> {
+        let number = parse_terminal_number(id)?;
+        let read_only = self
+            .shared
+            .table()?
+            .get(&number)
+            .is_some_and(|entry| entry.read_only);
+        if read_only {
+            return Err(Error::conflict(format!("terminal {id} is read-only")));
+        }
+        Ok(())
+    }
+}
