@@ -7,7 +7,7 @@ import { rowTypeahead } from "../ui/RowCollection";
 import type { createCopyFeedback } from "../ui/CopyButton";
 import { captureFocus, queueFocus } from "../keys/focus";
 import { createDelegateBoard, TodoAuto } from "./DelegateBoard";
-import { createOwnerAssignment, createOwnerKeys, createOwnerPicker, ownersToOffer } from "./ownerAssignment";
+import { createOwnerAssignment, createOwnerKeys, createOwnerPicker, createOwnersToOffer } from "./ownerAssignment";
 import ListChecks from "@lucide/solid/icons/list-checks";
 import { IconButton } from "../ui/IconButton";
 import { contextMenu, linkEntries, openOnRelease } from "../ui/contextMenu";
@@ -372,7 +372,7 @@ export const Todos = () => {
 
   createOwnerKeys({ connected, todos, active, assign });
 
-  const offers = () => ownersToOffer(connected, todos.byId().get(picking()?.id ?? -1));
+  const offers = createOwnersToOffer(connected, () => todos.byId().get(picking()?.id ?? -1));
 
   // U138: a completed Todo leaves the open list only once its `todo.updated` Event has refetched it, so the row to focus
   // is saved here until this list no longer carries `id`, then it is given to that target, else to the `+` button — but

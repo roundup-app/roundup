@@ -1,5 +1,5 @@
 import { applied } from "../app/pending";
-import { createMemo, createSignal, For } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Todo } from "@contracts/todo/Todo";
 import { copy } from "./copy";
 import { useConnectedProject } from "../state/connectedProject";
@@ -18,6 +18,8 @@ export const TodoMeta = (props: {
   toggle: () => Promise<string | null>;
   change: (action: "add" | "remove", blocker: number, target?: Todo) => void;
   owner: string;
+  /** HU6: where the Extension that owns the Todo runs it. */
+  place?: "mac" | "ci" | undefined;
   assign: (anchor: HTMLButtonElement) => void;
   fail: (message: string | null) => void;
 }) => {
@@ -62,5 +64,6 @@ export const TodoMeta = (props: {
 
  if (target) props.change("remove", props.todo.id, target); }} />
     <button data-button="quiet" type="button" class="word todo-meta-chip" disabled={props.todo.done} onClick={event => props.assign(event.currentTarget)}><Icon name="bot" /><span class="todo-meta-name" {...ownerCut.attrs()}>{props.owner}</span></button>
+    <Show when={props.place}>{place => <span class="word todo-meta-place" aria-label={copy.askerPlaceLabel}>{copy.askerPlace[place()]}</span>}</Show>
   </div>;
 };

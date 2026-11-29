@@ -113,6 +113,11 @@ export const copy = {
   olderActivity: (count: number) => `${count} older ${count === 1 ? "entry" : "entries"}`,
   commentField: "Write a comment",
   commentPlaceholder: "Add a comment",
+  answerPlaceholder: (asker: string) => `Answer ${asker}`,
+  askerPlace: { mac: "This Mac", ci: "GitHub CI" } as const,
+  questionChoices: "Choices",
+  askerPlaceLabel: "Where it runs",
+  answeredWith: (choice: string) => `You answered ${choice}`,
   comment: sharedCopy.comment,
   reply: "Reply",
   commentTime: (at: number, now: number) => {

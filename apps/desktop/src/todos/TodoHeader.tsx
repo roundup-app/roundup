@@ -8,6 +8,8 @@ import { CopyButton } from "../ui/CopyButton";
 import { Menu } from "../ui/Menu";
 import { useConnectedProject } from "../state/connectedProject";
 import { ownersOnRail, sameOwner } from "../shelf/scope";
+import { ownersToOffer } from "./ownerAssignment";
+import { createExtensionOwners } from "./extensionOwners";
 import { OwnerPicker } from "./OwnerPicker";
 import { HomePicker } from "./HomePicker";
 import { homeNameOf, homesToOffer } from "./homes";
@@ -35,7 +37,8 @@ export const TodoHeader = (props: {
   const assign = (anchor: HTMLButtonElement) => { if (!props.todo.done) { setAgentsOnly(false); setPicking({ id: props.todo.id, anchor }); } };
 
   props.registerOwner(assign);
-  const offers = () => ownersOnRail(connected).filter(owner => !sameOwner(owner.actor, props.todo.owner) && (!agentsOnly() || owner.actor?.kind === "agent"));
+  const extensionOwners = createExtensionOwners(connected);
+  const offers = () => ownersToOffer(connected, props.todo, agentsOnly() ? [] : extensionOwners()).filter(owner => !agentsOnly() || owner.actor?.kind === "agent");
   const at = () => props.order.indexOf(props.todo.id);
 
   const go = (step: number) => { const id = props.order[at() + step];
