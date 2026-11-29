@@ -25,6 +25,14 @@ impl Host {
         self.placements.lock().insert(agent, dir.to_owned());
     }
 
+    /// HU41: the placement a restart lost, read back from the node's stored link.
+    pub(crate) fn placed_if_new(&self, agent: &str, dir: &str) {
+        self.placements
+            .lock()
+            .entry(agent.to_owned())
+            .or_insert_with(|| dir.to_owned());
+    }
+
     /// EP12, EP13: `tree` with one Mode node per Extension granted `panel` or `service`, after the
     /// other root nodes, each followed by the Agents placed under it. A placed Agent whose
     /// Extension has no node stays where it is.

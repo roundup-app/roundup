@@ -200,6 +200,12 @@ impl Shared {
         {
             door.status = Some(status.clone());
             door.status_revision = Some(Ordinal::first());
+        } else if let Some(status) = rail
+            .ci_link(crate::rail::agent_id(id)?)?
+            .and_then(|link| link.status)
+        {
+            door.status = Some(status);
+            door.status_revision = Some(Ordinal::first());
         }
         // A22: exited (no live process, and no start in flight), with A21 data to resume.
         let exited = match slot {
