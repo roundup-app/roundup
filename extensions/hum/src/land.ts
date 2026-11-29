@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { runCheck } from "./checks.ts";
 
 /** What one process printed and whether it succeeded. */
 type Ran = { readonly ok: boolean; readonly out: string };
@@ -9,8 +10,8 @@ export type Change = {
 	readonly base: string;
 	readonly title: string;
 	readonly body: string;
-	/** hum's `checks` setting: shell commands that all pass before the change lands. */
-	readonly checks: readonly string[];
+	/** The Project's check command (`project.setWorktrees {check}`), which passes before the change lands. */
+	readonly check?: string;
 };
 
 /** What the runner reads and calls to land; a test stands in a fake for the pull request parts. */
@@ -53,9 +54,7 @@ export const landFromRunner = async (runner: Runner, change: Change): Promise<La
 		return failed("conflict", `the branch does not rebase on ${change.base}`);
 	}
 
-	for (const command of change.checks) {
-		if (!(await runner.check(command))) return failed("check", command);
-	}
+	if (change.check !== undefined && !(await runner.check(change.check))) return failed("check", change.check);
 
 	if (!runner.requiresPr) {
 		const pushed = await runner.git(["push", "origin", `HEAD:refs/heads/${change.base}`]);
@@ -88,5 +87,5 @@ const run = (file: string, args: readonly string[], cwd: string): Promise<Ran> =
 /** The git and the shell of the clone at `cwd`: the parts of a runner that touch no GitHub. */
 export const cloneTools = (cwd: string): Pick<Runner, "git" | "check"> => ({
 	git: (args) => run("git", args, cwd),
-	check: async (command) => (await run("sh", ["-c", command], cwd)).ok,
+	check: async (command) => (await runCheck(command, cwd)).ok,
 });

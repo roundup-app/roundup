@@ -1,4 +1,6 @@
 import type { Panel } from "../../../contracts/generated/extension/Panel";
+import shipped from "../defaults/hum.json" with { type: "json" };
+import { type CheckRan, tailOf } from "./checks.ts";
 import { alwaysStep, eventsOf, nextStep } from "./machine.ts";
 import { type CapEntry, runCapAsk, runCapReached, runsSinceAnswer } from "./run-cap.ts";
 import { partsOf } from "./split.ts";
@@ -31,6 +33,10 @@ export type Host = {
 	readonly startCi?: (params: CiStart) => Promise<{ readonly refused: boolean }>;
 	/** HU25: the Agents on this runner's Rail, where a resumed step's Agent is one of them. */
 	readonly agents?: () => Promise<readonly string[]>;
+	/** HU64: the Project's check command (`project.get`); none when it has none. */
+	readonly checkCommand?: () => Promise<string | undefined>;
+	/** HU64: runs the check in the Todo's Worktree on `branch`, or on the base where `onBase`. */
+	readonly runCheck?: (params: { readonly command: string; readonly branch: string; readonly onBase: boolean }) => Promise<CheckRan>;
 	readonly openPr: (change: ReadyChange) => Promise<{ readonly number: number }>;
 	readonly armAutoMerge: (number: number) => Promise<void>;
 	/** HU68: files a split's parts. `create` makes a Todo with its blockers, and `own` makes hum its owner. */
@@ -72,6 +78,10 @@ type Run = {
 	/** The check command a step's report gave, for later steps (HU65). */
 	check?: string;
 	readonly log: CapEntry[];
+	/** The log lengths at which fix runs started (HU64). */
+	readonly fixRuns: number[];
+	/** The last of the failing check's output, for the fix run that follows (HU64). */
+	failure?: string;
 };
 
 /** What an Agent's `step-ended` report is answered with: the cause when hum refuses it. */
@@ -169,14 +179,48 @@ export const createRuns = (host: Host, library: Library) => {
 
 	const reads = (run: Run) => ({ touched: () => [], talks: run.talks });
 
+	const fixesSinceAnswer = (run: Run): number => {
+		const since = run.log.lastIndexOf("answered") + 1;
+
+		return run.fixRuns.filter((at) => at >= since).length;
+	};
+
+	/** HU64: a state that invokes `checks` runs the Project's check, never an Agent; a pass is `done`, a failure `error`. */
+	const runChecks = async (id: number, run: Run): Promise<void> => {
+		const stuck = (why: string) => park(id, run, "stuck", `${why} Run again, or stop?`, ["Run again", "Stop"]);
+		const command = await host.checkCommand?.();
+
+		if (command === undefined || host.runCheck === undefined) return stuck("check_missing: the Project has no check command; set one with project.setWorktrees.");
+
+		const branch = run.branch ?? branchOf(id);
+		let ran = await host.runCheck({ command, branch, onBase: false });
+
+		for (let again = 0; !ran.ok && again < shipped.checkReruns; again += 1) ran = await host.runCheck({ command, branch, onBase: false });
+
+		if (ran.ok) return advance(id, run, nextStep(run.kind, run.state, "done", reads(run)));
+
+		if (!(await host.runCheck({ command, branch, onBase: true })).ok) return stuck(`The check \`${command}\` also fails on the base.`);
+
+		run.failure = tailOf(ran.out, shipped.failureTail);
+
+		return advance(id, run, nextStep(run.kind, run.state, "error", reads(run)));
+	};
+
 	const startStep = async (id: number, run: Run, answer?: string): Promise<void> => {
-		const todo = await host.todo(id);
 		const node = run.kind.machine.states[run.state];
+
+		if (node?.invoke?.src === "checks") return runChecks(id, run);
+
+		const todo = await host.todo(id);
 		const events = node?.invoke !== undefined && node.invoke.onDone === undefined ? eventsOf(run.kind, run.state) : [];
-		const prompt = await promptOf(todo, node?.invoke?.src ?? run.state, events, events.length > 0);
-		const agent = await host.spawn({ prompt: answer === undefined ? prompt : `${prompt}\n\n## The user's answer\n${answer}`, name: `${todo.title} · ${run.state}`.slice(0, 42), todo: id, worktree: { branch: run.branch ?? branchOf(id) } });
+		const role = node?.invoke?.src ?? run.state;
+		const prompt = await promptOf(todo, role, events, events.length > 0);
+		const failure = role === "fix" && run.failure !== undefined ? `\n\n## The failing check's output\n${run.failure}` : "";
+		const agent = await host.spawn({ prompt: `${prompt}${failure}${answer === undefined ? "" : `\n\n## The user's answer\n${answer}`}`, name: `${todo.title} · ${run.state}`.slice(0, 42), todo: id, worktree: { branch: run.branch ?? branchOf(id) } });
 
 		run.agent = agent.id;
+
+		if (role === "fix") run.fixRuns.push(run.log.length);
 		run.log.push("run");
 	};
 
@@ -202,7 +246,7 @@ export const createRuns = (host: Host, library: Library) => {
 				continue;
 			}
 
-			const run: Run = { kind, state: kind.machine.initial, talks: true, log: [] };
+			const run: Run = { kind, state: kind.machine.initial, talks: true, log: [], fixRuns: [] };
 
 			if ((await host.settings()).runsOn === "GitHub CI" && host.startCi !== undefined) {
 				const started = { todo: id, step: run.state, branch: branchOf(id) };
@@ -321,6 +365,10 @@ export const createRuns = (host: Host, library: Library) => {
 
 		if (run.kind.machine.states[next]?.invoke?.src === "split") return split(id, run);
 
+		if (run.kind.machine.states[next]?.invoke?.src === "fix" && fixesSinceAnswer(run) >= shipped.maxFixRuns) {
+			return park(id, run, "stuck", `The change still fails after ${shipped.maxFixRuns} fix runs since your last answer. Run again, or stop?`, ["Run again", "Stop"]);
+		}
+
 		const { runCap } = await host.settings();
 
 		if (runCapReached(run.log, runCap)) {
@@ -341,7 +389,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 			if (kind === undefined) return ask(id, undefined, "Which kind of work is this?", Object.keys(library.kinds));
 
-			const run: Run = { kind, state: step, branch, talks: false, log: [] };
+			const run: Run = { kind, state: step, branch, talks: false, log: [], fixRuns: [] };
 
 			run.state = settled(run, step) ?? step;
 			const [resumed] = answer === undefined ? [] : ((await host.agents?.()) ?? []);

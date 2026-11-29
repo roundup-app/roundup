@@ -9,6 +9,7 @@ export type Dollar = Parameters<typeof register>[2];
  */
 export const fakeDollar = (over: Partial<Dollar> = {}): Dollar => ({
 	todos: { get: async ({ id }) => ({ id, title: "", body: "", refs: [] }), comments: async () => [], ask: async () => ({}), complete: async () => ({}), assign: async () => ({}), create: async () => ({ id: 0 }) },
+	project: { get: async () => ({ worktrees: { on: true, check: null } }) },
 	messages: { send: async () => ({}) },
 	pads: { read: async () => ({ text: "" }) },
 	agents: { spawn: async () => ({ id: "a" }) },
