@@ -488,7 +488,7 @@ async fn b50_a_note_goes_over_the_socket_labelled_with_its_sender() {
         .to_owned();
     assert!(
         content.contains(
-            "from-name=\"b50\" from-mode=\"default\">\nlook at the build\n</cross-session-message>"
+            "from-name=\"an Agent that is gone\" from-mode=\"default\">\nlook at the build\n</cross-session-message>"
         ),
         "{content}"
     );
@@ -835,7 +835,7 @@ async fn b50_an_inbox_question_preserves_its_message_and_reply_identity() {
         content.contains(&format!("[question, replyTo: {id}] {body}\n")),
         "{content}"
     );
-    assert!(content.contains("from-name=\"b50\""));
+    assert!(content.contains("from-name=\"an Agent that is gone\""));
     assert_eq!(before["kind"], "question");
     assert_eq!(before["body"], body);
     assert_eq!(before["replyTo"], earlier["id"]);

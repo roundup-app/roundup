@@ -78,7 +78,13 @@ impl Run {
             .await
             .unwrap();
         self.sender = Client::connect(&self.daemon.socket).await.unwrap();
-        self.identify_sender("daemon").await;
+        self.sender
+            .request(
+                "daemon.identify",
+                json!({"actor":contracts::Actor::daemon()}),
+            )
+            .await
+            .unwrap();
         if !self.child.is_empty() {
             let node = self.rail_node().await;
             assert_eq!(node["attempt"], self.attempt);
