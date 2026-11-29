@@ -1,0 +1,21 @@
+# Web tests that turn main red
+
+Module: `apps/desktop/src/`
+
+Scope: the five test files below and the fixtures and helpers they use under `apps/desktop/src/`; the browser test setup if a cause sits there. No `.github/workflows/` except `check.yml`, no `.agents/`. Source: #8180, where 49% of PR `check` first attempts were red (200 of 410; web 156) and `web 1` turned `main` red in 10 of 17 web failures, from 23 red `main` runs of 2026-11-25 to 2026-11-28.
+
+## Checks on main
+
+1. Rerun-green rule: `scenarios/ci-verdict.md`, heading CI7295m (no test is cut, skipped or weakened to save time).
+2. Heavy lane and shard files: `apps/desktop/src/testing/shardSequencer.ts`, `TimedSequencer`; `apps/desktop/vite.config.ts`, `defineConfig` test projects.
+3. Test rules: `AGENTS.md`, rule 10.
+
+## Acceptance
+
+**CI8180a each failing test is fixed at its cause.** Given `u7610b_a_ten_thousand_line_rewrite_keeps_the_page_responsive` (`src/changes/u7610b_responsive_webkit.test.ts`, failing `expected 205 to 278 to be less than 200`), the three `u7672d_*` tests of `src/changes/u7672c_switch.test.tsx` (`this._parentWindow.matchMedia is not a function` at `src/rail/railFixture.tsx`), `u7685e_scanning_partial_failed_and_not_asked_each_say_so_and_done_with_none_says_nothing` (`src/changes/u7685_repeats.test.tsx`, `expected <p></p> to be null`), `u4692_modal_layers_block_the_direct_jump: recording` (`src/keys/u4692_attention.test.tsx`, timed out) and `u6550d_escape_after_a_pointer_lift_slides_each_row_once` (`src/rail/u6550d_browser.test.ts`, `payments: expected +0 to be 1`), when the PR is built, then it names each test's cause (a runner-load timing threshold, a missing `matchMedia` in the fake emulator, a race) and removes it; a cause that `main` already fixed is shown by the passing run of CI8180b, not assumed (policy; observer: the diff and the PR body).
+
+**CI8180b each fixed test passes 20 runs in a row.** Given a test of CI8180a, when `pnpm --filter desktop exec vitest run <file>` runs 20 times in a row as CI runs its lane (four vCPUs, the other files of its shard beside it), then every run passes, and the PR holds the count and the command (policy; observer: the PR body and its run output).
+
+**CI8180c u7610b keeps what U7610b names.** Given `u7610b_a_ten_thousand_line_rewrite_keeps_the_page_responsive`, when its threshold moves to a measure the runner's load cannot swing, or the test moves to a lane that does not gate `main`, then U7610b's then-clause (`scenarios/ui-changes-counts.md`) still holds, the test still fails when the page blocks, and the PR says which was done (policy; observer: the diff and U7610b's test).
+
+**CI8180d no weakening.** Given the PR, when its diff is read, then no test is skipped, weakened or deleted, no retry is added, no timeout widened and no threshold raised (CI7295m) (policy; observer: the review of the diff).
