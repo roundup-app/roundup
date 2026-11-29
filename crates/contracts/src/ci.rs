@@ -26,10 +26,10 @@ pub struct CiPad {
     pub revision: u64,
 }
 
-/// The Extension a run loads: its folder, and the capabilities the user's approval granted it.
+/// The Extension a run loads: its dir, and the capabilities the user's approval granted it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CiExtension {
-    pub folder: String,
+    pub dir: String,
     pub grants: Vec<Capability>,
 }
 

@@ -36,7 +36,7 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
     let project = args
         .first()
         .map_or_else(std::env::current_dir, |dir| Ok(PathBuf::from(dir)))?;
-    // N1: the Project's data lives in the App's data folder, never in the Project folder.
+    // N1: the Project's data lives in the App's data dir, never in the Project dir.
     let data = rupd::data::data_dir()?;
     let opened = rupd::Daemon::open_observed(&project, &data, rupd::Observers::from_env());
     let opened_at = begun.elapsed();
@@ -122,7 +122,7 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
     ended.and(stopped)
 }
 
-/// HU11a: `rupd --ci --run <run key> [--out <folder>]`, with no App and no Mac socket.
+/// HU11a: `rupd --ci --run <run key> [--out <dir>]`, with no App and no Mac socket.
 async fn ci(args: &[std::ffi::OsString]) -> io::Result<()> {
     let after = |flag: &str| {
         args.iter()

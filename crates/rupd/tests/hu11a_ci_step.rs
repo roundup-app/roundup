@@ -125,7 +125,7 @@ fn start(stop: bool, token: bool) -> Run {
         "todo": { "id": 77, "title": TITLE, "body": BODY, "change": 5 },
         "pads": [{ "name": "plan", "text": "pad text", "revision": 3 }],
         "step": "build", "branch": "hum/todo-77",
-        "extension": { "folder": ext, "grants": [] },
+        "extension": { "dir": ext, "grants": [] },
         "settings": { "cap": 8 }, "retries": 1
     });
     std::fs::write(seed.join("payload.json"), payload.to_string()).unwrap();

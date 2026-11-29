@@ -211,12 +211,12 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     std::fs::create_dir_all(&project)?;
     std::fs::create_dir_all(&extensions)?;
 
-    let folder = PathBuf::from(&payload.extension.folder).canonicalize()?;
-    let name = folder
+    let dir = PathBuf::from(&payload.extension.dir).canonicalize()?;
+    let name = dir
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .ok_or_else(|| fail("the Extension folder has no name"))?;
-    std::os::unix::fs::symlink(&folder, extensions.join(&name))?;
+        .ok_or_else(|| fail("the Extension directory has no name"))?;
+    std::os::unix::fs::symlink(&dir, extensions.join(&name))?;
 
     let mut observers = Observers::from_env();
     observers.home = Some(home);
