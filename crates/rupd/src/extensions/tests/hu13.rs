@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use contracts::extension::{ApproveParams, Capability};
+use contracts::extension::{ApproveParams, Capability, SetOnParams};
 use rpc::code;
 use serde_json::{Value, json};
 
@@ -35,6 +35,20 @@ fn manifest(granted: Vec<Capability>) -> super::super::manifest::Manifest {
 
 impl Fx {
     pub(super) async fn hum_may_start_ci(&self) {
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        let loading = loop {
+            let on = SetOnParams {
+                dir: "hum".into(),
+                on: true,
+            };
+            match self.daemon.extensions.set_on(&on) {
+                Ok(loading) => break loading,
+                Err(_) => {
+                    tick.tick().await;
+                }
+            }
+        };
+        loading.await.unwrap();
         let mut tick = tokio::time::interval(Duration::from_millis(50));
         let mut user = self.user().await;
         while user.call("action.userList", Value::Null).await["result"]

@@ -18,6 +18,7 @@ async fn running() -> (Run, Value) {
     run.apply(&run.status(1, Kind::Working, "building"));
     let (nodes, _) = run.ci_nodes().await;
     let id = nodes[0]["id"].clone();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     (run, id)
 }
 
