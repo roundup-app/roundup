@@ -37,7 +37,10 @@ use tokio::time::{Instant, sleep_until};
 mod agent;
 mod asks;
 mod auto;
+mod ci_agent;
 pub mod claude_code;
+pub use ci_agent::{CiAgent, CiStopSlot, CiStops};
+pub use rail::CiLink;
 mod convert;
 pub mod guard;
 mod id;
@@ -204,6 +207,8 @@ struct Shared {
     worktrunk: worktrunk::Collector,
     project_dir: PathBuf,
     rail: Mutex<rail::Rail>,
+    /// HU14: what a Stop on a CI Agent does, bound by the Daemon.
+    ci_stops: CiStopSlot,
     /// A node is marked `Starting`, and unmarked on failure, in the same Rail critical section
     /// that creates or reserves it, so `agent.stop` never finds a starting node unmarked.
     runs: Mutex<HashMap<AgentId, Agent>>,

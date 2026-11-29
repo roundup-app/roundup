@@ -77,7 +77,8 @@ impl Host {
                 ))
             })?;
         let sender = sender(daemon)?;
-        if sender.repo_is_public().await? {
+        let repo = sender.repo_view().await?;
+        if repo.public {
             let reports = todos::Reports::open(&daemon.data_dir).map_err(RpcError::internal)?;
             let ctx = daemon.ctx(me.clone());
             let said = reports.atomically(&ctx, |w| {
@@ -96,6 +97,7 @@ impl Host {
         let payload = Self::ci_payload(daemon, manifest, &sender, &lease, start)?;
         let run_key = payload.run_key.clone();
         sender.owe_start(&payload)?;
+        sender.note_repo(&run_key, &repo.name)?;
         sender.send_owed().await?;
         Ok(json!({ "run": run_key }))
     }

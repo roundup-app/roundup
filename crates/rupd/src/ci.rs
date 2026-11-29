@@ -5,13 +5,17 @@
 //! finished step pushes each Agent's saved conversation, and a payload with `resume_of` continues
 //! the conversation the run it names saved instead of starting the Extension's step.
 
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use contracts::ci::{CiKind, CiPayload};
+use contracts::terminal::{CatchUp, CatchUpParams};
 use contracts::{Actor, EventData, Kind};
 use serde_json::{Value, json};
 use tokio::net::{UnixListener, UnixStream};
@@ -26,6 +30,10 @@ const LOAD_BOUND: Duration = Duration::from_secs(30);
 
 /// The action every CI-capable Extension declares; its args are the step's context.
 const STEP_ACTION: &str = "ci.step";
+
+/// How often the Agents' Terminals are read for new bytes; the outbox pushes them every
+/// `PUSH_EVERY`.
+const TAP_EVERY: Duration = Duration::from_millis(500);
 
 /// How a step ended.
 enum Ended {
@@ -100,6 +108,32 @@ fn stopped(hold: &str) -> io::Result<bool> {
         Some(0) => Ok(true),
         Some(2) => Ok(false),
         _ => Err(fail("origin could not be asked for the stop ref")),
+    }
+}
+
+/// HU16: moves what each Terminal printed since the last read into the outbox, raw. Nothing goes
+/// to the job's stdout or stderr. `read` holds, per Terminal, the offset the next read starts at.
+async fn tap(daemon: &Daemon, outbox: &mut Outbox, read: &mut BTreeMap<String, u64>) {
+    for info in daemon.terminals.list().await {
+        let after = read.get(&info.id).copied().unwrap_or(0);
+        let params = CatchUpParams {
+            id: info.id.clone(),
+            incarnation: info.incarnation,
+            after,
+        };
+        match daemon.terminals.catch_up(&params) {
+            Ok(CatchUp::Contiguous { after, data, .. }) => {
+                read.insert(info.id, after);
+                if let Ok(bytes) = STANDARD.decode(data) {
+                    let at = u64::try_from(provenance::now_ms()).unwrap_or(0);
+                    outbox.terminal(info.owner.as_deref(), at, &bytes);
+                }
+            }
+            Ok(CatchUp::Gap { after, .. }) => {
+                read.insert(info.id, after);
+            }
+            Err(_) => {}
+        }
     }
 }
 
@@ -274,20 +308,26 @@ async fn wait_for_end(
     payload: &CiPayload,
     scratch_todo: u64,
     outbox: &mut Outbox,
+    read: &mut BTreeMap<String, u64>,
 ) -> io::Result<Ended> {
     let mut worked = std::collections::HashSet::new();
     let mut agents = std::collections::BTreeSet::new();
+    let mut tapping = tokio::time::interval(TAP_EVERY);
     loop {
         let due = outbox.due();
         let event = tokio::select! {
             event = events.recv() => event,
+            _ = tapping.tick() => {
+                tap(daemon, outbox, read).await;
+                continue;
+            }
             () = async {
                 match due {
                     Some(at) => tokio::time::sleep_until(at).await,
                     None => std::future::pending().await,
                 }
             } => {
-                if outbox.push().is_err() {
+                if outbox.push(false).is_err() {
                     log("the outbox push failed, it will be tried again");
                 }
                 continue;
@@ -439,10 +479,21 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     let serving = tokio::spawn(crate::serve(listener, Arc::clone(&daemon), watchers));
 
     let mut outbox = Outbox::new(&payload, run_id, std::env::current_dir()?);
+    let mut read = BTreeMap::new();
     let args = step_args(&payload, &project, scratch_todo);
     let ended = if let Some(resume_of) = &payload.resume_of {
         match resume(&daemon, &project, resume_of).await {
-            Ok(()) => wait_for_end(events, &daemon, &payload, scratch_todo, &mut outbox).await,
+            Ok(()) => {
+                wait_for_end(
+                    events,
+                    &daemon,
+                    &payload,
+                    scratch_todo,
+                    &mut outbox,
+                    &mut read,
+                )
+                .await
+            }
             Err(err) => Err(err),
         }
     } else {
@@ -461,12 +512,23 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
         })
         .await;
         match started {
-            Ok(Ok(())) => wait_for_end(events, &daemon, &payload, scratch_todo, &mut outbox).await,
+            Ok(Ok(())) => {
+                wait_for_end(
+                    events,
+                    &daemon,
+                    &payload,
+                    scratch_todo,
+                    &mut outbox,
+                    &mut read,
+                )
+                .await
+            }
             Ok(Err(_)) => Err(fail("the Extension's step failed")),
             Err(_) => Err(fail("the Extension did not load")),
         }
     };
-    let pushed = outbox.push();
+    tap(&daemon, &mut outbox, &mut read).await;
+    let pushed = outbox.push(true);
     record(out, &payload, ended.as_ref().map_err(|_| ()))?;
     let stopping = daemon.stop_terminals().await.map_err(io::Error::other);
     serving.abort();

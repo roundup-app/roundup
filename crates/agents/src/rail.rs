@@ -15,6 +15,7 @@ mod view;
 use crate::id::AgentId;
 use error::StoreError;
 pub use lookup::{home_in, is_home_in, maker_in, registered_in};
+pub use row::CiLink;
 pub(crate) use row::NewAgent;
 use view::load_nodes;
 
