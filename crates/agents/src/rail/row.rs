@@ -175,6 +175,7 @@ impl NodeRow {
                 takes_notes: None,
                 can_make_workstream: false,
                 can_save_as_mode: false,
+                can_continue_here: false,
                 door: door(self.work),
             }),
         };
@@ -190,7 +191,7 @@ pub struct CiLink {
     pub hold: String,
     pub todo: u32,
     pub place: contracts::agent::Place,
-    /// HU41: the Extension folder whose Mode the node sits under.
+    /// HU41, HU33: the Extension folder whose Mode the node sits under.
     #[serde(default)]
     pub dir: Option<String>,
     /// HU41: the last Status a report set, which a restart reads back.

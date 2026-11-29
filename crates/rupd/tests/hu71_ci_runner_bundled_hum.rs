@@ -62,7 +62,7 @@ fn mac_payload(name: &str) -> CiPayload {
 }
 
 /// The repo's own hum manifest with a stand-in built module, as HU29's bundle test does. It
-/// registers every action the manifest's commands declare (HU61), or the Extension reports a problem.
+/// registers every action the manifest's commands declare (HU61, HU73), or the Extension reports a problem.
 const STAND_IN: &str = r#"import { writeFileSync } from "node:fs";
 export function register(on) {
   on("action", { name: "ci.step", label: "Step" }, async ($, { args }) => {
@@ -70,6 +70,7 @@ export function register(on) {
     await $.agents.spawn({ cwd: args.project, prompt: "Do the step" });
   });
   on("action", { name: "hum.step-ended", label: "Report how a step went" }, async () => {});
+  for (const name of ["hum.setup", "hum.runs-on", "hum.default-kind"]) on("action", { name, label: name }, async () => {});
 }
 "#;
 

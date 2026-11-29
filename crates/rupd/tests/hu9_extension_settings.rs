@@ -55,7 +55,15 @@ const out = (file, value) => writeFileSync(new URL(file, import.meta.url), JSON.
 export async function register(on, hello, $) {{
   out("settings.json", await $.settings.get());
   out("hello.json", hello);
-  on("action", {{ name: "probe.{folder}", label: "Probe" }}, async () => ({{ done: true }}));
+  on("action", {{ name: "probe.{folder}", label: "Probe" }}, async () => {{
+    const tried = {{}};
+    for (const [name, value] of [["many", 9], ["nothing", 1], ["many", "x"]]) {{
+      try {{ await $.settings.set({{ name, value }}); tried[name + ":" + typeof value] = "ok"; }}
+      catch (error) {{ tried[name + ":" + typeof value] = "refused"; }}
+    }}
+    out("set.json", tried);
+    return {{ done: true }};
+  }});
 }}
 "#
     );
@@ -356,4 +364,29 @@ async fn hu9_an_extension_shows_only_where_it_is_on() {
         }
     }
     panic!("turned off, it still shows in the Project");
+}
+
+#[tokio::test]
+async fn hu73_an_extension_changes_only_its_own_declared_settings() {
+    let home = Home::new(&[("one", &[]), ("two", &[])]);
+    let a = home.project("a");
+    a.set_on("one", true).await;
+    a.set_on("two", true).await;
+    home.written("one", "settings.json", |seen| seen["many"] == 2)
+        .await;
+
+    a.user()
+        .await
+        .request("action.run", json!({"name": "probe.one"}))
+        .await
+        .unwrap();
+    let tried = home
+        .written("one", "set.json", |tried| tried.is_object())
+        .await;
+    assert_eq!(
+        tried,
+        json!({"many:number": "ok", "nothing:number": "refused", "many:string": "refused"})
+    );
+    assert_eq!(value_of(&a.settings("one").await, "many"), 9);
+    assert_eq!(value_of(&a.settings("two").await, "many"), 2);
 }
