@@ -25,6 +25,8 @@ const fakeHost = (todosAtOnce = 2) => {
 		ask: async (params) => void asks.push(params),
 		send: async (agent, body) => void sent.push({ agent, body }),
 		has: async () => true,
+		complete: async () => undefined,
+		handToUser: async () => undefined,
 		openPr: async () => ({ number: 0 }),
 		armAutoMerge: async () => {},
 	};

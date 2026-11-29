@@ -104,6 +104,7 @@ pub(super) async fn started() -> Run {
             retries: 0,
             answer: None,
             resume_of: None,
+            base: None,
         })
         .unwrap();
     sender.note_repo("k1", "acme/app").unwrap();

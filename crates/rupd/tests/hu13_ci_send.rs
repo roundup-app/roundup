@@ -40,6 +40,7 @@ fn payload(run_key: &str, hold: &str) -> CiPayload {
         retries: 0,
         answer: Some("yes".into()),
         resume_of: None,
+        base: None,
     }
 }
 

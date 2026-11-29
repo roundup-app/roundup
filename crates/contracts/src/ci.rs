@@ -71,6 +71,11 @@ pub struct CiPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub resume_of: Option<String>,
+    /// HU39b: the branch the Mac's Project was started from, which the runner lands on when the
+    /// event names no base; `None` from an older rupd.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub base: Option<String>,
 }
 
 /// What one report says happened on the runner. A Todo write carries the change counter and a Pad

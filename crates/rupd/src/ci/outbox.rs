@@ -402,6 +402,7 @@ mod tests {
             retries: 0,
             answer: None,
             resume_of: None,
+            base: None,
         }
     }
 

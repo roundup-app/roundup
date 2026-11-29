@@ -517,6 +517,18 @@ async fn wait_for_end(
     }
 }
 
+/// HU39b: the event's base (a `pull_request` run) wins over the payload's; with neither, nothing lands.
+fn landing_base(event: Option<String>, payload: &CiPayload) -> Option<String> {
+    event.or_else(|| payload.base.clone())
+}
+
+fn no_base_question() -> CiKind {
+    CiKind::Question {
+        text: "No base branch to land on: neither the run nor its payload names one. Which branch should it land on?".into(),
+        choices: Vec::new(),
+    }
+}
+
 /// HU39: a step that ended done lands its change through the Extension's `ci.land`, whose report
 /// lines become outbox reports; the outbox adds the hold and the report id.
 async fn land(
@@ -532,6 +544,10 @@ async fn land(
     let Some(repo) = repo else {
         return;
     };
+    let Some(base) = base else {
+        outbox.report(None, no_base_question());
+        return;
+    };
     let Ok(cwd) = std::env::current_dir() else {
         return;
     };
@@ -544,7 +560,7 @@ async fn land(
     let args = json!({
         "cwd": cwd,
         "repo": repo,
-        "base": base.unwrap_or_else(|| "main".into()),
+        "base": base,
         "branch": payload.branch,
         "title": title,
         "body": "",
@@ -618,7 +634,10 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(&dir, extensions.join(&name))?;
 
     let run_id = observers.ci_run_id.take();
-    let (repo, base) = (observers.ci_repo.take(), observers.ci_base.take());
+    let (repo, base) = (
+        observers.ci_repo.take(),
+        landing_base(observers.ci_base.take(), &payload),
+    );
     observers.home = Some(home);
     let (daemon, watchers) = Daemon::open_observed(&project, &out.join("data"), observers)
         .map_err(|err| fail(&format!("the scratch Project did not open: {err}")))?;
@@ -717,4 +736,61 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
         Err(_) => {}
     }
     ended.map(drop).and(stopping).and(pushed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contracts::ci::{CiExtension, CiTodo};
+
+    fn payload(base: Option<&str>) -> CiPayload {
+        CiPayload {
+            run_key: "k".into(),
+            hold: "h".into(),
+            todo: CiTodo {
+                id: 1,
+                title: "t".into(),
+                body: String::new(),
+                change: 1,
+            },
+            pads: vec![],
+            step: "s".into(),
+            branch: "b".into(),
+            extension: CiExtension {
+                dir: String::new(),
+                name: "x".into(),
+                grants: vec![],
+            },
+            settings: Value::Null,
+            retries: 0,
+            answer: None,
+            resume_of: None,
+            base: base.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn hu39b_the_landing_base_is_the_payloads_when_the_event_has_none() {
+        assert_eq!(
+            landing_base(None, &payload(Some("develop"))).as_deref(),
+            Some("develop")
+        );
+    }
+
+    #[test]
+    fn hu39b_a_pull_request_event_base_wins() {
+        assert_eq!(
+            landing_base(Some("release".into()), &payload(Some("develop"))).as_deref(),
+            Some("release")
+        );
+    }
+
+    #[test]
+    fn hu39b_no_base_asks_instead_of_landing_on_main() {
+        assert_eq!(landing_base(None, &payload(None)), None);
+        let CiKind::Question { text, .. } = no_base_question() else {
+            panic!("not a question");
+        };
+        assert!(text.contains("No base branch"));
+    }
 }

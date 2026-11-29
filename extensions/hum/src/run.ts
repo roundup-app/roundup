@@ -18,6 +18,10 @@ export type Host = {
 	readonly settings: () => Promise<{ readonly todosAtOnce: number; readonly runCap: number; readonly runsOn?: string }>;
 	readonly spawn: (params: StepSpawn) => Promise<{ readonly id: string }>;
 	readonly ask: (params: { readonly id: number; readonly text: string; readonly choices: readonly string[] }) => Promise<void>;
+	/** HU63: `todo.complete`, where a Todo's kind reached `done` on this Mac. */
+	readonly complete: (id: number) => Promise<void>;
+	/** HU63: `todo.assign` to the user, where the user stopped the Todo. */
+	readonly handToUser: (id: number) => Promise<void>;
 	readonly send: (agent: string, body: string) => Promise<void>;
 	/** HU28: draws the panel of the open questions. */
 	readonly show?: (panel: Panel) => Promise<void>;
@@ -55,6 +59,8 @@ type Run = {
 	readonly talks: boolean;
 	agent?: string;
 	waiting?: string;
+	/** What the open question on the Todo asks (HU63): the kind ended `stuck`, or the run cap held the step back. */
+	held?: "stuck" | "cap";
 	/** The events a step's Agent ended without reporting, which the user was asked to pick from. */
 	unreported?: readonly string[];
 	/** The check command a step's report gave, for later steps (HU65). */
@@ -97,6 +103,9 @@ export const createRuns = (host: Host, library: Library) => {
 	const runs = new Map<number, Run>();
 	const queue: number[] = [];
 	const open = new Map<number, Wait>();
+	const parked = new Map<number, Run>();
+	const kindAsked = new Set<number>();
+	const chosen = new Map<number, Kind>();
 	const onCi = new Map<number, { step: string; branch: string }>();
 	let starting = 0;
 
@@ -172,9 +181,12 @@ export const createRuns = (host: Host, library: Library) => {
 			queue.shift();
 			const todo = await host.todo(id);
 			const named = declaredKind(`${todo.title}\n${todo.body}`);
-			const kind = named === undefined ? undefined : library.kinds[named];
+			const kind = chosen.get(id) ?? (named === undefined ? undefined : library.kinds[named]);
+
+			chosen.delete(id);
 
 			if (kind === undefined) {
+				kindAsked.add(id);
 				await ask(id, undefined, "Which kind of work is this?", Object.keys(library.kinds));
 
 				continue;
@@ -217,10 +229,37 @@ export const createRuns = (host: Host, library: Library) => {
 		await settle();
 	};
 
+	/** A Todo whose question the user answers next keeps its run but not its place (HU24c), so a waiting Todo starts. */
+	const park = async (id: number, run: Run, held: "stuck" | "cap", text: string, choices: readonly string[], cap?: Wait["cap"]): Promise<void> => {
+		run.held = held;
+		parked.set(id, run);
+		await ask(id, run, text, choices, cap);
+
+		return finish(id);
+	};
+
+	const stop = async (id: number): Promise<void> => {
+		parked.delete(id);
+		await host.handToUser(id);
+		await settle();
+	};
+
+	const end = async (id: number, run: Run, state: string | undefined): Promise<void> => {
+		const node = state === undefined ? undefined : run.kind.machine.states[state];
+
+		if (node?.tags?.includes("stuck")) {
+			return park(id, run, "stuck", `The step ${run.state} ended stuck. Run again, or stop?`, ["Run again", "Stop"]);
+		}
+
+		if (node?.type === "final" && run.talks) await host.complete(id);
+
+		return finish(id);
+	};
+
 	const advance = async (id: number, run: Run, to: string | undefined, agent?: string, answer?: string): Promise<void> => {
 		const next = to === undefined ? undefined : settled(run, to);
 
-		if (next === undefined) return finish(id);
+		if (next === undefined) return end(id, run, undefined);
 
 		const interaction = interactionOf(run.kind, next);
 
@@ -232,7 +271,7 @@ export const createRuns = (host: Host, library: Library) => {
 			return;
 		}
 
-		if (run.kind.machine.states[next]?.invoke === undefined) return finish(id);
+		if (run.kind.machine.states[next]?.invoke === undefined) return end(id, run, next);
 
 		run.state = next;
 
@@ -241,9 +280,7 @@ export const createRuns = (host: Host, library: Library) => {
 		if (runCapReached(run.log, runCap)) {
 			const { question, choices } = runCapAsk(runCap);
 
-			await ask(id, run, question, choices, { runs: runsSinceAnswer(run.log) });
-
-			return finish(id);
+			return park(id, run, "cap", question, choices, { runs: runsSinceAnswer(run.log) });
 		}
 
 		await startStep(id, run, answer);
@@ -341,12 +378,51 @@ export const createRuns = (host: Host, library: Library) => {
 				return;
 			}
 
-			const run = runs.get(id);
+			const run = runs.get(id) ?? parked.get(id);
 			const interaction = run && interactionOf(run.kind, run.state);
 
 			await close(id);
 
-			if (run === undefined) return;
+			if (run === undefined) {
+				if (!kindAsked.has(id)) return;
+
+				const said = answer.choice ?? answer.text ?? "";
+				const kind = library.kinds[said] ?? Object.entries(library.kinds).find(([name]) => said.split(/\W+/).includes(name))?.[1];
+
+				if (kind === undefined) return ask(id, undefined, "Which kind of work is this?", Object.keys(library.kinds));
+
+				kindAsked.delete(id);
+				chosen.set(id, kind);
+				queue.push(id);
+
+				return settle();
+			}
+
+			if (run.held !== undefined) {
+				const held = run.held;
+				const picked = answer.choice ?? answer.text ?? "";
+				const again = held === "stuck" ? "Run again" : "Continue";
+
+				if (picked === "Stop") return stop(id);
+
+				if (picked !== again) return ask(id, run, held === "stuck" ? "Run again, or stop?" : runCapAsk((await host.settings()).runCap).question, held === "stuck" ? ["Run again", "Stop"] : [...runCapAsk(0).choices]);
+
+				run.held = undefined;
+
+				parked.delete(id);
+
+				if (held === "stuck") {
+					chosen.set(id, run.kind);
+					queue.unshift(id);
+
+					return settle();
+				}
+
+				run.log.push("answered");
+				runs.set(id, run);
+
+				return startStep(id, run);
+			}
 
 			if (run.unreported !== undefined) {
 				const picked = run.unreported.find((event) => event === answer.choice);
@@ -385,6 +461,9 @@ export const createRuns = (host: Host, library: Library) => {
 			if (at >= 0) queue.splice(at, 1);
 
 			onCi.delete(id);
+			kindAsked.delete(id);
+			chosen.delete(id);
+			parked.delete(id);
 
 			await close(id);
 

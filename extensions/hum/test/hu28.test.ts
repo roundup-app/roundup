@@ -25,6 +25,8 @@ const setup = (runCap = 8) => {
 		ask: async () => undefined,
 		send: async () => undefined,
 		show: async (panel) => void panels.push(panel),
+		complete: async () => undefined,
+		handToUser: async () => undefined,
 		openPr: async () => ({ number: 1 }),
 		armAutoMerge: async () => undefined,
 		has: async () => true,

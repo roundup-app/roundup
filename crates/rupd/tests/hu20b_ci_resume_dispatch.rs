@@ -38,6 +38,7 @@ fn payload(run_key: &str, cap: u64) -> CiPayload {
         retries: 0,
         answer: None,
         resume_of: None,
+        base: None,
     }
 }
 
