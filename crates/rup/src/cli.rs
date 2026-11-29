@@ -17,6 +17,7 @@ use crate::mcp::{self, Audience, CALL_TIMEOUT, Delivery, Offered};
 mod actions;
 mod data;
 mod describe;
+mod extension;
 mod help;
 mod schema;
 pub use help::help_text;
@@ -333,6 +334,12 @@ fn tree(specs: &[Spec]) -> Command {
     root
 }
 
+/// A noun of `rup`, or a mistyping of one, which then gets clap's suggestion rather than an Extension's lookup.
+fn near_noun(root: &clap::Command, word: &str) -> bool {
+    root.get_subcommands()
+        .any(|noun| help::distance(word, noun.get_name()) <= 2)
+}
+
 /// Exit codes of I4.
 const DONE: u8 = 0;
 const FAILED: u8 = 1;
@@ -350,7 +357,25 @@ pub async fn run(args: Vec<String>) -> ExitCode {
     if let Some((first, rest)) = args.split_first()
         && first == "help"
     {
+        if rest.is_empty() {
+            let code = help(&mut root, rest);
+            print!("{}", extension::listing().await);
+            return code;
+        }
+        if let [word] = rest
+            && extension::is_extension(word, |w| near_noun(&root, w))
+            && let Some(code) = extension::help(word).await
+        {
+            return code;
+        }
         return help(&mut root, rest);
+    }
+    if let Some((first, rest)) = args.split_first()
+        && !rest.is_empty()
+        && extension::is_extension(first, |w| near_noun(&root, w))
+        && let Some(code) = extension::run(first, rest).await
+    {
+        return code;
     }
     let matches = match root
         .try_get_matches_from_mut(std::iter::once("rup".to_owned()).chain(args.clone()))

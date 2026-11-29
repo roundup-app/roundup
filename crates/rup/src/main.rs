@@ -80,7 +80,7 @@ async fn main() -> ExitCode {
             };
             return mcp::run(agent).await;
         }
-        [] | ["help" | "--help" | "-h"] => {
+        [] | ["--help" | "-h"] => {
             print!("{}", cli::help_text());
             return ExitCode::SUCCESS;
         }
