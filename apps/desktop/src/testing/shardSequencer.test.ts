@@ -24,6 +24,13 @@ test("t_l89_web_shards_hold_every_file_once_and_stay_balanced", () => {
   }
 });
 
+// CI8181a: a file without a measured duration weighs the median, so most files must have one.
+test("ci8181a_every_web_test_file_but_a_few_has_a_measured_duration", () => {
+  const unmeasured = files.filter((file) => durations[file] === undefined);
+
+  expect(unmeasured.length).toBeLessThanOrEqual(files.length * 0.02);
+});
+
 test("t_l89_web_shards_keep_a_file_longer_than_a_fair_share_apart_and_place_a_new_file", () => {
   const shards = assignShards(["src/big.test.ts", "src/a.test.ts", "src/b.test.ts", "src/new.test.ts"], { "src/big.test.ts": 100, "src/a.test.ts": 10, "src/b.test.ts": 10 }, 2);
 
