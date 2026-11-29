@@ -37,7 +37,6 @@ pub(super) fn agent_lock<T>(mutex: &Mutex<T>) -> std::sync::LockResult<MutexGuar
 }
 
 pub(super) struct State {
-    #[cfg(feature = "test-support")]
     pub(super) statuses: Mutex<HashMap<String, Status>>,
     /// Since when an Agent without a Terminal has been `done`.
     pub(super) opened: i64,
@@ -192,7 +191,6 @@ impl Shared {
             since: self.rail_view.opened,
             finished: finished.to_string(),
         }));
-        #[cfg(feature = "test-support")]
         if let Some(status) = self
             .rail_view
             .statuses

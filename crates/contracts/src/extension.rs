@@ -78,6 +78,9 @@ pub enum Capability {
     /// HU26: `github.prCreate`, `github.branchRules` and `github.prAutoMerge`, through the owner's `gh`.
     #[serde(rename = "github")]
     Github,
+    /// HU13: `$.ci.start` and `$.ci.stop`, which start, answer and cancel a Todo's CI run through the owner's `gh`.
+    #[serde(rename = "ci")]
+    Ci,
 }
 
 /// EP5: what one Extension folder asked (`uses`), what the Daemon granted it and what waits for the owner.

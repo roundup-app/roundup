@@ -37,6 +37,7 @@ mod fork;
 mod fork_tests;
 mod github;
 pub mod github_channel;
+pub mod github_send;
 #[cfg(test)]
 mod group_tests;
 mod handoff;
@@ -376,6 +377,14 @@ impl Daemon {
     #[must_use]
     pub fn with_extensions(mut self, dir: &Path) -> Self {
         self.extensions = extensions::Host::new(dir.to_path_buf());
+        self
+    }
+
+    /// HU29: loads the Extensions that come with roundup from `folder`, run by `node` when given.
+    #[must_use]
+    pub fn with_bundled_extensions(mut self, folder: &Path, node: Option<&Path>) -> Self {
+        self.extensions
+            .bundle(folder.to_path_buf(), node.map(Path::to_path_buf));
         self
     }
 

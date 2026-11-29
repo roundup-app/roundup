@@ -74,7 +74,14 @@ impl Host {
                 crate::github::program(),
                 crate::github_channel::EVERY,
             );
-            read_before_lapse(&mut channel, &reports, ctx, &due).await?;
+            read_before_lapse(
+                &mut channel,
+                &reports,
+                &super::ci_rail::OnRail(daemon),
+                ctx,
+                &due,
+            )
+            .await?;
             Ok::<_, RpcError>(reports.take_told())
         };
         match read.await {

@@ -299,6 +299,7 @@ mod tests {
             },
             settings: serde_json::Value::Null,
             retries: 0,
+            answer: None,
         }
     }
 

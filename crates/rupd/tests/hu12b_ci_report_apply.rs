@@ -19,7 +19,7 @@ use contracts::{Actor, ActorKind};
 use fake_github::{FakeGithub, report};
 use provenance::Touches;
 use rpc::{Bus, Ctx, Module};
-use rupd::github_channel::{Channel, apply, read_before_lapse};
+use rupd::github_channel::{Channel, CiRail, Shown, apply, read_before_lapse};
 use serde_json::{Value, json};
 use todos::{Judge, LEASE_MS, Lease, Reports, Todos};
 
@@ -41,6 +41,15 @@ struct World {
     todos: Todos,
     pads: pads::Pads,
     reports: Reports,
+}
+
+/// HU12b applies reports with no Rail to show an Agent on (HU14 tests the Rail).
+struct NoRail;
+
+impl CiRail for NoRail {
+    fn show(&self, _ctx: &Ctx, _shown: &Shown) -> Result<(), rpc::RpcError> {
+        Ok(())
+    }
 }
 
 struct Away;
@@ -149,7 +158,13 @@ impl World {
 
     fn apply(&self, todo: u32, report: &str) -> Result<(), rpc::RpcError> {
         let report: CiReport = serde_json::from_str(report).unwrap();
-        apply(&self.reports, &self.ctx(Actor::daemon()), todo, &report)
+        apply(
+            &self.reports,
+            &NoRail,
+            &self.ctx(Actor::daemon()),
+            todo,
+            &report,
+        )
     }
 
     fn change(&self, todo: u32) -> u64 {
@@ -167,7 +182,7 @@ impl World {
     async fn poll(&self, fake: &FakeGithub, todo: u32) {
         let ctx = self.ctx(Actor::daemon());
         Channel::with_gh(fake.project(), fake.gh().into(), TICK)
-            .poll(&mut |r: &CiReport| apply(&self.reports, &ctx, todo, r))
+            .poll(&mut |r: &CiReport| apply(&self.reports, &NoRail, &ctx, todo, r))
             .await
             .unwrap();
     }
@@ -360,7 +375,7 @@ async fn hu12b_a_due_lease_reads_github_before_it_lapses() {
     w.todos.advance(&ctx, LEASE_MS - MIN, &Away).unwrap();
     let due = w.todos.leases().unwrap();
     let mut channel = Channel::with_gh(fake.project(), fake.gh().into(), TICK);
-    read_before_lapse(&mut channel, &w.reports, &ctx, &due)
+    read_before_lapse(&mut channel, &w.reports, &NoRail, &ctx, &due)
         .await
         .unwrap();
     assert_eq!(fake.listings().len(), 1, "one listing for the due lease");

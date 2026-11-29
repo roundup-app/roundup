@@ -4,8 +4,11 @@
 
 mod approvals;
 mod asks;
+mod bundle;
 mod child;
 mod ci;
+mod ci_rail;
+mod ci_send;
 mod github;
 mod lease;
 mod manifest;
@@ -59,6 +62,8 @@ pub(crate) struct Host {
     approvals: Mutex<Approvals>,
     /// EP15: the folders the owner stopped.
     holds: Mutex<Holds>,
+    /// HU29: the folder of the Extensions that come with roundup, loaded beside the owner's own.
+    bundled: Option<PathBuf>,
     /// `$.store`: kept across a reload, per Extension folder (EP6).
     store: Mutex<HashMap<String, Map<String, Value>>>,
     /// EP8: the render counter, open once the Daemon has its Project database.
@@ -120,6 +125,7 @@ impl Host {
             approvals: Mutex::new(Approvals::load(beside("extension-approvals.json"))),
             holds: Mutex::new(Holds::load(beside("extension-stopped.json"))),
             dir,
+            bundled: None,
             node: "node".into(),
             timeout: CALL_TIMEOUT,
             started: AtomicBool::new(false),
@@ -154,11 +160,16 @@ impl Host {
         daemon
             .ask_extensions
             .bind(Arc::new(asks::Modes(Arc::downgrade(daemon))));
+        daemon
+            .agents
+            .ci_stop_slot()
+            .bind(Arc::new(ci_rail::Stops(Arc::downgrade(daemon))));
         match Renders::open(&daemon.data_dir.join("project.db")) {
             Ok(renders) => *self.renders.lock() = Some(renders),
             Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),
         }
         Self::run_leases(Arc::clone(daemon));
+        Self::run_owed_ci(Arc::clone(daemon));
         tokio::spawn(todo_frame::hear_agents_end(
             daemon.bus.subscribe(),
             Arc::downgrade(daemon),
@@ -196,16 +207,7 @@ impl Host {
     /// Loads what changed since the last scan: a new or saved Extension, a removed one.
     async fn scan(&self, daemon: &Arc<Daemon>) {
         let _one = self.scanning.lock().await;
-        let mut folders = BTreeMap::new();
-        for entry in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
-            let folder = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with('.')
-                && let Some(print) = manifest::fingerprint(&folder)
-            {
-                folders.insert(name, (folder, print));
-            }
-        }
+        let folders = self.discover();
         let gone: Vec<String> = {
             let state = self.state.lock();
             state
@@ -595,8 +597,8 @@ impl Host {
         params: Value,
     ) -> Result<Value, RpcError> {
         let (permission, function) = path.split_once('.').unwrap_or((path, ""));
-        if permission == "github" {
-            return self.github_call(daemon, manifest, function, params).await;
+        if matches!(permission, "github" | "ci") {
+            return self.github_call(daemon, manifest, path, params).await;
         }
         // MC45, MC46: no permission reaches an alert, a Message topic or a way to interrupt.
         let topic = params

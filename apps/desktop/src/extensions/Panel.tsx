@@ -98,16 +98,19 @@ const drawButton = (element: Of<"button">, id: string, context: Context): JSX.El
 
 const drawQuiet = (element: Of<"button">, id: string, context: Context): JSX.Element => {
   const Icon = element.icon ? icons[element.icon] : undefined;
+
+  if (!Icon) return drawButton(element, id, context);
+
   const disabled = () => !asking(element) && off(context);
 
   return <IconButton class="panel-quiet" aria-label={element.label} aria-disabled={disabled() ? "true" : undefined} onClick={() => press(element, id, context)}>
-    {Icon ? <Icon size={16} aria-hidden="true" /> : element.label}
+    <Icon size={16} aria-hidden="true" />
   </IconButton>;
 };
 
 const drawDefault = (element: Of<"button">, id: string, context: Context): JSX.Element =>
-  <BusyButton kind="primary" class="panel-default" busyLabel={copy.sending} aria-disabled={off(context) ? "true" : undefined} onClick={() => off(context) ? undefined : context.click(id)}>
-    {element.label}<Show when={context.focused && !off(context)}><KeyChip keys={PANEL_KEYS.act} /></Show>
+  <BusyButton kind="primary" class="panel-default" busyLabel={copy.sending} aria-disabled={off(context) ? "true" : undefined} onClick={() => off(context) ? undefined : press(element, id, context)}>
+    {element.label}<Show when={context.focused && !off(context) && !element.action.answer}><KeyChip keys={PANEL_KEYS.act} /></Show>
   </BusyButton>;
 
 const shadeTone = (shade: Shade | null | undefined) => shade === "amber" ? "waiting" : shade === "red" ? "fault" : "neutral";
@@ -209,7 +212,7 @@ const drawActions = (element: Of<"action-bar">, _id: string, context: Context): 
 
       if (child?.kind !== "button") return draw(id, context);
 
-      return id === element.default && !asking(child) ? drawDefault(child, id, context) : drawQuiet(child, id, context);
+      return id === element.default && (!asking(child) || child.action.answer) ? drawDefault(child, id, context) : drawQuiet(child, id, context);
     }}</For>
   </div>;
 

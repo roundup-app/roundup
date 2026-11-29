@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { type Answer, createRuns, type Host, type Library, type ReadyChange, type StepSpawn, type TodoText } from "./run.ts";
+import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { Kind } from "./schema.ts";
 
 const defaults = (path: string) => new URL(`../defaults/${path}`, import.meta.url);
@@ -23,6 +24,7 @@ type Dollar = {
 	readonly messages: { send(p: { to: string; kind: "note"; body: string }): Promise<object> };
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
 	readonly agents: { spawn(p: StepSpawn & { cwd: string }): Promise<{ id: string }> };
+	readonly rail: { tree(): Promise<readonly { id: string; kind: string }[]> };
 	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number }> };
 	readonly github: {
 		prCreate(p: { head: string; base: string; title: string; body: string }): Promise<{ number: number }>;
@@ -40,15 +42,19 @@ type Hello = { readonly granted: readonly string[] };
 type AgentFrame = { readonly event: string; readonly agent: string; readonly result: "done" | "error" };
 
 type On = {
+	show(panel: Panel): Promise<void>;
 	(event: "todo", hook: (dollar: Dollar, frame: TodoFrame) => Promise<void>): object;
 	(event: "agent", hook: (dollar: Dollar, frame: AgentFrame) => Promise<void>): object;
 };
 
-const hostOf = ($: Dollar): Host => ({
+const hostOf = (on: On, $: Dollar): Host => ({
 	todo: (id) => $.todos.get({ id }),
 	pad: async (ref) => (await $.pads.read({ name: ref })).text,
 	settings: () => $.settings.get(),
 	spawn: (params) => $.agents.spawn({ cwd: process.cwd(), ...params }),
+	show: async (panel) => {
+		await on.show(panel);
+	},
 	ask: async (params) => {
 		await $.todos.ask(params);
 	},
@@ -61,10 +67,11 @@ const hostOf = ($: Dollar): Host => ({
 	send: async (agent, body) => {
 		await $.messages.send({ to: agent, kind: "note", body });
 	},
+	has: async (agent) => (await $.rail.tree()).some((node) => node.kind === "agent" && node.id === agent),
 });
 
 export function register(on: On, _hello: Hello | null, $: Dollar): void {
-	const runs = createRuns(hostOf($), loadLibrary());
+	const runs = createRuns(hostOf(on, $), loadLibrary());
 
 	on("todo", async (_dollar, frame) => {
 		if (frame.event === "owned") await runs.owned(frame.id);

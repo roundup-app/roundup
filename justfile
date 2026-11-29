@@ -275,6 +275,10 @@ app-bundle channel="source" n="":
         cp "target/$triple/release/$bin" "target/app-bundle-inputs/$bin-$triple"
     done
     tools/sidecar/bundle.sh target/app-bundle-inputs/sidecar
+    # HU29: hum's built module has its dependencies inlined by esbuild, so these files are all it needs.
+    rm -rf target/app-bundle-inputs/extensions
+    mkdir -p target/app-bundle-inputs/extensions/hum
+    cp -R extensions/hum/dist extensions/hum/defaults extensions/hum/rup-extension.json extensions/hum/package.json target/app-bundle-inputs/extensions/hum/
     cd crates/desktop
     npm exec --yes --package=@tauri-apps/cli@2.12.4 -- tauri build --ci --target "$triple" --features custom-protocol --bundles app --no-sign --config tauri.bundle.conf.json ${overlay[@]+"${overlay[@]}"}
     # `--no-sign` skips the update archive's signature too, so the archive is signed on its own.
@@ -328,6 +332,19 @@ app-bundle-check bundle:
                         "if(typeof listSessions !== 'function') process.exit(1)"],
                        cwd=sidecar, check=True)
         print(json.dumps({"executables": str(binaries), "sidecar": "SDK import passed"}), flush=True)
+        # HU29: hum comes in the bundle and loads with the bundled node, from its own folder.
+        hum = binaries / "extensions/hum"
+        for name in ["rup-extension.json", "package.json", "dist/index.js", "defaults/hum.json"]:
+            if not (hum / name).is_file():
+                raise SystemExit(f"missing hum file: {hum / name}")
+        for path in hum.rglob("*"):
+            if path.is_symlink() and not path.resolve().is_relative_to(extracted):
+                raise SystemExit(f"hum depends on an external file: {path}")
+        subprocess.run([sidecar / "node", "--input-type=module", "-e",
+                        "const m = await import(process.argv[1]);"
+                        "if (typeof m.register !== 'function') process.exit(1)",
+                        str(hum / "dist/index.js")], check=True)
+        print(json.dumps({"hum": "loads with the bundled node"}), flush=True)
         environment = os.environ.copy()
         for name in ["ROUNDUP_RUPD_BIN", "ROUNDUP_RUP_BIN", "ROUNDUP_SIDECAR_DIR"]:
             environment.pop(name, None)

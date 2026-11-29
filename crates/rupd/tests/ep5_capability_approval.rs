@@ -224,7 +224,8 @@ async fn ep5_an_extension_asking_panel_is_granted_it_only_after_an_attested_appr
             "agents.settings",
             "asks",
             "todos.own",
-            "github"
+            "github",
+            "ci"
         ])
     );
     let listed = fx

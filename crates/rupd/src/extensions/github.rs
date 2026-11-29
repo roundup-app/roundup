@@ -12,14 +12,18 @@ use super::{Host, Manifest};
 use crate::{Conn, Daemon};
 
 impl Host {
-    /// HU26: `$.github.prCreate`, `.branchRules` and `.prAutoMerge`, for an Extension granted `github`.
+    /// HU26, HU13: `$.ci.*` goes to `ci_call`; `$.github.prCreate`, `.branchRules` and `.prAutoMerge`, for an Extension granted `github`.
     pub(super) async fn github_call(
         &self,
         daemon: &Arc<Daemon>,
         manifest: &Manifest,
-        function: &str,
+        path: &str,
         params: Value,
     ) -> Result<Value, RpcError> {
+        let (permission, function) = path.split_once('.').unwrap_or((path, ""));
+        if permission == "ci" {
+            return self.ci_call(daemon, manifest, function, params).await;
+        }
         if !manifest.granted.contains(&Capability::Github) {
             return Err(RpcError::forbidden(format!(
                 "{} is not granted the github capability",

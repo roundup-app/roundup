@@ -14,4 +14,6 @@ export type CiPayload = {
 	extension: ci$CiExtension.CiExtension,
 	settings: { [key in string]: unknown },
 	retries: number,
+	/**  HU13: the user's answer to the question that ended the last step; `None` on a first start. */
+	answer?: string,
 };

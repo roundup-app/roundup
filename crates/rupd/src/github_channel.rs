@@ -10,9 +10,11 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use contracts::agent::Place;
 use contracts::ci::{CiKind, CiReport};
-use contracts::{Actor, EventData};
+use contracts::{Actor, EventData, Kind};
 use rpc::{Ctx, RpcError};
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use todos::{Lease, Reports, Writer};
 
@@ -80,12 +82,30 @@ fn split_response(text: &str) -> (Option<String>, &str) {
     (etag, body)
 }
 
-async fn git(dir: &std::path::Path, args: &[&str]) -> Result<String, RpcError> {
-    let out = tokio::process::Command::new("git")
+pub(crate) async fn git(
+    dir: &std::path::Path,
+    args: &[&str],
+    input: Option<&str>,
+) -> Result<String, RpcError> {
+    use tokio::io::AsyncWriteExt;
+    let mut child = tokio::process::Command::new("git")
         .args(args)
         .current_dir(dir)
-        .stdin(std::process::Stdio::null())
-        .output()
+        .stdin(if input.is_some() {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::null()
+        })
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|err| RpcError::internal(format!("git could not run: {err}")))?;
+    if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
+        let _ = pipe.write_all(text.as_bytes()).await;
+    }
+    let out = child
+        .wait_with_output()
         .await
         .map_err(|err| RpcError::internal(format!("git could not run: {err}")))?;
     if !out.status.success() {
@@ -180,6 +200,7 @@ impl Channel {
             git(
                 &self.dir,
                 &["fetch", "--no-tags", "--quiet", "origin", &spec],
+                None,
             )
             .await?;
         }
@@ -199,7 +220,7 @@ impl Channel {
         remote: &str,
         apply: &mut impl FnMut(&CiReport) -> Result<(), RpcError>,
     ) -> Result<(), RpcError> {
-        let text = git(&self.dir, &["show", &format!("{local}:{FILE}")]).await?;
+        let text = git(&self.dir, &["show", &format!("{local}:{FILE}")], None).await?;
         let mut reports: Vec<CiReport> = text
             .lines()
             .filter_map(|line| serde_json::from_str(line).ok())
@@ -220,28 +241,64 @@ impl Channel {
     }
 }
 
+/// HU14: what a CI report shows of its Agent on the Rail.
+pub struct Shown {
+    /// The Extension that holds the Todo, whose Mode the Agent sits under.
+    pub holder: Actor,
+    pub agent: String,
+    pub hold: String,
+    pub todo: u32,
+    pub place: Place,
+    pub status: Option<(Kind, String)>,
+}
+
+/// HU14: where a CI Agent's node is made, once the report that names it has committed.
+pub trait CiRail: Sync {
+    fn show(&self, ctx: &Ctx, shown: &Shown) -> Result<(), RpcError>;
+}
+
 /// HU12b: applies `report` of Todo `todo` and raises its Mark in one database transaction on the
 /// one connection of `reports`, which the Todo, comment, Pad and Mark writes all go through; so a
 /// failure anywhere leaves neither effect nor Mark, and a report at or below the Mark is skipped
 /// (OnceEach). Only a report of the Todo's current hold changes anything; an ended hold's posts
 /// its text on the thread (LeaseOnlyHum, TakeBackWins).
-pub fn apply(reports: &Reports, ctx: &Ctx, todo: u32, report: &CiReport) -> Result<(), RpcError> {
+pub fn apply(
+    reports: &Reports,
+    rail: &dyn CiRail,
+    ctx: &Ctx,
+    todo: u32,
+    report: &CiReport,
+) -> Result<(), RpcError> {
     let agent = report
         .report
         .rsplit_once(':')
         .map_or("", |(agent, _)| agent);
     let n = seq(report);
     let mut pads = Vec::new();
-    reports.atomically(ctx, |w| {
+    let shown = reports.atomically(ctx, |w| {
         if n <= read_mark(w.db(), agent)? {
-            return Ok(());
+            return Ok(None);
         }
-        if w.exists(todo)? {
-            apply_to(w, &ctx.actor, todo, report, &mut pads)?;
+        if let Some(run) = &report.run {
+            crate::github_send::note_run(
+                w.db(),
+                report.report.split('/').next().unwrap_or(""),
+                run,
+            )?;
         }
+        let shown = if w.exists(todo)? {
+            apply_to(w, &ctx.actor, todo, report, &mut pads)?
+        } else {
+            None
+        };
         write_mark(w.db(), agent, n)?;
-        Ok(())
+        shown
+            .map(|holder| shown_of(w.db(), holder, agent, todo, report))
+            .transpose()
     })?;
+    if let Some(shown) = shown {
+        rail.show(ctx, &shown)?;
+    }
     for name in pads {
         ctx.touch(contracts::Verb::Wrote, &format!("pad:{name}"))?;
         ctx.emit(EventData::PadChanged(contracts::pad::PadName { name }));
@@ -255,7 +312,7 @@ fn apply_to(
     todo: u32,
     report: &CiReport,
     pads: &mut Vec<String>,
-) -> Result<(), todos::Error> {
+) -> Result<Option<Actor>, todos::Error> {
     let Some(lease) = w
         .lease(todo)?
         .filter(|lease| lease.hold.to_string() == report.hold)
@@ -263,7 +320,7 @@ fn apply_to(
         if let Some(text) = thread_text(&report.kind) {
             w.say(todo, poster, &text)?;
         }
-        return Ok(());
+        return Ok(None);
     };
     w.renew(todo)?;
     match &report.kind {
@@ -303,7 +360,43 @@ fn apply_to(
         | CiKind::StepDone
         | CiKind::Terminal { .. } => {}
     }
-    Ok(())
+    Ok(Some(lease.holder))
+}
+
+/// HU14: the place a report's Agent shows, from the run the Mac started (repo and branch) and the
+/// run id the first report carried.
+fn shown_of(
+    db: &rusqlite::Connection,
+    holder: Actor,
+    agent: &str,
+    todo: u32,
+    report: &CiReport,
+) -> Result<Shown, todos::Error> {
+    let run_key = report.report.split('/').next().unwrap_or("");
+    let (repo, branch, run): (String, String, Option<String>) = db
+        .query_row(
+            "SELECT repo, branch, run_id FROM ci_run WHERE run_key = ?1",
+            [run_key],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?
+        .unwrap_or_default();
+    let status = match &report.kind {
+        CiKind::Status { status_kind, label } => Some((*status_kind, label.clone())),
+        _ => None,
+    };
+    Ok(Shown {
+        holder,
+        agent: agent.to_owned(),
+        hold: report.hold.clone(),
+        todo,
+        place: Place::GithubCi {
+            repo,
+            run: report.run.clone().or(run).unwrap_or_default(),
+            branch,
+        },
+        status,
+    })
 }
 
 /// What a report that changes nothing leaves on the thread.
@@ -325,6 +418,7 @@ fn thread_text(kind: &CiKind) -> Option<String> {
 pub async fn read_before_lapse(
     channel: &mut Channel,
     reports: &Reports,
+    rail: &dyn CiRail,
     ctx: &Ctx,
     due: &[Lease],
 ) -> Result<(), RpcError> {
@@ -334,7 +428,7 @@ pub async fn read_before_lapse(
         .collect();
     channel
         .poll(&mut |report: &CiReport| match todos.get(&report.hold) {
-            Some(todo) => apply(reports, ctx, *todo, report),
+            Some(todo) => apply(reports, rail, ctx, *todo, report),
             None => Ok(()),
         })
         .await
