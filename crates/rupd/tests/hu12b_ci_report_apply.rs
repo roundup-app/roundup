@@ -408,3 +408,36 @@ async fn hu12b_a_landed_report_marks_the_todo_done() {
         .unwrap();
     assert_eq!(w.todo(id).await["done"], true);
 }
+
+#[tokio::test]
+async fn hu27_a_ready_report_tells_the_owner_once_it_applied() {
+    let w = World::new();
+    let (id, hold) = w.held().await;
+    w.apply(
+        id,
+        &line(
+            &hold,
+            1,
+            json!({"type": "ready", "branch": "hum/7", "base": "main", "title": "T", "body": "B"}),
+        ),
+    )
+    .unwrap();
+    let told = w.reports.take_told();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].todo, id);
+    assert_eq!(told[0].holder, hum());
+    assert_eq!(told[0].event, contracts::extension::TodoEvent::Ready);
+    assert_eq!(told[0].ready.as_ref().unwrap().branch, "hum/7");
+    assert_eq!(w.todo(id).await["done"], false);
+
+    w.apply(
+        id,
+        &line(
+            &hold,
+            1,
+            json!({"type": "ready", "branch": "hum/7", "base": "main", "title": "T", "body": "B"}),
+        ),
+    )
+    .unwrap();
+    assert!(w.reports.take_told().is_empty());
+}

@@ -74,10 +74,16 @@ impl Host {
                 crate::github::program(),
                 crate::github_channel::EVERY,
             );
-            read_before_lapse(&mut channel, &reports, ctx, &due).await
+            read_before_lapse(&mut channel, &reports, ctx, &due).await?;
+            Ok::<_, RpcError>(reports.take_told())
         };
-        if let Err(err) = read.await {
-            eprintln!("CI reports not read before the lease lapsed: {err}");
+        match read.await {
+            Ok(told) => {
+                for notice in told {
+                    self.tell(daemon, notice).await;
+                }
+            }
+            Err(err) => eprintln!("CI reports not read before the lease lapsed: {err}"),
         }
     }
 
@@ -103,6 +109,7 @@ impl Host {
                     hold: each.hold,
                     event: TodoEvent::Lapsed,
                     answer: None,
+                    ready: None,
                 },
             )
             .await;

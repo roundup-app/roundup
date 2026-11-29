@@ -5,6 +5,7 @@ import type * as extension$AgentResult from "./AgentResult";
 import type * as extension$By from "./By";
 import type * as extension$CallError from "./CallError";
 import type * as extension$Capability from "./Capability";
+import type * as extension$ReadyChange from "./ReadyChange";
 import type * as extension$Refused from "./Refused";
 import type * as extension$StopReason from "./StopReason";
 import type * as extension$TodoEvent from "./TodoEvent";
@@ -26,7 +27,9 @@ export type ToExtension =
 /**  HU4: a Todo changed hands for an Extension granted `todos.own`. `hold` is the hold's id. */
 { t: "todo"; id: number; hold: number; event: extension$TodoEvent.TodoEvent; 
 /**  HU5: the user's text or choice, on `answered` only. */
-answer?: string | null } | 
+answer?: string | null; 
+/**  HU27: the change to open a pull request for, on `ready` only. */
+ready?: extension$ReadyChange.ReadyChange | null } | 
 /**  HU4b: an Agent an Extension granted `todos.own` started ended. */
 { t: "agent"; event: extension$AgentEvent.AgentEvent; agent: string; result: extension$AgentResult.AgentResult } | 
 /**  The Extension ends. */

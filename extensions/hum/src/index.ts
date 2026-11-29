@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { type Answer, createRuns, type Host, type Library, type StepSpawn, type TodoText } from "./run.ts";
+import { type Answer, createRuns, type Host, type Library, type ReadyChange, type StepSpawn, type TodoText } from "./run.ts";
 import { Kind } from "./schema.ts";
 
 const defaults = (path: string) => new URL(`../defaults/${path}`, import.meta.url);
@@ -24,10 +24,15 @@ type Dollar = {
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
 	readonly agents: { spawn(p: StepSpawn & { cwd: string }): Promise<{ id: string }> };
 	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number }> };
+	readonly github: {
+		prCreate(p: { head: string; base: string; title: string; body: string }): Promise<{ number: number }>;
+		branchRules(p: { branch: string }): Promise<{ requiresPr: boolean }>;
+		prAutoMerge(p: { number: number }): Promise<object>;
+	};
 };
 
 /** The `todo` frame (HU4) hum reads. */
-type TodoFrame = { readonly id: number; readonly event: string; readonly answer?: Answer };
+type TodoFrame = { readonly id: number; readonly event: string; readonly answer?: Answer; readonly ready?: ReadyChange };
 
 type Hello = { readonly granted: readonly string[] };
 
@@ -47,6 +52,12 @@ const hostOf = ($: Dollar): Host => ({
 	ask: async (params) => {
 		await $.todos.ask(params);
 	},
+	openPr: async (change) => {
+		return $.github.prCreate({ head: change.branch, base: change.base, title: change.title, body: change.body });
+	},
+	armAutoMerge: async (number) => {
+		await $.github.prAutoMerge({ number });
+	},
 	send: async (agent, body) => {
 		await $.messages.send({ to: agent, kind: "note", body });
 	},
@@ -57,6 +68,7 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 
 	on("todo", async (_dollar, frame) => {
 		if (frame.event === "owned") await runs.owned(frame.id);
+		else if (frame.event === "ready" && frame.ready !== undefined) await runs.ready(frame.ready);
 		else if (frame.event === "answered" && frame.answer !== undefined) await runs.answered(frame.id, frame.answer);
 		else if (frame.event === "taken" || frame.event === "lapsed") await runs.dropped(frame.id);
 	});
