@@ -482,7 +482,8 @@ impl Rig {
             step: "build".into(),
             branch: "hum/todo".into(),
             extension: CiExtension {
-                dir: "hum".into(),
+                dir: String::new(),
+                name: "hum".into(),
                 grants: Vec::new(),
             },
             settings: json!({ "ciRetryCap": CAP }),
