@@ -24,7 +24,6 @@ const hum = (todosAtOnce = 2) => {
 			},
 		},
 		settings: { get: async () => ({ todosAtOnce, runCap: 8 }) },
-		messages: { send: async () => ({}) },
 	};
 
 	// SAFETY: the fake keeps each hook by event name, and the two events hum registers are the only ones sent.
