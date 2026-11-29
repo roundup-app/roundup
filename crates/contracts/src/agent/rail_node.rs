@@ -133,6 +133,10 @@ impl RailNode {
         self.agent().is_some_and(|agent| agent.can_make_workstream)
     }
 
+    pub fn can_continue_here(&self) -> bool {
+        self.agent().is_some_and(|agent| agent.can_continue_here)
+    }
+
     pub fn can_save_as_mode(&self) -> bool {
         self.agent().is_some_and(|agent| agent.can_save_as_mode)
     }
@@ -370,4 +374,8 @@ pub struct AgentNode {
     /// A5287: true exactly when `agent.saveAsMode` would not refuse the node: an Agent roundup started.
     #[serde(default)]
     pub can_save_as_mode: bool,
+    /// HU33: true exactly when `agent.continueHere` would not refuse the node: a CI Agent of an
+    /// Extension whose "continue a CI Agent on this Mac" switch is on in this Project.
+    #[serde(default)]
+    pub can_continue_here: bool,
 }

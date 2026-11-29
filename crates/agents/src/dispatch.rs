@@ -137,6 +137,17 @@ impl Agents {
         }
     }
 
+    async fn agent_continue_here(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::NodeId,
+    ) -> Result<contracts::agent::RailNode, RpcError> {
+        let NodeId { id } = p;
+        let node = self.continue_ci(ctx, &id).await?;
+        Self::touch_rail(ctx, &id)?;
+        Ok(node)
+    }
+
     async fn agent_worktree_state(
         &self,
         ctx: &Ctx,

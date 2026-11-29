@@ -128,6 +128,10 @@ impl Shared {
                     Launcher::load_lean(&self.rail_view.data_dir, &node.base.id),
                     Ok(Some(_))
                 );
+            agent.can_continue_here = match rail.ci_link(crate::rail::agent_id(&node.base.id)?)? {
+                Some(link) => crate::continue_ci::switched_on(rail, &link.dir)?,
+                None => false,
+            };
         }
         let workstream = node.kind() == NodeKind::Workstream;
         let Some(door) = node.role.door_mut() else {
