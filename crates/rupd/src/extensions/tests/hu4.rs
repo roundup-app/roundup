@@ -200,6 +200,7 @@ async fn hu4_taken_and_lapsed_end_only_the_holders_agents_for_that_todo() {
             hold: 1,
             event,
             answer: None,
+            ready: None,
         };
         daemon.extensions.tell(&daemon, notice).await;
     }
@@ -267,7 +268,7 @@ async fn hu4b_only_the_starting_extension_hears_its_agents_end() {
 fn hu4b_the_generated_schema_equals_the_newest_snapshot() {
     let (_, to) = contracts::extension::schemas();
     let newest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../contracts/extension/history/0007/toExtension.schema.json");
+        .join("../../contracts/extension/history/0008/toExtension.schema.json");
     let snapshot: Value = serde_json::from_str(&std::fs::read_to_string(newest).unwrap()).unwrap();
     assert_eq!(to, snapshot);
     assert!(to.to_string().contains("\"agent\""));
