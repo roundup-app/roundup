@@ -29,6 +29,7 @@ const setup = (pad: string) => {
 	const blocked = (id: number) => (created.find((part) => part.id === id)?.blockers ?? []).some((blocker) => !done.has(blocker));
 
 	const host: Host = {
+		comments: async () => [],
 		todo: async (id) => ({ id, title: `Todo ${id}`, body: id === 1 ? "Kind: feature" : (created.find((part) => part.id === id)?.body ?? ""), refs: id === 1 ? ["plan"] : [], blocked: blocked(id) }),
 		pad: async () => pad,
 		settings: async () => ({ todosAtOnce: 5, runCap: 8 }),
