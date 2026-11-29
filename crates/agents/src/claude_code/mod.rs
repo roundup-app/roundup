@@ -45,7 +45,9 @@ use crate::{AgentAdapter, Folded, Observation, View};
 
 pub use brief::{Role, WORKSTREAM_GUIDANCE};
 pub(crate) use discovery::ImportCandidate;
-pub use launch::{Folders, INTENT_MISSING, Launcher, Request, STATE_EVENTS, settings_marker};
+pub use launch::{
+    ExtensionSkills, Folders, INTENT_MISSING, Launcher, Request, STATE_EVENTS, settings_marker,
+};
 pub use models::{LaunchFacts, Lean, Permission, efforts, engines, models};
 pub use profiles::{
     DOOR_TOOLS, DOOR_TOOLS_NO_MCP, PROFILES, Profile, SCOUT_TOOLS, SCOUT_TOOLS_NO_MCP, profile,
