@@ -234,7 +234,7 @@ impl Git {
             && self
                 .registered_worktrees(project)?
                 .iter()
-                .any(|(_, held)| held.as_deref() == Some(&branch_ref))
+                .any(|(_, checked_out)| checked_out.as_deref() == Some(&branch_ref))
         {
             return Err(invalid("branch_checked_out", &worktree.branch));
         }
