@@ -1,5 +1,6 @@
 //! HU11a: `rupd --ci --run <key>` runs one step of a Todo on a CI runner. Origin is a bare repo
 //! on disk, the Extension a fixture on `node`, `claude` a fake in a PTY; no network, no GitHub.
+//! HU11b's tests read the outbox the run leaves on that origin.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -19,6 +20,7 @@ const BOUND: Duration = Duration::from_secs(40);
 const TITLE: &str = "Mend the sprocket-4471";
 const BODY: &str = "Body words quokka-9902";
 const TOKEN: &str = "ci-token-5513";
+const RUN_ID: &str = "run-4242";
 
 fn git(dir: &Path, args: &[&str]) {
     let done = Command::new("git")
@@ -179,6 +181,7 @@ fn start(stop: bool, token: bool) -> Run {
         .arg(base.join("out"))
         .current_dir(&runner)
         .env("HOME", base.join("home"))
+        .env("GITHUB_RUN_ID", RUN_ID)
         .env("RUPD_SOCKET", base.join("rupd.sock"))
         .env("ROUNDUP_DATA_DIR", base.join("data"))
         .env("ROUNDUP_RUP_BIN", &rup)
@@ -344,4 +347,117 @@ impl Taken for Child {
         self.stderr.take().unwrap().read_to_end(&mut err).unwrap();
         (out, err)
     }
+}
+
+/// The fake step changes the Todo and a Pad, then the Agent needs the user.
+async fn effects_then_question(run: &mut Run) {
+    let seen = until("the step to run", || run.seen()).await;
+    let todo = seen["args"]["todo"]["id"].clone();
+    let socket = until("the socket", || {
+        let socket = run.socket();
+        socket.exists().then_some(socket)
+    })
+    .await;
+    let client = Client::connect(&socket).await.unwrap();
+    client
+        .request("todo.update", json!({ "id": todo, "body": "new body" }))
+        .await
+        .unwrap();
+    client
+        .request("pad.write", json!({ "name": "plan", "text": "new plan" }))
+        .await
+        .unwrap();
+    needs_you(run).await;
+    until("the run to end", || run.child.try_wait().unwrap()).await;
+}
+
+/// The one Agent's lane on origin: its ref name and its reports.
+fn outbox(run: &Run) -> (String, Vec<Value>) {
+    let origin = run.path("origin.git");
+    let refs = Command::new("git")
+        .args(["for-each-ref", "--format=%(refname)", "refs/roundup/runs/"])
+        .current_dir(&origin)
+        .output()
+        .unwrap();
+    let refs = String::from_utf8(refs.stdout).unwrap();
+    let name = refs.trim().to_owned();
+    assert_eq!(refs.lines().count(), 1, "{refs}");
+    let shown = Command::new("git")
+        .args(["show", &format!("{name}:reports.jsonl")])
+        .current_dir(&origin)
+        .output()
+        .unwrap();
+    assert!(shown.status.success(), "{shown:?}");
+    let reports = String::from_utf8(shown.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    (name, reports)
+}
+
+fn types(reports: &[Value]) -> Vec<&str> {
+    reports
+        .iter()
+        .map(|report| report["kind"]["type"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn hu11b_each_report_carries_its_hold_id_report_id_and_kind() {
+    let mut run = start(false, true);
+    effects_then_question(&mut run).await;
+    let (name, reports) = outbox(&run);
+    let lane = name.strip_prefix("refs/roundup/runs/").unwrap();
+    let kinds = types(&reports);
+    let at = |kind: &str| kinds.iter().position(|found| *found == kind).unwrap();
+    assert!(kinds.contains(&"status"), "{kinds:?}");
+    assert!(at("todo_write") < at("pad_write"), "{kinds:?}");
+    assert_eq!(kinds.last(), Some(&"question"));
+    assert_eq!(kinds.iter().filter(|kind| **kind == "question").count(), 1);
+    for (at, report) in reports.iter().enumerate() {
+        assert_eq!(report["report"], format!("{lane}:{}", at + 1));
+    }
+    let todo = &reports[at("todo_write")]["kind"];
+    assert_eq!(
+        (todo["todo"].clone(), todo["change"].clone()),
+        (json!(77), json!(5))
+    );
+    assert_eq!(todo["body"], "new body");
+    let pad = &reports[at("pad_write")]["kind"];
+    assert_eq!(
+        (pad["name"].clone(), pad["revision"].clone()),
+        (json!("plan"), json!(3))
+    );
+    assert_eq!(pad["text"], "new plan");
+}
+
+#[tokio::test]
+async fn hu11b_the_first_report_carries_the_run_id() {
+    let mut run = start(false, true);
+    effects_then_question(&mut run).await;
+    let (_, reports) = outbox(&run);
+    assert_eq!(reports[0]["run"], RUN_ID);
+    assert!(
+        reports[1..]
+            .iter()
+            .all(|report| report.get("run").is_none())
+    );
+}
+
+#[tokio::test]
+async fn hu11b_the_outbox_is_pushed_to_the_runs_ref() {
+    let mut run = start(false, true);
+    effects_then_question(&mut run).await;
+    let (name, reports) = outbox(&run);
+    assert!(name.starts_with("refs/roundup/runs/k1/"), "{name}");
+    assert!(!reports.is_empty());
+}
+
+#[tokio::test]
+async fn hu11b_a_report_names_its_hold_so_an_ended_hold_can_be_refused() {
+    let mut run = start(false, true);
+    effects_then_question(&mut run).await;
+    let (_, reports) = outbox(&run);
+    assert!(reports.iter().all(|report| report["hold"] == "h1"));
 }

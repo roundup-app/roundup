@@ -9,12 +9,15 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-use contracts::ci::CiPayload;
+use contracts::ci::{CiKind, CiPayload};
 use contracts::{Actor, EventData, Kind};
 use serde_json::{Value, json};
 use tokio::net::{UnixListener, UnixStream};
 
 use crate::{Conn, Daemon, Observers};
+use outbox::Outbox;
+
+mod outbox;
 
 /// How long the Extension has to load before the step is given up.
 const LOAD_BOUND: Duration = Duration::from_secs(30);
@@ -147,34 +150,107 @@ fn step_args(payload: &CiPayload, project: &Path, scratch_todo: u64) -> Value {
     })
 }
 
-/// Waits for the step's Agent to finish or to need the user, whichever comes first.
+/// Waits for the step's Agent to finish or to need the user, whichever comes first, and queues a
+/// report for each effect on the way. The step's last report goes in last.
 async fn wait_for_end(
     mut events: tokio::sync::broadcast::Receiver<contracts::Event>,
+    daemon: &Daemon,
+    payload: &CiPayload,
+    scratch_todo: u64,
+    outbox: &mut Outbox,
 ) -> io::Result<Ended> {
     let mut worked = std::collections::HashSet::new();
     loop {
-        let event = match events.recv().await {
+        let due = outbox.due();
+        let event = tokio::select! {
+            event = events.recv() => event,
+            () = async {
+                match due {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if outbox.push().is_err() {
+                    log("the outbox push failed, it will be tried again");
+                }
+                continue;
+            }
+        };
+        let event = match event {
             Ok(event) => event,
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
             Err(_) => return Err(fail("the event stream ended")),
         };
         match event.data {
             EventData::ExtensionProblem(_) => return Err(fail("the Extension reported a problem")),
-            EventData::AgentStatus(status) => match status.status.kind {
-                Kind::NeedsYou => {
-                    return Ok(Ended::Question {
-                        agent: status.id,
-                        text: status.status.label,
-                    });
+            EventData::TodoUpdated(todo) if u64::from(todo.id) == scratch_todo => {
+                outbox.report(
+                    None,
+                    CiKind::TodoWrite {
+                        todo: payload.todo.id,
+                        change: payload.todo.change,
+                        title: todo.title,
+                        body: todo.body,
+                        done: todo.done,
+                    },
+                );
+            }
+            EventData::PadChanged(pad) => {
+                let read = call(daemon, "pad.read", json!({ "name": pad.name })).await?;
+                let read: contracts::pad::Pad =
+                    serde_json::from_value(read).map_err(|_| fail("pad.read gave no Pad"))?;
+                let revision = payload
+                    .pads
+                    .iter()
+                    .find(|pad| pad.name == read.name)
+                    .map(|pad| pad.revision);
+                outbox.report(
+                    None,
+                    CiKind::PadWrite {
+                        name: read.name,
+                        revision,
+                        text: read.text,
+                    },
+                );
+            }
+            EventData::AgentStatus(status) => {
+                outbox.report(
+                    Some(&status.id),
+                    CiKind::Status {
+                        status_kind: status.status.kind,
+                        label: status.status.label.clone(),
+                    },
+                );
+                match status.status.kind {
+                    Kind::NeedsYou => {
+                        let text = status.status.label;
+                        outbox.report(
+                            None,
+                            CiKind::Question {
+                                text: text.clone(),
+                                choices: Vec::new(),
+                            },
+                        );
+                        return Ok(Ended::Question {
+                            agent: status.id,
+                            text,
+                        });
+                    }
+                    Kind::Error => return Err(fail("the Agent ended in error")),
+                    Kind::Working => {
+                        worked.insert(status.id);
+                    }
+                    Kind::Done => {
+                        outbox.report(None, CiKind::StepDone);
+                        return Ok(Ended::Done);
+                    }
+                    Kind::Idle if worked.contains(&status.id) => {
+                        outbox.report(None, CiKind::StepDone);
+                        return Ok(Ended::Done);
+                    }
+                    Kind::Idle | Kind::Blocked => {}
                 }
-                Kind::Error => return Err(fail("the Agent ended in error")),
-                Kind::Working => {
-                    worked.insert(status.id);
-                }
-                Kind::Done => return Ok(Ended::Done),
-                Kind::Idle if worked.contains(&status.id) => return Ok(Ended::Done),
-                Kind::Idle | Kind::Blocked => {}
-            },
+            }
             _ => {}
         }
     }
@@ -219,6 +295,7 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(&dir, extensions.join(&name))?;
 
     let mut observers = Observers::from_env();
+    let run_id = observers.ci_run_id.take();
     observers.home = Some(home);
     let (daemon, watchers) = Daemon::open_observed(&project, &out.join("data"), observers)
         .map_err(|err| fail(&format!("the scratch Project did not open: {err}")))?;
@@ -240,6 +317,7 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     let events = daemon.subscribe().0;
     let serving = tokio::spawn(crate::serve(listener, Arc::clone(&daemon), watchers));
 
+    let mut outbox = Outbox::new(&payload, run_id, std::env::current_dir()?);
     let args = step_args(&payload, &project, scratch_todo);
     let started = tokio::time::timeout(LOAD_BOUND, async {
         let mut tick = tokio::time::interval(Duration::from_millis(50));
@@ -256,10 +334,11 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     })
     .await;
     let ended = match started {
-        Ok(Ok(())) => wait_for_end(events).await,
+        Ok(Ok(())) => wait_for_end(events, &daemon, &payload, scratch_todo, &mut outbox).await,
         Ok(Err(_)) => Err(fail("the Extension's step failed")),
         Err(_) => Err(fail("the Extension did not load")),
     };
+    let pushed = outbox.push();
     record(out, &payload, ended.as_ref().map_err(|_| ()))?;
     let stopping = daemon.stop_terminals().await.map_err(io::Error::other);
     serving.abort();
@@ -269,5 +348,5 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
         Ok(Ended::Question { .. }) => log("step ended on a question"),
         Err(_) => {}
     }
-    ended.map(drop).and(stopping)
+    ended.map(drop).and(stopping).and(pushed)
 }
