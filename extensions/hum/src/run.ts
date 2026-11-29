@@ -14,16 +14,26 @@ export type StepSpawn = { readonly prompt: string; readonly name: string; readon
 export type Host = {
 	readonly todo: (id: number) => Promise<TodoText>;
 	readonly pad: (ref: string) => Promise<string>;
-	readonly settings: () => Promise<{ readonly todosAtOnce: number; readonly runCap: number }>;
+	readonly settings: () => Promise<{ readonly todosAtOnce: number; readonly runCap: number; readonly runsOn?: string }>;
 	readonly spawn: (params: StepSpawn) => Promise<{ readonly id: string }>;
 	readonly ask: (params: { readonly id: number; readonly text: string; readonly choices: readonly string[] }) => Promise<void>;
 	readonly send: (agent: string, body: string) => Promise<void>;
 	/** HU28: draws the panel of the open questions. */
 	readonly show?: (panel: Panel) => Promise<void>;
 	readonly has: (agent: string) => Promise<boolean>;
+	/** HU25: `ci.start` for a step; `refused` when the repo is public (HU13), and the Todo then runs on this Mac. */
+	readonly startCi?: (params: CiStart) => Promise<{ readonly refused: boolean }>;
+	/** HU25: the Agents on this runner's Rail, where a resumed step's Agent is one of them. */
+	readonly agents?: () => Promise<readonly string[]>;
 	readonly openPr: (change: ReadyChange) => Promise<{ readonly number: number }>;
 	readonly armAutoMerge: (number: number) => Promise<void>;
 };
+
+/** What `ci.start` is given (HU13): the step to run on CI and, on an answer, what the user said. */
+export type CiStart = { readonly todo: number; readonly step: string; readonly branch: string; readonly answer?: string };
+
+/** The runner's call of `ci.step` (HU11a): the step to run, and the user's answer when a resume carries one. */
+export type RunnerStep = { readonly todo: number; readonly step: string; readonly branch: string; readonly answer?: string };
 
 /** A pushed branch and its summary, which a CI step is ready to land (HU27). */
 export type ReadyChange = { readonly branch: string; readonly base: string; readonly title: string; readonly body: string };
@@ -34,7 +44,7 @@ export type Answer = { readonly text?: string; readonly choice?: string };
 /** The kinds by name, and each role's prompt by the name a step's `invoke.src` gives. */
 export type Library = { readonly kinds: Readonly<Record<string, Kind>>; readonly roles: Readonly<Record<string, string>> };
 
-type Run = { readonly kind: Kind; state: string; agent?: string; waiting?: string; readonly log: CapEntry[] };
+type Run = { readonly kind: Kind; state: string; readonly branch?: string; agent?: string; waiting?: string; readonly log: CapEntry[] };
 
 const KIND_LINE = /^Kind:\s*(\S+)\s*$/m;
 
@@ -57,6 +67,7 @@ export const createRuns = (host: Host, library: Library) => {
 	const runs = new Map<number, Run>();
 	const queue: number[] = [];
 	const open = new Map<number, Wait>();
+	const onCi = new Map<number, { step: string; branch: string }>();
 	let starting = 0;
 
 	const redraw = async (): Promise<void> => {
@@ -85,7 +96,7 @@ export const createRuns = (host: Host, library: Library) => {
 	const startStep = async (id: number, run: Run, answer?: string): Promise<void> => {
 		const todo = await host.todo(id);
 		const prompt = await promptOf(todo, run.kind.machine.states[run.state]?.invoke?.src ?? run.state);
-		const agent = await host.spawn({ prompt: answer === undefined ? prompt : `${prompt}\n\n## The user's answer\n${answer}`, name: `${todo.title} · ${run.state}`.slice(0, 42), todo: id, worktree: { branch: branchOf(id) } });
+		const agent = await host.spawn({ prompt: answer === undefined ? prompt : `${prompt}\n\n## The user's answer\n${answer}`, name: `${todo.title} · ${run.state}`.slice(0, 42), todo: id, worktree: { branch: run.branch ?? branchOf(id) } });
 
 		run.agent = agent.id;
 		run.log.push("run");
@@ -111,6 +122,16 @@ export const createRuns = (host: Host, library: Library) => {
 			}
 
 			const run: Run = { kind, state: kind.machine.initial, log: [] };
+
+			if ((await host.settings()).runsOn === "GitHub CI" && host.startCi !== undefined) {
+				const started = { todo: id, step: run.state, branch: branchOf(id) };
+
+				if (!(await host.startCi(started)).refused) {
+					onCi.set(id, { step: started.step, branch: started.branch });
+
+					continue;
+				}
+			}
 
 			runs.set(id, run);
 			starting += 1;
@@ -159,6 +180,26 @@ export const createRuns = (host: Host, library: Library) => {
 	};
 
 	return {
+		/** HU25, on the runner: runs the step the payload names, and `ended` then runs the steps after it in this job until one needs the user or the change is ready to land. */
+		step: async ({ todo: id, step, branch, answer }: RunnerStep): Promise<void> => {
+			const todo = await host.todo(id);
+			const named = declaredKind(`${todo.title}\n${todo.body}`);
+			const kind = named === undefined ? undefined : library.kinds[named];
+
+			if (kind === undefined) return ask(id, undefined, "Which kind of work is this?", Object.keys(library.kinds));
+
+			const run: Run = { kind, state: step, branch, log: [] };
+			const [resumed] = answer === undefined ? [] : ((await host.agents?.()) ?? []);
+
+			runs.set(id, run);
+
+			if (resumed === undefined) return startStep(id, run, answer);
+
+			run.agent = resumed;
+			run.log.push("answered");
+			await host.send(resumed, answer ?? "");
+		},
+
 		/** A CI step pushed its branch and could not open the pull request (HU27): roundup opens it through the user's `gh`, and arms auto-merge once it is open. */
 		ready: async (change: ReadyChange): Promise<void> => {
 			const { number } = await host.openPr(change);
@@ -189,6 +230,15 @@ export const createRuns = (host: Host, library: Library) => {
 
 		/** The user answered the question hum asked on the Todo (HU5): a still living waiting Agent gets it as a Message, a new step gets it in its prompt where roundup ended the Agent, and the machine takes its answer event. */
 		answered: async (id: number, answer: Answer): Promise<void> => {
+			const ci = onCi.get(id);
+
+			if (ci !== undefined && host.startCi !== undefined) {
+				await close(id);
+				await host.startCi({ todo: id, ...ci, answer: answer.choice ?? answer.text ?? "" });
+
+				return;
+			}
+
 			const run = runs.get(id);
 			const interaction = run && interactionOf(run.kind, run.state);
 
@@ -217,6 +267,8 @@ export const createRuns = (host: Host, library: Library) => {
 			const at = queue.indexOf(id);
 
 			if (at >= 0) queue.splice(at, 1);
+
+			onCi.delete(id);
 
 			await close(id);
 
