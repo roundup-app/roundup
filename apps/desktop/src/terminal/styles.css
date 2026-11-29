@@ -324,3 +324,19 @@
   color: var(--grey);
   font-variant-numeric: tabular-nums;
 }
+
+/* HU18: the lock in the inset's top-right corner says a CI Agent's Terminal is read-only; the links header sits left of it, and the lock lies over no row of text. */
+.pane .pane-read-only {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-2);
+  z-index: 1;
+  display: inline-flex;
+  color: var(--grey);
+  cursor: default;
+}
+
+.pane-read-only ~ .links-header {
+  inset-inline-end: calc(var(--space-2) + var(--space-4) + var(--space-1));
+  max-inline-size: calc(100% - 2 * var(--space-2) - var(--space-4) - var(--space-1));
+}
