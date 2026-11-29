@@ -6,6 +6,7 @@ const words = new Map(Object.entries({
   "agents.place": "Start Agents under its Mode",
   "agents.settings": "Start Agents with Claude Code settings, including a permission mode",
   asks: "Receive what you type in the Ask bar when you name its Mode",
+  "todos.own": "Own Todos while it works on them, and give them back when it stops",
 }));
 
 export const copy = {

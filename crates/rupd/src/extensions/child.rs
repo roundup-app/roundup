@@ -132,6 +132,7 @@ impl Child {
                         Capability::AgentsPlace,
                         Capability::AgentsSettings,
                         Capability::Asks,
+                        Capability::TodosOwn,
                     ],
                     granted,
                     components: contracts::extension::COMPONENTS.map(str::to_owned).to_vec(),

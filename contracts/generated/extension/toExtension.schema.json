@@ -197,6 +197,34 @@
     {
       "type": "object",
       "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "hold": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "event": {
+          "$ref": "#/$defs/TodoEvent"
+        },
+        "t": {
+          "type": "string",
+          "const": "todo"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "hold",
+        "event"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "reason": {
           "$ref": "#/$defs/StopReason"
         },
@@ -226,6 +254,10 @@
         {
           "type": "string",
           "const": "asks"
+        },
+        {
+          "type": "string",
+          "const": "todos.own"
         }
       ]
     },
@@ -270,6 +302,18 @@
       "type": "string",
       "enum": [
         "app"
+      ]
+    },
+    "TodoEvent": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "owned"
+        },
+        {
+          "type": "string",
+          "const": "lapsed"
+        }
       ]
     },
     "StopReason": {

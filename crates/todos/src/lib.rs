@@ -7,6 +7,7 @@ mod dispatch;
 mod error;
 mod handoff;
 mod history;
+mod lease;
 mod placement;
 mod references;
 #[doc(hidden)]
@@ -19,6 +20,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use contracts::EventData;
 pub use error::Error;
+pub use lease::{Judge, LEASE_MS, Lapsed, Lease};
 use rpc::{Bus, Ctx, Module, OpenError, RpcError};
 use serde_json::Value;
 use store::{Store, item};

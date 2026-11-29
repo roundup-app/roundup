@@ -5,6 +5,7 @@
 mod approvals;
 mod asks;
 mod child;
+mod lease;
 mod manifest;
 mod node;
 mod panels;
@@ -140,6 +141,7 @@ impl Host {
             Ok(renders) => *self.renders.lock() = Some(renders),
             Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),
         }
+        Self::run_leases(Arc::clone(daemon));
         let daemon = Arc::clone(daemon);
         tokio::spawn(async move {
             let host = &daemon.extensions;

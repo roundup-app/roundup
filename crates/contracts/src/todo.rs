@@ -35,7 +35,7 @@ pub struct Todo {
     pub creator: Actor,
     /// The Workstream (a Rail id) this Todo belongs to; `None` is the Project root. A Todo from before this field reads as `None`.
     pub home: Option<String>,
-    /// Who does the work (T16): the user, one Agent, or `None` for Unassigned. Never `creator`.
+    /// Who does the work (T16): the user, one Agent, an Extension granted `todos.own` (HU3), or `None` for Unassigned. Never `creator`.
     pub owner: Option<Actor>,
     /// Links to Pads and Pad sections (T27), in the order added. A Todo from before refs reads none.
     #[serde(default)]

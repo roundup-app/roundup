@@ -2,4 +2,6 @@
 /**  What an Extension declares it uses (`uses`) and roundup states it offers (`hello`). */
 export type Capability = "panel" | "service" | "agents.place" | "agents.settings" | 
 /**  EP19, EP21: an Ask the owner sent to the Extension's Mode. */
-"asks";
+"asks" | 
+/**  HU3: a Todo's owner may be the Extension's own stdio Actor, which holds it on a lease. */
+"todos.own";

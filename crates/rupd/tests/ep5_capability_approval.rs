@@ -222,7 +222,8 @@ async fn ep5_an_extension_asking_panel_is_granted_it_only_after_an_attested_appr
             "service",
             "agents.place",
             "agents.settings",
-            "asks"
+            "asks",
+            "todos.own"
         ])
     );
     let listed = fx
@@ -391,4 +392,51 @@ async fn ep7_spawn_with_settings_from_an_ungranted_extension_is_forbidden_and_st
     let probed = fx.probe("hum").await;
     assert_eq!(probed["spawned"]["error"], rpc::code::FORBIDDEN);
     assert_eq!(fx.agents().await, 0);
+}
+
+#[tokio::test]
+async fn hu3_an_extension_without_todos_own_cannot_be_made_owner() {
+    let fx = Fx::start(&[("hum", "hum", &["panel"])]).await;
+    fx.hello_granted("hum", &[]).await;
+    let user = fx.user().await;
+    let todo = user
+        .request("todo.create", json!({"title": "t"}))
+        .await
+        .unwrap();
+    let owner = json!({"kind": "ext", "id": "ext:hum", "parent": null});
+    let refused = user
+        .request("todo.assign", json!({"id": todo["id"], "owner": owner}))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, rpc::code::INVALID_PARAMS);
+    let got = user
+        .request("todo.get", json!({"id": todo["id"]}))
+        .await
+        .unwrap();
+    assert_eq!(got["owner"], Value::Null);
+}
+
+#[tokio::test]
+async fn hu3_an_extension_granted_todos_own_owns_the_todo_it_is_assigned() {
+    let fx = Fx::start(&[("hum", "hum", &["todos.own"])]).await;
+    fx.hello_granted("hum", &[]).await;
+    fx.approve("hum", "hum", &["todos.own"]).await.unwrap();
+    let hello = fx.hello_granted("hum", &["todos.own"]).await;
+    assert!(
+        hello["offers"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("todos.own"))
+    );
+    let user = fx.user().await;
+    let todo = user
+        .request("todo.create", json!({"title": "t"}))
+        .await
+        .unwrap();
+    let owner = json!({"kind": "ext", "id": "ext:hum", "parent": null});
+    let assigned = user
+        .request("todo.assign", json!({"id": todo["id"], "owner": owner}))
+        .await
+        .unwrap();
+    assert_eq!(assigned["owner"], owner);
 }

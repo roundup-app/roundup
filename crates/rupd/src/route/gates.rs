@@ -303,7 +303,7 @@ impl Daemon {
         }
     }
 
-    /// T16, T17: an `owner` is the user or an Agent the Rail holds, never an Extension.
+    /// T16, T17: an `owner` is the user or an Agent the Rail holds, or an Extension granted `todos.own` (HU3).
     pub(crate) async fn require_owner(&self, params: &Value) -> Result<(), RpcError> {
         let Some(owner) = rpc::params::<OwnerOnly>(params.clone())?.owner else {
             return Ok(());
@@ -323,9 +323,10 @@ impl Daemon {
                     Err(RpcError::not_found(format!("agent {}", owner.id)))
                 }
             }
+            ActorKind::Ext if self.extensions.may_own_todos(&owner.id) => Ok(()),
             _ => Err(RpcError::new(
                 code::INVALID_PARAMS,
-                "an owner is the user or an Agent",
+                "an owner is the user, an Agent or an Extension granted todos.own",
             )),
         }
     }

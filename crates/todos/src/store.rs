@@ -148,6 +148,7 @@ impl Store {
         let id = u32::try_from(tx.last_insert_rowid()).map_err(Error::internal)?;
         self.insert_blockers(id, blockers)?;
         self.record_change(id, None, after_touch, creator)?;
+        self.rehold(id, owner, creator)?;
         tx.commit()?;
         self.get(id)
     }
@@ -338,6 +339,7 @@ impl Store {
             [id.to_string()],
         )
         ?;
+        self.rehold(id, owner, actor)?;
         tx.commit()?;
         self.get(id)
     }
@@ -742,11 +744,11 @@ pub(super) fn values(todo: &Todo) -> Values {
     }
 }
 
-fn creator_json(creator: &Actor) -> serde_json::Result<String> {
+pub(super) fn creator_json(creator: &Actor) -> serde_json::Result<String> {
     serde_json::to_string(creator)
 }
 
-fn parse_creator(text: &str) -> serde_json::Result<Actor> {
+pub(super) fn parse_creator(text: &str) -> serde_json::Result<Actor> {
     serde_json::from_str(text)
 }
 

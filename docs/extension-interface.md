@@ -4,7 +4,7 @@ An Extension is one module exporting `register(on)`, named by one path in its ma
 
 ## Manifest
 
-`rup-extension.json` = `{ name, module, permissions, uses?, types? }`. Permissions are declared and enforced by `rupd`. `uses` lists the capabilities the Extension needs, read before it starts: `panel`, `service`, `agents.place`, `agents.settings`, `asks`. `service` is granted on declaration; the others only by the owner's approval, which pins folder, name and capabilities, so a new capability asks again (EP5).
+`rup-extension.json` = `{ name, module, permissions, uses?, types? }`. Permissions are declared and enforced by `rupd`. `uses` lists the capabilities the Extension needs, read before it starts: `panel`, `service`, `agents.place`, `agents.settings`, `asks`, `todos.own`. `service` is granted on declaration; the others only by the owner's approval, which pins folder, name and capabilities, so a new capability asks again (EP5).
 
 ## Shape
 
