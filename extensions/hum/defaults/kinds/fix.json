@@ -69,10 +69,6 @@
 			"effort": "high"
 		}
 	],
-	"tokenCap": {
-		"tokens": 500000,
-		"overCap": "asking"
-	},
 	"machine": {
 		"id": "fix",
 		"version": "3",
@@ -89,7 +85,7 @@
 					}
 				},
 				"on": {
-					"token-cap": {
+					"run-cap": {
 						"target": "asking-repro"
 					}
 				}
@@ -105,7 +101,7 @@
 					}
 				},
 				"on": {
-					"token-cap": {
+					"run-cap": {
 						"target": "asking-repro"
 					},
 					"window-passed": {
@@ -142,7 +138,7 @@
 					}
 				},
 				"on": {
-					"token-cap": {
+					"run-cap": {
 						"target": "asking"
 					}
 				}
@@ -180,7 +176,7 @@
 					}
 				},
 				"on": {
-					"token-cap": {
+					"run-cap": {
 						"target": "asking"
 					}
 				}

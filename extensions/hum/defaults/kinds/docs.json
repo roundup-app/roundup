@@ -69,10 +69,6 @@
 			"effort": "high"
 		}
 	],
-	"tokenCap": {
-		"tokens": 200000,
-		"overCap": "asking"
-	},
 	"machine": {
 		"id": "docs",
 		"version": "2",
@@ -89,7 +85,7 @@
 					}
 				},
 				"on": {
-					"token-cap": {
+					"run-cap": {
 						"target": "asking"
 					}
 				}
@@ -116,7 +112,7 @@
 					}
 				},
 				"on": {
-					"token-cap": {
+					"run-cap": {
 						"target": "asking"
 					}
 				}
