@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
 import type { OwnedChanges } from "@contracts/agent/OwnedChanges";
 import { agent, event } from "../testing/nodes";
@@ -43,7 +43,6 @@ it("u8041d_commit_through_bash_keeps_the_file_listed_with_its_lines", async () =
   await within(rowOf("a")).findByRole("button", { name: "1 changed file" });
   fireEvent.click(icon);
   await openFirstModule();
-  await screen.findByText("where it started", { selector: ".changes-from" });
   await waitFor(() => expect(diffsLoaded()).toBe(true));
   const compares = app.calls.filter(call => call.method === "agent.compareFile");
 

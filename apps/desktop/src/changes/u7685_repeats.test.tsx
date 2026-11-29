@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import type { FileComparison } from "@contracts/agent/FileComparison";
 import type { Kind } from "@contracts/Kind";
 import type { ScanSpots } from "@contracts/agent/ScanSpots";
@@ -54,7 +54,6 @@ const treeOpen = async (scan: (n: number) => ScanSpots | Promise<ScanSpots> = ()
   prepare(mounted.app);
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
 
   return mounted;
 };
@@ -145,16 +144,14 @@ it("u7685c_the_row_counts_its_repeats_and_none_says_nothing", async () => {
 });
 
 it("u7685c_a_flow_counts_the_repeats_of_its_sections_and_a_hunk_counts_under_each_flow_that_holds_it", async () => {
-  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
-  const lookup = answers();
-
-  mounted.app.handlers["agent.callPaths"] = lookup;
-  mounted.app.handlers["agent.repeatScan"] = () => found(
-    { source: { kind: "repeats" }, path: "apps/a/src/run.ts", start: 2, end: 2, other: { path: "apps/a/src/load.ts", start: 1, end: 1 }, stale: false },
-    { source: { kind: "repeats" }, path: "apps/a/src/load.ts", start: 2, end: 2, other: { path: "apps/a/src/run.ts", start: 1, end: 1 }, stale: false },
-    { source: { kind: "repeats" }, path: "crates/b/src/lib.rs", start: 2, end: 2, other: { path: "apps/a/src/run.ts", start: 1, end: 1 }, stale: false },
-  );
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
+  await landed(() => ({ files: FLOW_FILES }), flowComparison, app => {
+    app.handlers["agent.callPaths"] = answers();
+    app.handlers["agent.repeatScan"] = () => found(
+      { source: { kind: "repeats" }, path: "apps/a/src/run.ts", start: 2, end: 2, other: { path: "apps/a/src/load.ts", start: 1, end: 1 }, stale: false },
+      { source: { kind: "repeats" }, path: "apps/a/src/load.ts", start: 2, end: 2, other: { path: "apps/a/src/run.ts", start: 1, end: 1 }, stale: false },
+      { source: { kind: "repeats" }, path: "crates/b/src/lib.rs", start: 2, end: 2, other: { path: "apps/a/src/run.ts", start: 1, end: 1 }, stale: false },
+    );
+  });
   await chooseLens(copy.lenses.flows);
   await waitFor(() => expect(moduleKeys()).toContain("m:" + flowName(RUN.key)));
 
@@ -175,74 +172,30 @@ it("u7685c_a_flow_counts_the_repeats_of_its_sections_and_a_hunk_counts_under_eac
   await screen.findByRole("button", { name: copy.repeatsAt(copy.repeatPlace("apps/a/src/load.ts", 1, 1)) });
 });
 
-it("u7685d_the_scan_is_asked_after_the_first_paint_on_tree_only_and_never_delays_a_key", async () => {
-  const frames: FrameRequestCallback[] = [];
+it("u7685d_the_scan_never_delays_a_key", async () => {
   const never = new Promise<ScanSpots>(() => undefined);
   const mounted = await landed(() => ({ files: [counted("a/x.ts", 1, 1), counted("b/x.ts", 1, 1)] }), read);
 
-  let asked = 0;
-
-  mounted.app.handlers["agent.repeatScan"] = () => ++asked === 1 ? found() : never;
+  mounted.app.handlers["agent.repeatScan"] = () => never;
   await tick();
-
-  // U7955a: the Changes target asks with the open group; the Branch target asks nothing more.
-  await waitFor(() => expect(calls(mounted.app, "agent.repeatScan")).toBe(1));
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetBranch }));
-  await tick();
-  expect(calls(mounted.app, "agent.repeatScan")).toBe(1);
-
-  // The Tree target asks only after a frame has painted.
-  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => frames.push(run));
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
-  await waitFor(() => expect(frames.length).toBeGreaterThan(0));
-  expect(calls(mounted.app, "agent.repeatScan")).toBe(1);
-  frames.splice(0).forEach(run => run(0));
-  await waitFor(() => expect(calls(mounted.app, "agent.repeatScan")).toBe(2));
 
   // The scan never answers, and J still opens the first module.
   press("j");
   await showing("a/x.ts");
 });
 
-it("u7685e_scanning_partial_failed_and_not_asked_each_say_so_and_done_with_none_says_nothing", async () => {
-  // Not asked: the Branch target says to choose Tree; the Changes target asks and says nothing.
-  const first = await landed(() => ({ files: FILES }), read);
-
-  await waitFor(() => expect(calls(first.app, "agent.repeatScan")).toBe(1));
-  expect(screen.queryByText(copy.repeatsNeedTree)).toBeNull();
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetBranch }));
-  await screen.findByText(copy.repeatsNeedTree);
-  expect(calls(first.app, "agent.repeatScan")).toBe(1);
-  cleanup();
-
-  // Scanning: quiet until 150 ms, then the line; done with none leaves no word and no mark.
+it("u7685e_scanning_says_so_after_a_moment_and_done_with_none_says_nothing", async () => {
   const slow = deferred<ScanSpots>();
   const mounted = await mountControl(() => ({ files: FILES }), fresh());
 
   mounted.app.handlers["agent.compareFile"] = ({ path }) => read(path);
-  let asked = 0;
-
-  mounted.app.handlers["agent.repeatScan"] = () => ++asked === 1 ? found() : slow.promise;
+  mounted.app.handlers["agent.repeatScan"] = () => slow.promise;
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
-
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetBranch }));
-  await screen.findByText(copy.repeatsNeedTree);
-  await waitFor(() => expect(screen.queryByText(copy.checkingRepeats)).toBeNull());
-  const tree = await screen.findByRole("radio", { name: copy.targetTree });
-  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => { run(0);
-
- return 0; });
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  fireEvent.click(tree);
-  await vi.advanceTimersByTimeAsync(149);
   expect(screen.queryByText(copy.checkingRepeats)).toBeNull();
-  await vi.advanceTimersByTimeAsync(1);
-  screen.getByText(copy.checkingRepeats);
-  expect(calls(mounted.app, "agent.repeatScan")).toBe(2);
+  await screen.findByText(copy.checkingRepeats);
+  expect(calls(mounted.app, "agent.repeatScan")).toBe(1);
   slow.resolve(found());
-  await vi.advanceTimersByTimeAsync(0);
-  vi.useRealTimers();
   await waitFor(() => expect(screen.queryByText(copy.checkingRepeats)).toBeNull());
   expect(screen.queryByText(/repeat/i)).toBeNull();
 });

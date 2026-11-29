@@ -54,7 +54,6 @@ const treeOpen = async (answer: (n: number) => Spots | Promise<Spots>, repeats: 
   mounted.app.handlers["agent.spots"] = () => answer(++asked);
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await openOverview();
 
   return mounted;
@@ -115,18 +114,6 @@ it("u7704c_changes_reads_send_the_open_group_and_branch_asks_none", async () => 
 
   fireEvent.click(second);
   await waitFor(() => expect(asked().at(-1)).toEqual({ id: "a", group: { repo: "/q", branch: "own/x" } }));
-
-  // The Branch target ends on HEAD's commit, not on the working copy the spots name: it asks none.
-  fireEvent.click(rowOf("b"));
-  fireEvent.click(await within(rowOf("b")).findByRole("button", { name: "2 changed files" }));
-  await screen.findByText("b", { selector: ".changes-name" });
-  await waitFor(() => expect(asked().at(-1)).toEqual({ id: "b", group: { repo: "/p", branch: "main" } }));
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetBranch }));
-
-  const before = asked().length;
-
-  await tick(200);
-  expect(asked()).toHaveLength(before);
 });
 
 it("u7704d_a_turn_end_reads_again_and_keeps_the_marks_meanwhile", async () => {

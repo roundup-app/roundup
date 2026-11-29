@@ -6,12 +6,12 @@ import type { Gap } from "@contracts/agent/Gap";
 import type { Readback } from "@contracts/agent/Readback";
 import { event } from "../testing/nodes";
 import { copy } from "./copy";
-import { mountControl } from "./harness";
-import { openChanges, openOverview } from "./noteHarness";
+import { WORKTREE } from "./harness";
+import { openOverview } from "./noteHarness";
 import { parseDiagram } from "./diagram";
 import { answers, FLOW_FILES, flowComparison, RUN } from "./flowFixture";
 import { flowName } from "./flows";
-import { calls, chooseLens, comparison, counted, drawn, drawnIn, edited, fresh, landed, moduleKeys, moduleRow, pane, press, setUpView, showing, text } from "./viewHarness";
+import { calls, chooseLens, comparison, counted, drawn, drawnIn, edited, landed, moduleKeys, moduleRow, pane, press, setUpView, showing, text } from "./viewHarness";
 
 setUpView();
 
@@ -35,21 +35,17 @@ const result = (state: "read" | "stale", over: Partial<Account> = {}): Readback 
 
 type Answering = { state: Readback };
 
-/** The view over the Tree target, whose Daemon holds `answer.state`; `agent.readbackStart` moves it to reading. */
-const treeOpen = async (answer: Answering) => {
-  const mounted = await mountControl(() => ({ files: FILES }), fresh());
+/** The view over the Changes target, whose Daemon holds `answer.state`; `agent.readbackStart` moves it to reading. */
+const changesOpen = async (answer: Answering) => {
+  const mounted = await landed(() => ({ files: FILES }), read, app => {
+    app.handlers["agent.readback"] = () => answer.state;
+    app.handlers["agent.readbackStart"] = () => {
+      answer.state = { state: "reading" };
 
-  mounted.app.handlers["agent.compareFile"] = ({ path }) => read(path);
-  mounted.app.handlers["agent.readback"] = () => answer.state;
-  mounted.app.handlers["agent.readbackStart"] = () => {
-    answer.state = { state: "reading" };
+      return answer.state;
+    };
+  });
 
-    return answer.state;
-  };
-
-  await openChanges();
-  await screen.findByRole("region", { name: copy.changes });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await openOverview();
 
   return mounted;
@@ -62,7 +58,7 @@ const tick = (ms = 80) => new Promise(resolve => setTimeout(resolve, ms));
 const startButton = () => screen.findByRole("button", { name: copy.readBack });
 
 it("u7688a_only_the_user_starts_a_readback_and_a_comparison_without_a_tree_offers_none", async () => {
-  const { app } = await treeOpen({ state: { state: "notRead" } });
+  const { app } = await changesOpen({ state: { state: "notRead" } });
 
   await startButton();
   expect(within(pane()).getByText(copy.readbackQuiet)).toBeTruthy();
@@ -76,20 +72,16 @@ it("u7688a_only_the_user_starts_a_readback_and_a_comparison_without_a_tree_offer
   // R and the button start one, and a second ask while it reads starts none.
   press("r");
   await screen.findByText(copy.readingBack);
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   press("r");
   expect(starts(app)).toBe(1);
-  expect(app.calls.find(call => call.method === "agent.readbackStart")?.params).toEqual({ id: "a", to: "tree" });
-
-  fireEvent.click(screen.getByRole("radio", { name: copy.changes }));
+  expect(app.calls.find(call => call.method === "agent.readbackStart")?.params).toEqual({ id: "a", group: { repo: WORKTREE.path, branch: WORKTREE.branch } });
   // U7955a: the Changes target reads as Tree does, so it never says a readback needs another comparison.
-  expect(await screen.findByText(copy.readingBack)).toBeTruthy();
   expect(screen.queryByText(copy.readbackNeedsTree)).toBeNull();
 });
 
 it("u7688b_a_kept_result_shows_on_open_and_starts_no_run", async () => {
   const answer: Answering = { state: result("read") };
-  const { app } = await treeOpen(answer);
+  const { app } = await changesOpen(answer);
 
   expect(await screen.findByText(copy.readbackCredit)).toBeTruthy();
   expect(starts(app)).toBe(0);
@@ -99,7 +91,7 @@ it("u7688b_a_kept_result_shows_on_open_and_starts_no_run", async () => {
 it("u7688b_a_running_readback_keeps_the_view_usable_and_shows_its_result_when_it_ends", async () => {
   const answer: Answering = { state: { state: "notRead" } };
 
-  await treeOpen(answer);
+  await changesOpen(answer);
   fireEvent.click(await startButton());
   await screen.findByText(copy.readingBack);
   expect(moduleRow("pkg")).toBeTruthy();
@@ -113,7 +105,7 @@ const turnEnds = (app: { emit: (value: ReturnType<typeof event>) => void }) => a
 
 it("u7688b_a_write_makes_the_read_stale_dimmed_and_read_back_again_runs_again", async () => {
   const answer: Answering = { state: result("read") };
-  const { app } = await treeOpen(answer);
+  const { app } = await changesOpen(answer);
 
   await screen.findByText(copy.readbackCredit);
   expect(pane().querySelector('[data-stale="true"]')).toBeNull();
@@ -132,7 +124,7 @@ it("u7688b_a_write_makes_the_read_stale_dimmed_and_read_back_again_runs_again", 
 
 it("u7688b_a_failed_readback_says_why_and_retries", async () => {
   const answer: Answering = { state: { state: "failed", kind: "badAnswer", cause: CAUSE } };
-  const { app } = await treeOpen(answer);
+  const { app } = await changesOpen(answer);
 
   await screen.findByText(copy.readbackFailed, { exact: false });
   expect(pane().querySelector(".flow-cause")?.textContent).toBeTruthy();
@@ -142,7 +134,7 @@ it("u7688b_a_failed_readback_says_why_and_retries", async () => {
 });
 
 it("u7688c_the_diagram_reads_its_calls_as_words_and_a_failed_comparison_keeps_the_account", async () => {
-  await treeOpen({ state: result("read", { gaps: { failed: "the model timed out" } }) });
+  await changesOpen({ state: result("read", { gaps: { failed: "the model timed out" } }) });
 
   const list = await screen.findByRole("figure", { name: copy.diagram });
 
@@ -162,7 +154,7 @@ it("u7688c_a_diagram_with_no_call_shows_as_text", () => {
 });
 
 it("u7688d_a_module_opens_with_its_account_and_else_says_it_has_none", async () => {
-  await treeOpen({ state: result("read") });
+  await changesOpen({ state: result("read") });
 
   await screen.findByText(copy.readbackCredit);
   fireEvent.click(moduleRow("pkg"));
@@ -177,7 +169,7 @@ it("u7688d_a_module_opens_with_its_account_and_else_says_it_has_none", async () 
 });
 
 it("u7688e_a_gap_marks_its_line_counts_in_its_row_and_links_from_the_overview", async () => {
-  await treeOpen({ state: result("read", { gaps: [GAP, { ...GAP, said: "dropped a file", path: "gone.ts", line: 3 }] }) });
+  await changesOpen({ state: result("read", { gaps: [GAP, { ...GAP, said: "dropped a file", path: "gone.ts", line: 3 }] }) });
 
   const open = await screen.findByRole("button", { name: copy.openGap(copy.repeatPlace(NEW, 10, 10)) });
 
@@ -195,11 +187,10 @@ it("u7688e_a_gap_marks_its_line_counts_in_its_row_and_links_from_the_overview", 
 });
 
 it("u7688e_a_flow_row_counts_its_gaps", async () => {
-  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
-
-  mounted.app.handlers["agent.callPaths"] = answers();
-  mounted.app.handlers["agent.readback"] = () => result("read", { gaps: [{ path: "apps/a/src/load.ts", said: "x", quote: "line 2 new", line: 2 }] });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
+  await landed(() => ({ files: FLOW_FILES }), flowComparison, app => {
+    app.handlers["agent.callPaths"] = answers();
+    app.handlers["agent.readback"] = () => result("read", { gaps: [{ path: "apps/a/src/load.ts", said: "x", quote: "line 2 new", line: 2 }] });
+  });
   await chooseLens(copy.lenses.flows);
   await waitFor(() => expect(moduleKeys()).toContain("m:" + flowName(RUN.key)));
 
@@ -208,7 +199,7 @@ it("u7688e_a_flow_row_counts_its_gaps", async () => {
 });
 
 it("u7688e_a_stale_result_draws_no_gap_and_counts_none", async () => {
-  await treeOpen({ state: result("stale") });
+  await changesOpen({ state: result("stale") });
 
   await screen.findByText(copy.changedSinceReadback, { exact: false });
 

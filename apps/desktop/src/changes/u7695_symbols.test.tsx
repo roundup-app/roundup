@@ -28,12 +28,10 @@ const serve = (app: Awaited<ReturnType<typeof landed>>["app"], answer: Handler) 
 /** `other` is removed and `Alias` is added: the words an entry carries beside its name. */
 const MOVED: CallPaths = { ...TYPESCRIPT, symbols: [RUN, { ...OTHER, status: "removed", new: null }, LOAD, { ...ALIAS, status: "added" }] };
 
-/** The view over the Tree target, in Logic. */
+/** The view in Logic. */
 const logicOpen = async (handler: Handler = params => params.language === "typescript" ? MOVED : answers()(params)) => {
-  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
+  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison, app => serve(app, handler));
 
-  serve(mounted.app, handler);
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await chooseLens(copy.lenses.logic);
 
   return mounted;
@@ -77,20 +75,14 @@ it("u8032c_the_open_logic_items_row_unfolds_into_its_changed_functions_with_mark
 });
 
 it("u7695b_a_language_with_no_server_and_the_changes_target_show_no_entry_and_no_words", async () => {
-  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
   const silent: CallPaths = { languages: [{ language: "typescript", files: 4, server: { found: true, name: "typescript-server" } }, { language: "rust", files: 1, server: { found: false, cause: { kind: "notInstalled", detail: "none" } } }] };
 
-  serve(mounted.app, params => params.language === undefined ? silent : TYPESCRIPT);
+  await landed(() => ({ files: FLOW_FILES }), flowComparison, app => serve(app, params => params.language === undefined ? silent : TYPESCRIPT));
   await chooseLens(copy.lenses.logic);
   take(moduleRow("apps/a"));
   await showing("apps/a/src/load.ts");
 
-  // The Changes target has no Worktree to trace: no list, no line, no request.
-  expect(callRows()).toEqual([]);
-  expect(seen).toEqual([]);
-
-  // The Tree target traces TypeScript; Rust has no server: its item shows nothing.
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
+  // TypeScript traces; Rust has no server: its item shows nothing.
   await waitFor(() => expect(seen).toEqual(["lookup", "typescript"]));
   take(moduleRow("apps/a"));
   await unfolded();

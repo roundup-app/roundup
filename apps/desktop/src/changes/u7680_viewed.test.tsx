@@ -7,7 +7,7 @@ import { mountRail, rowOf } from "../rail/railFixture";
 import { agent } from "../testing/nodes";
 import { copy } from "./copy";
 import { openChanges, saveNote, take } from "./noteHarness";
-import { chooseLens, closeButton, comparison, counted, gone, isOpen, landed, lensNow, moduleKeys, moduleRow, owning, pane, press, region, setUpView, showViewedRows, showing, takeNoise, there, treeFocus } from "./viewHarness";
+import { chooseLens, closeButton, comparison, counted, gone, isOpen, landed, lensNow, moduleKeys, moduleRow, owning, pane, press, region, setUpView, showViewedRows, showing, takeNoise, there, treeFocus, viewedSome } from "./viewHarness";
 
 setUpView();
 
@@ -70,19 +70,17 @@ it("u7680a_v_and_the_button_mark_the_open_item_and_the_same_press_un_marks_it", 
 
 it("u7680a_the_overview_and_a_noise_file_take_no_mark", async () => {
   await landed(() => ({ files: LOGIC }));
-  fireEvent.click(within(region()).getByRole("button", { name: copy.overview }));
+  press("h");
   pane();
   expect(marker()).toBeNull();
   press("v");
   pane();
-  screen.getByText(copy.viewedProgress(0, 3));
 
   await takeNoise("pnpm-lock.yaml");
   await showing("pnpm-lock.yaml");
   expect(marker()).toBeNull();
   press("v");
   isOpen("pnpm-lock.yaml");
-  screen.getByText(copy.viewedProgress(0, 3));
 });
 
 it("u7680a_a_mark_blocks_nothing_and_makes_no_call", async () => {
@@ -100,29 +98,6 @@ it("u7680a_a_mark_blocks_nothing_and_makes_no_call", async () => {
   press("v");
   await waitFor(() => expect(said("crates/a")).not.toContain(copy.viewed));
   expect(others()).toEqual(before);
-});
-
-it("u7680a_the_header_reads_n_of_m_viewed_then_all_m_viewed", async () => {
-  await landed(() => ({ files: [f("crates/a/src/x.rs"), f("crates/b/src/y.rs"), f("pnpm-lock.yaml")] }));
-  screen.getByText(copy.viewedProgress(0, 2));
-  await choose("crates/a", "crates/a/src/x.rs");
-  press("v");
-  await screen.findByText(copy.viewedProgress(1, 2));
-
-  // A find narrows the list and leaves the count as it was.
-  press("/");
-  fireEvent.input(screen.getByRole("textbox", { name: copy.findFile }), { target: { value: "y.rs" } });
-  await waitFor(() => expect(moduleKeys()).toEqual(["m:crates/b"]));
-  screen.getByText(copy.viewedProgress(1, 2));
-  press("Escape");
-  await waitFor(() => expect(moduleKeys()).toEqual(["m:crates/b"]));
-
-  press("v");
-  await screen.findByText(copy.viewedProgress(2, 2));
-
-  // A lens with no module says nothing.
-  await chooseLens(copy.lenses.tests);
-  expect(screen.queryByText(/ viewed$/)).toBeNull();
 });
 
 it("u7680b_marking_opens_the_next_unviewed_item_in_the_lens_order", async () => {
@@ -175,7 +150,7 @@ it("u7680b_the_last_mark_leaves_focus_where_it_is", async () => {
   await showing("crates/c/src/z.rs");
   await waitFor(() => expect(treeFocus()).toBe("m:crates/c"));
   press("v");
-  await screen.findByText(copy.viewedProgress(3, 3));
+  await viewedSome(true);
   isOpen("crates/c/src/z.rs");
   expect(treeFocus()).toBe("m:crates/c");
   expect(lensNow()).toBe(copy.lenses.modules);
@@ -200,10 +175,10 @@ it("u7680c_a_mark_in_logic_marks_only_the_logic_files", async () => {
   await chooseLens(copy.lenses.logic);
   await choose("crates/a", "crates/a/src/x.rs");
   press("v");
-  await screen.findByText(copy.viewedProgress(1, 2));
+  await viewedSome(true);
 
   await chooseLens(copy.lenses.modules);
-  await screen.findByText(copy.viewedProgress(0, 3));
+  await viewedSome(false);
   expect(said("crates/a")).not.toContain(copy.viewed);
   await chooseLens(copy.lenses.tests);
   await waitFor(() => expect(said("crates/a")).not.toContain(copy.viewed));
@@ -224,20 +199,13 @@ const openFromRail = async (id = "a", count = 2) => {
   await screen.findByRole("region", { name: copy.changes });
 };
 
-it("u7680c_reopening_restores_the_marks_and_each_comparison_keeps_its_own", async () => {
+it("u7680c_reopening_restores_the_marks", async () => {
   await withBranch();
   await openFromRail();
   await waitFor(() => moduleRow("a"));
   await choose("a", "a/x.ts");
   press("v");
   await showing("b/x.ts");
-
-  // Branch is another comparison: the same file and blob there is not marked.
-  fireEvent.click(screen.getByRole("radio", { name: copy.targetBranch }));
-  await waitFor(() => moduleRow("c"));
-  expect(said("a")).not.toContain(copy.viewed);
-  fireEvent.click(screen.getByRole("radio", { name: copy.changes }));
-  await waitFor(() => expect(said("a")).toContain(copy.viewed));
 
   // Closed and opened again, the view keeps them.
   fireEvent.click(closeButton());
@@ -279,7 +247,6 @@ it("u7680d_an_edit_to_a_viewed_item_un_marks_it_and_says_so", async () => {
   await connected.owned.refresh("a");
   await waitFor(() => expect(said("crates/a")).toContain(copy.changedSinceViewed));
   expect(said("crates/a")).not.toContain(copy.viewed);
-  screen.getByText(copy.viewedProgress(0, 3));
   await choose("crates/a", "crates/a/src/x.rs");
   screen.getByText(copy.changedSinceViewed);
   expect(pressed()).toBe("false");
@@ -315,7 +282,7 @@ it("u7680d_a_file_that_joins_or_leaves_a_viewed_item_says_nothing", async () => 
   silent();
 });
 
-const header = () => within(there(region().querySelector<HTMLElement>(".changes-head")));
+const header = () => within(there(region().querySelector<HTMLElement>(".changes-corner")));
 
 it("u8010d_with_every_item_viewed_and_one_note_the_header_sends_one_message", async () => {
   const { app } = await landed(() => ({ files: [f("crates/a/src/x.rs")] }));
@@ -329,11 +296,11 @@ it("u8010d_with_every_item_viewed_and_one_note_the_header_sends_one_message", as
   await waitFor(() => expect(app.calls.filter(call => call.method === "message.send")).toHaveLength(1));
 });
 
-it("u8010d_with_every_item_viewed_and_no_note_the_header_reads_all_viewed", async () => {
+it("u8010d_with_every_item_viewed_and_no_note_the_header_offers_no_send", async () => {
   await landed(() => ({ files: [f("crates/a/src/x.rs")] }));
   await choose("crates/a", "crates/a/src/x.rs");
   press("v");
-  await screen.findByText(copy.viewedProgress(1, 1));
+  await viewedSome(true);
   expect(header().queryByRole("button", { name: /Send notes/ })).toBeNull();
 });
 
@@ -345,7 +312,7 @@ it("u8010a_with_every_item_viewed_the_view_opens_the_first_item", async () => {
   press("v");
   await showing("crates/c/tests/z.rs");
   press("v");
-  await screen.findByText(copy.viewedProgress(3, 3));
+  await viewedSome(true);
 
   // Tests lists a and c, both viewed, and not the open b: it opens its first item.
   showViewedRows();

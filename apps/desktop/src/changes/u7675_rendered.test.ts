@@ -64,7 +64,9 @@ it("u7675g_the_states_are_captured_for_the_critic", async () => {
     const answers = ${JSON.stringify(served.answers ?? { "*": comparison() })};
     const handlers = window.__fake.app.handlers;
 
-    handlers["agent.changedFiles"] = ${served.listing ?? "() => ({ files })"};
+    const listing = ${served.listing ?? "() => ({ files })"};
+
+    handlers["agent.ownedChanges"] = async () => ({ groups: [{ repo: ${JSON.stringify(AGENT)}, checkout: ${JSON.stringify(AGENT)}, branch: "roundup/agent-1", base: "main", files: (await listing()).files }] });
     handlers["agent.compareFile"] = ({ path }) => answers[path] === "never" ? new Promise(() => {}) : answers[path] ?? answers["*"];
 
     return true;
@@ -79,8 +81,6 @@ it("u7675g_the_states_are_captured_for_the_critic", async () => {
 
     return window.__worktrees.refresh("agent-1").then(() => true);
   })()`);
-
-  const showTree = () => read(`(() => { document.querySelector('.changes-head [aria-label=${JSON.stringify(copy.targetTree)}]').click(); return true; })()`);
 
   const shots: { name: string; checks: Checks }[] = [];
   let lane = "";
@@ -122,14 +122,13 @@ it("u7675g_the_states_are_captured_for_the_critic", async () => {
   const forever = "() => new Promise(() => {})";
 
   const states: { run: () => Promise<void> }[] = [
-    { run: async () => { await opened({ files: TWO, listing: forever }); await showTree(); await shot("comparing", said(copy.comparing)); } },
+    { run: async () => { await opened({ files: TWO, listing: forever }); await shot("comparing", said(copy.comparing)); } },
     { run: async () => { await opened({ files: TWO }); await shot("loaded", READY); } },
     { run: async () => { await opened({ files: TWO }); await until(READY); await owns([]); await shot("no-changes", said(copy.noChangesAgainst(copy.remoteMain))); } },
-    { run: async () => { await opened({ files: TWO, listing: "() => ({ files: [] })" }); await showTree(); await shot("folder-matches", said("folder matches")); } },
-    { run: async () => { await opened({ files: TWO, listing: "() => { throw new Error('fatal: bad revision origin/main...HEAD: unknown revision or path not in the working tree'); }" }); await showTree(); await shot("failed", said("Couldn't compare")); } },
+    { run: async () => { await opened({ files: TWO, listing: "() => { throw new Error('fatal: bad revision origin/main...HEAD: unknown revision or path not in the working tree'); }" }); await shot("failed", said("Couldn't compare")); } },
     { run: async () => {
       await opened({ files: TWO, listing: `() => { throw new Error("worktree_missing: ${AGENT}"); }` });
-      await showTree();
+     
       await shot("folder-gone", said("no longer exists"));
       await click(copy.retry);
       await shot("folder-gone-checked", said(copy.stillMissing));

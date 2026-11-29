@@ -111,7 +111,7 @@ export const createReadbackPad = (input: { id: string; agent: () => string; read
 
       setStatus({ kind: "saving" });
 
-      const made = await create(app, nameOf(agent, day), readbackText({ agent, day, from: copy.remoteMain, to: !("to" in at) ? copy.changes : at.to === "tree" ? copy.targetTree : copy.targetBranch, account: read.account, stale: read.stale }));
+      const made = await create(app, nameOf(agent, day), readbackText({ agent, day, from: copy.remoteMain, to: copy.changes, account: read.account, stale: read.stale }));
 
       if (made.kind !== "applied") return settle(made.kind === "refused" ? { kind: "failed", cause: made.error.message } : { kind: "unknown", cause: unknownOutcomeLine(made.error) });
 
