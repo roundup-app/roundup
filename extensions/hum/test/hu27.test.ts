@@ -112,7 +112,6 @@ describe("HU27", () => {
 		const $: Dollar = {
 			todos: { get: async ({ id }) => ({ id, title: "", body: "", refs: [] }), ask: async () => ({}) },
 			messages: { send: async () => ({}) },
-			rail: { tree: async () => [] },
 			pads: { read: async () => ({ text: "" }) },
 			agents: { spawn: async () => ({ id: "a" }) },
 			settings: { get: async () => ({ todosAtOnce: 1, runCap: 8 }) },
