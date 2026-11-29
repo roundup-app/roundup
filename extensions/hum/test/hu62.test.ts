@@ -27,6 +27,8 @@ const fakeHost = () => {
 		ask: async ({ text, choices }) => void asks.push({ text, choices }),
 		send: async () => undefined,
 		has: async () => false,
+		complete: async () => undefined,
+		handToUser: async () => undefined,
 		openPr: async () => ({ number: 0 }),
 		armAutoMerge: async () => undefined,
 	};
