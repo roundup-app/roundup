@@ -1,7 +1,7 @@
 {
   "name": "hum",
   "module": "dist/index.js",
-  "permissions": ["agents", "todos", "pads", "store"],
+  "permissions": ["agents", "todos", "pads", "project", "store"],
   "uses": ["service", "todos.own", "ci", "github"],
   "commands": [
     {

@@ -57,19 +57,19 @@ describe("HU25", () => {
 	});
 
 	it("hu25_the_runner_runs_steps_until_one_needs_the_user", async () => {
-		const { host, spawns, starts } = fakeHost();
+		const { host, spawns, starts } = fakeHost({ checkCommand: async () => "t", runCheck: async () => ({ ok: true, out: "" }) });
 		const runs = createRuns(host, library);
 
 		await runs.step({ todo: 3, step: "building", branch: "hum/7" });
 
-		for (let n = 1; n <= 3; n++) await runs.ended(`agent-${n}`, "done");
+		for (let n = 1; n <= 2; n++) await runs.ended(`agent-${n}`, "done");
 
-		expect(spawns.map((s) => s.prompt.split("\n")[0])).toEqual(["BUILD", "CHECKS", "PROVE", "REVIEW"]);
+		expect(spawns.map((s) => s.prompt.split("\n")[0])).toEqual(["BUILD", "PROVE", "REVIEW"]);
 		expect(spawns.every((s) => s.worktree.branch === "hum/7")).toBe(true);
 
-		await runs.ended("agent-4", "done");
+		await runs.ended("agent-3", "done");
 
-		expect(spawns).toHaveLength(4);
+		expect(spawns).toHaveLength(3);
 		expect(starts).toEqual([]);
 	});
 

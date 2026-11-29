@@ -45,7 +45,7 @@ const fixture = () => {
 	return { origin, clone };
 };
 
-const change = (checks: readonly string[] = ["test -f b.txt"]): Change => ({ branch: "hum/1", base: "main", title: "Add b", body: "Adds b.", checks });
+const change = (check = "test -f b.txt"): Change => ({ branch: "hum/1", base: "main", title: "Add b", body: "Adds b.", check });
 
 type Calls = { opened: number[]; armed: number[]; pushes: string[] };
 
@@ -93,7 +93,7 @@ describe("HU27", () => {
 		const { origin, clone } = fixture();
 		const { full } = runner(clone);
 
-		const report = await landFromRunner(full, change(["false"]));
+		const report = await landFromRunner(full, change("false"));
 
 		expect(report).toMatchObject({ type: "failed", why: "check" });
 		expect(git(origin, "log", "--format=%s", "main")).toEqual("base moved\nbase");
