@@ -24,6 +24,8 @@ type Dollar = {
 	readonly todos: {
 		get(p: { id: number }): Promise<TodoText>;
 		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
+		complete(p: { id: number }): Promise<object>;
+		assign(p: { id: number; owner: { kind: "user"; id: string; parent: null } }): Promise<object>;
 	};
 	readonly messages: { send(p: { to: string; kind: "note"; body: string }): Promise<object> };
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
@@ -69,6 +71,12 @@ const hostOf = (on: On, $: Dollar): Host => ({
 	},
 	ask: async (params) => {
 		await $.todos.ask(params);
+	},
+	complete: async (id) => {
+		await $.todos.complete({ id });
+	},
+	handToUser: async (id) => {
+		await $.todos.assign({ id, owner: { kind: "user", id: "you", parent: null } });
 	},
 	openPr: async (change) => {
 		return $.github.prCreate({ head: change.branch, base: change.base, title: change.title, body: change.body });
