@@ -26,10 +26,16 @@ pub struct CiPad {
     pub revision: u64,
 }
 
-/// The Extension a run loads: its dir, and the capabilities the user's approval granted it.
+/// The Extension a run loads: the name of one bundled in the roundup checkout the runner built
+/// the daemon from (HU71), and the capabilities the user's approval granted it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CiExtension {
+    /// Unused since HU71: a Mac path means nothing on the runner, so a payload leaves it empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[specta(optional, type = String)]
     pub dir: String,
+    #[serde(default)]
+    pub name: String,
     pub grants: Vec<Capability>,
 }
 
@@ -55,6 +61,11 @@ pub struct CiPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub resume_of: Option<String>,
+    /// HU39b: the branch the Mac's Project was started from, which the runner lands on when the
+    /// event names no base; `None` from an older rupd.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub base: Option<String>,
 }
 
 /// What one report says happened on the runner. A Todo write carries the change counter and a Pad

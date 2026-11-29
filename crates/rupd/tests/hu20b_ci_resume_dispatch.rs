@@ -29,13 +29,15 @@ fn payload(run_key: &str, cap: u64) -> CiPayload {
         step: "build".into(),
         branch: "b".into(),
         extension: CiExtension {
-            dir: "x".into(),
+            dir: String::new(),
+            name: "x".into(),
             grants: vec![],
         },
         settings: json!({ "ciRetryCap": cap }),
         retries: 0,
         answer: None,
         resume_of: None,
+        base: None,
     }
 }
 
