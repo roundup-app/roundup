@@ -35,8 +35,8 @@ impl Agents {
         ctx: &Ctx,
         p: contracts::agent::SetAlertLevelParams,
     ) -> Result<(), RpcError> {
-        if ctx.actor.kind != ActorKind::User {
-            return Err(RpcError::forbidden("only the user sets alert levels"));
+        if ctx.actor.kind == ActorKind::Ext {
+            return Err(RpcError::forbidden("an Extension may not set alert levels"));
         }
         let choice: contracts::agent::SetAlertLevelParams = p;
         if Path::new(&choice.project) != self.project_dir() {
