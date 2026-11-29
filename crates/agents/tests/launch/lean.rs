@@ -905,3 +905,37 @@ fn lc18_a_start_without_it_has_no_switch() {
 
 #[path = "lean/environment.rs"]
 mod environment;
+
+#[test]
+fn hu72_a_bound_extension_skill_joins_the_extras_plugin() {
+    let s = setup();
+    let skill = s.dir.join("ext-skill");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: hum\n---\n").unwrap();
+    let hollow = s.dir.join("ext-hollow");
+    std::fs::create_dir_all(&hollow).unwrap();
+    let bound = vec![
+        ("hum:hum".to_owned(), skill),
+        ("hum:empty".to_owned(), hollow),
+    ];
+    let launcher = s.launcher();
+    launcher.bind_extension_skills(std::sync::Arc::new(move || bound.clone()));
+    let argv = launcher
+        .prepare_on(&agents::claude_code::Request {
+            folders: folders(&s.dir),
+            id: "7",
+            attempt: "1",
+            cwd: &s.cwd,
+            resume: None,
+            role: Role::Agent,
+            facts: &lean_pair(false, Extras::default()),
+        })
+        .unwrap();
+    let dir = argv
+        .windows(2)
+        .find(|pair| pair[0] == "--plugin-dir")
+        .map(|pair| pair[1].clone())
+        .unwrap();
+    assert!(Path::new(&dir).join("skills/hum:hum/SKILL.md").is_file());
+    assert!(!Path::new(&dir).join("skills/hum:empty").exists());
+}

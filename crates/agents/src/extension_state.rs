@@ -12,6 +12,11 @@ impl Agents {
         ))
     }
 
+    /// HU72: binds the skills of the Extensions that are on, which each Agent's start receives.
+    pub fn bind_extension_skills(&self, skills: claude_code::ExtensionSkills) {
+        self.launcher.bind_extension_skills(skills);
+    }
+
     pub fn set_extension_on(&self, dir: &str, on: bool) -> Result<(), RpcError> {
         Ok(self.shared.rail().set_extension_on(dir, on)?)
     }

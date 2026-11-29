@@ -96,7 +96,12 @@ pub struct Launcher {
     pub(super) modes: Arc<Mutex<std::collections::HashMap<String, super::models::LaunchMode>>>,
     /// RO1: what each saved conversation's overview was read to, shared by every clone.
     pub(super) overviews: Arc<super::overview_cache::OverviewCache>,
+    /// HU72: where the Daemon binds the skills of the Extensions that are on, shared by every clone.
+    extension_skills: Arc<Mutex<Option<ExtensionSkills>>>,
 }
+
+/// HU72: `(name, folder)` of each skill of an Extension that is on, named `<extension>:<skill>`.
+pub type ExtensionSkills = Arc<dyn Fn() -> Vec<(String, PathBuf)> + Send + Sync>;
 
 struct Delivery {
     data: PathBuf,
@@ -262,7 +267,27 @@ impl Launcher {
             retained_inboxes: Default::default(),
             modes: Arc::default(),
             overviews: Arc::default(),
+            extension_skills: Arc::default(),
         }
+    }
+
+    /// HU72: the skills of the Extensions that are on join each lean start's extras plugin.
+    pub fn bind_extension_skills(&self, skills: ExtensionSkills) {
+        *self
+            .extension_skills
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(skills);
+    }
+
+    fn extension_skills(&self) -> Vec<(String, PathBuf)> {
+        let bound = self
+            .extension_skills
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let mut skills = bound.map_or_else(Vec::new, |skills| skills());
+        skills.retain(|(_, folder)| folder.join("SKILL.md").is_file());
+        skills
     }
 
     /// MC43: this Launcher reading the Door's extra instructions from `file`.

@@ -57,21 +57,35 @@ export const kindMachine = (kind: Kind, sources: Readonly<Record<string, AnyActo
 /** What a state's run ended with, or the event that reached the state: a run's `done` or `error`, else an event's type. */
 type StepResult = "done" | "error" | (string & {});
 
-/** The state the kind's machine moves to from `state` on the result: the first transition whose guard passes; undefined where the state has none. */
-export const nextStep = (kind: Kind, state: string, result: StepResult, reads: MachineReads = NO_RUN): string | undefined => {
-	const node = kind.machine.states[state];
-	const transitions = result === "done" ? node?.invoke?.onDone : result === "error" ? node?.invoke?.onError : node?.on?.[result];
+type Transitions = NonNullable<NonNullable<Kind["machine"]["states"][string]["always"]>>;
+
+/** The target of the first transition whose guard passes. */
+const firstPassing = (transitions: Transitions | undefined, event: string, reads: MachineReads): string | undefined => {
 	const guards: Record<string, Guard> = guardsOf(reads);
 
-	const passes = ({ guard }: NonNullable<typeof transitions>[number]): boolean => {
+	const passes = ({ guard }: Transitions[number]): boolean => {
 		if (guard === undefined) return true;
 
 		const check = guards[guard.type];
 
 		if (check === undefined) throw new Error(`the guard ${guard.type} is not one of hum's guards`);
 
-		return check({ event: { type: result } }, Json.parse(guard.params ?? null));
+		return check({ event: { type: event } }, Json.parse(guard.params ?? null));
 	};
 
 	return transitions?.find(passes)?.target;
 };
+
+/** The state the kind's machine moves to from `state` on the result: the first transition whose guard passes; undefined where the state has none. */
+export const nextStep = (kind: Kind, state: string, result: StepResult, reads: MachineReads = NO_RUN): string | undefined => {
+	const node = kind.machine.states[state];
+	const transitions = result === "done" ? node?.invoke?.onDone : result === "error" ? node?.invoke?.onError : node?.on?.[result];
+
+	return firstPassing(transitions, result, reads);
+};
+
+/** The state a state with no role and no question hands on to: the first `always` transition whose guard passes; undefined where the state has none. */
+export const alwaysStep = (kind: Kind, state: string, reads: MachineReads): string | undefined => firstPassing(kind.machine.states[state]?.always, "", reads);
+
+/** The events a state takes, which a step's Agent reports. */
+export const eventsOf = (kind: Kind, state: string): string[] => Object.keys(kind.machine.states[state]?.on ?? {});
