@@ -86,6 +86,13 @@ pub enum CiKind {
     },
     Landed,
     Capped,
+    /// HU16: what the Agent's PTY printed since the last chunk, as base64 of the raw bytes, never
+    /// parsed. `at` is the runner's clock in milliseconds since the Unix epoch.
+    Terminal {
+        #[specta(type = specta_typescript::Number)]
+        at: u64,
+        bytes: String,
+    },
 }
 
 /// One line of an Agent's outbox on `refs/roundup/runs/<run key>/<agent>`. `report` is

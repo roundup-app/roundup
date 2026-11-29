@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use contracts::ci::{CiKind, CiPayload, CiReport};
 
 use super::{fail, ref_safe};
@@ -27,6 +29,30 @@ struct Lane {
     parent: Option<String>,
     queued: Vec<CiKind>,
     unpushed: String,
+    bytes: Pending,
+}
+
+/// The PTY bytes read since the last chunk, with the runner's clock at the first of them.
+#[derive(Default)]
+struct Pending {
+    at: u64,
+    bytes: Vec<u8>,
+}
+
+impl Pending {
+    fn absorb(&mut self, at: u64, bytes: &[u8]) {
+        if self.bytes.is_empty() {
+            self.at = at;
+        }
+        self.bytes.extend_from_slice(bytes);
+    }
+
+    fn chunk(&mut self) -> Option<CiKind> {
+        (!self.bytes.is_empty()).then(|| CiKind::Terminal {
+            at: self.at,
+            bytes: STANDARD.encode(std::mem::take(&mut self.bytes)),
+        })
+    }
 }
 
 pub(super) struct Outbox {
@@ -36,6 +62,7 @@ pub(super) struct Outbox {
     run_id: Option<String>,
     lanes: BTreeMap<String, Lane>,
     homeless: Vec<CiKind>,
+    homeless_bytes: Pending,
     last_agent: Option<String>,
     last_push: Option<Instant>,
 }
@@ -69,6 +96,7 @@ impl Outbox {
             run_id,
             lanes: BTreeMap::new(),
             homeless: Vec::new(),
+            homeless_bytes: Pending::default(),
             last_agent: None,
             last_push: None,
         }
@@ -79,11 +107,10 @@ impl Outbox {
         if let Some(agent) = agent {
             let lane = lane_name(agent);
             let early = std::mem::take(&mut self.homeless);
-            self.lanes
-                .entry(lane.clone())
-                .or_default()
-                .queued
-                .extend(early);
+            let early_bytes = std::mem::take(&mut self.homeless_bytes);
+            let entry = self.lanes.entry(lane.clone()).or_default();
+            entry.queued.extend(early);
+            entry.bytes.absorb(early_bytes.at, &early_bytes.bytes);
             self.last_agent = Some(lane);
         }
         match self.last_agent.clone() {
@@ -92,12 +119,25 @@ impl Outbox {
         }
     }
 
+    /// HU16: queues PTY bytes read at `at`. Bytes naming no Agent ride the lane of the Agent that
+    /// spoke last. Each push turns what waits into one chunk.
+    pub(super) fn terminal(&mut self, agent: Option<&str>, at: u64, bytes: &[u8]) {
+        let lane = agent.map(lane_name).or_else(|| self.last_agent.clone());
+        match lane {
+            Some(lane) => self.lanes.entry(lane).or_default().bytes.absorb(at, bytes),
+            None => self.homeless_bytes.absorb(at, bytes),
+        }
+    }
+
     fn waiting(&self) -> bool {
         !self.homeless.is_empty()
+            || !self.homeless_bytes.bytes.is_empty()
             || self
                 .lanes
                 .values()
-                .any(|lane| !lane.queued.is_empty() || !lane.unpushed.is_empty())
+                .any(|lane| {
+                    !lane.queued.is_empty() || !lane.unpushed.is_empty() || !lane.bytes.bytes.is_empty()
+                })
     }
 
     /// When the next push is due, or `None` with nothing waiting.
@@ -114,9 +154,14 @@ impl Outbox {
     /// Pushes what waits. A failed push keeps its reports for the next one.
     pub(super) fn push(&mut self) -> io::Result<()> {
         self.last_push = Some(Instant::now());
-        if self.last_agent.is_none() && !self.homeless.is_empty() {
+        if self.last_agent.is_none() {
             let kinds = std::mem::take(&mut self.homeless);
-            self.lanes.entry(NO_AGENT.to_owned()).or_default().queued = kinds;
+            let bytes = std::mem::take(&mut self.homeless_bytes);
+            if !kinds.is_empty() || !bytes.bytes.is_empty() {
+                let lane = self.lanes.entry(NO_AGENT.to_owned()).or_default();
+                lane.queued = kinds;
+                lane.bytes.absorb(bytes.at, &bytes.bytes);
+            }
         }
         let mut failed = None;
         let names: Vec<String> = self.lanes.keys().cloned().collect();
@@ -136,7 +181,8 @@ impl Outbox {
         if !lane.synced {
             sync(&repo, &refname, lane)?;
         }
-        for kind in std::mem::take(&mut lane.queued) {
+        let chunk = lane.bytes.chunk();
+        for kind in std::mem::take(&mut lane.queued).into_iter().chain(chunk) {
             lane.seq += 1;
             let report = CiReport {
                 hold: hold.clone(),

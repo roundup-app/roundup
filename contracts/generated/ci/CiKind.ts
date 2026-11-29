@@ -7,4 +7,9 @@ import type * as Kind from "../Kind";
  */
 export type CiKind = { type: "status"; status_kind: Kind.Kind; label: string } | { type: "todo_write"; todo: number; change: number; title: string; body: string; done: boolean } | { type: "pad_write"; name: string; 
 /**  `None` for a Pad the payload did not hold. */
-revision: number | null; text: string } | { type: "branch_pushed"; branch: string } | { type: "conversation_saved"; session: string } | { type: "step_done" } | { type: "question"; text: string; choices: string[] } | { type: "landed" } | { type: "capped" };
+revision: number | null; text: string } | { type: "branch_pushed"; branch: string } | { type: "conversation_saved"; session: string } | { type: "step_done" } | { type: "question"; text: string; choices: string[] } | { type: "landed" } | { type: "capped" } | 
+/**
+ *  HU16: what the Agent's PTY printed since the last chunk, as base64 of the raw bytes, never
+ *  parsed. `at` is the runner's clock in milliseconds since the Unix epoch.
+ */
+{ type: "terminal"; at: number; bytes: string };
