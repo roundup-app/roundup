@@ -101,6 +101,7 @@ async fn started() -> Run {
             settings: json!({}),
             retries: 0,
             answer: None,
+            resume_of: None,
         })
         .unwrap();
     sender.note_repo("k1", "acme/app").unwrap();
