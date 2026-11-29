@@ -333,7 +333,7 @@ impl Daemon {
             Gate::Adopt | Gate::Adoptable => self.guard_adopt(conn)?,
             Gate::None | Gate::UserOnly | Gate::Attested | Gate::RefTarget => {}
         }
-        let note_run = if method == "message.send" {
+        let note_run = if row.after == After::MessageSend {
             self.ci_note_run(&params)?
         } else {
             None
