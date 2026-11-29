@@ -20,10 +20,11 @@ const PARALLEL_FILES = 2;
 // of the time of a shard holding 117 files, about two seconds a file.
 const FILE_SETUP_SECONDS = 2;
 
-// The serial project's files run alone after the parallel ones. CI8181a: in 56 shard test steps of runs 46222528693 and
-// 46226723587, a shard's step grew 0.37 s for each modelled serial second beyond the parallel work it replaced, so a serial
-// second weighs this much against a parallel one.
-const SERIAL_WEIGHT = 1.5;
+// The serial project's files run alone after the parallel ones. CI8181a: fitted on the 84 shard test steps of runs 46222528693,
+// 46226723587 and 46234439377 against durations averaged over those runs and two earlier ones, a shard's step grew 1.68 s for
+// each serial second and 0.66 s for each parallel second (0.66 = 1.32 / PARALLEL_FILES), so a serial second weighs this much
+// against a parallel one.
+const SERIAL_WEIGHT = 1.3;
 
 // CI7297a: a file named `*_webkit.test.*` needs Playwright's WebKit, which only the first shard installs (check.yml).
 export const isWebkitFile = (file: string): boolean => /_webkit\.test\.[jt]sx?$/.test(file);
