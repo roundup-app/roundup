@@ -342,7 +342,7 @@
   cursor: default;
 }
 
-.pane .pane-read-only ~ .links-header {
+.pane-read-only ~ .links-header {
   inset-inline-end: calc(var(--space-2) + var(--line) + var(--space-1));
   max-inline-size: calc(100% - 2 * var(--space-2) - var(--line) - var(--space-1));
 }
