@@ -285,20 +285,32 @@ impl Git {
         to: CompareTarget,
         base: Option<&str>,
     ) -> Result<contracts::agent::FileComparison, RpcError> {
+        self.compare_file_at(dir, path, to, base, "HEAD")
+    }
+
+    /// `compare_file_from` with `head` as the commit the `Branch` side reads, in place of HEAD.
+    pub(super) fn compare_file_at(
+        &self,
+        dir: &Path,
+        path: &str,
+        to: CompareTarget,
+        base: Option<&str>,
+        head: &str,
+    ) -> Result<contracts::agent::FileComparison, RpcError> {
         use contracts::agent::FileComparison;
         // Validate and open before Git: no untracked-content sniffing may follow an escaping link.
         let current = match to {
             CompareTarget::Tree => read_worktree_file(dir, path)?,
             CompareTarget::Branch => {
                 validate_comparison_path(path)?;
-                self.read_head_file(dir, path)?
+                self.read_head_file(dir, head, path)?
             }
         };
         let base = match base {
             Some(base) => base.to_owned(),
             None => self.comparison_base(dir)?,
         };
-        let end = (to == CompareTarget::Branch).then_some("HEAD");
+        let end = (to == CompareTarget::Branch).then_some(head);
         let ends: Vec<&str> = std::iter::once(base.as_str()).chain(end).collect();
         let names = self
             .run(
@@ -392,9 +404,14 @@ impl Git {
 }
 
 impl Git {
-    /// The bytes of `path` in HEAD's commit; none when HEAD has no regular file there.
-    fn read_head_file(&self, dir: &Path, path: &str) -> Result<Option<Vec<u8>>, RpcError> {
-        let object = format!("HEAD:{path}");
+    /// The bytes of `path` in the commit `head`; none when it has no regular file there.
+    fn read_head_file(
+        &self,
+        dir: &Path,
+        head: &str,
+        path: &str,
+    ) -> Result<Option<Vec<u8>>, RpcError> {
+        let object = format!("{head}:{path}");
         let Ok(kind) = self.run(dir, &["cat-file", "-t", &object]) else {
             return Ok(None);
         };

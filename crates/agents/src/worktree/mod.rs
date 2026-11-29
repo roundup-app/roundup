@@ -966,6 +966,7 @@ mod prepared;
 mod g9;
 
 mod call_paths;
+mod ci_branch;
 mod comparison;
 mod hunks;
 pub use hunks::{DiffInput, Hunk};
