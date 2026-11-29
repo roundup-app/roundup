@@ -744,7 +744,7 @@
 .rail-row .rail-unreachable, .rail-row .rail-resume { flex: none; white-space: nowrap; }
 
 /* HU33: Continue here holds its space at rest and shows on hover or focus; it gives up its width before the name does. */
-.rail-row .rail-continue { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; pointer-events: none; }
+.rail-row .rail-continue { flex: none; white-space: nowrap; opacity: 0; pointer-events: none; }
 .rail-row:is(:hover, :focus-within) .rail-continue { opacity: 1; pointer-events: auto; }
 .rail-row:has(.rail-continue) .name-group { min-inline-size: 12ch; }
 
