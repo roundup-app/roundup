@@ -56,6 +56,7 @@ fn mac_payload(name: &str) -> CiPayload {
         retries: 0,
         answer: None,
         resume_of: None,
+        base: None,
     }
 }
 
