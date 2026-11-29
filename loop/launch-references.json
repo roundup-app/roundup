@@ -701,6 +701,11 @@
     "data": "Uses the rupd library with a fake gh and a TempDir repository; no Daemon launch and no fallback data resolver.",
     "kind": "reference"
   },
+  "crates/rupd/tests/hu31_hum_model_replay.rs": {
+    "cleanup": "Spawns the everystate model checker, which exits on its own; it runs in a TempDir removed with the test, and the test skips when everystate is absent.",
+    "data": "Imports the rupd library with a fake gh in its own TempDir; launches no Daemon and uses no fallback data resolver.",
+    "kind": "reference"
+  },
   "crates/rupd/src/github_send.rs": {
     "cleanup": "Launches no executable; it is library code of the rupd crate.",
     "data": "Runs a fake or user gh through the rupd library; no Daemon launch and no fallback data resolver.",
