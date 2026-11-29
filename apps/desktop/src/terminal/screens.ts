@@ -13,6 +13,7 @@ import { createPump, createStream } from "./stream";
 import type { Stream } from "./stream";
 import type { Emulator, EmulatorFactory, Size, TerminalPreparation, ViewRows } from "./emulator";
 import { isDoor } from "../state/doorNode";
+import { readOnlyIn } from "./ReadOnlyMark";
 
 export type Screens = {
   prepare(host: HTMLElement, settled?: () => boolean, signal?: AbortSignal): Promise<TerminalPreparation>;
@@ -109,7 +110,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     if (holder) holder.shownSize = size;
 
     // U6418c: only a size sent to the Daemon is recorded as the PTY's; one that landed while it was down is sent after it returns.
-    if (exited(id) || daemonExit() !== null) return;
+    if (exited(id) || daemonExit() !== null || readOnlyIn(rail.nodes, id)) return;
 
     if (holder) holder.resizeSize = size;
 
@@ -198,7 +199,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     emulator.onScroll(() => setAtBottom(emulator.isAtBottom()));
     emulator.onRows?.(next => setRows(next));
     emulator.onInput((bytes, userInput = true) => {
-      if ((userInput && !isFocused(id)) || exited(id) || daemonExit() !== null) return;
+      if ((userInput && !isFocused(id)) || exited(id) || daemonExit() !== null || readOnlyIn(rail.nodes, id)) return;
 
       if (userInput) returnToBottom();
 
