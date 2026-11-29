@@ -10,6 +10,13 @@ pub(super) fn node_id(dir: &str) -> String {
     format!("ext:{dir}")
 }
 
+/// EP12: an Extension granted `panel` or `service` has a Mode node.
+pub(super) fn has_node(loaded: &super::Loaded) -> bool {
+    [Capability::Panel, Capability::Service]
+        .iter()
+        .any(|capability| loaded.granted.contains(capability))
+}
+
 impl Host {
     /// EP13: the Agent `agent` started on the stdio of `dir`, which sits under its node.
     pub(super) fn placed(&self, agent: String, dir: &str) {
@@ -24,11 +31,7 @@ impl Host {
         let nodes: Vec<RailNode> = state
             .loaded
             .iter()
-            .filter(|(_, loaded)| {
-                [Capability::Panel, Capability::Service]
-                    .iter()
-                    .any(|capability| loaded.granted.contains(capability))
-            })
+            .filter(|(_, loaded)| has_node(loaded))
             .map(|(dir, loaded)| {
                 let supervised = state
                     .supervised

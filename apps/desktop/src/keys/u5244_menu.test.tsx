@@ -37,7 +37,7 @@ const focusAt = async (place: "terminal" | "rail row" | "Shelf row" | "Pad edito
 it.each(["terminal", "rail row", "Shelf row", "Pad editor"] as const)("u5919a_project_menu_has_only_the_ten_actions: %s focus", async place => {
   await focusAt(place);
   expect(projectMenu.items.filter(item => item.group !== "edit").map(item => item.id)).toEqual([
-    "action:chord:⌘N", "action:chord:⇧⌘N", "action:chord:⌥⌘N", "action:chord:⇧⌘M", "action:chord:⌘T", "action:chord:⇧⌘T",
+    "action:chord:⌘N", "action:chord:⇧⌘N", "action:chord:⌥⌘N", "action:chord:⇧⌘M", "action:chord:⌘T", "action:chord:⌥⌘T",
     "action:chord:⌃⌘J", "action:leader:C", "action:leader:P", "action:chord:⌘O",
   ]);
 });
@@ -76,13 +76,13 @@ it("u5919b_unreachable_daemon_keeps_create_actions_disabled", async () => {
 });
 
 it("u5919b_project_sequences_track_the_configured_leader", async () => {
-  expect(await saveAppSettings({ quickAdd: "ctrl+shift+KeyY", shortcuts: { "leader.open": "meta+shift+KeyT" } })).toBeNull();
+  expect(await saveAppSettings({ quickAdd: "ctrl+shift+KeyY", shortcuts: { "leader.open": "meta+shift+KeyU" } })).toBeNull();
   await mountNavigation(false, 1);
-  await waitFor(() => expect(projectMenu.items.filter(item => item.id.startsWith("action:leader:")).map(item => item.shortcut)).toEqual(["⇧⌘T C", "⇧⌘T P"]));
+  await waitFor(() => expect(projectMenu.items.filter(item => item.id.startsWith("action:leader:")).map(item => item.shortcut)).toEqual(["⇧⌘U C", "⇧⌘U P"]));
 
   const row = document.querySelector<HTMLElement>('.rail-row')!;
   row.focus();
-  fireEvent.keyDown(row, { key: "T", code: "KeyT", metaKey: true, shiftKey: true });
+  fireEvent.keyDown(row, { key: "U", code: "KeyU", metaKey: true, shiftKey: true });
   fireEvent.keyDown(row, { key: "p", code: "KeyP" });
   const picker = await screen.findByRole("combobox", { name: "Switch Project" });
   await waitFor(() => expect(document.activeElement).toBe(picker));

@@ -18,5 +18,7 @@ export type ToExtension =
 { t: "shown"; ask: number; render?: string | null; refused?: extension$Refused.Refused | null } | 
 /**  The user pressed a button of render `render`. */
 { t: "click"; id: string; render: string; element: string; action: string; args: { [key in string]: unknown }; inputs: { [key in string]: unknown }; by: extension$By.By; via: extension$Via.Via } | 
+/**  EP19: the owner's Ask to the Extension's Mode, sent only from the attested App. */
+{ t: "ask"; id: string; text: string; item?: string | null; by: extension$By.By; via: extension$Via.Via } | 
 /**  The Extension ends. */
 { t: "stop"; reason: extension$StopReason.StopReason };

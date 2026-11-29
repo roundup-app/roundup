@@ -66,7 +66,7 @@ pub(super) struct Ended {
 pub(super) struct Started {
     pub child: std::sync::Arc<Child>,
     pub registered: oneshot::Receiver<Registered>,
-    pub calls: mpsc::UnboundedReceiver<Call>,
+    pub calls: Option<mpsc::UnboundedReceiver<Call>>,
     pub shown: mpsc::UnboundedReceiver<Shown>,
     pub ended: oneshot::Receiver<Ended>,
 }
@@ -131,6 +131,7 @@ impl Child {
                         Capability::Service,
                         Capability::AgentsPlace,
                         Capability::AgentsSettings,
+                        Capability::Asks,
                     ],
                     granted,
                     components: contracts::extension::COMPONENTS.map(str::to_owned).to_vec(),
@@ -169,7 +170,7 @@ impl Child {
         Ok(Started {
             child,
             registered,
-            calls,
+            calls: Some(calls),
             shown,
             ended,
         })

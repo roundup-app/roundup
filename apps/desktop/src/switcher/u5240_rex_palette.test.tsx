@@ -9,7 +9,7 @@ import { agent, info, USER, workstream } from "../testing/nodes";
 import { field, mountSwitcher, openSwitcher, switcherKey } from "./switcherFixture";
 import { notice, notices } from "../testing/notices";
 
-afterEach(async () => { cleanup(); await saveAppSettings({ shortcuts: {}, quickAdd: "meta+shift+KeyT" }); localStorage.clear(); sessionStorage.clear(); });
+afterEach(async () => { cleanup(); await saveAppSettings({ shortcuts: {}, quickAdd: "alt+meta+KeyT" }); localStorage.clear(); sessionStorage.clear(); });
 
 // SAFETY: every name passed is one of the table's own rows.
 const chord = (name: ChordName) => CHORDS[name];
@@ -185,6 +185,7 @@ it("u5240c_the_footer_lists_the_keys_of_the_highlighted_row", async () => {
 });
 
 it("u5240d_cmd_enter_records_a_key_and_the_row_shows_it", async () => {
+  await saveAppSettings({ quickAdd: "meta+shift+KeyY" });
   await toCommand();
   const row = () => options().find(option => option.dataset.value?.startsWith("action:"))!;
 
@@ -192,12 +193,12 @@ it("u5240d_cmd_enter_records_a_key_and_the_row_shows_it", async () => {
   await waitFor(() => expect(row().querySelector(".switcher-recording")).not.toBeNull());
   expect(footer()).toEqual([SWITCHER_KEYS.close]);
   expect(field()).not.toBeNull();
-  switcherKey("T", { metaKey: true, shiftKey: true }, field()!);
-  await waitFor(() => expect(appSettings().shortcuts).toEqual({ "agent.new": "meta+shift+KeyT" }));
+  switcherKey("T", { metaKey: true, altKey: true }, field()!);
+  await waitFor(() => expect(appSettings().shortcuts).toEqual({ "agent.new": "alt+meta+KeyT" }));
   await waitFor(() => expect(row().querySelector(".switcher-recording")).toBeNull());
   expect(row().textContent).toContain(chord("agent.new").keys);
   expect(field()).not.toBeNull();
-  expect(chord("agent.new").presses).toEqual(["meta+shift+KeyT"]);
+  expect(chord("agent.new").presses).toEqual(["alt+meta+KeyT"]);
 });
 
 it("u5240d_a_refused_key_shows_its_cause_by_the_row_and_esc_cancels", async () => {

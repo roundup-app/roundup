@@ -89,7 +89,7 @@ export const sendPlaced = async (
   for (const [index, part] of parts.entries()) {
     const { placement } = part;
 
-    const owner = placement.kind === "unclear" ? undefined : open.find(project => project.name === placement.project);
+    const owner = placement.kind === "unclear" || placement.kind === "extension" ? undefined : open.find(project => project.name === placement.project);
     const daemon = owner ? app.forProject(owner.path) : active;
     const id = `${submission}:${index}`;
 
@@ -111,7 +111,7 @@ const partKey = (entry: Pick<AskEntry, "key" | "parts">, index: number): string 
   const part = entry.parts[index];
   const placement = part?.placement;
 
-  return JSON.stringify([entry.key, index, part?.text, placement?.kind, placement?.kind === "unclear" ? placement.question : placement?.workstream]);
+  return JSON.stringify([entry.key, index, part?.text, placement?.kind, placement?.kind === "unclear" ? placement.question : placement?.kind === "extension" ? placement.extension : placement?.workstream]);
 };
 
 /** Where placed parts go: each to the Daemon of the open Project it names. */
@@ -199,7 +199,7 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
     if (!target) return undefined;
 
     const keys = asks().flatMap(ask => ask.parts.flatMap((part, index) => {
-      const destination = part.placement.kind === "unclear" ? null : part.placement.workstream;
+      const destination = part.placement.kind === "unclear" || part.placement.kind === "extension" ? null : part.placement.workstream;
 
       return part.state === "typed" && destination === target ? [partKey({ key: ask.id, parts: ask.parts }, index)] : [];
     }));
@@ -316,7 +316,7 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
 
       if (!routing || open.length < 2 || !placement) return null;
 
-      const named = placement.kind === "unclear" ? undefined : open.find(project => project.name === placement.project);
+      const named = placement.kind === "unclear" || placement.kind === "extension" ? undefined : open.find(project => project.name === placement.project);
       const project = named ?? open.find(each => each.path === viewed?.path);
 
       if (!project) return null;

@@ -128,6 +128,7 @@ impl Daemon {
             extensions: extensions::Host::new(dir.join("extensions")),
             config: crate::config::Config::new(dir.to_path_buf()),
             machine_core: Default::default(),
+            ask_extensions: Default::default(),
             bridges: Default::default(),
         };
         let services_at = begun.elapsed();
@@ -150,12 +151,14 @@ impl Daemon {
         let _ = messages.set(Arc::clone(&opened));
         daemon.register(opened);
         let placement = Arc::new(agents.placement_call());
-        daemon.register(Arc::new(agents::Asks::open(
+        let asks = Arc::new(agents::Asks::open(
             dir,
             daemon.bus.clone(),
             Arc::clone(&agents),
             placement,
-        )?));
+        )?);
+        daemon.ask_extensions = asks.extension_slot();
+        daemon.register(asks);
         daemon.register(agents);
         daemon.register(terminals);
         let messages_at = begun.elapsed();

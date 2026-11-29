@@ -13,6 +13,14 @@ pub type Scope = Vec<(String, Vec<RailNode>)>;
 /// A token is `#` or `@` at the start of the text or after a space, then the longest of `names` that follows
 /// and ends at a space or the end, else the non-space characters after it.
 fn words<'a>(text: &'a str, sigil: char, names: &[&str]) -> Vec<&'a str> {
+    spans(text, sigil, names)
+        .into_iter()
+        .map(|(from, to)| &text[from..to])
+        .collect()
+}
+
+/// The byte range of each word `words` reads, after its sigil.
+fn spans(text: &str, sigil: char, names: &[&str]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(found) = text[at..].find(sigil) {
@@ -38,11 +46,69 @@ fn words<'a>(text: &'a str, sigil: char, names: &[&str]) -> Vec<&'a str> {
             .max();
         let len = longest.unwrap_or_else(|| rest.find(char::is_whitespace).unwrap_or(rest.len()));
         if len > 0 {
-            out.push(&rest[..len]);
+            out.push((at, at + len));
             at += len;
         }
     }
     out
+}
+
+/// EP19: an Ask whose one `@` token names an Extension's Mode.
+pub struct ModeAsk {
+    /// The Mode's Rail node id.
+    pub mode: String,
+    /// The text with the `@<name>` token and the item token cut.
+    pub text: String,
+    pub item: Option<String>,
+}
+
+/// EP19: `Some` when the text's only `@` token names exactly one Extension's Mode (`modes`, as
+/// `(node id, name)`) and no Workstream of `rail` or `scope` has that name.
+pub fn read_mode(
+    text: &str,
+    rail: &[RailNode],
+    scope: Option<&Scope>,
+    modes: &[(String, String)],
+) -> Option<ModeAsk> {
+    let workstreams = rail
+        .iter()
+        .chain(scope.into_iter().flatten().flat_map(|(_, tree)| tree))
+        .filter(|node| node.kind() == NodeKind::Workstream)
+        .map(|node| node.name.as_str());
+    let names: Vec<&str> = workstreams
+        .clone()
+        .chain(modes.iter().map(|(_, name)| name.as_str()))
+        .collect();
+    let found = spans(text, '@', &names);
+    let [(from, to)] = found.as_slice() else {
+        return None;
+    };
+    let word = text[*from..*to].to_lowercase();
+    if workstreams.clone().any(|name| name.to_lowercase() == word) {
+        return None;
+    }
+    let mut named = modes.iter().filter(|(_, name)| name.to_lowercase() == word);
+    let (mode, _) = named.next().filter(|_| named.next().is_none())?;
+    let after = &text[*to..];
+    let item = after
+        .strip_prefix(' ')
+        .and_then(|rest| rest.strip_prefix('#'))
+        .map(|rest| &rest[..rest.find(char::is_whitespace).unwrap_or(rest.len())])
+        .filter(|item| !item.is_empty());
+    let end = item.map_or(*to, |item| *to + " #".len() + item.len());
+    let (mut cut_from, mut cut_to) = (from - 1, end);
+    if text[..cut_from].ends_with(' ') {
+        cut_from -= 1;
+    } else if text[cut_to..].starts_with(' ') {
+        cut_to += 1;
+    }
+    Some(ModeAsk {
+        mode: mode.clone(),
+        text: format!("{}{}", &text[..cut_from], &text[cut_to..])
+            .trim()
+            .to_owned(),
+        item: item.map(str::to_owned),
+    })
 }
 
 pub struct Route {
@@ -57,6 +123,8 @@ pub struct Read {
     pub route: Option<Route>,
     /// The Workstream ids Placement may offer, when two `@` tokens narrowed them.
     only: Option<HashSet<String>>,
+    /// EP19: the Extension Modes the Ask's `@` tokens name, offered to Placement beside the Workstreams.
+    pub modes: Vec<(String, String)>,
 }
 
 impl Route {
@@ -119,6 +187,7 @@ pub fn read(
     rail: &[RailNode],
     scope: Option<&Scope>,
     fixed: Option<&str>,
+    modes: &[(String, String)],
 ) -> Option<Read> {
     let mut hashes: Vec<String> = Vec::new();
     let projects: Vec<&str> = scope
@@ -158,7 +227,12 @@ pub fn read(
         .filter(|node| node.kind() == NodeKind::Workstream)
         .map(|node| node.name.as_str())
         .collect();
-    for word in words(text, '@', &workstreams) {
+    let names: Vec<&str> = workstreams
+        .iter()
+        .copied()
+        .chain(modes.iter().map(|(_, name)| name.as_str()))
+        .collect();
+    for word in words(text, '@', &names) {
         if !asked
             .iter()
             .any(|each| each.to_lowercase() == word.to_lowercase())
@@ -178,14 +252,37 @@ pub fn read(
             })
             .collect()
     };
+    let mode_of = |word: &str| -> Option<&(String, String)> {
+        let mut found = modes
+            .iter()
+            .filter(|(_, name)| name.to_lowercase() == word.to_lowercase());
+        found.next().filter(|_| found.next().is_none())
+    };
+    let named_modes: Vec<(String, String)> = asked
+        .iter()
+        .filter(|word| matching(word).is_empty())
+        .filter_map(|word| mode_of(word).cloned())
+        .collect();
     let named: Vec<(&str, Found)> = asked
         .iter()
         .map(|word| (*word, matching(word)))
         .filter(|(_, found)| !found.is_empty())
         .collect();
-    let unmatched = asked.iter().find(|word| matching(word).is_empty());
+    let unmatched = asked
+        .iter()
+        .find(|word| matching(word).is_empty() && mode_of(word).is_none());
+    let places_on_mode = asked.len() >= 2 && !named_modes.is_empty() && unmatched.is_none();
     let (route, only) = match (asked.as_slice(), named.as_slice()) {
         ([], _) => (None, None),
+        _ if places_on_mode => (
+            None,
+            Some(
+                named
+                    .iter()
+                    .flat_map(|(_, found)| found.iter().map(|(_, id)| id.clone()))
+                    .collect(),
+            ),
+        ),
         _ if unmatched.is_some() => (
             Some(Route {
                 destination: Destination::Unclear {
@@ -246,6 +343,11 @@ pub fn read(
         hashes,
         route,
         only,
+        modes: if places_on_mode {
+            named_modes
+        } else {
+            Vec::new()
+        },
     })
 }
 
@@ -281,6 +383,7 @@ pub fn request(
     read: Option<&Read>,
 ) -> Request {
     let (trees, spans) = offered(rail, scope, fixed, read);
+    let modes = read.map_or(&[][..], |read| read.modes.as_slice());
 
     match (fixed, spans) {
         (Some(project), _) => Request::across(text, earlier, trees, Some(project)),
@@ -290,5 +393,44 @@ pub fn request(
             earlier,
             trees.into_iter().flat_map(|(_, rail)| rail).collect(),
         ),
+    }
+    .with_modes(modes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn workstream(name: &str) -> RailNode {
+        RailNode {
+            base: contracts::agent::NodeBase {
+                id: "w1".into(),
+                name: name.into(),
+                ..Default::default()
+            },
+            role: contracts::agent::Role::Workstream(Default::default()),
+        }
+    }
+
+    fn modes() -> Vec<(String, String)> {
+        vec![("ext:echo".into(), "echo".into())]
+    }
+
+    #[test]
+    fn ep19_a_workstream_name_wins_over_a_mode_and_the_token_is_cut_where_it_stands() {
+        let text = "@echo #140 tighten the plan";
+        assert!(read_mode(text, &[workstream("Echo")], None, &modes()).is_none());
+        let found = read_mode(text, &[], None, &modes()).unwrap();
+        assert_eq!(
+            (found.text.as_str(), found.item.as_deref()),
+            ("tighten the plan", Some("140"))
+        );
+        let found = read_mode("tighten the plan @echo #140", &[], None, &modes()).unwrap();
+        assert_eq!(
+            (found.text.as_str(), found.item.as_deref()),
+            ("tighten the plan", Some("140"))
+        );
+        let found = read_mode("a @echo b", &[], None, &modes()).unwrap();
+        assert_eq!((found.text.as_str(), found.item), ("a b", None));
     }
 }

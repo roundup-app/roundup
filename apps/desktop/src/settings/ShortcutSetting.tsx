@@ -16,7 +16,7 @@ const ROWS = {
   quickAddAnywhere: { label: copy.quickAddAnywhere, hint: copy.quickAddAnywhereHint },
 } as const;
 
-const fallbackOf = (field: keyof typeof ROWS) => field === "quickAdd" ? "meta+shift+KeyT" : "";
+const fallbackOf = (field: keyof typeof ROWS) => field === "quickAdd" ? "alt+meta+KeyT" : "";
 
 type Mode = { kind: "record"; name: string } | { kind: "find" };
 

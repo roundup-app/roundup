@@ -1,5 +1,5 @@
 // The Extension host's side of the process boundary: loads the owner's module, runs
-// `register(on)` and answers the host's runs, speaking JSON lines over stdio.
+// `register(on, hello, $)` and answers the host's runs, speaking JSON lines over stdio.
 const { pathToFileURL } = require("node:url");
 
 const readline = require("node:readline");
@@ -31,6 +31,11 @@ const namespace = (ns) =>
 const $ = new Proxy({}, { get: (_, ns) => (isText(ns) ? namespace(ns) : undefined) });
 
 const clickHooks = [];
+
+// EP19: the ask ids this process already acted on, so an `ask` seen twice acts once.
+const askHooks = [];
+
+const seenAsks = new Set();
 
 // EP8: one `show` waits for its answer at a time; `shows` holds the ones not yet answered.
 const shows = new Map();
@@ -72,7 +77,24 @@ async function click(message) {
   }
 }
 
+async function ask(message) {
+  if (seenAsks.has(message.id)) return;
+
+  seenAsks.add(message.id);
+
+  for (const hook of askHooks) {
+    try { await hook($, message); } catch (error) { console.error(cause(error)); }
+  }
+}
+
 function on(event, matcher, hook) {
+  if (event === "ask") {
+    if (!(matcher instanceof Function)) throw new Error('on("ask") needs a hook function');
+    askHooks.push(matcher);
+
+    return { catch: () => ({}) };
+  }
+
   if (event === "click") {
     if (!(matcher instanceof Function)) throw new Error('on("click") needs a hook function');
     clickHooks.push(matcher);
@@ -170,6 +192,8 @@ input.on("line", (line) => {
     }
   } else if (message.t === "click") {
     click(message).catch((error) => console.error(cause(error)));
+  } else if (message.t === "ask") {
+    ask(message).catch((error) => console.error(cause(error)));
   } else if (message.t === "callResult") {
     const pending = calls.get(message.id);
     calls.delete(message.id);
@@ -186,7 +210,7 @@ input.on("line", (line) => {
     const module = await import(pathToFileURL(process.argv[process.argv.length - 1]).href);
 
     if (!(module.register instanceof Function)) throw new Error("the module exports no register function");
-    await module.register(on, await hello);
+    await module.register(on, await hello, $);
     send({ t: "registered", actions: entries.map((entry) => entry.spec) });
   } catch (error) {
     send({ t: "failed", cause: cause(error) });

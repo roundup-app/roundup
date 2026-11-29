@@ -147,7 +147,7 @@ runs:
       uses: Swatinem/rust-cache@v2
       with:
         shared-key: ${{ runner.os == 'Linux' && github.event_name == 'pull_request' && inputs.experiment-cache != '' && format('ci3781-{0}', steps.experiment.outputs.namespace) || format('check-{0}', runner.os) }}
-        save-if: ${{ inputs.save-cache == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (runner.os == 'Linux' && github.event_name == 'pull_request' && inputs.experiment-cache != '')) }}
+        save-if: ${{ inputs.save-cache == 'true' && (((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (runner.os == 'Linux' && github.event_name == 'pull_request' && inputs.experiment-cache != '')) }}
     - if: runner.environment != 'self-hosted' && inputs.rust == 'true' && runner.os == 'macOS'
       name: Remove the build plan key
       shell: bash
@@ -254,14 +254,14 @@ runs:
           done
           echo EOF
         } >>"$GITHUB_OUTPUT"
-    - if: steps.vendored.outcome == 'success' && !(inputs.save-vendored == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main')
+    - if: steps.vendored.outcome == 'success' && !(inputs.save-vendored == 'true' && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')
       name: Restore vendored crates' build
       uses: actions/cache/restore@v5
       with:
         path: ${{ steps.vendored.outputs.paths }}
         key: ${{ steps.vendored.outputs.key }}
     # The post step saves on a miss and logs the entry's size (CI7323c).
-    - if: steps.vendored.outcome == 'success' && inputs.save-vendored == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    - if: steps.vendored.outcome == 'success' && inputs.save-vendored == 'true' && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
       name: Restore vendored crates' build, saved after the job
       uses: actions/cache@v5
       with:
@@ -272,7 +272,7 @@ runs:
     - if: inputs.node != 'false' && (runner.environment == 'self-hosted' || steps.node-modules.outputs.cache-hit != 'true')
       shell: bash
       run: pnpm install --frozen-lockfile
-    - if: runner.environment != 'self-hosted' && inputs.node != 'false' && steps.node-modules.outputs.cache-hit != 'true' && inputs.save-node == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    - if: runner.environment != 'self-hosted' && inputs.node != 'false' && steps.node-modules.outputs.cache-hit != 'true' && inputs.save-node == 'true' && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
       name: Save node_modules
       uses: actions/cache/save@v5
       with:

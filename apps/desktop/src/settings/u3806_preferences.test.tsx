@@ -160,7 +160,7 @@ it("u3806_an_invalid_field_falls_back_alone", async () => {
   localStorage.setItem("roundup:app-settings", JSON.stringify({ fontSize: 1000, lineHeight: 10, letterSpacing: 2, fontWeight: 42, interfaceScale: "bad", focusMarkers: true, mode: "light", fontFamily: "Menlo", permissionMode: "plan", engine: 12, model: "kept", quickAdd: "x" }));
   useBrowserStorage(localStorage);
   await mount();
-  expect(appSettings()).toMatchObject({ mode: "light", fontFamily: "Menlo", permissionMode: "plan", engine: "", model: "kept", quickAdd: "meta+shift+KeyT", lineHeight: xtermOptions.lineHeight, letterSpacing: 2, fontWeight: 400, interfaceScale: "default", focusMarkers: true });
+  expect(appSettings()).toMatchObject({ mode: "light", fontFamily: "Menlo", permissionMode: "plan", engine: "", model: "kept", quickAdd: "alt+meta+KeyT", lineHeight: xtermOptions.lineHeight, letterSpacing: 2, fontWeight: 400, interfaceScale: "default", focusMarkers: true });
   await section("Terminal");
   expect(Number((await screen.findByLabelText<HTMLInputElement>("Font size", { selector: "input" })).value)).toBeLessThan(22);
   cleanup();
@@ -178,7 +178,7 @@ it("u3804_a_clashing_chord_is_refused_naming_the_holder", async () => {
   expect(await screen.findByText(/⌘N is already New Agent/)).toBeTruthy();
   fireEvent.keyDown(window, { key: "q", code: "KeyQ", metaKey: true });
   expect(await screen.findByText(/⌘Q is already Quit roundup/)).toBeTruthy();
-  expect(appSettings().quickAdd).toBe("meta+shift+KeyT");
+  expect(appSettings().quickAdd).toBe("alt+meta+KeyT");
   fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
   expect(screen.getByRole("tab", { name: "Shortcuts" }).getAttribute("aria-selected")).toBe("true");
 });
@@ -188,8 +188,8 @@ it("u3804_reset_restores_the_default", async () => {
   await mount();
   await section("Shortcuts");
   fireEvent.click(screen.getByText("Reset", { selector: "button" }));
-  await waitFor(() => expect(CHORDS["todo.capture"].presses).toEqual(["meta+shift+KeyT"]));
-  expect(HELP_ROWS.findLast(row => row.what === copy.captureATodo)?.keys).toBe("⇧⌘T");
+  await waitFor(() => expect(CHORDS["todo.capture"].presses).toEqual(["alt+meta+KeyT"]));
+  expect(HELP_ROWS.findLast(row => row.what === copy.captureATodo)?.keys).toBe("⌥⌘T");
 });
 
 it.each(["Font size", "Line height", "Letter spacing"].flatMap(label => [[label, "999", "999"], [label, "too big", ""]]))("u3806_unsubmitted_fields_survive_close_and_reload_without_applying %s %s", async (label, typed, shown) => {
@@ -384,7 +384,7 @@ it("u5205_default_settings_call_configure_with_no_chord_and_cmd_shift_t_opens_qu
   render(() => <App app={app} reducedMotion={() => true} clock={() => 0} />);
   await waitFor(() => expect(configure).toHaveBeenCalledWith(null));
   expect(configure.mock.calls.filter(([chord]) => chord !== null)).toEqual([]);
-  fireEvent.keyDown(window, { key: "T", code: "KeyT", metaKey: true, shiftKey: true });
+  fireEvent.keyDown(window, { key: "T", code: "KeyT", metaKey: true, altKey: true });
   await waitFor(() => expect(show).toHaveBeenCalled());
 });
 
@@ -401,11 +401,11 @@ it("u5205_a_mac_wide_chord_calls_configure_and_reset_returns_none", async () => 
   fireEvent.keyDown(window, { key: "y", code: "KeyY", ctrlKey: true, shiftKey: true });
   await waitFor(() => expect(appSettings().quickAddAnywhere).toBe("ctrl+shift+KeyY"));
   expect(configure).toHaveBeenLastCalledWith("ctrl+shift+KeyY");
-  expect(appSettings().quickAdd).toBe("meta+shift+KeyT");
+  expect(appSettings().quickAdd).toBe("alt+meta+KeyT");
   fireEvent.click(screen.getByText("Reset", { selector: "button" }));
   await waitFor(() => expect(appSettings().quickAddAnywhere).toBe(""));
   expect(configure).toHaveBeenLastCalledWith(null);
-  expect(appSettings().quickAdd).toBe("meta+shift+KeyT");
+  expect(appSettings().quickAdd).toBe("alt+meta+KeyT");
 });
 
 it("u6276a_a_save_stores_only_what_differs_from_the_default", async () => {

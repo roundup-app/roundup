@@ -5,6 +5,7 @@ import type { App, DaemonExit, Project } from "../app/seam";
 import { retryRead, RpcError } from "../app/seam";
 import { captureFocus } from "../keys/focus";
 import { modalOpen, questionPending } from "../keys/registry";
+import { createClosedTabs } from "./closedTabs";
 import { copy } from "./copy";
 import { storageSchema, storedValue } from "./storage";
 
@@ -48,6 +49,8 @@ export type ProjectsState = {
   /** True from a `reopen` call until it answers, so a second click cannot ask for a second Daemon. */
   reopening: Accessor<boolean>;
   connected(path: string, generation: number): void;
+  /** U8130: opens the Project closed most recently, at the index it had, skipping any already open; with none left it does nothing. */
+  reopenClosed(): Promise<void>;
   /** Ends the Project's Daemon and drops its tab; the tab to its left opens (U184). */
   close(path: string): Promise<void>;
   /** Last authoritative name for an open original, excluding pending optimistic names. */
@@ -88,6 +91,23 @@ const closeTab = (all: OpenTab[], path: string) => {
   return { rest, next: rest[Math.max(all.findIndex((tab) => tab.project.path === path) - 1, 0)] };
 };
 
+const listedTab = ({ name, path, running }: { name: string; path: string; running: boolean }): OpenTab => (
+  { project: { name, path }, exit: running ? null : { code: null }, notRunning: !running, reopenFailure: null, generation: 0 }
+);
+
+const openedProject = async (app: App, all: OpenTab[], path: string): Promise<Project | undefined> => {
+  const live = all.filter(tab => !tab.exit);
+  const exact = live.find(tab => tab.project.path === path);
+
+  if (exact) return exact.project;
+
+  for (const tab of live) {
+    if (await app.canonicalProjectPath(tab.project.path) === path) return tab.project;
+  }
+
+  return undefined;
+};
+
 const folderOf = (path: string): string => path.split("/").filter(Boolean).at(-1) ?? path;
 
 export const createProjectsState = (app: App, saved = openTabStorage(), order = tabOrderStorage()): ProjectsState => {
@@ -118,14 +138,7 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
   const read = command(() => untrack(async () => {
     const listed = await retryRead(() => app.projects());
 
-    setTabs(inOrder(
-      listed.map(({ name, path, running }) => {
-        const known = tabs().find(tab => tab.project.path === path);
-
-        return known ?? { project: { name, path }, exit: running ? null : { code: null }, notRunning: !running, reopenFailure: null, generation: 0 };
-      }),
-      order.read() ?? [],
-    ));
+    setTabs(inOrder(listed.map(entry => tabs().find(tab => tab.project.path === entry.path) ?? listedTab(entry)), order.read() ?? []));
 
     const last = active() ?? saved.read();
     setReadFailure(null);
@@ -147,32 +160,25 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
     generation: exit.recovery === "connecting" ? tab.generation + 1 : tab.generation,
   }))));
 
-  const openPath = (path: string) => untrack(async () => {
+  const closedTabs = createClosedTabs();
+
+  const openPath = (path: string, index?: number) => untrack(async () => {
     const project = await app.openProject(path);
     const known = tabs().find((tab) => tab.project.path === project.path);
 
     setFailure(null);
 
     if (known) update(project.path, (tab) => ({ ...tab, project, exit: null, reopenFailure: null, generation: tab.exit ? tab.generation + 1 : tab.generation }));
-    else setTabs((all) => [...all, { project, exit: null, reopenFailure: null, generation: 0 }]);
+    else if (index === undefined) setTabs((all) => [...all, { project, exit: null, reopenFailure: null, generation: 0 }]);
+    else {
+      setTabs((all) => all.toSpliced(index, 0, { project, exit: null, reopenFailure: null, generation: 0 }));
+      void order.write(tabs().map(tab => tab.project.path));
+    }
 
     show(project.path);
 
     return project;
   });
-
-  const opened = async (path: string): Promise<Project | undefined> => {
-    const live = tabs().filter(tab => !tab.exit);
-    const exact = live.find(tab => tab.project.path === path);
-
-    if (exact) return exact.project;
-
-    for (const tab of live) {
-      if (await app.canonicalProjectPath(tab.project.path) === path) return tab.project;
-    }
-
-    return undefined;
-  };
 
   const fail = setFailure;
 
@@ -222,7 +228,7 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
   const reopening = () => reopenCall.state().kind === "pending";
 
   return {
-    opened,
+    opened: path => openedProject(app, tabs(), path),
     loaded,
     tabs,
     active,
@@ -253,7 +259,7 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
       await choosing();
     },
     openRequested: async (path) => {
-      const known = await opened(path);
+      const known = await openedProject(app, tabs(), path);
 
       if (known) return { ...known, path };
 
@@ -273,6 +279,11 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
       reopenTarget = path;
       await reopenCall(path);
     },
+    reopenClosed: async () => {
+      const entry = closedTabs.take(tabs().map(tab => tab.project.path));
+
+      if (entry) await opening(entry.path, entry.index);
+    },
     close: async (path) => {
       if ((await closing(path)).kind !== "applied") return;
 
@@ -281,7 +292,13 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
       // Several closes answer together (Close Others): each takes the list as the one before it left it, which `tabs()` shows only at the next flush.
       let closed!: ReturnType<typeof closeTab>;
 
-      setTabs((all) => (closed = closeTab(all, path)).rest);
+      setTabs((all) => {
+        const index = all.findIndex(tab => tab.project.path === path);
+
+        if (index !== -1) closedTabs.record(path, index);
+
+        return (closed = closeTab(all, path)).rest;
+      });
 
       if (active() === path) {
         if (closed.next) show(closed.next.project.path);

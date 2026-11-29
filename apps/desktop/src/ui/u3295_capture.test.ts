@@ -54,7 +54,7 @@ it.skipIf(!captureDir("U3295b"))("u3295b_rendered_modal_dismissal_and_dialog_pic
     await browser("click", ".ask-bar textarea");
     expect(await read<boolean>("!!document.querySelector('.app-mentions')")).toBe(true);
     await snap("ask-and-mentions");
-    await read("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T', code: 'KeyT', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }))");
+    await read("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T', code: 'KeyT', metaKey: true, altKey: true, bubbles: true, cancelable: true }))");
     await wait("!!document.querySelector('.capture')");
     await snap("capture-over-ask");
     await key("Escape", "Escape");
