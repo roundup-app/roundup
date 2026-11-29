@@ -298,6 +298,8 @@ async fn n16_all_stores_share_one_project_database() {
     // EP8: the panel render counter is the Daemon's own; the EP8 tests prove it through the Daemon.
     actual.remove("panel_render");
     // HU3: the Todo lease is the Daemon's own; the HU3 tests prove it through the Todos store.
+    // HU13: the CI runs and the sends rupd owes are the Daemon's own; the HU13 tests prove them through its RPC.
+    actual.retain(|name, _| !name.starts_with("ci_run") && name != "ci_owed");
     actual.remove("todo_lease");
     // HU5: the Todo question is the Daemon's own; the HU5 tests prove it through the Todos store.
     actual.remove("todo_question");
