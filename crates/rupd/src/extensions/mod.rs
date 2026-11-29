@@ -3,6 +3,7 @@
 //! enforces `permissions` on the child's `$` calls and keeps a bad Extension from the Daemon.
 
 mod approvals;
+mod asks;
 mod child;
 mod manifest;
 mod node;
@@ -132,6 +133,9 @@ impl Host {
             return;
         }
         *self.daemon.lock() = Arc::downgrade(daemon);
+        daemon
+            .ask_extensions
+            .bind(Arc::new(asks::Modes(Arc::downgrade(daemon))));
         match Renders::open(&daemon.data_dir.join("project.db")) {
             Ok(renders) => *self.renders.lock() = Some(renders),
             Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),

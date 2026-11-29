@@ -70,13 +70,13 @@ it("u3512b_nested_picker_keeps_keyboard_ownership", async () => {
 
 it("u3512c_form_buttons_keep_submit_and_cancel", async () => {
   await lane.seedTodos(["First", "Second"], false);
-  await key("Meta+Shift+t");
+  await key("Alt+Meta+t");
   await lane.until("!!document.querySelector('.capture-field')");
   await lane.browser("fill", ".capture-field", "Cancelled draft");
   await lane.browser("click", ".capture-actions [data-button=quiet]");
   await lane.until("!document.querySelector('.capture')");
   expect(await lane.calls("todo.create")).toEqual([]);
-  await key("Meta+Shift+t");
+  await key("Alt+Meta+t");
   await lane.until("!!document.querySelector('.capture-field')");
   expect(await lane.evaluate<string>("document.querySelector('.capture-field').value")).toBe("");
   await lane.browser("fill", ".capture-field", "Created from Capture 雪");

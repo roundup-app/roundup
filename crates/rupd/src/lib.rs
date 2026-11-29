@@ -155,6 +155,8 @@ pub struct Daemon {
     actions: actions::Answerer,
     /// UA1: the owner's Extensions, started once the socket is served.
     extensions: extensions::Host,
+    /// EP19: where the Extension host is bound for the Asks sent to an Extension's Mode.
+    ask_extensions: agents::ExtensionSlot,
     /// MC40, MC41: the owner's look and keys files.
     config: config::Config,
     /// MC1: how a call reaches herdr-core; a connection opens only when a Machine method asks.

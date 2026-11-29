@@ -32,6 +32,11 @@ const $ = new Proxy({}, { get: (_, ns) => (isText(ns) ? namespace(ns) : undefine
 
 const clickHooks = [];
 
+// EP19: the ask ids this process already acted on, so an `ask` seen twice acts once.
+const askHooks = [];
+
+const seenAsks = new Set();
+
 // EP8: one `show` waits for its answer at a time; `shows` holds the ones not yet answered.
 const shows = new Map();
 
@@ -72,7 +77,24 @@ async function click(message) {
   }
 }
 
+async function ask(message) {
+  if (seenAsks.has(message.id)) return;
+
+  seenAsks.add(message.id);
+
+  for (const hook of askHooks) {
+    try { await hook($, message); } catch (error) { console.error(cause(error)); }
+  }
+}
+
 function on(event, matcher, hook) {
+  if (event === "ask") {
+    if (!(matcher instanceof Function)) throw new Error('on("ask") needs a hook function');
+    askHooks.push(matcher);
+
+    return { catch: () => ({}) };
+  }
+
   if (event === "click") {
     if (!(matcher instanceof Function)) throw new Error('on("click") needs a hook function');
     clickHooks.push(matcher);
@@ -170,6 +192,8 @@ input.on("line", (line) => {
     }
   } else if (message.t === "click") {
     click(message).catch((error) => console.error(cause(error)));
+  } else if (message.t === "ask") {
+    ask(message).catch((error) => console.error(cause(error)));
   } else if (message.t === "callResult") {
     const pending = calls.get(message.id);
     calls.delete(message.id);

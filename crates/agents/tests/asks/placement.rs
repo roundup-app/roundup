@@ -524,3 +524,65 @@ async fn u8045c_two_hash_projects_each_part_takes_its_own() {
         [json!("Education"), json!("Work"), json!("Education")]
     );
 }
+
+struct Echo(Arc<std::sync::Mutex<Vec<(String, String)>>>);
+
+#[async_trait]
+impl agents::ExtensionModes for Echo {
+    fn modes(&self) -> Vec<(String, String)> {
+        vec![("ext:echo".into(), "echo".into())]
+    }
+    async fn deliver(&self, mode: &str, text: &str, _item: Option<&str>) -> Result<(), String> {
+        self.0.lock().unwrap().push((mode.into(), text.into()));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn ep19_a_second_at_token_places_a_part_on_the_mode_and_delivers_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = Harness::open(dir.path());
+    let tree = tree_with(&h, "Loop").await;
+    let delivered = Arc::default();
+    h.asks
+        .extension_slot()
+        .bind(Arc::new(Echo(Arc::clone(&delivered))));
+    let mut events = h.ctx.bus.subscribe();
+    let text = "@echo @loop fix it";
+    let (ask, _) = tokio::join!(
+        agents::with_attestation(
+            true,
+            h.asks.call(
+                &h.ctx,
+                "ask.send",
+                json!({"text":text,"projects":[{"name":"P","tree":tree}]}),
+            ),
+        ),
+        async {
+            let call = h.calls.recv().await.unwrap();
+            let wire = serde_json::to_value(&call.request).unwrap();
+            assert_eq!(wire["modes"], json!([{"id":"ext:echo","name":"echo"}]));
+            call.answer
+                .send(vec![
+                    AskPart::new(
+                        "@echo",
+                        Destination::Extension {
+                            extension: "ext:echo".into(),
+                        },
+                    ),
+                    AskPart::new(
+                        " @loop fix it",
+                        Destination::New {
+                            title: "Fix".into(),
+                        },
+                    ),
+                ])
+                .unwrap();
+        }
+    );
+    let ask = ask.unwrap();
+    let ask = placed(&mut events, &ask["id"]).await;
+    assert_eq!(ask["parts"][0]["placement"]["kind"], "extension");
+    assert_eq!(ask["parts"][0]["state"], "typed");
+    assert_eq!(delivered.lock().unwrap().len(), 1);
+}

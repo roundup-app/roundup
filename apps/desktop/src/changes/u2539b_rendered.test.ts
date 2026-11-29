@@ -72,7 +72,7 @@ it.each(["tree-40", "agents-10", "tabs-8", "empty-project", "resources"])("u2539
       }
 
       if (lane === "head" && seed === "tree-40") {
-        await browser("press", "Meta+Shift+t");
+        await browser("press", "Alt+Meta+t");
         await until("document.activeElement === document.querySelector('.capture-field')");
         await capture(lane, "tree-40-quick-add");
         await browser("press", "Escape");

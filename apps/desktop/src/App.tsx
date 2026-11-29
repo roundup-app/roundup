@@ -58,6 +58,7 @@ import type { LinkContent } from "@contracts/link/LinkContent";
 import { Capture } from "./todos/Capture";
 import { createNow, DisplayClockContext } from "./state/clock";
 import type { Clock } from "./state/clock";
+import { createProjectRenames } from "./state/projectRenames";
 import { createProjectsState, type OpenTab } from "./state/projects";
 import { createProjectDrafts, ProjectDraftsContext } from "./state/connectedProject";
 import type { ConnectedProject } from "./state/connectedProject";
@@ -248,21 +249,7 @@ export const App = (props: {
 
   createEffect(projects.active, () => { setJumpFailure(null); }, { defer: true });
 
-  const [renamingProjects, setRenamingProjects] = createSignal<ReadonlyMap<string, { name: string; revision: number }>>(new Map());
-  let renameRevision = 0;
-
-  const renameProject = async (path: string, name: string, base?: string) => {
-    const before = renamingProjects().get(path)?.name ?? projects.tabs().find((tab) => tab.project.path === path)?.project.name;
-
-    const revision = ++renameRevision;
-    setRenamingProjects((all) => new Map(all).set(path, { name: before ?? name, revision }));
-    const outcome = await projects.rename(path, name, base);
-
-    if (renamingProjects().get(path)?.revision !== revision) return outcome;
-    setRenamingProjects((all) => new Map([...all].filter(([key]) => key !== path)));
-
-    return outcome;
-  };
+  const { renaming: renamingProjects, rename: renameProject } = createProjectRenames(projects);
 
   const opening = createProjectOpening(projects, path => props.app.forProject(path));
   const answer = (request: Requested) => void renameProject(request.path, request.name);
@@ -303,11 +290,8 @@ export const App = (props: {
   const activeTab = createMemo(() => projects.tabs().find((tab) => tab.project.path === projects.active()));
 
   const activeConnection = createMemo(() => connectionOf(projects.active() ?? ""));
-
   const activeFailure = createMemo(() => failedOf(connections().get(projects.active() ?? "")));
-
   const activeBusy = () => projects.tabs().length > 0 && activeConnection() === undefined && activeFailure() === undefined;
-
   const [captureConnection, setCaptureConnection] = createSignal<ConnectedProject>();
   const captureOwner = () => captureConnection() ?? activeConnection();
 
@@ -327,6 +311,8 @@ export const App = (props: {
 
     setCaptureOpen(true);
   };
+
+  registerKeys({ kind: "app" }, [{ action: CHORDS["tab.reopen"], capture: () => ({ available: () => true, invoke: () => void projects.reopenClosed() }) }]);
 
   // The quick-add press is a setting: the registration follows it.
   createEffect(() => chordsOf(CHORDS["todo.capture"]), chords => runWithOwner(owner, () => createRoot(dispose => {

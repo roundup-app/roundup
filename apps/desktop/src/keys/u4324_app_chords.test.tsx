@@ -171,7 +171,7 @@ it.each(rows)("u4324b_app_chords_follow_focus: $chord / $place / native=$native 
   const event = chord === "help" ? press("Slash", { key: "?", shiftKey: true })
     : chord === "ask" ? press("Slash", { metaKey: true })
     : chord === "leader" ? press("KeyK", { metaKey: true })
-    : press(chord === "agent" || chord === "prompt" ? "KeyN" : "KeyT", { metaKey: true, shiftKey: chord === "prompt" || chord === "capture" });
+    : press(chord === "agent" || chord === "prompt" ? "KeyN" : "KeyT", { metaKey: true, shiftKey: chord === "prompt", altKey: chord === "capture" });
 
   const excludedHelp = chord === "help" && ["agent-terminal", "bubble", "terminal-screen", "rename", "textarea", "select", "editable"].includes(place);
 
@@ -211,7 +211,7 @@ it.each(rows)("u4324b_app_chords_follow_focus: $chord / $place / native=$native 
   }
   else if (chord === "capture" && native) {
     await waitFor(() => expect(nativeShow).toHaveBeenCalledTimes(1));
-    press("KeyT", { metaKey: true, shiftKey: true, repeat: true });
+    press("KeyT", { metaKey: true, altKey: true, repeat: true });
     expect(nativeShow).toHaveBeenCalledTimes(1);
     expect(calls("todo.create")).toHaveLength(0);
   } else if (chord === "prompt" || chord === "capture") {
@@ -221,7 +221,7 @@ it.each(rows)("u4324b_app_chords_follow_focus: $chord / $place / native=$native 
     expect(calls("todo.create")).toHaveLength(0);
 
     if (chord === "capture") {
-      press("KeyT", { metaKey: true, shiftKey: true, repeat: true });
+      press("KeyT", { metaKey: true, altKey: true, repeat: true });
       expect(document.activeElement).toBe(field);
       expect(fixture!.connected().rail.selected()).toBe(selected);
     }

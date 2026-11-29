@@ -29,7 +29,7 @@ const leader = (code: string) => { key("KeyK", { metaKey: true }); key(code); };
 
 it("u2539b_capture_keeps_requested_work_items_unmounted_until_filing", async () => {
   await mount();
-  key("KeyT", { metaKey: true, shiftKey: true });
+  key("KeyT", { metaKey: true, altKey: true });
   const field = await screen.findByRole("textbox", { name: "Capture a Todo" });
   await waitFor(() => expect(document.activeElement).toBe(field));
   expect(document.querySelector(".todos-tab, .shelf-tabs")).toBeNull();
@@ -109,7 +109,7 @@ it.each(["ask", "agent", "terminal", "todo", "attention", "items", "inbox", "ass
     await waitFor(() => expect(document.activeElement?.getAttribute("data-terminal")).toBe("shell"));
     expect(emulators.made.has("shell")).toBe(true);
   } else if (task === "todo") {
-    command("action:chord:⇧⌘T", "KeyT", { metaKey: true, shiftKey: true });
+    command("action:chord:⌥⌘T", "KeyT", { metaKey: true, altKey: true });
     const field = await screen.findByRole("textbox", { name: "Capture a Todo" });
     fireEvent.input(field, { target: { value: "Capture me" } });
     flush();
@@ -168,7 +168,7 @@ it("u5919b_menu_tracks_configured_capture_shortcut", async () => {
   const { daemon, connected } = await mount();
   await saveAppSettings({ quickAdd: "ctrl+shift+KeyY" });
   await waitFor(() => expect(projectMenu.items.filter(item => item.group === "create" && item.label === "Capture a Todo").map(item => [item.id, item.shortcut])).toEqual([["action:chord:⌃⇧Y", "⌃⇧Y"]]));
-  expect(key("KeyT", { metaKey: true, shiftKey: true })).toBe(false);
+  expect(key("KeyT", { metaKey: true, altKey: true })).toBe(false);
   openProjectPage("action:chord:⌃⇧Y", "/p");
   await screen.findByRole("textbox", { name: "Capture a Todo" });
   key("Escape");

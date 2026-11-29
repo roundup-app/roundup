@@ -3,4 +3,6 @@ export type Placement = { kind: "routed"; workstream: string;
 /**  U6271a: the open Project the Workstream belongs to, when the Placement call named it. */
 project?: string } | { kind: "new"; title: string; workstream?: string; 
 /**  U6271a: the open Project the new Workstream starts in. */
-project?: string } | { kind: "unclear"; question: string; candidates: string[] };
+project?: string } | { kind: "unclear"; question: string; candidates: string[] } | 
+/**  EP19: delivered to the Extension's Mode `extension` (its Rail node id), not placed by a model. */
+{ kind: "extension"; extension: string; item?: string };
