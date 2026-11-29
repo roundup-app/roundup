@@ -15,7 +15,6 @@ it("hu33_with_the_switch_off_the_row_has_no_button", async () => {
 
 it("hu33_the_button_asks_the_daemon_to_continue_the_agent_here", async () => {
   const { app } = await mountRail([agent("c", "working", "busy", { place, can_continue_here: true })]);
-  fireEvent.click(rowOf("c"));
   app.handlers["agent.continueHere"] = () => agent("n", "working", "busy");
   fireEvent.click(within(rowOf("c")).getByRole("button", { name: copy.continueHereAgent("c") }));
   await waitFor(() => expect(railCallsTo(app, "agent.continueHere")).toEqual([{ id: "c" }]));
