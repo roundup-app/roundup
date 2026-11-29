@@ -616,6 +616,7 @@ impl Host {
         if permission == "settings" {
             return match function {
                 "get" => Self::settings_get(daemon, manifest),
+                "set" => self.settings_set(daemon, manifest, params),
                 _ => Err(RpcError::method_not_found(path)),
             };
         }

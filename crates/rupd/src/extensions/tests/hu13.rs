@@ -177,6 +177,7 @@ fn ci_payload(hold: &str) -> contracts::ci::CiPayload {
         retries: 0,
         answer: None,
         resume_of: None,
+        base: None,
     }
 }
 
