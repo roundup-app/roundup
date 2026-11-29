@@ -24,6 +24,8 @@ const hum = (todosAtOnce = 2) => {
 			},
 		},
 		settings: { get: async () => ({ todosAtOnce, runCap: 8 }) },
+		messages: { send: async () => ({}) },
+		rail: { tree: async () => [] },
 		github: { prCreate: async () => ({ number: 0 }), branchRules: async () => ({ requiresPr: false }), prAutoMerge: async () => ({}) },
 	};
 
