@@ -107,9 +107,12 @@ pub(super) fn run_command(which: &str, args: &[String]) -> impl Future<Output = 
 }
 
 fn actor(parsed: &Parsed) -> Actor {
-    let agent = parsed
-        .agent
-        .clone()
+    caller(parsed.agent.clone())
+}
+
+/// The Agent named by `agent` or by `ROUNDUP_AGENT`, else the user.
+pub(super) fn caller(agent: Option<String>) -> Actor {
+    let agent = agent
         .or_else(|| std::env::var("ROUNDUP_AGENT").ok())
         .filter(|id| !id.is_empty());
     match agent {
@@ -147,7 +150,7 @@ fn refused(err: &RpcError) -> ExitCode {
     ExitCode::from(FAILED)
 }
 
-fn gone(failure: Failure) -> ExitCode {
+pub(super) fn gone(failure: Failure) -> ExitCode {
     match failure {
         Failure::Rpc(err) => refused(&err),
         Failure::Gone(why) | Failure::Usage(why) => {
@@ -157,7 +160,11 @@ fn gone(failure: Failure) -> ExitCode {
     }
 }
 
-async fn request(client: &rpc::Client, method: &str, params: Value) -> Result<Value, RpcError> {
+pub(super) async fn request(
+    client: &rpc::Client,
+    method: &str,
+    params: Value,
+) -> Result<Value, RpcError> {
     tokio::time::timeout(CALL_TIMEOUT, client.request(method, params))
         .await
         .unwrap_or_else(|_| {
@@ -168,7 +175,7 @@ async fn request(client: &rpc::Client, method: &str, params: Value) -> Result<Va
         })
 }
 
-fn type_name(kind: ArgType) -> &'static str {
+pub(super) fn type_name(kind: ArgType) -> &'static str {
     match kind {
         ArgType::String => "string",
         ArgType::Integer => "integer",
@@ -275,7 +282,7 @@ fn known(row: &ActionRow) -> String {
 }
 
 /// The first reason the pairs do not fit the action's arguments, when one does not.
-fn misfit(row: &ActionRow, given: &[ActionPair]) -> Option<String> {
+pub(super) fn misfit(row: &ActionRow, given: &[ActionPair]) -> Option<String> {
     if let Some(pair) = given
         .iter()
         .find(|pair| !row.args.iter().any(|arg| arg.key == pair.key))
@@ -369,8 +376,18 @@ async fn act(parsed: &Parsed) -> ExitCode {
             return ExitCode::from(FAILED);
         }
     }
+    run_named(&client, name, args, parsed.json).await
+}
+
+/// Runs the action `name` and prints how it ended.
+pub(super) async fn run_named(
+    client: &rpc::Client,
+    name: String,
+    args: Vec<ActionPair>,
+    json: bool,
+) -> ExitCode {
     let result = match request(
-        &client,
+        client,
         "action.run",
         serde_json::json!(RunParams { name, args }),
     )
@@ -379,7 +396,7 @@ async fn act(parsed: &Parsed) -> ExitCode {
         Ok(result) => result,
         Err(err) => return refused(&err),
     };
-    if parsed.json {
+    if json {
         println!("{result}");
         return ExitCode::from(DONE);
     }

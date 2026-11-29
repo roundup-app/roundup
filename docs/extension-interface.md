@@ -4,7 +4,7 @@ An Extension is one module exporting `register(on, hello, $)`, named by one path
 
 ## Manifest
 
-`rup-extension.json` = `{ name, module, permissions, uses?, types? }`. Permissions are declared and enforced by `rupd`. `uses` lists the capabilities the Extension needs, read before it starts: `panel`, `service`, `agents.place`, `agents.settings`, `asks`, `todos.own`, `github` (`$.github.prCreate`, `.branchRules` and `.prAutoMerge`, through the owner's `gh`; HU26), `ci` (`$.ci.start {todo, step, branch, answer?}` and `$.ci.stop {todo}`: start, answer and cancel a Todo's CI run through the owner's `gh`; HU13). `service` is granted on declaration; the others only by the owner's approval, which pins folder, name and capabilities, so a new capability asks again (EP5).
+`rup-extension.json` = `{ name, module, permissions, uses?, types?, commands? }`. Permissions are declared and enforced by `rupd`. `uses` lists the capabilities the Extension needs, read before it starts: `panel`, `service`, `agents.place`, `agents.settings`, `asks`, `todos.own`, `github` (`$.github.prCreate`, `.branchRules` and `.prAutoMerge`, through the owner's `gh`; HU26), `ci` (`$.ci.start {todo, step, branch, answer?}` and `$.ci.stop {todo}`: start, answer and cancel a Todo's CI run through the owner's `gh`; HU13). `service` is granted on declaration; the others only by the owner's approval, which pins folder, name and capabilities, so a new capability asks again (EP5).
 
 ## Shape
 
@@ -34,6 +34,10 @@ Each Extension is a child process of `rupd` running its `module` with the owner'
 ## User actions
 
 `on("action", { name, label, args? }, hook)` declares a named action. It is listed after the built-in ones by `action.list`, shown in the Switcher when it needs no argument, and run with `rup do <name>`. A name never takes a built-in one.
+
+### `rup` commands (HU61)
+
+`commands: [{ name, summary, args? }]` in the manifest makes `rup <extension> <name> [--<arg> <value>]...` run the action `<extension>.<name>` as the caller, an Agent included; `args` are the action's arguments as `rup actions` lists them, and the manifest's replace those `register` declared. `action.list` rows of such an action carry the `summary`, which `rup help` and `rup help <extension>` print. Where the Extension is off in the Project or not loaded, the command exits 1 naming it; a missing or unknown argument exits 2 with the command's usage. An Extension that declares `commands` and is named as a built-in `rup` command (`todo`, `pad`, `ci`, …) is refused at load with one `extension.problem`; a command with no `<extension>.<name>` action in `register` raises one.
 
 ## Hooks
 

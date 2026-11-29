@@ -102,6 +102,16 @@ pub struct ApproveParams {
     pub uses: Vec<Capability>,
 }
 
+/// HU61: one entry of a manifest's `commands`: `rup <extension> <name>` runs the action
+/// `<extension>.<name>` with these arguments.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct CommandDecl {
+    pub name: String,
+    pub summary: String,
+    #[serde(default)]
+    pub args: Vec<crate::action::ActionArg>,
+}
+
 /// HU9: the type of a setting an Extension's manifest declares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "lowercase")]

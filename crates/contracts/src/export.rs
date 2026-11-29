@@ -164,6 +164,7 @@ pub fn types() -> specta::Types {
         .register::<crate::extension::Capability>()
         .register::<crate::extension::SettingKind>()
         .register::<crate::extension::SettingDecl>()
+        .register::<crate::extension::CommandDecl>()
         .register::<crate::extension::SettingValue>()
         .register::<crate::extension::SettingsRead>()
         .register::<crate::extension::ExtensionSettings>()
