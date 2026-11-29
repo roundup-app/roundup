@@ -280,14 +280,23 @@ async fn hu68_the_unblocked_frame_reaches_the_owning_extension() {
     fx.hum_owns_todos().await;
     let mut user = fx.user().await;
     let hum = json!({"kind": "ext", "id": "ext:hum", "parent": null});
-    let mut make = async |title: &str| user.call("todo.create", json!({"title": title})).await["result"]["id"].clone();
-    let (spent, blocker, part) = (make("spent").await, make("blocker").await, make("part").await);
+    let mut make = async |title: &str| {
+        user.call("todo.create", json!({"title": title})).await["result"]["id"].clone()
+    };
+    let (spent, blocker, part) = (
+        make("spent").await,
+        make("blocker").await,
+        make("part").await,
+    );
     // The Extension asks on its first `owned`, which ends that lease; the part's lease then holds.
     user.call("todo.assign", json!({"id": spent, "owner": hum}))
         .await;
     fx.frames(1).await;
-    user.call("todo.setBlockers", json!({"id": part, "blockers": [blocker]}))
-        .await;
+    user.call(
+        "todo.setBlockers",
+        json!({"id": part, "blockers": [blocker]}),
+    )
+    .await;
     user.call("todo.assign", json!({"id": part, "owner": hum}))
         .await;
     assert_eq!(fx.frames(2).await[1]["event"], "owned");
