@@ -319,6 +319,31 @@ async fn ep5_adding_a_capability_asks_again_for_all_three() {
 }
 
 #[tokio::test]
+async fn ep5_approving_the_waiting_set_without_service_holds() {
+    let fx = Fx::start(&[("hum", "hum", &["service", "panel"])]).await;
+    fx.hello_granted("hum", &["service"]).await;
+    let listed = fx
+        .user()
+        .await
+        .request("extension.capabilities", Value::Null)
+        .await
+        .unwrap();
+    assert_eq!(listed[0]["waiting"], json!(["panel"]));
+    fx.approve("hum", "hum", &["panel"]).await.unwrap();
+    fx.hello_granted("hum", &["panel", "service"]).await;
+    let listed = fx
+        .user()
+        .await
+        .request("extension.capabilities", Value::Null)
+        .await
+        .unwrap();
+    assert_eq!(listed[0]["waiting"], json!([]));
+    fx.approve("hum", "hum", &["service", "panel"])
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn ep5_service_is_granted_on_declaration() {
     let fx = Fx::start(&[("hum", "hum", &["service", "panel"])]).await;
     fx.hello_granted("hum", &["service"]).await;

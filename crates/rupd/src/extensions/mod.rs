@@ -543,19 +543,21 @@ impl Host {
         uses.dedup();
         {
             let mut state = self.state.lock();
-            let shown = state
-                .loaded
-                .get(&p.dir)
-                .is_some_and(|loaded| loaded.name == p.name && loaded.uses == uses);
-            if !shown {
+            let shown = state.loaded.get(&p.dir).filter(|loaded| {
+                loaded.name == p.name
+                    && (loaded.uses == uses
+                        || approvals::waiting(&loaded.uses, &loaded.granted) == uses)
+            });
+            let Some(shown) = shown else {
                 return Err(RpcError::conflict(format!(
                     "{} no longer asks for exactly these capabilities under this name; read extension.capabilities again",
                     p.dir
                 )));
-            }
+            };
+            let asked = shown.uses.clone();
             self.approvals
                 .lock()
-                .record(&p.dir, &p.name, &uses)
+                .record(&p.dir, &p.name, &asked)
                 .map_err(RpcError::internal)?;
             if let Some(loaded) = state.loaded.get_mut(&p.dir) {
                 loaded.fingerprint.clear();
@@ -578,12 +580,7 @@ impl Host {
                 name: loaded.name.clone(),
                 asked: loaded.uses.clone(),
                 granted: loaded.granted.clone(),
-                waiting: loaded
-                    .uses
-                    .iter()
-                    .copied()
-                    .filter(|capability| !loaded.granted.contains(capability))
-                    .collect(),
+                waiting: approvals::waiting(&loaded.uses, &loaded.granted),
             })
             .collect()
     }
