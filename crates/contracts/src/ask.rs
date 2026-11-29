@@ -51,6 +51,13 @@ pub enum Placement {
         question: String,
         candidates: Vec<String>,
     },
+    /// EP19: delivered to the Extension's Mode `extension` (its Rail node id), not placed by a model.
+    Extension {
+        extension: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional, type = String)]
+        item: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

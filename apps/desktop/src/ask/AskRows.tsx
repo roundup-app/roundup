@@ -59,9 +59,10 @@ export const AskRows = (props: { onOpened: () => void; keys: KeyScope }) => {
 
     const name = placement.kind === "routed" ? nameOf(placement.workstream)
       : placement.kind === "new" ? (placement.workstream === undefined ? placement.title : nameOf(placement.workstream))
+      : placement.kind === "extension" ? nameOf(placement.extension)
       : placement.question;
 
-    return dest && placement.kind !== "unclear" ? copy.askWhere(dest.project.name, name) : name;
+    return dest && placement.kind !== "unclear" && placement.kind !== "extension" ? copy.askWhere(dest.project.name, name) : name;
   };
 
   const open = (id: string | null): void => {

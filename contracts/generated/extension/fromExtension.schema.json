@@ -656,10 +656,32 @@
         },
         "args": {
           "default": null
+        },
+        "ask": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AskAction"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "name"
+      ]
+    },
+    "AskAction": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "item"
       ]
     },
     "Icon": {

@@ -122,6 +122,15 @@ impl Host {
                 format!("{} is not granted the panel capability", loaded.name),
             ));
         }
+        let asks_item = panel.elements.values().any(
+            |element| matches!(element, Element::Button { action, .. } if action.ask.is_some()),
+        );
+        if asks_item && !loaded.granted.contains(&Capability::Asks) {
+            return Err(refuse(
+                "forbidden",
+                format!("{} is not granted the asks capability", loaded.name),
+            ));
+        }
         let render = self
             .renders
             .lock()
@@ -183,6 +192,12 @@ impl Host {
             let Some(Element::Button { action, .. }) = shown.panel.elements.get(&p.element) else {
                 return Err(invalid(format!("element `{}` is no button", p.element)));
             };
+            if action.ask.is_some() {
+                return Err(invalid(format!(
+                    "element `{}` opens the Ask bar and is never pressed",
+                    p.element
+                )));
+            }
             if shown.used {
                 return Err(RpcError::conflict(format!(
                     "used: render {} was already pressed",
