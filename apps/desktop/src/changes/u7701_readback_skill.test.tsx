@@ -17,7 +17,6 @@ const treeOpen = async (names: string[]) => {
   mounted.app.handlers["agent.readbackStart"] = () => ({ state: "reading" });
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await openOverview();
   await screen.findByRole("button", { name: copy.readBack });
 

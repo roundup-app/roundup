@@ -8,7 +8,7 @@ import { notices } from "../testing/notices";
 import { copy } from "./copy";
 import { mountControl, WORKTREE } from "./harness";
 import { saveNote, take, treeRow, startNote } from "./noteHarness";
-import { MODS, THREE, absent, at, calls, closeButton, comparison, content, counted, drawn, drawnIn, edited, file, fileRows, fresh, gone, isOpen, lineKinds, linesDrawn, marks, moduleRow, mountRailWith, multi, noiseRows, offsets, open, openPaths, owning, pane, press, region, scrolled, scrolledTo, scroller, scrolls, section, setUpView, showing, slot, switchedTo, text, there, treeFocus, written } from "./viewHarness";
+import { MODS, THREE, absent, at, calls, closeButton, comparison, content, counted, drawn, drawnIn, edited, file, fileRows, fresh, gone, isOpen, lineKinds, linesDrawn, marks, moduleKeys, moduleRow, mountRailWith, multi, noiseRows, offsets, open, openPaths, owning, pane, press, region, scrolled, scrolledTo, scroller, scrolls, section, setUpView, showing, slot, switchedTo, text, there, treeFocus, written } from "./viewHarness";
 import type { Listing } from "./viewHarness";
 
 setUpView();
@@ -41,8 +41,6 @@ const reopened = async (answer: () => Listing) => {
   return mounted;
 };
 
-const totals = () => document.querySelector(".changes-totals")?.textContent;
-
 it("u7675a_opening_names_comparing_only_after_150_ms", async () => {
   const listing = pausedListing();
   const { connected } = await mountControl(() => listing.read(THREE), fresh());
@@ -64,7 +62,7 @@ it("u7675a_opening_names_comparing_only_after_150_ms", async () => {
 
   // An answer inside 150 ms never shows the line, even once the 150 ms have passed.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  connected.changeTargets.choose("a", "tree");
+  void connected.owned.refresh("a");
   await vi.advanceTimersByTimeAsync(100);
   listing.release();
   await vi.advanceTimersByTimeAsync(100);
@@ -74,12 +72,9 @@ it("u7675a_opening_names_comparing_only_after_150_ms", async () => {
 });
 
 it("u7675a_an_empty_listing_says_what_it_matches", async () => {
-  const { connected } = await reopened(() => ({ files: [] }));
+  await reopened(() => ({ files: [] }));
 
   await screen.findByText(copy.noChangesAgainst(copy.remoteMain));
-  connected.changeTargets.choose("a", "tree");
-  await screen.findByText(copy.folderMatches("a", copy.remoteMain));
-  absent(() => screen.queryByText(copy.noChangesAgainst(copy.remoteMain)));
 });
 
 it("u7675a_a_failed_comparison_names_its_cause_and_retries", async () => {
@@ -282,7 +277,7 @@ it("u7675c_a_changing_list_leaves_the_trees_focus_and_scroll_alone", async () =>
   take(row);
   await showing("f3/x.ts");
 
-  const counted = (count: number) => waitFor(() => expect(totals()).toContain(copy.changedFiles(count)));
+  const counted = (count: number) => waitFor(() => expect(moduleKeys()).toHaveLength(count));
 
   // A module leaves, then one appears: neither is the focused row, so focus and the open module stay.
   list = list.slice(1);
@@ -302,17 +297,16 @@ it("u7675c_a_changing_list_leaves_the_trees_focus_and_scroll_alone", async () =>
   expect([...scrolls.keys()].some(each => each.closest(".changes-side") !== null)).toBe(false);
 });
 
-it("u7675c_the_rail_count_and_header_totals_follow_the_list", async () => {
+it("u7675c_the_rail_count_and_diff_totals_follow_the_list", async () => {
   let list = THREE;
   const { app } = await mountRailWith(() => owning(list));
 
   fireEvent.click(await within(rowOf("a")).findByRole("button", { name: copy.changedFiles(3) }));
   await screen.findByRole("region", { name: copy.changes });
-  await waitFor(() => expect(totals()).toContain(copy.changedFiles(3)));
   list = THREE.slice(0, 1);
   edited(app, "a");
   await within(rowOf("a")).findByRole("button", { name: copy.changedFiles(1) });
-  await waitFor(() => expect(totals()).toContain(copy.changedFiles(1)));
+  await waitFor(() => expect(moduleKeys()).toHaveLength(1));
 });
 
 it("u7678d_each_module_keeps_its_scroll_and_line_across_switches", async () => {

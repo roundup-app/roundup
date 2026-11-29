@@ -33,7 +33,6 @@ const logicOpen = async (handler: Handler = params => params.language === "types
   const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
 
   serve(mounted.app, handler);
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await chooseLens(copy.lenses.logic);
 
   return mounted;
@@ -90,7 +89,6 @@ it("u7695b_a_language_with_no_server_and_the_changes_target_show_no_entry_and_no
   expect(seen).toEqual([]);
 
   // The Tree target traces TypeScript; Rust has no server: its item shows nothing.
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await waitFor(() => expect(seen).toEqual(["lookup", "typescript"]));
   take(moduleRow("apps/a"));
   await unfolded();

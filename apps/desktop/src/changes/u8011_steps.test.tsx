@@ -5,7 +5,7 @@ import type { Spot } from "@contracts/agent/Spot";
 import { copy } from "./copy";
 import { mountControl } from "./harness";
 import { openChanges } from "./noteHarness";
-import { at, counted, fresh, isOpen, landed, marks, moduleKeys, moduleRow, multi, press, region, scroller, scrolledTo, setUpView, showing, showViewedRows, there, treeFocus, written } from "./viewHarness";
+import { at, counted, fresh, isOpen, landed, marks, moduleKeys, moduleRow, multi, press, region, scroller, scrolledTo, setUpView, showing, showViewedRows, there, treeFocus, viewedSome, written } from "./viewHarness";
 
 setUpView();
 
@@ -41,7 +41,6 @@ it("u8011a_space_mid_item_scrolls_and_marks_nothing", async () => {
   expect(scrolledTo(scroller())).toBe(100);
   space();
   expect(scrolledTo(scroller())).toBe(200);
-  screen.getByText(copy.viewedProgress(0, 3));
   isOpen("crates/a/src/x.rs");
   expect(app.calls.filter(call => call.method === "agent.compareFile").length).toBe(reads);
 });
@@ -54,9 +53,8 @@ it("u8011a_space_at_the_items_end_marks_it_and_opens_the_next_unviewed_item", as
   space();
 
   // A press that scrolled to the end only scrolled.
-  screen.getByText(copy.viewedProgress(0, 3));
   space();
-  await screen.findByText(copy.viewedProgress(1, 3));
+  await viewedSome(true);
   await showing("crates/b/src/y.rs");
   await waitFor(() => expect(treeFocus()).toBe("m:crates/b"));
 });
@@ -68,12 +66,10 @@ it("u8011a_shift_space_scrolls_back_and_never_un_marks", async () => {
 
   // At the top it does nothing.
   space(region(), true);
-  screen.getByText(copy.viewedProgress(0, 3));
 
   space();
   space(region(), true);
   expect(scrolledTo(scroller())).toBe(0);
-  screen.getByText(copy.viewedProgress(0, 3));
 
   // Space at the end of an item already viewed opens the next unviewed item and leaves the mark.
   press("v");
@@ -83,7 +79,6 @@ it("u8011a_shift_space_scrolls_back_and_never_un_marks", async () => {
   sized(100);
   space();
   await showing("crates/b/src/y.rs");
-  screen.getByText(copy.viewedProgress(1, 3));
 });
 
 it("u8011a_space_in_a_note_field_types_a_space", async () => {
@@ -95,7 +90,6 @@ it("u8011a_space_in_a_note_field_types_a_space", async () => {
   region().appendChild(input);
   space(input);
   isOpen("crates/a/src/x.rs");
-  screen.getByText(copy.viewedProgress(0, 3));
 });
 
 it("u8011b_a_viewed_row_leaves_the_list", async () => {
@@ -106,7 +100,6 @@ it("u8011b_a_viewed_row_leaves_the_list", async () => {
   press("v");
   await showing("crates/c/src/z.rs");
   await waitFor(() => expect(moduleKeys()).toEqual(["m:crates/c"]));
-  screen.getByText(copy.viewedProgress(2, 3));
 });
 
 it("u8011b_the_open_item_stays_listed_until_another_opens", async () => {
@@ -125,7 +118,7 @@ it("u8011b_the_open_item_stays_listed_until_another_opens", async () => {
   press("v");
   await showing("crates/c/src/z.rs");
   press("v");
-  await screen.findByText(copy.viewedProgress(3, 3));
+  await viewedSome(true);
   expect(moduleKeys()).toEqual(["m:crates/c"]);
   isOpen("crates/c/src/z.rs");
 });
@@ -172,7 +165,6 @@ const withRepeat = async () => {
   mounted.app.handlers["agent.compareFile"] = ({ path }) => multi(path);
   mounted.app.handlers["agent.repeatScan"] = () => ({ spots: [REPEAT], complete: true });
   await openChanges();
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await showing("crates/a/src/x.rs");
   await waitFor(() => expect(moduleRow("crates/b").querySelector(".changes-row-icon")).not.toBeNull());
 

@@ -160,7 +160,6 @@ it("u7691a_the_rows_that_take_a_note_and_the_ones_that_do_not", async () => {
   await open();
 
   for (const row of [
-    within(region()).getByRole("button", { name: copy.overview }),
     present(region().querySelector<HTMLElement>('[data-row="noise"]')),
   ]) {
     row.focus();
@@ -379,7 +378,6 @@ it("u7691c_a_flow_note_reads_outdated_when_a_new_trace_or_readback_drops_its_flo
     flowComparison(path);
   mounted.app.handlers["agent.callPaths"] = (params) => trace(params);
   await openChanges();
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await chooseLens(copy.lenses.flows);
   const flow = flowName(RUN.key);
 

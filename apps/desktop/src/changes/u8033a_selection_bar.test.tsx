@@ -23,7 +23,6 @@ const open = async () => {
   mounted.app.handlers["agent.explain"] = () => ({ state: "explained", form: "words", text: "It adds a retry." });
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   fireEvent.click(await waitFor(() => moduleRow("pkg")));
   await showing(NEW);
   await drawn(NEW);

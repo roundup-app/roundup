@@ -47,7 +47,6 @@ const logicOpen = async (prepare: (app: Mounted["app"]) => void = () => undefine
 
   mounted.app.handlers["agent.callPaths"] = answers();
   prepare(mounted.app);
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await chooseLens(copy.lenses.logic);
   take(moduleRow("apps/a"));
 

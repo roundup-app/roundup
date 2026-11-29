@@ -103,10 +103,9 @@ const treeOpen = async (now: Daemon) => {
   mounted.app.handlers["agent.findDefects"] = () => now.answer();
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await openOverview();
-  await waitFor(() => expect(screen.getByRole("radio", { name: copy.targetTree }).getAttribute("aria-checked")).toBe("true"));
   await within(pane()).findByRole("button", { name: copy.findDefects });
+  reread = () => mounted.connected.owned.refresh("a");
 
   return mounted;
 };
@@ -125,8 +124,7 @@ const toModule = async () => {
   await drawn(NEW);
 };
 
-const toOverview = () =>
-  fireEvent.click(within(region()).getByRole("button", { name: copy.overview }));
+const toOverview = () => fireEvent.keyDown(region(), { key: "h" });
 
 const regions = () => screen.getAllByRole("region", { name: copy.finding });
 
@@ -140,18 +138,10 @@ const finding = (index: number) => {
 
 const tick = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The Tree list reads again when the target changes; a new blob id then makes the pass stale. */
-const relist = async () => {
-  fireEvent.click(screen.getByRole("radio", { name: copy.targetBranch }));
-  await waitFor(() =>
-    expect(
-      screen
-        .getByRole("radio", { name: copy.targetBranch })
-        .getAttribute("aria-checked"),
-    ).toBe("true"),
-  );
-  fireEvent.click(screen.getByRole("radio", { name: copy.targetTree }));
-};
+/** The list reads again; a new blob id then makes the pass stale. */
+let reread: () => Promise<unknown> = async () => {};
+
+const relist = () => reread();
 
 it("u7700a_only_the_user_starts_the_pass_and_a_comparison_without_a_tree_offers_none", async () => {
   let release: (value: DefectFindings) => void = () => {};

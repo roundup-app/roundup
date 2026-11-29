@@ -19,9 +19,8 @@ export const copy = {
   /** U7679a: the switch at the top of the list, its segments and the first row of every lens (U7679c). */
   lens: "Lens",
   lenses: { flows: "Flows", modules: "Modules", logic: "Logic", tests: "Tests" },
-  /** U8009c: a tab's name with the items it lists, and the line under the tabs that says what the open tab lists. */
+  /** U8009c: a tab's name with the items it lists. */
   tabCount: (lens: string, count: number) => `${lens} ${count}`,
-  lensLines: { flows: "One entry point and what it calls", modules: "Every changed folder, code and tests together", logic: "Code with its tests left out", tests: "Tests only" },
   /** U8009b: the folder of a module at the repository's top, shown before a name another row shares. */
   rootFolder: "./",
   /** U7683c: the two items that follow the flows, and the words under a call. */
@@ -50,8 +49,6 @@ export const copy = {
   /** U7680a: the button and the row's word, the header's count and U7680d's words. */
   viewed: "Viewed",
   /** @prose */
-  viewedProgress: (viewed: number, total: number) => viewed === total ? `All ${total} viewed` : `${viewed} of ${total} viewed`,
-  /** @prose */
   changedSinceViewed: "Changed since you viewed it",
   /** U8011b: the list header's toggle: its name and tooltip, pressed while the viewed items show. */
   showViewed: "Show viewed items",
@@ -74,8 +71,6 @@ export const copy = {
   changeGroups: "Repositories and branches",
   compareFrom: "From",
   compareTo: "To",
-  targetTree: "Tree",
-  targetBranch: "Branch",
   changedFiles: (count: number) => `${count} changed ${fileNoun(count)}`,
   reviewChanges: sharedCopy.reviewChanges,
   dismissFailure: sharedCopy.dismissFailure,
@@ -97,7 +92,6 @@ export const copy = {
   /** @prose */
   noChangesAgainst: (from: string) => `No changes against ${from}`,
   /** @prose */
-  folderMatches: (agent: string, from: string) => `Everything in ${agent}'s folder matches ${from}`,
   /** @prose */
   compareFailed: (from: string, to: string) => `Couldn't compare ${from} with ${to}`,
   fileReadFailed: (path: string) => `Couldn't read ${path}`,
@@ -140,6 +134,8 @@ export const copy = {
     "/ finds a file by name.",
     /** @prose */
     "R reads back these changes from the diff.",
+    /** @prose */
+    "H opens the overview.",
     /** @prose */
     "W explains the selected lines in words, D as a diagram.",
     /** @prose */
@@ -252,7 +248,6 @@ export const copy = {
   checkingRepeats: "Checking for repeats",
   repeatsPartial: "Repeats partly checked",
   repeatsFailed: "Couldn't check repeats",
-  repeatsNeedTree: "Repeats need Tree",
   /** U7696a to U7696f: the mark of moved and renamed code, its other place, its row count, its states and the word it adds to the list. */
   movedCode: "Moved code",
   movedFrom: (place: string) => `Moved from ${place}`,

@@ -14,7 +14,6 @@ it("u7696d_no_worker_starts_before_a_logic_file_is_drawn", async () => {
   const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
 
   mounted.app.handlers["agent.callPaths"] = answers();
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
 
   // A file drawn in the Modules lens asks nothing.
   await chooseLens(copy.lenses.modules);

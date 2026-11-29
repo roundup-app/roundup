@@ -61,11 +61,11 @@ it("u8010c_j_from_the_last_item_wraps_to_the_first_and_never_to_the_overview", a
   await showing("b/y.ts");
 
   // The Overview open: J opens the first item and K the last.
-  fireEvent.click(overviewRow());
+  press("h");
   pane();
   press("j");
   await showing("a/x.ts");
-  fireEvent.click(overviewRow());
+  press("h");
   pane();
   press("k");
   await showing("c/x.ts");
@@ -196,8 +196,6 @@ const SMALL = [counted("crates/a/src/x.rs", 5, 1), counted("pnpm-lock.yaml", 4, 
 /** The list's rows in order, each by its key (a file by its path: its key is its module's). */
 const listKeys = () => [...region().querySelectorAll<HTMLElement>(".changes-tree [data-row]")].map(row => row.dataset.row === "file" ? row.dataset.path : row.dataset.key);
 
-const overviewRow = () => there(within(region()).getByRole("button", { name: copy.overview }));
-
 const entries = () => [...pane().querySelectorAll<HTMLElement>("[data-entry]")];
 
 // SAFETY: the find field is the App's one text input, an HTMLInputElement.
@@ -239,7 +237,7 @@ it("u7679a_switching_keeps_the_open_item_when_the_lens_lists_it_else_opens_its_f
   await showing("pnpm-lock.yaml");
   await chooseLens(copy.lenses.modules);
   isOpen("pnpm-lock.yaml");
-  fireEvent.click(overviewRow());
+  press("h");
   await chooseLens(copy.lenses.logic);
   pane();
   fireEvent.click(there(entries()[0]));
@@ -375,10 +373,24 @@ it("u8010b_no_list_holds_an_overview_row", async () => {
   expect(treeFocus()).toBe("m:crates/a");
 });
 
-it("u8010b_the_home_icon_opens_the_overview_and_choosing_a_module_opens_it", async () => {
+it("u8333a_h_opens_the_overview_and_shift_tab_leaves_it_for_the_list", async () => {
   await landed(() => ({ files: LENS_FILES }));
   await showing("crates/a/src/x.rs");
-  fireEvent.click(overviewRow());
+  press("/");
+  press("h", await screen.findByRole("textbox", { name: copy.findFile }));
+  expect(screen.queryByRole("region", { name: copy.overview })).toBeNull();
+  press("Escape");
+  await gone(() => screen.queryByRole("textbox", { name: copy.findFile }));
+  press("h");
+  pane();
+  fireEvent.keyDown(there(entries()[0]), { key: "Tab", shiftKey: true });
+  await waitFor(() => expect(there(region().querySelector(".changes-tree")).contains(document.activeElement)).toBe(true));
+});
+
+it("u8010b_the_key_h_opens_the_overview_and_choosing_a_module_opens_it", async () => {
+  await landed(() => ({ files: LENS_FILES }));
+  await showing("crates/a/src/x.rs");
+  press("h");
   pane();
   fireEvent.click(there(entries().find(each => each.dataset.entry === "m:crates/b")));
   await showing("crates/b/src/y.rs");
@@ -387,20 +399,20 @@ it("u8010b_the_home_icon_opens_the_overview_and_choosing_a_module_opens_it", asy
 
 it("u7679c_the_overview_lists_the_lenses_modules_with_counts_and_a_lens_with_none_says_so", async () => {
   await landed(() => ({ files: LENS_FILES }));
-  fireEvent.click(overviewRow());
+  press("h");
   const listed = () => entries().map(each => each.dataset.entry);
 
   expect(listed()).toEqual(moduleKeys());
-  expect(holds(entries()[0] ?? overviewRow(), 2, 8, 3)).toBe(true);
-  expect(holds(entries()[1] ?? overviewRow(), 1, 7, 4)).toBe(true);
+  expect(holds(there(entries()[0]), 2, 8, 3)).toBe(true);
+  expect(holds(there(entries()[1]), 1, 7, 4)).toBe(true);
   await chooseLens(copy.lenses.logic);
   await waitFor(() => expect(listed()).toEqual(["m:crates/a", "m:crates/b", "m:" + copy.topLevel]));
-  expect(holds(entries()[0] ?? overviewRow(), 1, 5, 1)).toBe(true);
+  expect(holds(there(entries()[0]), 1, 5, 1)).toBe(true);
 
   // A change with no test says so in Tests.
   cleanup();
   await landed(() => ({ files: SMALL }));
-  fireEvent.click(overviewRow());
+  press("h");
   await chooseLens(copy.lenses.tests);
   await screen.findByText(copy.noChangesIn(copy.lenses.tests));
   expect(entries()).toEqual([]);
@@ -569,7 +581,7 @@ it("u7679e_in_the_overview_brackets_do_nothing_and_tab_walks_its_modules", async
   await showing("crates/a/src/x.rs");
   const before = calls(app, "agent.compareFile");
 
-  fireEvent.click(overviewRow());
+  press("h");
   pane();
   press("]");
   press("[");
@@ -577,12 +589,12 @@ it("u7679e_in_the_overview_brackets_do_nothing_and_tab_walks_its_modules", async
   expect(calls(app, "agent.compareFile")).toBe(before);
   expect(app.editorCalls).toEqual([]);
 
-  // The entries follow the list in the tab order, and Shift-Tab from the first goes back to the header's home button.
+  // The entries follow the list in the tab order, and Shift-Tab from the first goes back to the list.
   const tree = there(region().querySelector(".changes-tree"));
 
   expect(entries().every(each => each.tabIndex === 0 && tree.compareDocumentPosition(each) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   fireEvent.keyDown(there(entries()[0]), { key: "Tab", shiftKey: true });
-  await waitFor(() => expect(document.activeElement).toBe(overviewRow()));
+  await waitFor(() => expect(tree.contains(document.activeElement)).toBe(true));
 });
 
 it("u7679e_the_keys_list_names_the_lens_and_find_keys", async () => {

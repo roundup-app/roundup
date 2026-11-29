@@ -53,7 +53,6 @@ const flowsRead = async (answer: Answering, target: "tree" | "changes" = "tree")
     return answer.state;
   };
 
-  if (target === "tree") fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await chooseLens(copy.lenses.flows);
 
   return mounted;
@@ -143,7 +142,6 @@ it("u7689c_not_traced_offers_the_readback_on_tree_and_branch_and_none_on_changes
   await waitFor(() => expect(moduleKeys()).toEqual(["m:~untraced"]));
   await waitFor(() => expect(said("~untraced")).toContain(copy.readToSee));
 
-  fireEvent.click(screen.getByRole("radio", { name: copy.targetTree }));
   await waitFor(() => expect(said("~untraced")).toContain(copy.readToSee));
 
   // The pane holds the line over an icon button; it starts the run once, and the words leave.
@@ -198,7 +196,6 @@ it("u7689e_marking_a_flow_viewed_opens_the_next_unviewed_one_an_added_flow_inclu
   await waitFor(() => expect(moduleKeys()).toEqual(NAMES));
 
   // The added flow and Unplaced count in M.
-  expect(screen.getByText(copy.viewedProgress(0, 4))).toBeTruthy();
 
   take(moduleRow(flowName(RUN.key)));
   await waitFor(() => expect(labels()).toEqual(["run", "load"]));
@@ -208,5 +205,4 @@ it("u7689e_marking_a_flow_viewed_opens_the_next_unviewed_one_an_added_flow_inclu
   await waitFor(() => { showViewedRows(); expect(said(flowName(RUN.key))).toContain(copy.viewed); });
   expect(said(flowName(OTHER.key))).toContain(copy.viewed);
   await showing(LIB_RS);
-  expect(screen.getByText(copy.viewedProgress(2, 4))).toBeTruthy();
 });

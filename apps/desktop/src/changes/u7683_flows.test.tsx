@@ -45,7 +45,6 @@ const flowsOpen = async (handler: Handler = answers()) => {
   const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
 
   serve(mounted.app, handler);
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await chooseLens(copy.lenses.flows);
 
   return mounted;
@@ -91,7 +90,6 @@ it("u7683b_opening_the_view_asks_the_lookup_once_and_traces_typescript_once_and_
   await tick();
   expect(asked()).toEqual([]);
 
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await waitFor(() => expect(asked()).toEqual(["lookup", "typescript"]));
   await traced();
   await tick();
@@ -140,22 +138,6 @@ it("u7683b_a_write_dims_a_traced_rust_and_offers_trace_and_a_turn_end_never_trac
   await waitFor(() => expect(asked()).toEqual(["lookup", "typescript", "rust", "typescript", "rust"]));
 });
 
-it("u7683b_a_new_to_value_drops_the_old_answer_and_traces_typescript_again", async () => {
-  const slow = deferred<CallPaths>();
-
-  await flowsOpen(({ language, to }) => language === "typescript" ? to === "tree" ? slow.promise : TYPES_ONLY : LOOKUP);
-
-  await waitFor(() => expect(asked()).toEqual(["lookup", "typescript"]));
-  fireEvent.click(screen.getByRole("radio", { name: copy.targetBranch }));
-  await waitFor(() => expect(asked()).toEqual(["lookup", "typescript", "lookup", "typescript"]));
-
-  // The Branch answer holds no entry point; the Tree answer, arriving late, is ignored.
-  await waitFor(() => expect(moduleKeys()).toEqual(["m:~unplaced", "m:~untraced"]));
-  slow.resolve(TYPESCRIPT);
-  await tick();
-  expect(moduleKeys()).toEqual(["m:~unplaced", "m:~untraced"]);
-});
-
 it("u7683c_flows_are_named_in_path_order_then_unplaced_then_not_traced_then_noise", () => {
   const items = (...done: Parameters<typeof groupFlows>[1][number][]) => groupFlows(FLOW_FILES, done).modules.map(item => [item.label, item.files.map(file => file.path)]);
 
@@ -182,7 +164,6 @@ it("u7923a_a_hunk_outside_every_function_sits_under_unplaced_though_its_function
   const mounted = await landed(() => ({ files: FLOW_FILES }), path => flowComparison(path, path === RUN.path ? [2, 12] : [2]));
 
   serve(mounted.app, answers());
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await chooseLens(copy.lenses.flows);
   await waitFor(() => expect(moduleKeys()).toContain("m:~unplaced"));
 
@@ -327,7 +308,6 @@ it("u7683f_tracing_shows_after_150_ms_a_failed_trace_says_why_and_retry_asks_aga
   const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
 
   serve(mounted.app, ({ language }) => language === "typescript" ? slow.promise : LOOKUP);
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   fireEvent.click(lensGroup().getByRole("radio", { name: tabNamed(copy.lenses.flows) }));

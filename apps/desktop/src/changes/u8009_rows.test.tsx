@@ -30,7 +30,6 @@ it("u8009a_a_rows_accessible_name_says_its_counts_viewed_state_and_each_signal",
   mounted.app.handlers["agent.compareFile"] = ({ path }) => comparison(path);
   mounted.app.handlers["agent.repeatScan"] = () => ({ spots: [REPEAT], complete: true });
   await openChanges();
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await waitFor(() => expect(moduleRow("crates/a").getAttribute("aria-label")).toContain(copy.repeatsCount(1)));
   const name = moduleRow("crates/a").getAttribute("aria-label") ?? "";
 
@@ -68,21 +67,12 @@ it("u8009c_each_tabs_accessible_name_holds_its_count", async () => {
   expect(tab(copy.lenses.tests)).toBe(copy.tabCount(copy.lenses.tests, 2));
 });
 
-it("u8009c_the_line_under_the_tabs_changes_with_the_tab", async () => {
-  await landed(() => ({ files: FILES }));
-  expect(region().textContent).toContain(copy.lensLines.modules);
-  await chooseLens(copy.lenses.logic);
-  await waitFor(() => expect(region().textContent).toContain(copy.lensLines.logic));
-  expect(region().textContent).not.toContain(copy.lensLines.modules);
-});
-
 it("u8034_a_rows_mark_is_one_control_whose_tooltip_and_name_say_its_most_urgent_signal", async () => {
   const mounted = await mountControl(() => ({ files: FILES }), fresh());
 
   mounted.app.handlers["agent.compareFile"] = ({ path }) => comparison(path);
   mounted.app.handlers["agent.repeatScan"] = () => ({ spots: [REPEAT, { ...REPEAT, start: 5, end: 7 }], complete: true });
   await openChanges();
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   const row = await waitFor(() => moduleRow("crates/a"));
 
   await waitFor(() => expect(row.querySelectorAll(".changes-row-slot button")).toHaveLength(1));

@@ -49,7 +49,6 @@ const treeOpen = async (answer: Answering) => {
 
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await openOverview();
 
   return mounted;
@@ -76,7 +75,6 @@ it("u7688a_only_the_user_starts_a_readback_and_a_comparison_without_a_tree_offer
   // R and the button start one, and a second ask while it reads starts none.
   press("r");
   await screen.findByText(copy.readingBack);
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   press("r");
   expect(starts(app)).toBe(1);
   expect(app.calls.find(call => call.method === "agent.readbackStart")?.params).toEqual({ id: "a", to: "tree" });
@@ -199,7 +197,6 @@ it("u7688e_a_flow_row_counts_its_gaps", async () => {
 
   mounted.app.handlers["agent.callPaths"] = answers();
   mounted.app.handlers["agent.readback"] = () => result("read", { gaps: [{ path: "apps/a/src/load.ts", said: "x", quote: "line 2 new", line: 2 }] });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await chooseLens(copy.lenses.flows);
   await waitFor(() => expect(moduleKeys()).toContain("m:" + flowName(RUN.key)));
 

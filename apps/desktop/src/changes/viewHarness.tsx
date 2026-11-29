@@ -237,3 +237,6 @@ export const showViewedRows = () => {
 
   if (toggle?.getAttribute("aria-pressed") === "false") fireEvent.click(toggle);
 };
+
+/** Waits until the list's viewed toggle is there (some item is viewed) or gone (none is). */
+export const viewedSome = (some: boolean) => waitFor(() => expect(region().querySelector(".changes-viewed-toggle") !== null).toBe(some));

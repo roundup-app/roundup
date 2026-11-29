@@ -30,12 +30,12 @@ type Daemon = { blobs: Record<string, string>; explain: (params: { form: string 
 /** The view over the Tree target with the module of `NEW` open and drawn; `daemon` answers each ask. */
 const open = async (daemon: Daemon) => {
   const mounted = await mountControl(() => ({ files: FILES.map(file => ({ ...file, blob: daemon.blobs[file.path] ?? "one" })) }), fresh());
+  reread = () => mounted.connected.owned.refresh("a");
 
   mounted.app.handlers["agent.compareFile"] = ({ path }) => read(path);
   mounted.app.handlers["agent.explain"] = params => daemon.explain(params);
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   fireEvent.click(await waitFor(() => moduleRow("pkg")));
   await showing(NEW);
   await drawn(NEW);
@@ -50,11 +50,11 @@ const waiting = (): Daemon & { answer: (value: Explanation) => void } => {
   return daemon;
 };
 
-/** U7693c: the Tree list reads again when the target changes; the Branch list answers the same files. */
+let reread: () => Promise<unknown> = async () => {};
+
+/** U7693c: the list reads again; a new blob id then reads the file again. */
 const relist = async () => {
-  fireEvent.click(screen.getByRole("radio", { name: copy.targetBranch }));
-  await waitFor(() => expect(screen.getByRole("radio", { name: copy.targetBranch }).getAttribute("aria-checked")).toBe("true"));
-  fireEvent.click(screen.getByRole("radio", { name: copy.targetTree }));
+  await reread();
   await waitFor(() => expect(moduleRow("mod").getAttribute("aria-selected")).toBe("true"));
   fireEvent.click(moduleRow("pkg"));
   await waitFor(() => expect(moduleRow("pkg").getAttribute("aria-selected")).toBe("true"));

@@ -73,7 +73,6 @@ const opened = async (state: Readback) => {
   const mounted = await landed(() => ({ files: FILES }), path => multi(path));
 
   mounted.app.handlers["agent.readback"] = () => state;
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await waitFor(() => expect(region().querySelector(".risk-mark")).not.toBeNull());
 
   return mounted;
@@ -163,7 +162,6 @@ it("u7697c_a_marks_sit_on_the_row_and_the_overview_line_of_its_module_or_flow", 
 
   mounted.app.handlers["agent.callPaths"] = answers();
   mounted.app.handlers["agent.readback"] = () => ({ state: "read", ...FLOWS });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
 
   // A module: its row, its Overview line and the item's header; a low one shows none; the count and the Viewed mark stay as they were.
   await waitFor(() => expect(marksOf(moduleRow("apps/a"))).toEqual([copy.riskMark.high]));

@@ -1,18 +1,16 @@
 import { mountDeferred } from "../state/mountHold";
 import { Icon } from "../ink/Icon";
 import { IconButton } from "../ui/IconButton";
-import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onSettled, refresh, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onSettled, Show, untrack } from "solid-js";
 import type { ChangedFile } from "@contracts/agent/ChangedFile";
 import type { Events } from "../app/events";
-import { failureOf } from "../app/failureOf";
 import type { AppSeam } from "../app/seam";
 import { BlockedFailure, StatusNote } from "../ink/MountedLine";
 import { captureFocus, focusTarget, returnFocus } from "../keys/focus";
 import { activationSource, registerKeys, type ActivationSource } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
+import type { JSX } from "@solidjs/web";
 import { SegmentGroup } from "../ui/SegmentGroup";
-import { isDoor } from "../state/doorNode";
-import type { ChangeTarget } from "../state/changeTargets";
 import { copy } from "./copy";
 import { causeOf, createRemoteMain } from "./remote";
 import { RemoteChip } from "./RemoteChip";
@@ -60,9 +58,6 @@ import "./styles.css";
 
 const ModuleScroll = lazy(() => loadReader().then(module => ({ default: module.ModuleScroll })));
 
-/** U7674b: the shown listing's totals; a `null` count adds nothing. */
-const totalsOf = (files: readonly ChangedFile[]) => files.reduce((sum, file) => ({ added: sum.added + (file.counts?.added ?? 0), removed: sum.removed + (file.counts?.removed ?? 0) }), { added: 0, removed: 0 });
-
 /** U7675c, U7679c: the row after `gone` in `before` that `list` still holds, else the nearest one before it; a module's is a module or the Overview, never a noise file. */
 const neighbourOf = (before: readonly string[], list: readonly string[], gone: string) => {
   const pool = gone.startsWith("n:") ? before : before.filter(each => !each.startsWith("n:"));
@@ -95,7 +90,7 @@ const createLeaving = (watch: () => { list: string[]; key: string }, open: () =>
   return [left, setLeft] as const;
 };
 
-type KeyActions = { jump: () => void; stop: (direction: 1 | -1) => void; readback: () => void; viewed: () => void; read: (direction: 1 | -1) => void; step: (direction: 1 | -1) => void; lens: (step: 1 | -1) => void; find: () => void; enter: () => void; noteRow: () => void; diff: () => DiffKeys | undefined; toggleHelp: () => void; open: (path: string, at: { side: "old" | "new"; line: number }) => void };
+type KeyActions = { overview: () => void; jump: () => void; stop: (direction: 1 | -1) => void; readback: () => void; viewed: () => void; read: (direction: 1 | -1) => void; step: (direction: 1 | -1) => void; lens: (step: 1 | -1) => void; find: () => void; enter: () => void; noteRow: () => void; diff: () => DiffKeys | undefined; toggleHelp: () => void; open: (path: string, at: { side: "old" | "new"; line: number }) => void };
 
 const registerChangesKeys = (section: () => HTMLElement | undefined, actions: KeyActions) => registerKeys({ kind: "region", element: section }, [
   { chords: ["j"], when: event => !typing(event), run: event => { event.preventDefault(); actions.step(1); } },
@@ -123,18 +118,13 @@ const registerChangesKeys = (section: () => HTMLElement | undefined, actions: Ke
     if (at) actions.open(at.path, at);
   } },
   { chords: ["g"], when: event => !typing(event), run: event => { event.preventDefault(); actions.jump(); } },
+  { chords: ["h"], when: event => !typing(event), run: event => { event.preventDefault(); actions.overview(); } },
   { chords: ["r"], when: event => !typing(event), run: event => { event.preventDefault(); actions.readback(); } },
   { chords: ["ArrowLeft"], when: event => onDiagram(event), run: event => { event.preventDefault(); actions.stop(-1); } },
   { chords: ["ArrowRight"], when: event => onDiagram(event), run: event => { event.preventDefault(); actions.stop(1); } },
   { chords: ["?", "Shift+?"], when: event => !typing(event), run: event => { event.preventDefault(); actions.toggleHelp(); } },
   { chords: ["Tab"], when: event => event.target instanceof Element && event.target.closest(".changes-tree") !== null, run: event => { event.preventDefault(); actions.enter(); } },
 ]);
-
-/** The targets a comparison can end on: a Tree and a Branch only for an Agent with a Worktree. */
-const segmentsOf = (hasWorktree: boolean): { value: ChangeTarget; label: string }[] => [
-  ...hasWorktree ? [{ value: "tree" as const, label: copy.targetTree }, { value: "branch" as const, label: copy.targetBranch }] : [],
-  { value: "changes", label: copy.changes },
-];
 
 /** A repository's name in the Project: its folder relative to the Project's root, else its own folder name; never an absolute path. */
 const nameOf = (repo: string, root: string) => repo.startsWith(`${root}/`) ? repo.slice(root.length + 1) : repo.split("/").filter(Boolean).at(-1) ?? repo;
@@ -178,12 +168,14 @@ const lensSegmentsOf = (props: { countOf: (lens: Lens) => number }) => LENSES.ma
   return { value, get label() { return copy.tabCount(copy.lenses[value], count()); }, content: <>{copy.lenses[value]}<span class="changes-tab-count">{count()}</span></> };
 });
 
-const LensTabs = (props: { countOf: (lens: Lens) => number; lens: Lens; onSwitch: (lens: Lens) => void }) => {
+const LensTabs = (props: { countOf: (lens: Lens) => number; lens: Lens; onSwitch: (lens: Lens) => void; trailing: JSX.Element }) => {
   const segments = lensSegmentsOf(props);
 
   return <>
-    <SegmentGroup label={copy.lens} segments={segments} value={props.lens} onValueChange={props.onSwitch} />
-    <p class="changes-lens-line">{copy.lensLines[props.lens]}</p>
+    <div class="changes-bar">
+      <SegmentGroup label={copy.lens} segments={segments} value={props.lens} onValueChange={props.onSwitch} />
+      {props.trailing}
+    </div>
   </>;
 };
 
@@ -216,33 +208,6 @@ const escapeKey = (event: KeyboardEvent, help: boolean, setHelp: (on: boolean) =
   if (help) setHelp(false); else if (finding) closeFind(); else close("key");
 };
 
-/** U7672d: the Agent's Worktree and the compare target its remembered pick names. */
-const createTarget = (id: () => string) => {
-  const { rail, changeTargets } = useConnectedProject();
-
-  // Read live, not through the keyed Agent: losing or regaining the Worktree must not remount the view and its open note form.
-  const worktree = () => {
-    const node = rail.nodes.find(candidate => candidate.id === id());
-
-    return node && isDoor(node) ? node.worktree?.path ?? null : null;
-  };
-
-  // U7672d: a remembered Tree or Branch for an Agent without a Worktree of its own falls back to Changes.
-  const target = (): ChangeTarget => {
-    const chosen = changeTargets.read(id());
-
-    return chosen !== "changes" && worktree() === null ? "changes" : chosen;
-  };
-
-  const own = (): "tree" | "branch" | null => {
-    const chosen = target();
-
-    return chosen === "changes" ? null : chosen;
-  };
-
-  return { worktree, target, own };
-};
-
 /** U7853a: the Agent's owned groups, the open one, and the open one's identity: stable while a refresh brings the same repository and branch. */
 const createOwnedGroup = (id: () => string) => {
   const { owned } = useConnectedProject();
@@ -263,28 +228,27 @@ const createOwnedGroup = (id: () => string) => {
   return { groups, active, setActive, group, groupKey };
 };
 
-type Analyses = { app: AppSeam; events: Events; id: string; agent: () => string; own: () => "tree" | "branch" | null; files: () => readonly ChangedFile[]; ready: () => boolean; lens: () => Lens; group: () => OwnedGroupKey | undefined; kept: Parameters<typeof createFindings>[0]["kept"]; notes: Notes };
+type Analyses = { app: AppSeam; events: Events; id: string; agent: () => string; files: () => readonly ChangedFile[]; ready: () => boolean; lens: () => Lens; group: () => OwnedGroupKey | undefined; kept: Parameters<typeof createFindings>[0]["kept"]; notes: Notes };
 
-/** U7683b, U7685c, U7685d: what the Daemon reads out of the listing once it is ready: the call paths, which a new `to` asks again; and the repeat scan, which compares the working tree, so only the Tree target asks, after a frame has painted. Each item's repeats come from the lens's own listing, never as a find narrows it. */
+/** U7683b, U7685c, U7685d: what the Daemon reads out of the listing once it is ready: the call paths and the repeat scan. Each item's repeats come from the lens's own listing, never as a find narrows it. */
 const createAnalyses = (input: Analyses) => {
   const at = createMemo((): Reach | null => {
-    const own = input.own();
     const group = input.group();
 
-    return own ? { to: own } : group ? { group } : null;
+    return group ? { group } : null;
   }, { equals: (a, b) => reachKey(a) === reachKey(b) });
 
   const calls = createCallPaths({ app: input.app, events: input.events, id: input.id, at, ready: input.ready });
   const readback = createReadback({ app: input.app, events: input.events, id: input.id, at, ready: input.ready });
   const pad = createReadbackPad({ id: input.id, agent: input.agent, readback, at });
-  const changed = createChangedLines({ app: input.app, id: input.id, to: () => input.own() ?? "tree", group: input.group, files: () => input.lens() === "flows" && !readback.read() ? flowFiles(input.files(), calls.done()) : [] });
+  const changed = createChangedLines({ app: input.app, id: input.id, to: () => "tree", group: input.group, files: () => input.lens() === "flows" && !readback.read() ? flowFiles(input.files(), calls.done()) : [] });
   const lensed = createLensed(input.files, calls.done, readback.read, changed);
-  const repeats = createRepeatScan({ app: input.app, events: input.events, id: input.id, on: () => input.own() === "branch" ? null : at(), ready: input.ready });
-  const spots = createSpots({ app: input.app, events: input.events, id: input.id, on: () => input.own() === "tree" || input.group() !== undefined, ready: input.ready, group: input.group });
+  const repeats = createRepeatScan({ app: input.app, events: input.events, id: input.id, on: at, ready: input.ready });
+  const spots = createSpots({ app: input.app, events: input.events, id: input.id, on: () => input.group() !== undefined, ready: input.ready, group: input.group });
   const spotted = createMemo(() => [...repeats.spots(), ...spots.list()]);
   const gapTotals = createMemo(() => placeCounts(lensed()(input.lens()), readback.placed().map(spanOf)));
   // U7696a: the Logic lens's moves; a repeat whose lines moved is not also counted a repeat (U7696e).
-  const moves = createMoves({ app: input.app, id: input.id, to: () => input.own() ?? "tree", group: input.group, on: () => input.lens() === "logic" && input.files().length > 0, symbols: () => calls.done().flatMap(answer => answer.symbols) });
+  const moves = createMoves({ app: input.app, id: input.id, to: () => "tree", group: input.group, on: () => input.lens() === "logic" && input.files().length > 0, symbols: () => calls.done().flatMap(answer => answer.symbols) });
   const repeatTotals = createMemo(() => placeCounts(lensed()(input.lens()), repeats.spots().filter(spot => !moves.covers(spot))));
   const spotTotals = createMemo(() => sourceCounts(lensed()(input.lens()), spots.list()));
   const moveTotals = createMemo(() => placeCounts(lensed()(input.lens()), moves.placed()));
@@ -294,23 +258,13 @@ const createAnalyses = (input: Analyses) => {
   return { at, calls, lensed, repeats, repeatTotals, spots, spotted, spotTotals, moves, moveTotals, readback, pad, gapTotals, findings, again: () => { calls.reset(); repeats.again(); spots.again(); readback.again(); } };
 };
 
-/** U7675a: the comparison's own answer, whichever read made it: the Daemon's changes for a Tree or Branch target, else the Agent's owned changes. */
-const createComparison = (id: () => string, own: () => "tree" | "branch" | null, groupFiles: () => readonly ChangedFile[] | undefined) => {
-  const { app, owned } = useConnectedProject();
+/** U7675a: the comparison's own answer: the Agent's owned changes. */
+const createComparison = (id: () => string, groupFiles: () => readonly ChangedFile[] | undefined) => {
+  const { owned } = useConnectedProject();
 
-  const [listed] = createSignal<{ failure: string | null; files: ChangedFile[] } | undefined>(async () => {
-    const to = own();
-
-    if (!to) return undefined;
-    let files: ChangedFile[] = [];
-    const failure = await failureOf(async () => { files = (await app.rpc("agent.changedFiles", { id: id(), to })).files; });
-
-    return { failure, files };
-  }, { loadingValue: undefined });
-
-  const files = (): readonly ChangedFile[] => own() ? listed()?.files ?? [] : groupFiles() ?? [];
-  const pending = () => own() ? listed() === undefined : owned.read(id()) === undefined;
-  const failure = () => own() ? listed()?.failure ?? null : owned.read(id())?.failure ?? null;
+  const files = (): readonly ChangedFile[] => groupFiles() ?? [];
+  const pending = () => owned.read(id()) === undefined;
+  const failure = () => owned.read(id())?.failure ?? null;
   const late = createLate(pending);
 
   // The Daemon names a Worktree whose folder is gone with `worktree_missing` (code NOT_FOUND); any other failure keeps its own cause.
@@ -318,12 +272,12 @@ const createComparison = (id: () => string, own: () => "tree" | "branch" | null,
   const [checked, setChecked] = createSignal(false);
   let asked = false;
 
-  createEffect(() => own() ? listed() : owned.read(id()), () => {
+  createEffect(() => owned.read(id()), () => {
     if (asked) setChecked(true);
     asked = false;
   });
 
-  const reload = () => own() ? refresh(listed) : owned.refresh(id());
+  const reload = () => owned.refresh(id());
 
   const retry = () => {
     asked = true;
@@ -429,13 +383,11 @@ const afterMount = () => {
 // U8041a: the head names the base the Daemon listed the group from (`OwnedGroup.base`).
 const baseName = (base: string | undefined) => base === "since the Agent started" ? copy.baseStarted : base === "the local main" ? copy.baseLocal : copy.remoteMain;
 
-const toLabelOf = (target: string) => target === "tree" ? copy.targetTree : target === "branch" ? copy.targetBranch : copy.changes;
 
 /** U7186c, U7672c: the centre's diff of what one Agent owns, from the remote's main to the switch's value. */
 const Surface = (props: { id: string; name: string }) => {
-  const { app, events, hideView, showView, project, drafts, changeTargets, changePlaces } = useConnectedProject();
+  const { app, events, hideView, showView, project, drafts, changePlaces } = useConnectedProject();
   const notes = notesFor(app, project.path, drafts);
-  const { worktree, target, own } = createTarget(() => props.id);
 
   const { groups, active, setActive, group, groupKey } = createOwnedGroup(() => props.id);
 
@@ -445,9 +397,9 @@ const Surface = (props: { id: string; name: string }) => {
   const [start, setStart] = createSignal<string>();
   const [lens, setLens] = createSignal<Lens>(memory.lens);
 
-  const { files, pending, failure, late, missing, checked, retry, reload } = createComparison(() => props.id, own, () => group()?.files);
+  const { files, pending, failure, late, missing, checked, retry, reload } = createComparison(() => props.id, () => group()?.files);
 
-  const { at, calls, lensed, repeats, repeatTotals, spots, spotted, spotTotals, moves, moveTotals, readback, pad, gapTotals, findings, again } = createAnalyses({ app, events, id: untrack(() => props.id), agent: () => props.name, own, files, ready: () => !pending() && failure() === null && files().length > 0, lens, group: () => own() ? undefined : groupKey(), kept: memory.found, notes });
+  const { at, calls, lensed, repeats, repeatTotals, spots, spotted, spotTotals, moves, moveTotals, readback, pad, gapTotals, findings, again } = createAnalyses({ app, events, id: untrack(() => props.id), agent: () => props.name, files, ready: () => !pending() && failure() === null && files().length > 0, lens, group: groupKey, kept: memory.found, notes });
 
   const explain = createExplanations({ app, id: untrack(() => props.id), at, kept: memory.explained, read: () => readback.account()?.explanations ?? [] });
 
@@ -461,11 +413,11 @@ const Surface = (props: { id: string; name: string }) => {
   const rows = () => rowsOf(listing());
 
   // U7680: the marks the landing and the header read; its callbacks run only after the view has made `opened` and the list.
-  const viewed = createViewed({ memory, comparison: () => comparisonOf(target(), own() ? undefined : groupKey()), files, settled: () => !pending() && failure() === null, lensed, lens, opened: () => opened(), open: next => { setLens(next.lens); choosePath(next.key); flush(); focusTree(next.key); } });
+  const viewed = createViewed({ memory, comparison: () => comparisonOf("changes", groupKey()), files, settled: () => !pending() && failure() === null, lensed, lens, opened: () => opened(), open: next => { setLens(next.lens); choosePath(next.key); flush(); focusTree(next.key); } });
 
-  const opened = createLanding({ signature: () => `${target()}|${active()}|${comparisonOf(target(), own() ? undefined : groupKey())}|${lens()}|${rows().join("\0")}`, rows, modules: () => listing().modules, viewedKeys: () => viewed.viewedKeys(), picked, setPicked });
+  const opened = createLanding({ signature: () => `${active()}|${comparisonOf("changes", groupKey())}|${lens()}|${rows().join("\0")}`, rows, modules: () => listing().modules, viewedKeys: () => viewed.viewedKeys(), picked, setPicked });
 
-  const { panes, ready } = createPanes(opened, lens, () => `${target()}|${active()}`);
+  const { panes, ready } = createPanes(opened, lens, () => `${active()}`);
 
   const itemOf = (key: string, each: Lens) => lensed()(each).modules.find(module => moduleKey(module.name) === key);
 
@@ -495,7 +447,7 @@ const Surface = (props: { id: string; name: string }) => {
 
   let treeFocus = (): string | undefined => undefined;
 
-  const [left, setLeft] = createLeaving(() => ({ list: rows(), key: `${target()}|${active()}|${lens()}` }), picked, neighbour => {
+  const [left, setLeft] = createLeaving(() => ({ list: rows(), key: `${active()}|${lens()}` }), picked, neighbour => {
     setPicked(neighbour);
     setStart(undefined);
     // The tree's focus choice below reads the open module: settle the write first.
@@ -519,10 +471,9 @@ const Surface = (props: { id: string; name: string }) => {
 
   const find = createFind({ files, listing, opened, view: () => section, focusTree: key => focusTree(key), treeFocus: () => treeFocus(), choose: choosePath });
 
-  const totals = () => totalsOf(files());
 
   // U2539d: a file that still exists opens in the editor at its line, from the checkout the comparison ends on; a failed open shows as one card.
-  const openAt = createOpenAt(app, () => own() ? worktree() ?? undefined : group()?.checkout, files);
+  const openAt = createOpenAt(app, () => group()?.checkout, files);
 
   const { list, dots } = createSteps({ grouped: () => find.grouped(), viewed: () => viewed.viewedKeys(), opened, files: key => openFiles(key, lens()).map(file => file.path), spans: () => [...repeats.spots().filter(spot => !moves.covers(spot)), ...spots.list(), ...findings.list(), ...moves.placed()], notes: () => notes.all(props.id), open: choosePath, focusRow: key => focusTree(key) });
 
@@ -573,7 +524,7 @@ const Surface = (props: { id: string; name: string }) => {
 
   const arrived = () => { jump.arrived(); dots.arrived(); };
 
-  registerChangesKeys(() => section, { jump: jump.open, stop: readback.stepper.go, readback: readback.start, viewed: viewed.markOpen, read: direction => readOn(direction, opened(), diffKeys, viewed.readOn), step, lens: change => switchLens(lensAfter(lens(), change)), find: find.open, enter, noteRow: () => noteOnRow(treeFocus(), listing().modules, opened(), diffKeys), diff: () => diffKeys, toggleHelp: () => setHelp(on => !on), open: openAt });
+  registerChangesKeys(() => section, { overview: () => showOverview(), jump: jump.open, stop: readback.stepper.go, readback: readback.start, viewed: viewed.markOpen, read: direction => readOn(direction, opened(), diffKeys, viewed.readOn), step, lens: change => switchLens(lensAfter(lens(), change)), find: find.open, enter, noteRow: () => noteOnRow(treeFocus(), listing().modules, opened(), diffKeys), diff: () => diffKeys, toggleHelp: () => setHelp(on => !on), open: openAt });
 
   // U7675f: closing returns focus to the Rail icon.
   const iconId = untrack(() => props.id);
@@ -583,10 +534,8 @@ const Surface = (props: { id: string; name: string }) => {
     returnFocus(focusTarget(`changes.icon.${iconId}`) ?? null);
   };
 
-  const choose = (value: ChangeTarget) => {
-    changeTargets.choose(props.id, value);
-    setPicked(undefined);
-  };
+  // U7679c: the Overview is a pane; the key `h` opens it and puts focus on its first entry.
+  const showOverview = () => { choosePath(OVERVIEW); flush(); section?.querySelector<HTMLElement>(".changes-overview [data-entry]")?.focus(); };
 
   const onKeyDown = (event: KeyboardEvent) => escapeKey(event, help(), setHelp, find.finding(), find.close, close);
 
@@ -598,39 +547,33 @@ const Surface = (props: { id: string; name: string }) => {
   const treeDrawn = afterMount();
 
   return <section class="changes-view" aria-label={copy.changes} tabindex="-1" onKeyDown={onKeyDown} ref={element => { section = element; }}>
-    <header class="changes-head">
-      <span class="changes-name">{props.name}</span>
-      <span class="changes-from"><span>{copy.compareFrom}</span> {from()}</span>
-      <Show when={remote.chip()}>{chip => <RemoteChip chip={chip()} fetch={remote.fetch} retry={remote.retry} />}</Show>
-      <Show when={worktree() !== null} fallback={<span class="changes-to"><span>{copy.compareTo}</span> <span class="changes-to-value">{copy.changes}</span></span>}>
-        <SegmentGroup label={copy.compareTo} segments={segmentsOf(worktree() !== null)} value={target()} onValueChange={choose} />
-      </Show>
-      <span class="changes-totals">{copy.changedFiles(files().length)} {copy.addedLines(totals().added)} {copy.removedLines(totals().removed)}</span>
+    <div class="changes-corner">
       <ViewedProgress id={props.id} name={props.name} viewed={viewed.progress().viewed} total={viewed.progress().total} notes={notes} />
-      <Show when={viewed.viewedKeys().size > 0}><IconButton aria-label={copy.showViewed} tooltip={copy.showViewed} aria-pressed={list.shown() ? "true" : "false"} class="changes-viewed-toggle" onClick={list.toggle}><Icon name="check" /></IconButton></Show>
-      <IconButton aria-label={copy.overview} data-home="true" aria-pressed={opened() === OVERVIEW ? "true" : "false"} onClick={() => { choosePath(OVERVIEW); flush(); section?.querySelector<HTMLElement>(".changes-overview [data-entry]")?.focus(); }}><Icon name="home" /></IconButton>
       <IconButton aria-label={copy.closeChanges} onClick={event => close(activationSource(event))}><Icon name="x" /></IconButton>
-    </header>
-    <Show when={remote.chip()}>{chip => <Show when={causeOf(chip()) !== ""}><p class="changes-remote-cause">{causeOf(chip())}</p></Show>}</Show>
+    </div>
+    <Show when={remote.chip()}>{chip => <Show when={chip().kind === "moved" || chip().kind === "fetching" || chip().kind === "failed"}>
+      <RemoteChip chip={chip()} fetch={remote.fetch} retry={remote.retry} />
+      <Show when={causeOf(chip()) !== ""}><p class="changes-remote-cause">{causeOf(chip())}</p></Show>
+    </Show>}</Show>
     <Show when={failure() !== null}>
-      <BlockedFailure message={missing() ? copy.folderGone(props.name) : `${copy.compareFailed(from(), toLabelOf(target()))}: ${failure()}`} recover={{ run: retry }} />
+      <BlockedFailure message={missing() ? copy.folderGone(props.name) : `${copy.compareFailed(from(), copy.changes)}: ${failure()}`} recover={{ run: retry }} />
       <StatusNote text={missing() && checked() ? copy.stillMissing : null} />
     </Show>
-    <StatusNote text={pending() && late() ? copy.comparing : empty() ? own() === "tree" ? copy.folderMatches(props.name, from()) : copy.noChangesAgainst(from()) : null} />
+    <StatusNote text={pending() && late() ? copy.comparing : empty() ? copy.noChangesAgainst(from()) : null} />
     <Show when={left()}>{gone => <StatusNote text={copy.fileGone(gone().slice(2), from())} />}</Show>
     <Show when={help()}><KeysHelp /></Show>
     {jump.list()}
     <div class="changes-body">
       <div class="changes-side">
-        <Show when={groups().length > 1 && !own()}>
+        <Show when={groups().length > 1}>
           <ul class="changes-groups" aria-label={copy.changeGroups}>
             <For each={groups()}>{(each, index) => <li><button type="button" data-button="quiet" aria-pressed={group() === each ? "true" : "false"} onClick={() => { setActive(index()); setPicked(undefined); }}>{copy.groupLabel(nameOf(each.repo, project.path), each.branch)}</button></li>}</For>
           </ul>
         </Show>
         <Show when={files().length > 0}>
-          <LensTabs countOf={each => lensed()(each).modules.length} lens={lens()} onSwitch={switchLens} />
+          <LensTabs countOf={each => lensed()(each).modules.length} lens={lens()} onSwitch={switchLens} trailing={<Show when={viewed.viewedKeys().size > 0}><IconButton aria-label={copy.showViewed} tooltip={copy.showViewed} aria-pressed={list.shown() ? "true" : "false"} class="changes-viewed-toggle" onClick={list.toggle}><Icon name="check" /></IconButton></Show>} />
           <Show when={lens() === "flows"}><FlowStates calls={calls} readback={readback} /></Show>
-          <RepeatStates scan={repeats} notAsked={own() === "branch"} /><SpotStates spots={spots} />
+          <RepeatStates scan={repeats} /><SpotStates spots={spots} />
           <Show when={lens() === "logic"}><MoveStates moves={moves} /></Show>
           <FindField find={find} />
           <ChangeMap items={find.grouped().modules} viewed={viewed.viewedKeys()} open={opened()} onOpen={key => { choosePath(key); flush(); focusTree(key); }}><Show when={treeDrawn()}><ChangedTree grouped={list.grouped()} lens={lens()} finding={find.letters() !== ""} itemNotes={itemNotes(notes.all(props.id))} viewed={viewed.viewedKeys()} changed={viewed.changedKeys()} dimmed={lens() === "flows" ? dimmed() : undefined} repeats={repeatTotals()} sources={spotTotals()} gaps={gapTotals()} findings={findings.totals()} moved={lens() === "logic" ? moveTotals() : undefined} readHint={readback.offered()} selected={opened()} unfolded={item => unfoldedRows(lens(), item, calls.done(), moves)} states={item => lens() === "logic" ? <SymbolStates item={item} calls={calls} /> : undefined} onAim={aim => aimAt(aim, openSection, jump.aimAt)} controls={controls => { focusTree = controls.focus; treeFocus = controls.focused; }} onChoose={choosePath} onEdit={openAt} onDot={dots.open} /></Show></ChangeMap>
@@ -641,8 +584,8 @@ const Surface = (props: { id: string; name: string }) => {
         const { places, scroll } = placesOf(memory, placeAt(lensOf(pane)));
 
         return <div class="module-slot" data-pending={panes().length > 1 && panes().at(-1) === pane ? "true" : "false"}>
-          <Show when={pane.key === OVERVIEW} fallback={<Loading><ModuleScroll id={props.id} name={props.name} files={openFiles(pane.key, lensOf(pane))} sections={itemOf(pane.key, lensOf(pane))?.sections} above={<Show when={itemOf(pane.key, lensOf(pane))} keyed>{item => <ItemAccount item={item} lens={lensOf(pane)} readback={readback} />}</Show>} start={start()} item={paneTarget(itemOf(pane.key, lensOf(pane)), openFiles(pane.key, lensOf(pane))[0])} itemOutdated={jump.itemOutdated} target={jump.aim() ?? dots.aim()} arrived={arrived} scroll={scroll(pane.key)} places={places} keys={api => { if (panes().at(-1) === pane) diffKeys = api; }} onReady={() => ready(pane)} to={own() ?? "tree"} group={own() ? undefined : groupKey()} viewed={viewed.head(pane.key, lensOf(pane))} notes={notes} recover={() => showView("notes")} open={openAt} spots={spotted()} gaps={readback.placed()} explain={explain} findings={findings} ranks={lensOf(pane) === "flows" ? undefined : rankWords(readback.account(), files())} moves={lensOf(pane) === "logic" ? moves : undefined} /></Loading>}>
-            <Overview spots={spots.list()} lens={lensOf(pane)} grouped={lensed()(lensOf(pane))} readback={readback} pad={pad} agent={props.name} listed={path => files().some(file => file.path === path)} go={gap => openPath(gap.path)} findings={findings} goFile={openPath} choose={key => { choosePath(key); flush(); focusTree(key); }} back={() => section?.querySelector<HTMLElement>("[data-home]")?.focus()} ready={() => { diffKeys = undefined; ready(pane); }} />
+          <Show when={pane.key === OVERVIEW} fallback={<Loading><ModuleScroll id={props.id} name={props.name} files={openFiles(pane.key, lensOf(pane))} sections={itemOf(pane.key, lensOf(pane))?.sections} above={<Show when={itemOf(pane.key, lensOf(pane))} keyed>{item => <ItemAccount item={item} lens={lensOf(pane)} readback={readback} />}</Show>} start={start()} item={paneTarget(itemOf(pane.key, lensOf(pane)), openFiles(pane.key, lensOf(pane))[0])} itemOutdated={jump.itemOutdated} target={jump.aim() ?? dots.aim()} arrived={arrived} scroll={scroll(pane.key)} places={places} keys={api => { if (panes().at(-1) === pane) diffKeys = api; }} onReady={() => ready(pane)} to="tree" group={groupKey()} viewed={viewed.head(pane.key, lensOf(pane))} notes={notes} recover={() => showView("notes")} open={openAt} spots={spotted()} gaps={readback.placed()} explain={explain} findings={findings} ranks={lensOf(pane) === "flows" ? undefined : rankWords(readback.account(), files())} moves={lensOf(pane) === "logic" ? moves : undefined} /></Loading>}>
+            <Overview spots={spots.list()} lens={lensOf(pane)} grouped={lensed()(lensOf(pane))} readback={readback} pad={pad} agent={props.name} listed={path => files().some(file => file.path === path)} go={gap => openPath(gap.path)} findings={findings} goFile={openPath} choose={key => { choosePath(key); flush(); focusTree(key); }} back={() => focusTree(opened() ?? "")} ready={() => { diffKeys = undefined; ready(pane); }} />
           </Show>
         </div>;
       }}</For>

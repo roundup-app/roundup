@@ -26,9 +26,9 @@ export const openChanges = async () => {
   await new Promise(resolve => setTimeout(resolve));
 };
 
-/** U8010: the view lands on the first item, so a test that reads the Overview chooses it by the header's icon, as a user does. */
+/** U8010: the view lands on the first item, so a test that reads the Overview chooses it by the key `h`, as a user does. */
 export const openOverview = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: copy.overview }));
+  fireEvent.keyDown(await screen.findByRole("region", { name: copy.changes }), { key: "h" });
   await screen.findByRole("region", { name: copy.overview });
 };
 
