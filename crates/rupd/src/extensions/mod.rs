@@ -5,6 +5,7 @@
 mod approvals;
 mod asks;
 mod child;
+mod ci;
 mod github;
 mod lease;
 mod manifest;

@@ -170,6 +170,7 @@ pub fn types() -> specta::Types {
         .register::<crate::extension::SetSettingParams>()
         .register::<crate::extension::SetOnParams>()
         .register::<crate::extension::SetOnResult>()
+        .register::<crate::ci::CiPayload>()
         .register::<crate::extension::Tone>()
         .register::<crate::extension::Refused>()
         .register::<crate::extension::CallError>()

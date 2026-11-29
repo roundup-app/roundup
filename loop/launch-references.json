@@ -660,5 +660,30 @@
     "cleanup": "The shared rupd_harness kills and reaps its Daemon before deleting its owned data TempDir.",
     "data": "Calls the audited support/rupd_harness.rs with an explicit ROUNDUP_DATA_DIR in the test TempDir; no fallback data resolver.",
     "kind": "reference"
+  },
+  "contracts/generated/ci/CiPayload.ts": {
+    "cleanup": "Generated doc comment naming `rupd --ci`; it launches nothing.",
+    "data": "Generated type; starts no Daemon and resolves no data directory.",
+    "kind": "reference"
+  },
+  "crates/contracts/src/ci.rs": {
+    "cleanup": "Doc comment naming `rupd --ci`; it launches nothing.",
+    "data": "Contract types; starts no Daemon and resolves no data directory.",
+    "kind": "reference"
+  },
+  "crates/rupd/src/extensions/ci.rs": {
+    "cleanup": "Doc comment naming `rupd --ci`; it launches nothing.",
+    "data": "Calls on an already open Extension host; resolves no data directory.",
+    "kind": "reference"
+  },
+  "crates/rupd/src/ci.rs": {
+    "cleanup": "Opens its Daemon on `<out>/data`, a directory the CI run owns; the run's `--out` removal is the runner's workspace cleanup.",
+    "data": "Daemon::open_observed takes the explicit `<out>/data` path; no fallback data resolver.",
+    "kind": "reference"
+  },
+  "crates/rupd/tests/hu11a_ci_step.rs": {
+    "cleanup": "Each test removes its owned TempDir base, and the child rupd it spawns exits on its own before that.",
+    "data": "Spawns `rupd --ci` with ROUNDUP_DATA_DIR in the test TempDir; no fallback data resolver.",
+    "kind": "reference"
   }
 }

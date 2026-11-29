@@ -10,6 +10,7 @@
   "dependencies": {
     "is-git-ref-name-valid": "1.0.0",
     "picomatch": "4.0.7",
+    "simple-statistics": "8.0.0",
     "xstate": "6.0.0-beta.0",
     "zod": "4.6.7"
   },
