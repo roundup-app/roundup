@@ -21,8 +21,9 @@ impl Daemon {
         let dir = data::project_data(data, project)?;
         data::refuse_old_data(project).map_err(OpenError::from)?;
         let home = observers.home.clone();
+        let bundled = observers.bundled();
         let (daemon, watchers) = Self::open_stores(project, &dir, observers, |agents| agents)?;
-        Ok(match home {
+        let (daemon, watchers) = match home {
             Some(home) => (
                 daemon
                     .with_extensions(&home.join(".roundup/extensions"))
@@ -30,7 +31,12 @@ impl Daemon {
                 watchers,
             ),
             None => (daemon, watchers),
-        })
+        };
+        let daemon = match bundled {
+            Some((folder, node)) => daemon.with_bundled_extensions(&folder, node.as_deref()),
+            None => daemon,
+        };
+        Ok((daemon, watchers))
     }
 
     pub(crate) fn open_in(project: &Path, dir: &Path) -> Result<(Self, Watchers), OpenError> {

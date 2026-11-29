@@ -6,6 +6,10 @@ use std::path::PathBuf;
 #[derive(Clone, Default)]
 pub struct Observers {
     pub(crate) home: Option<PathBuf>,
+    /// HU29: the folder of bundled Extensions, from `ROUNDUP_BUNDLED_EXTENSIONS`.
+    pub(crate) bundled_extensions: Option<PathBuf>,
+    /// HU29: this Daemon's own executable, which the App's bundle (or a checkout's `target`) surrounds.
+    pub(crate) exe: Option<PathBuf>,
     pub(crate) messages_clock: Option<PathBuf>,
     pub(crate) messages_fault: Option<String>,
     pub(crate) messages_observer: Option<PathBuf>,
@@ -26,6 +30,20 @@ pub struct Observers {
 }
 
 impl Observers {
+    /// HU29: the folder of bundled Extensions and the node to run them with. The App's bundle
+    /// holds `extensions/` and `sidecar/node` beside the Daemon; a build from a checkout finds the
+    /// repo's `extensions/` above `target/<profile>/`, and runs them with the node on `PATH`.
+    pub(crate) fn bundled(&self) -> Option<(PathBuf, Option<PathBuf>)> {
+        let beside = self.exe.as_deref()?.parent()?;
+        let folder = self.bundled_extensions.clone().or_else(|| {
+            [beside.join("extensions"), beside.join("../../extensions")]
+                .into_iter()
+                .find(|folder| folder.join("hum").is_dir())
+        })?;
+        let node = Some(beside.join("sidecar/node")).filter(|node| node.is_file());
+        Some((folder, node))
+    }
+
     /// The one place the Daemon reads its environment.
     #[expect(
         clippy::disallowed_methods,
@@ -35,6 +53,8 @@ impl Observers {
         let path = |name: &str| std::env::var_os(name).map(PathBuf::from);
         Self {
             home: path("HOME"),
+            bundled_extensions: path("ROUNDUP_BUNDLED_EXTENSIONS"),
+            exe: std::env::current_exe().ok(),
             messages_clock: path("RUPD_MESSAGES_CLOCK"),
             messages_fault: std::env::var("RUPD_MESSAGES_FAULT").ok(),
             messages_observer: path("RUPD_MESSAGES_OBSERVER"),

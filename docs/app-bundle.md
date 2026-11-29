@@ -17,6 +17,8 @@ roundup.app/Contents/
 │   ├── rupd
 │   ├── rup
 │   ├── terminal-owner
+│   ├── extensions/
+│   │   └── hum/            (rup-extension.json, package.json, dist/, defaults/)
 │   └── sidecar/
 │       ├── node
 │       ├── list.mjs
@@ -40,6 +42,13 @@ keep their unbundled behavior. This local recipe passes `--no-sign`; Tauri owns
 assembly and supports signing integration. Signing, notarization, publishing,
 universal binaries and platform appearance variants are outside this command.
 
+rupd loads `extensions/` beside it as the built-in Extension folder (HU29) and runs each
+Extension with the `sidecar/node` beside it, so the App needs no Node on the user's `PATH`;
+`ROUNDUP_BUNDLED_EXTENSIONS` names another folder. A build run from a checkout's `target/<profile>/`
+loads the repo's `extensions/` and the Node on `PATH`. hum's `dist/index.js` is built by esbuild with its
+dependencies inlined, so the folder holds no `node_modules`. hum is off in every Project until
+the owner turns it on (HU9).
+
 ## Observe the extracted bundle
 
 ```sh
@@ -48,7 +57,7 @@ just app-bundle-check target/<rust-host>/release/bundle/macos/roundup.app
 
 The observer requires `cargo-nextest` and copies the actual bundle to a fresh temporary directory. It requires
 all four executables, the runtime and notices, refuses external sidecar symlinks,
-and imports the SDK using that extracted Node. It runs the U4547e recovery and D5 attached-shutdown tests (`reopen`) against the
+imports the SDK using that extracted Node, and requires `extensions/hum/` and loads its module with that Node. It runs the U4547e recovery and D5 attached-shutdown tests (`reopen`) against the
 extracted helpers. The Daemon fixture removes CLI and sidecar lookup overrides in this
 mode; only its fake local vendor program, isolated Project/data and socket are configured.
 The App ships no herdr-core (ADR 0012), so the observer builds the test-support core and
