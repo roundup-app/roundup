@@ -1,0 +1,152 @@
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+//! HU21: the file `rup ci setup` writes, parsed as YAML; no workflow runs.
+
+use serde_json::json;
+use serde_norway::Value;
+
+use super::{DEFAULT_SECRET, setup};
+
+const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+fn repo(settings: Option<&serde_json::Value>) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    if let Some(settings) = settings {
+        std::fs::create_dir(dir.path().join(".claude")).unwrap();
+        std::fs::write(
+            dir.path().join(".claude/settings.json"),
+            settings.to_string(),
+        )
+        .unwrap();
+    }
+    dir
+}
+
+fn written(dir: &tempfile::TempDir) -> String {
+    std::fs::read_to_string(dir.path().join(".github/workflows/roundup-ci.yml")).unwrap()
+}
+
+fn parsed(text: &str) -> Value {
+    serde_norway::from_str(text).unwrap()
+}
+
+fn two_plugins() -> serde_json::Value {
+    json!({
+        "enabledPlugins": {"sound@moo.md": true, "off@moo.md": false, "lint@tools": true},
+        "extraKnownMarketplaces": {
+            "moo.md": {"source": {"source": "github", "repo": "saadshahd/moo.md"}},
+            "tools": {"source": {"source": "git", "url": "https://example.com/tools.git"}}
+        }
+    })
+}
+
+fn run_lines(job: &Value) -> String {
+    job["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .filter_map(|step| step["run"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn hu21_setup_writes_the_workflow_with_both_jobs() {
+    let dir = repo(None);
+    let said = setup(dir.path(), DEFAULT_SECRET, A).unwrap();
+    assert!(said.contains(".github/workflows/roundup-ci.yml"));
+    let file = parsed(&written(&dir));
+    let jobs = &file["jobs"];
+    assert!(run_lines(&jobs["dispatch"]).contains("rupd --ci --run"));
+    assert!(run_lines(&jobs["resume"]).contains("rupd --ci --after"));
+    let on = &file["on"];
+    assert_eq!(
+        on["workflow_dispatch"]["inputs"]
+            .as_mapping()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(on["workflow_dispatch"]["inputs"]["run"].is_mapping());
+    assert_eq!(on["workflow_run"]["types"][0], "completed");
+    assert_eq!(
+        file["run-name"],
+        "${{ inputs.run || github.event.workflow_run.display_title }}"
+    );
+    assert_eq!(file["permissions"]["contents"], "write");
+    assert_eq!(file["permissions"]["actions"], "write");
+}
+
+#[test]
+fn hu21_the_job_builds_rupd_at_the_setup_commit_and_caches_it() {
+    let dir = repo(None);
+    setup(dir.path(), DEFAULT_SECRET, A).unwrap();
+    let first = written(&dir);
+    assert_eq!(parsed(&first)["env"]["ROUNDUP_COMMIT"], A);
+    for job in ["dispatch", "resume"] {
+        let steps = parsed(&first)["jobs"][job]["steps"].clone();
+        let cache = steps
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .find(|s| {
+                s["uses"]
+                    .as_str()
+                    .is_some_and(|u| u.starts_with("actions/cache@"))
+            })
+            .unwrap();
+        assert!(
+            cache["with"]["key"]
+                .as_str()
+                .unwrap()
+                .contains("env.ROUNDUP_COMMIT")
+        );
+        assert!(run_lines(&parsed(&first)["jobs"][job]).contains("cargo build --release -p rupd"));
+    }
+    setup(dir.path(), DEFAULT_SECRET, B).unwrap();
+    assert_eq!(first.replace(A, B), written(&dir));
+}
+
+#[test]
+fn hu21_the_job_installs_node_and_plugins_and_signs_in_from_the_secret() {
+    let dir = repo(Some(&two_plugins()));
+    setup(dir.path(), "MY_TOKEN", A).unwrap();
+    let text = written(&dir);
+    let dispatch = &parsed(&text)["jobs"]["dispatch"];
+    assert!(dispatch["steps"].as_sequence().unwrap().iter().any(|s| {
+        s["uses"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("actions/setup-node@"))
+    }));
+    let lines = run_lines(dispatch);
+    for want in [
+        "claude plugin marketplace add saadshahd/moo.md",
+        "claude plugin marketplace add https://example.com/tools.git",
+        "claude plugin install sound@moo.md",
+        "claude plugin install lint@tools",
+    ] {
+        assert!(lines.contains(want), "{want}");
+    }
+    assert!(!lines.contains("off@moo.md"));
+    let signing = dispatch["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|s| s["env"]["CLAUDE_CODE_OAUTH_TOKEN"].is_string())
+        .unwrap();
+    assert_eq!(
+        signing["env"]["CLAUDE_CODE_OAUTH_TOKEN"],
+        "${{ secrets.MY_TOKEN }}"
+    );
+    assert_eq!(text.matches("secrets.").count(), 1);
+    assert!(!text.contains("set -x") && !text.contains("echo"));
+}
+
+#[test]
+fn hu21_the_workflow_has_no_schedule() {
+    let dir = repo(Some(&two_plugins()));
+    setup(dir.path(), DEFAULT_SECRET, A).unwrap();
+    let file = parsed(&written(&dir));
+    assert!(file["on"].get("schedule").is_none());
+    assert!(!written(&dir).contains("schedule:"));
+}

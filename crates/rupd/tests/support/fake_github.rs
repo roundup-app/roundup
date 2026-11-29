@@ -34,6 +34,7 @@ impl FakeGithub {
             &this.project(),
             &["remote", "add", "origin", this.origin().to_str().unwrap()],
         );
+        std::fs::create_dir(this.root.path().join("runs")).unwrap();
         let script = format!(
             r#"#!/bin/sh
 echo "$@" >> '{log}'
@@ -54,10 +55,12 @@ case "$1 $2" in
   printf ']'
   ;;
 "workflow run"|"run cancel") ;;
+"run view") cat '{runs}'/"$3" ;;
 "repo view") printf '{{"visibility":"%s","nameWithOwner":"acme/app"}}' "$(cat '{visibility}' 2>/dev/null || echo PRIVATE)" ;;
 *) echo "gh: the fake does not know $1 $2" >&2; exit 1 ;;
 esac
 "#,
+            runs = this.root.path().join("runs").display(),
             log = this.log_path().display(),
             visibility = this.root.path().join("visibility").display(),
             origin = this.origin().display(),
@@ -83,6 +86,46 @@ esac
     /// What `gh repo view` reports from now on: `PUBLIC` or `PRIVATE`.
     pub fn set_visibility(&self, visibility: &str) {
         std::fs::write(self.root.path().join("visibility"), visibility).unwrap();
+    }
+
+    /// What `gh run view <id> --json conclusion,displayTitle` answers: the run's conclusion and
+    /// its `run-name`, which is the run key.
+    pub fn set_run(&self, id: &str, conclusion: &str, run_key: &str) {
+        let body = serde_json::json!({"conclusion": conclusion, "displayTitle": run_key});
+        std::fs::write(self.root.path().join("runs").join(id), body.to_string()).unwrap();
+    }
+
+    /// Pushes `refs/roundup/inbox/<run key>` holding `payload.json`, or `refs/roundup/stop/<hold>`
+    /// holding nothing, as roundup does.
+    pub fn push_ref(&self, refname: &str, file: Option<(&str, &str)>) {
+        let project = self.project();
+        let tree = match file {
+            Some((name, text)) => {
+                std::fs::write(project.join(name), text).unwrap();
+                let blob = git(&project, &["hash-object", "-w", name]);
+                let mut mktree = Command::new("git")
+                    .args(["mktree"])
+                    .current_dir(&project)
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                writeln!(mktree.stdin.take().unwrap(), "100644 blob {blob}\t{name}").unwrap();
+                String::from_utf8(mktree.wait_with_output().unwrap().stdout).unwrap()
+            }
+            None => git(&project, &["hash-object", "-t", "tree", "-w", "/dev/null"]),
+        };
+        let commit = git(&project, &["commit-tree", tree.trim(), "-m", "ref"]);
+        git(
+            &project,
+            &[
+                "push",
+                "--quiet",
+                "--force",
+                "origin",
+                &format!("{commit}:{refname}"),
+            ],
+        );
     }
 
     fn log_path(&self) -> PathBuf {

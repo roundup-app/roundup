@@ -106,7 +106,12 @@ impl Git {
 
     /// `git <args>` in `repo`, here or on the Project's Machine, never prompting and ended after
     /// `limit`. Stdout on success; git's stderr in full on failure.
-    fn network(&self, repo: &Path, args: &[&str], limit: Duration) -> Result<String, RpcError> {
+    pub(super) fn network(
+        &self,
+        repo: &Path,
+        args: &[&str],
+        limit: Duration,
+    ) -> Result<String, RpcError> {
         let limit = self.network_limit.unwrap_or(limit);
         let mut command = argv(["sh", "-c", NEVER_PROMPT, "sh"]);
         command.extend(args.iter().map(|arg| (*arg).to_owned()));
