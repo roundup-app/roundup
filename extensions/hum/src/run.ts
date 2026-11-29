@@ -35,10 +35,20 @@ export type Host = {
 	/** HU64: the Project's check command (`project.get`); none when it has none. */
 	readonly checkCommand?: () => Promise<string | undefined>;
 	/** HU64: runs the check in the Todo's Worktree on `branch`, or on the base where `onBase`. */
-	readonly runCheck?: (params: { readonly command: string; readonly branch: string; readonly onBase: boolean }) => Promise<CheckRan>;
+	readonly runCheck?: (params: { readonly command: string; readonly branch: string; readonly onBase: boolean; readonly at?: string | undefined }) => Promise<CheckRan>;
+	/** HU65: the commit the branch is at and the files it changed against the base, each with its content id. */
+	readonly repro?: (branch: string) => Promise<ReproFiles>;
+	/** HU65: the content id of each of `paths` on the branch now. */
+	readonly blobs?: (branch: string, paths: readonly string[]) => Promise<Readonly<Record<string, string>>>;
 	readonly openPr: (change: ReadyChange) => Promise<{ readonly number: number }>;
 	readonly armAutoMerge: (number: number) => Promise<void>;
 };
+
+/** The repro's commit and the files it wrote, by path to content id (HU65). */
+export type ReproFiles = { readonly commit: string; readonly files: Readonly<Record<string, string>> };
+
+/** What a fix Todo's repro step reported (HU65): the command of its check, with the repro's commit and files. */
+export type Proof = ReproFiles & { readonly check: string };
 
 /** What `ci.start` is given (HU13): the step to run on CI and, on an answer, what the user said. */
 export type CiStart = { readonly todo: number; readonly step: string; readonly branch: string; readonly answer?: string };
@@ -71,6 +81,7 @@ type Run = {
 	unreported?: readonly string[];
 	/** The check command a step's report gave, for later steps (HU65). */
 	check?: string;
+	proof?: Proof;
 	readonly log: CapEntry[];
 	/** The log lengths at which fix runs started (HU64). */
 	readonly fixRuns: number[];
@@ -89,6 +100,7 @@ const EVENT_MEANINGS = new Map(Object.entries({
 	approve: "the change is right as it stands and can land",
 	"request-changes": "the change needs fixes, each citing a changed line",
 	"needs-owner": "you are unsure, and the owner should judge the change",
+	done: "the repro is written and its check fails; give the command that runs the check with --check",
 	"run-cap": "the run reached its cap before the step was done",
 }));
 
@@ -199,14 +211,59 @@ export const createRuns = (host: Host, library: Library) => {
 		return advance(id, run, nextStep(run.kind, run.state, "error", reads(run)));
 	};
 
+	/** HU65: `shows-bug` and `bug-gone` run the repro's own check, never an Agent. */
+	const runProof = async (id: number, run: Run, gone: boolean): Promise<void> => {
+		const { proof } = run;
+		const branch = run.branch ?? branchOf(id);
+
+		if (proof === undefined || host.runCheck === undefined) return park(id, run, "stuck", "The repro step reported no check command. Run again, or stop?", ["Run again", "Stop"]);
+
+		const reasons: string[] = [];
+
+		for (let again = 0; again < shipped.fixProofRuns; again += 1) {
+			const ran = await host.runCheck({ command: proof.check, branch, onBase: false, at: gone ? undefined : proof.commit });
+
+			if (ran.ok === gone) continue;
+
+			if (!gone) {
+				run.state = "asking-repro";
+				await ask(id, run, `The repro's check \`${proof.check}\` passes without a fix, so it does not show the bug. Write what to try next.`, []);
+
+				return;
+			}
+
+			reasons.push(`The check \`${proof.check}\` fails on the change:\n${tailOf(ran.out, shipped.failureTail)}`);
+
+			break;
+		}
+
+		if (gone) {
+			const paths = Object.keys(proof.files);
+			const now = (await host.blobs?.(branch, paths)) ?? proof.files;
+			const edited = paths.filter((path) => now[path] !== proof.files[path]);
+
+			if (edited.length > 0) reasons.push(`The change edits the repro's files, which it must leave as the repro wrote them: ${edited.join(", ")}`);
+		}
+
+		if (reasons.length > 0) {
+			run.failure = reasons.join("\n\n");
+
+			return advance(id, run, nextStep(run.kind, run.state, "error", reads(run)));
+		}
+
+		return advance(id, run, nextStep(run.kind, run.state, "done", reads(run)));
+	};
+
 	const startStep = async (id: number, run: Run, answer?: string): Promise<void> => {
 		const node = run.kind.machine.states[run.state];
 
 		if (node?.invoke?.src === "checks") return runChecks(id, run);
 
+		if ((node?.invoke?.src === "shows-bug" || node?.invoke?.src === "bug-gone") && host.runCheck !== undefined) return runProof(id, run, node.invoke.src === "bug-gone");
+
 		const todo = await host.todo(id);
-		const events = node?.invoke !== undefined && node.invoke.onDone === undefined ? eventsOf(run.kind, run.state) : [];
 		const role = node?.invoke?.src ?? run.state;
+		const events = role === "repro" ? ["done"] : node?.invoke !== undefined && node.invoke.onDone === undefined ? eventsOf(run.kind, run.state) : [];
 		const prompt = await promptOf(todo, role, events, events.length > 0);
 		const failure = role === "fix" && run.failure !== undefined ? `\n\n## The failing check's output\n${run.failure}` : "";
 		const agent = await host.spawn({ prompt: `${prompt}${failure}${answer === undefined ? "" : `\n\n## The user's answer\n${answer}`}`, name: `${todo.title} · ${run.state}`.slice(0, 42), todo: id, worktree: { branch: run.branch ?? branchOf(id) } });
@@ -403,11 +460,17 @@ export const createRuns = (host: Host, library: Library) => {
 			if (found === undefined) return { deny: "no Todo's current step is run by this Agent, so the report changes nothing" };
 
 			const [id, run] = found;
-			const takes = eventsOf(run.kind, run.state);
+			const takes = run.kind.machine.states[run.state]?.invoke?.src === "repro" ? ["done"] : eventsOf(run.kind, run.state);
 
 			if (!takes.includes(event)) return { deny: `the step ${run.state} takes ${takes.length === 0 ? "no events" : `only ${takes.join(", ")}`}, not ${event}` };
 
 			if (check !== undefined) run.check = check;
+
+			if (check !== undefined && run.kind.machine.states[run.state]?.invoke?.src === "repro") {
+				const repro = await host.repro?.(run.branch ?? branchOf(id));
+
+				if (repro !== undefined) run.proof = { check, ...repro };
+			}
 
 			run.agent = undefined;
 			await advance(id, run, nextStep(run.kind, run.state, event, reads(run)), agent);
@@ -417,6 +480,9 @@ export const createRuns = (host: Host, library: Library) => {
 
 		/** The check command the latest report of the Todo's run gave (HU65). */
 		check: (id: number): string | undefined => runs.get(id)?.check,
+
+		/** What the Todo's repro step reported: its check, commit and files (HU65). */
+		proof: (id: number): Proof | undefined => runs.get(id)?.proof,
 
 		/** The user answered the question hum asked on the Todo (HU5): a still living waiting Agent gets it as a Message, a new step gets it in its prompt where roundup ended the Agent, and the machine takes its answer event. */
 		answered: async (id: number, answer: Answer): Promise<void> => {
