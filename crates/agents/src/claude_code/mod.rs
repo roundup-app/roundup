@@ -159,6 +159,8 @@ pub struct ClaudeCode {
     unclear: Option<Arc<(String, i64, String)>>,
     /// HU34: the session's own `/` commands and skills; an Observation, never a fourth seam (P4).
     commands: Arc<Vec<contracts::agent::SessionCommand>>,
+    /// HU37: the handshake answered or failed, so an empty list is not asked for again.
+    commands_asked: bool,
     /// U8030a: the dialog the vendor blocks on, from its opening Signal until its end.
     waiting: Option<Wait>,
 }
@@ -191,6 +193,7 @@ impl ClaudeCode {
             asking: None,
             unclear: None,
             commands: Arc::default(),
+            commands_asked: false,
             waiting: None,
         }
     }
@@ -657,10 +660,12 @@ impl ClaudeCode {
             }
             Observation::Commands(list) => {
                 self.commands = Arc::new(list);
+                self.commands_asked = true;
                 None
             }
             Observation::Signal(payload) if commands_changed(&payload).is_some() => {
                 self.commands = Arc::new(commands_changed(&payload).unwrap_or_default());
+                self.commands_asked = false;
                 None
             }
             Observation::Program(_) if self.hooked => None,
@@ -762,6 +767,7 @@ impl ClaudeCode {
             quiet_since: self.quiet_since(),
             unclear: self.unclear.clone(),
             commands: Arc::clone(&self.commands),
+            commands_asked: self.commands_asked,
         }
     }
 }
@@ -919,6 +925,8 @@ pub(super) fn is_uuid(id: &str) -> bool {
             .all(|(i, b)| matches!(i, 8 | 13 | 18 | 23) || b.is_ascii_hexdigit())
 }
 
+#[cfg(test)]
+mod commands_tests;
 #[cfg(test)]
 mod links_tests;
 #[cfg(test)]
