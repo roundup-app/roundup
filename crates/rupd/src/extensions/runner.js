@@ -34,6 +34,8 @@ const clickHooks = [];
 
 // EP19: the ask ids this process already acted on, so an `ask` seen twice acts once.
 const askHooks = [];
+
+// HU4: the hooks of `on("todo", hook)`, run for each `todo` frame.
 const todoHooks = [];
 
 const seenAsks = new Set();
