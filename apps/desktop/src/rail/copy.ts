@@ -33,7 +33,7 @@ export const copy = {
   resumeAgent: (agent: string) => `Resume ${agent}`,
   continueHere: "Continue here",
   continuing: "Continuing",
-  continueHereAgent: (agent: string) => `Continue ${agent} on this Mac`,
+  continueHereAgent: (agent: string) => `Continue ${agent} here`,
   collapseRail: "Collapse the Rail",
   expandRail: "Expand the Rail",
   openUnreachable: () => sharedCopy.openDraft,
