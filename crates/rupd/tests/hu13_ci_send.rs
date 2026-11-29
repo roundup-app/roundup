@@ -37,6 +37,7 @@ fn payload(run_key: &str, hold: &str) -> CiPayload {
         settings: json!({}),
         retries: 0,
         answer: Some("yes".into()),
+        resume_of: None,
     }
 }
 

@@ -21,6 +21,11 @@ const NO_AGENT: &str = "step";
 
 const FILE: &str = "reports.jsonl";
 
+/// Where each Agent's saved conversation goes, `<run key>/<agent>` below this. Not under
+/// `refs/roundup/runs/`: git refuses `runs/<run key>/<agent>/conversation` beside the outbox ref
+/// `runs/<run key>/<agent>`, and the listing of `runs/` reads every ref there as an outbox.
+pub(super) const CONVERSATIONS: &str = "refs/roundup/conversations/";
+
 #[derive(Default)]
 struct Lane {
     synced: bool,
@@ -167,6 +172,58 @@ impl Outbox {
         failed.map_or(Ok(()), Err)
     }
 
+    /// HU20a: commits `records`, the saved conversation of `agent`'s session, to the Agent's
+    /// conversation ref and queues the report that names it. The ref is pushed first, so a
+    /// report never names a conversation `origin` lacks.
+    pub(super) fn save_conversation(
+        &mut self,
+        agent: &str,
+        session: &str,
+        records: &[u8],
+    ) -> io::Result<()> {
+        let text =
+            std::str::from_utf8(records).map_err(|_| fail("the conversation is not text"))?;
+        let blob = git_in(&self.repo, &["hash-object", "-w", "--stdin"], Some(text))?;
+        let tree = git_in(
+            &self.repo,
+            &["mktree"],
+            Some(&format!("100644 blob {}\t{session}.jsonl\n", blob.trim())),
+        )?;
+        let commit = git_in(
+            &self.repo,
+            &[
+                "-c",
+                "user.name=roundup",
+                "-c",
+                "user.email=roundup@localhost",
+                "commit-tree",
+                tree.trim(),
+                "-m",
+                "conversation",
+            ],
+            None,
+        )?;
+        let refname = format!("{CONVERSATIONS}{}/{}", self.run_key, lane_name(agent));
+        git_in(
+            &self.repo,
+            &[
+                "push",
+                "--quiet",
+                "--force",
+                "origin",
+                &format!("{}:{refname}", commit.trim()),
+            ],
+            None,
+        )?;
+        self.report(
+            Some(agent),
+            CiKind::ConversationSaved {
+                session: session.to_owned(),
+            },
+        );
+        Ok(())
+    }
+
     fn push_lane(&mut self, name: &str) -> io::Result<()> {
         let refname = format!("refs/roundup/runs/{}/{name}", self.run_key);
         let repo = self.repo.clone();
@@ -300,6 +357,7 @@ mod tests {
             settings: serde_json::Value::Null,
             retries: 0,
             answer: None,
+            resume_of: None,
         }
     }
 

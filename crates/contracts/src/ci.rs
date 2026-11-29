@@ -51,6 +51,10 @@ pub struct CiPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub answer: Option<String>,
+    /// HU20a: the run this one resumes; `None` on a step that starts fresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub resume_of: Option<String>,
 }
 
 /// What one report says happened on the runner. A Todo write carries the change counter and a Pad
