@@ -270,8 +270,7 @@ export const AskBar = () => {
 
   const complete = (value: string): void => {
     const token = typing();
-    const found = [...workstreams(), ...modeRows()].find(item => item.value === value);
-    const pick = token?.sigil === "#" ? { name: value, id: undefined } : found && { name: found.label, id: workstreams().includes(found) ? value : undefined };
+    const pick = token?.sigil === "#" ? { name: value, id: undefined } : [...workstreams(), ...modeRows()].flatMap(found => found.value === value ? [{ name: found.label, id: workstreams().includes(found) ? value : undefined }] : [])[0];
 
     if (!token || !pick) return;
     const written = replaceToken(text(), token, `${token.sigil}${pick.name} `);
