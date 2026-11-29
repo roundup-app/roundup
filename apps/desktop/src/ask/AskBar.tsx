@@ -20,8 +20,7 @@ import { modalOpen, modalOutside, registerKeys, type KeyScope } from "../keys/re
 import { useConnectedProject } from "../state/connectedProject";
 import { createProjectPick } from "./projectPick";
 import { replaceToken } from "../state/askTokens";
-import { createAskSlash } from "./slashField";
-import { isSlashRow, SlashRowView } from "../ui/SlashRow";
+import { createAskSlash, isSlashRow, SlashRowView } from "./slashField";
 import { createTokenLists } from "./tokenLists";
 import { createModeList, watchAsks } from "./modeAsks";
 import { Mentions } from "../ui/Mentions";
@@ -193,9 +192,7 @@ export const AskBar = () => {
   createEffect(createMemo(over), open => open ? drafts.editor(destination) : undefined);
 
   asks.load();
-  const [treeReady, setTreeReady] = createSignal(false);
-  void rail.settled().then(() => setTreeReady(true));
-
+  const [treeReady, setTreeReady] = createSignal(false); void rail.settled().then(() => setTreeReady(true));
   const names = createMemo(() => rail.nodes.filter((node) => node.kind === "workstream").map((node) => ({ value: node.id, label: node.name })));
   const { setCaret, workstreams, modeRows, typing, matching, tinted } = createTokenLists({ text, dismissed, names, projects: asks.projects, known: asks.workstreams, modes: createModeList(connected, over), slash: createAskSlash(connected, text, copy.askCommandSource) });
 
@@ -315,7 +312,6 @@ export const AskBar = () => {
           <Show when={projectPick.label()}>{label => <span class="ask-pick">{label()}</span>}</Show></div>
           <Show when={matching().length > 0}><Mentions.List label={typing()?.sigil === "/" ? copy.askCommands : typing()?.sigil === "#" ? copy.askProjectMentions : copy.askMentions} items={matching()} wide={typing()?.sigil === "/"} row={item => {
             if (isSlashRow(item)) return <SlashRowView row={item} word={typing()?.word ?? ""} />;
-
             const node = () => rail.nodes.find(node => node.id === item.value);
 
             const parent = () => names().filter(other => other.label === item.label).length > 1

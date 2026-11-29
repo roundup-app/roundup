@@ -234,10 +234,8 @@ export const TodoComments = (props: { id: number; onSent?: ((focus: ReturnType<t
     {/* A live region announces only a change to a region already in the page (U3776), so it stays mounted and empty until a comment arrives; it is hidden and holds no place. */}
     <p class="todo-comments-live" role="status" aria-live="polite" aria-atomic="true">{announcement()}</p>
     <div class="todo-composer"><Mentions.Root inputValue={text()} onDismiss={slash.close} items={slash.items()} highlightedValue={slash.highlighted()} onHighlightChange={slash.setHighlighted} onSelect={slash.complete}>
-      <Mentions.Field class="todo-comment-field" rows={2} aria-label={copy.commentField} placeholder={open() ? copy.answerPlaceholder(author(open()!)) : copy.commentPlaceholder} value={text()} open={slash.items().length > 0}
-        ref={(element: HTMLTextAreaElement) => { field = element; }}
-        onInput={(event) => { const typed = event.currentTarget; slash.typed(typed); draft.keep({ text: typed.value }, { start: typed.selectionStart, end: typed.selectionEnd, direction: typed.selectionDirection }); }}
-        onSelect={(event) => slash.caret(event.currentTarget.selectionStart)}
+      <Mentions.Field class="todo-comment-field" rows={2} aria-label={copy.commentField} placeholder={open() ? copy.answerPlaceholder(author(open()!)) : copy.commentPlaceholder} value={text()} open={slash.items().length > 0} ref={(element: HTMLTextAreaElement) => { field = element; }}
+        onInput={(event) => { const typed = event.currentTarget; slash.typed(typed); draft.keep({ text: typed.value }, { start: typed.selectionStart, end: typed.selectionEnd, direction: typed.selectionDirection }); }} onSelect={(event) => slash.caret(event.currentTarget.selectionStart)}
         onKey={(event) => {
           if (slash.escaped(event)) return;
 

@@ -4,6 +4,8 @@ import { createSessionCommands, todoSession, type SlashRow } from "../state/sess
 import type { ConnectedProject } from "../state/connectedProject";
 import { createTokenLists } from "./tokenLists";
 
+export { isSlashRow, SlashRowView } from "../ui/SlashRow";
+
 /** HU36: where the Ask bar's `/` list opens and its rows: after `@<mode> #<todo> `, the commands of the session that Todo's answer goes to. */
 export const createAskSlash = (connected: Pick<ConnectedProject, "app" | "rail">, text: () => string, builtinSource: string) => {
   const asked = createMemo(() => askedTodo(text()));
