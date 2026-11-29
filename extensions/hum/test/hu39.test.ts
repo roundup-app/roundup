@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { ghRunner, landStep, reportOf } from "../src/ci-land.ts";
 import type { Runner } from "../src/land.ts";
 
-type Rules = readonly { readonly type: string }[];
+type Rules = readonly { readonly type: string; readonly parameters?: { readonly required_approving_review_count: number } }[];
 
-type Permissions = { readonly push?: boolean; readonly maintain?: boolean };
+type Permissions = { readonly admin?: boolean; readonly push?: boolean; readonly maintain?: boolean };
 
 const fakeGh = (rules: Rules, permissions: Permissions) => async (args: readonly string[]) => {
 	const out = args[1]?.endsWith("/rules/branches/main") ? rules : args[0] === "api" ? { permissions } : undefined;
@@ -21,7 +21,15 @@ describe("HU39", () => {
 
 		const plain = await ghRunner(fakeGh([], { push: true }), { GH_TOKEN: "ghs_w", GITHUB_TOKEN: "ghs_w" }, ".", "o/r", "main");
 
-		expect([plain.requiresPr, plain.tokenStartsChecks, plain.tokenCanMerge]).toEqual([false, false, false]);
+		expect([plain.requiresPr, plain.tokenStartsChecks, plain.tokenCanMerge]).toEqual([false, false, true]);
+
+		const merges = async (rules: Rules, permissions: Permissions) => (await ghRunner(fakeGh(rules, permissions), app, ".", "o/r", "main")).tokenCanMerge;
+		const approving = [{ type: "pull_request", parameters: { required_approving_review_count: 1 } }];
+
+		expect(await merges(approving, { push: true, maintain: true })).toBe(false);
+		expect(await merges(approving, { admin: true, push: true })).toBe(true);
+		expect(await merges([{ type: "pull_request", parameters: { required_approving_review_count: 0 } }], { push: true })).toBe(true);
+		expect(await merges([], {})).toBe(false);
 	});
 
 	it("hu39_each_land_report_becomes_its_outbox_report", () => {
