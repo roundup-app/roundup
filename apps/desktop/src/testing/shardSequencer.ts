@@ -20,6 +20,11 @@ const PARALLEL_FILES = 2;
 // of the time of a shard holding 117 files, about two seconds a file.
 const FILE_SETUP_SECONDS = 2;
 
+// The serial project's files run alone after the parallel ones. CI8181a: in 56 shard test steps of runs 46222528693 and
+// 46226723587, a shard's step grew 0.37 s for each modelled serial second beyond the parallel work it replaced, so a serial
+// second weighs this much against a parallel one.
+const SERIAL_WEIGHT = 1.5;
+
 // CI7297a: a file named `*_webkit.test.*` needs Playwright's WebKit, which only the first shard installs (check.yml).
 export const isWebkitFile = (file: string): boolean => /_webkit\.test\.[jt]sx?$/.test(file);
 
@@ -32,7 +37,7 @@ const median = (values: readonly number[]): number => {
 };
 
 /** Parallel work followed by the serial project's files, in seconds. */
-export const shardTime = (kept: readonly number[], serial: readonly number[] = []): number => Math.max(0, ...kept, kept.reduce((sum, seconds) => sum + seconds + FILE_SETUP_SECONDS, 0) / PARALLEL_FILES) + serial.reduce((sum, seconds) => sum + seconds + FILE_SETUP_SECONDS, 0);
+export const shardTime = (kept: readonly number[], serial: readonly number[] = []): number => Math.max(0, ...kept, kept.reduce((sum, seconds) => sum + seconds + FILE_SETUP_SECONDS, 0) / PARALLEL_FILES) + SERIAL_WEIGHT * serial.reduce((sum, seconds) => sum + seconds + FILE_SETUP_SECONDS, 0);
 
 /** A file's measured duration, or the median for a file without one. */
 const weigh = (measured: Seconds) => {
