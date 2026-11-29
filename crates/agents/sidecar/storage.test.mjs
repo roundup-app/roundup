@@ -137,7 +137,7 @@ test('u4251c_missing_storage_extension_reports_reinstall_without_fallback', { ti
     const shim = join(runtime, 'node_modules', '@anthropic-ai', 'claude-agent-sdk');
     await mkdir(shim, { recursive: true });
     await writeFile(join(shim, 'package.json'), JSON.stringify({ type: 'module', exports: './sdk.mjs' }));
-    await writeFile(join(shim, 'sdk.mjs'), `export { getSessionInfo, getSessionMessages, listSessions } from ${JSON.stringify(import.meta.resolve('@anthropic-ai/claude-agent-sdk'))};`);
+    await writeFile(join(shim, 'sdk.mjs'), `export { getSessionInfo, getSessionMessages, listSessions, query } from ${JSON.stringify(import.meta.resolve('@anthropic-ai/claude-agent-sdk'))};`);
     await storage(async (root, ask) => {
       const path = await source(root, 'historical', head);
       const result = await ask('snapshot', { sessionId: id });
@@ -148,4 +148,25 @@ test('u4251c_missing_storage_extension_reports_reinstall_without_fallback', { ti
   } finally {
     await rm(runtime, { recursive: true, force: true });
   }
+});
+
+test('hu34_the_sidecar_lists_the_sessions_commands', { timeout: 20000 }, async () => {
+  await storage(async (root, ask) => {
+    const cwd = join(root, 'folder');
+    await mkdir(join(cwd, '.claude', 'commands'), { recursive: true });
+    await mkdir(join(cwd, '.claude', 'skills', 'ship'), { recursive: true });
+    await writeFile(join(cwd, '.claude', 'commands', 'deploy.md'), '---\ndescription: Deploy it\nargument-hint: <env>\n---\nGo.\n');
+    await writeFile(join(cwd, '.claude', 'skills', 'ship', 'SKILL.md'), '---\nname: ship\ndescription: Ship a release\nargument-hint: [tag]\n---\nShip.\n');
+
+    const claude = new URL('./fake-claude.mjs', import.meta.url).pathname;
+    const answer = await ask('commands', { cwd, settings: {}, claude });
+    assert.equal(answer.error, undefined);
+    const by = Object.fromEntries(answer.commands.map((row) => [row.name, row]));
+    assert.equal(by.deploy.description, 'Deploy it');
+    assert.equal(by.deploy.argumentHint, '<env>');
+    assert.equal(by.ship.description, 'Ship a release');
+    assert.equal(by.ship.argumentHint, '[tag]');
+    assert.equal(by.compact.builtin, true);
+    assert.equal(by.exit, undefined);
+  });
 });
