@@ -66,6 +66,23 @@ impl Agents {
     }
 }
 
+impl Agents {
+    /// HU17: the read-only Terminal `terminal_id` is the Terminal of CI Agent `id`'s node.
+    pub fn attach_ci_terminal(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        terminal_id: &str,
+    ) -> Result<(), RpcError> {
+        self.shared
+            .rail()
+            .attach_terminal(crate::rail::agent_id(id)?, terminal_id)?;
+        Self::touch_rail(ctx, id)?;
+        ctx.emit(EventData::RailChanged);
+        Ok(())
+    }
+}
+
 impl Shared {
     fn show_ci_status(&self, id: &str, kind: Kind, label: &str) {
         let status = Status {

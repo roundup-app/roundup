@@ -14,6 +14,7 @@ mod input;
 mod integration;
 mod output;
 mod program;
+mod read_only;
 mod reattach;
 pub mod reconcile;
 mod remote;
@@ -192,6 +193,8 @@ struct Entry {
     /// X14: dropped when the program exits, which ends every output stream after its last byte.
     output: Option<broadcast::Sender<Chunk>>,
     handle: Option<Arc<Handle>>,
+    /// HU17: no PTY and no input; fed by `append`.
+    read_only: bool,
     screen: Arc<Mutex<ScreenState>>,
 }
 
@@ -486,6 +489,7 @@ impl Terminals {
 
     async fn resize_in(&self, id: &str, cols: u16, rows: u16) -> Result<(), Error> {
         window(cols, rows)?;
+        self.refuse_read_only(id)?;
         let handle = self.running(id)?;
         let screen = self.screen(id)?;
         let mut state = screen.locked("terminal screen lock")?;
@@ -670,7 +674,7 @@ impl Terminals {
         let table = self.shared.table()?;
         table
             .get(&number)
-            .filter(|entry| entry.handle.is_some())
+            .filter(|entry| entry.handle.is_some() || entry.read_only)
             .map(|entry| entry.events.subscribe())
             .ok_or_else(|| Error::not_found(format!("terminal {id}")))
     }
@@ -687,7 +691,7 @@ impl Terminals {
             let table = self.shared.table()?;
             let entry = table
                 .get(&number)
-                .filter(|entry| entry.handle.is_some())
+                .filter(|entry| entry.handle.is_some() || entry.read_only)
                 .ok_or_else(|| Error::not_found(format!("terminal {id}")))?;
             let sender = entry
                 .output
