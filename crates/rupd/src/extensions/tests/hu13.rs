@@ -99,6 +99,7 @@ async fn hu13_a_public_repo_is_refused_and_the_thread_says_why() {
     let mut user = fx.user().await;
     let hum_actor = json!({"kind": "ext", "id": "ext:hum", "parent": null});
     let id = user.call("todo.create", json!({"title": "t"})).await["result"]["id"].clone();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
     for _ in 0..100 {
         let assigned = user
             .call("todo.assign", json!({"id": id, "owner": hum_actor}))
@@ -106,7 +107,7 @@ async fn hu13_a_public_repo_is_refused_and_the_thread_says_why() {
         if assigned["error"].is_null() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tick.tick().await;
     }
 
     let err = fx
