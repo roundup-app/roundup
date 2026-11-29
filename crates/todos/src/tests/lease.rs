@@ -238,6 +238,7 @@ async fn hu3_a_lease_exists_only_while_the_extension_owns_the_open_todo() {
     assert!(h.todos.lease(created).unwrap().is_some());
 }
 
+/// HU4: the notices `todo.assign` queues, read by the host as the `todo` frame.
 #[tokio::test]
 async fn hu4_a_new_owner_hears_owned_and_the_holder_hears_taken_unless_it_made_the_change() {
     let dir = tempfile::tempdir().unwrap();
