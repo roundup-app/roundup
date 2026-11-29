@@ -13,5 +13,9 @@
     { "name": "noteToCiAgent", "label": "Note to a running CI Agent", "type": "bool", "default": false },
     { "name": "continueCiOnMac", "label": "Continue a CI Agent on this Mac", "type": "bool", "default": false }
   ],
-  "commands": [{ "name": "setup", "summary": "Start the setup Agent for this Project", "args": [] }]
+  "commands": [
+    { "name": "setup", "summary": "Start the setup Agent for this Project", "args": [] },
+    { "name": "runs-on", "summary": "Save where hum runs in this Project", "args": [{ "key": "value", "type": "choice", "required": true, "options": ["This Mac", "GitHub CI"] }] },
+    { "name": "default-kind", "summary": "Save the kind a Todo with no Kind line takes", "args": [{ "key": "value", "type": "choice", "required": true, "options": ["Ask", "check", "docs", "feature", "fix", "hotfix"] }] }
+  ]
 }

@@ -14,7 +14,7 @@ export const fakeDollar = (over: Partial<Dollar> = {}): Dollar => ({
 	agents: { spawn: async () => ({ id: "a" }) },
 	store: { get: async () => true, set: async () => ({}) },
 	rail: { tree: async () => [] },
-	settings: { get: async () => ({ todosAtOnce: 1, runCap: 8, runsOn: "This Mac" }) },
+	settings: { get: async () => ({ todosAtOnce: 1, runCap: 8, runsOn: "This Mac" }), set: async () => ({}) },
 	ci: { start: async () => ({}) },
 	github: { prCreate: async () => ({ number: 0 }), branchRules: async () => ({ requiresPr: false }), prAutoMerge: async () => ({}) },
 	...over,

@@ -22,7 +22,7 @@ const hum = (todosAtOnce = 2) => {
 				return { id: `agent-${spawns.length}` };
 			},
 		},
-		settings: { get: async () => ({ todosAtOnce, runCap: 8 }) },
+		settings: { get: async () => ({ todosAtOnce, runCap: 8 }), set: async () => ({}) },
 	});
 
 	// SAFETY: the fake keeps each hook by event name, and the two events hum registers are the only ones sent.

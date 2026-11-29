@@ -2,9 +2,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { type Answer, createRuns, type Host, type Library, type ReadyChange, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
+import { z } from "zod";
 import { LandArgs, landOnRunner } from "./ci-land.ts";
 import { Kind } from "./schema.ts";
 import { createSetup, RECORD } from "./setup.ts";
+
+const SettingArgs = z.object({ value: z.string() });
 
 const defaults = (path: string) => new URL(`../defaults/${path}`, import.meta.url);
 
@@ -28,7 +31,7 @@ type Dollar = {
 	readonly agents: { spawn(p: Partial<StepSpawn> & { prompt: string; cwd: string; visibility?: "shown" }): Promise<{ id: string }> };
 	readonly store: { get(p: { key: string }): Promise<true | null>; set(p: { key: string; value: true }): Promise<object> };
 	readonly rail: { tree(): Promise<readonly { id: string; kind: string }[]> };
-	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number; runsOn?: string }> };
+	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number; runsOn?: string }>; set(p: { name: "runsOn" | "defaultKind"; value: string }): Promise<object> };
 	readonly ci: { start(p: CiStart): Promise<object> };
 	readonly github: {
 		prCreate(p: { head: string; base: string; title: string; body: string }): Promise<{ number: number }>;
@@ -102,6 +105,12 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 	on("action", { name: "hum.setup", label: "Set hum up" }, async () => {
 		await setup.again();
 	});
+
+	for (const [command, name] of [["hum.runs-on", "runsOn"], ["hum.default-kind", "defaultKind"]] as const) {
+		on("action", { name: command, label: "Save a hum setting" }, async (_dollar, { args }) => {
+			await $.settings.set({ name, value: SettingArgs.parse(args).value });
+		});
+	}
 
 	setup.first().catch((error: Error) => console.error("hum setup:", error));
 
