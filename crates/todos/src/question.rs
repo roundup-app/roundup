@@ -9,7 +9,7 @@ use super::{Todos, item};
 use crate::error::Error;
 use crate::store::{Store, creator_json, parse_creator};
 
-/// What rupd tells an Extension after a call: `holder` hears `event` about `todo`'s `hold`.
+/// What the Daemon tells an Extension after a call: `holder` hears `event` about `todo`'s `hold`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
     pub holder: Actor,
