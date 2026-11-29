@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import type { FileComparison } from "@contracts/agent/FileComparison";
 import type { Kind } from "@contracts/Kind";
 import type { ScanSpots } from "@contracts/agent/ScanSpots";
@@ -144,15 +144,14 @@ it("u7685c_the_row_counts_its_repeats_and_none_says_nothing", async () => {
 });
 
 it("u7685c_a_flow_counts_the_repeats_of_its_sections_and_a_hunk_counts_under_each_flow_that_holds_it", async () => {
-  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
-  const lookup = answers();
-
-  mounted.app.handlers["agent.callPaths"] = lookup;
-  mounted.app.handlers["agent.repeatScan"] = () => found(
-    { source: { kind: "repeats" }, path: "apps/a/src/run.ts", start: 2, end: 2, other: { path: "apps/a/src/load.ts", start: 1, end: 1 }, stale: false },
-    { source: { kind: "repeats" }, path: "apps/a/src/load.ts", start: 2, end: 2, other: { path: "apps/a/src/run.ts", start: 1, end: 1 }, stale: false },
-    { source: { kind: "repeats" }, path: "crates/b/src/lib.rs", start: 2, end: 2, other: { path: "apps/a/src/run.ts", start: 1, end: 1 }, stale: false },
-  );
+  await landed(() => ({ files: FLOW_FILES }), flowComparison, app => {
+    app.handlers["agent.callPaths"] = answers();
+    app.handlers["agent.repeatScan"] = () => found(
+      { source: { kind: "repeats" }, path: "apps/a/src/run.ts", start: 2, end: 2, other: { path: "apps/a/src/load.ts", start: 1, end: 1 }, stale: false },
+      { source: { kind: "repeats" }, path: "apps/a/src/load.ts", start: 2, end: 2, other: { path: "apps/a/src/run.ts", start: 1, end: 1 }, stale: false },
+      { source: { kind: "repeats" }, path: "crates/b/src/lib.rs", start: 2, end: 2, other: { path: "apps/a/src/run.ts", start: 1, end: 1 }, stale: false },
+    );
+  });
   await chooseLens(copy.lenses.flows);
   await waitFor(() => expect(moduleKeys()).toContain("m:" + flowName(RUN.key)));
 

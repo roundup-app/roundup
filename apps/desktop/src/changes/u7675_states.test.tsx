@@ -447,8 +447,8 @@ it("u7675e_question_mark_lists_the_keys", async () => {
   const keys = await screen.findByRole("region", { name: copy.keys });
   const items = within(keys).getAllByRole("listitem").map(item => item.textContent ?? "");
 
-  // Up and Down, Left and Right, Tab, J and K, L, /, ] and [, V (Viewed), X, N, E and Delete, G, R (U7688), W and D (U7698a), Enter, Esc and ? are listed, and N on a list row (U7691a), Left and Right for a focused diagram (U7703c), and Space (U8011a).
-  expect(items).toHaveLength(20);
+  // Up and Down, Left and Right, Tab, J and K, L, /, ] and [, V (Viewed), X, N, E and Delete, G, H (Overview, U8333a), R (U7688), W and D (U7698a), Enter, Esc and ? are listed, and N on a list row (U7691a), Left and Right for a focused diagram (U7703c), and Space (U8011a).
+  expect(items).toHaveLength(21);
   expect(items.filter(item => /^V\b/.test(item))).toHaveLength(1);
   expect(items.filter(item => /^R\b/.test(item))).toHaveLength(1);
   press("?");
@@ -677,7 +677,8 @@ it("u7854d_a_new_file_is_labelled_new", async () => {
   // A created file's row says New, an untracked one as an added one, and a modified file's says nothing.
   for (const path of ["a/x.ts", "b/x.ts"]) expect((await treeRow(path)).textContent).toContain(copy.statusNew);
   expect((await treeRow("c/x.ts")).textContent).not.toContain(copy.statusNew);
-  await waitFor(() => expect(section("a/x.ts")?.querySelector(".diff-status")?.textContent).toBe(copy.statusNew));
+  // The open item is one file: its status sits in the diff's first row (U8333b).
+  await waitFor(() => expect(region().querySelector(".module-head .diff-status")?.textContent).toBe(copy.statusNew));
 });
 
 it("u7854e_a_failed_file_read_shows_in_the_pane_with_retry", async () => {
@@ -695,7 +696,7 @@ it("u7854e_a_failed_file_read_shows_in_the_pane_with_retry", async () => {
 
   // Inside that file's pane, under its header: plain words, no raw code and nothing to dismiss.
   expect(pane.contains(failure ?? null)).toBe(true);
-  expect(pane.querySelector(".diff-header")?.contains(failure ?? null)).toBe(false);
+  expect(region().querySelector(".module-head")?.contains(failure ?? null)).toBe(false);
   expect(failure?.textContent).toBe(copy.fileReadFailed("m/a.ts"));
   expect(screen.queryByRole("button", { name: copy.dismissFailure })).toBeNull();
   // What Retry reads and clears is proven by u7678c_one_files_notice_leaves_the_other_sections_alone.

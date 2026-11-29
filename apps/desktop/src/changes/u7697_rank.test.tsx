@@ -70,9 +70,8 @@ it("u7697b_without_a_readback_the_order_is_path_order_and_no_mark_shows", async 
 });
 
 const opened = async (state: Readback) => {
-  const mounted = await landed(() => ({ files: FILES }), path => multi(path));
+  const mounted = await landed(() => ({ files: FILES }), path => multi(path), app => { app.handlers["agent.readback"] = () => state; });
 
-  mounted.app.handlers["agent.readback"] = () => state;
   await waitFor(() => expect(region().querySelector(".risk-mark")).not.toBeNull());
 
   return mounted;
@@ -158,10 +157,10 @@ const FLOWS: Account = {
 const entryOf = (name: string) => there(pane().querySelector(`[data-entry="m:${name}"]`));
 
 it("u7697c_a_marks_sit_on_the_row_and_the_overview_line_of_its_module_or_flow", async () => {
-  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
-
-  mounted.app.handlers["agent.callPaths"] = answers();
-  mounted.app.handlers["agent.readback"] = () => ({ state: "read", ...FLOWS });
+  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison, app => {
+    app.handlers["agent.callPaths"] = answers();
+    app.handlers["agent.readback"] = () => ({ state: "read", ...FLOWS });
+  });
 
   // A module: its row, its Overview line and the item's header; a low one shows none; the count and the Viewed mark stay as they were.
   await waitFor(() => expect(marksOf(moduleRow("apps/a"))).toEqual([copy.riskMark.high]));

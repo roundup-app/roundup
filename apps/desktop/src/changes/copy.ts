@@ -46,7 +46,7 @@ export const copy = {
   changedSinceTraced: "Changed since traced",
   languageName: (language: string) => language === "typescript" ? sharedCopy.typescript : `${language.slice(0, 1).toUpperCase()}${language.slice(1)}`,
   overview: sharedCopy.overview,
-  /** U7680a: the button and the row's word, the header's count and U7680d's words. */
+  /** U7680a: the button and the row's word, and U7680d's words. */
   viewed: "Viewed",
   /** @prose */
   changedSinceViewed: "Changed since you viewed it",

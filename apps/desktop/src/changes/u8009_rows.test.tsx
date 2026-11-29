@@ -4,7 +4,7 @@ import type { Spot } from "@contracts/agent/Spot";
 import { copy } from "./copy";
 import { mountControl } from "./harness";
 import { openChanges, take } from "./noteHarness";
-import { chooseLens, comparison, counted, fresh, landed, lensGroup, moduleRow, press, region, setUpView, showViewedRows, tabNamed } from "./viewHarness";
+import { comparison, counted, fresh, landed, lensGroup, moduleRow, press, setUpView, showViewedRows, tabNamed } from "./viewHarness";
 
 setUpView();
 

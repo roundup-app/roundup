@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { fireEvent, waitFor, within } from "@solidjs/testing-library";
 import { expect, it } from "vitest";
 import type { ChangedFile } from "@contracts/agent/ChangedFile";
 import type { Spot } from "@contracts/agent/Spot";

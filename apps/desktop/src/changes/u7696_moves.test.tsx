@@ -41,12 +41,13 @@ beforeEach(() => {
 
 type Mounted = Awaited<ReturnType<typeof landed>>;
 
-/** The view over the Tree target, in Logic, with `prepare` run on the fake App first. */
+/** The view in Logic, with `prepare` run on the fake App before the view opens. */
 const logicOpen = async (prepare: (app: Mounted["app"]) => void = () => undefined, read: (path: string) => FileComparison = flowComparison) => {
-  const mounted = await landed(() => ({ files: FLOW_FILES }), read);
+  const mounted = await landed(() => ({ files: FLOW_FILES }), read, app => {
+    app.handlers["agent.callPaths"] = answers();
+    prepare(app);
+  });
 
-  mounted.app.handlers["agent.callPaths"] = answers();
-  prepare(mounted.app);
   await chooseLens(copy.lenses.logic);
   take(moduleRow("apps/a"));
 

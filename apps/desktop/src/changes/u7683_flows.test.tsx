@@ -9,7 +9,7 @@ import { keepHunks } from "./diffDraw";
 import { answers, FLOW_FILES, flowComparison, LOAD, LOOKUP, OTHER, RUN, RUST, SHOUT, ALIAS, TYPES_ONLY, TYPESCRIPT } from "./flowFixture";
 import { flowName, groupFlows } from "./flows";
 import { openOverview, saveNote, take, treeRow } from "./noteHarness";
-import { calls, tabNamed, chooseLens, drawnIn, edited, landed, lensGroup, moduleKeys, moduleRow, openPaths, pane, press, region, section, setUpView, showViewedRows, showing, slot } from "./viewHarness";
+import { calls, chooseLens, drawnIn, edited, landed, moduleKeys, moduleRow, openPaths, pane, press, region, section, setUpView, showViewedRows, showing, slot } from "./viewHarness";
 
 setUpView();
 

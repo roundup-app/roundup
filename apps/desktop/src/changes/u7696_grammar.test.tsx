@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { waitFor } from "@solidjs/testing-library";
 import { expect, it } from "vitest";
 import { copy } from "./copy";
 import { answers, flowComparison, FLOW_FILES } from "./flowFixture";

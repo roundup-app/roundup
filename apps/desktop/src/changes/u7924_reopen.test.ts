@@ -115,7 +115,6 @@ const reopen = async (mode: "done" | "slow") => {
         await browser("click", ".changes-icon");
         await until("!!document.querySelector('.changes-view .changes-side [data-row=\"module\"]')");
 
-        await browser("click", ".changes-view .app-segment[aria-label=\"Tree\"]");
         await browser("click", ".changes-side .app-segment[aria-label^=\"Flows \"]");
 
         await until(LENS("Flows", "[data-checked]"));
