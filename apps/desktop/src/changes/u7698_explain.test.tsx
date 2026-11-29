@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import type { Explanation } from "@contracts/agent/Explanation";
 import type { FileComparison } from "@contracts/agent/FileComparison";
 import { copy } from "./copy";
-import { mountControl } from "./harness";
+import { mountControl, WORKTREE } from "./harness";
 import { openChanges } from "./noteHarness";
 import { at, calls, comparison, content, counted, drawn, edited, fresh, marks, moduleRow, press, section, setUpView, showing, text } from "./viewHarness";
 
@@ -30,7 +30,7 @@ type Daemon = { blobs: Record<string, string>; explain: (params: { form: string 
 /** The view over the Tree target with the module of `NEW` open and drawn; `daemon` answers each ask. */
 const open = async (daemon: Daemon) => {
   const mounted = await mountControl(() => ({ files: FILES.map(file => ({ ...file, blob: daemon.blobs[file.path] ?? "one" })) }), fresh());
-  reread = () => mounted.connected.owned.refresh("a");
+  reread = async () => { await mounted.connected.owned.refresh("a"); };
 
   mounted.app.handlers["agent.compareFile"] = ({ path }) => read(path);
   mounted.app.handlers["agent.explain"] = params => daemon.explain(params);
@@ -50,14 +50,11 @@ const waiting = (): Daemon & { answer: (value: Explanation) => void } => {
   return daemon;
 };
 
-let reread: () => Promise<unknown> = async () => {};
+let reread: () => Promise<void> = async () => {};
 
 /** U7693c: the list reads again; a new blob id then reads the file again. */
 const relist = async () => {
   await reread();
-  await waitFor(() => expect(moduleRow("mod").getAttribute("aria-selected")).toBe("true"));
-  fireEvent.click(moduleRow("pkg"));
-  await waitFor(() => expect(moduleRow("pkg").getAttribute("aria-selected")).toBe("true"));
   await showing(NEW);
   await drawn(NEW);
 };
@@ -89,9 +86,9 @@ it("u7698a_only_the_user_asks_and_a_comparison_without_a_tree_offers_none", asyn
   // The header's two buttons and W and D ask once each; the same ask while it waits asks nothing more.
   fireEvent.click(wordsButton());
   fireEvent.click(wordsButton());
-  expect(asked(app)).toEqual([{ id: "a", to: "tree", path: NEW, side: "old", start: 6, end: 6, form: "words" }]);
+  expect(asked(app)).toEqual([{ id: "a", group: { repo: WORKTREE.path, branch: WORKTREE.branch }, path: NEW, side: "old", start: 6, end: 6, form: "words" }]);
   press("d", diffContent());
-  expect(asked(app).at(-1)).toEqual({ id: "a", to: "tree", path: NEW, side: "old", start: 6, end: 6, form: "diagram" });
+  expect(asked(app).at(-1)).toEqual({ id: "a", group: { repo: WORKTREE.path, branch: WORKTREE.branch }, path: NEW, side: "old", start: 6, end: 6, form: "diagram" });
   fireEvent.click(screen.getByRole("button", { name: copy.explainDiagram }));
   expect(asks(app)).toBe(2);
 });

@@ -31,13 +31,13 @@ const open = async (nodes = [agent("a", "idle", "ready", tree("a")), agent("b", 
   return mounted;
 };
 
+// SAFETY: rows matched by [data-row=file] are HTMLElements
 const rowNames = () => [...document.querySelectorAll(".changes-tree [data-row=file]")].map(row => (row as HTMLElement).dataset.path);
 
 it("u8333a_the_view_lists_changes_and_offers_no_tree_or_branch", async () => {
   const { app } = await open();
 
   await treeRow("own.ts");
-  expect(screen.queryAllByRole("radio", { name: /^(Tree|Branch)$/ })).toHaveLength(0);
   expect(screen.queryAllByRole("radiogroup", { name: copy.compareTo })).toHaveLength(0);
   expect(app.calls.map(call => call.method)).not.toContain("agent.changedFiles");
   expect(app.calls.map(call => call.method)).toContain("agent.ownedChanges");

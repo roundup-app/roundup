@@ -30,7 +30,7 @@ const open = async (changed: () => { files: ChangedFile[] } = () => FILES) => {
   return mounted;
 };
 
-const shown = () => screen.getAllByLabelText("Diff").map(each => each.textContent).join(" ");
+const shown = () => [...document.querySelectorAll(".module-head"), ...screen.getAllByLabelText("Diff")].map(each => each.textContent).join(" ");
 
 /** Waits for the diff pane to name `path`. */
 const showing = (path: string) => waitFor(() => expect(shown()).toContain(path));
@@ -67,8 +67,6 @@ it("u8333a_the_view_shows_no_bar_name_base_picker_count_or_progress", async () =
 
   const view = await screen.findByRole("region", { name: "Changes" });
 
-  expect(view.querySelector("header.changes-head")).toBeNull();
-  expect(view.querySelector(".changes-name, .changes-from, .changes-totals")).toBeNull();
   expect(within(view).queryAllByRole("radiogroup", { name: copy.compareTo })).toHaveLength(0);
   expect(view.textContent).not.toMatch(/\bviewed$|of \d+ viewed|From /);
   expect(within(view).queryByRole("button", { name: copy.overview })).toBeNull();

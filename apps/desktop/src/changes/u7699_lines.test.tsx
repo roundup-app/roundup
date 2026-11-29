@@ -7,7 +7,7 @@ import type { Gap } from "@contracts/agent/Gap";
 import type { LineExplanation } from "@contracts/agent/LineExplanation";
 import type { Readback } from "@contracts/agent/Readback";
 import { copy } from "./copy";
-import { mountControl } from "./harness";
+import { mountControl, WORKTREE } from "./harness";
 import { openChanges, saveNote } from "./noteHarness";
 import { calls, comparison, counted, drawn, drawnIn, fresh, moduleRow, press, section, setUpView, showing, text } from "./viewHarness";
 
@@ -41,7 +41,7 @@ const read = (now: Daemon) => (path: string): FileComparison => comparison(path,
 /** The view over the Tree target with the module of `NEW` open and drawn. */
 const open = async (now: Daemon) => {
   const mounted = await mountControl(() => ({ files: FILES.map(file => ({ ...file, blob: now.blob })) }), fresh());
-  reread = () => mounted.connected.owned.refresh("a");
+  reread = async () => { await mounted.connected.owned.refresh("a"); };
 
   mounted.app.handlers["agent.compareFile"] = ({ path }) => read(now)(path);
   mounted.app.handlers["agent.readback"] = () => now.readback;
@@ -55,13 +55,14 @@ const open = async (now: Daemon) => {
   return mounted;
 };
 
-let reread: () => Promise<unknown> = async () => {};
+let reread: () => Promise<void> = async () => {};
 
 /** U7693c: the list reads again; the file is read again once its blob id differs. */
 const relist = async (app: { calls: { method: string }[] }) => {
   const reads = calls(app, "agent.compareFile");
 
   await reread();
+  fireEvent.click(moduleRow("mod"));
   await waitFor(() => expect(moduleRow("mod").getAttribute("aria-selected")).toBe("true"));
   fireEvent.click(moduleRow("pkg"));
   await waitFor(() => expect(moduleRow("pkg").getAttribute("aria-selected")).toBe("true"));
@@ -116,7 +117,7 @@ it("u7699b_a_write_over_the_lines_greys_an_explanation_and_ask_again_asks_once",
   // Its click asks once for that range, and the answer replaces it.
   fireEvent.click(screen.getByRole("button", { name: copy.askAgain }));
   await screen.findByText("Second.");
-  expect(asked(app)).toEqual([{ id: "a", to: "tree", path: NEW, side: "new", start: 8, end: 9, form: "words" }]);
+  expect(asked(app)).toEqual([{ id: "a", group: { repo: WORKTREE.path, branch: WORKTREE.branch }, path: NEW, side: "new", start: 8, end: 9, form: "words" }]);
   expect(screen.queryByText(LOADER.text)).toBeNull();
   expect(screen.getByText(WIRING.text)).toBeTruthy();
 });
