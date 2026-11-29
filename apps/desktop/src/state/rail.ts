@@ -97,7 +97,6 @@ export type RailState = {
   retryDelivery(id: string): Promise<string | null>;
   /** U6248c: send the resume Message to an Agent whose resumes ran out. */
   resumeTurn(id: string): Promise<string | null>;
-  /** HU33: cancel a CI Agent's run and resume its conversation on this Mac; resolves `null` once the Daemon did, else the failure message. */
   continueHere(id: string): Promise<string | null>;
   /** U9/U62: creates a root Workstream, then selects it and starts its Door once `rail.tree` returns it. */
   createWorkstream(): Promise<void>;
@@ -336,6 +335,15 @@ const settleAsked = (tree: readonly RailNode[], unconfirmed: Readonly<Record<str
     if (settled.failure !== null) commandFailure.show(settled.failure, id, "rail");
   }
 };
+
+const failureOf = (call: Promise<unknown>) => call.then(() => null, (error: Error) => error.message);
+
+/** U6248c: `resumeTurn` sends the resume Message to an Agent whose resumes ran out; HU33: `continueHere` cancels a CI Agent's run and resumes its conversation on this Mac. Each resolves `null` once the Daemon did, else the failure message. */
+const deliveryActions = (app: AppSeam) => ({
+  resumeTurn: (id: string) => failureOf(app.rpc("message.send", { to: id, kind: "note", body: copy.resumeNote, replyTo: null })),
+  continueHere: (id: string) => failureOf(app.rpc("agent.continueHere", { id })),
+  retryDelivery: (id: string) => failureOf(app.rpc("message.retryDelivery", { id })),
+});
 
 export const createRailState = (app: AppSeam, events: Events, storage?: RailStorage, dismissals?: DismissalStorage, resumptions?: ResumptionStorage): RailState => {
   const [model, setModel] = createStore<{ tree: RailNode[]; exited: Record<string, number | null> }>({
@@ -690,9 +698,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     doorFailure: (id) => doors[id]?.failure?.message ?? null,
     doorRetryable: (id) => doors[id]?.failure != null && !doors[id]!.failure!.unknown,
     startDoor,
-    resumeTurn: id => app.rpc("message.send", { to: id, kind: "note", body: copy.resumeNote, replyTo: null }).then(() => null, (error: Error) => error.message),
-    continueHere: id => app.rpc("agent.continueHere", { id }).then(() => null, (error: Error) => error.message),
-    retryDelivery: id => app.rpc("message.retryDelivery", { id }).then(() => null, (error: Error) => error.message),
+    ...deliveryActions(app),
     adding: wantedRows.adding,
     createWorkstream,
     createNamedWorkstream: name => makeWorkstream(name),
