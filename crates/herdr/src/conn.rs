@@ -83,6 +83,12 @@ pub struct Conn {
     _child: Option<Child>,
 }
 
+/// MC77: the host is the Machine's target, which reaches it with no Host alias.
+pub(crate) fn ssh_args(host: &str) -> [String; 6] {
+    let host = crate::ssh_host(host);
+    ["-T", "-o", "BatchMode=yes", "--", &host, REMOTE_CONNECT].map(String::from)
+}
+
 impl Conn {
     /// A core on this machine: `herdr-core connect` from PATH.
     pub async fn connect_local(timeout: Duration) -> Result<Conn> {
@@ -96,7 +102,7 @@ impl Conn {
     /// `env -i` with only the names a program finds itself by (MC16); the remote shell fills them in.
     pub async fn connect_ssh(host: &str, timeout: Duration) -> Result<Conn> {
         let mut cmd = Command::new("ssh");
-        cmd.args(["-T", "-o", "BatchMode=yes", "--", host, REMOTE_CONNECT]);
+        cmd.args(ssh_args(host));
         Self::spawn(cmd, timeout).await
     }
 
@@ -379,7 +385,10 @@ impl Conn {
             Value::Object(mut o) => o.remove("machines").unwrap_or(Value::Null),
             other => other,
         };
-        serde_json::from_value(list).map_err(|e| Error::Protocol(format!("machine.list: {e}")))
+        let machines: Vec<Machine> = serde_json::from_value(list)
+            .map_err(|e| Error::Protocol(format!("machine.list: {e}")))?;
+        crate::targets::listed(&machines);
+        Ok(machines)
     }
 
     /// `machine.add` for the ssh `target`; returns the core's answer.

@@ -194,6 +194,7 @@ impl Daemon {
         params: AddParams,
     ) -> Result<Vec<Machine>, RpcError> {
         let core = self.machine_core.open().await.map_err(failed)?;
+        herdr::machine_added(&params.name);
         core.machine_add(&params.name).await.map_err(failed)?;
         self.machine_core.arm(&core).await;
         if let Some(setup) = &self.machine_core.1 {

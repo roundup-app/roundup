@@ -70,18 +70,7 @@ impl Default for Bridges {
 fn ssh(host: String) -> Pin<Box<dyn Future<Output = io::Result<Link>> + Send>> {
     Box::pin(async move {
         let mut child = tokio::process::Command::new("ssh")
-            .args([
-                "-T",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ServerAliveInterval=15",
-                "-o",
-                "ServerAliveCountMax=3",
-                "--",
-                &host,
-                "socat - UNIX-CONNECT:$HOME/rupq-relay.sock",
-            ])
+            .args(ssh_args(&host))
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
@@ -95,6 +84,25 @@ fn ssh(host: String) -> Pin<Box<dyn Future<Output = io::Result<Link>> + Send>> {
             hold: Box::new(child),
         })
     })
+}
+
+/// MC77: the host is the Machine's target, which reaches it with no Host alias.
+fn ssh_args(host: &str) -> Vec<String> {
+    let host = herdr::ssh_host(host);
+    [
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "ServerAliveCountMax=3",
+        "--",
+        &host,
+        "socat - UNIX-CONNECT:$HOME/rupq-relay.sock",
+    ]
+    .map(String::from)
+    .to_vec()
 }
 
 /// An ssh name is one word that no option can pass for.
@@ -450,6 +458,14 @@ mod tests {
     }
 
     type Dials = Arc<Mutex<Vec<(String, Instant)>>>;
+
+    #[test]
+    fn mc77_bridge_reaches_a_machine_by_its_target() {
+        herdr::machine_added("boxb.bridge.example.test");
+        let args = ssh_args("boxb");
+        assert!(args.contains(&"boxb.bridge.example.test".to_owned()));
+        assert!(!args.contains(&"boxb".to_owned()));
+    }
 
     /// A dial that counts its calls and gives each a link that ends at once, or a kept one.
     fn counting(quick: bool) -> (Bridges, Dials, Arc<Mutex<Vec<Machine>>>) {
