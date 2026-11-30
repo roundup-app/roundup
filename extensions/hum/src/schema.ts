@@ -111,6 +111,7 @@ const Shipped = z.object({
 		.strictObject({ fixWindow: count, fixSubject: pattern, revertSubject: pattern, revertTrailer: pattern })
 		.describe("How hum labels a merged change from git: reverted by a commit whose trailer names it or whose subject reverts its subject; fixed by a fix commit within the next 'fixWindow' merged changes on its files that names it or changes its lines."),
 	historyDepth: count.describe("Commits of the base branch hum reads for size ranges and fix counts."),
+	enginePackage: name.describe("The engine package whose pin hum guards: a changed line naming it in package.json or a lockfile takes the stricter level."),
 	lockfiles: z.array(name).describe("Lockfiles where a changed line naming the engine package changes hum itself."),
 	hookPaths: z.array(name).describe("Globs of tracked git hooks; a change to one changes hum itself."),
 	diffLimit: count.describe("The most characters of a change's diff one prompt carries."),

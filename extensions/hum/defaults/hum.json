@@ -186,6 +186,7 @@
 		"revertTrailer": "This reverts commit ([0-9a-f]{7,40})"
 	},
 	"historyDepth": 1000,
+	"enginePackage": "@anthropic-ai/claude-code",
 	"lockfiles": [
 		"bun.lock",
 		"bun.lockb",
