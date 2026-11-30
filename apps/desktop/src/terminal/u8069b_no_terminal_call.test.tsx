@@ -1,6 +1,7 @@
 import { cleanup, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RailNode } from "@contracts/agent/RailNode";
+import { info } from "../testing/nodes";
 import { mountCentre } from "../testing/centreFixture";
 import { connectFakeProject, mountPane } from "./paneHarness";
 import { restoreScrollback } from "./scrollback";
@@ -44,5 +45,32 @@ describe("U8069b", () => {
     expect(app.calls.filter((call) => call.method === "terminal.catchUp")).toEqual([]);
     expect(app.outputSubscriptions).toEqual([]);
     expect(logged.mock.calls.map(([line]) => line)).toEqual(["terminal.catchUp: missing terminal id", "terminal.output: missing terminal id"]);
+  });
+
+  it("u8069c_typing_into_a_terminal_without_an_id_sends_no_write_and_logs_the_missing_id", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { app, emulators, screens } = await mountPane([]);
+    const host = document.body.appendChild(document.createElement("div"));
+    const field = host.appendChild(document.createElement("textarea"));
+
+    field.dataset.terminal = "";
+    screens().show("", host);
+    field.focus();
+    emulators.get("")?.type(new Uint8Array([65]));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(app.calls.filter((call) => call.method === "terminal.write")).toEqual([]);
+    expect(logged.mock.calls.map(([line]) => line)).toContain("terminal.write: missing terminal id");
+  });
+
+  it("u8069c_loading_a_snapshot_without_an_id_sends_no_snapshot_and_logs_the_missing_id", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { app, screens } = await mountPane([], [info("", { running: false, exit_code: 0 })]);
+
+    screens().show("", document.body.appendChild(document.createElement("div")));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(app.calls.filter((call) => call.method === "terminal.snapshot")).toEqual([]);
+    expect(logged.mock.calls.map(([line]) => line)).toContain("terminal.snapshot: missing terminal id");
   });
 });
