@@ -11,13 +11,14 @@ const words = new Map(Object.entries({
   "todos.own": "Own the Todos you hand it, and ask you on their threads",
 }));
 
+export const wordsOf = (capability: Capability) => words.get(capability) ?? capability;
+
 export const copy = {
   title: "Allow this Extension?",
   allow: "Allow",
   added: "Now asks to:",
-  wordsOf: (capability: Capability) => words.get(capability) ?? capability,
   cancel: "Not now",
-  message: (dir: string, name: string, waiting: Capability[]) => [`${name} (${dir}) asks to:`, ...waiting.map(each => `• ${words.get(each) ?? each}`)].join("\n"),
+  message: (dir: string, name: string, waiting: Capability[]) => [`${name} (${dir}) asks to:`, ...waiting.map(each => `• ${wordsOf(each)}`)].join("\n"),
   beforeShow: "This Extension has not shown a panel yet.",
   panel: (name: string) => `${name} panel`,
   waits: "Waits",

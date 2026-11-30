@@ -4,7 +4,7 @@ import type { JSX } from "@solidjs/web";
 import type { SettingValue } from "@contracts/extension/SettingValue";
 import type { Capability } from "@contracts/extension/Capability";
 import { copy } from "./copy";
-import { copy as extensionCopy } from "../extensions/copy";
+import { copy as extensionCopy, wordsOf } from "../extensions/copy";
 import { BusyButton } from "../ui/BusyButton";
 import { SettingsGroup } from "./SettingsShell";
 import { Switch } from "../ui/Switch";
@@ -87,7 +87,10 @@ export const ExtensionPage = (props: { connection: ConnectedProject; dir: string
 
   // EP5: a later version's added capabilities are approved here, once per Mac.
   const allow = async () => {
-    refuse("approve", await failureOf(async () => { await app.rpc("extension.approve", { dir, name: props.name, uses: waiting() }); }));
+    const uses = waiting();
+    const name = untrack(() => props.name);
+
+    refuse("approve", await failureOf(async () => { await app.rpc("extension.approve", { dir, name, uses }); }));
     await failureOf(read);
   };
 
@@ -131,7 +134,7 @@ export const ExtensionPage = (props: { connection: ConnectedProject; dir: string
     <Show when={on() && waiting().length > 0}>
       <Row refused={refused()["approve"]}>
         <p class="extension-description">{extensionCopy.added}</p>
-        <ul class="extension-added">{waiting().map(each => <li>{extensionCopy.wordsOf(each)}</li>)}</ul>
+        <ul class="extension-added"><For each={waiting()}>{each => <li>{wordsOf(each)}</li>}</For></ul>
         <BusyButton kind="quiet" busyLabel={copy.allowing} onClick={allow}>{extensionCopy.allow}</BusyButton>
       </Row>
     </Show>
