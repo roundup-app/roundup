@@ -42,7 +42,7 @@ impl Setup {
         Self::new(artifacts, |host, script, stdin| {
             Box::pin(async move {
                 let mut child = Command::new("ssh")
-                    .args(ssh_args(&host, &script))
+                    .args(["-T", "-o", "BatchMode=yes", "--", &host, &script])
                     .stdin(std::process::Stdio::piped())
                     .stdout(std::process::Stdio::piped())
                     .stderr(std::process::Stdio::null())
@@ -86,14 +86,6 @@ impl Setup {
             .await
             .map_err(|e| Failure::new("ssh_failed", format!("ssh {host}: {e}")))
     }
-}
-
-/// MC77: the host is the Machine's target, which reaches it with no Host alias.
-fn ssh_args(host: &str, script: &str) -> Vec<String> {
-    let host = herdr::ssh_host(host);
-    ["-T", "-o", "BatchMode=yes", "--", &host, script]
-        .map(String::from)
-        .to_vec()
 }
 
 /// A coded failure; the code is the word the message starts with.
@@ -186,14 +178,6 @@ mod tests {
     //! MC25 against a fake ssh that keeps a machine's files.
     use super::*;
     use parking_lot::Mutex;
-
-    #[test]
-    fn mc77_install_reaches_a_machine_by_its_target() {
-        herdr::machine_added("boxi.install.example.test");
-        let args = ssh_args("boxi", "true");
-        assert!(args.contains(&"boxi.install.example.test".to_owned()));
-        assert!(!args.contains(&"boxi".to_owned()));
-    }
 
     struct Machine {
         arch: &'static str,

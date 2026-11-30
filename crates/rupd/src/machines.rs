@@ -194,7 +194,6 @@ impl Daemon {
         params: AddParams,
     ) -> Result<Vec<Machine>, RpcError> {
         let core = self.machine_core.open().await.map_err(failed)?;
-        herdr::machine_added(&params.name);
         core.machine_add(&params.name).await.map_err(failed)?;
         self.machine_core.arm(&core).await;
         if let Some(setup) = &self.machine_core.1 {
@@ -314,9 +313,13 @@ mod tests {
                         let req: Value = serde_json::from_slice(&p).unwrap();
                         log.lock().push(req.clone());
                         if req["method"] == "machine.add" {
-                            names
-                                .lock()
-                                .push(req["params"]["target"].as_str().unwrap().to_owned());
+                            names.lock().push(
+                                req["params"]["name"]
+                                    .as_str()
+                                    .or(req["params"]["target"].as_str())
+                                    .unwrap()
+                                    .to_owned(),
+                            );
                         }
                         let refused =
                             req["method"] == "machine.rm" && req["params"]["machine"] == "pinned";
@@ -499,6 +502,30 @@ mod tests {
             .message
             .starts_with("invalid_params:")
         );
+    }
+
+    #[tokio::test]
+    async fn mc77_a_machine_added_by_a_target_is_listed_under_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, seen) = fake_core();
+        let mut daemon = daemon_in(dir.path());
+        daemon.machine_core = core;
+        let reply = ask(
+            &daemon,
+            r#"{"jsonrpc":"2.0","id":1,"method":"machine.add","params":{"name":"me@box.example.test"}}"#,
+        )
+        .await;
+        let add = seen
+            .lock()
+            .iter()
+            .find(|r| r["method"] == "machine.add")
+            .cloned()
+            .unwrap();
+        assert_eq!(
+            add["params"],
+            json!({"target": "me@box.example.test", "name": "me@box.example.test"})
+        );
+        assert_eq!(reply["result"][1]["name"], "me@box.example.test");
     }
 
     #[tokio::test]

@@ -9,7 +9,6 @@ mod file;
 #[cfg(feature = "test-support")]
 mod schema;
 mod stream;
-mod targets;
 mod types;
 mod update;
 mod wire;
@@ -19,7 +18,6 @@ pub use error::{Error, Result, RpcError};
 pub use exec::Exec;
 pub use file::Edit;
 pub use stream::{Sender, Stream};
-pub use targets::{added as machine_added, ssh_host};
 pub use types::{Ev, Event, Hello, Machine};
 pub use update::{older, update_machine};
 
