@@ -3,8 +3,7 @@ import type { Capability } from "@contracts/extension/Capability";
 
 export const copy = {
   title: "Allow this Extension?",
-  allow: "Allow",
-  added: "Now asks to:",
+  allow: sharedCopy.allow,
   cancel: "Not now",
   message: (dir: string, name: string, waiting: Capability[]) => [`${name} (${dir}) asks to:`, ...waiting.map(each => `• ${wordsOf(each)}`)].join("\n"),
   beforeShow: "This Extension has not shown a panel yet.",

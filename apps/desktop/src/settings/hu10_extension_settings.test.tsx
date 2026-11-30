@@ -7,6 +7,7 @@ import { ConnectedProjectContext } from "../state/connectedProject";
 import { ToastHost } from "../testing/toastHost";
 import { isChecked } from "../testing/checked";
 import { mountRail, railCallsTo } from "../rail/railFixture";
+import { copy } from "./copy";
 import { ExtensionPage } from "./ExtensionPage";
 
 afterEach(cleanup);
@@ -80,6 +81,7 @@ it("hu10_a_row_with_a_when_hides_until_the_other_setting_has_that_value", async 
 it("hu10_an_added_capability_is_named_on_the_switch_row_and_approved_there", async () => {
   const app = await mount(["ci"]);
 
+  expect(await screen.findByText(line => line.includes(copy.addedList(["ci"])))).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "Allow" }));
 
   await waitFor(() => expect(railCallsTo(app, "extension.approve")).toEqual([{ dir: "hum", name: "hum", uses: ["ci"] }]));

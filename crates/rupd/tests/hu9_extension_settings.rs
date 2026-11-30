@@ -158,6 +158,7 @@ impl Project {
     }
 
     async fn settings(&self, dir: &str) -> Value {
+        self.loaded(dir).await;
         self.user()
             .await
             .request("extension.settings", json!({ "dir": dir }))
@@ -165,7 +166,31 @@ impl Project {
             .unwrap()
     }
 
+    /// `dir` once this Daemon's first scan has loaded it; its calls before that find no Extension.
+    async fn loaded(&self, dir: &str) {
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        for _ in 0..400 {
+            tick.tick().await;
+            let listed = self
+                .user()
+                .await
+                .request("extension.capabilities", Value::Null)
+                .await
+                .unwrap();
+            if listed
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["dir"] == dir)
+            {
+                return;
+            }
+        }
+        panic!("{dir} never loaded");
+    }
+
     async fn set_on(&self, dir: &str, on: bool) -> Value {
+        self.loaded(dir).await;
         self.attested()
             .await
             .request("extension.setOn", json!({ "dir": dir, "on": on }))
@@ -174,6 +199,7 @@ impl Project {
     }
 
     async fn set(&self, dir: &str, name: &str, value: Value) -> Result<Value, rpc::RpcError> {
+        self.loaded(dir).await;
         self.attested()
             .await
             .request(
@@ -184,6 +210,7 @@ impl Project {
     }
 
     async fn approve(&self, dir: &str, uses: &[&str]) {
+        self.loaded(dir).await;
         self.attested()
             .await
             .request(

@@ -5,7 +5,7 @@ import type { Capability } from "@contracts/extension/Capability";
 export const copy = {
   adding: "Adding…",
   allowing: "Allowing…",
-  allow: "Allow",
+  allow: sharedCopy.allow,
   added: "Now asks to:",
   addedList: (waiting: Capability[]) => waiting.map(wordsOf).join("; "),
   removing: sharedCopy.removing,
