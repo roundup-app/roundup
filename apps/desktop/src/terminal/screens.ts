@@ -276,7 +276,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     show,
     hide,
     redraw: () => { for (const holder of holders.values()) if (holder.host) holder.emulator.redraw?.(); },
-    resize,
+    resize: (id, size, changedOnly) => id ? resize(id, size, changedOnly) : console.error("terminal.resize refused: no Terminal id"),
     setFontSize: (size) => { for (const holder of holders.values()) holder.emulator.setFontSize(size); },
     isAtBottom: (id) => holderFor(id).atBottom(),
     rows: (id) => id === null ? null : holderFor(id).rows(),
