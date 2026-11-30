@@ -39,6 +39,16 @@ export const forgetScrollback = (project: string, incarnation: string): void => 
   void scrollbackStorage(project, incarnation).clear();
 };
 
+const catchUp = async (connected: ConnectedProject, id: string, incarnation: string, after: number) => {
+  if (refusedForNoId("terminal.catchUp", id)) return null;
+
+  return connected.app.rpc("terminal.catchUp", { id, incarnation, after }).catch(thrown => {
+    if (!(thrown instanceof Error)) throw thrown;
+
+    return null;
+  });
+};
+
 /** Only a contiguous authoritative handoff licenses replay of locally retained output. */
 export const restoreScrollback = async (
   connected: ConnectedProject, id: string, incarnation: string | undefined, emulator: Emulator,
@@ -53,13 +63,7 @@ export const restoreScrollback = async (
 
   if ((!complete && !local) || after === undefined) return null;
 
-  if (refusedForNoId("terminal.catchUp", id)) return null;
-
-  const replay = await connected.app.rpc("terminal.catchUp", { id, incarnation, after }).catch(thrown => {
-    if (!(thrown instanceof Error)) throw thrown;
-
-    return null;
-  });
+  const replay = await catchUp(connected, id, incarnation, after);
 
   if (!current() || replay?.kind !== "contiguous") return null;
 
