@@ -17,7 +17,6 @@ import type { AppSeam, DaemonExit, Project } from "../app/seam";
 import { createDrawer } from "../drawer/drawer";
 import type { DrawerState } from "../drawer/drawer";
 import { createWorktreeState } from "./worktrees";
-import { createChangeTargets } from "./changeTargets";
 import { createChangePlaces } from "./changePlaces";
 import { createLinkSets } from "./linkSets";
 import { createMadeItems } from "./madeItems";
@@ -142,7 +141,6 @@ export type ConnectedProject = ProjectView & {
   /** U7186c: what each Agent owns, for the Rail icon and the Changes view. */
   owned: ReturnType<typeof createOwnedChanges>;
   /** U7672d: each Agent's Changes view choice. */
-  changeTargets: ReturnType<typeof createChangeTargets>;
   /** U7675f: each Agent's open file and every file's place in the Changes view. */
   changePlaces: ReturnType<typeof createChangePlaces>;
   /** MC3, MC15: the Machines Agents run on. */
@@ -316,7 +314,7 @@ export const connectProject = async (
     select(id, intent, focus);
   };
 
-  return { ...projectView, project, drafts, app, events, rail, panels: inChildren(() => createPanels(app, events)), held, terminalScheme, unseen, queue, continuation, importing, worktrees: createWorktreeState(app, rail, now, daemonExit), links: inChildren(() => createLinkSets(app, events, daemonExit)), made: inChildren(() => createMadeItems(app, events, daemonExit)), owned: inChildren(() => createOwnedChanges(app, events, daemonExit)), changeTargets: createChangeTargets(), changePlaces: createChangePlaces(), machines: createMachines(app, now, daemonExit), drawer: createDrawer(), asks, settingsView: drafts.settingsView, notes: createNoteQueue(app, events, daemonExit), reducedMotion, now, contractNotice, daemonExit, stopTerminalScheme: () => { stopChildren(); terminalScheme.stop(); } };
+  return { ...projectView, project, drafts, app, events, rail, panels: inChildren(() => createPanels(app, events)), held, terminalScheme, unseen, queue, continuation, importing, worktrees: createWorktreeState(app, rail, now, daemonExit), links: inChildren(() => createLinkSets(app, events, daemonExit)), made: inChildren(() => createMadeItems(app, events, daemonExit)), owned: inChildren(() => createOwnedChanges(app, events, daemonExit)), changePlaces: createChangePlaces(), machines: createMachines(app, now, daemonExit), drawer: createDrawer(), asks, settingsView: drafts.settingsView, notes: createNoteQueue(app, events, daemonExit), reducedMotion, now, contractNotice, daemonExit, stopTerminalScheme: () => { stopChildren(); terminalScheme.stop(); } };
 };
 
 /** App-run authority for owners outside a connection, including Project tabs.

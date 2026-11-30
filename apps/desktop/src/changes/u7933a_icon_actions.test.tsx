@@ -59,7 +59,7 @@ const states: State[] = [
   { make: () => { render(() => <RemoteChip chip={chip("failed")} fetch={() => {}} retry={() => {}} />); }, names: [copy.retry] },
   { make: () => { render(() => <TraceLine line={line("untraced", "trace")} calls={calls} />); }, names: [copy.trace] },
   { make: () => { render(() => <TraceLine line={line("failed", "retry")} calls={calls} />); }, names: [copy.retry] },
-  { make: () => { render(() => <RepeatStates scan={scan} notAsked={false} />); }, names: [copy.retry] },
+  { make: () => { render(() => <RepeatStates scan={scan} />); }, names: [copy.retry] },
   { make: () => { render(() => <NoteView note={longNote} status="unsent" edit={() => {}} remove={() => {}} />); screen.getByRole("article").focus(); }, names: [copy.showAll] },
   { make: () => { render(() => <NoteView note={longNote} status="unsent" edit={() => {}} remove={() => {}} />); screen.getByRole("article").focus(); }, names: [copy.editTip] },
   { make: () => { render(() => <NoteView note={longNote} status="unsent" edit={() => {}} remove={() => {}} />); screen.getByRole("article").focus(); }, names: [copy.removeTip] },

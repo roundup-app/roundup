@@ -25,7 +25,7 @@ const start = async (recorded: boolean) => {
 	const dollar = fakeDollar({
 		store: { get: async ({ key }) => (kept.has(key) ? true : null), set: async ({ key, value }) => (kept.set(key, value), {}) },
 		settings: { get: async () => ({ todosAtOnce: 1, runCap: 8 }), set: async (p) => (saved.push(p), {}) },
-		agents: { spawn: async (params) => (spawned.push(params), { id: "setup" }) },
+		agents: { spawn: async (params) => (spawned.push(params), { id: "setup" }), land: async () => ({}) },
 	});
 
 	// SAFETY: hum's `on` is overloaded by event; this one records the action hooks, the only ones the test reads.

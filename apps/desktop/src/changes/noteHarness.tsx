@@ -26,9 +26,9 @@ export const openChanges = async () => {
   await new Promise(resolve => setTimeout(resolve));
 };
 
-/** U8010: the view lands on the first item, so a test that reads the Overview chooses it by the header's icon, as a user does. */
+/** U8010: the view lands on the first item, so a test that reads the Overview chooses it by the key `h`, as a user does. */
 export const openOverview = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: copy.overview }));
+  fireEvent.keyDown(await screen.findByRole("region", { name: copy.changes }), { key: "h" });
   await screen.findByRole("region", { name: copy.overview });
 };
 
@@ -80,7 +80,8 @@ export const openFile = async (path = "src/a.ts") => {
 
   shown = path;
   take(row);
-  await waitFor(() => { if (!screen.getAllByText(path, { selector: ".diff-path" }).some(each => each.closest(".diff-reader")?.querySelector(".diff-content"))) throw new Error(`${path} is not drawn`); });
+  // The path names the item's first row (one file) or the file's own header (two or more); the file's diff is drawn once its section holds content.
+  await waitFor(() => { if (!shownDiff() || screen.getAllByText(path, { selector: ".diff-path" }).length === 0) throw new Error(`${path} is not drawn`); });
   // The module that was open stays until this one's first screen has painted (U7674e): the view is one scroll only after it leaves.
   await waitFor(() => { if (document.querySelector('.module-slot[data-pending="true"]')) throw new Error(`${path}'s module is still painting`); });
   // Another Project's view stays mounted until its tab settles: the diff is the one the user sees once this one is reachable.

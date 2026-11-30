@@ -6,7 +6,7 @@ import type { Finding } from "@contracts/agent/Finding";
 import type { DefectFindings } from "@contracts/agent/DefectFindings";
 import { copy } from "./copy";
 import { createFindings, createFound } from "./findings";
-import { mountControl } from "./harness";
+import { mountControl, WORKTREE } from "./harness";
 import { message } from "../testing/centreFixture";
 import { openBatch, openChanges, openOverview } from "./noteHarness";
 import {
@@ -103,10 +103,9 @@ const treeOpen = async (now: Daemon) => {
   mounted.app.handlers["agent.findDefects"] = () => now.answer();
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await openOverview();
-  await waitFor(() => expect(screen.getByRole("radio", { name: copy.targetTree }).getAttribute("aria-checked")).toBe("true"));
   await within(pane()).findByRole("button", { name: copy.findDefects });
+  reread = async () => { await mounted.connected.owned.refresh("a"); };
 
   return mounted;
 };
@@ -125,8 +124,7 @@ const toModule = async () => {
   await drawn(NEW);
 };
 
-const toOverview = () =>
-  fireEvent.click(within(region()).getByRole("button", { name: copy.overview }));
+const toOverview = () => fireEvent.keyDown(region(), { key: "h" });
 
 const regions = () => screen.getAllByRole("region", { name: copy.finding });
 
@@ -140,18 +138,10 @@ const finding = (index: number) => {
 
 const tick = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The Tree list reads again when the target changes; a new blob id then makes the pass stale. */
-const relist = async () => {
-  fireEvent.click(screen.getByRole("radio", { name: copy.targetBranch }));
-  await waitFor(() =>
-    expect(
-      screen
-        .getByRole("radio", { name: copy.targetBranch })
-        .getAttribute("aria-checked"),
-    ).toBe("true"),
-  );
-  fireEvent.click(screen.getByRole("radio", { name: copy.targetTree }));
-};
+/** The list reads again; a new blob id then makes the pass stale. */
+let reread: () => Promise<void> = async () => {};
+
+const relist = () => reread();
 
 it("u7700a_only_the_user_starts_the_pass_and_a_comparison_without_a_tree_offers_none", async () => {
   let release: (value: DefectFindings) => void = () => {};
@@ -182,20 +172,8 @@ it("u7700a_only_the_user_starts_the_pass_and_a_comparison_without_a_tree_offers_
     app.calls
       .filter((call) => call.method === "agent.findDefects")
       .map((call) => call.params),
-  ).toEqual([{ id: "a", to: "tree" }]);
+  ).toEqual([{ id: "a", group: { repo: WORKTREE.path, branch: WORKTREE.branch } }]);
   release(found());
-
-  // U7955a: the Changes comparison offers it too, and asks with the open group alone.
-  fireEvent.click(screen.getByRole("radio", { name: copy.changes }));
-  await waitFor(() => expect(screen.getByRole("radio", { name: copy.changes }).getAttribute("aria-checked")).toBe("true"));
-  find();
-  await waitFor(() => expect(asks(app)).toBe(2));
-  expect(
-    app.calls
-      .filter((call) => call.method === "agent.findDefects")
-      .map((call) => call.params)
-      .at(-1),
-  ).toMatchObject({ id: "a", group: expect.anything() });
 });
 
 it("u7700b_every_state_is_drawn_and_the_view_stays_usable", async () => {
@@ -359,6 +337,7 @@ it("u7700e_a_finding_whose_lines_changed_greys_and_a_gone_file_is_listed_unlinke
   now.blob = "two";
   now.edit = (line) => (line === 9 ? "edited 9" : added(line));
   await relist();
+  fireEvent.click(await waitFor(() => moduleRow("mod")));
   fireEvent.click(await waitFor(() => moduleRow("pkg")));
   await waitFor(() =>
     expect(regions().map((each) => each.getAttribute("data-changed"))).toEqual([

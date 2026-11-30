@@ -8,7 +8,7 @@ import { notices } from "../testing/notices";
 import { copy } from "./copy";
 import { mountControl, WORKTREE } from "./harness";
 import { saveNote, take, treeRow, startNote } from "./noteHarness";
-import { MODS, THREE, absent, at, calls, closeButton, comparison, content, counted, drawn, drawnIn, edited, file, fileRows, fresh, gone, isOpen, lineKinds, linesDrawn, marks, moduleRow, mountRailWith, multi, noiseRows, offsets, open, openPaths, owning, pane, press, region, scrolled, scrolledTo, scroller, scrolls, section, setUpView, showing, slot, switchedTo, text, there, treeFocus, written } from "./viewHarness";
+import { MODS, THREE, absent, at, calls, closeButton, comparison, content, counted, drawn, drawnIn, edited, file, fileRows, fresh, gone, isOpen, lineKinds, linesDrawn, marks, moduleKeys, moduleRow, mountRailWith, multi, noiseRows, offsets, open, openPaths, owning, pane, press, region, scrolled, scrolledTo, scroller, scrolls, section, setUpView, showing, slot, switchedTo, text, there, treeFocus, written } from "./viewHarness";
 import type { Listing } from "./viewHarness";
 
 setUpView();
@@ -41,8 +41,6 @@ const reopened = async (answer: () => Listing) => {
   return mounted;
 };
 
-const totals = () => document.querySelector(".changes-totals")?.textContent;
-
 it("u7675a_opening_names_comparing_only_after_150_ms", async () => {
   const listing = pausedListing();
   const { connected } = await mountControl(() => listing.read(THREE), fresh());
@@ -64,7 +62,7 @@ it("u7675a_opening_names_comparing_only_after_150_ms", async () => {
 
   // An answer inside 150 ms never shows the line, even once the 150 ms have passed.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  connected.changeTargets.choose("a", "tree");
+  void connected.owned.refresh("a");
   await vi.advanceTimersByTimeAsync(100);
   listing.release();
   await vi.advanceTimersByTimeAsync(100);
@@ -74,12 +72,9 @@ it("u7675a_opening_names_comparing_only_after_150_ms", async () => {
 });
 
 it("u7675a_an_empty_listing_says_what_it_matches", async () => {
-  const { connected } = await reopened(() => ({ files: [] }));
+  await reopened(() => ({ files: [] }));
 
   await screen.findByText(copy.noChangesAgainst(copy.remoteMain));
-  connected.changeTargets.choose("a", "tree");
-  await screen.findByText(copy.folderMatches("a", copy.remoteMain));
-  absent(() => screen.queryByText(copy.noChangesAgainst(copy.remoteMain)));
 });
 
 it("u7675a_a_failed_comparison_names_its_cause_and_retries", async () => {
@@ -282,7 +277,7 @@ it("u7675c_a_changing_list_leaves_the_trees_focus_and_scroll_alone", async () =>
   take(row);
   await showing("f3/x.ts");
 
-  const counted = (count: number) => waitFor(() => expect(totals()).toContain(copy.changedFiles(count)));
+  const counted = (count: number) => waitFor(() => expect(moduleKeys()).toHaveLength(count));
 
   // A module leaves, then one appears: neither is the focused row, so focus and the open module stay.
   list = list.slice(1);
@@ -302,17 +297,16 @@ it("u7675c_a_changing_list_leaves_the_trees_focus_and_scroll_alone", async () =>
   expect([...scrolls.keys()].some(each => each.closest(".changes-side") !== null)).toBe(false);
 });
 
-it("u7675c_the_rail_count_and_header_totals_follow_the_list", async () => {
+it("u7675c_the_rail_count_and_diff_totals_follow_the_list", async () => {
   let list = THREE;
   const { app } = await mountRailWith(() => owning(list));
 
   fireEvent.click(await within(rowOf("a")).findByRole("button", { name: copy.changedFiles(3) }));
   await screen.findByRole("region", { name: copy.changes });
-  await waitFor(() => expect(totals()).toContain(copy.changedFiles(3)));
   list = THREE.slice(0, 1);
   edited(app, "a");
   await within(rowOf("a")).findByRole("button", { name: copy.changedFiles(1) });
-  await waitFor(() => expect(totals()).toContain(copy.changedFiles(1)));
+  await waitFor(() => expect(moduleKeys()).toHaveLength(1));
 });
 
 it("u7678d_each_module_keeps_its_scroll_and_line_across_switches", async () => {
@@ -453,8 +447,8 @@ it("u7675e_question_mark_lists_the_keys", async () => {
   const keys = await screen.findByRole("region", { name: copy.keys });
   const items = within(keys).getAllByRole("listitem").map(item => item.textContent ?? "");
 
-  // Up and Down, Left and Right, Tab, J and K, L, /, ] and [, V (Viewed), X, N, E and Delete, G, R (U7688), W and D (U7698a), Enter, Esc and ? are listed, and N on a list row (U7691a), Left and Right for a focused diagram (U7703c), and Space (U8011a).
-  expect(items).toHaveLength(20);
+  // Up and Down, Left and Right, Tab, J and K, L, /, ] and [, V (Viewed), X, N, E and Delete, G, H (Overview, U8333a), R (U7688), W and D (U7698a), Enter, Esc and ? are listed, and N on a list row (U7691a), Left and Right for a focused diagram (U7703c), and Space (U8011a).
+  expect(items).toHaveLength(21);
   expect(items.filter(item => /^V\b/.test(item))).toHaveLength(1);
   expect(items.filter(item => /^R\b/.test(item))).toHaveLength(1);
   press("?");
@@ -683,7 +677,8 @@ it("u7854d_a_new_file_is_labelled_new", async () => {
   // A created file's row says New, an untracked one as an added one, and a modified file's says nothing.
   for (const path of ["a/x.ts", "b/x.ts"]) expect((await treeRow(path)).textContent).toContain(copy.statusNew);
   expect((await treeRow("c/x.ts")).textContent).not.toContain(copy.statusNew);
-  await waitFor(() => expect(section("a/x.ts")?.querySelector(".diff-status")?.textContent).toBe(copy.statusNew));
+  // The open item is one file: its status sits in the diff's first row (U8333b).
+  await waitFor(() => expect(region().querySelector(".module-head .diff-status")?.textContent).toBe(copy.statusNew));
 });
 
 it("u7854e_a_failed_file_read_shows_in_the_pane_with_retry", async () => {
@@ -701,7 +696,7 @@ it("u7854e_a_failed_file_read_shows_in_the_pane_with_retry", async () => {
 
   // Inside that file's pane, under its header: plain words, no raw code and nothing to dismiss.
   expect(pane.contains(failure ?? null)).toBe(true);
-  expect(pane.querySelector(".diff-header")?.contains(failure ?? null)).toBe(false);
+  expect(region().querySelector(".module-head")?.contains(failure ?? null)).toBe(false);
   expect(failure?.textContent).toBe(copy.fileReadFailed("m/a.ts"));
   expect(screen.queryByRole("button", { name: copy.dismissFailure })).toBeNull();
   // What Retry reads and clears is proven by u7678c_one_files_notice_leaves_the_other_sections_alone.

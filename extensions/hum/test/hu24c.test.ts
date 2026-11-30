@@ -13,7 +13,7 @@ const hum = (todosAtOnce = 2) => {
 	const spawns: { todo?: number }[] = [];
 
 	const $ = fakeDollar({
-		todos: { get: async ({ id }: { id: number }) => ({ id, title: `Todo ${id}`, body: "Kind: fix", refs: ["plan"] }), comments: async () => [], ask: async () => ({}), complete: async () => ({}), assign: async () => ({}), create: async () => ({ id: 0 }) },
+		todos: { get: async ({ id }: { id: number }) => ({ id, title: `Todo ${id}`, body: "Kind: fix", refs: ["plan"] }), comments: async () => [], ask: async () => ({}), complete: async () => ({}), assign: async () => ({}), create: async () => ({ id: 0 }), update: async () => ({}) },
 		pads: { read: async () => ({ text: "pad" }) },
 		agents: {
 			spawn: async (params: { todo?: number }) => {
@@ -21,6 +21,7 @@ const hum = (todosAtOnce = 2) => {
 
 				return { id: `agent-${spawns.length}` };
 			},
+			land: async () => ({}),
 		},
 		settings: { get: async () => ({ todosAtOnce, runCap: 8 }), set: async () => ({}) },
 	});
@@ -48,7 +49,8 @@ describe("HU24c", () => {
 		await send("todo", { id: 1, event: "owned" });
 		await send("agent", { event: "ended", agent: "agent-1", result: "done" });
 
-		expect(spawns.map((s) => s.todo)).toEqual([1, 1]);
+		// the step after the repro is `confirming`, which runs the repro's check and starts no Agent (HU65)
+		expect(spawns.map((s) => s.todo)).toEqual([1]);
 	});
 
 	it("hu24c_a_freed_place_starts_the_waiting_todo", async () => {

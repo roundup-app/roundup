@@ -74,36 +74,41 @@ it("u7693c_opening_reads_once_waits_for_no_key_and_a_late_answer_never_crosses_a
   expect(screen.queryByText(copy.remoteMoved)).toBeNull();
 });
 
-it("u7693c_the_chip_draws_each_state_in_plain_words", async () => {
+it("u8333c_the_remote_line_shows_for_moved_fetching_and_failed_only", async () => {
   const read = deferred<RemoteMain>();
   const fetch = deferred<FetchedMain>();
-  // The chip's 150 ms wait is queued and fired by hand, so a slow open cannot cross the bound.
-  const realSetTimeout = globalThis.setTimeout;
-  const waits: Array<() => void> = [];
-
-  // SAFETY: the stub takes the (callback, delay) call the code under test makes; Node's `promisify` overload is never used.
-  vi.stubGlobal("setTimeout", ((run: () => void, ms?: number, ...rest: unknown[]) => {
-    if (ms !== 150) return realSetTimeout(run, ms, ...rest);
-
-    waits.push(run);
-
-    return 0;
-  }) as typeof setTimeout);
   const mounted = await open(() => read.promise, () => fetch.promise);
 
-  expect(waits.length).toBeGreaterThan(0);
+  // Checking: no line, and the Fetch button is not there yet.
   expect(screen.queryByText(copy.checkingRemote)).toBeNull();
-  waits.forEach(run => run());
-  await screen.findByText(copy.checkingRemote);
+  expect(screen.queryByRole("button", { name: copy.fetch })).toBeNull();
   read.resolve({ kind: "moved" });
   await screen.findByText(copy.remoteMoved);
   fireEvent.click(screen.getByRole("button", { name: copy.fetch }));
   await screen.findByText(copy.fetching);
   expect(screen.queryByRole("button", { name: copy.fetch })).toBeNull();
   fetch.resolve({ commits: 2 });
-  await screen.findByText(copy.fetched(2));
-  expect(screen.queryByRole("button", { name: copy.fetch })).toBeNull();
+  await waitFor(() => expect(screen.queryByText(copy.fetching)).toBeNull());
+  expect(screen.queryByText(copy.fetched(2))).toBeNull();
+  expect(screen.queryByText(copy.remoteMoved)).toBeNull();
   expect(mounted.calls("agent.fetchRemoteMain")).toBe(1);
+  cleanup();
+
+  // Failed: the cause in full and Retry; the other states (current, none) show no line.
+  await open(() => Promise.reject(new RpcError(-32603, "remote_unreachable: ssh: Could not resolve hostname origin.example")));
+  await screen.findByText("ssh: Could not resolve hostname origin.example", { exact: false });
+  screen.getByRole("button", { name: copy.retry });
+  cleanup();
+
+  for (const kind of ["current", "none"] as const) {
+    const quiet = await open(() => Promise.resolve({ kind }));
+
+    await waitFor(() => expect(quiet.calls("agent.remoteMain")).toBe(1));
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(screen.queryByRole("button", { name: copy.fetch })).toBeNull();
+    expect(screen.queryByText(copy.checkingRemote)).toBeNull();
+    cleanup();
+  }
 });
 
 it("u7693c_a_failed_read_shows_its_cause_and_retry_repeats_the_call_that_failed", async () => {
@@ -120,18 +125,6 @@ it("u7693c_a_failed_read_shows_its_cause_and_retry_repeats_the_call_that_failed"
   await screen.findByText(copy.remoteMoved);
   expect(mounted.calls("agent.remoteMain")).toBeGreaterThan(reads);
   expect(mounted.calls("agent.fetchRemoteMain")).toBe(0);
-});
-
-it("u7693c_current_and_none_show_no_chip", async () => {
-  for (const kind of ["current", "none"] as const) {
-    const mounted = await open(() => Promise.resolve({ kind }));
-
-    await waitFor(() => expect(mounted.calls("agent.remoteMain")).toBe(1));
-    await new Promise(resolve => setTimeout(resolve, 200));
-    expect(screen.queryByRole("button", { name: copy.fetch })).toBeNull();
-    expect(screen.queryByText(copy.checkingRemote)).toBeNull();
-    cleanup();
-  }
 });
 
 it("u7693c_only_the_click_fetches_and_opening_reads_once", async () => {
@@ -157,7 +150,6 @@ it("u7693c_a_fetch_lists_again_and_reads_the_open_file_once", async () => {
   const before = { listed: mounted.calls("agent.ownedChanges"), read: mounted.calls("agent.compareFile") };
 
   fireEvent.click(screen.getByRole("button", { name: copy.fetch }));
-  await screen.findByText(copy.fetched(1));
   await waitFor(() => expect(mounted.calls("agent.compareFile")).toBe(before.read + 1));
   await new Promise(resolve => setTimeout(resolve, 100));
   expect(mounted.calls("agent.compareFile")).toBe(before.read + 1);

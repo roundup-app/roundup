@@ -5,7 +5,7 @@ import type { Lens } from "./lens";
 import type { Grouped } from "./modules";
 import { isChanged, isViewed, mark, nextUnviewed, progressOf, reconcile, unmark, type Seen } from "./viewed";
 
-/** U7680: the Agent's Viewed marks for the open comparison: the modules that show them, the header's count, and the mark that opens the next item. `open` takes the view to a module of a lens. */
+/** U7680: the Agent's Viewed marks for the open comparison: the modules that show them, and the mark that opens the next item. `open` takes the view to a module of a lens. */
 export const createViewed = (input: { memory: { seen: Seen }; comparison: () => string; files: () => readonly ChangedFile[]; settled: () => boolean; lensed: () => (each: Lens) => Grouped; lens: () => Lens; opened: () => string | undefined; open: (to: { lens: Lens; key: string }) => void }) => {
   const [seen, setSeen] = createSignal(untrack(() => input.memory.seen));
 

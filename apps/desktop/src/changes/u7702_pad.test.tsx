@@ -83,7 +83,6 @@ const treeOpen = async (answer: Answering, options: { rooted?: boolean; taken?: 
 
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await openOverview();
 
   return mounted;
@@ -142,7 +141,7 @@ it("u7702b_one_click_creates_the_pad_then_moves_it_to_the_workstream", async () 
 
   const body = textOf(made[0]);
 
-  for (const part of [NAME, DAY, copy.remoteMain, copy.targetTree, ACCOUNT.overview, "```mermaid", "Load a file", "run asks the cache first", "the cache falls back to load", "Loads data through a cache.", copy.gapSaid("a", "added a retry"), "pkg/src/new.ts"]) expect(body).toContain(part);
+  for (const part of [NAME, DAY, copy.remoteMain, copy.changes, ACCOUNT.overview, "```mermaid", "Load a file", "run asks the cache first", "the cache falls back to load", "Loads data through a cache.", copy.gapSaid("a", "added a retry"), "pkg/src/new.ts"]) expect(body).toContain(part);
 
   // The Drawer stays where it was: nothing opens on the new Pad.
   expect(pane()).toBeTruthy();

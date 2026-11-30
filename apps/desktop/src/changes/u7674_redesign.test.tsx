@@ -30,13 +30,10 @@ const open = async (changed: () => { files: ChangedFile[] } = () => FILES) => {
   return mounted;
 };
 
-const shown = () => screen.getAllByLabelText("Diff").map(each => each.textContent).join(" ");
+const shown = () => [...document.querySelectorAll(".module-head"), ...screen.getAllByLabelText("Diff")].map(each => each.textContent).join(" ");
 
 /** Waits for the diff pane to name `path`. */
 const showing = (path: string) => waitFor(() => expect(shown()).toContain(path));
-
-/** The element exists. */
-const must = (element: Element | null) => { if (!element) throw new Error("missing"); };
 
 /** The query finds nothing. */
 const absent = (query: () => HTMLElement | null) => expect(query()).toBeNull();
@@ -64,30 +61,21 @@ it("u7674a_a_group_switcher_shows_only_with_several_groups", async () => {
   await screen.findByRole("list", { name: "Repositories and branches" });
 });
 
-it("u7674b_the_header_holds_name_from_switch_totals_and_one_close", async () => {
+it("u8333a_the_view_shows_no_bar_name_base_picker_count_or_progress", async () => {
   await open();
+  await showing("src/a.ts");
 
-  // SAFETY: the header is the one `header.changes-head` of the view.
-  const head = (await screen.findByRole("region", { name: "Changes" })).querySelector("header.changes-head") as HTMLElement;
+  const view = await screen.findByRole("region", { name: "Changes" });
 
-  must(head.querySelector(".changes-name"));
-  must(head.querySelector(".changes-from"));
-  expect(head.querySelectorAll('[role="radiogroup"]').length).toBe(1);
-  expect(head.querySelector(".changes-totals")?.textContent).toMatch(/3 .*16.*4/);
-  expect(within(head).getAllByRole("button").map(each => each.getAttribute("aria-label"))).toEqual([copy.overview, copy.closeChanges]);
-  absent(() => screen.queryByRole("heading", { name: /Changes:/ }));
+  expect(within(view).queryAllByRole("radiogroup", { name: copy.compareTo })).toHaveLength(0);
+  expect(view.textContent).not.toMatch(/\bviewed$|of \d+ viewed|From /);
+  expect(within(view).queryByRole("button", { name: copy.overview })).toBeNull();
 });
 
-it("u7674b_totals_follow_the_shown_group", async () => {
-  const { app, connected } = await open();
-
-  app.handlers["agent.ownedChanges"] = () => ({ groups: [
-    { repo: WORKTREE.path, checkout: WORKTREE.path, branch: "one", base: "main", files: FILES.files },
-    { repo: "/p/other", checkout: "/p/other", branch: "two", base: "main", files: [{ path: "o.ts", status: "modified", line: 1, counts: { added: 7, removed: 0 }, blob: null }] },
-  ] });
-  await connected.owned.refresh("a");
-  fireEvent.click(await screen.findByRole("button", { name: /two/ }));
-  await waitFor(() => expect(document.querySelector(".changes-totals")?.textContent).toMatch(/1 .*7.*0/));
+it("u8333a_the_close_button_closes_the_view", async () => {
+  await open();
+  fireEvent.click(await screen.findByRole("button", { name: copy.closeChanges }));
+  await waitFor(() => absent(() => screen.queryByRole("region", { name: "Changes" })));
 });
 
 it("u7674b_escape_closes_the_view_unless_a_note_field_holds_it", async () => {
@@ -130,13 +118,3 @@ it("u7674e_up_and_down_never_blank_the_pane", async () => {
   release();
   await showing("zeta/m.rs");
 });
-
-it("u7674e_choosing_a_value_opens_its_first_file", async () => {
-  const { app } = await open();
-
-  app.handlers["agent.changedFiles"] = () => ({ files: [{ path: "t.ts", status: "modified", line: 1, counts: null, blob: null }] });
-  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
-  // U7679c: the new value opens no file until a module is chosen.
-  expect(compared(app)).not.toContain("t.ts");
-});
-

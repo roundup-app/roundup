@@ -41,19 +41,18 @@ const flowKey = (entry: { key: string }) => "m:" + flowName(entry.key);
 
 const tick = (ms = 60) => new Promise(resolve => setTimeout(resolve, ms));
 
-/** The view over the Tree target, in Flows, whose Daemon holds `answer.state`; `agent.readbackStart` moves it to reading. */
-const flowsRead = async (answer: Answering, target: "tree" | "changes" = "tree") => {
-  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison);
+/** The view in Flows, whose Daemon holds `answer.state`; `agent.readbackStart` moves it to reading. */
+const flowsRead = async (answer: Answering) => {
+  const mounted = await landed(() => ({ files: FLOW_FILES }), flowComparison, app => {
+    app.handlers["agent.callPaths"] = answers();
+    app.handlers["agent.readback"] = () => answer.state;
+    app.handlers["agent.readbackStart"] = () => {
+      answer.state = { state: "reading" };
 
-  mounted.app.handlers["agent.callPaths"] = answers();
-  mounted.app.handlers["agent.readback"] = () => answer.state;
-  mounted.app.handlers["agent.readbackStart"] = () => {
-    answer.state = { state: "reading" };
+      return answer.state;
+    };
+  });
 
-    return answer.state;
-  };
-
-  if (target === "tree") fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await chooseLens(copy.lenses.flows);
 
   return mounted;
@@ -137,13 +136,10 @@ it("u7689b_rust_files_with_no_trace_are_placed_by_the_readback", async () => {
 
 it("u7689c_not_traced_offers_the_readback_on_tree_and_branch_and_none_on_changes", async () => {
   const answer: Answering = { state: { state: "notRead" } };
-  const { app } = await flowsRead(answer, "changes");
+  const { app } = await flowsRead(answer);
 
   // U7955a: Changes reads as Tree does, so Not traced offers the readback there too.
-  await waitFor(() => expect(moduleKeys()).toEqual(["m:~untraced"]));
-  await waitFor(() => expect(said("~untraced")).toContain(copy.readToSee));
-
-  fireEvent.click(screen.getByRole("radio", { name: copy.targetTree }));
+  await waitFor(() => expect(moduleKeys()).toContain("m:~untraced"));
   await waitFor(() => expect(said("~untraced")).toContain(copy.readToSee));
 
   // The pane holds the line over an icon button; it starts the run once, and the words leave.
@@ -198,7 +194,6 @@ it("u7689e_marking_a_flow_viewed_opens_the_next_unviewed_one_an_added_flow_inclu
   await waitFor(() => expect(moduleKeys()).toEqual(NAMES));
 
   // The added flow and Unplaced count in M.
-  expect(screen.getByText(copy.viewedProgress(0, 4))).toBeTruthy();
 
   take(moduleRow(flowName(RUN.key)));
   await waitFor(() => expect(labels()).toEqual(["run", "load"]));
@@ -208,5 +203,4 @@ it("u7689e_marking_a_flow_viewed_opens_the_next_unviewed_one_an_added_flow_inclu
   await waitFor(() => { showViewedRows(); expect(said(flowName(RUN.key))).toContain(copy.viewed); });
   expect(said(flowName(OTHER.key))).toContain(copy.viewed);
   await showing(LIB_RS);
-  expect(screen.getByText(copy.viewedProgress(2, 4))).toBeTruthy();
 });
