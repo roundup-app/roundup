@@ -137,4 +137,26 @@ describe("HU68", () => {
 
 		expect(spawns.map((s) => s.todo)).toEqual([1, 10, 11, 12]);
 	});
+
+	it("hu74_a_waiting_part_starts_after_a_restart", async () => {
+		const restarted = setup(three);
+
+		restarted.created.push({ id: 10, title: "first", body: "x\nKind: quick", blockers: [] }, { id: 11, title: "second", body: "y\nKind: quick", blockers: [10] });
+		await restarted.runs.unblocked(11);
+		expect(restarted.spawns).toEqual([]);
+
+		restarted.done.add(10);
+		await restarted.runs.unblocked(11);
+
+		expect(restarted.spawns.map((s) => s.todo)).toEqual([11]);
+	});
+
+	it("hu74_a_part_with_open_blockers_stays_waiting", async () => {
+		const restarted = setup(three);
+
+		restarted.created.push({ id: 11, title: "second", body: "y\nKind: quick", blockers: [10] });
+		await restarted.runs.unblocked(11);
+
+		expect(restarted.spawns).toEqual([]);
+	});
 });
