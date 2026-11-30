@@ -443,6 +443,8 @@ export const createRuns = (host: Host, library: Library) => {
 		return advance(id, run, nextStep(run.kind, run.state, "done", reads(run)));
 	};
 
+	const continuing = new Map<number, Run>();
+
 	const startStep = async (id: number, run: Run, answer?: string): Promise<void> => {
 		const node = run.kind.machine.states[run.state];
 
@@ -481,6 +483,23 @@ export const createRuns = (host: Host, library: Library) => {
 			if (id === undefined) break;
 
 			queue.shift();
+
+			const continued = continuing.get(id);
+
+			if (continued !== undefined) {
+				continuing.delete(id);
+				runs.set(id, continued);
+				starting += 1;
+
+				try {
+					await startStep(id, continued);
+				} finally {
+					starting -= 1;
+				}
+
+				continue;
+			}
+
 			const todo = await host.todo(id);
 			const named = declaredKind(`${todo.title}\n${todo.body}`) ?? takenKind((await host.settings()).defaultKind);
 			const kind = chosen.get(id) ?? (named === undefined ? undefined : library.kinds[named]);
@@ -865,6 +884,14 @@ export const createRuns = (host: Host, library: Library) => {
 				}
 
 				run.log.push("answered");
+
+				if (runs.size + starting >= (await host.settings()).todosAtOnce) {
+					continuing.set(id, run);
+					queue.unshift(id);
+
+					return;
+				}
+
 				runs.set(id, run);
 
 				return startStep(id, run);
