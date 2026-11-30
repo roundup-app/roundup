@@ -95,6 +95,7 @@ impl Daemon {
         let agents_module: Arc<dyn Module> = agents.clone();
         let pads = Arc::new(pads::Pads::open(dir, bus.clone())?);
         let publications = Arc::new(deliverables::Publications::open(dir)?);
+        herdr::targets::keep_in(dir.join("machine-targets.json"));
         let mut daemon = Self {
             naming,
             modules: HashMap::new(),

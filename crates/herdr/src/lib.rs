@@ -9,6 +9,7 @@ mod file;
 #[cfg(feature = "test-support")]
 mod schema;
 mod stream;
+pub mod targets;
 mod types;
 mod update;
 mod wire;

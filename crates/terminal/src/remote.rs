@@ -67,7 +67,7 @@ impl Remotes {
         if let Some(conn) = conns.get(machine).filter(|conn| !conn.is_closed()) {
             return Ok(Arc::clone(conn));
         }
-        match (self.connect)(machine.to_owned()).await {
+        match (self.connect)(herdr::targets::resolve(machine)).await {
             Ok(conn) => {
                 let conn = Arc::new(conn);
                 conns.insert(machine.to_owned(), Arc::clone(&conn));
@@ -364,6 +364,21 @@ mod tests {
             load.machines,
             vec![("up".to_owned(), Some(1)), ("down".to_owned(), None)]
         );
+    }
+
+    #[tokio::test]
+    async fn mc77_terminal_connection_reaches_a_machine_by_its_target() {
+        herdr::targets::record("mc77term", "mc77term.example.test");
+        let dir = tempfile::tempdir().unwrap();
+        let mut terminals = Terminals::open(dir.path(), Bus::new()).unwrap();
+        let hosts = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&hosts);
+        terminals.remotes = Arc::new(Remotes::with(move |host| {
+            seen.lock().unwrap().push(host);
+            Box::pin(async { Err(herdr::Error::Closed) })
+        }));
+        let _ = terminals.remotes.conn("mc77term").await;
+        assert_eq!(*hosts.lock().unwrap(), ["mc77term.example.test"]);
     }
 
     #[tokio::test]

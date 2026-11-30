@@ -82,7 +82,7 @@ impl Setup {
     }
 
     async fn ssh(&self, host: &str, script: &str, stdin: Vec<u8>) -> Result<Ran, Failure> {
-        (self.run)(host.to_owned(), script.to_owned(), stdin)
+        (self.run)(herdr::targets::resolve(host), script.to_owned(), stdin)
             .await
             .map_err(|e| Failure::new("ssh_failed", format!("ssh {host}: {e}")))
     }
@@ -238,6 +238,19 @@ mod tests {
             assert_eq!(install(&setup, "box").await, Ok(Outcome::Installed));
             assert_eq!(machine.lock().rup.as_deref(), Some(file.as_bytes()));
         }
+    }
+
+    #[tokio::test]
+    async fn mc77_install_reaches_a_machine_by_its_target() {
+        herdr::targets::record("mc77install", "mc77install.example.test");
+        let hosts = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&hosts);
+        let setup = Setup::new(PathBuf::new(), move |host, _, _| {
+            seen.lock().push(host);
+            Box::pin(async { Err(io::ErrorKind::NotFound.into()) })
+        });
+        let _ = install(&setup, "mc77install").await;
+        assert_eq!(*hosts.lock(), ["mc77install.example.test"]);
     }
 
     #[tokio::test]

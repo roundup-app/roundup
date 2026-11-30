@@ -194,7 +194,16 @@ impl Daemon {
         params: AddParams,
     ) -> Result<Vec<Machine>, RpcError> {
         let core = self.machine_core.open().await.map_err(failed)?;
+        let before = core.machine_list().await.map_err(failed)?;
         core.machine_add(&params.name).await.map_err(failed)?;
+        // MC77: the core lists the new Machine under a name that may not reach it.
+        let after = core.machine_list().await.map_err(failed)?;
+        for added in after
+            .iter()
+            .filter(|a| !before.iter().any(|m| m.name == a.name))
+        {
+            herdr::targets::record(&added.name, &params.name);
+        }
         self.machine_core.arm(&core).await;
         if let Some(setup) = &self.machine_core.1 {
             // MC25: the machine's Agents get roundup's hooks and tools.
@@ -313,13 +322,12 @@ mod tests {
                         let req: Value = serde_json::from_slice(&p).unwrap();
                         log.lock().push(req.clone());
                         if req["method"] == "machine.add" {
-                            names.lock().push(
-                                req["params"]["name"]
-                                    .as_str()
-                                    .or(req["params"]["target"].as_str())
-                                    .unwrap()
-                                    .to_owned(),
-                            );
+                            // As the pinned core: listed under the target's bare host.
+                            let target = req["params"]["target"].as_str().unwrap();
+                            let host = target.rsplit('@').next().unwrap_or(target);
+                            names
+                                .lock()
+                                .push(host.split('.').next().unwrap_or(host).to_owned());
                         }
                         let refused =
                             req["method"] == "machine.rm" && req["params"]["machine"] == "pinned";
@@ -505,27 +513,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mc77_a_machine_added_by_a_target_is_listed_under_it() {
+    async fn mc77_a_machine_added_by_target_is_dialled_by_it() {
         let dir = tempfile::tempdir().unwrap();
-        let (core, seen) = fake_core();
+        let (core, _seen) = fake_core();
         let mut daemon = daemon_in(dir.path());
         daemon.machine_core = core;
         let reply = ask(
             &daemon,
-            r#"{"jsonrpc":"2.0","id":1,"method":"machine.add","params":{"name":"me@box.example.test"}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"machine.add","params":{"name":"mc77box.example.test"}}"#,
         )
         .await;
-        let add = seen
-            .lock()
-            .iter()
-            .find(|r| r["method"] == "machine.add")
-            .cloned()
-            .unwrap();
-        assert_eq!(
-            add["params"],
-            json!({"target": "me@box.example.test", "name": "me@box.example.test"})
-        );
-        assert_eq!(reply["result"][1]["name"], "me@box.example.test");
+        assert_eq!(reply["result"][1]["name"], "mc77box");
+        assert_eq!(herdr::targets::resolve("mc77box"), "mc77box.example.test");
+    }
+
+    #[tokio::test]
+    async fn mc77_a_machine_added_by_alias_is_dialled_by_that_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, _seen) = fake_core();
+        let mut daemon = daemon_in(dir.path());
+        daemon.machine_core = core;
+        ask(
+            &daemon,
+            r#"{"jsonrpc":"2.0","id":1,"method":"machine.add","params":{"name":"mc77alias"}}"#,
+        )
+        .await;
+        assert_eq!(herdr::targets::resolve("mc77alias"), "mc77alias");
     }
 
     #[tokio::test]

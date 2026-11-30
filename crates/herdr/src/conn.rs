@@ -384,14 +384,7 @@ impl Conn {
 
     /// `machine.add` for the ssh `target`; returns the core's answer.
     pub async fn machine_add(&self, target: &str) -> Result<Value> {
-        // MC77: the core lists a Machine under its target's bare host unless told a name, and only
-        // the target reaches it, so a target that is no plain Host alias is also its listed name.
-        let params = if target.contains(['@', '.']) {
-            json!({"target": target, "name": target})
-        } else {
-            json!({"target": target})
-        };
-        self.call("machine.add", params).await
+        self.call("machine.add", json!({"target": target})).await
     }
 
     /// `machine.rm` for a listed `machine` name: herdr-core forgets the machine.

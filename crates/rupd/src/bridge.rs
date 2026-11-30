@@ -161,7 +161,7 @@ impl Bridges {
 async fn supervise(host: String, dial: Arc<Dial>, socket: PathBuf, away: Arc<AtomicBool>) {
     let mut wait = FIRST;
     loop {
-        let up = match dial(host.clone()).await {
+        let up = match dial(herdr::targets::resolve(&host)).await {
             Ok(link) => session(link, &socket, &away).await,
             Err(_) => false,
         };
@@ -479,6 +479,17 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(5)).await;
         let hosts: Vec<String> = dials.lock().iter().map(|(h, _)| h.clone()).collect();
         assert_eq!(hosts, ["box", "far"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn mc77_bridge_reaches_a_machine_by_its_target() {
+        herdr::targets::record("mc77bridge", "mc77bridge.example.test");
+        let (bridges, dials, _keep) = counting(false);
+        bridges.serving(Path::new("/none"));
+        bridges.sync(&["mc77bridge".to_owned(), "far".to_owned()]);
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let hosts: Vec<String> = dials.lock().iter().map(|(h, _)| h.clone()).collect();
+        assert_eq!(hosts, ["mc77bridge.example.test", "far"]);
     }
 
     #[tokio::test(start_paused = true)]
