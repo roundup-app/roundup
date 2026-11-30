@@ -36,6 +36,7 @@ type Dollar = {
 		comments(p: { id: number }): Promise<readonly { author: { id: string }; body: string }[]>;
 		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
 		complete(p: { id: number }): Promise<object>;
+		comment(p: { id: number; body: string }): Promise<object>;
 		assign(p: { id: number; owner: { kind: "user" | "ext"; id: string; parent: null } }): Promise<object>;
 		create(p: { title: string; body: string; blockers: number[] }): Promise<{ id: number }>;
 		update(p: { id: number; title: null; body: null; pr: number }): Promise<object>;
@@ -151,6 +152,9 @@ const hostOf = (on: On, $: Dollar): Host => ({
 	},
 	ask: async (params) => {
 		await $.todos.ask(params);
+	},
+	comment: async (id, body) => {
+		await $.todos.comment({ id, body });
 	},
 	complete: async (id) => {
 		await $.todos.complete({ id });
