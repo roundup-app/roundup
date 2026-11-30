@@ -2,7 +2,7 @@ import picomatch from "picomatch";
 import { type AnyActorLogic, type AnyStateMachine, createAsyncLogic, machineFromJSON } from "xstate";
 import { z } from "zod";
 import { Json } from "./json.ts";
-import type { Kind } from "./schema.ts";
+import { type Kind, REVIEWS } from "./schema.ts";
 
 const placeholder = createAsyncLogic({ run: async () => {} });
 
@@ -19,10 +19,12 @@ const GUARD_PARAMS = {
 	touches: z.strictObject({ paths: z.array(z.string().min(1)).min(1) }),
 	/** Passes where a run can talk with the owner: hum's runs are Rail rows the owner sees. */
 	talks: z.undefined(),
+	/** Passes when the level the change was placed at has this `review`; fails before the change has a level. */
+	reviews: z.strictObject({ review: z.enum(REVIEWS) }),
 } as const;
 
 /** What a kind's guards read as its machine runs: the paths the change touches, and whether a run can talk with the owner. */
-type MachineReads = { readonly touched: Touched; readonly talks: boolean };
+type MachineReads = { readonly touched: Touched; readonly talks: boolean; readonly review?: string | undefined };
 
 /** Where no run is at hand: no change to read, and no run that talks. */
 const NO_RUN: MachineReads = { touched: noChange, talks: false };
@@ -30,13 +32,14 @@ const NO_RUN: MachineReads = { touched: noChange, talks: false };
 type Guard = (args: { readonly event: { readonly type: string } }, params: Json) => boolean;
 
 /** The guards' implementations, reading the change and the runs through `reads`. */
-const guardsOf = ({ touched, talks }: MachineReads) => ({
+const guardsOf = ({ touched, talks, review }: MachineReads) => ({
 	touches: (_, params) => {
 		const { paths } = GUARD_PARAMS.touches.parse(params);
 
 		return touched().some((path) => paths.some((glob) => picomatch(glob, { dot: true })(path)));
 	},
 	talks: () => talks,
+	reviews: (_, params) => review !== undefined && GUARD_PARAMS.reviews.parse(params).review === review,
 } satisfies Record<string, Guard>);
 
 /** An actor for each source the kind's machine invokes: the one `sources` gives, else `fallback`. */

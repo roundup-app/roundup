@@ -93,9 +93,29 @@
 			"checking": {
 				"invoke": {
 					"src": "checks",
-					"onDone": {
-						"target": "reviewing"
-					},
+					"onDone": [
+						{
+							"target": "merging",
+							"guard": {
+								"type": "reviews",
+								"params": {
+									"review": "none"
+								}
+							}
+						},
+						{
+							"target": "owner-review",
+							"guard": {
+								"type": "reviews",
+								"params": {
+									"review": "owner"
+								}
+							}
+						},
+						{
+							"target": "reviewing"
+						}
+					],
 					"onError": {
 						"target": "fixing"
 					}
