@@ -395,9 +395,16 @@ export const createRuns = (host: Host, library: Library) => {
 	/** HU75: the latest proof the Todo's repro step kept as a comment, which outlives a restart. */
 	const recalled = async (id: number): Promise<Proof | undefined> => {
 		const kept = (await host.comments(id)).filter((comment) => comment.body.startsWith(PROOF_MARK)).at(-1);
-		const parsed = kept === undefined ? undefined : ProofJson.safeParse(JSON.parse(kept.body.slice(PROOF_MARK.length)));
 
-		return parsed?.success ? parsed.data : undefined;
+		if (kept === undefined) return undefined;
+
+		try {
+			const parsed = ProofJson.safeParse(JSON.parse(kept.body.slice(PROOF_MARK.length)));
+
+			return parsed.success ? parsed.data : undefined;
+		} catch {
+			return undefined;
+		}
 	};
 
 	/** HU65: `shows-bug` and `bug-gone` run the repro's own check, never an Agent. */
