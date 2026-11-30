@@ -4,13 +4,22 @@ import { type CheckRan, tailOf } from "./checks.ts";
 import { alwaysStep, eventsOf, nextStep } from "./machine.ts";
 import { type CapEntry, runCapAsk, runCapReached, runsSinceAnswer } from "./run-cap.ts";
 import { panelOf, type Wait } from "./panel.ts";
-import type { Kind } from "./schema.ts";
+import { type Change, type Moment, placeChange } from "./decide/risk.ts";
+import { HumConfig as Config, type Kind, type Level } from "./schema.ts";
+import picomatch from "picomatch";
 
 /** A Todo as hum reads it: its text and the Pads it links. */
 export type TodoText = { readonly id: number; readonly title: string; readonly body: string; readonly refs: readonly string[] };
 
 /** What a step Agent starts with: the Todo it works for places it under hum's Mode (EP13), and the branch gives it a Worktree (HU8). */
-export type StepSpawn = { readonly prompt: string; readonly name: string; readonly todo: number; readonly worktree: { readonly branch: string } };
+export type StepSpawn = {
+	readonly prompt: string;
+	readonly name: string;
+	readonly todo: number;
+	readonly worktree: { readonly branch: string };
+	/** HU67: the id of the tier's model (`models.list`); never an effort, which is the user's alone. */
+	model?: string;
+};
 
 /** What hum calls on roundup, so a test stands in a fake host for `$`. */
 export type Host = {
@@ -36,6 +45,8 @@ export type Host = {
 	readonly checkCommand?: () => Promise<string | undefined>;
 	/** HU64: runs the check in the Todo's Worktree on `branch`, or on the base where `onBase`. */
 	readonly runCheck?: (params: { readonly command: string; readonly branch: string; readonly onBase: boolean; readonly at?: string | undefined }) => Promise<CheckRan>;
+	/** HU67: what the branch's change touches against the base: its paths and size, for `placeChange`. */
+	readonly changes?: (branch: string) => Promise<Change>;
 	/** HU65: the commit the branch is at and the files it changed against the base, each with its content id. */
 	readonly repro?: (branch: string) => Promise<ReproFiles>;
 	/** HU65: the content id of each of `paths` on the branch now. */
@@ -77,10 +88,15 @@ export type Library = {
 	readonly roles: Readonly<Record<string, string>>;
 	/** The skills each role lists in `defaults/hum.json`, by role name. */
 	readonly skills?: Readonly<Record<string, readonly string[]>>;
+	/** HU67: the config that places a change and picks a model; `defaults/hum.json` where none is given. */
+	readonly config?: Config;
 };
 
 type Run = {
-	readonly kind: Kind;
+	kind: Kind;
+	/** HU67: the level the change was placed at once its checks passed, and the review that level takes. */
+	level?: Level;
+	review?: string;
 	state: string;
 	readonly branch?: string;
 	/** Whether the run can talk with the owner: true on this Mac, false on the runner (`talks`). */
@@ -192,13 +208,35 @@ export const createRuns = (host: Host, library: Library) => {
 
 			if (node?.invoke !== undefined || node?.always === undefined || interactionOf(run.kind, state) !== undefined) return state;
 
-			state = alwaysStep(run.kind, state, { touched: () => [], talks: run.talks });
+			state = alwaysStep(run.kind, state, reads(run));
 		}
 
 		return state;
 	};
 
-	const reads = (run: Run) => ({ touched: () => [], talks: run.talks });
+	const reads = (run: Run) => ({ touched: () => [], talks: run.talks, review: run.review });
+	const config = library.config ?? Config.parse(shipped);
+
+	/** HU67: the model of the most specific `tiers` row for the step's purpose and the change's level; a row naming the role or the level beats one that omits it, and a step before the change has a level takes a row with none. */
+	const modelOf = (run: Run, role: string): string | undefined => {
+		const purpose = config.roles[role]?.purpose;
+		const rows = run.kind.tiers.filter((row) => row.purpose === purpose && row.size === undefined && (row.role === undefined || row.role === role) && (row.level === undefined || row.level === run.level?.name));
+		const weight = (row: Kind["tiers"][number]) => (row.role === undefined ? 0 : 2) + (row.level === undefined ? 0 : 1);
+		const best = rows.reduce<Kind["tiers"][number] | undefined>((top, row) => (top === undefined || weight(row) > weight(top) ? row : top), undefined);
+
+		return best === undefined ? undefined : config.models[best.tier];
+	};
+
+	const nameOf = (kind: Kind): string => Object.entries(library.kinds).find(([, known]) => known === kind)?.[0] ?? "";
+
+	/** HU67: a docs Todo whose change touches a path outside `docsOnly.paths` takes the fallback kind, on the same branch. */
+	const movesKind = (run: Run, change: Change): Kind | undefined => {
+		const { kind, paths } = config.docsOnly;
+
+		if (nameOf(run.kind) !== kind || change.paths.every((path) => paths.some((glob) => picomatch(glob, { dot: true })(path)))) return undefined;
+
+		return library.kinds[config.fallbackKind];
+	};
 
 	const fixesSinceAnswer = (run: Run): number => {
 		const since = run.log.lastIndexOf("answered") + 1;
@@ -218,7 +256,29 @@ export const createRuns = (host: Host, library: Library) => {
 
 		for (let again = 0; !ran.ok && again < shipped.checkReruns; again += 1) ran = await host.runCheck({ command, branch, onBase: false });
 
-		if (ran.ok) return advance(id, run, nextStep(run.kind, run.state, "done", reads(run)));
+		if (ran.ok) {
+			const change = await host.changes?.(branch);
+
+			if (change !== undefined) {
+				const moved = movesKind(run, change);
+
+				if (moved !== undefined) {
+					run.kind = moved;
+					run.level = undefined;
+					run.review = undefined;
+
+					return advance(id, run, moved.machine.initial);
+				}
+
+				const moment: Moment = { now: Date.now(), base: (await host.base?.()) ?? "", kindFloor: config.kindFloors[nameOf(run.kind)] };
+				const placed = placeChange(change, config, new Map(), moment);
+
+				run.level = placed.level;
+				run.review = placed.unclear.length > 0 && placed.level.review === "none" ? "agent" : placed.level.review;
+			}
+
+			return advance(id, run, nextStep(run.kind, run.state, "done", reads(run)));
+		}
 
 		if (!(await host.runCheck({ command, branch, onBase: true })).ok) return stuck(`The check \`${command}\` also fails on the base.`);
 
@@ -336,7 +396,12 @@ export const createRuns = (host: Host, library: Library) => {
 		const events = role === "repro" ? ["done"] : node?.invoke !== undefined && node.invoke.onDone === undefined ? eventsOf(run.kind, run.state) : [];
 		const prompt = await promptOf(todo, role, events, events.length > 0);
 		const failure = role === "fix" && run.failure !== undefined ? `\n\n## The failing check's output\n${run.failure}` : "";
-		const agent = await host.spawn({ prompt: `${prompt}${failure}${answer === undefined ? "" : `\n\n## The user's answer\n${answer}`}`, name: `${todo.title} · ${run.state}`.slice(0, 42), todo: id, worktree: { branch: run.branch ?? branchOf(id) } });
+		const model = modelOf(run, role);
+		const params: StepSpawn = { prompt: `${prompt}${failure}${answer === undefined ? "" : `\n\n## The user's answer\n${answer}`}`, name: `${todo.title} · ${run.state}`.slice(0, 42), todo: id, worktree: { branch: run.branch ?? branchOf(id) } };
+
+		if (model !== undefined) params.model = model;
+
+		const agent = await host.spawn(params);
 
 		run.agent = agent.id;
 		run.last = agent.id;

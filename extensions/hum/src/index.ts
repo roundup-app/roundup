@@ -9,6 +9,9 @@ import { z } from "zod";
 import { LandArgs, landOnRunner } from "./ci-land.ts";
 import { Kind } from "./schema.ts";
 import { createSetup, RECORD } from "./setup.ts";
+import shipped from "../defaults/hum.json" with { type: "json" };
+
+const { loosenedCheck } = shipped;
 
 const SettingArgs = z.object({ value: z.string() });
 
@@ -121,6 +124,21 @@ const hostOf = (on: On, $: Dollar): Host => ({
 		const paths = git("diff", "--name-only", base, "HEAD").split("\n").filter((path) => path !== "");
 
 		return { commit: git("rev-parse", "HEAD"), files: contentIds(cwd, paths) };
+	},
+	changes: async (branch) => {
+		const cwd = worktreeOf(branch);
+		const base = git(["merge-base", "HEAD", "origin/HEAD"], cwd);
+		const lines = git(["diff", "--numstat", base, "HEAD"], cwd).split("\n").filter((line) => line !== "").map((line) => line.split("\t"));
+		const { added, removed } = loosenedCheck;
+		const edits = git(["diff", "-U0", base, "HEAD"], cwd).split("\n");
+		const matches = (prefix: string, patterns: readonly string[]) => edits.some((line) => line.startsWith(prefix) && !line.startsWith(`${prefix}${prefix}`) && patterns.some((pattern) => new RegExp(pattern).test(line.slice(1))));
+
+		return {
+			paths: lines.map(([, , path = ""]) => path),
+			size: lines.reduce((sum, [plus = "0", minus = "0"]) => sum + (Number(plus) || 0) + (Number(minus) || 0), 0),
+			loosened: matches("+", added) || matches("-", removed),
+			pinChanged: false,
+		};
 	},
 	blobs: async (branch, paths) => contentIds(worktreeOf(branch), paths),
 	spawn: (params) => $.agents.spawn({ cwd: process.cwd(), ...params }),

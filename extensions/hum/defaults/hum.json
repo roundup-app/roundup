@@ -150,9 +150,9 @@
 	"mergeMethod": "squash",
 	"alwaysPullRequest": false,
 	"models": {
-		"light": "claude-haiku-5-5",
-		"standard": "claude-sonnet-5-5",
-		"top": "claude-opus-5-5"
+		"light": "haiku",
+		"standard": "sonnet",
+		"top": "opus"
 	},
 	"undeclaredRunsAlone": true,
 	"conflictRebuilds": 0,
