@@ -2,6 +2,7 @@ import { createEffect, untrack, createStore } from "solid-js";
 import { isWorkstreamChild } from "../state/railTopology";
 import { retryRead } from "../app/seam";
 import { copy as appCopy } from "./copy";
+import { refusedForNoId } from "./callId";
 import type { OutputMessage, OutputSubscription } from "../app/seam";
 import type { ConnectedProject } from "../state/connectedProject";
 import { isDoor } from "../state/doorNode";
@@ -66,7 +67,7 @@ export const createWatches = ({ connected, exited, streaming, shownTo, disposed 
 
   /** The first try is made at once and counts as the read's first attempt, so a subscription that works is placed with no extra wait. */
   const subscribe: Watches["subscribe"] = (id, listener, wanted) => {
-    if (!wanted()) return Promise.resolve(null);
+    if (!wanted() || refusedForNoId("terminal.output", id)) return Promise.resolve(null);
 
     let first: Promise<OutputSubscription> | null = app.selectOutput(id, listener);
 
