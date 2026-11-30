@@ -16,6 +16,26 @@ impl Host {
             .collect()
     }
 
+    /// What waits on the owner; on a switch row, only what the set approved for this name lacks.
+    pub(super) fn added(
+        &self,
+        folder: &str,
+        name: &str,
+        uses: &[Capability],
+        granted: &[Capability],
+        switch: bool,
+    ) -> Vec<Capability> {
+        let before = if switch {
+            self.approvals.approved_uses(folder, name)
+        } else {
+            Vec::new()
+        };
+        approvals::waiting(uses, granted)
+            .into_iter()
+            .filter(|capability| !before.contains(capability))
+            .collect()
+    }
+
     /// EP5: the owner's approval of what the App's prompt showed. The Extension reloads, so its
     /// `hello` states what it is now granted.
     pub(crate) fn approve(&self, p: ApproveParams) -> Result<(), RpcError> {
@@ -27,7 +47,14 @@ impl Host {
             let shown = state.loaded.get(&p.dir).filter(|loaded| {
                 loaded.name == p.name
                     && (loaded.uses == uses
-                        || approvals::waiting(&loaded.uses, &loaded.granted) == uses)
+                        || approvals::waiting(&loaded.uses, &loaded.granted) == uses
+                        || self.added(
+                            &p.dir,
+                            &loaded.name,
+                            &loaded.uses,
+                            &loaded.granted,
+                            !loaded.settings.is_empty(),
+                        ) == uses)
             });
             let Some(shown) = shown else {
                 return Err(RpcError::conflict(format!(
@@ -74,16 +101,8 @@ impl Host {
             .into_iter()
             .map(|(dir, name, asked, granted, switch)| {
                 stale |= self.granted(&dir, &name, &asked) != granted;
-                let before = if switch {
-                    self.approvals.approved_uses(&dir, &name)
-                } else {
-                    Vec::new()
-                };
                 ExtensionCapabilities {
-                    waiting: approvals::waiting(&asked, &granted)
-                        .into_iter()
-                        .filter(|capability| !before.contains(capability))
-                        .collect(),
+                    waiting: self.added(&dir, &name, &asked, &granted, switch),
                     dir,
                     name,
                     asked,

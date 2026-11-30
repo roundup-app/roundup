@@ -11,7 +11,7 @@ use contracts::{Actor, EventData};
 use rpc::{RpcError, code};
 use serde_json::{Map, Value};
 
-use super::{Host, approvals, manifest};
+use super::{Host, manifest};
 use crate::Daemon;
 
 /// The setting a CI-capable Extension declares for HU32's switch.
@@ -133,11 +133,13 @@ impl Host {
                 loaded.description.clone(),
                 loaded.name.clone(),
                 loaded.uses.clone(),
+                !loaded.settings.is_empty(),
             )
         });
-        known.map_or_else(Default::default, |(description, name, uses)| {
+        known.map_or_else(Default::default, |(description, name, uses, switch)| {
             let granted = self.granted(dir, &name, &uses);
-            (description, approvals::waiting(&uses, &granted))
+            let waiting = self.added(dir, &name, &uses, &granted, switch);
+            (description, waiting)
         })
     }
 

@@ -358,8 +358,8 @@ async fn hu9_the_first_turn_on_asks_the_approval_once() {
     assert_eq!(a.set_on("one", true).await, json!({"waiting": []}));
 
     // A Project started before it, turning the same folder, name and set on, asks nothing.
-    let seen = capabilities_of(&b, "one", |row| row["waiting"] == json!([])).await;
-    assert_eq!(seen["granted"], json!(["panel"]));
+    let seen = capabilities_of(&b, "one", |row| row["granted"] == json!(["panel"])).await;
+    assert_eq!(seen["waiting"], json!([]));
     assert_eq!(b.set_on("one", true).await, json!({"waiting": []}));
 }
 
@@ -386,7 +386,7 @@ async fn hu9_a_later_version_asking_more_waits_on_the_switch_row_until_approved(
     assert_eq!(read["waiting"], json!(["agents.place"]));
     assert_eq!(read["description"], "Does one thing.");
 
-    a.approve("one", &["panel", "agents.place"]).await;
+    a.approve("one", &["agents.place"]).await;
     assert_eq!(a.settings("one").await["waiting"], json!([]));
 }
 
