@@ -44,6 +44,21 @@ impl Approvals {
         }
     }
 
+    /// The set approved for `folder` under `name`, whatever it asked since.
+    pub(super) fn approved_uses(&self, folder: &str, name: &str) -> Vec<Capability> {
+        let uses = |approved: &BTreeMap<String, Approved>| {
+            approved
+                .get(folder)
+                .filter(|approved| approved.name == name)
+                .map(|approved| approved.uses.clone())
+                .unwrap_or_default()
+        };
+        match &self.path {
+            Some(path) => uses(&record::read(path)),
+            None => uses(&self.kept.lock()),
+        }
+    }
+
     /// `uses` is sorted and without repeats, as the manifest reader gives it. A failed write
     /// grants nothing, here or in another Daemon.
     pub(super) fn record(

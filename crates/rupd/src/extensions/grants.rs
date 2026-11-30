@@ -50,7 +50,9 @@ impl Host {
     }
 
     /// EP5: each Extension's asked, granted and waiting capabilities, by what the Mac's record
-    /// holds now; an Extension loaded before another Daemon's approval reloads granted.
+    /// holds now. What is listed granted is what the Extension holds; one loaded before another
+    /// Daemon's approval reloads granted at once. On a switch row, a later version's
+    /// waiting is what it adds to the set approved for its name.
     pub(crate) fn capabilities(&self) -> Vec<ExtensionCapabilities> {
         let known: Vec<_> = self
             .state
@@ -70,11 +72,18 @@ impl Host {
         let mut stale = false;
         let listed = known
             .into_iter()
-            .map(|(dir, name, asked, loaded_granted, switch)| {
-                let granted = self.granted(&dir, &name, &asked);
-                stale |= granted != loaded_granted;
+            .map(|(dir, name, asked, granted, switch)| {
+                stale |= self.granted(&dir, &name, &asked) != granted;
+                let before = if switch {
+                    self.approvals.approved_uses(&dir, &name)
+                } else {
+                    Vec::new()
+                };
                 ExtensionCapabilities {
-                    waiting: approvals::waiting(&asked, &granted),
+                    waiting: approvals::waiting(&asked, &granted)
+                        .into_iter()
+                        .filter(|capability| !before.contains(capability))
+                        .collect(),
                     dir,
                     name,
                     asked,
