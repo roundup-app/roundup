@@ -38,6 +38,18 @@ export type Host = {
 	readonly runCheck?: (params: { readonly command: string; readonly branch: string; readonly onBase: boolean }) => Promise<CheckRan>;
 	readonly openPr: (change: ReadyChange) => Promise<{ readonly number: number }>;
 	readonly armAutoMerge: (number: number) => Promise<void>;
+	/** HU66: `agent.land` for a step Agent's Worktree, roundup's one Landing; a refusal answers its code and message. */
+	readonly land?: (agent: string) => Promise<{ readonly merged: true } | { readonly refused: string }>;
+	/** HU66: the branch the Project has checked out, which Landing lands on. */
+	readonly base?: () => Promise<string>;
+	/** HU66: `github.branchRules`: the base needs a pull request. */
+	readonly requiresPr?: (base: string) => Promise<boolean>;
+	/** HU66: pushes the Worktree's branch to the remote. */
+	readonly push?: (branch: string) => Promise<void>;
+	/** HU66: `todo.update {pr}`. */
+	readonly linkPr?: (id: number, number: number) => Promise<void>;
+	/** HU66: the `git patch-id` of the branch's change against the base, which a rebase keeps. */
+	readonly patchId?: (branch: string) => Promise<string | undefined>;
 };
 
 /** What `ci.start` is given (HU13): the step to run on CI and, on an answer, what the user said. */
@@ -64,6 +76,10 @@ type Run = {
 	/** Whether the run can talk with the owner: true on this Mac, false on the runner (`talks`). */
 	readonly talks: boolean;
 	agent?: string;
+	/** The latest step Agent, whose Worktree Landing lands (HU66). */
+	last?: string;
+	/** The patch identity the owner approved at `owner-review` (HU66). */
+	approved?: string;
 	waiting?: string;
 	/** What the open question on the Todo asks (HU63): the kind ended `stuck`, or the run cap held the step back. */
 	held?: "stuck" | "cap";
@@ -199,6 +215,60 @@ export const createRuns = (host: Host, library: Library) => {
 		return advance(id, run, nextStep(run.kind, run.state, "error", reads(run)));
 	};
 
+	/** HU66: the change lands through roundup's Landing, or through a pull request where the base requires one. */
+	const merge = async (id: number, run: Run, state: string): Promise<void> => {
+		run.state = state;
+
+		const stuck = (why: string) => park(id, run, "stuck", `${why} Run again, or stop?`, ["Run again", "Stop"]);
+		const branch = run.branch ?? branchOf(id);
+
+		if (run.approved !== undefined && (await host.patchId?.(branch)) !== run.approved) {
+			const review = Object.keys(run.kind.machine.states).find((name) => interactionOf(run.kind, name)?.choices?.some((choice) => choice.event.type === "owner-approved"));
+
+			run.approved = undefined;
+
+			if (review !== undefined) return advance(id, run, review);
+		}
+
+		if (run.last === undefined || host.land === undefined || host.base === undefined) return stuck("The step left no Worktree to land.");
+
+		const base = await host.base();
+
+		if (host.requiresPr !== undefined && (await host.requiresPr(base))) {
+			if (host.push === undefined || host.linkPr === undefined) return stuck(`${base} needs a pull request, and this Mac cannot open one.`);
+
+			const todo = await host.todo(id);
+
+			await host.push(branch);
+
+			const { number } = await host.openPr({ branch, base, title: todo.title, body: todo.body });
+
+			await host.armAutoMerge(number);
+			await host.linkPr(id, number);
+
+			return park(id, run, "stuck", `Pull request #${number} is open and merges itself once ${base}'s checks pass; roundup completes the Todo then. Run again, or stop?`, ["Run again", "Stop"]);
+		}
+
+		const landed = await host.land(run.last);
+
+		if ("merged" in landed) return advance(id, run, nextStep(run.kind, state, "merged", reads(run)));
+
+		const [code = "", ...detail] = landed.refused.split(": ");
+		const said = detail.join(": ");
+
+		if (code === "landing_conflict") return stuck(`The change no longer rebases on ${base}; these files conflict: ${said}.`);
+
+		const fixing = Object.entries(run.kind.machine.states).find(([, node]) => node.invoke?.src === "fix")?.[0];
+
+		if (code === "check_failed" && fixing !== undefined) {
+			run.failure = tailOf(said, shipped.failureTail);
+
+			return advance(id, run, fixing);
+		}
+
+		return stuck(landed.refused);
+	};
+
 	const startStep = async (id: number, run: Run, answer?: string): Promise<void> => {
 		const node = run.kind.machine.states[run.state];
 
@@ -212,6 +282,7 @@ export const createRuns = (host: Host, library: Library) => {
 		const agent = await host.spawn({ prompt: `${prompt}${failure}${answer === undefined ? "" : `\n\n## The user's answer\n${answer}`}`, name: `${todo.title} · ${run.state}`.slice(0, 42), todo: id, worktree: { branch: run.branch ?? branchOf(id) } });
 
 		run.agent = agent.id;
+		run.last = agent.id;
 
 		if (role === "fix") run.fixRuns.push(run.log.length);
 		run.log.push("run");
@@ -318,7 +389,11 @@ export const createRuns = (host: Host, library: Library) => {
 			return;
 		}
 
-		if (run.kind.machine.states[next]?.invoke === undefined) return end(id, run, next);
+		if (run.kind.machine.states[next]?.invoke === undefined) {
+			if (run.talks && run.kind.machine.states[next]?.on?.merged !== undefined && host.land !== undefined) return merge(id, run, next);
+
+			return end(id, run, next);
+		}
 
 		run.state = next;
 
@@ -493,6 +568,8 @@ export const createRuns = (host: Host, library: Library) => {
 			const next = event === undefined ? undefined : nextStep(run.kind, run.state, event, reads(run));
 
 			if (next === undefined) return;
+
+			if (event === "owner-approved") run.approved = await host.patchId?.(run.branch ?? branchOf(id));
 
 			const said = answer.choice ?? answer.text ?? "";
 			const living = run.waiting !== undefined && (await host.has(run.waiting));

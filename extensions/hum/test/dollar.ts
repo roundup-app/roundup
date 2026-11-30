@@ -8,11 +8,11 @@ export type Dollar = Parameters<typeof register>[2];
  * changes this one fake, never each test that builds its own.
  */
 export const fakeDollar = (over: Partial<Dollar> = {}): Dollar => ({
-	todos: { get: async ({ id }) => ({ id, title: "", body: "", refs: [] }), comments: async () => [], ask: async () => ({}), complete: async () => ({}), assign: async () => ({}) },
+	todos: { get: async ({ id }) => ({ id, title: "", body: "", refs: [] }), comments: async () => [], ask: async () => ({}), complete: async () => ({}), assign: async () => ({}), update: async () => ({}) },
 	project: { get: async () => ({ worktrees: { on: true, check: null } }) },
 	messages: { send: async () => ({}) },
 	pads: { read: async () => ({ text: "" }) },
-	agents: { spawn: async () => ({ id: "a" }) },
+	agents: { spawn: async () => ({ id: "a" }), land: async () => ({}) },
 	store: { get: async () => true, set: async () => ({}) },
 	rail: { tree: async () => [] },
 	settings: { get: async () => ({ todosAtOnce: 1, runCap: 8, runsOn: "This Mac" }), set: async () => ({}) },
