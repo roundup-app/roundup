@@ -34,11 +34,15 @@ type Dollar = {
 		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
 		complete(p: { id: number }): Promise<object>;
 		assign(p: { id: number; owner: { kind: "user"; id: string; parent: null } }): Promise<object>;
+		update(p: { id: number; title: null; body: null; pr: number }): Promise<object>;
 	};
 	readonly project: { get(): Promise<{ worktrees: { on: boolean; check: string | null } }> };
 	readonly messages: { send(p: { to: string; kind: "note"; body: string }): Promise<object> };
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
-	readonly agents: { spawn(p: Partial<StepSpawn> & { prompt: string; cwd: string; visibility?: "shown" }): Promise<{ id: string }> };
+	readonly agents: {
+		spawn(p: Partial<StepSpawn> & { prompt: string; cwd: string; visibility?: "shown" }): Promise<{ id: string }>;
+		land(p: { id: string }): Promise<object>;
+	};
 	readonly store: { get(p: { key: string }): Promise<true | null>; set(p: { key: string; value: true }): Promise<object> };
 	readonly rail: { tree(): Promise<readonly { id: string; kind: string }[]> };
 	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number; runsOn?: string }>; set(p: { name: "runsOn" | "defaultKind"; value: string }): Promise<object> };
@@ -81,6 +85,10 @@ const worktreeOf = (branch: string): string => {
 
 	return path;
 };
+
+const git = (args: readonly string[], cwd: string): string => execFileSync("git", [...args], { cwd, encoding: "utf8" }).trim();
+
+const baseBranch = (): string => git(["rev-parse", "--abbrev-ref", "HEAD"], process.cwd());
 
 /** The content id of each path in `cwd` as it is now; a deleted file has none. */
 const contentIds = (cwd: string, paths: readonly string[]): Record<string, string> =>
@@ -133,6 +141,28 @@ const hostOf = (on: On, $: Dollar): Host => ({
 	},
 	armAutoMerge: async (number) => {
 		await $.github.prAutoMerge({ number });
+	},
+	land: async (agent) => {
+		try {
+			await $.agents.land({ id: agent });
+
+			return { merged: true };
+		} catch (error) {
+			return { refused: error instanceof Error ? error.message : "landing failed" };
+		}
+	},
+	base: async () => baseBranch(),
+	requiresPr: async (base) => (await $.github.branchRules({ branch: base })).requiresPr,
+	push: async (branch) => {
+		git(["push", "--force-with-lease", "origin", `${branch}:refs/heads/${branch}`], worktreeOf(branch));
+	},
+	linkPr: async (id, number) => {
+		await $.todos.update({ id, title: null, body: null, pr: number });
+	},
+	patchId: async (branch) => {
+		const diff = execFileSync("git", ["diff", `${baseBranch()}...${branch}`], { cwd: process.cwd(), encoding: "utf8" });
+
+		return execFileSync("git", ["patch-id", "--stable"], { input: diff, encoding: "utf8" }).split(" ")[0] || undefined;
 	},
 	send: async (agent, body) => {
 		await $.messages.send({ to: agent, kind: "note", body });
