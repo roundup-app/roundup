@@ -99,6 +99,8 @@ const STRUCTURE = new Set([
   "DOWN", "POLYLINE",
   // U3517a: a console-only font fallback diagnostic, never rendered by the App.
   "Terminal font unavailable; using the fallback face",
+  // U8069b: a console-only refusal diagnostic, never rendered by the App.
+  " : missing terminal id",
   // U2749b: a development/test invariant, never App copy.
   "Tooltip anchor excludes its opening pointer",
   // U3309: physical key codes (including the generated Digit template) never render as copy.

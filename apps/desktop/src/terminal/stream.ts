@@ -1,4 +1,5 @@
 import type { OutputMessage, OutputSubscription } from "../app/seam";
+import { refusedForNoId } from "./callId";
 import type { ConnectedProject } from "../state/connectedProject";
 import { fromBase64 } from "./base64";
 import { nextChunk, takeFirst } from "./chunks";
@@ -168,7 +169,7 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
       cause => console.warn(appCopy.terminalOutputNotKept(cause)),
     );
 
-    if (!isOpen(stream)) return false;
+    if (!isOpen(stream) || refusedForNoId("terminal.snapshot", id)) return false;
 
     if (retained !== null) {
       // The restored size came from saved scrollback, not from the PTY.
