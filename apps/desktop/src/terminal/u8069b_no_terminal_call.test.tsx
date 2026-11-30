@@ -2,7 +2,10 @@ import { cleanup, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RailNode } from "@contracts/agent/RailNode";
 import { mountCentre } from "../testing/centreFixture";
-import { mountPane } from "./paneHarness";
+import { connectFakeProject, mountPane } from "./paneHarness";
+import { restoreScrollback } from "./scrollback";
+import { createWatches } from "./watch";
+import type { Emulator } from "./emulator";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -27,5 +30,19 @@ describe("U8069b", () => {
 
     expect(app.calls.filter((call) => call.method === "terminal.resize")).toEqual([]);
     expect(logged.mock.calls.map(([line]) => line)).toEqual(["terminal.resize: missing terminal id"]);
+  });
+
+  it("u8069b_catch_up_and_output_calls_without_an_id_are_refused_and_log_the_missing_id", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { app, connected } = await connectFakeProject([]);
+
+    // SAFETY: the guard returns before the emulator is touched, so no Emulator member is read.
+    const restored = await restoreScrollback(connected, "", "inc", {} as Emulator, true, 0, () => true, () => {});
+    const watched = await createWatches({ connected, exited: () => false, streaming: () => false, shownTo: new Map(), disposed: () => false }).subscribe("", () => {}, () => true);
+
+    expect([restored, watched]).toEqual([null, null]);
+    expect(app.calls.filter((call) => call.method === "terminal.catchUp")).toEqual([]);
+    expect(app.outputSubscriptions).toEqual([]);
+    expect(logged.mock.calls.map(([line]) => line)).toEqual(["terminal.catchUp: missing terminal id", "terminal.output: missing terminal id"]);
   });
 });

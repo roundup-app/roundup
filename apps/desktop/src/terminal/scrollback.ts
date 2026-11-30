@@ -53,6 +53,8 @@ export const restoreScrollback = async (
 
   if ((!complete && !local) || after === undefined) return null;
 
+  if (refusedForNoId("terminal.catchUp", id)) return null;
+
   const replay = await connected.app.rpc("terminal.catchUp", { id, incarnation, after }).catch(thrown => {
     if (!(thrown instanceof Error)) throw thrown;
 
