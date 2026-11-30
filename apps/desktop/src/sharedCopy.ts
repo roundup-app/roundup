@@ -1,3 +1,4 @@
+import type { Capability } from "@contracts/extension/Capability";
 import type { WorktreeCiState } from "@contracts/agent/WorktreeCiState";
 
 
@@ -32,6 +33,7 @@ export const labels = new Map([
  ]);
 
 export const copy = {
+  allow: "Allow",
   ageNow: "now",
   ageSeconds: (value: number) => `${value}s`,
   surfaceLoading: (label: string) => `Loading ${label}…`,
@@ -250,3 +252,15 @@ export const copy = {
   [-32011, "The roundup App is not open. Open it and try again."],
   ]).get(code) ?? "Completion is unconfirmed. Keep your work and check before trying again.",
 } as const;
+
+const words = new Map(Object.entries({
+  panel: "Show a panel in the middle of its own Mode",
+  "agents.place": "Start Agents under its Mode",
+  "agents.settings": "Start Agents with Claude Code settings, including a permission mode",
+  github: "Open pull requests, read branch rules and turn on auto-merge through your GitHub sign-in (gh)",
+  ci: "Start, answer and stop a Todo's run on GitHub CI through your GitHub sign-in (gh)",
+  asks: "Receive what you type in the Ask bar when you name its Mode",
+  "todos.own": "Own the Todos you hand it, and ask you on their threads",
+}));
+
+export const wordsOf = (capability: Capability) => words.get(capability) ?? capability;

@@ -34,6 +34,8 @@ pub(super) struct Manifest {
     /// HU9: the settings the manifest declares; an Extension that declares any is on only in the
     /// Projects where the owner turned it on.
     pub settings: Vec<SettingDecl>,
+    /// HU10: the one line the page shows under its switch, for what it does.
+    pub description: Option<String>,
     /// HU61: the `rup <name> <command>` subcommands the manifest declares.
     pub commands: Vec<CommandDecl>,
 }
@@ -88,6 +90,7 @@ pub(super) fn read(path: &Path) -> Result<(std::path::PathBuf, Manifest), String
             dir: String::new(),
             granted: Vec::new(),
             settings: Vec::new(),
+            description: None,
             commands: Vec::new(),
         };
         return Ok((path.parent().unwrap_or(path).to_path_buf(), manifest));
@@ -152,6 +155,11 @@ fn read_folder(folder: &Path) -> Result<Manifest, String> {
         dir: String::new(),
         granted: Vec::new(),
         settings: settings(&value, &at)?,
+        description: value
+            .field("description")
+            .as_str()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned),
         commands,
     })
 }
@@ -204,8 +212,29 @@ fn settings(manifest: &Value, at: &str) -> Result<Vec<SettingDecl>, String> {
                 "{at}: setting \"{name}\" has no name or repeats one"
             ));
         }
+        if name == "on" {
+            return Err(format!(
+                "{at}: setting \"on\" is taken: the Extension's own switch is its on and off"
+            ));
+        }
         if let Err(cause) = check_value(decl, &decl.default) {
             return Err(format!("{at}: setting \"{name}\" default: {cause}"));
+        }
+        if let Some(when) = &decl.when {
+            let other = decls.iter().find(|other| other.name == when.setting);
+            match other {
+                Some(other) if other.name != *name => {
+                    if let Err(cause) = check_value(other, &when.equals) {
+                        return Err(format!("{at}: setting \"{name}\" when: {cause}"));
+                    }
+                }
+                _ => {
+                    return Err(format!(
+                        "{at}: setting \"{name}\" applies only while \"{}\" has a value, which is no other setting it declares",
+                        when.setting
+                    ));
+                }
+            }
         }
     }
     Ok(decls)
@@ -247,4 +276,48 @@ fn uses(manifest: &Value, at: &str) -> Result<Vec<Capability>, String> {
         }
     }
     Ok(asked.into_iter().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read_with(settings: &Value) -> Result<Manifest, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = serde_json::json!({
+            "name": "x", "module": "i.js", "permissions": [], "settings": settings,
+        });
+        std::fs::write(dir.path().join(FILE), manifest.to_string()).unwrap();
+        read_folder(dir.path())
+    }
+
+    #[test]
+    fn hu9_a_setting_named_on_is_refused_naming_it() {
+        let cause = read_with(&serde_json::json!([
+            {"name": "on", "label": "x", "type": "bool", "default": false}
+        ]))
+        .err()
+        .unwrap();
+        assert!(cause.contains("setting \"on\""), "{cause}");
+    }
+
+    #[test]
+    fn hu10_a_when_names_another_setting_and_a_value_it_takes() {
+        let mode = serde_json::json!({"name": "mode", "label": "M", "type": "choice", "default": "a", "choices": ["a", "b"]});
+        let with = |when: Value| {
+            read_with(&serde_json::json!([
+                mode,
+                {"name": "cap", "label": "C", "type": "count", "default": 1, "when": when},
+            ]))
+        };
+        let kept = with(serde_json::json!({"setting": "mode", "equals": "b"})).unwrap();
+        assert_eq!(kept.settings[1].when.as_ref().unwrap().setting, "mode");
+        for bad in [
+            serde_json::json!({"setting": "cap", "equals": 1}),
+            serde_json::json!({"setting": "nothing", "equals": "b"}),
+            serde_json::json!({"setting": "mode", "equals": "c"}),
+        ] {
+            assert!(with(bad).is_err());
+        }
+    }
 }

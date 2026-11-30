@@ -91,6 +91,8 @@ pub struct ExtensionCapabilities {
     pub asked: Vec<Capability>,
     pub granted: Vec<Capability>,
     pub waiting: Vec<Capability>,
+    /// It declares settings, so its page has the switch that grants its set; no alert asks for it.
+    pub switch: bool,
 }
 
 /// `extension.approve`'s params: what the owner's prompt showed, which must still be what the
@@ -134,6 +136,19 @@ pub struct SettingDecl {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub choices: Option<Vec<String>>,
+    /// The row applies only while another setting has this value; its stored value is kept
+    /// while it does not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub when: Option<SettingWhen>,
+}
+
+/// HU9: the value of another setting that a setting's row waits for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SettingWhen {
+    pub setting: String,
+    #[specta(type = specta_typescript::Unknown)]
+    pub equals: Value,
 }
 
 /// HU9: a declared setting with the value this Project holds for it (the default until set).
@@ -156,6 +171,12 @@ pub struct SettingsRead {
 pub struct ExtensionSettings {
     pub dir: String,
     pub on: bool,
+    /// The one line its manifest gives for what it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub description: Option<String>,
+    /// EP5: what its manifest asks that the Mac's record does not yet grant.
+    pub waiting: Vec<Capability>,
     pub settings: Vec<SettingValue>,
 }
 

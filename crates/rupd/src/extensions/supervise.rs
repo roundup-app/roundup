@@ -15,7 +15,7 @@ use rpc::RpcError;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use super::{Host, Loaded};
+use super::{Host, Loaded, record};
 use crate::Daemon;
 
 const FIRST_WAIT: Duration = Duration::from_secs(1);
@@ -135,38 +135,43 @@ impl Phase {
     }
 }
 
-/// EP15: the folders the owner stopped, kept beside the Extensions folder, never inside it.
+/// EP15: the folders the owner stopped, kept beside the Extensions folder, never inside it. One
+/// file for the Mac, read at each check and changed under a lock, as EP5's record is.
 pub(super) struct Holds {
     path: Option<PathBuf>,
-    stopped_set: BTreeSet<String>,
+    kept: parking_lot::Mutex<BTreeSet<String>>,
 }
 
 impl Holds {
     pub(super) fn load(path: Option<PathBuf>) -> Self {
-        let stopped_set = path
-            .as_ref()
-            .and_then(|path| std::fs::read(path).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        Self { path, stopped_set }
+        Self {
+            path,
+            kept: parking_lot::Mutex::default(),
+        }
     }
 
     pub(super) fn holds(&self, folder: &str) -> bool {
-        self.stopped_set.contains(folder)
+        match &self.path {
+            Some(path) => record::read::<BTreeSet<String>>(path).contains(folder),
+            None => self.kept.lock().contains(folder),
+        }
     }
 
-    fn set(&mut self, folder: &str, stopped_set: bool) -> std::io::Result<()> {
-        let changed = if stopped_set {
-            self.stopped_set.insert(folder.to_owned())
-        } else {
-            self.stopped_set.remove(folder)
+    fn set(&self, folder: &str, stopped_set: bool) -> std::io::Result<()> {
+        let change = |stopped: &mut BTreeSet<String>| {
+            if stopped_set {
+                stopped.insert(folder.to_owned())
+            } else {
+                stopped.remove(folder)
+            }
         };
-        let Some(path) = self.path.as_ref().filter(|_| changed) else {
-            return Ok(());
-        };
-        let temp = path.with_extension("tmp");
-        std::fs::write(&temp, serde_json::to_vec(&self.stopped_set)?)?;
-        std::fs::rename(&temp, path)
+        match &self.path {
+            Some(path) => record::update(path, change),
+            None => {
+                change(&mut self.kept.lock());
+                Ok(())
+            }
+        }
     }
 }
 
@@ -294,7 +299,6 @@ impl Host {
 
     fn set_hold(&self, folder: &str, stopped_set: bool) -> Result<(), RpcError> {
         self.holds
-            .lock()
             .set(folder, stopped_set)
             .map_err(RpcError::internal)
     }
@@ -331,7 +335,7 @@ impl Host {
     /// EP15: the owner's Start of a stopped Extension.
     pub(crate) async fn start_stopped(&self, folder: &str) -> Result<(), RpcError> {
         self.service_folder(folder)?;
-        if !self.holds.lock().holds(folder) {
+        if !self.holds.holds(folder) {
             return Ok(());
         }
         self.restart(folder).await

@@ -236,7 +236,7 @@ async fn ep5_an_extension_asking_panel_is_granted_it_only_after_an_attested_appr
         .unwrap();
     assert_eq!(
         listed,
-        json!([{"dir": "hum", "name": "hum", "asked": ["panel"], "granted": [], "waiting": ["panel"]}])
+        json!([{"dir": "hum", "name": "hum", "asked": ["panel"], "granted": [], "waiting": ["panel"], "switch": false}])
     );
     fx.approve("hum", "hum", &["panel"]).await.unwrap();
     fx.hello_granted("hum", &["panel"]).await;

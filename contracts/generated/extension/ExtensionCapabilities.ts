@@ -8,4 +8,6 @@ export type ExtensionCapabilities = {
 	asked: extension$Capability.Capability[],
 	granted: extension$Capability.Capability[],
 	waiting: extension$Capability.Capability[],
+	/**  It declares settings, so its page has the switch that grants its set; no alert asks for it. */
+	switch: boolean,
 };

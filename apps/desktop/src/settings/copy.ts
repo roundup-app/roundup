@@ -1,8 +1,13 @@
 import type { Kind } from "@contracts/Kind";
-import { copy as sharedCopy } from "../sharedCopy";
+import { copy as sharedCopy, wordsOf } from "../sharedCopy";
+import type { Capability } from "@contracts/extension/Capability";
 
 export const copy = {
   adding: "Adding…",
+  allowing: "Allowing…",
+  allow: sharedCopy.allow,
+  added: "Now asks to:",
+  addedList: (waiting: Capability[]) => waiting.map(wordsOf).join("; "),
   removing: sharedCopy.removing,
   discarding: sharedCopy.discarding,
   resetting: "Resetting…",

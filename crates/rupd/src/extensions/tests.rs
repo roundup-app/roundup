@@ -884,6 +884,7 @@ fn github_manifest(granted: Vec<contracts::extension::Capability>) -> super::man
         dir: "hum".into(),
         granted,
         settings: Vec::new(),
+        description: None,
         commands: Vec::new(),
     }
 }
