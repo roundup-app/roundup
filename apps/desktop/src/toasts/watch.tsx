@@ -36,7 +36,12 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
 
   const stopFiltering = createRoot(dispose => {
     // U8071: an alert waits for its Project's tab to be shown.
-    createEffect(isActive, (active) => { if (active) approvals.refresh(); });
+    let wasActive = untrack(isActive);
+
+    createEffect(isActive, (active) => {
+      if (active && !wasActive) approvals.refresh();
+      wasActive = active;
+    });
 
     createEffect(() => rail.nodes.filter((node) => node.alert_level === "quiet").map((node) => node.id), (quiet) => {
       for (const id of quiet) suppress(owned(id));

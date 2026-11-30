@@ -4,7 +4,6 @@ import type { JSX } from "@solidjs/web";
 import type { SettingValue } from "@contracts/extension/SettingValue";
 import type { Capability } from "@contracts/extension/Capability";
 import { copy } from "./copy";
-import { copy as extensionCopy, wordsOf } from "../extensions/copy";
 import { BusyButton } from "../ui/BusyButton";
 import { SettingsGroup } from "./SettingsShell";
 import { Switch } from "../ui/Switch";
@@ -131,12 +130,12 @@ export const ExtensionPage = (props: { connection: ConnectedProject; dir: string
       <div class="extension-head">
         <Switch checked={on()} onCheckedChange={checked => void turn(checked)}>{props.name}</Switch>
         <Show when={on() && waiting().length > 0}>
-          <BusyButton kind="quiet" busyLabel={copy.allowing} onClick={allow}>{extensionCopy.allow}</BusyButton>
+          <BusyButton kind="quiet" busyLabel={copy.allowing} onClick={allow}>{copy.allow}</BusyButton>
         </Show>
       </div>
       <Show when={description()}>{line => <p class="extension-description">{line()}</p>}</Show>
       <Show when={on() && waiting().length > 0}>
-        <p class="extension-added">{extensionCopy.added} <For each={waiting()}>{(each, index) => <>{index() > 0 ? "; " : ""}{wordsOf(each)}</>}</For></p>
+        <p class="extension-added">{copy.added} {copy.addedList(waiting())}</p>
       </Show>
     </Row>
     <For each={settings()} keyed={false}>{setting => <Show when={applies(setting())}><Row refused={refused()[setting().name]}>{control(setting())}</Row></Show>}</For>
