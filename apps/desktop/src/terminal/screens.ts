@@ -104,7 +104,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
   const resize = (id: string, size: Size, changedOnly = true): void => {
     const holder = holders.get(id);
 
-    if (disposed || refusedForNoId("terminal.resize", id) || (holder && !holder.ready)) return;
+    if (disposed || (holder && !holder.ready)) return;
 
     if (changedOnly && holder?.resizeSize?.cols === size.cols && holder.resizeSize.rows === size.rows) return;
 
@@ -277,7 +277,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     show,
     hide,
     redraw: () => { for (const holder of holders.values()) if (holder.host) holder.emulator.redraw?.(); },
-    resize,
+    resize: (id, size, changedOnly) => { if (!refusedForNoId("terminal.resize", id)) resize(id, size, changedOnly); },
     setFontSize: (size) => { for (const holder of holders.values()) holder.emulator.setFontSize(size); },
     isAtBottom: (id) => holderFor(id).atBottom(),
     rows: (id) => id === null ? null : holderFor(id).rows(),

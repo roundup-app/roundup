@@ -169,7 +169,7 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
       cause => console.warn(appCopy.terminalOutputNotKept(cause)),
     );
 
-    if (!isOpen(stream)) return false;
+    if (!isOpen(stream) || refusedForNoId("terminal.snapshot", id)) return false;
 
     if (retained !== null) {
       // The restored size came from saved scrollback, not from the PTY.
@@ -179,8 +179,6 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
 
       return true;
     }
-
-    if (refusedForNoId("terminal.snapshot", id)) return false;
 
     const snapshot = await app.rpc("terminal.snapshot", { id });
 
