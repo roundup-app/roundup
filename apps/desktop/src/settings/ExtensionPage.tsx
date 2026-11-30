@@ -127,17 +127,18 @@ export const ExtensionPage = (props: { connection: ConnectedProject; dir: string
   };
 
   return <SettingsGroup name={props.name}>
-    <Row refused={refused()[""]}>
-      <Switch checked={on()} onCheckedChange={checked => void turn(checked)}>{props.name}</Switch>
+    <Row refused={refused()[""] ?? refused()["approve"]}>
+      <div class="extension-head">
+        <Switch checked={on()} onCheckedChange={checked => void turn(checked)}>{props.name}</Switch>
+        <Show when={on() && waiting().length > 0}>
+          <BusyButton kind="quiet" busyLabel={copy.allowing} onClick={allow}>{extensionCopy.allow}</BusyButton>
+        </Show>
+      </div>
       <Show when={description()}>{line => <p class="extension-description">{line()}</p>}</Show>
+      <Show when={on() && waiting().length > 0}>
+        <p class="extension-added">{extensionCopy.added} <For each={waiting()}>{(each, index) => <>{index() > 0 ? "; " : ""}{wordsOf(each)}</>}</For></p>
+      </Show>
     </Row>
-    <Show when={on() && waiting().length > 0}>
-      <Row refused={refused()["approve"]}>
-        <p class="extension-description">{extensionCopy.added}</p>
-        <ul class="extension-added"><For each={waiting()}>{each => <li>{wordsOf(each)}</li>}</For></ul>
-        <BusyButton kind="quiet" busyLabel={copy.allowing} onClick={allow}>{extensionCopy.allow}</BusyButton>
-      </Row>
-    </Show>
     <For each={settings()} keyed={false}>{setting => <Show when={applies(setting())}><Row refused={refused()[setting().name]}>{control(setting())}</Row></Show>}</For>
   </SettingsGroup>;
 };

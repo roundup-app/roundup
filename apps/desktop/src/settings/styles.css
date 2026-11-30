@@ -456,9 +456,17 @@
   font-size: var(--text-caption);
   color: var(--grey);
 }
+.extension-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.extension-head [data-button="quiet"] {
+  color: var(--text);
+}
 .extension-added {
-  margin: var(--space-1) 0 var(--space-2);
-  padding-inline-start: var(--space-4);
+  margin: var(--space-1) 0 0;
   font-size: var(--text-caption);
   color: var(--text);
 }
