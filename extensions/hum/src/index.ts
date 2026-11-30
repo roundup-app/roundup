@@ -49,7 +49,7 @@ type Dollar = {
 		land(p: { id: string }): Promise<object>;
 	};
 	readonly store: { get(p: { key: string }): Promise<Saved | true | null>; set(p: { key: string; value: Saved | true | null }): Promise<object> };
-	readonly rail: { tree(): Promise<readonly { id: string; kind: string }[]> };
+	readonly rail: { tree(): Promise<readonly { id: string; kind: string; name: string }[]> };
 	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number; runsOn?: string }>; set(p: { name: "runsOn" | "defaultKind"; value: string }): Promise<object> };
 	readonly ci: { start(p: CiStart): Promise<object> };
 	readonly github: {
@@ -209,6 +209,7 @@ const hostOf = (on: On, $: Dollar): Host => ({
 		}
 	},
 	agents: async () => (await $.rail.tree()).filter((node) => node.kind === "agent").map((node) => node.id),
+	started: async (name) => (await $.rail.tree()).findLast((node) => node.kind === "agent" && node.name === name)?.id,
 	has: async (agent) => (await $.rail.tree()).some((node) => node.kind === "agent" && node.id === agent),
 });
 
