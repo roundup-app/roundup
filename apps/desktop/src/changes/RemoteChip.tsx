@@ -4,7 +4,7 @@ import { Show } from "solid-js";
 import { copy } from "./copy";
 import { causeOf, wordsOf, type RemoteChip as Chip } from "./remote";
 
-// U7693: the header chip, with the one button each state offers.
+// U7693, U8333c: the remote line over both columns, with the one button each state offers.
 export const RemoteChip = (props: { chip: Chip; fetch: () => void; retry: () => void }) => (
   <span class="changes-remote" role="status">
     <span class="changes-remote-words">{wordsOf(props.chip)}</span>

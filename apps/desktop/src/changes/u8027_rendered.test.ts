@@ -113,7 +113,7 @@ it("u8027d_the_tabs_are_captured_for_the_critic", async () => {
     } },
     { name: "flows", run: async () => {
       await lens("Flows");
-      await until(present(".changes-lens-line"));
+      await until(present(".changes-bar"));
       await shot("flows");
     } },
   ];

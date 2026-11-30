@@ -97,7 +97,7 @@
 						"target": "objecting"
 					},
 					"onError": {
-						"target": "stuck"
+						"target": "asking-repro"
 					}
 				},
 				"on": {
@@ -113,17 +113,23 @@
 				"on": {
 					"answered": {
 						"target": "reproducing"
-					}
-				},
-				"after": {
-					"86400000": {
+					},
+					"go-on": {
 						"target": "building"
 					}
 				},
 				"meta": {
 					"interaction": {
 						"label": "Object to the repro, or let the fix go on",
-						"textEvent": "answered"
+						"textEvent": "answered",
+						"choices": [
+							{
+								"label": "Go on",
+								"event": {
+									"type": "go-on"
+								}
+							}
+						]
 					}
 				}
 			},

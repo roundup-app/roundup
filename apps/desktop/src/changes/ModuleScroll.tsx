@@ -1,10 +1,11 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { ChangedFile } from "@contracts/agent/ChangedFile";
 import type { CompareTarget } from "@contracts/agent/CompareTarget";
 import type { OwnedGroupKey } from "@contracts/agent/OwnedGroupKey";
-import { DiffReader } from "./DiffReader";
+import { DiffIdentity, DiffReader } from "./DiffReader";
 import type { DiffKeys } from "./DiffReader";
+import type { FileComparison } from "@contracts/agent/FileComparison";
 import type { Shared } from "./diffDraw";
 import type { Place, Places } from "./lines";
 import type { Section } from "./modules";
@@ -61,6 +62,25 @@ const watching = (root: HTMLElement | undefined, sections: Map<string, HTMLEleme
 };
 
 type Line = { side: "old" | "new"; line: number };
+
+/** The diff's first row: the item's path (a lone file's own, with its status and rank), its +/−, Viewed and the note icon; the view's Close button stands over its right end. */
+const ModuleHead = (props: { files: readonly ChangedFile[]; sole: Section | undefined; read: FileComparison | undefined; rank: string | undefined; item: ItemTarget | undefined; viewed: { on: boolean; changed: boolean; toggle: () => void } | undefined; compose: (next: Composing, from: Element | null) => void }) => {
+  const added = () => props.files.reduce((sum, file) => sum + (file.counts?.added ?? 0), 0);
+  const removed = () => props.files.reduce((sum, file) => sum + (file.counts?.removed ?? 0), 0);
+  const noted = () => props.item ?? (props.sole && fileTarget(props.sole.file));
+
+  return <header class="module-head">
+    <div class="module-identity">
+      <Show when={props.sole} fallback={<p class="diff-path">{props.item?.title ?? copy.filesCount(props.files.length)}</p>}>{only => <DiffIdentity read={props.read} path={only().file.path} rank={props.rank} />}</Show>
+      <Show when={props.files.some(file => file.counts)}><p class="diff-counts">{copy.addedLines(added())} {copy.removedLines(removed())}</p></Show>
+    </div>
+    <Show when={props.viewed}>{viewed => <>
+      <Show when={viewed().changed}><span class="module-changed">{copy.changedSinceViewed}</span></Show>
+      <button type="button" data-button="quiet" aria-pressed={viewed().on ? "true" : "false"} onClick={() => viewed().toggle()}>{copy.viewed}</button>
+    </>}</Show>
+    <Show when={noted()}>{item => <IconButton aria-label={copy.noteOn[item().kind]} onClick={event => props.compose({ item: item() }, event.currentTarget)}><Icon name="note-plus" /></IconButton>}</Show>
+  </header>;
+};
 
 /** U7678c, U7683d: one module's hunks as one scroll, or a flow's `sections` in call order (a file, or the hunks of one function of it): each under its header, read only once the scroll reports it in view or next after one that is, and a note batch shared by all of them. */
 export const ModuleScroll = (props: { id: string; name: string; files: readonly ChangedFile[]; sections?: readonly Section[] | undefined; above?: JSX.Element; start: string | undefined; scroll: { get: () => number | undefined; set: (top: number) => void }; places: Places; keys: (keys: ScrollKeys) => void; /** U7691a: the item this scroll is, when it takes a note; U7691c: whether a Sent note on an item has gone Outdated. */ item?: ItemTarget | undefined; itemOutdated: (note: ItemNote) => boolean; target: DiffTarget | undefined; arrived: () => void; onReady: () => void; to: CompareTarget; group?: OwnedGroupKey | undefined; viewed?: { on: boolean; changed: boolean; toggle: () => void } | undefined; notes: Notes; recover: () => void; open: (path: string, at?: Line) => void; /** U7704a: the spots of the comparison, each drawn by the file that holds its lines. */ spots?: readonly Spot[] | undefined; /** U7688e: the readback's gaps, each drawn by the file that holds its line. */ gaps?: readonly Gap[] | undefined; /** U7697a: the words of a file's rank, by path, while the rank order is in force. */ ranks?: ReadonlyMap<string, string> | undefined; /** U7696a: the Logic lens's moves, each drawn by the file that holds its lines. */ moves?: Moves | undefined; /** U7698: the explanations of the Agent's diff, each drawn by the file that holds its lines. */ explain?: Explanations | undefined; /** U7700c: the defect pass's findings, each drawn by the file that holds its lines. */ findings?: FindingsState | undefined }) => {
@@ -229,14 +249,18 @@ export const ModuleScroll = (props: { id: string; name: string; files: readonly 
     },
   }));
 
+  // One file: the head names it and its reader draws no header; two or more: the head names the item and each file keeps its path row.
+  const sole = createMemo(() => entries().length === 1 ? entries()[0] : undefined);
+  const [soleRead, setSoleRead] = createSignal<FileComparison>();
+
+  const read = (value: FileComparison) => {
+    props.moves?.request?.(value);
+
+    if (untrack(sole)) setSoleRead(value);
+  };
+
   return <div class="module-pane">
-    <Show when={props.viewed || props.item}><header class="module-head">
-      <Show when={props.viewed}>{viewed => <>
-        <Show when={viewed().changed}><span class="module-changed">{copy.changedSinceViewed}</span></Show>
-        <button type="button" data-button="quiet" aria-pressed={viewed().on ? "true" : "false"} onClick={() => viewed().toggle()}>{copy.viewed}</button>
-      </>}</Show>
-      <Show when={props.item}>{item => <IconButton aria-label={copy.noteOn[item().kind]} onClick={event => compose({ item: item() }, event.currentTarget)}><Icon name="note-plus" /></IconButton>}</Show>
-    </header></Show>
+    <ModuleHead files={props.files} sole={sole()} read={soleRead()} rank={!props.sections ? props.ranks?.get(sole()?.file.path ?? "") : undefined} item={props.item} viewed={props.viewed} compose={compose} />
     <Show when={props.item}>{item => <ItemNotes id={props.id} notes={props.notes} target={item()} form={form()} setForm={compose} outdated={props.itemOutdated} />}</Show>
     {props.above}
     <div class="module-scroll" tabindex="-1" aria-label={props.name} ref={element => { scroller = element; shared.scroller = element; }}>
@@ -267,7 +291,7 @@ export const ModuleScroll = (props: { id: string; name: string; files: readonly 
 
       return <section class="module-file" data-path={id} style={{ "min-block-size": `calc(var(--space-5) * ${lines(id)})` }} ref={element => { sections.set(id, element); observer?.observe(element); onCleanup(() => { observer?.unobserve(element); sections.delete(id); readers.delete(id); }); }}>
         <Show when={entryOf(id)?.label}>{label => <p class="module-function">{label()}</p>}</Show>
-        <DiffReader waiting={!wanted().has(id)} shared={shared} batch={false} rank={rank()} counts={fileOf(id)?.counts} id={props.id} name={props.name} path={path()} blob={fileOf(id)?.blob} only={only()} spots={spots()} gaps={gaps()} explain={props.explain} findings={props.findings} moves={props.moves?.of(path())} onRead={props.moves?.request} openAt={props.open} places={sectionPlaces(id)} to={props.to} group={props.group} notes={props.notes} editing={first() && editing()?.comparison.newPath === path() ? editing() : undefined} onEdited={() => setEditing(undefined)} onNote={fileNote() ? takeNote : undefined} under={<Show when={fileNote()}>{target => <ItemNotes id={props.id} notes={props.notes} target={target()} form={form()} setForm={compose} outdated={props.itemOutdated} />}</Show>} onFocus={() => { current = id; }} target={first() && props.target?.path === path() ? props.target : undefined} arrived={props.arrived} onDrawn={() => { props.onReady(); resume(); }} keys={api => { readers.set(id, api); resume(); }} recover={props.recover} />
+        <DiffReader headless={sole() !== undefined} waiting={!wanted().has(id)} shared={shared} batch={false} rank={rank()} counts={fileOf(id)?.counts} id={props.id} name={props.name} path={path()} blob={fileOf(id)?.blob} only={only()} spots={spots()} gaps={gaps()} explain={props.explain} findings={props.findings} moves={props.moves?.of(path())} onRead={read} openAt={props.open} places={sectionPlaces(id)} to={props.to} group={props.group} notes={props.notes} editing={first() && editing()?.comparison.newPath === path() ? editing() : undefined} onEdited={() => setEditing(undefined)} onNote={fileNote() ? takeNote : undefined} under={<Show when={fileNote()}>{target => <ItemNotes id={props.id} notes={props.notes} target={target()} form={form()} setForm={compose} outdated={props.itemOutdated} />}</Show>} onFocus={() => { current = id; }} target={first() && props.target?.path === path() ? props.target : undefined} arrived={props.arrived} onDrawn={() => { props.onReady(); resume(); }} keys={api => { readers.set(id, api); resume(); }} recover={props.recover} />
       </section>;
     }}</For>
     </div>

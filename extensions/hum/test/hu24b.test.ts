@@ -50,7 +50,7 @@ describe("HU24b", () => {
 	it("hu24b_a_step_that_needs_the_user_asks_on_the_todo", async () => {
 		const { asks, spawns } = await toWait();
 
-		expect(asks).toEqual([{ id: 7, text: "Object to the repro, or let the fix go on", choices: [] }]);
+		expect(asks).toEqual([{ id: 7, text: "Object to the repro, or let the fix go on", choices: ["Go on"] }]);
 		expect(spawns).toHaveLength(2);
 	});
 

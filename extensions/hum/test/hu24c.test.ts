@@ -49,7 +49,8 @@ describe("HU24c", () => {
 		await send("todo", { id: 1, event: "owned" });
 		await send("agent", { event: "ended", agent: "agent-1", result: "done" });
 
-		expect(spawns.map((s) => s.todo)).toEqual([1, 1]);
+		// the step after the repro is `confirming`, which runs the repro's check and starts no Agent (HU65)
+		expect(spawns.map((s) => s.todo)).toEqual([1]);
 	});
 
 	it("hu24c_a_freed_place_starts_the_waiting_todo", async () => {

@@ -129,7 +129,7 @@ it("u8009d_the_rows_and_tabs_are_captured_for_the_critic", async () => {
     await until(TAB(name, "[data-checked]"));
   };
 
-  const lensState = (name: string) => ({ name: name.toLowerCase(), run: async () => { await lens(name); await shot(name.toLowerCase(), present(".changes-lens-line")); } });
+  const lensState = (name: string) => ({ name: name.toLowerCase(), run: async () => { await lens(name); await shot(name.toLowerCase(), present(".changes-bar")); } });
 
   /**
    * Modules over the Tree target with the repeat scan answered: the wide lanes add a defect pass, a note on the first module and its viewed mark, which opens the next.

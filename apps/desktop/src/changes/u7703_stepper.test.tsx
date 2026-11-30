@@ -67,7 +67,6 @@ const treeOpen = async (answer: Answering) => {
 
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   await openOverview();
 
   return mounted;

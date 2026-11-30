@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { expect, it } from "vitest";
 import type { FileComparison } from "@contracts/agent/FileComparison";
 import { copy } from "./copy";
-import { mountControl } from "./harness";
+import { mountControl, WORKTREE } from "./harness";
 import { openChanges } from "./noteHarness";
 import { at, comparison, content, counted, drawn, fresh, marks, moduleRow, press, setUpView, showing, text } from "./viewHarness";
 
@@ -23,7 +23,6 @@ const open = async () => {
   mounted.app.handlers["agent.explain"] = () => ({ state: "explained", form: "words", text: "It adds a retry." });
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
-  fireEvent.click(await screen.findByRole("radio", { name: copy.targetTree }));
   fireEvent.click(await waitFor(() => moduleRow("pkg")));
   await showing(NEW);
   await drawn(NEW);
@@ -45,8 +44,8 @@ it("u8033a_the_selection_bar_asks_in_words_or_as_a_diagram_and_opens_the_note", 
   fireEvent.click(screen.getByRole("button", { name: copy.explainWords }));
   fireEvent.click(screen.getByRole("button", { name: copy.explainDiagram }));
   expect(asked(app)).toEqual([
-    { id: "a", to: "tree", path: NEW, side: "old", start: 6, end: 6, form: "words" },
-    { id: "a", to: "tree", path: NEW, side: "old", start: 6, end: 6, form: "diagram" },
+    { id: "a", group: { repo: WORKTREE.path, branch: WORKTREE.branch }, path: NEW, side: "old", start: 6, end: 6, form: "words" },
+    { id: "a", group: { repo: WORKTREE.path, branch: WORKTREE.branch }, path: NEW, side: "old", start: 6, end: 6, form: "diagram" },
   ]);
 
   expect(screen.queryByRole("form", { name: copy.lineNote })).toBeNull();

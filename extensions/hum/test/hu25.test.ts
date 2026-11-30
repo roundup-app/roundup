@@ -62,14 +62,11 @@ describe("HU25", () => {
 
 		await runs.step({ todo: 3, step: "building", branch: "hum/7" });
 
-		for (let n = 1; n <= 2; n++) await runs.ended(`agent-${n}`, "done");
+		await runs.ended("agent-1", "done");
 
-		expect(spawns.map((s) => s.prompt.split("\n")[0])).toEqual(["BUILD", "PROVE", "REVIEW"]);
+		// the checks run in the job, and `bug-gone` runs no Agent (HU65): with no repro check reported it asks
+		expect(spawns.map((s) => s.prompt.split("\n")[0])).toEqual(["BUILD"]);
 		expect(spawns.every((s) => s.worktree.branch === "hum/7")).toBe(true);
-
-		await runs.ended("agent-3", "done");
-
-		expect(spawns).toHaveLength(3);
 		expect(starts).toEqual([]);
 	});
 
