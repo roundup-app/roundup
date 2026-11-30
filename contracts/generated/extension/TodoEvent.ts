@@ -10,4 +10,6 @@ export type TodoEvent =
 /**  The user answered its question (HU5); the frame's `answer` holds the answer. */
 "answered" | 
 /**  HU27: a CI step is ready to land and its pull request waits to be opened; the frame's `branch` names it. */
-"ready";
+"ready" | 
+/**  HU68: the last open blocker of a Todo the Extension owns is done. */
+"unblocked";

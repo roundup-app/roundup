@@ -33,7 +33,8 @@ type Dollar = {
 		comments(p: { id: number }): Promise<readonly { author: { id: string }; body: string }[]>;
 		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
 		complete(p: { id: number }): Promise<object>;
-		assign(p: { id: number; owner: { kind: "user"; id: string; parent: null } }): Promise<object>;
+		assign(p: { id: number; owner: { kind: "user" | "ext"; id: string; parent: null } }): Promise<object>;
+		create(p: { title: string; body: string; blockers: number[] }): Promise<{ id: number }>;
 		update(p: { id: number; title: null; body: null; pr: number }): Promise<object>;
 	};
 	readonly project: { get(): Promise<{ worktrees: { on: boolean; check: string | null } }> };
@@ -74,6 +75,9 @@ type On = {
 	(event: "todo", hook: (dollar: Dollar, frame: TodoFrame) => Promise<void>): object;
 	(event: "agent", hook: (dollar: Dollar, frame: AgentFrame) => Promise<void>): object;
 };
+
+/** hum's own Actor id: roundup names an Extension `ext:` and its folder. */
+const SELF = "ext:hum";
 
 /** The path of the Worktree on `branch`, read from git's own list. */
 const worktreeOf = (branch: string): string => {
@@ -135,6 +139,12 @@ const hostOf = (on: On, $: Dollar): Host => ({
 	},
 	handToUser: async (id) => {
 		await $.todos.assign({ id, owner: { kind: "user", id: "you", parent: null } });
+	},
+	parts: {
+		create: async (part) => (await $.todos.create({ title: part.title, body: part.body, blockers: [...part.blockers] })).id,
+		own: async (id) => {
+			await $.todos.assign({ id, owner: { kind: "ext", id: SELF, parent: null } });
+		},
 	},
 	openPr: async (change) => {
 		return $.github.prCreate({ head: change.branch, base: change.base, title: change.title, body: change.body });
@@ -216,6 +226,7 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 
 	on("todo", async (_dollar, frame) => {
 		if (frame.event === "owned") await runs.owned(frame.id);
+		else if (frame.event === "unblocked") await runs.unblocked(frame.id);
 		else if (frame.event === "ready" && frame.ready !== undefined) await runs.ready(frame.ready);
 		else if (frame.event === "answered" && frame.answer !== undefined) await runs.answered(frame.id, frame.answer);
 		else if (frame.event === "taken" || frame.event === "lapsed") await runs.dropped(frame.id);
