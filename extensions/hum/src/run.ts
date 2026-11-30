@@ -554,9 +554,17 @@ export const createRuns = (host: Host, library: Library) => {
 			await settle();
 		},
 
-		/** HU68: the last open blocker of a Todo hum owns is done, so a part that waited starts. */
+		/** HU68, HU74: the last open blocker of a Todo hum owns is done, so a part that waited starts, one that waited before a restart too, since the frame goes only to its owner. */
 		unblocked: async (id: number): Promise<void> => {
-			if (!waiting.delete(id)) return;
+			if (!waiting.delete(id)) {
+				if (runs.has(id) || queue.includes(id)) return;
+
+				if ((await host.todo(id)).blocked === true) {
+					waiting.add(id);
+
+					return;
+				}
+			}
 
 			queue.push(id);
 			await settle();
