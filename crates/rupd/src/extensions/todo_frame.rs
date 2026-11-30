@@ -129,29 +129,36 @@ impl Host {
     }
 
     /// Writes `ended` once to the Extension that started `agent`, if it still holds `todos.own`.
+    /// While the Extension is not running the frame waits, and `tell_unheard` sends it once the
+    /// restarted child has registered (HU70).
     async fn tell_ended(&self, agent: &str, result: AgentResult) {
         let Some(dir) = self.heard_agents.lock().remove(agent) else {
             return;
         };
         let child = {
             let state = self.state.lock();
-            state.loaded.get(&dir).and_then(|loaded| {
-                loaded
+            match state.loaded.get(&dir) {
+                None => Some(None),
+                Some(loaded) => loaded
                     .granted
                     .contains(&Capability::TodosOwn)
-                    .then(|| loaded.live.clone())
-                    .flatten()
-            })
+                    .then(|| loaded.live.clone()),
+            }
         };
         let frame = ToExtension::Agent {
             event: AgentEvent::Ended,
             agent: agent.to_owned(),
             result,
         };
-        if let Some(child) = child
-            && let Err(err) = child.send(&frame).await
-        {
-            eprintln!("extension {dir} did not hear {agent} end: {err}");
+        match child {
+            Some(Some(child)) => {
+                if let Err(err) = child.send(&frame).await {
+                    eprintln!("extension {dir} did not hear {agent} end: {err}");
+                    self.unheard.lock().push((node_id(&dir), frame));
+                }
+            }
+            Some(None) => self.unheard.lock().push((node_id(&dir), frame)),
+            None => {}
         }
     }
 }

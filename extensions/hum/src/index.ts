@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { type Answer, createRuns, type Host, type Library, type ReadyChange, type Report, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
+import { type Answer, createRuns, type Host, type Library, type ReadyChange, type Report, type Saved, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { execFileSync } from "node:child_process";
 import { runCheck } from "./checks.ts";
@@ -33,6 +33,7 @@ const loadLibrary = (): Library => {
 type Dollar = {
 	readonly todos: {
 		get(p: { id: number }): Promise<TodoText>;
+		list(): Promise<readonly { id: number; done: boolean; owner: { id: string } | null }[]>;
 		comments(p: { id: number }): Promise<readonly { author: { id: string }; body: string }[]>;
 		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
 		complete(p: { id: number }): Promise<object>;
@@ -48,7 +49,7 @@ type Dollar = {
 		spawn(p: Partial<StepSpawn> & { prompt: string; cwd: string; visibility?: "shown" }): Promise<{ id: string }>;
 		land(p: { id: string }): Promise<object>;
 	};
-	readonly store: { get(p: { key: string }): Promise<true | null>; set(p: { key: string; value: true }): Promise<object> };
+	readonly store: { get(p: { key: string }): Promise<Saved | true | null>; set(p: { key: string; value: Saved | true | null }): Promise<object> };
 	readonly rail: { tree(): Promise<readonly { id: string; kind: string }[]> };
 	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number; runsOn?: string }>; set(p: { name: "runsOn" | "defaultKind"; value: string }): Promise<object> };
 	readonly ci: { start(p: CiStart): Promise<object> };
@@ -115,8 +116,20 @@ const runAt = async (command: string, cwd: string, commit: string) => {
 	}
 };
 
+/** HU70: where hum keeps the run of Todo `id` in `$.store`. */
+const runKey = (id: number): string => `run:${id}`;
+
 const hostOf = (on: On, $: Dollar): Host => ({
 	todo: (id) => $.todos.get({ id }),
+	owned: async () => (await $.todos.list()).filter((todo) => todo.owner?.id === SELF && !todo.done).map((todo) => todo.id),
+	load: async (id) => {
+		const kept = await $.store.get({ key: runKey(id) });
+
+		return kept === true || kept === null ? undefined : kept;
+	},
+	save: async (id, record) => {
+		await $.store.set({ key: runKey(id), value: record ?? null });
+	},
 	pad: async (ref) => (await $.pads.read({ name: ref })).text,
 	comments: async (id) => (await $.todos.comments({ id })).map((comment) => ({ author: comment.author.id, body: comment.body })),
 	settings: () => $.settings.get(),
@@ -217,6 +230,9 @@ const hostOf = (on: On, $: Dollar): Host => ({
 export function register(on: On, _hello: Hello | null, $: Dollar): void {
 	const runs = createRuns(hostOf(on, $), loadLibrary());
 
+	// A frame or action waits for the Todos hum takes back, so none finds a run missing (HU70).
+	const restored = runs.restore().catch((error: Error) => console.error("hum restore:", error));
+
 	const setup = createSetup({
 		recorded: async () => (await $.store.get({ key: RECORD })) != null,
 		record: async () => void (await $.store.set({ key: RECORD, value: true })),
@@ -244,9 +260,15 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 		await landOnRunner(LandArgs.parse(args));
 	});
 
-	on<StepEndedArgs>("action", { name: "hum.step-ended", label: "Report how a step went" }, async (_dollar, { args }) => runs.reported(args));
+	on<StepEndedArgs>("action", { name: "hum.step-ended", label: "Report how a step went" }, async (_dollar, { args }) => {
+		await restored;
+
+		return runs.reported(args);
+	});
 
 	on("todo", async (_dollar, frame) => {
+		await restored;
+
 		if (frame.event === "owned") await runs.owned(frame.id);
 		else if (frame.event === "unblocked") await runs.unblocked(frame.id);
 		else if (frame.event === "ready" && frame.ready !== undefined) await runs.ready(frame.ready);
@@ -255,6 +277,8 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 	});
 
 	on("agent", async (_dollar, frame) => {
+		await restored;
+
 		if (frame.event === "ended") await runs.ended(frame.agent, frame.result);
 	});
 }
