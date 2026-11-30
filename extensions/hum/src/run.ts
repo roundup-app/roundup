@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import shipped from "../defaults/hum.json" with { type: "json" };
 import { type CheckRan, tailOf } from "./checks.ts";
@@ -26,6 +27,8 @@ export type Host = {
 	/** HU63: `todo.assign` to the user, where the user stopped the Todo. */
 	readonly handToUser: (id: number) => Promise<void>;
 	readonly send: (agent: string, body: string) => Promise<void>;
+	/** HU75: `todo.comment`, where hum keeps a fix Todo's proof so a restart loses nothing. */
+	readonly comment?: (id: number, body: string) => Promise<void>;
 	/** HU28: draws the panel of the open questions. */
 	readonly show?: (panel: Panel) => Promise<void>;
 	readonly has: (agent: string) => Promise<boolean>;
@@ -67,6 +70,10 @@ export type ReproFiles = { readonly commit: string; readonly files: Readonly<Rec
 
 /** What a fix Todo's repro step reported (HU65): the command of its check, with the repro's commit and files. */
 export type Proof = ReproFiles & { readonly check: string };
+
+const PROOF_MARK = "hum-proof: ";
+
+const ProofJson = z.object({ check: z.string(), commit: z.string(), files: z.record(z.string(), z.string()) });
 
 /** What `ci.start` is given (HU13): the step to run on CI and, on an answer, what the user said. */
 export type CiStart = { readonly todo: number; readonly step: string; readonly branch: string; readonly answer?: string };
@@ -176,7 +183,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 	const promptOf = async (todo: TodoText, role: string, events: readonly string[], onEvents: boolean): Promise<string> => {
 		const pads = await Promise.all(todo.refs.map(async (ref) => `## ${ref}\n${await host.pad(ref)}`));
-		const thread = await host.comments(todo.id);
+		const thread = (await host.comments(todo.id)).filter((comment) => !comment.body.startsWith(PROOF_MARK));
 		const skills = library.skills?.[role] ?? [];
 		const reports = events.map((event) => `- \`rup hum step-ended --event ${event} --agent "$ROUNDUP_AGENT_ID"\`: ${EVENT_MEANINGS.get(event) ?? event}`);
 
@@ -288,9 +295,17 @@ export const createRuns = (host: Host, library: Library) => {
 		return stuck(landed.refused);
 	};
 
+	/** HU75: the latest proof the Todo's repro step kept as a comment, which outlives a restart. */
+	const recalled = async (id: number): Promise<Proof | undefined> => {
+		const kept = (await host.comments(id)).filter((comment) => comment.body.startsWith(PROOF_MARK)).at(-1);
+		const parsed = kept === undefined ? undefined : ProofJson.safeParse(JSON.parse(kept.body.slice(PROOF_MARK.length)));
+
+		return parsed?.success ? parsed.data : undefined;
+	};
+
 	/** HU65: `shows-bug` and `bug-gone` run the repro's own check, never an Agent. */
 	const runProof = async (id: number, run: Run, gone: boolean): Promise<void> => {
-		const { proof } = run;
+		const proof = run.proof ?? (await recalled(id));
 		const branch = run.branch ?? branchOf(id);
 
 		if (proof === undefined || host.runCheck === undefined) return park(id, run, "stuck", "The repro step reported no check command. Run again, or stop?", ["Run again", "Stop"]);
@@ -601,7 +616,10 @@ export const createRuns = (host: Host, library: Library) => {
 			if (check !== undefined && run.kind.machine.states[run.state]?.invoke?.src === "repro") {
 				const repro = await host.repro?.(run.branch ?? branchOf(id));
 
-				if (repro !== undefined) run.proof = { check, ...repro };
+				if (repro !== undefined) {
+					run.proof = { check, ...repro };
+					await host.comment?.(id, PROOF_MARK + JSON.stringify(run.proof));
+				}
 			}
 
 			run.agent = undefined;
