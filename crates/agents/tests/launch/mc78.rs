@@ -1,0 +1,200 @@
+use super::*;
+use agents::claude_code::{Folders, Request};
+use agents::worktree::Machines;
+use std::collections::BTreeMap;
+use std::os::unix::process::ExitStatusExt;
+use std::process::Output;
+use std::sync::Mutex;
+
+const CLAUDE: &str = "/home/m/.local/bin/claude";
+const PROJECT: &str = "/srv/m/proj";
+
+/// A herdr-core whose Machine `m` has folders, files and a `claude` of its own.
+#[derive(Default)]
+struct Core {
+    folders: Vec<String>,
+    files: Mutex<BTreeMap<PathBuf, String>>,
+    execs: Mutex<Vec<Vec<String>>>,
+    writes: Mutex<Vec<PathBuf>>,
+}
+
+impl Core {
+    fn on_m(folders: &[&str]) -> Arc<Self> {
+        Arc::new(Self {
+            folders: folders.iter().map(|f| (*f).to_owned()).collect(),
+            ..Self::default()
+        })
+    }
+
+    fn has(&self, path: &str, text: &str) {
+        self.files.lock().unwrap().insert(path.into(), text.into());
+    }
+
+    fn launch(
+        &self,
+        this: &Arc<Self>,
+        s: &Setup,
+        cwd: &Path,
+    ) -> Result<Vec<String>, rpc::RpcError> {
+        let launcher = s.launcher().on_machine(Some("m"), Arc::clone(this));
+        launcher.prepare_on(&Request {
+            folders: Folders {
+                project: Path::new(PROJECT),
+                data: &s.dir,
+                adopted: None,
+            },
+            id: "7",
+            attempt: "1",
+            cwd,
+            resume: None,
+            role: Role::Agent,
+            facts: &Default::default(),
+        })
+    }
+}
+
+fn out(code: i32, stdout: &str) -> Output {
+    Output {
+        status: std::process::ExitStatus::from_raw(code << 8),
+        stdout: stdout.as_bytes().to_vec(),
+        stderr: Vec::new(),
+    }
+}
+
+impl Machines for Core {
+    fn exec(
+        &self,
+        _machine: &str,
+        _cwd: &Path,
+        argv: &[String],
+        _limit: std::time::Duration,
+    ) -> Result<Output, String> {
+        self.execs.lock().unwrap().push(argv.to_vec());
+        let [_, _, script, _, args @ ..] = argv else {
+            return Ok(out(0, ""));
+        };
+        Ok(match (script.as_str(), args) {
+            ("cd \"$1\" && pwd -P", [dir]) if self.folders.contains(dir) => out(0, dir),
+            ("cd \"$1\" && pwd -P", _) => out(1, ""),
+            ("printf %s \"$HOME\"", _) => out(0, "/home/m"),
+            ("printf %s \"$PATH\"", _) => out(0, "/home/m/.local/bin:/usr/bin"),
+            ("command -v \"$1\"", _) => out(0, CLAUDE),
+            ("test -L \"$1\"", _) => out(1, ""),
+            _ => out(0, ""),
+        })
+    }
+
+    fn read_file(&self, _machine: &str, path: &Path) -> std::io::Result<String> {
+        self.files
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .ok_or_else(|| std::io::ErrorKind::NotFound.into())
+    }
+
+    fn write_file(&self, _machine: &str, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        self.writes.lock().unwrap().push(path.to_owned());
+        self.files
+            .lock()
+            .unwrap()
+            .insert(path.to_owned(), String::from_utf8_lossy(bytes).into_owned());
+        Ok(())
+    }
+}
+
+#[test]
+fn mc78_a_remote_cwd_is_checked_on_its_machine() {
+    let s = setup();
+    let core = Core::on_m(&["/srv/m/proj/work"]);
+    // It exists on this Mac, not on `m`.
+    let err = core.launch(&core, &s, &s.cwd).unwrap_err();
+    assert_eq!(err.code, code::INVALID_PARAMS);
+    assert!(err.message.contains("Machine m"), "{}", err.message);
+    assert!(err.message.contains(&s.cwd.to_string_lossy().into_owned()));
+    // It exists on `m`, not on this Mac.
+    assert!(
+        core.launch(&core, &s, Path::new("/srv/m/proj/work"))
+            .is_ok()
+    );
+}
+
+#[test]
+fn mc78_a_remote_argv_names_no_path_of_this_mac() {
+    let s = setup();
+    let core = Core::on_m(&["/srv/m/proj/work"]);
+    let argv = core
+        .launch(&core, &s, Path::new("/srv/m/proj/work"))
+        .unwrap();
+    assert_eq!(argv[0], CLAUDE);
+    let mac = s.root.path().to_string_lossy().into_owned();
+    assert!(argv.iter().all(|word| !word.starts_with(&mac)), "{argv:?}");
+    assert!(!s.dir.join("agents").exists());
+}
+
+#[test]
+fn mc78_remote_launch_files_are_written_by_file_methods() {
+    let s = setup();
+    let core = Core::on_m(&["/srv/m/proj/work"]);
+    let argv = core
+        .launch(&core, &s, Path::new("/srv/m/proj/work"))
+        .unwrap();
+    let writes = core.writes.lock().unwrap().clone();
+    for path in [&argv[2], &argv[4]] {
+        assert!(
+            writes.contains(&PathBuf::from(path)),
+            "{path} in {writes:?}"
+        );
+    }
+    assert!(
+        core.files
+            .lock()
+            .unwrap()
+            .contains_key(Path::new("/home/m/.claude.json"))
+    );
+    for exec in core.execs.lock().unwrap().iter() {
+        assert!(!matches!(exec[0].as_str(), "cat" | "tee"), "{exec:?}");
+        assert!(!exec.iter().any(|word| word.contains('>')), "{exec:?}");
+    }
+}
+
+#[test]
+fn mc78_remote_user_settings_come_from_the_machine() {
+    let s = setup();
+    let core = Core::on_m(&["/srv/m/proj/work"]);
+    // The Mac sets an output style; `m` sets none, so roundup holds its own.
+    std::fs::write(
+        s.root.path().join("settings.json"),
+        r#"{"outputStyle":"Mac"}"#,
+    )
+    .unwrap();
+    let argv = core
+        .launch(&core, &s, Path::new("/srv/m/proj/work"))
+        .unwrap();
+    let held = |core: &Core, argv: &[String]| {
+        let text = core.files.lock().unwrap()[Path::new(&argv[2])].clone();
+        serde_json::from_str::<Value>(&text).unwrap()["outputStyle"].clone()
+    };
+    assert_eq!(held(&core, &argv), "hold:Plain");
+    core.has(
+        "/home/m/.claude/settings.json",
+        r#"{"outputStyle":"Remote"}"#,
+    );
+    let argv = core
+        .launch(&core, &s, Path::new("/srv/m/proj/work"))
+        .unwrap();
+    assert_eq!(held(&core, &argv), Value::Null);
+}
+
+#[test]
+fn mc78_a_local_launch_is_unchanged() {
+    let s = setup();
+    let core = Core::on_m(&[]);
+    let _remote = s.launcher().on_machine(Some("m"), Arc::clone(&core));
+    let argv = s.prepare("7").unwrap();
+    assert_eq!(argv[0], "fake-claude");
+    assert!(Path::new(&argv[2]).starts_with(s.dir.canonicalize().unwrap()));
+    assert!(Path::new(&argv[2]).is_file());
+    assert!(core.execs.lock().unwrap().is_empty());
+    assert!(core.writes.lock().unwrap().is_empty());
+}

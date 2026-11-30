@@ -661,6 +661,10 @@ impl Agents {
             self.launcher.clone()
         };
         let node = self.shared.rail().node(crate::rail::agent_id(id)?)?;
+        let launcher = launcher.on_machine(
+            node.machine().as_deref(),
+            Arc::clone(&self.shared.terminals),
+        );
         let role = match node.kind() {
             NodeKind::Workstream => Role::Door,
             _ => Role::Agent,
@@ -698,7 +702,7 @@ impl Agents {
             })
             .await?;
         self.retain_worktree(id).await?;
-        let spawned = match self
+        let spawned = self
             .spawn_behind(
                 id,
                 TerminalSpawn {
@@ -712,11 +716,7 @@ impl Agents {
                 },
                 attach,
             )
-            .await
-        {
-            Ok(spawned) => spawned,
-            Err(error) => return Err(error),
-        };
+            .await?;
         self.shared.watch_channel(id, &started);
         if role == Role::Door
             && let Some(marker) = claude_code::settings_marker(&self.dir, id)

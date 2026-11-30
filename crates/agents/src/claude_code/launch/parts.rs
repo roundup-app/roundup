@@ -10,20 +10,12 @@ impl Launcher {
     pub(super) fn trust(&self, cwd: &Path) -> Result<(), RpcError> {
         let _serial = TRUSTING.lock().unwrap_or_else(PoisonError::into_inner);
         let _lock = ConfigLock::take(&self.claude_json).map_err(RpcError::internal)?;
-        let mut config = match std::fs::read_to_string(&self.claude_json) {
+        let config = match std::fs::read_to_string(&self.claude_json) {
             Ok(text) => serde_json::from_str(&text).map_err(|err| self.unreadable(err))?,
             Err(err) if err.kind() == ErrorKind::NotFound => json!({}),
             Err(err) => return Err(self.unreadable(err)),
         };
-        let projects = object(&mut config)
-            .and_then(|root| object(root.entry("projects").or_insert_with(|| json!({}))))
-            .map_err(|err| self.unreadable(err))?;
-        let project = projects
-            .entry(cwd.to_string_lossy().nfc().collect::<String>())
-            .or_insert_with(|| json!({}));
-        object(project)
-            .map_err(|err| self.unreadable(err))?
-            .insert("hasTrustDialogAccepted".into(), true.into());
+        let config = accept_trust(config, cwd).map_err(|err| self.unreadable(err))?;
         replace_file(
             &landing(&self.claude_json).map_err(RpcError::internal)?,
             &config,
@@ -50,6 +42,17 @@ impl Launcher {
     pub(super) fn unreadable(&self, err: impl std::fmt::Display) -> RpcError {
         RpcError::internal(format!("{}: {err}", self.claude_json.display()))
     }
+}
+
+/// `config` with `hasTrustDialogAccepted` set for `cwd`, under its NFC form.
+pub(super) fn accept_trust(mut config: Value, cwd: &Path) -> Result<Value, &'static str> {
+    let projects = object(&mut config)
+        .and_then(|root| object(root.entry("projects").or_insert_with(|| json!({}))))?;
+    let project = projects
+        .entry(cwd.to_string_lossy().nfc().collect::<String>())
+        .or_insert_with(|| json!({}));
+    object(project)?.insert("hasTrustDialogAccepted".into(), true.into());
+    Ok(config)
 }
 
 fn object(value: &mut Value) -> Result<&mut Map<String, Value>, &'static str> {
