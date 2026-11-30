@@ -45,6 +45,8 @@ export type Host = {
 	readonly startCi?: (params: CiStart) => Promise<{ readonly refused: boolean }>;
 	/** HU25: the Agents on this runner's Rail, where a resumed step's Agent is one of them. */
 	readonly agents?: () => Promise<readonly string[]>;
+	/** HU78: the id of the Agent on the Rail named `name`, which a run saved without it started. */
+	readonly started?: (name: string) => Promise<string | undefined>;
 	/** HU64: the Project's check command (`project.get`); none when it has none. */
 	readonly checkCommand?: () => Promise<string | undefined>;
 	/** HU64: runs the check in the Todo's Worktree on `branch`, or on the base where `onBase`. */
@@ -445,6 +447,9 @@ export const createRuns = (host: Host, library: Library) => {
 
 	const continuing = new Map<number, Run>();
 
+	/** HU78: one name per attempt, so a restarted hum finds the Agent it started and no earlier one. */
+	const stepName = (todo: TodoText, run: Run): string => `${todo.title.slice(0, 30)} · ${run.state} ${run.log.length + 1}`.slice(0, 42);
+
 	const startStep = async (id: number, run: Run, answer?: string): Promise<void> => {
 		const node = run.kind.machine.states[run.state];
 
@@ -460,7 +465,7 @@ export const createRuns = (host: Host, library: Library) => {
 		const prompt = await promptOf(todo, role, events, events.length > 0);
 		const failure = role === "fix" && run.failure !== undefined ? `\n\n## The failing check's output\n${run.failure}` : "";
 		const model = modelOf(run, role);
-		const params: StepSpawn = { prompt: `${prompt}${failure}${answer === undefined ? "" : `\n\n## The user's answer\n${answer}`}`, name: `${todo.title} · ${run.state}`.slice(0, 42), todo: id, worktree: { branch: run.branch ?? branchOf(id) } };
+		const params: StepSpawn = { prompt: `${prompt}${failure}${answer === undefined ? "" : `\n\n## The user's answer\n${answer}`}`, name: stepName(todo, run), todo: id, worktree: { branch: run.branch ?? branchOf(id) } };
 
 		if (model !== undefined) params.model = model;
 
@@ -698,7 +703,14 @@ export const createRuns = (host: Host, library: Library) => {
 		if (run.held === undefined) runs.set(id, run);
 		else parked.set(id, run);
 
-		if (saved.ask === undefined && run.agent === undefined) {
+		const adopted = saved.ask === undefined && run.agent === undefined ? await host.started?.(stepName(await host.todo(id), run)) : undefined;
+
+		if (adopted !== undefined) {
+			run.agent = adopted;
+			run.last = adopted;
+			run.log.push("run");
+			await persist(id);
+		} else if (saved.ask === undefined && run.agent === undefined) {
 			starting += 1;
 
 			try {
