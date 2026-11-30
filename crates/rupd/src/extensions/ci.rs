@@ -18,7 +18,6 @@ impl Host {
         let name = dir.file_name().unwrap_or_default().to_string_lossy();
         if manifest.uses.iter().all(|asked| grants.contains(asked)) {
             self.approvals
-                .lock()
                 .record(&name, &manifest.name, &manifest.uses)
                 .map_err(|err| err.to_string())?;
         }

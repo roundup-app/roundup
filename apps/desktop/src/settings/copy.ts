@@ -3,6 +3,7 @@ import { copy as sharedCopy } from "../sharedCopy";
 
 export const copy = {
   adding: "Adding…",
+  allowing: "Allowing…",
   removing: sharedCopy.removing,
   discarding: sharedCopy.discarding,
   resetting: "Resetting…",

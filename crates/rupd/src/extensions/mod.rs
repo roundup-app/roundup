@@ -11,10 +11,12 @@ mod ci_rail;
 mod ci_send;
 mod commands;
 mod github;
+mod grants;
 mod lease;
 mod manifest;
 mod node;
 mod panels;
+mod record;
 mod settings;
 mod skills;
 mod supervise;
@@ -32,7 +34,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use contracts::action::{ActionArg, ActionRow, ArgType, ExtensionProblem, RunParams};
-use contracts::extension::{ApproveParams, Capability, ExtensionCapabilities, StopReason};
+use contracts::extension::{Capability, StopReason};
 use contracts::{Actor, EventData};
 use rpc::{RpcError, code};
 use serde_json::{Map, Value, json};
@@ -61,9 +63,9 @@ pub(crate) struct Host {
     started: AtomicBool,
     state: Mutex<State>,
     /// EP5: what the owner approved, by folder.
-    approvals: Mutex<Approvals>,
+    approvals: Approvals,
     /// EP15: the folders the owner stopped.
-    holds: Mutex<Holds>,
+    holds: Holds,
     /// HU29: the folder of the Extensions that come with roundup, loaded beside the owner's own.
     bundled: Option<PathBuf>,
     /// `$.store`: kept across a reload, per Extension folder (EP6).
@@ -112,6 +114,8 @@ struct Loaded {
     health: Option<String>,
     /// HU9: the settings its manifest declares.
     settings: Vec<contracts::extension::SettingDecl>,
+    /// HU10: the one line its manifest gives for what it does.
+    description: Option<String>,
     /// HU9: it declares settings and this Project has not turned it on, so it runs nowhere here.
     off: bool,
 }
@@ -124,8 +128,8 @@ impl Host {
                 .map(|parent| parent.join(name))
         };
         Self {
-            approvals: Mutex::new(Approvals::load(beside("extension-approvals.json"))),
-            holds: Mutex::new(Holds::load(beside("extension-stopped.json"))),
+            approvals: Approvals::load(beside("extension-approvals.json")),
+            holds: Holds::load(beside("extension-stopped.json")),
             dir,
             bundled: None,
             node: "node".into(),
@@ -243,12 +247,18 @@ impl Host {
         }
         let mut loads = tokio::task::JoinSet::new();
         for (name, (folder, print)) in folders {
-            let unchanged = self
-                .state
-                .lock()
-                .loaded
-                .get(&name)
-                .is_some_and(|loaded| loaded.fingerprint == print);
+            let known = self.state.lock().loaded.get(&name).map(|loaded| {
+                (
+                    loaded.fingerprint == print,
+                    loaded.name.clone(),
+                    loaded.uses.clone(),
+                    loaded.granted.clone(),
+                )
+            });
+            // EP5: another Daemon's approval, written since this one loaded, grants at this check.
+            let unchanged = known.is_some_and(|(same, loaded_name, uses, granted)| {
+                same && self.granted(&name, &loaded_name, &uses) == granted
+            });
             if !unchanged {
                 let daemon = Arc::clone(daemon);
                 loads.spawn(
@@ -280,7 +290,7 @@ impl Host {
         let (folder, manifest) = match manifest::read(&folder) {
             Ok((folder, mut manifest)) => {
                 manifest.dir.clone_from(&folder_name);
-                manifest.granted = self.granted(&folder_name, &manifest);
+                manifest.granted = self.granted(&folder_name, &manifest.name, &manifest.uses);
                 (folder, Arc::new(manifest))
             }
             Err(cause) => {
@@ -295,7 +305,7 @@ impl Host {
         }
         let service = manifest.granted.contains(&Capability::Service);
         if service {
-            if self.holds.lock().holds(&folder_name) {
+            if self.holds.holds(&folder_name) {
                 self.hold(&folder_name);
                 self.remember(&folder_name, print, Some(&manifest));
                 if let Some(old) = self.take_live(daemon, &folder_name) {
@@ -343,6 +353,7 @@ impl Host {
                     shown: None,
                     health: None,
                     settings: manifest.settings.clone(),
+                    description: manifest.description.clone(),
                     off: false,
                 },
             )
@@ -391,6 +402,7 @@ impl Host {
             shown: None,
             health: None,
             settings: Vec::new(),
+            description: None,
             off: false,
         });
         loaded.fingerprint = print;
@@ -399,6 +411,7 @@ impl Host {
             loaded.uses.clone_from(&manifest.uses);
             loaded.granted.clone_from(&manifest.granted);
             loaded.settings.clone_from(&manifest.settings);
+            loaded.description.clone_from(&manifest.description);
         }
     }
 
@@ -518,71 +531,6 @@ impl Host {
                 child.answer(call.id, answer).await;
             });
         }
-    }
-
-    /// EP5: `service` on declaration; the rest only while the owner's approval of this folder,
-    /// name and set still holds.
-    fn granted(&self, folder: &str, manifest: &Manifest) -> Vec<Capability> {
-        let approved = self
-            .approvals
-            .lock()
-            .holds(folder, &manifest.name, &manifest.uses);
-        manifest
-            .uses
-            .iter()
-            .copied()
-            .filter(|capability| approved || *capability == Capability::Service)
-            .collect()
-    }
-
-    /// EP5: the owner's approval of what the App's prompt showed. The Extension reloads, so its
-    /// `hello` states what it is now granted.
-    pub(crate) fn approve(&self, p: ApproveParams) -> Result<(), RpcError> {
-        let mut uses = p.uses;
-        uses.sort();
-        uses.dedup();
-        {
-            let mut state = self.state.lock();
-            let shown = state.loaded.get(&p.dir).filter(|loaded| {
-                loaded.name == p.name
-                    && (loaded.uses == uses
-                        || approvals::waiting(&loaded.uses, &loaded.granted) == uses)
-            });
-            let Some(shown) = shown else {
-                return Err(RpcError::conflict(format!(
-                    "{} no longer asks for exactly these capabilities under this name; read extension.capabilities again",
-                    p.dir
-                )));
-            };
-            let asked = shown.uses.clone();
-            self.approvals
-                .lock()
-                .record(&p.dir, &p.name, &asked)
-                .map_err(RpcError::internal)?;
-            if let Some(loaded) = state.loaded.get_mut(&p.dir) {
-                loaded.fingerprint.clear();
-            }
-        }
-        if let Some(daemon) = self.daemon.lock().upgrade() {
-            tokio::spawn(async move { daemon.extensions.scan(&daemon).await });
-        }
-        Ok(())
-    }
-
-    /// EP5: each Extension's asked, granted and waiting capabilities.
-    pub(crate) fn capabilities(&self) -> Vec<ExtensionCapabilities> {
-        let state = self.state.lock();
-        state
-            .loaded
-            .iter()
-            .map(|(folder, loaded)| ExtensionCapabilities {
-                dir: folder.clone(),
-                name: loaded.name.clone(),
-                asked: loaded.uses.clone(),
-                granted: loaded.granted.clone(),
-                waiting: approvals::waiting(&loaded.uses, &loaded.granted),
-            })
-            .collect()
     }
 
     /// UA4: a `$.<permission>.<fn>` call of an Extension, refused unless the manifest declares it.

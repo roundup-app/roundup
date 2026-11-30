@@ -4,13 +4,14 @@
 use std::sync::Arc;
 
 use contracts::extension::{
-    ExtensionSettings, SetOnParams, SetOnResult, SetSettingParams, SettingValue, StopReason,
+    Capability, ExtensionSettings, SetOnParams, SetOnResult, SetSettingParams, SettingValue,
+    StopReason,
 };
 use contracts::{Actor, EventData};
 use rpc::{RpcError, code};
 use serde_json::{Map, Value};
 
-use super::{Host, manifest};
+use super::{Host, approvals, manifest};
 use crate::Daemon;
 
 /// The setting a CI-capable Extension declares for HU32's switch.
@@ -115,10 +116,28 @@ impl Host {
                 SettingValue { decl, value }
             })
             .collect();
+        let (description, waiting) = self.described(dir);
         Ok(ExtensionSettings {
             dir: dir.into(),
             on,
+            description,
+            waiting,
             settings,
+        })
+    }
+
+    /// The manifest's one line, and what it asks that the Mac's record does not yet grant.
+    fn described(&self, dir: &str) -> (Option<String>, Vec<Capability>) {
+        let known = self.state.lock().loaded.get(dir).map(|loaded| {
+            (
+                loaded.description.clone(),
+                loaded.name.clone(),
+                loaded.uses.clone(),
+            )
+        });
+        known.map_or_else(Default::default, |(description, name, uses)| {
+            let granted = self.granted(dir, &name, &uses);
+            (description, approvals::waiting(&uses, &granted))
         })
     }
 
@@ -148,6 +167,9 @@ impl Host {
     pub(crate) fn set_on(&self, p: &SetOnParams) -> Result<tokio::task::JoinHandle<()>, RpcError> {
         self.declared_settings(&p.dir)?;
         let daemon = self.daemon()?;
+        if p.on {
+            self.approve_asked(&p.dir)?;
+        }
         daemon.agents.set_extension_on(&p.dir, p.on)?;
         if let Some(loaded) = self.state.lock().loaded.get_mut(&p.dir) {
             loaded.fingerprint.clear();
@@ -155,6 +177,24 @@ impl Host {
         Ok(tokio::spawn(async move {
             daemon.extensions.scan(&daemon).await;
         }))
+    }
+
+    /// EP5: turning the Extension on is the owner's approval of the whole set its manifest asks,
+    /// recorded for the Mac before it starts; a record that cannot be written leaves it off.
+    fn approve_asked(&self, dir: &str) -> Result<(), RpcError> {
+        let asked = self
+            .state
+            .lock()
+            .loaded
+            .get(dir)
+            .filter(|loaded| !loaded.uses.is_empty())
+            .map(|loaded| (loaded.name.clone(), loaded.uses.clone()));
+        if let Some((name, uses)) = asked {
+            self.approvals
+                .record(dir, &name, &uses)
+                .map_err(RpcError::internal)?;
+        }
+        Ok(())
     }
 
     /// What still waits for the owner's approval (EP5) after `dir` loaded, which the App asks

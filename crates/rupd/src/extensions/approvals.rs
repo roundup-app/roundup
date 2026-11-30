@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use contracts::extension::Capability;
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+
+use super::record;
 
 #[derive(Serialize, Deserialize)]
 struct Approved {
@@ -12,49 +15,60 @@ struct Approved {
     uses: Vec<Capability>,
 }
 
+/// EP5: the record is one file for the Mac, so it is read at each check and changed under a lock;
+/// with no file (a Host with no folder beside it) it is kept in memory.
 pub(super) struct Approvals {
     path: Option<PathBuf>,
-    approved: BTreeMap<String, Approved>,
+    kept: Mutex<BTreeMap<String, Approved>>,
 }
 
 impl Approvals {
-    /// The approvals saved at `path`; none when it is absent or unreadable, which grants nothing.
     pub(super) fn load(path: Option<PathBuf>) -> Self {
-        let approved = path
-            .as_ref()
-            .and_then(|path| std::fs::read(path).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        Self { path, approved }
+        Self {
+            path,
+            kept: Mutex::default(),
+        }
     }
 
-    /// EP5: an approval holds while folder, name and the set asked all match.
+    /// EP5: an approval holds while folder, name and the set asked all match, in what the record
+    /// holds now, whichever Project's Daemon wrote it.
     pub(super) fn holds(&self, folder: &str, name: &str, uses: &[Capability]) -> bool {
-        self.approved
-            .get(folder)
-            .is_some_and(|approved| approved.name == name && approved.uses == uses)
+        let matches = |approved: &BTreeMap<String, Approved>| {
+            approved
+                .get(folder)
+                .is_some_and(|approved| approved.name == name && approved.uses == uses)
+        };
+        match &self.path {
+            Some(path) => matches(&record::read(path)),
+            None => matches(&self.kept.lock()),
+        }
     }
 
-    /// `uses` is sorted and without repeats, as the manifest reader gives it.
+    /// `uses` is sorted and without repeats, as the manifest reader gives it. A failed write
+    /// grants nothing, here or in another Daemon.
     pub(super) fn record(
-        &mut self,
+        &self,
         folder: &str,
         name: &str,
         uses: &[Capability],
     ) -> std::io::Result<()> {
-        self.approved.insert(
-            folder.to_owned(),
-            Approved {
-                name: name.to_owned(),
-                uses: uses.to_vec(),
-            },
-        );
-        let Some(path) = &self.path else {
-            return Ok(());
+        let add = |approved: &mut BTreeMap<String, Approved>| {
+            approved.insert(
+                folder.to_owned(),
+                Approved {
+                    name: name.to_owned(),
+                    uses: uses.to_vec(),
+                },
+            );
+            true
         };
-        let temp = path.with_extension("tmp");
-        std::fs::write(&temp, serde_json::to_vec(&self.approved)?)?;
-        std::fs::rename(&temp, path)
+        match &self.path {
+            Some(path) => record::update(path, add),
+            None => {
+                add(&mut self.kept.lock());
+                Ok(())
+            }
+        }
     }
 }
 
@@ -64,4 +78,42 @@ pub(super) fn waiting(uses: &[Capability], granted: &[Capability]) -> Vec<Capabi
     asked
         .filter(|capability| !granted.contains(capability))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ep5c_eight_threads_recording_at_once_all_succeed_and_every_daemon_holds_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("extension-approvals.json");
+        let early = Approvals::load(Some(path.clone()));
+        let uses = [Capability::Panel];
+        std::thread::scope(|scope| {
+            for index in 0..8 {
+                let path = path.clone();
+                scope.spawn(move || {
+                    Approvals::load(Some(path))
+                        .record(&format!("ext{index}"), "x", &uses)
+                        .unwrap();
+                });
+            }
+        });
+        for index in 0..8 {
+            assert!(early.holds(&format!("ext{index}"), "x", &uses));
+        }
+        let kept: BTreeMap<String, Approved> = record::read(&path);
+        assert_eq!(kept.len(), 8);
+    }
+
+    #[test]
+    fn ep5c_a_record_that_cannot_be_written_fails_and_grants_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing/extension-approvals.json");
+        let approvals = Approvals::load(Some(path));
+        let uses = [Capability::Panel];
+        assert!(approvals.record("x", "x", &uses).is_err());
+        assert!(!approvals.holds("x", "x", &uses));
+    }
 }

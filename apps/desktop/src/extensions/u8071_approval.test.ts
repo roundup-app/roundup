@@ -13,7 +13,7 @@ afterEach(() => {
   stops.splice(0).forEach(stop => stop());
 });
 
-const listing = (dir: string, waiting: Capability[], name = dir): ExtensionCapabilities => ({ dir, name, asked: waiting, granted: [], waiting });
+const listing = (dir: string, waiting: Capability[], name = dir, hasSwitch = false): ExtensionCapabilities => ({ dir, name, asked: waiting, granted: [], waiting, switch: hasSwitch });
 
 let projects = 0;
 
@@ -22,7 +22,7 @@ const problem: Event = { name: "action.userChanged", actor: { kind: "user", id: 
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
-const harness = (list: () => ExtensionCapabilities[], answer: (question: NativeQuestion) => boolean, refuse?: string) => {
+const harness = (list: () => ExtensionCapabilities[], answer: (question: NativeQuestion) => boolean, refuse?: string, isShown: () => boolean = () => true) => {
   const app = createFakeApp();
   const approvals: object[] = [];
   const failures: string[] = [];
@@ -52,9 +52,11 @@ const harness = (list: () => ExtensionCapabilities[], answer: (question: NativeQ
 
   const door = { app, events, project: { path: `/p${projects++}` } };
 
-  stops.push(watchApprovals(door, (name, line) => failures.push(`${name}: ${line}`)));
+  const watch = watchApprovals(door, (name, line) => failures.push(`${name}: ${line}`), isShown);
 
-  return { asked: app.questions, approvals, failures, settle, refresh: async () => { listeners.forEach(each => each(problem)); await settle(); } };
+  stops.push(watch);
+
+  return { asked: app.questions, approvals, failures, settle, watch, refresh: async () => { listeners.forEach(each => each(problem)); await settle(); } };
 };
 
 it("u8071_one_waiting_extension_opens_one_ask_naming_its_folder_name_and_capabilities", async () => {
@@ -126,4 +128,24 @@ it("u8071_a_cancelled_set_is_not_asked_again_until_restart_but_a_new_set_is", as
   waiting = ["panel", "agents.place"];
   await refresh();
   expect(asked).toHaveLength(2);
+});
+
+it("u8071_an_extension_with_a_switch_opens_no_ask_on_or_off", async () => {
+  const { asked, refresh } = harness(() => [listing("/ext/h", ["panel"], "H", true)], () => true);
+
+  await settle();
+  await refresh();
+  expect(asked).toEqual([]);
+});
+
+it("u8071_a_project_whose_tab_is_not_shown_asks_nothing_until_it_is", async () => {
+  let shown = false;
+  const { asked, watch } = harness(() => [listing("/ext/i", ["panel"])], () => false, undefined, () => shown);
+
+  await settle();
+  expect(asked).toEqual([]);
+  shown = true;
+  watch.refresh();
+  await settle();
+  expect(asked).toHaveLength(1);
 });

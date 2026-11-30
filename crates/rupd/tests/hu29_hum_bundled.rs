@@ -30,13 +30,6 @@ fn hum_manifest() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/hum/rup-extension.json")
 }
 
-/// The capabilities hum's manifest asks for, so a capability a later PR adds needs no edit here.
-fn hum_uses() -> Vec<String> {
-    let manifest: Value =
-        serde_json::from_str(&std::fs::read_to_string(hum_manifest()).unwrap()).unwrap();
-    serde_json::from_value(manifest["uses"].clone()).unwrap()
-}
-
 /// The repo's own manifest for hum, with a stand-in module that lists the action `probe.hum`.
 fn write_bundle(bundle: &Path) {
     let dir = bundle.join("extensions/hum");
@@ -138,17 +131,6 @@ impl Project {
             .unwrap()
     }
 
-    async fn approve(&self, dir: &str, uses: &[String]) {
-        self.attested()
-            .await
-            .request(
-                "extension.approve",
-                json!({ "dir": dir, "name": dir, "uses": uses }),
-            )
-            .await
-            .unwrap();
-    }
-
     async fn listed_actions(&self) -> Vec<String> {
         let rows = self
             .user()
@@ -194,16 +176,8 @@ async fn hu29_hum_runs_only_where_it_is_on() {
     let b = home.project("b");
 
     a.settings("hum").await;
-    let uses = hum_uses();
-    // `service` is granted without approval; every other capability waits for the owner.
-    let mut asked: Vec<String> = uses.iter().filter(|c| *c != "service").cloned().collect();
-    asked.sort();
-    assert!(!asked.is_empty());
-    let mut waiting: Vec<String> =
-        serde_json::from_value(a.set_on("hum", true).await["waiting"].clone()).unwrap();
-    waiting.sort();
-    assert_eq!(waiting, asked);
-    a.approve("hum", &uses).await;
+    // EP5c: turning hum on is its approval, so nothing waits.
+    assert_eq!(a.set_on("hum", true).await, json!({"waiting": []}));
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     for _ in 0..400 {
         tick.tick().await;

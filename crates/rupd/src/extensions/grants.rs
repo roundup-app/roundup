@@ -1,0 +1,91 @@
+//! EP5: what the Host grants, read from the Mac's record, and the owner's approval that writes it.
+
+use contracts::extension::{ApproveParams, Capability, ExtensionCapabilities};
+use rpc::RpcError;
+
+use super::{Host, approvals};
+
+impl Host {
+    /// EP5: `service` on declaration; the rest only while the owner's approval of this folder,
+    /// name and set still holds.
+    pub(super) fn granted(&self, folder: &str, name: &str, uses: &[Capability]) -> Vec<Capability> {
+        let approved = self.approvals.holds(folder, name, uses);
+        uses.iter()
+            .copied()
+            .filter(|capability| approved || *capability == Capability::Service)
+            .collect()
+    }
+
+    /// EP5: the owner's approval of what the App's prompt showed. The Extension reloads, so its
+    /// `hello` states what it is now granted.
+    pub(crate) fn approve(&self, p: ApproveParams) -> Result<(), RpcError> {
+        let mut uses = p.uses;
+        uses.sort();
+        uses.dedup();
+        {
+            let mut state = self.state.lock();
+            let shown = state.loaded.get(&p.dir).filter(|loaded| {
+                loaded.name == p.name
+                    && (loaded.uses == uses
+                        || approvals::waiting(&loaded.uses, &loaded.granted) == uses)
+            });
+            let Some(shown) = shown else {
+                return Err(RpcError::conflict(format!(
+                    "{} no longer asks for exactly these capabilities under this name; read extension.capabilities again",
+                    p.dir
+                )));
+            };
+            let asked = shown.uses.clone();
+            self.approvals
+                .record(&p.dir, &p.name, &asked)
+                .map_err(RpcError::internal)?;
+            if let Some(loaded) = state.loaded.get_mut(&p.dir) {
+                loaded.fingerprint.clear();
+            }
+        }
+        if let Some(daemon) = self.daemon.lock().upgrade() {
+            tokio::spawn(async move { daemon.extensions.scan(&daemon).await });
+        }
+        Ok(())
+    }
+
+    /// EP5: each Extension's asked, granted and waiting capabilities, by what the Mac's record
+    /// holds now; an Extension loaded before another Daemon's approval reloads granted.
+    pub(crate) fn capabilities(&self) -> Vec<ExtensionCapabilities> {
+        let known: Vec<_> = self
+            .state
+            .lock()
+            .loaded
+            .iter()
+            .map(|(folder, loaded)| {
+                (
+                    folder.clone(),
+                    loaded.name.clone(),
+                    loaded.uses.clone(),
+                    loaded.granted.clone(),
+                    !loaded.settings.is_empty(),
+                )
+            })
+            .collect();
+        let mut stale = false;
+        let listed = known
+            .into_iter()
+            .map(|(dir, name, asked, loaded_granted, switch)| {
+                let granted = self.granted(&dir, &name, &asked);
+                stale |= granted != loaded_granted;
+                ExtensionCapabilities {
+                    waiting: approvals::waiting(&asked, &granted),
+                    dir,
+                    name,
+                    asked,
+                    granted,
+                    switch,
+                }
+            })
+            .collect();
+        if stale && let Some(daemon) = self.daemon.lock().upgrade() {
+            tokio::spawn(async move { daemon.extensions.scan(&daemon).await });
+        }
+        listed
+    }
+}

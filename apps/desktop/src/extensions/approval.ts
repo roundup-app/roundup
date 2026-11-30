@@ -6,12 +6,15 @@ import { copy } from "./copy";
 
 type Door = { app: Pick<AppSeam, "rpc" | "ask">; events: Pick<Events, "subscribe">; project: { path: string } };
 
+/** `stop` ends the watch; `refresh` reads the list again, for when the Project's tab is shown. */
+export type ApprovalWatch = Unsubscribe & { refresh: () => void };
+
 const cancelled = new Set<string>();
 
 const setKey = (project: string, dir: string, name: string, waiting: Capability[]) => JSON.stringify([project, dir, name, [...waiting].sort()]);
 
-/** U8071: one native alert per Extension with waiting capabilities, one after another; Allow approves exactly what the alert showed. A set the owner cancelled stays unasked until the App restarts. `fail` gets the `✕` line of a refused approval. */
-export const watchApprovals = (connected: Door, fail: (extension: string, line: string) => void): Unsubscribe => {
+/** U8071: one native alert per Extension with no switch and waiting capabilities, asked only while the Project's tab is shown, one after another; an Extension with settings is approved on its switch (EP5c), never here; Allow approves exactly what the alert showed. A set the owner cancelled stays unasked until the App restarts. `fail` gets the `✕` line of a refused approval. */
+export const watchApprovals = (connected: Door, fail: (extension: string, line: string) => void, isShown: () => boolean = () => true): ApprovalWatch => {
   const { app, events, project } = connected;
   const handled = new Set<string>();
   let running = false;
@@ -37,6 +40,8 @@ export const watchApprovals = (connected: Door, fail: (extension: string, line: 
   };
 
   const pass = async () => {
+    if (!isShown()) return;
+
     let listed;
 
     try {
@@ -45,10 +50,12 @@ export const watchApprovals = (connected: Door, fail: (extension: string, line: 
       return;
     }
 
-    for (const { dir, name, waiting } of listed) {
+    for (const { dir, name, waiting, switch: hasSwitch } of listed) {
+      if (hasSwitch) continue;
+
       const key = setKey(project.path, dir, name, waiting);
 
-      if (stopped || waiting.length === 0 || handled.has(key) || cancelled.has(key)) continue;
+      if (stopped || !isShown() || waiting.length === 0 || handled.has(key) || cancelled.has(key)) continue;
       handled.add(key);
       await ask(dir, name, waiting, key);
     }
@@ -71,5 +78,5 @@ export const watchApprovals = (connected: Door, fail: (extension: string, line: 
   void refresh();
   const stop = events.subscribe(event => { if (event.name === "action.userChanged" || event.name === "extension.problem") void refresh(); });
 
-  return () => { stopped = true; stop(); };
+  return Object.assign(() => { stopped = true; stop(); }, { refresh: () => void refresh() });
 };

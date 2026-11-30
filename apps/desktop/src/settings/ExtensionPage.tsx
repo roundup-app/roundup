@@ -2,7 +2,10 @@ import { createEffect, createSignal, For, Show, onSettled, untrack } from "solid
 import { Tabs } from "../ui/Tabs";
 import type { JSX } from "@solidjs/web";
 import type { SettingValue } from "@contracts/extension/SettingValue";
+import type { Capability } from "@contracts/extension/Capability";
 import { copy } from "./copy";
+import { copy as extensionCopy } from "../extensions/copy";
+import { BusyButton } from "../ui/BusyButton";
 import { SettingsGroup } from "./SettingsShell";
 import { Switch } from "../ui/Switch";
 import { Select } from "../ui/Select";
@@ -61,6 +64,8 @@ export const ExtensionPage = (props: { connection: ConnectedProject; dir: string
   const dir = untrack(() => props.dir);
   const [on, setOn] = createSignal(false);
   const [settings, setSettings] = createSignal<SettingValue[]>([]);
+  const [description, setDescription] = createSignal<string | null>(null);
+  const [waiting, setWaiting] = createSignal<Capability[]>([]);
   const [refused, setRefused] = createSignal<Record<string, string | null>>({});
   const refuse = (key: string, reason: string | null) => setRefused(all => ({ ...all, [key]: reason }));
 
@@ -69,6 +74,8 @@ export const ExtensionPage = (props: { connection: ConnectedProject; dir: string
 
     setOn(found.on);
     setSettings(found.settings);
+    setDescription(found.description ?? null);
+    setWaiting(found.waiting);
   };
 
   onSettled(() => void failureOf(read));
@@ -76,6 +83,19 @@ export const ExtensionPage = (props: { connection: ConnectedProject; dir: string
   const turn = async (next: boolean) => {
     refuse("", await failureOf(async () => { await app.rpc("extension.setOn", { dir, on: next }); }));
     await failureOf(read);
+  };
+
+  // EP5: a later version's added capabilities are approved here, once per Mac.
+  const allow = async () => {
+    refuse("approve", await failureOf(async () => { await app.rpc("extension.approve", { dir, name: props.name, uses: waiting() }); }));
+    await failureOf(read);
+  };
+
+  // HU9: a row that applies only while another setting has a value hides otherwise, its stored value kept.
+  const applies = (setting: SettingValue) => {
+    const { when } = setting;
+
+    return !when || settings().find(other => other.name === when.setting)?.value === when.equals;
   };
 
   const write = async (name: string, value: string | number | boolean) => {
@@ -104,8 +124,18 @@ export const ExtensionPage = (props: { connection: ConnectedProject; dir: string
   };
 
   return <SettingsGroup name={props.name}>
-    <Row refused={refused()[""]}><Switch checked={on()} onCheckedChange={checked => void turn(checked)}>{props.name}</Switch></Row>
-    <For each={settings()} keyed={false}>{setting => <Row refused={refused()[setting().name]}>{control(setting())}</Row>}</For>
+    <Row refused={refused()[""]}>
+      <Switch checked={on()} onCheckedChange={checked => void turn(checked)}>{props.name}</Switch>
+      <Show when={description()}>{line => <p class="extension-description">{line()}</p>}</Show>
+    </Row>
+    <Show when={on() && waiting().length > 0}>
+      <Row refused={refused()["approve"]}>
+        <p class="extension-description">{extensionCopy.added}</p>
+        <ul class="extension-added">{waiting().map(each => <li>{extensionCopy.wordsOf(each)}</li>)}</ul>
+        <BusyButton kind="quiet" busyLabel={copy.allowing} onClick={allow}>{extensionCopy.allow}</BusyButton>
+      </Row>
+    </Show>
+    <For each={settings()} keyed={false}>{setting => <Show when={applies(setting())}><Row refused={refused()[setting().name]}>{control(setting())}</Row></Show>}</For>
   </SettingsGroup>;
 };
 

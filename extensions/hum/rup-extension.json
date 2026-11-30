@@ -1,5 +1,6 @@
 {
   "name": "hum",
+  "description": "hum owns your Todos and runs them as Agents: it can run CI and use GitHub for you once it is on.",
   "module": "dist/index.js",
   "permissions": ["agents", "todos", "pads", "project", "store"],
   "uses": ["service", "todos.own", "ci", "github"],
@@ -18,13 +19,12 @@
     { "name": "default-kind", "summary": "Save the kind a Todo with no Kind line takes", "args": [{ "key": "value", "type": "choice", "required": true, "options": ["Ask", "check", "docs", "feature", "fix", "hotfix"] }] }
   ],
   "settings": [
-    { "name": "on", "label": "hum", "type": "bool", "default": false },
     { "name": "runsOn", "label": "Where it runs", "type": "choice", "default": "This Mac", "choices": ["This Mac", "GitHub CI"] },
     { "name": "defaultKind", "label": "Kind of a Todo with no Kind line", "type": "choice", "default": "Ask", "choices": ["Ask", "check", "docs", "feature", "fix", "hotfix"] },
     { "name": "todosAtOnce", "label": "Todos at once", "type": "count", "default": 2 },
-    { "name": "ciRetryCap", "label": "CI retry cap", "type": "count", "default": 3 },
+    { "name": "ciRetryCap", "label": "CI retry cap", "type": "count", "default": 3, "when": { "setting": "runsOn", "equals": "GitHub CI" } },
     { "name": "runCap", "label": "Run cap", "type": "count", "default": 8 },
-    { "name": "noteToCiAgent", "label": "Note to a running CI Agent", "type": "bool", "default": false },
-    { "name": "continueCiOnMac", "label": "Continue a CI Agent on this Mac", "type": "bool", "default": false }
+    { "name": "noteToCiAgent", "label": "Note to a running CI Agent", "type": "bool", "default": false, "when": { "setting": "runsOn", "equals": "GitHub CI" } },
+    { "name": "continueCiOnMac", "label": "Continue a CI Agent on this Mac", "type": "bool", "default": false, "when": { "setting": "runsOn", "equals": "GitHub CI" } }
   ]
 }

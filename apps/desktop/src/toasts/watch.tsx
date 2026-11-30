@@ -32,9 +32,12 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
   // The Kind each Agent last had, so a load or a repeat makes no Toast.
   const seen = new Map<string, Kind>(untrack(() => rail.nodes.flatMap((node) => (isDoor(node) && node.status ? [[node.id, node.status.kind] as const] : []))));
 
-  const stopApprovals = watchApprovals(connected, (extension, line) => { const item = `extension:${extension}:approval`; push({ key: item, item, kind: "error", name: extension, line, selected: false, open: () => null }); });
+  const approvals = watchApprovals(connected, (extension, line) => { const item = `extension:${extension}:approval`; push({ key: item, item, kind: "error", name: extension, line, selected: false, open: () => null }); }, isActive);
 
   const stopFiltering = createRoot(dispose => {
+    // U8071: an alert waits for its Project's tab to be shown.
+    createEffect(isActive, (active) => { if (active) approvals.refresh(); });
+
     createEffect(() => rail.nodes.filter((node) => node.alert_level === "quiet").map((node) => node.id), (quiet) => {
       for (const id of quiet) suppress(owned(id));
     });
@@ -161,5 +164,5 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
     }
   });
 
-  return () => { stopConfig(); stopEvents(); stopFiltering(); stopApprovals(); };
+  return () => { stopConfig(); stopEvents(); stopFiltering(); approvals(); };
 };
