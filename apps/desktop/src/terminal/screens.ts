@@ -13,6 +13,7 @@ import { createPump, createStream } from "./stream";
 import type { Stream } from "./stream";
 import type { Emulator, EmulatorFactory, Size, TerminalPreparation, ViewRows } from "./emulator";
 import { isDoor } from "../state/doorNode";
+import { refusedForNoId } from "./callId";
 import { readOnlyIn } from "./ReadOnlyMark";
 
 export type Screens = {
@@ -103,7 +104,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
   const resize = (id: string, size: Size, changedOnly = true): void => {
     const holder = holders.get(id);
 
-    if (disposed || (holder && !holder.ready)) return;
+    if (disposed || refusedForNoId("terminal.resize", id) || (holder && !holder.ready)) return;
 
     if (changedOnly && holder?.resizeSize?.cols === size.cols && holder.resizeSize.rows === size.rows) return;
 
@@ -191,7 +192,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
     const [atBottom, setAtBottom] = createSignal(true);
     const [rows, setRows] = createSignal<ViewRows | null>(null);
-    const type = createTyping(emulator, (data) => attempt(id, app.rpc("terminal.write", { id, data }), true));
+    const type = createTyping(emulator, (data) => refusedForNoId("terminal.write", id) ? Promise.resolve(false) : attempt(id, app.rpc("terminal.write", { id, data }), true));
 
     const returnToBottom = () => { emulator.scrollToBottom(); setAtBottom(true); };
 
@@ -276,7 +277,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     show,
     hide,
     redraw: () => { for (const holder of holders.values()) if (holder.host) holder.emulator.redraw?.(); },
-    resize: (id, size, changedOnly) => id ? resize(id, size, changedOnly) : console.error("terminal.resize refused: no Terminal id"),
+    resize,
     setFontSize: (size) => { for (const holder of holders.values()) holder.emulator.setFontSize(size); },
     isAtBottom: (id) => holderFor(id).atBottom(),
     rows: (id) => id === null ? null : holderFor(id).rows(),

@@ -1,4 +1,5 @@
 import type { OutputMessage, OutputSubscription } from "../app/seam";
+import { refusedForNoId } from "./callId";
 import type { ConnectedProject } from "../state/connectedProject";
 import { fromBase64 } from "./base64";
 import { nextChunk, takeFirst } from "./chunks";
@@ -178,6 +179,8 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
 
       return true;
     }
+
+    if (refusedForNoId("terminal.snapshot", id)) return false;
 
     const snapshot = await app.rpc("terminal.snapshot", { id });
 

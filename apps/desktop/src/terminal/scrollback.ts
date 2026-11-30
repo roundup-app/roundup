@@ -1,6 +1,7 @@
 import * as v from "valibot";
 import type { ConnectedProject } from "../state/connectedProject";
 import type { Emulator } from "./emulator";
+import { refusedForNoId } from "./callId";
 import { fromBase64 } from "./base64";
 import { storageSchema, storedValue } from "../state/storage";
 
@@ -51,6 +52,8 @@ export const restoreScrollback = async (
   after = local?.after ?? after;
 
   if ((!complete && !local) || after === undefined) return null;
+
+  if (refusedForNoId("terminal.catchUp", id)) return null;
 
   const replay = await connected.app.rpc("terminal.catchUp", { id, incarnation, after }).catch(thrown => {
     if (!(thrown instanceof Error)) throw thrown;
