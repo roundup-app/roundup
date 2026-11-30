@@ -245,6 +245,34 @@ async fn hu4b_the_agent_frame_says_ended_with_the_result() {
 }
 
 #[tokio::test]
+async fn hu70_an_ended_frame_waits_for_a_restarted_extension() {
+    let fx = with(|root| hum(root, &["service", "todos.own"])).await;
+    fx.hum_owns_todos().await;
+    fx.daemon
+        .extensions
+        .heard_agents
+        .lock()
+        .insert("a".into(), "hum".into());
+    let mut user = fx.user().await;
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    user.call("action.run", json!({"name": "user.quit"})).await;
+    for _ in 0..200 {
+        if !fx.daemon.extensions.is_live("ext:hum") {
+            break;
+        }
+        tick.tick().await;
+    }
+    fx.daemon.bus.emit(Actor::daemon(), ended("a", "done"));
+    fx.daemon.bus.emit(Actor::daemon(), ended("a", "done"));
+    fx.hum_owns_todos().await;
+    assert_eq!(
+        fx.frames(1).await,
+        [json!({"t": "agent", "event": "ended", "agent": "a", "result": "done"})]
+    );
+    assert!(fx.frames(2).await.is_empty(), "it is told once");
+}
+
+#[tokio::test]
 async fn hu4b_only_the_starting_extension_hears_its_agents_end() {
     let fx = with(|root| hum(root, &["service", "todos.own"])).await;
     fx.hum_owns_todos().await;

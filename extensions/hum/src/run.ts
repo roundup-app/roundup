@@ -71,6 +71,22 @@ export type Host = {
 	readonly linkPr?: (id: number, number: number) => Promise<void>;
 	/** HU66: the `git patch-id` of the branch's change against the base, which a rebase keeps. */
 	readonly patchId?: (branch: string) => Promise<string | undefined>;
+	/** HU70: the Todos hum owns that are open, read from roundup. */
+	readonly owned?: () => Promise<readonly number[]>;
+	/** HU70: the run record of a Todo, or none. */
+	readonly load?: (id: number) => Promise<Saved | undefined>;
+	/** HU70: keeps a Todo's run record, or drops it with `undefined`. */
+	readonly save?: (id: number, record: Saved | undefined) => Promise<void>;
+};
+
+/** HU70: a Todo's run as `$.store` keeps it; the kind is its name in the library. */
+export type Saved = {
+	readonly run?: Omit<Run, "kind"> & { readonly kind: string };
+	/** The open question: its text, choices and, at the run cap, its count. */
+	readonly ask?: Pick<Wait, "text" | "choices" | "cap">;
+	readonly ci?: { readonly step: string; readonly branch: string };
+	/** The Todo has no run yet, and the kind question is open. */
+	readonly kindAsked?: true;
 };
 
 /** The repro's commit and the files it wrote, by path to content id (HU65). */
@@ -177,11 +193,33 @@ export const createRuns = (host: Host, library: Library) => {
 		await host.show?.(panelOf([...open.values()]));
 	};
 
-	const ask = async (id: number, run: Run | undefined, text: string, choices: readonly string[], cap?: Wait["cap"]): Promise<void> => {
+	const nameOf = (kind: Kind): string => Object.entries(library.kinds).find(([, known]) => known === kind)?.[0] ?? "";
+
+	/** HU70: keeps the Todo's run as it is now, or drops the record where hum holds nothing for it. Runs on the runner are its job's, never kept. */
+	const persist = async (id: number): Promise<void> => {
+		const run = runs.get(id) ?? parked.get(id);
+		const wait = open.get(id);
+		const ask = wait === undefined ? undefined : { text: wait.text, choices: wait.choices, cap: wait.cap };
+		const ci = onCi.get(id);
+
+		if (run?.talks === false) return;
+
+		if (run !== undefined) await host.save?.(id, { run: { ...run, kind: nameOf(run.kind) }, ask });
+		else if (ci !== undefined) await host.save?.(id, { ci });
+		else if (kindAsked.has(id)) await host.save?.(id, { kindAsked: true, ask });
+		else await host.save?.(id, undefined);
+	};
+
+	const show = async (id: number, run: Run | undefined, text: string, choices: readonly string[], cap?: Wait["cap"]): Promise<void> => {
 		const todo = await host.todo(id);
 		const steps = run === undefined ? [] : Object.keys(run.kind.machine.states);
 
 		open.set(id, { todo: id, title: todo.title, text, choices, steps, at: Math.max(0, steps.indexOf(run?.state ?? "")), step: run?.state ?? "", cap });
+	};
+
+	const ask = async (id: number, run: Run | undefined, text: string, choices: readonly string[], cap?: Wait["cap"]): Promise<void> => {
+		await show(id, run, text, choices, cap);
+		await persist(id);
 		await host.ask({ id, text, choices });
 		await redraw();
 	};
@@ -233,8 +271,6 @@ export const createRuns = (host: Host, library: Library) => {
 
 		return best === undefined ? undefined : config.models[best.tier];
 	};
-
-	const nameOf = (kind: Kind): string => Object.entries(library.kinds).find(([, known]) => known === kind)?.[0] ?? "";
 
 	/** HU67: a docs Todo whose change touches a path outside `docsOnly.paths` takes the fallback kind, on the same branch. */
 	const movesKind = (run: Run, change: Change): Kind | undefined => {
@@ -297,6 +333,7 @@ export const createRuns = (host: Host, library: Library) => {
 	/** HU66: the change lands through roundup's Landing, or through a pull request where the base requires one. */
 	const merge = async (id: number, run: Run, state: string): Promise<void> => {
 		run.state = state;
+		await persist(id);
 
 		const stuck = (why: string) => park(id, run, "stuck", `${why} Run again, or stop?`, ["Run again", "Stop"]);
 		const branch = run.branch ?? branchOf(id);
@@ -398,6 +435,8 @@ export const createRuns = (host: Host, library: Library) => {
 
 		if ((node?.invoke?.src === "shows-bug" || node?.invoke?.src === "bug-gone") && host.runCheck !== undefined) return runProof(id, run, node.invoke.src === "bug-gone");
 
+		await persist(id);
+
 		const todo = await host.todo(id);
 		const role = node?.invoke?.src ?? run.state;
 		const events = role === "repro" ? ["done"] : node?.invoke !== undefined && node.invoke.onDone === undefined ? eventsOf(run.kind, run.state) : [];
@@ -415,6 +454,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 		if (role === "fix") run.fixRuns.push(run.log.length);
 		run.log.push("run");
+		await persist(id);
 	};
 
 	const settle = async (): Promise<void> => {
@@ -446,6 +486,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 				if (!(await host.startCi(started)).refused) {
 					onCi.set(id, { step: started.step, branch: started.branch });
+					await persist(id);
 
 					continue;
 				}
@@ -480,6 +521,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 	const finish = async (id: number): Promise<void> => {
 		runs.delete(id);
+		await persist(id);
 		await settle();
 	};
 
@@ -494,6 +536,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 	const stop = async (id: number): Promise<void> => {
 		parked.delete(id);
+		await persist(id);
 		await host.handToUser(id);
 		await settle();
 	};
@@ -577,7 +620,80 @@ export const createRuns = (host: Host, library: Library) => {
 		await startStep(id, run, answer);
 	};
 
+	const tracked = (id: number): boolean => runs.has(id) || parked.has(id) || onCi.has(id) || kindAsked.has(id) || waiting.has(id) || queue.includes(id);
+
+	/** hum became the Todo's owner (HU4): it starts the kind's first step, or waits its turn. A Todo `restore` took back is no new one, and a record left from an earlier hold is dropped. */
+	const own = async (id: number): Promise<void> => {
+		if (tracked(id)) return;
+
+		await host.save?.(id, undefined);
+
+		if ((await host.todo(id)).blocked === true) {
+			waiting.add(id);
+
+			return;
+		}
+
+		queue.push(id);
+		await settle();
+	};
+
+	/** HU70: takes a Todo back at its saved state, or says it holds none. A step Agent that ended while hum was down is told by the `ended` frame roundup held. */
+	const take = async (id: number, saved: Saved | undefined): Promise<boolean> => {
+		if (saved?.ci !== undefined) {
+			onCi.set(id, saved.ci);
+
+			return true;
+		}
+
+		if (saved?.kindAsked === true && saved.ask !== undefined) {
+			kindAsked.add(id);
+			await show(id, undefined, saved.ask.text, saved.ask.choices);
+
+			return true;
+		}
+
+		const kind = saved?.run === undefined ? undefined : library.kinds[saved.run.kind];
+
+		if (saved?.run === undefined || kind === undefined) return false;
+
+		const run: Run = { ...saved.run, kind, log: saved.run.log.slice(), fixRuns: saved.run.fixRuns.slice() };
+
+		if (saved.ask !== undefined) await show(id, run, saved.ask.text, saved.ask.choices, saved.ask.cap);
+
+		if (run.held === undefined) runs.set(id, run);
+		else parked.set(id, run);
+
+		if (saved.ask === undefined && run.agent === undefined) {
+			starting += 1;
+
+			try {
+				await startStep(id, run);
+			} finally {
+				starting -= 1;
+			}
+		}
+
+		return true;
+	};
+
 	return {
+		/** HU70: at `register`, hum takes back each open Todo it owns: the runs it saved first, so a run's place counts before a Todo with none starts. */
+		restore: async (): Promise<void> => {
+			const ids = (await host.owned?.()) ?? [];
+			const fresh: number[] = [];
+
+			for (const id of ids) {
+				if (tracked(id)) continue;
+
+				if (!(await take(id, await host.load?.(id)))) fresh.push(id);
+			}
+
+			await redraw();
+
+			for (const id of fresh) await own(id);
+		},
+
 		/** HU25, on the runner: runs the step the payload names, and `ended` then runs the steps after it in this job until one needs the user or the change is ready to land. */
 		step: async ({ todo: id, step, branch, answer }: CiStart): Promise<void> => {
 			const todo = await host.todo(id);
@@ -607,17 +723,7 @@ export const createRuns = (host: Host, library: Library) => {
 			await host.armAutoMerge(number);
 		},
 
-		/** hum became the Todo's owner (HU4): it starts the kind's first step, or waits its turn. */
-		owned: async (id: number): Promise<void> => {
-			if ((await host.todo(id)).blocked === true) {
-				waiting.add(id);
-
-				return;
-			}
-
-			queue.push(id);
-			await settle();
-		},
+		owned: own,
 
 		/** HU68, HU74: the last open blocker of a Todo hum owns is done, so a part that waited starts, one that waited before a restart too, since the frame goes only to its owner. */
 		unblocked: async (id: number): Promise<void> => {
@@ -793,6 +899,7 @@ export const createRuns = (host: Host, library: Library) => {
 			await close(id);
 
 			if (runs.has(id)) await finish(id);
+			else await persist(id);
 		},
 	};
 };
