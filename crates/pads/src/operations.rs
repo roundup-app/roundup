@@ -14,6 +14,16 @@ use rpc::{Bus, Ctx, OpenError};
 use crate::store::Store;
 use crate::{Pads, files, name, reference, section};
 
+/// PU1: only the Agent whose id follows `note-` rewrites its pickup note (the user may too).
+fn guard_note(ctx: &Ctx, name: &str) -> Result<(), Error> {
+    match name.strip_prefix("note-") {
+        Some(owner) if ctx.actor.kind == ActorKind::Agent && ctx.actor.id != owner => Err(
+            Error::forbidden(format!("{name} is the pickup note of Agent {owner}")),
+        ),
+        _ => Ok(()),
+    }
+}
+
 impl Pads {
     /// `dir` is the Project's data folder (N1). `bus` is for events no call caused.
     pub fn open(dir: &Path, _bus: Bus) -> Result<Self, OpenError> {
@@ -25,6 +35,7 @@ impl Pads {
 
     pub(super) async fn create(&self, ctx: &Ctx, p: CreateParams) -> Result<Pad, Error> {
         name::validate(&p.name)?;
+        guard_note(ctx, &p.name)?;
         let pad = Pad {
             incarnation: String::new(), // Assigned by the existing source-creation trigger.
             name: p.name,
@@ -77,6 +88,7 @@ impl Pads {
     }
 
     pub(super) async fn write(&self, ctx: &Ctx, p: WriteParams) -> Result<Pad, Error> {
+        guard_note(ctx, &p.name)?;
         let store = self.store()?;
         let pad = store.atomically(|_tx| {
             let pad = get(&store, &p.name)?;
@@ -108,6 +120,7 @@ impl Pads {
     }
 
     pub(super) async fn append(&self, ctx: &Ctx, p: AppendParams) -> Result<Pad, Error> {
+        guard_note(ctx, &p.name)?;
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
         let text = pad.text + &p.text;
@@ -125,6 +138,7 @@ impl Pads {
         ctx: &Ctx,
         p: AppendSectionParams,
     ) -> Result<Pad, Error> {
+        guard_note(ctx, &p.name)?;
         let store = self.store()?;
         get(&store, &p.name)?;
         let wanted = section::wanted(&p.heading);
