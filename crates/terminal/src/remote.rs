@@ -60,14 +60,15 @@ impl Remotes {
             .send_if_modified(|all| all.insert(machine.to_owned(), reachable) != Some(reachable));
     }
 
-    /// The one connection to `machine`, opened when none is open. An ssh that does not answer (a
-    /// Machine off, or hibernated and not yet woken) marks it unreachable; a hello marks it reachable.
-    pub(super) async fn conn(&self, machine: &str) -> Result<Arc<herdr::Conn>, Error> {
+    /// The one connection to `machine`, opened to `host` (MC77: the target the core lists for it)
+    /// when none is open. An ssh that does not answer (a Machine off, or hibernated and not yet
+    /// woken) marks it unreachable; a hello marks it reachable.
+    pub(super) async fn conn(&self, machine: &str, host: &str) -> Result<Arc<herdr::Conn>, Error> {
         let mut conns = self.conns.lock().await;
         if let Some(conn) = conns.get(machine).filter(|conn| !conn.is_closed()) {
             return Ok(Arc::clone(conn));
         }
-        match (self.connect)(machine.to_owned()).await {
+        match (self.connect)(host.to_owned()).await {
             Ok(conn) => {
                 let conn = Arc::new(conn);
                 conns.insert(machine.to_owned(), Arc::clone(&conn));
@@ -113,6 +114,7 @@ enum Step {
 pub(super) fn relink(
     remotes: Arc<Remotes>,
     machine: String,
+    host: String,
     core_id: String,
     link: Arc<Mutex<Link>>,
     screen: Arc<Mutex<ScreenState>>,
@@ -123,7 +125,7 @@ pub(super) fn relink(
         loop {
             remotes.mark(&machine, false);
             let step = runtime.block_on(async {
-                let Ok(conn) = remotes.conn(&machine).await else {
+                let Ok(conn) = remotes.conn(&machine, &host).await else {
                     return Step::Retry;
                 };
                 match conn
@@ -323,13 +325,13 @@ mod tests {
     #[tokio::test]
     async fn mc15_a_machine_that_does_not_answer_is_unreachable_until_it_does() {
         let remotes = Remotes::with(fake_ssh(vec![]));
-        assert!(remotes.conn("box").await.is_err());
+        assert!(remotes.conn("box", "box").await.is_err());
         assert!(!remotes.reachability()["box"]);
         let remotes = Remotes::with(fake_ssh(vec![Script {
             frames: vec![],
             close: None,
         }]));
-        remotes.conn("box").await.unwrap();
+        remotes.conn("box", "box").await.unwrap();
         assert!(remotes.reachability()["box"]);
     }
 
@@ -356,7 +358,10 @@ mod tests {
         }));
         terminals.spawn(launch("up")).await.unwrap();
         let load = terminals
-            .load_among(vec!["up".into(), "down".into()])
+            .load_among(vec![
+                ("up".into(), "up".into()),
+                ("down".into(), "down".into()),
+            ])
             .await
             .unwrap();
         assert_eq!(load.mac, 0);
@@ -364,6 +369,78 @@ mod tests {
             load.machines,
             vec![("up".to_owned(), Some(1)), ("down".to_owned(), None)]
         );
+    }
+
+    /// This Mac's core, answering every `machine.list` with `machines`.
+    fn local_core(machines: Value) -> herdr::Conn {
+        let (mac_r, mut core_w) = duplex(1 << 20);
+        let (core_r, mac_w) = duplex(1 << 20);
+        tokio::spawn(async move {
+            let mut r = tokio::io::BufReader::new(core_r);
+            let mut line = String::new();
+            r.read_line(&mut line).await.unwrap();
+            let hello = r#"{"id":0,"jsonrpc":"2.0","result":{"generation":1,"version":"0.1.21","methods":[]}}"#;
+            core_w
+                .write_all(format!("{hello}\n").as_bytes())
+                .await
+                .unwrap();
+            loop {
+                let mut h = [0u8; 9];
+                if r.read_exact(&mut h).await.is_err() {
+                    return;
+                }
+                let mut p = vec![0u8; u32::from_le_bytes([h[5], h[6], h[7], h[8]]) as usize];
+                r.read_exact(&mut p).await.unwrap();
+                let msg: Value = serde_json::from_slice(&p).unwrap();
+                let reply = json!({"jsonrpc":"2.0","id":msg["id"],"result":{"machines":machines}});
+                core_w
+                    .write_all(&frame(0, 0, reply.to_string().as_bytes()))
+                    .await
+                    .unwrap();
+            }
+        });
+        let conn = tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(herdr::Conn::over(
+                mac_r,
+                mac_w,
+                Duration::from_secs(5),
+            ))
+        });
+        conn.unwrap()
+    }
+
+    /// The hosts ssh is dialled to, one for each start on `machine`, with this Mac's core listing `listed`.
+    async fn dialled(listed: Value, machines: &[&str]) -> Vec<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let mut terminals = Terminals::open(dir.path(), Bus::new()).unwrap();
+        *terminals.core.lock().await = Some(Arc::new(local_core(listed)));
+        let hosts = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&hosts);
+        terminals.remotes = Arc::new(Remotes::with(move |host| {
+            seen.lock().unwrap().push(host);
+            Box::pin(async { Err(herdr::Error::Closed) })
+        }));
+        for machine in machines {
+            let _ = terminals.spawn(launch(machine)).await;
+        }
+        let mut guard = hosts.lock().unwrap();
+        std::mem::take(&mut *guard)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mc77_terminal_connection_reaches_a_machine_by_its_target() {
+        let listed =
+            json!([{"name": "box", "state": "ready", "target": "box.example.test", "via": false}]);
+        assert_eq!(dialled(listed, &["box"]).await, ["box.example.test"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mc77_a_machine_added_by_alias_is_dialled_by_that_name() {
+        let listed = json!([
+            {"name": "box", "state": "ready", "target": "box", "via": false},
+            {"name": "far", "state": "ready", "target": "ssh-wrap far", "via": true},
+        ]);
+        assert_eq!(dialled(listed, &["box", "far"]).await, ["box", "far"]);
     }
 
     #[tokio::test]
@@ -376,9 +453,15 @@ mod tests {
         };
         terminals.remotes = Arc::new(Remotes::with(fake_ssh(vec![script(), script(), script()])));
         terminals.spawn(launch("one")).await.unwrap();
-        let before = terminals.load_among(vec!["one".into()]).await.unwrap();
+        let before = terminals
+            .load_among(vec![("one".into(), "one".into())])
+            .await
+            .unwrap();
         let after = terminals
-            .load_among(vec!["one".into(), "two".into()])
+            .load_among(vec![
+                ("one".into(), "one".into()),
+                ("two".into(), "two".into()),
+            ])
             .await
             .unwrap();
         // Capacity changed (a second Machine joined), and the first Terminal still runs on the Machine it started on.
