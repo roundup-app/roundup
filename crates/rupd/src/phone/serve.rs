@@ -7,6 +7,7 @@ use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited, combinators::BoxBody};
@@ -15,7 +16,7 @@ use hyper::header::{self, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -29,6 +30,10 @@ use super::hub::Hub;
 const COOKIE: &str = "rup_phone";
 /// The first byte of a TLS handshake.
 const TLS: u8 = 0x16;
+/// PH11: how long a connection may take to send its first byte, and to finish a TLS handshake.
+const OPENING: Duration = Duration::from_secs(10);
+/// PH11: open connections past this are closed unread.
+const MAX_CONNECTIONS: usize = 64;
 
 type Body = BoxBody<Bytes, Infallible>;
 
@@ -78,6 +83,7 @@ impl Server {
         let task = tokio::spawn(async move {
             // Ending the accept task drops the set, which ends every connection.
             let mut connections = JoinSet::new();
+            let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
             loop {
                 let Ok((stream, peer)) = listener.accept().await else {
                     continue;
@@ -86,7 +92,15 @@ impl Server {
                 if !shared.ranges.admits(peer.ip()) {
                     continue;
                 }
-                connections.spawn(connection(stream, acceptor.clone(), Arc::clone(&shared)));
+                let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
+                    continue;
+                };
+                connections.spawn(connection(
+                    stream,
+                    acceptor.clone(),
+                    Arc::clone(&shared),
+                    slot,
+                ));
                 while connections.try_join_next().is_some() {}
             }
         });
@@ -105,13 +119,21 @@ fn local_address() -> Option<IpAddr> {
     probe.local_addr().ok().map(|addr| addr.ip())
 }
 
-async fn connection(stream: TcpStream, acceptor: TlsAcceptor, shared: Arc<Shared>) {
+async fn connection(
+    stream: TcpStream,
+    acceptor: TlsAcceptor,
+    shared: Arc<Shared>,
+    _slot: OwnedSemaphorePermit,
+) {
     let mut first = [0u8; 1];
-    if !matches!(stream.peek(&mut first).await, Ok(1)) {
+    if !matches!(
+        tokio::time::timeout(OPENING, stream.peek(&mut first)).await,
+        Ok(Ok(1))
+    ) {
         return;
     }
     let served = if first[0] == TLS {
-        let Ok(stream) = acceptor.accept(stream).await else {
+        let Ok(Ok(stream)) = tokio::time::timeout(OPENING, acceptor.accept(stream)).await else {
             return;
         };
         hyper::server::conn::http1::Builder::new()
