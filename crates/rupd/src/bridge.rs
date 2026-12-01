@@ -50,7 +50,6 @@ pub struct Bridges {
 }
 
 struct Kept {
-    host: String,
     away: Arc<AtomicBool>,
     task: JoinHandle<()>,
 }
@@ -126,18 +125,14 @@ impl Bridges {
     }
 
     /// MC26: exactly one bridge for each of `machines`, to the Daemon at `socket`. Each is a listed
-    /// name and the host ssh dials for it (MC77). A Machine already kept keeps its bridge unless its
-    /// host changed, one no longer listed loses it, and its Spool stays on it.
+    /// name and the host ssh dials for it (MC77). A Machine already kept keeps its bridge, one no
+    /// longer listed loses it, and its Spool stays on it.
     pub fn sync(&self, machines: &[(String, String)]) {
         let Some(socket) = self.socket.lock().clone() else {
             return;
         };
         let mut kept = self.kept.lock();
-        kept.retain(|name, bridge| {
-            machines
-                .iter()
-                .any(|(listed, host)| listed == name && *host == bridge.host)
-        });
+        kept.retain(|name, _| machines.iter().any(|(listed, _)| listed == name));
         for (name, host) in machines.iter().filter(|(name, _)| is_name(name)) {
             if kept.contains_key(name) || !is_name(host) {
                 continue;
@@ -149,14 +144,7 @@ impl Bridges {
                 socket.clone(),
                 Arc::clone(&away),
             ));
-            kept.insert(
-                name.clone(),
-                Kept {
-                    host: host.clone(),
-                    away,
-                    task,
-                },
-            );
+            kept.insert(name.clone(), Kept { away, task });
         }
     }
 
@@ -540,19 +528,6 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(5)).await;
         let hosts: Vec<String> = dials.lock().iter().map(|(h, _)| h.clone()).collect();
         assert_eq!(hosts, ["box", "far"]);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn mc77_bridge_redials_a_machine_whose_target_changed() {
-        let (bridges, dials, _keep) = counting(false);
-        bridges.serving(Path::new("/none"));
-        let listed = |host: &str| [("box".to_owned(), host.to_owned())];
-        bridges.sync(&listed("box.example.test"));
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        bridges.sync(&listed("box.other.test"));
-        tokio::time::sleep(Duration::from_secs(5)).await;
-        let hosts: Vec<String> = dials.lock().iter().map(|(h, _)| h.clone()).collect();
-        assert_eq!(hosts, ["box.example.test", "box.other.test"]);
     }
 
     #[tokio::test(start_paused = true)]

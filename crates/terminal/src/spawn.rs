@@ -64,17 +64,18 @@ impl Terminals {
     ) -> Result<Spawned, Error> {
         check_program(&params)?;
         window(params.cols, params.rows)?;
-        let conn = match &params.machine {
+        let (conn, host) = match &params.machine {
             // The core of a Machine checks the cwd itself and answers `spawn_failed`.
             Some(machine) => {
                 remote::check_machine(machine)?;
-                self.remotes.conn(machine).await?
+                let (conn, host) = self.remote_with_host(machine).await?;
+                (conn, Some(host))
             }
             None => {
                 if !Path::new(&params.cwd).is_dir() {
                     return Err(invalid(format!("cwd is not a directory: {}", params.cwd)));
                 }
-                self.core().await?
+                (self.core().await?, None)
             }
         };
         let number = self.next.fetch_add(1, Ordering::Relaxed);
@@ -94,7 +95,9 @@ impl Terminals {
                 program: program_name(params.command.as_deref()),
                 machine: params.machine,
             };
-            return self.adopt(conn, address, pid, adopted, owner, number).await;
+            return self
+                .adopt(conn, host, address, pid, adopted, owner, number)
+                .await;
         }
         let ran = host::run(&conn, &self.shared, &params, number, labels.as_ref()).await?;
         let core_id = ran
@@ -108,6 +111,7 @@ impl Terminals {
             .and_then(|pid| u32::try_from(pid).ok());
         self.adopt(
             conn,
+            host,
             core_id,
             pid,
             Adopted {
@@ -127,7 +131,7 @@ impl Terminals {
     /// (`None` is this Mac). False for a list that cannot be read, as a start goes on then.
     pub async fn has_live_program(&self, machine: Option<&str>, labels: &Value) -> bool {
         let conn = match machine {
-            Some(machine) => match self.remotes.conn(machine).await {
+            Some(machine) => match self.remote(machine).await {
                 Ok(conn) => conn,
                 Err(_) => return false,
             },
@@ -206,6 +210,7 @@ impl Terminals {
         let mut spawned = self
             .adopt(
                 Arc::clone(conn),
+                None,
                 address.to_owned(),
                 None,
                 Adopted {
@@ -267,12 +272,13 @@ impl Terminals {
         owner: Option<String>,
     ) -> Result<Spawned, Error> {
         window(adopted.cols, adopted.rows)?;
-        let conn = match &adopted.machine {
+        let (conn, host) = match &adopted.machine {
             Some(machine) => {
                 remote::check_machine(machine)?;
-                self.remotes.conn(machine).await?
+                let (conn, host) = self.remote_with_host(machine).await?;
+                (conn, Some(host))
             }
-            None => self.core().await?,
+            None => (self.core().await?, None),
         };
         let got = conn
             .call("terminal.get", serde_json::json!({"terminal": core_id}))
@@ -286,7 +292,7 @@ impl Terminals {
             .and_then(Value::as_u64)
             .and_then(|pid| u32::try_from(pid).ok());
         let number = self.next.fetch_add(1, Ordering::Relaxed);
-        self.adopt(conn, core_id.to_owned(), pid, adopted, owner, number)
+        self.adopt(conn, host, core_id.to_owned(), pid, adopted, owner, number)
             .await
     }
 
@@ -294,6 +300,7 @@ impl Terminals {
     async fn adopt(
         &self,
         conn: Arc<herdr::Conn>,
+        host: Option<String>,
         core_id: String,
         pid: Option<u32>,
         adopted: Adopted,
@@ -373,10 +380,11 @@ impl Terminals {
         let exit_hold = self.exit_hold.clone();
         let runtime = tokio::runtime::Handle::current();
         // MC14: a Machine's Terminal finds its channel again when the ssh to it is lost.
-        let relink = machine.map(|machine| {
+        let relink = machine.zip(host).map(|(machine, host)| {
             remote::relink(
                 Arc::clone(&self.remotes),
                 machine,
+                host,
                 core_id.clone(),
                 Arc::clone(&link),
                 Arc::clone(&screen),

@@ -161,7 +161,6 @@ impl Daemon {
             .iter()
             .map(|m| (m.name.clone(), m.dial_host()))
             .collect();
-        self.terminals.machines_listed(&dialled).await;
         self.bridges.sync(&dialled);
         Ok(listed(
             machines,
@@ -202,7 +201,14 @@ impl Daemon {
         self.machine_core.arm(&core).await;
         if let Some(setup) = &self.machine_core.1 {
             // MC25: the machine's Agents get roundup's hooks and tools.
-            install(setup, &params.name)
+            let host = core
+                .machine_list()
+                .await
+                .map_err(failed)?
+                .iter()
+                .find(|m| m.name == params.name || m.dial_host() == params.name)
+                .map_or_else(|| params.name.clone(), herdr::Machine::dial_host);
+            install(setup, &host)
                 .await
                 .map_err(|f| RpcError::internal(format!("{}: {}", f.code, f.message)))?;
         }

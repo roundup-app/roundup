@@ -322,11 +322,6 @@ impl Terminals {
         })
     }
 
-    /// MC77: the core's list as it stands, each listed Machine with the host ssh dials for it.
-    pub async fn machines_listed(&self, machines: &[(String, String)]) {
-        self.remotes.listed(machines).await;
-    }
-
     /// Adapt each PTY input writer before its input thread starts, for isolated physical-IO observers.
     pub fn with_input_writer(
         mut self,
@@ -775,7 +770,7 @@ impl Terminals {
         cwd: &str,
         limit: Duration,
     ) -> Result<herdr::Exec, RpcError> {
-        let conn = self.remotes.conn(machine).await?;
+        let conn = self.remote(machine).await?;
         conn.exec(argv, cwd, limit)
             .await
             .map_err(|err| Error::core(&err).into())
@@ -783,7 +778,7 @@ impl Terminals {
 
     /// MC32: the file at `path` on `machine`, through the core's `file.read`.
     pub async fn file_read(&self, machine: &str, path: &str) -> Result<String, FileError> {
-        let conn = self.remotes.conn(machine).await.map_err(FileError::from)?;
+        let conn = self.remote(machine).await.map_err(FileError::from)?;
         conn.file_read(path, None).await.map_err(FileError::core)
     }
 
@@ -794,7 +789,7 @@ impl Terminals {
         path: &str,
         bytes: &[u8],
     ) -> Result<(), FileError> {
-        let conn = self.remotes.conn(machine).await.map_err(FileError::from)?;
+        let conn = self.remote(machine).await.map_err(FileError::from)?;
         conn.file_write(path, None, bytes)
             .await
             .map(drop)
@@ -803,9 +798,48 @@ impl Terminals {
 
     /// MC30: the names of the Machines herdr-core lists, from this Mac's core.
     pub async fn machine_names(&self) -> Result<Vec<String>, RpcError> {
+        Ok(self
+            .machine_hosts()
+            .await?
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect())
+    }
+
+    /// MC77: each Machine herdr-core lists with the host ssh dials for it, from this Mac's core.
+    async fn machine_hosts(&self) -> Result<Vec<(String, String)>, Error> {
         let core = self.core().await?;
         let machines = core.machine_list().await.map_err(|err| Error::core(&err))?;
-        Ok(machines.into_iter().map(|m| m.name).collect())
+        Ok(machines
+            .into_iter()
+            .map(|m| {
+                let host = m.dial_host();
+                (m.name, host)
+            })
+            .collect())
+    }
+
+    /// MC77: the host ssh dials for `machine`, as the core lists it now. Its own name when this
+    /// Mac's core cannot say, so a Machine added by a Host alias is still reached.
+    async fn dial_host(&self, machine: &str) -> String {
+        let Ok(hosts) = self.machine_hosts().await else {
+            return machine.to_owned();
+        };
+        hosts
+            .into_iter()
+            .find(|(name, _)| name == machine)
+            .map_or_else(|| machine.to_owned(), |(_, host)| host)
+    }
+
+    /// MC13, MC77: the one connection to `machine`, dialled to the host the core lists for it.
+    async fn remote(&self, machine: &str) -> Result<Arc<herdr::Conn>, Error> {
+        Ok(self.remote_with_host(machine).await?.0)
+    }
+
+    async fn remote_with_host(&self, machine: &str) -> Result<(Arc<herdr::Conn>, String), Error> {
+        let host = self.dial_host(machine).await;
+        let conn = self.remotes.conn(machine, &host).await?;
+        Ok((conn, host))
     }
 
     /// Every Terminal, running or exited, oldest first.
