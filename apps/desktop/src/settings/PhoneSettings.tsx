@@ -14,10 +14,10 @@ const CODE_LIFETIME_MS = 120_000;
 
 const QrCode = (props: { text: string; label: string }) => {
   const modules = () => encode(props.text, { border: 1 }).data;
-  const path = () => modules().flatMap((row, y) => row.flatMap((dark, x) => dark ? [`M${x} ${y}h1v1h-1z`] : [])).join("");
+  const cells = () => modules().flatMap((row, y) => row.flatMap((dark, x) => dark ? [{ x, y }] : []));
 
   return <svg class="settings-phone-qr" role="img" aria-label={props.label} viewBox={`0 0 ${modules().length} ${modules().length}`}>
-    <path d={path()} fill="currentColor" />
+    <For each={cells()}>{cell => <rect x={cell.x} y={cell.y} width={1} height={1} fill="currentColor" />}</For>
   </svg>;
 };
 
@@ -143,7 +143,7 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
         <ul class="settings-phones settings-rows" aria-label={copy.phonesHeading}>
           <For each={phones()}>{phone => <li class="settings-phone">
             <span class="settings-phone-name">{phone.name}</span>
-            <span class="settings-phone-facts">{phone.open ? copy.phoneOpen(phone.open.name) : copy.phoneNothingOpen} · {copy.phoneSeen(phone.last_seen_secs)}</span>
+            <span class="settings-phone-facts">{copy.phoneFacts(phone.open ? copy.phoneOpen(phone.open.name) : copy.phoneNothingOpen, copy.phoneSeen(phone.last_seen_secs))}</span>
             <BusyButton kind="quiet" class="settings-phone-out" busy={signingOut() === phone.id} busyLabel={copy.phoneSigningOut} aria-label={copy.phoneSignOutLabel(phone.name)} onClick={() => signOut(phone)}>{copy.phoneSignOut}</BusyButton>
           </li>}</For>
         </ul>

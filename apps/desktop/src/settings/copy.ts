@@ -31,6 +31,7 @@ export const copy = {
   phoneOpen: (name: string) => `Has ${name} open`,
   phoneNothingOpen: "Nothing open",
   phoneSeen: (secs: number) => secs < 60 ? "Last seen just now" : secs < 3600 ? `Last seen ${Math.floor(secs / 60)} min ago` : secs < 86400 ? `Last seen ${Math.floor(secs / 3600)} h ago` : `Last seen ${Math.floor(secs / 86400)} d ago`,
+  phoneFacts: (open: string, seen: string) => `${open} · ${seen}`,
   phoneSignOut: "Sign out",
   phoneSignOutLabel: (name: string) => `Sign out ${name}`,
   phoneSigningOut: "Signing out…",
