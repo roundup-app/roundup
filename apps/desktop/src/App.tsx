@@ -415,7 +415,9 @@ export const App = (props: {
   onCleanup(untrack(() => props.app.onStateAlertClicked(agent => {
     const path = [...connections().keys()].find(each => railOf(each)?.nodes.some(node => node.id === agent));
 
-    if (path === undefined) return;
+    if (path === undefined) { setNativeFailure({ message: copy.alertAgentGone });
+
+ return; }
 
     railOf(path)?.select(agent, "open");
     projects.select(path);
