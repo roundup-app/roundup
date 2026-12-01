@@ -38,6 +38,15 @@ export function createState() {
     working() {
       return state.listing.projects.filter(group => group.working).map(group => ({ project: group.project, count: group.working }));
     },
+    find(id) {
+      for (const group of state.listing.projects) {
+        const row = group.waiting.find(item => item.id === id);
+
+        if (row) return { ...row, project: group.project };
+      }
+
+      return null;
+    },
     markLabel() {
       return state.answered ? "Next" : "Mark done";
     },

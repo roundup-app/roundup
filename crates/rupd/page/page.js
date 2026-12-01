@@ -34,7 +34,18 @@ async function call(path, body) {
   return response.status === 204 ? null : response.json();
 }
 
-const input = createInput((path, body) => call(path, body).catch(() => {}), () => model.state.connected);
+const input = createInput(
+  (path, body) =>
+    call(path, body)
+      .then(() => {
+        model.answer();
+        const done = document.getElementById("done");
+
+        if (done) done.textContent = model.markLabel();
+      })
+      .catch(() => {}),
+  () => model.state.connected,
+);
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -46,7 +57,7 @@ function el(tag, props = {}, ...children) {
 function minutes(ms) {
   const m = Math.max(0, Math.round(ms / 60000));
 
-  return m < 1 ? "just now" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  return m < 1 ? "just now" : m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
 }
 
 async function refresh() {
@@ -133,13 +144,16 @@ function swipeable(row, id) {
   let start = null;
   row.addEventListener("pointerdown", event => (start = event.clientX));
   row.addEventListener("pointermove", event => {
-    if (start !== null) row.style.transform = `translateX(${Math.min(0, event.clientX - start)}px)`;
+    if (start === null) return;
+    row.classList.remove("snap");
+    row.style.transform = `translateX(${Math.min(0, event.clientX - start)}px)`;
   });
 
   const end = event => {
     if (start === null) return;
     const dx = event.clientX - start;
     start = null;
+    row.classList.add("snap");
     row.style.transform = "";
 
     if (dx < -80) markDone(id).catch(() => {});
@@ -148,6 +162,7 @@ function swipeable(row, id) {
   row.addEventListener("pointerup", end);
   row.addEventListener("pointercancel", () => {
     start = null;
+    row.classList.add("snap");
     row.style.transform = "";
   });
 }
@@ -174,7 +189,7 @@ function listView() {
     nodes.push(el("h2", {}, group.project));
 
     for (const row of group.rows) {
-      const button = el("button", { className: "row", type: "button" }, el("span", {}, row.name), el("small", {}, `${row.label} · ${minutes(row.waited_ms)}`));
+      const button = el("button", { className: "row", type: "button" }, el("span", { className: "name" }, row.name), el("span", { className: "wait" }, minutes(row.waited_ms)), el("span", { className: "status" }, row.label));
       button.onclick = () => openAgent(row.id);
       swipeable(button, row.id);
       nodes.push(button);
@@ -189,7 +204,7 @@ function listView() {
       await refresh();
     };
 
-    nodes.push(el("div", { className: "banner", role: "status" }, "Marked done ", undoButton));
+    nodes.push(el("div", { className: "banner", role: "status" }, el("span", {}, "Marked done"), undoButton));
   }
 
   const start = el("button", { type: "button" }, "Start");
@@ -209,9 +224,10 @@ function sheetView() {
   if (!draft.project() && select.options.length) draft.pick(select.options[0].value);
   select.value = draft.project();
   select.onchange = () => draft.pick(select.value);
-  const area = el("textarea", { placeholder: "What should the Agent do?", value: draft.prompt() });
+  const area = el("textarea", { placeholder: "What should the Agent do?", value: draft.prompt(), spellcheck: false, autocapitalize: "off" });
+  area.setAttribute("autocorrect", "off");
   area.oninput = () => draft.set(area.value);
-  const send = el("button", { type: "button" }, "Send");
+  const send = el("button", { type: "button", className: "send" }, "Send");
   send.onclick = async () => {
     if (!draft.project() || !draft.prompt().trim()) return;
     sheet = false;
@@ -233,7 +249,7 @@ function sheetView() {
     }
   };
 
-  const cancel = el("button", { type: "button" }, "Cancel");
+  const cancel = el("button", { type: "button", className: "cancel" }, "Cancel");
   cancel.onclick = () => {
     sheet = false;
     render();
@@ -246,7 +262,7 @@ function terminalView() {
   const bar = el("div", { className: "bar" });
   const backButton = el("button", { type: "button" }, "Back");
   backButton.onclick = back;
-  const done = el("button", { type: "button", className: "grow" }, model.markLabel());
+  const done = el("button", { type: "button", className: "action", id: "done" }, model.markLabel());
   done.onclick = async () => {
     if (model.state.answered) {
       const next = model.next();
@@ -259,7 +275,10 @@ function terminalView() {
     }
   };
 
-  bar.append(backButton, done);
+  const info = model.find(model.state.open);
+  const title = el("div", { className: "title" }, el("div", {}, info?.name ?? ""), el("div", { className: "sub" }, info ? `${info.project} · ${info.label} · ${minutes(info.waited_ms)}` : ""));
+  backButton.className = "action";
+  bar.append(backButton, title, done);
   const nodes = [bar];
 
   if (!model.state.connected) nodes.push(el("div", { className: "banner", role: "status" }, "Reconnecting…"));

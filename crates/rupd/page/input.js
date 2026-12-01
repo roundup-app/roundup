@@ -2,7 +2,7 @@
 
 const KEYS = ["Esc", "Tab", "Up", "Down", "Left", "Right", "Ctrl-C", "Enter"];
 
-const LABELS = { Up: "↑", Down: "↓", Left: "←", Right: "→" };
+const LABELS = { "Ctrl-C": "^C", Up: "↑", Down: "↓", Left: "←", Right: "→" };
 
 export function createInput(send, connected) {
   return {
