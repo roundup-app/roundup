@@ -238,13 +238,33 @@ def order(issue):
     return row
 
 
+# A scenario id, such as U467 or V4b.
+SCENARIO_ID = r'[A-Za-z]+[0-9]+[a-z]?'
+# A scenario file's heading line, `**<id> <title>.**`, where a scenario starts.
+HEADING = re.compile(rf'\*\*({SCENARIO_ID}) ')
+
+
+def clauses(ids, folder=Path('scenarios')):
+    """The full text of each scenario `ids` names, as `folder` (this checkout's `scenarios/`) holds it: its heading line through the
+    line before the next scenario or Markdown heading, in file order. An id no heading holds gets a line saying so."""
+    wanted, found = set(re.findall(rf'\b{SCENARIO_ID}\b', ids)), {}
+    for path in sorted(folder.glob('*.md')):
+        current = None
+        for line in path.read_text().splitlines():
+            heading = HEADING.match(line)
+            if heading or re.match(r'#+ ', line):
+                current = heading[1] if heading and heading[1] in wanted else None
+                if current:
+                    found[current] = [f'From `scenarios/{path.name}`:', '']
+            if current:
+                found[current].append(line)
+    missing = [f'No scenario on `main` holds {name}.' for name in sorted(wanted - found.keys())]
+    return '\n\n'.join(['\n'.join(text).rstrip() for text in found.values()] + missing)
+
+
 def scenario_tests(name):
-    """The tests the paragraph of scenario `name` names: each backticked `<id>_…` or Python `test_<id>_…` in it, the
-    paragraph running from its `**<ID> ` heading to the next heading, Markdown title or end of file."""
-    for path in sorted(Path('scenarios').glob('*.md')):
-        if found := re.search(rf'^\*\*{re.escape(name)}[ .](.*?)(?=^\*\*[A-Za-z]+[0-9]+[a-z]?[ .]|^#|\Z)', path.read_text(), re.M | re.S):
-            return re.findall(rf'`((?:test_)?{name.lower()}_\w+)`', found[1])
-    return []
+    """The tests the text of scenario `name` (`clauses`) names: each backticked `<id>_…` or `test_<id>_…`."""
+    return re.findall(rf'`((?:test_)?{name.lower()}_\w+)`', clauses(name))
 
 
 def on_checkout(test):
