@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DaemonExit, FileDrop } from "../app/seam";
 import { tauriFileDrop } from "../app/tauri";
@@ -27,6 +27,7 @@ const mount = async (daemonExit?: () => DaemonExit | null, terminals = [info("t-
   const mounted = await mountPane([terminal("a"), terminal("b")], [...terminals, info("t-b")], 0, daemonExit);
 
   mounted.connected.rail.select("a");
+  flush();
 
   const body = mounted.container.querySelector<HTMLElement>(".pane-body")!;
 
@@ -168,7 +169,7 @@ describe("u162 drop files on a pane", () => {
 
     app.dropFiles(drop(["/a"]));
 
-    await vi.waitFor(() => expect(container.querySelector(".pane-failure")!.textContent).toContain("write failed"));
+    await screen.findByRole("alert", { name: /write failed/ });
   });
 
   it("u162_the_ring_does_not_refit_the_terminal", async () => {
@@ -243,11 +244,11 @@ describe("u162 drop files on a Bubble", () => {
   it("u162_a_drop_over_a_bubble_pastes_into_its_terminal_once", async () => {
     const { app, emulators } = await mountBubble();
 
-    app.dropFiles(drop(["/p/it's a file.png"], INSIDE_BUBBLE));
+    app.dropFiles(drop(["/p/it's a file.txt"], INSIDE_BUBBLE));
 
     const elsewhere = [...emulators.made].filter(([id]) => id !== "1").flatMap(([, emulator]) => emulator.pasted);
 
-    expect(emulators.made.get("1")!.pasted).toEqual([`'/p/it'\\''s a file.png' `]);
+    expect(emulators.made.get("1")!.pasted).toEqual([`'/p/it'\\''s a file.txt' `]);
     expect(elsewhere).toEqual([]);
   });
 

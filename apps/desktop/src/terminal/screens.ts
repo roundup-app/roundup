@@ -1,8 +1,7 @@
 import { throttle } from "@solid-primitives/scheduled";
 import { forgetScrollback, retainScrollback } from "./scrollback";
 import { copy as appCopy } from "./copy";
-import { createSignal } from "solid-js";
-import type { Accessor } from "solid-js";
+import { createSignal, getOwner, runWithOwner, type Accessor } from "solid-js";
 import type { ConnectedProject } from "../state/connectedProject";
 import { createClipboard } from "./clipboard";
 import { createFailures } from "./failures";
@@ -12,8 +11,10 @@ import { createOpener } from "./open";
 import { createTyping } from "./typing";
 import { createPump, createStream } from "./stream";
 import type { Stream } from "./stream";
-import type { Emulator, EmulatorFactory, Size, TerminalPreparation } from "./emulator";
+import type { Emulator, EmulatorFactory, Size, TerminalPreparation, ViewRows } from "./emulator";
 import { isDoor } from "../state/doorNode";
+import { refusedForNoId } from "./callId";
+import { readOnlyIn } from "./ReadOnlyMark";
 
 export type Screens = {
   prepare(host: HTMLElement, settled?: () => boolean, signal?: AbortSignal): Promise<TerminalPreparation>;
@@ -34,6 +35,8 @@ export type Screens = {
    * called first for this to stay reactive.
    */
   isAtBottom(id: string): boolean;
+  /** U7211a: the Terminal's view rows as its emulator last drew them; null for no Terminal or before its first frame. Creates the emulator as `isAtBottom` does. */
+  rows(id: string | null): ViewRows | null;
   /** Returns the Terminal's view to its newest line, as clicking `↓ latest` or typing (U12) does. */
   returnToBottom(id: string): void;
   copy(id: string): Promise<void>;
@@ -46,8 +49,8 @@ export type Screens = {
   viewing(id: string, on: boolean): void;
   /** Whether `viewing(id, true)` holds: the Terminal's Bubble is open, so that Bubble shows its failure and the pane does not. */
   viewedInBubble(id: string): boolean;
-  /** Pastes dropped paths as one shell line fragment (U162); an exited Terminal or Daemon, or no path, takes nothing. */
-  pastePaths(id: string, paths: string[]): void;
+  /** U162, U7659a: pastes dropped paths as one shell line fragment, each image file's copy in its place; an exited Terminal or Daemon, or no path, takes nothing. */
+  pasteDropped(id: string, paths: string[]): void;
   /** The selected Terminal's last failed call or `terminal.output`, until a later call for that Terminal succeeds. */
   failure(id: string | null): string | null;
   /** U6249b: the verb that tries the shown failure of `failure(id)` again, or null when it has none. */
@@ -65,6 +68,7 @@ type Holder = {
   host: HTMLElement | null;
   stopClipboard: (() => void) | null;
   atBottom: Accessor<boolean>;
+  rows: Accessor<ViewRows | null>;
   returnToBottom: () => void;
   stream: Stream | null;
   complete: boolean;
@@ -72,9 +76,13 @@ type Holder = {
   resizeSize: Size | null;
 };
 
-/** `openObject` is the App's one route for a `roundup://` link (AL3); without it the link goes to the OS like any other address. */
+/**
+ * `openObject` is the App's one route for a `roundup://` link (AL3); without it the link goes to the OS like any other address.
+ * An emulator is made when a Terminal shows, from an effect's apply, which has no owner of its own: it belongs to whoever created the screens.
+ */
 export const createScreens = (connected: ConnectedProject, createEmulator: EmulatorFactory, openObject?: (url: string, surface: string) => void): Screens => {
   const { app, rail, daemonExit, project } = connected;
+  const emulatorOwner = getOwner();
   const holders = new Map<string, Holder>();
   /** The offset up to which a Terminal's output was shown, kept when its stream is released. */
   const shownTo = new Map<string, number>();
@@ -83,7 +91,15 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
   const attempt = failures.attempt;
   const open = createOpener(connected, failures, openObject);
   let disposed = false;
-  const watches = createWatches({ connected, exited: (id) => exited(id), streaming: (id) => !!holders.get(id)?.stream, shownTo, disposed: () => disposed });
+
+  const exited = (id: string): boolean => {
+    const node = rail.nodes.find((candidate) => isDoor(candidate) && candidate.terminal_id === id);
+
+    return node === undefined ? rail.terminalExit(id) !== null : rail.exitOf(node) !== null;
+  };
+
+  // The watches plan from their first run, so `exited` stands before them.
+  const watches = createWatches({ connected, exited, streaming: (id) => !!holders.get(id)?.stream, shownTo, disposed: () => disposed });
 
   const resize = (id: string, size: Size, changedOnly = true): void => {
     const holder = holders.get(id);
@@ -95,12 +111,12 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     if (holder) holder.shownSize = size;
 
     // U6418c: only a size sent to the Daemon is recorded as the PTY's; one that landed while it was down is sent after it returns.
-    if (exited(id) || daemonExit() !== null) return;
+    if (exited(id) || daemonExit() !== null || readOnlyIn(rail.nodes, id)) return;
 
     if (holder) holder.resizeSize = size;
 
     // A refused size was never delivered; the next host notification can retry it without hiding its failure.
-    void attempt(id, app.rpc("terminal.resize", { id, ...size })).then((delivered) => { if (!delivered && holder?.resizeSize === size) holder.resizeSize = null; });
+    void attempt(id, app.rpc("terminal.resize", { id, ...size }), false).then((delivered) => { if (!delivered && holder?.resizeSize === size) holder.resizeSize = null; });
   };
 
   const reflow = (id: string, holder: Holder): void => {
@@ -110,7 +126,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     resize(id, holder.emulator.fit());
   };
 
-  const pump = createPump({ connected, failures, watches, viewed, shownTo, exited: (id) => exited(id), acknowledge: (agentId) => connected.held.acknowledge(agentId), reflow });
+  const pump = createPump({ connected, failures, watches, viewed, shownTo, exited, acknowledge: (agentId) => connected.held.acknowledge(agentId), reflow });
 
   const retain = (id: string, holder: Holder, after: number): void => {
     if (!holder.incarnation || !holder.emulator.serialize) return;
@@ -158,21 +174,13 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     }
   };
 
-
-  const exited = (id: string): boolean => {
-    const node = rail.nodes.find((candidate) => isDoor(candidate) && candidate.terminal_id === id);
-
-    return node === undefined ? rail.terminalExit(id) !== null : rail.exitOf(node) !== null;
-  };
-
   const isFocused = (id: string): boolean => {
     const active = document.activeElement;
     const host = holders.get(id)?.host;
 
     return !disposed && !!host?.isConnected && active instanceof HTMLElement
       && host.contains(active) && active.closest<HTMLElement>("[data-terminal]")?.dataset.terminal === id
-      && !active.closest("[hidden], [inert]")
-      && getComputedStyle(active).visibility !== "hidden";
+      && !active.closest("[hidden], [inert]") && getComputedStyle(active).visibility !== "hidden";
   };
 
   const holderFor = (id: string, prepared?: Emulator): Holder => {
@@ -180,24 +188,23 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
     if (known) return known;
 
-    const emulator = prepared ?? createEmulator(id, (text) => clipboard.copy(id, text));
+    const emulator = prepared ?? runWithOwner(emulatorOwner, () => createEmulator(id, (text) => clipboard.program(id, text)));
 
     const [atBottom, setAtBottom] = createSignal(true);
-    const type = createTyping(emulator, (data) => attempt(id, app.rpc("terminal.write", { id, data })));
+    const [rows, setRows] = createSignal<ViewRows | null>(null);
+    const type = createTyping(emulator, (data) => refusedForNoId("terminal.write", id) ? Promise.resolve(false) : attempt(id, app.rpc("terminal.write", { id, data }), true));
 
-    const returnToBottom = () => {
-      emulator.scrollToBottom();
-      setAtBottom(true);
-    };
+    const returnToBottom = () => { emulator.scrollToBottom(); setAtBottom(true); };
 
     emulator.onLink((printed) => void open(id, printed));
     emulator.onScroll(() => setAtBottom(emulator.isAtBottom()));
+    emulator.onRows?.(next => setRows(next));
     emulator.onInput((bytes, userInput = true) => {
-      if ((userInput && !isFocused(id)) || exited(id) || daemonExit() !== null) return;
+      if ((userInput && !isFocused(id)) || exited(id) || daemonExit() !== null || readOnlyIn(rail.nodes, id)) return;
 
       if (userInput) returnToBottom();
 
-      type(bytes, userInput);
+      type(bytes);
     });
 
     const holder: Holder = {
@@ -206,7 +213,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
         if (after != null) retain(id, holder, after);
       }, 2000),
-      host: null, emulator, ready: !emulator.ready, incarnation: rail.terminals().find(terminal => terminal.id === id)?.incarnation, stopClipboard: null, atBottom, returnToBottom, stream: null, complete: false, shownSize: null, resizeSize: null,
+      host: null, emulator, ready: !emulator.ready, incarnation: rail.terminals().find(terminal => terminal.id === id)?.incarnation, stopClipboard: null, atBottom, rows, returnToBottom, stream: null, complete: false, shownSize: null, resizeSize: null,
     };
 
     holders.set(id, holder);
@@ -265,18 +272,19 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
   };
 
   return {
-    prepare: createPrepare({ createEmulator, copy: clipboard.copy, adopt: (id, emulator) => void holderFor(id, emulator) }),
+    prepare: createPrepare({ createEmulator, copy: clipboard.program, adopt: (id, emulator) => void holderFor(id, emulator) }),
     emulatorFor,
     show,
     hide,
     redraw: () => { for (const holder of holders.values()) if (holder.host) holder.emulator.redraw?.(); },
-    resize,
+    resize: (id, size, changedOnly) => { if (!refusedForNoId("terminal.resize", id)) resize(id, size, changedOnly); },
     setFontSize: (size) => { for (const holder of holders.values()) holder.emulator.setFontSize(size); },
     isAtBottom: (id) => holderFor(id).atBottom(),
+    rows: (id) => id === null ? null : holderFor(id).rows(),
     returnToBottom: (id) => holderFor(id).returnToBottom(),
     copy: clipboard.copy,
     paste: clipboard.paste,
-    pastePaths: clipboard.pastePaths,
+    pasteDropped: clipboard.pasteDropped,
     exited,
     unseen: watches.unseen,
     viewedInBubble: watches.bubbled,

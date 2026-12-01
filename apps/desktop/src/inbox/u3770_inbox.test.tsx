@@ -1,5 +1,6 @@
 import { openAsk } from "../ask/askFixture";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Event as DaemonEvent } from "@contracts/Event";
 import type { Kind } from "@contracts/Kind";
@@ -13,14 +14,30 @@ import { info } from "../testing/nodes";
 import { copy } from "./copy";
 import { AskBar } from "../ask/AskBar";
 import { ConnectedProjectContext } from "../state/connectedProject";
+import { ToastHost } from "../testing/toastHost";
+
+type ByRoleOptions = NonNullable<Parameters<typeof screen.getByRole>[1]>;
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 beforeEach(() => localStorage.clear());
 
-const act = async (run: () => void) => { await run(); await Promise.resolve(); };
+const act = async (run: () => void) => { await run(); await Promise.resolve(); flush(); };
 
-const send = async (m: Awaited<ReturnType<typeof mountInbox>>, ...sent: DaemonEvent[]) => { for (const each of sent) m.app.emit(each); await m.connected.rail.settled(); await Promise.resolve(); };
+const send = async (m: Awaited<ReturnType<typeof mountInbox>>, ...sent: DaemonEvent[]) => { for (const each of sent) m.app.emit(each); await m.connected.rail.settled(); await Promise.resolve(); flush(); };
+
+/** The Toast region: a failure shows there, not in the row or the list. */
+const toasts = () => {
+  const region = () => screen.getByRole("region", { name: "Updates" });
+
+  return {
+    findByRole: (role: string, options?: ByRoleOptions) => waitFor(() => within(region()).getByRole(role, options)),
+    findByText: (text: string) => waitFor(() => within(region()).getByText(text)),
+    getByRole: (role: string, options?: ByRoleOptions) => within(region()).getByRole(role, options),
+    queryByRole: (role: string, options?: ByRoleOptions) => within(region()).queryByRole(role, options),
+    getAllByRole: (role: string, options?: ByRoleOptions) => within(region()).getAllByRole(role, options),
+  };
+};
 
 const panel = () => document.querySelector<HTMLElement>(".inbox")!;
 
@@ -36,7 +53,7 @@ const NODES: DoorNode[] = [
 const mountInbox = async (nodes: RailNode[] = NODES, reducedMotion = true) => {
   const m = await mountTodos([], reducedMotion, structuredClone(nodes));
   m.app.handlers["agent.resume"] = () => ({ ...NODES[2]! });
-  render(() => <ConnectedProjectContext.Provider value={m.connected}><AskBar /></ConnectedProjectContext.Provider>);
+  render(() => <ToastHost><ConnectedProjectContext value={m.connected}><AskBar /></ConnectedProjectContext></ToastHost>);
   m.connected.showView(null);
   m.connected.showView("attention");
   await screen.findByRole("region", { name: "Needs you" });
@@ -64,7 +81,7 @@ it("u3770a_sections_hold_their_agents_in_order_with_counts", async () => {
 
 it("u3770a_an_empty_inbox_says_nothing_waits", async () => {
   const m = await mountTodos([], true, [agent("i", "idle", "Idle")]);
-  render(() => <ConnectedProjectContext.Provider value={m.connected}><AskBar /></ConnectedProjectContext.Provider>);
+  render(() => <ToastHost><ConnectedProjectContext value={m.connected}><AskBar /></ConnectedProjectContext></ToastHost>);
   m.connected.showView(null);
   m.connected.showView("attention");
   await screen.findByText("Nothing needs you");
@@ -139,7 +156,7 @@ it("u3770c_a_failed_call_keeps_the_row_open_with_the_error", async () => {
 
   fireEvent.click(within(panel()).getByText("gamma").closest("button")!);
   fireEvent.click(await within(panel()).findByRole("button", { name: "Retry" }));
-  await within(panel()).findByRole("alert");
+  await toasts().findByRole("alert");
 
   expect(within(panel()).getByRole("button", { name: "Retry" }).hasAttribute("disabled")).toBe(false);
   expect(within(panel()).getByText("gamma").closest("button")!.getAttribute("aria-expanded")).toBe("true");
@@ -193,7 +210,7 @@ it("u3770e_reduced_motion_makes_every_change_instant", async () => {
 it("u3770a_unread_comment_rows_keep_u3742_behaviour", async () => {
   const m = await mountTodos([{ ...todo(1, { title: "Ship" }) }], true, structuredClone(NODES));
   m.store.comments!.set(1, [{ id: 1, author: { kind: "agent", id: "a", parent: null }, body: "which branch?", created_at: 1, read: false }, { id: 2, author: { kind: "agent", id: "c", parent: null }, body: "error details", created_at: 2, read: false }, { id: 3, author: { kind: "agent", id: "a", parent: null }, body: "second question", created_at: 3, read: false }]);
-  render(() => <ConnectedProjectContext.Provider value={m.connected}><AskBar /></ConnectedProjectContext.Provider>);
+  render(() => <ToastHost><ConnectedProjectContext value={m.connected}><AskBar /></ConnectedProjectContext></ToastHost>);
   m.connected.showView(null);
   m.connected.showView("attention");
   await screen.findByRole("region", { name: "Needs you" });
@@ -222,23 +239,22 @@ it.each(["dismiss", "acknowledge", "remove"] as const)("p3557c_failure_lifetime_
   m.app.handlers["todo.unread"] = () => { throw new Error("cannot load comments"); };
 
   await act(() => m.app.emit(event({ name: "todo.deleted", data: { id: 9 } })));
-  await within(panel()).findByText("cannot load comments");
+  await toasts().findByText("cannot load comments");
 
   const refused = new Map(nodes.map(node => [node.id, new Error(`resume ${node.id} refused`)]));
   m.app.handlers["agent.resume"] = ({ id }) => { throw refused.get(id); };
 
   fireEvent.click(within(row("beta")).getByRole("button", { name: "Retry" }));
-  await within(row("beta")).findByRole("alert");
+  await toasts().findByRole("alert", { name: refused.get("b")!.message });
 
   const label = "Retry";
   const message = refused.get("a")!.message;
 
   fireEvent.click(within(row("alpha")).getByRole("button", { name: label }));
-  expect((await within(row("alpha")).findByRole("alert")).textContent).toBe(message);
+  expect((await toasts().findByRole("alert", { name: message })).textContent).toBe(message);
 
   if (transition === "dismiss") {
-    // The row's own failure line also has a Dismiss; the resume refusal's sits last, in the open body.
-    const dismiss = within(row("alpha")).getAllByRole("button", { name: "Dismiss" }).at(-1)!;
+    const dismiss = within(toasts().getByRole("alert", { name: message }).parentElement!).getByRole("button", { name: "Dismiss" });
 
     dismiss.focus();
     fireEvent.click(dismiss);
@@ -255,7 +271,7 @@ it.each(["dismiss", "acknowledge", "remove"] as const)("p3557c_failure_lifetime_
 
 
     fireEvent.click(within(row("alpha")).getByRole("button", { name: label }));
-    expect(within(row("alpha")).getByRole("alert").textContent).toBe(message);
+    expect(toasts().getByRole("alert", { name: message }).textContent).toBe(message);
     acknowledge();
     await waitFor(() => expect(within(panel()).queryByText(message)).toBeNull());
   }
@@ -270,11 +286,13 @@ it.each(["dismiss", "acknowledge", "remove"] as const)("p3557c_failure_lifetime_
 
   if (head("alpha").getAttribute("aria-expanded") !== "true") fireEvent.click(head("alpha"));
 
-  await waitFor(() => expect(within(row("alpha")).queryByRole("alert")).toBeNull());
+  await waitFor(() => expect(toasts().queryByRole("alert", { name: message })).toBeNull());
   fireEvent.click(head("alpha"));
-  expect((await within(row("beta")).findByRole("alert")).textContent).toBe(refused.get("b")!.message);
+  // ui-sdk draws a closed row's body nowhere and the Inbox opens one row at a time: open beta to read its refusal.
+  fireEvent.click(head("beta"));
+  expect((await toasts().findByRole("alert", { name: refused.get("b")!.message })).textContent).toBe(refused.get("b")!.message);
   expect(m.connected.drafts.list()).toEqual(drafts);
-  expect(within(panel()).getAllByRole("alert")).toHaveLength(2);
+  expect(toasts().getAllByRole("alert", { name: /refused/ })).toHaveLength(1);
 });
 
 it.each(["recover", "unrelated"] as const)("p3557c_failure_lifetime_inbox_%s", async (transition) => {
@@ -282,16 +300,16 @@ it.each(["recover", "unrelated"] as const)("p3557c_failure_lifetime_inbox_%s", a
   m.app.handlers["todo.unread"] = () => { throw new Error("cannot load comments"); };
 
   await act(() => m.app.emit(event({ name: "todo.deleted", data: { id: 9 } })));
-  await within(panel()).findByText("cannot load comments");
+  await toasts().findByText("cannot load comments");
 
   if (transition === "recover") {
     m.app.handlers["todo.unread"] = () => [];
-    fireEvent.click(within(panel()).getByRole("button", { name: "Retry Inbox" }));
-    await waitFor(() => expect(within(panel()).queryByRole("alert")).toBeNull());
+    fireEvent.click(toasts().getByRole("button", { name: "Retry Inbox" }));
+    await waitFor(() => expect(screen.queryByRole("alert", { name: /cannot load/ })).toBeNull());
   } else {
     m.app.handlers["rail.tree"] = () => NODES.filter((node) => node.id !== "c");
     await send(m, event({ name: "rail.changed" }));
-    expect(within(panel()).getByRole("alert")).not.toBeNull();
+    expect(toasts().getByRole("alert")).not.toBeNull();
   }
 });
 
@@ -300,7 +318,7 @@ it("u3770a_comment_only_attention_opens_needs_you_without_marking_read", async (
   m.store.comments!.set(1, [{ id: 7, author: { kind: "agent", id: "a", parent: null }, body: "review this", created_at: 10, read: false }]);
   m.connected.showView(null);
   m.connected.showView("attention");
-  render(() => <ConnectedProjectContext.Provider value={m.connected}><AskBar /></ConnectedProjectContext.Provider>);
+  render(() => <ToastHost><ConnectedProjectContext value={m.connected}><AskBar /></ConnectedProjectContext></ToastHost>);
   const row = await screen.findByRole("button", { name: /alpha.*Review/ });
   expect(row.closest(".inbox-group")?.getAttribute("data-agent")).toBe("a");
   expect(m.connected.hasView("attention")).toBe(true);
@@ -343,10 +361,13 @@ it.each(["rail", "bench", "drawer", "agent-terminal", "shell-terminal", "empty-k
 
     await connected().rail.refresh({ terminals: true });
     connected().rail.select("home");
+    flush();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "t", code: "KeyT", metaKey: true });
   }
 
   if (from.endsWith("terminal")) await waitFor(() => expect(document.activeElement?.hasAttribute("data-terminal")).toBe(true));
+  flush();
+
   const before = daemon.calls.length;
 
   const route = () => {

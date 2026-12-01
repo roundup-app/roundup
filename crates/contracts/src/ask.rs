@@ -51,6 +51,13 @@ pub enum Placement {
         question: String,
         candidates: Vec<String>,
     },
+    /// EP19: delivered to the Extension's Mode `extension` (its Rail node id), not placed by a model.
+    Extension {
+        extension: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional, type = String)]
+        item: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -81,6 +88,10 @@ pub struct SendParams {
     #[serde(default)]
     #[specta(optional)]
     pub parts: Option<Vec<PlacedPart>>,
+    // U8045c: the open Projects and their trees, so `#Project` and `@Workstream` tokens in the text are read against them.
+    #[serde(default)]
+    #[specta(optional)]
+    pub projects: Option<Vec<ProjectTree>>,
 }
 
 /// U6271a: one checked span of an Ask with the Placement it received.

@@ -1,7 +1,9 @@
 import { Show } from "solid-js";
-import { ReservedLine } from "../ink/ReservedLine";
+import { BusyButton } from "../ui/BusyButton";
+import { StatusNote } from "../ink/MountedLine";
 import type { Program, Updates } from "../state/updates";
 import { copy } from "./copy";
+import { kindOf } from "./machineFailure";
 
 const shown = {
   roundup: {
@@ -16,7 +18,18 @@ const shown = {
   },
 } as const;
 
-/** U7208a: one program's name and version, whether a newer one is ready, and the button that updates it. Its failure shows below, in one line. */
+const roundupFailures = new Map<string, string>(Object.entries(copy.updateFailures));
+
+/** U7208b: roundup's failure is the catalogue's sentence for the kind the App leads it with; herdr-core's is the line it printed (U7208c). Settings shows it as a toast (U7314e). */
+export const updateFailure = (updates: Updates, program: Program) => {
+  const message = updates.failure(program);
+
+  if (message === null || program === "core") return message;
+
+  return roundupFailures.get(kindOf(message)) ?? copy.updateFailed;
+};
+
+/** U7208a: one program's name and version, whether a newer one is ready, and the button that updates it. Its download progress shows below, in one line. */
 export const UpdateRow = (props: { program: Program; updates: Updates }) => {
   const own = () => shown[props.program];
 
@@ -26,6 +39,15 @@ export const UpdateRow = (props: { program: Program; updates: Updates }) => {
     const facts = row();
 
     return facts ? copy.updateName(own().name, facts.version) : own().name;
+  };
+
+  /** U7208b: how far the roundup download has got, shown on the row's line while it runs. */
+  const progress = () => {
+    const now = props.program === "roundup" ? props.updates.progress() : null;
+
+    if (!now) return null;
+
+    return now.stage === "installing" ? copy.updateInstalling : copy.updateDownloading(now.downloaded, now.total);
   };
 
   const state = () => {
@@ -45,20 +67,17 @@ export const UpdateRow = (props: { program: Program; updates: Updates }) => {
       <span class="settings-field-caption">{caption()}</span>
       <span class="settings-hint">{state()}</span>
       <Show when={row()?.ready}>
-        <button
+        <BusyButton
           class="settings-update-button"
-          data-button="quiet"
-          type="button"
-          disabled={props.updates.running(props.program)}
-          onClick={() => void props.updates.update(props.program)}
+          kind="quiet"
+          busyLabel={copy.updating}
+          busy={props.updates.running(props.program)}
+          onClick={() => props.updates.update(props.program)}
         >
           {own().button}
-        </button>
+        </BusyButton>
       </Show>
-      <ReservedLine
-        message={props.updates.failure(props.program)}
-        dismiss={() => props.updates.dismiss(props.program)}
-      />
+      <StatusNote text={progress()} />
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import { DisplayClockContext } from "../state/clock";
+import { ToastHost } from "./toastHost";
 import type { Accessor } from "solid-js";
 import type { DaemonExit } from "../app/seam";
 import { render } from "@solidjs/testing-library";
@@ -8,6 +9,7 @@ import { Rail } from "../rail/Rail";
 import { connectProject, ConnectedProjectContext } from "../state/connectedProject";
 import { fakeEmulators } from "../terminal/paneHarness";
 import { Pane } from "../terminal/Pane";
+import { ExtensionCentre } from "../extensions/Panel";
 import { createFakeApp } from "./fakeApp";
 import type { FakeApp } from "./fakeApp";
 import { info, NOW, USER } from "./nodes";
@@ -43,8 +45,8 @@ export const mountCentre = async (tree: RailNode[], options: Options = {}) => {
   app.handlers["message.send"] = (params) => message(99, { from: USER, to: params.to, body: params.body });
   /** U347: a selected Workstream shows only its own, so the fixture's items sit in the first one. */
   const home = tree.find((node) => node.kind === "workstream")?.id ?? null;
-  app.handlers["todo.list"] = () => [{ id: 1, title: "todo 1", body: "", done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home, owner: null, refs: [], priority: null }];
-  app.handlers["pad.list"] = () => [{ incarnation: "fixture-1", name: "notes",  text: "", updated_at: 0, revision: 1, home }];
+  app.handlers["todo.list"] = () => [{ id: 1, title: "todo 1", body: "", done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home, owner: null, refs: [], priority: null, pr: null }];
+  app.handlers["pad.list"] = () => [{ incarnation: "fixture-1", name: "notes",  text: "", updated_at: 0, revision: 1, home, creator: { kind: "user" as const, id: "you", parent: null }, visibility: "shown" as const }];
 
   options.prepare?.(app);
 
@@ -53,17 +55,18 @@ export const mountCentre = async (tree: RailNode[], options: Options = {}) => {
   const { factory, made } = fakeEmulators();
 
   const view = render(() => (
-    <DisplayClockContext.Provider value={() => () => 0}><ConnectedProjectContext.Provider value={connected}>
+    <DisplayClockContext value={() => () => 0}><ToastHost><ConnectedProjectContext value={connected}>
       <div class="window">
         <section class="rail"><Rail /></section>
         <section class="centre">
           <div class="centre-stack">
             <Pane createEmulator={factory} />
+            <ExtensionCentre />
           </div>
         </section>
         <section class="shelf"><Todos /><Pads /></section>
       </div>
-    </ConnectedProjectContext.Provider></DisplayClockContext.Provider>
+    </ConnectedProjectContext></ToastHost></DisplayClockContext>
   ));
 
   await connected.rail.settled();

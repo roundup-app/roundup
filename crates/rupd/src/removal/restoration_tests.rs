@@ -609,6 +609,8 @@ async fn u3787a_retained_rail_authority_and_unknown_calls() {
         },
     ] {
         let mut conn = crate::Conn {
+            attested: false,
+            settings_granted: false,
             actor,
             peer: None,
             events: events.clone(),

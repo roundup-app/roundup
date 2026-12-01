@@ -223,11 +223,14 @@ export const createServedApp = (base: string, choice?: () => "choose" | "cancel"
     },
     listEditors: async () => [],
     updates: async () => ({ roundup: null, core: null }),
+    checkUpdates: async () => {},
     installUpdate: async () => {},
     updateCore: async () => ({ roundup: null, core: null }),
     onUpdatesChanged: () => () => {},
+    onUpdateProgress: () => () => {},
     showContextMenu: async (items) => probeMenu(items),
     savePastedImage: async () => "/tmp/roundup-pasted/pasted.png",
+    saveDroppedImage: async () => "/tmp/roundup-pasted/pasted.png",
     rpc,
     selectOutput,
     subscribe: (onEvent, params) =>
@@ -330,6 +333,11 @@ export const createServedApp = (base: string, choice?: () => "choose" | "cancel"
       window.addEventListener("open-fork-sheet", listener);
 
       return () => window.removeEventListener("open-fork-sheet", listener);
+    },
+    onFeedback: (listener) => {
+      window.addEventListener("open-feedback", listener);
+
+      return () => window.removeEventListener("open-feedback", listener);
     },
     onAppSettings: (listener) => {
       const receive = (event: Event) => listener(v.parse(appSettingsPageSchema, event instanceof CustomEvent ? event.detail : undefined) ?? null);

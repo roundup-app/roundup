@@ -12,6 +12,7 @@ Rule 7's budgets and what measures each. Linux VM numbers are Linux numbers. The
 | Regression above 10% fails | `just perf`: stored class baseline, or R16 same-job merge-base/head pair on an uncalibrated supported Builder | same class; paired builds share one host/job |
 | 100-tool-use loop's hook-process cost stays within a fixed limit | `just perf` (`hook_loop_ms`: 200 `rup signal` calls against a fresh Daemon, H15) | any machine; limit-only on the stored path, paired regression on uncalibrated Builders |
 | An idle Daemon writes nothing and stays under 5% of one core | `just perf` (`idle_writes` and `idle_cpu_percent`: 4 s after the ten Terminals settle, IP7168c) | any machine; limit-only on the stored path, paired regression on uncalibrated Builders |
+| A panel click reaches its next render within 50 ms p95 (EP17) | `just perf` (`panel_click_p50_ms` and `panel_click_p95_ms`: `rupd --attached --notify-bound` with the echo Extension approved for `panel`; 200 `panel.click` calls on the attested connection, the first 10 discarded, each timed to its `panel.changed` for the next render) | any machine; limit-only (50 ms on p95), so with one 16.7 ms frame to draw the loop stays under 100 ms |
 
 **H15's hook cost.** `rup signal` cost 3.8 ms wall and 4.3 ms CPU per call on architect-swarm's Mac before H15 (read by hand, not committed), about 760 ms wall for the 200 calls (`PreToolUse` and `PostToolUse`) a 100-tool-use loop makes. The replay rule in `crates/agents/tests/state_events.rs`, which also replays each fixture's titles and compares the whole Status, finds no event in `STATE_EVENTS` prunable: `PreToolUse`'s Signal is what lets A2's star hold (`crates/agents/src/claude_code/mod.rs`) tell a star that may precede a dialog from one that may not. `STATE_EVENTS` keeps all nine events and a tool use still costs two `rup signal` calls. The one saving is a current-thread runtime in `crates/rup/src/main.rs`, so `rup signal` runs one OS thread (`h15_rup_signal_never_runs_more_than_one_os_thread`, `crates/rup/tests/signal.rs`). `hook_loop_ms` is the wall time of 200 sequential `rup signal` calls against a fresh Daemon; on the stored path it is limit-only, with no baseline and no R13 skip. R16's uncalibrated-Builder pair additionally compares its head value with base under the paired load rule. Its `limit` of 2000 ms is a gross tripwire, not a saving: the figure was read by hand and is not committed. The end-to-end check, with the real settings `agent.spawn` writes, is `h15_every_hook_call_of_a_hundred_tool_use_loop_is_answered_and_the_final_stop_leaves_the_agent_idle` (`crates/rup/tests/e2e.rs`).
 
@@ -583,3 +584,50 @@ Linux x86_64, clean `pnpm --filter desktop build`, `python3 tools/release/check.
 | `.vite/manifest.json` and `modules.json` (468 KB) | not cut | C9d's check and R3800 read them |
 
 `tools/release/inventory.json` drops the 66 `mermaid@11.17.2` module entries and `check.py modules` still passes. Every diagram kind, Excalidraw's Mermaid import, the language chunks and the fonts stay; the Mermaid and Drawing Pad tests pass (24).
+
+## RA5: rust-analyzer on this repo (call paths for Rust)
+
+RA6 (#7803) re-measured on a populated registry (`cargo fetch` online first, then offline, 1.2 GB registry). Host: 4-core Intel Xeon 6975P-C, 15 GB, Linux, rust-analyzer 1.99.0 (b940084 2026-09-28), cargo 1.99.0, cargo jobs default (4), no `nice`. One `prepareCallHierarchy`, `outgoingCalls` and `incomingCalls` on `Git::compare_file`, a fresh `CARGO_TARGET_DIR` per row, `cargo.extraArgs` of `--offline --locked`, check on save and cache priming off. Peak is the server's `VmHWM` (its cargo and proc-macro children are not in it). One attempt per row.
+
+| Tree | Settings | Ready | First answer | Peak RSS (server) | Target dir |
+|---|---|---:|---:|---:|---:|
+| Old (`77d7a060f^`) | `main`'s (build scripts and proc macros on) | 68.2 s | 79.1 s | 2068 MiB | 875 MiB |
+| New (`77d7a060f`) | `main`'s | 115.6 s | 129.5 s | 2089 MiB | 876 MiB |
+| New | lean (build scripts and proc macros off) | 1.3 s | 8.7 s | 1841 MiB | none |
+
+Incoming calls took under 0.1 s in every row. The coordinator's Mac, 16 cores (Issue #7803): 76.6 s to ready cold, 4.35 s warm, 2.51 s and 6.8 s to the first answer lean; the shapes agree.
+
+Observation record: through the Daemon's `Git::call_paths` (lean, `Git`'s default) on this host, a populated registry and the real rust-analyzer, over three recorded diffs, each a worktree at the commit with `main` at its merge base. Each answered `done` with `unresolved: ["macroGenerated"]`, and a `cargo build -p contracts --offline --locked` in the same worktree (its own `CARGO_TARGET_DIR`) finished (exit 0, 16 to 17 s) while the trace ran. The first two diffs share a merge base, whose old side was cached by the first trace.
+
+| Diff | Merge base | Trace time | Symbols | Calls the server returned, against `git diff` |
+|---|---|---:|---:|---|
+| `77d7a060f` (2 files) | `ad346f466` | 24.7 s (both sides cold) | 7 | `fill_blobs` gains `hash_link` and `hash_path` as added callees; each new method has `output` (added) and `fill_blobs` as its caller; `+hash_path`, `+hash_link` and the `fill_blobs` calls to them are the diff's lines |
+| `a2e108f76` (2 files) | `ad346f466` | 47.6 s (new side cold) | 24 | `trace_started`, `flows_for` and `Tracing`'s `drop` listed as added with their callers (`call_paths`, the two `rb9_` tests); `traced` listed with `key` and `clone` changed, as the diff changes its signature and body |
+| `fe7d23d30` (3 files) | `ec9363bca` | 22.3 s (both sides cold) | 3 | `request`, `trace` and `launch` changed, each with the callees and the unchanged callers the diff leaves in place; the diff's one-line `message` read in `lsp.rs` sits inside `request` |
+
+The caller behind `agents_methods!` / `dispatch_methods!` (macro_rules) is not found, as on the Mac. The earlier attempt answered every symbol `callable: false`, because `lsp.rs` sent `prepareCallHierarchy` right after `initialize`; the client now waits for `experimental/serverStatus` with `quiescent: true` (`ra6_a_rust_trace_waits_for_the_server_to_report_quiescent`), and the same diffs answer with real calls.
+
+Dispositions, against the 20% rule:
+
+| Lever | Cut | Disposition |
+|---|---:|---|
+| Lean options | time to first answer 129.5 to 8.7 s (93%), cold start 115.6 to 1.3 s; RSS 2089 to 1841 MiB (12%) | Kept (time over 20%): Rust traces run lean and the reply names `unresolved: ["macroGenerated"]`; `Git`'s default is now lean on, outgoing off (#7824); the RA4 lever test reads its plain reply with both off |
+| Outgoing calls only | none (incoming under 0.1 s) | Not kept |
+| Old side cached by commit | export cached since CP6 | Kept |
+| Answers cache (RA6 of #7682) | old side's cold start: 68.2 s to ready with `main`'s settings (10 s or more), 8.7 s lean (under 10 s) | Returns for `main`'s settings and stays deleted with lean on; it is not built now, and `scenarios/call-paths-rust.md` says it returns while lean is off, which `Git` no longer is by default |
+| Limit | Rust 120 s | Kept: two never-traced commits take about 79 s + 130 s with `main`'s settings (over 120 s; the rule's 2 x 130 s = 260 s would apply there), and 24.7 s lean (measured through the Daemon, both sides cold), so it holds with lean on, which is `Git`'s default now (#7824) |
+
+Trigger: Rust traces only when the user clicks Trace (#7683, decision 7), so these costs land on a click, never on opening the view.
+
+## Opening Changes: `agent.changedFiles` and the first `agent.compareFile` (U7960c, #7960)
+
+The open budget: list plus first file diff take at most half of the time `main` took on the same change on the same machine. Measured by the ignored test `u7960c_measure_open` (`cargo nextest run -p agents u7960c --run-ignored all --no-capture`) on a change of 30 files (modified, deleted, renamed, added, untracked), median of 5 runs, the Daemon's own `Git` calls.
+
+| Machine | Reading | `changedFiles` | first `compareFile` | Sum |
+|---|---|---|---|---|
+| Linux CI runner | before (`main`, 3 diffs, base per call) | 11.7 ms | 8.1 ms | 19.8 ms |
+| Linux CI runner | after (1 diff, cached base) | 7.2 ms | 6.9 ms | 14.1 ms |
+| Owner's Mac, 31 files | before, measured by the owner | 340–450 ms | 270–400 ms | 610–850 ms |
+| Owner's Mac, 31 files | after | not yet measured | not yet measured | budget: at most 305–425 ms |
+
+The Linux runner spawns a process in about 1 ms, so the cut there (29%) understates the Mac's, where each `git` run costs 40–90 ms: the list drops from 8 runs to 6 (the two ref reads, the one diff, `ls-files`, `hash-object`) and a repeat `compareFile` from 8 to 6 and no `merge-base`. The Mac reading is the owner's to take on this branch with the same test.

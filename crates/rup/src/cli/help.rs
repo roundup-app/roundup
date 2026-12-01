@@ -92,10 +92,6 @@ const OTHER: &[(&str, &str)] = &[
         "Hook: hand the Daemon a Signal from stdin",
     ),
     ("rup context <agent-id>", "Hook: print the Agent's Context"),
-    (
-        "rup skill <setup|status|remove>",
-        "Teach other Claude Code sessions about roundup",
-    ),
 ];
 
 /// I2: what roundup and `rup` are, examples, the commands by noun, the exit codes.
@@ -234,7 +230,7 @@ pub(super) fn usage_error(root: &Command, args: &[String], err: &clap::Error) ->
                 let close = close.to_string();
                 let closest = close
                     .split(", ")
-                    .min_by_key(|candidate| distance(&unknown, candidate))
+                    .min_by_key(|candidate| strsim::levenshtein(&unknown, candidate))
                     .unwrap_or(&close);
                 eprintln!("did you mean {:?}?", format!("{prefix}{closest}"));
             }
@@ -252,24 +248,4 @@ pub(super) fn usage_error(root: &Command, args: &[String], err: &clap::Error) ->
             ExitCode::from(BAD_USAGE)
         }
     }
-}
-
-/// Edit distance between two short names, to pick the closest of clap's suggestions.
-pub(super) fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, x) in a.chars().enumerate() {
-        // `prev` is the cell above-left, `left` the cell to the left; `row` becomes the next row.
-        let mut prev = row.first().copied().unwrap_or(i);
-        let mut left = i + 1;
-        let mut next_row = vec![left];
-        for (y, above) in b.iter().zip(row.iter().skip(1)) {
-            let next = (prev + usize::from(x != *y)).min(left + 1).min(above + 1);
-            prev = *above;
-            left = next;
-            next_row.push(next);
-        }
-        row = next_row;
-    }
-    row.last().copied().unwrap_or(b.len())
 }

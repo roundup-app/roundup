@@ -14,6 +14,35 @@ impl Daemon {
         }
     }
 
+    /// G10: `agent.adopt` and `agent.adoptable` come from the user's own pick, never from an
+    /// Agent's process tree or a caller that claims a name.
+    pub(crate) fn guard_adopt(&self, conn: &Conn) -> Result<(), RpcError> {
+        if self.terminal_writer(conn).kind != ActorKind::User || conn.actor.kind != ActorKind::User
+        {
+            return Err(RpcError::forbidden(
+                "only the user's own pick adopts a worktree",
+            ));
+        }
+        Ok(())
+    }
+
+    /// ST4: `settings` come from the user, the Project's program or an Extension the owner approved
+    /// for `agents.settings` (EP7), from no Agent and no other Ext; the program sends no `permissionMode` field. Decided from the caller's process, before
+    /// anything is made.
+    pub(crate) fn guard_spawn(&self, conn: &Conn, params: &Value) -> Result<(), RpcError> {
+        let sent = |key: &str| params.get(key).is_some_and(|value| !value.is_null());
+        let settings = sent("settings");
+        if !settings && !sent("permissionMode") {
+            return Ok(());
+        }
+        if settings && conn.actor.kind != ActorKind::User && !conn.settings_granted {
+            return Err(RpcError::forbidden(
+                "only the user or an Extension approved for agents.settings starts an Agent with settings",
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn terminal_writer(&self, conn: &Conn) -> Actor {
         match conn.peer.and_then(|pid| self.agents.agent_of_peer(pid)) {
             Some(agent) => Actor {
@@ -232,7 +261,7 @@ impl Daemon {
         }
     }
 
-    /// T16, T17: an `owner` is the user or an Agent the Rail holds, never an Extension.
+    /// T16, T17: an `owner` is the user or an Agent the Rail holds, or an Extension granted `todos.own` (HU3).
     pub(crate) async fn require_owner(&self, params: &Value) -> Result<(), RpcError> {
         let Some(owner) = rpc::params::<OwnerOnly>(params.clone())?.owner else {
             return Ok(());
@@ -252,9 +281,10 @@ impl Daemon {
                     Err(RpcError::not_found(format!("agent {}", owner.id)))
                 }
             }
+            ActorKind::Ext if self.extensions.may_own_todos(&owner.id) => Ok(()),
             _ => Err(RpcError::new(
                 code::INVALID_PARAMS,
-                "an owner is the user or an Agent",
+                "an owner is the user, an Agent or an Extension granted todos.own",
             )),
         }
     }

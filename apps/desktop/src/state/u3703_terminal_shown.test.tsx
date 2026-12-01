@@ -1,5 +1,7 @@
 import { cleanup } from "@solidjs/testing-library";
+import { notices } from "../testing/notices";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { flush } from "solid-js";
 import { agent, door, event, info } from "../testing/nodes";
 import { mountCentre } from "../testing/centreFixture";
 
@@ -27,6 +29,7 @@ describe("u3703 the App shows a Terminal the Daemon names", () => {
     await vi.waitFor(() => expect(centre()).toBe("t-a"));
 
     connected.rail.select("workstream");
+    flush();
     app.emit(shown("9"));
     await vi.waitFor(() => expect(connected.rail.selected()).toBe("a"));
   });
@@ -49,7 +52,7 @@ describe("u3703 the App shows a Terminal the Daemon names", () => {
     await connected.rail.settled();
 
     expect(connected.rail.selected()).toBe("workstream");
-    expect(document.querySelector("[role=alert]")).toBeNull();
+    expect(notices("alert")).toEqual([]);
   });
 
   it("u3703_a_repeat_event_keeps_the_selection", async () => {

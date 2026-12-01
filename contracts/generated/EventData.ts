@@ -7,8 +7,11 @@ import type { ConfigProblem } from "./config/ConfigProblem";
 import type { Deliverable } from "./deliverable/Deliverable";
 import type { ExitedEvent } from "./terminal/ExitedEvent";
 import type { ExtensionProblem } from "./action/ExtensionProblem";
+import type { LinksEvent } from "./links/LinksEvent";
 import type { Message } from "./message/Message";
+import type { NodeId } from "./agent/NodeId";
 import type { PadName } from "./pad/PadName";
+import type { PrCheck } from "./todo/PrCheck";
 import type { Requested } from "./project/Requested";
 import type { Route } from "./message/Route";
 import type { StatusEvent } from "./agent/StatusEvent";
@@ -26,6 +29,11 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 } } | { "name": "terminal.title", "data": TitleEvent } | { "name": "terminal.status", "data": TerminalStatusEvent } | { "name": "terminal.exited", "data": ExitedEvent } | 
 /**  A Terminal with an owner opened, closed or was forgotten (X11, X12): read `terminal.list`. */
 { "name": "terminal.changed" } | 
+/**
+ *  PH2, PH8, PH9: a phone signed in or out, opened or closed an Agent's Terminal, or a node's No
+ *  phone access changed: read `phone.list`, `phone.looking` and `phone.hidden`.
+ */
+{ "name": "phone.changed" } | 
 /**  B53: the Daemon answered a Show request; the App selects the Terminal's owner so the user sees it. */
 { "name": "terminal.shown", "data": TerminalId } | { "name": "todo.created", "data": Todo } | { "name": "todo.updated", "data": Todo } | 
 /**  Data restoration only: consumers must not replay creation or external effects. */
@@ -37,13 +45,19 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 /**  T27: a ref was added to the Todo; read `todo.refs`. */
 { "name": "todo.refAdded", "data": TodoId } | 
 /**  T27: a ref was removed from the Todo. */
-{ "name": "todo.refRemoved", "data": TodoId } | { "name": "pad.changed", "data": PadName } | 
+{ "name": "todo.refRemoved", "data": TodoId } | 
+/**  T7708b: the Daemon read the Todo's linked pull request. */
+{ "name": "todo.prChecked", "data": PrCheck } | { "name": "pad.changed", "data": PadName } | 
 /**  Accepted name change; the original incarnation remains authoritative. */
 { "name": "pad.renamed", "data": {
 	incarnation: string,
 	name: string,
 	previous_name: string,
 } } | { "name": "pad.deleted", "data": PadName } | { "name": "message.sent", "data": Message } | { "name": "message.delivered", "data": Message } | { "name": "message.dropped", "data": Message } | { "name": "route.changed", "data": Route } | { "name": "agent.status", "data": StatusEvent } | { "name": "agent.channel", "data": ChannelEvent } | { "name": "agent.stray", "data": StrayEvent } | { "name": "agent.toolCall", "data": ToolCallEvent } | 
+/**  LH4: the Agent's link set changed; read `agent.links`. */
+{ "name": "agent.links", "data": LinksEvent } | 
+/**  LH20: what the Agent made for the user changed; read `agent.made`. */
+{ "name": "agent.made", "data": NodeId } | 
 /**  U504: a matched completed turn, independent of Kind or final text contents. */
 { "name": "agent.completed", "data": Completion } | 
 /**  U504: a new publication committed; retries, moves and removals never emit this fact. */
@@ -68,6 +82,14 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 { "name": "action.userChanged" } | 
 /**  UA2, UA6, UA8: an Extension failed; the App shows one Toast. */
 { "name": "extension.problem", "data": ExtensionProblem } | 
+/**
+ *  EP8: an Extension's panel is a new render; read `panel.read`. Nothing is raised: no Toast,
+ *  badge, count or Inbox row.
+ */
+{ "name": "panel.changed", "data": {
+	dir: string,
+	render: string,
+} } | 
 /**  MC40, MC41: the Config's look or keys changed; read `config.read`. */
 { "name": "config.changed" } | 
 /**  MC40, MC41: a Config file was refused; the App shows one Toast. */

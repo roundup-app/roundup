@@ -6,6 +6,10 @@ use std::path::PathBuf;
 #[derive(Clone, Default)]
 pub struct Observers {
     pub(crate) home: Option<PathBuf>,
+    /// HU29: the folder of bundled Extensions, from `ROUNDUP_BUNDLED_EXTENSIONS`.
+    pub(crate) bundled_extensions: Option<PathBuf>,
+    /// HU29: this Daemon's own executable, which the App's bundle (or a checkout's `target`) surrounds.
+    pub(crate) exe: Option<PathBuf>,
     pub(crate) messages_clock: Option<PathBuf>,
     pub(crate) messages_fault: Option<String>,
     pub(crate) messages_observer: Option<PathBuf>,
@@ -21,9 +25,27 @@ pub struct Observers {
     pub(crate) memory_budget: Option<u64>,
     /// CH7077c: the herdr-core session for this Daemon's Terminals, from `RUPD_CORE_SESSION`.
     pub(crate) core_session: Option<String>,
+    /// HU11b: GitHub's run id for a `--ci` run, from `GITHUB_RUN_ID`.
+    pub(crate) ci_run_id: Option<String>,
+    pub(crate) ci_repo: Option<String>,
+    pub(crate) ci_base: Option<String>,
+    /// HU71: the runner's temp folder, whose `roundup` checkout holds the bundled Extensions.
+    pub(crate) ci_runner_temp: Option<PathBuf>,
 }
 
 impl Observers {
+    /// HU29: the folder of bundled Extensions and the node to run them with. The App's bundle
+    /// holds `extensions/` and `sidecar/node` beside the Daemon; no lookup reaches a checkout, or
+    /// every test Daemon built under `target/` would load hum.
+    pub(crate) fn bundled(&self) -> Option<(PathBuf, Option<PathBuf>)> {
+        let beside = self.exe.as_deref()?.parent()?;
+        let folder = self.bundled_extensions.clone().or_else(|| {
+            Some(beside.join("extensions")).filter(|folder| folder.join("hum").is_dir())
+        })?;
+        let node = Some(beside.join("sidecar/node")).filter(|node| node.is_file());
+        Some((folder, node))
+    }
+
     /// The one place the Daemon reads its environment.
     #[expect(
         clippy::disallowed_methods,
@@ -33,6 +55,8 @@ impl Observers {
         let path = |name: &str| std::env::var_os(name).map(PathBuf::from);
         Self {
             home: path("HOME"),
+            bundled_extensions: path("ROUNDUP_BUNDLED_EXTENSIONS"),
+            exe: std::env::current_exe().ok(),
             messages_clock: path("RUPD_MESSAGES_CLOCK"),
             messages_fault: std::env::var("RUPD_MESSAGES_FAULT").ok(),
             messages_observer: path("RUPD_MESSAGES_OBSERVER"),
@@ -50,6 +74,14 @@ impl Observers {
             core_session: std::env::var("RUPD_CORE_SESSION")
                 .ok()
                 .filter(|session| !session.is_empty()),
+            ci_run_id: std::env::var("GITHUB_RUN_ID")
+                .ok()
+                .filter(|id| !id.is_empty()),
+            ci_repo: std::env::var("GITHUB_REPOSITORY").ok(),
+            ci_base: std::env::var("GITHUB_BASE_REF")
+                .ok()
+                .filter(|base| !base.is_empty()),
+            ci_runner_temp: path("RUNNER_TEMP"),
         }
     }
 }

@@ -1,0 +1,30 @@
+{
+  "name": "hum",
+  "description": "hum owns your Todos and runs them as Agents: it can run CI and use GitHub for you once it is on.",
+  "module": "dist/index.js",
+  "permissions": ["agents", "todos", "pads", "project", "store"],
+  "uses": ["service", "todos.own", "ci", "github"],
+  "commands": [
+    {
+      "name": "step-ended",
+      "summary": "Report which way a step went",
+      "args": [
+        { "key": "event", "type": "string", "required": true },
+        { "key": "agent", "type": "string", "required": true },
+        { "key": "check", "type": "string" }
+      ]
+    },
+    { "name": "setup", "summary": "Start the setup Agent for this Project", "args": [] },
+    { "name": "runs-on", "summary": "Save where hum runs in this Project", "args": [{ "key": "value", "type": "choice", "required": true, "options": ["This Mac", "GitHub CI"] }] },
+    { "name": "default-kind", "summary": "Save the kind a Todo with no Kind line takes", "args": [{ "key": "value", "type": "choice", "required": true, "options": ["Ask", "check", "docs", "feature", "fix", "hotfix"] }] }
+  ],
+  "settings": [
+    { "name": "runsOn", "label": "Where it runs", "type": "choice", "default": "This Mac", "choices": ["This Mac", "GitHub CI"] },
+    { "name": "defaultKind", "label": "Kind of a Todo with no Kind line", "type": "choice", "default": "Ask", "choices": ["Ask", "check", "docs", "feature", "fix", "hotfix"] },
+    { "name": "todosAtOnce", "label": "Todos at once", "type": "count", "default": 2 },
+    { "name": "ciRetryCap", "label": "CI retry cap", "type": "count", "default": 3, "when": { "setting": "runsOn", "equals": "GitHub CI" } },
+    { "name": "runCap", "label": "Run cap", "type": "count", "default": 8 },
+    { "name": "noteToCiAgent", "label": "Note to a running CI Agent", "type": "bool", "default": false, "when": { "setting": "runsOn", "equals": "GitHub CI" } },
+    { "name": "continueCiOnMac", "label": "Continue a CI Agent on this Mac", "type": "bool", "default": false, "when": { "setting": "runsOn", "equals": "GitHub CI" } }
+  ]
+}

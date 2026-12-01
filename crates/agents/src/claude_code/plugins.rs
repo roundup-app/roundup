@@ -265,6 +265,30 @@ pub fn has_intent() -> bool {
     })
 }
 
+/// The files of the pinned plugins `names` as `(path under the bundle, bytes)`, for a Machine
+/// that cannot read this Mac's disk.
+pub fn files(names: &[&str]) -> Result<Vec<(PathBuf, Vec<u8>)>, Error> {
+    let mut source = source()?;
+    source.assets.extend(OWN.map(|(path, content)| Asset {
+        path: path.into(),
+        mode: 0o644,
+        sha256: checksum(content.as_bytes()),
+        content: content.into(),
+    }));
+    Ok(source
+        .assets
+        .into_iter()
+        .filter(|asset| {
+            asset
+                .path
+                .split('/')
+                .next()
+                .is_some_and(|first| names.contains(&first))
+        })
+        .map(|asset| (PathBuf::from(asset.path), asset.content.into_bytes()))
+        .collect())
+}
+
 fn checksum(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }

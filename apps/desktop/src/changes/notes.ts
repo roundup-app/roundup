@@ -1,17 +1,22 @@
 import { outcomeOf } from "../app/seam";
 import { copy } from "./copy";
-import { createSignal } from "solid-js";
+import { createNoteMemory, noteStateOf } from "./noteMemory";
+import { createReadYourWrites } from "./readYourWrites";
+import { createSignal, untrack } from "solid-js";
 import * as v from "valibot";
 import { parse, stringify } from "flatted";
 import { draftStorage } from "../state/storage";
 import type { FileComparison } from "@contracts/agent/FileComparison";
 import type { Message } from "@contracts/message/Message";
 import type { AppSeam } from "../app/seam";
+import type { Events } from "../app/events";
 
 const content = v.variant("kind", [
   v.strictObject({ kind: v.literal("absent"), revision: v.string() }),
   v.strictObject({ kind: v.literal("binary"), revision: v.string() }),
   v.strictObject({ kind: v.literal("text"), revision: v.string(), text: v.string() }),
+  // U7694: a draft holds no picture bytes, so `data` is never kept.
+  v.strictObject({ kind: v.literal("image"), revision: v.string(), mime: v.string(), size: v.number() }),
 ]);
 
 const comparison = v.strictObject({
@@ -25,16 +30,40 @@ const line = v.pipe(v.number(), v.integer(), v.minValue(1));
 
 const caret = v.nullable(v.strictObject({ start: offset, end: offset, direction: v.picklist(["forward", "backward", "none"]) }));
 
-const noteSchema = v.strictObject({
+/** U7690a: a note's optional label; its data value is its word in lower case. */
+export const LABELS = ["question", "nit", "issue"] as const;
+
+const label = v.picklist(LABELS);
+
+export type Label = v.InferOutput<typeof label>;
+
+const lineSchema = v.strictObject({
   id: line, revision: v.string(), comparison, side: v.picklist(["old", "new"]),
   start: line, end: line, source: v.string(), text: v.string(), selection: v.optional(caret),
+  // U7677e: when the Agent accepted the note (ms); a note without it is unsent.
+  sent: v.optional(offset),
+  // U7956a: the Message that carried it, and when it landed (ms); a note with a `message` and no `landed` is Waiting.
+  message: v.optional(offset), landed: v.optional(offset),
+  // U7690a, U7690b: the label and the replacement text, each only when set.
+  label: v.optional(label), replacement: v.optional(v.string()),
 });
 
-const formSchema = v.strictObject({
+/** U7691: the item a note names, a file, module or flow of the Changes list, by the item's `name`; `blobs` holds each file's `blob` when the note was made, `title` the words it was made under. */
+const itemSchema = v.strictObject({ kind: v.picklist(["file", "module", "flow"]), name: v.string(), title: v.string(), blobs: v.record(v.string(), v.nullable(v.string())) });
+
+const itemNoteSchema = v.strictObject({ id: line, revision: v.string(), item: itemSchema, text: v.string(), sent: v.optional(offset), message: v.optional(offset), landed: v.optional(offset), label: v.optional(label) });
+
+const noteSchema = v.union([lineSchema, itemNoteSchema]);
+
+const lineFormSchema = v.strictObject({
   revision: v.string(), comparison, replacing: v.nullable(line),
   side: v.picklist(["old", "new"]), start: v.string(), end: v.string(), text: v.string(),
-  selection: caret,
+  selection: caret, label: v.optional(label), replacement: v.optional(v.string()),
 });
+
+const itemFormSchema = v.strictObject({ revision: v.string(), item: itemSchema, replacing: v.nullable(line), text: v.string(), selection: caret, label: v.optional(label) });
+
+const formSchema = v.union([lineFormSchema, itemFormSchema]);
 
 const submissionSchema = v.strictObject({
   revision: v.string(), notes: v.array(noteSchema), body: v.string(), previous: v.nullable(v.array(offset)),
@@ -45,9 +74,31 @@ const savedRecipientSchema = v.strictObject({ version: v.literal(1), notes: v.ar
 
 const recipientSchema = v.strictObject({ ...savedRecipientSchema.entries, recovered: v.array(v.strictObject({ revision: v.string(), data: savedRecipientSchema })) });
 
-export type Note = v.InferOutput<typeof noteSchema>;
+export type LineNote = v.InferOutput<typeof lineSchema>;
 
-export type NoteFormDraft = v.InferOutput<typeof formSchema>;
+export type ItemNote = v.InferOutput<typeof itemNoteSchema>;
+
+export type Item = v.InferOutput<typeof itemSchema>;
+
+export type Note = LineNote | ItemNote;
+
+export type NoteFormDraft = v.InferOutput<typeof lineFormSchema>;
+
+export type ItemFormDraft = v.InferOutput<typeof itemFormSchema>;
+
+export type Form = NoteFormDraft | ItemFormDraft;
+
+/** U7691: a note or an unfinished form on an item, not on lines. */
+export const isItem = <T extends object>(value: T): value is Extract<T, { item: Item }> => "item" in value;
+
+/** U7691: a note or an unfinished form on lines. */
+export const isLine = <T extends object>(value: T): value is Exclude<T, { item: Item }> => !("item" in value);
+
+/** What a note or form names first: an item's title, a line note's path. */
+export const titleOf = (note: Note | Form) => isItem(note) ? note.item.title : note.comparison.newPath;
+
+/** The files of an item, in the order it recorded them. */
+export const filesOf = (item: Item) => Object.keys(item.blobs);
 
 type Submission = v.InferOutput<typeof submissionSchema>;
 
@@ -62,7 +113,7 @@ const parseRecipient = (data: string): Recipient => {
   return value;
 };
 
-type Send = { kind: "idle"; text: string } | { kind: "failed"; text: string; submission: string; notes: readonly number[] | null } | { kind: "pending" } | { kind: "unknown"; submission: Submission; text: string };
+type Send = { kind: "idle"; text: string; sent?: number } | { kind: "failed"; text: string; submission: string; notes: readonly number[] | null } | { kind: "pending" } | { kind: "unknown"; submission: Submission; text: string };
 
 const stores = new WeakMap<AppSeam["rpc"], Map<string, ReturnType<typeof createNotes>>>();
 
@@ -109,10 +160,98 @@ export const reply = async <T>(call: () => Promise<T>): Promise<{ kind: "ok"; va
   } finally { clearTimeout(timer); }
 };
 
-const bodyOf = (notes: readonly Note[]) => JSON.stringify({
-  description: copy.notesDescription,
-  notes: notes.map(note => ({ "File:": { old: note.comparison.oldPath, new: note.comparison.newPath }, "Base:": note.comparison.base, "Content revisions:": { old: note.comparison.old.revision, new: note.comparison.new.revision }, "Lines:": `${note.side} ${note.start}-${note.end}`, "Selected source:": note.source, "User comment:": note.text })),
-}, null, 2);
+/** U7691b: an item note's entry: its `Group:` in place of `Lines:`, and the `blob` of each file it recorded. */
+const itemEntryOf = (note: ItemNote) => ({ "Group:": { kind: note.item.kind, name: note.item.title, files: filesOf(note.item) }, "Content revisions:": note.item.blobs, "User comment:": note.text });
+
+/** One note's entry in the Message body: `Label:` and `Replacement:` only when set (U7690a, U7690b). */
+const entryOf = (note: Note) => {
+  if (isItem(note)) return note.label === undefined ? itemEntryOf(note) : { ...itemEntryOf(note), "Label:": note.label };
+
+  const entry = { "File:": { old: note.comparison.oldPath, new: note.comparison.newPath }, "Base:": note.comparison.base, "Content revisions:": { old: note.comparison.old.revision, new: note.comparison.new.revision }, "Lines:": `${note.side} ${note.start}-${note.end}`, "Selected source:": note.source, "User comment:": note.text };
+  const labelled = note.label === undefined ? entry : { ...entry, "Label:": note.label };
+
+  return note.replacement === undefined ? labelled : { ...labelled, "Replacement:": note.replacement };
+};
+
+const bodyOf = (notes: readonly Note[]) => JSON.stringify({ description: copy.notesDescription, notes: notes.map(entryOf) }, null, 2);
+
+/** A form that repeats another: native selection events can repeat after restoring the same caret, and a no-op must not rebuild the editor. */
+const sameCaret = (left: Pick<Form, "selection">, right: Pick<Form, "selection">) => left.selection?.start === right.selection?.start && left.selection?.end === right.selection?.end && left.selection?.direction === right.selection?.direction;
+
+const sameLineForm = (left: NoteFormDraft, right: NoteFormDraft) => left.comparison === right.comparison && left.replacing === right.replacing && left.side === right.side && left.start === right.start && left.end === right.end && left.text === right.text && left.label === right.label && left.replacement === right.replacement && sameCaret(left, right);
+
+const sameItemForm = (left: ItemFormDraft, right: ItemFormDraft) => left.item.kind === right.item.kind && left.item.name === right.item.name && left.replacing === right.replacing && left.text === right.text && left.label === right.label && sameCaret(left, right);
+
+const sameForm = (left: Form, right: Form) => isItem(left) ? isItem(right) && sameItemForm(left, right) : !isItem(right) && sameLineForm(left, right);
+
+/** The rows a record that would not load still holds: copy preserves even records without readable note fields. */
+const previewOf = (data: string): (Note | Form)[] => {
+  try {
+    const row = v.nullable(v.union([noteSchema, formSchema]));
+    const rows = v.fallback(v.array(v.fallback(row, null)), []);
+    const result = v.parse(v.looseObject({ notes: rows, forms: rows }), parse(data));
+
+    return [...result.notes, ...result.forms].filter(value => value !== null);
+  } catch { return []; }
+};
+
+/** The highest note number a record holds, in its notes, its sent batches, its forms and its recovered work. */
+const highestId = (value: Recipient) => {
+  let highest = 0;
+
+  for (const batch of [value, ...value.recovered.map(entry => entry.data)]) {
+    for (const note of [...batch.notes, ...batch.submissions.flatMap(submission => submission.notes)]) highest = Math.max(highest, note.id);
+
+    for (const form of batch.forms) highest = Math.max(highest, form.replacing ?? 0);
+  }
+
+  return highest;
+};
+
+/** U7956a: a note the Agent accepted carries its Message; it is Sent once that Message lands. */
+const stamped = (note: Note, message: Message, landedAt: number | null): Note => {
+  const marked = { ...note, sent: Date.now(), message: message.id };
+
+  if (message.status === "delivered") marked.landed = Date.now();
+  else if (landedAt !== null) marked.landed = landedAt;
+
+  return marked;
+};
+
+/** U7956a: a Message landing turns the notes it carried Sent; one folded into a later delivery (`merged`) lands with the next delivery to its Agent. */
+const createLanding = <R extends { notes: Note[] }>(recipients: () => ReadonlyMap<string, R>, retain: (key: string, value: R) => Promise<void> | void) => {
+  const merged = new Map<number, string>();
+  const delivered = new Map<number, number>();
+  const latest = new Map<string, { id: number; at: number }>();
+  const waiting = (note: Note, ids: Set<number>) => note.message !== undefined && note.landed === undefined && ids.has(note.message);
+
+  const land = (message: Message): [string, R][] => {
+    if (message.status === "dropped" && message.reason === "merged") merged.set(message.id, message.to);
+
+    if (message.status !== "delivered") return [];
+
+    delivered.set(message.id, Date.now());
+    latest.set(message.to, { id: message.id, at: Date.now() });
+
+    const folded = [...merged].flatMap(([id, to]) => to === message.to && id < message.id ? [id] : []);
+    const ids = new Set([message.id, ...folded]);
+
+    return [...recipients()].flatMap(([key, value]): [string, R][] => value.notes.some(note => waiting(note, ids)) ? [[key, { ...value, notes: value.notes.map(note => waiting(note, ids) ? { ...note, landed: Date.now() } : note) }]] : []);
+  };
+
+  const follow = (events: Events) => events.subscribe(event => { if (event.name === "message.delivered" || event.name === "message.dropped") for (const [key, value] of land(event.data)) retain(key, value); }, { replay: true });
+
+  /** When the Message landed before its send reply was stamped, directly or through a merging delivery; null while it has not. */
+  const landedAt = (message: Message) => {
+    const own = delivered.get(message.id);
+    const to = merged.get(message.id);
+    const next = to === undefined ? undefined : latest.get(to);
+
+    return own ?? (next && next.id > message.id ? next.at : null);
+  };
+
+  return { follow, landedAt };
+};
 
 const createNotes = (firstApp: AppSeam, project: string, storage: ReturnType<typeof draftStorage>) => {
   let app = firstApp;
@@ -121,14 +260,6 @@ const createNotes = (firstApp: AppSeam, project: string, storage: ReturnType<typ
   const invalid = new Set<string>();
   const restoredRevisions = new Map<string, string>();
   let next = 0;
-
-  const remember = (value: Recipient) => {
-    for (const batch of [value, ...value.recovered.map(entry => entry.data)]) {
-      for (const note of [...batch.notes, ...batch.submissions.flatMap(submission => submission.notes)]) next = Math.max(next, note.id);
-
-      for (const form of batch.forms) next = Math.max(next, form.replacing ?? 0);
-    }
-  };
 
   const load = () => {
     for (const draft of records()) {
@@ -144,31 +275,34 @@ const createNotes = (firstApp: AppSeam, project: string, storage: ReturnType<typ
 
         restored.set(id, { ...value, recovered: [...value.recovered, ...older], submissions: value.submissions.map(submission => submission.status === "pending" ? { ...submission, status: "unknown", text: copy.notesNoReply } : submission) });
         restoredRevisions.set(id, draft.revision);
-        remember(value);
+        next = Math.max(next, highestId(value));
       } catch { invalid.add(draft.revision); }
     }
   };
 
-  load();
-  const [all, setAll] = createSignal<ReadonlyMap<string, Recipient>>(restored);
-  const [sends, setSends] = createSignal<ReadonlyMap<string, Send>>(new Map());
-  const [problem, setProblem] = createSignal(storage.problem());
+  untrack(load);
+  const [recipients, holdRecipients] = createReadYourWrites(restored);
+  const [sent, holdSends] = createReadYourWrites(new Map<string, Send>());
+  const [problem, setProblem] = createSignal(untrack(storage.problem));
   const [invalidCount, setInvalidCount] = createSignal(invalid.size);
-  const recipient = (id: string): Recipient => all().get(id) ?? { version: 1, notes: [], forms: [], submissions: [], recovered: [] };
-  const list = (id: string): readonly Note[] => recipient(id).notes;
+  const recipient = (id: string): Recipient => recipients().get(id) ?? { version: 1, notes: [], forms: [], submissions: [], recovered: [] };
+  /** U7677e: the batch is the unsent notes; the diff draws every note (`all`), the Sent ones too. */
+  const list = (id: string): readonly Note[] => recipient(id).notes.filter(note => note.sent === undefined);
 
   const state = (id: string): Send => {
     const submission = recipient(id).submissions.find(value => value.status !== "failed");
 
     if (submission) return submission.status === "pending" ? { kind: "pending" } : { kind: "unknown", submission, text: submission.text };
 
-    return sends().get(id) ?? { kind: "idle", text: "" };
+    return sent().get(id) ?? { kind: "idle", text: "" };
   };
 
-  const putState = (id: string, value: Send) => setSends(old => new Map(old).set(id, value));
+  const { kept, unkeep, gone, undo, removedNote } = createNoteMemory<Note>(new Map([...restored].map(([id, value]) => [id, { notes: value.notes.filter(note => note.sent === undefined) }])), (id, note) => retain(id, { ...recipient(id), notes: [...recipient(id).notes, note].sort((left, right) => left.id - right.id) }));
+
+  const putState = (id: string, value: Send) => holdSends(new Map(sent()).set(id, value));
 
   const clearItem = (id: string, note: number) => {
-    const failed = sends().get(id);
+    const failed = sent().get(id);
 
     if (failed?.kind !== "failed" || failed.notes === null) return;
     const remaining = failed.notes.filter(value => value !== note);
@@ -179,13 +313,7 @@ const createNotes = (firstApp: AppSeam, project: string, storage: ReturnType<typ
   const retain = async (id: string, value: Recipient) => {
     const empty = !value.notes.length && !value.forms.length && !value.submissions.length && !value.recovered.length;
 
-    setAll(old => {
-      const next = new Map(old);
-
-      if (empty) next.delete(id); else next.set(id, value);
-
-      return next;
-    });
+    holdRecipients(empty ? new Map([...recipients()].filter(([key]) => key !== id)) : new Map(recipients()).set(id, value));
 
     // Invalid records are recoverable evidence, never overwritten by a fresh edit.
     if (invalid.size) return;
@@ -195,12 +323,13 @@ const createNotes = (firstApp: AppSeam, project: string, storage: ReturnType<typ
     } else setProblem(await storage.edit({ surface: "changes", object: id, recipient: id }, { data: stringify(value) }, null, "ordinary").retained);
   };
 
+  const landing = createLanding(recipients, retain);
+
   const accepted = async (id: string, submission: Submission, message: Message) => {
-    const revisions = new Set(submission.notes.map(note => note.revision));
     const current = recipient(id);
 
-    await retain(id, { ...current, notes: current.notes.filter(note => !revisions.has(note.revision)), submissions: current.submissions.filter(value => value.revision !== submission.revision) });
-    putState(id, { kind: "idle", text: message.status === "pending" ? copy.notesQueued : copy.notesAccepted(message.status) });
+    await retain(id, { ...current, notes: current.notes.map(note => submission.notes.some(sent => sent.revision === note.revision) ? stamped(note, message, landing.landedAt(message)) : note), submissions: current.submissions.filter(value => value.revision !== submission.revision) });
+    putState(id, { kind: "idle", text: "", sent: submission.notes.length });
   };
 
   const settle = async (id: string, submission: Submission, status: "failed" | "unknown", text: string, item = true) => {
@@ -214,15 +343,22 @@ const createNotes = (firstApp: AppSeam, project: string, storage: ReturnType<typ
   const history = (connection: AppSeam, id: string) => reply(() => connection.rpc("message.list", { to: id, status: null }));
 
   const notes = {
-    list, state,
+    list, state, all: (id: string): readonly Note[] => recipient(id).notes,
     failure: (id: string) => {
-      const value = sends().get(id);
+      const value = sent().get(id);
 
       return value?.kind === "failed" ? value.text : null;
     },
-    dismiss: (id: string) => { if (sends().get(id)?.kind === "failed") putState(id, { kind: "idle", text: "" }); },
+    dismiss: (id: string) => { if (sent().get(id)?.kind === "failed") putState(id, { kind: "idle", text: "" }); },
+    kept,
+    dismissKept: unkeep,
+    dismissSent: (id: string) => { if (sent().get(id)?.kind === "idle") putState(id, { kind: "idle", text: "" }); },
+    removed: (id: string) => gone(id).length > 0,
+    undo,
+    follow: landing.follow,
+    noteState: (id: string, note: Note) => noteStateOf(recipient(id).submissions, sent().get(id), note),
     project,
-    entries: () => [...all().entries()],
+    entries: () => [...recipients().entries()],
     problem: () => invalidCount() ? copy.notesRestoreFailed(project) : problem() ? copy.notesRetentionFailed(project, problem()?.operation ?? "retain", problem()?.cause ?? "write") : null,
     retry: async () => {
       setProblem(await storage.retry());
@@ -239,52 +375,38 @@ const createNotes = (firstApp: AppSeam, project: string, storage: ReturnType<typ
         try {
           const value = parseRecipient(String(draft.value.data));
 
-          remember(value);
-          const current = all().get(id);
+          next = Math.max(next, highestId(value));
+          const current = recipients().get(id);
 
           if (!current) {
-            setAll(old => new Map(old).set(id, { ...value, submissions: value.submissions.map(submission => submission.status === "pending" ? { ...submission, status: "unknown" } : submission) }));
+            holdRecipients(new Map(recipients()).set(id, { ...value, submissions: value.submissions.map(submission => submission.status === "pending" ? { ...submission, status: "unknown" } : submission) }));
           } else if (JSON.stringify(v.parse(recipientSchema, current)) !== JSON.stringify(v.parse(recipientSchema, value)) && !current.recovered.some(entry => entry.revision === draft.revision)) {
-            setAll(old => new Map(old).set(id, { ...current, recovered: [...current.recovered, { revision: draft.revision, data: { version: value.version, notes: value.notes, forms: value.forms, submissions: value.submissions.map(submission => submission.status === "pending" ? { ...submission, status: "unknown", text: copy.notesNoReply } : submission) } }, ...value.recovered.filter(entry => !current.recovered.some(known => known.revision === entry.revision))] }));
+            holdRecipients(new Map(recipients()).set(id, { ...current, recovered: [...current.recovered, { revision: draft.revision, data: { version: value.version, notes: value.notes, forms: value.forms, submissions: value.submissions.map(submission => submission.status === "pending" ? { ...submission, status: "unknown", text: copy.notesNoReply } : submission) } }, ...value.recovered.filter(entry => !current.recovered.some(known => known.revision === entry.revision))] }));
           }
         } catch { invalid.add(draft.revision); }
       }
 
       setInvalidCount(invalid.size);
 
-      if (!invalid.size) for (const [id, value] of all()) await retain(id, value);
+      if (!invalid.size) for (const [id, value] of recipients()) await retain(id, value);
     },
     invalid: () => { invalidCount();
 
-      return records().filter(draft => invalid.has(draft.revision)).map(draft => {
-        let preview: (Note | NoteFormDraft)[] = [];
-
-        try {
-          const row = v.nullable(v.union([noteSchema, formSchema]));
-          const rows = v.fallback(v.array(v.fallback(row, null)), []);
-          const result = v.parse(v.looseObject({ notes: rows, forms: rows }), parse(String(draft.value.data)));
-
-          preview = [...result.notes, ...result.forms].filter(value => value !== null);
-        } catch { /* Copy preserves even records without readable note fields. */ }
-
-        return { ...draft, preview };
-      }); },
+      return records().filter(draft => invalid.has(draft.revision)).map(draft => ({ ...draft, preview: previewOf(String(draft.value.data)) })); },
     discardInvalid: async (revision: string) => {
       invalid.delete(revision);
       setInvalidCount(invalid.size);
       setProblem(await storage.discard(revision));
 
-      if (!invalid.size) for (const [id, value] of all()) await retain(id, value);
+      if (!invalid.size) for (const [id, value] of recipients()) await retain(id, value);
     },
-    form: (id: string, comparison: FileComparison, replacing?: number) => recipient(id).forms.find(form => form.replacing === (replacing ?? null) && form.comparison.newPath === comparison.newPath),
-    editForm: (id: string, form: NoteFormDraft) => {
+    form: (id: string, comparison: FileComparison, replacing?: number) => recipient(id).forms.find((form): form is NoteFormDraft => !isItem(form) && form.replacing === (replacing ?? null) && form.comparison.newPath === comparison.newPath),
+    editForm: (id: string, form: Form) => {
       const current = recipient(id);
       const previous = current.forms.find(value => value.revision === form.revision);
 
       // Native selection events can repeat after restoring the same caret; a no-op must not rebuild the editor.
-      if (previous && previous.comparison === form.comparison && previous.replacing === form.replacing
-        && previous.side === form.side && previous.start === form.start && previous.end === form.end && previous.text === form.text
-        && previous.selection?.start === form.selection?.start && previous.selection?.end === form.selection?.end && previous.selection?.direction === form.selection?.direction) return;
+      if (previous && sameForm(previous, form)) return;
 
       retain(id, { ...current, forms: [...current.forms.filter(value => value.revision !== form.revision), form] });
     },
@@ -307,17 +429,20 @@ const createNotes = (firstApp: AppSeam, project: string, storage: ReturnType<typ
       await retain(id, { ...current, notes: current.notes.filter(note => !revisions.has(note.revision)), submissions: current.submissions.filter(value => value.revision !== revision) });
 
       if (notes.problem()) return;
-      const failure = sends().get(id);
+      const failure = sent().get(id);
 
       if (failure?.kind === "failed" && failure.notes !== null && failure.submission === revision) putState(id, { kind: "idle", text: "" });
 
       for (const note of selected?.notes ?? []) if (!list(id).some(value => value.id === note.id)) clearItem(id, note.id);
     },
-    save: async (id: string, note: Omit<Note, "id" | "revision">, replacing?: number, form?: string) => {
+    save: async (id: string, note: Omit<LineNote, "id" | "revision"> | Omit<ItemNote, "id" | "revision">, replacing?: number, form?: string) => {
       const current = recipient(id);
       const values = current.notes;
 
-      if (replacing === undefined && values.length >= 200) return false;
+      if (replacing === undefined && list(id).length >= 200) return false;
+      unkeep(id);
+
+      if (sent().get(id)?.kind === "idle") putState(id, { kind: "idle", text: "" });
       const value = { ...note, id: replacing ?? ++next, revision: crypto.randomUUID() };
       const updated = values.some(old => old.id === replacing) ? values.map(old => old.id === replacing ? value : old) : [...values, value];
       await retain(id, { ...current, notes: updated, forms: current.forms.filter(value => value.revision !== form) });
@@ -327,12 +452,18 @@ const createNotes = (firstApp: AppSeam, project: string, storage: ReturnType<typ
       return true;
     },
     remove: async (id: string, note: number) => {
-      await retain(id, { ...recipient(id), notes: list(id).filter(value => value.id !== note) });
+      const removed = recipient(id).notes.find(value => value.id === note);
+
+      unkeep(id);
+      await retain(id, { ...recipient(id), notes: recipient(id).notes.filter(value => value.id !== note) });
+
+      if (removed && !notes.problem()) removedNote(id, removed);
 
       if (!notes.problem()) clearItem(id, note);
     },
     send: async (id: string) => {
       if (list(id).length === 0 || (state(id).kind === "pending" || state(id).kind === "unknown")) return;
+      unkeep(id);
       const connection = app;
       const notes = [...list(id)];
       const submission: Submission = { revision: crypto.randomUUID(), notes, body: bodyOf(notes), previous: null, status: "pending", text: "" };
@@ -380,3 +511,8 @@ const createNotes = (firstApp: AppSeam, project: string, storage: ReturnType<typ
 };
 
 export type Notes = ReturnType<typeof notesFor>;
+
+const formsOf = (notes: Notes, id: string): readonly Form[] => notes.entries().find(([key]) => key === id)?.[1].forms ?? [];
+
+/** U7691a: the form kept on an item, the one that replaces note `replacing` when given. */
+export const itemFormOf = (notes: Notes, id: string, item: Pick<Item, "kind" | "name">, replacing?: number) => formsOf(notes, id).find((form): form is ItemFormDraft => isItem(form) && form.item.kind === item.kind && form.item.name === item.name && form.replacing === (replacing ?? null));

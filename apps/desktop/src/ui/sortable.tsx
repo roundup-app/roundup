@@ -1,255 +1,27 @@
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import { IconButton } from "./IconButton";
 import { ReducedMotionContext } from "../app/reducedMotion";
 import { clearPress } from "./pressFeedback";
 import { captureFocus } from "../keys/focus";
 import { dropLine } from "./dropLine";
 import { pointerSensor } from "./pointerSensor";
-import { scrollerOf } from "./scrollerOf";
-import { depthReading, depthsAt, depthSteps, dropAt, gapAt, isInPlace, keyDrop, keyStart, keyTurn, legalIndexOf, resolveDrop, stepLevel, withDepth, type DepthStep, type DepthReading, type DropRules, type SortableDrop, type TreeRow } from "./treeDrop";
+import { copy } from "./copy";
+import { fixedSlots } from "./fixedSlots";
+import { depthReading, depthsAt, dropAt, gapAt, isInPlace, legalIndexOf, resolveDrop, withDepth, type DropRules, type SortableDrop, type TreeRow } from "./treeDrop";
 import { easingOut, glide, reorderMs, translateOf } from "./reorderMotion";
 import "./sortable.css";
-import { Accessibility, AutoScroller, Cursor, Feedback, PointerSensor, type DragDropManager, type Draggable, type DropAnimationFunction, type Droppable } from "@dnd-kit/dom";
-import { CollisionPriority, CollisionType, type CollisionDetector, type UniqueIdentifier } from "@dnd-kit/abstract";
+import { Accessibility, AutoScroller, Cursor, DragDropManager, Feedback, KeyboardSensor, PointerSensor, type DragEndEvent, type DragMoveEvent, type DragStartEvent, type Draggable, type DropAnimationFunction } from "@dnd-kit/dom";
+import type { CollisionDetector, Data } from "@dnd-kit/abstract";
 import { RestrictToHorizontalAxis } from "@dnd-kit/abstract/modifiers";
 import { showPopover } from "@dnd-kit/dom/utilities";
 import { effect } from "@dnd-kit/state";
-import { makeEventListener } from "@solid-primitives/event-listener";
-import { DragDropProvider } from "@dnd-kit/solid";
-import { isSortable } from "@dnd-kit/dom/sortable";
-import { useSortable, type UseSortableInput } from "@dnd-kit/solid/sortable";
-import { createContext, createEffect, createSignal, createMemo, mergeProps, on, onCleanup, splitProps, untrack, useContext, type JSX } from "solid-js";
-
-/** Past this many pixels outside the list the preview shows no move; back inside the lower gap it follows again. */
-const FAR_OUT_PX = 56;
-
-const FAR_IN_PX = 40;
-
-/** A drop slot changes hands only once the pointer is this share of a row nearer the other slot. */
-const STICKY_ROW_SHARE = 0.25;
-
-/**
- * Collision against the slots the rows had at lift, never the live boxes that move.
- * A pointer drag keeps the library's target on the dragged row itself, so the library moves no row in the DOM:
- * the other rows make room by `translate`, as a function of the pointer (`pose`), and the drop takes slot `slot()`.
- * Keyboard drags keep the library's own sorting.
- * Far from the list the slot is the row's own: nothing moves and a release puts it back.
- */
-const fixedSlots = (axis: "x" | "y", list: () => HTMLElement | undefined, depth: boolean) => {
-  type Lift = { starts: number[]; sizes: number[]; size: number; box: DOMRect; ids: Set<UniqueIdentifier>; elements: Element[]; scroller: Element | null; offset: number };
-
-  type Row = { id: UniqueIdentifier; index: number; element: Element | undefined };
-
-  const offset = (scroller: Element | null) => scroller ? (axis === "x" ? scroller.scrollLeft : scroller.scrollTop) : 0;
-  let lift: Lift | null = null;
-  let dragged: { id: UniqueIdentifier; from: number; at: number; manager: DragDropManager } | null = null;
-  let slot = -1;
-  let far = false;
-  let pointer: { x: number; y: number } | null = null;
-  /** Whether a drop at index `to` is one the caller takes; the pointer picks only among those. */
-  let allowed = (_to: number): boolean => true;
-  // A tree drag's depth below or above the dragged row's own, read from the pointer's x against the steps of the slot it picks.
-  let level = 0;
-  let grabX = 0;
-  let reading: DepthReading | undefined;
-  let steps: { slot: number; lo: number; steps: DepthStep[] } | null = null;
-
-  const rowsOf = (): Row[] => [...dragged?.manager.registry.droppables ?? []].filter((row): row is Droppable & Row => isSortable(row)).filter(row => row.element && list()?.contains(row.element));
-
-  const measure = (rows: readonly Row[]): Lift | null => {
-    const shown = rows.filter((row): row is Row & { element: Element } => !!row.element).sort((a, b) => a.index - b.index);
-
-    if (!shown.length) return null;
-    const rects = shown.map(row => row.element.getBoundingClientRect());
-
-    // The rows' own extent, cut to what the scrolling ancestor shows: a strip can overflow its container.
-    const scroller = scrollerOf(shown[0]!.element);
-    const view = scroller?.getBoundingClientRect();
-    const left = Math.max(Math.min(...rects.map(r => r.left)), view?.left ?? -Infinity);
-    const top = Math.max(Math.min(...rects.map(r => r.top)), view?.top ?? -Infinity);
-    const right = Math.min(Math.max(...rects.map(r => r.right)), view?.right ?? Infinity);
-    const bottom = Math.min(Math.max(...rects.map(r => r.bottom)), view?.bottom ?? Infinity);
-    const start = axis === "x" ? "left" : "top";
-    const length = axis === "x" ? "width" : "height";
-
-    // Slots are kept in scroll-content coordinates: auto-scroll moves the rows under a fixed slot.
-    return { starts: rects.map(rect => rect[start] + offset(scroller)), sizes: rects.map(rect => rect[length]), size: rects[0]![length], box: new DOMRect(left, top, right - left, bottom - top), ids: new Set(shown.map(row => row.id)), elements: shown.map(row => row.element), scroller, offset: offset(scroller) };
-  };
-
-  /** Where the dragged row's start edge sits, in scroll-content coordinates, once it sits at index `to`. */
-  const startOf = (from: number, to: number) => to <= from ? lift!.starts[to]! : lift!.starts[to]! + lift!.sizes[to]! - lift!.sizes[from]!;
-
-  const shifts = (from: number, to: number): number[] | null => {
-    if (!lift || from < 0 || to < 0 || to >= lift.starts.length || from >= lift.starts.length) return null;
-    const order = lift.starts.map((_, index) => index).filter(index => index !== from);
-
-    order.splice(to, 0, from);
-    let cursor = lift.starts[0]!;
-    const out: number[] = [];
-
-    order.forEach((index, at) => {
-      out[index] = cursor - lift!.starts[index]!;
-      cursor += lift!.sizes[index]! + (lift!.starts[at + 1] === undefined ? 0 : lift!.starts[at + 1]! - lift!.starts[at]! - lift!.sizes[at]!);
-    });
-
-    return out;
-  };
-
-  /** The lifted row's middle now, in scroll-content coordinates of the lift. */
-  const liftedMiddle = () => startOf(dragged!.from, dragged!.from) + lift!.sizes[dragged!.from]! / 2 + (axis === "x" ? pointer!.x : pointer!.y) - dragged!.at + offset(lift!.scroller) - lift!.offset;
-
-  /** The slot the pointer picks: the one nearest the lifted row's middle among those `allowed`, kept until another is past STICKY_ROW_SHARE of a row nearer. */
-  const repick = (): number => {
-    // The pick reads the lifted row's middle against its own middle at each slot, the places `pose` draws, so a tall row and the rows agree.
-    const middle = liftedMiddle();
-    const distance = (index: number) => Math.abs(startOf(dragged!.from, index) + lift!.sizes[dragged!.from]! / 2 - middle);
-    const open = lift!.starts.map((_, index) => index).filter(allowed);
-    const nearest = open.reduce((best, index) => distance(index) < distance(best) ? index : best, open[0] ?? -1);
-
-    return nearest >= 0 && nearest !== slot && (!allowed(slot) || distance(slot) - distance(nearest) > STICKY_ROW_SHARE * lift!.size) ? nearest : slot;
-  };
-
-  // The pointer picks the slot nearest the dragged row; it changes hands only past STICKY_ROW_SHARE of a row.
-  const update = () => {
-    if (!dragged || !pointer) return;
-    const rows = rowsOf();
-
-    // A row that joined the list mid-drag makes new slots. One that leaves keeps its slot, and a row unregistered for a moment changes nothing.
-    if (!lift || rows.some(row => !lift!.ids.has(row.id))) {
-      lift = measure(rows);
-      steps = null;
-
-      if (!lift) return;
-    }
-
-    const { x, y } = pointer;
-    const { box } = lift;
-    // A tree takes its depth from how far the pointer sits beyond the list's end edge, so that overrun is no distance from the list.
-    const gap = Math.hypot(Math.max(box.left - x, 0, depth && axis === "y" ? 0 : x - box.right), Math.max(box.top - y, 0, depth && axis === "x" ? 0 : y - box.bottom));
-
-    far = far ? gap > FAR_IN_PX : gap > FAR_OUT_PX;
-
-    slot = far ? dragged.from : repick();
-
-    if (!reading) return;
-
-    if (steps?.slot !== slot) {
-      const { lo, hi } = reading.levels(slot);
-
-      steps = { slot, lo, steps: depthSteps(grabX, reading.indent, lo, hi, reading.box) };
-    }
-
-    level = stepLevel(steps.steps, steps.lo, level, x);
-  };
-
-  /**
-   * How far each row at lift shows from its place now: the dragged row's centre, moved by the pointer, sits between two slots,
-   * and every other row stands that share of the way between its places for those two slots (the paper's `d.between`).
-   */
-  const startAt = (from: number, to: number): number | null => {
-    if (!lift || from < 0 || to < 0 || to >= lift.starts.length || from >= lift.starts.length) return null;
-
-    return startOf(from, to) - offset(lift.scroller);
-  };
-
-  const snapped = () => !!lift && lift.starts.some((_, index) => !allowed(index));
-
-  const pose = (): number[] | null => {
-    if (!lift || !dragged || !pointer) return null;
-    const { from } = dragged;
-
-    if (far) return lift.starts.map(() => 0);
-
-    // Where the owner refuses some slots the rows stand at the slot picked, never between, so no gap opens where a release cannot land.
-    if (snapped()) return shifts(from, slot);
-    const centre = liftedMiddle();
-    const slots = lift.starts.map((_, to) => startOf(from, to) + lift!.sizes[from]! / 2);
-    const k = Math.max(0, Math.min(slots.length - 2, slots.findLastIndex(at => at <= centre)));
-    const share = slots.length < 2 ? 0 : Math.max(0, Math.min(1, (centre - slots[k]!) / (slots[k + 1]! - slots[k]!)));
-    const a = shifts(from, k), b = shifts(from, Math.min(k + 1, slots.length - 1));
-
-    return a && b ? a.map((shift, index) => index === from ? 0 : shift + (b[index]! - shift) * share) : null;
-  };
-
-  type Input = { droppable: Droppable; dragOperation: { source: Draggable | null; target: Droppable | null; activatorEvent: Event | null } };
-
-  const choose = ({ droppable, dragOperation }: Input) => {
-    const { source, target } = dragOperation;
-
-    if (!isSortable(droppable) || !isSortable(source)) return null;
-    const hit = { id: droppable.id, value: 1, type: CollisionType.Collision, priority: CollisionPriority.Normal };
-
-    // Keyboard drags choose their own target; a pointer drag's target stays the row itself.
-    return (dragOperation.activatorEvent instanceof KeyboardEvent ? target?.id : source.id) === droppable.id ? hit : null;
-  };
-
-  // SAFETY: the library calls this with the DOM package's draggables and droppables, which is the `Input` it reads; its generic parameters only widen them.
-  /** The detector also tells a row whether a keyboard drag may stop at index `to`: the drops the owner takes. */
-  const detect = Object.assign(choose, { takes: (to: number) => allowed(to) }) as CollisionDetector & { takes: (to: number) => boolean };
-
-  let posed: ((pose: number[]) => void) | undefined;
-
-  const at = (x: number, y: number) => {
-    pointer = { x, y };
-    update();
-    const now = pose();
-
-    if (now) posed?.(now);
-  };
-
-  const scrolled = () => { update(); const now = pose();
-
- if (now) posed?.(now); };
-
-  const moved = (x: number, y: number) => { if (dragged) at(x, y); };
-
-  return {
-    detect,
-    /** The drag's own report of the pointer, the one source of a move: `begin` starts the slot from where the pointer is when the drag starts. */
-    moved,
-    /** Limits the drops a pointer can pick to the indices `ok` takes, until the next call. */
-    allow: (ok: (to: number) => boolean) => { allowed = ok; },
-    isFar: () => far,
-    /** The slot a pointer release takes now. */
-    slot: () => slot,
-    /** The dragged row's top edge at the slot it picked, in view coordinates, where the owner refuses some slots; else null. */
-    snappedTop: (): number | null => dragged && snapped() ? startAt(dragged.from, slot) : null,
-    /** Levels a tree drop sits deeper than the dragged row's own depth, negative for shallower. */
-    level: () => level,
-    /** Where the depth steps in the slot the pointer picks now. */
-    steps: (): readonly DepthStep[] => steps?.steps ?? [],
-    /** Where the dragged row's start edge shows once it sits at index `to`: the rows' places at lift, in view coordinates now. */
-    startAt,
-    /** How far each row shows from its place at lift once the row at `from` sits at `to`; the dragged row's own entry is its move. */
-    shifts,
-    /** The rows in their order at lift. */
-    rowsAtLift: (): readonly Element[] => lift?.elements ?? [],
-    /** Starts reading the pointer for one drag of `source`, grabbed at `grab`; `onPose` gets every row's offset as the pointer moves. With `depth` it also reads the drop's depth. Returns what stops it. */
-    begin: (source: Draggable | null, grab: { x: number; y: number }, current: { x: number; y: number }, onPose: (pose: number[]) => void, depth?: DepthReading) => {
-      lift = null; far = false; pointer = null; dragged = null; slot = -1; posed = onPose; level = 0; grabX = grab.x; reading = depth; steps = null;
-
-      if (!isSortable(source) || !source.manager) return () => undefined;
-      dragged = { id: source.id, from: source.initialIndex, at: axis === "x" ? grab.x : grab.y, manager: source.manager };
-      slot = source.initialIndex;
-      lift = measure(rowsOf());
-      // The move that started the drag was made before this listener: the slot starts from where the pointer is now, not from the lift.
-      pointer = { x: current.x, y: current.y };
-      update();
-      window.addEventListener("scroll", scrolled, { capture: true, passive: true });
-
-      return () => {
-        window.removeEventListener("scroll", scrolled, { capture: true });
-        posed = undefined;
-      };
-    },
-  };
-};
+import { isSortable, resolveSortableTransition, Sortable as LibrarySortable, type SortableInput } from "@dnd-kit/dom/sortable";
+import { createContext, createEffect, createSignal, createMemo, flush, omit, onCleanup, onSettled, untrack, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 /** Longest the dragged row waits at its new place for the Daemon's answer to show in the list. */
 const ANSWER_WAIT_MS = 2500;
 
-/** What a row reads from its list: the collision detector, and whether a keyboard drag may stop at index `to`. */
-const SlotsContext = createContext<CollisionDetector & { takes: (to: number) => boolean }>();
+/** What a row reads from its list: the manager its sortable joins, the collision detector, and whether a drag may stop at index `to`. */
+const ListContext = createContext<{ manager: DragDropManager; detect: CollisionDetector & { takes: (to: number) => boolean } }>();
 
 /** A drop target outside the list; `element` carries `data-drop` while the pointer is over it. */
 type ExternalTarget = { element: HTMLElement; /** Carried instead of the list's `attribute` while the pointer is over this target. */ attribute?: string };
@@ -278,11 +50,11 @@ type SortableTree = DropRules & {
   /** The row content's inset from its border box, in pixels, at its current depth. */
   inset: (element: HTMLElement) => number;
   /** Called with the dragged row's id as its drag starts, before the rows are measured, and with null once the drop is shown or the drag is cancelled: a caller may fold the row's children in between. */
-  onLift?: (id: string | null, keyboard: boolean) => void;
+  onLift?: (id: string | null) => void;
   /** A string the promise resolves to is the Daemon's refusal; the dragged row then blends back once. */
   onMove: (move: SortableMove) => MoveAnswer;
   /** The drop a release would commit, or null once the drag ends. */
-  onPreview: (drop: SortableDrop | null) => void;
+  onPreview?: (drop: SortableDrop | null) => void;
   /** False when a pointer release would not land `move` as the line shows it (the Rail ignores a release outside it; Todos refuse a nest that makes a cycle): the drop then shows no line and commits nothing. */
   accepts?: (move: SortableMove) => boolean;
 };
@@ -293,7 +65,7 @@ type RootProps<T extends ExternalTarget> = Omit<JSX.HTMLAttributes<HTMLDivElemen
   onOrderChange?: ((ids: string[], moved: string) => MoveAnswer) | undefined;
   tree?: SortableTree | undefined;
   external?: External<T> | undefined;
-  /** The handles are buttons that keep their own meaning: the library adds no live region and no `aria-pressed`, `aria-grabbed`, `aria-disabled`, role description or description to them. */
+  /** The rows are buttons that keep their own meaning and move by no key (Project tabs): the library adds no live region and no `aria-pressed`, `aria-grabbed`, `aria-disabled`, role description or description to them. */
   plain?: boolean;
   /** The rows run left to right: the landing slot takes the dragged row's width as well as its height, shows as a gap with no outline, and the list does not auto-scroll under the pointer (U6220c). */
   horizontal?: boolean;
@@ -324,14 +96,115 @@ const stopLibrarySlides = (source: Draggable | null, tree: SortableTree | undefi
   for (const draggable of source?.manager?.registry.draggables ?? []) if (isSortable(draggable)) draggable.sortable.transition = null;
 };
 
+/** The boxes between the rows and the list that clip what they hold and do not scroll; a collapsed group's rows are inert and stay hidden. */
+const clippingBoxes = (rows: readonly Element[], list: HTMLElement | undefined): Set<HTMLElement> => {
+  const clips = (value: string) => value === "hidden" || value === "clip";
+  const boxes = new Set<HTMLElement>();
+
+  for (const row of rows) {
+    if (row.closest("[inert]")) continue;
+
+    for (let box = row.parentElement; box && box !== list; box = box.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(box);
+
+      if ((clips(overflowX) || clips(overflowY)) && ![overflowX, overflowY].some(value => value === "auto" || value === "scroll")) boxes.add(box);
+    }
+  }
+
+  return boxes;
+};
+
+/** Where a dragged row stood in the DOM, so the list can put it back where the library's own sorting or its placeholder moved it. */
+const createStanding = () => {
+  let stood: { previous: Element | null; next: Element | null; parent: Element | null } | null = null;
+  let lifted: { element: Element; parent: ParentNode; before: ChildNode | null } | null = null;
+
+  return {
+    /** Notes where the row stands among its siblings when its drag is about to start: the library's placeholder moves it in the DOM. */
+    stand: (element: Element) => { stood = { previous: element.previousElementSibling, next: element.nextElementSibling, parent: element.parentElement }; },
+    /** Puts the row back next to the elements it had when it was noted. */
+    restore: (element: Element) => {
+      if (!stood) return;
+      const { previous, next, parent } = stood;
+
+      if (previous && element.previousElementSibling !== previous) previous.insertAdjacentElement("afterend", element);
+      else if (next && element.nextElementSibling !== next) next.insertAdjacentElement("beforebegin", element);
+      else if (!previous && !next && parent) parent.appendChild(element);
+    },
+    forget: () => { stood = null; },
+    /** Notes the lifted row's exact place, text nodes included. */
+    lift: (element: Element | undefined) => {
+      lifted = element?.parentNode ? { element, parent: element.parentNode, before: element.previousSibling } : null;
+    },
+    /** `restore` puts the row next to the elements it had at lift, but the library's placeholder now follows it, so it lands past the text node the list keeps after each row, and the list's next redraw then moves the wrong rows. This puts it back exactly, and forgets the lift. */
+    unmove: () => {
+      const kept = lifted;
+
+      lifted = null;
+
+      if (!kept || kept.element.parentNode !== kept.parent || kept.element.previousSibling === kept.before) return;
+
+      if (kept.before && kept.before.parentNode !== kept.parent) return;
+
+      if (kept.before) kept.before.after(kept.element);
+      else kept.parent.prepend(kept.element);
+    },
+  };
+};
+
+/** Rows shown off their places by a `translate`, each sliding from where it shows now when asked; a newer offset cancels the slide an older one started. */
+const createSlides = (options: { horizontal: () => boolean | undefined; reduced: () => boolean }) => {
+  const slides = new WeakMap<Element, Animation>();
+  const along = (shift: number) => `${options.horizontal() ? shift : 0}px ${options.horizontal() ? 0 : shift}px`;
+
+  return {
+    /** Shows each row `shift` px from its place: at once, or sliding from where it shows now. Reads every row before it writes one. */
+    place: (rows: readonly { element: HTMLElement; shift: number }[], slide: boolean) => {
+      const from = slide ? rows.map(({ element }) => {
+        const now = translateOf(element);
+
+        return options.horizontal() ? now.x : now.y;
+      }) : [];
+
+      const easing = slide ? easingOut() : "";
+      const duration = slide ? reorderMs(document.documentElement) : 0;
+
+      rows.forEach(({ element, shift }, at) => {
+        slides.get(element)?.cancel();
+        element.style.translate = shift ? along(shift) : "";
+
+        if (slide && Math.abs(from[at]! - shift) >= 0.5 && !options.reduced()) slides.set(element, element.animate({ translate: [along(from[at]!), along(shift)] }, { duration, easing }));
+      });
+    },
+    /** Shows `element` offset by `by` from its place, sliding there from where it shows now when `slide`. */
+    offsetTo: (element: HTMLElement, by: { x: number; y: number }, slide: boolean) => {
+      const from = translateOf(element);
+
+      slides.get(element)?.cancel();
+      element.style.translate = by.x || by.y ? `${by.x}px ${by.y}px` : "";
+
+      if (slide && Math.hypot(from.x - by.x, from.y - by.y) >= 0.5 && !options.reduced()) slides.set(element, element.animate({ translate: [`${from.x}px ${from.y}px`, `${by.x}px ${by.y}px`] }, { duration: reorderMs(document.documentElement), easing: easingOut() }));
+    },
+  };
+};
+
+/** U7276c: the screen-reader text of a list whose rows move by `keys`; a drag is spoken without the library's ids. */
+const spoken = (keys: string) => ({
+  screenReaderInstructions: { draggable: keys },
+  announcements: {
+    dragstart: () => copy.dragStarted,
+    dragend: ({ canceled }: { canceled: boolean }) => canceled ? copy.dragCancelled : copy.dragEnded,
+  },
+});
+
 const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
   const reduced = useContext(ReducedMotionContext) ?? (() => matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
-  const [local, rest] = splitProps(props, ["ids", "onOrderChange", "tree", "external", "plain", "horizontal", "ref", "onDrag", "children"]);
+  const rest = omit(props, "ids", "onOrderChange", "tree", "external", "plain", "horizontal", "ref", "onDrag", "children");
   let over: T | null = null;
   let list: HTMLDivElement | undefined;
   let stopTracking: (() => void) | undefined;
   let stopPointer: (() => void) | undefined;
-  const slots = untrack(() => fixedSlots(local.horizontal ? "x" : "y", () => list, !!local.tree));
+  const slots = untrack(() => fixedSlots(props.horizontal ? "x" : "y", () => list, !!props.tree));
 
   // A drop shows its new order at once: the dragged row settles into the slot and waits there until the list itself shows the order, or the Daemon refuses.
   // The move itself runs once the row has landed (`run`): a list that redraws on a move then blocks no frame of the settle.
@@ -343,39 +216,21 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
     setTimeout(() => { if (commit === next) { commit = null; next.run(); next.clear(); } }, 1000);
   };
 
-  const shownOrder = createMemo(() => local.tree ? local.tree.rows.map(row => `${row.id}>${row.parent}`).join() : local.ids.join());
+  const shownOrder = createMemo(() => props.tree ? props.tree.rows.map(row => `${row.id}>${row.parent}`).join() : props.ids.join());
   const arrivals = new Set<() => void>();
 
   // The rows' offsets go in the same update that redraws the list: a list that slides its rows reads where they show before it redraws and again after.
-  // The list moves the dropped row's node when it shows the move, which drops focus; the handle takes it back.
+  // The list moves the dropped row's node when it shows the move, which drops focus; the row takes it back.
   let refocus: HTMLElement | null = null;
 
-  createEffect(on(shownOrder, () => {
+  createEffect(shownOrder, () => {
     for (const arrive of arrivals) arrive();
 
     if (refocus?.isConnected && document.activeElement === document.body) refocus.focus();
     refocus = null;
-  }, { defer: true }));
+  }, { defer: true });
 
-  const along = (shift: number) => `${local.horizontal ? shift : 0}px ${local.horizontal ? 0 : shift}px`;
-  const slides = new WeakMap<Element, Animation>();
-
-  /** Shows each row `shift` px from its place: at once, or sliding from where it shows now. Reads every row before it writes one. */
-  const place = (rows: readonly { element: HTMLElement; shift: number }[], slide: boolean) => {
-    const from = slide ? rows.map(({ element }) => { const now = translateOf(element);
-
- return local.horizontal ? now.x : now.y; }) : [];
-
-    const easing = slide ? easingOut() : "";
-    const duration = slide ? reorderMs(document.documentElement) : 0;
-
-    rows.forEach(({ element, shift }, at) => {
-      slides.get(element)?.cancel();
-      element.style.translate = shift ? along(shift) : "";
-
-      if (slide && Math.abs(from[at]! - shift) >= 0.5 && !reduced()) slides.set(element, element.animate({ translate: [along(from[at]!), along(shift)] }, { duration, easing }));
-    });
-  };
+  const { place, offsetTo } = createSlides({ horizontal: () => props.horizontal, reduced });
 
   // A row shown off its place is cut off by any box between it and the list that clips (the collapsible group of a tree), so those boxes show their overflow until the drop is done.
   // A collapsed group's rows are inert and stay hidden. A drop that ends reclips only the boxes its own drag unclipped: a later drag may hold them already.
@@ -392,18 +247,7 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
 
   const unclip = (rows: readonly Element[]) => {
     reclip();
-    const clips = (value: string) => value === "hidden" || value === "clip";
-    const boxes = new Set<HTMLElement>();
-
-    for (const row of rows) {
-      if (row.closest("[inert]")) continue;
-
-      for (let box = row.parentElement; box && box !== list; box = box.parentElement) {
-        const { overflowX, overflowY } = getComputedStyle(box);
-
-        if ((clips(overflowX) || clips(overflowY)) && ![overflowX, overflowY].some(value => value === "auto" || value === "scroll")) boxes.add(box);
-      }
-    }
+    const boxes = clippingBoxes(rows, list);
 
     unclipped = [...boxes].map(box => ({ box, overflow: box.style.overflow }));
 
@@ -414,29 +258,18 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
   const others = (source: Draggable | null) => isSortable(source) ? slots.rowsAtLift().flatMap((element, index) => index !== source.initialIndex && element instanceof HTMLElement ? [{ element, index }] : []) : [];
 
   // A pointer drag moves no row in the DOM; the list changes only when the Daemon answers. Until then the siblings slide to the places the drop gives them, and stay.
-  const showDrop = (source: Draggable | null, to: number, slide: boolean) => {
+  const showDrop = (source: Draggable | null, to: number) => {
     const shifts = isSortable(source) ? slots.shifts(source.initialIndex, to) : null;
     const dragged = shifts ? others(source) : [];
 
     const these = unclipped;
 
-    place(dragged.map(({ element, index }) => ({ element, shift: shifts![index] ?? 0 })), slide);
+    place(dragged.map(({ element, index }) => ({ element, shift: shifts![index] ?? 0 })), true);
 
     return {
       undo: () => { place(dragged.map(({ element }) => ({ element, shift: 0 })), true); reclipAfterSlide(these); },
       clear: () => { place(dragged.map(({ element }) => ({ element, shift: 0 })), false); reclip(these); },
     };
-  };
-
-  /** Shows `element` offset by `by` from its place, sliding there from where it shows now when `slide`. */
-  const offsetTo = (element: HTMLElement, by: { x: number; y: number }, slide: boolean) => {
-    const from = translateOf(element);
-    const to = by.x || by.y ? `${by.x}px ${by.y}px` : "";
-
-    slides.get(element)?.cancel();
-    element.style.translate = to;
-
-    if (slide && Math.hypot(from.x - by.x, from.y - by.y) >= 0.5 && !reduced()) slides.set(element, element.animate({ translate: [`${from.x}px ${from.y}px`, `${by.x}px ${by.y}px`] }, { duration: reorderMs(document.documentElement), easing: easingOut() }));
   };
 
   /**
@@ -464,6 +297,8 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
     const arrived = () => end(true);
 
     // A list that draws the move at once (the Rail) already shows the new order: holding the rows too would shift them twice.
+    flush();
+
     if (shownOrder() !== dragged.key) return end(true);
     arrivals.add(arrived);
 
@@ -482,7 +317,7 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
 
       if (dragged?.start == null) return { x: box.x, y: box.y };
 
-      return local.horizontal ? { x: dragged.start, y: box.y } : { x: box.x, y: dragged.start };
+      return props.horizontal ? { x: dragged.start, y: box.y } : { x: box.x, y: dragged.start };
     };
 
     commit = null;
@@ -531,53 +366,17 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
     });
   };
 
-  // Keyboard drags choose depth with ArrowLeft and ArrowRight; `slot` is the gap `depth` belongs to.
-  let keyboard: { slot: number; depth: number } | null = null;
   let previewed: SortableDrop | null = null;
   let ownDepth = 0;
 
-  let stopListening: (() => void) | undefined;
-
-  // A keyboard drag shifts the dragged row's gap right of where it began by the drop's depth; a pointer drag's line shows the depth, and the dragged row stays at the pointer.
   const preview = (drop: SortableDrop | null) => {
     if (drop?.parent === previewed?.parent && drop?.index === previewed?.index && drop?.depth === previewed?.depth) return;
 
     previewed = drop;
-
-    if (local.tree && keyboard) list?.style.setProperty("--sortable-shift", `${((drop?.depth ?? ownDepth) - ownDepth) * local.tree.indent}px`);
-    local.tree?.onPreview(drop);
+    props.tree?.onPreview?.(drop);
   };
-
-  /** The drop for the gap before index `index` of the dragged row: a keyboard drag at its own depth, else `level` levels from the row's own depth. */
-  const resolve = (tree: SortableTree, dragged: string, index: number, level: number) => {
-    const out = resolveDrop(tree, dragged, index, level, keyboard, legalAt);
-
-    keyboard = out.keyboard;
-    legalAt = out.gap;
-
-    return out;
-  };
-
-  /** The gap the last resolve took, for the direction of a key past a refused one. */
-  let legalAt = 0;
 
   const legalIndex = legalIndexOf();
-
-  /** A keyboard drag in a tree: ArrowLeft and ArrowRight pick the depth among those the owner takes for the gap the row stands at. */
-  const holdKeys = (tree: SortableTree, dragged: string) => {
-    keyboard = keyStart(tree.rows, dragged);
-    legalAt = keyboard.slot;
-
-    const turn = (key: KeyboardEvent) => {
-      if (!keyboard || (key.key !== "ArrowLeft" && key.key !== "ArrowRight")) return;
-      key.preventDefault();
-      key.stopPropagation();
-      keyboard = keyTurn(tree, dragged, keyboard, key.key === "ArrowRight" ? 1 : -1);
-      preview(keyDrop(tree, dragged, keyboard));
-    };
-
-    stopListening = makeEventListener(window, "keydown", turn, { capture: true });
-  };
 
   /** The pose callback of a pointer drag of `source`: the other rows follow the pointer, sliding when the far zone flips or, where the owner refuses slots, from slot to slot. */
   const follow = (source: Draggable | null) => {
@@ -600,8 +399,8 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
   };
 
   /** Starts the lifted row's motion: the other rows' transitions, the line of a pointer drag in a tree, and the tracking of the drop. */
-  const grab = (source: Draggable, element: HTMLElement, tree: SortableTree | undefined, pointerLift: boolean) => {
-    const duration = !pointerLift || reduced() ? 0 : reorderMs(element);
+  const grab = (source: Draggable, element: HTMLElement, tree: SortableTree | undefined) => {
+    const duration = reduced() ? 0 : reorderMs(element);
     const easing = easingOut(element);
 
     // The other rows make room by sortable transitions; the dragged row follows the pointer with none.
@@ -611,7 +410,7 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
 
     ownDepth = tree ? withDepth(tree.rows).find(row => row.id === String(source.id))?.depth ?? 0 : 0;
 
-    if (tree && pointerLift) {
+    if (tree) {
       const frame = () => { painted = picked; latch = requestAnimationFrame(frame); };
 
       picking = true;
@@ -624,27 +423,13 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
       const position = source.manager?.dragOperation.position;
 
       if (!isSortable(source)) return;
-      const index = indexOf(source);
 
       // A pointer drag moves no row in the library: the slot the pointer takes is the index.
-      list?.setAttribute("data-sortable-index", String(pointerLift ? slots.slot() : index));
-
-      track(source);
+      list?.setAttribute("data-sortable-index", String(slots.slot()));
 
       // The line rides the dragged row's top edge: the library moves the row in this same update, so both show on one frame.
       if (picking && position) line.ride(slots.snappedTop() ?? lineTop + position.current.y - position.initial.y);
     });
-  };
-
-  /** The index a drop gives the dragged row: the library's for a keyboard drag, the slot under the pointer otherwise. */
-  const indexOf = (source: Draggable & { index: number }) => source.manager?.dragOperation.activatorEvent instanceof KeyboardEvent ? source.index : slots.slot();
-
-  // A keyboard drag's drop follows its keys; a pointer drag's is its pick (`showPick`).
-  const track = (source: Draggable | null) => {
-    const tree = local.tree;
-
-    if (!tree || !isSortable(source) || !keyboard) return;
-    preview(resolve(tree, String(source.id), source.index, 0).drop);
   };
 
   // A pointer drag in a tree picks its drop as the pointer moves: the gap at the drop slot, at the depth the pointer's band gives, clamped to what the gap allows.
@@ -665,18 +450,18 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
 
   /** Draws `pick` with the line, starting at the inset a row at its depth has; with no pick it fades out where it is. */
   const drawPick = (pick: Pick | null) => {
-    const x = pick && local.tree ? lineStart + (pick.drop.depth - ownDepth) * local.tree.indent : null;
+    const x = pick && props.tree ? lineStart + (pick.drop.depth - ownDepth) * props.tree.indent : null;
 
     line.place(x, pick ? `${pick.index} ${pick.drop.depth} ${pick.drop.parent ?? ""}` : "");
   };
 
   /** Picks the drop for the pointer now and draws it when it changes. */
   const showPick = (source: Draggable | null) => {
-    const tree = local.tree;
+    const tree = props.tree;
 
     if (!picking || !tree || !isSortable(source)) return;
     const id = String(source.id), index = slots.slot();
-    const { rows, drop } = resolve(tree, id, index, slots.level());
+    const { rows, drop } = resolveDrop(tree, id, index, slots.level());
     const next = slots.isFar() || over || (!isInPlace(rows, id, drop) && tree.accepts?.({ id, parent: drop.parent, index: drop.index }) === false) ? null : { index, drop };
 
     line.steps(slots.steps());
@@ -690,17 +475,17 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
 
   /** Opens the line for one pointer drag of `row` along the row's top edge, as wide as the row at lift, so it ends at the row's right edge. */
   const openLine = (row: HTMLElement) => {
-    if (!local.tree) return;
+    if (!props.tree) return;
     const box = row.getBoundingClientRect();
 
-    lineStart = box.left + local.tree.inset(row);
+    lineStart = box.left + props.tree.inset(row);
     lineTop = box.top;
     line.open(box);
     line.ride(box.top);
   };
 
   const mark = (next: T | null) => {
-    const attributeOf = (target: T | null) => target?.attribute ?? local.external?.attribute ?? "data-drop";
+    const attributeOf = (target: T | null) => target?.attribute ?? props.external?.attribute ?? "data-drop";
 
     if (next?.element !== over?.element) {
       if (over) over.element.removeAttribute(attributeOf(over));
@@ -713,18 +498,7 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
 
   let stopRestoringFocus: (() => void) | undefined;
 
-  // `@dnd-kit/solid` puts the dragged row back next to the elements it had at lift, but the library's placeholder now follows it,
-  // so it lands past the text node the list keeps after each row, and the list's next redraw then moves the wrong rows. Put it back exactly.
-  let lifted: { element: Element; parent: ParentNode; before: ChildNode | null } | null = null;
-
-  const unmoveLifted = () => {
-    if (!lifted || lifted.element.parentNode !== lifted.parent || lifted.element.previousSibling === lifted.before) return;
-
-    if (lifted.before && lifted.before.parentNode !== lifted.parent) return;
-
-    if (lifted.before) lifted.before.after(lifted.element);
-    else lifted.parent.prepend(lifted.element);
-  };
+  const standing = createStanding();
 
   const clearPreview = () => {
     stopTracking?.();
@@ -733,10 +507,8 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
     list?.style.removeProperty("--sortable-shift");
   };
 
-  onCleanup(() => { clearPreview(); stopPointer?.(); stopRestoringFocus?.(); stopListening?.(); mark(null); reclip(); cancelAnimationFrame(latch); line.remove(); });
-
-  return <SlotsContext.Provider value={slots.detect}><DragDropProvider sensors={defaults => defaults.map(sensor => sensor === PointerSensor ? pointerSensor() : sensor)} modifiers={local.horizontal ? [RestrictToHorizontalAxis] : []} onDragStart={(event) => {
-    const tree = local.tree;
+  const onDragStart = (event: DragStartEvent) => {
+    const tree = props.tree;
     const source = event.operation.source;
     const feedback = source?.manager?.registry.plugins.get(Feedback);
 
@@ -754,52 +526,44 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
     stopPointer?.();
 
     // The children fold before the rows are measured, so the slots are those of the folded list.
-    if (tree && source) tree.onLift?.(String(source.id), event.operation.activatorEvent instanceof KeyboardEvent);
+    if (tree && source) tree.onLift?.(String(source.id));
+    flush();
 
     slots.allow(tree && source ? (to) => legalIndex(tree, String(source.id), to) : () => true);
-    lifted = source?.element?.parentNode ? { element: source.element, parent: source.element.parentNode, before: source.element.previousSibling } : null;
-    const pointerLift = !(event.operation.activatorEvent instanceof KeyboardEvent);
-
+    standing.lift(source?.element);
     picking = false;
     picked = null;
     painted = null;
     cancelAnimationFrame(latch);
 
     // The other rows follow the pointer; they slide only when the far zone flips. In a tree the pointer also picks the drop's depth.
-    stopPointer = slots.begin(source, event.operation.position.initial, event.operation.position.current, follow(source), tree && pointerLift && isSortable(source) ? depthReading(tree, String(source.id), window.innerWidth) : undefined);
+    stopPointer = slots.begin(source, event.operation.position.initial, event.operation.position.current, follow(source), tree && isSortable(source) ? depthReading(tree, String(source.id), window.innerWidth) : undefined);
 
-    if (!(event.operation.activatorEvent instanceof KeyboardEvent)) unclip(slots.rowsAtLift());
+    unclip(slots.rowsAtLift());
 
-    if (source?.element instanceof HTMLElement) grab(source, source.element, tree, pointerLift);
+    if (source?.element instanceof HTMLElement) grab(source, source.element, tree);
 
-    stopListening?.();
-    local.onDrag?.(true);
+    props.onDrag?.(true);
+  };
 
-    if (!tree || !isSortable(source) || !(event.operation.activatorEvent instanceof KeyboardEvent)) {
-      keyboard = null;
-
-      return;
-    }
-
-    holdKeys(tree, String(source.id));
-  }} plugins={(defaults) => defaults.filter((plugin) => plugin !== Cursor && !(local.plain && plugin === Accessibility) && !(local.horizontal && plugin === AutoScroller)).map((plugin) => plugin === Feedback ? Feedback.configure({ dropAnimation: settle, keyboardTransition: null }) : plugin === AutoScroller ? AutoScroller.configure({ threshold: { x: 0, y: 0.2 } }) : plugin)} onDragMove={(event) => {
+  const onDragMove = (event: DragMoveEvent) => {
     const { source, position } = event.operation;
 
     // The library dispatches dragmove before it applies the move, so the destination is `to`, else the current position plus `by`.
     const x = event.to?.x ?? position.current.x + (event.by?.x ?? 0);
     const y = event.to?.y ?? position.current.y + (event.by?.y ?? 0);
 
-    if (!(event.operation.activatorEvent instanceof KeyboardEvent)) slots.moved(x, y);
-    track(source);
+    slots.moved(x, y);
 
-    if (!local.external || !source) return;
-    mark(local.external.target(String(source.id), x, y));
+    if (!props.external || !source) return;
+    mark(props.external.target(String(source.id), x, y));
     showPick(source);
-  }} onDragEnd={(event) => {
+  };
+
+  const onDragEnd = (event: DragEndEvent) => {
     const source = event.operation.source;
     const outside = over;
-    const pointerDrag = !(event.operation.activatorEvent instanceof KeyboardEvent);
-    const far = pointerDrag && slots.isFar();
+    const far = slots.isFar();
     // A tree's pointer drop is the pick the last painted frame showed, unless the release itself falls where nothing drops (far, outside or refused).
     const shown = picked && (painted ?? picked);
 
@@ -810,22 +574,20 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
     picked = null;
     painted = null;
 
-    unmoveLifted();
-    lifted = null;
+    standing.unmove();
 
     clearPreview();
     stopPointer?.();
     stopPointer = undefined;
 
     mark(null);
-    local.onDrag?.(false);
-    stopListening?.();
-    stopListening = undefined;
+    props.onDrag?.(false);
 
     const focus = captureFocus();
-    const handle = source?.handle;
+    // The pressed row, or the control in it that had focus, takes focus back once the library has settled the drop.
+    const focusedEl = source?.element?.contains(document.activeElement) && document.activeElement instanceof HTMLElement ? document.activeElement : source?.element;
 
-    if (source && handle instanceof HTMLElement) {
+    if (source && focusedEl instanceof HTMLElement) {
       stopRestoringFocus?.();
       stopRestoringFocus = effect(() => {
         if (source.status !== "idle") return;
@@ -833,38 +595,37 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
         queueMicrotask(() => {
           stopRestoringFocus?.();
 
-          focus(() => { if (handle.isConnected) handle.focus(); });
-          refocus = handle;
+          focus(() => { if (focusedEl.isConnected) focusedEl.focus(); });
+          refocus = focusedEl;
         });
       });
     }
 
-    const tree = local.tree;
+    const tree = props.tree;
     const point = event.operation.position.current;
 
     // The preview shows what a release commits: far from the list it shows no move, and nothing commits.
-    const index = isSortable(source) ? tree && pointerDrag ? shown?.index ?? source.initialIndex : pointerDrag && event.operation.shape?.initial.containsPoint(point) ? source.initialIndex : pointerDrag ? slots.slot() : source.index : null;
+    const index = isSortable(source) ? tree ? shown?.index ?? source.initialIndex : event.operation.shape?.initial.containsPoint(point) ? source.initialIndex : slots.slot() : null;
 
     // A pointer release that commits nothing sends the other rows back.
     const relax = () => {
       stopLibrarySlides(source, tree);
-      tree?.onLift?.(null, !pointerDrag);
+      tree?.onLift?.(null);
 
-      if (pointerDrag) { place(others(source).map(({ element }) => ({ element, shift: 0 })), !tree); reclipAfterSlide(); }
+      place(others(source).map(({ element }) => ({ element, shift: 0 })), !tree);
+      reclipAfterSlide();
     };
 
     const final = !tree || event.canceled || !isSortable(source) ? null
-      : pointerDrag ? shown && { rows: withDepth(tree.rows), drop: shown.drop }
-      : resolve(tree, String(source.id), index ?? source.index, 0);
+      : shown && { rows: withDepth(tree.rows), drop: shown.drop };
 
-    keyboard = null;
     previewed = null;
-    tree?.onPreview(null);
+    tree?.onPreview?.(null);
 
-    if (pointerDrag) swallowNextClick();
+    swallowNextClick();
 
     // The row ends over another list: the list's glide (U3311) is its one motion, so the library's drop animation stays off.
-    if (outside && source && local.external) {
+    if (outside && source && props.external) {
       const feedback = source.manager?.registry.plugins.get(Feedback);
 
       if (feedback) feedback.dropAnimation = null;
@@ -874,9 +635,9 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
 
  return; }
 
-    if (outside && source && local.external) {
+    if (outside && source && props.external) {
       relax();
-      local.external.onDropOutside(String(source.id), outside);
+      props.external.onDropOutside(String(source.id), outside);
 
       return;
     }
@@ -886,12 +647,12 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
         const run = () => {
           const answer = tree.onMove({ id: String(source?.id), parent: final.drop.parent, index: final.drop.index });
 
-          tree.onLift?.(null, !pointerDrag);
+          tree.onLift?.(null);
 
           return answer;
         };
 
-        if (isSortable(source)) hold({ start: slots.startAt(source.initialIndex, index ?? source.index), run, key: shownOrder(), ...showDrop(source, index ?? source.index, pointerDrag) });
+        if (isSortable(source)) hold({ start: slots.startAt(source.initialIndex, index ?? source.index), run, key: shownOrder(), ...showDrop(source, index ?? source.index) });
         else run();
       } else relax();
 
@@ -902,7 +663,7 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
 
  return; }
 
-    const order = [...local.ids];
+    const order = [...props.ids];
     const [moved] = order.splice(source.initialIndex, 1);
 
     if (moved === undefined) { relax();
@@ -910,58 +671,100 @@ const Root = <T extends ExternalTarget>(props: RootProps<T>) => {
  return; }
 
     order.splice(index ?? source.initialIndex, 0, moved);
-    const run = () => local.onOrderChange?.(order, String(source.id));
+    const run = () => props.onOrderChange?.(order, String(source.id));
 
-    hold({ start: slots.startAt(source.initialIndex, index ?? source.initialIndex), run, key: shownOrder(), ...showDrop(source, index ?? source.initialIndex, pointerDrag) });
-  }}><div {...rest} ref={element => { list = element; local.ref?.(element); }} data-plain={local.plain ? "" : undefined} data-horizontal={local.horizontal ? "" : undefined}>{local.children}</div>{local.tree ? <div class="sortable-line" popover="manual" aria-hidden="true" ref={line.box}><div class="sortable-line-bar" ref={line.bar} /></div> : null}</DragDropProvider></SlotsContext.Provider>;
+    hold({ start: slots.startAt(source.initialIndex, index ?? source.initialIndex), run, key: shownOrder(), ...showDrop(source, index ?? source.initialIndex) });
+  };
+
+  // Rows drag by pointer and move by the lists' own ⌥ chords (U7276c), so the library's screen-reader text names those chords, not its keyboard lift.
+  const manager = untrack(() => new DragDropManager({
+    sensors: defaults => defaults.filter(sensor => sensor !== KeyboardSensor).map(sensor => sensor === PointerSensor ? pointerSensor() : sensor),
+    modifiers: props.horizontal ? [RestrictToHorizontalAxis] : [],
+    plugins: (defaults) => defaults.filter((plugin) => plugin !== Cursor && !(props.plain && plugin === Accessibility) && !(props.horizontal && plugin === AutoScroller)).map((plugin) => plugin === Accessibility ? Accessibility.configure(spoken(props.tree ? copy.dragKeysTree : copy.dragKeysList)) : plugin === Feedback ? Feedback.configure({ dropAnimation: settle }) : plugin === AutoScroller ? AutoScroller.configure({ threshold: { x: 0, y: 0.2 } }) : plugin),
+  }));
+
+  const context = { manager, detect: slots.detect };
+
+  // A handler that changes the list is drawn before the library goes on: it measures the rows once a handler returns.
+  const stopMonitoring = [
+    // listener-owner: the drag manager's monitor, not a DOM target; the cleanup below unsubscribes it.
+    manager.monitor.addEventListener("beforedragstart", ({ operation: { source } }) => { if (isSortable(source) && source.element) standing.stand(source.element); }),
+    // listener-owner: the drag manager's monitor, not a DOM target; the cleanup below unsubscribes it.
+    manager.monitor.addEventListener("dragstart", onDragStart),
+    // listener-owner: the drag manager's monitor, not a DOM target; the cleanup below unsubscribes it.
+    manager.monitor.addEventListener("dragmove", (event) => flush(() => onDragMove(event))),
+    // listener-owner: the drag manager's monitor, not a DOM target; the cleanup below unsubscribes it.
+    manager.monitor.addEventListener("dragend", (event) => {
+      const { source } = event.operation;
+
+      if (isSortable(source) && source.element) standing.restore(source.element);
+      flush(() => onDragEnd(event));
+      standing.forget();
+    }),
+  ];
+
+  onCleanup(() => { for (const stop of stopMonitoring) stop(); manager.destroy(); clearPreview(); stopPointer?.(); stopRestoringFocus?.(); mark(null); reclip(); cancelAnimationFrame(latch); line.remove(); });
+
+  return <ListContext value={context}><div {...rest} ref={element => { list = element; props.ref?.(element); }} data-plain={props.plain ? "" : undefined} data-horizontal={props.horizontal ? "" : undefined}>{props.children}</div>{props.tree ? <div class="sortable-line" popover="manual" aria-hidden="true" ref={line.box}><div class="sortable-line-bar" ref={line.bar} /></div> : null}</ListContext>;
 };
 
-type ItemProps = Pick<UseSortableInput, "id" | "index" | "disabled"> & {
+type ItemProps = Pick<SortableInput<Data>, "id" | "index" | "disabled"> & {
   /** The row holds a slot others can land on but cannot be lifted: it has no drag activator, so it is announced neither draggable nor disabled. */
   fixed?: boolean;
-  /** The handle is also a button: a pointer drag starts after 4 px, so a click stays a click, and Space and Enter stay the button's own. */
-  pressable?: boolean;
-  children: (parts: ReturnType<typeof useSortable>) => JSX.Element;
+  children: (parts: SortableParts) => JSX.Element;
 };
 
-/** What `Item` hands its row: the refs of the row and its handle, and the library's sortable. */
-export type SortableParts = ReturnType<typeof useSortable>;
+/** What `Item` hands its row: its ref, the library's sortable and, for a row whose one button is its drag surface (a Project tab), that button's ref. */
+export type SortableParts = {
+  sortable: LibrarySortable;
+  isDragging: () => boolean;
+  ref: (element: Element | undefined) => void;
+  handleRef: (element: Element | undefined) => void;
+};
 
 const Item = (props: ItemProps) => {
-  const slots = useContext(SlotsContext);
-  // A keyboard drag's next target skips the rows whose index the owner refuses: the library then moves the row to the next index it takes.
-  const accept = slots ? { accept: (): boolean => slots.takes(sortable.sortable.index) } : {};
-  const sortable = useSortable(untrack(() => mergeProps(props, { transition: { duration: 0 } }, slots ? { collisionDetector: slots } : {}, accept, props.pressable ? { sensors: [pointerSensor()] } : {})));
+  const { manager, detect } = useContext(ListContext);
+  const [dragging, setDragging] = createSignal(false);
+  const fixed = untrack(() => props.fixed);
 
-  if (!untrack(() => props.fixed)) return untrack(() => props.children(sortable));
+  const sortable: LibrarySortable = untrack(() => {
+    const input: ConstructorParameters<typeof LibrarySortable>[0] = {
+      id: props.id,
+      index: props.index,
+      disabled: props.disabled ?? false,
+      transition: resolveSortableTransition({ duration: 0 }),
+      collisionDetector: detect,
+      accept: (): boolean => detect.takes(sortable.index),
+      register: false,
+      // A press on the row and a move of 4 px start its drag; the keyboard moves a row by chords, so no keyboard sensor.
+      sensors: [pointerSensor()],
+    };
 
-  // The row stays a drop slot (its element is the droppable's) but the draggable gets none, so the library binds no activator to it.
-  // The library sets the elements in an effect; this one is created after it, so it runs after it.
-  const [element, setElement] = createSignal<Element>();
-
-  createEffect(() => {
-    if (element()) sortable.sortable.source = undefined;
+    return new LibrarySortable(input, manager);
   });
 
-  // SAFETY: the wrapper takes the element the library's own setter takes and passes it on; the cast only drops the setter's updater overload.
-  const ref = ((next?: Element) => {
-    setElement(next);
+  createEffect(() => [props.id, props.disabled ?? false] as const, ([id, disabled]) => { sortable.id = id; sortable.disabled = disabled; });
+  createEffect(() => props.index, (index) => { sortable.index = index; });
 
-    return sortable.ref(next);
-  }) as SortableParts["ref"];
+  onSettled(() => {
+    const stopDragging = effect(() => { setDragging(sortable.isDragging); });
+    const unregister = sortable.register();
 
-  return untrack(() => props.children({ ...sortable, ref }));
+    return () => { stopDragging(); unregister(); };
+  });
+
+  return untrack(() => props.children({
+    sortable,
+    isDragging: dragging,
+    ref: (element) => {
+      if (!element) return;
+      sortable.element = element;
+
+      // The row stays a drop slot (its element is the droppable's) but the draggable gets none, so the library binds no activator to it.
+      if (fixed) sortable.source = undefined;
+    },
+    handleRef: (handle) => { if (handle) sortable.handle = handle; },
+  }));
 };
 
-/** The library binds both pointer and keyboard activation to this independent control. `onLift` fires on the presses that can start a drag: pointer down, Space and Enter. The row beside it names what moves, so it shows no tooltip (U6614a). */
-const Handle = (props: { label: string; onLift?: () => void; ref: (element: HTMLButtonElement | undefined) => void }) => {
-  onCleanup(() => props.ref(undefined));
-
-  return <IconButton class="sortable-handle" data-reorderable="" aria-label={props.label} bare ref={props.ref} onPointerDown={() => props.onLift?.()} onClick={event => event.stopPropagation()} onKeyDown={event => {
-    event.stopPropagation();
-
-    if (event.key === " " || event.key === "Enter") props.onLift?.();
-  }}><GripVertical aria-hidden="true" /></IconButton>;
-};
-
-export const Sortable = { Root, Item, Handle };
+export const Sortable = { Root, Item };

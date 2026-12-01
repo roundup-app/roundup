@@ -22,6 +22,10 @@ pub enum EventData {
     /// A Terminal with an owner opened, closed or was forgotten (X11, X12): read `terminal.list`.
     #[serde(rename = "terminal.changed")]
     TerminalChanged,
+    /// PH2, PH8, PH9: a phone signed in or out, opened or closed an Agent's Terminal, or a node's No
+    /// phone access changed: read `phone.list`, `phone.looking` and `phone.hidden`.
+    #[serde(rename = "phone.changed")]
+    PhoneChanged,
     /// B53: the Daemon answered a Show request; the App selects the Terminal's owner so the user sees it.
     #[serde(rename = "terminal.shown")]
     TerminalShown(terminal::TerminalId),
@@ -48,6 +52,9 @@ pub enum EventData {
     /// T27: a ref was removed from the Todo.
     #[serde(rename = "todo.refRemoved")]
     TodoRefRemoved(todo::TodoId),
+    /// T7708b: the Daemon read the Todo's linked pull request.
+    #[serde(rename = "todo.prChecked")]
+    TodoPrChecked(todo::PrCheck),
     #[serde(rename = "pad.changed")]
     PadChanged(pad::PadName),
     /// Accepted name change; the original incarnation remains authoritative.
@@ -75,6 +82,12 @@ pub enum EventData {
     AgentStray(agent::StrayEvent),
     #[serde(rename = "agent.toolCall")]
     AgentToolCall(Box<agent::ToolCallEvent>),
+    /// LH4: the Agent's link set changed; read `agent.links`.
+    #[serde(rename = "agent.links")]
+    AgentLinks(Box<crate::links::LinksEvent>),
+    /// LH20: what the Agent made for the user changed; read `agent.made`.
+    #[serde(rename = "agent.made")]
+    AgentMade(agent::NodeId),
     /// U504: a matched completed turn, independent of Kind or final text contents.
     #[serde(rename = "agent.completed")]
     AgentCompleted(Completion),
@@ -105,6 +118,10 @@ pub enum EventData {
     /// UA2, UA6, UA8: an Extension failed; the App shows one Toast.
     #[serde(rename = "extension.problem")]
     ExtensionProblem(crate::action::ExtensionProblem),
+    /// EP8: an Extension's panel is a new render; read `panel.read`. Nothing is raised: no Toast,
+    /// badge, count or Inbox row.
+    #[serde(rename = "panel.changed")]
+    PanelChanged { dir: String, render: String },
     /// MC40, MC41: the Config's look or keys changed; read `config.read`.
     #[serde(rename = "config.changed")]
     ConfigChanged,

@@ -1,4 +1,4 @@
-import { batch, createEffect, createSignal, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { Ask } from "@contracts/ask/Ask";
 import type { AskPart } from "@contracts/ask/AskPart";
 import type { Target } from "@contracts/ask/Target";
@@ -10,6 +10,7 @@ import type { Events } from "../app/events";
 import * as v from "valibot";
 import { storageSchema, storedValue } from "./storage";
 import { copy } from "./copy";
+import { hashProjects, withNamedProjects } from "./askTokens";
 
 /** U505: one Ask as the App shows it; `pending` is the optimistic entry between Enter and the Daemon's answer. */
 export type AskEntry = { key: string; at?: number; text: string; parts: readonly AskPart[]; pending: boolean };
@@ -41,6 +42,8 @@ export type AsksState = {
   reconcile(submission: string): Promise<AskOutcome>;
   /** U6271b: the open Projects a part can go to; fewer than two means the chip is not shown. */
   projects(): readonly Project[];
+  /** U8045a: every open Project's Workstreams, for the `@` list. */
+  workstreams(): readonly { value: string; label: string }[];
   /** U6271b: one `ask.place` call over every open Project's Workstreams; stores no Ask. */
   place(text: string): Promise<readonly PlacedPart[]>;
   /** U6271c: the Project a part went to and how to reach its Workstreams; `null` with fewer than two open Projects. */
@@ -86,7 +89,7 @@ export const sendPlaced = async (
   for (const [index, part] of parts.entries()) {
     const { placement } = part;
 
-    const owner = placement.kind === "unclear" ? undefined : open.find(project => project.name === placement.project);
+    const owner = placement.kind === "unclear" || placement.kind === "extension" ? undefined : open.find(project => project.name === placement.project);
     const daemon = owner ? app.forProject(owner.path) : active;
     const id = `${submission}:${index}`;
 
@@ -108,7 +111,7 @@ const partKey = (entry: Pick<AskEntry, "key" | "parts">, index: number): string 
   const part = entry.parts[index];
   const placement = part?.placement;
 
-  return JSON.stringify([entry.key, index, part?.text, placement?.kind, placement?.kind === "unclear" ? placement.question : placement?.workstream]);
+  return JSON.stringify([entry.key, index, part?.text, placement?.kind, placement?.kind === "unclear" ? placement.question : placement?.kind === "extension" ? placement.extension : placement?.workstream]);
 };
 
 /** Where placed parts go: each to the Daemon of the open Project it names. */
@@ -121,6 +124,35 @@ export type AskRouting = {
   show?(path: string, workstream: string): void;
 };
 
+const placeAll = async (app: AppSeam, routing: AskRouting | undefined, text: string) => {
+  const open = routing?.open() ?? [];
+  const projects = await Promise.all(open.map(async project => ({ name: project.name, tree: await routing!.app.forProject(project.path).rpc("rail.tree", null) })));
+
+  return app.rpc("ask.place", { text, projects });
+};
+
+/** U6271a, U8045c: the parts to send: the ones given, or the placed parts when the text names two Projects with `#`; none otherwise. */
+const partsOf = async (app: AppSeam, routing: AskRouting, captured: AskSubmission): Promise<readonly PlacedPart[] | undefined> => {
+  if (captured.parts?.length) return captured.parts;
+  const named = hashProjects(captured.text, routing.open().map(project => project.name));
+
+  return captured.workstream || captured.project || named.length < 2 ? undefined : withNamedProjects(await placeAll(app, routing, captured.text), named);
+};
+
+/** Sends one submission to the Daemon or Daemons that own it; the first Ask is the acknowledgement. */
+const deliver = async (app: AppSeam, routing: AskRouting | undefined, captured: AskSubmission): Promise<Ask[]> => {
+  const parts = routing && await partsOf(app, routing, captured);
+
+  if (routing && parts) return sendPlaced(routing.app, app, routing.open(), captured.submission, parts);
+  // U6271b, U8045c: a fixed Project, or the one `#Project` the text names, is placed within by the Daemon that owns it.
+  const open = routing?.open() ?? [];
+  const fixed = captured.project ?? (captured.workstream ? undefined : hashProjects(captured.text, open.map(project => project.name))[0]);
+  const owner = fixed ? open.find(project => project.name === fixed) : undefined;
+  const request = fixed && !captured.project ? { ...captured, project: fixed } : captured;
+
+  return [await (owner ? routing!.app.forProject(owner.path) : app).rpc("ask.send", request)];
+};
+
 export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string; target(): string | null }, routing?: AskRouting): AsksState => {
   const storage = storedValue(`roundup:ask-acknowledged:${viewed?.path ?? ""}`, acknowledgedSchema);
   const [acknowledged, setAcknowledged] = createSignal<readonly string[]>(storage.read() ?? []);
@@ -131,18 +163,28 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
   const [listFailure, setListFailure] = createSignal<AskFailure | null>(null);
   const [intakeFailure, setIntakeFailure] = createSignal<IntakeFailure | null>(null);
   let sequence = 0;
+
   const fail = (message: string): AskFailure => ({ id: ++sequence, message });
   let loaded = false;
-  const [loadState, setLoadState] = createSignal<"loading" | "ready" | "failed">("loading");
+  // The bar asks for the list from its body, which is an owned scope.
+  const [loadState, setLoadState] = createSignal<"loading" | "ready" | "failed">("loading", { ownedWrite: true });
 
   const upsert = (ask: Ask): void => {
     const invalid = new Set(ask.parts.flatMap((part, index) => part.state !== "typed" ? [partKey({ key: ask.id, parts: ask.parts }, index)] : []));
-    const kept = acknowledged().filter(key => !invalid.has(key));
+    // The updater reads the latest write, so several upserts in one turn each filter the list the last one left.
+    // SAFETY: the updater below assigns it; flow analysis does not follow an assignment made inside a callback.
+    let kept = undefined as string[] | undefined;
 
-    if (kept.length !== acknowledged().length) {
-      setAcknowledged(kept);
-      void storage.write(kept);
-    }
+    setAcknowledged(all => {
+      const next = all.filter(key => !invalid.has(key));
+
+      if (next.length === all.length) return all;
+      kept = next;
+
+      return next;
+    });
+
+    if (kept) void storage.write(kept);
 
     setAsks((all) => [ask, ...all.filter((each) => each.id !== ask.id)].sort((a, b) => Number(b.at) - Number(a.at)));
   };
@@ -154,17 +196,19 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
   createEffect(() => {
     const target = viewed?.target();
 
-    if (!target) return;
+    if (!target) return undefined;
 
     const keys = asks().flatMap(ask => ask.parts.flatMap((part, index) => {
-      const destination = part.placement.kind === "unclear" ? null : part.placement.workstream;
+      const destination = part.placement.kind === "unclear" || part.placement.kind === "extension" ? null : part.placement.workstream;
 
       return part.state === "typed" && destination === target ? [partKey({ key: ask.id, parts: ask.parts }, index)] : [];
     }));
 
     const next = [...new Set([...acknowledged(), ...keys])];
 
-    if (next.length === acknowledged().length) return;
+    return next.length === acknowledged().length ? undefined : next;
+  }, next => {
+    if (!next) return;
 
     setAcknowledged(next);
     void storage.write(next);
@@ -201,12 +245,10 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
           return;
         }
 
-        batch(() => {
-          setLoadState("ready");
-          setListFailure(null);
+        setLoadState("ready");
+        setListFailure(null);
 
-          for (const ask of [...result.value].reverse()) upsert(ask);
-        });
+        for (const ask of [...result.value].reverse()) upsert(ask);
       });
     },
 
@@ -218,22 +260,11 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
       setPending((all) => [{ key, text, parts: [placing(text)], pending: true }, ...all.filter(entry => entry.key !== key)]);
 
       try {
-        let ask: Ask;
+        const sent = await deliver(app, routing, captured);
+        const ask = sent[0];
 
-        if (routing && captured.parts?.length) {
-          // U6271a: every part reaches a Daemon; an empty list has nothing to acknowledge.
-          const sent = await sendPlaced(routing.app, app, routing.open(), submission, captured.parts);
-          const first = sent[0];
-
-          if (!first) throw new Error(copy.askNoAcknowledgement);
-          sent.forEach(upsert);
-          ask = first;
-        } else {
-          // U6271b: a fixed Project is placed within by the Daemon that owns it.
-          const owner = routing && captured.project ? routing.open().find(project => project.name === captured.project) : undefined;
-          ask = await (owner ? routing!.app.forProject(owner.path) : app).rpc("ask.send", captured);
-          upsert(ask);
-        }
+        if (!ask) throw new Error(copy.askNoAcknowledgement);
+        sent.forEach(upsert);
 
         setIntakeFailure(null);
 
@@ -275,12 +306,9 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
 
     projects: () => routing?.open() ?? [],
 
-    place: async (text) => {
-      const open = routing?.open() ?? [];
-      const projects = await Promise.all(open.map(async project => ({ name: project.name, tree: await routing!.app.forProject(project.path).rpc("rail.tree", null) })));
+    workstreams: () => (routing?.open() ?? []).flatMap(project => (routing!.nodes?.(project.path) ?? []).filter(node => node.kind === "workstream").map(node => ({ value: node.id, label: node.name }))),
 
-      return app.rpc("ask.place", { text, projects });
-    },
+    place: text => placeAll(app, routing, text),
 
     destination: (entry, index) => {
       const open = routing?.open() ?? [];
@@ -288,7 +316,7 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
 
       if (!routing || open.length < 2 || !placement) return null;
 
-      const named = placement.kind === "unclear" ? undefined : open.find(project => project.name === placement.project);
+      const named = placement.kind === "unclear" || placement.kind === "extension" ? undefined : open.find(project => project.name === placement.project);
       const project = named ?? open.find(each => each.path === viewed?.path);
 
       if (!project) return null;
@@ -315,33 +343,29 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
     pick: async (id, part, target) => {
       const key = `${id}:${part}`;
 
-      batch(() => {
-        setPicking((all) => new Set(all).add(key));
-      });
+      setPicking((all) => new Set(all).add(key));
 
       const result = await call(() => app.rpc("ask.pick", { id, part, target }));
 
-      batch(() => {
-        setPicking((all) => {
-          const next = new Set(all);
+      setPicking((all) => {
+        const next = new Set(all);
+        next.delete(key);
+
+        return next;
+      });
+
+      if (result.ok) {
+        upsert(result.value);
+
+        setPickFailures((all) => {
+          const next = new Map(all);
           next.delete(key);
 
           return next;
         });
-
-        if (result.ok) {
-          upsert(result.value);
-
-          setPickFailures((all) => {
-            const next = new Map(all);
-            next.delete(key);
-
-            return next;
-          });
-        } else {
-          setPickFailures((all) => new Map(all).set(key, fail(result.message)));
-        }
-      });
+      } else {
+        setPickFailures((all) => new Map(all).set(key, fail(result.message)));
+      }
 
       return result.ok ? null : result.message;
     },
@@ -354,15 +378,13 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
     partFailure: (id, part) => pickFailures().get(`${id}:${part}`),
 
     dismiss: (target) => {
-      batch(() => {
-        if (listFailure()?.id === target.id) setListFailure(null);
+      if (listFailure()?.id === target.id) setListFailure(null);
 
-        if (intakeFailure()?.id === target.id) setIntakeFailure(null);
+      if (intakeFailure()?.id === target.id) setIntakeFailure(null);
 
-        if ([...pickFailures().values()].some((each) => each.id === target.id)) {
-          setPickFailures((all) => new Map([...all].filter(([, each]) => each.id !== target.id)));
-        }
-      });
+      if ([...pickFailures().values()].some((each) => each.id === target.id)) {
+        setPickFailures((all) => new Map([...all].filter(([, each]) => each.id !== target.id)));
+      }
     },
   };
 };

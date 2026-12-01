@@ -10,7 +10,7 @@ use contracts::{Actor, ActorKind, Kind};
 use rpc::{Ctx, Module, RpcError, code};
 use serde_json::{Value, json};
 
-use crate::common::{Fixture, GATED, star, status_of, until_file};
+use crate::common::{Fixture, GATED, PATIENCE, star, status_of, until_file};
 
 const RECORD: &str = GATED;
 const BOUND: Duration = Duration::from_millis(400);
@@ -21,7 +21,12 @@ fn paste(text: &str) -> String {
 
 fn frozen(f: Fixture, bound: Duration) -> Fixture {
     let mut f = f;
-    f.agents = f.agents.with_clock(|| 0).with_steer_bound(bound);
+    f.agents = f
+        .agents
+        .with_clock(|| 0)
+        .with_steer_bound(bound)
+        .with_receipt_bound(bound)
+        .with_ready_bound(bound);
     f
 }
 
@@ -202,7 +207,7 @@ async fn h11_an_agent_that_ends_while_a_steer_waits_is_not_found() {
 }
 
 #[tokio::test]
-async fn a4452d_agent_authored_text_never_types() {
+async fn ap3_an_agent_steer_is_typed_into_any_agent() {
     let f = Arc::new(frozen(Fixture::running(RECORD), Duration::from_secs(30)));
     let workstream = f.workstream("team", None).await;
     let child = f.spawn(Some(&workstream), None).await.unwrap();
@@ -219,25 +224,178 @@ async fn a4452d_agent_authored_text_never_types() {
         ..f.ctx()
     };
     let params = json!({"id": child.id, "text": "go"});
-    for stranger in [
-        from(ActorKind::Agent, "999"),
-        from(ActorKind::Ext, &workstream),
-    ] {
-        let err = f
-            .agents
-            .call(&stranger, "agent.prompt", params.clone())
-            .await
-            .unwrap_err();
-        assert_eq!(err.code, code::FORBIDDEN);
-    }
+    let err = f
+        .agents
+        .call(
+            &from(ActorKind::Ext, &workstream),
+            "agent.prompt",
+            params.clone(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, code::FORBIDDEN);
     assert_eq!(read(&typed(&f)), "");
 
-    // A4452d: a Door's own text goes to the inbox, and no byte is typed.
-    let door = from(ActorKind::Agent, &workstream);
-    f.agents.call(&door, "agent.prompt", params).await.unwrap();
-    assert_eq!(f.inbox().len(), 1);
-    assert_eq!(f.inbox()[0].0, child.id);
+    // AP3: an Agent outside the target's ancestry types as the user does.
+    let stranger = from(ActorKind::Agent, "999");
+    let call = {
+        let f = Arc::clone(&f);
+        tokio::spawn(async move { f.agents.call(&stranger, "agent.prompt", params).await })
+    };
+    until_typed(&f, paste("go").len()).await;
+    signal(&f, &child.id, "UserPromptSubmit").await;
+    call.await.unwrap().unwrap();
+    assert!(f.inbox().is_empty());
+    assert!(read(&typed(&f)).contains("go"));
+}
+
+#[tokio::test]
+async fn ap3_an_agent_steer_of_a_finished_agent_resumes_it() {
+    const CONVERSATION: &str = "11111111-1111-1111-1111-111111111111";
+    let f = Fixture::running("sleep 30");
+    let node = f.spawn(None, None).await.unwrap();
+    let attempt = f.attempt(&node.id).await;
+    let start = |source: &'static str| json!({"hook_event_name": "SessionStart", "session_id": CONVERSATION, "source": source});
+    f.call(
+        "agent.signal",
+        json!({"id": node.id, "attempt": attempt, "payload": start("startup")}),
+    )
+    .await
+    .unwrap();
+    f.call("agent.stop", json!({"id": node.id})).await.unwrap();
+    let f = Arc::new(f.reopen());
+    let before = f.attempt(&node.id).await;
+    let stranger = Ctx {
+        actor: Actor {
+            kind: ActorKind::Agent,
+            id: "999".into(),
+            parent: None,
+        },
+        ..f.ctx()
+    };
+    let call = {
+        let (f, id) = (Arc::clone(&f), node.id.clone());
+        tokio::spawn(async move {
+            f.agents
+                .call(&stranger, "agent.prompt", json!({"id": id, "text": "go"}))
+                .await
+        })
+    };
+    f.until(|tree| {
+        tree.iter()
+            .find(|n| n.id == node.id)
+            .and_then(|n| n.attempt())
+            != contracts::agent::Ordinal::parse(&before)
+    })
+    .await;
+    assert_ne!(
+        f.attempt(&node.id).await,
+        before,
+        "the finished Agent did not resume"
+    );
+    call.abort();
+}
+
+#[tokio::test]
+async fn ap6_agent_prompt_to_a_needs_you_agent_types_nothing() {
+    let (f, id) = idle(BOUND).await;
+    let attempt = f.attempt(&id).await;
+    let payload = json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash"});
+    f.call(
+        "agent.signal",
+        json!({"id": id, "attempt": attempt, "payload": payload}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(status_of(&f.tree().await, &id).kind, Kind::NeedsYou);
+    let stranger = Ctx {
+        actor: Actor {
+            kind: ActorKind::Agent,
+            id: "999".into(),
+            parent: None,
+        },
+        ..f.ctx()
+    };
+    let err = f
+        .agents
+        .call(&stranger, "agent.prompt", json!({"id": id, "text": "go"}))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, code::FORBIDDEN);
+    tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(read(&typed(&f)), "");
+}
+
+#[tokio::test]
+async fn ap5_an_agent_may_call_each_user_setting() {
+    let f = frozen(Fixture::running(RECORD), BOUND);
+    let agent = Ctx {
+        actor: Actor {
+            kind: ActorKind::Agent,
+            id: "999".into(),
+            parent: None,
+        },
+        ..f.ctx()
+    };
+    let call = |method: &'static str, params: Value| {
+        let (f, agent) = (&f, &agent);
+        async move { f.agents.call(agent, method, params).await }
+    };
+    let mode = call("agent.createMode", json!({"name": "team", "prompt": "one"}))
+        .await
+        .unwrap();
+    let mode_id = mode["id"].as_str().unwrap().to_owned();
+    call(
+        "agent.setModePrompt",
+        json!({"id": mode_id, "prompt": "two"}),
+    )
+    .await
+    .unwrap();
+    let tree = f.tree().await;
+    let node = tree.iter().find(|n| n.id == mode_id).unwrap();
+    assert_eq!(node.mode_prompt().as_deref(), Some("two"));
+
+    let owner = f.spawn(None, None).await.unwrap();
+    let child = f.spawn_as(&owner.id, None).await.unwrap();
+    let saved = call("agent.saveAsMode", json!({"id": child.id, "name": "saved"}))
+        .await
+        .unwrap();
+    assert_eq!(saved["name"], "saved");
+    let project = f
+        .dir
+        .path()
+        .parent()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    call(
+        "rail.setAlertLevel",
+        json!({"project": project, "id": child.id, "level": "quiet"}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        serde_json::to_string(&f.tree().await)
+            .unwrap()
+            .contains("\"quiet\"")
+    );
+    let attempt = f.attempt(&owner.id).await;
+    f.call(
+        "agent.signal",
+        json!({"id": owner.id, "attempt": attempt, "payload": {"hook_event_name": "SessionStart", "session_id": "11111111-1111-1111-1111-111111111111", "source": "startup"}}),
+    )
+    .await
+    .unwrap();
+    f.call("agent.stop", json!({"id": owner.id})).await.unwrap();
+    let door = call("agent.makeWorkstream", json!({"id": owner.id}))
+        .await
+        .unwrap();
+    assert_eq!(door["id"], owner.id);
+    call("workstream.setAuto", json!({"id": owner.id, "auto": true}))
+        .await
+        .unwrap();
+    let tree = f.tree().await;
+    assert!(tree.iter().find(|n| n.id == owner.id).unwrap().auto());
 }
 
 #[tokio::test]
@@ -253,7 +411,7 @@ async fn a4452c_only_the_user_sets_the_mode_prompt() {
     let mode_id = mode["id"].as_str().unwrap().to_owned();
     let prompt = "  Review e\u{301} 🧭\nKeep spacing  ";
     let params = json!({"id": mode_id, "prompt": prompt});
-    for kind in [ActorKind::Agent, ActorKind::Ext] {
+    for kind in [ActorKind::Ext] {
         let ctx = Ctx {
             actor: Actor {
                 kind,
@@ -325,6 +483,82 @@ async fn a4452a_coordination_text_reaches_the_inbox() {
     assert_eq!(read(&typed(&f)), "");
 }
 
+/// The first delivery of `id`: its state and cause, read as `agent.instructions` shows them.
+async fn first_delivery(f: &Fixture, id: &str) -> (String, Option<String>) {
+    let read = f
+        .call("agent.instructions", json!({"id": id}))
+        .await
+        .unwrap();
+    let delivery = &read["deliveries"][0];
+    (
+        delivery["state"].as_str().unwrap().to_owned(),
+        delivery["cause"].as_str().map(str::to_owned),
+    )
+}
+
+/// The first delivery of `id`, once its state is `state`.
+async fn until_delivery(f: &Fixture, id: &str, state: &str) -> Option<String> {
+    tokio::time::timeout(PATIENCE, async {
+        loop {
+            let (now, cause) = first_delivery(f, id).await;
+            if now == state {
+                return cause;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the first delivery never became {state}"))
+}
+
+/// A spawn with a first prompt whose delivery has passed its bound: `uncertain`, nothing written.
+async fn past_the_bound() -> (Fixture, String) {
+    let mut f = frozen(Fixture::running(RECORD), Duration::from_secs(30));
+    f.agents = f.agents.with_first_prompt_bound(Duration::from_millis(100));
+    let node = f.spawn(None, Some("build it")).await.unwrap();
+    until_file(&f.dir.path().join("ready")).await;
+    until_delivery(&f, &node.id, "uncertain").await;
+    assert!(f.inbox().is_empty());
+    let id = node.id.clone();
+    (f, id)
+}
+
+/// `SessionStart` arrives after the bound: the prompt reaches the inbox, and the delivery is `submitted`.
+async fn start_late(f: &Fixture, id: &str) {
+    signal(f, id, "SessionStart").await;
+    let inbox = f.until_inbox(1).await;
+    assert!(inbox[0].1.contains("build it"), "{:?}", inbox[0].1);
+    assert_eq!(until_delivery(f, id, "submitted").await, None);
+}
+
+#[tokio::test]
+async fn u7946a_a_delivery_past_its_bound_leaves_prepared() {
+    let mut f = frozen(Fixture::running(RECORD), Duration::from_secs(30));
+    f.agents = f.agents.with_first_prompt_bound(Duration::from_millis(100));
+    let node = f.spawn(None, Some("build it")).await.unwrap();
+    until_file(&f.dir.path().join("ready")).await;
+    assert_eq!(first_delivery(&f, &node.id).await.0, "prepared");
+    let cause = until_delivery(&f, &node.id, "uncertain").await;
+    assert!(cause.is_some_and(|cause| !cause.is_empty()));
+}
+
+#[tokio::test]
+async fn u7946a_a_late_session_start_still_delivers_the_prompt_once() {
+    let (f, id) = past_the_bound().await;
+    start_late(&f, &id).await;
+}
+
+#[tokio::test]
+async fn u7946c_a_delivery_past_its_bound_is_never_written_twice() {
+    let (f, id) = past_the_bound().await;
+    start_late(&f, &id).await;
+    signal(&f, &id, "Stop").await;
+    signal(&f, &id, "SessionStart").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(f.inbox().len(), 1);
+    assert_eq!(read(&typed(&f)), "");
+}
+
 #[tokio::test]
 async fn h16_no_signal_text_reaches_the_terminal_and_only_one_function_writes_to_it() {
     let (f, id) = idle(BOUND).await;
@@ -339,15 +573,17 @@ async fn h16_no_signal_text_reaches_the_terminal_and_only_one_function_writes_to
     for dir in ["agents/src", "rupd/src"] {
         collect(&root.join(dir), &mut callers);
     }
-    // H11's prompt, H13's Interrupt, B6's explicit Terminal path (user input and
-    // original-prompt guarded bytes) and A7's exit keys. A lost Signal must never add a fallback
-    // caller.
+    // H11's prompt and A7498a's one Enter for a first prompt (both in `steer.rs`), H13's
+    // Interrupt, B6's explicit Terminal path (user input and original-prompt guarded bytes) and
+    // A7's exit keys, U7889c's click on a command the Agent printed, and PH4's typing from the Phone page. A lost Signal must never add a fallback caller.
     assert_eq!(
         callers,
         [
             "agents/src/ending.rs: 1",
+            "agents/src/printed_run.rs: 1",
             "agents/src/reach.rs: 1",
-            "agents/src/steer.rs: 2"
+            "agents/src/steer.rs: 3",
+            "src/phone/wire.rs: 1"
         ]
     );
 }
@@ -359,7 +595,9 @@ fn collect(dir: &Path, found: &mut Vec<String>) {
     for entry in entries {
         let path = entry.path();
         if path.is_dir() {
-            collect(&path, found);
+            if path.file_name().is_some_and(|name| name != "tests") {
+                collect(&path, found);
+            }
             continue;
         }
         let Ok(text) = std::fs::read_to_string(&path) else {
@@ -588,4 +826,116 @@ async fn h11_a_slash_command_ignores_acceptance_before_its_write_or_from_another
         error.message.contains("did not accept the prompt") && !error.message.contains(&node.id)
     );
     assert_eq!(read(&typed(&f)), bytes);
+}
+
+// A7498a: a Mode's first prompt waits for its receipt, presses Enter once, then reports unknown.
+
+fn verbatim(text: &str) -> String {
+    format!("\x1b[200~{text}\x1b[201~\r")
+}
+
+/// A started, idle Agent and `mode_prompt` of `text` running against it.
+async fn mode_prompt(
+    text: &str,
+) -> (
+    Arc<Fixture>,
+    String,
+    tokio::task::JoinHandle<Result<(), RpcError>>,
+) {
+    let (f, id) = idle(BOUND).await;
+    let attempt = f.attempt(&id).await.to_owned();
+    let call = {
+        let (f, id, text) = (Arc::clone(&f), id.clone(), text.to_owned());
+        tokio::spawn(async move { f.agents.mode_prompt(&id, &attempt, &text).await })
+    };
+    until_typed(&f, verbatim(text).len()).await;
+    (f, id, call)
+}
+
+#[tokio::test]
+async fn a7498a_a_wait_before_typing_ends_as_a_known_failure() {
+    let f = Arc::new(frozen(Fixture::running(RECORD), BOUND));
+    let node = f.spawn(None, None).await.unwrap();
+    let attempt = f.attempt(&node.id).await.to_owned();
+    let err = f
+        .agents
+        .mode_prompt(&node.id, &attempt, "never typed")
+        .await
+        .unwrap_err();
+    assert_ne!(err.code, code::UNKNOWN_OUTCOME, "{err}");
+    assert_eq!(read(&typed(&f)), "");
+}
+
+#[tokio::test]
+async fn a7498a_a_receipt_inside_the_first_window_writes_nothing_more() {
+    let (f, id, call) = mode_prompt("audit the parser").await;
+    tokio::time::sleep(BOUND / 2).await;
+    signal(&f, &id, "UserPromptSubmit").await;
+    call.await.unwrap().unwrap();
+    tokio::time::sleep(BOUND).await;
+    assert_eq!(read(&typed(&f)), verbatim("audit the parser"));
+}
+
+#[tokio::test]
+async fn a7498a_one_enter_alone_lands_a_receipt_that_the_first_window_missed() {
+    let (f, id, call) = mode_prompt("audit the parser").await;
+    let held = verbatim("audit the parser");
+    assert_eq!(until_typed(&f, held.len() + 1).await, format!("{held}\r"));
+    signal(&f, &id, "UserPromptSubmit").await;
+    call.await.unwrap().unwrap();
+    assert_eq!(read(&typed(&f)), format!("{held}\r"));
+}
+
+#[tokio::test]
+async fn a7498a_a_slash_prompt_is_accepted_by_a_session_change() {
+    let (f, id, call) = mode_prompt("/clear").await;
+    signal(&f, &id, "SessionStart").await;
+    call.await.unwrap().unwrap();
+    tokio::time::sleep(BOUND).await;
+    assert_eq!(read(&typed(&f)), verbatim("/clear"));
+}
+
+#[tokio::test]
+async fn a7498a_no_receipt_reports_unknown_naming_the_mode_after_one_enter() {
+    let (f, id, call) = mode_prompt("audit the parser").await;
+    f.call("rail.rename", json!({"id":id,"name":"team"}))
+        .await
+        .unwrap();
+    let err = call.await.unwrap().unwrap_err();
+    assert_eq!(err.code, code::UNKNOWN_OUTCOME);
+    assert!(
+        err.message.contains("team") && err.message.contains(&id),
+        "{}",
+        err.message
+    );
+    assert_eq!(
+        read(&typed(&f)),
+        format!("{}\r", verbatim("audit the parser"))
+    );
+}
+
+#[tokio::test]
+async fn a7498a_no_enter_is_written_to_a_working_agent() {
+    let (f, id, call) = mode_prompt("audit the parser").await;
+    // The Agent turned Working with no receipt: it may sit at a permission prompt.
+    signal(&f, &id, "PreToolUse").await;
+    signal(&f, &id, "PermissionRequest").await;
+    let err = call.await.unwrap().unwrap_err();
+    assert_eq!(err.code, code::UNKNOWN_OUTCOME);
+    assert_eq!(read(&typed(&f)), verbatim("audit the parser"));
+}
+
+#[tokio::test]
+async fn u7951b_agent_prompt_after_the_bound_leaves_the_first_text_in_the_inbox_once() {
+    let (f, id) = past_the_bound().await;
+    let f = Arc::new(f);
+    let _prompt = steer(&f, &id, "build it");
+    start_late(&f, &id).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let copies = f
+        .inbox()
+        .iter()
+        .filter(|(_, body)| body.contains("build it"))
+        .count();
+    assert_eq!(copies, 1);
 }

@@ -1,0 +1,232 @@
+//! HU9: an Extension's settings are the Project's: whether it is on here and the values of what
+//! its manifest declares, kept in the Rail by folder (EP6).
+
+use std::sync::Arc;
+
+use contracts::extension::{
+    Capability, ExtensionSettings, SetOnParams, SetOnResult, SetSettingParams, SettingValue,
+    StopReason,
+};
+use contracts::{Actor, EventData};
+use rpc::{RpcError, code};
+use serde_json::{Map, Value};
+
+use super::{Host, manifest};
+use crate::Daemon;
+
+/// The setting a CI-capable Extension declares for HU32's switch.
+const NOTE_SWITCH: &str = "noteToCiAgent";
+
+impl Host {
+    /// Whether this Project turned on the Extension in `dir`; off until it does.
+    pub(super) fn is_on(daemon: &Daemon, dir: &str) -> bool {
+        daemon.agents.extension_state(dir).is_ok_and(|(on, _)| on)
+    }
+
+    /// An Extension with settings runs only in a Project that turned it on: when this one has
+    /// not, the Extension is remembered with its manifest, any process of it ends and it has no
+    /// node, action or panel here. `true` when it stays off.
+    pub(super) async fn stay_off(
+        &self,
+        daemon: &Arc<Daemon>,
+        folder: &str,
+        print: &str,
+        manifest: &manifest::Manifest,
+    ) -> bool {
+        if manifest.settings.is_empty() || Self::is_on(daemon, folder) {
+            return false;
+        }
+        self.remember(folder, print.to_owned(), Some(manifest));
+        if let Some(loaded) = self.state.lock().loaded.get_mut(folder) {
+            loaded.off = true;
+        }
+        if let Some(old) = self.take_live(daemon, folder) {
+            old.end(StopReason::Reload).await;
+        }
+        self.state.lock().supervised.remove(folder);
+        daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+        true
+    }
+
+    /// `$.settings.get()`: each declared setting, the Project's value or else its default.
+    pub(super) fn settings_get(
+        daemon: &Daemon,
+        manifest: &manifest::Manifest,
+    ) -> Result<Value, RpcError> {
+        let (_, set) = daemon.agents.extension_state(&manifest.dir)?;
+        let values: Map<String, Value> = manifest
+            .settings
+            .iter()
+            .map(|decl| {
+                let value = set.get(&decl.name).unwrap_or(&decl.default);
+                (decl.name.clone(), value.clone())
+            })
+            .collect();
+        Ok(Value::Object(values))
+    }
+
+    /// HU73: `$.settings.set({ name, value })` changes a setting this Extension declares, in its own
+    /// folder only; no other Extension's setting and no roundup setting is reachable from it.
+    pub(super) fn settings_set(
+        &self,
+        daemon: &Daemon,
+        manifest: &manifest::Manifest,
+        params: Value,
+    ) -> Result<Value, RpcError> {
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| RpcError::new(code::INVALID_PARAMS, "$.settings.set needs a name"))?
+            .to_owned();
+        let value = params.get("value").cloned().unwrap_or(Value::Null);
+        self.set_setting(
+            daemon,
+            SetSettingParams {
+                dir: manifest.dir.clone(),
+                name,
+                value,
+            },
+        )?;
+        Ok(Value::Null)
+    }
+
+    /// HU32: whether a loaded Extension has its "note to a running CI Agent" switch on here.
+    pub(crate) fn takes_notes(&self, daemon: &Daemon) -> bool {
+        let dirs: Vec<String> = self.state.lock().loaded.keys().cloned().collect();
+        dirs.iter().any(|dir| {
+            daemon
+                .agents
+                .extension_state(dir)
+                .is_ok_and(|(_, set)| set.get(NOTE_SWITCH) == Some(&Value::Bool(true)))
+        })
+    }
+
+    /// `extension.settings`: the Extension's on or off here and each declared setting with its value.
+    pub(crate) fn settings(
+        &self,
+        daemon: &Daemon,
+        dir: &str,
+    ) -> Result<ExtensionSettings, RpcError> {
+        let declared = self.declared_settings(dir)?;
+        let (on, set) = daemon.agents.extension_state(dir)?;
+        let settings = declared
+            .into_iter()
+            .map(|decl| {
+                let value = set.get(&decl.name).unwrap_or(&decl.default).clone();
+                SettingValue { decl, value }
+            })
+            .collect();
+        let (description, waiting) = self.described(dir);
+        Ok(ExtensionSettings {
+            dir: dir.into(),
+            on,
+            description,
+            waiting,
+            settings,
+        })
+    }
+
+    /// The manifest's one line, and what it asks that the Mac's record does not yet grant.
+    fn described(&self, dir: &str) -> (Option<String>, Vec<Capability>) {
+        let known = self.state.lock().loaded.get(dir).map(|loaded| {
+            (
+                loaded.description.clone(),
+                loaded.name.clone(),
+                loaded.uses.clone(),
+                !loaded.settings.is_empty(),
+            )
+        });
+        known.map_or_else(Default::default, |(description, name, uses, switch)| {
+            let granted = self.granted(dir, &name, &uses);
+            let waiting = self.added(dir, &name, &uses, &granted, switch);
+            (description, waiting)
+        })
+    }
+
+    pub(crate) fn set_setting(&self, daemon: &Daemon, p: SetSettingParams) -> Result<(), RpcError> {
+        let declared = self.declared_settings(&p.dir)?;
+        let decl = declared
+            .iter()
+            .find(|decl| decl.name == p.name)
+            .ok_or_else(|| {
+                RpcError::new(
+                    code::INVALID_PARAMS,
+                    format!("{} declares no setting \"{}\"", p.dir, p.name),
+                )
+            })?;
+        manifest::check_value(decl, &p.value).map_err(|cause| {
+            RpcError::new(
+                code::INVALID_PARAMS,
+                format!("setting \"{}\" {cause}", p.name),
+            )
+        })?;
+        daemon
+            .agents
+            .set_extension_setting(&p.dir, &p.name, &p.value)
+    }
+
+    /// Turns the Extension on or off here and starts loading it again; the task ends when it has.
+    pub(crate) fn set_on(&self, p: &SetOnParams) -> Result<tokio::task::JoinHandle<()>, RpcError> {
+        self.declared_settings(&p.dir)?;
+        let daemon = self.daemon()?;
+        if p.on {
+            self.approve_asked(&p.dir)?;
+        }
+        daemon.agents.set_extension_on(&p.dir, p.on)?;
+        if let Some(loaded) = self.state.lock().loaded.get_mut(&p.dir) {
+            loaded.fingerprint.clear();
+        }
+        Ok(tokio::spawn(async move {
+            daemon.extensions.scan(&daemon).await;
+        }))
+    }
+
+    /// EP5: turning the Extension on is the owner's approval of the whole set its manifest asks,
+    /// recorded for the Mac before it starts; a record that cannot be written leaves it off.
+    fn approve_asked(&self, dir: &str) -> Result<(), RpcError> {
+        let asked = self
+            .state
+            .lock()
+            .loaded
+            .get(dir)
+            .filter(|loaded| !loaded.uses.is_empty())
+            .map(|loaded| (loaded.name.clone(), loaded.uses.clone()));
+        if let Some((name, uses)) = asked {
+            self.approvals
+                .record(dir, &name, &uses)
+                .map_err(RpcError::internal)?;
+        }
+        Ok(())
+    }
+
+    /// What still waits for the owner's approval (EP5) after `dir` loaded, which the App asks
+    /// about once.
+    pub(crate) fn waiting(&self, dir: &str) -> SetOnResult {
+        let state = self.state.lock();
+        let waiting = state.loaded.get(dir).map_or_else(Vec::new, |loaded| {
+            loaded
+                .uses
+                .iter()
+                .copied()
+                .filter(|capability| !loaded.granted.contains(capability))
+                .collect()
+        });
+        SetOnResult { waiting }
+    }
+
+    /// The settings the loaded Extension in `dir` declares; only an Extension that declares some
+    /// has Project settings.
+    fn declared_settings(
+        &self,
+        dir: &str,
+    ) -> Result<Vec<contracts::extension::SettingDecl>, RpcError> {
+        match self.state.lock().loaded.get(dir) {
+            None => Err(RpcError::not_found(format!("Extension {dir}"))),
+            Some(loaded) if loaded.settings.is_empty() => Err(RpcError::conflict(format!(
+                "{} declares no settings",
+                loaded.name
+            ))),
+            Some(loaded) => Ok(loaded.settings.clone()),
+        }
+    }
+}

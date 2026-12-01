@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect } from "vitest";
 import { shelfBrowser } from "../shelf/u371Browser";
+import { editWalk } from "./editWalkBrowser";
 import { realBrowserTest } from "../testing/realDaemonFixture";
 import { createServedApp } from "../testing/realSeam";
 import { captureDir } from "../testing/captures";
@@ -40,12 +41,14 @@ realBrowserTest("u5562d_colour_round_trip", { timeout: 240000, retry: 0 }, async
     await browser("wait", "#shelf-tab-pads");
     await evaluate(`(() => { const tab = document.querySelector("#shelf-tab-pads"); if (tab.getAttribute("aria-expanded") !== "true") tab.click(); return true; })()`);
     await browser("wait", ".pads-tab [data-shelf-group]");
-    await evaluate(`(() => { for (const group of document.querySelectorAll('.pads-tab [data-shelf-group] [data-part=branch-control]')) if (group.closest('[role=treeitem]')?.getAttribute('aria-expanded') === 'false') group.click(); return true; })()`);
+    await evaluate(`(() => { for (const group of document.querySelectorAll('.pads-tab [data-shelf-group] .shelf-group-control')) if (group.closest('[role=treeitem]')?.getAttribute('aria-expanded') === 'false') group.click(); return true; })()`);
 
     const open = async () => {
-      await browser("wait", '.pads-tab [data-pad="Colour round trip"] .pad-name');
+      // The agent's Pad lists in a closed fold (U7499a).
+      await browser("wait", "--fn", `(() => { document.querySelectorAll('.pad-fold[aria-expanded=false]').forEach(fold => fold.click()); return !!document.querySelector('.pads-tab [data-pad="Colour round trip"] .pad-name'); })()`);
       await evaluate(`(() => { document.querySelector('.pads-tab [data-pad="Colour round trip"] .pad-name').focus(); return true; })()`);
       await browser("press", "Enter");
+      await editWalk(browser);
       await browser("wait", ".drawer .pad-syntax-keyword");
     };
 

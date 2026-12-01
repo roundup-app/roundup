@@ -1,5 +1,6 @@
 import { CopyButton } from "../ui/CopyButton";
-import { createEffect, createSignal, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { ToolCall } from "@contracts/agent/ToolCall";
 import { copy } from "./copy";
 import { Collapsible } from "../ui/Collapsible";
@@ -45,21 +46,21 @@ export const ToolCallLine = (props: { name: string; call: ToolCall }): JSX.Eleme
   document.addEventListener("visibilitychange", onVisibility);
   onCleanup(() => document.removeEventListener("visibilitychange", onVisibility));
 
-  createEffect(() => {
-    if (!running() || !visible()) return;
+  createEffect(createMemo(() => running() && visible()), active => {
+    if (!active) return;
 
     setNow(Date.now());
 
     const timer = setInterval(() => setNow(Date.now()), 1000);
 
-    onCleanup(() => clearInterval(timer));
+    return () => clearInterval(timer);
   });
 
   const time = () => elapsed(running() ? now() - props.call.started : props.call.duration_ms ?? 0);
   const label = () => STATES[props.call.state];
 
   return <Collapsible.Root class="call" data-reduced-motion={reducedMotion() ? "true" : undefined}>
-    <Tip text={props.call.summary ?? props.call.tool} disabled={!props.call.summary}>{(trigger, focus) =>
+    <Tip kind="changing" text={props.call.summary ?? props.call.tool} disabled={!props.call.summary}>{(trigger, focus) =>
       <div class="overview-entry call-line">
         <Collapsible.Trigger {...focus} class="call-trigger" data-button="quiet" data-feedback="ink" aria-label={[props.name, props.call.tool, props.call.summary, label()].filter(Boolean).join(" ")}>
           <span class="call-chevron" aria-hidden="true" />

@@ -54,6 +54,7 @@ const CHORD_TABLE = {
   "workstream.new": { name: "workstream.new", keys: "⌥⌘N", what: copy.newWorkstreamTitle, presses: ["alt+meta+KeyN"] },
   "mode.new": { name: "mode.new", keys: "⇧⌘M", what: copy.newMode, presses: ["meta+shift+KeyM"] },
   "terminal.new": { name: "terminal.new", keys: "⌘T", what: copy.newTerminal, presses: ["meta+KeyT"] },
+  "tab.reopen": { name: "tab.reopen", keys: "⇧⌘T", what: copy.reopenClosedTab, presses: ["meta+shift+KeyT"] },
   "leader.open": { name: "leader.open", keys: "⌘K", what: copy.leaderWaitsForAKey, presses: ["meta+KeyK"], hint: { label: copy.leaderWaitsForAKey, at: { rail: 3, agent: 2, bubble: 1, pad: 1, drawer: 1 } } },
   "switcher.open": { name: "switcher.open", keys: "⇧⌘P", what: copy.openTheSwitcher, presses: ["meta+shift+KeyP"] },
   "feedback.open": { name: "feedback.open", keys: "⇧⌘F", what: copy.sendFeedback, presses: ["meta+shift+KeyF"] },
@@ -62,6 +63,11 @@ const CHORD_TABLE = {
   "terminal.switch": { name: "terminal.switch", keys: "⌘B", what: copy.switchAgentTerminal, presses: ["meta+KeyB"], inTerminals: true, hint: { label: copy.switchAgentTerminal, at: { agent: 0, bubble: 0 } } },
   // U5171: the Rail binds the arrows itself (RAIL_KEYS), so Help names them with no press for the chord probe to compare.
   "rail.collapse-expand": { name: "rail.collapse-expand", keys: "← →", what: copy.collapseExpand, presses: [], inRail: true },
+  // U7276c: a focused row of the Rail, Pads or Todos binds these itself, so Help names them with no press for the chord probe to compare.
+  "row.move-up": { name: "row.move-up", keys: "⌥↑", what: copy.rowMoveUp, presses: [], inRail: true },
+  "row.move-down": { name: "row.move-down", keys: "⌥↓", what: copy.rowMoveDown, presses: [], inRail: true },
+  "row.nest": { name: "row.nest", keys: "⌥→", what: copy.rowNest, presses: [], inRail: true },
+  "row.unnest": { name: "row.unnest", keys: "⌥←", what: copy.rowUnnest, presses: [], inRail: true },
   "rail.move": { name: "rail.move", keys: "M", what: copy.moveTo, presses: ["KeyM"], inRail: true },
   "rail.rename": { name: "rail.rename", keys: copy.renameChord, what: copy.rename, presses: [copy.renameChord], inRail: true },
   // Help follows the logical ? through HELP_KEYS, rather than a physical US-layout chord.
@@ -89,6 +95,8 @@ const CHORD_TABLE = {
   "editor.italic": { name: "editor.italic", keys: "⌘I", what: copy.italic, presses: ["meta+KeyI"], inEditor: true },
   "editor.inline-code": { name: "editor.inline-code", keys: "⌘E", what: copy.inlineCode, presses: ["meta+KeyE"], inEditor: true },
   "terminal.find": { name: "terminal.find", keys: "⌘F", what: copy.find, presses: ["meta+KeyF"], inTerminals: true },
+  // U7889e: from the Terminal, moves focus to the first ▶ of a printed command; Tab then reaches the next.
+  "terminal.play-marks": { name: "terminal.play-marks", keys: "⌥⌘R", what: copy.terminalPlayMarks, presses: ["alt+meta+KeyR"], inTerminals: true },
   "edit.undo": { name: "edit.undo", keys: "⌘Z", what: copy.undoFocused, presses: ["meta+KeyZ"] },
   "edit.redo": { name: "edit.redo", keys: "⇧⌘Z", what: copy.redoFocused, presses: ["meta+shift+KeyZ"] },
   "settings.open": { name: "settings.open", keys: "⌘,", what: copy.settings, presses: ["meta+Comma"] },
@@ -234,6 +242,9 @@ export const SWITCHER_RECORD = [["Meta", "Enter"].join("+")];
 
 /** U5240c: the keys the Switcher's footer lists, read by its bindings above (`⌘⏎` joins while its row can take a key). */
 // SAFETY: navigation text is defined only in this registry.
+/** U8070: the key that fires an Extension panel's default action. */
+export const PANEL_KEYS = { act: textOf("⏎") };
+
 export const SWITCHER_KEYS = { move: textOf("↑ ↓"), choose: textOf("⏎"), close: textOf("Esc"), record: textOf("⌘⏎") };
 
 export const ASK_CLOSE = "Escape".split(" ");

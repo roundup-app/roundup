@@ -11,9 +11,12 @@ export type CanvasElement = { id: string; version: number; isDeleted?: boolean }
 export type CanvasProps = {
   initialData: { elements: CanvasElement[]; scrollToContent: boolean };
   viewModeEnabled: boolean;
+  zenModeEnabled: boolean;
   theme: "light" | "dark";
   UIOptions: { canvasActions: Record<string, boolean> };
   onChange(elements: readonly CanvasElement[]): void;
+  /** Called once with the canvas handle; the Pad fits the scene to the canvas through it. */
+  excalidrawAPI(api: { scrollToContent(target: readonly CanvasElement[], options: { fitToViewport: boolean; viewportZoomFactor: number }): void }): void;
 };
 
 /** The calls the Pad makes of Excalidraw. */
@@ -23,6 +26,10 @@ export type CanvasApi = {
   convertToExcalidrawElements(skeleton: Skeleton[], options: { regenerateIds: false }): CanvasElement[];
   /** Loads full elements a stored scene holds, keeping their bindings; converting them again would detach every arrow. */
   restoreElements(elements: Skeleton[]): CanvasElement[];
+  /** Excalidraw's own SVG export of the elements: the drawing alone, with no tool bars. */
+  exportToSvg(elements: CanvasElement[]): Promise<string>;
+  /** Lays out Mermaid flowchart or sequence source as an editable scene. The converter loads on the first call, so a Pad without a Mermaid Drawing never requests it. */
+  fromMermaid(text: string): Promise<CanvasElement[]>;
 };
 
 export type Skeleton = { type: string; id?: string | undefined; version?: number | undefined };
@@ -42,12 +49,63 @@ const isStored = (elements: Skeleton[]) => elements.length > 0 && elements.every
 
 const signature = (elements: readonly CanvasElement[]) => elements.map((element) => `${element.id}:${element.version}`).join(",");
 
+/** A scene is JSON; any other body is Mermaid source (U7416a). */
+const isScene = (text: string) => text.trimStart().startsWith("{");
+
+const sceneElements = (canvas: CanvasApi, text: string) => {
+  const skeleton = parse(text);
+
+  return isStored(skeleton) ? canvas.restoreElements(skeleton) : canvas.convertToExcalidrawElements(skeleton, { regenerateIds: false });
+};
+
+/** U7415a: a Drawing's scene, or its Mermaid source laid out as one, as an SVG document; rejects when the text is neither. */
+export const exportDrawing = async (canvas: CanvasApi, text: string) => {
+  const elements = isScene(text) ? sceneElements(canvas, text) : await canvas.fromMermaid(text);
+
+  return canvas.exportToSvg(elements.filter((element) => !element.isDeleted));
+};
+
 /** U149: an Excalidraw scene on a canvas, editable unless the Pad is read-only. */
 export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, readonly, replace }) => {
   let root: ReturnType<typeof createRoot> | undefined;
   let stopAppearance: (() => void) | undefined;
   // Loading may touch versions; only the user's own gesture counts as an edit.
   let touched = false;
+  // U7414c: the drawing shows clean (Excalidraw's view mode, no tool bars) until Edit.
+  let editing = false;
+  let render = () => {};
+
+  const surface = document.createElement("div");
+  surface.className = "visual-drawing-surface";
+  const edit = document.createElement("button");
+
+  const setEditing = (next: boolean) => {
+    if (editing === next) return;
+    editing = next;
+    edit.hidden = next;
+    host.classList.toggle("visual-drawing-editing", next);
+    render();
+
+    // Focus moves into the canvas once React has mounted the editing layers, so Esc reaches this block's capture handler.
+    if (next) requestAnimationFrame(() => host.querySelector<HTMLElement>(".excalidraw")?.focus());
+
+    // listener-owner: removed when Edit ends and on release
+    if (next) document.addEventListener("pointerdown", outside, true);
+    else document.removeEventListener("pointerdown", outside, true);
+  };
+
+  const outside = (event: PointerEvent) => {
+    if (!(event.target instanceof Node) || !host.contains(event.target)) setEditing(false);
+  };
+
+  const escape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !editing) return;
+    event.stopPropagation();
+    setEditing(false);
+    edit.focus();
+  };
+
+  let live = true;
 
   const down = () => {
     touched = true;
@@ -56,23 +114,57 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
   host.classList.add("visual-drawing");
   host.addEventListener("pointerdown", down);
   host.addEventListener("keydown", () => (touched = true));
+  // listener-owner: the mount's release function removes it
+  host.addEventListener("keydown", escape, true);
 
-  try {
-    const skeleton = parse(text);
-    const elements = isStored(skeleton) ? canvas.restoreElements(skeleton) : canvas.convertToExcalidrawElements(skeleton, { regenerateIds: false });
+  edit.type = "button";
+  edit.dataset.button = "quiet";
+  edit.className = "visual-drawing-edit";
+  edit.textContent = copy.editDrawing;
+  edit.hidden = readonly;
+  // listener-owner: the mount's release function removes it
+  edit.addEventListener("click", () => setEditing(true));
+  host.append(surface);
+
+  if (!readonly) host.append(edit);
+
+  const fail = () => {
+    const source = document.createElement("pre");
+    const line = document.createElement("p");
+
+    source.textContent = text;
+    line.className = "visual-error";
+    line.setAttribute("role", "alert");
+    line.textContent = copy.notAnExcalidrawScene;
+    host.replaceChildren(source, line);
+  };
+
+  const show = (elements: CanvasElement[]) => {
     let last = signature(elements);
+    let fitted = false;
+    let handle: Parameters<CanvasProps["excalidrawAPI"]>[0] | undefined;
 
     const initialData = { elements, scrollToContent: true };
 
-    root = createRoot(host);
+    root = createRoot(surface);
 
-    const render = () => root?.render(
+    render = () => root?.render(
       createElement(canvas.Excalidraw, {
         initialData,
-        viewModeEnabled: readonly,
+        viewModeEnabled: readonly || !editing,
+        zenModeEnabled: readonly || !editing,
         theme: appDark() ? "dark" : "light",
         UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false } },
+        excalidrawAPI: (api) => (handle ??= fitted ? undefined : api),
         onChange: (current) => {
+          // Excalidraw's constructor-time scroll is lost and measures the window; fit once the canvas has mounted and been measured.
+          // The scene fills 60% of the canvas. The canvas is a fixed 360 px, so the 20% left above and below is 72 px, clear of Excalidraw's 57 px footer and its toolbar.
+          if (handle) {
+            handle.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: 0.6 });
+            handle = undefined;
+            fitted = true;
+          }
+
           if (readonly) return;
 
           if (!touched) {
@@ -92,18 +184,28 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
 
     render();
     stopAppearance = followAppAppearance(render);
-  } catch (error) {
-    const source = document.createElement("pre");
-    const line = document.createElement("p");
+  };
 
-    source.textContent = text;
-    line.className = "visual-error";
-    line.setAttribute("role", "alert");
-    line.textContent = copy.drawing(error instanceof Error ? error.message : String(error));
-    host.replaceChildren(source, line);
+  if (isScene(text)) {
+    try {
+      show(sceneElements(canvas, text));
+    } catch {
+      fail();
+    }
+  } else {
+    canvas.fromMermaid(text).then(
+      (elements) => {
+        if (live) show(elements);
+      },
+      () => {
+        if (live) fail();
+      },
+    );
   }
 
   return () => {
+    live = false;
+    document.removeEventListener("pointerdown", outside, true);
     stopAppearance?.();
     // Unmounting during React's own render pass throws; defer it.
     queueMicrotask(() => root?.unmount());

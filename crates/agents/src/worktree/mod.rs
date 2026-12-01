@@ -3,6 +3,7 @@
 //! operations a user runs, and the user's own hooks and config apply (`docs/worktrees.md`).
 //! `git2` is rejected there: a native dependency whose rebase reports conflicts differently.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,8 @@ pub struct Worktree {
     pub path: PathBuf,
     pub branch: String,
     pub base: String,
+    /// G11: the user's own worktree; no path here deletes its directory, branch or commits (G12).
+    pub adopted: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -28,12 +31,20 @@ pub struct Provision {
     pub owner: String,
 }
 
+impl Provision {
+    /// The branch existed before this plan, so no failure path may delete it (HU8).
+    fn keeps_branch(&self) -> bool {
+        self.owner.contains("/existing-")
+    }
+}
+
 impl From<&contracts::agent::Worktree> for Worktree {
     fn from(record: &contracts::agent::Worktree) -> Self {
         Self {
             path: PathBuf::from(&record.path),
             branch: record.branch.clone(),
             base: record.base.clone(),
+            adopted: record.adopted,
         }
     }
 }
@@ -59,6 +70,17 @@ pub struct Git {
     /// MC30: the Machine the Project's folder is on; `None` is this Mac.
     machine: Arc<RwLock<Option<String>>>,
     host: Arc<RwLock<Option<Arc<dyn Machines>>>>,
+    /// C7684d: files `repeat_scan` has read, over every scan this Git (and its readers) ran.
+    scan_reads: Arc<std::sync::atomic::AtomicUsize>,
+    /// CP5: the time one call-path trace has.
+    call_limit: Duration,
+    /// RA4: (build scripts and proc macros off, outgoing calls only) for Rust traces. Lean on, outgoing
+    /// calls off: RA6's measurement cut time to the first answer by 93%, and incoming calls cost nothing.
+    call_levers: (bool, bool),
+    /// U7693: the time one remote-main call has, in place of 5 s (read) and 60 s (fetch).
+    network_limit: Option<Duration>,
+    /// U7960a: merge bases by (checkout, HEAD and reference commits).
+    bases: Arc<Mutex<HashMap<(PathBuf, String), String>>>,
 }
 
 impl Git {
@@ -77,7 +99,30 @@ impl Git {
             forked: Arc::default(),
             machine: Arc::default(),
             host: Arc::default(),
+            scan_reads: Arc::default(),
+            call_limit: call_paths::LIMIT,
+            call_levers: (true, false),
+            network_limit: None,
+            bases: Arc::default(),
         }
+    }
+
+    /// Give each call-path trace `limit`, not the default: a test ends a silent server quickly.
+    pub fn with_call_path_limit(mut self, limit: Duration) -> Self {
+        self.call_limit = limit;
+        self
+    }
+
+    /// Run Rust traces with the cost levers of RA4 on: a test reads how a reply names them.
+    pub fn with_call_path_levers(mut self, lean: bool, outgoing_only: bool) -> Self {
+        self.call_levers = (lean, outgoing_only);
+        self
+    }
+
+    /// Give each remote-main call `limit`, not the default: a test ends a silent remote quickly.
+    pub fn with_network_limit(mut self, limit: Duration) -> Self {
+        self.network_limit = Some(limit);
+        self
     }
 
     /// Give each `bounded` operation `bound`, not the default: a test that holds a command
@@ -116,6 +161,8 @@ impl Git {
         Self {
             machine: self.machine.clone(),
             host: self.host.clone(),
+            scan_reads: self.scan_reads.clone(),
+            bases: self.bases.clone(),
             ..Self::with_path(self.path.clone())
         }
     }
@@ -142,6 +189,20 @@ impl Git {
     }
 
     pub fn plan(&self, project: &Path, id: &str) -> Result<Provision, RpcError> {
+        self.plan_on(project, id, None)
+    }
+
+    /// `plan`, on the caller's `branch` when given, which git must accept as a branch name.
+    pub fn plan_on(
+        &self,
+        project: &Path,
+        id: &str,
+        branch: Option<&str>,
+    ) -> Result<Provision, RpcError> {
+        if let Some(branch) = branch {
+            self.run(project, &["check-ref-format", "--branch", branch])
+                .map_err(|_| invalid("bad_branch", branch))?;
+        }
         let commit = self.run(project, &["rev-parse", "HEAD"]).map_err(|err| {
             if self.check_deadline().is_err() {
                 failed(err)
@@ -160,16 +221,24 @@ impl Git {
             })?;
         let worktree = Worktree {
             path: worktree_path(project, id),
-            branch: format!("roundup/agent-{id}"),
+            branch: branch.map_or_else(|| format!("roundup/agent-{id}"), str::to_owned),
             base,
+            adopted: false,
         };
-        if self.exists(&worktree.path)
-            || self
-                .reference(project, &format!("refs/heads/{}", worktree.branch))?
-                .is_some()
-        {
+        let branch_ref = format!("refs/heads/{}", worktree.branch);
+        let existing = self.reference(project, &branch_ref)?;
+        if self.exists(&worktree.path) || (existing.is_some() && branch.is_none()) {
             return Err(failed("provisioning destination already exists"));
         }
+        if existing.is_some()
+            && self
+                .registered_worktrees(project)?
+                .iter()
+                .any(|(_, checked_out)| checked_out.as_deref() == Some(&branch_ref))
+        {
+            return Err(invalid("branch_checked_out", &worktree.branch));
+        }
+        let commit = existing.clone().unwrap_or(commit);
         // Provisioning can precede the first launch. A fresh ownership ref also prevents a
         // stale recovery plan from claiming a later reservation for the same Agent.
         let mut nonce = [0u8; 16];
@@ -178,15 +247,29 @@ impl Git {
         Ok(Provision {
             worktree,
             commit,
-            owner: format!("refs/roundup/provisioning/{id}/{ownership}"),
+            owner: format!(
+                "refs/roundup/provisioning/{id}/{}{ownership}",
+                if existing.is_some() { "existing-" } else { "" }
+            ),
         })
     }
 
     pub fn provision(&self, project: &Path, plan: &Provision) -> Result<Worktree, RpcError> {
         self.refuse_in_fork()?;
+        let create_branch = if plan.keeps_branch() {
+            format!(
+                "verify refs/heads/{} {}\n",
+                plan.worktree.branch, plan.commit
+            )
+        } else {
+            format!(
+                "create refs/heads/{} {}\n",
+                plan.worktree.branch, plan.commit
+            )
+        };
         let input = format!(
-            "start\ncreate refs/heads/{} {}\ncreate {} {}\nprepare\ncommit\n",
-            plan.worktree.branch, plan.commit, plan.owner, plan.commit
+            "start\n{create_branch}create {} {}\nprepare\ncommit\n",
+            plan.owner, plan.commit
         );
         self.update_refs(project, &input)?;
         let result = (|| {
@@ -269,7 +352,7 @@ impl Git {
         let branch = self.reference(project, &branch_ref)?;
         let owner = self.reference(project, &plan.owner)?;
         if owner.is_none() {
-            if branch.is_some() || self.exists(&plan.worktree.path) {
+            if (branch.is_some() && !plan.keeps_branch()) || self.exists(&plan.worktree.path) {
                 return Err(failed("unowned provisioning destination; preserving it"));
             }
             return Ok(());
@@ -312,7 +395,7 @@ impl Git {
             )
             .map_err(failed)?;
         }
-        if branch.is_some() {
+        if branch.is_some() && !plan.keeps_branch() {
             self.run(project, &["update-ref", "-d", &branch_ref, &plan.commit])
                 .map_err(failed)?;
         }
@@ -360,6 +443,7 @@ impl Git {
         Ok(WorktreeState {
             ci: None,
             pr: None,
+            integrated: None,
             evidence: None,
             ahead,
             behind,
@@ -417,6 +501,9 @@ impl Git {
     }
 
     pub fn require_landed(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
+        if worktree.adopted {
+            return Ok(());
+        }
         let (dirty, ahead) = self.unlanded(project, worktree)?;
         if dirty != 0 || ahead != 0 {
             return Err(WorktreeError::Unlanded { dirty, ahead }.into());
@@ -428,6 +515,9 @@ impl Git {
     /// gone is not an error, and only git's record of it is removed.
     pub fn discard(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
         self.refuse_in_fork()?;
+        if worktree.adopted {
+            return Ok(());
+        }
         if self.is_enrolled(&worktree.path) {
             return self.discard_prepared(project, worktree);
         }
@@ -501,7 +591,7 @@ impl Git {
             removed: false,
         };
         let result = (|| {
-            for worktree in worktrees {
+            for worktree in worktrees.iter().filter(|worktree| !worktree.adopted) {
                 if scope == RemoveScope::This {
                     self.require_landed(project, worktree)?;
                 }
@@ -556,6 +646,9 @@ impl Git {
 
     pub fn remove_landed(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
         self.refuse_in_fork()?;
+        if worktree.adopted {
+            return Ok(());
+        }
         let reference = format!("refs/heads/{}", worktree.branch);
         let expected = self.reference(project, &reference)?;
         self.remove_at_tip(project, worktree, expected.as_deref(), RemoveScope::This)
@@ -857,9 +950,10 @@ pub fn map_cwd(project: &Path, cwd: &Path, worktree_path: &Path) -> Option<PathB
 
 mod error;
 mod exclude;
-pub(crate) use error::WorktreeError;
+pub(crate) use error::{MISSING_REFUSAL, WorktreeError};
 use exclude::exclude_worktrees;
 
+mod adopt;
 mod command;
 mod remote;
 pub use remote::Machines;
@@ -871,6 +965,14 @@ mod prepared;
 #[path = "../../tests/scenarios/g9.rs"]
 mod g9;
 
+mod call_paths;
+mod ci_branch;
 mod comparison;
-mod endpoints;
+mod hunks;
+pub use hunks::{DiffInput, Hunk};
 mod owned;
+pub use owned::Starts;
+mod remote_main;
+mod repeat;
+mod spots;
+pub use spots::{MAX_SPOTS, PlacedSpot};

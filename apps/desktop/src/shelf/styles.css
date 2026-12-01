@@ -88,8 +88,8 @@
   transform: scaleY(-1);
 }
 
-.shelf-scroll[data-clipped-top="true"]::before,
-.shelf-scroll[data-clipped-bottom="true"]::after {
+.shelf-scroll[data-clipped-top]::before,
+.shelf-scroll[data-clipped-bottom]::after {
   opacity: 1;
 }
 
@@ -173,18 +173,14 @@
 .shelf-bar .app-switch { gap: var(--space-1); color: var(--grey); font-size: var(--text-body); line-height: var(--space-4); }
 .shelf-bar .app-switch-track { align-self: center; }
 .shelf-groups.app-tree { padding: 0; }
-.shelf-groups [data-part="branch-control"] { padding-inline-end: 0; color: var(--grey); font-size: var(--text-caption); font-family: var(--font-ui); overflow-wrap: anywhere; }
-.shelf-groups [data-part="branch-control"]:hover { color: var(--text); background: var(--transparent); }
-.shelf-groups [data-part="branch"] { cursor: pointer; }
-.shelf-groups [data-part="branch-content"] { padding-inline-start: 0; }
-.pads-tab [data-shelf-group][aria-level="2"] { margin-inline-start: var(--tree-step); }
-.shelf-groups [data-part="branch-indicator"] { display: flex; flex: none; }
+.shelf-groups .shelf-group-control { padding-inline-end: 0; color: var(--grey); font-size: var(--text-caption); font-family: var(--font-ui); overflow-wrap: anywhere; }
+.shelf-groups .shelf-group-control:hover { color: var(--text); background: var(--transparent); }
+.pads-tab [data-shelf-group][data-level="2"] { margin-inline-start: var(--tree-step); }
+.shelf-groups [data-slot="tree-indicator"] { display: flex; flex: none; }
 .shelf-group-head { display: flex; align-items: center; }
-.shelf-group-head[hidden] { display: none; }
 .shelf-group-head .shelf-group-control { flex: 1; min-width: 0; --tree-row-cue: none; }
 [data-shelf-group][data-drop-target] .shelf-group-control { color: var(--text); }
 .shelf-group-count { flex: none; color: var(--grey); }
-.shelf-groups [data-part="branch-text"] { min-width: 0; display: flex; }
 .shelf-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-shelf-group][data-drop-target] .shelf-group-count { color: var(--text); }
 
@@ -204,7 +200,7 @@
 :is(.window[data-shelf-maximised="true"][data-shelf="open"]:not(:has(.drawer[data-open="true"])), .window:has(.drawer[data-open="true"][data-maximised="true"]:not([data-fill="true"]))) .centre { content-visibility: hidden; }
 
 /* The filled item covers centre content and recovery; the Terminal bar below stays visible and reachable. */
-.window:has(.drawer[data-open="true"][data-fill="true"]) :is(.project-center-area, .bubbles, .resource-strip, .resource-inspection, .settings-view, .storage-failure, .storage-retained, .centre-notice) { content-visibility: hidden; }
+.window:has(.drawer[data-open="true"][data-fill="true"]) :is(.project-center-area, .bubbles, .resource-strip, .resource-inspection, .settings-view, .storage-retained) { content-visibility: hidden; }
 
 /* U3752: the mode's keys sit after the rows, stuck to the bottom of the scroll area, so no row moves. */
 .triage-hints {
@@ -251,9 +247,6 @@
   align-items: center;
 }
 
-/* Reserve the refusal line below the head so its overlay cannot cover Todo progress. */
-.shelf-bar:has(.shelf-scope-action:not([hidden]) .reserved-line:not([data-empty="true"])) { margin-block-end: var(--line); }
-.todo-auto .reserved-line { inset-inline: var(--space-4); inline-size: auto; top: 100%; bottom: auto; }
 
 .todos-tab .todo-row-button {
   display: flex;
@@ -268,37 +261,14 @@
   margin-inline-end: var(--space-2);
 }
 
-/* Assignment failures keep their complete cause and recovery visible in the row. */
-.todo-row-notice p.ink[role="alert"] {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-overflow: clip;
-}
-
 [data-shelf-group][data-drop-target] .shelf-group-control {
   color: var(--accent);
 }
 
-.todos-tab .todo-row-notice:has(.reserved-line:not([data-empty="true"])) {
-  z-index: 1;
-  pointer-events: auto;
-}
-
-/* U3309: reserve the second line even for a Todo without body prose. The notice stacks on the body's cell, in flow, so no positioned column paints over the title button's cover (U379). */
+/* U3309: reserve the second line even for a Todo without body prose. */
 .todo-inset .shelf-text {
   display: grid;
   min-block-size: var(--line);
-}
-
-.todo-inset .todo-row-notice {
-  grid-area: 1 / 1;
-}
-
-.todo-inset .todo-row-notice {
-  grid-column: 1 / -1;
-  align-self: start;
-  block-size: var(--line);
-  pointer-events: none;
 }
 
 /* U4457: pointer focus on the requested group shares the row selection. */
@@ -306,7 +276,7 @@
 
 /* U4908: keep the Shelf origin ahead of generic tree padding even when tree CSS loads later. */
 .shelf-row.row-wash:is(.todo-row, .todo-inset, .pad-inset),
-.shelf-groups .shelf-group-control[data-part="branch-control"] {
+.shelf-groups .shelf-group-control[data-slot="tree-item"] {
   padding-inline-start: calc(var(--row-text-inset) - var(--space-4) * 2 - var(--space-2) + var(--todo-depth, 0) * var(--tree-step));
 }
 

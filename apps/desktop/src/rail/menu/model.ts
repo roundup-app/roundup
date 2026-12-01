@@ -3,13 +3,14 @@ import { alertLevel } from "../alertLevel";
 import type { createCopyFeedback } from "../../ui/CopyButton";
 import type { ConnectedProject } from "../../state/connectedProject";
 import { copy } from "../copy";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import type { RailNode } from "@contracts/agent/RailNode";
 import { failureOf } from "../../app/failureOf";
 import { applying } from "../../app/pending";
 import type { AppSeam } from "../../app/seam";
 import type { ExitState, RailState } from "../../state/rail";
 import type { QueueView } from "../../state/queue";
+import type { createPhoneView } from "../../state/phone";
 import { goesLine, staysLine } from "./removal";
 import { isMode } from "../layout";
 import { railOrder } from "../../state/railTopology";
@@ -20,6 +21,7 @@ import { contextMenu, linkEntries } from "../../ui/contextMenu";
 import type { MenuEntry } from "../../ui/contextMenu";
 import { offered } from "./entries";
 import { createModeRestart } from "./modeRestart";
+import { createAgentRestart, isRunning } from "./agentRestart";
 import type { Candidate } from "./entries";
 
 /** What the Rail's confirm is about, with the data its answer needs. A removal's consequences are read before anything is asked. */
@@ -44,14 +46,11 @@ type RailMenuDeps = {
   storage: ConnectedProject["drafts"];
   rename: (id: string) => void;
   queue: QueueView;
+  phone: ReturnType<typeof createPhoneView>;
   extra: (node: RailNode) => MenuEntry[];
   feedback: (id: string) => ReturnType<typeof createCopyFeedback> | undefined;
   known: () => Known | null;
 };
-
-/** U68: an Agent runs while its Terminal does, whatever its Kind; a Workstream keeps U56's Kind rule. */
-const isRunning = (node: RailNode, exit: ExitState | null) =>
-  isDoor(node) && exit === null && (node.kind === "agent" ? true : node.status?.kind !== "done");
 
 const needsConfirmation = (node: RailNode, exit: ExitState | null) =>
   isDoor(node) && isRunning(node, exit) &&
@@ -64,24 +63,31 @@ const canHandOff = (node: RailNode, exit: ExitState | null) =>
 /** H7200f: the user's own `/handoff`, typed into the Agent; the Agent then calls `agent.handoff` itself. */
 const handOff = async ({ app, rail }: Pick<RailMenuDeps, "app" | "rail">, node: RailNode) => { await railCommand(rail, { item: node.id, call: () => app.rpc("agent.prompt", { id: node.id, text: "/handoff" }) }); };
 
-export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, rename, queue, extra, feedback, known }: RailMenuDeps) => {
+/** PH8, PH9: No phone access on any node, and Disconnect phone on an Agent a phone has open. */
+const phoneEntries = (phone: RailMenuDeps["phone"], node: RailNode): Candidate[] => {
+  const phoneId = node.kind === "agent" ? phone.lookOf(node.id)?.phone : undefined;
+
+  return [
+    { id: "no-phone-access", label: copy.noPhoneAccess, checked: phone.hidden(node.id), run: async () => { await phone.setHidden(node.id, !phone.hidden(node.id)); } },
+    { when: phoneId !== undefined, id: "disconnect-phone", label: copy.disconnectPhone, run: async () => { if (phoneId !== undefined) await phone.disconnect(phoneId); } },
+  ];
+};
+
+export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, rename, queue, phone, extra, feedback, known }: RailMenuDeps) => {
   const [state, setState] = createSignal<Confirming | null>(null);
   let removingSelection = false;
-  const resuming = new Set<string>();
-  const { restartMode, restartRow, restartPending } = createModeRestart(app, rail, (node, exit) => requestRestart(node, exit));
+  const { restart } = createAgentRestart(app, rail, onFailure);
+  const { restartMode, restartRow, playRow, restartPending } = createModeRestart(app, rail, (node, exit) => requestRestart(node, exit));
 
   const lossesOf = (chosen: readonly RailNode[]) => chosen.flatMap(node => [
     ...(isDoor(node) && node.worktree ? [copy.removeWorktreeLoss(node.name)] : []),
     ...((isDoor(node) && node.terminal_id !== null && rail.exitOf(node) === null) || rail.terminals().some(t => t.running && t.owner === node.id) ? [copy.removeProcessLoss(node.name)] : []),
   ]);
 
-  const close = () => {
-    setState(null);
-  };
+  const close = () => setState(null);
 
   /** U2694g: pointer menus address their row without activating it. */
-  const open = (node: RailNode, exit: ExitState | null, x: number, y: number, removed?: () => void, more: MenuEntry[] = []) =>
-    contextMenu(app, [...entries(node, exit, removed), ...more], x, y);
+  const open = (node: RailNode, exit: ExitState | null, x: number, y: number, removed?: () => void) => contextMenu(app, entries(node, exit, removed), x, y);
 
   /** One stop path: the menu's item, the Rail's icon and the confirm's answer all end here. */
   const stopNow = (node: RailNode) => {
@@ -151,6 +157,8 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
   const judge = async (current: Removing) => {
     setState(current);
+    // An Agent has no read to await: the check below must see the confirm just opened.
+    flush();
 
     const tree = rail.nodes;
     const lists = known();
@@ -263,37 +271,6 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     }
   };
 
-  /** U2694d: `agent.resume {id, mode}` restarts the same session, running or exited; a failure shows U80's line (U7191c). An exited row is selected, and a reply lost after the send refreshes the row and shows the failure, with no second start while one is pending. */
-  const restart = async (node: RailNode, mode: "normal" | "yolo"): Promise<void> => {
-    const id = node.id;
-    const exited = !isRunning(node, rail.exitOf(node));
-
-    if (resuming.has(id)) return;
-
-    resuming.add(id);
-
-    if (exited) rail.select(id);
-
-    try {
-      await railCommand(rail, {
-        item: id,
-        // U5991a: the row shows running now; the refresh or a failure lifts the pending change.
-        draw: () => {
-          const release = rail.launch(id);
-          const lift = exited ? rail.drawExit(id, null) : () => {};
-
-          return () => { lift(); release(); };
-        },
-        call: () => app.rpc("agent.resume", { id, mode }),
-        unknown: async () => {
-          await rail.refresh({ terminals: true });
-
-          if (rail.failure() !== null) onFailure(copy.resumeOutcomeUnknownTheDaemonMayHaveResumed, id);
-        },
-      });
-    } finally { resuming.delete(id); }
-  };
-
   /** A5214a: `agent.makeWorkstream`; the row then shows as a Workstream, or the Daemon's message shows. */
   const makeWorkstream = (node: RailNode) => {
     close();
@@ -341,8 +318,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
     return [
       renameEntry(node),
-      // U7191a: a Mode without a conversation types its saved prompt on Restart; `R` reaches Modes only.
-      { when: hasConversation(node) || isMode(node), id: "restart", label: copy.restart, shortcut: isMode(node) ? "R" : undefined, run: () => restartRow(node.id) },
+      { when: hasConversation(node) || isMode(node), id: "restart", label: copy.restart, shortcut: isMode(node) ? "R" : undefined, run: () => { if (isMode(node)) restartRow(node.id); else requestRestart(node, exit); } },
       { when: isYolo(node) && !isMode(node) && running, id: "normal", label: copy.startNormal, run: () => restart(node, "normal") },
       // A5213: the Daemon takes `mode` for a live row, or an exited one holding a saved conversation.
       { when: !isYolo(node) && (running || (isDoor(node) && node.can_resume)), id: "yolo", label: copy.startYolo, run: () => restart(node, "yolo") },
@@ -353,18 +329,16 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
   /** U2694b: a row's items in the table's order; a Group (a Workstream with no Agent at it) offers Rename and the extras only. */
   const entries = (node: RailNode, exit: ExitState | null, removed?: () => void): MenuEntry[] => {
-    if (node.kind === "group") return [renameEntry(node), ...extra(node)];
-
+    if (node.kind === "extension" || node.kind === "group") return offered([renameEntry(node), ...(node.kind === "group" ? phoneEntries(phone, node) : []), ...extra(node)]);
     const remove: MenuEntry = { id: "remove", label: copy.remove, shortcut: "⇧⌘⌫", run: () => requestRemove(node, exit, removed) };
     const queued = node.kind === "workstream" ? queue.entryOf(node.id) : null;
 
-    if (queued) return offered([...queuedEntries(node, queued), ...extra(node), alertsEntry(node), remove]);
-
-    if (node.kind === "workstream" && node.attempt === null) return [...extra(node), alertsEntry(node), remove];
+    if (queued || (node.kind === "workstream" && node.attempt === null)) return offered([...(queued ? queuedEntries(node, queued) : []), ...phoneEntries(phone, node), ...extra(node), alertsEntry(node), remove]);
 
     return offered([
       ...lifecycleEntries(node, exit),
       alertsEntry(node),
+      ...phoneEntries(phone, node),
       ...extra(node),
       ...linkEntries(app, { kind: node.kind, id: node.id }, rail.nodes, (candidate) => isRunning(candidate, rail.exitOf(candidate)), (message) => onFailure(message, node.id), () => acknowledge(node.id), feedback(node.id)),
       remove,
@@ -379,7 +353,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     requestRemove,
     requestRemoveSelection,
     restartMode,
-    restartRow,
+    restartRow, playRow,
     makeWorkstream,
     restartPending,
     requestStop,

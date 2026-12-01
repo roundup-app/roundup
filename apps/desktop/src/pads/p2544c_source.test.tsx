@@ -1,4 +1,3 @@
-import { batch } from "solid-js";
 import { cleanup, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import { Editor, editorViewCtx, parserCtx, serializerCtx } from "@milkdown/kit/core";
@@ -6,13 +5,14 @@ import type { EditorView } from "@milkdown/kit/prose/view";
 import { TextSelection } from "@milkdown/kit/prose/state";
 import { undo, redo } from "@milkdown/kit/prose/history";
 import PadRichEditor from "./PadRichEditor";
+import { ToastHost } from "../testing/toastHost";
 import type { PadEditorHandle } from "./PadRichEditor";
 
 Range.prototype.getClientRects ??= () => document.body.getClientRects();
 
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 
-afterEach(() => { batch(cleanup); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const open = async (source: string) => {
   let handle: PadEditorHandle | undefined;
@@ -28,7 +28,7 @@ const open = async (source: string) => {
 
     return editor;
   });
-  render(() => <PadRichEditor text={source} readonly={false} onChange={() => {}} onText={() => {}} onBlur={() => {}} onReady={(ready) => { handle = ready; }} />);
+  render(() => <ToastHost><PadRichEditor text={source} readonly={false} onChange={() => {}} onText={() => {}} onBlur={() => {}} onReady={(ready) => { handle = ready; }} /></ToastHost>);
   await waitFor(() => expect(handle).toBeDefined());
 
   if (!view || !handle || !instance) throw new Error("editor not ready");

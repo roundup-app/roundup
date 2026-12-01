@@ -1,10 +1,12 @@
 import { cleanup, render } from "@solidjs/testing-library";
+import { flush } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import { info, terminal } from "../testing/nodes";
 import { ConnectedProjectContext } from "../state/connectedProject";
 import { createXtermEmulators } from "./emulator";
 import { Pane } from "./Pane";
 import { callsTo, connectFakeProject } from "./paneHarness";
+import { ToastHost } from "../testing/toastHost";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -22,7 +24,7 @@ const dropOnRealEmulator = async (bracketed: boolean) => {
   }));
 
   const { container } = render(() => (
-    <ConnectedProjectContext.Provider value={connected}>
+    <ToastHost><ConnectedProjectContext value={connected}>
       <Pane createEmulator={(id) => {
         const made = real(id);
 
@@ -30,10 +32,11 @@ const dropOnRealEmulator = async (bracketed: boolean) => {
 
         return made;
       }} />
-    </ConnectedProjectContext.Provider>
+    </ConnectedProjectContext></ToastHost>
   ));
 
   connected.rail.select("a");
+  flush();
   const body = container.querySelector<HTMLElement>(".pane-body")!;
 
   body.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
@@ -45,6 +48,8 @@ const dropOnRealEmulator = async (bracketed: boolean) => {
 
   if (bracketed) await new Promise<void>((resolve) => emulators.get("t-a")!.write(new TextEncoder().encode("\x1b[?2004h"), resolve));
 
+  // U7659a copies a dropped image first; the copy is named as the drop was, so the framing is what this test sees.
+  app.savedDroppedPaths.set(PATH, PATH);
   app.dropFiles({ phase: "drop", paths: [PATH], x: 50, y: 50 });
   await vi.waitFor(() => expect(callsTo(app, "terminal.write").length).toBeGreaterThan(0));
   await new Promise<void>((resolve) => emulators.get("t-a")!.write(new Uint8Array(), resolve));

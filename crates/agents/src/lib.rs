@@ -37,7 +37,11 @@ use tokio::time::{Instant, sleep_until};
 mod agent;
 mod asks;
 mod auto;
+mod ci_agent;
 pub mod claude_code;
+mod continue_ci;
+pub use ci_agent::{CiAgent, CiStopSlot, CiStops};
+pub use rail::CiLink;
 mod convert;
 pub mod guard;
 mod id;
@@ -45,7 +49,7 @@ mod models;
 pub mod placement;
 mod pr_checks;
 mod reach;
-pub use asks::Asks;
+pub use asks::{Asks, ExtensionModes, ExtensionSlot, with_attestation};
 pub use models::mcp_on;
 mod name;
 pub use name::given as agent_name;
@@ -54,12 +58,17 @@ mod peer;
 mod pick;
 #[cfg(feature = "test-support")]
 pub use peer::{classifications, parent_lookups};
+mod explain;
+mod findings;
 mod prepared;
 mod queue;
 mod rail;
+mod readback;
 pub use rail::{home_in, is_home_in, maker_in, registered_in};
+mod links;
 pub mod rewind;
 mod scan;
+pub use links::LinksModel;
 mod stop_judge;
 pub use stop_judge::{StopModel, stop_asks};
 pub mod worktree;
@@ -120,6 +129,8 @@ pub enum Observation {
     /// DCL3c: the background work a Daemon reopen kept; the first process snapshot decides what
     /// still runs.
     Resumed(claude_code::background::Retained),
+    /// A12a: the Status the Run had before a Daemon reopen; adopted silently, never published.
+    Restored(Status),
     /// TS1: a Message reached the Agent's inbox as its next prompt: a turn starts, though the
     /// vendor fires no prompt Signal for it.
     Delivered,
@@ -132,6 +143,8 @@ pub enum Observation {
         started: i64,
         question: String,
     },
+    /// HU34: the `/` commands and skills of the Agent's own session, which replace the stored list.
+    Commands(Vec<contracts::agent::SessionCommand>),
 }
 
 /// What one fold of an Observation left: the Status change, if any, and the Agent's state as the
@@ -171,6 +184,10 @@ pub struct View {
     pub(crate) quiet_since: Option<i64>,
     /// A7180b: the last Stop's turn, start and text, until the model has read it.
     pub(crate) unclear: Option<Arc<(String, i64, String)>>,
+    /// HU34: the session's own `/` commands and skills.
+    pub(crate) commands: Arc<Vec<contracts::agent::SessionCommand>>,
+    /// HU37: the handshake already ran for this session and no push came since.
+    pub(crate) commands_asked: bool,
 }
 
 /// Turns one vendor's program into an Agent's Status. It emits `error`, `needs-you`, `working`,
@@ -191,6 +208,10 @@ struct Shared {
     worktrunk: worktrunk::Collector,
     project_dir: PathBuf,
     rail: Mutex<rail::Rail>,
+    /// HU14: what a Stop on a CI Agent does, bound by the Daemon.
+    ci_stops: CiStopSlot,
+    /// HU35: the `/` list each CI Agent's runner reported, by node id.
+    ci_commands: Mutex<HashMap<String, Vec<contracts::agent::SessionCommand>>>,
     /// A node is marked `Starting`, and unmarked on failure, in the same Rail critical section
     /// that creates or reserves it, so `agent.stop` never finds a starting node unmarked.
     runs: Mutex<HashMap<AgentId, Agent>>,
@@ -211,9 +232,16 @@ struct Shared {
     scan: Scan,
     /// H11: how long a Steer waits for its `UserPromptSubmit` Signal.
     steer_bound: Duration,
+    /// A7498a: how long a first prompt waits for its receipt after its one Enter.
+    receipt_bound: Duration,
+    first_prompt_bound: Duration,
+    /// A7498a: how long a Mode waits to take its first prompt before anything is typed.
+    ready_bound: Duration,
     steer: SteerSettings,
     events: events::State,
     rail_view: rail_view::State,
+    readbacks: readback::Readbacks,
+    posted: spots::Posted,
     ending: ending::State,
     resume_effect: Option<ResumeEffect>,
 }
@@ -265,6 +293,17 @@ type Applied = (Option<String>, Option<i64>);
 
 /// H11: how long a Steer waits for its `UserPromptSubmit` Signal before `NOT_ACCEPTED`.
 pub const STEER_BOUND: Duration = Duration::from_secs(10);
+
+/// A7498a: how long a first prompt waits for its receipt after its one extra Enter, following
+/// `STEER_BOUND` without one; apart from `STEER_BOUND` and `START_DOOR_ACK_BOUND`.
+pub const RECEIPT_BOUND: Duration = Duration::from_secs(60);
+
+/// U7946a: how long a spawn's first prompt may stay `prepared` before it leaves for `uncertain`
+/// with a cause; apart from `STEER_BOUND`.
+pub const FIRST_PROMPT_BOUND: Duration = Duration::from_secs(60);
+
+/// A7498a: how long a Mode waits to be idle after `SessionStart`, before anything is typed.
+pub const MODE_READY_BOUND: Duration = Duration::from_secs(15);
 
 /// H13: how long an Interrupt waits for the title to change before `NOT_ACKED`.
 /// `ROUNDUP_INTERRUPT_BOUND_MS` lengthens it for a test on a loaded machine.
@@ -359,21 +398,30 @@ mod dispatch;
 mod door;
 mod typed;
 pub use typed::RailRead;
+mod adoption;
+mod changes_reads;
 mod ending;
 mod events;
+mod extension_state;
 mod handoff;
 mod import_work;
 mod jobs;
 pub use jobs::{JobStop, OpenJob};
 mod model_wiring;
+mod offshoot;
 mod owners;
 mod rail_view;
 mod registration;
 mod removal;
 mod resume_wait;
 pub use resume_wait::RESUME_BODY;
+mod branch_worktree;
+mod printed_run;
+mod remote_wiring;
 mod resume;
+mod session_commands;
 mod spawn;
+mod spots;
 mod steer;
 mod store;
 mod wiring;
@@ -387,7 +435,7 @@ use door::{Scan, scan_interval_from_env};
 use ending::{Ending, RailPublication};
 pub use events::InboxObserver;
 use events::{channel_deadline_from_env, channel_in, interrupt_bound_from_env, watch};
-use rail_view::{agent_lock, valid_explicit_order, valid_order, waiting_on};
+use rail_view::{agent_lock, valid_explicit_order, waiting_on};
 use registration::{hold, save_signal_conversation};
 use resume::{Abandoned, Resumption};
 use spawn::{Attach, Launch, Origin};
@@ -397,6 +445,8 @@ use worktree_wiring::report_undo;
 const UNPROVEN: &str = "unfinished legacy provisioning has no ownership proof";
 
 struct SteerWait {
+    /// A7498a: Signals the Run had folded when the write began.
+    signals: u64,
     submitted: tokio::sync::oneshot::Sender<()>,
     /// A2698a: the final submit write must finish before local-command Signals count.
     slash_written: Option<Arc<Mutex<bool>>>,
@@ -407,6 +457,8 @@ struct PromptRecord {
     attempt: Option<String>,
     revision: Option<String>,
     written: Option<SteerEffect>,
+    /// A7498a: a first prompt gets one guarded Enter and a second wait when no receipt came.
+    retry_enter: bool,
 }
 
 struct SteerSettings {
@@ -419,6 +471,33 @@ struct SteerSettings {
 use store::tests;
 
 impl Agents {
+    /// HU20a: Agent `id`'s saved conversation: its session id and the complete records of the file
+    /// the Adapter resumes from; `None` before the Agent's session started.
+    pub fn saved_conversation(&self, id: &str) -> Result<Option<(String, Vec<u8>)>, RpcError> {
+        let saved = self.shared.rail().conversation(rail::agent_id(id)?)?;
+        saved
+            .map(|(session, cwd)| {
+                let records = self
+                    .launcher
+                    .record_conversation(Path::new(&cwd), &session)?;
+                Ok((session, records))
+            })
+            .transpose()
+    }
+
+    /// HU20a: put `records` where the Adapter looks for session `session` of the Project's folder
+    /// `cwd`, for `project.importCommit` to bring in.
+    pub fn place_conversation(
+        &self,
+        cwd: &Path,
+        session: &str,
+        records: &[u8],
+    ) -> Result<(), RpcError> {
+        self.launcher
+            .place_conversation(cwd, session, records)
+            .map(drop)
+    }
+
     /// PS9.2: Terminal `terminal` now reports `status`; the Agent running in it takes it as an
     /// Observation when its adapter has no hook Signal, and no other Agent changes.
     pub fn observe_program_status(&self, terminal: &str, status: Status) {

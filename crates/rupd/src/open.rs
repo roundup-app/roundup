@@ -21,8 +21,9 @@ impl Daemon {
         let dir = data::project_data(data, project)?;
         data::refuse_old_data(project).map_err(OpenError::from)?;
         let home = observers.home.clone();
+        let bundled = observers.bundled();
         let (daemon, watchers) = Self::open_stores(project, &dir, observers, |agents| agents)?;
-        Ok(match home {
+        let (daemon, watchers) = match home {
             Some(home) => (
                 daemon
                     .with_extensions(&home.join(".roundup/extensions"))
@@ -30,7 +31,12 @@ impl Daemon {
                 watchers,
             ),
             None => (daemon, watchers),
-        })
+        };
+        let daemon = match bundled {
+            Some((folder, node)) => daemon.with_bundled_extensions(&folder, node.as_deref()),
+            None => daemon,
+        };
+        Ok((daemon, watchers))
     }
 
     pub(crate) fn open_in(project: &Path, dir: &Path) -> Result<(Self, Watchers), OpenError> {
@@ -88,12 +94,12 @@ impl Daemon {
         let agents_at = begun.elapsed();
         let agents_module: Arc<dyn Module> = agents.clone();
         let pads = Arc::new(pads::Pads::open(dir, bus.clone())?);
+        let publications = Arc::new(deliverables::Publications::open(dir)?);
         let mut daemon = Self {
             naming,
             modules: HashMap::new(),
             todos: Arc::clone(&todos),
             pads: Arc::clone(&pads),
-            specialists: Default::default(),
             touches,
             bus: bus.clone(),
             project: std::path::absolute(project).unwrap_or_else(|_| project.to_path_buf()),
@@ -110,6 +116,7 @@ impl Daemon {
             terminals: Arc::clone(&terminals),
             wake_gate: Default::default(),
             restarting: Default::default(),
+            attest_secret: Default::default(),
             handoffs: Default::default(),
             reports: Default::default(),
             queue: Default::default(),
@@ -117,13 +124,19 @@ impl Daemon {
             rail_told: Default::default(),
             observers: observers.clone(),
             resources: Default::default(),
-            publications: deliverables::Publications::open(dir)?,
+            made: Arc::new(crate::made::Made::new(
+                Arc::clone(&pads),
+                Arc::clone(&publications),
+            )),
+            publications,
             prompt_effect_gate: observers.prompt_effect_gate.clone(),
             actions: Default::default(),
             extensions: extensions::Host::new(dir.join("extensions")),
             config: crate::config::Config::new(dir.to_path_buf()),
             machine_core: Default::default(),
+            ask_extensions: Default::default(),
             bridges: Default::default(),
+            phone: Default::default(),
         };
         let services_at = begun.elapsed();
         daemon.register(todos);
@@ -145,12 +158,14 @@ impl Daemon {
         let _ = messages.set(Arc::clone(&opened));
         daemon.register(opened);
         let placement = Arc::new(agents.placement_call());
-        daemon.register(Arc::new(agents::Asks::open(
+        let asks = Arc::new(agents::Asks::open(
             dir,
             daemon.bus.clone(),
             Arc::clone(&agents),
             placement,
-        )?));
+        )?);
+        daemon.ask_extensions = asks.extension_slot();
+        daemon.register(asks);
         daemon.register(agents);
         daemon.register(terminals);
         let messages_at = begun.elapsed();
@@ -176,13 +191,13 @@ impl Daemon {
             programs: self.terminals.subscribe_status(),
             waits: self.bus.subscribe(),
             pushes: self.bus.subscribe(),
-            renames: self.bus.subscribe_after(Default::default())?,
             owners: self.bus.subscribe_after(Default::default())?,
             wakes: self.bus.subscribe(),
             resumes: self.bus.subscribe(),
             auto: self.bus.subscribe(),
             queue: self.bus.subscribe(),
             rail: self.bus.subscribe(),
+            made: self.bus.subscribe(),
             #[cfg(test)]
             extra: Vec::new(),
         })
@@ -253,13 +268,13 @@ pub struct Watchers {
     programs: tokio::sync::broadcast::Receiver<Arc<terminal::Change>>,
     waits: tokio::sync::broadcast::Receiver<contracts::Event>,
     pushes: tokio::sync::broadcast::Receiver<contracts::Event>,
-    renames: rpc::Subscription,
     owners: rpc::Subscription,
     wakes: tokio::sync::broadcast::Receiver<contracts::Event>,
     resumes: tokio::sync::broadcast::Receiver<contracts::Event>,
     auto: tokio::sync::broadcast::Receiver<contracts::Event>,
     queue: tokio::sync::broadcast::Receiver<contracts::Event>,
     rail: tokio::sync::broadcast::Receiver<contracts::Event>,
+    made: tokio::sync::broadcast::Receiver<contracts::Event>,
     #[cfg(test)]
     extra: Vec<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>>,
 }
@@ -286,13 +301,13 @@ impl Watchers {
         ));
         set.spawn(daemon.auto.watch(self.auto, daemon.reader()));
         set.spawn(daemon.queuer().watch(self.queue));
-        set.spawn(wake::tell_renames(daemon.reader(), self.renames));
         set.spawn(resume_turn::resume_turns(
             daemon.reader(),
             Arc::clone(&daemon.agents),
             self.resumes,
         ));
         set.spawn(owner_told::tell_owners(daemon.reader(), self.owners));
+        set.spawn(Arc::clone(&daemon.made).watch(self.made, daemon.bus.clone()));
         if let Some(waker) = daemon.waker() {
             set.spawn(waker.run(self.wakes));
         }

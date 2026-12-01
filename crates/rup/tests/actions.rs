@@ -313,3 +313,89 @@ async fn na13_help_lists_actions_and_do_with_examples() {
         );
     }
 }
+
+fn hum_rows() -> Value {
+    json!([
+        {"name":"agent.new","label":"New agent","keys":"⌘N","args":[],"available":true},
+        {"name":"hum.report","label":"Report","keys":"","summary":"Report how a step ended","available":true,"source":"user",
+         "args":[{"key":"step","type":"string","required":true},{"key":"outcome","type":"choice","options":["done","stuck"]}]},
+        {"name":"hum.setup","label":"Setup","keys":"","summary":"Start hum's setup again","available":true,"source":"user","args":[]}
+    ])
+}
+
+#[tokio::test]
+async fn hu61_an_extension_command_runs_its_action_as_the_caller() {
+    let project = start_daemon().await;
+    let (_app, mut runs) = fake_app(&project.socket, hum_rows(), json!({"status":"done"})).await;
+    let output = on(&project.socket)
+        .acting_as(None)
+        .rup(&["hum", "report", "--step", "build a thing", "--outcome=done"])
+        .await;
+    assert_eq!(
+        (code(&output), out(&output)),
+        (0, "done\n".to_owned()),
+        "{}",
+        err(&output)
+    );
+    assert_eq!(
+        runs.recv().await.unwrap(),
+        json!({"name":"hum.report","args":[{"key":"step","value":"build a thing"},{"key":"outcome","value":"done"}]})
+    );
+}
+
+#[tokio::test]
+async fn hu61_rup_help_lists_extension_commands() {
+    let project = start_daemon().await;
+    let _app = fake_app(&project.socket, hum_rows(), json!({"status":"done"})).await;
+    let run = on(&project.socket).acting_as(None);
+    let listed = out(&run.rup(&["help"]).await);
+    assert!(
+        listed.contains("rup hum report --step <string> [--outcome <done|stuck>]"),
+        "{listed}"
+    );
+    assert!(listed.contains("Start hum's setup again"), "{listed}");
+    let described = run.rup(&["help", "hum"]).await;
+    assert_eq!(code(&described), 0, "{}", err(&described));
+    assert_eq!(
+        out(&described),
+        "    rup hum report --step <string> [--outcome <done|stuck>]\n        Report how a step ended\n    rup hum setup\n        Start hum's setup again\n"
+    );
+}
+
+#[tokio::test]
+async fn hu61_a_command_of_an_extension_that_is_off_fails_naming_it() {
+    let project = start_daemon().await;
+    let _app = fake_app(&project.socket, action_rows(), json!({"status":"done"})).await;
+    let output = on(&project.socket)
+        .acting_as(None)
+        .rup(&["hum", "setup"])
+        .await;
+    assert_eq!(code(&output), 1);
+    assert!(
+        err(&output).contains("Extension \"hum\" is off in this Project or not loaded"),
+        "{}",
+        err(&output)
+    );
+}
+
+#[tokio::test]
+async fn hu61_a_bad_argument_exits_2_with_usage() {
+    let project = start_daemon().await;
+    let (_app, mut runs) = fake_app(&project.socket, hum_rows(), json!({"status":"done"})).await;
+    let run = on(&project.socket).acting_as(None);
+    for args in [
+        &["hum", "report"][..],
+        &["hum", "report", "--step", "s", "--colour", "red"],
+        &["hum", "report", "--step", "s", "--outcome", "lost"],
+        &["hum", "report", "--step"],
+    ] {
+        let output = run.rup(args).await;
+        assert_eq!(code(&output), 2, "{args:?}: {}", err(&output));
+        assert!(
+            err(&output).contains("usage: rup hum report --step <string> [--outcome <done|stuck>]"),
+            "{}",
+            err(&output)
+        );
+    }
+    assert!(runs.try_recv().is_err());
+}

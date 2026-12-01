@@ -1,6 +1,7 @@
 import { isDoor } from "../state/doorNode";
+import { captureActions } from "./registry";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { batch } from "solid-js";
+import { flush } from "solid-js";
 import { afterEach, expect, it } from "vitest";
 import { App } from "../App";
 import { saveAppSettings } from "../settings/preferences";
@@ -8,13 +9,16 @@ import { createFakeApp } from "../testing/fakeApp";
 import { mountNavigation as mount } from "../testing/navigationFixture";
 import { agent, info } from "../testing/nodes";
 import { openProjectPage, projectMenu } from "../testing/menuProbe";
+import { storageIdle } from "../state/storage";
 
 // Connected App seam: acknowledged calls, selection, focus and disposal. Appearance belongs to U26.
-afterEach(() => { batch(cleanup); localStorage.clear(); });
+// A save queued as the test ends lands after a clear that does not wait for it, and the next test starts with it.
+afterEach(async () => { cleanup(); await storageIdle(); localStorage.clear(); });
 
 const key = (code: string, options: KeyboardEventInit = {}) => {
   const event = new KeyboardEvent("keydown", { code, key: code === "Enter" ? "Enter" : code.replace("Key", "").toLowerCase(), bubbles: true, cancelable: true, ...options });
   (document.activeElement ?? document.body).dispatchEvent(event);
+  flush();
 
   return event.defaultPrevented;
 };
@@ -25,7 +29,7 @@ const leader = (code: string) => { key("KeyK", { metaKey: true }); key(code); };
 
 it("u2539b_capture_keeps_requested_work_items_unmounted_until_filing", async () => {
   await mount();
-  key("KeyT", { metaKey: true, shiftKey: true });
+  key("KeyT", { metaKey: true, altKey: true });
   const field = await screen.findByRole("textbox", { name: "Capture a Todo" });
   await waitFor(() => expect(document.activeElement).toBe(field));
   expect(document.querySelector(".todos-tab, .shelf-tabs")).toBeNull();
@@ -49,6 +53,7 @@ it.each(["resources"])("u2539b_landing_opens_requested_surfaces_and_returns: %s"
 
   if (view === "resources") {
     connected().rail.select("a0");
+    flush();
   }
 
   openProjectPage(`view:${view}`, "/p");
@@ -95,6 +100,7 @@ it.each(["ask", "agent", "terminal", "todo", "attention", "items", "inbox", "ass
     expect(daemon.calls.filter(call => call.method === "agent.spawn")).toHaveLength(1);
   } else if (task === "terminal") {
     connected().rail.select("home");
+    flush();
     daemon.handlers["terminal.open"] = () => { shells.push(info("shell", { owner: "home" }));
 
  return { terminal_id: "shell" }; };
@@ -103,9 +109,10 @@ it.each(["ask", "agent", "terminal", "todo", "attention", "items", "inbox", "ass
     await waitFor(() => expect(document.activeElement?.getAttribute("data-terminal")).toBe("shell"));
     expect(emulators.made.has("shell")).toBe(true);
   } else if (task === "todo") {
-    command("action:chord:⇧⌘T", "KeyT", { metaKey: true, shiftKey: true });
+    command("action:chord:⌥⌘T", "KeyT", { metaKey: true, altKey: true });
     const field = await screen.findByRole("textbox", { name: "Capture a Todo" });
     fireEvent.input(field, { target: { value: "Capture me" } });
+    flush();
     press("Enter");
     await waitFor(() => expect(store.todos.some(row => row.title === "Capture me")).toBe(true));
   } else if (task === "attention") {
@@ -124,9 +131,10 @@ it.each(["ask", "agent", "terminal", "todo", "attention", "items", "inbox", "ass
   } else if (task === "assign") {
     leader("KeyB");
     const todos = within(await screen.findByRole("region", { name: "Todos" }));
-    fireEvent.click(await todos.findByRole("button", { name: /Unassigned/ }));
+    fireEvent.click(await todos.findByRole("treeitem", { name: /Unassigned/ }));
     const row = await todos.findByRole("button", { name: /^(?:Idle|Blocked|Done) #\d+ Selected work/ });
     fireEvent.click(row);
+    flush();
     document.querySelector<HTMLElement>(".rail-row")!.focus();
     runLeader("KeyA");
     const field = await screen.findByRole("combobox");
@@ -137,6 +145,7 @@ it.each(["ask", "agent", "terminal", "todo", "attention", "items", "inbox", "ass
     await waitFor(() => expect(daemon.calls.filter(call => call.method === "todo.assign").map(call => call.params)).toEqual([{ id: 1, owner: { kind: "agent", id: "a11", parent: null } }]));
   } else if (task === "project") {
     connected().rail.select("a1");
+    flush();
     runLeader("KeyP");
     const field = await screen.findByRole("combobox");
     fireEvent.input(field, { target: { value: "project6" } });
@@ -144,11 +153,12 @@ it.each(["ask", "agent", "terminal", "todo", "attention", "items", "inbox", "ass
     press("Enter");
     await waitFor(() => expect(projectMenu.path).toBe("/project6"));
   } else {
+    daemon.handlers["agent.ownedChanges"] = () => ({ groups: [{ repo: "/p", checkout: "/p", branch: "main", base: "main", files: [{ path: "a.ts", status: "modified", line: 1, counts: null, blob: null }] }] });
     connected().rail.select("a1");
-    await screen.findByRole("button", { name: /\d+ changed files?/ });
+    void connected().owned.refresh("a1");
+    await waitFor(() => expect(captureActions(document.body).some(each => each.value === "action:leader:C")).toBe(true));
     runLeader("KeyC");
-    await screen.findByRole("dialog", { name: "Worktree" });
-    await waitFor(() => expect(document.querySelector("file-tree-container")).not.toBeNull());
+    await screen.findByRole("region", { name: "Changes" });
   }
 
   expect(presses).toBeLessThanOrEqual(3);
@@ -158,11 +168,12 @@ it("u5919b_menu_tracks_configured_capture_shortcut", async () => {
   const { daemon, connected } = await mount();
   await saveAppSettings({ quickAdd: "ctrl+shift+KeyY" });
   await waitFor(() => expect(projectMenu.items.filter(item => item.group === "create" && item.label === "Capture a Todo").map(item => [item.id, item.shortcut])).toEqual([["action:chord:⌃⇧Y", "⌃⇧Y"]]));
-  expect(key("KeyT", { metaKey: true, shiftKey: true })).toBe(false);
+  expect(key("KeyT", { metaKey: true, altKey: true })).toBe(false);
   openProjectPage("action:chord:⌃⇧Y", "/p");
   await screen.findByRole("textbox", { name: "Capture a Todo" });
   key("Escape");
   openProjectPage("action:leader:J", "/wrong-project");
+  flush();
   expect(connected().rail.selected()).toBeNull();
   openProjectPage("action:chord:⌃⌘J", "/p");
   await waitFor(() => expect(connected().rail.selected()).toBe("a0"));
@@ -177,6 +188,7 @@ it("u2539b_empty_project_can_submit_an_ask", async () => {
   const field = await screen.findByLabelText("Ask", { selector: '[role="textbox"]' });
   field.focus();
   fireEvent.input(field, { target: { value: "First work" } });
+  flush();
   key("Enter");
   await waitFor(() => expect(daemon.calls.filter(call => call.method === "ask.send").map(call => call.params)).toEqual([expect.objectContaining({ text: "First work" })]));
 });
@@ -184,7 +196,6 @@ it("u2539b_empty_project_can_submit_an_ask", async () => {
 it("u2539b_strip_items_follow_actionable_facts", async () => {
   const { connected, emulators, daemon } = await mount();
   connected().rail.select("a1");
-  await screen.findByRole("button", { name: /\d+ changed files?/ });
   await waitFor(() => expect(emulators.made.has("t-a1")).toBe(true));
   const terminal = emulators.made.get("t-a1");
   const portal = document.querySelector(".resource-agent");
@@ -205,44 +216,23 @@ it("u2539b_hiding_optional_views_preserves_original_drafts", async () => {
   key("Slash", { metaKey: true });
   const typing = await screen.findByLabelText("Ask", { selector: '[role="textbox"]' });
   fireEvent.input(typing, { target: { value: text } });
+  flush();
   fireEvent.keyDown(typing, { key: "Escape", code: "Escape" });
+  flush();
   const original = connected().drafts.list().find(draft => draft.destination.surface === "ask")!;
   openProjectPage("view:made", "/p");
+  flush();
   openProjectPage("view:made", "/p");
+  flush();
   connected().rail.select("a1");
+  flush();
   connected().rail.select(null);
+  flush();
   key("Slash", { metaKey: true });
   const restored = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Ask" });
   expect(restored.value).toBe(text);
   expect(connected().drafts.list().find(draft => draft.revision === original.revision)?.destination).toEqual(original.destination);
   expect(daemon.calls.filter(call => call.method === "ask.send")).toHaveLength(0);
-});
-
-it("u2539b_unknown_and_late_answers_never_supply_another_selection", async () => {
-  const { connected, daemon } = await mount();
-  let finish!: (value: { files: [] }) => void;
-  daemon.handlers["agent.changedFiles"] = ({ id }) => id === "a1" ? new Promise(resolve => { finish = resolve; }) : { files: [{ path: "current", status: "modified", line: 1 }] };
-  connected().rail.select("a1");
-  await waitFor(() => expect(daemon.calls.some(call => call.method === "agent.changedFiles")).toBe(true));
-  expect(document.querySelector(".worktree-control")).toBeNull();
-  connected().rail.select("a2");
-  await screen.findByRole("button", { name: /\d+ changed files?/ });
-  finish({ files: [] });
-  await waitFor(() => expect(Number(document.querySelector(".worktree-control")?.textContent)).toBe(1));
-});
-
-it("u2539b_last_change_removed_closes_to_a_surviving_target", async () => {
-  const { connected, daemon, emulators } = await mount();
-  connected().rail.select("a1");
-  fireEvent.click(await screen.findByRole("button", { name: /\d+ changed files?/ }));
-  await screen.findByRole("dialog", { name: "Worktree" });
-  const original = emulators.made.get("t-a1");
-  daemon.handlers["agent.changedFiles"] = () => ({ files: [] });
-  await connected().worktrees.refresh("a1");
-  await waitFor(() => expect(document.querySelector(".worktree-control, .worktree-panel")).toBeNull());
-  await waitFor(() => expect(document.activeElement?.getAttribute("data-terminal")).toBe("t-a1"));
-  expect(emulators.made.get("t-a1")).toBe(original);
-  expect(daemon.calls.filter(call => call.method === "terminal.write")).toHaveLength(0);
 });
 
 it.each(["working", "idle", "blocked", "needs-you", "error", "done"] as const)("u2539b_each_status_has_at_most_three_resting_presentations: %s", async kind => {
@@ -272,8 +262,10 @@ it.each(["working", "idle", "blocked", "needs-you", "error", "done"] as const)("
   await waitFor(() => expect(document.querySelector(".rail-tree")).not.toBeNull());
   expect(places().length).toBeLessThanOrEqual(3);
   connected().rail.toggleCollapsed("home");
+  flush();
   expect(places().length).toBeLessThanOrEqual(3);
   connected().rail.select("a0");
+  flush();
   expect(places().length).toBeLessThanOrEqual(3);
   leader("KeyI");
   await screen.findByRole("region", { name: "Needs you" });
@@ -288,6 +280,7 @@ it("u4278a_unavailable_actions_are_hidden_or_explain_on_use", async () => {
   openProjectPage("action:leader:C", "/p");
   openProjectPage("action:leader:A", "/p");
   openProjectPage("action:leader:J", "/p");
+  flush();
   expect(daemon.calls.filter(call => ["agent.changedFiles", "todo.assign", "terminal.write"].includes(call.method))).toHaveLength(0);
 });
 
@@ -298,6 +291,7 @@ it("u4278a_no_selected_project_projects_no_actions", async () => {
   await waitFor(() => expect(projectMenu.path).toBeNull());
   expect(projectMenu.items.filter(item => item.enabled)).toEqual([]);
   openProjectPage("action:chord:⌘N", "/p");
+  flush();
   expect(app.calls.filter(call => call.method === "agent.spawn")).toHaveLength(0);
 });
 
@@ -307,7 +301,9 @@ it("u5740a_remaining_navigation_preserves_ask_and_terminal", async () => {
   key("Slash", { metaKey: true });
   const typing = await screen.findByRole("textbox", { name: "Ask" });
   fireEvent.input(typing, { target: { value: text } });
+  flush();
   fireEvent.keyDown(typing, { key: "Escape", code: "Escape" });
+  flush();
   connected().rail.select("a1");
   await waitFor(() => expect(document.activeElement?.getAttribute("data-terminal")).toBe("t-a1"));
   const terminal = emulators.made.get("t-a1")!;
@@ -325,6 +321,7 @@ it("u5740a_remaining_navigation_preserves_ask_and_terminal", async () => {
   expect(emulators.made.get("t-a1")).toBe(terminal);
   expect(terminal.selection()).toBe("exact Terminal selection\n second line");
   connected().rail.select(null);
+  flush();
   const overview = document.querySelector<HTMLElement>(".rail-actions button")!;
   overview.focus();
   key("Slash", { key: "?", shiftKey: true });
@@ -334,7 +331,7 @@ it("u5740a_remaining_navigation_preserves_ask_and_terminal", async () => {
   key("Slash", { metaKey: true });
   expect((await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Ask" })).value).toBe(text);
   expect(terminal.selection()).toBe("exact Terminal selection\n second line");
-  expect(daemon.calls.filter(call => !["terminal.resize", "terminal.snapshot", "rail.tree", "terminal.list", "deliverable.list", "ask.list", "todo.unread", "pad.list", "daemon.ping", "terminal.scheme", "agent.changedFiles", "agent.worktreeState", "todo.list", "workstream.queue", "action.userList", "message.list", "message.reconcileWork", "todo.listHanded", "config.read", "machine.list", "agent.ownedChanges"].includes(call.method))).toEqual([]);
+  expect(daemon.calls.filter(call => !["terminal.resize", "terminal.snapshot", "rail.tree", "terminal.list", "deliverable.list", "ask.list", "todo.unread", "pad.list", "daemon.ping", "terminal.scheme", "agent.changedFiles", "agent.worktreeState", "todo.list", "workstream.queue", "action.userList", "extension.capabilities", "message.list", "message.reconcileWork", "todo.listHanded", "config.read", "machine.list", "agent.ownedChanges", "agent.links", "agent.made", "search.find", "agent.printedCommands", "phone.looking", "phone.hidden"].includes(call.method))).toEqual([]);
 });
 
 it("u4274b_project_menu_omits_navigation_toggles", async () => {

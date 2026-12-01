@@ -1,3 +1,4 @@
+import { notice, notices } from "../testing/notices";
 import { copy } from "./copy";
 import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -70,6 +71,8 @@ describe("u9 actions", () => {
 
     chord("n");
     await waitFor(() => expect(railCallsTo(mounted.app, "agent.spawn")).toHaveLength(1));
+    // The call is sent while the row it drew still shows; the draw lifts when the Daemon answers and the tree is read back.
+    await waitFor(() => expect(rowNames()).toEqual(["g"]));
 
     expect([rowNames(), mounted.rail.selected()]).toEqual([["g"], null]);
   });
@@ -131,32 +134,32 @@ describe("u9 actions", () => {
   it("u9_a_failed_call_shows_one_ink_line_until_the_next_click", async () => {
     const mounted = await mountRail([workstream("g")]);
     mounted.app.handlers["agent.spawn"] = () => {
-      throw new RpcError(-32000, "no claude on PATH");
+      throw new RpcError(-32003, "no claude on PATH");
     };
 
     chord("n");
-    await screen.findByRole("alert");
+    await waitFor(() => notice("alert"));
     fireEvent.click(rowOf("g"));
 
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(notices("alert")).toEqual([]);
   });
 
 
   it("u9_the_failure_line_clears_on_a_click_on_promote", async () => {
     const mounted = await mountRail([workstream("g")], [], undefined, undefined, { pane: fakeEmulators().factory });
     mounted.app.handlers["rail.createWorkstream"] = () => {
-      throw new RpcError(-32000, "boom");
+      throw new RpcError(-32003, "boom");
     };
 
     mounted.app.handlers["rail.startDoor"] = () => door("g", "idle", "i");
 
     await chooseFooter("Workstream");
-    await screen.findByRole("alert");
+    await waitFor(() => notice("alert"));
     fireEvent.mouseEnter(rowOf("g"));
 
     await chooseAction(mounted.app, "g", copy.startDoor);
 
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(notices("alert")).toEqual([]);
   });
 
 

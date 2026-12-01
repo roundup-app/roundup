@@ -629,3 +629,135 @@ async fn a9_the_first_session_title_renames_a_row_automatic_naming_named() {
     f.signal_on(&off).await;
     assert_eq!(f.name_of(&off).await, "New Agent");
 }
+
+impl Fixture {
+    /// `agent.restartMode` starts the row and its conversation `session` begins.
+    async fn restart(&self, id: &str, session: &str) {
+        let ctx = self.ctx();
+        let params = serde_json::from_value(json!({"id": id, "request": "start"})).unwrap();
+        let (restarted, _) = tokio::join!(
+            self.agents
+                .restart_mode(&ctx, &params, std::time::Duration::from_secs(5)),
+            async {
+                loop {
+                    let started = self
+                        .tree()
+                        .await
+                        .into_iter()
+                        .any(|n| n.id == id && n.attempt().is_some());
+                    if started {
+                        self.start_conversation(id, session).await;
+                        return;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            }
+        );
+        restarted.unwrap();
+    }
+
+    async fn agent_rename_is_refused(&self, id: &str) {
+        let mut ctx = self.ctx();
+        ctx.actor = contracts::Actor {
+            kind: contracts::ActorKind::Agent,
+            id: id.into(),
+            parent: None,
+        };
+        let err = self
+            .agents
+            .call(&ctx, "rail.rename", json!({"id": id, "name": "Theirs"}))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, rpc::code::FORBIDDEN, "{id}");
+        assert_eq!(err.message, "the user named this row; keep its name");
+    }
+
+    /// A user `rail.rename` works, and the Agent's own is still refused after it.
+    async fn user_rename_keeps_mark(&self, id: &str) {
+        self.call("rail.rename", json!({"id": id, "name": "Theirs"}))
+            .await
+            .unwrap();
+        assert_eq!(self.name_of(id).await, "Theirs");
+        self.agent_rename_is_refused(id).await;
+    }
+}
+
+#[tokio::test]
+async fn un1a_every_user_typed_name_is_marked() {
+    let f = Fixture::running("sleep 30");
+    let owner = f.spawn(None, None).await.unwrap();
+    let source = f.spawn_as(&owner.id, None).await.unwrap();
+    let row = |call: &'static str, params: serde_json::Value| {
+        let f = &f;
+        async move {
+            f.call(call, params).await.unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        }
+    };
+    let typed = [
+        row("agent.spawn", json!({"cwd": f.dir.path(), "name": "Typed"})).await,
+        row("rail.createWorkstream", json!({"name": "Stream"})).await,
+        row(
+            "agent.createMode",
+            json!({"name": "Planner", "prompt": "plan"}),
+        )
+        .await,
+        row(
+            "agent.saveAsMode",
+            json!({"id": source.id, "name": "Saved"}),
+        )
+        .await,
+    ];
+    for id in &typed {
+        f.agent_rename_is_refused(id).await;
+    }
+
+    // UN1d: neither the first prompt, the `ai-title` nor a restart renames a Mode.
+    for (n, id) in [&typed[2], &typed[3]].into_iter().enumerate() {
+        let want = f.name_of(id).await;
+        let session = format!("{}2222222-2222-4222-8222-222222222222", n + 1);
+        let mut events = f.bus.subscribe();
+        f.restart(id, &session).await;
+        f.submit(id, "fix the build").await;
+        f.write_title(&session, TITLED);
+        f.signal_on(id).await;
+        assert_eq!(f.name_of(id).await, want, "{id}");
+        assert!(crate::common::renames(&mut events).is_empty(), "{id}");
+        f.user_rename_keeps_mark(id).await;
+    }
+}
+
+#[tokio::test]
+async fn un1c_a_named_mode_spawn_keeps_its_name() {
+    let f = Fixture::running("sleep 30");
+    let owner = f.spawn(None, None).await.unwrap();
+    let mut ctx = f.ctx();
+    ctx.actor = contracts::Actor {
+        kind: contracts::ActorKind::Agent,
+        id: owner.id.clone(),
+        parent: None,
+    };
+    let mode = f
+        .agents
+        .call(
+            &ctx,
+            "agent.spawn",
+            json!({
+                "cwd": f.dir.path(), "role": "mode", "parent": owner.id,
+                "name": "Answer Quick Choices From Phone", "prompt": "plan the phone answers",
+            }),
+        )
+        .await
+        .unwrap();
+    let id = mode["id"].as_str().unwrap().to_owned();
+    let f = f.reopen();
+    let session = "11111111-1111-4111-8111-111111111111";
+    f.restart(&id, session).await;
+    f.submit(&id, "fix the build").await;
+    f.write_title(session, TITLED);
+    f.signal_on(&id).await;
+    assert_eq!(f.name_of(&id).await, "Answer Quick Choices From Phone");
+    f.user_rename_keeps_mark(&id).await;
+}

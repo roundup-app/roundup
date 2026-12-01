@@ -15,10 +15,10 @@ pub(super) fn hook_status(payload: &Value) -> Option<(Kind, String)> {
     };
     match event {
         "SessionStart" | "Stop" => Some((Kind::Idle, "idle".into())),
-        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
-            Some((Kind::Working, "working".into()))
-        }
+        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PostToolUseFailure"
+        | "ElicitationResult" => Some((Kind::Working, "working".into())),
         "PermissionRequest" => Some((Kind::NeedsYou, permission_label(payload))),
+        "Elicitation" => Some((Kind::NeedsYou, elicitation_label(payload))),
         "StopFailure" => Some((Kind::Error, failure_label(payload["error"].as_str()))),
         "SessionEnd" => Some((Kind::Done, session_end_label(text("reason").as_deref()))),
         "Notification" | "PreCompact" | "SubagentStart" | "SubagentStop" | "MessageDisplay"
@@ -131,5 +131,51 @@ fn permission_label(payload: &Value) -> String {
         (Some(question), _) => question.to_owned(),
         (None, Some(command)) => format!("{tool}: {command}"),
         (None, None) => tool.to_owned(),
+    }
+}
+
+/// What the MCP server asks; else the server's name.
+fn elicitation_label(payload: &Value) -> String {
+    let text = |field: &str| payload[field].as_str().filter(|text| !text.is_empty());
+    text("message")
+        .or(text("mcp_server_name"))
+        .unwrap_or("MCP server")
+        .to_owned()
+}
+
+/// U8030a: a dialog the vendor blocks on. Only its own answer, an Esc, a stop or a session
+/// boundary ends it; every other Signal leaves the Agent `needs-you`.
+pub(super) struct Wait {
+    /// The tool the dialog is for; `None` for an MCP elicitation, answered through an MCP tool.
+    tool: Option<String>,
+}
+
+impl Wait {
+    /// The wait `payload` opens, if it is one.
+    pub(super) fn opened_by(payload: &Value) -> Option<Self> {
+        match payload["hook_event_name"].as_str()? {
+            "PermissionRequest" => Some(Self {
+                tool: payload["tool_name"].as_str().map(str::to_owned),
+            }),
+            "Elicitation" => Some(Self { tool: None }),
+            _ => None,
+        }
+    }
+
+    /// Whether `payload` is the wait's end or a new dialog replacing it.
+    pub(super) fn ends_with(&self, payload: &Value) -> bool {
+        let tool = payload["tool_name"].as_str();
+        match payload["hook_event_name"].as_str() {
+            Some(
+                "UserPromptSubmit" | "Stop" | "StopFailure" | "SessionStart" | "SessionEnd"
+                | "PermissionRequest" | "Elicitation" | "ElicitationResult",
+            ) => true,
+            Some("PostToolUse" | "PostToolUseFailure") => match (&self.tool, tool) {
+                (Some(waiting), Some(done)) => waiting == done,
+                (None, Some(done)) => done.starts_with("mcp__"),
+                (_, None) => true,
+            },
+            _ => false,
+        }
     }
 }

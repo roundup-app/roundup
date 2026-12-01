@@ -4,6 +4,8 @@ use crate::connection::handle;
 pub(crate) async fn ask(daemon: &Daemon, line: &str) -> Value {
     let (events, _) = mpsc::unbounded_channel();
     let mut conn = Conn {
+        attested: false,
+        settings_granted: false,
         actor: Actor::user(),
         peer: None,
         events,
@@ -116,16 +118,16 @@ async fn r16_rail_reply_preserves_every_field_and_row_order_on_the_socket() {
          "visibility":"shown", "alert_level":"default", "kind":"agent",
          "status":{"kind":"needs-you", "label":"Waiting for approval", "since":123456789, "finished":"0"},
          "attempt":"9223372036854775807", "status_revision":"3",
-         "terminal_id":"terminal-1", "worktree":{"path":"/tmp/p", "branch":"b", "base":"main"},
+         "terminal_id":"terminal-1", "worktree":{"path":"/tmp/p", "branch":"b", "base":"main", "adopted":false},
          "can_resume":false, "has_conversation":false, "yolo":false, "channel":"missing", "work":{"kind":"work", "ask":"Continue", "limits":["Preserve files"]},
          "stray":[{"pid":123,"command":"claude \t--resume"}], "model":"model", "effort":"high",
-         "can_make_workstream":false, "can_save_as_mode":false},
+         "can_make_workstream":false, "can_save_as_mode":false, "can_continue_here":false},
         {"id":"sibling", "name":"Exited", "parent":"door", "order":1,
          "visibility":"shown", "alert_level":"default", "kind":"agent",
          "status":null, "attempt":"2", "status_revision":null,
          "terminal_id":null, "worktree":null, "can_resume":true, "has_conversation":false, "yolo":false, "channel":null,
          "work":null, "stray":[], "model":null, "effort":null,
-         "can_make_workstream":false, "can_save_as_mode":false}
+         "can_make_workstream":false, "can_save_as_mode":false, "can_continue_here":false}
     ]);
 
     serde_json::from_value::<Vec<contracts::agent::RailNode>>(nodes.clone()).unwrap();
@@ -165,6 +167,8 @@ async fn r3696c_a_rail_tree_reply_written_directly_equals_the_value_route() {
     }
     let (events, _) = mpsc::unbounded_channel();
     let mut conn = Conn {
+        attested: false,
+        settings_granted: false,
         actor: Actor::user(),
         peer: None,
         events,
@@ -191,6 +195,8 @@ async fn r3696c_a_ping_written_directly_equals_the_value_route() {
     let (_dir, daemon) = daemon();
     let (events, _) = mpsc::unbounded_channel();
     let mut conn = Conn {
+        attested: false,
+        settings_granted: false,
         actor: Actor::user(),
         peer: None,
         events,
@@ -523,6 +529,8 @@ async fn u3808_the_list_reads_recorded_handoffs_without_history_or_touches() {
     };
     let (events, _) = mpsc::unbounded_channel();
     let mut conn = Conn {
+        attested: false,
+        settings_granted: false,
         actor: Actor::user(),
         peer: None,
         events,

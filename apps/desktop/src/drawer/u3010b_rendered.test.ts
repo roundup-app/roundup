@@ -31,8 +31,8 @@ const mountDrawer = async () => {
   await evaluate(`(async () => {
     const source = await (await fetch('/src/drawer/DrawerHost.tsx')).text();
     const dependencies = source.split('"').filter(path => path.includes('/deps/'));
-    const { createComponent } = await import(dependencies.find(path => path.includes('/solid-js.js')));
-    const { render } = await import(dependencies.find(path => path.includes('/solid-js_web.js')));
+    const { createComponent, render } = await import(dependencies.find(path => path.includes('/@solidjs_web.js')));
+    const { flush } = await import(dependencies.find(path => path.includes('/solid-js.js')));
     const { createDrawer } = await import('/src/drawer/drawer.ts');
     const { DrawerHost } = await import('/src/drawer/DrawerHost.tsx');
     const { drawerSliding } = await import('/src/drawer/sliding.ts');
@@ -72,7 +72,7 @@ const mountDrawer = async () => {
       await Promise.all(animations().map(animation => animation.finished.catch(() => {})));
     };
     window.__drawerObserver = {
-      drawer, panel, dispose, frame, animations, finished, preferences: [],
+      drawer, panel, dispose, frame, animations, finished, flush, preferences: [],
       state: () => ({ open: drawer.content() !== null, sliding: drawerSliding(),
         incarnation: panel.querySelector('form')?.dataset.incarnation ?? null,
         retained: !!panel.querySelector('form'), inert: panel.inert, submits,
@@ -157,6 +157,7 @@ it("z3742c_a_layer_without_animations_releases_its_content", { retry: 0 }, async
     const o = window.__drawerObserver;
     o.panel.style.setProperty('--duration-drawer', '0ms');
     o.drawer.close();
+    o.flush();
     const animations = o.animations().length;
     await o.finished();
     return { animations, state: o.state() };
@@ -173,6 +174,7 @@ it("z3742c_cancelling_the_current_exit_releases_its_content", { retry: 0 }, asyn
   const result = await evaluate(`(async () => {
     const o = window.__drawerObserver;
     o.drawer.close();
+    o.flush();
     await o.frame();
     const animations = o.animations();
     const completion = Promise.all(animations.map(animation => animation.finished.catch(() => {})));
@@ -194,9 +196,11 @@ it("u3010b_dispose_mid_slide_clears_sliding", { retry: 0 }, async () => {
   expect(await evaluate(`(async () => {
     const o = window.__drawerObserver;
     o.drawer.close();
+    o.flush();
     await o.frame();
     const before = o.state().sliding;
     o.dispose();
+    o.flush();
     return { before, after: o.state().sliding };
   })()`)).toEqual({ before: true, after: false });
 });
@@ -264,52 +268,28 @@ it("u3010b_preference_change_preserves_destination_and_focus", { retry: 0 }, asy
   ]);
 });
 
-it("u430_terminal_gets_one_resize_per_slide", { retry: 0 }, async () => {
+// U7638a: a Todo takes the main area, so the Terminal behind it is hidden and sent no resize by opening or closing it.
+it("u7638a_a_hidden_terminal_keeps_its_output_and_gets_no_resize", { retry: 0 }, async () => {
   await openShelf("tree-40", 288, 320, 1512, "dark");
   await browser("set", "viewport", "1512", "950");
   await browser("click", '.rail [data-id="tokens"] .row-state');
   await browser("wait", ".xterm-screen");
   await settle();
-  await evaluate("(() => { document.querySelector('.todos-tab [data-shelf-group=unassigned][data-state=closed] [data-part=branch-control]')?.click(); return true; })()");
+  await evaluate("(() => { document.querySelector('.todos-tab [data-shelf-group=unassigned] .shelf-group-control[aria-expanded=false]')?.click(); return true; })()");
   await browser("wait", ".shelf [data-todo] .todo-row-button");
-  await browser("click", ".shelf [data-todo] .todo-row-button");
-  await settle();
-  // U4698a: a Todo opens filled; U430's narrowing, and so its resize, belongs to the side state, which the Project keeps once chosen.
-  await browser("press", "Enter");
-  await settle();
-  await browser("click", '.drawer button[aria-label="Restore"]');
-  await settle();
-  await browser("click", ".drawer .close");
-  await settle();
-  await evaluate(`(async () => {
-    const { drawerSliding } = await import('/src/drawer/sliding.ts');
-    const app = window.__fake.app;
+  await evaluate(`(() => {
     window.__drawerResizes = [];
-    app.handlers['terminal.resize'] = params => {
-      window.__drawerResizes.push({ params, sliding: drawerSliding() });
-      return null;
-    };
-    window.__drawerResizeFrames = [];
-    const sample = () => {
-      window.__drawerResizeFrames.push(window.__drawerResizes.length);
-      window.__drawerResizeFrame = requestAnimationFrame(sample);
-    };
-    window.__drawerResizeFrame = requestAnimationFrame(sample);
+    window.__fake.app.handlers['terminal.resize'] = params => { window.__drawerResizes.push(params); return null; };
+    window.__terminal = document.querySelector('.xterm-screen');
     return true;
   })()`);
-
-  for (const [selector, count] of [['.shelf [data-todo] .todo-row-button', 1], [".drawer .close", 2]] as const) {
-    await browser("click", selector);
-
-    if (count === 1) await browser("press", "Enter");
-    await settle();
-    expect(await evaluate("window.__drawerResizes.length")).toBe(count);
-  }
-
-  expect(await evaluate(`(() => {
-    cancelAnimationFrame(window.__drawerResizeFrame);
-    return { counts: [...new Set(window.__drawerResizeFrames)], ids: window.__drawerResizes.map(call => call.params.id), sliding: window.__drawerResizes.map(call => call.sliding) };
-  })()`)).toEqual({ counts: [0, 1, 2], ids: ["t-tokens", "t-tokens"], sliding: [false, false] });
+  await browser("click", ".shelf [data-todo] .todo-row-button");
+  await browser("press", "Enter");
+  await settle();
+  expect(await evaluate("[document.querySelector('.drawer').dataset.fill, document.querySelector('.centre').checkVisibility({ visibilityProperty: true }), document.querySelector('.xterm-screen') === window.__terminal]")).toEqual(["true", false, true]);
+  await browser("click", ".drawer .close");
+  await settle();
+  expect(await evaluate("[document.querySelector('.centre').checkVisibility({ visibilityProperty: true }), document.querySelector('.xterm-screen') === window.__terminal, window.__drawerResizes.length]")).toEqual([true, true, 0]);
 });
 
 // Trusted input observes the actual hairline target; padding is not a dismissal target.
@@ -339,7 +319,7 @@ rendered(`u3010b_pointer_targets_remain_reachable_during_reversal_${mode}_${rate
 
     await browser("click", '.rail [data-id="tokens"] .row-state');
     await browser("wait", ".xterm-screen");
-    await browser("click", '.todos-tab [data-shelf-group="unassigned"] [data-part="branch-control"]');
+    await browser("click", '.todos-tab [data-shelf-group="unassigned"] .shelf-group-control');
     await browser("click", '.shelf [data-todo="1"] .todo-row-button');
     await settle();
     expect(await evaluate("matchMedia('(prefers-color-scheme: dark)').matches")).toBe(true);
@@ -354,12 +334,12 @@ rendered(`u3010b_pointer_targets_remain_reachable_during_reversal_${mode}_${rate
     await evaluate(`(() => {
       const drawer = document.querySelector('.drawer');
       const terminal = document.querySelector('.xterm-screen');
-      const selected = document.querySelector('.rail .rail-row[data-selected=true]');
+      const selected = document.querySelector('.rail .rail-row[data-selected]');
       const todo = document.querySelector('.shelf [data-todo="1"]');
       const state = () => ({ closeLeft: drawer.querySelector('.close').getBoundingClientRect().left, closeTranslate: getComputedStyle(drawer.querySelector('.close')).translate, left: drawer.getBoundingClientRect().left, width: drawer.getBoundingClientRect().width,
         open: drawer.dataset.open, mounted: drawer.dataset.mounted, inert: drawer.inert,
         focus: document.activeElement?.className, returned: document.activeElement === todo.querySelector('.todo-row-button'), home: selected?.dataset.id, todo: todo.dataset.todo,
-        sameTerminal: terminal === document.querySelector('.xterm-screen'), sameHome: selected === document.querySelector('.rail .rail-row[data-selected=true]'),
+        sameTerminal: terminal === document.querySelector('.xterm-screen'), sameHome: selected === document.querySelector('.rail .rail-row[data-selected]'),
         mode: document.querySelector('.window').dataset.shelfMode });
       const samples = [];
       const events = [];
@@ -538,63 +518,6 @@ rendered(`u3010b_pointer_targets_remain_reachable_during_reversal_${mode}_${rate
   }
 });
 }
-
-// A missed press beside Todo content must not become a dismissal command.
-it("u3010b_panel_edge_press_preserves_the_open_todo", { retry: 0 }, async () => {
-  await openShelf("tree-40", 288, 320, 1512, "dark");
-  await browser("set", "viewport", "1512", "950");
-  await browser("click", '.todos-tab [data-shelf-group="unassigned"] [data-part="branch-control"]');
-  await browser("click", '.shelf [data-todo="5"] .todo-row-button');
-  await settle();
-  await browser("click", '.shelf [data-todo="5"] .todo-row-button');
-  await browser("press", "Enter");
-  await settle();
-  await browser("click", '.drawer button[aria-label="Restore"]');
-  await settle();
-  await evaluate(`(() => {
-    const panel = document.querySelector('.drawer');
-    window.__edgeContent = panel.lastElementChild;
-    document.addEventListener('pointerdown', event => {
-      window.__edgePress = { trusted: event.isTrusted, panel: panel.contains(event.target) };
-    }, { once: true });
-    return true;
-  })()`);
-  // The border dismisses; target the document just inside it, where a missed content press must stay open.
-  const point = await evaluate<{ x: number; y: number }>(`(() => { const panel = document.querySelector('.drawer'); const r = panel.getBoundingClientRect(); return { x: r.left + parseFloat(getComputedStyle(panel).borderLeftWidth) + 1, y: r.top + r.height / 2 }; })()`);
-  await browser("mouse", "move", String(Math.floor(point.x)), String(Math.floor(point.y)));
-  await browser("mouse", "down");
-  await browser("mouse", "up");
-  await settle();
-  expect(await evaluate(`(() => {
-    const panel = document.querySelector('.drawer');
-    return { ...window.__edgePress, open: panel.dataset.open, sameContent: panel.lastElementChild === window.__edgeContent };
-  })()`)).toEqual({ trusted: true, panel: true, open: "true", sameContent: true });
-
-  if (art) {
-    const directory = join(art, "hairline/padding");
-    mkdirSync(directory, { recursive: true });
-    await browser("screenshot", join(directory, "todo-5-edge-press.png"));
-    writeFileSync(join(directory, "todo-5-edge-press.checks.json"), JSON.stringify(await evaluate("window.__checks()")));
-    writeFileSync(join(directory, "todo-5-edge.json"), JSON.stringify(await evaluate(`(() => {
-      const panel = document.querySelector('.drawer');
-      const border = getComputedStyle(panel);
-      const pseudo = getComputedStyle(panel, '::before');
-      return { press: window.__edgePress, open: panel.dataset.open, left: panel.getBoundingClientRect().left,
-        borderWidth: border.borderLeftWidth, borderColor: border.borderLeftColor,
-        pseudoContent: pseudo.content, pseudoBorderWidth: pseudo.borderLeftWidth };
-    })()`)));
-    await evaluate(`(async () => {
-      const { RpcError } = await import('/src/app/seam.ts');
-      window.__fake.app.handlers['todo.comment'] = () => { throw new RpcError(-32003, 'Comment refused. Retry when the connection is restored.'); };
-      return true;
-    })()`);
-    await browser("fill", ".drawer .todo-comment-field", "Preserve this exact unsubmitted comment.");
-    await browser("press", "Enter");
-    await browser("wait", "--fn", "document.querySelector('.drawer').textContent.includes('Comment refused.')");
-    await browser("screenshot", join(directory, "todo-5-refused.png"));
-    writeFileSync(join(directory, "todo-5-refused.checks.json"), JSON.stringify(await evaluate("window.__checks()")));
-  }
-});
 
 // The Shelf's reserved mode: pointer close, reversal at 50% of its width, then the same close left to run; reduced motion settles it.
 const shelfTrace = (rate: number) => `(async () => {

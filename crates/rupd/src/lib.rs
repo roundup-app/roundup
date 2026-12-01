@@ -5,11 +5,15 @@
 
 mod actions;
 mod attention;
+#[cfg(test)]
+mod attest_tests;
 mod auto;
 #[cfg(test)]
 mod auto_tests;
 pub mod bridge;
 mod builtin;
+pub mod ci;
+pub mod ci_notes;
 mod config;
 mod connection;
 mod context;
@@ -33,12 +37,15 @@ mod fork;
 #[cfg(test)]
 mod fork_tests;
 mod github;
+pub mod github_channel;
+pub mod github_send;
 #[cfg(test)]
 mod group_tests;
 mod handoff;
 mod link;
 mod machine_install;
 mod machines;
+mod made;
 mod memory_guard;
 #[cfg(test)]
 mod naming_tests;
@@ -46,6 +53,7 @@ mod observers;
 mod open;
 mod output;
 mod owner_told;
+mod phone;
 mod pr_checks;
 mod program_status;
 mod queue;
@@ -57,8 +65,7 @@ mod resume;
 mod route;
 mod selectors;
 mod settlement;
-pub mod skill;
-mod specialist;
+mod ssh_hosts;
 #[cfg(test)]
 mod storage_tests;
 #[cfg(test)]
@@ -66,6 +73,8 @@ mod u6243_tests;
 
 mod resume_turn;
 mod rewind;
+mod search;
+mod todo_pr;
 mod todo_refs;
 mod waits;
 mod wake;
@@ -79,7 +88,8 @@ use observers::{
     terminal_exit_observer, terminal_input_observer,
 };
 pub use open::Watchers;
-use specialist::Specialist;
+pub use phone::SignedIn;
+pub use ssh_hosts::ssh_hosts;
 use std::collections::HashMap;
 use std::io;
 use std::path::Path;
@@ -104,8 +114,6 @@ pub struct Daemon {
     bus: Bus,
     todos: Arc<todos::Todos>,
     pads: Arc<pads::Pads>,
-    /// LC12–LC13: lookup and replacement share one claim, including while a summary is pending.
-    specialists: tokio::sync::Mutex<HashMap<(String, String), Specialist>>,
     /// A31: the Project folder, where the Skills of an Agent with no Worktree are read.
     project: std::path::PathBuf,
     /// LK1: the Project's key, the name of its data folder (`data::project_data`).
@@ -118,6 +126,8 @@ pub struct Daemon {
     /// B21, B22: where a push is sent from, once `open` has made it.
     sender: Arc<std::sync::OnceLock<Arc<messages::Messages>>>,
     restarting: tokio::sync::Mutex<()>,
+    /// EP1: the secret this start wrote to the App's stdout; unset when no App started it.
+    attest_secret: std::sync::OnceLock<Vec<u8>>,
     /// H7200b: handoffs whose caller ends after its reply.
     handoffs: parking_lot::Mutex<Vec<handoff::Pending>>,
     /// MC20: one report is checked, applied and marked at a time, so a repeat never races its twin.
@@ -140,19 +150,25 @@ pub struct Daemon {
     program_statuses: Arc<program_status::Statuses>,
     /// D8: samples only inside `project.resources`.
     resources: resources::Sampler,
-    publications: deliverables::Publications,
+    publications: Arc<deliverables::Publications>,
+    /// LH19, LH20: what each Agent made for the user.
+    made: Arc<made::Made>,
     /// An isolated observer pauses a guarded call before its effect; absent in production.
     prompt_effect_gate: Option<std::path::PathBuf>,
     /// NA6: the App that answers `action.list` and `action.run`.
     actions: actions::Answerer,
     /// UA1: the owner's Extensions, started once the socket is served.
     extensions: extensions::Host,
+    /// EP19: where the Extension host is bound for the Asks sent to an Extension's Mode.
+    ask_extensions: agents::ExtensionSlot,
     /// MC40, MC41: the owner's look and keys files.
     config: config::Config,
     /// MC1: how a call reaches herdr-core; a connection opens only when a Machine method asks.
     machine_core: machines::Core,
     /// MC26: the one ssh bridge to each Machine.
     bridges: bridge::Bridges,
+    /// PH1: the phone server, made when `start_phone` runs.
+    phone: std::sync::OnceLock<Arc<phone::Phone>>,
 }
 
 /// What `rail.remove` left dangling.
@@ -204,6 +220,11 @@ pub(crate) fn orphans(
 #[derive(Clone)]
 pub struct Conn {
     actor: Actor,
+    /// EP1: set by `app.attest` with the start's secret; never cleared.
+    attested: bool,
+    /// EP7: set only on the host's own connection for an Extension granted `agents.settings`; no
+    /// socket client can set it, whatever `ext:` name it claims.
+    settings_granted: bool,
     /// H21: the pid of the process on the other end, as the OS reports it.
     peer: Option<u32>,
     events: mpsc::UnboundedSender<Frame>,
@@ -364,6 +385,14 @@ impl Daemon {
         self
     }
 
+    /// HU29: loads the Extensions that come with roundup from `folder`, run by `node` when given.
+    #[must_use]
+    pub fn with_bundled_extensions(mut self, folder: &Path, node: Option<&Path>) -> Self {
+        self.extensions
+            .bundle(folder.to_path_buf(), node.map(Path::to_path_buf));
+        self
+    }
+
     /// Reads `look.json` and `keys.json` from `dir` instead of the Daemon's own default (MC40).
     #[must_use]
     pub fn with_config(mut self, dir: &Path) -> Self {
@@ -468,6 +497,8 @@ mod workstream_door;
 mod concurrent_tests;
 #[cfg(test)]
 mod dcl2_tests;
+#[cfg(test)]
+mod search_tests;
 #[cfg(test)]
 mod todo_deletion_tests;
 
@@ -608,6 +639,35 @@ pub mod test_support {
             .with_clock(clock)
         })
         .unwrap()
+    }
+
+    /// A Daemon over `data` whose links side call asks `model` instead of the vendor's, and the
+    /// Bus its Agents emit on.
+    pub fn daemon_with_links(
+        project: &Path,
+        data: &Path,
+        launcher: agents::claude_code::Launcher,
+        model: impl agents::LinksModel + 'static,
+    ) -> (Daemon, Watchers, Bus) {
+        assert!(data.is_absolute(), "test data directory must be absolute");
+        let bus = Bus::new();
+        let agents_bus = bus.clone();
+        let (daemon, watchers) = Daemon::open_stores(project, data, Observers::default(), |_| {
+            let terminals = Arc::new(terminal::Terminals::open(data, bus.clone()).unwrap());
+            agents::Agents::open_in(
+                project,
+                data,
+                bus,
+                terminals,
+                launcher,
+                agents::worktree::Git::from_env(),
+                agents::Quiet::default().shared(),
+            )
+            .unwrap()
+            .with_links_model(model)
+        })
+        .unwrap();
+        (daemon, watchers, agents_bus)
     }
 
     /// Open stores before entering Tokio so background readers see the configured modules.

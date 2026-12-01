@@ -125,10 +125,6 @@ pub(super) fn d8_daemon_work(pid: u32) -> (u64, u64) {
     (threads, ticks)
 }
 
-pub(super) fn m14_code(result: Result<Value, rpc::RpcError>) -> i64 {
-    result.unwrap_err().code
-}
-
 #[tokio::test]
 pub(super) async fn m14_route_set_is_a_touch_by_the_agent() {
     let project = start(&[]);
@@ -788,4 +784,30 @@ pub(super) async fn u2773c_terminal_identity_distinguishes_replacement() {
         std::fs::read_to_string(fixture.path().join("writes")).unwrap(),
         ""
     );
+}
+
+#[tokio::test]
+async fn pw2_a_walk_link_is_a_link_form() {
+    let project = start(&[]);
+    let user = project.client().await;
+    let rail = rail(&project, &user).await;
+    let key = user.request("daemon.ping", Value::Null).await.unwrap()["projectKey"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut agent = Shim::start(&project, &rail.a).await;
+    agent
+        .call(
+            "pad_create",
+            json!({ "name": "plan: v1", "text": "# One\nhi" }),
+        )
+        .await;
+
+    let read = agent
+        .call(
+            "link_read",
+            json!({ "url": format!("roundup://walk/plan%3A%20v1?project={key}") }),
+        )
+        .await;
+    assert_eq!(read["pad"]["name"], "plan: v1");
 }

@@ -1,14 +1,19 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { copy } from "./copy";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { batch, createSignal, Show } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { Combobox } from "../ui/Combobox";
 import { info } from "../testing/nodes";
 import { openSwitcher, field, mountSwitcher, switcherKey as press, rows } from "./switcherFixture";
+import { storageIdle } from "../state/storage";
+import { notice, notices } from "../testing/notices";
 
-afterEach(() => { batch(cleanup); localStorage.clear(); vi.restoreAllMocks(); });
+afterEach(async () => { cleanup(); vi.restoreAllMocks(); await storageIdle(); localStorage.clear(); });
 
-const type = (text: string) => fireEvent.input(field()!, { target: { value: text } });
+const type = (text: string) => {
+  fireEvent.input(field()!, { target: { value: text } });
+  flush();
+};
 
 describe("u529 ⌘K switches to an Agent or Terminal by name", () => {
   it("u529_cmd_k_lists_agents_doors_groups_and_terminals_and_filters_as_you_type", async () => {
@@ -101,6 +106,7 @@ it("u2773a_queries_controlled_input_restores_without_execution", async () => {
 
   await waitFor(() => expect(document.activeElement).toBe(input));
   fireEvent.input(input, { target: { value: exact } });
+  flush();
   input.setSelectionRange(2, 9, "backward");
   const selection = { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
   const origin = document.querySelector<HTMLElement>('[role="tree"] [tabindex="0"]')!;
@@ -117,6 +123,7 @@ it("u2773a_queries_controlled_input_restores_without_execution", async () => {
   // Explicit reopening remounts the field; the owner restores selection through the fresh native ref.
   const previous = input;
   setOpen(false);
+  flush();
   setOpen(true);
   await waitFor(() => expect(document.activeElement).toBe(input));
   expect(input).not.toBe(previous);
@@ -158,7 +165,9 @@ it("u2773a_queries_restores_exact_work", async () => {
   expect(connected.rail.selected()).toBe("ann");
   expect(app.calls.length).toBe(calls);
 
-  batch(cleanup);
+  // The query reaches storage before the App starts again.
+  await waitFor(() => expect(localStorage.getItem("roundup:drafts:/p")).toContain("東京"));
+  cleanup();
   const reopened = await mountSwitcher("ann");
   const origin = document.querySelector<HTMLElement>('[role="tree"] [tabindex="0"]')!;
   origin.focus();
@@ -184,7 +193,7 @@ it.each(["write", "read", "invalid"])("u2773e_recovery_actions_keep_surface_draf
   const { app } = await mountSwitcher();
   vi.spyOn(app, "clipboardWrite").mockImplementation(writeText);
   const write = failure === "write" ? vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); }) : null;
-  const calls = app.calls.length;
+  const calls = app.calls.filter(call => call.method !== "search.find").length;
   openSwitcher();
   await waitFor(() => expect(field()).not.toBeNull());
   const dialog = within(screen.getByRole("dialog", { name: "Switch to" }));
@@ -206,20 +215,22 @@ it.each(["write", "read", "invalid"])("u2773e_recovery_actions_keep_surface_draf
   dialog.getByRole("button", { name: "Try again" }).focus();
   fireEvent.click(document.activeElement!);
   await waitFor(() => expect(dialog.queryByRole("alert")).toBeNull());
-  expect(JSON.parse(localStorage.getItem(key)!).drafts.at(-1).value.query).toBe(exact);
+  // The retry writes the record after the failure line leaves.
+  await waitFor(() => expect(JSON.parse(localStorage.getItem(key)!).drafts.at(-1)?.value.query).toBe(exact));
   expect(field()!.value).toBe(exact);
   expect(document.activeElement).toBe(field());
   expect([field()!.selectionStart, field()!.selectionEnd, field()!.selectionDirection]).toEqual([2, 9, "backward"]);
-  expect(app.calls.length).toBe(calls);
+  expect(app.calls.filter(call => call.method !== "search.find").length).toBe(calls);
 
   const refuse = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
   type("newer query");
   await dialog.findByRole("alert");
   refuse.mockRestore();
   fireEvent.click(dialog.getByRole("button", { name: "Discard query" }));
+  flush();
   expect(field()!.value).toBe("");
   await waitFor(() => expect(JSON.parse(localStorage.getItem(key)!).drafts).toEqual([]));
-  expect(app.calls.length).toBe(calls);
+  expect(app.calls.filter(call => call.method !== "search.find").length).toBe(calls);
 });
 
 // The U2773a Project/reload observers run in testing/u375_real_daemon.test.tsx,
@@ -229,7 +240,7 @@ it("u2773e_unreadable_query_offers_only_retry_until_there_is_text", async () => 
   localStorage.setItem("roundup:drafts:/p", "{broken");
   await mountSwitcher();
   openSwitcher();
-  await screen.findByRole("alert");
+  await waitFor(() => notice("alert"));
   expect(field()!.value).toBe("");
   expect(screen.queryByRole("button", { name: "Copy query" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Discard query" })).toBeNull();
@@ -262,7 +273,7 @@ it.each(["dismiss", "copy", "discard", "failed discard", "unrelated discard", "f
 
     if (action !== "failed discard" && action !== "failed retry") refuse.mockRestore();
 
-    if (action === "dismiss") fireEvent.click(within(screen.getByRole("alert", { name: copy.switcherCopyFailure }).closest<HTMLElement>(".reserved-line")!).getByRole("button", { name: "Dismiss" }));
+    if (action === "dismiss") fireEvent.click(within(screen.getByRole("alert", { name: copy.switcherCopyFailure }).closest<HTMLElement>(".mounted-line")!).getByRole("button", { name: "Dismiss" }));
 
     if (action === "copy") {
       writeText.mockResolvedValue(undefined);
@@ -304,7 +315,7 @@ it("p3557c_failure_lifetime_switcher_late_copy_cannot_fail_a_new_revision", asyn
   const drafts = connected.drafts.list();
   reject(new Error("denied"));
   await waitFor(() => expect(screen.getByRole("alert", { name: /won't be kept/ })).toBeDefined());
-  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(notices("alert")).toHaveLength(1);
   expect(field()!.value).toBe(" newer 東京 query ");
   expect(connected.drafts.list()).toEqual(drafts);
 });

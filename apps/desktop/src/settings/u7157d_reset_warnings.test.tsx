@@ -4,6 +4,7 @@ import { createFakeApp } from "../testing/fakeApp";
 import { AppSettings } from "./AppSettings";
 import { useBrowserStorage } from "../state/storage";
 import { askOnce, isSuppressed } from "./warnings";
+import { ToastHost } from "../testing/toastHost";
 
 beforeEach(() => { window.localStorage.clear(); useBrowserStorage(window.localStorage); });
 
@@ -21,17 +22,17 @@ it("u7157d_reset_warnings_asks_every_question_again", async () => {
   const { app, ask } = stub({ accepted: true, suppressed: true });
 
   await askOnce(app, "close-terminal", question);
-  render(() => <AppSettings app={createFakeApp()} project={() => "/p"} />);
+  render(() => <ToastHost><AppSettings app={createFakeApp()} project={() => "/p"} /></ToastHost>);
   await Promise.resolve();
   window.dispatchEvent(new Event("open-app-settings"));
   await screen.findByLabelText("Settings", { selector: "section" });
   fireEvent.click(screen.getByText("Alerts", { selector: '[role="tab"]' }));
   const button = await screen.findByRole("button", { name: "Reset warnings" });
 
-  expect(button.hasAttribute("disabled")).toBe(false);
+  expect(button.getAttribute("aria-disabled")).not.toBe("true");
   fireEvent.click(button);
   await waitFor(() => expect(isSuppressed("close-terminal")).toBe(false));
   await askOnce(app, "close-terminal", question);
   expect(ask).toHaveBeenCalledTimes(2);
-  expect(button.hasAttribute("disabled")).toBe(true);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
 });

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-li
 import { afterEach, describe, expect, it } from "vitest";
 import { RpcError } from "../app/seam";
 import { agent } from "../testing/nodes";
-import { openTabs, path, tab } from "./stripFixture";
+import { openTabs, path, renderTabs, tab } from "./stripFixture";
 
 afterEach(cleanup);
 
@@ -24,7 +24,7 @@ describe("u185 a Daemon gone, in a tab", () => {
     await waitFor(() => expect(tab("api").querySelector(".tab-mark")?.getAttribute("data-kind")).toBe("error"));
     fireEvent.click(tab("api"));
 
-    expect(await within(screen.getByRole("region", { name: "Rail" })).findByText(appCopy.daemonExit("exited by signal"))).toBeDefined();
+    expect(await within(screen.getByRole("region", { name: "Updates" })).findByRole("alert", { name: appCopy.daemonExit("exited by signal") })).toBeDefined();
   });
 
   it("u185_the_header_text_shows_for_the_open_project_only", async () => {
@@ -33,12 +33,12 @@ describe("u185 a Daemon gone, in a tab", () => {
     app.exitDaemon({ code: 1 }, path("api"));
 
     await waitFor(() => expect(tab("api").querySelector(".tab-mark")).not.toBeNull());
-    expect(within(screen.getByRole("region", { name: "Rail" })).queryByText(appCopy.daemonExit("exited 1"))).toBeNull();
+    expect(screen.queryByRole("alert", { name: appCopy.daemonExit("exited 1") })).toBeNull();
 
     fireEvent.click(tab("api"));
 
-    expect(await within(screen.getByRole("region", { name: "Rail" })).findByText(appCopy.daemonExit("exited 1"))).toBeDefined();
-    expect(within(screen.getByRole("region", { name: "Rail" })).getByRole("button", { name: windowCopy.reopen })).toBeDefined();
+    expect(await within(screen.getByRole("region", { name: "Updates" })).findByRole("alert", { name: appCopy.daemonExit("exited 1") })).toBeDefined();
+    expect(within(screen.getByRole("region", { name: "Updates" })).getByRole("button", { name: windowCopy.reopen })).toBeDefined();
   });
 
   it("u185_another_project_is_unaffected", async () => {
@@ -47,8 +47,7 @@ describe("u185 a Daemon gone, in a tab", () => {
     app.exitDaemon({ code: 1 }, path("api"));
 
     await waitFor(() => expect(tab("api").querySelector(".tab-mark")).not.toBeNull());
-    expect(tab("web").querySelector(".tab-mark")).toBeNull();
-    ;
+    expect(tab("web").querySelector(".tab-mark")?.getAttribute("data-kind")).toBe("needs-you");
   });
 
   it("u185_reopen_calls_open_project_and_clears_the_mark", async () => {
@@ -59,7 +58,7 @@ describe("u185 a Daemon gone, in a tab", () => {
     app.openProject = (target) => (opened.push(target), open(target));
     fireEvent.click(tab("api"));
     app.exitDaemon({ code: 1 }, path("api"));
-    fireEvent.click(await within(screen.getByRole("region", { name: "Rail" })).findByRole("button", { name: windowCopy.reopen }));
+    fireEvent.click(await within(screen.getByRole("region", { name: "Updates" })).findByRole("button", { name: windowCopy.reopen }));
 
     await waitFor(() => expect(tab("api").querySelector(".tab-mark")).toBeNull());
     expect(opened).toEqual([path("api")]);
@@ -72,11 +71,11 @@ describe("u185 a Daemon gone, in a tab", () => {
     app.exitDaemon({ code: 1 }, path("api"));
     const failure = new RpcError(-32603, "rupd stayed silent");
     app.opened.failure = failure;
-    fireEvent.click(await within(screen.getByRole("region", { name: "Rail" })).findByRole("button", { name: windowCopy.reopen }));
+    fireEvent.click(await within(screen.getByRole("region", { name: "Updates" })).findByRole("button", { name: windowCopy.reopen }));
 
-    expect(await within(screen.getByRole("region", { name: "Rail" })).findByText(failure.message)).toBeDefined();
-    expect(within(screen.getByRole("region", { name: "Rail" })).queryByText(appCopy.daemonExit("exited 1"))).toBeNull();
-    expect(within(screen.getByRole("region", { name: "Rail" })).getByRole("button", { name: windowCopy.reopen })).toBeDefined();
+    expect(await within(screen.getByRole("region", { name: "Updates" })).findByRole("alert", { name: failure.message })).toBeDefined();
+    expect(within(screen.getByRole("region", { name: "Updates" })).queryByRole("alert", { name: appCopy.daemonExit("exited 1") })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Updates" })).getByRole("button", { name: windowCopy.reopen })).toBeDefined();
   });
 
   it("u185_closing_an_exited_tab_asks_nothing", async () => {
@@ -88,5 +87,29 @@ describe("u185 a Daemon gone, in a tab", () => {
 
     await waitFor(() => expect(app.closed).toEqual([path("api")]));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("u185_a_project_started_without_its_daemon_names_it_and_clears_on_reopen", async () => {
+    const { app } = renderTabs({ api: [], web: [] }, false, undefined, ["web"]);
+
+    const subscribe = app.of(path("web")).subscribe;
+
+    app.of(path("web")).subscribe = async () => { throw new Error("no Daemon to answer"); };
+
+    await waitFor(() => expect(tab("web").getAttribute("aria-busy")).toBe("false"));
+
+    const mark = tab("web").querySelector(".tab-mark")!;
+
+    expect(mark.getAttribute("data-kind")).toBe("error");
+
+    fireEvent.pointerEnter(mark, { pointerType: "mouse", clientX: 0, clientY: 0 });
+
+    expect((await screen.findByRole("tooltip")).textContent).toBeTruthy();
+
+    fireEvent.click(mark);
+    app.of(path("web")).subscribe = subscribe;
+    fireEvent.click(await within(screen.getByRole("region", { name: "Updates" })).findByRole("button", { name: windowCopy.reopen }));
+
+    await waitFor(() => expect(tab("web").querySelector(".tab-mark")).toBeNull());
   });
 });

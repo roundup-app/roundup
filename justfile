@@ -21,6 +21,7 @@ ready:
 # The size, typos and ruff scans cover the whole repo, so the PR that adds a break fails its own `pre` (L5398).
 lint-repo:
     just lint-artifacts
+    python3 tools/path-case/guard.py
     pnpm exec ast-grep --version
     python3 tools/lint/setup.py web
     python3 tools/lint/scan.py web
@@ -28,14 +29,21 @@ lint-repo:
 # The Rust checks that run no test binary; CI runs them in the `lint` job (L89).
 [script('loop/keep-going.sh')]
 lint-rust base="": lint-repo
+    & just proofs
+    just pad-save-model
     python3 tools/file-size/guard.test.py
     python3 tools/file-size/guard.py {{quote(base)}}
+    python3 tools/path-case/guard.test.py
     cargo fmt --check
     just clippy {{quote(base)}}
     cargo machete crates
     python3 tools/lint/setup.py rust
     python3 tools/lint/scan.py rust
     python3 loop/lint-repo.test.py
+    python3 loop/affected.test.py
+    python3 loop/cache-sweep.test.py
+    python3 loop/carry.test.py
+    python3 loop/ci-lint-time.test.py
     tools/question-guard/guard.test.sh
     tools/question-guard/guard.sh
     tools/nodes-sql/guard.sh
@@ -49,7 +57,6 @@ lint-rust base="": lint-repo
     tools/method-policy/guard.sh
     tools/worktree-prefix.sh
     tools/typed-calls/guard.sh
-    just proofs
 
 # Lints every target of the workspace; CI runs it on Linux and on macOS, whose `target_os = "macos"` code Linux never compiles (L89).
 # With <base>, it runs only when the diff since <base> reaches a crate (`loop/affected.py`), so a Builder's web-only diff
@@ -65,23 +72,53 @@ clippy base="":
     fi
     exec cargo clippy --all-targets -- -D warnings
 
-# The Rust tests; CI passes nextest a lane's profile (`ci1` to `ci5`), a thread count or the `mac` profile (L89).
+# The Rust tests; CI passes nextest a lane's profile (`ci1` to `ci5`), a thread count or the `mac` profile (L89); `-p <crate> --test <binary>` compiles only that binary (T7188).
 [script('loop/keep-going.sh')]
 test-rust *args:
-    cargo build --quiet -p rupd -p rup -p terminal --features terminal/test-support
+    just build-helpers {{args}}
     cargo nextest run {{args}}
     just contracts-fresh
 
-# L89: `test-rust` on the crates whose tests the diff since <base> reaches (`loop/affected.py`); every crate when <base> is empty.
+# T7188c: builds `rupd`, `rup` and the `terminal` test core beside the test binaries when a test the `test-rust` <args> select starts one.
+[private]
+build-helpers *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    decision=$(python3 loop/affected.py rust-helpers {{args}})
+    case $decision in
+        build) exec cargo build --quiet -p rupd -p rup -p terminal --features terminal/test-support ;;
+        skip) echo "no selected test starts a helper binary: build skipped" ;;
+    esac
+
+# T7188a: `test-rust` on the test binaries holding the tests named for <ids> (`loop/affected.py rust-targets`), so cargo compiles only those.
+test-rust-ids +ids:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    selection=$(python3 loop/affected.py rust-targets {{ids}})
+    exec just test-rust $selection {{ids}}
+
+# L89: `test-rust` on the crates whose tests the diff since <base> reaches (`loop/affected.py`), or only on their test binaries for a diff of test files (T7188b); every crate when <base> is empty.
 test-rust-since base *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    crates=$(python3 loop/affected.py rust {{quote(base)}})
-    case $crates in
+    selection=$(python3 loop/affected.py rust {{quote(base)}})
+    case $selection in
         all) exec just test-rust {{args}} ;;
         '') echo "no Rust test reaches the diff since {{base}}" ;;
-        *) exec just test-rust $(printf -- '-p %s ' $crates) --no-tests pass {{args}} ;;
+        *) exec just test-rust $selection --no-tests pass {{args}} ;;
     esac
+
+# L89: a CI lane's Rust tests: the test binaries its nextest <profile> names that the diff since <base> reaches, or every
+# one when <base> is empty, built under `--workspace` with the helper binaries they start (`loop/affected.py rust-lane`).
+# <args> pass to nextest as given, so a filterset needs no second quoting.
+[positional-arguments]
+test-rust-lane profile base *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shift 2
+    selection=$(python3 loop/affected.py rust-lane {{quote(profile)}} {{quote(base)}})
+    if [ -z "$selection" ]; then echo "no test of {{profile}} reaches the diff since {{base}}"; exit 0; fi
+    exec cargo nextest run $selection --profile {{quote(profile)}} {{ if base == "" { "" } else { "--no-tests pass" } }} "$@"
 
 # The web checks, with the tests the diff since <base> reaches; every test when <base> is empty (L89).
 [script('loop/keep-going.sh')]
@@ -98,6 +135,7 @@ fix:
 # The web checks that run no test; CI runs them in the `lint-web` job (L89).
 [script('loop/keep-going.sh')]
 lint-web:
+    & just packages typecheck
     loop/rules.sh scenario-ids
     test -z "$(find .claude/skills -xtype l)"
     pnpm lint
@@ -105,7 +143,6 @@ lint-web:
     pnpm typecheck
     pnpm slop
     pnpm lint:cycles
-    just packages typecheck
 
 # L89: the web tests the diff since <base> reaches (`loop/affected.py`), through vitest's module graph; every test when <base> is empty. CI passes vitest a shard.
 test-web-since base *args:
@@ -114,16 +151,18 @@ test-web-since base *args:
     files=$(python3 loop/affected.py web {{quote(base)}})
     case $files in
         all) exec just packages test {{args}} ;;
-        '') echo "no web test reaches the diff since {{base}}" ;;
-        *) exec pnpm --filter desktop exec vitest related --run {{args}} $files ;;
+        '') echo "no web test reaches the diff since {{base}}"; exec pnpm --filter "./extensions/*" --if-present test ;;
+        *) pnpm --filter "./extensions/*" --if-present test; exec pnpm --filter desktop exec vitest related --run {{args}} $files ;;
     esac
 
-# L89: rewrites the web shard durations from the vitest reports in the logs of the `web` jobs of a `main` run of check.yml (pick one with `gh run list --branch main --workflow check.yml`).
-web-durations run:
+# L89: rewrites the web shard durations from the vitest reports in the logs of the `web` jobs of one or more full runs of check.yml (pick them with `gh run list --branch main --workflow check.yml`), each file averaged over the runs (CI7295a).
+web-durations +runs:
     #!/usr/bin/env bash
     set -euo pipefail
-    for job in $(gh run view {{run}} --json jobs --jq '.jobs[] | select(.name | startswith("web ")) | .databaseId'); do
-        gh api --allow-escape-sequences "repos/{owner}/{repo}/actions/jobs/$job/logs"
+    for run in {{runs}}; do
+        for job in $(gh run view "$run" --json jobs --jq '.jobs[] | select(.name | startswith("web ")) | .databaseId'); do
+            gh api --allow-escape-sequences "repos/{owner}/{repo}/actions/jobs/$job/logs"
+        done
     done | loop/web-durations.py > apps/desktop/src/testing/shardDurations.json.new
     mv apps/desktop/src/testing/shardDurations.json.new apps/desktop/src/testing/shardDurations.json
 
@@ -137,7 +176,7 @@ contracts-test:
 contracts-fresh:
     python3 tools/contracts/fresh.py
 
-# Runs a script in every pnpm workspace package (apps/*, ext/*), passing it <args>; packages without it are skipped, no packages is a pass.
+# Runs a script in every pnpm workspace package (apps/*, ext/*, extensions/*), passing it <args>; packages without it are skipped, no packages is a pass.
 packages script *args:
     pnpm -r --if-present {{script}} {{args}}
 
@@ -236,6 +275,10 @@ app-bundle channel="source" n="":
         cp "target/$triple/release/$bin" "target/app-bundle-inputs/$bin-$triple"
     done
     tools/sidecar/bundle.sh target/app-bundle-inputs/sidecar
+    # HU29: hum's built module has its dependencies inlined by esbuild, so these files are all it needs.
+    rm -rf target/app-bundle-inputs/extensions
+    mkdir -p target/app-bundle-inputs/extensions/hum
+    cp -R extensions/hum/dist extensions/hum/defaults extensions/hum/rup-extension.json extensions/hum/package.json target/app-bundle-inputs/extensions/hum/
     cd crates/desktop
     npm exec --yes --package=@tauri-apps/cli@2.12.4 -- tauri build --ci --target "$triple" --features custom-protocol --bundles app --no-sign --config tauri.bundle.conf.json ${overlay[@]+"${overlay[@]}"}
     # `--no-sign` skips the update archive's signature too, so the archive is signed on its own.
@@ -289,6 +332,19 @@ app-bundle-check bundle:
                         "if(typeof listSessions !== 'function') process.exit(1)"],
                        cwd=sidecar, check=True)
         print(json.dumps({"executables": str(binaries), "sidecar": "SDK import passed"}), flush=True)
+        # HU29: hum comes in the bundle and loads with the bundled node, from its own folder.
+        hum = binaries / "extensions/hum"
+        for name in ["rup-extension.json", "package.json", "dist/index.js", "defaults/hum.json"]:
+            if not (hum / name).is_file():
+                raise SystemExit(f"missing hum file: {hum / name}")
+        for path in hum.rglob("*"):
+            if path.is_symlink() and not path.resolve().is_relative_to(extracted):
+                raise SystemExit(f"hum depends on an external file: {path}")
+        subprocess.run([sidecar / "node", "--input-type=module", "-e",
+                        "const m = await import(process.argv[1]);"
+                        "if (typeof m.register !== 'function') process.exit(1)",
+                        str(hum / "dist/index.js")], check=True)
+        print(json.dumps({"hum": "loads with the bundled node"}), flush=True)
         environment = os.environ.copy()
         for name in ["ROUNDUP_RUPD_BIN", "ROUNDUP_RUP_BIN", "ROUNDUP_SIDECAR_DIR"]:
             environment.pop(name, None)
@@ -345,6 +401,10 @@ perf-frames workload *args:
         cargo build --release -p rupd -p rup -p desktop --features desktop/custom-protocol --target-dir target/perf-app
     cargo build --release -p perf
     ./target/release/perf-keystroke --frames --out target/perf-frames-{{workload}}.json {{args}}
+
+# P7547c: everystate on the Pad save model; fails on a rule violation or a stale padSave.dump.
+pad-save-model:
+    python3 apps/desktop/src/pads/padSave.model.py --check
 
 # V1: checksum-checked Bend and Lean v4.34.0 via elan; verify both versions on every setup.
 proofs-setup:

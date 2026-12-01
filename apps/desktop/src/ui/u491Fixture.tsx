@@ -1,5 +1,5 @@
-import { render } from "solid-js/web";
-import { createEffect, createSignal, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onSettled, Show } from "solid-js";
+import { render } from "@solidjs/web";
 import { KindGlyph } from "../ink/KindGlyph";
 import { Layout } from "../window/Layout";
 import { createWidths } from "../resize/widths";
@@ -19,22 +19,20 @@ function u491Fixture() {
   const side = (value: typeof widths.rail) => ({ ...value, commit: (px: number) => { value.commit(px); setEnds((count) => count + 1); } });
   const [root, setRoot] = createSignal<HTMLElement>();
 
-  onMount(() => {
+  onSettled(() => {
     const element = document.querySelector<HTMLElement>("[data-layout-root]")!;
 
     widths.attach(element);
     setRoot(element);
   });
-  createEffect(() => {
-    const styles = widths.style();
-
-    for (const [name, value] of Object.entries(styles)) root()?.style.setProperty(name, value);
+  createEffect(() => [widths.style(), root()] as const, ([styles, element]) => {
+    for (const [name, value] of Object.entries(styles)) element?.style.setProperty(name, value);
   });
 
   return <Layout header={<>
     <button data-button="quiet" onClick={() => setOpen(!open())}>Shelf</button>
     <button data-button="quiet" onClick={() => { widths.rail.commit(480); widths.shelf.commit(560); }}>Wide</button>
-    <button data-button="quiet" onClick={() => { widths.rail.commit(288); widths.shelf.commit(320); }}>Default</button>
+    <button data-button="quiet" onClick={() => { widths.rail.commit(348); widths.shelf.commit(320); }}>Default</button>
     <button data-button="quiet" onClick={() => toast.show({ id: "agent", glyph: <KindGlyph kind="error" decorative />, name: "Agent with a very long name that remains readable", content: "Could not save the result.\nThe directory is unavailable; choose another directory and try again.", duration: Infinity })}>Notify</button>
     <output aria-label="Activations">{activations()}</output><output aria-label="Ends">{ends()}</output>
   </>}

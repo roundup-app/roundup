@@ -165,7 +165,7 @@ fn n7_launch_sites_clean_on_success_and_failure() {
                 String::from_utf8_lossy(&out.stderr)
             );
         } else {
-            // A host outside the measured classes is refused after both launches, which are checked below.
+            // A host outside the measured classes is refused after the launches, which are checked below.
             let stderr = String::from_utf8_lossy(&out.stderr);
             assert!(
                 report.is_file() || stderr.contains("perf: machine class:"),
@@ -175,8 +175,8 @@ fn n7_launch_sites_clean_on_success_and_failure() {
         let launches = std::fs::read_to_string(log).unwrap();
         assert_eq!(
             launches.lines().count(),
-            2,
-            "both one_run and hook_loop must launch"
+            if fail_hook { 2 } else { 3 },
+            "one_run and hook_loop launch, and the panel click run once the hook loop passes"
         );
         for row in launches.lines() {
             let (data, pid) = row.rsplit_once(' ').unwrap();

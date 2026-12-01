@@ -1,0 +1,164 @@
+//! HU4: an Extension granted `todos.own` hears, in a `todo` frame, when it gets, loses or is
+//! answered on a Todo it owns, and a loss ends the Agents it started for that Todo.
+
+use contracts::Actor;
+use std::sync::Weak;
+
+use contracts::extension::{AgentEvent, AgentResult, Capability, ToExtension, TodoEvent};
+use contracts::{EventData, Kind};
+use serde_json::json;
+use todos::Notice;
+use tokio::sync::broadcast::{Receiver, error::RecvError};
+
+use super::Host;
+use super::child::Child;
+use super::manifest::Manifest;
+use super::node::node_id;
+use crate::Daemon;
+
+impl Host {
+    /// Writes `notice` to the Extension that holds the Todo, once it runs and is granted
+    /// `todos.own`. `taken` and `lapsed` also stop the Agents it started for that Todo.
+    pub(super) async fn tell(&self, daemon: &Daemon, notice: Notice) {
+        let Notice {
+            holder,
+            todo,
+            hold,
+            event,
+            answer,
+            ready,
+        } = notice;
+        if self.may_own_todos(&holder.id) {
+            let frame = ToExtension::Todo {
+                id: todo,
+                hold,
+                event,
+                answer,
+                ready,
+            };
+            let child = self.state.lock().loaded.iter().find_map(|(dir, loaded)| {
+                (node_id(dir) == holder.id)
+                    .then(|| loaded.live.clone())
+                    .flatten()
+            });
+            match child {
+                Some(child) if child.send(&frame).await.is_ok() => {}
+                _ => self.unheard.lock().push((holder.id.clone(), frame)),
+            }
+        }
+        if event == TodoEvent::Taken {
+            self.stop_ci_of_hold(daemon, hold).await;
+        }
+        if matches!(event, TodoEvent::Taken | TodoEvent::Lapsed) {
+            self.stop_agents_for(daemon, &holder, todo).await;
+        }
+    }
+
+    /// Sends what an Extension missed while it was not running, once `dir` runs as `child`.
+    pub(super) async fn tell_unheard(&self, dir: &str, child: &Child) {
+        let actor = node_id(dir);
+        let missed: Vec<ToExtension> = {
+            let mut unheard = self.unheard.lock();
+            let (mine, rest) = unheard.drain(..).partition(|(id, _)| *id == actor);
+            *unheard = rest;
+            mine.into_iter().map(|(_, frame)| frame).collect()
+        };
+        for frame in missed {
+            let _ = child.send(&frame).await;
+        }
+    }
+
+    /// Stops every Agent `holder` started for `todo`, and no other.
+    async fn stop_agents_for(&self, daemon: &Daemon, holder: &Actor, todo: u32) {
+        let agents: Vec<String> = {
+            let mut runs = self.todo_agents.lock();
+            let (gone, kept) = runs
+                .drain(..)
+                .partition(|(t, dir, _)| *t == todo && node_id(dir) == holder.id);
+            *runs = kept;
+            gone.into_iter().map(|(_, _, agent)| agent).collect()
+        };
+        let Some(agent) = daemon.modules.get("agent") else {
+            return;
+        };
+        let ctx = daemon.ctx(Actor::daemon());
+        for id in agents {
+            if let Err(err) = agent.call(&ctx, "agent.stop", json!({ "id": id })).await {
+                eprintln!("extension agent {id} not stopped: {err}");
+            }
+        }
+    }
+}
+
+/// HU4b: tells each Extension that started an Agent when it ends, until the Bus closes.
+pub(super) async fn hear_agents_end(mut events: Receiver<contracts::Event>, daemon: Weak<Daemon>) {
+    loop {
+        match events.recv().await {
+            Ok(event) => {
+                let EventData::AgentStatus(status) = event.data else {
+                    continue;
+                };
+                if !status.ended {
+                    continue;
+                }
+                let Some(daemon) = daemon.upgrade() else {
+                    return;
+                };
+                let result = if status.status.kind == Kind::Error {
+                    AgentResult::Error
+                } else {
+                    AgentResult::Done
+                };
+                daemon.extensions.tell_ended(&status.id, result).await;
+            }
+            Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => return,
+        }
+    }
+}
+
+impl Host {
+    /// Remembers `agent`, which `manifest`'s Extension started, so its end is told once, when the
+    /// Extension is granted `todos.own`.
+    pub(super) fn hear_end_of(&self, agent: &str, manifest: &Manifest) {
+        if manifest.granted.contains(&Capability::TodosOwn) {
+            self.heard_agents
+                .lock()
+                .insert(agent.to_owned(), manifest.dir.clone());
+        }
+    }
+
+    /// Writes `ended` once to the Extension that started `agent`, if it still holds `todos.own`.
+    /// While the Extension is not running the frame waits, and `tell_unheard` sends it once the
+    /// restarted child has registered (HU70).
+    async fn tell_ended(&self, agent: &str, result: AgentResult) {
+        let Some(dir) = self.heard_agents.lock().remove(agent) else {
+            return;
+        };
+        let child = {
+            let state = self.state.lock();
+            match state.loaded.get(&dir) {
+                None => Some(None),
+                Some(loaded) => loaded
+                    .granted
+                    .contains(&Capability::TodosOwn)
+                    .then(|| loaded.live.clone()),
+            }
+        };
+        let frame = ToExtension::Agent {
+            event: AgentEvent::Ended,
+            agent: agent.to_owned(),
+            result,
+        };
+        match child {
+            Some(Some(child)) => {
+                if let Err(err) = child.send(&frame).await {
+                    eprintln!("extension {dir} did not hear {agent} end: {err}");
+                    self.unheard.lock().push((node_id(&dir), frame));
+                }
+            }
+            Some(None) => self.unheard.lock().push((node_id(&dir), frame)),
+            None => {}
+        }
+    }
+}

@@ -133,8 +133,8 @@ const pageOf = (doc: Document): Page => {
     return computed;
   };
 
-  // An element inside a `display: none` ancestor has no layout, so no check can read it.
-  const visible = (el: Element): boolean => !el.closest("[hidden], [aria-hidden=true]") && style(el).display !== "none" && !(el.parentElement && el.parentElement !== doc.body && !visible(el.parentElement));
+  // An element inside a `display: none` ancestor has no layout, so no check can read it. ui-sdk's live-region announcer is clipped to one pixel, a screen-reader channel with no look to measure.
+  const visible = (el: Element): boolean => !el.closest("[hidden], [aria-hidden=true], [data-ui-sdk-announcer]") && style(el).display !== "none" && !(el.parentElement && el.parentElement !== doc.body && !visible(el.parentElement));
 
   return { doc, view, rules, states: new Map(), elements: [...doc.body.querySelectorAll("*")].filter((el) => !/^(SCRIPT|STYLE)$/.test(el.tagName) && visible(el)), style, token, resolve };
 };
@@ -173,15 +173,84 @@ const terminalRule = (selectorText: string) => {
   });
 };
 
+// U7283b: the sheet that owns a rule tells the vendor's from the App's; no value, selector or colour is allow-listed.
+const vendorSheets = (doc: Document): Set<CSSStyleSheet | null> =>
+  new Set([...doc.querySelectorAll<HTMLStyleElement | HTMLLinkElement>('style[data-vite-dev-id*="@ui-sdk/core/"][data-vite-dev-id$="web.css"], link[href*="@ui-sdk/core/"][href*="web.css"]')].map(el => el.sheet));
+
+const SIDES = { top: ["block-start"], bottom: ["block-end"], left: ["inline-start"], right: ["inline-end"] } as const;
+
+// The properties whose declaration, longhand, logical or shorthand, sets `property`.
+const settersOf = (property: string): string[] => {
+  // SAFETY: a property named `<kind>-<side>` has a side from SIDES whenever `kind` is margin or padding, the only case that reads it.
+  const [kind, side] = property.split("-") as [string, keyof typeof SIDES];
+
+  if (kind !== "margin" && kind !== "padding") return property === "font-size" ? ["font-size", "font"] : [property];
+
+  const axis = side === "top" || side === "bottom" ? "block" : "inline";
+
+  return [property, ...SIDES[side].map(logical => `${kind}-${logical}`), `${kind}-${axis}`, kind];
+};
+
+const matches = (el: Element, selector: string): boolean => {
+  try {
+    return el.matches(selector);
+  } catch {
+    return false;
+  }
+};
+
+type Declared = { selector: string; sheet: CSSStyleSheet | null; rule: CSSStyleRule };
+
+// Every style rule of the page, nested ones included, with the selector it has once `&` is the parent's.
+const declaredRules = (doc: Document): Declared[] => {
+  const walk = (rules: CSSRuleList, parent: string | null): Declared[] =>
+    [...rules].flatMap((rule): Declared[] => {
+      if ("selectorText" in rule) {
+        // SAFETY: a rule with `selectorText` is a CSSStyleRule.
+        const own = rule as CSSStyleRule;
+        const selector = parent === null ? own.selectorText : own.selectorText.replace(/&/g, `:is(${parent})`);
+        // A nested rule that names no `&` still hangs below its parent.
+        const joined = parent !== null && !own.selectorText.includes("&") ? `:is(${parent}) ${own.selectorText}` : selector;
+
+        return [{ selector: joined, sheet: own.parentStyleSheet, rule: own }, ...walk(own.cssRules, joined)];
+      }
+
+      // SAFETY: a rule with `cssRules` is a grouping rule.
+      return "cssRules" in rule ? walk((rule as CSSGroupingRule).cssRules, parent) : [];
+    });
+
+  return [...doc.styleSheets].flatMap(sheet => {
+    try {
+      return walk(sheet.cssRules, null);
+    } catch {
+      return [];
+    }
+  });
+};
+
+// U7283b: true when the rules matching `el` that declare `property` are all the vendor sheet's, so the App has not set the value D2 judges.
+const vendorWins = (page: Page, el: Element, property: string): boolean => {
+  const setters = settersOf(property);
+
+  // SAFETY: only an HTML or SVG element carries a `style` attribute, and both have `.style`.
+  if (el.getAttribute("style") && setters.some(name => (el as HTMLElement).style.getPropertyValue(name))) return false;
+
+  const vendor = vendorSheets(page.doc);
+  const declaring = declaredRules(page.doc).filter(({ rule, selector }) => setters.some(name => rule.style.getPropertyValue(name) !== "") && matches(el, selector));
+
+  return declaring.length > 0 && declaring.every(({ sheet }) => vendor.has(sheet));
+};
+
 const colourProperties = ["color", "background-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color"] as const;
 
 // D1: nothing but a Token read supplies a colour, font size, radius, shadow or duration.
 const d1 = ({ doc, elements, rules }: Page): Measure => {
   const tokenSheets = new Set([...doc.querySelectorAll<HTMLStyleElement>('style[data-vite-dev-id$="/src/tokens.css"]')].map(el => el.sheet));
+  const vendor = vendorSheets(doc);
 
   // CSSOM serializes the permitted unitless zero radius as `0px`; keep nonzero radii in the literal scan.
   const found = rules
-    .filter((rule) => !tokenSheets.has(rule.parentStyleSheet) && !terminalRule(rule.selectorText))
+    .filter((rule) => !tokenSheets.has(rule.parentStyleSheet) && !vendor.has(rule.parentStyleSheet) && !terminalRule(rule.selectorText))
     .flatMap((rule) => lookLiterals(rule.cssText.slice(rule.cssText.indexOf("{")).replace(/(border(?:-[\w]+)?-radius:\s*)0px\b/g, "$10")).map((literal) => ({ selector: rule.selectorText, literal })));
 
   const inline = elements.flatMap((el) => lookLiterals(inlineStyleCss(`style={{${(el.getAttribute("style") ?? "").split(";").filter(Boolean).map((pair) => pair.replace(/^\s*([^:]+):\s*(.*)$/, '"$1": "$2"')).join(",")}}}`)).map((literal) => ({ selector: selectorOf(el), literal })));
@@ -210,7 +279,7 @@ const d2 = (page: Page): Measure =>
     const padRatio = Number(page.token("pad-type-ratio"));
     const padTypes = inPad ? [-1, 0, 1, 2, 3, 4].map(power => padBody * padRatio ** power) : [];
 
-    if (size !== null && ![20, 24, ...[...TYPE_STEPS].map(step => step * scale), ...padTypes].some(step => Math.abs(size - step) < 0.01)) return { fontSize: style.fontSize };
+    if (size !== null && ![20, 24, ...[...TYPE_STEPS].map(step => step * scale), ...padTypes].some(step => Math.abs(size - step) < 0.01) && !vendorWins(page, el, "font-size")) return { fontSize: style.fontSize };
 
     const level = Number(el.getAttribute("aria-level"));
 
@@ -218,6 +287,14 @@ const d2 = (page: Page): Measure =>
       Number.isInteger(level) && level > 0 &&
       (el.style.paddingInlineStart === `calc(var(--space-2) + ${level - 1} * var(--tree-step))` || el.style.getPropertyValue("--todo-depth") === String(level - 1))
       ? (px(page.token("space-2") ?? "") ?? NaN) + (level - 1) * (px(page.token("tree-step") ?? page.token("space-5") ?? "") ?? NaN) : null;
+
+    // U7637a: a Pad in an open fold carries its depth in --todo-depth, as a nested Todo does.
+    const padDepth = el instanceof HTMLElement && el.matches(".pad-inset[data-pad]") ? Number(el.style.getPropertyValue("--todo-depth") || 0) : 0;
+
+    const padPadding = padDepth > 0 ? (px(page.token("space-1") ?? "") ?? NaN) + padDepth * (px(page.token("tree-step") ?? page.token("space-5") ?? "") ?? NaN) : null;
+
+    // U8032a: a call row under the open item carries its depth in --flow-depth, one space step in for each level below the item's own step.
+    const flowPadding = el instanceof HTMLElement && el.matches('.changes-tree .changes-row[data-row="call"]') ? (px(page.token("space-6") ?? "") ?? NaN) + (px(page.token("space-2") ?? "") ?? NaN) * Number(el.style.getPropertyValue("--flow-depth") || 0) : null;
 
     const treeSide = style.direction === "rtl" ? "padding-right" : "padding-left";
     const chip = el.matches("kbd.key-chip");
@@ -235,10 +312,13 @@ const d2 = (page: Page): Measure =>
 
       const keyGap = chip && (property === "column-gap" || property === "row-gap") && value === (px(page.token("space-1") ?? "") ?? NaN) / 4;
 
-      const conforms = keyGap ? true : chipSide ? chipPadding === 5 && value === chipPadding : chipVertical ? value === 0
-        : value === null || SPACE_STEPS.has(value) || padSpaces.some(step => Math.abs(value - step) < 0.01) || (property === treeSide && treePadding !== null && value === treePadding);
+      // U8012c: the change map's gap is half a space-1 step.
+      const mapGap = el.matches(".change-map") && (property === "row-gap" || property === "column-gap") && value === (px(page.token("space-1") ?? "") ?? NaN) / 2;
 
-      if (!conforms) return { [property]: style.getPropertyValue(property) };
+      const conforms = keyGap || mapGap ? true : chipSide ? chipPadding === 5 && value === chipPadding : chipVertical ? value === 0
+        : value === null || SPACE_STEPS.has(value) || padSpaces.some(step => Math.abs(value - step) < 0.01) || (property === treeSide && (treePadding ?? padPadding ?? flowPadding) !== null && value === (treePadding ?? padPadding ?? flowPadding));
+
+      if (!conforms && !(/^(margin|padding)-/.test(property) && vendorWins(page, el, property))) return { [property]: style.getPropertyValue(property) };
     }
 
     return null;
@@ -261,7 +341,7 @@ const resolveAt = (page: Page, el: Element, value: string, depth = 0): string =>
 };
 
 const colourTokens = (page: Page, el: Element): Rgba[] | null => {
-  const names = ["red", "amber", "accent", "selected", "selected-hover"];
+  const names = ["red", "amber", "accent", "selected", "selected-hover", "green"];
 
   if (el.closest(".pad-rich-editor .ProseMirror")) names.push("pad-blue", "pad-amber", "pad-green", "pad-purple", "pad-highlight", "pad-highlight-ink", "blue-12", "green-12", "purple-12", "red-12", "amber-12");
 
@@ -451,7 +531,9 @@ const d6 = (page: Page): Measure => {
 
   for (const el of targets) {
     const style = page.style(el);
-    const height = Math.max(el.getBoundingClientRect().height, px(page.resolve(style.height)) ?? 0, px(page.resolve(style.minHeight)) ?? 0);
+    // A switch's track is smaller than its hit area: a click anywhere on its label toggles it.
+    const hitBox = el.matches("[role=switch]") ? el.closest("label") ?? el : el;
+    const height = Math.max(hitBox.getBoundingClientRect().height, px(page.resolve(style.height)) ?? 0, px(page.resolve(style.minHeight)) ?? 0);
 
     if (height > 0) measured += 1;
 
@@ -461,8 +543,8 @@ const d6 = (page: Page): Measure => {
 
     const missing = text ? [] : (declares(stateRules(page, el, ":hover"), "background", "background-color", "background-image", "color") ? [] : ["hover"]);
 
-    // U155: a Todo row can be dragged, so its cursor is `grab`.
-    const cursorOk = text || style.cursor === (el.hasAttribute("data-reorderable") ? "grab" : "pointer");
+    // U7276a: a row's cursor is the arrow at rest and `grabbing` only mid-drag, so a control keeps its pointer.
+    const cursorOk = text || style.cursor === "pointer";
 
     const faults = Object.fromEntries([
       ["height", height > 0 && height < 24 ? height : undefined],
@@ -496,7 +578,7 @@ const d8 = (page: Page): Measure => {
 
     if (!hairline) return { border: NOT_MEASURABLE };
 
-    const formFrame = el.matches(':is([data-scope="field"], [data-scope="number-input"], [data-scope="date-picker"]):is([data-part="input"], [data-part="textarea"]), .app-dialog-form textarea, .field-frame, .field-inline, .import-prompt, .note-form input, .note-form textarea, .app-select-trigger, .app-combobox-input, .app-checkbox-box, .app-switch-track, .app-radio-mark');
+    const formFrame = el.matches('[data-slot="field"] :is([data-slot="input"], [data-slot="textarea"]), .app-dialog-form textarea, .field-frame, .field-inline, .import-prompt, .note-form input, .note-form textarea, .app-select-trigger, .app-combobox-input, .app-checkbox-box, .app-switch-track, .app-radio-mark');
     const frameColours = formFrame ? ["--form-border", "--accent", "--red", "--disabled"].map(token => parseColour(resolveAt(page, el, `var(${token})`))) : [];
 
     for (const side of ["top", "right", "bottom", "left"]) {
@@ -551,7 +633,7 @@ const d8 = (page: Page): Measure => {
     };
 
     // U375 requires the Watch overlay to cast the Drawer shadow on its surface.
-    const surfaceShadow = el.matches(".shelf[data-open=true], .rail[data-peek] .rail-body, .app-dialog[data-scope=dialog][data-part=content][role=dialog], .app-dialog[data-scope=dialog][data-part=content][role=alertdialog], .app-menu[data-scope=menu][data-part=content][role=menu], .app-popover[data-scope=popover][data-part=content], .milkdown-slash-menu, .worktree-panel, .pane .terminal-find, .app-mentions-panel, .owner-picker, .rail-confirm.app-dialog, .todo-delete-confirm.app-dialog, .import-panel, .capture.app-dialog, .new-workstream.app-dialog, .project-settings.app-dialog, .app-select-list[data-scope=select][data-part=content][role=listbox]") && shadowParts(shadow) !== "" && shadowParts(shadow) === shadowParts("var(--elevation)");
+    const surfaceShadow = el.matches(".shelf[data-open=true], .rail[data-peek] .rail-body, .app-dialog[data-slot=dialog-content][role=dialog], .app-dialog[data-slot=alert-dialog-content][role=alertdialog], .app-menu[data-slot=menu-content][role=menu], .app-popover[data-slot=popover-content], .milkdown-slash-menu, .worktree-panel, .pane .terminal-find, .app-mentions-panel, .owner-picker, .rail-confirm.app-dialog, .todo-delete-confirm.app-dialog, .import-panel, .capture.app-dialog, .new-workstream.app-dialog, .project-settings.app-dialog, .app-select-list[data-slot=select-content][role=listbox]") && shadowParts(shadow) !== "" && shadowParts(shadow) === shadowParts("var(--elevation)");
 
     if (shadow && shadow !== "none" && !surfaceShadow && !el.matches("aside, aside *, .bubble") && el.tagName !== "ASIDE") return { boxShadow: shadow };
 
@@ -694,8 +776,9 @@ const d12 = (page: Page): Measure => {
 
     const indent = (row: Element) => {
       const level = list === "pads" ? row.closest("[data-shelf-group]")?.getAttribute("aria-level") : row.getAttribute("aria-level");
+      const nested = list === "pads" && row instanceof HTMLElement ? Number(row.style.getPropertyValue("--todo-depth") || 0) : 0;
 
-      return (Number(level ?? 1) - 1) * parseFloat(page.token("tree-step") ?? page.token("space-5") ?? "0");
+      return (Number(level ?? 1) - 1 + nested) * parseFloat(page.token("tree-step") ?? page.token("space-5") ?? "0");
     };
 
     const glyphs = own.flatMap(({ row }) => {

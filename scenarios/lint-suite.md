@@ -49,6 +49,7 @@ Policy: each added lint command uses this failure contract. Native tool statuses
 
 | Result, one row per failure | Exit | Required output |
 | --- | --- | --- |
+| Any failing run (exit 1) | 1 | After every finding, one `lint failed: <n> finding(s)` line |
 | Clean or only current exact exceptions | 0 | Tool identity and any remaining baseline debt |
 | New cycle | 1 | Cycle's file chain |
 | Disallowed licence | 1 | Crate/version and SPDX expression |
@@ -63,6 +64,8 @@ Policy: each added lint command uses this failure contract. Native tool statuses
 | Added/widened exception or ceiling | 1 | Exception identity and baseline difference |
 | Stale exception | 1 | Exception identity |
 | Missing tool, malformed configuration, failed scan/graph resolution or unreadable baseline | 2 | Tool/input and cause; partial results are not clean |
+
+**T8001a a failing lint ends its combined output with its findings.** Given `tools/lint/scan.py` run with stdout and stderr joined through one pipe, when the run fails (exit 1), then the output ends with every finding, each on its own line, then one count line naming how many findings failed the run; any `baseline debt:` line comes before the first finding, so `2>&1 | tail -n <findings + 1>` shows every finding. A passing run prints the tool identity and the remaining baseline debt as the failure table says. Exit codes stay 0, 1 and 2, and what counts as a finding, `debt.json` and every ceiling stay as they are. Observer: `test_t8001a_findings_end_combined_output` in `tools/lint/scan_test.py` runs the real `scan.py` on a fixture repo with one new exception and three recorded debt rows, joins stdout and stderr through one pipe, and asserts the last two lines are the finding and the count line and the exit is 1.
 
 Policy: install pinned tools reproducibly through existing setup/recipe boundaries; CI's `pre` lint jobs must exercise them on a fresh runner without lefthook. A new helper lives outside frozen `loop/`; only `check.yml` may change under workflows. Extend existing tools rather than adding another dead-code or duplication checker. Apply rule 9 before writing any machinery. Keep tests bounded and process-free except where invoking the actual lint tool or Cargo graph is the behavior being observed; no App, browser, Daemon, PTY or real `claude` is needed.
 
@@ -92,3 +95,11 @@ Principles: this changes engineering checks only. No product Gate gains a new pa
 - `pre.yml` is frozen (L118), so the lane is a `justfile` change: a `lint-repo` recipe running `python3 tools/lint/setup.py web` and `python3 tools/lint/scan.py web`, called by `lint-rust` and removed from `lint-web`'s `pnpm lint:boundaries`. The scans add under one minute to a PR with no web change.
 - No scan is dropped, no `tools/lint/debt.json` exception is added and the web lane does not run for a scenario-only change.
 - Test `l5398_repo_wide_scans_run_in_the_lane_every_pr_runs` runs `just --dry-run lint-rust` and `just --dry-run lint-web` and asserts that only the first prints the `scan.py web` command (policy: it pins a gate boundary, which of the two lanes runs the scans). The first observer is `pre` on the implementing PR's head (policy).
+
+## Tracked path names
+
+**T7745a no two tracked paths clash by letter case.** Given the tracked paths, when `just lint-rust` runs `tools/path-case/guard.py` through `lint-repo`, then it exits 1 and names each group of paths that differ only by letter case, and exits 0 when none does. A path drops its extension first when Vite resolves it without the extension being written (`.mjs`, `.js`, `.mts`, `.ts`, `.jsx`, `.tsx`, `.json`), because `import "./PadNotes"` finds `padNotes.ts` on a case-insensitive file system.
+Source: #7745 merged `pads/PadNotes.tsx` beside `pads/padNotes.ts`. Every Linux lane passed; on macOS `./PadNotes` resolved to `padNotes.ts` and `mac-package` failed `main`.
+
+- One name with two extensions (`u5561aBrowser.ts` and `u5561aBrowser.tsx`) and a stylesheet beside its component (`FailureLine.tsx` and `failureLine.css`) are no clash.
+- Test `test_t7745a_*` in `tools/path-case/guard.test.py` calls `clashes` on literal path lists: one pair across `.tsx` and `.ts`, one set across directory and file case, and the two allowed pairs (no Git, no macOS needed).

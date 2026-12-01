@@ -2,29 +2,50 @@
 //! process (`child.rs`); the host lists the actions its `register` declared, runs them by name,
 //! enforces `permissions` on the child's `$` calls and keeps a bad Extension from the Daemon.
 
+mod approvals;
+mod asks;
+mod bundle;
 mod child;
+mod ci;
+mod ci_rail;
+mod ci_send;
+mod commands;
+mod github;
+mod grants;
+mod lease;
 mod manifest;
+mod node;
+mod panels;
+mod record;
+mod settings;
+mod skills;
+mod supervise;
 #[cfg(test)]
 mod tests;
+mod todo_frame;
 
 use crate::field::Field;
 use parking_lot::Mutex;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use contracts::action::{ActionArg, ActionRow, ArgType, ExtensionProblem, RunParams};
-use contracts::{Actor, ActorKind, EventData};
+use contracts::extension::{Capability, StopReason};
+use contracts::{Actor, EventData};
 use rpc::{RpcError, code};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
-use crate::{Conn, Daemon};
-use child::{Child, Started};
+use crate::Daemon;
+use approvals::Approvals;
+use child::{Child, Ended, Started};
 use manifest::Manifest;
+use panels::Renders;
+use supervise::{Holds, Supervision};
 
 /// UA6, UA8: how long a `register` or a hook may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -41,8 +62,26 @@ pub(crate) struct Host {
     timeout: Duration,
     started: AtomicBool,
     state: Mutex<State>,
-    /// `$.store`: kept across a reload, per Extension name.
+    /// EP5: what the owner approved, by folder.
+    approvals: Approvals,
+    /// EP15: the folders the owner stopped.
+    holds: Holds,
+    /// HU29: the folder of the Extensions that come with roundup, loaded beside the owner's own.
+    bundled: Option<PathBuf>,
+    /// `$.store`: kept across a reload, per Extension folder (EP6).
     store: Mutex<HashMap<String, Map<String, Value>>>,
+    /// EP8: the render counter, open once the Daemon has its Project database.
+    renders: Mutex<Option<Renders>>,
+    /// EP9: makes each click's id unique within this start.
+    clicks: AtomicU64,
+    /// EP13: the Agents an Extension granted `agents.place` started, by id, to its folder.
+    placements: Mutex<HashMap<String, String>>,
+    /// HU4: `(Todo, Extension folder, Agent id)` for each placed Agent started for a Todo.
+    todo_agents: Mutex<Vec<(u32, String, String)>>,
+    /// HU4b: the Agents an Extension granted `todos.own` started and that have not ended, by id, to its folder.
+    heard_agents: Mutex<HashMap<String, String>>,
+    /// HU4: `todo` frames for an Extension that was not running, by Actor id, sent once it runs.
+    unheard: Mutex<Vec<(String, contracts::extension::ToExtension)>>,
     daemon: Mutex<Weak<Daemon>>,
     /// One scan at a time.
     scanning: tokio::sync::Mutex<()>,
@@ -58,24 +97,52 @@ struct State {
     reported: HashSet<(String, String, &'static str)>,
     /// The User actions now listed, with the folder that owns each.
     listed: Vec<(ActionRow, String)>,
+    /// EP14: how each `service` Extension is doing, by folder name.
+    supervised: HashMap<String, Supervision>,
 }
 
 struct Loaded {
     fingerprint: String,
     name: String,
+    uses: Vec<Capability>,
+    granted: Vec<Capability>,
     declared: Vec<ActionRow>,
     live: Option<Arc<Child>>,
+    /// EP8: the panel it shows now; a reload or an exit leaves none, so an old click is stale.
+    shown: Option<panels::Shown>,
+    /// EP10: its latest `health` note, for its node.
+    health: Option<String>,
+    /// HU9: the settings its manifest declares.
+    settings: Vec<contracts::extension::SettingDecl>,
+    /// HU10: the one line its manifest gives for what it does.
+    description: Option<String>,
+    /// HU9: it declares settings and this Project has not turned it on, so it runs nowhere here.
+    off: bool,
 }
 
 impl Host {
     pub(crate) fn new(dir: PathBuf) -> Self {
+        let beside = |name: &str| {
+            dir.parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .map(|parent| parent.join(name))
+        };
         Self {
+            approvals: Approvals::load(beside("extension-approvals.json")),
+            holds: Holds::load(beside("extension-stopped.json")),
             dir,
+            bundled: None,
             node: "node".into(),
             timeout: CALL_TIMEOUT,
             started: AtomicBool::new(false),
             state: Mutex::default(),
             store: Mutex::default(),
+            renders: Mutex::new(None),
+            clicks: AtomicU64::new(0),
+            placements: Mutex::default(),
+            todo_agents: Mutex::default(),
+            heard_agents: Mutex::default(),
+            unheard: Mutex::default(),
             daemon: Mutex::new(Weak::new()),
             scanning: tokio::sync::Mutex::new(()),
         }
@@ -96,6 +163,24 @@ impl Host {
             return;
         }
         *self.daemon.lock() = Arc::downgrade(daemon);
+        daemon
+            .ask_extensions
+            .bind(Arc::new(asks::Modes(Arc::downgrade(daemon))));
+        daemon
+            .agents
+            .ci_stop_slot()
+            .bind(Arc::new(ci_rail::Stops(Arc::downgrade(daemon))));
+        skills::bind(daemon);
+        match Renders::open(&daemon.data_dir.join("project.db")) {
+            Ok(renders) => *self.renders.lock() = Some(renders),
+            Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),
+        }
+        Self::run_leases(Arc::clone(daemon));
+        Self::run_owed_ci(Arc::clone(daemon));
+        tokio::spawn(todo_frame::hear_agents_end(
+            daemon.bus.subscribe(),
+            Arc::downgrade(daemon),
+        ));
         let daemon = Arc::clone(daemon);
         tokio::spawn(async move {
             let host = &daemon.extensions;
@@ -115,7 +200,7 @@ impl Host {
         use notify::Watcher;
         let mut watcher =
             notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                if event.is_ok() {
+                if event.is_ok_and(|event| !event.kind.is_access()) {
                     let _ = changes.send(());
                 }
             })
@@ -129,16 +214,7 @@ impl Host {
     /// Loads what changed since the last scan: a new or saved Extension, a removed one.
     async fn scan(&self, daemon: &Arc<Daemon>) {
         let _one = self.scanning.lock().await;
-        let mut folders = BTreeMap::new();
-        for entry in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
-            let folder = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with('.')
-                && let Some(print) = manifest::fingerprint(&folder)
-            {
-                folders.insert(name, (folder, print));
-            }
-        }
+        let folders = self.discover();
         let gone: Vec<String> = {
             let state = self.state.lock();
             state
@@ -150,7 +226,11 @@ impl Host {
         };
         let mut removed = false;
         for folder in gone {
-            let old = self.state.lock().loaded.remove(&folder);
+            let old = {
+                let mut state = self.state.lock();
+                state.supervised.remove(&folder);
+                state.loaded.remove(&folder)
+            };
             if let Some(old) = old {
                 if let Some(child) = old.live {
                     child.stop();
@@ -167,12 +247,18 @@ impl Host {
         }
         let mut loads = tokio::task::JoinSet::new();
         for (name, (folder, print)) in folders {
-            let unchanged = self
-                .state
-                .lock()
-                .loaded
-                .get(&name)
-                .is_some_and(|loaded| loaded.fingerprint == print);
+            let known = self.state.lock().loaded.get(&name).map(|loaded| {
+                (
+                    loaded.fingerprint == print,
+                    loaded.name.clone(),
+                    loaded.uses.clone(),
+                    loaded.granted.clone(),
+                )
+            });
+            // EP5: another Daemon's approval, written since this one loaded, grants at this check.
+            let unchanged = known.is_some_and(|(same, loaded_name, uses, granted)| {
+                same && self.granted(&name, &loaded_name, &uses) == granted
+            });
             if !unchanged {
                 let daemon = Arc::clone(daemon);
                 loads.spawn(
@@ -202,20 +288,52 @@ impl Host {
         print: String,
     ) {
         let (folder, manifest) = match manifest::read(&folder) {
-            Ok((folder, manifest)) => (folder, Arc::new(manifest)),
+            Ok((folder, mut manifest)) => {
+                manifest.dir.clone_from(&folder_name);
+                manifest.granted = self.granted(&folder_name, &manifest.name, &manifest.uses);
+                (folder, Arc::new(manifest))
+            }
             Err(cause) => {
                 self.problem(daemon, &folder_name, cause);
-                self.remember_failed(&folder_name, print);
+                self.remember(&folder_name, print, None);
                 return;
             }
         };
         let name = manifest.name.clone();
-        let outcome = self.register(daemon, &folder, &manifest).await;
+        if self.stay_off(daemon, &folder_name, &print, &manifest).await {
+            return;
+        }
+        let service = manifest.granted.contains(&Capability::Service);
+        if service {
+            if self.holds.holds(&folder_name) {
+                self.hold(&folder_name);
+                self.remember(&folder_name, print, Some(&manifest));
+                if let Some(old) = self.take_live(daemon, &folder_name) {
+                    old.end(StopReason::Reload).await;
+                }
+                daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+                return;
+            }
+            self.begin(&folder_name);
+            // EP14: a reload is a stop and a start, so the old process ends before the new one starts.
+            if let Some(old) = self.take_live(daemon, &folder_name) {
+                old.end(StopReason::Reload).await;
+            }
+        }
+        let outcome = self
+            .register(daemon, &folder_name, &folder, &manifest)
+            .await;
         let (started, (declared, causes)) = match outcome {
             Ok(registered) => registered,
+            Err(cause) if service => {
+                self.remember(&folder_name, print, Some(&manifest));
+                self.refuse(daemon, &folder_name, cause);
+                daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+                return;
+            }
             Err(cause) => {
                 self.problem(daemon, &name, cause);
-                self.remember_failed(&folder_name, print);
+                self.remember(&folder_name, print, None);
                 return;
             }
         };
@@ -228,46 +346,72 @@ impl Host {
                 Loaded {
                     fingerprint: print,
                     name: name.clone(),
+                    uses: manifest.uses.clone(),
+                    granted: manifest.granted.clone(),
                     declared: declared.clone(),
                     live: Some(Arc::clone(&child)),
+                    shown: None,
+                    health: None,
+                    settings: manifest.settings.clone(),
+                    description: manifest.description.clone(),
+                    off: false,
                 },
             )
         };
         if let Some(child) = old.and_then(|old| old.live) {
             child.stop();
         }
+        self.tell_unheard(&folder_name, &child).await;
         self.problems_of_declaring(daemon, &name, causes);
         self.reconcile(daemon, true);
-        let Started { calls, ended, .. } = started;
-        let calls_host = Arc::clone(daemon);
-        let calls_child = Arc::clone(&child);
-        tokio::spawn(Self::answer_calls(calls_host, calls_child, manifest, calls));
+        if service {
+            self.running(&folder_name);
+            daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+        }
+        let Started { shown, ended, .. } = started;
+        tokio::spawn(Self::answer_shows(
+            Arc::clone(daemon),
+            folder_name.clone(),
+            Arc::clone(&child),
+            shown,
+        ));
         let daemon = Arc::clone(daemon);
         tokio::spawn(async move {
-            let in_flight = ended.await.unwrap_or(0);
+            let ended = ended.await.unwrap_or(Ended {
+                in_flight: 0,
+                code: None,
+            });
             daemon
                 .extensions
-                .exited(&daemon, &folder_name, &child, in_flight);
+                .exited(&daemon, &folder_name, &child, ended);
         });
     }
 
     /// A folder that failed to load stays known, so an unchanged one is not tried again; what was
-    /// last good stays too.
-    fn remember_failed(&self, folder: &str, print: String) {
+    /// last good stays too. A service that did not start keeps its manifest's facts, so its node
+    /// reads why.
+    fn remember(&self, folder: &str, print: String, manifest: Option<&Manifest>) {
         let mut state = self.state.lock();
-        match state.loaded.get_mut(folder) {
-            Some(loaded) => loaded.fingerprint = print,
-            None => {
-                state.loaded.insert(
-                    folder.into(),
-                    Loaded {
-                        fingerprint: print,
-                        name: folder.into(),
-                        declared: Vec::new(),
-                        live: None,
-                    },
-                );
-            }
+        let loaded = state.loaded.entry(folder.into()).or_insert_with(|| Loaded {
+            fingerprint: String::new(),
+            name: folder.into(),
+            uses: Vec::new(),
+            granted: Vec::new(),
+            declared: Vec::new(),
+            live: None,
+            shown: None,
+            health: None,
+            settings: Vec::new(),
+            description: None,
+            off: false,
+        });
+        loaded.fingerprint = print;
+        if let Some(manifest) = manifest {
+            loaded.name.clone_from(&manifest.name);
+            loaded.uses.clone_from(&manifest.uses);
+            loaded.granted.clone_from(&manifest.granted);
+            loaded.settings.clone_from(&manifest.settings);
+            loaded.description.clone_from(&manifest.description);
         }
     }
 
@@ -275,12 +419,22 @@ impl Host {
     async fn register(
         &self,
         daemon: &Arc<Daemon>,
+        name: &str,
         folder: &std::path::Path,
-        manifest: &Manifest,
+        manifest: &Arc<Manifest>,
     ) -> Result<(Started, (Vec<ActionRow>, Vec<String>)), String> {
-        let _ = daemon;
         let module = folder.join(&manifest.module);
-        let started = match Child::start(&self.node, folder, &module) {
+        let log = self
+            .dir
+            .parent()
+            .map(|parent| parent.join("extension-logs").join(format!("{name}.log")));
+        let started = match Child::start(
+            &self.node,
+            folder,
+            &module,
+            manifest.granted.clone(),
+            log.as_deref(),
+        ) {
             Ok(started) => started,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 return Err(NODE_MISSING.into());
@@ -288,6 +442,15 @@ impl Host {
             Err(err) => return Err(format!("{}: could not start: {err}", manifest.module)),
         };
         let mut started = started;
+        // HU2: `register` may call roundup, so calls are answered before it returns, under the same gates.
+        if let Some(calls) = started.calls.take() {
+            tokio::spawn(Self::answer_calls(
+                Arc::clone(daemon),
+                Arc::clone(&started.child),
+                Arc::clone(manifest),
+                calls,
+            ));
+        }
         let registered = tokio::time::timeout(self.timeout, &mut started.registered).await;
         let fail = |started: &Started, cause: String| {
             started.child.stop();
@@ -307,10 +470,7 @@ impl Host {
                 manifest.module
             )),
             Ok(Ok(Err(cause))) => Err(format!("{}: register failed: {cause}", manifest.module)),
-            Ok(Ok(Ok(actions))) => {
-                let declared = declared_rows(&actions);
-                Ok((started, declared))
-            }
+            Ok(Ok(Ok(actions))) => Ok((started, commands::declared(&actions, manifest))),
         }
     }
 
@@ -321,8 +481,8 @@ impl Host {
     }
 
     /// The child ended (UA6): its actions leave the list until it reloads.
-    fn exited(&self, daemon: &Arc<Daemon>, folder: &str, child: &Arc<Child>, in_flight: usize) {
-        let name = {
+    fn exited(&self, daemon: &Arc<Daemon>, folder: &str, child: &Arc<Child>, ended: Ended) {
+        let (name, service) = {
             let mut state = self.state.lock();
             let Some(loaded) = state.loaded.get_mut(folder) else {
                 return;
@@ -331,11 +491,16 @@ impl Host {
                 return;
             }
             loaded.live = None;
+            loaded.shown = None;
             loaded.declared.clear();
-            loaded.name.clone()
+            (loaded.name.clone(), Self::is_service(loaded))
         };
-        // A run in flight raises the problem of its own failure.
-        if in_flight == 0 {
+        if service {
+            // EP14: a service's exit shows on its own node, never as a problem.
+            self.after_exit(daemon, folder, ended.code);
+            daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+        } else if ended.in_flight == 0 {
+            // A run in flight raises the problem of its own failure.
             self.problem(
                 daemon,
                 &name,
@@ -377,11 +542,15 @@ impl Host {
         params: Value,
     ) -> Result<Value, RpcError> {
         let (permission, function) = path.split_once('.').unwrap_or((path, ""));
+        if matches!(permission, "github" | "ci") {
+            return self.github_call(daemon, manifest, path, params).await;
+        }
         // MC45, MC46: no permission reaches an alert, a Message topic or a way to interrupt.
         let topic = params
             .as_str()
             .or_else(|| params.get("topic").and_then(Value::as_str));
-        let refused = crate::attention::refusal(path).or_else(|| {
+        let panel_granted = manifest.granted.contains(&Capability::Panel);
+        let refused = crate::attention::refusal_for(path, panel_granted).or_else(|| {
             topic
                 .and_then(crate::attention::refusal)
                 .filter(|_| permission == "bus")
@@ -391,6 +560,13 @@ impl Host {
                 "$.{path} of {}: {cause}",
                 manifest.name
             )));
+        }
+        if permission == "settings" {
+            return match function {
+                "get" => Self::settings_get(daemon, manifest),
+                "set" => self.settings_set(daemon, manifest, params),
+                _ => Err(RpcError::method_not_found(path)),
+            };
         }
         if !manifest
             .permissions
@@ -406,35 +582,35 @@ impl Host {
             "clock" if function == "now" => {
                 Ok(json!(u64::try_from(provenance::now_ms()).unwrap_or(0)))
             }
-            "store" => self.store_call(&manifest.name, function, params),
-            "agents" | "todos" | "pads" => {
+            "store" => self.store_call(&manifest.dir, function, params),
+            "agents" | "todos" | "pads" | "project" => {
                 let namespace = permission.trim_end_matches('s');
                 let method = format!("{namespace}.{function}");
-                let mut conn = Conn {
-                    actor: Actor {
-                        kind: ActorKind::Ext,
-                        id: format!("ext:{}", manifest.name),
-                        parent: None,
-                    },
-                    peer: None,
-                    events: mpsc::unbounded_channel().0,
-                    output: None,
-                };
-                let request =
-                    json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-                let actor = conn.actor.clone();
-                let reply = match daemon
-                    .dispatch_parsed(&mut conn, request, Some(actor))
-                    .await
-                {
-                    Some(frame) => frame.into_value().map_err(RpcError::internal)?,
-                    None => Value::Null,
-                };
-                match reply.get("error") {
-                    Some(error) => Err(serde_json::from_value(error.clone())
-                        .unwrap_or_else(|_| RpcError::internal("the call failed"))),
-                    None => Ok(reply.get("result").cloned().unwrap_or(Value::Null)),
+                let place = permission == "agents"
+                    && function == "spawn"
+                    && manifest.granted.contains(&Capability::AgentsPlace);
+                let mut params = params;
+                let mut for_todo = None;
+                if place {
+                    Self::without_parent(&mut params);
+                    for_todo = Self::without_todo(&mut params);
                 }
+                let result = Self::dispatch_as(daemon, manifest, &method, params).await?;
+                let started = result.get("id").and_then(Value::as_str);
+                if let Some(id) = started.filter(|_| permission == "agents" && function == "spawn")
+                {
+                    self.hear_end_of(id, manifest);
+                }
+                if let Some(id) = started.filter(|_| place) {
+                    self.placed(id.to_owned(), &manifest.dir);
+                    if let Some(todo) = for_todo {
+                        self.todo_agents
+                            .lock()
+                            .push((todo, manifest.dir.clone(), id.to_owned()));
+                    }
+                    daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+                }
+                Ok(result)
             }
             _ => Err(RpcError::method_not_found(path)),
         }
@@ -563,31 +739,32 @@ impl Host {
         state.listed.iter().map(|(row, _)| row.clone()).collect()
     }
 
-    /// UA5: runs a listed User action. `None` when `name` is not one, so the App's relay goes on.
+    /// UA5: runs a listed User action as `caller`. `None` when `name` is not one, so the App's relay goes on.
     pub(crate) async fn run(
         &self,
         daemon: &Daemon,
         run: &RunParams,
+        caller: &Actor,
     ) -> Option<Result<Value, RpcError>> {
-        let (row, child, extension) = {
+        let listed = {
             let state = self.state.lock();
             let (row, folder) = state.listed.iter().find(|(row, _)| row.name == run.name)?;
             let loaded = state.loaded.get(folder)?;
             (row.clone(), loaded.live.clone()?, loaded.name.clone())
         };
-        Some(self.run_listed(daemon, run, &row, &child, &extension).await)
+        Some(self.run_listed(daemon, run, caller, listed).await)
     }
 
     async fn run_listed(
         &self,
         daemon: &Daemon,
         run: &RunParams,
-        row: &ActionRow,
-        child: &Arc<Child>,
-        extension: &str,
+        caller: &Actor,
+        (row, child, extension): (ActionRow, Arc<Child>, String),
     ) -> Result<Value, RpcError> {
+        let (row, child, extension) = (&row, &child, extension.as_str());
         let args = check_args(row, run)?;
-        let ctx = daemon.ctx(Actor::user());
+        let ctx = daemon.ctx(caller.clone());
         ctx.touch(contracts::Verb::Wrote, &format!("action:{}", run.name))?;
         for pair in &run.args {
             ctx.touch(
@@ -675,6 +852,7 @@ fn declared_rows(actions: &[Value]) -> (Vec<ActionRow>, Vec<String>) {
             available: true,
             cause: None,
             source: Some("user".into()),
+            summary: None,
         });
     }
     (rows, causes)

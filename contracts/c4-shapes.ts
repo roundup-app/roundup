@@ -251,9 +251,19 @@ type SelectorInputs = "todo/AssignParams" | "todo/CreateParams";
 
 // U5558 adds commit notifications; every existing Event and payload remains exact.
 type AutomaticChanges = { name: "deliverable.changed" }
+  // PH2, PH8, PH9 add the phone event.
+  | { name: "phone.changed" }
   | { name: "agent.completed"; data: { maker: string; attempt: string; turn: string } }
   | { name: "deliverable.published"; data: { record: Before["deliverable/Deliverable"]; completion: { maker: string; attempt: string; turn: string } | null } }
   // MC40, MC41 add the Config's two Events.
+  // LH4 adds the links event; LH28 adds the `file` kind and its optional `path` and `line`.
+  | { name: "agent.links"; data: { id: string; set: { entries: { kind: "pr" | "tracker" | "dev-server" | "asked" | "file"; url: string; tooltip: string; path?: string | null; line?: number | null }[] } } }
+  // LH20 adds the made-items event.
+  | { name: "agent.made"; data: import("./generated/agent/NodeId").NodeId }
+  // T7708b adds the pull request read.
+  | { name: "todo.prChecked"; data: import("./generated/todo/PrCheck").PrCheck }
+  // EP8 adds the panel event.
+  | { name: "panel.changed"; data: { dir: string; render: string } }
   | { name: "config.changed" }
   | { name: "config.problem"; data: { file: string; cause: string } };
 
@@ -268,28 +278,48 @@ type BeforeSelectors = { [K in keyof Before]: K extends SelectorInputs ? WithOwn
     : K extends "Event" ? WithoutOpenEvent<Before[K]> | (Pick<Before["Event"], "seq" | "actor"> & AutomaticChanges)
       : K extends "project/Requested" ? RenameRequest
       : K extends "RpcErrorData" ? Before[K] | { kind: "start-failed"; path: string; id: string; cause: string }
+      : K extends "pad/CreateParams" ? Before[K] & { visibility?: import("./generated/agent/RailVisibility").RailVisibility }
       : K extends "project/OpenParams" ? Before[K] & { machine?: string | null }
       : K extends "project/ProjectSettings" ? Before[K] & { machine: string | null }
       : K extends "agent/StartDoorParams" ? Before[K] & { prompt?: string }
+      : K extends "todo/CreateParams" ? WithOwnerSelector<Before[K]> & { pr?: number | null }
+      : K extends "todo/UpdateParams" ? Before[K] & { pr?: number | null }
       : K extends "terminal/SpawnParams" ? Before[K] & { unset: string[] }
       : Before[K] };
 
-type SelectorMethods = "todo.assign" | "todo.create";
+type SelectorMethods = "todo.assign";
 
 type BeforeMethodSelectors = { [K in keyof BeforeRpcMethods]: K extends SelectorMethods
   ? { params: WithOwnerSelector<BeforeRpcMethods[K]["params"]>; result: BeforeRpcMethods[K]["result"] }
+  : K extends "todo.create" ? { params: WithOwnerSelector<BeforeRpcMethods[K]["params"]> & { pr?: number | null }; result: BeforeRpcMethods[K]["result"] }
+  : K extends "todo.update" ? { params: BeforeRpcMethods[K]["params"] & { pr?: number | null }; result: BeforeRpcMethods[K]["result"] }
   : K extends "rail.startDoor" ? { params: BeforeRpcMethods[K]["params"] & { prompt?: string }; result: BeforeRpcMethods[K]["result"] }
   : K extends "terminal.spawn" ? { params: BeforeRpcMethods[K]["params"] & { unset: string[] }; result: BeforeRpcMethods[K]["result"] }
+  : K extends "pad.create" ? { params: BeforeRpcMethods[K]["params"] & { visibility?: import("./generated/agent/RailVisibility").RailVisibility }; result: BeforeRpcMethods[K]["result"] }
   : K extends "project.get" ? { params: BeforeRpcMethods[K]["params"]; result: BeforeRpcMethods[K]["result"] & { machine: string | null } }
   : K extends "project.open" ? { params: BeforeRpcMethods[K]["params"] & { machine?: string | null }; result: { path: string } }
   : BeforeRpcMethods[K] };
 
-// U5690c adds exactly one Rail NodeKind; nested Rail replies keep every other field.
+// U7610a adds `counts` to ChangedFile; T7708a adds `pr` to Todo.
+// G11 adds `adopted` to Worktree.
+// U5690c adds one Rail NodeKind and EP12 another; EP19 adds the extension Placement; nested Rail replies keep every other field.
 // RO5 replaces the flat RailNode with a union discriminated on `kind`; its fields are pinned in the Daemon's tests.
 type WithGroups<T> = [T] extends [Before["agent/RailNode"]]
   ? ([Before["agent/RailNode"]] extends [T] ? import("./generated/agent/RailNode").RailNode : T)
+  : [T] extends [Before["pad/Pad"]]
+  ? ([Before["pad/Pad"]] extends [T] ? import("./generated/pad/Pad").Pad : T)
+  : [T] extends [Before["todo/Todo"]]
+  ? ([Before["todo/Todo"]] extends [T] ? import("./generated/todo/Todo").Todo : T)
+  : [T] extends [Before["todo/Todo"] | null]
+  ? ([Before["todo/Todo"] | null] extends [T] ? import("./generated/todo/Todo").Todo | null : T)
+  : [T] extends [Before["agent/ChangedFile"]]
+  ? ([Before["agent/ChangedFile"]] extends [T] ? import("./generated/agent/ChangedFile").ChangedFile : T)
+  : [T] extends [Before["agent/Worktree"]]
+  ? ([Before["agent/Worktree"]] extends [T] ? import("./generated/agent/Worktree").Worktree : T)
   : [T] extends [Before["agent/NodeKind"]]
-  ? ([Before["agent/NodeKind"]] extends [T] ? T | "group" : T)
+  ? ([Before["agent/NodeKind"]] extends [T] ? T | "group" | "extension" : T)
+  : [T] extends [Before["ask/Placement"]]
+  ? ([Before["ask/Placement"]] extends [T] ? import("./generated/ask/Placement").Placement : T)
   : T extends object ? { [K in keyof T]: WithGroups<T[K]> } : T;
 
 // Both directions retain optionality, nulls, numeric types, tags and flattened fields.

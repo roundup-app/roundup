@@ -1,12 +1,11 @@
 import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { flush } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
-import { batch } from "solid-js";
 import { renderTabs, path } from "../header/stripFixture";
 import { agent, door, workstream, USER } from "./nodes";
 import { padHandlers, todoHandlers } from "./stores";
 import { padOf } from "../pads/padsFixture";
 import { todo } from "../todos/testHarness";
-import { captureActions } from "../keys/registry";
 import { openProjectPage } from "./menuProbe";
 import { showShelfTab } from "./shelfTabs";
 import { settled } from "../rail/railFixture";
@@ -18,7 +17,7 @@ const names = ["Alpha", "Bravo", "Charlie", "Delta", "Éclair"];
 
 const owner = { kind: "agent", id: "a", parent: null } as const;
 
-afterEach(() => { batch(cleanup); localStorage.clear(); });
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 const openShelf = async (tab: typeof shelf[number]) => {
   const { app } = renderTabs({ p: [agent("a", "idle", "ready", { name: "owner" })] });
@@ -48,7 +47,7 @@ const openShelf = async (tab: typeof shelf[number]) => {
       return found!;
     });
 
-    if (group.getAttribute("aria-expanded") === "false") fireEvent.click(group.querySelector(".shelf-group-control")!);
+    if (group.querySelector(".shelf-group-control")?.getAttribute("aria-expanded") === "false") fireEvent.click(group.querySelector(".shelf-group-control")!);
   }
 
   const rows = await waitFor(() => {
@@ -97,81 +96,6 @@ it.each(shelf)("u3787c_each_list_selects_only_visible_rows Shelf navigation %s",
   expect(app.calls.slice(before)).toEqual([]);
 });
 
-// Full App, rather than WorktreeControl alone: both production openings reach the shadow tree.
-const files = names.map((_, i) => ({ path: `${["alpha", "bravo", "charlie", "delta", "echo"][i]}.ts`, status: "modified" as const, line: i + 1 }));
-
-const shadow = () => document.querySelector("file-tree-container")?.shadowRoot;
-
-const changedRows = () => [...(shadow()?.querySelectorAll<HTMLElement>("[data-item-path]") ?? [])];
-
-const openChanges = async (opening: string) => {
-  const { app } = renderTabs({ p: [agent("a", "idle", "ready", { worktree: { path: "/p/work", branch: "work", base: "main" } })] });
-  const daemon = app.of(path("p"));
-  daemon.handlers["agent.worktreeState"] = () => ({ ahead: 0, behind: 0, dirty: true });
-  daemon.handlers["agent.changedFiles"] = () => ({ files });
-  await screen.findByLabelText("Rail", { selector: '[role="tree"]' });
-  openProjectPage("view:workstreams", path("p"));
-
-  const row = await waitFor(() => {
-    const found = document.querySelector<HTMLElement>('.rail-row[data-id="a"]');
-    expect(found).not.toBeNull();
-
-    return found!;
-  });
-
-  fireEvent.click(row);
-  const control = await screen.findByRole("button", { name: "5 changed files" });
-  await settled();
-
-  if (opening === "counted control") fireEvent.click(control);
-  else {
-    row.focus();
-    const action = captureActions(row).find(action => action.value === "action:leader:C");
-    expect(action).toBeDefined();
-    action!.run();
-  }
-
-  await waitFor(() => expect(changedRows()).toHaveLength(5));
-  await waitFor(() => expect(shadow()?.activeElement).not.toBeNull());
-  await settled();
-
-  return { app: daemon, rows: changedRows() };
-};
-
-it.each(["counted control", "Review changes"])("u3787c_each_list_navigates_visible_rows App changes %s", async opening => {
-  const { app, rows } = await openChanges(opening);
-  const before = app.calls.length;
-  rows[0]!.focus();
-
-  for (const [key, at] of [["ArrowUp", 0], ["ArrowDown", 1], ["ArrowUp", 0], ["End", 4], ["ArrowDown", 4], ["Home", 0]] as const) {
-    fireEvent.keyDown(shadow()!.activeElement!, { key, composed: true });
-    await settled();
-    expect(shadow()?.activeElement).toBe(rows[at]);
-  }
-
-  expect(document.querySelector(".diff-reader")).toBeNull();
-  expect(app.calls.slice(before)).toEqual([]);
-});
-
-it.each(["counted control", "Review changes"])("u3787c_each_list_selects_only_visible_rows App changes %s", async opening => {
-  const { app, rows } = await openChanges(opening);
-  const before = app.calls.length;
-  const selected = () => rows.filter(row => row.getAttribute("aria-selected") === "true");
-
-  for (const [at, metaKey, shiftKey, expected] of [[2, false, true, [2]], [0, true, false, [0, 2]], [0, true, false, [2]], [3, true, true, [0, 1, 2, 3]], [1, false, true, [0, 1]]] as const) {
-    fireEvent.click(rows[at]!, { metaKey, shiftKey, composed: true });
-    await settled();
-    expect(selected()).toEqual(expected.map(index => rows[index]));
-  }
-
-  rows[0]!.focus();
-  fireEvent.keyDown(rows[0]!, { key: "a", metaKey: true, composed: true });
-  await settled();
-  expect(selected()).toEqual(rows);
-  expect(document.querySelector(".diff-reader")).toBeNull();
-  expect(app.calls.slice(before)).toEqual([]);
-});
-
 const renames = ["Todo", "Pad", "Workstream", "Agent"] as const;
 
 it.each(renames.flatMap(kind => (kind === "Todo" || kind === "Pad" ? ["F2", "native Rename"] : ["native Rename"]).map(opening => ({ kind, opening }))))("u3787c_escape_restores_the_name App $kind $opening", async ({ kind, opening }) => {
@@ -193,8 +117,8 @@ it.each(renames.flatMap(kind => (kind === "Todo" || kind === "Pad" ? ["F2", "nat
       return found!;
     });
 
-    if (group.closest("[data-shelf-group]")?.getAttribute("aria-expanded") !== "true") fireEvent.click(group);
-    await waitFor(() => expect(group.closest("[data-shelf-group]")?.getAttribute("aria-expanded")).toBe("true"));
+    if (group.getAttribute("aria-expanded") !== "true") fireEvent.click(group);
+    await waitFor(() => expect(group.getAttribute("aria-expanded")).toBe("true"));
     await settled();
   }
 
@@ -216,7 +140,10 @@ it.each(renames.flatMap(kind => (kind === "Todo" || kind === "Pad" ? ["F2", "nat
   else fireEvent.keyDown(row, { key: "F2" });
   const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
   const text = "  e\u0301 🧭 日本語  ";
+  // The opened field's own effects land before a keystroke, as a browser's microtask lands them.
+  flush();
   fireEvent.input(field, { target: { value: text } });
+  flush();
   const underlying = vi.fn();
   document.addEventListener("keydown", underlying);
 
@@ -268,10 +195,10 @@ it.each([workstream, (id: string) => agent(id, "idle", "ready")])("u3787c_each_l
   await settled();
   const daemon = app.of(path("p"));
   const before = daemon.calls.length;
-  const selected = () => rows.filter(row => row.getAttribute("data-selected") === "true");
+  const selected = () => rows.filter(row => row.hasAttribute("data-selected"));
 
-  // U3787c's Rail clause: a range starts at the earliest chosen row, and ⌘⇧-click toggles as ⌘-click does.
-  for (const [at, metaKey, shiftKey, expected] of [[1, true, false, [1]], [3, false, true, [1, 2, 3]], [2, true, false, [1, 3]], [4, true, true, [1, 3, 4]], [0, false, true, [0, 1]]] as const) {
+  // U3787c's Rail clause: a range starts at the tree's anchor (the last row chosen or ⌘-toggled) and keeps the ⌘-clicked rows, and ⌘⇧-click ranges as ⇧-click does.
+  for (const [at, metaKey, shiftKey, expected] of [[1, true, false, [1]], [3, false, true, [1, 2, 3]], [2, true, false, [1, 3]], [4, true, true, [1, 2, 3, 4]], [0, false, true, [0, 1, 2, 3]]] as const) {
     fireEvent.click(rows[at]!, { metaKey, shiftKey });
     await settled();
     expect(selected()).toEqual(expected.map(index => rows[index]));

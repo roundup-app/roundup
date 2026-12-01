@@ -57,6 +57,8 @@ Starting values. The thresholds in the checks are fixed; a value that fails a th
 | `--fork-pink` | `#c40069` | `#fc4fac` | the pink swatch of the Fork sheet (FS5979c); the `--accent` of the pink Fork colour |
 | `--amber` | `var(--amber-11)` | `var(--amber-11)` | `needs-you` |
 | `--red` | `var(--red-11)` | `var(--red-11)` | `error` |
+| `--green` | `var(--green-11)` | `var(--green-11)` | an Extension panel's pass glyphs and `+` lines (U8070); nothing else |
+| `--meta` | `#747474` | `#999999` | the third ink: time, model and notes in an Extension panel (U8070); Light is the lightest grey holding 4.5:1 on `--ground`, Dark holds 6:1 |
 | `--hairline` | `rgba(0,0,0,.10)` | `rgba(255,255,255,.12)` | the one permitted border |
 | `--scrollbar-thumb` | `rgba(0,0,0,.30)` | `rgba(255,255,255,.30)` | the thumb of every scrollbar, shown only while the pointer is over its scrolling element (U3747) |
 | `--elevation-contact` | `0 2px 4px 0 rgba(0,0,0,.12)` | `0 2px 4px 0 rgba(0,0,0,.28)` | tight contact shadow on floating surfaces and the Shelf |
@@ -73,6 +75,7 @@ Starting values. The thresholds in the checks are fixed; a value that fails a th
 | `--rail-menu-min-width` / `--rail-menu-max-width` | `132px` / `252px` | same | Rail context menu limits |
 | `--ask-width` / `--ask-menu-width` | `640px` / `320px` | same | Ask field and its picker |
 | `--pad-editor-height` | `360px` | same | Pad editor preview height |
+| `--pad-chart-height` | `240px` | same | Height of a Mermaid chart's plot (U7312c) |
 | `--switcher-width` / `--capture-width` / `--dialog-min-width` | `480px` / `480px` / `360px` | same | existing switcher, Capture and dialog geometry |
 | `--duration-instant` | `0s` | same | instant press feedback, keyboard paths and reduced motion |
 | `--centre-min-width` | `388px` | same | the centre floor and Shelf reservation threshold (U371, U389) |
@@ -87,6 +90,7 @@ Starting values. The thresholds in the checks are fixed; a value that fails a th
 | `--ease-todo` / `--ease-pop` | `cubic-bezier(0.22, 1, 0.36, 1)` / `cubic-bezier(0.34, 1.56, 0.64, 1)` | same | a finishing Todo's tick, strike, bar and count / the ring's overshoot (`docs/motion.md`, U3771) |
 | `--duration-tick` / `--delay-tick` | `420ms` / `160ms` | same | the tick draw (U3771) |
 | `--duration-ring` | `560ms` | same | the ring pop (U3771) |
+| `--highlight-peak` | `0.12` | same | the opening opacity of a rename's highlight (U8132b) |
 | `--duration-strike` / `--delay-strike` | `620ms` / `220ms` | same | the label strike (U3771) |
 | `--strike-thickness` / `--strike-offset` / `--stroke-tick` | `1px` / `55%` / `1.5` | same | the label strike line's thickness and height in the label, and the tick mark's stroke width (U3769) |
 | `--duration-bar` / `--duration-count` | `1100ms` / `560ms` | same | the progress bar fill / the count roll (U3771) |
@@ -125,7 +129,7 @@ Kind has two carriers, a Glyph shape and a tone. The shape is enough on its own:
 | `idle` | `○` (empty ring; U401) | `--grey` | no |
 | `done` | `✓` (check in a disc; U401) | `--grey` | no |
 
-Outside U4464’s fixed primary-fill/key exceptions, three hues exist in the App: `--red`, `--amber`, `--accent`. Surfaces are neutral. A screen with no `error` and no `needs-you` shows no red and no amber.
+Outside U4464’s fixed primary-fill/key exceptions, three hues exist in the App: `--red`, `--amber`, `--accent`; `--green` joins them only for an Extension panel's pass glyphs and `+` lines (U8070). Surfaces are neutral. A screen with no `error` and no `needs-you` shows no red and no amber.
 
 ## Click targets
 
@@ -186,8 +190,8 @@ Except D18 and D19, each check is measured from computed style and the DOM of th
 | Id | Passes when | Scenario |
 |---|---|---|
 | D1 | every computed colour, background, border-color, shadow, radius and duration is the value of a Token | U130 |
-| D2 | every static interface font size is a type step; U102 Terminal sizing uses its bounded Token-defined scale; every margin, padding and gap is `0` or a space step, except U2541 `kbd.key-chip`: zero vertical padding and 5 px on each side matching `--key-chip-padding` (D1 still requires Token-only declarations). #5557 adds only an intra-chip gap of `calc(var(--space-1) / 4)` between keys, not letters within key names. This adds no general space step. Rail section alignment and grouping also satisfy the U4896 policy below. | U131, U4896 |
-| D3 | every colour whose saturation exceeds 15% is `--red`, `--amber` or `--accent`; with no `error` or `needs-you` row on screen, no red or amber is drawn | U132 |
+| D2 | every static interface font size is a type step; U102 Terminal sizing uses its bounded Token-defined scale; every margin, padding and gap is `0` or a space step, except U2541 `kbd.key-chip`: zero vertical padding and 5 px on each side matching `--key-chip-padding` (D1 still requires Token-only declarations). #5557 adds only an intra-chip gap of `calc(var(--space-1) / 4)` between keys, not letters within key names. This adds no general space step. The change map (`.change-map`, U8012c) takes a gap of `calc(var(--space-1) / 2)` between blocks, and no other element. A call row of a flow's call tree (`.flow-tree-rows .changes-row`, U7683e) carries its depth in `--flow-depth` and takes `calc(var(--space-2) + var(--flow-depth) * var(--space-2))` of leading padding, so each level steps in by one space step. Rail section alignment and grouping also satisfy the U4896 policy below. | U131, U4896 |
+| D3 | every colour whose saturation exceeds 15% is `--red`, `--amber`, `--accent` or `--green` (pass glyphs and `+` lines of an Extension panel only); with no `error` or `needs-you` row on screen, no red or amber is drawn | U132 |
 | D4 | every Rail, Shelf and Drawer item row (not editor menu categories or commands) shows one of the six Glyphs for its Kind; no Kind is drawn by colour only | U132 |
 | D5 | text has at least 4.5:1 against its own ground, and a Glyph tone 3:1 (`done` is exempt as U4 says), in light and in dark | U4, U135 |
 | D6 | every click target except a `textarea` retains hover feedback, keyboard reachability and a hit area at least 24 px high; control rings only on shared forms (U4382a); Terminal, Rail, Shelf and Drawer show actual region focus without moving content (U4685a/b) | U133, U3528, U4685a, U4685b |
@@ -204,6 +208,21 @@ Except D18 and D19, each check is measured from computed style and the DOM of th
 | D17 | A tooltip sits against the element under the pointer that owns it. | U2749 |
 | D18 | The design critic approves a greyscale contact sheet of all six production Kind Glyphs side by side at 16 px in both light and dark: idle/open ring, Blocked ring with a horizontal centre bar (⊖) in the same stroke and colour as the ring, working quarter, needs-you disc in a ring, error cross in a disc, done check in a disc. Every pair is distinguishable by shape without labels or colour; include three working-arc angles (U446). This is a critic-only visual Check, not a DOM or pixel-difference test. | U401 |
 | D19 | For every added or changed icon, the design critic approves its meaning against the complete icon/status inventory below: one glyph identifies one concept, and section-head icons share no bare circle/dot/square family with their rows' status marks. Inspect changed production icons at their rendered size beside neighbours in light and dark; labels and colour cannot rescue a shape collision. | U4898 |
+
+### Vendor sheet and the checks (U7283)
+
+The U26 harness and `main.tsx` load one list of sheets, `apps/desktop/src/sheets.ts`, with ui-sdk's `@ui-sdk/core/web.css` first. D1 and D2 judge the App's own styles and tell the vendor sheet from the App's by the sheet that owns the rule, never by a value, selector or colour: D1 skips the rules of the `style` element whose `data-vite-dev-id` names `@ui-sdk/core/…/web.css`, as it skips `tokens.css`'s Token definitions; D2 skips a margin, padding or font size only when every rule matching the element that declares it sits in that sheet. A rule of the App that declares it, a Token override of a vendor rule included, makes the value the App's, and D1 and D2 judge it. The sheet sits in `@layer ui-sdk`, so every App rule wins over it whatever its specificity.
+
+#### Vendor defaults kept
+
+Each rule of `web.css` that moves a computed style of an element the App renders is overridden with Tokens (`ui/Tabs.css`, `ui/Tree.css`, `ui/Toast.css`) or listed here by its selector with its reason. `u7283c_every_kept_vendor_rule_is_named` fails on an entry that matches no rule of the sheet.
+
+- `:where(:root, :host)`: defines the `--ui-*` custom properties and `color-scheme` that the vendor's own rules read; the App draws with its Tokens and reads none of them.
+- `[data-slot]`: `box-sizing: border-box`, the box model every App rule is written for.
+- `:where(a, button, input, select, textarea, label, summary, [data-slot])`: `touch-action: manipulation` and a transparent tap highlight, behaviour with no colour or space of its own.
+- `[data-slot="tree"]`: `display: flex` in a column, the layout the Rail and Shelf trees build on; its gap, width, padding, font size and colour are overridden in `ui/Tree.css`.
+- `[data-slot="tree-indicator"]`: `display: inline-flex` and `flex-shrink: 0`, the chevron's box; its colour and rotation are overridden in `ui/Tree.css`.
+- `[data-slot="toast-list"]`: the stack's flex column, zero margin and padding and no list marker; its gap is overridden in `ui/Toast.css`.
 
 ### Icon meaning and inventory (U4898)
 
@@ -232,7 +251,9 @@ This inventory records the U4898 implementation checkout, audited across all `Ic
 | `x` | Project / Drawer / Draft / Terminal / Status — close or dismiss action | `header/ProjectTab.tsx`, close and copy failure; `drawer/DrawerHost.tsx`; `ink/ErrorLine.tsx`; `ui/IconButton.tsx`, `ExitButton`; `shelf/BulkDelete.tsx`, failure; `bubbles/Bubbles.tsx`; `bubbles/Bubble.tsx` |
 | `minus` | Terminal — minimise action | `bubbles/Bubble.tsx` |
 | `panel-left-close` / `panel-left-open` | Rail — fold / open the Rail (U7156b) | `rail/RailToggle.tsx`, through `ink/Icon.tsx` |
-| `left`, `dot`, `pause`, `clear` | No active `Icon` caller | `ink/Icon.tsx`, mapped exports only |
+| `lock` | Agent — read-only state of a CI Agent's Terminal | `terminal/ReadOnlyMark.tsx` |
+| `pause` | Rail Agent row — stop action | `rail/RowIcons.tsx` |
+| `left`, `dot`, `clear` | No active `Icon` caller | `ink/Icon.tsx`, mapped exports only |
 | Kind Glyphs `○ ⊖ ◔ ◉ ⊗ ✓` | Kind / Glyph — idle, blocked, working, needs-you, error, done; D18 | `ink/KindGlyph.tsx`; consumers: `rail/Rail.tsx`, `rail/RailRow.tsx`, `ask/AskBar.tsx`, `ask/AskRows.tsx`, `todos/OpenRow.tsx`, `todos/Todos.tsx`, `todos/TodoDrawer.tsx`, `todos/TodoComments.tsx`, `drawer/DraftRecovery.tsx`, `importer/ImportPanel.tsx`, `switcher/Switcher.tsx`, `toasts/queue.tsx`, `inbox/Inbox.tsx`, `inbox/InboxRow.tsx` |
 | `●` | Unseen — unread result / Terminal output | `header/ProjectTab.tsx`; `rail/RailRow.tsx`; `bubbles/Bubbles.tsx`, both tab presentations; `sharedCopy.ts`, `unseenMark` |
 | `↑`, `✓ ✗ … — ! ⚠ ?`, PR number and stale text, `—` | Worktree state — ahead, CI, PR, stale or unavailable | `rail/RailRow.tsx`, worktree chips; `rail/copy.ts`, Worktree formatters |

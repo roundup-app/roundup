@@ -1,13 +1,11 @@
 import { isDoor } from "./doorNode";
-import { createStore } from "solid-js/store";
+import { createContext, createEffect, createRoot, createSignal, flush, getOwner, onCleanup, runWithOwner, untrack, useContext, type Accessor, type Owner } from "solid-js";
 import { createHeld } from "./held";
 import { createTodoUndo } from "./undo";
 import type { RpcMethodName } from "@contracts/methods";
 import { retryRead } from "../app/seam";
 import { notesFor } from "../changes/notes";
 import { withAppSettings } from "../settings/preferences";
-import { createContext, createEffect, createRoot, createSignal, getOwner, onCleanup, runWithOwner, untrack, useContext } from "solid-js";
-import type { Accessor, Owner } from "solid-js";
 import { createImport } from "./importState";
 import { draftStorage } from "./storage";
 import { copy } from "./copy";
@@ -19,14 +17,21 @@ import type { AppSeam, DaemonExit, Project } from "../app/seam";
 import { createDrawer } from "../drawer/drawer";
 import type { DrawerState } from "../drawer/drawer";
 import { createWorktreeState } from "./worktrees";
+import { createChangePlaces } from "./changePlaces";
+import { createLinkSets } from "./linkSets";
+import { createMadeItems } from "./madeItems";
+import type { MadeItems } from "./madeItems";
+import type { LinkSets } from "./linkSets";
 import { createOwnedChanges } from "../changes/owned";
 import { createMachines } from "./machines";
+import { createPhoneView } from "./phone";
 import { createAsks } from "./asks";
 import { createContinuation } from "./continuation";
 import type { Continuation } from "./continuation";
 import type { AsksState, AskRouting } from "./asks";
 import { syncTerminalScheme } from "../terminal/scheme";
 import { createRailState } from "./rail";
+import { createPanels, type Panels } from "./panels";
 import { dismissalStorage, resumptionStorage } from "./railStorage";
 import type { UnseenState } from "./unseen";
 import type { QueueView } from "./queue";
@@ -68,7 +73,8 @@ type ProjectDrafts = Drafts & {
 export const createProjectDrafts = (): ((path: string) => ProjectDrafts) & { paths?: Accessor<string[]> } => {
   const projects = new Map<string, ProjectDrafts>();
 
-  const [paths, setPaths] = createSignal<string[]>([]);
+  // A Project's holder is made on first use, which can be inside a component or a memo.
+  const [paths, setPaths] = createSignal<string[]>([], { ownedWrite: true });
 
   const forProject = (path: string): ProjectDrafts => {
     const existing = projects.get(path);
@@ -76,7 +82,8 @@ export const createProjectDrafts = (): ((path: string) => ProjectDrafts) & { pat
     if (existing) return existing;
 
     const storage = draftStorage(path);
-    const [recovery, setRecovery] = createStore<Record<string, Recovery | undefined>>({});
+    // Surfaces register from their bodies.
+    const [recovery, setRecovery] = createSignal<Record<string, Recovery | undefined>>({}, { ownedWrite: true });
 
     const holder: ProjectDrafts = {
       undo: createTodoUndo(),
@@ -84,11 +91,11 @@ export const createProjectDrafts = (): ((path: string) => ProjectDrafts) & { pat
       settingsView: createSettingsView(),
       editor: storage.editor,
       recoverable: storage.recoverable,
-      registerRecovery: (surface, resolve) => setRecovery(surface, () => resolve),
+      registerRecovery: (surface, resolve) => setRecovery(all => ({ ...all, [surface]: resolve })),
       availability: (draft, facts) => {
         if (draft.destination.surface === "terminal_selection") return "unavailable";
 
-        return recovery[draft.destination.surface]?.(draft, facts) ?? "unverified";
+        return recovery()[draft.destination.surface]?.(draft, facts) ?? "unverified";
       },
       list: storage.list,
       problem: storage.problem,
@@ -118,6 +125,8 @@ export type ConnectedProject = ProjectView & {
   app: AppSeam;
   events: Events;
   rail: RailState;
+  /** EP8: each Extension's current panel. */
+  panels: Panels;
   held: ReturnType<typeof createHeld>;
   /** U3566: the Agents whose latest finish the user has not viewed. */
   unseen: UnseenState;
@@ -127,10 +136,17 @@ export type ConnectedProject = ProjectView & {
   continuation: Continuation;
   importing: ReturnType<typeof createImport>;
   worktrees: ReturnType<typeof createWorktreeState>;
+  /** LH4: each Agent's link set for the header. */
+  links: LinkSets;
+  made: MadeItems;
   /** U7186c: what each Agent owns, for the Rail icon and the Changes view. */
   owned: ReturnType<typeof createOwnedChanges>;
+  /** U7672d: each Agent's Changes view choice. */
+  /** U7675f: each Agent's open file and every file's place in the Changes view. */
+  changePlaces: ReturnType<typeof createChangePlaces>;
   /** MC3, MC15: the Machines Agents run on. */
   machines: ReturnType<typeof createMachines>;
+  phone: ReturnType<typeof createPhoneView>;
   drawer: DrawerState;
   /** U504: the Asks the user sent and where each part went. */
   asks: AsksState;
@@ -156,8 +172,8 @@ const reads = new Set<RpcMethodName>([
   "terminal.snapshot", "terminal.screen", "terminal.read", "terminal.search",
   "todo.list", "todo.get", "todo.listHanded", "todo.getHistory", "todo.comments",
   "todo.unread", "todo.refs", "todo.deletion", "pad.list", "pad.read", "pad.getDeletion",
-  "agent.worktreeState", "machine.list", "agent.changedFiles", "agent.ownedChanges", "project.compareRefs", "agent.compareFile", "agent.spawnPrompt",
-  "agent.instructions", "agent.context", "agent.brief", "agent.skills", "agent.digest", "agent.extras",
+  "agent.worktreeState", "machine.list", "agent.changedFiles", "agent.callPaths", "agent.readback", "agent.ownedChanges", "agent.dir", "agent.remoteMain", "agent.compareFile", "agent.spawnPrompt",
+  "agent.links", "agent.made", "agent.instructions", "agent.context", "agent.brief", "agent.skills", "agent.digest", "agent.extras",
   "project.get", "project.resources", "models.list", "import.list", "project.importDiscover",
   "message.get", "message.list", "message.reconcileWork",
   "route.list", "ask.list",
@@ -180,6 +196,8 @@ export const connectProject = async (
   routing?: AskRouting,
   /** Opens the Shelf on a tab when a request is made. */
   openShelf?: ShelfRequest,
+  /** What the connection's children belong to, so a caller inside an effect apply (which has no ambient owner) can still parent them; none means they belong to nobody and end with their stop. */
+  lifetime: Owner | null = null,
 ): Promise<ConnectedProject> => {
   drafts.undo.reconnect(app);
   const original = app;
@@ -204,14 +222,14 @@ export const connectProject = async (
   // including a tab closed before setup finishes, or its recovery resource would retain it.
   if (getOwner()) onCleanup(() => { ended = true; });
 
-  // The Rail, unseen, queue and asks children run under this one root, with one stop.
+  // The Rail, unseen, queue and asks children run under this one root, with one stop; the connecting attempt's end does not stop it.
   let children: Owner | null = null;
 
-  const stopChildren = createRoot(dispose => {
+  const stopChildren = runWithOwner(lifetime, () => createRoot(dispose => {
     children = getOwner();
 
     return dispose;
-  });
+  }));
 
   const inChildren = <T,>(create: () => T): T => {
     const created = runWithOwner(children, create);
@@ -236,6 +254,14 @@ export const connectProject = async (
 
   // NA6: from here the Daemon can relay `action.list` and `action.run` to this window.
   serveActions(app).catch(error => console.error(copy.actionsUnregistered, error));
+
+  // U7956a: the notes the Agent has not yet been given turn Sent as their Messages land.
+  inChildren(() => { const stop = notesFor(app, project.path, drafts).follow(events);
+
+    onCleanup(stop);
+
+    return stop;
+  });
 
   const rail = inChildren(() => createRailState(app, events, storage, dismissalStorage(project.path), resumptionStorage(project.path)));
 
@@ -273,21 +299,32 @@ export const connectProject = async (
   // Import selections and pending acknowledgements share the App-owned Project lifetime.
   const importing = drafts.importing ?? createImport(app, project.path, onImported, drafts);
 
-  importing.reconnect(app, onImported);
+  importing.reconnect(app, onImported, rail.adding);
   drafts.importing = importing;
 
 
   const projectView = createProjectView(rail.selected, openShelf);
+  const select = rail.select;
 
-  return { ...projectView, project, drafts, app, events, rail, held, terminalScheme, unseen, queue, continuation, importing, worktrees: createWorktreeState(app, rail, now, daemonExit), owned: inChildren(() => createOwnedChanges(app, events, daemonExit)), machines: createMachines(app, now, daemonExit), drawer: createDrawer(), asks, settingsView: drafts.settingsView, notes: createNoteQueue(app, events, daemonExit), reducedMotion, now, contractNotice, daemonExit, stopTerminalScheme: () => { stopChildren(); terminalScheme.stop(); } };
+  // U8005b: another Agent closes Changes, and the sidebars come back, before it is selected.
+  rail.select = (id, intent, focus) => {
+    if (id !== untrack(rail.selected) && projectView.hasView("changes")) {
+      projectView.hideView("changes");
+      flush();
+    }
+
+    select(id, intent, focus);
+  };
+
+  return { ...projectView, project, drafts, app, events, rail, panels: inChildren(() => createPanels(app, events)), held, terminalScheme, unseen, queue, continuation, importing, worktrees: createWorktreeState(app, rail, now, daemonExit), links: inChildren(() => createLinkSets(app, events, daemonExit)), made: inChildren(() => createMadeItems(app, events, daemonExit)), owned: inChildren(() => createOwnedChanges(app, events, daemonExit)), changePlaces: createChangePlaces(), machines: createMachines(app, now, daemonExit), phone: inChildren(() => createPhoneView(app, events, daemonExit)), drawer: createDrawer(), asks, settingsView: drafts.settingsView, notes: createNoteQueue(app, events, daemonExit), reducedMotion, now, contractNotice, daemonExit, stopTerminalScheme: () => { stopChildren(); terminalScheme.stop(); } };
 };
 
 /** App-run authority for owners outside a connection, including Project tabs.
  * Resolve by the original Project path, even after its connection or tab closes.
  */
-export const ProjectDraftsContext = createContext<ReturnType<typeof createProjectDrafts>>();
+export const ProjectDraftsContext = createContext<ReturnType<typeof createProjectDrafts> | null>(null);
 
-export const ConnectedProjectContext = createContext<ConnectedProject>();
+export const ConnectedProjectContext = createContext<ConnectedProject | null>(null);
 
 export const useConnectedProject = (): ConnectedProject => {
   const connected = useContext(ConnectedProjectContext);
@@ -301,9 +338,7 @@ export const useConnectedProject = (): ConnectedProject => {
 export const useCreation = (kind: "todo" | "pad" | "terminal", consume: (home: string) => void) => {
   const connected = useConnectedProject();
 
-  createEffect(() => {
-    const request = connected.creation();
-
+  createEffect(() => connected.creation(), request => {
     if (request?.kind !== kind) return;
 
     connected.finishCreation();

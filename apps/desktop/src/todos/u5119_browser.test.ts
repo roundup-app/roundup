@@ -43,7 +43,7 @@ it.each([[1280, 820], [1512, 950]])("u5119_partial_activity_rendered_%sx%s", { r
     await browser("wait", "#shelf-tab-todos");
     await evaluate("(() => { const tab = document.querySelector('#shelf-tab-todos'); if (tab.getAttribute('aria-expanded') !== 'true') tab.click(); return true; })()");
     await browser("wait", "[data-shelf-group=unassigned]");
-    await evaluate("(() => { const group = document.querySelector('[data-shelf-group=unassigned] [data-part=branch-control]'); if (group?.getAttribute('data-state') === 'closed') group.click(); return true; })()");
+    await evaluate("(() => { const group = document.querySelector('[data-shelf-group=unassigned] .shelf-group-control'); if (group?.getAttribute('aria-expanded') === 'false') group.click(); return true; })()");
     await browser("wait", '[data-todo="1"] .todo-row-button');
 
     for (const failed of ["comments", "history"]) {
@@ -57,7 +57,7 @@ it.each([[1280, 820], [1512, 950]])("u5119_partial_activity_rendered_%sx%s", { r
           window.__fake.recoverActivity = () => { recoveredSource = true; };
           app.handlers['todo.comments'] = () => {
             if ('${failed}' === 'comments' && !recoveredSource) { throw new Error('Comments could not load because the connection was lost. Retry to recover comments; your unfinished comment is retained.'); }
-            return ('${failed}' === 'comments' ? recovered : available).map(id => ({ id, created_at: 1700000000000 + id * 1000, read: true, author: {kind:'agent', id:'tokens', parent:null}, body: '::status Verified release ' + id + '\\n  Tests passed and dependencies checked.\\n  日本語 release notes remain available.' }));
+            return ('${failed}' === 'comments' ? recovered : available).map(id => ({ id, created_at: 1700000000000 + id * 1000, read: true, author: {kind:'agent', id:'tokens', parent:null}, body: 'Verified release ' + id + '\\n\\n<details><summary>For Agents</summary>\\n\\nTests passed and dependencies checked.\\n日本語 release notes remain available.\\n\\n</details>' }));
           };
           app.handlers['todo.getHistory'] = () => {
             if ('${failed}' === 'history' && !recoveredSource) { throw new Error('History could not load because the connection was lost. Retry to recover changes; your unfinished comment is retained.'); }
@@ -67,7 +67,7 @@ it.each([[1280, 820], [1512, 950]])("u5119_partial_activity_rendered_%sx%s", { r
         })()`);
         await browser("click", '[data-todo="1"] [aria-label="Open todo 1"]');
         await browser("wait", ".todo-comment-field");
-        await browser("wait", ".todo-comments [role=alert]");
+        await browser("wait", ".app-toast [role=alert]");
         await settle();
         await browser("fill", ".todo-comment-field", "Unsent release notes 日本語\n".repeat(10));
         await settle();
@@ -80,28 +80,28 @@ it.each([[1280, 820], [1512, 950]])("u5119_partial_activity_rendered_%sx%s", { r
           await settle();
         }
 
-        if (await evaluate("!!document.querySelector('.todo-status-summary')")) {
-          await evaluate("document.querySelector('.todo-status-summary').scrollIntoView({block:'center'}); true");
+        if (await evaluate("!!document.querySelector('.todo-comment summary')")) {
+          await evaluate("document.querySelector('.todo-comment summary').scrollIntoView({block:'center'}); true");
           await settle();
-          await browser("click", ".todo-status-summary");
-          await browser("wait", '.todo-status-summary[aria-expanded="true"]');
+          await browser("click", ".todo-comment summary");
+          await browser("wait", ".todo-comment details[open]");
         }
 
-        await evaluate("document.querySelector('.todo-comments').querySelector('[role=alert]').scrollIntoView({block:'center'}); true");
+        await evaluate("document.querySelector('.app-toast [role=alert]').scrollIntoView({block:'center'}); true");
         await capture(`${failed}-${expanded ? 'open' : 'closed'}-failure`);
         await evaluate("window.__fake.recoverActivity(); true");
         await browser("focus", ".todo-comment-field");
-        await evaluate("document.querySelector('.todo-comments').querySelector('[role=alert]').scrollIntoView({block:'center'}); true");
+        await evaluate("document.querySelector('.app-toast [role=alert]').scrollIntoView({block:'center'}); true");
         await settle();
-        await browser("click", '.todo-comments > .reserved-line:not([data-empty]) > .reserved-content > .reserved-actions > button:not([data-dismiss-failure])');
-        await browser("wait", "--fn", "!document.querySelector('.todo-comments').querySelector('[role=alert]')");
+        await browser("click", '.app-toast .message-actions > button:not([data-dismiss-failure])');
+        await browser("wait", "--fn", "!document.querySelector('.app-toast [role=alert]')");
         expect(await evaluate("document.activeElement === document.querySelector('.todo-comment-field')")).toBe(true);
         await capture(`${failed}-${expanded ? 'open' : 'closed'}-recovered`);
         await evaluate("document.querySelector('.todo-comment-field').scrollIntoView({block:'center'}); true");
         await capture(`${failed}-${expanded ? 'open' : 'closed'}-draft`);
         expect(await evaluate("document.querySelector('.todo-comment-field').value.startsWith('Unsent release notes')")).toBe(true);
         await browser("click", ".drawer .close");
-        await browser("wait", '.drawer[data-mounted="false"]');
+        await browser("wait", "--fn", "document.querySelector('.drawer')?.dataset.mounted === 'false'");
       }
     }
   } finally {

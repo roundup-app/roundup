@@ -241,7 +241,7 @@ impl Told {
 
 fn is_agent(node: &RailNode) -> bool {
     match node.kind() {
-        NodeKind::Group => false,
+        NodeKind::Group | NodeKind::Extension => false,
         NodeKind::Agent => true,
         NodeKind::Workstream => node.attempt().is_some(),
     }
@@ -411,6 +411,7 @@ mod tests {
             owner,
             refs: vec![],
             priority: None,
+            pr: None,
         }
     }
 
@@ -677,6 +678,7 @@ mod tests {
             body: body.into(),
             created_at: now_ms().max(0),
             read: false,
+            question: None,
         }
     }
 

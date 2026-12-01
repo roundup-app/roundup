@@ -1,3 +1,4 @@
+import type { Capability } from "@contracts/extension/Capability";
 import type { WorktreeCiState } from "@contracts/agent/WorktreeCiState";
 
 
@@ -8,7 +9,12 @@ const running = "Running";
 
 const failed = "Failed";
 
-const word = { project: "Project", name: "Name", ask: "Ask", terminal: "Terminal", done: "Done", text: "Text", pad: "Pad", todo: "Todo", agent: "Agent", title: "Title", start: "Start", retry: "Retry", copied: "Copied", assign: "Assign", stop: "Stop", error: "Error", bench: "Bench", firstPrompt: "First prompt", unfinishedWork: "Unfinished work", projectRoot: "Project root", newMode: "New Mode", todos: "Todos", pads: "Pads", workstream: "Workstream" } as const;
+const word = { name: "Name", ask: "Ask", terminal: "Terminal", done: "Done", text: "Text", pad: "Pad", todo: "Todo", agent: "Agent", title: "Title", start: "Start", retry: "Retry", copied: "Copied", assign: "Assign", stop: "Stop", error: "Error", bench: "Bench", firstPrompt: "First prompt", projectRoot: "Project root", newMode: "New Mode", todos: "Todos", pads: "Pads", workstream: "Workstream", githubCi: "GitHub CI" } as const;
+
+/** The time of day a line names, as 24-hour hours and minutes whatever the locale. */
+export const clockTime = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23", numberingSystem: "latn",
+});
 
 export const staleSuffix = ", stale";
 
@@ -16,7 +22,7 @@ const noCi = "No CI";
 
 export const draftSurfaceLabels = new Map(Object.entries({ "mode-create": word.newMode, "opening-prompt": word.firstPrompt, "row-name": word.name, rail: "Project item", agent: word.agent, workstream: word.workstream, terminal: word.terminal, orders: "Order", pads: word.pad, todos: word.todo, thread: "Thread", brief: "Brief", notes: "Notes", steer: "Steer", ask: word.ask, header: "Project name", bubbles: "Terminal name", changes: "Agent notes", terminal_selection: "Terminal selection", queries: "Search" }));
 
-export const draftProblem = (cause: string) => `${cause === "write" ? "Storage could not save unfinished work for reload." : cause === "capacity" ? "Storage for unfinished work is full." : cause === "changed" ? "Another window has changed stored unfinished work." : cause === "unreadable" ? "Could not read stored unfinished work." : "Could not restore stored unfinished work."} Stored data has been preserved.`;
+export const draftProblem = (cause: string) => `${cause === "write" ? "Storage could not save typed text for reload." : cause === "capacity" ? "Storage for typed text is full." : cause === "changed" ? "Another window has changed stored typed text." : cause === "unreadable" ? "Could not read stored typed text." : "Could not restore stored typed text."} Stored data has been preserved.`;
 
 export type CopyValue = string | number | undefined;
 
@@ -27,21 +33,27 @@ export const labels = new Map([
  ]);
 
 export const copy = {
+  allow: "Allow",
   ageNow: "now",
   ageSeconds: (value: number) => `${value}s`,
+  surfaceLoading: (label: string) => `Loading ${label}…`,
   workstream: word.workstream,
-  feedback: "Feedback",
+  githubCi: word.githubCi,
   defaultChoice: "Default",
+  newWord: "New",
   padWidths: [{ value: "narrow", label: "Narrow" }, { value: "wide", label: "Wide" }, { value: "full", label: "Full" }] as const,
   alerts: "Alerts",
   allAlerts: "All",
   storageIncompatible: (folder: string) => `Saved work is incompatible with this app. Delete it to start fresh: ${folder}`,
   you: "You",
   dotted: (first: string, second: string) => `${first} · ${second}`,
+  named: (name: string, detail: string) => `${name}, ${detail}`,
+  ofTotal: (position: number, total: number) => `${position} of ${total}`,
   plus: (count: number) => `+${count}`,
   dottedAfter: (value: string) => ` · ${value}`,
   move: "Move",
   comment: "Comment",
+  editAction: "Edit",
   bold: "Bold",
   italic: "Italic",
   quote: "Quote",
@@ -54,9 +66,10 @@ export const copy = {
   resources: "Resources",
   switchProject: "Switch Project",
   reviewChanges: "Review changes",
+  diff: "Diff",
+  typescript: "TypeScript",
   closeView: (name: string) => `Close ${name}`,
-  railDraftConflict: "The original name has changed. Your unfinished work remains. Copy it or discard it before renaming again.",
-  railDraftMissingTarget: "Unavailable target",
+  railDraftConflict: "The original name has changed. Your text stays in its field. Copy it or discard it before renaming again.",
   settings: "Settings",
   settingsForward: "Forward →",
   deliverables: "Made",
@@ -70,19 +83,14 @@ export const copy = {
   dismissFailure: dismiss,
   dismissedFailure: (label: string) => `Dismissed: ${label}`,
   retryStorage: "Try again",
-  draftSurface: (surface: string) => draftSurfaceLabels.get(surface) ?? word.unfinishedWork,
+  draftSurface: (surface: string) => draftSurfaceLabels.get(surface) ?? "Input",
   draftField: (field: string) => ({ originalName: "Original name", document: "Editor document", editorSource: "Original editor source", editorCaret: "Editor selection context", source: "Source", base: "Original source", name: word.name, title: word.title, ask: word.ask, done: word.done, password: "Password", body: word.text, text: word.text, content: word.text, limits: "Limits" })[field] ?? "Stored value",
   draftIdentity: (...parts: string[]) => parts.join(" · "),
-  recoverDrafts: "Recover unfinished work",
-  riskTime: (minutes: number) => minutes < 1 ? "just now" : minutes < 60 ? new Intl.RelativeTimeFormat("en-GB", { style: "short", numeric: "always" }).format(-minutes, "minute") : `${Math.floor(minutes / 60)} h ago`,
   openDraft: "Open",
-  unfinishedWork: word.unfinishedWork,
-  copyProjectName: "Copy name",
-  currentDraft: "Current",
   draftStatus: { draft: "Unsubmitted", pending: "Pending", failed, unknown: "Completion unknown" },
-  originalUnavailable: "Original object unavailable",
   storageRetry: "Retry storage only",
   discardRevision: "Discard",
+  note: "Note",
   draftRetention: (project: string, surface: string, cause: string) => `${project} · ${surface}: ${draftProblem(cause)}`,
   copyField: (field: string) => `Copy ${field}`,
   copyDraftFailure: (reason: string) => `Copy failed: ${reason}. Select the text to copy it.`,
@@ -105,6 +113,8 @@ export const copy = {
   importTitle: "Import Claude Code",
   rename: "Rename",
   projects: "Projects",
+  slashCommands: "Commands and skills",
+  slashSource: "Claude Code",
   openAFolder: "Open Project",
   error: word.error,
   needsYou: "Needs you",
@@ -140,6 +150,18 @@ export const copy = {
   pad: word.pad,
   padName: "Pad name",
   retry: word.retry,
+  /** U170: busy labels, the verb in -ing form and an ellipsis, shown while a button's work runs. */
+  retrying: "Retrying…",
+  saving: "Saving…",
+  sending: "Sending…",
+  checking: "Checking…",
+  waiting: "Waiting",
+  copying: "Copying…",
+  removing: "Removing…",
+  starting: "Starting…",
+  resuming: "Resuming…",
+  discarding: "Discarding…",
+  creating: "Creating…",
   start: word.start,
   unassigned: "Unassigned",
   newWorkstreamOffer: "New Workstream…",
@@ -151,6 +173,7 @@ export const copy = {
   overview: "Overview",
   rail: "Rail",
   doneCount: " done",
+  foldLabel: (count: number, fold: "internal" | "idle") => `${count}${fold === "internal" ? " internal" : " idle"}`,
   create: "Create",
   addWorkstreamWord: " Workstream",
   importUnnamed: "Unavailable conversation title",
@@ -188,7 +211,6 @@ export const copy = {
   questionMark: "?",
   triage: "Triage",
   auto: "Auto",
-  project: word.project,
   projectRoot: word.projectRoot,
   askBarShortcut: "Focus Ask bar",
   switcherPlaceholder: word.name,
@@ -199,9 +221,9 @@ export const copy = {
   linkNote: (link: string) => `${link}\nrup link read ${link}`,
   renameChord: "F2",
   copyLink: "Copy link",
+  drop: "Drop",
   failed: (value1: CopyValue, value2: CopyValue) => `${value1} failed: ${value2}`,
   changedTodo: (value1: CopyValue) => `Changed Todo "${value1}"`,
-  moveItem: (name: string) => `Move ${name}`,
   blocks: "Blocks",
   me: "Me",
   modePrompt: word.firstPrompt,
@@ -213,8 +235,32 @@ export const copy = {
   resume: "Resume",
   resumeUnfinished: "Resume unfinished work",
   copy: "Copy",
+  restart: "Restart",
+  restarting: "Restarting…",
   comma: ", ",
   unreadResult: "Unread result",
   moveTo: "Move to…",
   inlineCodeAction: "Inline code",
+  rpcFailure: (code: number): string => new Map<number, string>([
+  [-32700, "The request could not be read. Try again."], [-32601, "This action is unavailable. Check for an update."],
+  [-32602, "Check the input and try again."], [-32603, "Completion is unconfirmed. Check before trying again."],
+  [-32001, "The item is unavailable. Try again to check."], [-32002, "This action is not allowed. Check access before trying again."],
+  [-32003, "The item was changed. Check the current item before trying again."], [-32004, "The reply was lost. Check before trying again."],
+  [-32005, "The Agent is busy. Wait until it is idle."], [-32006, "Delivery is unconfirmed. Check the Agent before trying again."],
+  [-32007, "The Agent is not running. Try again to check."], [-32008, "The interruption is unconfirmed. Check the Agent before trying again."],
+  [-32009, "Earlier changes are unavailable. Reopen to check current work."], [-32010, "The inbox is unavailable. Check the Agent before trying again."],
+  [-32011, "The roundup App is not open. Open it and try again."],
+  ]).get(code) ?? "Completion is unconfirmed. Keep your work and check before trying again.",
 } as const;
+
+const words = new Map(Object.entries({
+  panel: "Show a panel in the middle of its own Mode",
+  "agents.place": "Start Agents under its Mode",
+  "agents.settings": "Start Agents with Claude Code settings, including a permission mode",
+  github: "Open pull requests, read branch rules and turn on auto-merge through your GitHub sign-in (gh)",
+  ci: "Start, answer and stop a Todo's run on GitHub CI through your GitHub sign-in (gh)",
+  asks: "Receive what you type in the Ask bar when you name its Mode",
+  "todos.own": "Own the Todos you hand it, and ask you on their threads",
+}));
+
+export const wordsOf = (capability: Capability) => words.get(capability) ?? capability;

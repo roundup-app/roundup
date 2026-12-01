@@ -14,7 +14,7 @@ use shlex::try_quote;
 
 use super::super::models::{LaunchFacts, LaunchMode, Lean, Permission, permission_mode};
 use super::super::profiles::profile;
-use super::super::{brief, extras};
+use super::super::{brief, extras, start_settings};
 use super::paths::Paths;
 use super::{INTENT_MISSING, Launcher, STATE_EVENTS};
 use brief::Role;
@@ -26,9 +26,13 @@ pub(super) struct Facts {
     /// The `outputStyle` roundup defaults when no source sets one.
     pub output_style: Option<String>,
     pub missing_intent: bool,
+    /// MC80: the bundled plugins a Machine's launch is given by name.
+    pub bundled: Vec<String>,
     pub delivery: extras::Delivery,
     /// The Agent's `PATH`.
     pub path: OsString,
+    /// The `rup` the Agent's hooks and MCP server run: this Mac's, or the one on its Machine.
+    pub rup: PathBuf,
     /// The mode Claude Code takes when none is chosen.
     pub inherited_mode: String,
     pub socket: PathBuf,
@@ -53,6 +57,7 @@ pub(super) struct Plan {
     pub brief: String,
     /// The extras' skills a plugin folder of their own links.
     pub skills: Vec<(String, PathBuf)>,
+    pub bundled: Vec<String>,
     /// `None` clears the Agent's note: bypass wins over any set mode.
     pub mode: Option<LaunchMode>,
     /// The socket the Agent's messaging endpoint is made at; a stale one is removed first.
@@ -77,6 +82,7 @@ pub(super) fn plan(spec: &Spec<'_>, facts: Facts) -> Result<Plan, RpcError> {
         mcp_config,
         brief,
         skills: facts.delivery.skills,
+        bundled: facts.bundled,
         mode,
         socket: facts.socket,
         argv,
@@ -135,16 +141,43 @@ fn settings(spec: &Spec<'_>, facts: &Facts) -> Result<Value, RpcError> {
         // inbox class vocabulary differs from the launch-mode label on our notes.
         fields.insert("crossSessionInbound".into(), json!("accept"));
     }
+    if let Some(theirs) = &spec.facts.start_settings {
+        // ST1: the starter's keys join roundup's; roundup's value wins on a shared key.
+        start_settings::merge(&mut settings, theirs);
+        // ST5: the file names the mode the launch's argv does.
+        if start_settings::mode_of(theirs).is_some() {
+            let mode = start_mode(spec).unwrap_or("bypassPermissions");
+            if let Some(permissions) = settings
+                .pointer_mut("/permissions")
+                .and_then(Value::as_object_mut)
+            {
+                permissions.insert("defaultMode".into(), json!(mode));
+            }
+        }
+    }
     Ok(settings)
+}
+
+/// ST5: the mode `settings` and the user's choice settle on: the user's field wins over the
+/// starter's; `None` under bypass.
+fn start_mode<'a>(spec: &'a Spec<'_>) -> Option<&'a str> {
+    match spec.facts.permission {
+        Permission::Bypass => None,
+        Permission::Selected(mode) => Some(permission_mode(mode)),
+        Permission::Inherit => spec
+            .facts
+            .start_settings
+            .as_ref()
+            .and_then(start_settings::mode_of),
+    }
 }
 
 /// A20: the hook command, not the program, carries the launch's Attempt.
 /// A43: `path` is the Agent's `PATH` in Claude Code's `env`, and `ROUNDUP_AGENT_ID` its id.
 fn settings_json(spec: &Spec<'_>, facts: &Facts) -> Result<Value, RpcError> {
-    let launcher = spec.launcher;
     let agent_id = spec.id.to_string();
     let rup = try_quote(
-        launcher
+        facts
             .rup
             .to_str()
             .ok_or_else(|| RpcError::internal("rup path is not UTF-8"))?,
@@ -201,6 +234,8 @@ fn env(spec: &Spec<'_>, facts: &Facts, agent_id: String) -> Map<String, Value> {
     for (key, default) in [
         ("CLAUDE_CODE_ENABLE_FUNCTION_HOOKS", "1"),
         ("CLAUDE_CODE_PLUGIN_DIR_WATCH", "0"),
+        // RLH2: Claude Code hands a session to its background service when its client exits.
+        ("CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF", "1"),
         ("ENABLE_TOOL_SEARCH", "true"),
     ] {
         if facts
@@ -224,7 +259,7 @@ fn mcp_config(spec: &Spec<'_>, facts: &Facts) -> Option<Value> {
     if spec.mcp() {
         let mut server = Map::new();
         server.insert("type".into(), json!("stdio"));
-        server.insert("command".into(), json!(spec.launcher.rup.to_string_lossy()));
+        server.insert("command".into(), json!(facts.rup.to_string_lossy()));
         server.insert("args".into(), json!(["mcp", spec.id.to_string()]));
         if let Some(guide) = &spec.facts.naming_guide {
             server.insert("env".into(), json!({"ROUNDUP_NAMING_GUIDE": guide}));
@@ -278,7 +313,7 @@ fn mode(spec: &Spec<'_>, facts: &Facts) -> Option<LaunchMode> {
             selected: Some(mode),
         }),
         Permission::Inherit => Some(LaunchMode {
-            effective: facts.inherited_mode.clone(),
+            effective: start_mode(spec).map_or_else(|| facts.inherited_mode.clone(), str::to_owned),
             selected: None,
         }),
     }
@@ -320,6 +355,10 @@ fn argv(
             .map(String::from),
         ),
         (Permission::Selected(_), Some(mode)) => {
+            argv.extend(["--permission-mode".into(), mode.effective.clone()]);
+        }
+        // ST5: the starter's mode rides the command line as well as the file.
+        (Permission::Inherit, Some(mode)) if start_mode(spec).is_some() => {
             argv.extend(["--permission-mode".into(), mode.effective.clone()]);
         }
         _ => {}

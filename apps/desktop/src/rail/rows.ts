@@ -1,8 +1,8 @@
 import { modalOpen } from "../keys/registry";
 import { strandedFocus } from "../keys/stranded";
 
-/** The focusable element of a row of the Rail's tree: Ark's item, or the control of a branch. */
-export const ROW = '[data-part="item"], [data-part="branch-control"]';
+/** The focusable element of a row of the Rail's tree: its tree item. */
+export const ROW = '[role="treeitem"]';
 
 /** A control inside a row owns its keys: the tree walks, selects and types ahead only on a key whose target is a row (U31). */
 export const ownKeys = { onKeyDown: (press: KeyboardEvent) => press.stopPropagation() };
@@ -35,5 +35,5 @@ export type RowActions = {
 } & (
   | { kind: "workstream"; restart?: { pending: boolean; run: () => void; menu: (click: MouseEvent) => void } }
   | { kind: "group" }
-  | { kind: "agent"; restart?: { pending: boolean; run: () => void; menu: (click: MouseEvent) => void }; stop?: () => void; play?: () => void }
+  | { kind: "agent"; restart?: { pending: boolean; run: () => void; menu: (click: MouseEvent) => void }; stop?: () => void; /** HU15: the Agent runs on GitHub CI, so its Stop cancels that run. */ ci?: boolean; play?: () => void }
 );

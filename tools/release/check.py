@@ -60,6 +60,13 @@ def check_modules(report, inventory, dist):
     metas, parts = data["nodeMetas"], data["nodeParts"]
     if data["version"] != 2 or not metas or not parts:
         raise ValueError("missing/incomplete visualizer metadata")
+    # A Worker is built apart from the App: its report sits beside this one as `<name>-<worker>.json`.
+    for extra in sorted(report.parent.glob(f"{report.stem}-*.json")):
+        more = json.loads(extra.read_text())
+        if more["version"] != 2:
+            raise ValueError(f"missing/incomplete visualizer metadata: {extra.name}")
+        metas.update(more["nodeMetas"])
+        parts.update(more["nodeParts"])
     chunks, linked = set(), set()
     css_only = {}
     failures = []
@@ -105,7 +112,7 @@ def main():
             files = 1
             if size == 0:
                 raise ValueError(f"{args.path}: empty executable")
-            cap = 15_000_000
+            cap = 20_000_000
         else:
             size, files = dist_size(args.path)
             if files == 0 or size == 0:

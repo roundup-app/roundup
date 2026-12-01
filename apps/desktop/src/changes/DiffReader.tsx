@@ -1,215 +1,441 @@
-import { ExitButton } from "../ui/IconButton";
+import { Icon } from "../ink/Icon";
+import { IconButton } from "../ui/IconButton";
 import { copy } from "./copy";
-import { createEffect, createMemo, createSignal, onCleanup, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, getOwner, onCleanup, runWithOwner, Show, untrack } from "solid-js";
+import { render } from "@solidjs/web";
+import type { JSX } from "@solidjs/web";
 import type { VirtualizedFileDiff } from "@pierre/diffs";
 import type { FileComparison } from "@contracts/agent/FileComparison";
-import type { CompareEndpoint } from "@contracts/agent/CompareEndpoint";
+import type { Gap } from "@contracts/agent/Gap";
+import type { LineSpan } from "@contracts/agent/LineSpan";
+import type { CompareTarget } from "@contracts/agent/CompareTarget";
 import type { CompareFileParams } from "@contracts/agent/CompareFileParams";
+import type { OwnedGroupKey } from "@contracts/agent/OwnedGroupKey";
+import type { ChangedStatus } from "@contracts/agent/ChangedStatus";
+import { appIsDark } from "../settings/preferences";
 import { useConnectedProject } from "../state/connectedProject";
-import { ReservedLine } from "../ink/ReservedLine";
+import { BlockedFailure, StatusNote } from "../ink/MountedLine";
 import { failureOf } from "../app/failureOf";
 import { reply } from "./notes";
-import type { Note, Notes } from "./notes";
+import { isNew, statusText } from "./paths";
+import { changeAt, changeStarts, placeOf, revealerOf, sideName } from "./lines";
+import type { ChangeStart, LineSelection, Places } from "./lines";
+import type { Takes } from "./modules";
+import { isLine } from "./notes";
+import type { LineNote, Notes } from "./notes";
+import { compareParams, firstLine, hiddenKind, noticeFor, revisionOf, sameRead } from "./fileState";
+import { annotate, drawDiff, gatheredNotes, lineAnnotations, renderedApart } from "./diffDraw";
+import { outdated } from "./diffDraw";
+import { isMark } from "./diffDraw";
+import type { Annotated, Composer, Shared, Stamped } from "./diffDraw";
+import { LineMark } from "./LineMark";
+import { createExplaining } from "./explain";
+import { SelectionBar, createBarOwner } from "./SelectionBar";
+import type { Explanations } from "./explain";
+import { createFinding, type FindingsState } from "./findings";
+import type { ExplainForm } from "@contracts/agent/ExplainForm";
+import { createGapped, createMoving } from "./repeats";
+import { createSpotted, undrawn } from "./spots";
+import { SpotList } from "./SpotLine";
+import type { Moved } from "./moves";
+import type { Spot } from "@contracts/agent/Spot";
+import { createLate } from "./late";
 import { NoteForm } from "./NoteForm";
-import { NoteBatch } from "./NoteBatch";
-import diffStyles from "./diff.styles.css?inline";
+import { NoteView, acceptedAs } from "./NoteView";
+import { NoteBatch, type DiffTarget } from "./NoteBatch";
+import { ImagePane } from "./ImagePane";
+import { drawsLines, imageHidden, imageSides } from "./images";
 
-let library: Promise<typeof import("@pierre/diffs")> | undefined;
+/** U7678c: a line's top inside the shared scroll, which holds many files: the file's own offset plus the line's place in it. */
+const scrollTo = (mount: HTMLElement, top: number) => {
+  const scroller = mount.closest<HTMLElement>(".module-scroll");
 
-/** U2540d: startup and Agent selection never fetch the renderer. */
-export const diffsLoaded = () => library !== undefined;
-
-const compareParams = (id: string, path: string, from: CompareEndpoint | undefined, to: CompareEndpoint | undefined): CompareFileParams => {
-  const params: CompareFileParams = { id, path };
-
-  if (from && to) {
-    params.from = from;
-    params.to = to;
-  }
-
-  return params;
+  if (scroller) scroller.scrollTop = mount.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop + top; else mount.scrollTop = top;
 };
 
-/** One read-only comparison, fetched only after View diff. */
-export const DiffReader = (props: { id: string; name: string; path: string; from?: CompareEndpoint | undefined; to?: CompareEndpoint | undefined; notes: Notes; editing?: Note | undefined; onEdited: () => void; onBack: () => void; onClose: () => void; recover: () => void }) => {
-  const { app, worktrees } = useConnectedProject();
-  const [selection, setSelection] = createSignal<{ side: "old" | "new"; start: number; end: number }>({ side: "new", start: 1, end: 1 });
-  const [form, setForm] = createSignal<{ comparison: FileComparison; selection: ReturnType<typeof selection>; editing?: Note }>();
+/** U7675e: what the pane lets the view do from a key. */
+/** U7678d: what `enter` did: moved to a change, found none in the file, or the file is not drawn yet. */
+export type Entered = "moved" | "none" | "wait";
 
-  createEffect(() => {
-    const note = props.editing;
+export type DiffKeys = { focus: () => void; step: (direction: 1 | -1) => boolean; enter: (direction: 1 | -1) => Entered; reload: () => void; reveal: () => void; note: () => void; /** U7698a: W and D ask the readback's reader to explain the selected lines. */ explain: (form: ExplainForm) => void; edit: () => void; remove: () => void; /** U7690c: the focused line, and whether a Sent note no longer reads as it did. */ at: () => { path: string; side: "old" | "new"; line: number }; outdated: (note: LineNote) => boolean; /** U7678d: the file's current read, for a batch shared by a module's files. */ read: () => FileComparison | undefined };
 
-    if (note) setForm({ comparison: note.comparison, selection: note, editing: note });
+type Slot = { element: HTMLElement; metadata: Annotated; dispose: () => void };
+
+/** U7677: Pierre keeps what an annotation draws; the reader owns the Solid roots under it and ends those whose element Pierre dropped (it leaves the element of an annotation it no longer draws in its container, so the reader removes it with its root). */
+const createSlots = () => {
+  const slots = new Set<Slot>();
+
+  const sweep = (drawn: ReadonlySet<Annotated> | undefined) => {
+    for (const slot of slots) if (!drawn || !slot.element.isConnected || !drawn.has(slot.metadata)) { slot.dispose(); slot.element.parentElement?.remove(); slots.delete(slot); }
+  };
+
+  return { slots, sweep };
+};
+
+/** U7676c, U7704e: what no line of this file shows, listed under it: the notes whose lines it no longer shows, then the spots. */
+const Unshown = (props: { id: string; notes: Notes; gathered: readonly LineNote[]; read: FileComparison | undefined; spots: readonly Spot[]; drawable: boolean; only: Takes | undefined }) => <><Show when={props.gathered.length}><ul class="note-group" aria-label={copy.notesNoLongerShown}>
+  <For each={props.gathered}>{note => <li><Show when={outdated(note, props.read)} fallback={<><p>{copy.selectedLines(note.side, copy.lineSpan(note.start, note.end), note.start === note.end)}{copy.originalContext}</p><p class="note-text">{note.text}</p></>}><NoteView note={note} status="outdated" edit={() => {}} remove={() => void props.notes.remove(props.id, note.id)} /></Show></li>}</For>
+</ul></Show><SpotList spots={undrawn(props.spots, props.read, props.drawable, props.only)} /></>;
+
+/** U7678d: whether a read has lines to draw: not an image, unfinished, or hidden file. */
+const drawableOf = (value: FileComparison | undefined, hidden: ReturnType<typeof hiddenKind>) => value !== undefined && drawsLines(value) && value.status !== null && hidden === null;
+
+/** U7675e, U7678d: the change starts of the drawn file and the one the focused line sits on. */
+const createChangeCursor = () => {
+  let starts: ChangeStart[] = [];
+  let at = -1;
+
+  return {
+    set: (next: ChangeStart[], selection: LineSelection) => { starts = next; at = changeAt(starts, selection); },
+    place: (selection: LineSelection) => { at = changeAt(starts, selection); },
+    step: (direction: 1 | -1) => {
+      const next = starts[at + direction];
+
+      if (next) at += direction;
+
+      return next;
+    },
+    /** U7695c: the first change that begins in `span` on `side`, where `]` would stop on it. */
+    within: (side: "old" | "new", span: LineSpan) => starts.find(each => span.start <= each.at[side] && each.at[side] <= span.end),
+    enter: (direction: 1 | -1) => {
+      at = direction === 1 ? 0 : starts.length - 1;
+
+      return starts[at];
+    },
+  };
+};
+
+type Draft = { comparison: FileComparison; selection: LineSelection; editing?: LineNote };
+
+/** U7676a, U7677e: the field a note is written in: opened from a line, a range or an edit, and closed back to the reader. */
+const createNoteField = (props: { editing?: LineNote | undefined; onEdited: () => void }, read: () => FileComparison | undefined, refocus: () => void) => {
+  const [form, setForm] = createSignal<Draft>();
+
+  // U7677e: a Sent note is read only; Remove is all it offers.
+  const edit = (note: LineNote | undefined) => { if (note && note.sent === undefined) setForm({ comparison: note.comparison, selection: note, editing: note }); };
+
+  createEffect(() => props.editing, edit);
+
+  // U7676a: a note starts from a line, a range or the focused line; the form open until then stays as unfinished work.
+  const open = (range: LineSelection) => {
+    const value = read();
+
+    if (value && value.status !== null && value.old.kind !== "binary" && value.new.kind !== "binary") setForm({ comparison: value, selection: range });
+  };
+
+  // U7677d: the composer is an annotation under the last line of its range; one object per open field keeps Pierre from drawing it again.
+  const composer = createMemo((): Composer | undefined => {
+    const draft = form();
+
+    return draft && { composing: true, side: draft.selection.side, start: draft.selection.start, end: draft.selection.end, replacing: draft.editing?.id };
   });
 
-  let addButton: HTMLButtonElement | undefined;
-  let backButton: HTMLButtonElement | undefined;
-  const closeForm = () => { setForm(undefined); props.onEdited(); (addButton ?? backButton)?.focus(); };
+  return { form, edit, open, composer, close: () => { setForm(undefined); props.onEdited(); refocus(); } };
+};
 
-  let displayed: { id: string; path: string } | undefined;
-  const [renderer, setRenderer] = createSignal<VirtualizedFileDiff<Note>>();
+/** U7854d: the word a diff header carries: New for a created file, Deleted for a removed one, none for the rest. */
+const statusWord = (status: ChangedStatus | null) => status !== null && (isNew(status) || status === "deleted") ? statusText[status] : null;
+
+/** U7697a: the rank word, while the readback's order is in force, sits in the header with the path and the status word. */
+export const DiffIdentity = (props: { read: FileComparison | undefined; path: string; rank?: string | undefined }) => <div class="diff-identity">
+  <p class="diff-path"><Show when={props.read} fallback={props.path}>{value => <>{value().oldPath === value().newPath ? value().newPath : copy.renamedPaths(value().oldPath, value().newPath)}</>}</Show></p>
+  <Show when={props.read && statusWord(props.read.status)}>{word => <p class="diff-status">{word()}</p>}</Show>
+  <Show when={props.rank}>{word => <p class="diff-rank">{word()}</p>}</Show>
+</div>;
+
+/** U7696a: `onRead` hears each file this reader reads, for the Logic lens's moves. */
+type ReadProps = { /** U8031c: a waiting reader draws its bar and reads nothing until released. */ waiting?: boolean | undefined; id: string; path: string; blob?: string | null | undefined; to?: CompareTarget | undefined; group?: OwnedGroupKey | undefined; onRead?: ((value: FileComparison) => void) | undefined };
+
+/** U7675b: one file's comparison read: its value, failure and wait, and the read again that Reload asks for. */
+const createComparisonRead = (props: ReadProps) => {
+  const { app, worktrees } = useConnectedProject();
   const [read, setRead] = createSignal<FileComparison>();
   const [failure, setFailure] = createSignal<string | null>(null);
   const [loading, setLoading] = createSignal(true);
-  const [version, setVersion] = createSignal(0);
-  const [coarse, setCoarse] = createSignal(false);
-  const [host, setHost] = createSignal<HTMLDivElement>();
+  const [painted, setPainted] = createSignal<{ path: string; blob: string | null }>(untrack(() => ({ path: props.path, blob: props.blob ?? null })));
+  let displayed: { id: string; path: string } | undefined;
+  let stopLoading = () => {};
 
-  const notice = createMemo(() => {
-    const value = read();
+  // U7675b: a read of a file whose entry's blob moved on says so and waits for Reload.
+  const updated = () => !loading() && painted().path === props.path && painted().blob !== (props.blob ?? null);
 
-    if (!value) return loading() ? (failure() ? null : copy.loadingDiff) : failure() ? null : copy.diffNotLoaded;
+  // Each read starts its own 150 ms: switching files while one is pending names the new file only after its own wait.
+  const slow = createLate(() => loading() && !props.waiting ? props.path : undefined);
 
-    if (value.status === null) return copy.noDifference;
+  // U7692a: Reload draws a fresh reader even when the file reads the same, so its folds close again.
+  let redraw = false;
 
-    if (value.old.kind === "binary" || value.new.kind === "binary") return copy.binaryDiff;
-
-    return coarse() ? copy.replacementDiff : copy.selectedLines(selection().side, selection().start === selection().end ? `${selection().start}` : `${selection().start}–${selection().end}`, selection().start === selection().end);
-  });
-
-  const worktree = createMemo(() => worktrees.read(props.id));
-
-  createEffect(on(() => [version(), worktree(), props.id, props.path, props.from, props.to], () => {
+  const load = (params: CompareFileParams) => {
+    if (untrack(() => props.waiting)) return;
+    stopLoading();
     setLoading(true);
-    const target = { id: props.id, path: props.path };
+    setPainted({ path: params.path, blob: untrack(() => props.blob) ?? null });
+    const target = { id: params.id, path: params.path };
     let current = true;
-    void reply(() => app.rpc("agent.compareFile", compareParams(props.id, props.path, props.from, props.to))).then(result => {
+    void reply(() => app.rpc("agent.compareFile", params)).then(result => {
       if (!current) return;
 
       setLoading(false);
 
       if (result.kind === "ok") {
-        setRead(previous => {
-          const next = result.value;
+        const same = displayed?.id === target.id && displayed.path === target.path;
 
-          const equal = displayed?.id === target.id && displayed.path === target.path && previous
-            && previous.base === next.base && previous.oldPath === next.oldPath && previous.newPath === next.newPath
-            && previous.status === next.status && previous.old.kind === next.old.kind && previous.new.kind === next.new.kind
-            && previous.old.revision === next.old.revision && previous.new.revision === next.new.revision;
+        displayed = target;
+        const again = redraw;
 
-          displayed = target;
-
-          return equal ? previous : next;
-        });
+        redraw = false;
+        setRead(previous => same && !again && previous && sameRead(previous, result.value) ? previous : result.value);
         setFailure(null);
       }
       else setFailure(result.text);
     });
-    onCleanup(() => { current = false; });
-  }));
+
+    stopLoading = () => { current = false; };
+  };
+
+  const waiting = createMemo(() => props.waiting === true);
+
+  const params = () => compareParams(props.id, props.path, props.to ?? "tree", props.group);
+
+  const worktree = createMemo(() => worktrees.read(props.id));
+
+  // U7675b: a refresh reads again only while the entry's blob has not moved on: a changed blob waits for Reload.
+  createEffect(() => [worktree(), params(), waiting()] as const, ([, next]) => {
+    const now = untrack(() => ({ blob: props.blob ?? null, painted: painted() }));
+
+    if (now.painted.path === next.path && now.blob !== null && now.blob !== now.painted.blob) return;
+    load(next);
+  });
+  onCleanup(() => stopLoading());
+
+  createEffect(read, value => { if (value) props.onRead?.(value); });
+
+  return { read, failure, setFailure, loading, slow, updated, retry: () => load(params()), reread: () => { redraw = true; load(params()); } };
+};
+
+/** One read-only comparison, fetched only after View diff. */
+export const DiffReader = (props: { /** The file's identity, counts and note icon sit in the row above the scroll, so no header is drawn. */ headless?: boolean | undefined; waiting?: boolean | undefined; shared?: Shared | undefined; batch?: boolean | undefined; counts?: { added: number; removed: number } | null | undefined; onFocus?: (() => void) | undefined; onDrawn?: (() => void) | undefined; id: string; name: string; path: string; blob?: string | null | undefined; places?: Places | undefined; keys?: ((keys: DiffKeys) => void) | undefined; target?: DiffTarget | undefined; arrived?: (() => void) | undefined; only?: Takes | undefined; /** U7704a: the spots of this file, and the editor's open for the place a mark shows. */ spots?: readonly Spot[] | undefined; /** U7688e: the gaps whose line this file shows. */ gaps?: readonly Gap[] | undefined; /** U7696a: the moves and renames in this file's new lines, and the Logic lens's ask for a file once it is drawn. */ moves?: readonly Moved[] | undefined; onRead?: ((value: FileComparison) => void) | undefined; openAt?: ((path: string, at: { side: "new"; line: number }) => void) | undefined; to?: CompareTarget | undefined; group?: OwnedGroupKey | undefined; notes: Notes; editing?: LineNote | undefined; onEdited: () => void; recover: () => void; /** U7691a: the file's note icon, and the file notes its form and list draw under the header. */ onNote?: ((opener: Element) => void) | undefined; under?: JSX.Element; /** U7697a: the word of this file's rank. */ rank?: string | undefined; /** U7698: the explanations of the Agent's diff, asked from this file's header and keys. */ explain?: Explanations | undefined; /** U7700c: the defect pass's findings, each drawn by the file that holds its lines. */ findings?: FindingsState | undefined }) => {
+  const [selection, setSelection] = createSignal<LineSelection>({ side: "new", start: 1, end: 1 });
+  const [focused, setFocused] = createSignal(false);
+  const owner = getOwner();
+
+  const { read, failure, setFailure, loading, slow, updated, retry, reread } = createComparisonRead(props);
+  const { form, edit, open: openNote, composer, close: closeForm } = createNoteField(props, read, () => focusHost());
+  const [renderer, setRenderer] = createSignal<VirtualizedFileDiff<Annotated>>();
+  const [coarse, setCoarse] = createSignal(false); const dark = appIsDark();
+  const [host, setHost] = createSignal<HTMLDivElement>();
+  const [shown, setShown] = createSignal<{ path: string; kind: "whitespace" | "large" }>();
+  const changes = createChangeCursor();
+  let rendered: { path: string; revision: string } | undefined;
+  let focusHost = () => {};
+
+  let revealNearest = () => {}, moveTo = (_side: "old" | "new", _line: number) => {};
+
+  const hidden = createMemo(() => hiddenKind(read(), shown()?.path === props.path ? shown()?.kind : undefined));
+
+  const notice = createMemo(() => noticeFor({ value: read(), hidden: hidden(), loading: loading(), slow: slow(), failed: failure() !== null, coarse: coarse(), path: props.path }));
 
   // Form/caret retention must not rebuild Pierre's DOM or disturb its selection.
-  const notes = createMemo(() => props.notes.list(props.id));
+  const notes = createMemo(() => props.notes.all(props.id).filter(isLine));
 
-  createEffect(() => {
-    const value = read();
-    const view = renderer();
-    const annotations = notes().filter(note => value && note.comparison.oldPath === value.oldPath && note.comparison.newPath === value.newPath && note.comparison.base === value.base && note.comparison.old.revision === value.old.revision && note.comparison.new.revision === value.new.revision);
+  const { slots, sweep } = createSlots();
 
-    view?.render({ lineAnnotations: annotations.map(note => ({ side: note.side === "old" ? "deletions" : "additions", lineNumber: note.end, metadata: note })) });
+  const spotted = createSpotted(() => props.spots, () => props.only, () => props.moves ?? []);
+
+  const moving = createMoving(() => props.moves, () => props.only);
+
+  const gapped = createGapped(() => props.gaps, () => props.only);
+
+  const finding = createFinding({ findings: () => props.findings, path: () => props.path, value: read });
+
+  const bar = createBarOwner(); const explaining = createExplaining({ explain: () => props.explain, path: () => props.path, blob: () => props.blob, value: read, selection });
+
+  onCleanup(() => sweep(undefined));
+
+  const annotation = (metadata: Annotated) => {
+    const element = document.createElement("div");
+    const draft = untrack(form);
+
+    const content = () => {
+
+      if (isMark(metadata)) return <LineMark metadata={metadata} id={props.id} name={props.name} to={props.to ?? "tree"} openAt={props.openAt} explained={explaining} found={finding} />;
+
+      if ("composing" in metadata) return draft ? <NoteForm id={props.id} comparison={draft.comparison} notes={props.notes} selection={draft.selection} editing={draft.editing} close={closeForm} focus={setFocused} /> : undefined;
+
+      return <NoteView note={metadata} status={metadata.sent !== undefined ? acceptedAs(metadata) : props.notes.noteState(props.id, metadata)} edit={() => edit(metadata)} remove={() => void props.notes.remove(props.id, metadata.id)} />;
+    };
+
+    slots.add({ element, metadata, dispose: runWithOwner(owner, () => render(content, element, undefined, { owner })) ?? (() => {}) });
+
+    return element;
+  };
+
+  let stamp = (_stamped: Partial<Stamped>) => {};
+
+  createEffect(() => ({ view: renderer(), lines: lineAnnotations(read(), notes(), composer(), spotted(), gapped(), moving(), explaining.marks(), finding.marks()).filter(({ metadata }) => props.only?.(metadata.side, metadata.end) ?? true), active: focused() }), ({ view, lines, active }) => {
+    if (!view) return;
+    annotate(view, lines, untrack(selection));
+    sweep(new Set(lines.map(line => line.metadata)));
+    stamp({ noted: lines.flatMap(({ metadata }) => isMark(metadata) ? [] : [{ side: metadata.side, start: metadata.start, end: metadata.end, focused: "composing" in metadata && active }]) });
   });
+
+  // U7704a, U7696a: the lines of a spot and of a move carry the stamps the style keys on, again after each render.
+  createEffect(() => ({ view: renderer(), spot: spotted().map(({ start, end }) => ({ start, end })), move: (props.moves ?? []).flatMap(moved => moved.lines) }), ({ view, ...spans }) => { if (view) stamp(spans); });
+
+  // U7678d: a file with nothing to draw is settled once its read is.
+  createEffect(() => !loading() && !drawableOf(read(), hidden()), settled => { if (settled) props.onDrawn?.(); });
 
   createEffect(() => {
     const value = read();
     const mount = host();
 
-    if (!value || !mount || value.old.kind === "binary" || value.new.kind === "binary" || value.status === null) return;
+    if (!value || !mount || !drawableOf(value, hidden())) return undefined;
+
+    return { value, mount, dark: dark() }; // U8035: a theme switch redraws.
+  }, target => {
+    if (!target) return;
+    const { value, mount, dark } = target;
+    const { shared, onFocus } = props;
     let current = true;
     let dispose: (() => void) | undefined;
     void failureOf(async () => {
-      const { VirtualizedFileDiff, Virtualizer, processFile } = await (library ??= import("@pierre/diffs").then(module => {
-        module.registerCustomCSSVariableTheme("roundup", {});
+      const drawn = await drawDiff(value, mount, { current: () => current, shared, selection, pick: range => { setSelection(range); bar.show(); changes.place(range); onFocus?.(); remember(); }, note: range => openNote(range), annotation, only: props.only, dark });
 
-        return module;
-      }));
+      if (!drawn) return;
+      const { view, virtualizer, container, fileDiff, coarse } = drawn;
 
-      const { createTwoFilesPatch, structuredPatch, formatPatch } = await import("diff");
+      stamp = drawn.stamp;
 
-      if (!current) return;
+      setCoarse(coarse);
 
-      // U2540's 10,000-line observer exceeded the browser bound with a full DOM; Pierre owns the visible window.
-      const container = document.createElement("diffs-container");
-      mount.append(container);
-      const virtualizer = new Virtualizer();
+      // U7675d: a file opens at the scroll and line it was left at, else at its top; a comparison that changed starts at its top.
+      const revision = revisionOf(value);
+      const place = placeOf(props.places, value.newPath, revision, firstLine(value));
 
-      const view = new VirtualizedFileDiff<Note>({
-        onLineNumberClick: ({ lineNumber, annotationSide, event }) => {
-          const clickedSide = annotationSide === "deletions" ? "old" : "new";
-          const old = selection();
-          setSelection({ side: clickedSide, start: event.shiftKey && old.side === clickedSide ? Math.min(old.start, lineNumber) : lineNumber, end: event.shiftKey && old.side === clickedSide ? Math.max(old.start, lineNumber) : lineNumber });
-          const range = selection();
-          view.setSelectedLines({ side: annotationSide, start: range.start, end: range.end });
-        },
-        renderAnnotation: ({ metadata }) => { const element = document.createElement("p"); element.className = "diff-note"; element.textContent = `${copy.selectedLines(metadata.side, metadata.start === metadata.end ? `${metadata.start}` : `${metadata.start}–${metadata.end}`, metadata.start === metadata.end)}: ${metadata.text}`;
+      const kept = props.places?.get(value.newPath);
+      const restarted = shared !== undefined && kept !== undefined && kept.revision !== revision;
 
-        return element; },
-        theme: "roundup", preferredHighlighter: "highlights", diffStyle: "unified", diffIndicators: "classic", disableFileHeader: true,  unsafeCSS: diffStyles }, virtualizer, { lineHeight: parseFloat(getComputedStyle(mount).getPropertyValue("--space-5")) || 24 });
+      changes.set(changeStarts(fileDiff), place.selection);
+      rendered = { path: value.newPath, revision };
+      setSelection(place.selection);
 
-      const oldFile = { name: value.oldPath, contents: value.old.kind === "text" ? value.old.text : "" };
-      const newFile = { name: value.newPath, contents: value.new.kind === "text" ? value.new.text : "" };
-      // U2540’s 10,000-line complete rewrite froze the rendered observer beyond 30 seconds.
-      // jsdiff bounds that search; its empty-side patches supply a lossless coarse fallback.
-      let patch = createTwoFilesPatch(oldFile.name, newFile.name, oldFile.contents, newFile.contents, undefined, undefined, { timeout: 100, maxEditLength: 2000 });
+      if (!shared) virtualizer.setup(mount);
 
-      setCoarse(patch === undefined);
+      if (!await renderedApart(drawn, shared, () => current)) return;
 
-      if (patch === undefined) {
-        const removed = structuredPatch(oldFile.name, newFile.name, oldFile.contents, "");
-        const added = structuredPatch(oldFile.name, newFile.name, "", newFile.contents);
-        const before = removed.hunks[0];
-        const after = added.hunks[0];
-
-        patch = formatPatch({ ...removed, hunks: [{
-          oldStart: before?.oldStart ?? 0, oldLines: before?.oldLines ?? 0,
-          newStart: after?.newStart ?? 0, newLines: after?.newLines ?? 0,
-          lines: [...(before?.lines ?? []), ...(after?.lines ?? [])],
-        }] });
-      }
-
-      const fileDiff = processFile(patch, { oldFile, newFile, throwOnError: true });
-
-      if (!fileDiff) throw new Error(copy.comparisonRenderFailed);
-
-      virtualizer.setup(mount);
-      view.render({ fileContainer: container, fileDiff });
       setRenderer(view);
 
-      // The initial empty viewport gives Pierre a bottom anchor; reset after its first layout.
-      const initialLayout = new ResizeObserver(() => {
-        if (!current || mount.clientHeight === 0) return;
-        initialLayout.disconnect();
-        virtualizer.scrollTo({ top: 0 });
-      });
+      view.setSelectedLines({ side: sideName(selection().side), start: selection().start, end: selection().end });
+      queueMicrotask(() => props.onDrawn?.());
 
-      initialLayout.observe(mount);
-      view.setSelectedLines({ side: selection().side === "old" ? "deletions" : "additions", start: selection().start, end: selection().end });
-      dispose = () => { setRenderer(undefined); initialLayout.disconnect(); view.cleanUp(); virtualizer.cleanUp(); container.remove(); };
+      if (!shared) mount.scrollTop = place.scroll;
+
+      // A comparison that changed starts at its file's top in the shared scroll too.
+      if (restarted && shared?.scroller) shared.scroller.scrollTop = mount.closest<HTMLElement>(".module-file")?.offsetTop ?? 0;
+
+      // U7675e: Pierre has no focus row; the focused line is its selection, and its line position scrolls it into view.
+      moveTo = (side, line) => {
+        setSelection({ side, start: line, end: line });
+        view.setSelectedLines({ side: sideName(side), start: line, end: line });
+        const position = view.getLinePosition(line, sideName(side));
+
+        if (position) scrollTo(mount, position.top);
+        bar.show(); onFocus?.();
+        remember();
+      };
+
+      focusHost = () => { mount.tabIndex = -1; mount.focus(); };
+
+      // U7692b: X opens the fold nearest the focused line by the click's step.
+      revealNearest = revealerOf(view, fileDiff, selection);
+
+      // listener-owner: removed with the rendered diff in the dispose below.
+      if (!shared) mount.addEventListener("scroll", remember);
+      dispose = () => {
+        remember();
+        mount.removeEventListener("scroll", remember);
+        rendered = undefined;
+        moveTo = () => {};
+
+        focusHost = () => {};
+
+        revealNearest = () => {};
+
+        stamp = () => {};
+
+        setRenderer(undefined); view.cleanUp();
+
+        if (!shared) virtualizer.cleanUp();
+        container.remove();
+      };
     }).then(error => { if (current && error) setFailure(error); });
-    onCleanup(() => { current = false; dispose?.(); });
+
+    return () => { current = false; dispose?.(); };
   });
 
-  return <section class="diff-reader" aria-label={copy.diff}>
-    <header class="diff-header">
-      <div class="diff-identity">
-        <p class="diff-path"><Show when={read()} fallback={props.path}>{value => value().oldPath === value().newPath ? value().newPath : `${value().oldPath} → ${value().newPath}`}</Show></p>
-      </div>
-      <div class="diff-actions">
-        <Show when={read()}>{value => <>
-          <Show when={value().status !== null && value().old.kind !== "binary" && value().new.kind !== "binary"}><button type="button" data-button="quiet" ref={element => { addButton = element; }} onClick={() => setForm({ comparison: value(), selection: selection() })}>{copy.addNote}</button></Show>
-        </>}</Show>
-        <ExitButton ref={element => { backButton = element; }} onClick={props.onBack} />
-        <button type="button" data-button="quiet" onClick={props.onClose}>{copy.closeChanges}</button>
-      </div>
-    </header>
-    <ReservedLine message={failure()} status={notice()} dismiss={() => setFailure(null)} action={<Show when={!loading() && failure()}><button type="button" data-button="quiet" onClick={() => setVersion(v => v + 1)}>{copy.retry}</button></Show>} />
-    <Show when={read()}>{value => <>
-      <Show when={value().status !== null}>
-        <Show when={value().old.kind !== "binary" && value().new.kind !== "binary"}>
-          <div class="diff-content" ref={setHost} />
-        </Show>
-      </Show>
-    </>}</Show>
-    <Show when={form()} keyed>{draft => <NoteForm id={props.id} comparison={draft.comparison} notes={props.notes} selection={draft.selection} editing={draft.editing} close={closeForm} />}</Show>
-    <NoteBatch fallback={() => backButton?.focus()} recover={props.recover} id={props.id} name={props.name} notes={props.notes} comparison={read()} edit={note => setForm({ comparison: note.comparison, selection: note, editing: note })} />
+  const remember = () => {
+    const mount = host();
+
+    if (rendered !== undefined && mount) props.places?.set(rendered.path, { revision: rendered.revision, scroll: props.shared ? 0 : mount.scrollTop, selection: selection() });
+  };
+
+  // U7690c: the line a note's jump chose takes the focus once its file is drawn.
+  createEffect(() => ({ view: renderer(), target: props.target }), ({ view, target }) => {
+    if (!view || !target || rendered?.path !== target.path) return;
+    const change = target.span && changes.within(target.side, target.span);
+
+    // The annotations of a file drawn by this very jump read the selection as it was before this write: the line lands once they have run.
+    queueMicrotask(() => { moveTo(change?.side ?? target.side, change ? change.at[change.side] : target.line); focusHost(); });
+    props.arrived?.();
+  });
+
+  createEffect(() => props.keys, keys => keys?.({
+    at: () => ({ path: props.path, side: selection().side, line: selection().start }), outdated: note => outdated(note, read()), read: () => read(),
+    focus: () => focusHost(), reload: () => reload(), reveal: () => revealNearest(), note: () => openNote(selection()), explain: form => explaining.ask(form), edit: () => edit(noteOnLine()),
+    remove: () => { const note = noteOnLine();
+
+      if (note) void props.notes.remove(props.id, note.id);
+    },
+    step: direction => {
+      const next = changes.step(direction);
+
+      if (!next) return false;
+      moveTo(next.side, next.at[next.side]);
+
+      return true;
+    },
+    enter: direction => {
+      const next = changes.enter(direction);
+
+      if (next) moveTo(next.side, next.at[next.side]);
+
+      return next ? "moved" : loading() || props.waiting || (drawableOf(read(), hidden()) && rendered === undefined) ? "wait" : "none";
+    },
+  }));
+
+  // U7676c: a note whose comparison is not the open one stays in the batch and gathers after the file's last line.
+  const gathered = createMemo(() => gatheredNotes(read(), notes()));
+
+  const noteOnLine = () => {
+    const at = selection();
+
+    return notes().find(note => note.side === at.side && note.start <= at.start && at.start <= note.end && note.comparison.newPath === props.path);
+  };
+
+  const reload = () => { setShown(undefined); reread(); };
+
+  return <section class="diff-reader" aria-label={props.waiting ? undefined : copy.diff} data-waiting={props.waiting || undefined} onKeyDown={event => { if (event.key === "Escape" && bar.shown()) { bar.hide(); event.preventDefault(); } }}>
+    <Show when={!props.headless}><header class="diff-header">
+      <DiffIdentity read={read()} path={props.path} rank={props.rank} />
+      <Show when={props.counts}>{counts => <p class="diff-counts">{copy.addedLines(counts().added)} {copy.removedLines(counts().removed)}</p>}</Show><Show when={props.onNote}>{note => <IconButton aria-label={copy.noteOn.file} onClick={event => note()(event.currentTarget)}><Icon name="note-plus" /></IconButton>}</Show>
+    </header></Show>{props.under}
+    <BlockedFailure message={failure() && `${copy.fileReadFailed(props.path)}: ${failure()}`} content={copy.fileReadFailed(props.path)} recover={loading() ? undefined : { run: retry }} />
+    <StatusNote text={failure() || props.waiting ? null : notice()} />
+    <Show when={updated()}><div class="mounted-line" role="status"><span>{copy.updatedFile(props.name)}</span> <IconButton aria-label={copy.reload} onClick={reload}><Icon name="rotate-cw" /></IconButton></div></Show>
+    <Show when={hidden() === "whitespace" || hidden() === "large"}><div class="mounted-line"><IconButton aria-label={hidden() === "large" ? copy.showAnyway : copy.showWhitespace} onClick={() => setShown({ path: props.path, kind: hidden() === "large" ? "large" : "whitespace" })}><Icon name="down" /></IconButton></div></Show><Show when={props.waiting}><div class="diff-waiting" /></Show> <SelectionBar open={bar.shown() && renderer() !== undefined} host={host()} explain={props.explain?.offered() === true} ask={form => explaining.ask(form)} note={() => openNote(selection())} dismiss={bar.hide} />
+    <Show when={read()}>{value => <Show when={value().status !== null && drawsLines(value())}><div class="diff-content" tabindex="-1" ref={setHost} /></Show>}</Show>
+    <Show when={read()}>{value => <Show when={value().status !== null && imageHidden(value()) === null ? imageSides(value()) : null} keyed>{sides => <ImagePane sides={sides} />}</Show>}</Show>
+    <Unshown id={props.id} notes={props.notes} gathered={gathered()} read={read()} spots={props.spots ?? []} drawable={drawableOf(read(), hidden())} only={props.only} />
+    <Show when={props.batch !== false}><NoteBatch fallback={() => focusHost()} recover={props.recover} id={props.id} name={props.name} notes={props.notes} comparison={read()} edit={note => { if (isLine(note)) edit(note); }} /></Show>
   </section>;
 };

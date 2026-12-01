@@ -1,11 +1,13 @@
-import { createResource, createSignal, Show } from "solid-js";
+import { createSignal, refresh, Show } from "solid-js";
+import { BusyButton } from "../ui/BusyButton";
 import * as v from "valibot";
 import type { App } from "../app/seam";
 import { copy } from "./copy";
 import { draftStorage } from "../state/storage";
 import { Field } from "../ui/Field";
 import { Switch } from "../ui/Switch";
-import { dismissable, ReservedLine } from "../ink/ReservedLine";
+import { dismissable } from "../ink/recovery";
+import { createMessageToast } from "../ink/messageToast";
 
 /** Global naming preferences use the existing RPC seam even before a Project is open. */
 export const NamingSettings = (props: { app: App }) => {
@@ -18,11 +20,25 @@ export const NamingSettings = (props: { app: App }) => {
   const [failure, setFailure] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
 
-  const [settings, { mutate, refetch }] = createResource(async () => {
+  const [settings, setSettings] = createSignal(async () => {
     try { return await calls.rpc("daemon.getNaming", null); }
     catch (error) { if (!(error instanceof Error)) throw error; setFailure(error.message);
 
  return null; }
+  }, { loadingValue: null });
+
+  createMessageToast({
+    started: true,
+    get message() { return failure(); },
+    dismiss: () => setFailure(null),
+    get recover() { return settings() ? undefined : { run: () => refresh(settings), label: copy.storageRetry }; },
+  });
+
+  createMessageToast({
+    started: true,
+    get message() { return draftLine.message(); },
+    dismiss: draftLine.dismiss,
+    recover: { run: () => drafts.retry(), label: copy.storageRetry },
   });
 
   const text = () => String(draft()?.value.text ?? settings()?.namingGuide ?? "");
@@ -37,7 +53,7 @@ export const NamingSettings = (props: { app: App }) => {
 
     try {
       await calls.rpc("daemon.setNaming", { automaticRenaming, namingGuide: guide });
-      mutate({ automaticRenaming, namingGuide: guide });
+      setSettings({ automaticRenaming, namingGuide: guide });
 
       if (revision) drafts.discard(revision);
       setFailure(null);
@@ -51,18 +67,15 @@ export const NamingSettings = (props: { app: App }) => {
     <Show when={settings()}>{value => <>
       <Switch checked={value().automaticRenaming} disabled={saving()} description={copy.automaticRenamingHint}
         onCheckedChange={checked => void save(checked, value().namingGuide)}>{copy.automaticRenaming}</Switch>
-      <Field.Root class="settings-field settings-naming" invalid={!!failure()}>
+      <Field.Root class="settings-field settings-naming">
         <Field.Label>{copy.namingGuide}</Field.Label>
-        <Field.Textarea rows={4} spellcheck={false} autocorrect="off" autocapitalize="off" value={text()} onInput={event => {
+        <Field.Textarea rows={4} spellcheck="false" autocorrect="off" autocapitalize="off" value={text()} onInput={event => {
           const input = event.currentTarget;
           drafts.edit(destination, { text: input.value }, { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection }, "ordinary");
         }} />
         <Field.HelperText>{copy.namingGuideHint}</Field.HelperText>
-        <button class="word" data-button="quiet" type="button" disabled={saving()} onClick={() => void save(value().automaticRenaming, text(), draft()?.revision)}>{copy.save}</button>
-        <Field.ErrorText asChild={error => <div {...error()}><ReservedLine message={failure()} dismiss={() => setFailure(null)} /></div>} />
+        <BusyButton kind="quiet" class="word" busyLabel={copy.saving} busy={saving()} onClick={() => save(value().automaticRenaming, text(), draft()?.revision)}>{copy.save}</BusyButton>
       </Field.Root>
     </>}</Show>
-    <Show when={!settings() && failure()}><ReservedLine message={failure()} dismiss={() => setFailure(null)} recover={{ run: () => void refetch(), label: copy.storageRetry }} /></Show>
-    <ReservedLine message={draftLine.message()} dismiss={draftLine.dismiss} recover={{ run: () => drafts.retry(), label: copy.storageRetry }} />
   </>;
 };

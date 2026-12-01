@@ -14,7 +14,6 @@ use std::process::{Output, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-use contracts::{Actor, ActorKind, IdentifyParams, Touch, Verb};
 use rmcp::ServiceExt;
 use rmcp::model::CallToolRequestParams;
 use serde_json::{Value, json};
@@ -48,23 +47,6 @@ async fn rup(socket: Option<&Path>, home: &Path, args: &[&str]) -> Output {
         .await
         .unwrap()
         .unwrap()
-}
-
-fn ext(name: &str) -> Actor {
-    Actor {
-        kind: ActorKind::Ext,
-        id: format!("ext:{name}"),
-        parent: None,
-    }
-}
-
-async fn client_as(socket: &Path, actor: Actor) -> rpc::Client {
-    let client = rpc::Client::connect(socket).await.unwrap();
-    client
-        .request("daemon.identify", IdentifyParams { actor })
-        .await
-        .unwrap();
-    client
 }
 
 fn stdout(out: &Output) -> String {
@@ -125,137 +107,33 @@ async fn cl1_ping_json_holds_the_actor_the_socket_and_the_reply() {
 #[tokio::test]
 async fn cl2_json_prints_who_rup_acted_as() {
     let project = start_daemon();
-    let home = project.dir.path();
 
-    let user = rup(Some(&project.socket), home, &["--json", "ping"]).await;
-    let outside = rup(
+    let user = rup(
         Some(&project.socket),
-        home,
-        &["--as", "ext:claude-code", "--json", "ping"],
+        project.dir.path(),
+        &["--json", "ping"],
     )
     .await;
 
-    let actor =
-        |out: &Output| serde_json::from_str::<Value>(&stdout(out)).unwrap()["actor"].clone();
+    let printed: Value = serde_json::from_str(&stdout(&user)).unwrap();
     assert_eq!(
-        actor(&user),
+        printed["actor"],
         json!({"kind": "user", "id": "you", "parent": null})
     );
-    assert_eq!(
-        actor(&outside),
-        json!({"kind": "ext", "id": "ext:claude-code", "parent": null})
-    );
 }
 
 #[tokio::test]
-async fn cl2_a_bad_actor_name_exits_2_and_sends_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("none.sock");
-    let long = format!("ext:{}", "a".repeat(65));
-
-    for bad in ["ext:", "ext:Upper", "ext:a b", "claude", long.as_str()] {
-        let out = rup(Some(&socket), dir.path(), &["--as", bad, "ping"]).await;
-        assert_eq!(out.status.code(), Some(2), "{bad}");
-        assert!(stderr(&out).contains("--as takes ext:<name>"), "{bad}");
-    }
-    assert!(!socket.exists());
-}
-
-#[tokio::test]
-async fn cl2_as_with_an_agent_command_is_refused() {
+async fn cl2_json_before_mcp_exits_2() {
     let project = start_daemon();
-    let home = project.dir.path();
 
-    for hook in ["signal", "context"] {
-        let out = rup(Some(&project.socket), home, &["--as", "ext:x", hook, "a1"]).await;
-        assert_eq!(out.status.code(), Some(1), "{hook}");
-        assert!(stderr(&out).contains("Agent hooks"));
-    }
-    let both = rup(Some(&project.socket), home, &["--as", "ext:x", "mcp", "a1"]).await;
-    assert_eq!(both.status.code(), Some(2));
-    let json_mcp = rup(Some(&project.socket), home, &["--json", "mcp"]).await;
+    let json_mcp = rup(
+        Some(&project.socket),
+        project.dir.path(),
+        &["--json", "mcp"],
+    )
+    .await;
+
     assert_eq!(json_mcp.status.code(), Some(2));
-}
-
-#[tokio::test]
-async fn cl2_an_ext_actor_mcp_call_is_a_touch_under_its_name() {
-    let project = start_daemon();
-    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_rup"))
-        .args(["--as", "ext:claude-code", "mcp"])
-        .env("RUPD_SOCKET", &project.socket)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
-    let transport = (child.stdout.take().unwrap(), child.stdin.take().unwrap());
-    let shim = tokio::time::timeout(Duration::from_secs(20), ().serve(transport))
-        .await
-        .unwrap()
-        .unwrap();
-
-    let args = json!({"title": "x"});
-    let made = shim
-        .call_tool(
-            CallToolRequestParams::new("todo_create")
-                .with_arguments(args.as_object().unwrap().clone()),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(made.is_error, Some(false));
-    let watcher = client_as(&project.socket, Actor::user()).await;
-    let history = watcher
-        .request("provenance.history", json!({"item": "todo:1"}))
-        .await
-        .unwrap();
-    let touches: Vec<Touch> = serde_json::from_value(history).unwrap();
-    assert!(
-        touches
-            .iter()
-            .any(|t| t.verb == Verb::Wrote && t.actor == ext("claude-code"))
-    );
-    assert!(touches.iter().all(|t| t.actor != Actor::user()));
-}
-
-#[tokio::test]
-async fn cl3_an_ext_actor_is_forbidden_what_the_daemon_forbids_it() {
-    let project = daemon::start(&[]);
-    let id = project.spawn_agent(&project.client().await).await.base.id;
-    let outside = client_as(project.socket(), ext("claude-code")).await;
-
-    for method in ["agent.context", "agent.brief"] {
-        let err = outside
-            .request(method, json!({ "id": id }))
-            .await
-            .unwrap_err();
-        assert_eq!(err.code, rpc::code::FORBIDDEN, "{method}");
-    }
-}
-
-#[tokio::test]
-async fn cl3_an_ext_actor_todo_and_pad_calls_touch_under_its_name() {
-    let project = start_daemon();
-    let outside = client_as(&project.socket, ext("claude-code")).await;
-
-    outside
-        .request("todo.create", json!({"title": "t"}))
-        .await
-        .unwrap();
-    outside
-        .request("pad.create", json!({"name": "notes"}))
-        .await
-        .unwrap();
-
-    for item in ["todo:1", "pad:notes"] {
-        let history = outside
-            .request("provenance.history", json!({ "item": item }))
-            .await
-            .unwrap();
-        let touches: Vec<Touch> = serde_json::from_value(history).unwrap();
-        assert!(!touches.is_empty() && touches.iter().all(|t| t.actor == ext("claude-code")));
-    }
 }
 
 #[tokio::test]
@@ -268,10 +146,10 @@ async fn cl4_help_lists_each_command_and_who_may_run_it() {
         let help = stdout(&out);
         let lines: Vec<&str> = help.lines().collect();
         for (command, who) in [
-            ("ping", "User: yes   Ext: yes"),
-            ("mcp", "User: yes   Ext: yes"),
-            ("signal", "User: no    Ext: no"),
-            ("context", "User: no    Ext: no"),
+            ("ping", "User: yes"),
+            ("mcp", "User: yes"),
+            ("signal", "User: no"),
+            ("context", "User: no"),
         ] {
             let at = lines
                 .iter()
@@ -279,13 +157,8 @@ async fn cl4_help_lists_each_command_and_who_may_run_it() {
                 .unwrap_or_else(|| panic!("{command} in {help}"));
             assert!(lines[at + 1].contains(who), "{command}: {}", lines[at + 1]);
         }
-        for word in [
-            "--as",
-            "--json",
-            "RUPD_SOCKET",
-            "~/.roundup/rupd.sock",
-            "rup ping",
-        ] {
+        assert!(!help.contains("--as"));
+        for word in ["--json", "RUPD_SOCKET", "~/.roundup/rupd.sock", "rup ping"] {
             assert!(help.contains(word), "{word}");
         }
     }
@@ -299,7 +172,7 @@ async fn cl4_an_unknown_command_exits_2_with_the_help() {
 
     assert_eq!(out.status.code(), Some(2));
     assert!(stderr(&out).starts_with("rup: unknown command \"padd\"\n"));
-    assert!(stderr(&out).contains("User: yes   Ext: yes"));
+    assert!(stderr(&out).contains("User: yes"));
     assert!(stdout(&out).is_empty());
 }
 
@@ -309,7 +182,7 @@ mod common;
 #[tokio::test]
 async fn cl2706a_outside_callers_read_current_rail_names() {
     let fx = common::NamedRail::start().await;
-    for prefix in [vec!["mcp"], vec!["--as", "ext:observer", "mcp"]] {
+    for prefix in [vec!["mcp"]] {
         let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_rup"))
             .args(prefix)
             .env("RUPD_SOCKET", fx.served.socket())

@@ -94,13 +94,23 @@ impl Launcher {
         ))?.path(&self.conversation_dir, request)
     }
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn save_for_test(&self, cwd: &Path, id: &str, bytes: &[u8]) -> Result<PathBuf, RpcError> {
+    /// HU20a: put a saved conversation where the Adapter looks for it, as session `id` of `cwd`.
+    pub fn place_conversation(
+        &self,
+        cwd: &Path,
+        id: &str,
+        bytes: &[u8],
+    ) -> Result<PathBuf, RpcError> {
         let path = self.storage_path(
             serde_json::json!({"op":"destination", "sessionId":id, "dir":cwd, "prepare":true}),
         )?;
         std::fs::write(&path, bytes).map_err(|error| io_error(&path, error))?;
         Ok(path)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn save_for_test(&self, cwd: &Path, id: &str, bytes: &[u8]) -> Result<PathBuf, RpcError> {
+        self.place_conversation(cwd, id, bytes)
     }
 
     #[cfg(test)]

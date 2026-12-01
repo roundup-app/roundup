@@ -1,8 +1,12 @@
-/* U414, U7192: Ark positions the stack at the window's top right, below the window bar; its announcement layer holds no box. */
-.toasts,
-.toasts .reserved-content,
-.toasts .reserved-status {
+/* U414, U7192: the Toaster positions the stack at the window's top right, below the window bar; its wrapper holds no box. */
+.toasts {
   display: contents;
+}
+
+/* U7310d: a card's message wraps whole beside its actions; the card sets its height. */
+.app-toast-body :is(p.ink[role="alert"], .ink) {
+  white-space: normal;
+  overflow: visible;
 }
 
 /* P3557c: a failure has no time, so it shows no draining bar. */

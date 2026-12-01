@@ -36,6 +36,7 @@ impl RailNode {
             Role::Group => NodeKind::Group,
             Role::Workstream(_) => NodeKind::Workstream,
             Role::Agent(_) => NodeKind::Agent,
+            Role::Extension(_) => NodeKind::Extension,
         }
     }
 
@@ -132,6 +133,10 @@ impl RailNode {
         self.agent().is_some_and(|agent| agent.can_make_workstream)
     }
 
+    pub fn can_continue_here(&self) -> bool {
+        self.agent().is_some_and(|agent| agent.can_continue_here)
+    }
+
     pub fn can_save_as_mode(&self) -> bool {
         self.agent().is_some_and(|agent| agent.can_save_as_mode)
     }
@@ -172,7 +177,7 @@ impl RailNode {
 impl Role {
     pub fn door(&self) -> Option<&DoorFacts> {
         match self {
-            Role::Group => None,
+            Role::Group | Role::Extension(_) => None,
             Role::Workstream(w) => Some(&w.door),
             Role::Agent(a) => Some(&a.door),
         }
@@ -180,7 +185,7 @@ impl Role {
 
     pub fn door_mut(&mut self) -> Option<&mut DoorFacts> {
         match self {
-            Role::Group => None,
+            Role::Group | Role::Extension(_) => None,
             Role::Workstream(w) => Some(&mut w.door),
             Role::Agent(a) => Some(&mut a.door),
         }
@@ -212,6 +217,38 @@ pub enum Role {
     Group,
     Workstream(WorkstreamNode),
     Agent(AgentNode),
+    /// EP12: an Extension's Mode, whose centre is its panel; it has no Agent and no Terminal.
+    Extension(ExtensionNode),
+}
+
+/// EP12, EP14: whether an Extension's process runs; the other states are a supervised
+/// `service`'s: its start is under way, its wait before a restart, or a start that was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExtensionState {
+    Running,
+    Stopped,
+    Starting,
+    Restarting,
+    Refused,
+}
+
+/// EP12: the facts only an Extension's Mode has. They change what the node shows and raise no
+/// alert, Toast, badge, count or Inbox row.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ExtensionNode {
+    pub state: ExtensionState,
+    /// EP14: what supervision reads of a `service`: `Running`, `Restarting in N s, exited (code)`,
+    /// `Stopped by you` or `Refused: cause`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub supervision: Option<String>,
+    /// Its latest `health` note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub health: Option<String>,
+    /// Whether it shows a panel now.
+    pub panel: bool,
 }
 
 /// RO5: what an Agent and a Workstream's Door share.
@@ -297,6 +334,18 @@ pub struct WorkstreamNode {
     pub waiting: Option<u32>,
 }
 
+/// HU14: a place an Agent runs that is neither this Mac nor a Machine.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Place {
+    /// A GitHub CI run of `repo`, on `branch`.
+    GithubCi {
+        repo: String,
+        run: String,
+        branch: String,
+    },
+}
+
 /// RO5: an Agent.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentNode {
@@ -310,6 +359,14 @@ pub struct AgentNode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub machine: Option<String>,
+    /// HU14: where a CI Agent runs; absent is this Mac or a Machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Place)]
+    pub place: Option<Place>,
+    /// HU32: on a CI Agent, whether it takes a note while it runs; absent on every other Agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = bool)]
+    pub takes_notes: Option<bool>,
     /// A5287: true exactly when `agent.makeWorkstream` would not refuse the node: an Agent with a
     /// saved conversation that is no child of a Workstream, running or exited.
     #[serde(default)]
@@ -317,4 +374,8 @@ pub struct AgentNode {
     /// A5287: true exactly when `agent.saveAsMode` would not refuse the node: an Agent roundup started.
     #[serde(default)]
     pub can_save_as_mode: bool,
+    /// HU33: true exactly when `agent.continueHere` would not refuse the node: a CI Agent of an
+    /// Extension whose "continue a CI Agent on this Mac" switch is on in this Project.
+    #[serde(default)]
+    pub can_continue_here: bool,
 }

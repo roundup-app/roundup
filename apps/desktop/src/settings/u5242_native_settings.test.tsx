@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import axe from "axe-core";
 import { Terminal } from "@xterm/xterm";
@@ -8,6 +8,8 @@ import { AppSettings } from "./AppSettings";
 import { copy } from "./copy";
 import { appSettings } from "./preferences";
 import { createFakeApp } from "../testing/fakeApp";
+import { ToastHost } from "../testing/toastHost";
+import { notice } from "../testing/notices";
 
 beforeEach(() => {
   vi.spyOn(Terminal.prototype, "open").mockImplementation(() => {});
@@ -19,7 +21,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); });
 const mount = async (navigation: () => string = () => "") => {
   const app = createFakeApp();
   app.handlers["models.list"] = () => ({ engines: [{ id: "engine-one", label: "Engine One" }], models: [{ id: "model-one", label: "Model One" }], efforts: [] });
-  render(() => <AppSettings app={app} project={() => "/p"} navigation={navigation} />);
+  render(() => <ToastHost><AppSettings app={app} project={() => "/p"} navigation={navigation} /></ToastHost>);
   await Promise.resolve();
   window.dispatchEvent(new Event("open-app-settings"));
   await screen.findByRole("region", { name: "Settings" });
@@ -56,7 +58,7 @@ it("u5242b_each_control_is_described_by_the_text_under_it", async () => {
   expect(document.querySelectorAll(".settings-hint:empty")).toHaveLength(0);
   await section("Agents");
   const permission = screen.getByRole("combobox", { name: "Permission mode" });
-  expect(permission.parentElement?.nextElementSibling?.id).toBe(permission.getAttribute("aria-describedby"));
+  expect(permission.nextElementSibling?.id).toBe(permission.getAttribute("aria-describedby"));
   await section("Shortcuts");
   const shortcut = document.querySelector(".settings-shortcut:has([aria-describedby])")!;
   expect(shortcut.nextElementSibling?.id).toBe(shortcut.querySelector("button")!.getAttribute("aria-describedby"));
@@ -80,7 +82,8 @@ it("u5242c_forward_reopens_settings_after_back_and_clears_on_other_navigation", 
   await screen.findByRole("region", { name: "Settings" });
   fireEvent.click(screen.getByRole("button", { name: "← Back" }));
   await waitFor(() => expect(() => screen.getByRole("region", { name: "Settings" })).toThrow());
-  window.dispatchEvent(new CustomEvent("open-project-page", { detail: { path: "/other", command: "project-settings" } }));
+  window.dispatchEvent(new CustomEvent("open-project-page", { detail: { path: "/other", command: "import-work" } }));
+  flush();
   fireEvent.keyDown(window, { key: "]", code: "BracketRight", metaKey: true });
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(() => screen.getByRole("region", { name: "Settings" })).toThrow();
@@ -149,7 +152,7 @@ it("u5243a_search_results_show_place_control_and_description", async () => {
   }
 
   fireEvent.input(search(), { target: { value: "zzzzqx" } });
-  expect((await screen.findByRole("status")).textContent).toBe(copy.settingsNoResults);
+  expect((await waitFor(() => notice("status"))).textContent).toBe(copy.settingsNoResults);
   expect(screen.queryAllByRole("listitem")).toHaveLength(0);
   fireEvent.input(search(), { target: { value: "" } });
   expect((await screen.findByRole("tab", { name: "Terminal" })).getAttribute("aria-selected")).toBe("true");
@@ -170,7 +173,7 @@ it("u5243b_a_result_control_edits_the_same_setting", async () => {
   await waitFor(() => expect(appSettings().padWidth).toBe("full"));
   fireEvent.input(search(), { target: { value: "" } });
   await section("Pads");
-  expect(screen.getByRole<HTMLInputElement>("radio", { name: "Full" }).checked).toBe(true);
+  expect(screen.getByRole("radio", { name: "Full" }).getAttribute("aria-checked")).toBe("true");
 });
 
 it("u5243c_search_typing_changes_nothing_but_the_results", async () => {

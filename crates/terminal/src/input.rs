@@ -17,6 +17,7 @@ impl Terminals {
     }
 
     pub(super) fn write_at(&self, id: &str, bytes: &[u8], received: f64) -> Result<(), Error> {
+        self.refuse_read_only(id)?;
         let handle = self.running(id)?;
         let samples = match handle.recorder.get() {
             Some(recorder) => recorder.locked("recorder lock")?.receive(bytes, received)?,
@@ -52,6 +53,7 @@ impl Terminals {
         id: &str,
         effect: impl FnOnce(&mut dyn Write) -> Result<(), RpcError> + Send + 'static,
     ) -> Result<(), RpcError> {
+        self.refuse_read_only(id)?;
         #[cfg(feature = "test-support")]
         if let Some(writer) = &self.test_input {
             return effect(&mut **writer.locked("test input lock")?);

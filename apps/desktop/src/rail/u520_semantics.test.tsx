@@ -23,7 +23,8 @@ describe("u520 the Rail's accessibility tree", () => {
     await mountRail(tree());
 
     expect(screen.getAllByRole("tree")).toHaveLength(1);
-    expect(screen.getByRole("tree").getAttribute("aria-labelledby")).not.toBeNull();
+    // ui-sdk names the tree with aria-label; the query throws unless the tree is named "Rail".
+    screen.getByRole("tree", { name: "Rail" });
 
     const levels = Object.fromEntries(["outer", "inner", "leaf", "door", "child"].map((name) => [name, itemOf(name).getAttribute("aria-level")]));
 
@@ -88,7 +89,7 @@ it("u5645a_reconciled_structure_updates_once_and_view_changes_do_not_rebuild", a
     expect(rail.nodes.find(node => node.id === "inner")).toBe(inner);
     // Both projections and selection share one build for the reconciled revision.
     expect(construction.mock.calls.length).toBe(before + 1);
-    projection.rows(); projection.collection(); projection.treeRows();
+    projection.rows(); projection.items(); projection.treeRows();
     expect(construction.mock.calls.length).toBe(before + 1);
   };
 
@@ -98,7 +99,7 @@ it("u5645a_reconciled_structure_updates_once_and_view_changes_do_not_rebuild", a
   expect(projection.nodeIds().slice(0, 3)).toEqual(["outer", "new", "inner"]);
   await refresh(tree().map(node => node.id === "inner" ? { ...node, parent: "door" } : node));
   expect(projection.nodeIds()).toEqual(["outer", "door", "inner", "leaf", "child"]);
-  await refresh(tree().map(node => node.id === "outer" ? { ...node, kind: "agent", mode_prompt: "Saved", can_make_workstream: false, can_save_as_mode: false } : node));
+  await refresh(tree().map(node => node.id === "outer" ? { ...node, kind: "agent", mode_prompt: "Saved", can_make_workstream: false, can_save_as_mode: false, can_continue_here: false } : node));
   expect(projection.sectionRows().map(section => section.id)).toEqual(["workstreams", "modes"]);
   await refresh(tree().map(node => node.id === "child" ? { ...node, order: -1 } : node));
   expect(projection.nodeIds()).toEqual(["outer", "inner", "leaf", "door", "child"]);
@@ -123,5 +124,5 @@ it("u5645c_refresh_preserves_row_identity_selection_and_focus", async () => {
   app.emit(event({ name: "todo.deleted", data: { id: 1 } }));
   await settled();
   expect(document.activeElement).toBe(row);
-  expect(row.getAttribute("data-selected")).toBe("true");
+  expect(row.hasAttribute("data-selected")).toBe(true);
 });

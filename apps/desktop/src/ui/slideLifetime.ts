@@ -1,5 +1,5 @@
-import { createEffect, createSignal, onCleanup } from "solid-js";
-import type { Accessor } from "solid-js";
+import { durationMs, easingOut } from "./reorderMotion";
+import { createEffect, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
 
 export type SlideLifetime = {
   /** A pointer slide toward the latest destination is running. */
@@ -10,6 +10,8 @@ export type SlideLifetime = {
   retarget: (open: boolean, animated: boolean) => void;
   /** Invalidate pending completion on an instant action, Project switch or removal. */
   settle: () => void;
+  /** A retarget will slide: the browser animates and a layer is there to animate; a test DOM does neither. */
+  animatable: () => boolean;
 };
 
 /** U3010b: the browser owns completion; only the latest destination may release retained content. */
@@ -32,6 +34,7 @@ export const createSlideLifetime = (elements: Accessor<readonly (HTMLElement | u
     sliding,
     exiting,
     settle,
+    animatable: () => "getAnimations" in Element.prototype && elements().some(element => element !== undefined),
     retarget: (open, animated) => {
       const current = ++revision;
 
@@ -69,7 +72,7 @@ export const createMaximiseSlide = (element: Accessor<HTMLElement | undefined>, 
   let slide: Animation | undefined;
 
   const cancel = () => {
-    const host = element();
+    const host = untrack(element);
 
     slide?.cancel();
     slide = undefined;
@@ -77,7 +80,7 @@ export const createMaximiseSlide = (element: Accessor<HTMLElement | undefined>, 
     if (host) host.style.minWidth = "";
   };
 
-  createEffect(() => { if (!active()) cancel(); });
+  createEffect(() => [active(), element()] as const, ([isActive]) => { if (!isActive) cancel(); });
   onCleanup(cancel);
 
   return {
@@ -98,8 +101,6 @@ export const createMaximiseSlide = (element: Accessor<HTMLElement | undefined>, 
       const hidden = Math.abs(after - before);
 
       if (hidden < 1) return;
-      const style = getComputedStyle(host);
-      const duration = style.getPropertyValue(key ? "--duration-key" : "--duration-drawer").trim();
       const grows = after > before;
 
       if (!grows) host.style.minWidth = `${before}px`;
@@ -109,7 +110,7 @@ export const createMaximiseSlide = (element: Accessor<HTMLElement | undefined>, 
       const current = host.animate([
         { clipPath: inset(grows ? hidden : 0) },
         { clipPath: inset(grows ? 0 : hidden) },
-      ], { duration: parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000), easing: style.getPropertyValue("--easing-out").trim() });
+      ], { duration: durationMs(key ? "--duration-key" : "--duration-drawer", host), easing: easingOut(host) });
 
       slide = current;
 

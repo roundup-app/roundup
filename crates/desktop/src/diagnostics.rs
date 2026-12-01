@@ -1,16 +1,14 @@
 //! Native shell diagnostics: content stays with its owner, not in the log.
+//! The webview logs the raw cause of a failure the user did not start (U8004a) through the plugin's `webview` targets.
 
 use tauri::{Runtime, plugin::TauriPlugin};
 
-/// When this run started: a log file untouched since is a past run's (FB8).
-pub(crate) static RUN_START: std::sync::LazyLock<std::time::SystemTime> =
-    std::sync::LazyLock::new(std::time::SystemTime::now);
-
 pub(crate) fn plugin<R: Runtime>() -> TauriPlugin<R> {
-    std::sync::LazyLock::force(&RUN_START);
     tauri_plugin_log::Builder::new()
         .level(log::LevelFilter::Info)
-        .filter(|metadata| metadata.target() == "roundup::shell")
+        .filter(|metadata| {
+            metadata.target() == "roundup::shell" || metadata.target().starts_with("webview")
+        })
         .targets([tauri_plugin_log::Target::new(
             tauri_plugin_log::TargetKind::LogDir {
                 file_name: Some("shell".into()),

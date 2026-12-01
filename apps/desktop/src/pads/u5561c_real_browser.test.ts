@@ -4,6 +4,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
 import { browser, read, wait } from "../ui/tabsBrowser";
+import { editWalk } from "./editWalkBrowser";
 import { withProject } from "../testing/realDaemonFixture";
 import { createServedApp } from "../testing/realSeam";
 import { captureDir } from "../testing/captures";
@@ -50,13 +51,14 @@ finally:
     await browser("open", `${real.base}/harness.html?view=workstreams&items=1&tabs=1&daemon=1`);
     await wait("!!document.querySelector('#shelf-tab-pads')");
     await browser("click", "#shelf-tab-pads");
-    await wait("!!document.querySelector('.pads-tab [data-part=branch-control]')");
+    await wait("!!document.querySelector('.pads-tab .shelf-group-control')");
 
     const openPad = async () => {
-      if (!await read("!!document.querySelector('.pad-name')")) await browser("click", ".pads-tab [data-part=branch-control]");
-      await wait("!!document.querySelector('.pad-name')");
+      // The Pads group may start collapsed and the agent's Pad lists in a closed fold (U7499a); only closed ones open, as a click on an open group collapses it.
+      await wait("(() => { document.querySelectorAll('.pads-tab .shelf-group-control[aria-expanded=false], .pads-tab .pad-fold[aria-expanded=false]').forEach(control => control.click()); return !!document.querySelector('.pad-name'); })()");
       await browser("focus", ".pad-name");
       await browser("press", "Enter");
+      await editWalk(browser);
       await wait("!!document.querySelector('details[data-pad-agents]')");
     };
 

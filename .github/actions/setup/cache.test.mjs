@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -41,11 +41,12 @@ async function cacheInputs(title, number = 4018, sha = 'first-head', options = {
     github: { event_name: 'pull_request', ref: 'refs/pull/4018/merge', sha,
       event: { pull_request: { title, number } } },
     runner: { os: 'Linux', environment: 'github-hosted' },
-    matrix: { partition: 1 }, steps: {}, ...options,
+    needs: { plan: { outputs: {} } }, steps: {}, ...options,
   };
 
   context.env = Object.fromEntries(Object.entries(workflow.env).map(([key, item]) => [key, render(item, context)]));
-  const call = workflow.jobs.rust.steps.find(step => step.uses === './.github/actions/setup');
+  // `cache` is the job that saves the Rust cache (L84); the lanes read their base from `rust`.
+  const call = workflow.jobs.cache.steps.find(step => step.uses === './.github/actions/setup');
   context.inputs = Object.fromEntries(Object.entries(setup.inputs).map(([key, item]) => [key, item.default]));
   Object.assign(context.inputs, Object.fromEntries(Object.entries(call.with).map(([key, item]) => [key, render(item, context)])));
   const step = setup.runs.steps.find(item => item.id === 'experiment');
@@ -137,5 +138,102 @@ test('ci4018_other_paths_retain_cache_selection_and_save_rules', async () => {
       assert.equal(actual.inputs['shared-key'], shared);
       assert.equal(actual.inputs['save-if'], save);
     }
+  }
+});
+
+test('test_ci7615a_tracer_packages_retry_a_failed_apt_call', async () => {
+  const step = parse(readFileSync(new URL('./action.yml', import.meta.url), 'utf8')).runs.steps.find(s => s.name === 'Start tracer packages');
+  assert.match(step.run, /Acquire::Retries=3/);
+  assert.match(step.run, /for attempt in 1 2 3 4/);
+  assert.match(step.run, /timeout 180/);
+  assert.match(step.run, /Dir::Cache::archives=\$1/);
+
+  const run = async failures => {
+    const dir = mkdtempSync(join(tmpdir(), 'ci7615a-'));
+    const bin = join(dir, 'bin');
+    execFileSync('mkdir', [bin]);
+    writeFileSync(join(bin, 'sudo'), '#!/bin/bash\nexec "$@"\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'setsid'), '#!/bin/bash\nexec "$@"\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'apt-get'), `#!/bin/bash
+[ "$1" = update ] && exit 0
+n=$(cat "$RUNNER_TEMP/calls" 2>/dev/null || echo 0); echo $((n+1)) >"$RUNNER_TEMP/calls"
+[ "$n" -lt ${failures} ] && { echo "E: 503 Service Unavailable" >&2; exit 100; }
+exit 0
+`, { mode: 0o755 });
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: dir, RUNNER_TEMP: dir };
+
+    try {
+      execFileSync('bash', ['-c', step.run], { env });
+      const status = join(dir, 'tracer.status');
+
+      for (let i = 0; i < 100 && !(existsSync(status) && readFileSync(status, 'utf8').trim()); i++) await new Promise(r => setTimeout(r, 50));
+
+      return [readFileSync(status, 'utf8').trim(), readFileSync(join(dir, 'calls'), 'utf8').trim(), readFileSync(join(dir, 'tracer.log'), 'utf8')];
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  assert.deepEqual((await run(1)).slice(0, 2), ['0', '2']);
+  const [status, calls, log] = await run(99);
+  assert.notEqual(status, '0');
+  assert.equal(calls, '4');
+  assert.match(log, /503/);
+});
+
+test('test_ci7615b_apt_steps_read_no_microsoft_source', async () => {
+  const steps = parse(readFileSync(new URL('./action.yml', import.meta.url), 'utf8')).runs.steps;
+
+  for (const name of ['Start tracer packages', 'Start Tauri packages']) {
+    const dir = mkdtempSync(join(tmpdir(), 'ci7615b-'));
+    const apt = join(dir, 'apt');
+    const bin = join(dir, 'bin');
+    execFileSync('mkdir', ['-p', bin, join(apt, 'sources.list.d')]);
+    writeFileSync(join(bin, 'sudo'), '#!/bin/bash\nexec "$@"\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'setsid'), '#!/bin/bash\nexec "$@"\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'apt-get'), `#!/bin/bash
+if [ "$1" = update ]; then cat "$APT_ETC"/sources.list "$APT_ETC"/sources.list.d/* >"$RUNNER_TEMP/seen"; fi
+exit 0
+`, { mode: 0o755 });
+    const ubuntu = 'deb http://archive.ubuntu.com/ubuntu noble main\n';
+    writeFileSync(join(apt, 'sources.list'), `${ubuntu}deb [arch=amd64] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n`);
+    writeFileSync(join(apt, 'sources.list.d', 'ubuntu.sources'), 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: noble\n');
+    writeFileSync(join(apt, 'sources.list.d', 'any-name.list'), 'deb https://packages.microsoft.com/repos/azure-cli noble main\n');
+    writeFileSync(join(apt, 'sources.list.d', 'ms.sources'), 'Types: deb\nURIs: https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\n\nTypes: deb\nURIs: http://archive.ubuntu.com/mixed\nSuites: noble\n');
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: dir, RUNNER_TEMP: dir, APT_ETC: apt };
+
+    try {
+      execFileSync('bash', ['-c', steps.find(s => s.name === name).run], { env });
+      const status = join(dir, name.includes('tracer') ? 'tracer.status' : 'apt.status');
+
+      for (let i = 0; i < 100 && !(existsSync(status) && readFileSync(status, 'utf8').trim()); i++) await new Promise(r => setTimeout(r, 50));
+
+      const seen = readFileSync(join(dir, 'seen'), 'utf8');
+      assert.doesNotMatch(seen, /packages\.microsoft\.com/, name);
+      assert.match(seen, /archive\.ubuntu\.com\/ubuntu noble main/, name);
+      assert.match(seen, /azure\.archive\.ubuntu\.com/, name);
+      assert.match(seen, /archive\.ubuntu\.com\/mixed/, name);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('test_ci8179g_the_nightly_saves_the_caches_a_selected_push_skips', async () => {
+  const runner = { os: 'Linux', environment: 'github-hosted' };
+  const vendored = setup.runs.steps.find(step => step.if?.includes('inputs.save-vendored') && !step.if.includes('!('));
+  const node = setup.runs.steps.find(step => step.if?.includes('inputs.save-node'));
+
+  for (const [event, ref, saves] of [['push', 'refs/heads/main', true], ['schedule', 'refs/heads/main', true],
+    ['pull_request', 'refs/pull/4018/merge', false], ['workflow_dispatch', 'refs/heads/main', false]]) {
+    const github = { event_name: event, ref, event: { pull_request: { title: 'ordinary change', number: 4018 } } };
+    const { inputs } = await cacheInputs('ordinary change', 4018, 'head', { github, runner });
+
+    const context = { github, runner, inputs: { 'save-vendored': 'true', 'save-node': 'true', node: 'true' },
+      steps: { vendored: { outcome: 'success' }, 'node-modules': { outputs: {} } } };
+
+    assert.equal(inputs['save-if'] === 'true', saves, `${event}: Rust cache`);
+    assert.equal(evaluate(vendored.if, context), String(saves), `${event}: vendored cache`);
+    assert.equal(evaluate(node.if, context), String(saves), `${event}: Node cache`);
   }
 });

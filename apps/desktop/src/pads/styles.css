@@ -18,12 +18,16 @@
   padding-inline: var(--reading-gutter);
 }
 
-.pad-head-name {
+/* U7310b: a Pad's name and a Todo's title are the title role: 24/600. */
+.pad-head-name,
+.pad-head-title .row-name-editor,
+.todo-detail-title .todo-editable {
   flex: 0 1 auto;
   min-width: 0;
   font-size: var(--text-pad-heading);
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
 
@@ -80,7 +84,7 @@
 
 .pad-rich-editor .milkdown-top-bar {
   background: var(--ground);
-  border-bottom: var(--hairline-width) solid var(--hairline);
+  font-size: var(--text-small);
   padding-block: 0;
   min-height: 0;
   display: flex;
@@ -92,6 +96,28 @@
   position: sticky;
   top: 0;
   z-index: 1;
+}
+
+/* U7310a: the toolbar's ground covers the scroller while it sticks; its rule ends with the text column. */
+.pad-rich-editor .milkdown-top-bar::after {
+  content: "";
+  position: absolute;
+  inset-inline: var(--reading-gutter);
+  bottom: 0;
+  border-bottom: var(--hairline-width) solid var(--hairline);
+  pointer-events: none;
+}
+
+/* U7310a: a Pad's scroller spans the Drawer's width; the head, document and footer keep the Pad's column. */
+.drawer:has(> .pad-body) {
+  padding-inline: 0;
+  padding-bottom: 0;
+}
+
+/* U7310b: the footer is a caption, 12 grey. */
+.item-drawer-footer {
+  padding: var(--space-2) var(--reading-gutter);
+  font-size: var(--text-small);
 }
 
 /* U431: one row at the Drawer's width: icons only, no wrap. The heading menu shows only its chevron; its options keep their words. */
@@ -157,6 +183,12 @@
   height: auto;
 }
 
+/* U7312c: Mermaid draws a pie at a fixed size; it shows at the chart height. */
+.visual-mermaid svg[aria-roledescription="pie"] {
+  width: auto;
+  height: var(--pad-chart-height);
+}
+
 .visual-block pre {
   margin: 0;
   padding: var(--space-3);
@@ -180,6 +212,35 @@
   border: var(--hairline-width) solid var(--hairline);
   border-radius: var(--radius-control);
   overflow: hidden;
+  position: relative;
+}
+
+/* Excalidraw's layers stack inside the surface, so Edit above it always receives the click. */
+.visual-drawing-surface {
+  height: 100%;
+  isolation: isolate;
+}
+
+/* U7414c: view and zen mode leave the compact layout's bottom bar and ≡ menu, which Excalidraw 0.18.1 renders for any canvas under 500 px high and offers no prop to drop. */
+.visual-drawing:not(.visual-drawing-editing) :is(.App-bottom-bar, .main-menu-trigger) {
+  display: none;
+}
+
+.visual-drawing-edit {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 1;
+}
+
+/* U7414c: the editor's `color: inherit` on buttons outranks the quiet ink, so Edit restates the grey to text ladder at the quiet size. */
+.visual-drawing .visual-drawing-edit {
+  font-size: var(--text-small);
+  color: var(--grey);
+}
+
+.visual-drawing .visual-drawing-edit:is(:hover, :focus-visible) {
+  color: var(--text);
 }
 
 .visual-drawing:has(.visual-error) {
@@ -215,9 +276,6 @@
 .operation-item:hover svg,
 .operation-item.active svg {
   fill: var(--text);
-}
-
-.milkdown-slash-menu {
 }
 
 .milkdown-slash-menu li {
@@ -302,6 +360,11 @@ li[aria-selected="true"] svg {
   pointer-events: auto;
 }
 
+/* Crepe shows the block menu before floating-ui places it, so its first frame sits at the page's corner. It stays hidden until placed, so a pointer resting there (on the block handle's +) picks no item. */
+.pad-block-menu .milkdown-slash-menu:not([style*="left"]) {
+  visibility: hidden;
+}
+
 .pad-block-menu .milkdown-block-handle {
   z-index: var(--layer-menu);
 }
@@ -334,19 +397,18 @@ li[aria-selected="true"] svg {
   margin-left: var(--space-2);
 }
 
-/* A save refusal must expose both its cause and its recovery action. */
-.pad-body .reserved-line:has([role="alert"]) { block-size: auto; max-block-size: none; }
-.pad-body .reserved-content { flex-wrap: wrap; }
-.pad-body .ink[data-kind="error"] { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
-.pad-body[data-pad-width="narrow"] {
+.pad-body[data-pad-width="narrow"],
+.walk-main[data-pad-width="narrow"] {
   --pad-reading-width: var(--reading-width);
 }
 
-.pad-body[data-pad-width="wide"] {
+.pad-body[data-pad-width="wide"],
+.walk-main[data-pad-width="wide"] {
   --pad-reading-width: var(--reading-width-wide);
 }
 
-.pad-body[data-pad-width="full"] {
+.pad-body[data-pad-width="full"],
+.walk-main[data-pad-width="full"] {
   --pad-reading-width: 100%;
 }
 
@@ -359,3 +421,477 @@ li[aria-selected="true"] svg {
 .pad-toolbar-expand {
   order: 3;
 }
+
+/* PW1 to PW10: the walk of a Pad, an outline beside one step drawn as the Pad draws it. */
+.walk {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-5) 0;
+  outline: none;
+}
+
+.walk[data-folded] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.walk-outline {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline: var(--space-4);
+}
+
+.walk[data-folded] .walk-outline {
+  border-bottom: var(--hairline-width) solid var(--hairline);
+  padding-inline: var(--reading-gutter);
+  padding-bottom: var(--space-2);
+}
+
+.walk-name {
+  margin: 0 0 var(--space-3);
+  color: var(--grey);
+  font-size: var(--text-small);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.walk-steps {
+  display: flex;
+  flex-direction: column;
+}
+
+.walk-outline .walk-item[data-button],
+.walk-item[data-button] *,
+.walk-outline .walk-fold[data-button] {
+  font-family: var(--font-ui);
+}
+
+.walk-outline .walk-item[data-button] {
+  display: flex;
+  align-items: flex-start;
+  height: auto;
+  width: 100%;
+  text-align: start;
+  color: var(--grey);
+  font-size: var(--text-body);
+}
+
+.walk-outline .walk-item[data-button][aria-current="step"] {
+  color: inherit;
+  font-weight: 600;
+}
+
+.walk-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2ch;
+  block-size: 1lh;
+}
+
+.walk-item-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.walk-title code,
+.walk-fold code,
+.walk code.walk-code,
+.walk-item[data-button] code.walk-code {
+  font-family: var(--font-mono); /* taste-skill-ignore: literal code uses the code face. */
+}
+
+.walk code.walk-code,
+.walk-item[data-button] code.walk-code {
+  font-size: inherit;
+}
+
+.walk-main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.walk-step {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.walk-head,
+.walk-foot {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--pad-reading-width, var(--reading-width));
+  padding-inline: var(--reading-gutter);
+  font-size: var(--pad-text-body);
+}
+
+.walk-count,
+.walk-keys,
+.walk-foot [data-button] {
+  font-size: var(--text-body);
+}
+
+.walk-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.walk-title {
+  margin: 0;
+  font-size: var(--text-pad-heading);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.walk-count {
+  flex: none;
+  color: var(--grey);
+  font-variant-numeric: tabular-nums;
+}
+
+.walk-body {
+  box-sizing: border-box;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* PW10: the bottom edge fades while more of the step lies below. */
+.walk-body[data-more] {
+  mask-image: linear-gradient(to bottom, var(--ground) calc(100% - var(--space-6)), var(--transparent));
+}
+
+.walk-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+/* U7499a: one dot slot before the age on every row above the folds, so the dots line up down the list. */
+.pad-mark-slot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-1);
+  margin-inline-start: var(--space-2);
+}
+
+.pad-mark[data-mark="changed"] {
+  color: var(--amber);
+}
+
+/* U7499a: the fold row is a flex row, not `.rail-fold`'s two-column grid: its label starts where the Pad names do (the Pad row's leading padding, then an empty Glyph slot and the row gap) and the chevron trails on the same line. */
+.pad-fold {
+  position: relative;
+  min-height: var(--space-6);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  box-sizing: border-box;
+  padding-inline: var(--space-1) var(--rail-edge, var(--space-3));
+  color: var(--grey);
+  text-align: start;
+}
+
+/* U7637a: the fold row's stem runs the lower half of the row, to meet the first elbow below. */
+.pad-fold .tree-stem {
+  top: var(--tree-mid);
+}
+
+.pad-fold:hover {
+  color: var(--text);
+}
+
+.pad-fold-content {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.pad-fold-content::before {
+  content: "";
+  flex: none;
+  width: var(--space-4);
+}
+
+.pad-fold svg {
+  flex: none;
+  transition: transform var(--duration-instant) var(--easing-out);
+}
+
+.pad-fold[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.walk-keys {
+  flex: 1;
+  text-align: end;
+  color: var(--grey);
+}
+
+.visual-statechart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.statechart-rules {
+  display: flex;
+  flex-direction: column;
+}
+
+.statechart-rules .statechart-rule {
+  margin: 0;
+}
+
+.statechart-rule.is-broken {
+  color: var(--red);
+}
+
+.statechart-chart {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.statechart-chart .visual-error {
+  margin: 0;
+  white-space: normal;
+  font-size: var(--text-small);
+}
+
+.statechart-canvas {
+  position: relative;
+}
+
+.statechart-canvas svg {
+  position: absolute;
+  inset: 0;
+}
+
+.statechart-line {
+  fill: none;
+  stroke: var(--grey);
+}
+
+.statechart-head {
+  fill: var(--grey);
+}
+
+.statechart-box {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--space-2);
+  overflow-wrap: anywhere;
+  text-align: center;
+  font-size: var(--text-small);
+  line-height: var(--line-menu);
+  background: var(--gray-3);
+}
+
+.statechart-box.is-lit {
+  background-image: linear-gradient(var(--selected), var(--selected));
+}
+
+.statechart-box.is-red {
+  color: var(--red);
+}
+
+.statechart-arrow {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0 var(--space-1);
+  background: var(--ground);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+
+.icon-statechart .statechart-arrow {
+  background: var(--surface);
+}
+
+.statechart-reason {
+  color: var(--grey);
+  font-size: var(--text-small);
+}
+
+.statechart-bar {
+  margin: 0;
+  color: var(--red);
+}
+
+.statechart-controls,
+.statechart-move-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.statechart-moves-title {
+  margin: 0;
+  color: var(--grey);
+  font-size: var(--text-small);
+}
+
+.statechart-arrow[aria-disabled="true"] {
+  color: var(--disabled);
+}
+
+.visual-statechart [aria-expanded]:not([data-button="icon"])::before {
+  content: "▸ ";
+}
+
+.visual-statechart [aria-expanded="true"]:not([data-button="icon"])::before {
+  content: "▾ ";
+}
+
+.statechart-values {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.statechart-values dd {
+  margin: 0;
+}
+
+.statechart-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* U7706a: the lines changed since the user read the Pad, in place of the editor. */
+.pad-changes {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--pad-reading-width, var(--reading-width));
+  margin: 0 auto;
+  padding-inline: var(--reading-gutter);
+}
+
+.pad-changes-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.pad-changes-hunk + .pad-changes-hunk {
+  margin-block-start: var(--space-2);
+}
+
+/* pre raises specificity over reading.styles.css's .pad-body :is(pre, …) margin, whatever the chunk load order */
+.pad-changes pre.pad-changes-part {
+  display: flex;
+  gap: var(--space-2);
+  margin-block: 0;
+  padding-block: 0;
+  padding-inline: var(--space-2);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+}
+
+.pad-changes pre.pad-changes-part[data-change="removed"] {
+  color: var(--red);
+}
+
+.pad-changes-part ins,
+.pad-changes-part del {
+  color: var(--text);
+  flex: 1;
+  min-width: 0;
+}
+
+.pad-changes-part ins {
+  text-decoration: none;
+}
+
+.pad-changes-part[data-change="removed"] del {
+  text-decoration: line-through;
+}
+
+.pad-changes-part::before {
+  content: "+";
+  flex: none;
+  user-select: none;
+}
+
+.pad-changes-part[data-change="removed"]::before {
+  content: "−";
+}
+
+.pad-notes {
+  display: grid;
+  justify-items: start;
+  max-height: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.pad-note-list, .pad-notes button { min-width: 0; max-width: 100%; }
+
+.pad-note { display: grid; gap: var(--space-2); }
+
+.pad-note-quote {
+  margin: 0;
+  max-height: 8lh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink-muted);
+  background: var(--sunken);
+  border-radius: var(--radius-chip);
+  padding: var(--space-1) var(--space-2);
+}
+
+.pad-note-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.pad-note-popover .note-field { display: grid; gap: var(--space-1); }
+.pad-note-popover textarea { resize: none; }

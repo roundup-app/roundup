@@ -1,7 +1,7 @@
 import type { Screens } from "./screens";
 import { render } from "@solidjs/testing-library";
 import { expect, vi } from "vitest";
-import type { Accessor } from "solid-js";
+import { flush, type Accessor } from "solid-js";
 import type { DaemonExit } from "../app/seam";
 import type { RailNode } from "@contracts/agent/RailNode";
 import type { TerminalInfo } from "@contracts/terminal/TerminalInfo";
@@ -10,8 +10,9 @@ import type { FakeApp } from "../testing/fakeApp";
 import { connectProject, ConnectedProjectContext } from "../state/connectedProject";
 import type { ConnectedProject } from "../state/connectedProject";
 import { Rail } from "../rail/Rail";
+import { ToastHost } from "../testing/toastHost";
 import { Pane } from "./Pane";
-import type { Emulator, EmulatorFactory, Size } from "./emulator";
+import type { Emulator, EmulatorFactory, Size, ViewRows } from "./emulator";
 import type { Printed } from "./links";
 
 type FakeEmulator = Emulator & {
@@ -34,19 +35,30 @@ type FakeEmulator = Emulator & {
   matches: boolean;
   /** Simulates the user scrolling the view, as a wheel or drag would. */
   scroll(atBottom: boolean): void;
+  /** Simulates a drawn frame with this row grid. */
+  draw(rows: ViewRows): void;
+  /** U7889a: the text of each view row; `frame()` then reports a drawn frame. */
+  screenLines: string[];
+  frame(): void;
+  /** U8004a: the program in the Terminal writes `text` to the clipboard through OSC 52. */
+  programCopy(text: string): Promise<void>;
 };
 
 export const fakeEmulators = () => {
   const made = new Map<string, FakeEmulator>();
 
-  const factory: EmulatorFactory = (id) => {
+  const factory: EmulatorFactory = (id, copy) => {
     let inputListener: (bytes: Uint8Array) => void = () => {};
 
     let linkListener: (printed: Printed) => void = () => {};
 
     let scrollListener: () => void = () => {};
 
+    let rowsListener: (rows: ViewRows) => void = () => {};
+
     let bottom = true;
+
+    let frameListener: () => void = () => {};
 
     let screenEl: HTMLElement | null = null;
 
@@ -88,6 +100,11 @@ export const fakeEmulators = () => {
       },
       selection: () => emulator.selectedText,
       turns: () => [],
+      screenLines: [],
+      programCopy: async (text) => { await copy?.(text); },
+      playLines: (printed) => emulator.screenLines.flatMap((text, row) => printed.includes(text.trim()) ? [{ row, span: 1, command: text.trim() }] : []),
+      onFrame: (next) => { frameListener = next; },
+      frame: () => frameListener(),
       selectTurn: () => {},
       paste: (text) => {
         emulator.pasted.push(text);
@@ -95,6 +112,9 @@ export const fakeEmulators = () => {
       },
       onScroll: (next) => {
         scrollListener = next;
+      },
+      onRows: (next) => {
+        rowsListener = next;
       },
       show: (host, focus = true) => {
         emulator.host = host;
@@ -129,6 +149,7 @@ export const fakeEmulators = () => {
         bottom = atBottom;
         scrollListener();
       },
+      draw: (rows) => rowsListener(rows),
     };
 
     made.set(id, emulator);
@@ -157,6 +178,7 @@ export const connectFakeProject = async (
   terminals: TerminalInfo[] = [],
   now = 0,
   daemonExit: Accessor<DaemonExit | null> = () => null,
+  project = { name: "p", path: "/p" },
 ): Promise<{ app: FakeApp; connected: ConnectedProject }> => {
   const app = createFakeApp();
 
@@ -175,7 +197,7 @@ export const connectFakeProject = async (
       : { kind: "gap", id, incarnation, from: end, after: end };
   };
 
-  const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => now, daemonExit);
+  const connected = await connectProject(app, project, () => false, () => now, daemonExit);
 
   return { app, connected };
 };
@@ -193,10 +215,12 @@ export const mountPane = async (
   let screens: Screens | undefined;
 
   const { container } = render(() => (
-    <ConnectedProjectContext.Provider value={connected}>
+    <ToastHost><ConnectedProjectContext value={connected}>
       <Pane createEmulator={factory} screensRef={(shared) => { screens = shared; }} />
-    </ConnectedProjectContext.Provider>
+    </ConnectedProjectContext></ToastHost>
   ));
+
+  flush();
 
   return { app, connected, emulators: made, container, screens: () => screens! };
 };
@@ -207,10 +231,12 @@ export const mountRailAndPane = async (tree: RailNode[]): Promise<Mounted> => {
   const { factory, made } = fakeEmulators();
 
   const { container } = render(() => (
-    <ConnectedProjectContext.Provider value={connected}>
-      <Rail />
-      <Pane createEmulator={factory} />
-    </ConnectedProjectContext.Provider>
+    <ToastHost>
+      <ConnectedProjectContext value={connected}>
+        <Rail />
+        <Pane createEmulator={factory} />
+      </ConnectedProjectContext>
+    </ToastHost>
   ));
 
   return { app, connected, emulators: made, container, screens: () => { throw new Error("mountRailAndPane holds no shared screens"); } };

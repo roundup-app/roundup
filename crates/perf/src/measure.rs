@@ -30,12 +30,12 @@ const HOOK_LOOP_CALLS: usize = 200;
 /// Metrics of one Daemon, by name.
 pub type Sample = BTreeMap<String, f64>;
 
-fn ms(elapsed: Duration) -> f64 {
+pub(crate) fn ms(elapsed: Duration) -> f64 {
     elapsed.as_secs_f64() * 1000.0
 }
 
 /// Nearest-rank percentile, `p` in 0..=1.
-fn percentile(mut values: Vec<f64>, p: f64) -> f64 {
+pub(crate) fn percentile(mut values: Vec<f64>, p: f64) -> f64 {
     values.sort_by(f64::total_cmp);
 
     let rank = ((p * values.len() as f64).ceil() as usize).max(1) - 1;
@@ -124,7 +124,7 @@ fn call_failed(method: &str, err: impl std::fmt::Display) -> io::Error {
     io::Error::other(format!("{method}: {err}"))
 }
 
-async fn ask(client: &Client, method: &str, params: Value) -> io::Result<Value> {
+pub(crate) async fn ask(client: &Client, method: &str, params: Value) -> io::Result<Value> {
     client
         .request(method, params)
         .await
@@ -259,7 +259,7 @@ async fn write_to_output(
     Ok(taken)
 }
 
-async fn first_ping(socket: &Path, child: &mut Child) -> io::Result<()> {
+pub(crate) async fn first_ping(socket: &Path, child: &mut Child) -> io::Result<()> {
     let give_up = Instant::now() + READY_WITHIN;
 
     loop {
@@ -544,6 +544,15 @@ pub async fn one_run(
 
     sample.insert("hook_loop_ms".into(), hook_loop_ms(rupd, rup).await?);
 
+    let clicks = crate::panel_click::click_latencies(
+        rupd,
+        crate::panel_click::CLICKS,
+        crate::panel_click::DISCARDED,
+    )
+    .await?;
+    sample.insert("panel_click_p50_ms".into(), percentile(clicks.clone(), 0.5));
+    sample.insert("panel_click_p95_ms".into(), percentile(clicks, 0.95));
+
     Ok(sample)
     }.await;
     crate::launch::finish(dir, &mut child, false, result).await
@@ -551,7 +560,6 @@ pub async fn one_run(
 
 /// X14's bounded, isolated real-Daemon observation.
 pub mod flood {
-    use contracts::{Actor, ActorKind};
     use rpc::{Client, OutputFrame};
     use serde::{Deserialize, Serialize};
     use serde_json::{Value, json};
@@ -701,12 +709,6 @@ pub mod flood {
             for identity in ["flood-paused-0", "flood-paused-1"] {
                 call(
                     &client,
-                    "daemon.identify",
-                    json!({"actor":Actor{kind:ActorKind::User,id:identity.into(),parent:None}}),
-                )
-                .await?;
-                call(
-                    &client,
                     "rail.rename",
                     json!({"id":crate::measure::field(&rail, "id"),"name":identity}),
                 )
@@ -741,9 +743,13 @@ pub mod flood {
                 match receiver.try_recv() {
                     Ok(event) => match event.data {
                         contracts::EventData::RailChanged
-                            if report.markers_emitted.contains(&event.actor.id) =>
+                            if event.actor.kind == contracts::ActorKind::User =>
                         {
-                            report.markers_received.push(event.actor.id)
+                            if let Some(next) =
+                                report.markers_emitted.get(report.markers_received.len())
+                            {
+                                report.markers_received.push(next.clone())
+                            }
                         }
                         _ => {}
                     },

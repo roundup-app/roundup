@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { createRoot } from "solid-js";
+import { createRoot, flush } from "solid-js";
 import * as Solid from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConnectedProjectContext } from "../state/connectedProject";
@@ -9,6 +9,7 @@ import { watchNativeOpen } from "../window/nativeOpen";
 import { ask, mountAskBar, openAsk } from "./askFixture";
 import { AskBar } from "./AskBar";
 import { mountTodos } from "../todos/testHarness";
+import { ToastHost } from "../testing/toastHost";
 
 afterEach(cleanup);
 
@@ -16,7 +17,7 @@ it("u365_ask_row_links_open_once", async () => {
   const text = "open src/a.ts:42 and https://example.com.";
 
   const { app, connected } = await mountAskBar([ask("links", 1, [{ text, state: "typed", placement: { kind: "routed", workstream: "lead" } }])], null,
-    [door("lead", "idle", "ready", { worktree: { path: "/work/lead", branch: "b", base: "main" } })]);
+    [door("lead", "idle", "ready", { worktree: { path: "/work/lead", branch: "b", adopted: false, base: "main" } })]);
 
   await openAsk();
 
@@ -27,6 +28,7 @@ it("u365_ask_row_links_open_once", async () => {
   await waitFor(() => expect(app.openedTargets).toEqual([{ kind: "path", path: "/work/lead/src/a.ts", line: 42 }]));
   fireEvent.click(screen.getByRole("link", { name: "https://example.com" }));
   await waitFor(() => expect(app.openedTargets).toHaveLength(2));
+  flush();
   expect(connected.rail.selected()).toBe(selected);
   expect(app.calls.filter(call => ["ask.send", "ask.pick", "message.send", "agent.spawn", "terminal.write"].includes(call.method))).toEqual([]);
 });
@@ -55,14 +57,15 @@ it("u365_ask_slash_commands_stay_plain_text", async () => {
   fireEvent.input(draft, { target: { value: "exact unsent draft" } });
   const calls = app.calls.length;
 
-  const readonly = render(() => <ConnectedProjectContext.Provider value={connected}>
+  const readonly = render(() => <ToastHost><ConnectedProjectContext value={connected}>
     <TargetText text={text} base="/" />
-  </ConnectedProjectContext.Provider>);
+  </ConnectedProjectContext></ToastHost>);
 
   expect(readonly.container.querySelectorAll("a")).toHaveLength(0);
   const row = await screen.findByRole("button", { name: /\/clear/ });
   expect(row.querySelectorAll("a")).toHaveLength(0);
   fireEvent.mouseOver(row);
+  flush();
   expect(app.attemptedTargets).toEqual([]);
   expect(app.calls.slice(calls).filter(call => ["agent.spawn", "rail.startDoor", "agent.prompt", "ask.send", "ask.pick", "message.send", "terminal.write"].includes(call.method))).toEqual([]);
   fireEvent.click(row);
@@ -79,7 +82,7 @@ const routeLinks = (app: Awaited<ReturnType<typeof mountAskBar>>["app"], connect
   // SAFETY: a link to an Agent reads only `projects.select`.
   createRoot(() => watchNativeOpen({
     solid: Solid, app, projects: { select: vi.fn() } as never, connectionOf: () => connected,
-    item: () => document.createElement("div"), fail: vi.fn(),
+    item: () => document.createElement("div"), walk: () => document.createElement("div"), fail: vi.fn(), openShelf: vi.fn(),
   }));
 };
 
@@ -104,7 +107,7 @@ it("al5_inbox_and_overview_text_links_open_the_object", async () => {
   cleanup();
 
   const inbox = await mountTodos([], true, [ann, agent("asker", "needs-you", `Read ${url} next`, { name: "Asker" })]);
-  render(() => <ConnectedProjectContext.Provider value={inbox.connected}><AskBar /></ConnectedProjectContext.Provider>);
+  render(() => <ToastHost><ConnectedProjectContext value={inbox.connected}><AskBar /></ConnectedProjectContext></ToastHost>);
   inbox.connected.showView(null);
   inbox.connected.showView("attention");
   await screen.findByRole("region", { name: "Needs you" });

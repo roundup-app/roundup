@@ -15,6 +15,7 @@ mod view;
 use crate::id::AgentId;
 use error::StoreError;
 pub use lookup::{home_in, is_home_in, maker_in, registered_in};
+pub use row::CiLink;
 pub(crate) use row::NewAgent;
 use view::load_nodes;
 
@@ -105,8 +106,8 @@ impl Rail {
         check_parent(&nodes, kind, parent)?;
         let order = siblings(&nodes, parent).len() as i64;
         tx.execute(
-            "INSERT INTO nodes (kind, name, parent, ord, terminal_id, work, start_attribution)
-                VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO nodes (kind, name, parent, ord, terminal_id, work, start_attribution, auto)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 kind_name(kind),
                 name,
@@ -114,7 +115,9 @@ impl Rail {
                 order,
                 terminal_id,
                 work,
-                start_attribution
+                start_attribution,
+                // A7718: a new Workstream starts with Auto on.
+                kind == NodeKind::Workstream
             ],
         )?;
         let id = tx.last_insert_rowid().to_string();
@@ -228,6 +231,65 @@ impl Rail {
         ).optional()?)
     }
 
+    /// U7951a: keep the start time of a first delivery with it, so a restart re-arms its bound from there.
+    pub(super) fn stamp_instruction(
+        &mut self,
+        delivery: &str,
+        started: i64,
+    ) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE instruction_deliveries SET started=? WHERE id=?",
+            params![started, delivery],
+        )?;
+        Ok(())
+    }
+
+    /// U7951a: every first delivery still `prepared`, as Rail id, Attempt and start time.
+    pub(super) fn prepared_first_instructions(
+        &self,
+    ) -> Result<Vec<(String, String, i64)>, StoreError> {
+        let mut query = self.db.prepare(
+            "SELECT r.agent,d.attempt,d.started FROM instruction_deliveries d JOIN instruction_revisions r ON r.revision=d.revision
+             WHERE d.first=1 AND d.state='prepared' AND d.started IS NOT NULL ORDER BY d.id",
+        )?;
+        let rows = query
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// U7946a: past `FIRST_PROMPT_BOUND` a first delivery still `prepared` has no receipt, so it is
+    /// `uncertain` with `cause`; the inbox write still lands on a late `SessionStart`, and its
+    /// receipt makes the delivery `submitted` and clears the cause. Returns whether it changed.
+    pub(super) fn expire_first_instruction(
+        &mut self,
+        agent: AgentId,
+        attempt: &str,
+        cause: &str,
+    ) -> Result<bool, StoreError> {
+        let Some(delivery) = self.first_instruction(agent, attempt)? else {
+            return Ok(false);
+        };
+        Ok(self.db.execute(
+            "UPDATE instruction_deliveries SET state='uncertain', cause=? WHERE id=? AND state='prepared'",
+            params![cause, delivery],
+        )? == 1)
+    }
+
+    /// U7946b: Rail id to the cause of its first prompt's delivery, for each one that did not land.
+    pub(super) fn undelivered_prompts(&self) -> Result<Vec<(String, String)>, StoreError> {
+        let mut query = self.db.prepare(
+            "SELECT r.agent,d.cause FROM instruction_deliveries d JOIN instruction_revisions r ON r.revision=d.revision
+             WHERE d.first=1 AND d.state IN ('refused','uncertain') AND d.cause IS NOT NULL ORDER BY d.id",
+        )?;
+        let rows = query
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     pub(super) fn instruction_state(
         &mut self,
         delivery: &str,
@@ -235,7 +297,7 @@ impl Rail {
     ) -> Result<(), StoreError> {
         let state = serde_json::to_value(state)?;
         self.db.execute(
-            "UPDATE instruction_deliveries SET state=? WHERE id=?",
+            "UPDATE instruction_deliveries SET state=?, cause=NULL WHERE id=?",
             params![state.as_str(), delivery],
         )?;
         Ok(())
@@ -282,18 +344,19 @@ impl Rail {
                 instruction,
             });
         }
-        let rows = tx.prepare("SELECT d.id,d.revision,d.attempt,d.text,d.state FROM instruction_deliveries d JOIN instruction_revisions r ON r.revision=d.revision WHERE r.agent=? ORDER BY d.id")?
-            .query_map([id.to_string()], |row| Ok((row.get::<_,i64>(0)?,row.get::<_,i64>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,String>(4)?)))
+        let rows = tx.prepare("SELECT d.id,d.revision,d.attempt,d.text,d.state,d.cause FROM instruction_deliveries d JOIN instruction_revisions r ON r.revision=d.revision WHERE r.agent=? ORDER BY d.id")?
+            .query_map([id.to_string()], |row| Ok((row.get::<_,i64>(0)?,row.get::<_,i64>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,String>(4)?,row.get::<_,Option<String>>(5)?)))
             ?.collect::<Result<Vec<_>,_>>()?;
         let deliveries = rows
             .into_iter()
-            .map(|(id, revision, attempt, text, state)| {
+            .map(|(id, revision, attempt, text, state, cause)| {
                 Ok(InstructionDelivery {
                     id: id.to_string(),
                     revision: revision.to_string(),
                     attempt,
                     text,
                     state: serde_json::from_value(serde_json::Value::String(state))?,
+                    cause,
                 })
             })
             .collect::<Result<Vec<_>, StoreError>>()?;
@@ -370,16 +433,6 @@ impl Rail {
         }
         tx.commit()?;
         Ok(())
-    }
-
-    /// DCR1: whether a quit cut `id` off mid-turn and nothing has started it since.
-    pub fn is_cut_off(&self, id: AgentId) -> Result<bool, StoreError> {
-        self.node(id)?;
-        Ok(self.db.query_row(
-            "SELECT cut_off FROM nodes WHERE id = ?",
-            params![id.get()],
-            |row| row.get(0),
-        )?)
     }
 
     pub fn detach_terminal(&mut self, id: AgentId) -> Result<(), StoreError> {
@@ -535,8 +588,14 @@ impl Rail {
         let path = worktree.path.as_str();
         self.db.execute(
             "UPDATE nodes SET worktree_path = ?, worktree_branch = ?, worktree_base = ?,
-                    worktree_state = 'ready' WHERE id = ?",
-            params![path, worktree.branch, worktree.base, id.get()],
+                    worktree_adopted = ?, worktree_state = 'ready' WHERE id = ?",
+            params![
+                path,
+                worktree.branch,
+                worktree.base,
+                worktree.adopted,
+                id.get()
+            ],
         )?;
         Ok(())
     }
@@ -547,7 +606,7 @@ impl Rail {
         self.db
             .execute(
                 "UPDATE nodes SET worktree_path = NULL, worktree_branch = NULL,
-                    worktree_base = NULL, worktree_state = NULL, worktree_owner=NULL, worktree_commit=NULL WHERE id = ?",
+                    worktree_base = NULL, worktree_adopted = 0, worktree_state = NULL, worktree_owner=NULL, worktree_commit=NULL WHERE id = ?",
                 params![id.get()],
             )
             ?;
@@ -628,6 +687,7 @@ fn kind_name(kind: NodeKind) -> &'static str {
         NodeKind::Group => "group",
         NodeKind::Workstream => "workstream",
         NodeKind::Agent => "agent",
+        NodeKind::Extension => "extension",
     }
 }
 
@@ -688,6 +748,7 @@ fn check_parent(
             parent.id
         ))),
         (NodeKind::Agent, _) => Ok(()),
+        (NodeKind::Extension, _) => Err(StoreError::conflict("an Extension's node is not stored")),
     }
 }
 

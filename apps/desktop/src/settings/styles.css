@@ -1,5 +1,4 @@
 /* U3764: the settings view covers the centre only, on Tokens; the Rail and the Shelf stay beside it. */
-/* The scrollbar host is relative by default; Settings must still cover its centre. */
 .settings-center .settings-view {
   position: absolute;
 }
@@ -36,6 +35,18 @@
   gap: var(--space-3);
   padding-top: var(--space-3);
   border-top: var(--hairline-width) solid var(--hairline);
+}
+
+.settings-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-3);
+}
+
+/* U7208g: the heading row's control sits beside the name, left of the top-right Toast region; the row takes the button's height and centres both. */
+.settings-group-action {
+  display: inline-flex;
 }
 
 .settings-group-name {
@@ -171,7 +182,7 @@
   gap: var(--space-5);
 }
 
-.settings-field [data-part="label"] {
+.settings-field [data-slot="field-label"] {
   font-size: var(--text-caption);
   color: var(--grey);
 }
@@ -253,7 +264,7 @@
 }
 
 .settings-content .settings-field,
-.settings-content [data-scope="select"][data-part="root"] {
+.settings-content .app-select-labelled {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   column-gap: var(--space-4);
@@ -267,14 +278,16 @@
   min-width: 0;
 }
 
-.settings-content :is([data-part="label"], .settings-field-caption),
-.settings-content .app-select-label {
-  font-size: var(--text-body);
-  color: var(--text);
+/* A dialog opened from Settings stays in place under it (ui-sdk's top layer), so a row's paint stops at the dialog. */
+@scope (.settings-content) to (.app-dialog) {
+  :scope :is([data-slot="field-label"], .settings-field-caption, .app-select-label) {
+    font-size: var(--text-body);
+    color: var(--text);
+  }
 }
 
 .settings-hint,
-.settings-content [data-part="helper-text"],
+.settings-content [data-slot="field-description"],
 .settings-content .app-select-hint {
   font-size: var(--text-caption);
   color: var(--grey);
@@ -285,19 +298,13 @@
   grid-column: 1;
 }
 
-.settings-content [data-scope="select"][data-part="control"] {
+.settings-content .app-select-trigger {
   grid-column: 2;
   grid-row: 1 / span 2;
 }
 
-.settings-field .reserved-line {
+.settings-field .mounted-line {
   grid-column: 1 / -1;
-}
-
-.settings-content .reserved-line {
-  block-size: auto;
-  max-block-size: none;
-  overflow: visible;
 }
 
 .settings-content .ink[data-kind="error"] {
@@ -341,7 +348,7 @@
 .settings-machine-state { font-size: var(--text-caption); color: var(--grey); }
 .settings-machine-update { grid-column: 3; justify-self: end; margin-inline-end: var(--space-3); }
 .settings-machine-remove { grid-column: 4; }
-.settings-machine .reserved-line { grid-column: 1 / -1; }
+.settings-machine .mounted-line { grid-column: 1 / -1; }
 .settings-machines-note { padding: var(--space-3) var(--space-4); }
 /* A long value (a URL) takes the row's full width, its label above. */
 .settings-content .settings-field.settings-field-stacked { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); }
@@ -355,7 +362,7 @@
 .settings-appearance-preview[data-scale="small"] { --interface-scale: var(--scale-small); --text-body: calc(var(--text-body-base) * var(--interface-scale)); }
 .settings-appearance-preview[data-scale="large"] { --interface-scale: var(--scale-large); --text-body: calc(var(--text-body-base) * var(--interface-scale)); }
 .settings-history .settings-forward-disabled { color: var(--disabled); }
-.settings-content .app-segment[data-state="checked"] { color: var(--accent); }
+.settings-content .app-segment[data-checked] { color: var(--accent); }
 .settings-preview { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .settings-preview-terminal { height: auto; overflow: hidden; background: var(--terminal-background); }
 .settings-scale-small { font-size: var(--text-small); }
@@ -367,33 +374,15 @@
   justify-self: start;
 }
 
-.settings-naming [data-part="helper-text"] {
+.settings-naming [data-slot="field-description"] {
   white-space: normal;
 }
 
-.settings-naming [data-part="error-text"] {
+.settings-naming [data-slot="field-error"] {
   grid-column: 1 / -1;
   overflow-wrap: anywhere;
 }
 
-.settings-skill-state {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  box-sizing: border-box;
-  padding: 0 var(--space-4) var(--space-3);
-  font-size: var(--text-caption);
-  color: var(--grey);
-}
-.settings-skill-lines {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.settings-skill-cause { color: var(--red); }
 .settings-search { margin-block-end: var(--space-3); }
 .settings-search-label { position: absolute; inline-size: 0; block-size: 0; overflow: hidden; clip-path: inset(50%); }
 .settings-results { list-style: none; margin: 0; padding: 0; }
@@ -401,10 +390,9 @@
 .settings-result:not(:first-child) { border-top: var(--hairline-width) solid var(--hairline); }
 .settings-result :is(.app-select, .settings-field, .app-segments, .app-switch):not(:first-child) { padding: 0; border-top: 0; }
 .settings-result :is(.app-select, .settings-field, .app-segments, .app-switch) { padding: 0; }
-.settings-result .settings-skill-state { padding-inline: 0; }
 .settings-place { margin: 0 0 var(--space-1); color: var(--grey); font-size: var(--text-caption); }
 .settings-search input::placeholder { color: var(--grey); }
-.settings-no-results { color: var(--grey); }
+.settings-no-results { color: var(--grey); line-height: var(--line); }
 
 /* One row per state: three inline switches in aligned columns. */
 .settings-content .settings-alert-row {
@@ -427,3 +415,79 @@
 .settings-footnote { margin: var(--space-2) var(--space-4) 0; }
 /* U7157d: the reset button sits in the row's right-hand column. */
 .settings-field .settings-reset-button { justify-self: end; }
+/* MC70: the page's buttons and the Add dialog's use the App's UI font; the global mono for action captions does not reach them. */
+.settings-machines-page [data-button], .add-machine [data-button] { font-family: var(--font-ui); }
+.settings-machine-state { display: inline-flex; align-items: center; gap: var(--space-1); }
+.settings-machine-dot { width: var(--space-2); height: var(--space-2); border-radius: var(--radius-round); background: var(--grey); }
+.settings-machine-state[data-state="online"] .settings-machine-dot { background: var(--accent); }
+.settings-machines-add { margin: var(--space-3) var(--space-4); }
+.add-machine { width: min(28rem, 100vw - var(--space-6)); }
+.add-machine p.ink[role="alert"] { white-space: normal; overflow: visible; text-overflow: clip; }
+.add-machine .mounted-line { align-items: flex-start; white-space: normal; }
+.add-machine-hosts h3 { margin: 0; font-size: var(--text-small); font-weight: 500; color: var(--grey); }
+.add-machine-hosts ul { margin: 0; padding: 0; list-style: none; }
+.add-machine-host { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) 0; }
+.add-machine-entry { display: flex; gap: var(--space-2); align-items: center; }
+.add-machine-entry input { flex: 1; min-width: 0; }
+/* U7887: the Project page's form rows sit inset in their group's box, and its groups are spaced like the other pages'. */
+.settings-project-form {
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+}
+.settings-group + .settings-group {
+  margin-top: var(--space-5);
+}
+
+/* HU10: an Extension's page draws its declared settings as rows of the one inset box. */
+.extension-row {
+  box-sizing: border-box;
+  padding: var(--space-3) var(--space-4);
+}
+.extension-row:not(:first-child) {
+  border-top: var(--hairline-width) solid var(--hairline);
+}
+.extension-row .app-switch,
+.extension-row .app-select {
+  padding: 0;
+  border-top: 0;
+}
+.extension-description {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-caption);
+  color: var(--grey);
+}
+.extension-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.extension-head [data-button="quiet"] {
+  color: var(--text);
+}
+.extension-added {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-caption);
+  color: var(--text);
+}
+.extension-number {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  color: var(--text);
+}
+.extension-number .field-frame {
+  inline-size: calc(var(--space-6) * 2);
+}
+.extension-row[data-invalid] :is(.app-select-trigger, .field-frame) {
+  border-color: var(--red);
+}
+.extension-refusal {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-caption);
+  color: var(--red);
+}

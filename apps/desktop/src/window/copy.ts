@@ -2,11 +2,23 @@ import { copy as sharedCopy } from "../sharedCopy";
 
 export const linkCopy = {
   /** @prose */
+  walkFinished: (pad: string, link: string) => `The user finished the walk of the Pad ${pad}: ${link}`,
+  /** @prose */
   notOpened: (url: string, cause: string) => `link not opened: ${url}: ${cause}`,
   /** The digest the Daemon hashes a Project path with; not shown. */
   keyDigest: "SHA-256",
   /** @prose */
   noOwner: "no running Project owns it",
+  /** @prose */
+  noShelfTab: (tab: string) => `There is no Bench tab "${tab}".`,
+  /** @prose */
+  shelfLinkForm: (tab: string) => `The Bench link for "${tab}" takes only a project.`,
+  /** @prose */
+  settingsLinkForm: (page: string) => `The Settings link for "${page}" takes only a project and a control.`,
+  /** @prose */
+  placeProject: (key: string) => `The Project ${key} is not open.`,
+  /** @prose */
+  placeNoProject: "The link does not name a Project.",
   closed: (project: string) => `${project} is not open.`,
   openProject: sharedCopy.openEvidence,
 } as const;
@@ -49,6 +61,11 @@ export const copy = {
   reopen: sharedCopy.reopen,
   /** @prose */
   projectStartRecovery: (name: string, stage: string, cause: string) => `${name}: ${stage} failed: ${cause}. Inspect it before retrying.`,
+  openProjectUnknown: "Outcome unknown",
+  /** @prose */
+  projectStartUnknown: (name: string) => `The outcome is unknown. ${name} was created and may have launched. Check the Rail before starting again.`,
+  /** @prose */
+  projectStartUnknownReply: (path: string, id: string) => `The outcome is unknown. Row ${id} in ${path} was created and may have launched. Inspect that row before starting again.`,
   projectStartStage: "start",
   /** @prose */
   projectStartFailed: (path: string, id: string, stage: string, cause: string) => `${path}: row ${id} was created; ${stage} failed: ${cause}. Inspect it before retrying.`,
@@ -64,7 +81,7 @@ export const copy = {
 } as const;
 
 export const menuBarCopy = {
-  waiting: "Waiting",
+  waiting: sharedCopy.waiting,
   ready: "Ready",
   empty: "Nothing for you",
   open: "Open roundup",

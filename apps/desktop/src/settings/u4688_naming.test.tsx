@@ -1,8 +1,10 @@
+import { flush } from "solid-js";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
 import { AppSettings } from "./AppSettings";
 import { createFakeApp } from "../testing/fakeApp";
 import { RpcError } from "../app/seam";
+import { ToastHost } from "../testing/toastHost";
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 
@@ -14,7 +16,7 @@ const mount = async (app = createFakeApp(), project: string | null = null) => {
 
  return null; };
 
-  render(() => <AppSettings app={app} project={() => project} />);
+  render(() => <ToastHost><AppSettings app={app} project={() => project} /></ToastHost>);
   await Promise.resolve();
   window.dispatchEvent(new Event("open-app-settings"));
   await screen.findByRole("textbox", { name: "Naming guide" });
@@ -35,6 +37,8 @@ it("u4688a_global_naming_controls", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText(/Enter a naming guide/)).toBeTruthy();
   expect(saved.namingGuide).toBe("role-verb-object");
+  // The first draft's pending update must land before the next typing: left pending, it writes the field's value back.
+  flush();
   fireEvent.input(field, { target: { value: "役割\n動作-対象" } });
   fireEvent.blur(field);
   expect(saved.namingGuide).toBe("role-verb-object");
@@ -49,7 +53,7 @@ it("u4688a_global_naming_controls", async () => {
     expect(screen.getByRole("switch", { name: "Automatic renaming" }).getAttribute("aria-checked")).toBe("false");
   }
 
-  expect(app.calls.filter(call => !["daemon.getNaming", "daemon.setNaming", "models.list", "skill.status"].includes(call.method))).toEqual([]);
+  expect(app.calls.filter(call => !["daemon.getNaming", "daemon.setNaming", "models.list"].includes(call.method))).toEqual([]);
 });
 
 it("u4688b_guide_drafts_and_retry", async () => {

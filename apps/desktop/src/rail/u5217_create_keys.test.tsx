@@ -1,10 +1,12 @@
+import { notice, notices } from "../testing/notices";
 import type { RailNode } from "@contracts/agent/RailNode";
 import { appSettings, saveAppSettings } from "../settings/preferences";
 import { ariaChord, CHORDS } from "../keys/chords";
 import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
-import { createSignal } from "solid-js";
-import type { DaemonExit } from "../app/seam";
+import { createSignal, flush } from "solid-js";
+import { RpcError, type DaemonExit } from "../app/seam";
 import { agent, workstream } from "../testing/nodes";
 import { chooseFooter, mountRail, railCallsTo } from "./railFixture";
 
@@ -17,7 +19,7 @@ it("u5217_plus_opens_ordered_creation_choices", async () => {
   expect(plus.hasAttribute("aria-keyshortcuts")).toBe(false);
   fireEvent.click(plus);
   const items = await screen.findAllByRole("menuitem");
-  expect(items.map(item => item.getAttribute("data-value"))).toEqual(["agent", "workstream", "mode"]);
+  expect(items.map(item => item.textContent?.replace(item.querySelector(".key-chips")?.textContent ?? "", ""))).toEqual(["Agent", "Workstream", "Mode", "Adopt Worktree"]);
 
   for (const [index, name] of (["agent.new", "workstream.new", "mode.new"] as const).entries()) {
     expect(items[index]!.querySelector("kbd")?.textContent).toBe(CHORDS[name].keys);
@@ -82,7 +84,7 @@ it.each(["Enter", " "])("u5555_keyboard_opens_chooses_and_returns_focus_%s", asy
   const m = await mountRail([workstream("g")]);
   const plus = screen.getByRole("button", { name: "Create" });
   plus.focus();
-  fireEvent.keyDown(plus, { key });
+  await userEvent.keyboard(key === " " ? " " : "{Enter}");
   const menu = await screen.findByRole("menu");
   fireEvent.keyDown(menu, { key: "ArrowDown" });
   fireEvent.keyDown(menu, { key: "Escape" });
@@ -97,6 +99,7 @@ it("u5555_unavailable_creation_cannot_run_from_the_menu", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await screen.findByRole("menu");
   setExited({ code: 1 });
+  flush();
 
   for (const item of screen.getAllByRole("menuitem")) {
     expect(item.getAttribute("aria-disabled")).toBe("true");
@@ -119,10 +122,10 @@ it("u5555_unavailable_creation_cannot_run_from_the_menu", async () => {
 it.each(["pointer", "Enter", " "])("u5629_open_and_escape_keep_the_failed_start_%s", async opening => {
   const m = await mountRail([workstream("g")]);
   m.rail.select("g");
-  m.app.handlers["agent.spawn"] = () => { throw new Error("Spawn refused. Check setup and retry."); };
+  m.app.handlers["agent.spawn"] = () => { throw new RpcError(-32602, "Spawn refused. Check setup and retry."); };
 
   fireEvent.keyDown(document, { key: "n", metaKey: true });
-  const failure = await screen.findByRole("alert");
+  const failure = await waitFor(() => notice("alert"));
   await screen.findByText("Spawn refused. Check setup and retry.");
   const retry = screen.getByRole("button", { name: "Retry" });
   expect(retry.isConnected).toBe(true);
@@ -131,12 +134,12 @@ it.each(["pointer", "Enter", " "])("u5629_open_and_escape_keep_the_failed_start_
   if (opening === "pointer") fireEvent.click(plus);
   else {
     plus.focus();
-    fireEvent.keyDown(plus, { key: opening });
+    await userEvent.keyboard(opening === " " ? " " : "{Enter}");
   }
 
   const menu = await screen.findByRole("menu");
-  await waitFor(() => expect(document.activeElement).toBe(menu));
-  expect(screen.getByRole("alert")).toBe(failure);
+  await waitFor(() => expect(document.activeElement).toBe(within(menu).getAllByRole("menuitem")[0]));
+  expect(notice("alert")).toBe(failure);
   expect(retry.isConnected).toBe(true);
   expect(railCallsTo(m.app, "agent.spawn")).toHaveLength(1);
   expect(railCallsTo(m.app, "rail.createWorkstream")).toEqual([]);
@@ -146,7 +149,7 @@ it.each(["pointer", "Enter", " "])("u5629_open_and_escape_keep_the_failed_start_
   fireEvent.keyDown(menu, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(plus));
-  expect(screen.getByRole("alert")).toBe(failure);
+  expect(notice("alert")).toBe(failure);
   expect(retry.isConnected).toBe(true);
   expect(railCallsTo(m.app, "agent.spawn")).toHaveLength(1);
   expect(railCallsTo(m.app, "rail.createWorkstream")).toEqual([]);
@@ -159,13 +162,13 @@ it("u5629_retry_after_escape_repeats_only_the_failed_start", async () => {
   const tree: RailNode[] = [workstream("g")];
   const m = await mountRail(tree);
   m.rail.select("g");
-  m.app.handlers["agent.spawn"] = () => { throw new Error("Spawn refused. Check setup and retry."); };
+  m.app.handlers["agent.spawn"] = () => { throw new RpcError(-32602, "Spawn refused. Check setup and retry."); };
 
   fireEvent.keyDown(document, { key: "n", metaKey: true });
-  await screen.findByRole("alert");
+  await waitFor(() => notice("alert"));
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   const menu = await screen.findByRole("menu");
-  await waitFor(() => expect(document.activeElement).toBe(menu));
+  await waitFor(() => expect(document.activeElement).toBe(within(menu).getAllByRole("menuitem")[0]));
   fireEvent.keyDown(menu, { key: "Escape" });
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Create" })));
   m.app.handlers["agent.spawn"] = () => {
@@ -183,7 +186,7 @@ it("u5629_retry_after_escape_repeats_only_the_failed_start", async () => {
   expect(calls[1]).toEqual(calls[0]);
   expect(railCallsTo(m.app, "rail.createWorkstream")).toEqual([]);
   expect(railCallsTo(m.app, "rail.startDoor")).toEqual([]);
-  expect(screen.queryByRole("alert")).toBeNull();
+  expect(notices("alert")).toEqual([]);
   expect(retry.isConnected).toBe(false);
 });
 
@@ -191,18 +194,18 @@ it("u5629_dismiss_after_escape_clears_only_feedback", async () => {
   const m = await mountRail([workstream("g")]);
   m.rail.select("g");
   const draft = m.connected.drafts.edit({ surface: "ask", object: "ask-bar", recipient: "g" }, { text: " unfinished draft " }, null, "ordinary").draft;
-  m.app.handlers["agent.spawn"] = () => { throw new Error("Spawn refused. Check setup and retry."); };
+  m.app.handlers["agent.spawn"] = () => { throw new RpcError(-32602, "Spawn refused. Check setup and retry."); };
 
   fireEvent.keyDown(document, { key: "n", metaKey: true });
-  await screen.findByRole("alert");
+  await waitFor(() => notice("alert"));
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   const menu = await screen.findByRole("menu");
-  await waitFor(() => expect(document.activeElement).toBe(menu));
+  await waitFor(() => expect(document.activeElement).toBe(within(menu).getAllByRole("menuitem")[0]));
   fireEvent.keyDown(menu, { key: "Escape" });
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Create" })));
   const retry = screen.getByRole("button", { name: "Retry" });
   fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  await waitFor(() => expect(notices("alert")).toEqual([]));
   expect(retry.isConnected).toBe(false);
   expect(railCallsTo(m.app, "agent.spawn")).toHaveLength(1);
   expect(railCallsTo(m.app, "rail.createWorkstream")).toEqual([]);

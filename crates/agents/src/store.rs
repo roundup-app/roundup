@@ -128,6 +128,8 @@ impl Agents {
                 runs: Mutex::new(HashMap::new()),
                 door_lifecycle: tokio::sync::RwLock::new(()),
                 bus,
+                ci_stops: Default::default(),
+                ci_commands: Default::default(),
                 ending: ending::State {
                     kill: Arc::clone(&terminals) as Arc<dyn KillsTerminals>,
                 },
@@ -138,8 +140,9 @@ impl Agents {
                     .filter(|shell| !shell.is_empty())
                     .unwrap_or_else(|| "/bin/sh".into()),
                 mcp_env: std::env::var_os("ROUNDUP_MCP"),
+                readbacks: Default::default(),
+                posted: Default::default(),
                 rail_view: rail_view::State {
-                    #[cfg(feature = "test-support")]
                     statuses: Default::default(),
                     opened: now_ms().max(0),
                     data_dir: dir.to_owned(),
@@ -148,6 +151,9 @@ impl Agents {
                 me: me.clone(),
                 resume_effect: None,
                 steer_bound: STEER_BOUND,
+                receipt_bound: crate::RECEIPT_BOUND,
+                first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+                ready_bound: crate::MODE_READY_BOUND,
                 steer: crate::SteerSettings {
                     before_steer: None,
                     interrupt_bound: interrupt_bound_from_env(),
@@ -157,6 +163,8 @@ impl Agents {
                     channel_deadline: channel_deadline_from_env(),
                     inbox: Default::default(),
                     stop_model: Arc::new(launcher.stop_judge()),
+                    links_model: Arc::new(launcher.links_call()),
+                    links: Default::default(),
                 },
                 scan: Scan::new(scan_interval_from_env()),
                 wiring,
@@ -187,6 +195,13 @@ impl Agents {
             }
         }
         self.configure(|shared| shared.ending.kill = Arc::new(Kills(kill)))
+    }
+
+    /// LH2: the model the links side call asks, instead of the vendor's. Call it before the first
+    /// call is made.
+    #[must_use]
+    pub fn with_links_model(self, model: impl crate::LinksModel + 'static) -> Self {
+        self.configure(|shared| shared.events.links_model = Arc::new(model))
     }
 
     /// B6: observe a Resume's Terminal before recording its id, after recording it, and
@@ -242,6 +257,27 @@ impl Agents {
     #[must_use]
     pub fn with_steer_bound(self, bound: Duration) -> Self {
         self.configure(|shared| shared.steer_bound = bound)
+    }
+
+    /// U7946a: leave a first prompt's `prepared` after `bound` instead of `FIRST_PROMPT_BOUND`.
+    /// Call it before the first call is made.
+    #[must_use]
+    pub fn with_first_prompt_bound(self, bound: Duration) -> Self {
+        self.configure(|shared| shared.first_prompt_bound = bound)
+    }
+
+    /// A7498a: wait `bound` instead of `RECEIPT_BOUND` for a first prompt's receipt after its Enter.
+    /// Call it before the first call is made.
+    #[must_use]
+    pub fn with_receipt_bound(self, bound: Duration) -> Self {
+        self.configure(|shared| shared.receipt_bound = bound)
+    }
+
+    /// A7498a: wait `bound` instead of `MODE_READY_BOUND` for a Mode to take its first prompt.
+    /// Call it before the first call is made.
+    #[must_use]
+    pub fn with_ready_bound(self, bound: Duration) -> Self {
+        self.configure(|shared| shared.ready_bound = bound)
     }
 
     /// B50(c): tell `observer` the Message ids an Agent's transcript records as another
@@ -555,6 +591,8 @@ pub(super) mod tests {
             runs: Mutex::new(HashMap::new()),
             door_lifecycle: tokio::sync::RwLock::new(()),
             bus: bus.clone(),
+            ci_stops: Default::default(),
+            ci_commands: Default::default(),
             ending: ending::State {
                 kill: Arc::clone(&terminals) as Arc<dyn crate::KillsTerminals>,
             },
@@ -562,8 +600,9 @@ pub(super) mod tests {
             clock,
             shell: "/bin/sh".into(),
             mcp_env: None,
+            readbacks: Default::default(),
+            posted: Default::default(),
             rail_view: rail_view::State {
-                #[cfg(feature = "test-support")]
                 statuses: Default::default(),
                 opened: 0,
                 data_dir: dir.path().to_owned(),
@@ -577,6 +616,9 @@ pub(super) mod tests {
             me: std::sync::Weak::new(),
             resume_effect: None,
             steer_bound: crate::STEER_BOUND,
+            receipt_bound: crate::RECEIPT_BOUND,
+            first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+            ready_bound: crate::MODE_READY_BOUND,
             steer: crate::SteerSettings {
                 before_steer: None,
                 interrupt_bound: crate::INTERRUPT_BOUND,
@@ -586,6 +628,8 @@ pub(super) mod tests {
                 channel_deadline: crate::CHANNEL_DEADLINE,
                 inbox: Default::default(),
                 stop_model: Arc::new(crate::stop_judge::Absent),
+                links_model: Arc::new(crate::links::Absent),
+                links: Default::default(),
             },
             scan: crate::Scan::new(crate::SCAN_INTERVAL),
             wiring: crate::Quiet::default().shared(),
@@ -613,14 +657,17 @@ pub(super) mod tests {
             door_lifecycle: tokio::sync::RwLock::new(()),
             bus: bus.clone(),
             terminals: Arc::new(Terminals::open(dir.path(), bus).unwrap()),
+            ci_stops: Default::default(),
+            ci_commands: Default::default(),
             ending: ending::State {
                 kill: Arc::new(FailingKill),
             },
             clock: Arc::new(|| 0),
             shell: "/bin/sh".into(),
             mcp_env: None,
+            readbacks: Default::default(),
+            posted: Default::default(),
             rail_view: rail_view::State {
-                #[cfg(feature = "test-support")]
                 statuses: Default::default(),
                 opened: 0,
                 data_dir: dir.path().to_owned(),
@@ -634,6 +681,9 @@ pub(super) mod tests {
             me: std::sync::Weak::new(),
             resume_effect: None,
             steer_bound: crate::STEER_BOUND,
+            receipt_bound: crate::RECEIPT_BOUND,
+            first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+            ready_bound: crate::MODE_READY_BOUND,
             steer: crate::SteerSettings {
                 before_steer: None,
                 interrupt_bound: crate::INTERRUPT_BOUND,
@@ -643,6 +693,8 @@ pub(super) mod tests {
                 channel_deadline: crate::CHANNEL_DEADLINE,
                 inbox: Default::default(),
                 stop_model: Arc::new(crate::stop_judge::Absent),
+                links_model: Arc::new(crate::links::Absent),
+                links: Default::default(),
             },
             scan: crate::Scan::new(crate::SCAN_INTERVAL),
             wiring: crate::Quiet::default().shared(),
@@ -704,14 +756,17 @@ pub(super) mod tests {
             door_lifecycle: tokio::sync::RwLock::new(()),
             bus: bus.clone(),
             terminals: Arc::new(Terminals::open(dir.path(), bus).unwrap()),
+            ci_stops: Default::default(),
+            ci_commands: Default::default(),
             ending: ending::State {
                 kill: Arc::new(FlakyKill(std::sync::atomic::AtomicBool::new(false))),
             },
             clock: Arc::new(|| 0),
             shell: "/bin/sh".into(),
             mcp_env: None,
+            readbacks: Default::default(),
+            posted: Default::default(),
             rail_view: rail_view::State {
-                #[cfg(feature = "test-support")]
                 statuses: Default::default(),
                 opened: 0,
                 data_dir: dir.path().to_owned(),
@@ -725,6 +780,9 @@ pub(super) mod tests {
             me: std::sync::Weak::new(),
             resume_effect: None,
             steer_bound: crate::STEER_BOUND,
+            receipt_bound: crate::RECEIPT_BOUND,
+            first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+            ready_bound: crate::MODE_READY_BOUND,
             steer: crate::SteerSettings {
                 before_steer: None,
                 interrupt_bound: crate::INTERRUPT_BOUND,
@@ -734,6 +792,8 @@ pub(super) mod tests {
                 channel_deadline: crate::CHANNEL_DEADLINE,
                 inbox: Default::default(),
                 stop_model: Arc::new(crate::stop_judge::Absent),
+                links_model: Arc::new(crate::links::Absent),
+                links: Default::default(),
             },
             scan: crate::Scan::new(crate::SCAN_INTERVAL),
             wiring: crate::Quiet::default().shared(),

@@ -4,19 +4,31 @@ import { captureFocus, focusTarget } from "../keys/focus";
 import type { App } from "../app/seam";
 import { shelfKeyScope } from "./keys";
 import { copy } from "./copy";
+import { BusyButton } from "../ui/BusyButton";
 import { createItemFailures } from "../ink/itemFailures";
-import { createContext, createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack, useContext } from "solid-js";
-import type { Accessor, JSX } from "solid-js";
-import { Portal } from "solid-js/web";
-import { ReservedLine } from "../ink/ReservedLine";
+import { createContext, createEffect, createMemo, createSignal, flush, onCleanup, Show, untrack, useContext, type Accessor } from "solid-js";
+import { type JSX, Portal } from "@solidjs/web";
+import { createMessageToast, createMessageToasts } from "../ink/messageToast";
+import { StatusNote } from "../ink/MountedLine";
 import { registerKeys } from "../keys/registry";
 import { strandedFocus } from "../keys/stranded";
 
-export const ShelfActions = createContext<{ mount: Accessor<HTMLDivElement | undefined>; open: Accessor<boolean>; /** U3730: the scope line, where the tab's one add control sits. */ scope: Accessor<HTMLElement | undefined> }>();
+export const ShelfActions = createContext<{ mount: Accessor<HTMLDivElement | undefined>; open: Accessor<boolean>; /** U3730: the scope line, where the tab's one add control sits. */ scope: Accessor<HTMLElement | undefined> } | null>(null);
 
 type Target<Id> = { id: Id; label: string; owner?: Actor | null | undefined };
 
 type Question<Id> = { kind: "question" | "pending"; targets: readonly Target<Id>[]; done: boolean };
+
+/** The first row of a Shelf region, else the region itself made focusable. */
+const entryOf = (region: HTMLElement): HTMLElement => {
+  const firstRow = region.querySelector<HTMLElement>(".todo-row-button, .pad-name");
+
+  if (firstRow) return firstRow;
+
+  if (!region.hasAttribute("tabindex")) region.tabIndex = -1;
+
+  return region;
+};
 
 /** U3787a: dispatch the frozen set immediately; retain failed rows after readback. */
 export const createBulkDelete = <Id,>(props: {
@@ -49,7 +61,7 @@ export const createBulkDelete = <Id,>(props: {
     return message === undefined ? [] : [{ target, message }];
   });
 
-  const clearFailures = () => props.targets().forEach(target => failures.clear(target.id));
+  const clearFailures = () => untrack(props.targets).forEach(target => failures.clear(target.id));
   const [readFailure, setReadFailure] = createSignal<string | null>(null);
   let readback: (() => Promise<void>) | undefined;
   let revision = 0;
@@ -65,7 +77,7 @@ export const createBulkDelete = <Id,>(props: {
     props.clear();
   };
 
-  createEffect(on(() => `${props.context()}:${host?.open()}`, reset, { defer: true }));
+  createEffect(createMemo(() => `${props.context()}:${host?.open()}`), () => reset(), { defer: true });
   onCleanup(() => { revision += 1; });
 
   let returnRegion: HTMLElement | null = null;
@@ -80,8 +92,10 @@ export const createBulkDelete = <Id,>(props: {
     returnRegion = returnTo?.closest<HTMLElement>("[data-history-region]")
       ?? returnTo?.closest(".shelf")?.querySelector<HTMLElement>(props.noun === "Todos" ? ".todos-tab" : ".pads-tab") ?? null;
     nextFocus = props.afterRemoval?.() ?? (() => null);
-    setQuestion({ kind: "question", targets: unique, done });
-    void confirm();
+    const asked: Question<Id> = { kind: "question", targets: unique, done };
+
+    setQuestion(asked);
+    void confirm(asked);
   };
 
   /** The opener while it lives, else a Shelf control that does: a deleted row's button is gone. */
@@ -92,15 +106,7 @@ export const createBulkDelete = <Id,>(props: {
 
     if (returnTo?.isConnected) return returnTo;
 
-    if (returnRegion?.isConnected) {
-      const firstRow = returnRegion.querySelector<HTMLElement>(".todo-row-button, .pad-name");
-
-      if (firstRow) return firstRow;
-
-      if (!returnRegion.hasAttribute("tabindex")) returnRegion.tabIndex = -1;
-
-      return returnRegion;
-    }
+    if (returnRegion?.isConnected) return entryOf(returnRegion);
 
     if (deleteButton?.isConnected) return deleteButton;
 
@@ -113,10 +119,7 @@ export const createBulkDelete = <Id,>(props: {
     if (next !== undefined) props.replace([next]);
   };
 
-  const confirm = async () => {
-    const kept = question();
-
-    if (kept?.kind !== "question") return;
+  const confirm = async (kept: Question<Id>) => {
     const focus = captureFocus();
     const mine = revision;
     const targets = kept.targets;
@@ -139,6 +142,7 @@ export const createBulkDelete = <Id,>(props: {
       if (kept.done && refused.length > 0) props.reveal?.();
 
       for (const item of refused) if (props.targets().some(row => row.id === item.id)) failures.fail(item.id, item.message);
+      flush();
       const remaining = failed();
       props.replace(remaining.map(({ target }) => target.id));
       setQuestion(null);
@@ -191,18 +195,24 @@ export const createBulkDelete = <Id,>(props: {
 
   const labelOf = (target: Target<Id>) => `${target.label}${props.noun === "Todos" ? ` #${String(target.id)}` : ""}`;
 
+  const busy = () => (question()?.kind === "pending" ? "true" : "false");
   const shown = () => (readFailure() === null ? failed() : []);
   const failureText = (failure: { target: Target<Id>; message: string }) => `${copy.couldNotDelete} ${labelOf(failure.target)}${copy.colon}${failure.message}`;
 
   const clearFailure = (failure: { target: Target<Id> }) => failures.clear(failure.target.id);
 
+  createMessageToast({ started: true, get message() { return readFailure(); }, dismiss: () => setReadFailure(null), recover: { run: () => readback?.() } });
+
+  // One toast per failed row, each living as long as its failure shows.
+  createMessageToasts(shown, failure => ({ started: true, message: failureText(failure), dismiss: () => clearFailure(failure) }));
+
   const bar = () => (
     <Show when={props.selected().length > 1 || failed().length > 0 || question()?.kind === "pending" || readFailure() !== null}>
-      <div class="shelf-bulk" role="group" aria-label={copy.shelfDeletion}>
+      <div class="shelf-bulk" role="group" aria-label={copy.shelfDeletion} data-deletion-pending={busy()} aria-busy={busy()}>
         <Show when={props.selected().length > 0}>
           <div class="shelf-bulk-line" hidden={question()?.kind === "question"}>
             <span>{props.selected().length}{copy.selected}</span>
-            <button data-button="quiet" type="button" ref={(button) => { deleteButton = button; }} disabled={question()?.kind === "pending"} onClick={() => ask()}>{copy.deleteWord}{props.selected().length}</button>
+            <BusyButton kind="quiet" ref={(button: HTMLButtonElement) => { deleteButton = button; }} busy={question()?.kind === "pending"} busyLabel={copy.deleting} onClick={() => ask()}>{copy.deleteWord}{props.selected().length}</BusyButton>
             <button data-button="quiet" type="button" disabled={question()?.kind === "pending"} onClick={() => { props.cancelSelection(); clearFailures(); }}>{copy.clear}</button>
           </div>
         </Show>
@@ -212,12 +222,7 @@ export const createBulkDelete = <Id,>(props: {
         <Show when={owners().some(owner => owner.live)}>
           <p>{copy.agentsMayStillBeWritingDeletingDoesNot(owners().filter(owner => owner.live).map(owner => owner.name).join(copy.comma))}</p>
         </Show>
-        <ReservedLine data-deletion-pending={question()?.kind === "pending"} aria-busy={question()?.kind === "pending"} status={question()?.kind === "pending" ? copy.draftStatus.pending : null} message={readFailure() ?? (shown().length > 0 ? failureText(shown()[0]!) : null)}
-          dismiss={() => { if (readFailure() !== null) setReadFailure(null); else if (shown().length > 0) clearFailure(shown()[0]!); }}
-          recover={readFailure() !== null ? { run: () => void readback?.() } : undefined} />
-        <For each={shown().slice(1)}>{failure => (
-          <ReservedLine message={failureText(failure)} dismiss={() => clearFailure(failure)} />
-        )}</For>
+        <StatusNote text={question()?.kind === "pending" ? copy.draftStatus.pending : null} />
       </div>
     </Show>
   );

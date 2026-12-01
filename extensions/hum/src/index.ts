@@ -1,0 +1,270 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { type Answer, createRuns, type Host, type Library, type ReadyChange, type Report, type Saved, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
+import type { Panel } from "../../../contracts/generated/extension/Panel";
+import { execFileSync } from "node:child_process";
+import { runCheck } from "./checks.ts";
+import { readChange } from "./change.ts";
+import { z } from "zod";
+import { LandArgs, landOnRunner } from "./ci-land.ts";
+import { Kind } from "./schema.ts";
+import { createSetup, RECORD } from "./setup.ts";
+import shipped from "../defaults/hum.json" with { type: "json" };
+
+const SettingArgs = z.object({ value: z.string() });
+
+const defaults = (path: string) => new URL(`../defaults/${path}`, import.meta.url);
+
+const loadLibrary = (): Library => {
+	const files = (dir: string) => readdirSync(defaults(dir)).map((name) => [basename(name).replace(/\.[^.]+$/, ""), readFileSync(new URL(`${dir}/${name}`, defaults("")), "utf8")] as const);
+
+	const { roles }: { roles: Record<string, { file: string; skills: string[] }> } = JSON.parse(readFileSync(defaults("hum.json"), "utf8"));
+
+	return {
+		kinds: Object.fromEntries(files("kinds").map(([name, text]) => [name, Kind.parse(JSON.parse(text))])),
+		roles: { ...Object.fromEntries(files("roles")), ...Object.fromEntries(Object.entries(roles).map(([name, { file }]) => [name, readFileSync(defaults(file), "utf8")])) },
+		skills: Object.fromEntries(Object.entries(roles).map(([name, { skills }]) => [name, skills])),
+	};
+};
+
+/** The calls of `$` hum makes. */
+type Dollar = {
+	readonly todos: {
+		get(p: { id: number }): Promise<TodoText>;
+		list(): Promise<readonly { id: number; done: boolean; owner: { id: string } | null }[]>;
+		comments(p: { id: number }): Promise<readonly { author: { id: string }; body: string }[]>;
+		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
+		complete(p: { id: number }): Promise<object>;
+		comment(p: { id: number; body: string }): Promise<object>;
+		assign(p: { id: number; owner: { kind: "user" | "ext"; id: string; parent: null } }): Promise<object>;
+		create(p: { title: string; body: string; blockers: number[] }): Promise<{ id: number }>;
+		update(p: { id: number; title: null; body: null; pr: number }): Promise<object>;
+	};
+	readonly project: { get(): Promise<{ worktrees: { on: boolean; check: string | null } }> };
+	readonly messages: { send(p: { to: string; kind: "note"; body: string }): Promise<object> };
+	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
+	readonly agents: {
+		spawn(p: Partial<StepSpawn> & { prompt: string; cwd: string; visibility?: "shown" }): Promise<{ id: string }>;
+		land(p: { id: string }): Promise<object>;
+	};
+	readonly store: { get(p: { key: string }): Promise<Saved | true | null>; set(p: { key: string; value: Saved | true | null }): Promise<object> };
+	readonly rail: { tree(): Promise<readonly { id: string; kind: string; name: string }[]> };
+	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number; runsOn?: string }>; set(p: { name: "runsOn" | "defaultKind"; value: string }): Promise<object> };
+	readonly ci: { start(p: CiStart): Promise<object> };
+	readonly github: {
+		prCreate(p: { head: string; base: string; title: string; body: string }): Promise<{ number: number }>;
+		branchRules(p: { branch: string }): Promise<{ requiresPr: boolean }>;
+		prAutoMerge(p: { number: number }): Promise<object>;
+	};
+};
+
+/** The `todo` frame (HU4) hum reads. */
+type TodoFrame = { readonly id: number; readonly event: string; readonly answer?: Answer; readonly ready?: ReadyChange };
+
+/** What the runner passes `ci.step` (HU11a): the scratch Todo, the step and the branch. */
+type CiStepArgs = { readonly todo: { readonly id: number }; readonly step: string; readonly branch: string; readonly answer?: string };
+
+type Hello = { readonly granted: readonly string[] };
+
+/** What `rup hum step-ended` passes: the event, the Agent's `ROUNDUP_AGENT_ID` (the hook does not learn the caller) and a check command. */
+type StepEndedArgs = { readonly event: string; readonly agent: string; readonly check?: string };
+
+/** The `agent` frame (HU4b) hum reads. */
+type AgentFrame = { readonly event: string; readonly agent: string; readonly result: "done" | "error" };
+
+type On = {
+	show(panel: Panel): Promise<void>;
+	<Args>(event: "action", spec: { name: string; label: string }, hook: (dollar: Dollar, request: { args: Args }) => Promise<void | Report>): object;
+	(event: "todo", hook: (dollar: Dollar, frame: TodoFrame) => Promise<void>): object;
+	(event: "agent", hook: (dollar: Dollar, frame: AgentFrame) => Promise<void>): object;
+};
+
+/** hum's own Actor id: roundup names an Extension `ext:` and its folder. */
+const SELF = "ext:hum";
+
+/** The path of the Worktree on `branch`, read from git's own list. */
+const worktreeOf = (branch: string): string => {
+	const listed = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: process.cwd(), encoding: "utf8" });
+	const block = listed.split("\n\n").find((entry) => entry.split("\n").includes(`branch refs/heads/${branch}`));
+	const path = block?.split("\n")[0]?.replace(/^worktree /, "");
+
+	if (path === undefined) throw new Error(`no Worktree on ${branch}`);
+
+	return path;
+};
+
+const git = (args: readonly string[], cwd: string): string => execFileSync("git", [...args], { cwd, encoding: "utf8" }).trim();
+
+const baseBranch = (): string => git(["rev-parse", "--abbrev-ref", "HEAD"], process.cwd());
+
+/** The content id of each path in `cwd` as it is now; a deleted file has none. */
+const contentIds = (cwd: string, paths: readonly string[]): Record<string, string> =>
+	Object.fromEntries(paths.map((path) => [path, existsSync(join(cwd, path)) ? execFileSync("git", ["hash-object", path], { cwd, encoding: "utf8" }).trim() : ""]));
+
+/** HU65: runs the check at a commit, in a detached Worktree that goes after the run. */
+const runAt = async (command: string, cwd: string, commit: string) => {
+	const dir = mkdtempSync(join(tmpdir(), "hum-proof-"));
+
+	execFileSync("git", ["worktree", "add", "--detach", dir, commit], { cwd });
+
+	try {
+		return await runCheck(command, dir);
+	} finally {
+		execFileSync("git", ["worktree", "remove", "--force", dir], { cwd });
+	}
+};
+
+/** HU70: where hum keeps the run of Todo `id` in `$.store`. */
+const runKey = (id: number): string => `run:${id}`;
+
+const hostOf = (on: On, $: Dollar): Host => ({
+	todo: (id) => $.todos.get({ id }),
+	owned: async () => (await $.todos.list()).filter((todo) => todo.owner?.id === SELF && !todo.done).map((todo) => todo.id),
+	load: async (id) => {
+		const kept = await $.store.get({ key: runKey(id) });
+
+		return kept === true || kept === null ? undefined : kept;
+	},
+	save: async (id, record) => {
+		await $.store.set({ key: runKey(id), value: record ?? null });
+	},
+	pad: async (ref) => (await $.pads.read({ name: ref })).text,
+	comments: async (id) => (await $.todos.comments({ id })).map((comment) => ({ author: comment.author.id, body: comment.body })),
+	settings: () => $.settings.get(),
+	checkCommand: async () => (await $.project.get()).worktrees.check ?? undefined,
+	runCheck: ({ command, branch, onBase, at }) => (at === undefined ? runCheck(command, onBase ? process.cwd() : worktreeOf(branch)) : runAt(command, worktreeOf(branch), at)),
+	repro: async (branch) => {
+		const cwd = worktreeOf(branch);
+		const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+		const base = git("merge-base", "HEAD", "origin/HEAD");
+		const paths = git("diff", "--name-only", base, "HEAD").split("\n").filter((path) => path !== "");
+
+		return { commit: git("rev-parse", "HEAD"), files: contentIds(cwd, paths) };
+	},
+	changes: async (branch) => readChange(worktreeOf(branch), shipped),
+	blobs: async (branch, paths) => contentIds(worktreeOf(branch), paths),
+	spawn: (params) => $.agents.spawn({ cwd: process.cwd(), ...params }),
+	show: async (panel) => {
+		await on.show(panel);
+	},
+	ask: async (params) => {
+		await $.todos.ask(params);
+	},
+	comment: async (id, body) => {
+		await $.todos.comment({ id, body });
+	},
+	complete: async (id) => {
+		await $.todos.complete({ id });
+	},
+	handToUser: async (id) => {
+		await $.todos.assign({ id, owner: { kind: "user", id: "you", parent: null } });
+	},
+	parts: {
+		create: async (part) => (await $.todos.create({ title: part.title, body: part.body, blockers: [...part.blockers] })).id,
+		own: async (id) => {
+			await $.todos.assign({ id, owner: { kind: "ext", id: SELF, parent: null } });
+		},
+	},
+	openPr: async (change) => {
+		return $.github.prCreate({ head: change.branch, base: change.base, title: change.title, body: change.body });
+	},
+	armAutoMerge: async (number) => {
+		await $.github.prAutoMerge({ number });
+	},
+	land: async (agent) => {
+		try {
+			await $.agents.land({ id: agent });
+
+			return { merged: true };
+		} catch (error) {
+			return { refused: error instanceof Error ? error.message : "landing failed" };
+		}
+	},
+	base: async () => baseBranch(),
+	requiresPr: async (base) => (await $.github.branchRules({ branch: base })).requiresPr,
+	push: async (branch) => {
+		git(["push", "--force-with-lease", "origin", `${branch}:refs/heads/${branch}`], worktreeOf(branch));
+	},
+	linkPr: async (id, number) => {
+		await $.todos.update({ id, title: null, body: null, pr: number });
+	},
+	patchId: async (branch) => {
+		const diff = execFileSync("git", ["diff", `${baseBranch()}...${branch}`], { cwd: process.cwd(), encoding: "utf8" });
+
+		return execFileSync("git", ["patch-id", "--stable"], { input: diff, encoding: "utf8" }).split(" ")[0] || undefined;
+	},
+	send: async (agent, body) => {
+		await $.messages.send({ to: agent, kind: "note", body });
+	},
+	startCi: async (params) => {
+		try {
+			await $.ci.start(params);
+
+			return { refused: false };
+		} catch (error) {
+			if (error instanceof Error && error.message.startsWith("public_repo")) return { refused: true };
+
+			throw error;
+		}
+	},
+	agents: async () => (await $.rail.tree()).filter((node) => node.kind === "agent").map((node) => node.id),
+	started: async (name) => (await $.rail.tree()).findLast((node) => node.kind === "agent" && node.name === name)?.id,
+	has: async (agent) => (await $.rail.tree()).some((node) => node.kind === "agent" && node.id === agent),
+});
+
+export function register(on: On, _hello: Hello | null, $: Dollar): void {
+	const runs = createRuns(hostOf(on, $), loadLibrary());
+
+	// A frame or action waits for the Todos hum takes back, so none finds a run missing (HU70).
+	const restored = runs.restore().catch((error: Error) => console.error("hum restore:", error));
+
+	const setup = createSetup({
+		recorded: async () => (await $.store.get({ key: RECORD })) != null,
+		record: async () => void (await $.store.set({ key: RECORD, value: true })),
+		spawn: ({ prompt, name }) => $.agents.spawn({ cwd: process.cwd(), prompt, name, visibility: "shown" }),
+	});
+
+	on("action", { name: "hum.setup", label: "Set hum up" }, async () => {
+		await setup.again();
+	});
+
+	for (const [command, name] of [["hum.runs-on", "runsOn"], ["hum.default-kind", "defaultKind"]] as const) {
+		on("action", { name: command, label: "Save a hum setting" }, async (_dollar, { args }) => {
+			await $.settings.set({ name, value: SettingArgs.parse(args).value });
+		});
+	}
+
+	// The CI runner is no Project to set up: its Agents belong to the step.
+	if (process.env.GITHUB_RUN_ID === undefined) setup.first().catch((error: Error) => console.error("hum setup:", error));
+
+	on<CiStepArgs>("action", { name: "ci.step", label: "Step" }, async (_dollar, { args }) => {
+		await runs.step({ todo: args.todo.id, step: args.step, branch: args.branch, answer: args.answer });
+	});
+
+	on<unknown>("action", { name: "ci.land", label: "Land" }, async (_dollar, { args }) => {
+		await landOnRunner(LandArgs.parse(args));
+	});
+
+	on<StepEndedArgs>("action", { name: "hum.step-ended", label: "Report how a step went" }, async (_dollar, { args }) => {
+		await restored;
+
+		return runs.reported(args);
+	});
+
+	on("todo", async (_dollar, frame) => {
+		await restored;
+
+		if (frame.event === "owned") await runs.owned(frame.id);
+		else if (frame.event === "unblocked") await runs.unblocked(frame.id);
+		else if (frame.event === "ready" && frame.ready !== undefined) await runs.ready(frame.ready);
+		else if (frame.event === "answered" && frame.answer !== undefined) await runs.answered(frame.id, frame.answer);
+		else if (frame.event === "taken" || frame.event === "lapsed") await runs.dropped(frame.id);
+	});
+
+	on("agent", async (_dollar, frame) => {
+		await restored;
+
+		if (frame.event === "ended") await runs.ended(frame.agent, frame.result);
+	});
+}

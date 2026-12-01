@@ -20,6 +20,7 @@ base64.workspace = true
 portable-pty = { workspace = true, optional = true }
 vt100.workspace = true
 regex.workspace = true
+which = "8.0.6"
 tokio.workspace = true
 
 [dev-dependencies]
@@ -32,7 +33,7 @@ terminal = { path = ".", features = ["test-support"] }
 workspace = true
 
 [features]
-test-support = ["dep:portable-pty"]
+test-support = ["dep:portable-pty", "herdr/test-support"]
 
 # The test-support herdr-core: tests start it as `herdr-core-test connect`, as the product starts the real core.
 [[bin]]

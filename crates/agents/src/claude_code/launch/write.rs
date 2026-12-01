@@ -3,15 +3,18 @@
 #![deny(clippy::fn_params_excessive_bools, clippy::too_many_lines)]
 
 use super::plan::{self, Facts, Plan, Spec};
+use super::remote::Ground;
 use super::*;
 use crate::id::AgentId;
 
 /// A request whose folders exist and hold together.
-struct Checked {
-    id: AgentId,
-    cwd: PathBuf,
-    project: PathBuf,
-    paths: Paths,
+pub(super) struct Checked {
+    pub id: AgentId,
+    pub cwd: PathBuf,
+    pub project: PathBuf,
+    pub paths: Paths,
+    /// MC78: what the launch found on its Machine; `None` on this Mac.
+    pub ground: Option<Ground>,
 }
 
 impl Launcher {
@@ -56,14 +59,24 @@ impl Launcher {
             facts: request.facts,
             paths: &checked.paths,
         };
-        let plan = plan::plan(&spec, facts)?;
+        let mut plan = plan::plan(&spec, facts)?;
+        if let (Some(ground), Some(first)) = (&checked.ground, plan.argv.first_mut()) {
+            first.clone_from(&ground.claude);
+        }
         self.write(&plan, &checked)?;
         Ok(plan.argv)
     }
 
     fn check(&self, request: &Request<'_>) -> Result<Checked, RpcError> {
+        if let Some(remote) = &self.remote {
+            return self.check_remote(remote, request);
+        }
         let invalid = |message: String| RpcError::new(code::INVALID_PARAMS, message);
-        let Folders { project, data: dir } = request.folders;
+        let Folders {
+            project,
+            data: dir,
+            adopted,
+        } = request.folders;
         let id = AgentId::parse(request.id)
             .ok_or_else(|| invalid(format!("{:?} is not a node id", request.id)))?;
         let cwd = request
@@ -89,7 +102,8 @@ impl Launcher {
         let project = project
             .canonicalize()
             .map_err(|err| RpcError::internal(format!("{}: {err}", project.display())))?;
-        if !cwd.starts_with(&project) {
+        let adopted = adopted.is_some_and(|path| path.canonicalize().is_ok_and(|path| path == cwd));
+        if !cwd.starts_with(&project) && !adopted {
             return Err(invalid(format!(
                 "cwd {} is outside the project folder {}",
                 cwd.display(),
@@ -114,6 +128,7 @@ impl Launcher {
             cwd,
             project,
             paths,
+            ground: None,
         })
     }
 
@@ -124,9 +139,16 @@ impl Launcher {
         checked: &Checked,
         role: Role,
     ) -> Result<Facts, RpcError> {
+        if let Some(ground) = &checked.ground {
+            return self.read_facts_remote(ground, request, checked, role);
+        }
         let Checked { id, project, .. } = checked;
         let delivery = match &request.facts.lean {
-            Some(lean) => extras::resolve(&self.extras_sources(project), &lean.extras)?,
+            Some(lean) => {
+                let mut delivery = extras::resolve(&self.extras_sources(project), &lean.extras)?;
+                delivery.skills.extend(self.extension_skills());
+                delivery
+            }
             None => extras::Delivery::default(),
         };
         let carried = user_settings(&self.conversation_dir, project).map_err(RpcError::internal)?;
@@ -145,8 +167,10 @@ impl Launcher {
             carried,
             output_style,
             missing_intent,
+            bundled: Vec::new(),
             delivery,
             path: self.shell_path(),
+            rup: self.rup.clone(),
             inherited_mode,
             socket: self
                 .socket_dir()
@@ -157,7 +181,25 @@ impl Launcher {
 
     /// Put the plan on disk, then in the Launcher's notes.
     fn write(&self, plan: &Plan, checked: &Checked) -> Result<(), RpcError> {
-        let Checked { id, cwd, paths, .. } = checked;
+        let id = checked.id;
+        match &checked.ground {
+            Some(ground) => self.write_remote(ground, plan, checked)?,
+            None => self.write_local(plan, checked)?,
+        }
+        self.retained_inboxes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id.to_string());
+        let mut modes = self.modes.lock().unwrap_or_else(PoisonError::into_inner);
+        match &plan.mode {
+            Some(mode) => modes.insert(id.to_string(), mode.clone()),
+            None => modes.remove(&id.to_string()),
+        };
+        Ok(())
+    }
+
+    fn write_local(&self, plan: &Plan, checked: &Checked) -> Result<(), RpcError> {
+        let Checked { cwd, paths, .. } = checked;
         replace_file(&paths.settings, &plan.settings).map_err(RpcError::internal)?;
         match &plan.mcp_config {
             Some(config) => replace_file(&paths.mcp_config, config).map_err(RpcError::internal)?,
@@ -175,17 +217,7 @@ impl Launcher {
         if !plan.skills.is_empty() {
             extras::skill_plugin(&paths.extras, &plan.skills)?;
         }
-        self.retained_inboxes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&id.to_string());
-        remove_if_present(&plan.socket)?;
-        let mut modes = self.modes.lock().unwrap_or_else(PoisonError::into_inner);
-        match &plan.mode {
-            Some(mode) => modes.insert(id.to_string(), mode.clone()),
-            None => modes.remove(&id.to_string()),
-        };
-        Ok(())
+        remove_if_present(&plan.socket)
     }
 }
 

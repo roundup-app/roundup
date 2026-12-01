@@ -7,15 +7,16 @@ import { registerOpener } from "../shelf/openItem";
 import { saveAppSettings, appSettings } from "../settings/preferences";
 import { agent, info, USER, workstream } from "../testing/nodes";
 import { field, mountSwitcher, openSwitcher, switcherKey } from "./switcherFixture";
+import { notice, notices } from "../testing/notices";
 
-afterEach(async () => { cleanup(); await saveAppSettings({ shortcuts: {}, quickAdd: "meta+shift+KeyT" }); localStorage.clear(); sessionStorage.clear(); });
+afterEach(async () => { cleanup(); await saveAppSettings({ shortcuts: {}, quickAdd: "alt+meta+KeyT" }); localStorage.clear(); sessionStorage.clear(); });
 
 // SAFETY: every name passed is one of the table's own rows.
 const chord = (name: ChordName) => CHORDS[name];
 
-const todo = (id: number, title: string, home: string | null = null): Todo => ({ id, title, body: "", done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home, owner: null, refs: [], priority: null });
+const todo = (id: number, title: string, home: string | null = null): Todo => ({ id, title, body: "", done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home, owner: null, refs: [], priority: null, pr: null });
 
-const pad = (name: string, home: string | null = null): Pad => ({ incarnation: `i-${name}`, name, text: "", updated_at: 0, revision: 1, home });
+const pad = (name: string, home: string | null = null): Pad => ({ incarnation: `i-${name}`, name, text: "", updated_at: 0, revision: 1, home, creator: { kind: "user" as const, id: "you", parent: null }, visibility: "shown" as const });
 
 const options = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.switcher [role="option"]')];
 
@@ -184,6 +185,7 @@ it("u5240c_the_footer_lists_the_keys_of_the_highlighted_row", async () => {
 });
 
 it("u5240d_cmd_enter_records_a_key_and_the_row_shows_it", async () => {
+  await saveAppSettings({ quickAdd: "meta+shift+KeyY" });
   await toCommand();
   const row = () => options().find(option => option.dataset.value?.startsWith("action:"))!;
 
@@ -191,12 +193,12 @@ it("u5240d_cmd_enter_records_a_key_and_the_row_shows_it", async () => {
   await waitFor(() => expect(row().querySelector(".switcher-recording")).not.toBeNull());
   expect(footer()).toEqual([SWITCHER_KEYS.close]);
   expect(field()).not.toBeNull();
-  switcherKey("T", { metaKey: true, shiftKey: true }, field()!);
-  await waitFor(() => expect(appSettings().shortcuts).toEqual({ "agent.new": "meta+shift+KeyT" }));
+  switcherKey("T", { metaKey: true, altKey: true }, field()!);
+  await waitFor(() => expect(appSettings().shortcuts).toEqual({ "agent.new": "alt+meta+KeyT" }));
   await waitFor(() => expect(row().querySelector(".switcher-recording")).toBeNull());
   expect(row().textContent).toContain(chord("agent.new").keys);
   expect(field()).not.toBeNull();
-  expect(chord("agent.new").presses).toEqual(["meta+shift+KeyT"]);
+  expect(chord("agent.new").presses).toEqual(["alt+meta+KeyT"]);
 });
 
 it("u5240d_a_refused_key_shows_its_cause_by_the_row_and_esc_cancels", async () => {
@@ -204,13 +206,13 @@ it("u5240d_a_refused_key_shows_its_cause_by_the_row_and_esc_cancels", async () =
   switcherKey("Enter", { metaKey: true }, field()!);
   await waitFor(() => expect(recordingMark()).not.toBeNull());
   switcherKey("N", { metaKey: true, altKey: true }, field()!);
-  const cause = await screen.findByRole("alert");
+  const cause = await waitFor(() => notice("alert"));
   expect(recordingMark()).not.toBeNull();
-  fireEvent.click(within(cause.closest(".reserved-line")!).getByRole("button", { name: "Dismiss" }));
-  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  fireEvent.click(within(cause.closest(".mounted-line")!).getByRole("button", { name: "Dismiss" }));
+  await waitFor(() => expect(notices("alert")).toEqual([]));
   expect(recordingMark()).not.toBeNull();
   switcherKey("N", { metaKey: true, altKey: true }, field()!);
-  await screen.findByRole("alert");
+  await waitFor(() => notice("alert"));
   switcherKey("Escape", {}, field()!);
   await waitFor(() => expect(recordingMark()).toBeNull());
   expect(field()).not.toBeNull();
@@ -226,9 +228,10 @@ it("u5240d_plain_enter_still_runs_the_command_once", async () => {
 });
 
 it("u5240e_record_mode_leaves_no_listener_behind", async () => {
-  await toCommand();
-
+  // The Terminal holds the focus as the Switcher opens: focus moved out of an open Switcher dismisses it.
   const { textarea, reached } = terminalField();
+
+  await toCommand();
 
   const probe = () => {
     const press = new KeyboardEvent("keydown", { code: "KeyJ", key: "j", metaKey: true, bubbles: true, cancelable: true });

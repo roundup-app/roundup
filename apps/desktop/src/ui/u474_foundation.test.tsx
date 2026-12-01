@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { parse } from "@babel/parser";
 import { traverseFast, isJSXElement } from "@babel/types";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { afterEach, expect, it } from "vitest";
+import { flush } from "solid-js";
+import { afterEach, beforeEach, expect, it } from "vitest";
 import { u474Fixture } from "./u474Fixture";
 import { CHORDS, ariaChord, type ChordName } from "../keys/chords";
 import { saveAppSettings } from "../settings/preferences";
@@ -14,11 +15,15 @@ import { App } from "../App";
 import { fakeEmulators } from "../terminal/paneHarness";
 import { showShelfTab } from "../testing/shelfTabs";
 import { padHandlers } from "../testing/stores";
+import { padReadStorage } from "../pads/padRead";
 import { rowOf } from "../rail/railFixture";
 import { createFakeApp } from "../testing/fakeApp";
 import { agent, door } from "../testing/nodes";
 
 afterEach(cleanup);
+
+// U7650a: these tests open a name more than once, so every name shows.
+beforeEach(async () => { await saveAppSettings({ iconNames: "always" }); });
 
 // u474_icon_button_requires_a_name: tsc checks both sides without mounting invalid UI.
 const u474_icon_button_requires_a_name = () => {
@@ -83,10 +88,10 @@ it("u477_app_has_no_raw_icon_only_buttons", () => {
 it.each([["icon", "hover"], ["icon", "focus"], ["tip", "hover"], ["tip", "focus"]])("u2570b_unkeyed_tooltips_keep_their_content_%s_%s", async (wrapper, input) => {
   render(() => wrapper === "icon"
     ? <IconButton aria-label={copy.minimise}>−</IconButton>
-    : <Tip text={copy.openFolder}>{(trigger) => <button {...trigger()} aria-label={copy.openFolder}>folder</button>}</Tip>);
+    : <Tip kind="changing" text={copy.openFolder}>{(trigger) => <button {...trigger()} aria-label={copy.openFolder}>folder</button>}</Tip>);
   const button = screen.getByRole("button", { name: wrapper === "icon" ? copy.minimise : copy.openFolder });
 
-  if (input === "hover") fireEvent.pointerMove(button, { pointerType: "mouse" });
+  if (input === "hover") fireEvent.pointerEnter(button, { pointerType: "mouse" });
   else { fireEvent.keyDown(document, { key: "Tab" }); button.focus(); }
 
   const tip = await screen.findByRole("tooltip");
@@ -95,11 +100,13 @@ it.each([["icon", "hover"], ["icon", "focus"], ["tip", "hover"], ["tip", "focus"
   expect(tip.querySelector("kbd")).toBeNull();
   expect(button.getAttribute("aria-describedby")).toBe(tip.id);
 
-  if (input === "hover") fireEvent.pointerLeave(button, { pointerType: "mouse" });
+  // ui-sdk keeps a tooltip open while the pointer is inside the area spanning trigger and tooltip: leave far outside it.
+  if (input === "hover") fireEvent.pointerLeave(button, { pointerType: "mouse", clientX: 900, clientY: 900 });
   else button.blur();
 
   await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
-  expect(button.getAttribute("aria-describedby")).toBeNull();
+  // The closed tooltip stays mounted hidden, and its trigger keeps naming it.
+  expect(button.getAttribute("aria-describedby")).toBe(tip.id);
 });
 
 it("u5247_icon_button_reads_its_key_by_name", async () => {
@@ -139,9 +146,11 @@ const mountOwners = async () => {
   const app = createFakeApp();
 
   app.opened.project = { name: "p", path: "/p" };
+  // U7499b: an empty read record, so the fake Daemon's Pads are unread and list above the folds.
+  padReadStorage("/p").write({});
   app.handlers["rail.tree"] = () => [door("w", "idle", "idle", { name: "lead" }), agent("a", "idle", "x", { parent: "w" })];
   app.handlers["agent.spawn"] = () => agent("b", "idle", "x", { parent: "w" });
-  Object.assign(app.handlers, padHandlers({ pads: [{ incarnation: "fixture-1", name: "notes", text: "", updated_at: 0, revision: 1, home: "w" }], history: [] }, () => {}));
+  Object.assign(app.handlers, padHandlers({ pads: [{ incarnation: "fixture-1", name: "notes", text: "", updated_at: 0, revision: 1, home: "w", creator: { kind: "user" as const, id: "you", parent: null }, visibility: "shown" as const }], history: [] }, () => {}));
   render(() => <App prepareIdle={open => { open.showView("workstreams"); }} app={app} reducedMotion={() => false} clock={() => 0} createEmulator={fakeEmulators().factory} />);
   await waitFor(() => rowOf("a"));
   fireEvent.click(document.querySelector<HTMLElement>('.rail-row[data-id="w"]')!);
@@ -153,30 +162,6 @@ const shelfButton = async (name: string) => {
   showShelfTab("Todos");
 
   return within(document.querySelector<HTMLElement>(".shelf")!).findByLabelText(name, { selector: "button" });
-};
-
-const openDrawerButton = async () => {
-  showShelfTab("Pads");
-
-  const group = await waitFor(() => {
-    const group = document.querySelector<HTMLElement>('.pads-tab [data-shelf-group="w"]');
-    expect(group).not.toBeNull();
-
-    return group!;
-  });
-
-  if (group?.getAttribute("aria-expanded") === "false") fireEvent.click(group.querySelector('[data-part="branch-control"]')!);
-  const pad = await within(group).findByRole("button", { name: "notes" });
-  pad.focus();
-  fireEvent.keyDown(pad, { key: "Enter", code: "Enter" });
-  await waitFor(() => expect(document.querySelector(".drawer")?.getAttribute("data-open")).toBe("true"));
-
-  const drawer = within(document.querySelector<HTMLElement>(".drawer")!);
-
-  // PadRichEditor moves expand into its toolbar before naming the loaded body.
-  await drawer.findByLabelText("Pad body");
-
-  return drawer.getByLabelText(/^(Maximise|Restore)$/, { selector: "button" });
 };
 
 const pressOf = (shortcut: string, target: Element) => {
@@ -193,7 +178,6 @@ const owners: [string, ChordName, () => Promise<HTMLElement>, (app: Awaited<Retu
   ["Layout shelf.maximise", "shelf.maximise", () => shelfButton("Maximise"), () => String(screen.queryByLabelText("Restore", { selector: "button" }) !== null)],
   ["Layout shelf.close", "shelf.close", () => shelfButton("Close the Bench"), () => String(document.querySelector<HTMLElement>(".window")!.dataset["shelf"])],
   ["Todos todo.triage-enter", "todo.triage-enter", () => shelfButton("Triage"), () => String(screen.getByLabelText("Triage", { selector: "button" }).getAttribute("aria-pressed"))],
-  ["DrawerHost shelf.maximise", "shelf.maximise", openDrawerButton, () => String(document.querySelector<HTMLElement>(".drawer")?.dataset["maximised"])],
 ];
 
 it.each(owners)("u5247a_every_named_icon_button_key_runs_its_action: %s", async (_owner, name, find, observe) => {
@@ -233,12 +217,14 @@ it("u477_icon_button_preserves_button_props", () => {
   expect(button.dataset.fixture).toBe("ordinary");
   expect(button.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(button);
+  flush();
   expect(Number(screen.getByLabelText("Actions taken").textContent)).toBe(1);
 });
 
 it("u477_icon_button_preserves_bound_click_handler", () => {
   render(u474Fixture);
   fireEvent.click(screen.getByRole("button", { name: "Bound action" }));
+  flush();
   expect(Number(screen.getByLabelText("Actions taken").textContent)).toBe(2);
 });
 
@@ -246,7 +232,7 @@ it.each(["hover", "focus"])("u477_disabled_icon_button_shows_its_name_%s", async
   render(u474Fixture);
   const button = screen.getByRole("button", { name: "Unavailable action" });
 
-  if (input === "hover") fireEvent.pointerMove(button, { pointerType: "mouse" });
+  if (input === "hover") fireEvent.pointerEnter(button, { pointerType: "mouse" });
   else { fireEvent.keyDown(document, { key: "Tab" }); button.focus(); }
 
   const tip = await screen.findByRole("tooltip");

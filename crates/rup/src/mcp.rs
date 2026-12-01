@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::machine;
 use contracts::bubble_rule;
-use contracts::{Actor, ActorKind, IdentifyParams, agent, terminal, workstream};
+use contracts::{Actor, ActorKind, agent, terminal, workstream};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
     Implementation, JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities,
@@ -615,13 +615,7 @@ impl Shim {
             let client = rpc::Client::connect(&self.socket)
                 .await
                 .map_err(|err| Gone::Unreachable(format!("no Daemon at {socket}: {err}")))?;
-            client
-                .request(
-                    "daemon.identify",
-                    IdentifyParams {
-                        actor: self.actor.clone(),
-                    },
-                )
+            crate::machine::identify(&client, &self.actor)
                 .await
                 .map_err(|err| {
                     Gone::Unreachable(format!("the Daemon at {socket} refused identify: {err}"))
@@ -834,7 +828,11 @@ async fn serve(actor: Actor) -> Result<(), String> {
     }
     if let Ok(guide) = std::env::var("ROUNDUP_NAMING_GUIDE") {
         for offer in &mut shim.tools {
-            if offer.method == "agent.spawn" {
+            if offer.method == "pad.create" {
+                let description = offer.tool.description.as_deref().unwrap_or_default();
+                offer.tool.description =
+                    Some(format!("{description} Naming guide: {guide}").into());
+            } else if offer.method == "agent.spawn" {
                 let description = offer.tool.description.as_deref().unwrap_or_default();
                 offer.tool.description = Some(format!(
                     "{description} Naming guide: {guide} Supply an optional name, trimmed and at most 42 characters; sibling collisions receive a suffix. When name is omitted, the first prompt names the child if Automatic renaming is on, otherwise it keeps its current name."

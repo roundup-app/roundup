@@ -44,7 +44,7 @@ it.each(["tree-40", "tabs-8", "conflict"])("u3787c_Import_production_menu_naviga
     await lane.until("document.querySelectorAll('.import-check input').length === 8");
     await lane.capture("U3787c", `import-${seed}-before`);
     await lane.evaluate(`(() => {
-      const boxes = document.querySelectorAll('.import-check input');
+      const boxes = document.querySelectorAll('.import-check [role=checkbox]');
       boxes[5].closest('li').hidden=true; boxes[6].disabled=true; boxes[7].closest('li').setAttribute('inert','');
       ${daemon}.calls.length=0;
       return true;
@@ -59,7 +59,7 @@ it.each(["tree-40", "tabs-8", "conflict"])("u3787c_Import_production_menu_naviga
     await lane.browser("press", "終");
     expect(await lane.evaluate("document.activeElement.dataset.collectionValue")).toBe("source-0");
     await lane.browser("press", "Meta+a");
-    expect(await lane.evaluate("[...document.querySelectorAll('.import-check input:checked')].map(el=>el.dataset.collectionValue)")).toEqual(["source-0", "source-1", "source-2", "source-3", "source-4"]);
+    expect(await lane.evaluate("[...document.querySelectorAll('.import-check [role=checkbox][aria-checked=true]')].map(el=>el.dataset.collectionValue)")).toEqual(["source-0", "source-1", "source-2", "source-3", "source-4"]);
     expect(await lane.evaluate(`${daemon}.calls`)).toEqual([]);
     expect(await lane.evaluate("document.querySelector('.todo-drawer') === null")).toBe(true);
     await lane.browser("fill", ".import-prompt", "  exact é 🧭 instructions  ");
@@ -69,10 +69,10 @@ it.each(["tree-40", "tabs-8", "conflict"])("u3787c_Import_production_menu_naviga
     expect(await lane.evaluate(`${daemon}.calls`)).toEqual([]);
     await lane.capture("U3787c", `import-${seed}-selected`);
     await lane.browser("click", ".import-confirm");
-    await lane.until("document.querySelector('.import-panel [role=alert]')?.textContent.includes('Import unavailable. Refresh the saved conversations and retry Import.')");
+    await lane.until("document.querySelector('.app-toasts [role=alert]')?.textContent.includes('Import unavailable. Refresh the saved conversations and retry Import.')");
     expect(await lane.evaluate(`${daemon}.calls.filter(call=>call.method==='project.importCommit').map(call=>call.params)`)).toEqual([{selections:[0,1,2,3,4].map(at=>({source:`source-${at}`,revision:`revision-${at}`}))}]);
     expect(await lane.evaluate(`${daemon}.calls.filter(call=>call.method==='agent.spawn')`)).toEqual([]);
-    await lane.browser("scrollintoview", ".import-panel [role=alert]");
+    await lane.browser("scrollintoview", ".app-toasts [role=alert]");
     await lane.capture("U3787c", `import-${seed}-failure`);
   } finally { if (dir) await lane.browser("record", "stop"); }
 }, 180_000);

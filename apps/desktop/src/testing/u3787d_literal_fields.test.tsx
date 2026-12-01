@@ -1,10 +1,11 @@
-import { batch } from "solid-js";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
 import { afterEach, expect, it } from "vitest";
 import { path, tab } from "../header/stripFixture";
 import { agent, workstream, mode, info, USER } from "./nodes";
 import { padHandlers, todoHandlers } from "./stores";
 import { padOf } from "../pads/padsFixture";
+import { padReadStorage } from "../pads/padRead";
 import { todo } from "../todos/testHarness";
 import { App } from "../App";
 import { createFakeApp } from "./fakeApp";
@@ -19,19 +20,22 @@ import { copy } from "./copy";
 // Actual App openings, rather than a fixture containing representative fields.
 const inventory = ["Project rename", "Agent rename", "Workstream rename", "Todo rename", "Pad rename", "Capture", "Import prompt", "Font family", "Switcher query", "Ask prompt", "Spawn prompt", "Mode prompt", "New Todo", "New Pad", "Todo title", "Todo body", "Todo comment", "Terminal rename", "New Workstream", "Project query", "Engine query", "Model query", "Owner query", "Blocker query", "Wait-for query", "Change note"] as const;
 
-afterEach(() => { batch(cleanup); localStorage.clear(); });
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 it.each(inventory)("u3787d_each_field_keeps_literal_input %s", async opening => {
   const app = createFakeApp();
   app.add(path("p"));
+  // U7499b: an empty read record, so the fake Daemon's Pads are unread and list above the folds.
+  padReadStorage(path("p")).write({});
 
   if (opening === "Project query") app.add(path("other"));
   const daemon = app.of(path("p"));
-  daemon.handlers["rail.tree"] = () => [workstream("home", { name: "Home" }), mode("mode", "Saved", { name: "Mode" }), agent("a", "idle", "ready", { name: "Original", worktree: { path: "/p/work", base: "main", branch: "work" } })];
+  daemon.handlers["rail.tree"] = () => [workstream("home", { name: "Home" }), mode("mode", "Saved", { name: "Mode" }), agent("a", "idle", "ready", { name: "Original", worktree: { path: "/p/work", adopted: false, base: "main", branch: "work" } })];
   Object.assign(daemon.handlers, todoHandlers({ todos: [todo(1, { title: "Original" }), todo(2, { title: "Other" })] }, () => {}), padHandlers({ pads: [padOf("Original", USER)], history: [] }, () => {}));
   daemon.handlers["project.importDiscover"] = () => ({ candidates: [], excluded: [] });
   daemon.handlers["agent.worktreeState"] = () => ({ ahead: 0, behind: 0, dirty: true });
-  daemon.handlers["agent.changedFiles"] = () => ({ files: [{ path: "src/a.ts", status: "modified", line: 1 }] });
+  daemon.handlers["agent.changedFiles"] = () => ({ files: [{ path: "src/a.ts", status: "modified", line: 1, counts: null, blob: null }] });
+  daemon.handlers["agent.ownedChanges"] = () => ({ groups: [{ repo: "/p/work", checkout: "/p/work", branch: "work", base: "main", files: [{ path: "src/a.ts", status: "modified", line: 1, counts: null, blob: null }] }] });
   daemon.handlers["agent.compareFile"] = async () => (await import("../changes/noteHarness")).COMPARISON;
   daemon.handlers["terminal.list"] = () => [info("term", { owner: path("p"), title: "Shell" })];
   daemon.handlers["terminal.open"] = () => ({ terminal_id: "term" });
@@ -54,9 +58,11 @@ it.each(inventory)("u3787d_each_field_keeps_literal_input %s", async opening => 
  return found!; });
 
     fireEvent.click(row);
-    fireEvent.click(await screen.findByRole("button", { name: "1 changed file" }));
-    await (await import("../changes/noteHarness")).openFile();
-    fireEvent.click(await screen.findByRole("button", { name: "Add note" }));
+    fireEvent.click(await within(row).findByRole("button", { name: "1 changed file" }));
+    const harness = await import("../changes/noteHarness");
+
+    await harness.openFile();
+    harness.startNote();
     field = await screen.findByRole("textbox", { name: "Note" });
   } else if (opening === "Project query") {
     leaderKey("KeyP");
@@ -102,7 +108,7 @@ it.each(inventory)("u3787d_each_field_keeps_literal_input %s", async opening => 
 
  return found!; });
 
-      if (group.closest("[data-shelf-group]")?.getAttribute("aria-expanded") !== "true") fireEvent.click(group);
+      if (group.getAttribute("aria-expanded") !== "true") fireEvent.click(group);
 
       const row = await waitFor(() => { const found = document.querySelector<HTMLElement>('.shelf [data-todo="1"] .todo-row-button'); expect(found).not.toBeNull();
 
@@ -112,6 +118,7 @@ it.each(inventory)("u3787d_each_field_keeps_literal_input %s", async opening => 
 
       if (opening === "Owner query") {
         fireEvent.click(row);
+        flush();
         leaderKey("KeyA");
         field = await screen.findByRole("combobox", { name: "Assign" });
       } else if (opening === "New Workstream" || opening === "Wait-for query") {
@@ -164,7 +171,7 @@ it.each(inventory)("u3787d_each_field_keeps_literal_input %s", async opening => 
       return found!;
     });
 
-    if (group.closest("[data-shelf-group]")?.getAttribute("aria-expanded") !== "true") fireEvent.click(group);
+    if (group.getAttribute("aria-expanded") !== "true") fireEvent.click(group);
 
     const row = await waitFor(() => { const found = document.querySelector<HTMLElement>(selector); expect(found).not.toBeNull();
       expect(found!.closest("[hidden], [inert]")).toBeNull();
@@ -194,6 +201,8 @@ it.each(inventory)("u3787d_each_field_keeps_literal_input %s", async opening => 
   expect(field.getAttribute("autocapitalize")).toBe("off");
   const text = "  e\u0301 🧭 日本語 /a_b --x='yes';  ";
   field.focus();
+  // Focus lands its effects as a browser's microtask does, before the keystroke.
+  flush();
   fireEvent.input(field, { target: { value: text } });
   await settled();
   field.setSelectionRange(2, 7, "backward");
@@ -218,8 +227,9 @@ it("u3787d_each_field_keeps_literal_input native CapturePanel request", async ()
     configure: async () => {}, show: async () => {}, dismiss: async () => {}, publish: async () => {},
     act: async action => { actions.push(action); },
     onRequested: () => () => {}, onAction: () => () => {},
+    // The native port delivers over an event the panel has already subscribed to, never inside its construction.
     onState: listener => {
-      listener({ session: "original", sequence: 0, text: "", owner: "Me", home: "Home", recovered: [], retention: false, failure: null, mode: "dark" });
+      queueMicrotask(() => listener({ session: "original", sequence: 0, text: "", owner: "Me", home: "Home", recovered: [], retention: false, failure: null, mode: "dark" }));
 
       return () => {};
     },
@@ -232,9 +242,11 @@ it("u3787d_each_field_keeps_literal_input native CapturePanel request", async ()
   fireEvent.input(field, { target: { value: text } });
   field.setSelectionRange(2, 7, "backward");
   fireEvent.blur(field);
+  flush();
   expect([field.value, field.selectionStart, field.selectionEnd, field.selectionDirection]).toEqual([text, 2, 7, "backward"]);
   fireEvent.keyDown(field, { key: "Enter" });
   await waitFor(() => expect(actions).toContainEqual({ kind: "file", session: "original", sequence: 2, text, keepOpen: false }));
   fireEvent.keyDown(field, { key: "Escape" });
+  flush();
   expect(actions.at(-1)).toEqual({ kind: "dismiss", session: "original" });
 });

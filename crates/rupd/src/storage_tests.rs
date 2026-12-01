@@ -61,6 +61,14 @@ fn pads_standalone(db: &mut Connection, _: &Path) -> rusqlite::Result<()> {
         M::up(include_str!("../../pads/migrations/003/up.sql")),
         M::up(include_str!("../../pads/migrations/004/up.sql")),
         M::up(include_str!("../../pads/migrations/005/up.sql")),
+        // P7499a: the Project's own migration adds the column the Pads crate now reads.
+        M::up(include_str!(
+            "../../storage/migrations/project/0059-pad-visibility.sql"
+        )),
+        // LH19: the Project's own migration adds the creator column the Pads crate now reads.
+        M::up(include_str!(
+            "../../storage/migrations/project/0064-pad-creator.sql"
+        )),
     ])
     .to_latest(db)
     .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
@@ -93,6 +101,8 @@ async fn n16_all_stores_share_one_project_database() {
         daemon
             .route(
                 &mut Conn {
+                    attested: false,
+                    settings_granted: false,
                     actor: Actor::user(),
                     peer: None,
                     events,
@@ -139,6 +149,13 @@ async fn n16_all_stores_share_one_project_database() {
             _ => unreachable!(),
         };
         initialize(&mut current, Path::new(name)).unwrap();
+        if name == "agents" {
+            current
+                .execute_batch(include_str!(
+                    "../../storage/migrations/project/0068-drop-project-program.sql"
+                ))
+                .unwrap();
+        }
         for (table, sql) in standalone::schema(&current) {
             let (table, sql) = if name == "pads" && table == "settings" {
                 (
@@ -209,6 +226,13 @@ async fn n16_all_stores_share_one_project_database() {
     expected.extend(standalone::schema(&resize_schema));
     let mut retention = Connection::open_in_memory().unwrap();
     agents::schema::open(&mut retention, Path::new("agents")).unwrap();
+    // U7946a: the Project adds a delivery's `cause` by 0065, after the Message columns; replay that order.
+    retention
+        .execute_batch(
+            "ALTER TABLE instruction_deliveries DROP COLUMN cause;
+             ALTER TABLE instruction_deliveries DROP COLUMN started",
+        )
+        .unwrap();
     retention
         .execute_batch(include_str!("../../messages/migrations/001/up.sql"))
         .unwrap();
@@ -228,6 +252,16 @@ async fn n16_all_stores_share_one_project_database() {
     retention
         .execute_batch(include_str!(
             "../../storage/migrations/project/0041-user-order-instructions.sql"
+        ))
+        .unwrap();
+    retention
+        .execute_batch(include_str!(
+            "../../storage/migrations/project/0065-instruction-delivery-cause.sql"
+        ))
+        .unwrap();
+    retention
+        .execute_batch(include_str!(
+            "../../storage/migrations/project/0066-instruction-delivery-started.sql"
         ))
         .unwrap();
     expected.extend(
@@ -261,11 +295,26 @@ async fn n16_all_stores_share_one_project_database() {
     actual.remove("pad_publications_revoked");
     // DCL6: the Daemon's settlement markers have no standalone store; they are proved through its RPC.
     actual.remove("door_settlement");
+    // EP8: the panel render counter is the Daemon's own; the EP8 tests prove it through the Daemon.
+    actual.remove("panel_render");
+    // HU3: the Todo lease is the Daemon's own; the HU3 tests prove it through the Todos store.
+    // HU13: the CI runs and the sends the Daemon owes are the Daemon's own; the HU13 tests prove them through its RPC.
+    actual.retain(|name, _| !name.starts_with("ci_run") && name != "ci_owed");
+    actual.remove("todo_lease");
+    // HU5: the Todo question is the Daemon's own; the HU5 tests prove it through the Todos store.
+    actual.remove("todo_question");
+    actual.remove("todo_question_todo");
     // M5159c: no migration drops the retired Checkpoint tables; no store creates or reads them.
     actual.remove("checkpoints");
     actual.remove("marks");
     // MC20: the report Marks are the Daemon's own; they are proved through its RPC.
     actual.remove("report_marks");
+    // C7707c: the search index and its triggers are the Project's own; `search.find` proves them through the Daemon.
+    actual.retain(|name, _| {
+        !["todos_fts", "messages_fts", "pads_fts"]
+            .iter()
+            .any(|fts| name.starts_with(fts))
+    });
     assert_eq!(actual, expected);
     assert_eq!(
         Migrations::new(storage::migrations())
@@ -346,6 +395,7 @@ async fn n16_all_stores_share_one_project_database() {
         serde_json::from_value(call(&daemon, "pad.list", Json::Null).await).unwrap();
     let sources = messages::digest::Sources {
         completed: std::collections::HashMap::new(),
+        undelivered: std::collections::HashMap::new(),
         project_key: "",
         touches: daemon.touches.history("pad:kept Pad").unwrap(),
         nodes: &nodes,
@@ -483,6 +533,8 @@ async fn u5740c_current_project_drops_only_retired_tables() {
         }
         let (events, _replay) = tokio::sync::mpsc::unbounded_channel();
         let mut conn = crate::Conn {
+            attested: false,
+            settings_granted: false,
             actor: contracts::Actor::user(),
             peer: None,
             events,
@@ -575,6 +627,8 @@ fn todos_schema(db: &mut Connection, _: &Path) -> rusqlite::Result<()> {
         include_str!("../../todos/migrations/009/up.sql"),
         include_str!("../../todos/migrations/010/up.sql"),
         include_str!("../../todos/migrations/011/up.sql"),
+        // T7708a: the Project's own migration adds the columns the Todos crate now reads.
+        include_str!("../../storage/migrations/project/0060-todo-pr.sql"),
     ] {
         db.execute_batch(sql)?;
     }

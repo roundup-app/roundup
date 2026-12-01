@@ -30,16 +30,19 @@ const drawing = '```excalidraw\n{"type":"excalidraw","version":2,"elements":[{"t
 describe("u148, u149 the open Drawer renders stored blocks", () => {
   it("u149_a_stored_drawing_renders_in_the_open_drawer", async () => {
     useRenderers({
+      ...bundledRenderers,
       mermaid: async () => ({ initialize: () => undefined, parse: async () => undefined, render: async () => ({ svg: "<svg></svg>" }) }),
       canvas: async () => ({
         Excalidraw: () => createElement("div", { "data-testid": "canvas" }),
         convertToExcalidrawElements: (skeleton) => skeleton.map((element, index) => ({ id: String(element.id ?? index), version: 1 })),
         restoreElements: (stored) => stored.map((element, index) => ({ id: String(element.id ?? index), version: 1 })),
+        exportToSvg: async () => "",
+        fromMermaid: async () => [],
       }),
     });
     const app = createFakeApp();
     app.opened.project = { name: "drawings", path: "/project" };
-    const state = { pads: [{ incarnation: "stored-sketch", name: "sketch",  home: null, text: `${mermaid}\n${drawing}`, revision: 1, updated_at: 0 }], history: [] };
+    const state = { pads: [{ incarnation: "stored-sketch", name: "sketch",  home: null, text: `${mermaid}\n${drawing}`, revision: 1, updated_at: 0, creator: { kind: "user" as const, id: "you", parent: null }, visibility: "shown" as const }], history: [] };
     app.handlers["rail.tree"] = () => [workstream("scope", { name: "scope" })];
     Object.assign(app.handlers, padHandlers(state, () => {}));
     render(() => <App app={app} reducedMotion={() => false} clock={Date.now} createEmulator={fakeEmulators().factory} />);
@@ -48,14 +51,19 @@ describe("u148, u149 the open Drawer renders stored blocks", () => {
     showShelfTab("Pads");
 
     const group = await waitFor(() => {
-      const branch = document.querySelector('[data-shelf-group="unassigned"] [data-part="branch-control"]');
+      const branch = document.querySelector('[data-shelf-group="unassigned"] .shelf-group-control');
 
       expect(branch).not.toBeNull();
 
       return branch!;
     });
 
-    if (group.closest("[data-shelf-group]")?.getAttribute("aria-expanded") === "false") fireEvent.click(group.closest('[data-part="branch-control"]')!);
+    if (group.getAttribute("aria-expanded") === "false") fireEvent.click(group);
+
+    // The 1970 Pad is idle, so it sits in the closed fold (U7499a).
+    for (const fold of await waitFor(() => { const folds = document.querySelectorAll<HTMLElement>(".pad-fold"); expect(folds.length).toBeGreaterThan(0);
+
+ return folds; })) fireEvent.click(fold);
     const row = await screen.findByRole("button", { name: "sketch" }, { timeout: 20_000 });
     row.focus();
     fireEvent.keyDown(row, { key: "Enter", code: "Enter" });

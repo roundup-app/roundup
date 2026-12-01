@@ -1,12 +1,13 @@
+import { flush } from "solid-js";
 import { padHandlers } from "../testing/stores";
-import { padOf, AGENT, openPad } from "../pads/padsFixture";
+import { padOf, AGENT, openPad, findPadRow } from "../pads/padsFixture";
+import { padReadStorage } from "../pads/padRead";
 import { USER } from "../testing/nodes";
 import { showShelfTab } from "../testing/shelfTabs";
 import { RpcError } from "../app/seam";
 import type { DeleteParams } from "@contracts/todo/DeleteParams";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
-import { batch } from "solid-js";
 import { showEverythingInApp } from "../testing/showEverything";
 import { App } from "../App";
 import { createFakeApp, type FakeApp } from "../testing/fakeApp";
@@ -18,10 +19,11 @@ import { openProjectPage, projectMenu, questionProbe } from "../testing/menuProb
 import { stubDialogLayout } from "../shelf/bulkQuestionHarness";
 import { useBrowserStorage } from "../state/storage";
 import { historyRegion } from "../keys/focus";
+import { alerts } from "../toasts/toastFixture";
 
 stubDialogLayout();
 
-afterEach(() => batch(cleanup));
+afterEach(cleanup);
 
 let histories: Map<string, ConnectedProject>;
 
@@ -35,6 +37,8 @@ const mount = async (done = false, other = false) => {
 
   for (const path of other ? ["/a", "/b"] : ["/a"]) {
     app.add(path);
+    // U7499b: an empty read record, so the fake Daemon's Pads are unread and list above the folds.
+    padReadStorage(path).write({});
     const daemon = app.of(path);
     Object.assign(daemon.handlers, padHandlers({ pads: [padOf("first", AGENT, "original"), padOf("second", USER, "other")], history: [] }, data => daemon.emit({ actor: USER, ...data })));
     daemon.handlers["todo.list"] = () => [todo(5, { done, title: "same" }), todo(7, { done, title: "same" })];
@@ -190,7 +194,9 @@ const pressUndo = () => {
   undoKey();
 };
 
-const undoKey = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "z", code: "KeyZ", metaKey: true });
+const undoKey = () => {
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "z", code: "KeyZ", metaKey: true });
+};
 
 it("u3787a_undo_stays_with_its_project", async () => {
   const { app, remove, connections } = await mount(false, true);
@@ -312,7 +318,7 @@ it("u3787a_dismissing_a_restore_failure_preserves_undo", async () => {
   pressUndo();
   const dismiss = await screen.findByRole("button", { name: "Dismiss" });
   fireEvent.click(dismiss);
-  expect(screen.queryByRole("alert")).toBeNull();
+  expect(alerts()).toEqual([]);
   expect(connections.get("/a")!.drafts.undo.available("todo:5")).toBe(true);
 });
 
@@ -365,7 +371,7 @@ for (const entry of ["selection", "single", "clear-done"] as const) {
       if (entry === "selection") {
         fireEvent.click(first, { metaKey: true });
         fireEvent.click(screen.getByLabelText(/^(?:Idle|Blocked|Done) #7 /), { metaKey: true });
-        fireEvent.click(screen.getByText("Delete 2", { selector: "button" }));
+        fireEvent.click(screen.getByRole("button", { name: "Delete 2" }));
       } else { first.focus(); fireEvent.keyDown(first, { key: "d", code: "KeyD" }); }
     }
 
@@ -388,10 +394,12 @@ const showPads = async (name?: string) => {
 
     if (!groups.length) throw new Error("Pad groups are loading");
 
-    for (const control of document.querySelectorAll<HTMLElement>('.pads-tab [data-shelf-group] [data-part="branch-control"]')) if (control.closest('[role="treeitem"]')?.getAttribute("aria-expanded") === "false") fireEvent.click(control);
-
-    if (name) expect([...document.querySelectorAll(".pads-tab .pad-name")].some(row => row.textContent === name)).toBe(true);
+    for (const control of document.querySelectorAll<HTMLElement>('.pads-tab [data-shelf-group] .shelf-group-control')) if (control.getAttribute("aria-expanded") === "false") fireEvent.click(control);
+    flush();
   });
+
+  // A Pad read in its Drawer lists in its closed fold once the Drawer leaves it (U7499a).
+  if (name) expect((await findPadRow(name)).closest(".pads-tab")).not.toBeNull();
 };
 
 for (const entry of ["selection", "single", "drawer"] as const) {
@@ -411,7 +419,7 @@ for (const entry of ["selection", "single", "drawer"] as const) {
 
       fireEvent.click(first, { metaKey: true });
       fireEvent.click(screen.getByText("second", { selector: ".pad-name .shelf-title" }).closest<HTMLElement>(".pad-name")!, { metaKey: true });
-      fireEvent.click(screen.getByText("Delete 2", { selector: "button" }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete 2" }));
       await screen.findByText("Could not delete second: permission refused");
       expect(screen.getByText("second", { selector: ".pad-name .shelf-title" }).closest<HTMLElement>(".pad-name")!.getAttribute("aria-pressed")).toBe("true");
 
@@ -447,7 +455,7 @@ it("u3787a_undo_failure_is_retryable_without_rerunning_restored_pad_members", as
   await showPads();
   fireEvent.click((await screen.findByText("first", { selector: ".pad-name .shelf-title" })).closest<HTMLElement>(".pad-name")!, { metaKey: true });
   fireEvent.click(screen.getByText("second", { selector: ".pad-name .shelf-title" }).closest<HTMLElement>(".pad-name")!, { metaKey: true });
-  fireEvent.click(screen.getByText("Delete 2", { selector: "button" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete 2" }));
   await acknowledged();
   const restore = daemon.handlers["pad.restore"]!;
   let refuse = true;
@@ -530,7 +538,7 @@ for (const entry of ["selection", "clear-done"] as const) {
     else {
       fireEvent.click(await screen.findByLabelText(/^(?:Idle|Blocked|Done) #5 /), { metaKey: true });
       fireEvent.click(screen.getByLabelText(/^(?:Idle|Blocked|Done) #7 /), { metaKey: true });
-      fireEvent.click(screen.getByText("Delete 2", { selector: "button" }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete 2" }));
     }
 
     await screen.findByText("Could not delete same #7: The chosen Todo is no longer available. Retry to check again.");
@@ -581,7 +589,7 @@ for (const kind of ["todo", "pad"] as const) {
     fireEvent.click(row);
     fireEvent.keyDown(row, { key: "Backspace", code: "Backspace" });
     await screen.findByRole("alert", { name: new RegExp(`Could not delete .*${refusal}`) });
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(alerts()).toHaveLength(1);
     expect(row.getAttribute("aria-pressed")).toBe("true");
   });
 }
@@ -593,12 +601,17 @@ const deletions = (daemon: FakeApp): DeleteParams[] => daemon.calls.filter(call 
 
 const draftBytes = "  未送信 é 🧭\n keep trailing spaces  ";
 
+/** U7310d: a drawer message shows in the App's Toast region, which is not the undo line's own Check deletion. */
+const toastRecovery = () => within(screen.getByRole("region", { name: "Updates" })).getByRole("button", { name: "Check deletion" });
+
 const openSeventh = async (connections: Map<string, ConnectedProject>) => {
   const connected = connections.get("/a")!;
   connected.drawer.open(() => <TodoHost id={7} />, "key");
+  flush();
   const drawer = screen.getByRole("complementary", { name: "Drawer" });
   const button = await within(drawer).findByRole<HTMLButtonElement>("button", { name: "More actions" });
 
+  await waitFor(() => expect(button.disabled).toBe(false));
   const field = await within(drawer).findByRole<HTMLTextAreaElement>("textbox", { name: "Write a comment" });
   fireEvent.input(field, { target: { value: draftBytes } });
   button.focus();
@@ -622,16 +635,16 @@ const unconfirmed = async () => {
 
 it("u3787g_a_different_drawer_delete_explains_the_unconfirmed_operation", async () => {
   const { app, connections } = await unconfirmed();
-  const { connected, opening, button, field, drawer } = await openSeventh(connections);
+  const { connected, opening, button, field } = await openSeventh(connections);
   fireEvent.click(button);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete Todo" }));
-  await within(drawer).findByText("Deleting #5 is unconfirmed. Check that deletion before trying Delete again.");
+  await screen.findByText("Deleting #5 is unconfirmed. Check that deletion before trying Delete again.");
   expect(connected.drawer.content()).toBe(opening);
   expect(document.activeElement).toBe(button);
   expect(field.value).toBe(draftBytes);
-  const recovery = within(drawer).getByRole<HTMLButtonElement>("button", { name: "Check deletion" });
-  expect(recovery.disabled).toBe(false);
-  const feedback = within(drawer).getByRole("alert");
+  const recovery = toastRecovery();
+  expect(recovery.getAttribute("aria-disabled")).not.toBe("true");
+  const feedback = screen.getByRole("alert", { name: "Deleting #5 is unconfirmed. Check that deletion before trying Delete again." });
   const announcements: string[] = [];
   const observer = new MutationObserver(() => { announcements.push(feedback.textContent ?? ""); });
   observer.observe(feedback, { childList: true, characterData: true, subtree: true });
@@ -661,23 +674,23 @@ it("u3787a_a_drawer_delete_explains_an_unconfirmed_pad_deletion", async () => {
   row.focus();
   fireEvent.keyDown(row, { key: "d", code: "KeyD" });
   await screen.findByRole("button", { name: "Check deletion" });
-  const { drawer, button, field, connected, opening } = await openSeventh(connections);
+  const { button, field, connected, opening } = await openSeventh(connections);
   fireEvent.click(button);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete Todo" }));
-  await within(drawer).findByRole("alert", { name: "An earlier deletion is unconfirmed. Check deletion first." });
+  await screen.findByRole("alert", { name: "An earlier deletion is unconfirmed. Check deletion first." });
   expect(connected.drawer.content()).toBe(opening);
   expect(field.value).toBe(draftBytes);
   expect(document.activeElement).toBe(button);
-  expect(within(drawer).getByRole<HTMLButtonElement>("button", { name: "Check deletion" }).disabled).toBe(false);
+  expect(toastRecovery().getAttribute("aria-disabled")).not.toBe("true");
   expect(daemon.calls.filter(call => ["todo.delete", "todo.restore"].includes(call.method))).toEqual([]);
 });
 
 it("u3787g_recovery_keeps_the_original_target_and_requires_a_new_delete", async () => {
   const { app, connections, daemon } = await unconfirmed();
-  const { button, drawer, field, connected, opening } = await openSeventh(connections);
+  const { button, field, connected, opening } = await openSeventh(connections);
   fireEvent.click(button);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete Todo" }));
-  const recovery = await within(drawer).findByRole("button", { name: "Check deletion" });
+  const recovery = await waitFor(toastRecovery);
   const original = deletions(daemon)[0]!;
   daemon.handlers["todo.deletion"] = p => ({ operation: p.operation, deleted: [5], missing: [], state: "deleted" });
   fireEvent.click(recovery);

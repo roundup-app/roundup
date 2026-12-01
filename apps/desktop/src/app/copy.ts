@@ -12,6 +12,8 @@ export const storageCopy = {
 } as const;
 
 export const copy = {
+  retrying: sharedCopy.retrying,
+  rpcFailure: sharedCopy.rpcFailure,
   captureOff: (cause: string) => `Quick capture could not start. ${cause}`,
   resources: sharedCopy.resources,
   switchProject: sharedCopy.switchProject,
@@ -35,9 +37,26 @@ export const copy = {
   pasteFailedTheClipboardHoldsAnImageWhich: "Paste failed: The clipboard contains an image instead of text. Save the image, then drop its file on the pane.",
   failed: sharedCopy.failed,
   paste: "Paste",
+  drop: sharedCopy.drop,
   clipboardDataUnavailable: "Clipboard data is unavailable.",
   clipboardRetry: "Try again, or copy the content in its source app again.",
+  dropRetry: "Drop a PNG, JPEG, GIF or WebP image under 20 MiB.",
   clipboardCopyRetry: "Try again, or select text and use the context menu.",
   copy: sharedCopy.copy,
   daemonExit: (exit: string) => `Disconnected: ${exit}`,
+  coreFailure_core_missing: "Terminals are not available on this Mac.",
+  coreFailure_unsupported_generation: "Terminals need an update before they can start.",
+  coreFailure_core_closed: "The Terminal connection was lost.",
+  coreFailure_core_silent: "Terminals did not answer.",
+  coreFailure_core_error: "The Terminal could not start.",
+  coreFailure_core_protocol: "Terminals answered in a way the App cannot read.",
+  coreFailure_core_io: "Terminals could not be reached.",
+  coreFailure_named: (label: string, agent: string, address: string) =>
+    address === "none" ? `${label} Agent ${agent} was affected.` : `${label} Agent ${agent} was on Terminal ${address}.`,
+  coreFailure_cause: (cause: string, agent: string, address: string) => {
+    const sentence = cause.replace(/[.\s]+$/, "");
+
+    return address === "none" ? `${sentence}. Agent ${agent} was affected.` : `${sentence}. Agent ${agent} was on Terminal ${address}.`;
+  },
+  clipboardLog: (verb: string) => `${verb} failed`,
 } as const;

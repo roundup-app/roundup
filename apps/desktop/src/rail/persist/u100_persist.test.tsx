@@ -1,3 +1,5 @@
+import { notices } from "../../testing/notices";
+import { copy as sharedCopy } from "../../sharedCopy";
 import { copy as appCopy } from "../../app/copy";
 import { leaderKey } from "../../keys/leaderFixture";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
@@ -20,11 +22,8 @@ const read = (path = "/u100") => JSON.parse(localStorage.getItem(key(path)) ?? "
 
 const row = (id: string) => document.querySelector<HTMLElement>(`[role=treeitem][data-id="${id}"]`);
 
-/** The focusable element of the row: a branch's control, which the user clicks, or the leaf itself. */
-const target = (id: string) => row(id)!.querySelector<HTMLElement>('[data-part="branch-control"]') ?? row(id)!;
-
 const click = async (id: string) => {
-  fireEvent.click(target(id));
+  fireEvent.click(row(id)!);
   await settled();
 };
 
@@ -152,7 +151,7 @@ it("u100_write_failure_shows_one_ink_line_and_keeps_working", async () => {
   await loaded();
   await click("agent-1");
   await collapse("backend");
-  expect(document.querySelectorAll(".rail [role=alert]")).toHaveLength(1);
+  expect(notices("alert", screen.getByRole("region", { name: sharedCopy.updates }))).toHaveLength(1);
   expect(row("backend")?.getAttribute("aria-expanded")).toBe("false");
   await click("agent-2");
   expect(row("agent-2")?.getAttribute("aria-selected")).toBe("true");
@@ -188,9 +187,9 @@ it("u100_first_tree_is_restored_without_flash_scroll_focus_or_extra_rpc", async 
   expect(scroll).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(field);
   await waitFor(() => expect(app.calls.some((call) => call.method === "terminal.snapshot")).toBe(true));
-  // U7211a: the stopped Doors' unfinished-work reads (message.reconcileWork) follow the first tree; they change none of it; U7186c's rail rows read their owned changes the same way.
-  expect(app.calls.map((call) => call.method).filter((method) => method !== "message.reconcileWork" && method !== "agent.ownedChanges").sort()).toEqual([
-    "action.userList", "ask.list", "config.read", "daemon.ping", "deliverable.list", "machine.list", "pad.list", "rail.tree", "terminal.list", "terminal.resize", "terminal.scheme", "terminal.snapshot", "todo.list", "todo.listHanded", "workstream.queue",
+  // U7211a: the stopped Doors' unfinished-work reads (message.reconcileWork) follow the first tree; they change none of it; U7186c's rail rows read their owned changes the same way; U7889a's printed-command read of an Agent's Terminal likewise; U7205h's worktree-state read for the one Worktree Agent too.  HU10: the Settings page lists the Extensions a second time, for the ones that declare settings.
+  expect(app.calls.map((call) => call.method).filter((method) => method !== "message.reconcileWork" && method !== "agent.ownedChanges" && method !== "agent.printedCommands" && method !== "agent.worktreeState").sort()).toEqual([
+    "action.userList", "agent.links", "agent.made", "ask.list", "config.read", "daemon.ping", "deliverable.list", "extension.capabilities", "extension.capabilities", "machine.list", "pad.list", "phone.hidden", "phone.looking", "rail.tree", "terminal.list", "terminal.resize", "terminal.scheme", "terminal.snapshot", "todo.list", "todo.listHanded", "workstream.queue",
   ]);
   field.remove();
 });

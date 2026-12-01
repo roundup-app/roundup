@@ -2,7 +2,7 @@ use super::*;
 use crate::pr_checks::{Conclusion, Evidence, Gap};
 use crate::worktree::WorktreeError;
 use contracts::agent::{
-    CompareEndpoint, WorktreeCheckConclusion, WorktreeEvidence, WorktreeRequiredCheck,
+    CompareTarget, WorktreeCheckConclusion, WorktreeEvidence, WorktreeRequiredCheck,
 };
 
 impl Agents {
@@ -27,6 +27,12 @@ impl Agents {
         }
         if let Some(facts) = self.worktree_facts(id, &record, head.as_deref()) {
             use contracts::agent::{WorktreeCi, WorktreeCiState, WorktreePr};
+            // U7371a: the draft flag is `gh`'s, read with the evidence, never worktrunk's.
+            let draft = match &facts.evidence {
+                Some((Evidence::Complete(read) | Evidence::Pending(read), _)) => read.draft,
+                _ => None,
+            };
+            state.integrated = facts.integrated.then_some(true);
             state.evidence = facts
                 .evidence
                 .map(|(evidence, stale)| evidence_wire(evidence, stale));
@@ -43,92 +49,103 @@ impl Agents {
                 stale,
             });
             state.pr = facts.pr.and_then(|(number, stale)| {
-                std::num::NonZeroU64::new(number).map(|number| WorktreePr { number, stale })
+                std::num::NonZeroU64::new(number).map(|number| WorktreePr {
+                    number,
+                    stale,
+                    draft,
+                })
             });
         }
         self.shared.worktrunk.refresh(&self.shared);
         Ok(state)
     }
 
-    /// U2539a: what the Agent's Worktree changed against its Base. Reads only.
+    /// U2539a, U7672a: what the Agent's Worktree changed against the remote's main. Reads only.
     pub(super) async fn changed_files(
         &self,
         id: &str,
-        ends: Option<(CompareEndpoint, CompareEndpoint)>,
+        to: CompareTarget,
     ) -> Result<ChangedFiles, RpcError> {
-        if let Some((from, to)) = ends {
-            self.shared.node(id)?;
-            let (git, project) = (self.shared.git.bounded(), self.project_dir().to_owned());
-            return tokio::task::spawn_blocking(move || {
-                git.compare_endpoints(&project, &from, &to)
-            })
-            .await
-            .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?;
-        }
         let record = self.shared.node(id)?.worktree();
         let Some(record) = record else {
             return Err(RpcError::new(code::NOT_FOUND, format!("no_worktree: {id}")));
         };
         let git = self.shared.git.bounded();
         let worktree = worktree::Worktree::from(&record);
-        tokio::task::spawn_blocking(move || git.changed_files(&worktree))
+        tokio::task::spawn_blocking(move || git.changed_files(&worktree, to))
             .await
             .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?
     }
 
-    /// U7186b: every worktree state and branch head of the Project's repository.
-    pub(super) async fn compare_refs(&self) -> Result<contracts::agent::CompareRefs, RpcError> {
-        let (git, project) = (self.shared.git.bounded(), self.project_dir().to_owned());
-        tokio::task::spawn_blocking(move || git.compare_refs(&project))
-            .await
-            .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?
-    }
-
-    /// U7186a: what the Agent's recorded file writes leave changed against the default branch.
-    pub(super) async fn owned_changes(
+    /// CP1 to CP7: the languages the Worktree's changes hold, or one language's call paths.
+    /// Dropping the call kills the language server, which runs off the async runtime.
+    pub(super) async fn call_paths(
         &self,
         id: &str,
-    ) -> Result<contracts::agent::OwnedChanges, RpcError> {
-        self.shared.node(id)?;
-        let edits: Vec<String> = self
-            .shared
-            .runs()
-            .agent(id)
-            .map(|agent| agent.facts.edits.iter().cloned().collect())
-            .unwrap_or_default();
-        let git = self.shared.git.bounded();
-        let groups = tokio::task::spawn_blocking(move || git.owned_groups(&edits))
-            .await
-            .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?;
-        Ok(contracts::agent::OwnedChanges { groups })
-    }
-
-    /// U2540a: read one comparison within the assigned Worktree.
-    pub(super) async fn compare_file(
-        &self,
-        id: &str,
-        path: &str,
-        ends: Option<(CompareEndpoint, CompareEndpoint)>,
-    ) -> Result<contracts::agent::FileComparison, RpcError> {
-        if let Some((from, to)) = ends {
-            self.shared.node(id)?;
-            let (git, project) = (self.shared.git.bounded(), self.project_dir().to_owned());
-            let path = path.to_owned();
-            return tokio::task::spawn_blocking(move || {
-                git.compare_endpoints_file(&project, &from, &to, &path)
-            })
-            .await
-            .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?;
+        group: Option<contracts::agent::OwnedGroupKey>,
+        to: CompareTarget,
+        language: Option<String>,
+    ) -> Result<contracts::agent::CallPaths, RpcError> {
+        struct Stop(std::sync::Arc<std::sync::atomic::AtomicBool>);
+        impl Drop for Stop {
+            fn drop(&mut self) {
+                self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
         }
-        let record = self
-            .shared
-            .node(id)?
-            .worktree()
-            .ok_or_else(|| RpcError::new(code::NOT_FOUND, format!("no_worktree: {id}")))?;
-        let git = self.shared.git.bounded();
-        let worktree = worktree::Worktree::from(&record);
-        let path = path.to_owned();
-        tokio::task::spawn_blocking(move || git.compare_file(&worktree, &path))
+        let worktree = self.readback_worktree(id, group.clone(), to).await?;
+        let git = self.shared.git.clone();
+        let cache = self.shared.rail_view.data_dir.join("cache");
+        let stop = Stop(Default::default());
+        let cancel = stop.0.clone();
+        // RB9: a trace in flight hides the kept one, and a kept one names the diff it started on.
+        let running = language
+            .is_some()
+            .then(|| self.shared.readbacks.trace_started(id, group.as_ref(), to));
+        let marked = running.is_some();
+        let (signature, answer) = tokio::task::spawn_blocking(move || {
+            let signature = if marked {
+                git.changed_files(&worktree, to)?
+                    .files
+                    .into_iter()
+                    .map(|f| (f.path, f.blob))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let answer = git.call_paths(&worktree, to, language.as_deref(), &cache, cancel)?;
+            Ok::<_, RpcError>((signature, answer))
+        })
+        .await
+        .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))??;
+        if let contracts::agent::CallPaths::Answer(done) = &answer {
+            self.shared
+                .readbacks
+                .traced(id, group.as_ref(), to, signature, done);
+        }
+        drop(running);
+        Ok(answer)
+    }
+
+    /// C7684: where the changed lines of the Agent's Worktree repeat in the repo. Dropping the
+    /// call stops the scan, which runs off the async runtime.
+    pub(super) async fn repeat_scan(
+        &self,
+        id: &str,
+        group: Option<contracts::agent::OwnedGroupKey>,
+    ) -> Result<contracts::agent::ScanSpots, RpcError> {
+        struct Stop(std::sync::Arc<std::sync::atomic::AtomicBool>);
+        impl Drop for Stop {
+            fn drop(&mut self) {
+                self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        let worktree = self
+            .readback_worktree(id, group, CompareTarget::Tree)
+            .await?;
+        let git = self.shared.git.clone();
+        let stop = Stop(Default::default());
+        let cancel = stop.0.clone();
+        tokio::task::spawn_blocking(move || git.repeat_scan(&worktree, &cancel))
             .await
             .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?
     }
@@ -166,6 +183,15 @@ impl Agents {
         if let Some(prepared) = self.prepared_mode()? {
             return self.assign_prepared(id, cwd, prepared).await.map(Some);
         }
+        self.provision_on(id, cwd, None).await.map(Some)
+    }
+
+    pub(super) async fn provision_on(
+        &self,
+        id: &str,
+        cwd: &Path,
+        branch: Option<&str>,
+    ) -> Result<(PathBuf, worktree::Worktree), RpcError> {
         let project = self.project_dir().to_owned();
         let (real_project, real_cwd) = real_paths(&self.shared.git, &project, cwd)?;
         self.shared
@@ -173,9 +199,12 @@ impl Agents {
             .resource_node(crate::rail::agent_id(id)?)?;
         let (git, plan_project, plan_id) =
             (self.shared.git.bounded(), project.clone(), id.to_owned());
-        let plan = tokio::task::spawn_blocking(move || git.plan(&plan_project, &plan_id))
-            .await
-            .map_err(RpcError::internal)??;
+        let branch = branch.map(str::to_owned);
+        let plan = tokio::task::spawn_blocking(move || {
+            git.plan_on(&plan_project, &plan_id, branch.as_deref())
+        })
+        .await
+        .map_err(RpcError::internal)??;
         self.shared
             .rail()
             .mark_worktree_provisioning(crate::rail::agent_id(id)?, &plan)?;
@@ -219,7 +248,7 @@ impl Agents {
                 ));
             }
         };
-        Ok(Some((mapped, made)))
+        Ok((mapped, made))
     }
 
     /// Commit provisioning without starting a program. Mark ready before releasing the git
@@ -737,6 +766,7 @@ mod tests {
                     path: made.path.to_string_lossy().into_owned(),
                     branch: made.branch,
                     base: made.base,
+                    adopted: false,
                 },
             )
             .unwrap();

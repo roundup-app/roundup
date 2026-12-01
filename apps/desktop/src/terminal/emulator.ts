@@ -2,26 +2,26 @@ import { copy as appCopy } from "./copy";
 import { showScrollbars } from "../scrollHover";
 import { layoutMoving } from "../resize/motion";
 import { makeEventListener } from "@solid-primitives/event-listener";
-import { createRoot, createEffect, on, getOwner, onCleanup, runWithOwner } from "solid-js";
-import type { Owner } from "solid-js";
+import { createRoot, createEffect, getOwner, onCleanup, runWithOwner, type Owner } from "solid-js";
 import { terminalType, followAppAppearance } from "../settings/preferences";
 import { DEFAULT_FONT_SIZE } from "./fontSize";
 import { attachLinkGestures } from "./linkGestures";
 import { terminalTokens, loadDefaultFaces, loadEffectiveFont, remeasure } from "./fonts";
 import { attachNativeMenu } from "./nativeMenu";
+import { paintSelection } from "./selectionPaint";
 import { arabicRuns, loadWebgl } from "./renderer";
 import type { Renderer, RendererAddon } from "./renderer";
 import { keepSelection } from "./reflowSelection";
 import type { Printed } from "./links";
 import { terminalThemeFor } from "./theme";
 import { attachTurns } from "./turns";
+import { playLines } from "./playLines";
+import type { PlayLine } from "./playLines";
 import type { TurnRows } from "./turns";
 import { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { ImageAddon } from "@xterm/addon-image";
-import { recordDrawnImages } from "./drawnImages";
 import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { LigaturesAddon } from "@xterm/addon-ligatures";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -30,6 +30,9 @@ import type { IMarker, ITerminalOptions } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 
 export type Size = { cols: number; rows: number };
+
+/** U7211a: the view's row grid as the emulator last drew it: one row's height in CSS px, the row count, and the cursor's row in the view, or null while the view is scrolled away from it. */
+export type ViewRows = { height: number; count: number; cursor: number | null };
 
 /** An attached, fitted destination owned by one launch until it binds or is disposed. */
 export type TerminalPreparation = {
@@ -67,6 +70,10 @@ export type Emulator = {
   find?(query: string, backwards?: boolean): boolean;
   /** U514: the Turns the shell's marks drew, oldest first; none for a Terminal that prints no mark. */
   turns(): TurnRows[];
+  /** U7889a: the view's lines that equal one of `printed`, the commands an Agent printed; a wrapped line is one. */
+  playLines?(printed: readonly string[]): PlayLine[];
+  /** U7889a: fires after each drawn frame, when what the view holds may have changed. */
+  onFrame?(listener: () => void): void;
   /** U514: selects Turn `index`'s rows; with `extend`, from the Turn last selected through it. */
   selectTurn(index: number, extend: boolean): void;
   paste(text: string): void;
@@ -85,6 +92,8 @@ export type Emulator = {
   isAtBottom(): boolean;
   /** Fires whenever the view's scroll position changes. */
   onScroll(listener: () => void): void;
+  /** U7211a: fires after a drawn frame that changed the view's row grid. */
+  onRows?(listener: (rows: ViewRows) => void): void;
   scrollToBottom(): void;
   dispose(): void;
 };
@@ -95,7 +104,7 @@ type InputOrigin = Terminal & { _core: { coreService: {
 } } };
 
 /** xterm's render service: its public `refresh` waits an animation frame, its `sync` flag does not; `_isPaused` is what its IntersectionObserver sets for a Terminal outside the viewport. */
-type RenderRows = Terminal & { _core: { _renderService?: { _isPaused: boolean; refreshRows(start: number, end: number, sync: boolean): void } } };
+type RenderRows = Terminal & { _core: { _renderService?: { _isPaused: boolean; dimensions: { css: { cell: { height: number } } }; refreshRows(start: number, end: number, sync: boolean): void } } };
 
 /** Draws every row now. With `resume`, past xterm's pause for a Terminal outside the viewport (IP7168d): that pause lifts from an observer task, a frame late. */
 const drawNow = (terminal: Terminal, resume = false): void => {
@@ -105,6 +114,25 @@ const drawNow = (terminal: Terminal, resume = false): void => {
   if (resume && service) service._isPaused = false;
 
   service?.refreshRows(0, terminal.rows - 1, true);
+};
+
+/** U7211a: calls `listener` after each drawn frame that changed the view's row grid. */
+const reportRows = (terminal: Terminal, listener: (rows: ViewRows) => void): void => {
+  let last = "";
+
+  terminal.onRender(() => {
+    const buffer = terminal.buffer.active;
+    // SAFETY: pinned xterm 6.1 keeps its measured cell on `_core._renderService.dimensions`; before the first measure the height is 0 and nothing is reported.
+    const height = (terminal as RenderRows)._core._renderService?.dimensions.css.cell.height ?? 0;
+    const cursor = buffer.baseY + buffer.cursorY - buffer.viewportY;
+    const rows: ViewRows = { height, count: terminal.rows, cursor: cursor >= 0 && cursor < terminal.rows ? cursor : null };
+    const key = [rows.height, rows.count, rows.cursor].join("|");
+
+    if (height === 0 || key === last) return;
+
+    last = key;
+    listener(rows);
+  });
 };
 
 export { attachRenderer, arabicRuns } from "./renderer";
@@ -213,18 +241,6 @@ export const createXtermEmulators = (
       readText: () => "",
       writeText: (selection, text) => selection === "c" ? copy?.(text) : undefined,
     }));
-    // Bound each Terminal's decoded cache (16 MB) and decoder workspace (4 Mpx), including idle Agents.
-    terminal.loadAddon(new ImageAddon({
-      storageLimit: 16,
-      pixelLimit: 4_194_304,
-      sixelSizeLimit: 1_048_576,
-      iipSizeLimit: 2_097_152,
-      // U5984: Claude Code draws a picture only when the Terminal answers its Kitty graphics query.
-      kittySizeLimit: 8_388_608,
-      enableSizeReports: false,
-    }));
-    const drawnImages = recordDrawnImages(terminal, SCROLLBACK_LINES);
-    // A Terminal that reopens from saved output draws its images again.
     terminal.loadAddon(new Unicode11Addon());
     terminal.unicode.activeVersion = "11";
     const fitter = new FitAddon();
@@ -239,7 +255,7 @@ export const createXtermEmulators = (
     let focusOnShow = true;
     let fontsReady = !document.fonts;
 
-    // Every listener and observer this emulator adds belongs to one root.
+    // Every listener and observer this emulator adds belongs to one root, a child of whoever creates the emulator.
 
     let owner: Owner | null = null;
 
@@ -344,7 +360,7 @@ export const createXtermEmulators = (
         if (event.button === 0 && /^https?:\/\/\S/i.test(uri)) linkListener({ kind: "url", url: uri });
       },
     };
-    within(() => onCleanup(attachLinkGestures(terminal, element, printed => linkListener(printed))));
+    within(() => { onCleanup(attachLinkGestures(terminal, element, printed => linkListener(printed))); onCleanup(paintSelection(terminal)); });
 
     const shellTurns = attachTurns(terminal, (first, last) => terminal.selectLines(first, last));
 
@@ -450,7 +466,7 @@ export const createXtermEmulators = (
     };
 
     within(() => {
-      createEffect(on(() => {
+      createEffect(() => {
         const { fontSize: _size, ...type } = terminalType();
 
         return type;
@@ -475,7 +491,7 @@ export const createXtermEmulators = (
           remeasure(terminal, next);
           size();
         });
-      }));
+      });
     });
 
     const loadRenderer = () => {
@@ -644,13 +660,11 @@ export const createXtermEmulators = (
           listener(Uint8Array.from(text, (char) => char.charCodeAt(0)));
         });
       },
-      onLink: (listener) => {
-        linkListener = listener;
-      },
-      serialize: () => ({ cols: terminal.cols, rows: terminal.rows, data: drawnImages.serialized(serializer.serialize({ scrollback: SCROLLBACK_LINES })) }),
+      onLink: (listener) => { linkListener = listener; },
+      serialize: () => ({ cols: terminal.cols, rows: terminal.rows, data: serializer.serialize({ scrollback: SCROLLBACK_LINES }) }),
       selection: () => terminal.getSelection(),
       find: (query, backwards = false) => query !== "" && (backwards ? searcher.findPrevious(query) : searcher.findNext(query)),
-      turns: shellTurns.turns,
+      turns: shellTurns.turns, playLines: (printed) => playLines(terminal, printed), onFrame: (listener) => { terminal.onRender(() => listener()); },
       selectTurn: shellTurns.selectTurn,
       paste: (text) => terminal.paste(text),
       show,
@@ -661,6 +675,7 @@ export const createXtermEmulators = (
       blur: () => terminal.blur(),
       isAtBottom: () => terminal.buffer.active.viewportY === terminal.buffer.active.baseY,
       onScroll: (listener) => terminal.onScroll(() => listener()),
+      onRows: (listener) => reportRows(terminal, listener),
       scrollToBottom: () => {
         fontViewport?.dispose();
         fontViewport = null;

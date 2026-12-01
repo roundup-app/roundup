@@ -1,4 +1,5 @@
 import type { OutputMessage, OutputSubscription } from "../app/seam";
+import { refusedForNoId } from "./callId";
 import type { ConnectedProject } from "../state/connectedProject";
 import { fromBase64 } from "./base64";
 import { nextChunk, takeFirst } from "./chunks";
@@ -112,7 +113,7 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
       }
 
       if (chunk.offset > stream.after) {
-        void restore(id, holder, stream);
+        void restore(id, holder, stream, false);
 
         return;
       }
@@ -153,7 +154,7 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
         if (!(thrown instanceof Error)) throw thrown;
 
         stream.parsing = false;
-        failures.set(id, "output", appCopy.terminalOutputStopped(thrown.message));
+        failures.set(id, "output", appCopy.terminalOutputStopped(thrown.message), { started: false });
       }
 
       if (stream.parsing) return;
@@ -168,7 +169,7 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
       cause => console.warn(appCopy.terminalOutputNotKept(cause)),
     );
 
-    if (!isOpen(stream)) return false;
+    if (!isOpen(stream) || refusedForNoId("terminal.snapshot", id)) return false;
 
     if (retained !== null) {
       // The restored size came from saved scrollback, not from the PTY.
@@ -200,9 +201,12 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
     if (agent && rail.shouldAcknowledgeAlerts() && rail.selected() === agent.id) acknowledge(agent.id);
   };
 
-  const restoreFailed = (id: string, holder: H, stream: Stream, thrown: Error): void => {
-    failures.set(id, "snapshot", appCopy.terminalRestoreFailed(thrown.message), () => {
-      if (isOpen(stream) && !stream.restoring) void restore(id, holder, stream);
+  const restoreFailed = (id: string, holder: H, stream: Stream, thrown: Error, started: boolean): void => {
+    failures.set(id, "snapshot", appCopy.terminalRestoreFailed(thrown.message), {
+      started,
+      retry: () => {
+        if (isOpen(stream) && !stream.restoring) void restore(id, holder, stream, true);
+      },
     });
 
     if (!holder.complete) stream.after = stream.queue[0]?.offset ?? (stream.phase.kind === "placed" ? stream.phase.start : 0);
@@ -212,7 +216,7 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
     if (!holder.complete) drain(id, holder, stream);
   };
 
-  const restore = async (id: string, holder: H, stream: Stream): Promise<void> => {
+  const restore = async (id: string, holder: H, stream: Stream, started: boolean): Promise<void> => {
     if (stream.restoring || !isOpen(stream)) return;
 
     stream.restoring = true;
@@ -227,7 +231,7 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
     } catch (thrown) {
       if (!(thrown instanceof Error)) throw thrown;
 
-      if (isOpen(stream)) restoreFailed(id, holder, stream, thrown);
+      if (isOpen(stream)) restoreFailed(id, holder, stream, thrown, started);
 
       return;
     }
@@ -236,7 +240,7 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
 
     if (stream.lost) {
       stream.lost = false;
-      void restore(id, holder, stream);
+      void restore(id, holder, stream, false);
     } else {
       drain(id, holder, stream);
     }
@@ -247,7 +251,7 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
 
     if (stream.lost && !stream.restoring) {
       stream.lost = false;
-      void restore(id, holder, stream);
+      void restore(id, holder, stream, false);
     } else {
       drain(id, holder, stream);
     }
@@ -299,12 +303,15 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
 
       if (!isOpen(stream)) return;
 
-      failures.set(id, "output", appCopy.terminalOutputStopped(thrown.message), () => {
-        if (isOpen(stream)) void attach(id, holder, stream);
+      failures.set(id, "output", appCopy.terminalOutputStopped(thrown.message), {
+        started: true,
+        retry: () => {
+          if (isOpen(stream)) void attach(id, holder, stream);
+        },
       });
     }
 
-    if (isOpen(stream)) void restore(id, holder, stream);
+    if (isOpen(stream)) void restore(id, holder, stream, true);
   };
 
   return { drain, restore, settle, receive, attach };

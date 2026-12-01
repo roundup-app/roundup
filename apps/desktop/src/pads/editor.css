@@ -24,7 +24,8 @@
     align-items: center;
     justify-content: center;
   }
-  .milkdown svg {
+  /* A Mermaid diagram keeps the fills its own markup draws, so it is outside the icon rule. */
+  .milkdown svg:not([role~="graphics-document"]) {
     width: var(--space-4);
     height: var(--space-4);
     fill: currentcolor;
@@ -32,7 +33,6 @@
   .visual-mermaid svg {
     width: 100%;
     height: auto;
-    fill: revert-layer;
   }
   .milkdown .ProseMirror {
     position: relative;
@@ -77,7 +77,7 @@
     background: none;
     border-radius: 0;
   }
-  .milkdown :is(.top-bar-item, .top-bar-heading-button):hover {
+  .milkdown :is(.top-bar-item, .top-bar-heading-button):is(:hover, :focus-visible) {
     color: var(--text);
   }
   .milkdown .top-bar-item.active {
@@ -418,6 +418,9 @@
 .pad-rich-editor .pad-syntax-string { color: var(--accent); }
 .pad-rich-editor .pad-syntax-number { color: var(--pad-amber); }
 .pad-rich-editor .pad-syntax-comment { color: var(--grey); }
+/* U7312c: a `diff` or `patch` fence colours removed lines red and added lines green. */
+.pad-rich-editor .pad-syntax-deleted { color: var(--red); }
+.pad-rich-editor .pad-syntax-inserted { color: var(--pad-green); }
 
 .pad-rich-editor details[data-pad-agents] {
   margin-block: var(--space-4);
@@ -425,8 +428,6 @@
 
 details[data-pad-agents] summary {
   min-height: var(--space-5);
-  cursor: pointer;
-  color: var(--grey);
 }
 
 details[data-pad-agents] textarea {
@@ -480,6 +481,19 @@ details[data-pad-agents] input {
   vertical-align: baseline;
 }
 
+/* U7310a: in the maximised Drawer a heading's fold mark hangs in the gutter, so the heading's text keeps the column edge: the heading's first line starts one mark and gap early. */
+[data-maximised="true"] {
+  --pad-heading-hang: calc((var(--space-4) + var(--space-2)) * -1);
+}
+
+:is(h1, h2, h3, h4, h5, h6):has(> details[data-pad-heading]) {
+  text-indent: var(--pad-heading-hang, var(--length-zero));
+}
+
+details[data-pad-heading] {
+  text-indent: var(--length-zero);
+}
+
 details[data-pad-heading] summary {
   min-height: var(--space-5);
   cursor: pointer;
@@ -490,7 +504,39 @@ details[data-pad-agents] summary:focus-visible {
   color: var(--text);
 }
 
+/* U7424a: a fold mark with keyboard focus draws the App's focus ring, as U4382a's shared forms do. */
+details[data-pad-heading] summary:focus-visible {
+  outline: var(--stroke-width) solid var(--accent);
+  outline-offset: var(--stroke-width);
+}
+
 .pad-format-controls { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; order: 1; }
 .pad-format-controls .icon { fill: none; }
 
 .pad-colour-menu { transform-origin: var(--transform-origin); }
+
+.pad-colour-menu[data-pointer] {
+  transition: opacity var(--duration-menu-in) var(--easing-out), transform var(--duration-menu-in) var(--easing-out);
+}
+
+.pad-colour-menu[data-pointer][data-starting-style],
+.pad-colour-menu[data-pointer][data-ending-style] {
+  opacity: 0;
+  transform: scale(var(--scale-menu));
+}
+
+.pad-colour-menu[data-pointer][data-ending-style] {
+  transition-duration: var(--duration-menu-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pad-colour-menu[data-pointer] {
+    transition-property: opacity;
+    transition-duration: var(--duration-reduced);
+  }
+
+  .pad-colour-menu[data-pointer][data-starting-style],
+  .pad-colour-menu[data-pointer][data-ending-style] {
+    transform: none;
+  }
+}

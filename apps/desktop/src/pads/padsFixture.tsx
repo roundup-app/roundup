@@ -1,5 +1,6 @@
 import { createNow, DisplayClockContext } from "../state/clock";
 // fallow-ignore-file duplicate-export -- AGENT is this fixture’s actor; toastFixture owns a different actor with the same local name.
+import { padReadStorage } from "./padRead";
 import { usePadList } from "./padList";
 import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { expect } from "vitest";
@@ -9,6 +10,7 @@ import type { Pad } from "@contracts/pad/Pad";
 import { RpcError } from "../app/seam";
 import { DrawerHost } from "../drawer/DrawerHost";
 import { createFakeApp } from "../testing/fakeApp";
+import { ToastHost } from "../testing/toastHost";
 import type { FakeApp } from "../testing/fakeApp";
 import { TextSelection } from "@milkdown/kit/prose/state";
 import { editorViewCtx } from "@milkdown/kit/core";
@@ -42,7 +44,9 @@ export const padOf = (name: string, _actor: Actor, text = ""): Pad => ({
   text,
   updated_at: 0,
   revision: 1,
+  creator: { kind: "user" as const, id: "you", parent: null },
   home: null,
+  visibility: "shown" as const,
 });
 
 export const CONFLICT = -32003;
@@ -71,8 +75,11 @@ export const deferred = <T,>(): Deferred<T> => {
 const reloaded = new WeakMap<FakeApp, () => Promise<void>>();
 
 /** The Shelf and the Drawer over a fake Daemon whose Pads are `state.pads`, with `AGENT` off the Rail unless `onRail`; `state.history` answers `provenance.history`. */
-export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false, project = "/p") => {
+export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false, project = "/p", reading: { now?: number; read?: Record<string, string> | null } = {}) => {
   if (!keepDrafts) localStorage.removeItem(`roundup:drafts:${project}`);
+
+  // An empty read record: the Pads are unread, so they list above the folds (U7499b); only the first list of a Project with no record counts them read.
+  if (reading.read !== null) padReadStorage(project).write(reading.read ?? {});
   const history: Touch[] = [];
   const state: PadStore = { pads, history };
   const app = createFakeApp();
@@ -92,7 +99,7 @@ export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false,
       model: null,
       effort: null,
       work: null,
-      ...onRail ? { kind: "agent" as const, can_make_workstream: false, can_save_as_mode: false } : { kind: "workstream" as const, auto: false },
+      ...onRail ? { kind: "agent" as const, can_make_workstream: false, can_save_as_mode: false, can_continue_here: false } : { kind: "workstream" as const, auto: false },
     },
   ]);
   Object.assign(app.handlers, padHandlers(state, () => {}));
@@ -101,7 +108,7 @@ export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false,
     app,
     { name: "p", path: project },
     () => false,
-    () => 0,
+    () => reading.now ?? 0,
   );
 
   await showEverything(connected);
@@ -119,15 +126,17 @@ export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false,
   render(() => {
     const now = createNow(() => 0, () => false);
 
-    return <DisplayClockContext.Provider value={now.subscribe}><ConnectedProjectContext.Provider value={connected}><Content /></ConnectedProjectContext.Provider></DisplayClockContext.Provider>;
+    return <DisplayClockContext value={now.subscribe}><ToastHost><ConnectedProjectContext value={connected}><Content /></ConnectedProjectContext></ToastHost></DisplayClockContext>;
   });
 
-  await waitFor(() => expect(document.querySelectorAll("[data-shelf-row]")).toHaveLength(pads.length));
-  const disclosure = document.querySelector<HTMLElement>('[data-shelf-group="unassigned"] [data-part="branch-control"]');
+  // Folded Pads draw no row, so a test that folds Pads waits for the group instead.
+  if (reading.read === undefined) await waitFor(() => expect(document.querySelectorAll("[data-shelf-row]")).toHaveLength(pads.length));
+  else await waitFor(() => expect(document.querySelector('[data-shelf-group="unassigned"]')).not.toBeNull());
+  const disclosure = document.querySelector<HTMLElement>('[data-shelf-group="unassigned"] .shelf-group-control');
 
-  if (disclosure?.closest("[data-shelf-group]")?.getAttribute("aria-expanded") === "false") {
+  if (disclosure?.getAttribute("aria-expanded") === "false") {
     fireEvent.click(disclosure);
-    await waitFor(() => expect(disclosure.closest("[data-shelf-group]")?.querySelector("[data-part=branch-content]")?.hasAttribute("hidden")).toBe(false));
+    await waitFor(() => expect(disclosure.closest("[data-shelf-group]")?.querySelector(".shelf-group-body")?.hasAttribute("hidden")).toBe(false));
   }
 
   return {
@@ -158,29 +167,63 @@ const trackEditors = () => {
   };
 };
 
-/** Opens a Pad's Drawer and returns its scroll root with textarea-shaped `value` accessors over the document, so a test can type `fireEvent.input(field, { target: { value } })` and read what the Pad holds. */
-export const openPad = async (name: string, recovery?: { connected: Awaited<ReturnType<typeof connectProject>>; pads: readonly Pad[]; revision: string }) => {
+/** The `.pad-name` button of the listed Pad `name`. A Pad the user has read sits in a closed fold (U7499a); opening the folds lists it, and the list redraws its rows once more before it settles. */
+export const findPadRow = async (name: string) => {
+  const find = () => [...document.querySelectorAll<HTMLButtonElement>(".pad-name")].find(row => row.textContent === name);
+  const opened = new Set<Element>();
+
+  const listed = () => waitFor(() => {
+    for (const fold of document.querySelectorAll<HTMLElement>('.pad-fold[aria-expanded="false"]')) if (!opened.has(fold)) { opened.add(fold); fireEvent.click(fold); }
+
+    expect(find()).toBeDefined();
+  });
+
+  // A Pad the Drawer just left moves to its fold a tick after the row is first found, so the list is read again once it has settled.
+  await listed();
+  await new Promise(resolve => setTimeout(resolve));
+  await listed();
+
+  return find()!;
+};
+
+type Direct = { connected: Awaited<ReturnType<typeof connectProject>>; pads: readonly Pad[] };
+
+/** Resolves with what an opened Pad shows: its walk, or its editor. */
+export const padShown = () => waitFor(() => document.querySelector<HTMLElement>("[data-walk]") ?? screen.queryByLabelText<HTMLElement>("Pad body", { selector: '[role="textbox"]' }) ?? Promise.reject(new Error("no Pad shown")), { timeout: 5000 });
+
+/** PW11: opens a Pad's Drawer as the user finds it, the walk of a Pad with text, the editor of an empty or kept-draft Pad; resolves with what shows. */
+export const openWalk = async (name: string, direct?: Direct) => {
   trackEditors();
 
-  if (recovery) {
-    const { connected, pads, revision } = recovery;
-    connected.drawer.open(() => <ConnectedProjectContext.Provider value={connected}><PadDrawer name={name} pads={() => pads} recovery={{ project: connected.project.path, revision, list: { pads: () => pads, loaded: () => true, failure: () => null, reload: async () => {}, settled: async () => {} } }} onLateFailure={() => {}} /></ConnectedProjectContext.Provider>, "key");
+  if (direct) {
+    const { connected, pads } = direct;
+    connected.drawer.open(() => <ConnectedProjectContext value={connected}><PadDrawer name={name} pads={() => pads} onLateFailure={() => {}} /></ConnectedProjectContext>, "key");
   } else {
-    const row = await waitFor(() => {
-      const row = [...document.querySelectorAll<HTMLButtonElement>(".pad-name")].find(row => row.textContent === name);
-      expect(row).toBeDefined();
-
-      return row!;
-    });
+    const row = await findPadRow(name);
 
     for (const group of row.closest(".pads-tab")!.querySelectorAll<HTMLElement>("[data-shelf-group]")) {
-      if (group.contains(row) && group.getAttribute("aria-expanded") === "false") fireEvent.click(group.querySelector('[data-part="branch-control"]')!);
+      const control = group.querySelector<HTMLElement>(".shelf-group-control");
+
+      if (group.contains(row) && control?.getAttribute("aria-expanded") === "false") fireEvent.click(control);
     }
 
     const button = await within(row.parentElement!).findByRole("button", { name });
     button.focus({ preventScroll: true });
     fireEvent.keyDown(button, { key: "Enter", code: "Enter" });
   }
+
+  return padShown();
+};
+
+export const pressEdit = async () => fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+
+/** Presses Edit on an opened Pad when it shows its walk; a Pad that opened in Edit needs no press. */
+export const editShown = async () => { if ((await padShown()).matches("[data-walk]")) await pressEdit(); };
+
+/** Opens a Pad's Drawer, presses Edit when a walk shows, and returns its scroll root with textarea-shaped `value` accessors over the document, so a test can type `fireEvent.input(field, { target: { value } })` and read what the Pad holds. */
+export const openPad = async (name: string, direct?: Direct) => {
+  await openWalk(name, direct);
+  await editShown();
 
   const surface = await screen.findByLabelText<HTMLElement>("Pad body", { selector: '[role="textbox"]' }, { timeout: 5000 });
   const root = surface.closest<HTMLElement>(".pad-editor");

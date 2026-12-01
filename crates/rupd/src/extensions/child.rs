@@ -7,14 +7,22 @@ use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use serde_json::{Value, json};
+use contracts::extension::{
+    CallError, Capability, FromExtension, Panel, Refused, StopReason, ToExtension,
+};
+use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
 use tokio::sync::{Notify, mpsc, oneshot};
 
-const RUNNER: &str = include_str!("runner.js");
+pub(super) const RUNNER: &str = include_str!("runner.js");
+/// EP15: how long a child gets, after `stop` and a closed stdin, to end before it is killed.
+pub(super) const GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+/// EP14: the most of a child's stderr kept in its log.
+const LOG_CAP: u64 = 256 * 1024;
 /// A line longer than this is not the protocol; the rest of it is dropped.
 const LINE_CAP: usize = 1 << 20;
+const EXIT_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// What the child made of one run.
 pub(super) struct Ran {
@@ -32,37 +40,66 @@ pub(super) struct Call {
     pub params: Value,
 }
 
+/// What the child showed: a panel to draw for Ask `ask`, or a line of its own state.
+pub(super) enum Shown {
+    Panel { ask: u32, panel: Panel },
+    Health { note: String },
+}
+
 pub(super) struct Child {
     pub id: u64,
     stdin: tokio::sync::Mutex<ChildStdin>,
     pending: Mutex<HashMap<u64, oneshot::Sender<Ran>>>,
     next: AtomicU64,
     stop: Notify,
+    /// True once the process has ended.
+    gone: tokio::sync::watch::Sender<bool>,
 }
 
-/// A started child: the handle, the answer of its `register`, its calls, and its end. `ended`
-/// carries how many runs were in flight when the process ended.
+/// How the process ended: the runs in flight, and its exit code (none when a signal ended it).
+pub(super) struct Ended {
+    pub in_flight: usize,
+    pub code: Option<i32>,
+}
+
+/// A started child: the handle, the answer of its `register`, its calls, and its end.
 pub(super) struct Started {
     pub child: std::sync::Arc<Child>,
     pub registered: oneshot::Receiver<Registered>,
-    pub calls: mpsc::UnboundedReceiver<Call>,
-    pub ended: oneshot::Receiver<usize>,
+    pub calls: Option<mpsc::UnboundedReceiver<Call>>,
+    pub shown: mpsc::UnboundedReceiver<Shown>,
+    pub ended: oneshot::Receiver<Ended>,
 }
 
 static IDS: AtomicU64 = AtomicU64::new(1);
 
 impl Child {
-    pub(super) fn start(node: &OsStr, folder: &Path, module: &Path) -> std::io::Result<Started> {
+    pub(super) fn start(
+        node: &OsStr,
+        folder: &Path,
+        module: &Path,
+        granted: Vec<Capability>,
+        log: Option<&Path>,
+    ) -> std::io::Result<Started> {
         let mut process = Command::new(node)
+            .arg("--disable-sigusr1")
             .arg("-e")
             .arg(RUNNER)
             .arg(module)
             .current_dir(folder)
+            .env_remove("NODE_OPTIONS")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()?;
+        if let Some(stderr) = process.stderr.take() {
+            let file = log.and_then(|path| {
+                std::fs::create_dir_all(path.parent()?).ok()?;
+                std::fs::File::create(path).ok()
+            });
+            tokio::spawn(keep_log(stderr, file));
+        }
         let stdin = process
             .stdin
             .take()
@@ -77,13 +114,32 @@ impl Child {
             pending: Mutex::default(),
             next: AtomicU64::new(1),
             stop: Notify::new(),
+            gone: tokio::sync::watch::channel(false).0,
         });
         let (registered_tx, registered) = oneshot::channel();
         let (calls_tx, calls) = mpsc::unbounded_channel();
+        let (shown_tx, shown) = mpsc::unbounded_channel();
         let (ended_tx, ended) = oneshot::channel();
         let driven = std::sync::Arc::clone(&child);
         tokio::spawn(async move {
             let mut registered_tx = Some(registered_tx);
+            // EP5: first on stdin, before any run or answer can be sent.
+            let _ = driven
+                .send(&ToExtension::Hello {
+                    offers: vec![
+                        Capability::Panel,
+                        Capability::Service,
+                        Capability::AgentsPlace,
+                        Capability::AgentsSettings,
+                        Capability::Asks,
+                        Capability::TodosOwn,
+                        Capability::Github,
+                        Capability::Ci,
+                    ],
+                    granted,
+                    components: contracts::extension::COMPONENTS.map(str::to_owned).to_vec(),
+                })
+                .await;
             let mut lines = BufReader::new(stdout);
             let mut line = Vec::new();
             loop {
@@ -95,70 +151,111 @@ impl Child {
                 if !matches!(read, Ok(true)) {
                     break;
                 }
-                let Ok(message) = serde_json::from_slice::<Value>(&line) else {
-                    continue;
-                };
-                driven.message(&message, &mut registered_tx, &calls_tx);
+                match serde_json::from_slice::<FromExtension>(&line) {
+                    Ok(message) => {
+                        driven.message(message, &mut registered_tx, &calls_tx, &shown_tx);
+                    }
+                    Err(err) => driven.refuse_malformed_show(&line, &err).await,
+                }
             }
-            let _ = process.kill().await;
+            // The end of its output is usually its exit; give the code a moment to arrive.
+            let code = match tokio::time::timeout(EXIT_WAIT, process.wait()).await {
+                Ok(Ok(status)) => status.code(),
+                _ => {
+                    let _ = process.kill().await;
+                    None
+                }
+            };
             let in_flight = std::mem::take(&mut *driven.pending.lock()).len();
-            let _ = ended_tx.send(in_flight);
+            driven.gone.send_replace(true);
+            let _ = ended_tx.send(Ended { in_flight, code });
         });
         Ok(Started {
             child,
             registered,
-            calls,
+            calls: Some(calls),
+            shown,
             ended,
         })
     }
 
     fn message(
         &self,
-        message: &Value,
+        message: FromExtension,
         registered: &mut Option<oneshot::Sender<Registered>>,
         calls: &mpsc::UnboundedSender<Call>,
+        shown: &mpsc::UnboundedSender<Shown>,
     ) {
-        match message["t"].as_str() {
-            Some("registered") => {
+        match message {
+            FromExtension::Registered { actions } => {
                 if let Some(tx) = registered.take() {
-                    let actions = message["actions"].as_array().cloned().unwrap_or_default();
                     let _ = tx.send(Ok(actions));
                 }
             }
-            Some("failed") => {
+            FromExtension::Failed { cause } => {
                 if let Some(tx) = registered.take() {
-                    let _ = tx.send(Err(message["cause"]
-                        .as_str()
-                        .unwrap_or("register failed")
-                        .into()));
+                    let _ = tx.send(Err(if cause.is_empty() {
+                        "register failed".into()
+                    } else {
+                        cause
+                    }));
                 }
             }
-            Some("result") => {
-                let Some(id) = message["id"].as_u64() else {
-                    return;
-                };
+            FromExtension::Result {
+                id,
+                answer,
+                failure,
+            } => {
                 let waiting = self.pending.lock().remove(&id);
                 if let Some(waiting) = waiting {
                     let _ = waiting.send(Ran {
-                        answer: Some(message["answer"].clone()).filter(|answer| !answer.is_null()),
-                        failure: message["failure"].as_str().map(str::to_owned),
+                        answer: Some(answer).filter(|answer| !answer.is_null()),
+                        failure,
                     });
                 }
             }
-            Some("call") => {
-                if let (Some(id), Some(path)) = (message["id"].as_u64(), message["path"].as_str()) {
-                    let _ = calls.send(Call {
-                        id,
-                        path: path.into(),
-                        params: message["params"].clone(),
-                    });
-                }
+            FromExtension::Call { id, path, params } => {
+                let _ = calls.send(Call { id, path, params });
             }
-            _ => {}
+            FromExtension::Show { ask, panel } => {
+                let _ = shown.send(Shown::Panel { ask, panel });
+            }
+            FromExtension::Health { note } => {
+                let _ = shown.send(Shown::Health { note });
+            }
         }
     }
 
-    async fn send(&self, message: &Value) -> std::io::Result<()> {
+    /// EP8: a `show` whose panel is not a panel (an unknown kind, a missing field) is answered
+    /// `refused` with the cause, so its Extension is never left waiting; any other frame this
+    /// side does not know is ignored.
+    async fn refuse_malformed_show(&self, line: &[u8], err: &serde_json::Error) {
+        let Ok(frame) = serde_json::from_slice::<Value>(line) else {
+            return;
+        };
+        if frame.get("t").and_then(Value::as_str) != Some("show") {
+            return;
+        }
+        let Some(ask) = frame
+            .get("ask")
+            .and_then(Value::as_u64)
+            .and_then(|ask| u32::try_from(ask).ok())
+        else {
+            return;
+        };
+        let _ = self
+            .send(&ToExtension::Shown {
+                ask,
+                render: None,
+                refused: Some(Refused {
+                    code: "invalid".into(),
+                    cause: format!("the panel is not one roundup draws: {err}"),
+                }),
+            })
+            .await;
+    }
+
+    pub(super) async fn send(&self, message: &ToExtension) -> std::io::Result<()> {
         let mut line = serde_json::to_vec(message)?;
         line.push(b'\n');
         self.stdin.lock().await.write_all(&line).await
@@ -175,7 +272,11 @@ impl Child {
         let (tx, rx) = oneshot::channel();
         self.pending.lock().insert(id, tx);
         if self
-            .send(&json!({ "t": "run", "id": id, "name": name, "args": args }))
+            .send(&ToExtension::Run {
+                id,
+                name: name.into(),
+                args,
+            })
             .await
             .is_err()
         {
@@ -195,15 +296,64 @@ impl Child {
     /// Answers a `$` call of the child.
     pub(super) async fn answer(&self, id: u64, answer: Result<Value, rpc::RpcError>) {
         let message = match answer {
-            Ok(result) => json!({ "t": "callResult", "id": id, "result": result }),
-            Err(error) => json!({ "t": "callResult", "id": id, "error": error }),
+            Ok(result) => ToExtension::CallResult {
+                id,
+                result: Some(result),
+                error: None,
+            },
+            Err(error) => ToExtension::CallResult {
+                id,
+                result: None,
+                error: Some(CallError {
+                    code: error.code,
+                    message: error.message,
+                }),
+            },
         };
         let _ = self.send(&message).await;
     }
 
-    /// Ends the process.
+    /// Ends the process now.
     pub(super) fn stop(&self) {
         self.stop.notify_one();
+    }
+
+    /// EP15: tells the process to stop, closes its stdin, and kills it if it is still there
+    /// after `GRACE`. Returns once the process is gone.
+    pub(super) async fn end(&self, reason: StopReason) {
+        let _ = self.send(&ToExtension::Stop { reason }).await;
+        let _ = self.stdin.lock().await.shutdown().await;
+        let mut gone = self.gone.subscribe();
+        if tokio::time::timeout(GRACE, gone.wait_for(|gone| *gone))
+            .await
+            .is_err()
+        {
+            self.stop();
+            let _ = gone.wait_for(|gone| *gone).await;
+        }
+    }
+}
+
+/// EP14: the child's stderr, copied to `file` up to `LOG_CAP` bytes and then only drained.
+async fn keep_log(mut stderr: tokio::process::ChildStderr, mut file: Option<std::fs::File>) {
+    use std::io::Write;
+    use tokio::io::AsyncReadExt;
+    let mut kept = 0;
+    let mut buffer = [0u8; 8192];
+    while let Ok(read) = stderr.read(&mut buffer).await {
+        if read == 0 {
+            break;
+        }
+        if let Some(out) = file.as_mut().filter(|_| kept < LOG_CAP) {
+            let room = usize::try_from(LOG_CAP - kept).unwrap_or(read).min(read);
+            if out
+                .write_all(buffer.get(..room).unwrap_or_default())
+                .is_err()
+            {
+                file = None;
+            }
+            kept += u64::try_from(room).unwrap_or(LOG_CAP);
+        }
     }
 }
 

@@ -15,7 +15,8 @@ pub const NO_TOOL: &[&str] = &[
     "updates",
     "install_update",
     "update_core",
-    // FB2: the user's own window shot and App facts for their report; an Agent has no window to shoot.
+    "check_updates",
+    // U7210d: the user's own window shot and App versions for their report; an Agent has no window to shoot.
     "feedback_capture",
     // FS5979: only the user forks their data; the Fork sheet is the one caller.
     "fork_branch",
@@ -34,6 +35,7 @@ pub const NO_TOOL: &[&str] = &[
     "open_in_editor",
     "list_editors",
     "save_pasted_image",
+    "save_dropped_image",
     // U3787f: only the user opens and controls the native Capture presentation.
     "plugin:capture-panel|control",
     // U3560a: only the user writes the native pasteboard.
@@ -481,4 +483,9 @@ async fn u5501_public_mcp_and_cli_offer_no_level_write() {
         before
     );
     let _ = shim.client.cancel().await;
+}
+
+#[test]
+fn p7499a_the_method_list_offers_a_tool_and_a_command() {
+    assert!(expected_tools().contains(&"pad_setVisibility".to_string()));
 }

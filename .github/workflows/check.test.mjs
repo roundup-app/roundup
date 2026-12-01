@@ -1,24 +1,29 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { data, Evaluator, Lexer, Parser } from '@actions/expressions';
 import { parse } from 'yaml';
+
+const root = resolve(import.meta.dirname, '../..');
 
 const workflow = parse(readFileSync(new URL('./check.yml', import.meta.url), 'utf8'));
 
-const step = workflow.jobs.check.steps.find(step => step.env?.NEEDS);
+const lanes = workflow.jobs.lanes;
 
-const dependencies = ['plan', 'rust', 'mac-clippy', 'mac', 'mac-package', 'web', 'chromium'];
+const aggregate = lanes.steps.find(step => step.env?.NEEDS);
+
+const dependencies = lanes.needs;
 
 const success = Object.fromEntries(dependencies.map(name => [name, 'success']));
-
-const dispatch = { ...success, 'mac-package': 'skipped' };
 
 function gateRow(scenario, event, results, expected, row) {
   test(`${scenario}: ${event}, ${row}, exit ${expected}`, () => {
     const needs = Object.fromEntries(Object.entries(results).map(([name, result]) => [name, { result }]));
 
-    const actual = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', step.run], {
+    const actual = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', aggregate.run], {
       env: { ...process.env, NEEDS: JSON.stringify(needs), EVENT: event },
       encoding: 'utf8',
       timeout: 2000,
@@ -29,41 +34,368 @@ function gateRow(scenario, event, results, expected, row) {
   });
 }
 
-gateRow('ci5915a_dispatch_accepts_only_the_packaging_skip', 'workflow_dispatch', dispatch, 0, 'only mac-package skipped');
+const dispatchSkips = ['first', 'mac-package', 'cache', 'cache-sweep'];
 
-for (const name of dependencies.filter(name => name !== 'mac-package')) {
+gateRow('ci5915a_dispatch_accepts_only_the_packaging_skip', 'workflow_dispatch',
+  { ...success, ...Object.fromEntries(dispatchSkips.map(name => [name, 'skipped'])) }, 0, 'only the push-only jobs skipped');
+
+for (const name of dependencies.filter(name => !dispatchSkips.includes(name))) {
   gateRow('ci5915a_dispatch_accepts_only_the_packaging_skip', 'workflow_dispatch',
-    { ...dispatch, [name]: 'skipped' }, 1, `${name}=skipped`);
+    { ...success, [name]: 'skipped' }, 1, `${name}=skipped`);
 }
 
-for (const name of dependencies) {
-  for (const result of ['failure', 'cancelled']) {
-    gateRow('ci5915b_dispatch_rejects_failed_or_cancelled_dependencies', 'workflow_dispatch',
-      { ...dispatch, [name]: result }, 1, `${name}=${result}`);
+for (const event of ['workflow_dispatch', 'push', 'schedule', 'pull_request']) {
+  for (const name of dependencies) {
+    for (const result of ['failure', 'cancelled']) {
+      gateRow('ci5915b_dispatch_rejects_failed_or_cancelled_dependencies', event, { ...success, [name]: result }, 1, `${name}=${result}`);
+    }
   }
 }
 
-gateRow('ci5915c_push_and_pr_keep_required_results', 'push', success, 0, 'all successful');
+for (const event of ['push', 'schedule', 'pull_request']) {
+  gateRow('ci5915c_push_and_pr_keep_required_results', event, success, 0, 'all successful');
+  gateRow('test_ci8179d_planned_skips_pass', event,
+    Object.fromEntries(dependencies.map(name => [name, name === 'plan' ? 'success' : 'skipped'])), 0, 'only plan successful');
+  gateRow('test_ci8179d_planned_skips_pass', event, { ...success, plan: 'skipped' }, 1, 'plan=skipped');
 
-for (const name of dependencies) {
-  for (const result of ['skipped', 'failure', 'cancelled']) {
-    gateRow('ci5915c_push_and_pr_keep_required_results', 'push',
-      { ...success, [name]: result }, 1, `${name}=${result}`);
+  for (const name of dependencies.filter(name => name !== 'plan')) {
+    gateRow('test_ci8179d_planned_skips_pass', event, { ...success, [name]: 'skipped' }, 0, `${name}=skipped`);
   }
 }
 
-const pr = Object.fromEntries(dependencies.map(name => [name, name === 'plan' ? 'success' : 'skipped']));
+const sha = '0123456789abcdef0123456789abcdef01234567';
 
-gateRow('ci5915c_push_and_pr_keep_required_results', 'pull_request', pr, 0, 'only plan successful');
+function sandbox(name) {
+  const dir = mkdtempSync(join(tmpdir(), `${name}-`));
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
 
-gateRow('ci5915c_push_and_pr_keep_required_results', 'pull_request', success, 0, 'all successful');
+  const stub = (command, body) => {
+    writeFileSync(join(bin, command), `#!/bin/bash\n${body}\n`);
+    chmodSync(join(bin, command), 0o755);
+  };
 
-gateRow('ci5915c_push_and_pr_keep_required_results', 'pull_request',
-  { ...success, plan: 'skipped' }, 1, 'plan=skipped');
+  const env = {
+    ...process.env, PATH: `${bin}:${process.env.PATH}`, STUB_DIR: dir, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: sha,
+    GITHUB_OUTPUT: join(dir, 'output'), GITHUB_ENV: join(dir, 'env'), GITHUB_STEP_SUMMARY: join(dir, 'summary'),
+    GITHUB_RUN_ID: '42', GITHUB_SERVER_URL: 'https://github.com', GH_TOKEN: 'x',
+  };
 
-for (const name of dependencies) {
-  for (const result of ['failure', 'cancelled']) {
-    gateRow('ci5915c_push_and_pr_keep_required_results', 'pull_request',
-      { ...success, [name]: result }, 1, `${name}=${result}`);
+  for (const file of ['output', 'env', 'summary', 'calls']) writeFileSync(join(dir, file), '');
+  stub('sleep', 'exit 0');
+  const read = file => readFileSync(join(dir, file), 'utf8');
+
+  const run = (script, extra = {}, cwd = dir) => spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script],
+    { env: { ...env, ...extra }, cwd, encoding: 'utf8', timeout: 10000 });
+
+  return { dir, stub, read, run, env, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+// A `gh` that answers each command from $STUB_DIR/<command>.json through the `--jq` filter the script passed, as GitHub's
+// answer would be filtered, and logs the call.
+const GH = `[ "$2" != --paginate ] || set -- "$1" "\${@:3}"
+echo "$*" >>"$STUB_DIR/calls"
+case "$1 $2" in
+  "api repos/o/r/actions/workflows/check.yml/runs"*) [ ! -e "$STUB_DIR/runs.fail" ] || exit 1; src=runs; \\
+    filter='.'; case "$2" in *status=success*) filter='.workflow_runs |= map(select(.conclusion == "success"))';; esac;;
+  "api repos/o/r/compare/"*) pair=\${2#*/compare/}; src=compare-\${pair%%...*}; [ ! -e "$STUB_DIR/compare.fail" ] || exit 1; filter='.';;
+  "api repos/o/r/actions/runs/"*"/jobs"*) src=jobs; filter='.';;
+  "api repos/o/r/actions/runs/"*) echo 2026-01-01T00:00:00Z; exit 0;;
+  "run list") src=list; filter='.';;
+  "run view") src=view; filter='.';;
+  "issue list") src=issues; filter='.';;
+  "run watch") exit "$(cat "$STUB_DIR/watch")";;
+  *) exit 0;;
+esac
+expr=; while [ $# -gt 0 ]; do [ "$1" != --jq ] || expr=$2; shift; done
+[ -e "$STUB_DIR/$src.json" ] || { echo '{"status":"diverged"}' >"$STUB_DIR/$src.json"; }
+jq "$filter" "$STUB_DIR/$src.json" | jq -r "\${expr:-.}"`;
+
+function git(cwd, ...args) {
+  return execFileSync('git', ['-c', 'user.email=a@b', '-c', 'user.name=n', ...args], { cwd, encoding: 'utf8' }).trim();
+}
+
+// A repository of the shape `loop/affected.py` reads: two crates, the docs, and the script itself.
+function fixture(box) {
+  const repo = join(box.dir, 'repo');
+  mkdirSync(join(repo, 'loop'), { recursive: true });
+  mkdirSync(join(repo, 'apps/desktop'), { recursive: true });
+  mkdirSync(join(repo, 'docs'));
+  execFileSync('cp', [join(root, 'loop/affected.py'), join(repo, 'loop/affected.py')]);
+  writeFileSync(join(repo, 'Cargo.toml'), '[workspace]\nmembers = ["crates/*"]\nresolver = "2"\n');
+  writeFileSync(join(repo, 'apps/desktop/package.json'), '{}\n');
+
+  for (const crate of ['a', 'b']) {
+    mkdirSync(join(repo, 'crates', crate, 'src'), { recursive: true });
+    writeFileSync(join(repo, 'crates', crate, 'Cargo.toml'),
+      `[package]\nname = "${crate}"\nversion = "0.1.0"\nedition = "2021"\n[lib]\npath = "src/lib.rs"\n`);
+    writeFileSync(join(repo, 'crates', crate, 'src/lib.rs'), '');
+  }
+
+  git(repo, 'init', '-q', '-b', 'main');
+
+  const commit = (message, file, text) => {
+    writeFileSync(join(repo, file), text);
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', message);
+
+    return git(repo, 'rev-parse', 'HEAD');
+  };
+
+  return { repo, commit };
+}
+
+function history(box, { runs = [], ahead = {} } = {}) {
+  writeFileSync(join(box.dir, 'runs.json'), JSON.stringify({
+    workflow_runs: runs.map(([head_sha, conclusion]) => ({ head_sha, conclusion })) }));
+
+  for (const [commit, count] of Object.entries(ahead)) {
+    writeFileSync(join(box.dir, `compare-${commit}.json`), JSON.stringify({ status: 'ahead', ahead_by: count }));
+  }
+
+  box.stub('gh', GH);
+  box.stub('git', 'echo "git $*" >>"$STUB_DIR/calls"');
+}
+
+const baseStep = workflow.jobs.plan.steps.find(step => step.id === 'base');
+
+const baseScript = readFileSync(join(root, '.github/ci/base.sh'), 'utf8');
+
+function planBase(box, extra = {}) {
+  const result = box.run(baseScript, { EVENT: 'push', ...extra });
+  assert.equal(result.status, 0, result.stderr);
+  const output = Object.fromEntries(box.read('output').trim().split('\n').map(line => line.split(/=(.*)/s).slice(0, 2)));
+
+  return { ...output, env: box.read('env'), calls: box.read('calls') };
+}
+
+test('test_ci8179a_base_is_the_newest_green_main_commit', () => {
+  const box = sandbox('ci8179a');
+
+  try {
+    history(box, { runs: [['g2', 'success'], ['g1', 'success']], ahead: { g2: 3, g1: 5 } });
+    const green = planBase(box);
+    assert.equal(green.base, 'g2');
+    assert.equal(green.depth, '5');
+    assert.equal(green.reason, '');
+    assert.equal(green.env, 'BASE=g2\n');
+    assert.match(green.calls, new RegExp(`git fetch --no-tags --depth=5 origin ${sha}`));
+    assert.match(green.calls, /status=success/);
+  } finally {
+    box.cleanup();
+  }
+});
+
+test('test_ci8179a_a_red_run_leaves_the_base_where_it_was', () => {
+  const box = sandbox('ci8179a-red');
+
+  try {
+    history(box, { runs: [['red', 'failure'], ['g1', 'success']], ahead: { red: 1, g1: 2 } });
+    assert.equal(planBase(box).base, 'g1');
+    box.run(': >"$STUB_DIR/env"');
+    history(box, { runs: [['g1', 'success']], ahead: { g1: 1 } });
+    assert.equal(planBase(box).base, 'g1');
+  } finally {
+    box.cleanup();
+  }
+});
+
+test('test_ci8179a_no_green_commit_or_a_failed_read_tests_everything', () => {
+  const box = sandbox('ci8179a-all');
+
+  try {
+    history(box, { runs: [['red', 'failure'], [sha, 'success']], ahead: { red: 1 } });
+    const none = planBase(box);
+    assert.equal(none.base, '');
+    assert.match(none.reason, /no green main commit/);
+    assert.equal(none.env, '');
+
+    writeFileSync(join(box.dir, 'runs.fail'), '');
+    assert.match(planBase(box).reason, /past check runs failed/);
+    rmSync(join(box.dir, 'runs.fail'));
+
+    history(box, { runs: [['g1', 'success']], ahead: { g1: 1 } });
+    writeFileSync(join(box.dir, 'compare.fail'), '');
+    const broken = planBase(box);
+    assert.equal(broken.base, '');
+    assert.match(broken.reason, /g1 failed/);
+  } finally {
+    box.cleanup();
+  }
+});
+
+test('test_ci8179a_check_summary_says_why_everything_ran', () => {
+  const box = sandbox('ci8179a-summary');
+  const step = workflow.jobs.check.steps.find(step => step.env?.REASON);
+
+  try {
+    writeFileSync(join(box.dir, 'jobs.json'), JSON.stringify({ jobs: [{ name: 'lanes', conclusion: 'success' }] }));
+    box.stub('gh', GH);
+    const result = box.run(step.run, { PLAN: 'success', EVENT: 'push', REASON: 'no green main commit was found' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(box.read('summary'), /tested everything: no green main commit was found/);
+  } finally {
+    box.cleanup();
+  }
+});
+
+test('test_ci8179b_a_replaced_merge_is_covered_by_the_next_selection', () => {
+  const box = sandbox('ci8179b');
+
+  try {
+    const { repo, commit } = fixture(box);
+    const green = commit('green', 'docs/n.md', 'n');
+    commit('A, whose run was replaced', 'crates/a/src/lib.rs', '// a');
+    const b = commit('B', 'docs/m.md', 'm');
+    history(box, { runs: [[green, 'success']], ahead: { [green]: 2 } });
+    const planned = planBase(box, { GITHUB_SHA: b });
+    assert.equal(planned.base, green);
+    const selected = execFileSync('python3', ['loop/affected.py', 'rust', planned.base], { cwd: repo, encoding: 'utf8' });
+    assert.equal(selected.trim(), '-p a');
+  } finally {
+    box.cleanup();
+  }
+});
+
+const planStep = workflow.jobs.plan.steps.find(step => step.id === 'plan');
+
+function selection(repo, base) {
+  const output = join(repo, '..', 'plan-output');
+  writeFileSync(output, '');
+
+  const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', planStep.run],
+    { env: { ...process.env, BASE: base, GITHUB_OUTPUT: output, CI3781_CACHE: '', RUSTUP_TOOLCHAIN: '' }, cwd: repo, encoding: 'utf8' });
+
+  assert.equal(result.status, 0, result.stderr);
+
+  return Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split(/=(.*)/s).slice(0, 2)));
+}
+
+test('test_ci8179c_a_docs_only_merge_skips_the_lanes_and_passes', () => {
+  const box = sandbox('ci8179c');
+
+  try {
+    const { repo, commit } = fixture(box);
+    const green = commit('green', 'docs/n.md', 'n');
+    commit('docs merge', 'docs/m.md', 'm');
+    const docs = selection(repo, green);
+    assert.equal(docs.rust, '');
+    assert.equal(docs.web, '');
+    assert.equal(docs.ping, '');
+
+    commit('rust merge', 'crates/b/src/lib.rs', '// b');
+    assert.equal(selection(repo, green).rust, 'true');
+
+    const lanesRun = box.run(aggregate.run, {
+      EVENT: 'push',
+      NEEDS: JSON.stringify(Object.fromEntries(dependencies.map(name =>
+        [name, { result: ['plan', 'daemon', 'cache', 'cache-sweep', 'mac-package', 'observers'].includes(name) ? 'success' : 'skipped' }]))),
+    });
+
+    assert.equal(lanesRun.status, 0, lanesRun.stderr);
+
+    writeFileSync(join(box.dir, 'jobs.json'), JSON.stringify({ jobs: [{ name: 'lanes', conclusion: 'success' }] }));
+    box.stub('gh', GH);
+    const step = workflow.jobs.check.steps.find(step => step.env?.REASON !== undefined);
+    assert.equal(box.run(step.run, { PLAN: 'success', EVENT: 'push', REASON: '' }).status, 0);
+  } finally {
+    box.cleanup();
+  }
+});
+
+test('test_ci8179c_the_push_run_deepens_plan_and_the_lanes_to_the_base', () => {
+  const depth = steps => steps.find(step => step.uses?.startsWith('actions/checkout'))?.with['fetch-depth'];
+
+  for (const name of ['rust', 'mac', 'web']) {
+    assert.match(String(depth(workflow.jobs[name].steps)), /needs\.plan\.outputs\.depth/, name);
+    assert.match(String(workflow.jobs[name].env.BASE), /needs\.plan\.outputs\.base/, name);
+  }
+
+  assert.equal(baseStep.run, 'bash .github/ci/base.sh');
+  assert.match(baseScript, /git fetch --no-tags --depth="\$depth" origin "\$GITHUB_SHA"/);
+  assert.ok(workflow.jobs.plan.permissions.actions === 'read');
+});
+
+function evaluate(source, context) {
+  const text = String(source).trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '').replace(/!cancelled\(\)\s*&&/g, '');
+  const expression = new Parser(new Lexer(text).lex().tokens, Object.keys(context), []).parse();
+
+  return new Evaluator(expression, JSON.parse(JSON.stringify(context), data.reviver)).evaluate().coerceString() === 'true';
+}
+
+function jobsRunning(event, results = {}) {
+  const github = { event_name: event, ref: 'refs/heads/main', event: {} };
+  const outputs = { rust: 'true', web: 'true', ping: 'true', base: '' };
+  const needs = new Proxy({}, { get: (_, name) => ({ result: results[name] ?? 'success', outputs }) });
+  const context = { github, needs: Object.fromEntries(Object.keys(workflow.jobs).map(name => [name, needs[name]])) };
+
+  return Object.entries(workflow.jobs).filter(([, job]) => job.if === undefined || evaluate(job.if, context)).map(([name]) => name);
+}
+
+test('test_ci8179e_the_nightly_runs_everything_and_publishes_nothing', () => {
+  assert.equal(workflow.on.schedule.length, 1);
+  assert.match(workflow.on.schedule[0].cron, /^\S+ \S+ \* \* \*$/);
+  assert.equal(String(workflow.env.BASE).includes('schedule'), false);
+  assert.equal(baseStep.if, "github.event_name == 'push'");
+
+  const running = jobsRunning('schedule');
+
+  for (const name of ['plan', 'daemon', 'cache', 'cache-sweep', 'rust', 'contracts', 'observers', 'mac-clippy', 'mac', 'web', 'chromium', 'lanes', 'check']) {
+    assert.ok(running.includes(name), `${name} runs on the nightly`);
+  }
+
+  for (const name of ['mac-package', 'bundle', 'publish', 'main-guard', 'first']) {
+    assert.ok(!running.includes(name), `${name} does not run on the nightly`);
+  }
+
+  for (const name of ['mac-package', 'bundle', 'publish', 'main-guard']) {
+    assert.ok(jobsRunning('push').includes(name), `${name} still runs on a push`);
+  }
+
+  assert.equal(workflow.jobs.publish.steps.at(-1).with.name, 'stable-${{ env.DEV_VERSION }}');
+});
+
+const nightly = workflow.jobs['nightly-red'];
+
+const nightlyScript = readFileSync(join(root, '.github/ci/nightly-red.sh'), 'utf8');
+
+function nightlyRed(watch, open) {
+  const box = sandbox('ci8179f');
+
+  try {
+    box.stub('gh', GH);
+    writeFileSync(join(box.dir, 'list.json'), JSON.stringify([{ databaseId: 777, createdAt: '2999-01-01T00:00:00Z' }]));
+    writeFileSync(join(box.dir, 'view.json'), JSON.stringify({ jobs: [{ name: 'rust 1', conclusion: 'failure' }] }));
+    writeFileSync(join(box.dir, 'issues.json'), JSON.stringify(open ? [{ title: `Red main: check ${sha.slice(0, 7)}` }] : []));
+    writeFileSync(join(box.dir, 'watch'), String(watch));
+    const result = box.run(nightlyScript);
+    assert.equal(result.status, 0, result.stderr);
+    const calls = box.read('calls').split('\n').filter(Boolean);
+
+    return { calls, count: pattern => calls.filter(call => call.startsWith(pattern)).length, summary: box.read('summary') };
+  } finally {
+    box.cleanup();
   }
 }
+
+test('test_ci8179f_a_red_nightly_files_the_red_main_issue_once', () => {
+  const twice = nightlyRed(1, false);
+  assert.equal(twice.count('workflow run check.yml'), 1);
+  assert.equal(twice.count('issue create'), 1);
+  assert.match(twice.calls.join('\n'), /issue create --title Red main: check 0123456 --label loop:work/);
+  assert.match(twice.calls.join('\n'), /Key: red-main-check-0123456/);
+  assert.match(twice.calls.join('\n'), /- rust 1/);
+  assert.equal(twice.count('workflow run build.yml'), 1);
+
+  const recovered = nightlyRed(0, false);
+  assert.equal(recovered.count('workflow run check.yml'), 1);
+  assert.equal(recovered.count('issue create'), 0);
+
+  assert.equal(nightlyRed(1, true).count('issue create'), 0);
+});
+
+test('test_ci8179f_only_a_red_nightly_starts_the_job', () => {
+  assert.ok(jobsRunning('schedule', { lanes: 'failure' }).includes('nightly-red'));
+  assert.ok(!jobsRunning('schedule', { lanes: 'success' }).includes('nightly-red'));
+  assert.ok(!jobsRunning('push', { lanes: 'failure' }).includes('nightly-red'));
+});

@@ -25,7 +25,7 @@ export const clarifying = (question: string): Order => ({ kind: "clarification",
 
 type Of<K extends RailNode["kind"]> = Extract<RailNode, { kind: K }>;
 
-const doorFacts = (id: string): Omit<Of<"agent">, "kind" | "id" | "name" | "parent" | "order" | "can_make_workstream" | "can_save_as_mode"> => ({
+const doorFacts = (id: string): Omit<Of<"agent">, "kind" | "id" | "name" | "parent" | "order" | "can_make_workstream" | "can_save_as_mode" | "can_continue_here"> => ({
   status: { kind: "working", label: "starting", since: 0, finished: "0" },
   attempt: "1",
   status_revision: "1",
@@ -53,11 +53,11 @@ export function node(id: string, over: Partial<RailNode> = {}): RailNode {
 
   if (over.kind === "workstream") {
     // SAFETY: the workstream branch carries every Workstream field.
-    return { ...base, ...doorFacts(id), auto: false, work: clarifying("What is this Workstream for?"), ...over } as RailNode;
+    return { ...base, ...doorFacts(id), auto: true, work: clarifying("What is this Workstream for?"), ...over } as RailNode;
   }
 
   // SAFETY: the default branch carries every Agent field.
-  return { ...base, ...doorFacts(id), kind: "agent", can_make_workstream: false, can_save_as_mode: false, ...over } as RailNode;
+  return { ...base, ...doorFacts(id), kind: "agent", can_make_workstream: false, can_save_as_mode: false, can_continue_here: false, ...over } as RailNode;
 }
 
 export const agent = (id: string, kind: Kind, label: string, over: Partial<Of<"agent">> = {}): Of<"agent"> =>

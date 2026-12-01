@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { captureDir } from "../testing/captures";
 import { openLane, type LaneBrowser } from "../todos/laneBrowser";
 
-// Browser inputs wait for Ark acknowledgements and the real renderer.
+// Browser inputs wait for the library's acknowledgements and the real renderer.
 vi.setConfig({ testTimeout: 60_000 });
 
 let lane: LaneBrowser;
@@ -34,12 +34,12 @@ it("u3512b_shared_dialog_keeps_focus_and_drafts", async () => {
   await openForm();
   const field = '.new-workstream textarea';
   await lane.browser("fill", field, "  exact 雪 é  ");
-  await lane.evaluate("document.querySelector('.new-workstream [data-part=close-trigger]').focus()");
+  await lane.evaluate("document.querySelector('.new-workstream [data-slot=dialog-close]').focus()");
   await key("Shift+Tab");
   await lane.until("document.querySelector('.new-workstream').contains(document.activeElement)");
   expect(await lane.evaluate<string>(`document.querySelector('${field}').value`)).toBe("  exact 雪 é  ");
   await record("new-workstream");
-  await lane.evaluate("window.__fake.app.handlers['todo.startWorkstream'] = () => { throw new Error('The name was refused. Try another name.'); }");
+  await lane.evaluate("window.__fake.app.handlers['todo.startWorkstream'] = () => { throw window.__fake.refusal(-32003, 'The name was refused. Try another name.'); }");
   await lane.browser("click", '.new-workstream button[type="submit"]');
   await lane.until("!!document.querySelector('.new-workstream [role=alert]')");
   await record("new-workstream-failure");
@@ -70,13 +70,13 @@ it("u3512b_nested_picker_keeps_keyboard_ownership", async () => {
 
 it("u3512c_form_buttons_keep_submit_and_cancel", async () => {
   await lane.seedTodos(["First", "Second"], false);
-  await key("Meta+Shift+t");
+  await key("Alt+Meta+t");
   await lane.until("!!document.querySelector('.capture-field')");
   await lane.browser("fill", ".capture-field", "Cancelled draft");
   await lane.browser("click", ".capture-actions [data-button=quiet]");
   await lane.until("!document.querySelector('.capture')");
   expect(await lane.calls("todo.create")).toEqual([]);
-  await key("Meta+Shift+t");
+  await key("Alt+Meta+t");
   await lane.until("!!document.querySelector('.capture-field')");
   expect(await lane.evaluate<string>("document.querySelector('.capture-field').value")).toBe("");
   await lane.browser("fill", ".capture-field", "Created from Capture 雪");
@@ -108,7 +108,7 @@ it("u3512d_instant_paths_release_focus_next_frame", async () => {
     };
     sample();
     const original = document.querySelector('.new-workstream');
-    const cancel = original.querySelector('[data-part=close-trigger]');
+    const cancel = original.querySelector('[data-slot=dialog-close]');
     cancel.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'mouse', width: 4, height: 4, pressure: 0.5}));
     cancel.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
     await new Promise(resolve => requestAnimationFrame(resolve));

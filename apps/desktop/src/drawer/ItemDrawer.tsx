@@ -1,8 +1,10 @@
-import { createResource, createSignal, ErrorBoundary, onCleanup, Show } from "solid-js";
-import type { JSX } from "solid-js";
+import { createMemo, createSignal, Errored, Loading, onCleanup, refresh, Show, untrack } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { Event } from "@contracts/Event";
 import { copy } from "./copy";
-import { dismissable, ReservedLine } from "../ink/ReservedLine";
+import { dismissable } from "../ink/recovery";
+import { BlockedFailure } from "../ink/MountedLine";
+import { createMessageToast } from "../ink/messageToast";
 import { useConnectedProject } from "../state/connectedProject";
 import { lastTouchLine, padTouchSentence } from "./touchLine";
 
@@ -34,11 +36,13 @@ const ItemDrawerBody = <Value,>(props: Props<Value>) => {
   const lineOf = (history: Parameters<typeof lastTouchLine>[0]) =>
     (props.sentence ? padTouchSentence : lastTouchLine)(history, connected.rail.nameOf);
 
-  const [loaded, { refetch }] = createResource(async () => {
-    const history = await connected.app.rpc("provenance.history", { item: props.item });
+  const first = untrack(() => props.item);
 
-    return { line: lineOf(history), value: await props.read() };
-  });
+  const loaded = createMemo(() => untrack(async () => {
+    const history = await connected.app.rpc("provenance.history", { item: first });
+
+    return { line: untrack(() => lineOf(history)), value: await untrack(props.read) };
+  }));
 
   const refreshHistory = async () => {
     const mine = ++latest;
@@ -59,26 +63,29 @@ const ItemDrawerBody = <Value,>(props: Props<Value>) => {
   onCleanup(() => { latest += 1; });
 
   const historyLine = dismissable(failure);
+  // U7310d: a failed history refresh shows as a toast.
+  createMessageToast({ started: true, get message() { return historyLine.message(); }, dismiss: historyLine.dismiss, recover: { run: () => refreshHistory(), label: copy.tryAgain } });
 
   return (
-    <ErrorBoundary fallback={(error: Error, reset) => (
-      <ReservedLine message={error.message} blocked recover={{ run: () => { void refetch(); reset(); }, label: copy.tryAgain }} />
-    )}>
-      <Show when={loaded()}>
+    <Errored fallback={(error, reset) => {
+      const failed = error();
+
+      return <BlockedFailure message={failed instanceof Error ? failed.message : String(failed)} recover={{ run: () => { refresh(loaded); reset(); }, label: copy.tryAgain }} />;
+    }}>
+      <Loading><Show when={loaded()}>
         {(item) => (
           <>
             {props.children(item().value)}
-            <ReservedLine message={historyLine.message()} dismiss={historyLine.dismiss} recover={{ run: () => void refreshHistory(), label: copy.tryAgain }} />
             <Show when={newer() ?? item().line}>
               {(line) => (
-                <p class="light" style={props.sentence ? { "font-family": "var(--font-ui)" } : { "white-space": "pre" }}>
+                <p class="light item-drawer-footer" style={props.sentence ? { "font-family": "var(--font-ui)" } : { "white-space": "pre" }}>
                   {line()}
                 </p>
               )}
             </Show>
           </>
         )}
-      </Show>
-    </ErrorBoundary>
+      </Show></Loading>
+    </Errored>
   );
 };

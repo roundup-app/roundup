@@ -8,6 +8,7 @@ use rusqlite::{
     types::{FromSql, FromSqlError, FromSqlResult, ValueRef},
 };
 use serde::de::{DeserializeOwned, IntoDeserializer, value::StrDeserializer};
+use serde::{Deserialize, Serialize};
 
 /// A column holding one serde word of `T`; a stored text `T` does not name fails the read.
 pub(super) struct Word<T>(pub T);
@@ -45,7 +46,7 @@ fn word(value: &impl serde::Serialize) -> Result<String, StoreError> {
 /// Mode's `mode_prompt`: Project migrations only add (MG1), so the column keeps its first name.
 pub(super) const COLUMNS: &str = "SELECT id, kind, name, parent, ord, attempt, terminal_id,
                 worktree_path, worktree_branch, worktree_base, work, model, effort,
-                conversation_id, conversation_cwd, auto, finished, opening_prompt, alert_level, start_attribution, visibility, machine FROM nodes";
+                conversation_id, conversation_cwd, auto, finished, opening_prompt, alert_level, start_attribution, visibility, machine, worktree_adopted, ci FROM nodes";
 
 /// One stored node, before live Agent facts are applied.
 pub(super) struct NodeRow {
@@ -68,6 +69,7 @@ pub(super) struct NodeRow {
     start_attribution: Option<StartAttribution>,
     visibility: RailVisibility,
     machine: Option<String>,
+    ci: Option<CiLink>,
 }
 
 impl NodeRow {
@@ -77,7 +79,12 @@ impl NodeRow {
             row.get::<_, Option<String>>(8)?,
             row.get::<_, Option<String>>(9)?,
         ) {
-            (Some(path), Some(branch), Some(base)) => Some(Worktree { path, branch, base }),
+            (Some(path), Some(branch), Some(base)) => Some(Worktree {
+                path,
+                branch,
+                base,
+                adopted: row.get(22)?,
+            }),
             _ => None,
         };
         Ok(Self {
@@ -112,6 +119,11 @@ impl NodeRow {
                 .transpose()?,
             visibility: row.get::<_, Word<RailVisibility>>(20)?.0,
             machine: row.get(21)?,
+            // An unreadable stored link reads as none, as an Order does.
+            ci: row
+                .get_ref(23)?
+                .as_str_or_null()?
+                .and_then(|json| serde_json::from_str(json).ok()),
         })
     }
 
@@ -124,9 +136,10 @@ impl NodeRow {
             visibility: self.visibility,
             alert_level: self.alert_level,
         };
+        let attempt = Ordinal::new(self.attempt).or_else(|| self.ci.is_some().then(Ordinal::first));
         let door = |work| DoorFacts {
             status: None,
-            attempt: Ordinal::new(self.attempt),
+            attempt,
             status_revision: None,
             final_text: None,
             terminal_id: self.terminal_id,
@@ -147,7 +160,8 @@ impl NodeRow {
             start_attribution: self.start_attribution,
         };
         let role = match self.kind {
-            NodeKind::Group => Role::Group,
+            // An Extension's node is built by the Daemon, never stored.
+            NodeKind::Group | NodeKind::Extension => Role::Group,
             NodeKind::Workstream => Role::Workstream(WorkstreamNode {
                 door: door(Some(self.work.unwrap_or_else(workstream_order))),
                 workstream_state: None,
@@ -155,15 +169,34 @@ impl NodeRow {
                 waiting: None,
             }),
             NodeKind::Agent => Role::Agent(AgentNode {
-                mode_prompt: base.parent.is_none().then_some(self.mode_prompt).flatten(),
+                mode_prompt: self.mode_prompt,
                 machine: self.machine,
+                place: self.ci.map(|ci| ci.place),
+                takes_notes: None,
                 can_make_workstream: false,
                 can_save_as_mode: false,
+                can_continue_here: false,
                 door: door(self.work),
             }),
         };
         RailNode { base, role }
     }
+}
+
+/// HU14: what a CI Agent's node keeps of the report that made it: the agent key of its reports,
+/// the hold and Todo they name, and where it runs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CiLink {
+    pub agent: String,
+    pub hold: String,
+    pub todo: u32,
+    pub place: contracts::agent::Place,
+    /// HU41, HU33: the Extension folder whose Mode the node sits under.
+    #[serde(default)]
+    pub dir: Option<String>,
+    /// HU41: the last Status a report set, which a restart reads back.
+    #[serde(default)]
+    pub status: Option<contracts::Status>,
 }
 
 /// A new Agent, every column it starts with.
@@ -222,5 +255,75 @@ impl Rail {
         let id = tx.last_insert_rowid().to_string();
         tx.commit()?;
         self.node(agent_id(&id)?)
+    }
+}
+
+impl Rail {
+    /// HU14: the node of CI Agent `link.agent` of `link.hold`, made once; a node that is there is
+    /// returned as it stands. A CI Agent is a root Agent with no Terminal.
+    pub fn ensure_ci_agent(
+        &mut self,
+        name: &str,
+        link: &CiLink,
+    ) -> Result<(RailNode, bool), StoreError> {
+        let tx = self.db.transaction()?;
+        let found: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM nodes WHERE ci IS NOT NULL
+                    AND json_extract(ci, '$.hold') = ?1 AND json_extract(ci, '$.agent') = ?2",
+                params![link.hold, link.agent],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let (id, made) = match found {
+            Some(id) => (id, false),
+            None => {
+                let nodes = load(&tx)?;
+                let order = siblings(&nodes, None).len() as i64;
+                tx.execute(
+                    "INSERT INTO nodes (kind, name, parent, ord, visibility, ci)
+                        VALUES ('agent', ?, NULL, ?, ?, ?)",
+                    params![
+                        name,
+                        order,
+                        word(&RailVisibility::default())?,
+                        serde_json::to_string(link)?,
+                    ],
+                )?;
+                (tx.last_insert_rowid(), true)
+            }
+        };
+        tx.commit()?;
+        Ok((self.node(agent_id(&id.to_string())?)?, made))
+    }
+
+    /// HU41: rewrites the link of CI Agent `id`'s node through `change`; a node with no link stays.
+    pub fn update_ci_link(
+        &mut self,
+        id: AgentId,
+        change: impl FnOnce(&mut CiLink),
+    ) -> Result<(), StoreError> {
+        if let Some(mut link) = self.ci_link(id)? {
+            change(&mut link);
+            self.db.execute(
+                "UPDATE nodes SET ci = ? WHERE id = ?",
+                params![serde_json::to_string(&link)?, id.get()],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// HU14: the link of a CI Agent's node; `None` for any other node.
+    pub fn ci_link(&self, id: AgentId) -> Result<Option<CiLink>, StoreError> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT ci FROM nodes WHERE id = ?",
+                params![id.get()],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten()
+            .and_then(|json| serde_json::from_str(&json).ok()))
     }
 }

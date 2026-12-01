@@ -10,7 +10,7 @@ pub(crate) fn node(id: &str, kind: NodeKind, _door: bool, status: Option<Status>
         ..Default::default()
     };
     let role = match kind {
-        NodeKind::Group => Role::Group,
+        NodeKind::Group | NodeKind::Extension => Role::Group,
         NodeKind::Workstream => Role::Workstream(WorkstreamNode {
             door,
             ..Default::default()

@@ -29,9 +29,41 @@ impl Shared {
                     Err(_) => eprintln!("agents: startup Context for {id} timed out"),
                 }
             }
-            let result = shared
-                .coordinate(Actor::daemon(), &id, Some(&attempt), prompt)
-                .await;
+            // U7946c: this task is the spawn's only write of its first prompt, so it lands once,
+            // however late `SessionStart` arrives.
+            let delivery = crate::rail::agent_id(&id)
+                .and_then(|agent| shared.rail().first_instruction(agent, &attempt))
+                .unwrap_or_else(|err| {
+                    eprintln!("agents: no delivery state for {id}: {err}");
+                    None
+                });
+            // A5765g: a row `project.start` made has no user to type its first turn, and an inbox
+            // note leaves an idle Claude waiting, so its prompt is typed and submitted.
+            let started_by_agent = shared.node(&id).is_ok_and(|node| {
+                node.door()
+                    .is_some_and(|door| door.start_attribution.is_some())
+            });
+            let result = if started_by_agent {
+                shared.type_first_prompt(&id, &attempt, &prompt).await
+            } else {
+                shared
+                    .coordinate(Actor::daemon(), &id, Some(&attempt), prompt)
+                    .await
+            };
+            if let Some(delivery) = &delivery {
+                let state = match &result {
+                    Ok(()) => Some(contracts::agent::InstructionState::Submitted),
+                    Err(SteerError::Refused(_)) => {
+                        Some(contracts::agent::InstructionState::Refused)
+                    }
+                    Err(SteerError::Uncertain(_)) => None,
+                };
+                if let Some(state) = state
+                    && let Err(err) = shared.rail().instruction_state(delivery, state)
+                {
+                    eprintln!("agents: delivery state of {id} not saved: {err}");
+                }
+            }
             if let Err(err) = &result {
                 eprintln!("agents: the coordination text of {id} failed: {err}");
             }
@@ -49,6 +81,50 @@ impl Shared {
                 }));
             }
         });
+    }
+
+    /// U7946a: `FIRST_PROMPT_BOUND` after a spawn, a first prompt without a receipt leaves `prepared`
+    /// for `uncertain`, with the cause its parent reads on `agent.instructions`.
+    /// U7951a: `started` is the delivery's own start time on `clock`, so a re-armed bound counts
+    /// only what is left of it.
+    pub(super) fn bound_first_prompt(&self, id: &str, attempt: &str, started: i64) {
+        let Some(shared) = self.me.upgrade() else {
+            return;
+        };
+        let (id, attempt) = (id.to_owned(), attempt.to_owned());
+        tokio::spawn(async move {
+            let spent =
+                Duration::from_millis((shared.clock)().saturating_sub(started).max(0) as u64);
+            tokio::time::sleep(shared.first_prompt_bound.saturating_sub(spent)).await;
+            let cause = format!(
+                "no receipt within {} s of the spawn",
+                shared.first_prompt_bound.as_secs_f64()
+            );
+            match crate::rail::agent_id(&id).and_then(|agent| {
+                shared
+                    .rail()
+                    .expire_first_instruction(agent, &attempt, &cause)
+            }) {
+                Ok(true) => eprintln!("agents: prompt not delivered to {id}: {cause}"),
+                Ok(false) => {}
+                Err(err) => eprintln!("agents: delivery bound of {id}: {err}"),
+            }
+        });
+    }
+
+    /// U7951a: a Daemon reopen drops the timers of `bound_first_prompt`, so arm each delivery still
+    /// `prepared` again from its saved start time.
+    pub(super) fn rearm_first_prompt_bounds(&self) {
+        let prepared = match self.rail().prepared_first_instructions() {
+            Ok(prepared) => prepared,
+            Err(err) => {
+                eprintln!("agents: delivery bounds not re-armed: {err}");
+                return;
+            }
+        };
+        for (agent, attempt, started) in prepared {
+            self.bound_first_prompt(&agent, &attempt, started);
+        }
     }
 
     /// A4452a, A4452d: roundup's own text reaches `id` as a Message to its Claude inbox and writes
@@ -83,6 +159,91 @@ impl Shared {
                 name,
             })),
             Err(error) => Err(SteerError::Refused(PromptError::Rail(error))),
+        }
+    }
+}
+
+impl Shared {
+    /// A5765g: once the Attempt's session has started and is idle, type `text` as its first prompt
+    /// and submit it, as a Mode's is typed; the wait is bounded and nothing is typed if it ends.
+    async fn type_first_prompt(
+        &self,
+        id: &str,
+        attempt: &str,
+        text: &str,
+    ) -> Result<(), SteerError> {
+        let ready = async {
+            loop {
+                let observed = self.events.observed.notified();
+                match self.runs().slot(id) {
+                    Some(Slot::Running(run))
+                        if run.attempt() == attempt && !run.ended() && !run.closing() =>
+                    {
+                        if run.session_started().is_some()
+                            && run
+                                .view()
+                                .status
+                                .as_ref()
+                                .is_some_and(|status| status.kind == Kind::Idle)
+                        {
+                            return;
+                        }
+                    }
+                    _ => return,
+                }
+                observed.await;
+            }
+        };
+        let _ = tokio::time::timeout(self.ready_bound, ready).await;
+        self.prompt(
+            id,
+            text,
+            Some(attempt),
+            true,
+            Some(PromptRecord {
+                attempt: None,
+                revision: None,
+                written: None,
+                retry_enter: true,
+            }),
+        )
+        .await
+    }
+
+    /// A7498a: write one `\r` alone to `id`'s Terminal, only while its Kind is still idle and no
+    /// Signal has arrived since its prompt was written; a working Agent may sit at a permission
+    /// prompt that an Enter would answer (H16). A failed write is logged and the wait runs on.
+    async fn press_enter_once(&self, id: &str, terminal_id: &str) {
+        let allowed = match self.runs().slot(id) {
+            Some(Slot::Running(run)) => {
+                run.terminal_id() == terminal_id
+                    && !run.ended()
+                    && !run.closing()
+                    && run
+                        .view()
+                        .status
+                        .as_ref()
+                        .is_some_and(|status| status.kind == Kind::Idle)
+                    && run
+                        .steer()
+                        .is_some_and(|steer| steer.signals == run.signals())
+            }
+            _ => false,
+        };
+        if !allowed {
+            return;
+        }
+        let written = self
+            .terminals
+            .write_with(terminal_id, |writer| {
+                writer
+                    .write_all(b"\r")
+                    .and_then(|()| writer.flush())
+                    .map_err(|err| RpcError::unknown_outcome(format!("Enter not written: {err}")))
+            })
+            .await;
+        if let Err(err) = written {
+            eprintln!("agents: could not write the Enter to terminal {terminal_id}: {err}");
         }
     }
 }
@@ -151,7 +312,7 @@ impl Agents {
             .map_err(PromptError::from)
     }
 
-    /// H11, H13, M7: the user, or an Agent for a node in its Reach, may Steer or Interrupt; an
+    /// H11, H13, M7: the user, or an Agent for any other node (AP4), may Steer or Interrupt; an
     /// Extension may not.
     pub(super) fn may_steer(&self, actor: &Actor, id: &str, verb: &str) -> Result<(), RpcError> {
         if actor.kind == ActorKind::Ext {
@@ -338,9 +499,14 @@ impl Shared {
                         }));
                     }
                     let (steer, submitted) = oneshot::channel();
-                    let slash_written = (verbatim && first.is_none() && text.starts_with('/'))
-                        .then(|| Arc::new(Mutex::new(false)));
+                    // A7498a: a Mode's first prompt is typed as a Door's is, so a slash command
+                    // counts A2698a's acceptances too.
+                    let slash_written = (verbatim
+                        && (first.is_none() || record.as_ref().is_some_and(|r| r.retry_enter))
+                        && text.starts_with('/'))
+                    .then(|| Arc::new(Mutex::new(false)));
                     run.wait_for_steer(SteerWait {
+                        signals: run.signals(),
                         submitted: steer,
                         slash_written: slash_written.clone(),
                     });
@@ -380,6 +546,7 @@ impl Shared {
         } else {
             claude_code::steer_bytes(text)
         };
+        let retry_enter = record.as_ref().is_some_and(|r| r.retry_enter);
         let before = self.steer.before_steer.clone();
         let agent = id.to_owned();
         // B6: await the physical effect before starting the submit timeout. An enqueue
@@ -440,7 +607,15 @@ impl Shared {
                     // The bytes are already in the Terminal: a failed announcement is uncertain.
                     written(id).map_err(|error| SteerError::Uncertain(PromptError::Rail(error)))?;
                 }
-                match tokio::time::timeout(self.steer_bound, submitted).await {
+                let mut submitted = submitted;
+                // A7498a: a first prompt waits `steer_bound` for its receipt, presses Enter once,
+                // then waits `receipt_bound`; any other Steer waits `steer_bound` only.
+                let mut landed = tokio::time::timeout(self.steer_bound, &mut submitted).await;
+                if retry_enter && landed.is_err() {
+                    self.press_enter_once(id, &terminal_id).await;
+                    landed = tokio::time::timeout(self.receipt_bound, &mut submitted).await;
+                }
+                match landed {
                     Ok(Ok(())) => {
                         if let Some(delivery) = delivery {
                             self.rail()

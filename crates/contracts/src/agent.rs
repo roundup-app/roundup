@@ -7,6 +7,20 @@ use specta::Type;
 
 use crate::{Error, common::Status};
 
+mod call_paths;
+pub use call_paths::*;
+mod owned;
+pub use owned::*;
+mod changed;
+pub use changed::*;
+mod comparison;
+pub use comparison::*;
+mod readback;
+pub use readback::*;
+mod spot;
+pub use spot::*;
+mod remote_main;
+pub use remote_main::{FetchedMain, RemoteMain};
 mod alert;
 pub use alert::{AlertLevel, SetAlertLevelParams};
 mod state;
@@ -16,10 +30,13 @@ pub use digest::{Digest, DigestEntry, DigestItem};
 mod ordinal;
 pub use ordinal::Ordinal;
 mod rail_node;
-pub use rail_node::{AgentNode, DoorFacts, NodeBase, RailNode, Role, WorkstreamNode};
+pub use rail_node::{
+    AgentNode, DoorFacts, ExtensionNode, ExtensionState, NodeBase, Place, RailNode, Role,
+    WorkstreamNode,
+};
 mod launch;
 pub use launch::{
-    CreateModeParams, CreateWorkstreamParams, Extras, ExtrasAddParams, HandoffParams,
+    CreateModeParams, CreateWorkstreamParams, Extras, ExtrasAddParams, HandoffParams, LaunchParams,
     ModeRestartParams, PermissionMode, SpawnParams, SpawnRole, StartAttribution, StartDoorParams,
 };
 
@@ -29,6 +46,7 @@ pub enum NodeKind {
     Group,
     Workstream,
     Agent,
+    Extension,
 }
 /// The git worktree Provisioning made for a node's Agent (G2, `scenarios/worktrees.md`).
 /// `base` is the branch that was checked out in the Project when it was made.
@@ -37,6 +55,29 @@ pub struct Worktree {
     pub path: String,
     pub branch: String,
     pub base: String,
+    /// G11: the user's own git worktree the Agent started in; nothing deletes its branch or files.
+    pub adopted: bool,
+}
+/// G10: one git worktree of the Project's repository the user may pick for `agent.adopt`.
+/// `refusal` is `None` or the first failing name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct Adoptable {
+    pub path: String,
+    pub branch: Option<String>,
+    pub ahead: u32,
+    pub dirty: bool,
+    /// G15: the files `git diff --stat` reports against the Base, untracked ones not counted.
+    pub changed: u32,
+    pub refusal: Option<String>,
+}
+/// G10: the user's pick; `branch` is the branch the row showed.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct AdoptParams {
+    pub path: String,
+    pub branch: String,
+    /// G10: the launch fields of `agent.spawn`; the App's pick sends none.
+    #[serde(flatten)]
+    pub launch: LaunchParams,
 }
 /// A34: what a Workstream's removal took off the Rail, the Todos and the Pads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -161,6 +202,10 @@ pub struct WorktreeState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = WorktreePr)]
     pub pr: Option<WorktreePr>,
+    /// U7371b: worktrunk reports the branch as in main. Omitted when not collected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = bool)]
+    pub integrated: Option<bool>,
     // NR10: the required checks of `pr`, bound to its repository and head.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = WorktreeEvidence)]
@@ -246,122 +291,10 @@ pub struct WorktreePr {
     #[specta(type = specta_typescript::Number)]
     pub number: std::num::NonZeroU64,
     pub stale: bool,
-}
-
-/// How a Changed file differs from the Agent's Base (U2539a).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum ChangedStatus {
-    Added,
-    Modified,
-    Renamed,
-    Deleted,
-    Untracked,
-}
-
-/// One file the Agent's Worktree differs in: `line` is the 1-based first differing line in the
-/// working copy (`null` for a deleted or binary file), `from` the old path of a renamed file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-pub struct ChangedFile {
-    pub path: String,
-    pub status: ChangedStatus,
-    pub line: Option<u32>,
+    /// U7371a: `gh`'s `isDraft`. Omitted when `gh` did not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional, type = String)]
-    pub from: Option<String>,
-}
-
-/// What `agent.changedFiles` returns (U2539a), sorted by `path`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-pub struct ChangedFiles {
-    pub files: Vec<ChangedFile>,
-}
-
-/// One repository and branch an Agent owns changes in (U7186a): `files` are the current state
-/// against `base`, the default branch, sorted by `path`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-pub struct OwnedGroup {
-    pub repo: String,
-    pub branch: String,
-    pub base: String,
-    pub files: Vec<ChangedFile>,
-}
-
-/// What `agent.ownedChanges` returns (U7186a), sorted by `repo` then `branch`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-pub struct OwnedChanges {
-    pub groups: Vec<OwnedGroup>,
-}
-
-/// One side of a comparison (U7186b): a git worktree's current state or a branch's head commit.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum CompareEndpoint {
-    Worktree { path: String, branch: String },
-    Head { branch: String },
-}
-
-/// A choosable endpoint with the label the pickers show.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-pub struct CompareRef {
-    #[serde(flatten)]
-    pub endpoint: CompareEndpoint,
-    pub label: String,
-}
-
-/// What `project.compareRefs` returns (U7186b): worktrees first, then heads, each sorted.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-pub struct CompareRefs {
-    pub refs: Vec<CompareRef>,
-}
-
-/// The Agent's changed-file list: its Worktree against its Base, or, with `from` and `to`, any
-/// two endpoints (U7186b).
-#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
-pub struct ChangedFilesParams {
-    pub id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional, type = CompareEndpoint)]
-    pub from: Option<CompareEndpoint>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional, type = CompareEndpoint)]
-    pub to: Option<CompareEndpoint>,
-}
-
-/// Select one relative path in an Agent's Worktree (U2540a), or between `from` and `to` (U7186b).
-#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
-pub struct CompareFileParams {
-    pub id: String,
-    pub path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional, type = CompareEndpoint)]
-    pub from: Option<CompareEndpoint>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional, type = CompareEndpoint)]
-    pub to: Option<CompareEndpoint>,
-}
-
-/// Exact present bytes use SHA-256 revisions; an absent side uses `absent`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum FileContent {
-    Absent { revision: String },
-    Text { revision: String, text: String },
-    Binary { revision: String },
-}
-
-/// Merge-base versus current disk content, never the index (U2540a).
-/// Each side is capped at 4 MiB; oversized or special files fail explicitly.
-/// Status is null when no change remains against the merge base.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct FileComparison {
-    pub base: String,
-    pub old_path: String,
-    pub new_path: String,
-    pub status: Option<ChangedStatus>,
-    pub old: FileContent,
-    pub new: FileContent,
+    #[specta(optional, type = bool)]
+    pub draft: Option<bool>,
 }
 
 /// What `agent.land` returns (G4): the commit the Base points at after Landing.
@@ -707,6 +640,19 @@ pub struct RunParams {
     pub cwd: Option<String>,
 }
 
+/// U7889a: the shell commands an Agent printed, in the order it printed them, each once.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PrintedCommands {
+    pub commands: Vec<String>,
+}
+
+/// U7889c: run one of `id`'s printed commands in a shell the Agent owns.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct RunPrintedParams {
+    pub id: String,
+    pub command: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct NodeId {
     pub id: String,
@@ -758,6 +704,9 @@ pub struct InstructionDelivery {
     pub attempt: String,
     pub text: String,
     pub state: InstructionState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub cause: Option<String>,
 }
 
 /// Read-only instruction history. Home follows placement; attribution never follows names.
@@ -940,6 +889,25 @@ pub struct SpawnPrompt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = SpawnRole)]
     pub role: Option<SpawnRole>,
+}
+
+/// HU34: one `/` command or skill of an Agent's Claude Code session, as `agent.commands` lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCommand {
+    pub name: String,
+    pub description: String,
+    pub argument_hint: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    #[serde(default)]
+    pub builtin: bool,
+}
+
+/// HU34: what `agent.commands` returns; empty when the Agent's Adapter offers none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SessionCommands {
+    pub commands: Vec<SessionCommand>,
 }
 
 /// U5531a: presentation only; never changes execution or Home.

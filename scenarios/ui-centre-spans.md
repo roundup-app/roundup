@@ -8,7 +8,7 @@ Policy: widens U4454a (`scenarios/remove-time-timeline.md`, "no navigation row i
 
 **U6073b no Forward control shows outside Settings.** Given Settings opened from an Agent (U4686b) and closed with Back, when the view is restored, then no control named `Forward` exists outside Settings, and `⌘]` reopens Settings on the page last shown with its exact unfinished field text; opening any other view clears it (U5242c). Settings' own header keeps `Back` and the disabled `Forward`. Asserted by planned connected-App test `u6073b_no_forward_control_after_back_and_cmd_bracket_reopens` in `apps/desktop/src/settings/`, which opens Settings, presses Back, finds no `Forward` by role, asserts zero `terminal.resize` calls, then presses `⌘]` and finds Settings open on the same page. `u5242c_forward_reopens_settings_after_back_and_clears_on_other_navigation` is rewritten to press `⌘]` instead of the control and keeps its other clauses.
 
-**U6073c each failure floats and keeps its text, actions and announcement.** Given another Project's Rail failure, the native failure and the storage failure shown in turn, when each shows and clears, then it floats over the centre's top edge, out of flow, with its text, title and announcement unchanged, and its Open and Dismiss (Rail failure) or Retry (storage failure) reachable by role. Dismiss and Retry act as before. Asserted by planned connected-App test `u6073c_failures_float_with_actions_and_announcement` in `apps/desktop/src/`, asserting roles, live-region text, call counts and zero `terminal.resize` calls.
+**U6073c each failure floats and keeps its text, actions and announcement.** Given another Project's Rail failure, the native failure and the storage failure shown in turn, when each shows and clears, then it shows as a toast (U7314g), out of the centre's flow, with its text, title and announcement unchanged, and its Open and Dismiss (Rail failure) or Retry (storage failure) reachable by role. Dismiss and Retry act as before. Asserted by planned connected-App test `u6073c_failures_float_with_actions_and_announcement` in `apps/desktop/src/`, asserting roles, live-region text, call counts and zero `terminal.resize` calls.
 
 Policy — rendered observer: `just capture U6073a,U6073b,U6073c` at 1512×950 in dark mode, after Back from Settings and then with each failure shown, leaving images under `artifacts/ux/<id>/` uncommitted. The design critic judges D2, D5 and D6: the centre's rectangle matches the capture with none of them, nothing covers the Project tabs or the Terminal bar, and no Check passing on main regresses.
 
@@ -16,6 +16,6 @@ Checks on main:
 
 1. `apps/desktop/src/settings/AppSettings.tsx`, `.settings-forward`: the in-flow Forward row to remove.
 2. `apps/desktop/src/App.tsx`, `.storage-center`, `.centre-notice`, `.storage-failure`: the in-flow failures above `.centre-frame`.
-3. `apps/desktop/src/ink/ReservedLine.tsx`, `ReservedLine`: the `overlay` option.
+3. `apps/desktop/src/ink/FloatingLine.tsx`, `FloatingLine`.
 4. `apps/desktop/src/terminal/Pane.tsx`, `Pane`: the resize observer that refits the Terminal.
 5. `scenarios/remove-time-timeline.md`, U4454a; `scenarios/ui-navigation-always.md`, U4453a; `scenarios/ui-app-settings.md`, U5242c: the clauses widened or amended.

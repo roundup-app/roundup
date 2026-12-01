@@ -9,12 +9,16 @@ export type Entry = {
   label: string;
   description: string;
   hiddenHint?: boolean;
+  /** A control a settings link can name, which the search does not list. */
+  linkOnly?: boolean;
   when?: () => boolean;
 };
 
 /** What decides which entries are live: the open Project, the App's update facts (U7208a) and the terminal's numeric fields. */
 type Live = {
   project: () => string | null;
+  /** The Project the Project page is about. */
+  viewed: () => string | null;
   updates: Updates;
   numericFields: readonly { name: string; label: string; hint: string }[];
 };
@@ -22,6 +26,7 @@ type Live = {
 /** U5243a: every control the search ranks, whether its page is showing or not. */
 export const settingsEntries = ({
   project,
+  viewed,
   updates,
   numericFields,
 }: Live): Entry[] => {
@@ -55,21 +60,6 @@ export const settingsEntries = ({
       group: copy.groupNaming,
       label: copy.automaticRenaming,
       description: copy.automaticRenamingHint,
-      hiddenHint: true,
-    },
-    {
-      id: "feedbackIssue",
-      page: copy.settingsAgents,
-      group: copy.groupFeedback,
-      label: copy.feedbackIssue,
-      description: copy.feedbackIssueHint,
-    },
-    {
-      id: "skill",
-      page: copy.settingsAgents,
-      group: copy.groupSkill,
-      label: copy.skill,
-      description: copy.skillHint,
       hiddenHint: true,
     },
     {
@@ -158,6 +148,15 @@ export const settingsEntries = ({
       label: copy.focusMarkers,
       description: copy.focusMarkersHint,
       hiddenHint: true,
+    },
+    {
+      id: "workstreams",
+      page: copy.settingsProject,
+      group: copy.workstreams,
+      label: copy.workstreams,
+      description: copy.workstreams,
+      linkOnly: true,
+      when: () => !!viewed(),
     },
   ];
 

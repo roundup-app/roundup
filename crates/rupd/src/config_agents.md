@@ -12,7 +12,7 @@ One JSON object. Keys: `mode` ("dark", "light" or "system"), `interfaceScale` ("
 ### keys.json: key chords
 One JSON object of `"<action name>": "<press>"`. A press is modifiers in the order ctrl, alt, meta, shift, then a key code, with ctrl or meta present. A name no action holds, a press that does not parse or one a focused Terminal needs refuses the file.
 
-    { "todo.add": "meta+shift+KeyT" }
+    { "todo.add": "alt+meta+KeyT" }
 
 ### extensions/: your own actions
 A single file `extensions/<name>.js` that exports `register(on)` adds named actions. It may use `todos`, `pads` and `store` only. An action that needs more has a folder with a `rup-extension.json` manifest declaring `permissions`.

@@ -83,6 +83,33 @@ async fn lk1_a_malformed_link_is_invalid_params_naming_the_part() {
 }
 
 #[tokio::test]
+async fn pl1_link_read_of_a_shelf_link_is_invalid_params() {
+    let project = daemon::start(&[]);
+    let client = project.client().await;
+    let key = key(&client).await;
+    let err = read(&client, &format!("roundup://shelf/pads?project={key}"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, code::INVALID_PARAMS);
+    assert!(err.message.contains("`shelf`"), "{}", err.message);
+}
+
+#[tokio::test]
+async fn pl2_link_read_of_a_settings_link_is_invalid_params() {
+    let project = daemon::start(&[]);
+    let client = project.client().await;
+    let key = key(&client).await;
+    let err = read(
+        &client,
+        &format!("roundup://settings/agents?project={key}#model"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code, code::INVALID_PARAMS);
+    assert!(err.message.contains("`settings`"), "{}", err.message);
+}
+
+#[tokio::test]
 async fn lk1_a_link_for_another_project_is_not_found_and_never_resolved_here() {
     let project = daemon::start(&[]);
     let client = project.client().await;
@@ -278,42 +305,6 @@ async fn lk2_an_unknown_object_is_not_found() {
 }
 
 #[tokio::test]
-async fn lk2_link_read_gives_no_caller_more_than_the_method_it_composes() {
-    let project = daemon::start(&[]);
-    let user = project.client().await;
-    let key = key(&user).await;
-    let agent = project.spawn_agent(&user).await;
-    let ext = project.client().await;
-    ext.request(
-        "daemon.identify",
-        IdentifyParams {
-            actor: Actor {
-                kind: ActorKind::Ext,
-                id: "ext:claude-code".into(),
-                parent: None,
-            },
-        },
-    )
-    .await
-    .unwrap();
-    let before = user
-        .request("provenance.touched", json!({"actor_id": "ext:claude-code"}))
-        .await
-        .unwrap();
-
-    let err = read(&ext, &link("agent", &agent.id, &key))
-        .await
-        .unwrap_err();
-
-    assert_eq!(err.code, code::FORBIDDEN);
-    let after = user
-        .request("provenance.touched", json!({"actor_id": "ext:claude-code"}))
-        .await
-        .unwrap();
-    assert_eq!(before, after);
-}
-
-#[tokio::test]
 async fn lk3_pad_todo_agent_and_workstream_links_read_the_same_after_a_restart() {
     let mut project = daemon::start(&[]);
     let client = project.client().await;
@@ -402,8 +393,8 @@ async fn as_agent(project: &daemon::Project, id: &str) -> Client {
     client
 }
 
-/// A Door `m` with one child Agent, and an Agent outside both.
-async fn door_family(project: &daemon::Project, user: &Client) -> (String, String, String) {
+/// A Door `m` with one child Agent.
+async fn door_family(project: &daemon::Project, user: &Client) -> (String, String) {
     let m = user
         .request(
             "rail.createWorkstream",
@@ -428,8 +419,7 @@ async fn door_family(project: &daemon::Project, user: &Client) -> (String, Strin
         node["id"].as_str().unwrap().to_owned()
     };
     let child = spawn(Some(m.clone())).await;
-    let outsider = spawn(None).await;
-    (m, child, outsider)
+    (m, child)
 }
 
 #[tokio::test]
@@ -437,7 +427,7 @@ async fn lk5_a_door_reads_its_child_agent_link() {
     let project = daemon::start(&[]);
     let user = project.client().await;
     let key = key(&user).await;
-    let (m, child, _) = door_family(&project, &user).await;
+    let (m, child) = door_family(&project, &user).await;
     let door = as_agent(&project, &m).await;
 
     let read = read(&door, &link("agent", &child, &key)).await.unwrap();
@@ -454,7 +444,7 @@ async fn lk5_a_door_reads_its_own_link_with_its_digest() {
     let project = daemon::start(&[]);
     let user = project.client().await;
     let key = key(&user).await;
-    let (_, child, _) = door_family(&project, &user).await;
+    let (_, child) = door_family(&project, &user).await;
     let own = as_agent(&project, &child).await;
     let digest = own.request("agent.digest", json!({"id": child})).await;
 
@@ -462,21 +452,6 @@ async fn lk5_a_door_reads_its_own_link_with_its_digest() {
 
     assert_eq!(digest.unwrap_err().code, code::CONFLICT);
     assert!(read["digest"].is_null(), "{read}");
-}
-
-#[tokio::test]
-async fn lk5_an_agent_outside_the_reach_is_forbidden() {
-    let project = daemon::start(&[]);
-    let user = project.client().await;
-    let key = key(&user).await;
-    let (m, _, outsider) = door_family(&project, &user).await;
-    let door = as_agent(&project, &m).await;
-
-    let err = read(&door, &link("agent", &outsider, &key))
-        .await
-        .unwrap_err();
-
-    assert_eq!(err.code, code::FORBIDDEN);
 }
 
 fn ext(id: &str) -> IdentifyParams {
@@ -489,9 +464,16 @@ fn ext(id: &str) -> IdentifyParams {
     }
 }
 
+/// The App's connection to `b`: attested, then the fixed Ext Actor `app` that `link.read` relays as (LK6).
+async fn app_ext(b: &daemon::Project) -> Client {
+    let client = b.app().await;
+    client.request("daemon.identify", ext("app")).await.unwrap();
+    client
+}
+
 /// An App registered with `a`'s Daemon that answers a relayed `link.read` as the App does: from the
 /// open Project the link's key names, as an Ext Actor there, or NOT_FOUND naming the key.
-async fn app_for(a: &daemon::Project, open: Vec<(String, std::path::PathBuf)>) {
+async fn app_for(a: &daemon::Project, open: Vec<(String, Client)>) {
     let mut app = a.client().await;
     let mut requests = app.take_requests().unwrap();
     app.request("action.serve", Value::Null).await.unwrap();
@@ -505,15 +487,11 @@ async fn app_for(a: &daemon::Project, open: Vec<(String, std::path::PathBuf)>) {
             let line = match open.iter().find(|(key, _)| *key == wanted) {
                 None => json!({"jsonrpc":"2.0","id":request["id"],"error":{"code":code::NOT_FOUND,
                     "message":format!("Project {wanted} is not open")}}),
-                Some((_, socket)) => {
-                    let b = Client::connect(socket).await.unwrap();
-                    b.request("daemon.identify", ext("app")).await.unwrap();
-                    match read(&b, &url).await {
-                        Ok(result) => json!({"jsonrpc":"2.0","id":request["id"],"result":result}),
-                        Err(err) => json!({"jsonrpc":"2.0","id":request["id"],
+                Some((_, b)) => match read(b, &url).await {
+                    Ok(result) => json!({"jsonrpc":"2.0","id":request["id"],"result":result}),
+                    Err(err) => json!({"jsonrpc":"2.0","id":request["id"],
                             "error":{"code":err.code,"message":err.message}}),
-                    }
-                }
+                },
             };
             app.reply(&line).await.unwrap();
         }
@@ -523,10 +501,10 @@ async fn app_for(a: &daemon::Project, open: Vec<(String, std::path::PathBuf)>) {
 #[tokio::test]
 async fn lk6_each_kind_of_an_open_projects_link_reads_what_b_reads() {
     let a = daemon::start(&[]);
-    let b = daemon::start(&[]);
+    let b = daemon::start_for_app(&[]);
     let b_user = b.client().await;
     let b_key = key(&b_user).await;
-    app_for(&a, vec![(b_key.clone(), b.socket().to_path_buf())]).await;
+    app_for(&a, vec![(b_key.clone(), app_ext(&b).await)]).await;
     b_user
         .request("pad.create", json!({"name": "notes", "text": "from b"}))
         .await
@@ -545,16 +523,8 @@ async fn lk6_each_kind_of_an_open_projects_link_reads_what_b_reads() {
     let ws = ws["id"].as_str().unwrap();
     let opened = b_user.request("terminal.open", json!({})).await.unwrap();
     let terminal = opened["terminal_id"].as_str().unwrap();
-    let caller = a.client().await;
-    caller
-        .request("daemon.identify", ext("caller"))
-        .await
-        .unwrap();
-    let outside = b.client().await;
-    outside
-        .request("daemon.identify", ext("caller"))
-        .await
-        .unwrap();
+    let caller = as_agent(&a, "caller").await;
+    let outside = app_ext(&b).await;
 
     for url in [
         link("pad", "notes", &b_key),
@@ -577,10 +547,10 @@ async fn lk6_each_kind_of_an_open_projects_link_reads_what_b_reads() {
 #[tokio::test]
 async fn lk6_a_foreign_agent_link_gives_no_more_than_an_outside_caller_gets() {
     let a = daemon::start(&[]);
-    let b = daemon::start(&[]);
+    let b = daemon::start_for_app(&[]);
     let (a_user, b_user) = (a.client().await, b.client().await);
     let b_key = key(&b_user).await;
-    app_for(&a, vec![(b_key.clone(), b.socket().to_path_buf())]).await;
+    app_for(&a, vec![(b_key.clone(), app_ext(&b).await)]).await;
     let b_agent = b.spawn_agent(&b_user).await;
     let a_agent = a.spawn_agent(&a_user).await;
     let caller = as_agent(&a, &a_agent.id).await;
@@ -596,11 +566,7 @@ async fn lk6_a_foreign_agent_link_gives_no_more_than_an_outside_caller_gets() {
 async fn lk6_a_link_to_a_project_that_is_not_open_names_it() {
     let a = daemon::start(&[]);
     app_for(&a, vec![]).await;
-    let caller = a.client().await;
-    caller
-        .request("daemon.identify", ext("caller"))
-        .await
-        .unwrap();
+    let caller = as_agent(&a, "caller").await;
 
     let err = read(&caller, &link("pad", "notes", "gone-0123456789abcdef"))
         .await
@@ -630,10 +596,10 @@ async fn lk6_no_app_is_app_closed() {
 #[tokio::test]
 async fn lk6_no_write_reaches_another_project() {
     let a = daemon::start(&[]);
-    let b = daemon::start(&[]);
+    let b = daemon::start_for_app(&[]);
     let (a_user, b_user) = (a.client().await, b.client().await);
     let b_key = key(&b_user).await;
-    app_for(&a, vec![(b_key.clone(), b.socket().to_path_buf())]).await;
+    app_for(&a, vec![(b_key.clone(), app_ext(&b).await)]).await;
     b_user
         .request("pad.create", json!({"name": "notes", "text": "b"}))
         .await

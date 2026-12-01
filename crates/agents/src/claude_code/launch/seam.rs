@@ -13,12 +13,16 @@ impl Launcher {
         };
         let mut command = std::process::Command::new(program);
         command.args(args).current_dir(cwd);
-        let settings: Value =
+        let settings: Value = if self.remote.is_some() {
+            self.read_back_remote(Path::new(settings_path))?
+        } else {
             serde_json::from_slice(&std::fs::read(settings_path).map_err(RpcError::internal)?)
-                .map_err(RpcError::internal)?;
+                .map_err(RpcError::internal)?
+        };
         for key in [
             "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS",
             "CLAUDE_CODE_PLUGIN_DIR_WATCH",
+            "CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF",
         ] {
             if !self.user_defaults.contains(key)
                 && let Some(value) = settings
@@ -37,7 +41,9 @@ impl Launcher {
             command.env_remove(super::super::models::EFFORT_VARIABLE);
         }
         command.env("ROUNDUP_AGENT", id);
-        if let Some(dir) = self.rup.parent().filter(|dir| dir.is_absolute()) {
+        if self.remote.is_none()
+            && let Some(dir) = self.rup.parent().filter(|dir| dir.is_absolute())
+        {
             let inherited = std::env::var_os("PATH").unwrap_or_default();
             let paths = std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&inherited));
             if let Ok(path) = std::env::join_paths(paths) {
@@ -63,6 +69,7 @@ impl Launcher {
             role,
             facts: pair,
         } = *request;
+        let adopted = folders.adopted.map(Path::to_owned);
         let (launcher, project, data, id, attempt, cwd, resume, pair) = (
             self.clone(),
             folders.project.to_owned(),
@@ -84,6 +91,7 @@ impl Launcher {
                 folders: Folders {
                     project: &project,
                     data: &data,
+                    adopted: adopted.as_deref(),
                 },
                 id: &id,
                 attempt: &attempt,
@@ -114,6 +122,27 @@ impl Launcher {
                 ))
             })
             .collect();
+        if self.remote.is_none() {
+            self.bundle(folders, role, bundled, &mut argv, &mut env)
+                .await?;
+        }
+        // LC8: the changed Brief has applied once.
+        if let Some(mut lean) = lean.filter(|lean| lean.fresh_brief && resume_given) {
+            lean.fresh_brief = false;
+            Self::save_lean(folders.data, &id_text, &lean)?;
+        }
+        Ok((argv, env, unset))
+    }
+
+    /// The bundled plugins of this Mac, which a launch here adds to its argv and environment.
+    async fn bundle(
+        &self,
+        folders: Folders<'_>,
+        role: Role,
+        bundled: &[&str],
+        argv: &mut Vec<String>,
+        env: &mut BTreeMap<String, String>,
+    ) -> Result<(), RpcError> {
         let data = folders.data.canonicalize().map_err(RpcError::internal)?;
         let delivery = self
             .plugins
@@ -177,12 +206,7 @@ impl Launcher {
                     .or_insert_with(|| value.to_string_lossy().into_owned());
             }
         }
-        // LC8: the changed Brief has applied once.
-        if let Some(mut lean) = lean.filter(|lean| lean.fresh_brief && resume_given) {
-            lean.fresh_brief = false;
-            Self::save_lean(folders.data, &id_text, &lean)?;
-        }
-        Ok((argv, env, unset))
+        Ok(())
     }
 
     pub(super) fn executable(&self) -> Result<PathBuf, RpcError> {

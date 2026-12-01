@@ -1,10 +1,14 @@
-# Extension interface (v0)
+# Extension interface
 
-An Extension is one module exporting `register(on)`, named by one path in its manifest. The host runs action Hooks only.
+An Extension is one module exporting `register(on, hello, $)`, named by one path in its manifest. The host runs action Hooks, and draws a panel for an Extension granted `panel`.
 
 ## Manifest
 
-`rup-extension.json` = `{ name, module, permissions, types? }`. Permissions are declared and enforced by `rupd`.
+`rup-extension.json` = `{ name, module, permissions, uses?, types?, commands? }`. Permissions are declared and enforced by `rupd`. `uses` lists the capabilities the Extension needs, read before it starts: `panel`, `service`, `agents.place`, `agents.settings`, `asks`, `todos.own`, `github` (`$.github.prCreate`, `.branchRules` and `.prAutoMerge`, through the owner's `gh`; HU26), `ci` (`$.ci.start {todo, step, branch, answer?}` and `$.ci.stop {todo}`: start, answer and cancel a Todo's CI run through the owner's `gh`; HU13). `service` is granted on declaration; the others only by the owner's approval, which pins folder, name and capabilities, so a new capability asks again (EP5).
+
+## Skills
+
+An Extension folder may hold `skills/<name>/SKILL.md` (HU72). Each Agent roundup starts in a Project where the Extension is on gets those skills, named `<extension>:<name>` (`hum:hum`), through the extras plugin folder (LC7). Where it is off, the Agent gets none. They are never copied into the user's `~/.claude/skills`.
 
 ## Shape
 
@@ -12,10 +16,11 @@ An Extension is one module exporting `register(on)`, named by one path in its ma
 - `e` — `{ name, args }`, the action request as plain data.
 - `next(e)` passes on. `next({...e, changed})` rewrites what later Hooks see. Returning without `next` answers for yourself.
 - Results: `{ done: true }` completes the action; `{ deny: "cause" }` refuses it.
+- `register(on, hello, $)`: `hello` is the host's first line and stays second; `$` is the same handle the Hooks get, so `await $.todos.list(...)` works before `register` returns, under the same permission gates as from a Hook.
 - Registration: `on("action", { name, label, args? }, hook)`.
 - Hot reload on save: the host starts a new child and publishes its actions only after registration succeeds. A bad save keeps the last good registration. State lives in `$.store`, persisted per Extension.
 - A throwing runtime Hook is skipped (fail open), raising one `extension.problem`. `.catch` can answer in its place.
-- Any event other than `action` throws during registration, with a cause naming the unsupported event. This is a load failure: none of that registration's actions is published. It is distinct from a runtime Hook failure.
+- An Extension ignores unknown events, fields and frames (EP4). The interface only grows: no field, call or event is removed or renamed, and there is no v2 (EP3).
 
 ```ts
 export function register(on) {
@@ -28,11 +33,15 @@ export function register(on) {
 
 ## Where Extensions run
 
-Each Extension is a child process of `rupd` running its `module` with the owner's `node`, started by the Extension host (`crates/rupd`, `src/extensions/`) after the Daemon serves its socket. Extensions are folders in `~/.roundup/extensions/`; a Project folder never loads code. `rupd` enforces `permissions` (`agents`, `todos`, `pads`, `bus`, `ui`, `store`, `clock`) on the child's calls. A load failure ends the new child only and raises one `extension.problem` (a Toast). Acceptance: `scenarios/user-actions.md`.
+Each Extension is a child process of `rupd` running its `module` with the owner's `node`, started by the Extension host (`crates/rupd`, `src/extensions/`) after the Daemon serves its socket. Extensions are folders in `~/.roundup/extensions/`; a Project folder never loads code. `rupd` enforces `permissions` (`agents`, `todos`, `pads`, `bus`, `ui`, `store`, `clock`) on the child's calls. The interface only grows: `contracts/generated/extension/` holds every frame, and an Extension or host ignores an event, frame or field it does not know. A load failure ends the new child only and raises one `extension.problem` (a Toast). Acceptance: `scenarios/user-actions.md`.
 
 ## User actions
 
 `on("action", { name, label, args? }, hook)` declares a named action. It is listed after the built-in ones by `action.list`, shown in the Switcher when it needs no argument, and run with `rup do <name>`. A name never takes a built-in one.
+
+### `rup` commands (HU61)
+
+`commands: [{ name, summary, args? }]` in the manifest makes `rup <extension> <name> [--<arg> <value>]...` run the action `<extension>.<name>` as the caller, an Agent included; `args` are the action's arguments as `rup actions` lists them, and the manifest's replace those `register` declared. `action.list` rows of such an action carry the `summary`, which `rup help` and `rup help <extension>` print. Where the Extension is off in the Project or not loaded, the command exits 1 naming it; a missing or unknown argument exits 2 with the command's usage. An Extension that declares `commands` and is named as a built-in `rup` command (`todo`, `pad`, `ci`, …) is refused at load with one `extension.problem`; a command with no `<extension>.<name>` action in `register` raises one.
 
 ## Hooks
 
@@ -44,6 +53,20 @@ Each Extension is a child process of `rupd` running its `module` with the owner'
 
 `rupd` records calls with `actor` (`{kind:"user"|"agent"|"ext", id, parent}`) in the append-only Touch log. An Extension's permitted calls retain its identity and authority.
 
-## Out of scope for v0
+## Panels
 
-Other event sources, custom panels, a registry and other vendors' adapters (`agentAdapters` stays the seam).
+An Extension granted `panel` draws a panel at the centre of its own Mode on the Rail, in roundup's own components; no webview, iframe or HTML. The contract is `crates/contracts/src/extension.rs`; its schema only grows (EP3).
+
+- **Frames.** The Extension sends `show {ask, panel}` and `health {note}` (at most 80 characters, shown on its node). roundup sends `hello {offers, granted, components}` first, then `shown {ask, render}` or `shown {ask, refused: {code, cause}}`, `click {id, render, element, action, args, inputs, by: "user", via: "app"}`, `stop {reason}` and, to an Extension granted `asks`, `ask {id, text, item?, by: "user", via: "app"}`. A frame that needs a capability goes only to an Extension granted it.
+- **Components.** `stack`, `heading`, `text`, `row`, `chip`, `button` and `input`. Text is plain and labels are capped. A button's action is `{name, args}`, or `{ask: {item}}`, which opens the Ask bar and sends no click.
+- **Clicks.** The App sends `panel.click` on its attested connection (EP1). roundup passes a click once, only for the current render, and reads the action and args from the render it stored (EP9). The SDK acts only on its newest render and a click id it has not seen.
+- **Capabilities.** `service` makes rupd supervise the Extension (EP14); `agents.place` puts the Agents it starts under its Mode (EP13); `agents.settings` lets it start Agents with Claude Code settings (EP7); `asks` lets an Ask to its Mode reach it (EP19). `hello.offers` states what roundup offers and `hello.granted` what the owner approved.
+- **Attention.** A panel raises no alert, Toast, badge, count or Inbox row, and shows no token, cost or cap numbers (EP10).
+
+roundup proves a click came through roundup's window, not that your hand made it: any program you allowed to control your computer can click hum's buttons for you.
+
+Acceptance: `scenarios/extension-panels.md`.
+
+## Out of scope
+
+Other event sources, a registry and other vendors' adapters (`agentAdapters` stays the seam). GUI automation, Agents editing Extension files, and a replaced rupd or a hand-run Extension are policy, not features.

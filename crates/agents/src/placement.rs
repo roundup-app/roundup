@@ -19,6 +19,10 @@ pub enum Destination {
         question: String,
         candidates: Vec<String>,
     },
+    /// EP19: the Mode (its Rail node id) of an Extension the Ask named, offered in the request.
+    Extension {
+        extension: String,
+    },
 }
 
 impl AskPart {
@@ -61,6 +65,12 @@ struct Workstream {
 }
 
 #[derive(Clone, Debug, Serialize)]
+struct ModeOffer {
+    id: String,
+    name: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct Request {
     pub text: String,
     earlier: Vec<EarlierAsk>,
@@ -68,9 +78,25 @@ pub struct Request {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     projects: Vec<String>,
     workstreams: Vec<Workstream>,
+    /// EP19: the Extension Modes the Ask names, as `(Rail node id, name)`; Placement may place a part on one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    modes: Vec<ModeOffer>,
 }
 
 impl Request {
+    /// EP19: offers Placement the Extension Modes `modes` as a destination.
+    #[must_use]
+    pub fn with_modes(mut self, modes: &[(String, String)]) -> Self {
+        self.modes = modes
+            .iter()
+            .map(|(id, name)| ModeOffer {
+                id: id.clone(),
+                name: name.clone(),
+            })
+            .collect();
+        self
+    }
+
     /// `earlier` contains only Asks preceding this Ask; the five newest go into the call.
     /// Pass the complete rail.tree, including stopped Workstreams.
     pub fn new(text: String, earlier: Vec<EarlierAsk>, rail: Vec<RailNode>) -> Self {
@@ -123,6 +149,7 @@ impl Request {
             earlier,
             projects: names,
             workstreams,
+            modes: Vec::new(),
         }
     }
 }
@@ -241,6 +268,11 @@ fn parse_parts(parts: Vec<AskPart>, request: &Request) -> Result<Vec<AskPart>, S
                     limits: vec![],
                 }
                 .validate_explicit()?;
+            }
+            Destination::Extension { extension } => {
+                if !request.modes.iter().any(|mode| &mode.id == extension) {
+                    return Err("unknown extension".into());
+                }
             }
             Destination::Unclear { candidates, .. } => {
                 if candidates.len() > 3 {

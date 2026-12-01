@@ -96,7 +96,7 @@ impl Rail {
         Ok(self
             .db
             .execute(
-                "UPDATE nodes SET opening_prompt=?1 WHERE id=?2 AND kind='agent' AND parent IS NULL AND opening_prompt IS NOT ?1",
+                "UPDATE nodes SET opening_prompt=?1 WHERE id=?2 AND kind='agent' AND opening_prompt IS NOT ?1",
                 params![prompt, id.get()],
             )
             .map(|changed| changed != 0)?)
@@ -280,9 +280,9 @@ mod tests {
             })
             .sum();
         eprintln!("forty Workstreams: {steps} SQLite instructions");
-        // Start attribution and the Machine each add one projected column: one instruction per row.
+        // Start attribution, the Machine, the adopted flag and the CI link each add one projected column: one instruction per row.
         assert!(
-            steps <= 980,
+            steps <= 1060,
             "Rail read executed {steps} SQLite instructions for forty Workstreams"
         );
     }

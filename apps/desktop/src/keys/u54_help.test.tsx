@@ -7,6 +7,7 @@ import { createFakeApp } from "../testing/fakeApp";
 import { agent, mode, workstream } from "../testing/nodes";
 import type { EmulatorFactory } from "../terminal/emulator";
 import { CHORDS, LEADER, pressOf, CHORD_ROWS, LEADER_ROWS } from "./chords";
+import { flush } from "solid-js";
 import { endLeader } from "./registry";
 
 afterEach(cleanup);
@@ -99,18 +100,19 @@ const boundPresses = async (from: Element, modSets: readonly KeyboardEventInit[]
       from.dispatchEvent(press);
       // `⌘K` arms the leader, which would take every later probe.
       endLeader();
+      flush();
 
       // Only dismiss prompts opened by the sweep; Escape beneath Help would close Help itself.
       if (!help()) {
         // `⌘/` opens the Ask bar, which would swallow every later probe.
         document.querySelector(".ask-input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 
-        // Ark acknowledges the controlled opening before the sweep can dismiss its field.
-        if (press.defaultPrevented && code === "KeyT" && mods.metaKey && mods.shiftKey) {
+        // The dialog acknowledges the controlled opening before the sweep can dismiss its field.
+        if (press.defaultPrevented && code === "KeyT" && mods.metaKey && mods.altKey) {
           await waitFor(() => expect(document.querySelector(".capture-field")).not.toBeNull());
         }
 
-        // `⇧⌘T` opens the capture field, a modal layer that would take every later probe.
+        // `⌥⌘T` opens the capture field, a modal layer that would take every later probe.
         document.querySelector(".capture-field")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 
         // U3799's App view must close before the next scope probe, preserving its original focus.
@@ -181,6 +183,17 @@ describe("u54 keyboard help", () => {
     await waitFor(() => expect(document.activeElement).toBe(rowOf("a")));
   });
 
+  it("u7276c_the_chords_are_in_the_shortcut_list", async () => {
+    await open();
+    rowOf("a").focus();
+    question(rowOf("a"));
+    await waitFor(() => expect(help()).not.toBeNull());
+
+    const shown = [...help()!.querySelectorAll(".key-chips")].map(chip => chip.textContent);
+
+    for (const keys of ["⌥↑", "⌥↓", "⌥→", "⌥←"]) expect(shown).toContain(keys);
+  });
+
   it("u54_question_mark_again_closes_help", async () => {
     await open();
     rowOf("a").focus();
@@ -229,7 +242,7 @@ describe("u54 keyboard help", () => {
     // Arrow keys are probed for `⌘` alone: the Terminal tabs bind them with other modifiers too (U2230).
     const outsideTerminal = document.querySelector<HTMLElement>(".rail-tree")!;
     outsideTerminal.focus();
-    const bound = [...new Set([...(await boundPresses(outsideTerminal)), ...(await boundPresses(outsideTerminal, [{ metaKey: true }], ["ArrowUp", "ArrowDown"])), ...(await boundPresses(outsideTerminal, [{ altKey: true, metaKey: true }], ["KeyN"]))])].sort();
+    const bound = [...new Set([...(await boundPresses(outsideTerminal)), ...(await boundPresses(outsideTerminal, [{ metaKey: true }], ["ArrowUp", "ArrowDown"])), ...(await boundPresses(outsideTerminal, [{ altKey: true, metaKey: true }], ["KeyN", "KeyT"]))])].sort();
 
     expect(bound).toEqual(listed);
 

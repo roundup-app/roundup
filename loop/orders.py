@@ -248,8 +248,8 @@ def scenario_tests(name):
 
 
 def on_checkout(test):
-    """Whether test `test` is in a file of the checkout outside `scenarios/`."""
-    found = subprocess.run(['git', 'grep', '-qw', '-F', '-e', test, '--', '.', ':(exclude)scenarios'])
+    """Whether test `test` is in a file of the checkout outside `scenarios/`, as the name or after a prefix such as `test_`."""
+    found = subprocess.run(['git', 'grep', '-qE', '-e', f'(^|[^a-z0-9]){test}([^A-Za-z0-9_]|$)', '--', '.', ':(exclude)scenarios'])
     if found.returncode not in (0, 1):
         raise subprocess.CalledProcessError(found.returncode, found.args)
     return found.returncode == 0
@@ -258,9 +258,9 @@ def on_checkout(test):
 def delivers(pr, issue):
     """L82: whether PR number `pr` delivers all the work of `issue` (its JSON): an implementation order whose scenarios
     `main` holds, a change outside `scenarios/`, and for each scenario id every test its paragraph names after the id
-    (`u1_…`), each added by a line of the diff outside `scenarios/` or already on the checkout; a paragraph naming none
-    needs one added line naming a test after the id. An order the queue cannot read, or a diff GitHub refuses (over 300
-    files), delivers nothing."""
+    (`u1_…`, which Python's `test_u1_…` also is), each added by a line of the diff outside `scenarios/` or already on the checkout;
+    a paragraph naming none needs one added line naming a test after the id. An order the queue cannot read, or a diff GitHub
+    refuses (over 300 files), delivers nothing."""
     try:
         row = order(issue)
         if row['mode'] != 'implement':
@@ -277,8 +277,8 @@ def delivers(pr, issue):
                 added.append(line)
         code = '\n'.join(added)
         return bool(files) and all(
-            all(re.search(rf'\b{test}\b', code) or on_checkout(test) for test in tests) if tests
-            else re.search(rf'\b{name.lower()}_', code) for name, tests in names.items())
+            all(re.search(rf'(?<![a-z0-9]){test}\b', code) or on_checkout(test) for test in tests) if tests
+            else re.search(rf'(?<![a-z0-9]){name.lower()}_', code) for name, tests in names.items())
     except (KeyError, TypeError, ValueError, subprocess.CalledProcessError) as error:
         print(f'PR #{pr}: the Issue order or the diff is unreadable, so no Closes line: {error}', file=sys.stderr)
         return False

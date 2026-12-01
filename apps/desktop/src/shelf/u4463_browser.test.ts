@@ -52,15 +52,20 @@ it.each(cases)("u4463_space_requests_auto_once_from_the_head_%s_%s", async (seed
   await browser("wait", ".shelf-bar [role=switch]");
   // Like u3310's App-seam observer, acknowledge Auto through the Workstream event.
   await evaluate(`(async () => {
-    const tree = await window.__fake.app.rpc('rail.tree', {});
+    let tree = await window.__fake.app.rpc('rail.tree', {});
     window.__fake.app.handlers['workstream.setAuto'] = ({id, auto}) => {
-      tree.find(node => node.id === id).auto = auto;
+      // Fresh nodes each time, so the App's store sees the change.
+      tree = tree.map(node => node.id === id ? {...node, auto} : node);
       window.__fake.app.handlers['rail.tree'] = () => tree;
       window.__fake.emit({actor:{kind:'user',id:'you',parent:null},name:'workstream.updated',data:{id,auto}});
       return null;
     };
+    // The shared Workstream fixture reads Auto on; this observer starts it off.
+    const id = '${seed === "tree-40" ? "backend" : "n1"}';
+    window.__fake.app.handlers['workstream.setAuto']({id, auto:false});
   })()`);
   await settle();
+  await browser("wait", "--fn", `document.querySelector('.shelf-bar [role=switch]').getAttribute('aria-checked') === 'false'`);
 
   if (seed === "tree-40") await browser("wait", "[data-todo-count]");
 
@@ -75,10 +80,9 @@ it.each(cases)("u4463_space_requests_auto_once_from_the_head_%s_%s", async (seed
 
   await evaluate(`window.__fake.failNext(-32003, 'Supervisor unavailable; start it and retry', 'workstream.setAuto')`);
   await browser("click", ".shelf-bar [role=switch]");
-  await browser("wait", ".shelf-bar [role=alert]");
+  await browser("wait", ".app-toast [role=alert]");
   await capture(`${seed}-${width}-refused`);
-  await browser("hover", ".shelf-bar [role=alert]");
-  await browser("wait", "[role=tooltip]");
+  await browser("hover", ".app-toast [role=alert]");
   await capture(`${seed}-${width}-refused-detail`);
 
   await browser("click", "#shelf-tab-pads");
@@ -92,10 +96,9 @@ it.each(cases)("u4463_space_requests_auto_once_from_the_head_%s_%s", async (seed
     await browser("fill", ".todos-tab .entry-field", "Review this work");
     await evaluate(`window.__fake.failNext(-32003, 'Todo refused; retry after reconnecting', 'todo.create')`);
     await browser("press", "Enter");
-    await browser("wait", ".todos-tab [role=alert]");
+    await browser("wait", ".app-toast [role=alert]");
     await capture(`tree-40-${width}-todo-refused`);
-    await browser("hover", ".todos-tab [role=alert]");
-    await browser("wait", "[role=tooltip]");
+    await browser("hover", ".app-toast [role=alert]");
     await capture(`tree-40-${width}-todo-refused-detail`);
     await browser("click", ".todos-tab .entry-field");
     await browser("press", "Escape");

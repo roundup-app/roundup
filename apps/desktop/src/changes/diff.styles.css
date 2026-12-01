@@ -1,70 +1,37 @@
-/* Pierre's shadow root owns these defaults; keep every palette and type value in App Tokens. */
+/* U8035: the diff's colours are Shiki's github-light or github-dark-default, as the App's theme is; only type and spacing come from App Tokens. */
 :host {
-  --diffs-foreground: var(--text);
-  --diffs-background: var(--sunken);
-  --diffs-token-keyword: var(--accent);
-  --diffs-token-constant: var(--text);
-  --diffs-token-string: var(--text);
-  --diffs-token-string-expression: var(--text);
-  --diffs-token-comment: var(--grey);
-  --diffs-token-parameter: var(--text);
-  --diffs-token-function: var(--text);
-  --diffs-token-punctuation: var(--grey);
-  --diffs-token-link: var(--accent);
-  --diffs-token-inserted: var(--text);
-  --diffs-token-deleted: var(--text);
-  --diffs-token-changed: var(--text);
   --diffs-font-family: var(--font-mono);
   --diffs-header-font-family: var(--font-ui);
   --diffs-font-size: var(--text-small);
   --diffs-line-height: var(--space-5);
   --diffs-gap-block: var(--space-2);
-  --diffs-gap-inline: var(--space-2);
-  --diffs-light: var(--text);
-  --diffs-dark: var(--text);
-  --diffs-light-bg: var(--sunken);
-  --diffs-dark-bg: var(--sunken);
-  --diffs-fg-number-override: var(--grey);
-  --diffs-fg-conflict-marker-override: var(--grey);
-  --diffs-bg-buffer-override: var(--sunken);
-  --diffs-bg-context-override: var(--sunken);
-  --diffs-bg-context-gutter-override: var(--sunken);
-  --diffs-bg-separator-override: var(--sunken);
-  --diffs-added-light: var(--accent);
-  --diffs-added-dark: var(--accent);
-  --diffs-deleted-light: var(--red);
-  --diffs-deleted-dark: var(--red);
-  --diffs-modified-light: var(--amber);
-  --diffs-modified-dark: var(--amber);
-  --diffs-warning-light: var(--amber);
-  --diffs-warning-dark: var(--amber);
-  --diffs-deletion-color-override: var(--red);
-  --diffs-addition-color-override: var(--accent);
-  --diffs-modified-color-override: var(--amber);
-  --diffs-bg-deletion-override: var(--selected);
-  --diffs-bg-deletion-emphasis-override: var(--selected);
-  --diffs-bg-addition-override: var(--ground);
-  --diffs-bg-addition-emphasis-override: var(--selected);
-  --diffs-fg-number-deletion-override: var(--grey);
-  --diffs-fg-number-addition-override: var(--grey);
-  --diffs-bg-deletion-number-override: var(--sunken);
-  --diffs-bg-addition-number-override: var(--sunken);
-  --diffs-bg-selection-override: var(--selected);
-  --diffs-bg-selection-number-override: var(--selected);
-  --diffs-selection-number-fg: var(--text);
-  --diffs-bg-hover-override: var(--sunken);
+  --diffs-gap-inline: 0;
+  --diffs-bg: var(--diff-code-ground);
 }
 .diff-note { margin: 0; padding: var(--space-2); color: var(--text); background: var(--sunken); font: var(--text-small) var(--font-ui); white-space: pre-wrap; overflow-wrap: anywhere; }
-button { color: var(--grey); background: var(--sunken); font: inherit; border: 0; }
-button:hover { color: var(--text); }
 
-button[data-pressed="true"] { color: var(--ink-pressed); }
-
-::selection {
-  background-color: var(--text-selection);
-  color: var(--text-selection-ink);
-}
+/* U7677a: a noted line keeps a 2 px accent bar and a faint tint, drawn from the marker the reader stamps; the focused note's bar turns full accent. No border. */
+[data-line][data-noted] { background-image: var(--note-bar-layer), var(--note-tint-layer); background-size: var(--note-bar-width) 100%, auto; background-position: left top; background-repeat: no-repeat; }
+[data-line][data-noted][data-focused] { background-image: var(--note-bar-focused-layer), var(--note-tint-layer); }
+/* U7685a, U7704a: a spotted line keeps a bar on its right edge in the grey of the counts, drawn from the marker the reader stamps; a noted line keeps its bar on the left too. No border. */
+[data-line][data-spot] { --spot-bar-layer: linear-gradient(var(--grey), var(--grey)); background-image: var(--spot-bar-layer); background-size: var(--note-bar-width) 100%; background-position: right top; background-repeat: no-repeat; }
+[data-line][data-spot][data-noted] { background-image: var(--note-bar-layer), var(--note-tint-layer), var(--spot-bar-layer); background-size: var(--note-bar-width) 100%, auto, var(--note-bar-width) 100%; background-position: left top, left top, right top; }
+[data-line][data-spot][data-noted][data-focused] { background-image: var(--note-bar-focused-layer), var(--note-tint-layer), var(--spot-bar-layer); }
+/* U7696a: a moved line keeps the same bar, on its left edge in the grey of the counts, from the marker the reader stamps; a noted line keeps its own bar over it. */
+[data-line][data-moved] { background-image: linear-gradient(var(--grey), var(--grey)); background-size: var(--note-bar-width) 100%; background-position: left top; background-repeat: no-repeat; }
+[data-line][data-moved][data-noted] { background-image: var(--note-bar-layer), var(--note-tint-layer); background-size: var(--note-bar-width) 100%, auto; }
+[data-line][data-moved][data-noted][data-focused] { background-image: var(--note-bar-focused-layer), var(--note-tint-layer); }
 :focus { outline: none; }
+
+/* U7678c: a hunk's function sits beside its fold's count, in the count's ink, and gives way before the count does. */
+[data-unmodified-lines] { flex: none; }
+[data-hunk-function] { flex: 1 1 0; min-width: 0; margin-inline-start: var(--space-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The App's chrome is non-selectable; diff text must opt into native selection. */
 [data-line] { user-select: text; }
+
+/* U8035: a plain file drops the sign but keeps its column, so the note button never covers the first character. */
+pre:not([data-indicators]) [data-line] { padding-inline-start: 2ch; }
+
+/* U7676a: the gutter + is Pierre's own button; only its look is ours. */
+[data-utility-button] { color: var(--text); cursor: pointer; }
