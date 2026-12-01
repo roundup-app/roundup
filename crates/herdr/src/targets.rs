@@ -29,7 +29,10 @@ pub fn record(name: &str, target: &str) {
     }
     kept.1.insert(name.to_owned(), target.to_owned());
     if let (Some(file), Ok(bytes)) = (&kept.0, serde_json::to_vec(&kept.1)) {
-        let _ = std::fs::write(file, bytes);
+        let tmp = file.with_extension("tmp");
+        if std::fs::write(&tmp, bytes).is_ok() {
+            let _ = std::fs::rename(&tmp, file);
+        }
     }
 }
 
