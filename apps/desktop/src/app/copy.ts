@@ -21,7 +21,7 @@ export const copy = {
   deliverables: sharedCopy.deliverables,
   dismissFailure: sharedCopy.dismissFailure,
   openDraft: sharedCopy.openDraft,
-  alertAgentGone: "That Agent is gone",
+  alertAgentGone: "Agent is gone",
   openEvidence: sharedCopy.openEvidence,
   recoverNotes: sharedCopy.recoverNotes,
   todoDeleteRetry: sharedCopy.todoDeleteRetry,
