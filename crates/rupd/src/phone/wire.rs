@@ -9,6 +9,7 @@ use rpc::Bus;
 use serde_json::json;
 use terminal::{Output, Terminals};
 
+use super::desk::Seam;
 use super::hub::{Encode, Hub, Out, Source};
 use super::{Aborting, Feed};
 
@@ -53,4 +54,49 @@ pub(super) fn status_feed(bus: Bus) -> Feed {
             }
         }))
     })
+}
+
+/// The Daemon's own Rail, Terminals and Agents, which the Phone page reads and acts through.
+pub(crate) struct Live {
+    pub(crate) rail: Arc<dyn agents::RailRead>,
+    pub(crate) terminals: Arc<Terminals>,
+    pub(crate) agents: Option<Arc<dyn rpc::Module>>,
+    pub(crate) bus: Bus,
+    pub(crate) touches: Arc<provenance::Touches>,
+    pub(crate) project: std::path::PathBuf,
+}
+
+#[async_trait::async_trait]
+impl Seam for Live {
+    async fn tree(&self) -> Result<Vec<contracts::agent::RailNode>, rpc::RpcError> {
+        self.rail.tree()
+    }
+
+    async fn write(&self, terminal: &str, bytes: &[u8]) -> Result<(), rpc::RpcError> {
+        self.terminals.write(terminal, bytes).await
+    }
+
+    async fn size(&self, terminal: &str) -> Result<(u16, u16), rpc::RpcError> {
+        let snapshot = self.terminals.snapshot(terminal)?;
+        Ok((snapshot.cols, snapshot.rows))
+    }
+
+    async fn resize(&self, terminal: &str, cols: u16, rows: u16) -> Result<(), rpc::RpcError> {
+        self.terminals.resize(terminal, cols, rows).await
+    }
+
+    async fn start(&self, prompt: &str) -> Result<contracts::agent::RailNode, rpc::RpcError> {
+        let agents = self
+            .agents
+            .as_ref()
+            .ok_or_else(|| rpc::RpcError::internal("agent module is not registered"))?;
+        let ctx = rpc::Ctx {
+            actor: contracts::Actor::user(),
+            bus: self.bus.clone(),
+            touches: Arc::clone(&self.touches),
+        };
+        let params = json!({"cwd": self.project, "prompt": prompt});
+        let node = agents.call(&ctx, "agent.spawn", params).await?;
+        serde_json::from_value(node).map_err(rpc::RpcError::internal)
+    }
 }
