@@ -273,6 +273,12 @@ pub struct HandoffParams {
     pub pad: String,
 }
 
+/// PU2: the exited Agent to start afresh from its pickup note.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PickUpParams {
+    pub id: String,
+}
+
 /// A4452c: a user-requested fresh Mode Agent run. Retries retain `request`.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ModeRestartParams {

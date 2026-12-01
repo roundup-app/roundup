@@ -89,6 +89,10 @@ impl Agents {
             request.parent.clone_from(&takes.parent);
             request.spawner = None;
             request.before.clone_from(&takes.before);
+            if let Some(fresh) = &takes.fresh {
+                request.spawn_prompt = Some(fresh.details.clone());
+                request.role = fresh.role;
+            }
         }
         if let Some(machine) = &named {
             self.shared.terminals.require_reachable(machine).await?;

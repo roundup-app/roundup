@@ -75,10 +75,6 @@ PARK = '<!-- fix-parked -->'
 PARKS = 3
 # The Issue a PR body's first `Refs`, `Closes` or `Fixes #<n>` line names.
 LINKED = re.compile(r'^(?:Refs|Closes|Fixes) #(\d+)', re.M)
-# A scenario id, such as U467 or V4b.
-SCENARIO_ID = r'[A-Za-z]+[0-9]+[a-z]?'
-# A scenario file's heading line, `**<id> <title>.**`, where a scenario starts.
-HEADING = re.compile(rf'\*\*({SCENARIO_ID}) ')
 ATTEMPTS = 3
 # L82: the PR comment that gives a Builder PR whose head review and the critic approved its ATTEMPTS again, once per PR;
 # and how much of the cause that found no fix run left its Issue's strike quotes.
@@ -817,7 +813,7 @@ def changed_scenarios(pr, head):
             touched.setdefault(path, []).append(at)
             at += 1
         elif path and hunk and line.startswith('-'):
-            if not HEADING.match(line[1:]):
+            if not orders.HEADING.match(line[1:]):
                 touched.setdefault(path, []).append(max(at - 1, 1))
         elif path and hunk:
             at += 1
@@ -826,7 +822,7 @@ def changed_scenarios(pr, head):
         text = call('api', f'repos/{{owner}}/{{repo}}/contents/{path}?ref={head}', '-H',
                     'Accept: application/vnd.github.raw').splitlines()
         for number in sorted(set(numbers)):
-            above = [m[1] for line in reversed(text[:number]) if (m := HEADING.match(line))][:1]
+            above = [m[1] for line in reversed(text[:number]) if (m := orders.HEADING.match(line))][:1]
             ids += [i for i in above if i not in ids]
     return ids
 
@@ -849,14 +845,14 @@ def link(pr, issue=None):
         print(f"PR #{pr['number']} names no Issue and no work Key finds one; no Closes or Refs line to write", file=sys.stderr)
     else:
         verb = 'Closes' if orders.delivers(pr['number'], target := orders.gh('api', f'repos/{{owner}}/{{repo}}/issues/{issue}')) else 'Refs'
+        verb = 'Refs' if verb == 'Closes' and orders.awaits_mac(target) and flag(issue, f"PR #{pr['number']} delivers the build; its `Done when` still needs a Mac observation.", NEEDS_MAC) is None else verb
         if not found or int(found[1]) != issue or (verb == 'Closes' and found[0].startswith('Refs')):
             body = f"{verb} #{issue}\n{re.sub(r'^(?:Refs|Closes|Fixes):? #?\d+.*\n?', '', body, count=1, flags=re.M)}"
         ids = orders.field(target['body'] or '', 'Scenarios', '')
     ids = ids or ', '.join(changed_scenarios(pr['number'], pr['headRefOid']))
     if ids and (line := f'Scenarios: {ids}') not in body.splitlines():
         body = re.sub(r'^Scenarios:.*\n?', '', body, count=1, flags=re.M)
-        body = re.sub(r'^((?:Refs|Closes|Fixes) #\d+.*)$', lambda m: f'{m[1]}\n{line}', body, count=1, flags=re.M) \
-            if LINKED.search(body) else f'{line}\n{body}'
+        body = re.sub(r'^((?:Refs|Closes|Fixes) #\d+.*)$', lambda m: f'{m[1]}\n{line}', body, count=1, flags=re.M) if LINKED.search(body) else f'{line}\n{body}'
     if body != original:
         call('api', '-X', 'PATCH', f"repos/{{owner}}/{{repo}}/pulls/{pr['number']}", '-f', f'body={body}')
     return dict(pr, body=body)
@@ -1178,24 +1174,6 @@ def fixed(pr, cause, ran, run_url, verdict=None, plumbing=False, measured=''):
             call('run', 'rerun', run)
 
 
-def clauses(ids):
-    """The full text of each scenario `ids` names, as this checkout's `scenarios/` holds it: its heading line through the
-    line before the next scenario or Markdown heading, in file order. An id no heading holds gets a line saying so."""
-    wanted, found = set(re.findall(rf'\b{SCENARIO_ID}\b', ids)), {}
-    for path in sorted((ROOT / 'scenarios').glob('*.md')):
-        current = None
-        for line in path.read_text().splitlines():
-            heading = HEADING.match(line)
-            if heading or re.match(r'#+ ', line):
-                current = heading[1] if heading and heading[1] in wanted else None
-                if current:
-                    found[current] = [f'From `scenarios/{path.name}`:', '']
-            if current:
-                found[current].append(line)
-    missing = [f'No scenario on `main` holds {name}.' for name in sorted(wanted - found.keys())]
-    return '\n\n'.join(['\n'.join(text).rstrip() for text in found.values()] + missing)
-
-
 def carried(current, marker, context):
     """L24: whether `context` keeps an earlier approval for the PR's head. When the diff there has the patch-id of the
     diff at a head whose `marker` comment approved, set the same `success` status naming that head; a head GitHub can no
@@ -1232,7 +1210,7 @@ def review_task(pr, head):
     order = orders.gh('issue', 'view', linked[1], '--json', 'title,body') if linked else None
     lines = [f'Review PR #{pr}, head {head}.', *named,
              *([f"\nThe work order:\n\n{order['title']}\n\n{order['body'] or ''}"] if order else []),
-             '\nThe scenarios, as `main` holds them:\n\n' + (clauses(ids) or 'The PR names none.')]
+             '\nThe scenarios, as `main` holds them:\n\n' + (orders.clauses(ids, ROOT / 'scenarios') or 'The PR names none.')]
     earlier = [c['body'] for c in orders.marked(pr, 'VERDICT:')]
     if earlier:
         lines += ['\nEarlier verdicts, oldest first. Each finding is a claim to re-derive as Review run step 3 says, '
