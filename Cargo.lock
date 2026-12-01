@@ -769,6 +769,7 @@ dependencies = [
  "specta-serde",
  "specta-typescript",
  "stats_alloc",
+ "strsim",
  "thiserror 2.0.21",
  "tokio",
 ]
@@ -4314,6 +4315,7 @@ dependencies = [
  "schemars 1.2.2",
  "serde_json",
  "serde_norway",
+ "strsim",
  "tempfile",
  "tokio",
 ]

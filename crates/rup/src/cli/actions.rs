@@ -9,7 +9,6 @@ use contracts::{Actor, ActorKind};
 use rpc::RpcError;
 use serde_json::Value;
 
-use super::help::distance;
 use super::{DONE, FAILED, Failure, Input, Usage, bad_usage, connect};
 use crate::mcp::CALL_TIMEOUT;
 
@@ -267,7 +266,7 @@ fn pairs(words: &[String]) -> Result<(String, Vec<ActionPair>), Usage> {
 
 fn closest<'a>(name: &str, rows: &'a [ActionRow]) -> Option<&'a str> {
     rows.iter()
-        .map(|row| (distance(name, &row.name), row.name.as_str()))
+        .map(|row| (strsim::levenshtein(name, &row.name), row.name.as_str()))
         .min()
         .filter(|(far, _)| *far <= (name.len() / 3).max(2))
         .map(|(_, found)| found)

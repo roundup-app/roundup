@@ -86,7 +86,7 @@ pub fn describe(method: &str) -> Result<MethodDescription, Option<String>> {
     let Some(d) = all.iter().find(|d| d.name == method) else {
         let closest = all
             .iter()
-            .map(|d| (distance(method, d.name), d.name))
+            .map(|d| (strsim::levenshtein(method, d.name), d.name))
             .min()
             .map(|(_, name)| name.to_string());
         return Err(closest);
@@ -105,26 +105,6 @@ pub fn describe(method: &str) -> Result<MethodDescription, Option<String>> {
         result,
         example,
     })
-}
-
-fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut next = vec![i + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let diagonal = row.get(j).copied().unwrap_or_default();
-            let above = row.get(j + 1).copied().unwrap_or_default();
-            let left = next.last().copied().unwrap_or_default();
-            next.push(
-                (diagonal + usize::from(ca != *cb))
-                    .min(above + 1)
-                    .min(left + 1),
-            );
-        }
-        row = next;
-    }
-    row.last().copied().unwrap_or_default()
 }
 
 /// The smallest value a schema document accepts: required fields only, the first choice of each union.

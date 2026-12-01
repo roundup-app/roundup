@@ -337,7 +337,7 @@ fn tree(specs: &[Spec]) -> Command {
 /// A noun of `rup`, or a mistyping of one, which then gets clap's suggestion rather than an Extension's lookup.
 fn near_noun(root: &clap::Command, word: &str) -> bool {
     root.get_subcommands()
-        .any(|noun| help::distance(word, noun.get_name()) <= 2)
+        .any(|noun| strsim::levenshtein(word, noun.get_name()) <= 2)
 }
 
 /// Exit codes of I4.
