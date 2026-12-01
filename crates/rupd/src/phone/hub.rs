@@ -17,6 +17,14 @@ pub(crate) type Out = Arc<dyn Fn(&[u8]) + Send + Sync>;
 pub(crate) trait Encode: Send + Sync {
     fn list(&self, change: &serde_json::Value) -> Vec<u8>;
     fn output(&self, terminal: &str, bytes: &[u8]) -> Vec<u8>;
+    /// PH8: what a phone is sent when the Mac ends its view.
+    fn ended(&self, message: &str) -> Vec<u8> {
+        format!(
+            "event: ended\ndata: {}\n\n",
+            serde_json::json!({"message": message})
+        )
+        .into_bytes()
+    }
 }
 
 /// Where a Terminal's output comes from. The returned guard releases the subscription on drop.
@@ -161,6 +169,19 @@ impl Hub {
                 state.watched.remove(terminal);
             }
         }
+    }
+
+    /// PH8: tells one phone that the Mac ended its view, when it is connected.
+    pub(crate) fn tell_ended(&self, phone: u32, message: &str) {
+        let state = self.state.lock();
+        if let Some(tx) = state.connected.get(&phone) {
+            let _ = tx.try_send(self.encoder.ended(message).into());
+        }
+    }
+
+    /// Whether any phone is connected.
+    pub(crate) fn has_phones(&self) -> bool {
+        !self.state.lock().connected.is_empty()
     }
 
     /// A list change: encoded and sent only when a phone is connected.

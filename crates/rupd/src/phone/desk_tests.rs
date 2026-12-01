@@ -14,7 +14,7 @@ use super::hub::{Encode, Hub, Out, Source};
 /// A Rail, Terminals and a spawner that record what the desk does to them.
 #[derive(Default)]
 pub(super) struct Fake {
-    nodes: Mutex<Vec<RailNode>>,
+    pub(super) nodes: Mutex<Vec<RailNode>>,
     sizes: Mutex<HashMap<String, (u16, u16)>>,
     pub(super) writes: Mutex<Vec<(String, Vec<u8>)>>,
     pub(super) started: Mutex<Vec<String>>,
@@ -32,7 +32,7 @@ pub(super) fn node(id: &str, kind: &str, since: i64, revision: &str) -> RailNode
 }
 
 impl Fake {
-    fn put(&self, node: RailNode) {
+    pub(super) fn put(&self, node: RailNode) {
         let mut nodes = self.nodes.lock();
         nodes.retain(|n| n.id != node.id);
         self.sizes
@@ -40,6 +40,10 @@ impl Fake {
             .entry(node.terminal_id().unwrap())
             .or_insert((120, 40));
         nodes.push(node);
+    }
+
+    pub(super) fn sizes_of(&self, terminal: &str) -> (u16, u16) {
+        self.size_of(terminal)
     }
 
     fn size_of(&self, terminal: &str) -> (u16, u16) {
@@ -79,12 +83,12 @@ impl Seam for Fake {
 
 #[derive(Default)]
 pub(super) struct Quiet {
-    outs: Mutex<Vec<Out>>,
+    pub(super) outs: Mutex<Vec<Out>>,
 }
 
 impl Encode for Quiet {
-    fn list(&self, _: &serde_json::Value) -> Vec<u8> {
-        Vec::new()
+    fn list(&self, change: &serde_json::Value) -> Vec<u8> {
+        change.to_string().into_bytes()
     }
 
     fn output(&self, _: &str, bytes: &[u8]) -> Vec<u8> {
