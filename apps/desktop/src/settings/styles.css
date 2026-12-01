@@ -491,3 +491,16 @@
   font-size: var(--text-caption);
   color: var(--red);
 }
+
+.settings-phone-page { display: grid; gap: var(--space-3); }
+.settings-phone-note { padding: var(--space-3) var(--space-4); }
+.settings-phone-add { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-3) var(--space-4); }
+.settings-phone-qr { shape-rendering: crispEdges; inline-size: 12rem; block-size: 12rem; background: var(--terminal-bright-white); color: var(--terminal-black); padding: var(--space-2); border-radius: var(--radius-2, 0.25rem); }
+.settings-phone-fingerprint { font-family: var(--font-mono, monospace); font-size: var(--text-caption); overflow-wrap: anywhere; }
+.settings-phones { list-style: none; margin: 0; padding: 0; }
+.settings-phone { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-3); align-items: center; padding: var(--space-3) var(--space-4); }
+.settings-phone:not(:first-child) { border-top: var(--hairline-width) solid var(--hairline); }
+.settings-phone-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-phone-facts { grid-column: 1; font-size: var(--text-caption); color: var(--grey); }
+.settings-phone-out { grid-column: 2; grid-row: 1 / span 2; }
+.settings-phone-page [data-button] { font-family: var(--font-ui); }

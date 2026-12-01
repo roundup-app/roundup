@@ -1,0 +1,154 @@
+import { createEffect, createSignal, For, onCleanup, refresh, Show } from "solid-js";
+import { encode } from "uqr";
+import type { PhoneAdd } from "@contracts/phone/PhoneAdd";
+import type { PhoneSession } from "@contracts/phone/PhoneSession";
+import type { App } from "../app/seam";
+import type { ConnectedProject } from "../state/connectedProject";
+import { createMessageToast } from "../ink/messageToast";
+import { BusyButton } from "../ui/BusyButton";
+import { Switch } from "../ui/Switch";
+import { copy } from "./copy";
+
+/** PH2: both codes live 2 minutes. */
+const CODE_LIFETIME_MS = 120_000;
+
+const QrCode = (props: { text: string; label: string }) => {
+  const modules = () => encode(props.text, { border: 1 }).data;
+  const path = () => modules().flatMap((row, y) => row.flatMap((dark, x) => dark ? [`M${x} ${y}h1v1h-1z`] : [])).join("");
+
+  return <svg class="settings-phone-qr" role="img" aria-label={props.label} viewBox={`0 0 ${modules().length} ${modules().length}`}>
+    <path d={path()} fill="currentColor" />
+  </svg>;
+};
+
+/** PH1, PH2: the switch, Add a phone (certificate code, then Sign in code) and the signed-in phones with Sign out. */
+export const PhoneSettings = (props: { app: App; project: () => string | null; connectionOf?: (path: string) => ConnectedProject | undefined }) => {
+  const calls = () => props.app.forProject(props.project() ?? "");
+  const [failure, setFailure] = createSignal<string | null>(null);
+  const [changing, setChanging] = createSignal(false);
+  const [signingOut, setSigningOut] = createSignal<number | null>(null);
+  const [adding, setAdding] = createSignal<{ add: PhoneAdd; step: "certificate" | "sign-in" | "expired" } | null>(null);
+  const [making, setMaking] = createSignal(false);
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+
+  const fail = (_error: Error) => setFailure(copy.phoneFailure);
+
+  const [state, setState] = createSignal(async () => {
+    try { return await calls().rpc("phone.state", null); }
+    catch (error) {
+      if (!(error instanceof Error)) throw error;
+
+      fail(error);
+
+      return null;
+    }
+  }, { loadingValue: null });
+
+  const [phones] = createSignal(async (): Promise<PhoneSession[]> => {
+    try { return await calls().rpc("phone.list", null); }
+    catch (error) {
+      if (!(error instanceof Error)) throw error;
+
+      fail(error);
+
+      return [];
+    }
+  }, { loadingValue: [] });
+
+  const reload = () => refresh(phones);
+
+  createEffect(() => props.connectionOf?.(props.project() ?? "")?.events, events => events?.subscribe(event => {
+    if (event.name === "phone.changed") reload();
+  }));
+  onCleanup(() => clearTimeout(expiry));
+
+  createMessageToast({ started: true, get message() { return failure(); }, dismiss: () => setFailure(null) });
+
+  const arm = () => {
+    clearTimeout(expiry);
+    expiry = setTimeout(() => setAdding(current => current && { ...current, step: "expired" }), CODE_LIFETIME_MS);
+  };
+
+  const begin = async () => {
+    if (making()) return;
+
+    setMaking(true);
+
+    try {
+      setAdding({ add: await calls().rpc("phone.add", null), step: "certificate" });
+      arm();
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+
+      fail(error);
+    } finally { setMaking(false); }
+  };
+
+  const close = () => { clearTimeout(expiry); setAdding(null); };
+
+  const toggle = async (on: boolean) => {
+    setChanging(true);
+
+    try {
+      await calls().rpc("phone.setOn", { on });
+      setState({ on });
+
+      if (!on) {
+        close();
+        refresh(phones);
+      }
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+
+      fail(error);
+    } finally { setChanging(false); }
+  };
+
+  const signOut = async (phone: PhoneSession) => {
+    setSigningOut(phone.id);
+
+    try {
+      await calls().rpc("phone.signOut", { id: phone.id });
+      refresh(phones);
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+
+      fail(error);
+    } finally { setSigningOut(null); }
+  };
+
+  return <div class="settings-phone-page">
+    <Show when={state()}>{value => <>
+      <Switch checked={value().on} disabled={changing()} description={copy.phoneSwitchHint} onCheckedChange={on => void toggle(on)}>{copy.phoneSwitch}</Switch>
+      <Show when={value().on}>
+        <Show when={adding()} fallback={<div class="settings-phone-add">
+          <BusyButton kind="add" busy={making()} busyLabel={copy.phoneAdding} onClick={() => begin()}>{copy.phoneAdd}</BusyButton>
+        </div>}>{current => <section class="settings-phone-add" aria-label={copy.phoneAdd}>
+          <Show when={current().step !== "expired"} fallback={<>
+            <p class="settings-hint">{copy.phoneExpired}</p>
+            <BusyButton kind="quiet" class="word" busy={making()} busyLabel={copy.phoneAdding} onClick={() => begin()}>{copy.phoneNewCode}</BusyButton>
+          </>}>
+            <Show when={current().step === "certificate"} fallback={<>
+              <p class="settings-hint">{copy.phoneSignInStep}</p>
+              <QrCode text={current().add.sign_in_url} label={copy.phoneSignInCode} />
+            </>}>
+              <p class="settings-hint">{copy.phoneCertificateStep}</p>
+              <QrCode text={current().add.certificate_url} label={copy.phoneCertificateCode} />
+              <p class="settings-phone-fingerprint">{copy.phoneFingerprint(current().add.fingerprint)}</p>
+              <button data-button="quiet" class="word" type="button" onClick={() => setAdding({ add: current().add, step: "sign-in" })}>{copy.phoneCertificateDone}</button>
+            </Show>
+          </Show>
+          <button data-button="quiet" class="word" type="button" onClick={close}>{copy.phoneDone}</button>
+        </section>}</Show>
+        <ul class="settings-phones settings-rows" aria-label={copy.phonesHeading}>
+          <For each={phones()}>{phone => <li class="settings-phone">
+            <span class="settings-phone-name">{phone.name}</span>
+            <span class="settings-phone-facts">{phone.open ? copy.phoneOpen(phone.open.name) : copy.phoneNothingOpen} · {copy.phoneSeen(phone.last_seen_secs)}</span>
+            <BusyButton kind="quiet" class="settings-phone-out" busy={signingOut() === phone.id} busyLabel={copy.phoneSigningOut} aria-label={copy.phoneSignOutLabel(phone.name)} onClick={() => signOut(phone)}>{copy.phoneSignOut}</BusyButton>
+          </li>}</For>
+        </ul>
+        <Show when={phones().length === 0}><p class="settings-hint settings-phone-note">{copy.noPhones}</p></Show>
+      </Show>
+    </>}</Show>
+  </div>;
+};
