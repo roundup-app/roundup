@@ -339,14 +339,19 @@ fn mc80_a_local_door_is_unchanged() {
 }
 
 fn remote_hope(core: &Core, with_skill: bool) {
+    remote_hope_listed(
+        core,
+        with_skill,
+        r#"{"plugins":{"hope@mk":[{"installPath":"/home/m/hope"}]}}"#,
+    );
+}
+
+fn remote_hope_listed(core: &Core, with_skill: bool, installed: &str) {
     core.has(
         "/home/m/.claude/settings.json",
         r#"{"enabledPlugins":{"hope@mk":true}}"#,
     );
-    core.has(
-        "/home/m/.claude/plugins/installed_plugins.json",
-        r#"{"plugins":{"hope@mk":[{"installPath":"/home/m/hope"}]}}"#,
-    );
+    core.has("/home/m/.claude/plugins/installed_plugins.json", installed);
     if with_skill {
         core.has("/home/m/hope/skills/intent/SKILL.md", "REMOTE INTENT");
     }
@@ -398,4 +403,37 @@ fn mc81_the_remote_intent_check_reads_no_file_of_this_mac() {
     .unwrap();
     let argv = door(&core, &s);
     assert!(marked_missing(&core, &argv));
+}
+
+const V1: &str = r#"{"plugins":{"hope@mk":{"installPath":"/home/m/hope"}}}"#;
+
+#[test]
+fn mc82_a_version_1_plugin_list_with_the_skill_has_it() {
+    let s = setup();
+    let core = Core::on_m(&[WORK]);
+    remote_hope_listed(&core, true, V1);
+    let argv = door(&core, &s);
+    assert!(!marked_missing(&core, &argv));
+}
+
+#[test]
+fn mc82_a_version_1_plugin_list_without_the_skill_is_marked_missing() {
+    let s = setup();
+    let core = Core::on_m(&[WORK]);
+    remote_hope_listed(&core, false, V1);
+    let argv = door(&core, &s);
+    assert!(marked_missing(&core, &argv));
+}
+
+#[test]
+fn mc82_a_list_of_installs_still_reads_its_first_entry() {
+    let s = setup();
+    let core = Core::on_m(&[WORK]);
+    remote_hope_listed(
+        &core,
+        true,
+        r#"{"plugins":{"hope@mk":[{"installPath":"/home/m/hope"},{"installPath":"/home/m/other"}]}}"#,
+    );
+    let argv = door(&core, &s);
+    assert!(!marked_missing(&core, &argv));
 }
