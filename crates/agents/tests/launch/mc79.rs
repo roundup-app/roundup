@@ -70,6 +70,6 @@ fn mc79_a_local_launch_keeps_this_macs_rup() {
         settings["env"]["PATH"]
             .as_str()
             .unwrap()
-            .starts_with(&*rup.trim_end_matches("/rup"))
+            .starts_with(rup.trim_end_matches("/rup"))
     );
 }
