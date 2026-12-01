@@ -1,15 +1,19 @@
-//! PH1, PH2, PH10: the phone server, which answers a phone on the local network over HTTPS only.
+//! PH1 to PH7, PH10: the phone server, which answers a phone on the local network over HTTPS only.
 
 mod access;
 mod authority;
+mod desk;
+#[cfg(test)]
+mod desk_tests;
 mod hub;
 mod serve;
 #[cfg(test)]
 mod tests;
-mod wire;
+pub(crate) mod wire;
 
 pub(crate) use access::{Access, Clock, Ranges};
 pub(crate) use authority::Authority;
+pub(crate) use desk::Desk;
 pub(crate) use hub::Hub;
 
 use std::io;
@@ -39,42 +43,58 @@ pub(crate) struct Phone {
     ranges: Ranges,
     access: Arc<Access>,
     hub: Arc<Hub>,
+    desk: Arc<Desk>,
     feed: Feed,
     server: parking_lot::Mutex<Option<(serve::Server, Aborting)>>,
 }
 
 impl Phone {
     /// Nothing is opened here: `start` does that when the switch is on.
-    pub(crate) fn new(
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn with_access(
         dir: &Path,
         bind: SocketAddr,
         ranges: Ranges,
+        access: Arc<Access>,
         hub: Arc<Hub>,
+        desk: Arc<Desk>,
         feed: Feed,
     ) -> Self {
         Self {
             dir: dir.to_owned(),
             bind,
             ranges,
-            access: Arc::new(Access::new(Clock::new())),
+            access,
             hub,
+            desk,
             feed,
             server: parking_lot::Mutex::new(None),
         }
     }
 
-    /// The server the Daemon runs: its Terminals' output and its bus's Status events.
-    pub(crate) fn of_daemon(
-        dir: &Path,
-        terminals: Arc<terminal::Terminals>,
-        bus: rpc::Bus,
-    ) -> Self {
-        let hub = Hub::new(Arc::new(wire::Frames), Arc::new(wire::Output14(terminals)));
-        Self::new(
+    /// The server the Daemon runs: its Terminals' output and its bus's Status events, and its
+    /// Project's Rail for the page.
+    pub(crate) fn of_daemon(dir: &Path, project: &str, live: wire::Live) -> Self {
+        let hub = Hub::new(
+            Arc::new(wire::Frames),
+            Arc::new(wire::Output14(Arc::clone(&live.terminals))),
+        );
+        let access = Arc::new(Access::new(Clock::new()));
+        let bus = live.bus.clone();
+        let desk = Desk::new(
+            project,
+            Arc::new(live),
+            Arc::clone(&hub),
+            Arc::clone(&access),
+            Arc::new(|_| false),
+        );
+        Self::with_access(
             dir,
             SocketAddr::from(([0, 0, 0, 0], PORT)),
             Ranges::private(),
+            access,
             hub,
+            desk,
             wire::status_feed(bus),
         )
     }
@@ -125,6 +145,7 @@ impl Phone {
                 access: Arc::clone(&self.access),
                 ranges: self.ranges.clone(),
                 hub: Arc::clone(&self.hub),
+                desk: Arc::clone(&self.desk),
                 certificate: authority.der().to_vec(),
             },
         )
@@ -167,11 +188,19 @@ impl crate::Daemon {
         self.phone.get_or_init(|| {
             let global = crate::data::naming_path(&self.data_dir);
             let dir = global.parent().unwrap_or(&self.data_dir).join("phone");
-            Arc::new(Phone::of_daemon(
-                &dir,
-                Arc::clone(&self.terminals),
-                self.bus.clone(),
-            ))
+            let name = self.project.file_name().map_or_else(
+                || "Project".into(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            let live = wire::Live {
+                rail: Arc::clone(&self.rail),
+                terminals: Arc::clone(&self.terminals),
+                agents: self.modules.get("agent").cloned(),
+                bus: self.bus.clone(),
+                touches: Arc::clone(&self.touches),
+                project: self.project.clone(),
+            };
+            Arc::new(Phone::of_daemon(&dir, &name, live))
         })
     }
 

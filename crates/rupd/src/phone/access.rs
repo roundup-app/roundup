@@ -185,13 +185,6 @@ impl Access {
         Some((session.phone.id, session.ended.subscribe()))
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "PH4's page opens a Terminal; PH10 holds the rule first"
-        )
-    )]
     pub(crate) fn set_open(&self, id: u32, terminal: Option<String>) {
         let mut state = self.state.lock();
         if let Some(session) = state.sessions.values_mut().find(|s| s.phone.id == id) {
