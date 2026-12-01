@@ -37,7 +37,8 @@ pub use rail_node::{
 mod launch;
 pub use launch::{
     CreateModeParams, CreateWorkstreamParams, Extras, ExtrasAddParams, HandoffParams, LaunchParams,
-    ModeRestartParams, PermissionMode, SpawnParams, SpawnRole, StartAttribution, StartDoorParams,
+    ModeRestartParams, PermissionMode, PickUpParams, SpawnParams, SpawnRole, StartAttribution,
+    StartDoorParams,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

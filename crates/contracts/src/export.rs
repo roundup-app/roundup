@@ -144,6 +144,7 @@ pub fn types() -> specta::Types {
         .register::<crate::agent::CreateModeParams>()
         .register::<crate::agent::ModePromptParams>()
         .register::<crate::agent::ModeRestartParams>()
+        .register::<crate::agent::PickUpParams>()
         .register::<crate::agent::CapturedOrder>()
         .register::<crate::agent::SetOrderParams>()
         .register::<crate::agent::MoveParams>()
