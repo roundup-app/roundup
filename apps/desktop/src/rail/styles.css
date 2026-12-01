@@ -139,8 +139,8 @@
 }
 .rail-row :is(.row-slot, .row-state, .row-tail) { flex: none; }
 .rail-row .row-slot { display: inline-flex; align-items: center; justify-content: center; inline-size: var(--space-4); color: var(--grey); }
+.rail-row .row-phone { inline-size: auto; }
 .rail-row .machine-icon { display: inline-flex; align-items: center; cursor: default; }
-.rail-row .phone-mark { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: inherit; cursor: default; }
 .rail-row .machine-icon[data-offline] { color: var(--red); }
 .rail-row .name { flex: 1 1 0; }
 

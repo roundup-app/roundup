@@ -87,7 +87,7 @@ const PhoneMark = (props: { id: string }) => {
   };
 
   return <Show when={look()}>{each => <span class="row-slot row-phone">
-    <Tip kind="changing" text={copy.openOnPhone(each().name)}>{trigger => <button {...trigger({ onClick: (event: MouseEvent) => open(event, each().phone) })} type="button" class="phone-mark" aria-label={copy.openOnPhone(each().name)} {...ownKeys}><Icon name="smartphone" /></button>}</Tip>
+    <IconButton aria-label={copy.openOnPhone(each().name)} class="phone-mark" {...ownKeys} onClick={event => open(event, each().phone)}><Icon name="smartphone" /></IconButton>
   </span>}</Show>;
 };
 
