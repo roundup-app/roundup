@@ -180,12 +180,7 @@ impl Agents {
         if mode {
             self.mode_of(ctx, &params)?;
         }
-        let pair = self.choose(
-            &ctx.actor,
-            Role::Agent,
-            params.launch.model.take(),
-            params.launch.effort.take(),
-        )?;
+        let pair = self.choose_child(&ctx.actor, &mut params.launch, lean.as_ref())?;
         let (mode_prompt, (order, spawn_prompt)) = if mode {
             (params.prompt.take(), (None, None))
         } else {
