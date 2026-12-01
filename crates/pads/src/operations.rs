@@ -15,11 +15,17 @@ use crate::store::Store;
 use crate::{Pads, files, name, reference, section};
 
 /// PU1: only the Agent whose id follows `note-` rewrites its pickup note (the user may too).
-fn guard_note(ctx: &Ctx, name: &str) -> Result<(), Error> {
-    match name.strip_prefix("note-") {
-        Some(owner) if ctx.actor.kind == ActorKind::Agent && ctx.actor.id != owner => Err(
-            Error::forbidden(format!("{name} is the pickup note of Agent {owner}")),
-        ),
+/// Names compare through `store::key`, as the store does, so `NOTE-A1` is the note of `a1`.
+pub(crate) fn guard_note(ctx: &Ctx, name: &str) -> Result<(), Error> {
+    let key = crate::store::key(name);
+    match key.strip_prefix("note-") {
+        Some(owner)
+            if ctx.actor.kind == ActorKind::Agent && crate::store::key(&ctx.actor.id) != owner =>
+        {
+            Err(Error::forbidden(format!(
+                "{name} is the pickup note of Agent {owner}"
+            )))
+        }
         _ => Ok(()),
     }
 }
@@ -225,6 +231,7 @@ impl Pads {
 
     /// The Daemon has checked `home` against the Rail (P12). A move to the Home it has changes nothing.
     pub(super) async fn move_to(&self, ctx: &Ctx, p: MoveParams) -> Result<Pad, Error> {
+        guard_note(ctx, &p.name)?;
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
         if pad.home == p.home {
@@ -244,6 +251,7 @@ impl Pads {
         ctx: &Ctx,
         p: SetVisibilityParams,
     ) -> Result<Pad, Error> {
+        guard_note(ctx, &p.name)?;
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
         if pad.visibility == p.visibility {

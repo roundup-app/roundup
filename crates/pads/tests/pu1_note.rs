@@ -35,11 +35,23 @@ async fn pu1_another_agent_cannot_write_the_note() {
         ("pad.write", json!({"name":"note-a1","text":"x"})),
         ("pad.append", json!({"name":"note-a1","text":"x"})),
         ("pad.create", json!({"name":"note-a1","text":"x"})),
+        ("pad.write", json!({"name":"NOTE-a1","text":"x"})),
+        ("pad.append", json!({"name":"Note-A1","text":"x"})),
+        ("pad.move", json!({"name":"note-a1","home":null})),
+        (
+            "pad.setVisibility",
+            json!({"name":"note-a1","visibility":"internal"}),
+        ),
+        (
+            "pad.rename",
+            json!({"name":"note-a1","newName":"x","expectedIncarnation":"1"}),
+        ),
+        ("pad.delete", json!({"name":"note-a1","operation":"op1"})),
     ] {
         let err = pads.call(&other, method, params).await.unwrap_err();
         assert_eq!(err.code, rpc::code::FORBIDDEN, "{method}");
     }
-    pads.call(&owner, "pad.write", json!({"name":"note-a1","text":"two"}))
+    pads.call(&owner, "pad.write", json!({"name":"NOTE-A1","text":"two"}))
         .await
         .unwrap();
     pads.call(
