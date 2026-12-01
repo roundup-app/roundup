@@ -1,0 +1,19 @@
+:root { color-scheme: dark light; font: 16px/1.4 system-ui, sans-serif; }
+body { margin: 0; background: Canvas; color: CanvasText; }
+main { display: flex; flex-direction: column; min-height: 100dvh; }
+h2 { font-size: 0.8rem; margin: 1rem 1rem 0.25rem; opacity: 0.7; font-weight: 600; }
+.row { display: flex; justify-content: space-between; width: 100%; padding: 0.9rem 1rem; border: 0; border-bottom: 1px solid color-mix(in srgb, CanvasText 15%, transparent); background: none; color: inherit; font: inherit; text-align: start; touch-action: pan-y; }
+.row small { opacity: 0.7; }
+.empty { margin: auto; text-align: center; padding: 2rem; }
+.bar { display: flex; gap: 0.5rem; padding: 0.5rem; align-items: center; }
+.bar button, .dock button, .sheet button { min-height: 44px; padding: 0 1rem; font: inherit; }
+.bar .grow { flex: 1; }
+.term { flex: 1; min-height: 0; overflow: hidden; }
+.keys { display: flex; gap: 0.25rem; padding: 0.25rem; }
+.keys button { flex: 1; min-height: 44px; font: inherit; }
+.dock { position: sticky; bottom: 0; padding: 0.5rem; }
+.dock button { width: 100%; }
+.sheet { display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem; }
+.sheet textarea { min-height: 8rem; font: inherit; }
+.banner { padding: 0.5rem 1rem; background: color-mix(in srgb, CanvasText 12%, transparent); }
+@media (prefers-reduced-motion: no-preference) { .row { transition: transform 120ms ease-out; } }

@@ -225,8 +225,12 @@ async fn page(req: Request<Incoming>, shared: Arc<Shared>) -> Result<Response<Bo
     }
     let method = req.method().clone();
     let path = req.uri().path().to_owned();
+    if method == Method::GET
+        && let Some(file) = asset(&path)
+    {
+        return Ok(file);
+    }
     Ok(match (&method, path.as_str()) {
-        (&Method::GET, "/") => reply(StatusCode::OK, "roundup"),
         (&Method::GET, "/api/events") => events(&shared, phone, ended),
         (&Method::GET, "/api/list") => list(&shared).await,
         (&Method::POST, "/api/close") => {
@@ -248,6 +252,33 @@ async fn page(req: Request<Incoming>, shared: Arc<Shared>) -> Result<Response<Bo
         }
         _ => reply(StatusCode::NOT_FOUND, ""),
     })
+}
+
+/// The Phone page's own files, served to a signed-in phone.
+fn asset(path: &str) -> Option<Response<Body>> {
+    let (kind, body) = match path {
+        "/" => ("text/html", include_str!("../../page/index.html")),
+        "/page.css" => ("text/css", include_str!("../../page/page.css")),
+        "/page.js" => ("text/javascript", include_str!("../../page/page.js")),
+        "/state.js" => ("text/javascript", include_str!("../../page/state.js")),
+        "/input.js" => ("text/javascript", include_str!("../../page/input.js")),
+        "/draft.js" => ("text/javascript", include_str!("../../page/draft.js")),
+        "/vendor/xterm.css" => ("text/css", include_str!("../../page/vendor/xterm.css")),
+        "/vendor/xterm.mjs" => (
+            "text/javascript",
+            include_str!("../../page/vendor/xterm.mjs"),
+        ),
+        "/vendor/addon-fit.mjs" => (
+            "text/javascript",
+            include_str!("../../page/vendor/addon-fit.mjs"),
+        ),
+        _ => return None,
+    };
+    let mut response = reply(StatusCode::OK, body);
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+    Some(response)
 }
 
 /// A write's JSON body, at most 64 KiB.
