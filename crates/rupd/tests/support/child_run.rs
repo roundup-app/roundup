@@ -54,7 +54,7 @@ if os.path.isfile(launches):
         try: os.kill(pid, 0); live.append(pid)
         except ProcessLookupError: pass
 with open(launches, 'a') as out:
-    out.write(json.dumps({'pid':os.getpid(), 'live':live}) + '\n')
+    out.write(json.dumps({'pid':os.getpid(), 'live':live, 'argv':sys.argv[1:]}) + '\n')
 if not os.path.isfile('missing-session-start'):
     hook('SessionStart', {'session_id':'00000000-0000-4000-8000-000000000006','source':'resume' if '--resume' in sys.argv else 'startup'})
 # B50: Claude Code listens on its messaging socket, lists its session with a token, records each
