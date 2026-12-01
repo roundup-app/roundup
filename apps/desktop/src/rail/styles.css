@@ -142,6 +142,7 @@
 .rail-row .row-phone { inline-size: auto; }
 .rail-row .machine-icon { display: inline-flex; align-items: center; cursor: default; }
 .rail-row .machine-icon[data-offline] { color: var(--red); }
+.rail-row .machine-icon[data-away] { color: var(--amber); }
 .rail-row .name { flex: 1 1 0; }
 
 .rail-row[data-branch] .name,

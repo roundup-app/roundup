@@ -137,6 +137,7 @@ export const copy = {
   startMachine: "Machine",
   startMachineAuto: "Picked for you",
   machineOffline: "offline",
+  machineAway: "away",
   openOnPhone: (phone: string) => `Open on ${phone}`,
   disconnectPhone: "Disconnect phone",
   noPhoneAccess: "No phone access",
