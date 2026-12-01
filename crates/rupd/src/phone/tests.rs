@@ -545,3 +545,79 @@ async fn ph3_the_list_is_served_to_a_signed_in_phone_only() {
     let body: serde_json::Value = serde_json::from_slice(&list.body).unwrap();
     assert_eq!(body["projects"][0]["project"], "Home");
 }
+
+/// Lets the server accept what has connected before the paused clock moves.
+async fn settle() {
+    for _ in 0..200 {
+        tokio::task::yield_now().await;
+    }
+}
+
+async fn settle_in_real_time() {
+    tokio::time::sleep(Duration::from_millis(200)).await;
+}
+
+/// True when the server has closed `tcp` (end of stream or reset), without the client sending.
+async fn closed(tcp: &mut TcpStream) -> bool {
+    let mut byte = [0u8; 1];
+    tokio::time::timeout(Duration::from_millis(50), tcp.read(&mut byte))
+        .await
+        .is_ok()
+}
+
+#[tokio::test(start_paused = true)]
+async fn ph11_a_connection_that_sends_nothing_is_closed_after_ten_seconds() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_phone, addr) = on(dir.path()).await;
+    let mut tcp = TcpStream::connect(addr).await.unwrap();
+    settle().await;
+    tokio::time::sleep(within(9)).await;
+    assert!(!closed(&mut tcp).await, "closed before 10 s");
+    tokio::time::sleep(within(2)).await;
+    assert!(closed(&mut tcp).await, "still open after 10 s");
+}
+
+#[tokio::test(start_paused = true)]
+async fn ph11_a_stalled_tls_handshake_is_closed_after_ten_seconds() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_phone, addr) = on(dir.path()).await;
+    let mut tcp = TcpStream::connect(addr).await.unwrap();
+    tcp.write_all(&[0x16, 0x03, 0x01]).await.unwrap();
+    settle().await;
+    tokio::time::sleep(within(9)).await;
+    assert!(!closed(&mut tcp).await, "closed before 10 s");
+    tokio::time::sleep(within(2)).await;
+    assert!(closed(&mut tcp).await, "still open after 10 s");
+}
+
+#[tokio::test]
+async fn ph11_the_sixty_fifth_open_connection_is_closed_unread() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_phone, addr) = on(dir.path()).await;
+    let mut open_ones = Vec::new();
+    for _ in 0..64 {
+        open_ones.push(TcpStream::connect(addr).await.unwrap());
+    }
+    settle_in_real_time().await;
+    let mut extra = TcpStream::connect(addr).await.unwrap();
+    settle_in_real_time().await;
+    assert!(closed(&mut extra).await, "the 65th was kept");
+    for tcp in &mut open_ones {
+        assert!(!closed(tcp).await, "one of the 64 was closed");
+    }
+}
+
+#[tokio::test]
+async fn ph11_a_closed_connection_frees_its_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let (phone, addr) = on(dir.path()).await;
+    let mut open_ones = Vec::new();
+    for _ in 0..64 {
+        open_ones.push(TcpStream::connect(addr).await.unwrap());
+    }
+    settle_in_real_time().await;
+    drop(open_ones.pop());
+    settle_in_real_time().await;
+    phone.access().open_download();
+    assert_eq!(plain(addr, "/roundup.crt").await.unwrap().status, 200);
+}
