@@ -81,7 +81,7 @@ impl Agents {
                 Some(Order::Work { ask, .. }) if !ask.trim().is_empty() => ask.clone(),
                 _ => agent.name.clone(),
             };
-            rail.insert_agent(crate::rail::NewAgent {
+            let mode = rail.insert_agent(crate::rail::NewAgent {
                 name,
                 parent: None,
                 work: None,
@@ -94,7 +94,9 @@ impl Agents {
                 effort: agent.effort().as_deref(),
                 mode_prompt: Some(&prompt),
                 machine: None,
-            })?
+            })?;
+            rail.set_user_named(crate::rail::agent_id(&mode.id)?)?;
+            mode
         };
         Launcher::save_lean(&self.dir, &mode.id, &lean)?;
         ctx.emit(EventData::RailChanged);
@@ -129,7 +131,8 @@ impl Agents {
                 "the Mode prompt is too long",
             ));
         }
-        let mode = self.shared.rail().insert_agent(crate::rail::NewAgent {
+        let mut rail = self.shared.rail();
+        let mode = rail.insert_agent(crate::rail::NewAgent {
             name,
             parent: None,
             work: None,
@@ -143,6 +146,8 @@ impl Agents {
             mode_prompt: Some(&prompt),
             machine: None,
         })?;
+        rail.set_user_named(crate::rail::agent_id(&mode.id)?)?;
+        drop(rail);
         Self::touch_creation(ctx, &mode.id, start_attribution.as_ref())?;
         ctx.emit(EventData::RailChanged);
         self.shared.node(&mode.id)

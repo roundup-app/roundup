@@ -5,7 +5,7 @@
 
 use crate::Error;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use contracts::Actor;
 use contracts::agent::DigestEntry;
@@ -13,6 +13,7 @@ use contracts::message::{Message, MessageKind, SendParams};
 use rpc::Ctx;
 
 use crate::digest::{self, cut, entry_text, push_body};
+use crate::store::Store;
 use crate::{Inner, Messages, lock, pushes};
 
 pub(crate) const PREFIX: &str = "[digest]";
@@ -69,7 +70,7 @@ impl Ledger {
     /// leave every row as it is, and replaces no `push_intents` row, makes no transaction. A
     /// refused write is returned and leaves the stored rows as they were (DCL10a).
     /// `queued` names the Door and child whose `push_intents` row this write replaces (DCL4).
-    fn save(&mut self, inner: &Inner, queued: Option<(&str, &str)>) -> rusqlite::Result<()> {
+    fn save(&mut self, store: &Mutex<Store>, queued: Option<(&str, &str)>) -> rusqlite::Result<()> {
         let rows = self
             .metas
             .iter()
@@ -82,7 +83,7 @@ impl Ledger {
         if queued.is_none() && rows == self.stored {
             return Ok(());
         }
-        let store = lock(&inner.store);
+        let store = lock(store);
         let tx = store.db.unchecked_transaction()?;
         if let Some((door, child)) = queued {
             tx.execute(
@@ -103,8 +104,8 @@ impl Ledger {
     }
 
     /// `save`, logging a refused write; the entries stay waiting in memory.
-    fn persist(&mut self, inner: &Inner, queued: Option<(&str, &str)>) {
-        if let Err(err) = self.save(inner, queued) {
+    fn persist(&mut self, store: &Mutex<Store>, queued: Option<(&str, &str)>) {
+        if let Err(err) = self.save(store, queued) {
             crate::log_failure("push ledger", &err.to_string());
         }
     }
@@ -420,7 +421,7 @@ async fn push_locked(
     slot.waiting
         .push((subagent.to_owned(), entry.clone(), weight));
     inner.work.notify_one();
-    ledger.persist(inner, Some((meta, subagent)));
+    ledger.persist(&inner.store, Some((meta, subagent)));
     if quiet {
         return;
     }
@@ -429,7 +430,7 @@ async fn push_locked(
         Ok(nodes) => roll_up(inner, meta, slot, now, plain, &nodes).await,
         Err(err) => crate::log_failure("push", &format!("{meta}: {}", err)),
     }
-    ledger.persist(inner, Some((meta, subagent)));
+    ledger.persist(&inner.store, Some((meta, subagent)));
 }
 
 /// B34: an attention note sent at once is the newest word of its child, so the entries of that
@@ -450,7 +451,7 @@ pub(crate) async fn take_waiting(inner: &Arc<Inner>, door: &str, name: &str) -> 
         !older
     });
     if taken > 0 {
-        ledger.persist(inner, None);
+        ledger.persist(&inner.store, None);
     }
     taken
 }
@@ -512,7 +513,7 @@ async fn release_locked(inner: &Arc<Inner>, door: &str, turn_start: bool, ledger
         Ok(nodes) => roll_up(inner, door, slot, now, false, &nodes).await,
         Err(err) => crate::log_failure("push", &format!("{door}: {err}")),
     }
-    ledger.persist(inner, None);
+    ledger.persist(&inner.store, None);
 }
 
 /// DTC4: a Door at its Stop is written one note for what the Daemon has pending for it: its pending
@@ -608,7 +609,7 @@ async fn flush_locked(inner: &Arc<Inner>) -> bool {
     ledger
         .metas
         .retain(|_, slot| !slot.sent.is_empty() || !slot.waiting.is_empty());
-    ledger.persist(inner, None);
+    ledger.persist(&inner.store, None);
     !ledger.metas.is_empty()
 }
 

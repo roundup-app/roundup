@@ -11,6 +11,7 @@ pub(in crate::claude_code) struct Paths {
     pub mcp_config: PathBuf,
     pub brief: PathBuf,
     pub extras: PathBuf,
+    pub plugins: PathBuf,
 }
 
 impl Paths {
@@ -21,6 +22,7 @@ impl Paths {
             mcp_config: mcp_config_path(dir, id),
             brief: brief_path(dir, id),
             extras: extras_dir(dir, id),
+            plugins: agents_dir(dir).join(format!("{id}.plugins")),
         }
     }
 }

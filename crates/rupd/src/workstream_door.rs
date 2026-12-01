@@ -89,6 +89,7 @@ for line in sys.stdin:
         machine_core: Default::default(),
         ask_extensions: Default::default(),
         bridges: Default::default(),
+        phone: Default::default(),
         agents: agents.clone(),
         rail: agents.clone(),
         wake_gate: Default::default(),
@@ -493,9 +494,6 @@ async fn a5556b_automatic_delivery_waits_for_first_user_input() {
             .unwrap()
         }
         let mut pending = Vec::new();
-        run.call("rail.rename", json!({"id":id,"name":"Waiting renamed"}))
-            .await;
-        pending.push(produced(&mut observed, "you are now called").await);
         let todo = run
             .call("todo.create", json!({"title":"owned task","owner":id}))
             .await;

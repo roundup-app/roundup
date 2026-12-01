@@ -264,13 +264,14 @@ impl Agents {
         Ok(())
     }
 
-    /// A7494a: the nested Mode's row, saved with its first prompt and not yet running; the Daemon
-    /// starts it through `agent.restartMode`'s reservation so the prompt is typed once.
+    /// A7494a: the nested Mode's row, saved with its first prompt, not yet running; A28 marks a given name.
     fn insert_nested_mode(&self, ctx: &Ctx, request: &SpawnRequest) -> Result<RailNode, RpcError> {
-        let id = {
-            let mut rail = self.shared.rail();
-            self.insert_node(&mut rail, request)?.base.id
-        };
+        let mut rail = self.shared.rail();
+        let id = self.insert_node(&mut rail, request)?.base.id;
+        if request.given.is_some() {
+            rail.set_user_named(crate::rail::agent_id(&id)?)?;
+        }
+        drop(rail);
         ctx.emit(EventData::RailChanged);
         self.shared.node(&id)
     }

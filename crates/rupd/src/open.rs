@@ -136,6 +136,7 @@ impl Daemon {
             machine_core: Default::default(),
             ask_extensions: Default::default(),
             bridges: Default::default(),
+            phone: Default::default(),
         };
         let services_at = begun.elapsed();
         daemon.register(todos);
@@ -190,7 +191,6 @@ impl Daemon {
             programs: self.terminals.subscribe_status(),
             waits: self.bus.subscribe(),
             pushes: self.bus.subscribe(),
-            renames: self.bus.subscribe_after(Default::default())?,
             owners: self.bus.subscribe_after(Default::default())?,
             wakes: self.bus.subscribe(),
             resumes: self.bus.subscribe(),
@@ -268,7 +268,6 @@ pub struct Watchers {
     programs: tokio::sync::broadcast::Receiver<Arc<terminal::Change>>,
     waits: tokio::sync::broadcast::Receiver<contracts::Event>,
     pushes: tokio::sync::broadcast::Receiver<contracts::Event>,
-    renames: rpc::Subscription,
     owners: rpc::Subscription,
     wakes: tokio::sync::broadcast::Receiver<contracts::Event>,
     resumes: tokio::sync::broadcast::Receiver<contracts::Event>,
@@ -302,7 +301,6 @@ impl Watchers {
         ));
         set.spawn(daemon.auto.watch(self.auto, daemon.reader()));
         set.spawn(daemon.queuer().watch(self.queue));
-        set.spawn(wake::tell_renames(daemon.reader(), self.renames));
         set.spawn(resume_turn::resume_turns(
             daemon.reader(),
             Arc::clone(&daemon.agents),

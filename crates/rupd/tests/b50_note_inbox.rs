@@ -8,8 +8,6 @@
     clippy::indexing_slicing
 )]
 #![allow(clippy::disallowed_methods)] // a test reads its own harness environment
-#[path = "support/rename_delivery.rs"]
-mod rename_delivery;
 #[path = "support/rupd_harness.rs"]
 mod rupd_harness;
 
