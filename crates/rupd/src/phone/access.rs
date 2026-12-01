@@ -3,11 +3,14 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, Ipv6Addr};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
+
+use contracts::phone::PhoneOpen;
 
 use super::SignedIn;
 
@@ -107,6 +110,7 @@ struct State {
 pub(crate) struct Access {
     clock: Clock,
     state: Mutex<State>,
+    changed: OnceLock<Arc<dyn Fn() + Send + Sync>>,
 }
 
 fn secret() -> String {
@@ -127,6 +131,19 @@ impl Access {
         Self {
             clock,
             state: Mutex::default(),
+            changed: OnceLock::new(),
+        }
+    }
+
+    /// Where a phone signing in or out, or opening or closing a Terminal, is told; set once.
+    pub(crate) fn on_change(&self, changed: Arc<dyn Fn() + Send + Sync>) {
+        let _ = self.changed.set(changed);
+    }
+
+    /// Tells what listens that the phones, or what they look at, changed.
+    pub(crate) fn changed(&self) {
+        if let Some(changed) = self.changed.get() {
+            changed();
         }
     }
 
@@ -167,6 +184,8 @@ impl Access {
                 };
                 let (ended, _) = watch::channel(());
                 state.sessions.insert(key(&token), Session { phone, ended });
+                drop(state);
+                self.changed();
                 SignIn::Granted(token)
             }
             _ => {
@@ -185,18 +204,13 @@ impl Access {
         Some((session.phone.id, session.ended.subscribe()))
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "PH4's page opens a Terminal; PH10 holds the rule first"
-        )
-    )]
-    pub(crate) fn set_open(&self, id: u32, terminal: Option<String>) {
+    pub(crate) fn set_open(&self, id: u32, open: Option<PhoneOpen>) {
         let mut state = self.state.lock();
         if let Some(session) = state.sessions.values_mut().find(|s| s.phone.id == id) {
-            session.phone.open = terminal;
+            session.phone.open = open;
         }
+        drop(state);
+        self.changed();
     }
 
     pub(crate) fn phones(&self) -> Vec<SignedIn> {
@@ -222,7 +236,12 @@ impl Access {
             .iter()
             .find(|(_, session)| session.phone.id == id)
             .map(|(key, _)| key.clone());
-        key.is_some_and(|key| state.sessions.remove(&key).is_some())
+        let ended = key.is_some_and(|key| state.sessions.remove(&key).is_some());
+        drop(state);
+        if ended {
+            self.changed();
+        }
+        ended
     }
 
     pub(crate) fn sign_out_all(&self) {
@@ -230,6 +249,8 @@ impl Access {
         state.sessions.clear();
         state.codes.clear();
         state.download_until = None;
+        drop(state);
+        self.changed();
     }
 
     /// Add a phone is open: the certificate may be downloaded for the next 2 minutes.

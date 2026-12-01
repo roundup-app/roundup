@@ -1,15 +1,23 @@
-//! PH1, PH2, PH10: the phone server, which answers a phone on the local network over HTTPS only.
+//! PH1 to PH7, PH10: the phone server, which answers a phone on the local network over HTTPS only.
 
 mod access;
 mod authority;
+mod desk;
+#[cfg(test)]
+mod desk_tests;
+mod hidden;
 mod hub;
+#[cfg(test)]
+mod seam_tests;
 mod serve;
 #[cfg(test)]
 mod tests;
-mod wire;
+pub(crate) mod wire;
 
 pub(crate) use access::{Access, Clock, Ranges};
 pub(crate) use authority::Authority;
+pub(crate) use desk::Desk;
+pub(crate) use hidden::Flags;
 pub(crate) use hub::Hub;
 
 use std::io;
@@ -39,43 +47,84 @@ pub(crate) struct Phone {
     ranges: Ranges,
     access: Arc<Access>,
     hub: Arc<Hub>,
+    desk: Arc<Desk>,
+    flags: Arc<Flags>,
     feed: Feed,
     server: parking_lot::Mutex<Option<(serve::Server, Aborting)>>,
 }
 
 impl Phone {
     /// Nothing is opened here: `start` does that when the switch is on.
-    pub(crate) fn new(
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn with_access(
         dir: &Path,
         bind: SocketAddr,
         ranges: Ranges,
+        access: Arc<Access>,
         hub: Arc<Hub>,
+        desk: Arc<Desk>,
+        flags: Arc<Flags>,
         feed: Feed,
     ) -> Self {
         Self {
             dir: dir.to_owned(),
             bind,
             ranges,
-            access: Arc::new(Access::new(Clock::new())),
+            access,
             hub,
+            desk,
+            flags,
             feed,
             server: parking_lot::Mutex::new(None),
         }
     }
 
-    /// The server the Daemon runs: its Terminals' output and its bus's Status events.
+    /// The server the Daemon runs: its Terminals' output and its bus's Status events, and its
+    /// Project's Rail for the page.
     pub(crate) fn of_daemon(
         dir: &Path,
-        terminals: Arc<terminal::Terminals>,
-        bus: rpc::Bus,
+        hidden_file: &Path,
+        project: &str,
+        live: wire::Live,
     ) -> Self {
-        let hub = Hub::new(Arc::new(wire::Frames), Arc::new(wire::Output14(terminals)));
-        Self::new(
+        let hub = Hub::new(
+            Arc::new(wire::Frames),
+            Arc::new(wire::Output14(Arc::clone(&live.terminals))),
+        );
+        let access = Arc::new(Access::new(Clock::new()));
+        let bus = live.bus.clone();
+        let announce = bus.clone();
+        access.on_change(Arc::new(move || {
+            announce.emit(
+                contracts::Actor::daemon(),
+                contracts::EventData::PhoneChanged,
+            );
+        }));
+        let flags = Arc::new(Flags::open(hidden_file));
+        let hidden: desk::Hidden = {
+            let flags = Arc::clone(&flags);
+            let rail = Arc::clone(&live.rail);
+            // A Rail that cannot be read hides everything, since no parent is known.
+            Arc::new(move |id| {
+                !flags.is_empty() && rail.tree().map_or(true, |tree| flags.covers(&tree, id))
+            })
+        };
+        let desk = Desk::new(
+            project,
+            Arc::new(live),
+            Arc::clone(&hub),
+            Arc::clone(&access),
+            Arc::clone(&hidden),
+        );
+        Self::with_access(
             dir,
             SocketAddr::from(([0, 0, 0, 0], PORT)),
             Ranges::private(),
+            access,
             hub,
-            wire::status_feed(bus),
+            desk,
+            flags,
+            wire::status_feed(bus, hidden),
         )
     }
 
@@ -125,6 +174,7 @@ impl Phone {
                 access: Arc::clone(&self.access),
                 ranges: self.ranges.clone(),
                 hub: Arc::clone(&self.hub),
+                desk: Arc::clone(&self.desk),
                 certificate: authority.der().to_vec(),
             },
         )
@@ -146,6 +196,69 @@ impl Phone {
         &self.access
     }
 
+    /// PH2: Add a phone: opens the download window and issues a Sign in code.
+    pub(crate) fn add(&self) -> io::Result<contracts::phone::PhoneAdd> {
+        let port = self
+            .address()
+            .ok_or_else(|| io::Error::other("Answer from your phone is off"))?
+            .port();
+        let host = serve::local_address().map_or_else(
+            || "localhost".to_owned(),
+            |ip| match ip {
+                std::net::IpAddr::V4(v4) => v4.to_string(),
+                std::net::IpAddr::V6(v6) => format!("[{v6}]"),
+            },
+        );
+        let fingerprint = self.fingerprint()?;
+        self.access.open_download();
+        let sign_in_code = self.access.issue_code();
+        Ok(contracts::phone::PhoneAdd {
+            certificate_url: format!("http://{host}:{port}/roundup.crt"),
+            sign_in_url: format!("https://{host}:{port}/signin?code={sign_in_code}"),
+            sign_in_code,
+            fingerprint,
+        })
+    }
+
+    /// PH2, PH8: Sign out and Disconnect phone name a phone that is signed in.
+    pub(crate) async fn disconnect(&self, id: u32) -> bool {
+        if !self.access.phones().iter().any(|phone| phone.id == id) {
+            return false;
+        }
+        self.desk.end(id).await;
+        true
+    }
+
+    /// PH8: each phone with an Agent's Terminal open.
+    pub(crate) fn looking(&self) -> Vec<contracts::phone::PhoneLook> {
+        let phones = self.access.phones();
+        self.desk
+            .looking()
+            .into_iter()
+            .filter_map(|(id, agent)| {
+                let phone = phones.iter().find(|phone| phone.id == id)?;
+                Some(contracts::phone::PhoneLook {
+                    phone: id,
+                    name: phone.label.clone(),
+                    agent,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn hidden(&self) -> Vec<String> {
+        self.flags.list()
+    }
+
+    /// PH9: the node and every node under it are hidden, or shown again; a phone viewing one is
+    /// disconnected at once.
+    pub(crate) async fn set_hidden(&self, node: &str, on: bool) -> io::Result<()> {
+        self.flags.set(node, on)?;
+        self.desk.end_hidden().await;
+        self.access.changed();
+        Ok(())
+    }
+
     /// PH2: the SHA-256 fingerprint Settings › Phone shows.
     pub(crate) fn fingerprint(&self) -> io::Result<String> {
         Ok(Authority::open(&self.dir)?.fingerprint())
@@ -157,21 +270,30 @@ impl Phone {
 pub struct SignedIn {
     pub id: u32,
     pub label: String,
-    /// The Terminal it has open.
-    pub open: Option<String>,
+    /// The Agent whose Terminal it has open.
+    pub open: Option<contracts::phone::PhoneOpen>,
     pub last_seen: std::time::Duration,
 }
 
 impl crate::Daemon {
-    fn phone(&self) -> &Arc<Phone> {
+    pub(crate) fn phone(&self) -> &Arc<Phone> {
         self.phone.get_or_init(|| {
             let global = crate::data::naming_path(&self.data_dir);
             let dir = global.parent().unwrap_or(&self.data_dir).join("phone");
-            Arc::new(Phone::of_daemon(
-                &dir,
-                Arc::clone(&self.terminals),
-                self.bus.clone(),
-            ))
+            let name = self.project.file_name().map_or_else(
+                || "Project".into(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            let live = wire::Live {
+                rail: Arc::clone(&self.rail),
+                terminals: Arc::clone(&self.terminals),
+                agents: self.modules.get("agent").cloned(),
+                bus: self.bus.clone(),
+                touches: Arc::clone(&self.touches),
+                project: self.project.clone(),
+            };
+            let hidden_file = self.data_dir.join("phone-hidden");
+            Arc::new(Phone::of_daemon(&dir, &hidden_file, &name, live))
         })
     }
 

@@ -74,7 +74,28 @@ fn loopback() -> SocketAddr {
 fn phone(dir: &Path, bind: SocketAddr, ranges: Ranges) -> (Phone, Arc<Spy>, Arc<AtomicUsize>) {
     let (spy, hub) = hub();
     let (started, feed) = feeds();
-    (Phone::new(dir, bind, ranges, hub, feed), spy, started)
+    let access = Arc::new(Access::new(Clock::new()));
+    let desk = Desk::new(
+        "Home",
+        Arc::new(super::desk_tests::Fake::default()),
+        Arc::clone(&hub),
+        Arc::clone(&access),
+        Arc::new(|_| false),
+    );
+    (
+        Phone::with_access(
+            dir,
+            bind,
+            ranges,
+            access,
+            hub,
+            desk,
+            Arc::new(super::Flags::open(&dir.join("hidden"))),
+            feed,
+        ),
+        spy,
+        started,
+    )
 }
 
 async fn on(dir: &Path) -> (Phone, SocketAddr) {
@@ -420,8 +441,12 @@ async fn ph2_sign_out_ends_that_phones_session_only() {
     let listed = phone.access().phones();
     assert_eq!(listed.len(), 2);
     assert!(listed.iter().all(|p| p.label == "Phone"));
-    phone.access().set_open(listed[1].id, Some("t1".into()));
-    assert_eq!(phone.access().phones()[1].open.as_deref(), Some("t1"));
+    let open = contracts::phone::PhoneOpen {
+        agent: "a".into(),
+        name: "t1".into(),
+    };
+    phone.access().set_open(listed[1].id, Some(open.clone()));
+    assert_eq!(phone.access().phones()[1].open, Some(open));
     assert_eq!(phone.access().phones()[0].open, None);
     assert!(phone.access().sign_out(listed[0].id));
     let get = |cookie: &str| format!("GET / HTTP/1.1\r\nCookie: {cookie}\r\n");
@@ -498,4 +523,25 @@ fn ph10_output_is_subscribed_only_while_a_phone_has_the_terminal_open() {
         0,
         "a phone that left kept its subscription"
     );
+}
+
+#[tokio::test]
+async fn ph3_the_list_is_served_to_a_signed_in_phone_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let (phone, addr) = on(dir.path()).await;
+    let none = https(&phone, addr, "GET /api/list HTTP/1.1\r\n")
+        .await
+        .unwrap();
+    assert_eq!((none.status, none.body.len()), (401, 0));
+    let cookie = signed_in(&phone, addr).await;
+    let list = https(
+        &phone,
+        addr,
+        &format!("GET /api/list HTTP/1.1\r\nCookie: {cookie}\r\n"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(list.status, 200);
+    let body: serde_json::Value = serde_json::from_slice(&list.body).unwrap();
+    assert_eq!(body["projects"][0]["project"], "Home");
 }

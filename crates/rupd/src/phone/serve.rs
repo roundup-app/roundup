@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
-use http_body_util::{BodyExt, Full, combinators::BoxBody};
+use http_body_util::{BodyExt, Full, Limited, combinators::BoxBody};
 use hyper::body::{Frame, Incoming};
 use hyper::header::{self, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
@@ -23,6 +23,7 @@ use tokio_rustls::rustls::{ServerConfig, crypto::ring};
 
 use super::access::{Access, Ranges, SignIn};
 use super::authority::Authority;
+use super::desk::{Desk, Refusal, key_bytes, now_ms};
 use super::hub::Hub;
 
 const COOKIE: &str = "rup_phone";
@@ -35,6 +36,7 @@ pub(super) struct Shared {
     pub(super) access: Arc<Access>,
     pub(super) ranges: Ranges,
     pub(super) hub: Arc<Hub>,
+    pub(super) desk: Arc<Desk>,
     /// The authority's certificate, which Add a phone offers.
     pub(super) certificate: Vec<u8>,
 }
@@ -97,7 +99,7 @@ impl Server {
 }
 
 /// The address a phone on this network reaches this Mac by; no packet is sent.
-fn local_address() -> Option<IpAddr> {
+pub(super) fn local_address() -> Option<IpAddr> {
     let probe = UdpSocket::bind("0.0.0.0:0").ok()?;
     probe.connect("192.168.0.1:9").ok()?;
     probe.local_addr().ok().map(|addr| addr.ip())
@@ -199,14 +201,124 @@ async fn page(req: Request<Incoming>, shared: Arc<Shared>) -> Result<Response<Bo
     if !from_the_page(&req) {
         return Ok(reply(StatusCode::UNAUTHORIZED, ""));
     }
-    Ok(match (req.method(), req.uri().path()) {
+    let method = req.method().clone();
+    let path = req.uri().path().to_owned();
+    Ok(match (&method, path.as_str()) {
         (&Method::GET, "/") => reply(StatusCode::OK, "roundup"),
-        (&Method::GET, "/api/events") => events(&shared, ended),
-        _ => {
-            let _ = phone;
-            reply(StatusCode::NOT_FOUND, "")
+        (&Method::GET, "/api/events") => events(&shared, phone, ended),
+        (&Method::GET, "/api/list") => list(&shared).await,
+        (&Method::POST, "/api/close") => {
+            shared.desk.close(phone).await;
+            reply(StatusCode::NO_CONTENT, "")
         }
+        (&Method::POST, "/api/undo") => match body(req).await {
+            Some(body) => {
+                shared.desk.undo(text(&body, "id"));
+                reply(StatusCode::NO_CONTENT, "")
+            }
+            None => reply(StatusCode::BAD_REQUEST, ""),
+        },
+        (&Method::POST, "/api/open" | "/api/done" | "/api/key" | "/api/write" | "/api/start") => {
+            match body(req).await {
+                Some(body) => act(&shared, phone, &path, &body).await,
+                None => reply(StatusCode::BAD_REQUEST, ""),
+            }
+        }
+        _ => reply(StatusCode::NOT_FOUND, ""),
     })
+}
+
+/// A write's JSON body, at most 64 KiB.
+async fn body(req: Request<Incoming>) -> Option<serde_json::Value> {
+    let bytes = Limited::new(req.into_body(), 64 * 1024)
+        .collect()
+        .await
+        .ok()?
+        .to_bytes();
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn text<'a>(body: &'a serde_json::Value, field: &str) -> &'a str {
+    body.get(field).and_then(|v| v.as_str()).unwrap_or_default()
+}
+
+fn size(body: &serde_json::Value, field: &str) -> u16 {
+    body.get(field)
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|n| u16::try_from(n).ok())
+        .unwrap_or(0)
+}
+
+fn json(value: &impl serde::Serialize) -> Response<Body> {
+    let mut response = reply(
+        StatusCode::OK,
+        serde_json::to_vec(value).unwrap_or_default(),
+    );
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    response
+}
+
+fn refused(refusal: Refusal) -> Response<Body> {
+    reply(
+        match refusal {
+            Refusal::NotAllowed => StatusCode::FORBIDDEN,
+            Refusal::Gone => StatusCode::NOT_FOUND,
+            Refusal::Failed => StatusCode::BAD_GATEWAY,
+        },
+        "",
+    )
+}
+
+async fn list(shared: &Shared) -> Response<Body> {
+    match shared.desk.list(now_ms()).await {
+        Ok(listing) => json(&listing),
+        Err(_) => reply(StatusCode::BAD_GATEWAY, ""),
+    }
+}
+
+/// PH4 to PH7: what the page does to the Agent it shows.
+async fn act(shared: &Shared, phone: u32, path: &str, body: &serde_json::Value) -> Response<Body> {
+    let desk = &shared.desk;
+    let done = |result: Result<(), Refusal>| match result {
+        Ok(()) => reply(StatusCode::NO_CONTENT, ""),
+        Err(refusal) => refused(refusal),
+    };
+    match path {
+        "/api/open" => match desk
+            .open(
+                phone,
+                text(body, "id"),
+                size(body, "cols"),
+                size(body, "rows"),
+            )
+            .await
+        {
+            Ok(terminal) => json(&serde_json::json!({"terminal": terminal})),
+            Err(refusal) => refused(refusal),
+        },
+        "/api/done" => done(desk.mark_done(text(body, "id")).await),
+        "/api/write" => done(desk.write(phone, text(body, "text").as_bytes()).await),
+        "/api/key" => match key_bytes(text(body, "name")) {
+            Some(bytes) => done(desk.write(phone, bytes).await),
+            None => reply(StatusCode::BAD_REQUEST, ""),
+        },
+        _ => match desk
+            .start(
+                phone,
+                text(body, "project"),
+                text(body, "prompt"),
+                size(body, "cols"),
+                size(body, "rows"),
+            )
+            .await
+        {
+            Ok((id, terminal)) => json(&serde_json::json!({"id": id, "terminal": terminal})),
+            Err(refusal) => refused(refusal),
+        },
+    }
 }
 
 /// PH2: the code is traded for the cookie, and the address no longer holds it.
@@ -261,22 +373,30 @@ impl hyper::body::Body for Frames {
     }
 }
 
-fn events(shared: &Shared, mut ended: tokio::sync::watch::Receiver<()>) -> Response<Body> {
-    let mut link = shared.hub.connect();
+fn events(
+    shared: &Shared,
+    phone: u32,
+    mut ended: tokio::sync::watch::Receiver<()>,
+) -> Response<Body> {
+    let mut link = shared.hub.connect_as(phone);
+    let desk = Arc::clone(&shared.desk);
     let (out, body) = mpsc::channel(1);
     tokio::spawn(async move {
         loop {
             tokio::select! {
-                _ = out.closed() => return,
-                _ = ended.changed() => return,
+                _ = out.closed() => break,
+                _ = ended.changed() => break,
                 frame = link.frames.recv() => {
-                    let Some(frame) = frame else { return };
+                    let Some(frame) = frame else { break };
                     if out.send(Bytes::copy_from_slice(&frame)).await.is_err() {
-                        return;
+                        break;
                     }
                 }
             }
         }
+        // PH4: a phone that closes, locks or drops gives the Terminal back its size.
+        drop(link);
+        desk.close(phone).await;
     });
     let mut response = Response::new(Frames(body).boxed());
     response.headers_mut().insert(

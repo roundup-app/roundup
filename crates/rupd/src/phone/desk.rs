@@ -1,0 +1,404 @@
+//! PH3 to PH7: what the Phone page reads and does: the list of Agents that need the user, the
+//! live Terminal at the phone's size, typing, Mark done and Start.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use contracts::agent::RailNode;
+use contracts::common::Kind;
+use contracts::phone::PhoneOpen;
+use parking_lot::Mutex;
+use rpc::RpcError;
+use serde::Serialize;
+
+use super::access::Access;
+use super::hub::Hub;
+
+/// What the Daemon gives the desk: the Rail, a Terminal's input and size, and a new Agent.
+#[async_trait]
+pub(crate) trait Seam: Send + Sync {
+    async fn tree(&self) -> Result<Vec<RailNode>, RpcError>;
+    async fn write(&self, terminal: &str, bytes: &[u8]) -> Result<(), RpcError>;
+    async fn size(&self, terminal: &str) -> Result<(u16, u16), RpcError>;
+    async fn resize(&self, terminal: &str, cols: u16, rows: u16) -> Result<(), RpcError>;
+    /// A root Agent with `prompt`, with the Project's Model and Effort.
+    async fn start(&self, prompt: &str) -> Result<RailNode, RpcError>;
+}
+
+/// PH9 decides which nodes a phone may not see; true for such a node.
+pub(crate) type Hidden = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+#[derive(Debug)]
+pub(crate) enum Refusal {
+    /// The Agent neither needs the user nor was started from this phone.
+    NotAllowed,
+    /// There is no such Agent, Terminal, Project or view.
+    Gone,
+    Failed,
+}
+
+impl From<RpcError> for Refusal {
+    fn from(_: RpcError) -> Self {
+        Self::Failed
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct Row {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) label: String,
+    pub(crate) waited_ms: i64,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Answer {
+    pub(crate) name: String,
+    pub(crate) at: i64,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Group {
+    pub(crate) project: String,
+    pub(crate) waiting: Vec<Row>,
+    pub(crate) working: usize,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Listing {
+    pub(crate) projects: Vec<Group>,
+    pub(crate) last_answer: Option<Answer>,
+}
+
+/// A Terminal's size as the App last set it, and the phones that have it open at theirs.
+struct Sizing {
+    app: (u16, u16),
+    phones: HashSet<u32>,
+}
+
+struct View {
+    terminal: String,
+    agent: String,
+    name: String,
+}
+
+/// PH8: what a phone is told when the Mac ends its view.
+pub(crate) const ENDED: &str = "The Mac ended this session";
+
+#[derive(Default)]
+struct State {
+    /// Agent id to the Attempt and Status revision marked done.
+    done: HashMap<String, (String, String)>,
+    /// The Agents a phone started in this visit.
+    started: HashMap<u32, HashSet<String>>,
+    views: HashMap<u32, View>,
+    sizes: HashMap<String, Sizing>,
+    last_answer: Option<(String, i64)>,
+}
+
+pub(crate) struct Desk {
+    project: String,
+    seam: Arc<dyn Seam>,
+    hub: Arc<Hub>,
+    access: Arc<Access>,
+    hidden: Hidden,
+    state: Mutex<State>,
+}
+
+/// Milliseconds since the Unix epoch, as a Status's `since` counts them.
+pub(crate) fn now_ms() -> i64 {
+    i64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000)
+        .unwrap_or(i64::MAX)
+}
+
+/// The bytes the App's keys send: xterm.js's own for each key of the key row.
+pub(crate) fn key_bytes(name: &str) -> Option<&'static [u8]> {
+    Some(match name {
+        "Esc" => b"\x1b",
+        "Tab" => b"\t",
+        "Up" => b"\x1b[A",
+        "Down" => b"\x1b[B",
+        "Right" => b"\x1b[C",
+        "Left" => b"\x1b[D",
+        "Ctrl-C" => b"\x03",
+        "Enter" => b"\r",
+        _ => return None,
+    })
+}
+
+fn revision(node: &RailNode) -> (String, String) {
+    let part = |ordinal: Option<contracts::agent::Ordinal>| {
+        ordinal.map_or_else(String::new, |ordinal| ordinal.to_string())
+    };
+    (part(node.attempt()), part(node.status_revision()))
+}
+
+impl Desk {
+    pub(crate) fn new(
+        project: &str,
+        seam: Arc<dyn Seam>,
+        hub: Arc<Hub>,
+        access: Arc<Access>,
+        hidden: Hidden,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            project: project.to_owned(),
+            seam,
+            hub,
+            access,
+            hidden,
+            state: Mutex::default(),
+        })
+    }
+
+    fn waiting(&self, node: &RailNode) -> bool {
+        node.status().is_some_and(|s| s.kind == Kind::NeedsYou)
+            && !self
+                .state
+                .lock()
+                .done
+                .get(&node.id)
+                .is_some_and(|d| *d == revision(node))
+    }
+
+    async fn agent(&self, id: &str) -> Result<RailNode, Refusal> {
+        self.seam
+            .tree()
+            .await?
+            .into_iter()
+            .find(|node| node.id == id && (node.kind() == contracts::agent::NodeKind::Agent))
+            .filter(|node| !(self.hidden)(&node.id))
+            .ok_or(Refusal::Gone)
+    }
+
+    /// PH3: every Agent that needs the user, longest wait first, and the Agents still working.
+    pub(crate) async fn list(&self, now_ms: i64) -> Result<Listing, RpcError> {
+        let mut waiting = Vec::new();
+        let mut working = 0;
+        for node in self.seam.tree().await? {
+            if node.kind() != contracts::agent::NodeKind::Agent || (self.hidden)(&node.id) {
+                continue;
+            }
+            let Some(status) = node.status() else {
+                continue;
+            };
+            if status.kind == Kind::Working {
+                working += 1;
+            } else if self.waiting(&node) {
+                waiting.push((
+                    status.since,
+                    Row {
+                        id: node.id.clone(),
+                        name: node.name.clone(),
+                        label: status.label.clone(),
+                        waited_ms: now_ms.saturating_sub(status.since),
+                    },
+                ));
+            }
+        }
+        waiting.sort_by_key(|(since, _)| *since);
+        let last_answer = self
+            .state
+            .lock()
+            .last_answer
+            .clone()
+            .map(|(name, at)| Answer { name, at });
+        Ok(Listing {
+            projects: vec![Group {
+                project: self.project.clone(),
+                waiting: waiting.into_iter().map(|(_, row)| row).collect(),
+                working,
+            }],
+            last_answer,
+        })
+    }
+
+    /// PH4: the phone opens an Agent's Terminal at its own size.
+    pub(crate) async fn open(
+        &self,
+        phone: u32,
+        agent: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<String, Refusal> {
+        let node = self.agent(agent).await?;
+        let mine = self
+            .state
+            .lock()
+            .started
+            .get(&phone)
+            .is_some_and(|started| started.contains(agent));
+        if !mine && !self.waiting(&node) {
+            return Err(Refusal::NotAllowed);
+        }
+        let terminal = node.terminal_id().ok_or(Refusal::Gone)?;
+        self.close(phone).await;
+        let kept = self
+            .state
+            .lock()
+            .sizes
+            .get(&terminal)
+            .map(|sizing| sizing.app);
+        let app = match kept {
+            Some(app) => app,
+            None => self.seam.size(&terminal).await?,
+        };
+        if !self.hub.open(phone, &terminal) {
+            return Err(Refusal::Gone);
+        }
+        if let Err(err) = self.seam.resize(&terminal, cols, rows).await {
+            self.hub.close(phone, &terminal);
+            return Err(err.into());
+        }
+        {
+            let mut state = self.state.lock();
+            state
+                .sizes
+                .entry(terminal.clone())
+                .or_insert(Sizing {
+                    app,
+                    phones: HashSet::new(),
+                })
+                .phones
+                .insert(phone);
+            state.views.insert(
+                phone,
+                View {
+                    terminal: terminal.clone(),
+                    agent: node.id.clone(),
+                    name: node.name.clone(),
+                },
+            );
+        }
+        self.access.set_open(
+            phone,
+            Some(PhoneOpen {
+                agent: node.id.clone(),
+                name: node.name.clone(),
+            }),
+        );
+        Ok(terminal)
+    }
+
+    /// PH4: the phone closes, locks or drops; the App's size returns once no phone has it open.
+    pub(crate) async fn close(&self, phone: u32) {
+        let (view, restore) = {
+            let mut state = self.state.lock();
+            let Some(view) = state.views.remove(&phone) else {
+                return;
+            };
+            let restore = match state.sizes.get_mut(&view.terminal) {
+                Some(sizing) => {
+                    sizing.phones.remove(&phone);
+                    sizing.phones.is_empty()
+                }
+                None => false,
+            };
+            let app = restore
+                .then(|| state.sizes.remove(&view.terminal).map(|sizing| sizing.app))
+                .flatten();
+            (view, app)
+        };
+        self.hub.close(phone, &view.terminal);
+        self.access.set_open(phone, None);
+        if let Some((cols, rows)) = restore {
+            // A Terminal that has since exited has no size to give back.
+            let _ = self.seam.resize(&view.terminal, cols, rows).await;
+        }
+    }
+
+    /// PH8: the Mac closes that phone's view and tells it so; false when it has none open.
+    pub(crate) async fn end(&self, phone: u32) -> bool {
+        if !self.state.lock().views.contains_key(&phone) {
+            return false;
+        }
+        self.hub.tell_ended(phone, ENDED);
+        self.close(phone).await;
+        true
+    }
+
+    /// PH9: ends the view of every phone looking at a node that is now hidden.
+    pub(crate) async fn end_hidden(&self) {
+        let seeing: Vec<u32> = self
+            .state
+            .lock()
+            .views
+            .iter()
+            .filter(|(_, view)| (self.hidden)(&view.agent))
+            .map(|(phone, _)| *phone)
+            .collect();
+        for phone in seeing {
+            self.end(phone).await;
+        }
+    }
+
+    /// PH8: each phone with an Agent's Terminal open, and that Agent.
+    pub(crate) fn looking(&self) -> Vec<(u32, String)> {
+        let mut looking: Vec<_> = self
+            .state
+            .lock()
+            .views
+            .iter()
+            .map(|(phone, view)| (*phone, view.agent.clone()))
+            .collect();
+        looking.sort();
+        looking
+    }
+
+    /// PH5: typed text, or a key of the key row, goes to the Terminal the phone has open.
+    pub(crate) async fn write(&self, phone: u32, bytes: &[u8]) -> Result<(), Refusal> {
+        let (terminal, name) = {
+            let state = self.state.lock();
+            let view = state.views.get(&phone).ok_or(Refusal::Gone)?;
+            (view.terminal.clone(), view.name.clone())
+        };
+        self.seam.write(&terminal, bytes).await?;
+        self.state.lock().last_answer = Some((name, now_ms()));
+        Ok(())
+    }
+
+    /// PH6: clears the Agent's `needs-you` as the App's Mark done does, and sends it nothing.
+    pub(crate) async fn mark_done(&self, agent: &str) -> Result<(), Refusal> {
+        let node = self.agent(agent).await?;
+        if !node.status().is_some_and(|s| s.kind == Kind::NeedsYou) {
+            return Err(Refusal::NotAllowed);
+        }
+        self.state
+            .lock()
+            .done
+            .insert(node.id.clone(), revision(&node));
+        Ok(())
+    }
+
+    /// PH6: Undo restores the row.
+    pub(crate) fn undo(&self, agent: &str) {
+        self.state.lock().done.remove(agent);
+    }
+
+    /// PH7: a root Agent in the Project, whose live Terminal the phone then opens.
+    pub(crate) async fn start(
+        &self,
+        phone: u32,
+        project: &str,
+        prompt: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(String, String), Refusal> {
+        if project != self.project {
+            return Err(Refusal::Gone);
+        }
+        if prompt.trim().is_empty() {
+            return Err(Refusal::NotAllowed);
+        }
+        let node = self.seam.start(prompt).await?;
+        self.state
+            .lock()
+            .started
+            .entry(phone)
+            .or_default()
+            .insert(node.id.clone());
+        let terminal = self.open(phone, &node.id, cols, rows).await?;
+        Ok((node.id.clone(), terminal))
+    }
+}
