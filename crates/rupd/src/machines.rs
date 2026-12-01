@@ -157,6 +157,11 @@ impl Daemon {
     /// The core's list as it stands, with a bridge kept for each Machine on it (MC26).
     async fn listed_now(&self, core: &herdr::Conn) -> Result<Vec<Machine>, RpcError> {
         let machines = core.machine_list().await.map_err(failed)?;
+        for m in &machines {
+            if let Some(target) = m.rest.get("target").and_then(|t| t.as_str()) {
+                herdr::targets::record(&m.name, target);
+            }
+        }
         let names: Vec<String> = machines.iter().map(|m| m.name.clone()).collect();
         self.bridges.sync(&names);
         Ok(listed(
@@ -338,7 +343,10 @@ mod tests {
                         let machines: Vec<Value> = names
                             .lock()
                             .iter()
-                            .map(|n| json!({"name": n, "state": "ready"}))
+                            .map(|n| match n.strip_prefix("listed-") {
+                                Some(host) => json!({"name": n, "state": "ready", "target": format!("{host}.example.test")}),
+                                None => json!({"name": n, "state": "ready"}),
+                            })
                             .collect();
                         let result = if req["method"] == "machine.list" {
                             json!({"machines": machines})
@@ -525,6 +533,19 @@ mod tests {
         .await;
         assert_eq!(reply["result"][1]["name"], "mc77box");
         assert_eq!(herdr::targets::resolve("mc77box"), "mc77box.example.test");
+    }
+
+    #[tokio::test]
+    async fn mc77_a_machine_listed_with_its_target_is_dialled_by_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, _seen, _, _) = counted_core(&["listed-mc77ext"]);
+        let mut daemon = daemon_in(dir.path());
+        daemon.machine_core = core;
+        ask(&daemon, LIST).await;
+        assert_eq!(
+            herdr::targets::resolve("listed-mc77ext"),
+            "mc77ext.example.test"
+        );
     }
 
     #[tokio::test]
