@@ -53,6 +53,7 @@ mod observers;
 mod open;
 mod output;
 mod owner_told;
+mod phone;
 mod pr_checks;
 mod program_status;
 mod queue;
@@ -87,6 +88,7 @@ use observers::{
     terminal_exit_observer, terminal_input_observer,
 };
 pub use open::Watchers;
+pub use phone::SignedIn;
 pub use ssh_hosts::ssh_hosts;
 use std::collections::HashMap;
 use std::io;
@@ -165,6 +167,8 @@ pub struct Daemon {
     machine_core: machines::Core,
     /// MC26: the one ssh bridge to each Machine.
     bridges: bridge::Bridges,
+    /// PH1: the phone server, made when `start_phone` runs.
+    phone: std::sync::OnceLock<Arc<phone::Phone>>,
 }
 
 /// What `rail.remove` left dangling.
