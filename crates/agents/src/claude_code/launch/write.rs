@@ -167,6 +167,7 @@ impl Launcher {
             carried,
             output_style,
             missing_intent,
+            bundled: Vec::new(),
             delivery,
             path: self.shell_path(),
             inherited_mode,
