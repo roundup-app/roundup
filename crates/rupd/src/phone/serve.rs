@@ -1,0 +1,287 @@
+//! PH2: the one port. A TLS connection is the page; the one plain-HTTP response is the
+//! certificate, while Add a phone is open.
+
+use std::convert::Infallible;
+use std::io;
+use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+
+use bytes::Bytes;
+use http_body_util::{BodyExt, Full, combinators::BoxBody};
+use hyper::body::{Frame, Incoming};
+use hyper::header::{self, HeaderValue};
+use hyper::{Method, Request, Response, StatusCode};
+use hyper_util::rt::TokioIo;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
+use tokio::task::{JoinHandle, JoinSet};
+use tokio_rustls::TlsAcceptor;
+use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use tokio_rustls::rustls::{ServerConfig, crypto::ring};
+
+use super::access::{Access, Ranges, SignIn};
+use super::authority::Authority;
+use super::hub::Hub;
+
+const COOKIE: &str = "rup_phone";
+/// The first byte of a TLS handshake.
+const TLS: u8 = 0x16;
+
+type Body = BoxBody<Bytes, Infallible>;
+
+pub(super) struct Shared {
+    pub(super) access: Arc<Access>,
+    pub(super) ranges: Ranges,
+    pub(super) hub: Arc<Hub>,
+    /// The authority's certificate, which Add a phone offers.
+    pub(super) certificate: Vec<u8>,
+}
+
+/// Dropping it closes the port and every connection.
+pub(super) struct Server {
+    address: SocketAddr,
+    task: JoinHandle<()>,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl Server {
+    pub(super) async fn start(
+        bind: SocketAddr,
+        authority: &Authority,
+        shared: Shared,
+    ) -> io::Result<Self> {
+        let mut hosts: Vec<IpAddr> = vec![IpAddr::from([127, 0, 0, 1])];
+        hosts.extend(local_address());
+        let (cert, key) = authority.serve_for(&hosts)?;
+        let tls = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(io::Error::other)?
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from(cert)],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)),
+            )
+            .map_err(io::Error::other)?;
+        let acceptor = TlsAcceptor::from(Arc::new(tls));
+        let listener = TcpListener::bind(bind).await?;
+        let address = listener.local_addr()?;
+        let shared = Arc::new(shared);
+        let task = tokio::spawn(async move {
+            // Ending the accept task drops the set, which ends every connection.
+            let mut connections = JoinSet::new();
+            loop {
+                let Ok((stream, peer)) = listener.accept().await else {
+                    continue;
+                };
+                // PH2: a request from outside the private ranges is refused before anything else.
+                if !shared.ranges.admits(peer.ip()) {
+                    continue;
+                }
+                connections.spawn(connection(stream, acceptor.clone(), Arc::clone(&shared)));
+                while connections.try_join_next().is_some() {}
+            }
+        });
+        Ok(Self { address, task })
+    }
+
+    pub(super) fn address(&self) -> SocketAddr {
+        self.address
+    }
+}
+
+/// The address a phone on this network reaches this Mac by; no packet is sent.
+fn local_address() -> Option<IpAddr> {
+    let probe = UdpSocket::bind("0.0.0.0:0").ok()?;
+    probe.connect("192.168.0.1:9").ok()?;
+    probe.local_addr().ok().map(|addr| addr.ip())
+}
+
+async fn connection(stream: TcpStream, acceptor: TlsAcceptor, shared: Arc<Shared>) {
+    let mut first = [0u8; 1];
+    if !matches!(stream.peek(&mut first).await, Ok(1)) {
+        return;
+    }
+    let served = if first[0] == TLS {
+        let Ok(stream) = acceptor.accept(stream).await else {
+            return;
+        };
+        hyper::server::conn::http1::Builder::new()
+            .serve_connection(
+                TokioIo::new(stream),
+                hyper::service::service_fn(move |req| page(req, Arc::clone(&shared))),
+            )
+            .await
+    } else {
+        hyper::server::conn::http1::Builder::new()
+            .serve_connection(
+                TokioIo::new(stream),
+                hyper::service::service_fn(move |req| download(req, Arc::clone(&shared))),
+            )
+            .await
+    };
+    drop(served);
+}
+
+fn reply(status: StatusCode, body: impl Into<Bytes>) -> Response<Body> {
+    let mut response = Response::new(Full::new(body.into()).boxed());
+    *response.status_mut() = status;
+    response
+}
+
+/// PH2: the one plain-HTTP response. Any other plain request ends the connection unanswered.
+async fn download(
+    req: Request<Incoming>,
+    shared: Arc<Shared>,
+) -> Result<Response<Body>, &'static str> {
+    if req.method() != Method::GET
+        || req.uri().path() != "/roundup.crt"
+        || !shared.access.download_open()
+    {
+        return Err("plain HTTP is for the certificate only");
+    }
+    let mut response = reply(StatusCode::OK, shared.certificate.clone());
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/x-x509-ca-cert"),
+    );
+    Ok(response)
+}
+
+fn token(req: &Request<Incoming>) -> Option<&str> {
+    req.headers()
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+}
+
+/// PH2: a write or a socket must come from the page itself.
+fn from_the_page(req: &Request<Incoming>) -> bool {
+    let reads = matches!(*req.method(), Method::GET | Method::HEAD);
+    let socket = req.headers().contains_key(header::UPGRADE);
+    if reads && !socket {
+        return true;
+    }
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok());
+    let origin = req
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|o| o.to_str().ok());
+    matches!((host, origin), (Some(host), Some(origin)) if origin == format!("https://{host}"))
+}
+
+fn query(req: &Request<Incoming>, name: &str) -> Option<String> {
+    req.uri()
+        .query()?
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
+        .map(str::to_owned)
+}
+
+async fn page(req: Request<Incoming>, shared: Arc<Shared>) -> Result<Response<Body>, Infallible> {
+    if req.uri().path() == "/signin" && req.method() == Method::GET {
+        return Ok(sign_in(&req, &shared));
+    }
+    let Some((phone, ended)) = token(&req).and_then(|t| shared.access.session(t)) else {
+        return Ok(reply(StatusCode::UNAUTHORIZED, ""));
+    };
+    if !from_the_page(&req) {
+        return Ok(reply(StatusCode::UNAUTHORIZED, ""));
+    }
+    Ok(match (req.method(), req.uri().path()) {
+        (&Method::GET, "/") => reply(StatusCode::OK, "roundup"),
+        (&Method::GET, "/api/events") => events(&shared, ended),
+        _ => {
+            let _ = phone;
+            reply(StatusCode::NOT_FOUND, "")
+        }
+    })
+}
+
+/// PH2: the code is traded for the cookie, and the address no longer holds it.
+fn sign_in(req: &Request<Incoming>, shared: &Shared) -> Response<Body> {
+    let label = req
+        .headers()
+        .get(header::USER_AGENT)
+        .and_then(|agent| agent.to_str().ok())
+        .map_or("Phone", phone_name);
+    match shared
+        .access
+        .sign_in(&query(req, "code").unwrap_or_default(), label)
+    {
+        SignIn::Granted(token) => {
+            let mut response = reply(StatusCode::SEE_OTHER, "");
+            response
+                .headers_mut()
+                .insert(header::LOCATION, HeaderValue::from_static("/"));
+            if let Ok(cookie) = HeaderValue::from_str(&format!(
+                "{COOKIE}={token}; HttpOnly; Secure; SameSite=Strict; Path=/"
+            )) {
+                response.headers_mut().insert(header::SET_COOKIE, cookie);
+            }
+            response
+        }
+        SignIn::Refused => reply(StatusCode::UNAUTHORIZED, ""),
+        SignIn::TooMany => reply(StatusCode::TOO_MANY_REQUESTS, ""),
+    }
+}
+
+fn phone_name(agent: &str) -> &str {
+    ["iPhone", "iPad", "Android"]
+        .into_iter()
+        .find(|name| agent.contains(name))
+        .unwrap_or("Phone")
+}
+
+/// A stream of the frames a connected phone is sent, ended with its session.
+struct Frames(mpsc::Receiver<Bytes>);
+
+impl hyper::body::Body for Frames {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        self.0
+            .poll_recv(cx)
+            .map(|bytes| bytes.map(|b| Ok(Frame::data(b))))
+    }
+}
+
+fn events(shared: &Shared, mut ended: tokio::sync::watch::Receiver<()>) -> Response<Body> {
+    let mut link = shared.hub.connect();
+    let (out, body) = mpsc::channel(1);
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = out.closed() => return,
+                _ = ended.changed() => return,
+                frame = link.frames.recv() => {
+                    let Some(frame) = frame else { return };
+                    if out.send(Bytes::copy_from_slice(&frame)).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    });
+    let mut response = Response::new(Frames(body).boxed());
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/event-stream"),
+    );
+    response
+}

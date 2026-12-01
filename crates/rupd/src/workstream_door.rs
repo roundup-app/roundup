@@ -89,6 +89,7 @@ for line in sys.stdin:
         machine_core: Default::default(),
         ask_extensions: Default::default(),
         bridges: Default::default(),
+        phone: Default::default(),
         agents: agents.clone(),
         rail: agents.clone(),
         wake_gate: Default::default(),

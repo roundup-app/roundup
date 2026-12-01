@@ -16,6 +16,11 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | App copy catalogue (`copy`) | same | — |
 | Start Door | Start | — |
 | Retry Door | Retry | — |
+| Phone access (`Phone`, `Daemon::set_phone_access`, `start_phone`, `phone_address`, the phone server's switch, port and session list) | Answer from your phone | — |
+| Phone authority (`Authority`, the certificate authority made once on this Mac; `phone_fingerprint`, `open_phone_download`) | Certificate | — |
+| Sign-in code (`Access::issue_code`, `phone_sign_in_code`: one-time, 2 minutes, traded for a session cookie) | Sign in | — |
+| Signed-in phone (`SignedIn`, `signed_in_phones`, `sign_out_phone`) | Sign out | — |
+| Phone hub (`Hub`, `Link`: what is encoded, sent and subscribed only while a phone is connected) | none | — |
 
 ### Project and its nodes
 

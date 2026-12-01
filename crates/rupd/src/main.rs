@@ -78,6 +78,9 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
     };
     let daemon = Arc::new(daemon);
     daemon.start_memory_guard()?;
+    if let Err(err) = daemon.start_phone().await {
+        let _ = writeln!(io::stderr(), "rupd: phone access did not start: {err}");
+    }
     // A12a, S1: retained programs still call the socket of the run that started them.
     for old in daemon.reattach_owners().await.map_err(io::Error::other)? {
         if old == path {
