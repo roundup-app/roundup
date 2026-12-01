@@ -449,6 +449,47 @@ mod tests {
         );
     }
 
+    /// MC79: the report `rup` on `m` spools for a `PermissionRequest` hook reaches a real Daemon
+    /// through the bridge, which acks it, and the Agent's row turns needs-you.
+    #[tokio::test]
+    async fn mc79_a_remote_needs_you_reaches_the_row() {
+        use crate::dcl5_tests::{Run, call};
+        let run = Run::start().await;
+        let agent = run.spawn("remote").await;
+        let attempt = call(&run.daemon, "rail.tree", Value::Null).await;
+        let attempt = attempt
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == agent.as_str())
+            .unwrap()["attempt"]
+            .clone();
+        let socket = run.dir.path().join("rupd.sock");
+        let daemon = Arc::new(run.daemon);
+        tokio::spawn(crate::connection::accept(
+            UnixListener::bind(&socket).unwrap(),
+            Arc::clone(&daemon),
+        ));
+        let (link, mut machine) = pair();
+        let away = AtomicBool::new(true);
+        tokio::spawn(async move { session(link, &socket, &away).await });
+        let id = format!("{agent}:1");
+        machine
+            .send(json!({"id": id, "method": "agent.signal", "params": {
+                "id": agent, "attempt": attempt, "report": id,
+                "payload": {"hook_event_name": "PermissionRequest", "tool_name": "Bash",
+                    "tool_input": {"command": "ls"}}}}))
+            .await;
+        assert_eq!(machine.next().await, json!({"ack": id}));
+        let tree = call(&daemon, "rail.tree", Value::Null).await;
+        let row = tree
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == agent.as_str());
+        assert_eq!(row.unwrap()["status"]["kind"], "needs-you");
+    }
+
     type Dials = Arc<Mutex<Vec<(String, Instant)>>>;
 
     /// A dial that counts its calls and gives each a link that ends at once, or a kept one.

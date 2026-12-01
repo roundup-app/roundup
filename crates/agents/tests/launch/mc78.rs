@@ -7,19 +7,19 @@ use std::process::Output;
 use std::sync::Mutex;
 
 const CLAUDE: &str = "/home/m/.local/bin/claude";
-const PROJECT: &str = "/srv/m/proj";
+pub(super) const PROJECT: &str = "/srv/m/proj";
 
 /// A herdr-core whose Machine `m` has folders, files and a `claude` of its own.
 #[derive(Default)]
-struct Core {
+pub(super) struct Core {
     folders: Vec<String>,
-    files: Mutex<BTreeMap<PathBuf, String>>,
+    pub(super) files: Mutex<BTreeMap<PathBuf, String>>,
     execs: Mutex<Vec<Vec<String>>>,
     writes: Mutex<Vec<PathBuf>>,
 }
 
 impl Core {
-    fn on_m(folders: &[&str]) -> Arc<Self> {
+    pub(super) fn on_m(folders: &[&str]) -> Arc<Self> {
         Arc::new(Self {
             folders: folders.iter().map(|f| (*f).to_owned()).collect(),
             ..Self::default()
@@ -30,7 +30,7 @@ impl Core {
         self.files.lock().unwrap().insert(path.into(), text.into());
     }
 
-    fn launch(
+    pub(super) fn launch(
         &self,
         this: &Arc<Self>,
         s: &Setup,
