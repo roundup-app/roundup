@@ -136,6 +136,7 @@ impl Daemon {
             machine_core: Default::default(),
             ask_extensions: Default::default(),
             bridges: Default::default(),
+            phone: Default::default(),
         };
         let services_at = begun.elapsed();
         daemon.register(todos);

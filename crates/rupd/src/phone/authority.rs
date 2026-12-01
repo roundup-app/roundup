@@ -1,0 +1,100 @@
+//! PH2: the certificate authority made once on this Mac, and the certificate it signs for the
+//! server.
+
+use std::io;
+use std::net::IpAddr;
+use std::path::Path;
+
+use rcgen::{
+    BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
+    Issuer, KeyPair, KeyUsagePurpose, SanType,
+};
+use sha2::{Digest, Sha256};
+
+fn failed(err: impl std::fmt::Display) -> io::Error {
+    io::Error::other(err.to_string())
+}
+
+pub(crate) struct Authority {
+    der: Vec<u8>,
+    issuer: Issuer<'static, KeyPair>,
+}
+
+impl Authority {
+    /// Reads the authority in `dir`, making it the first time.
+    pub(crate) fn open(dir: &Path) -> io::Result<Self> {
+        let (cert_file, key_file) = (dir.join("authority.pem"), dir.join("authority.key"));
+        let mut params = CertificateParams::default();
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+        let mut name = DistinguishedName::new();
+        name.push(DnType::CommonName, "roundup phone access");
+        params.distinguished_name = name;
+        params.not_before = time::OffsetDateTime::now_utc() - time::Duration::days(1);
+        params.not_after = params.not_before + time::Duration::days(3650);
+        if let (Ok(pem), Ok(key)) = (
+            std::fs::read_to_string(&cert_file),
+            std::fs::read_to_string(&key_file),
+        ) {
+            let der = pem_der(&pem)?;
+            let key = KeyPair::from_pem(&key).map_err(failed)?;
+            // The stored certificate is the one phones trust; the same name and key sign leaves
+            // that chain to it.
+            return Ok(Self {
+                der,
+                issuer: Issuer::new(params, key),
+            });
+        }
+        std::fs::create_dir_all(dir)?;
+        let key = KeyPair::generate().map_err(failed)?;
+        let certificate = params.self_signed(&key).map_err(failed)?;
+        let key_pem = key.serialize_pem();
+        std::fs::write(&key_file, key_pem)?;
+        restrict(&key_file)?;
+        std::fs::write(&cert_file, certificate.pem())?;
+        Ok(Self {
+            der: certificate.der().to_vec(),
+            issuer: Issuer::new(params, key),
+        })
+    }
+
+    /// The certificate a phone installs.
+    pub(crate) fn der(&self) -> &[u8] {
+        &self.der
+    }
+
+    /// SHA-256 of the certificate, as the profile's details show it.
+    pub(crate) fn fingerprint(&self) -> String {
+        Sha256::digest(&self.der)
+            .iter()
+            .map(|byte| format!("{byte:02X}"))
+            .collect::<Vec<_>>()
+            .join(":")
+    }
+
+    /// A server certificate for `hosts`, signed by this authority.
+    pub(crate) fn serve_for(&self, hosts: &[IpAddr]) -> io::Result<(Vec<u8>, Vec<u8>)> {
+        let mut params = CertificateParams::default();
+        params.subject_alt_names = hosts.iter().map(|ip| SanType::IpAddress(*ip)).collect();
+        params
+            .subject_alt_names
+            .push(SanType::DnsName("localhost".try_into().map_err(failed)?));
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+        params.not_before = time::OffsetDateTime::now_utc() - time::Duration::days(1);
+        // iOS refuses a server certificate valid for more than 825 days.
+        params.not_after = params.not_before + time::Duration::days(397);
+        let key = KeyPair::generate().map_err(failed)?;
+        let leaf = params.signed_by(&key, &self.issuer).map_err(failed)?;
+        Ok((leaf.der().to_vec(), key.serialize_der()))
+    }
+}
+
+fn pem_der(pem: &str) -> io::Result<Vec<u8>> {
+    let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, body.trim()).map_err(failed)
+}
+
+fn restrict(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+}
