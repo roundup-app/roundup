@@ -7,19 +7,19 @@ use std::process::Output;
 use std::sync::Mutex;
 
 const CLAUDE: &str = "/home/m/.local/bin/claude";
-const PROJECT: &str = "/srv/m/proj";
+pub(super) const PROJECT: &str = "/srv/m/proj";
 
 /// A herdr-core whose Machine `m` has folders, files and a `claude` of its own.
 #[derive(Default)]
-struct Core {
+pub(super) struct Core {
     folders: Vec<String>,
-    files: Mutex<BTreeMap<PathBuf, String>>,
+    pub(super) files: Mutex<BTreeMap<PathBuf, String>>,
     execs: Mutex<Vec<Vec<String>>>,
     writes: Mutex<Vec<PathBuf>>,
 }
 
 impl Core {
-    fn on_m(folders: &[&str]) -> Arc<Self> {
+    pub(super) fn on_m(folders: &[&str]) -> Arc<Self> {
         Arc::new(Self {
             folders: folders.iter().map(|f| (*f).to_owned()).collect(),
             ..Self::default()
@@ -30,11 +30,21 @@ impl Core {
         self.files.lock().unwrap().insert(path.into(), text.into());
     }
 
-    fn launch(
+    pub(super) fn launch(
         &self,
         this: &Arc<Self>,
         s: &Setup,
         cwd: &Path,
+    ) -> Result<Vec<String>, rpc::RpcError> {
+        self.launch_as(this, s, cwd, Role::Agent)
+    }
+
+    fn launch_as(
+        &self,
+        this: &Arc<Self>,
+        s: &Setup,
+        cwd: &Path,
+        role: Role,
     ) -> Result<Vec<String>, rpc::RpcError> {
         let launcher = s.launcher().on_machine(Some("m"), Arc::clone(this));
         launcher.prepare_on(&Request {
@@ -47,7 +57,7 @@ impl Core {
             attempt: "1",
             cwd,
             resume: None,
-            role: Role::Agent,
+            role,
             facts: &Default::default(),
         })
     }
@@ -195,6 +205,135 @@ fn mc78_a_local_launch_is_unchanged() {
     assert_eq!(argv[0], "fake-claude");
     assert!(Path::new(&argv[2]).starts_with(s.dir.canonicalize().unwrap()));
     assert!(Path::new(&argv[2]).is_file());
+    assert!(core.execs.lock().unwrap().is_empty());
+    assert!(core.writes.lock().unwrap().is_empty());
+}
+
+const WORK: &str = "/srv/m/proj/work";
+
+fn door(core: &Arc<Core>, s: &Setup) -> Vec<String> {
+    core.launch_as(core, s, Path::new(WORK), Role::Door)
+        .unwrap()
+}
+
+fn plugin_dirs(argv: &[String]) -> Vec<&String> {
+    argv.windows(2)
+        .filter(|pair| pair[0] == "--plugin-dir")
+        .map(|pair| &pair[1])
+        .collect()
+}
+
+#[test]
+fn mc80_a_remote_door_has_the_bundled_skill() {
+    let s = setup();
+    let core = Core::on_m(&[WORK]);
+    let argv = door(&core, &s);
+    let settings = core.files.lock().unwrap()[Path::new(&argv[2])].clone();
+    assert!(!settings.contains("statusLine"), "{settings}");
+    let hope = plugin_dirs(&argv)
+        .into_iter()
+        .find(|dir| dir.ends_with("/hope"))
+        .expect("hope is named");
+    assert!(
+        core.files
+            .lock()
+            .unwrap()
+            .contains_key(&Path::new(hope).join("skills/intent/SKILL.md"))
+    );
+}
+
+#[test]
+fn mc80_bundled_plugins_are_written_by_file_methods() {
+    let s = setup();
+    let core = Core::on_m(&[WORK]);
+    let argv = door(&core, &s);
+    let writes = core.writes.lock().unwrap().clone();
+    let dirs = plugin_dirs(&argv);
+    assert!(dirs.len() >= 3, "{argv:?}");
+    let mac = s.root.path().to_string_lossy().into_owned();
+    for dir in dirs {
+        assert!(!dir.starts_with(&mac), "{dir}");
+        assert!(
+            writes.iter().any(|path| path.starts_with(dir)),
+            "{dir} in {writes:?}"
+        );
+    }
+    for exec in core.execs.lock().unwrap().iter() {
+        assert!(!matches!(exec[0].as_str(), "cat" | "tee"), "{exec:?}");
+        assert!(!exec.iter().any(|word| word.contains('>')), "{exec:?}");
+    }
+}
+
+#[test]
+fn mc80_a_remote_plugin_folder_that_is_a_symlink_is_refused() {
+    struct Linked(Arc<Core>);
+    impl Machines for Linked {
+        fn exec(
+            &self,
+            machine: &str,
+            cwd: &Path,
+            argv: &[String],
+            limit: std::time::Duration,
+        ) -> Result<Output, String> {
+            if let [_, _, script, _, path] = argv
+                && script == "test -L \"$1\""
+                && path.ends_with(".plugins")
+            {
+                return Ok(out(0, ""));
+            }
+            self.0.exec(machine, cwd, argv, limit)
+        }
+        fn read_file(&self, machine: &str, path: &Path) -> std::io::Result<String> {
+            self.0.read_file(machine, path)
+        }
+        fn write_file(&self, machine: &str, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+            self.0.write_file(machine, path, bytes)
+        }
+    }
+    let s = setup();
+    let core = Core::on_m(&[WORK]);
+    let launcher = s
+        .launcher()
+        .on_machine(Some("m"), Arc::new(Linked(Arc::clone(&core))));
+    let err = launcher
+        .prepare_on(&Request {
+            folders: Folders {
+                project: Path::new(PROJECT),
+                data: &s.dir,
+                adopted: None,
+            },
+            id: "7",
+            attempt: "1",
+            cwd: Path::new(WORK),
+            resume: None,
+            role: Role::Door,
+            facts: &Default::default(),
+        })
+        .unwrap_err();
+    assert_eq!(err.code, code::INVALID_PARAMS);
+    assert!(err.message.contains("symlink"), "{}", err.message);
+    assert!(
+        !core
+            .writes
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|path| path.to_string_lossy().contains(".plugins/"))
+    );
+}
+
+#[test]
+fn mc80_a_local_door_is_unchanged() {
+    let s = setup();
+    let core = Core::on_m(&[]);
+    let _remote = s.launcher().on_machine(Some("m"), Arc::clone(&core));
+    let argv = s.prepare_as("7", Role::Door).unwrap();
+    assert!(Path::new(&argv[2]).is_file());
+    assert!(
+        plugin_dirs(&argv)
+            .iter()
+            .all(|dir| !dir.contains(".plugins"))
+    );
     assert!(core.execs.lock().unwrap().is_empty());
     assert!(core.writes.lock().unwrap().is_empty());
 }

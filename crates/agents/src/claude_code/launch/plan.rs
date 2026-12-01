@@ -26,9 +26,13 @@ pub(super) struct Facts {
     /// The `outputStyle` roundup defaults when no source sets one.
     pub output_style: Option<String>,
     pub missing_intent: bool,
+    /// MC80: the bundled plugins a Machine's launch is given by name.
+    pub bundled: Vec<String>,
     pub delivery: extras::Delivery,
     /// The Agent's `PATH`.
     pub path: OsString,
+    /// The `rup` the Agent's hooks and MCP server run: this Mac's, or the one on its Machine.
+    pub rup: PathBuf,
     /// The mode Claude Code takes when none is chosen.
     pub inherited_mode: String,
     pub socket: PathBuf,
@@ -53,6 +57,7 @@ pub(super) struct Plan {
     pub brief: String,
     /// The extras' skills a plugin folder of their own links.
     pub skills: Vec<(String, PathBuf)>,
+    pub bundled: Vec<String>,
     /// `None` clears the Agent's note: bypass wins over any set mode.
     pub mode: Option<LaunchMode>,
     /// The socket the Agent's messaging endpoint is made at; a stale one is removed first.
@@ -77,6 +82,7 @@ pub(super) fn plan(spec: &Spec<'_>, facts: Facts) -> Result<Plan, RpcError> {
         mcp_config,
         brief,
         skills: facts.delivery.skills,
+        bundled: facts.bundled,
         mode,
         socket: facts.socket,
         argv,
@@ -169,10 +175,9 @@ fn start_mode<'a>(spec: &'a Spec<'_>) -> Option<&'a str> {
 /// A20: the hook command, not the program, carries the launch's Attempt.
 /// A43: `path` is the Agent's `PATH` in Claude Code's `env`, and `ROUNDUP_AGENT_ID` its id.
 fn settings_json(spec: &Spec<'_>, facts: &Facts) -> Result<Value, RpcError> {
-    let launcher = spec.launcher;
     let agent_id = spec.id.to_string();
     let rup = try_quote(
-        launcher
+        facts
             .rup
             .to_str()
             .ok_or_else(|| RpcError::internal("rup path is not UTF-8"))?,
@@ -254,7 +259,7 @@ fn mcp_config(spec: &Spec<'_>, facts: &Facts) -> Option<Value> {
     if spec.mcp() {
         let mut server = Map::new();
         server.insert("type".into(), json!("stdio"));
-        server.insert("command".into(), json!(spec.launcher.rup.to_string_lossy()));
+        server.insert("command".into(), json!(facts.rup.to_string_lossy()));
         server.insert("args".into(), json!(["mcp", spec.id.to_string()]));
         if let Some(guide) = &spec.facts.naming_guide {
             server.insert("env".into(), json!({"ROUNDUP_NAMING_GUIDE": guide}));

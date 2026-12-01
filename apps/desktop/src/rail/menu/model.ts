@@ -10,6 +10,7 @@ import { applying } from "../../app/pending";
 import type { AppSeam } from "../../app/seam";
 import type { ExitState, RailState } from "../../state/rail";
 import type { QueueView } from "../../state/queue";
+import type { createPhoneView } from "../../state/phone";
 import { goesLine, staysLine } from "./removal";
 import { isMode } from "../layout";
 import { railOrder } from "../../state/railTopology";
@@ -45,6 +46,7 @@ type RailMenuDeps = {
   storage: ConnectedProject["drafts"];
   rename: (id: string) => void;
   queue: QueueView;
+  phone: ReturnType<typeof createPhoneView>;
   extra: (node: RailNode) => MenuEntry[];
   feedback: (id: string) => ReturnType<typeof createCopyFeedback> | undefined;
   known: () => Known | null;
@@ -61,7 +63,17 @@ const canHandOff = (node: RailNode, exit: ExitState | null) =>
 /** H7200f: the user's own `/handoff`, typed into the Agent; the Agent then calls `agent.handoff` itself. */
 const handOff = async ({ app, rail }: Pick<RailMenuDeps, "app" | "rail">, node: RailNode) => { await railCommand(rail, { item: node.id, call: () => app.rpc("agent.prompt", { id: node.id, text: "/handoff" }) }); };
 
-export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, rename, queue, extra, feedback, known }: RailMenuDeps) => {
+/** PH8, PH9: No phone access on any node, and Disconnect phone on an Agent a phone has open. */
+const phoneEntries = (phone: RailMenuDeps["phone"], node: RailNode): Candidate[] => {
+  const phoneId = node.kind === "agent" ? phone.lookOf(node.id)?.phone : undefined;
+
+  return [
+    { id: "no-phone-access", label: copy.noPhoneAccess, checked: phone.hidden(node.id), run: async () => { await phone.setHidden(node.id, !phone.hidden(node.id)); } },
+    { when: phoneId !== undefined, id: "disconnect-phone", label: copy.disconnectPhone, run: async () => { if (phoneId !== undefined) await phone.disconnect(phoneId); } },
+  ];
+};
+
+export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, rename, queue, phone, extra, feedback, known }: RailMenuDeps) => {
   const [state, setState] = createSignal<Confirming | null>(null);
   let removingSelection = false;
   const { restart } = createAgentRestart(app, rail, onFailure);
@@ -317,18 +329,16 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
   /** U2694b: a row's items in the table's order; a Group (a Workstream with no Agent at it) offers Rename and the extras only. */
   const entries = (node: RailNode, exit: ExitState | null, removed?: () => void): MenuEntry[] => {
-    if (node.kind === "group" || node.kind === "extension") return [renameEntry(node), ...extra(node)];
-
+    if (node.kind === "extension" || node.kind === "group") return offered([renameEntry(node), ...(node.kind === "group" ? phoneEntries(phone, node) : []), ...extra(node)]);
     const remove: MenuEntry = { id: "remove", label: copy.remove, shortcut: "⇧⌘⌫", run: () => requestRemove(node, exit, removed) };
     const queued = node.kind === "workstream" ? queue.entryOf(node.id) : null;
 
-    if (queued) return offered([...queuedEntries(node, queued), ...extra(node), alertsEntry(node), remove]);
-
-    if (node.kind === "workstream" && node.attempt === null) return [...extra(node), alertsEntry(node), remove];
+    if (queued || (node.kind === "workstream" && node.attempt === null)) return offered([...(queued ? queuedEntries(node, queued) : []), ...phoneEntries(phone, node), ...extra(node), alertsEntry(node), remove]);
 
     return offered([
       ...lifecycleEntries(node, exit),
       alertsEntry(node),
+      ...phoneEntries(phone, node),
       ...extra(node),
       ...linkEntries(app, { kind: node.kind, id: node.id }, rail.nodes, (candidate) => isRunning(candidate, rail.exitOf(candidate)), (message) => onFailure(message, node.id), () => acknowledge(node.id), feedback(node.id)),
       remove,

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use contracts::agent::RailNode;
 use contracts::common::Kind;
+use contracts::phone::PhoneOpen;
 use parking_lot::Mutex;
 use rpc::RpcError;
 use serde::Serialize;
@@ -78,8 +79,12 @@ struct Sizing {
 
 struct View {
     terminal: String,
+    agent: String,
     name: String,
 }
+
+/// PH8: what a phone is told when the Mac ends its view.
+pub(crate) const ENDED: &str = "The Mac ended this session";
 
 #[derive(Default)]
 struct State {
@@ -261,11 +266,18 @@ impl Desk {
                 phone,
                 View {
                     terminal: terminal.clone(),
+                    agent: node.id.clone(),
                     name: node.name.clone(),
                 },
             );
         }
-        self.access.set_open(phone, Some(node.name.clone()));
+        self.access.set_open(
+            phone,
+            Some(PhoneOpen {
+                agent: node.id.clone(),
+                name: node.name.clone(),
+            }),
+        );
         Ok(terminal)
     }
 
@@ -294,6 +306,44 @@ impl Desk {
             // A Terminal that has since exited has no size to give back.
             let _ = self.seam.resize(&view.terminal, cols, rows).await;
         }
+    }
+
+    /// PH8: the Mac closes that phone's view and tells it so; false when it has none open.
+    pub(crate) async fn end(&self, phone: u32) -> bool {
+        if !self.state.lock().views.contains_key(&phone) {
+            return false;
+        }
+        self.hub.tell_ended(phone, ENDED);
+        self.close(phone).await;
+        true
+    }
+
+    /// PH9: ends the view of every phone looking at a node that is now hidden.
+    pub(crate) async fn end_hidden(&self) {
+        let seeing: Vec<u32> = self
+            .state
+            .lock()
+            .views
+            .iter()
+            .filter(|(_, view)| (self.hidden)(&view.agent))
+            .map(|(phone, _)| *phone)
+            .collect();
+        for phone in seeing {
+            self.end(phone).await;
+        }
+    }
+
+    /// PH8: each phone with an Agent's Terminal open, and that Agent.
+    pub(crate) fn looking(&self) -> Vec<(u32, String)> {
+        let mut looking: Vec<_> = self
+            .state
+            .lock()
+            .views
+            .iter()
+            .map(|(phone, view)| (*phone, view.agent.clone()))
+            .collect();
+        looking.sort();
+        looking
     }
 
     /// PH5: typed text, or a key of the key row, goes to the Terminal the phone has open.

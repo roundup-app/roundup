@@ -167,8 +167,10 @@ impl Launcher {
             carried,
             output_style,
             missing_intent,
+            bundled: Vec::new(),
             delivery,
             path: self.shell_path(),
+            rup: self.rup.clone(),
             inherited_mode,
             socket: self
                 .socket_dir()

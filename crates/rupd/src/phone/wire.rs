@@ -9,7 +9,7 @@ use rpc::Bus;
 use serde_json::json;
 use terminal::{Output, Terminals};
 
-use super::desk::Seam;
+use super::desk::{Hidden, Seam};
 use super::hub::{Encode, Hub, Out, Source};
 use super::{Aborting, Feed};
 
@@ -43,12 +43,17 @@ impl Source for Output14 {
 }
 
 /// An Agent's Status, told to the phones connected while the server is on.
-pub(super) fn status_feed(bus: Bus) -> Feed {
+/// A node hidden from phones is never told.
+pub(super) fn status_feed(bus: Bus, hidden: Hidden) -> Feed {
     Arc::new(move |hub: Arc<Hub>| {
         let mut events = bus.subscribe();
+        let hidden = Arc::clone(&hidden);
         Aborting(tokio::spawn(async move {
             while let Ok(event) = events.recv().await {
-                if let EventData::AgentStatus(status) = event.data {
+                if let EventData::AgentStatus(status) = event.data
+                    && hub.has_phones()
+                    && !hidden(&status.id)
+                {
                     hub.list_changed(&json!({"id": status.id, "status": status.status}));
                 }
             }

@@ -113,7 +113,7 @@ impl Server {
 }
 
 /// The address a phone on this network reaches this Mac by; no packet is sent.
-fn local_address() -> Option<IpAddr> {
+pub(super) fn local_address() -> Option<IpAddr> {
     let probe = UdpSocket::bind("0.0.0.0:0").ok()?;
     probe.connect("192.168.0.1:9").ok()?;
     probe.local_addr().ok().map(|addr| addr.ip())
