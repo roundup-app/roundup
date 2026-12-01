@@ -20,7 +20,7 @@ use unicode_normalization::UnicodeNormalization;
 use super::brief::Role;
 use super::extras;
 use super::launch_files::{
-    ConfigLock, is_symlink, landing, replace_file, replace_text, user_settings,
+    ConfigLock, is_symlink, landing, replace_file, replace_text, user_settings, user_settings_read,
 };
 use super::models::{LaunchFacts, Lean, Permission};
 use super::plugins;
@@ -98,6 +98,8 @@ pub struct Launcher {
     pub(super) overviews: Arc<super::overview_cache::OverviewCache>,
     /// HU72: where the Daemon binds the skills of the Extensions that are on, shared by every clone.
     extension_skills: Arc<Mutex<Option<ExtensionSkills>>>,
+    /// MC78: the Machine this Launcher launches on; `None` is this Mac.
+    remote: Option<remote::Remote>,
 }
 
 /// HU72: `(name, folder)` of each skill of an Extension that is on, named `<extension>:<skill>`.
@@ -268,6 +270,21 @@ impl Launcher {
             modes: Arc::default(),
             overviews: Arc::default(),
             extension_skills: Arc::default(),
+            remote: None,
+        }
+    }
+
+    /// MC78: this Launcher for an Agent on `machine`, whose cwd, `claude`, settings and launch
+    /// files are all found and written there through `host`.
+    #[must_use]
+    pub fn on_machine(
+        &self,
+        machine: Option<&str>,
+        host: Arc<impl crate::worktree::Machines + 'static>,
+    ) -> Self {
+        Self {
+            remote: machine.map(|machine| remote::Remote::new(machine, host)),
+            ..self.clone()
         }
     }
 
@@ -433,6 +450,7 @@ impl Launcher {
 mod parts;
 mod paths;
 mod plan;
+mod remote;
 mod seam;
 mod write;
 

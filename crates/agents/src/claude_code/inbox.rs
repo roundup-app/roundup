@@ -29,6 +29,15 @@ const MODES: [&str; 4] = ["default", "acceptEdits", "plan", "auto"];
 /// of the local project, project and user settings that names `permissions.defaultMode`; a value
 /// Claude Code does not list, or no layer at all, is `default`.
 pub(super) fn default_mode(config: &Path, cwd: &Path) -> String {
+    default_mode_read(&|file| std::fs::read(file), config, cwd)
+}
+
+/// [`default_mode`] with the files read by `read`.
+pub(super) fn default_mode_read(
+    read: super::launch_files::Read<'_>,
+    config: &Path,
+    cwd: &Path,
+) -> String {
     [
         cwd.join(".claude/settings.local.json"),
         cwd.join(".claude/settings.json"),
@@ -36,7 +45,7 @@ pub(super) fn default_mode(config: &Path, cwd: &Path) -> String {
     ]
     .iter()
     .find_map(|file| {
-        let settings: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+        let settings: Value = serde_json::from_slice(&read(file).ok()?).ok()?;
         at(at(&settings, "permissions"), "defaultMode")
             .as_str()
             .map(str::to_owned)
