@@ -23,9 +23,9 @@ struct Spy {
     outs: Mutex<Vec<Out>>,
 }
 
-struct Held(Arc<AtomicUsize>);
+struct LiveGuard(Arc<AtomicUsize>);
 
-impl Drop for Held {
+impl Drop for LiveGuard {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
     }
@@ -48,7 +48,7 @@ impl Source for Spy {
         self.opened.fetch_add(1, Ordering::SeqCst);
         self.live.fetch_add(1, Ordering::SeqCst);
         self.outs.lock().push(out);
-        Some(Box::new(Held(Arc::clone(&self.live))))
+        Some(Box::new(LiveGuard(Arc::clone(&self.live))))
     }
 }
 

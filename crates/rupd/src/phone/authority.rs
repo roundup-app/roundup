@@ -38,10 +38,12 @@ impl Authority {
         ) {
             let der = pem_der(&pem)?;
             let key = KeyPair::from_pem(&key).map_err(failed)?;
-            // The stored certificate is the one phones trust; the issuer rebuilt from it signs
-            // with the same key and name.
-            let issuer = Issuer::from_ca_cert_pem(&pem, key).map_err(failed)?;
-            return Ok(Self { der, issuer });
+            // The stored certificate is the one phones trust; the same name and key sign leaves
+            // that chain to it.
+            return Ok(Self {
+                der,
+                issuer: Issuer::new(params, key),
+            });
         }
         std::fs::create_dir_all(dir)?;
         let key = KeyPair::generate().map_err(failed)?;
