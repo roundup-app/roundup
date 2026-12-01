@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, refresh, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, refresh, Show, untrack } from "solid-js";
 import { encode } from "uqr";
 import type { PhoneAdd } from "@contracts/phone/PhoneAdd";
 import type { PhoneSession } from "@contracts/phone/PhoneSession";
@@ -22,7 +22,7 @@ const QrCode = (props: { text: string; label: string }) => {
 };
 
 /** PH1, PH2: the switch, Add a phone (certificate code, then Sign in code) and the signed-in phones with Sign out. */
-export const PhoneSettings = (props: { app: App; project: () => string | null; connectionOf?: (path: string) => ConnectedProject | undefined }) => {
+export const PhoneSettings = (props: { app: App; project: () => string | null; connectionOf?: ((path: string) => ConnectedProject | undefined) | undefined }) => {
   const calls = () => props.app.forProject(props.project() ?? "");
   const [failure, setFailure] = createSignal<string | null>(null);
   const [changing, setChanging] = createSignal(false);
@@ -58,7 +58,7 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
   const reload = () => refresh(phones);
 
   createEffect(() => props.connectionOf?.(props.project() ?? "")?.events, events => events?.subscribe(event => {
-    if (event.name === "phone.changed") reload();
+    if (event.name === "phone.changed") untrack(reload);
   }));
   onCleanup(() => clearTimeout(expiry));
 
