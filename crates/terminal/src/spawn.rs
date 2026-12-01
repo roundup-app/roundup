@@ -297,6 +297,7 @@ impl Terminals {
     }
 
     /// Attach `core_id` and publish its stream as Terminal `number`.
+    #[allow(clippy::too_many_arguments)]
     async fn adopt(
         &self,
         conn: Arc<herdr::Conn>,

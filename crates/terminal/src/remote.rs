@@ -423,8 +423,8 @@ mod tests {
         for machine in machines {
             let _ = terminals.spawn(launch(machine)).await;
         }
-        let hosts = hosts.lock().unwrap().clone();
-        hosts
+        let mut guard = hosts.lock().unwrap();
+        std::mem::take(&mut *guard)
     }
 
     #[tokio::test(flavor = "multi_thread")]
