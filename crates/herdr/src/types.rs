@@ -9,6 +9,22 @@ pub struct Machine {
     pub rest: Map<String, Value>,
 }
 
+impl Machine {
+    /// MC77: the host ssh dials for this Machine: the `target` the core lists, unless the Machine
+    /// is `via` a command, whose listed name is what ssh knows.
+    pub fn dial_host(&self) -> String {
+        let via = self
+            .rest
+            .get("via")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        match self.rest.get("target").and_then(Value::as_str) {
+            Some(target) if !via => target.to_owned(),
+            _ => self.name.clone(),
+        }
+    }
+}
+
 /// A notification from the core (a message without an id).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
