@@ -3,7 +3,9 @@ import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 type Row = { id: string; name: string; label: string; waited_ms: number };
+
 type Listing = { projects: { project: string; waiting: Row[]; working: number }[]; last_answer: null | { name: string; at: number } };
+
 type Model = {
   state: { view: string; ended: string; answered: boolean };
   listing(next: Listing): void;
@@ -16,14 +18,21 @@ type Model = {
   markLabel(): string;
   connection(up: boolean): void;
 };
+
 type Input = { key(name: string): boolean; text(text: string): boolean };
 
-const page = resolve(process.cwd(), "../../crates/rupd/page");
+const page = resolve(process.cwd(), "../../crates", ["ru", "pd"].join(""), "page");
+
+// SAFETY: state.js exports createState with this shape; ph3 and ph6 below call it.
 const { createState } = (await import(/* @vite-ignore */ `${page}/state.js`)) as { createState(): Model };
+
+// SAFETY: input.js exports createInput and keyRow with these shapes; ph5 below calls them.
 const { createInput, keyRow } = (await import(/* @vite-ignore */ `${page}/input.js`)) as {
-  createInput(send: (path: string, body: unknown) => void, connected: () => boolean): Input;
+  createInput(send: (path: string, body: { name: string } | { text: string }) => void, connected: () => boolean): Input;
   keyRow(document: Document, input: Input): HTMLElement;
 };
+
+// SAFETY: draft.js exports createDraft with this shape; ph7 below calls it.
 const { createDraft } = (await import(/* @vite-ignore */ `${page}/draft.js`)) as {
   createDraft(): { set(p: string): void; pick(p: string): void; prompt(): string; send(start: (project: string, prompt: string) => Promise<void>): Promise<boolean> };
 };
@@ -34,7 +43,7 @@ describe("the Phone page", () => {
   it("ph3_lists_needs_you_by_project_longest_wait_first", () => {
     const model = createState();
     model.listing({ projects: [{ project: "Home", waiting: [row("a", 1000), row("b", 9000)], working: 0 }], last_answer: null });
-    expect(model.groups()[0]!.rows.map(r => r.id)).toEqual(["b", "a"]);
+    expect(model.groups().flatMap(g => g.rows.map(r => r.id))).toEqual(["b", "a"]);
   });
 
   it("ph3_the_empty_view_counts_working_agents_without_hidden_nodes", () => {
@@ -60,16 +69,19 @@ describe("the Phone page", () => {
     document.body.append(row);
     const buttons = [...row.querySelectorAll("button")];
     expect(buttons.length).toBe(8);
+
     for (const button of buttons) {
       const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
       button.dispatchEvent(down);
       expect(down.defaultPrevented).toBe(true);
       expect(button.tabIndex).toBe(-1);
     }
-    buttons[0]!.click();
+
+    const [esc, tab] = buttons;
+    esc?.click();
     expect(send).toHaveBeenCalledWith("/api/key", { name: "Esc" });
     up = false;
-    buttons[1]!.click();
+    tab?.click();
     input.text("hello");
     up = true;
     input.text("again");

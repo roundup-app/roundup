@@ -6,12 +6,19 @@ import { createInput, keyRow } from "./input.js";
 import { createDraft } from "./draft.js";
 
 const app = document.getElementById("app");
+
 const model = createState();
+
 const draft = createDraft();
+
 let events;
+
 let term;
+
 let terminalId = "";
+
 let sheet = false;
+
 let undo = null;
 
 async function call(path, body) {
@@ -21,7 +28,9 @@ async function call(path, body) {
     headers: body === undefined ? {} : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+
   if (!response.ok) throw new Error(String(response.status));
+
   return response.status === 204 ? null : response.json();
 }
 
@@ -30,11 +39,13 @@ const input = createInput((path, body) => call(path, body).catch(() => {}), () =
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
+
   return node;
 }
 
 function minutes(ms) {
   const m = Math.max(0, Math.round(ms / 60000));
+
   return m < 1 ? "just now" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
@@ -49,13 +60,16 @@ function connect() {
     model.connection(true);
     refresh().catch(() => {});
   };
+
   events.onerror = () => {
     model.connection(false);
     render();
   };
+
   events.addEventListener("list", () => refresh().catch(() => {}));
   events.addEventListener("output", event => {
     const { id, data } = JSON.parse(event.data);
+
     if (term && id === terminalId) term.write(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
   });
   events.addEventListener("ended", event => {
@@ -87,6 +101,7 @@ function mount(container) {
   term.onData(data => input.text(data));
   const size = fit.proposeDimensions() ?? { cols: 40, rows: 20 };
   term.resize(size.cols, size.rows);
+
   return size;
 }
 
@@ -94,6 +109,7 @@ async function openAgent(id) {
   model.open(id);
   render();
   const size = mount(document.getElementById("term"));
+
   try {
     terminalId = (await call("/api/open", { id, ...size })).terminal;
   } catch {
@@ -119,13 +135,16 @@ function swipeable(row, id) {
   row.addEventListener("pointermove", event => {
     if (start !== null) row.style.transform = `translateX(${Math.min(0, event.clientX - start)}px)`;
   });
+
   const end = event => {
     if (start === null) return;
     const dx = event.clientX - start;
     start = null;
     row.style.transform = "";
+
     if (dx < -80) markDone(id).catch(() => {});
   };
+
   row.addEventListener("pointerup", end);
   row.addEventListener("pointercancel", () => {
     start = null;
@@ -135,7 +154,9 @@ function swipeable(row, id) {
 
 function listView() {
   const nodes = [];
+
   if (!model.state.connected) nodes.push(el("div", { className: "banner", role: "status" }, "Reconnecting…"));
+
   if (model.empty()) {
     const last = model.state.listing.last_answer;
     nodes.push(
@@ -148,8 +169,10 @@ function listView() {
       ),
     );
   }
+
   for (const group of model.groups()) {
     nodes.push(el("h2", {}, group.project));
+
     for (const row of group.rows) {
       const button = el("button", { className: "row", type: "button" }, el("span", {}, row.name), el("small", {}, `${row.label} · ${minutes(row.waited_ms)}`));
       button.onclick = () => openAgent(row.id);
@@ -157,6 +180,7 @@ function listView() {
       nodes.push(button);
     }
   }
+
   if (undo) {
     const undoButton = el("button", { type: "button" }, "Undo");
     undoButton.onclick = async () => {
@@ -164,19 +188,24 @@ function listView() {
       undo = null;
       await refresh();
     };
+
     nodes.push(el("div", { className: "banner", role: "status" }, "Marked done ", undoButton));
   }
+
   const start = el("button", { type: "button" }, "Start");
   start.onclick = () => {
     sheet = true;
     render();
   };
+
   nodes.push(el("div", { className: "dock" }, start));
+
   return nodes;
 }
 
 function sheetView() {
   const select = el("select", { "aria-label": "Project" }, ...model.state.listing.projects.map(g => el("option", { value: g.project }, g.project)));
+
   if (!draft.project() && select.options.length) draft.pick(select.options[0].value);
   select.value = draft.project();
   select.onchange = () => draft.pick(select.value);
@@ -189,6 +218,7 @@ function sheetView() {
     model.open("");
     render();
     const size = mount(document.getElementById("term"));
+
     try {
       await draft.send(async (project, prompt) => {
         const started = await call("/api/start", { project, prompt, ...size });
@@ -202,11 +232,13 @@ function sheetView() {
       render();
     }
   };
+
   const cancel = el("button", { type: "button" }, "Cancel");
   cancel.onclick = () => {
     sheet = false;
     render();
   };
+
   return [el("div", { className: "sheet" }, select, area, send, cancel)];
 }
 
@@ -219,30 +251,38 @@ function terminalView() {
     if (model.state.answered) {
       const next = model.next();
       await back();
+
       if (next) openAgent(next);
     } else {
       await markDone(model.state.open).catch(() => {});
       await back();
     }
   };
+
   bar.append(backButton, done);
   const nodes = [bar];
+
   if (!model.state.connected) nodes.push(el("div", { className: "banner", role: "status" }, "Reconnecting…"));
   nodes.push(el("div", { className: "term", id: "term" }), keyRow(document, input));
+
   return nodes;
 }
 
 function render() {
   if (model.state.view === "terminal" && term) return;
+
   if (model.state.view === "ended") {
     const ok = el("button", { type: "button" }, "OK");
     ok.onclick = () => {
       model.close();
       render();
     };
+
     app.replaceChildren(el("div", { className: "empty" }, el("h1", {}, model.state.ended), ok));
+
     return;
   }
+
   app.replaceChildren(...(model.state.view === "terminal" ? terminalView() : sheet ? sheetView() : listView()));
 }
 

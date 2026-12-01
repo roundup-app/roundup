@@ -2,6 +2,7 @@
 
 export function createState() {
   const state = { listing: { projects: [], last_answer: null }, connected: true, view: "list", ended: "", answered: false, open: "" };
+
   return {
     state,
     listing(next) {
@@ -42,6 +43,7 @@ export function createState() {
     },
     next() {
       const rows = this.groups().flatMap(group => group.rows).filter(row => row.id !== state.open);
+
       return rows[0]?.id ?? "";
     },
   };

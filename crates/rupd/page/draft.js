@@ -3,6 +3,7 @@
 export function createDraft() {
   let prompt = "";
   let project = "";
+
   return {
     set(next) {
       prompt = next;
@@ -16,6 +17,7 @@ export function createDraft() {
       if (!prompt.trim() || !project) return false;
       await start(project, prompt);
       prompt = "";
+
       return true;
     },
   };
