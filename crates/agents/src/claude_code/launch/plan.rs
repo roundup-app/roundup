@@ -26,6 +26,8 @@ pub(super) struct Facts {
     /// The `outputStyle` roundup defaults when no source sets one.
     pub output_style: Option<String>,
     pub missing_intent: bool,
+    /// MC80: the bundled plugins a Machine's launch is given by name.
+    pub bundled: Vec<String>,
     pub delivery: extras::Delivery,
     /// The Agent's `PATH`.
     pub path: OsString,
@@ -53,6 +55,7 @@ pub(super) struct Plan {
     pub brief: String,
     /// The extras' skills a plugin folder of their own links.
     pub skills: Vec<(String, PathBuf)>,
+    pub bundled: Vec<String>,
     /// `None` clears the Agent's note: bypass wins over any set mode.
     pub mode: Option<LaunchMode>,
     /// The socket the Agent's messaging endpoint is made at; a stale one is removed first.
@@ -77,6 +80,7 @@ pub(super) fn plan(spec: &Spec<'_>, facts: Facts) -> Result<Plan, RpcError> {
         mcp_config,
         brief,
         skills: facts.delivery.skills,
+        bundled: facts.bundled,
         mode,
         socket: facts.socket,
         argv,

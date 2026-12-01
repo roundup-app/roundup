@@ -206,18 +206,40 @@ impl Launcher {
             }
             _ => String::new(),
         };
-        let delivery = match &request.facts.lean {
+        let mut delivery = match &request.facts.lean {
             Some(_) => extras::Delivery {
                 skills: self.extension_skills(),
                 ..Default::default()
             },
             None => extras::Delivery::default(),
         };
+        // MC80: a lean launch gets the bundled plugins, from the folder the Machine holds them in.
+        // A user's enabled install of the same name takes precedence (LC5), and a user's `hope`
+        // there is not known to hold the skill, so its Door still lacks it.
+        let mut missing_intent = false;
+        let mut bundled = Vec::new();
+        if let Some(lean) = lean_of(role, request.facts) {
+            let names = profile(if lean.scout { Role::Scout } else { role }).bundled_plugins;
+            let user_hope = enabled_plugin(&carried, "hope").is_some();
+            missing_intent =
+                role == Role::Door && (user_hope || self.lacks_intent || !plugins::has_intent());
+            for name in names {
+                if enabled_plugin(&carried, name).is_none() && !(*name == "hope" && missing_intent)
+                {
+                    bundled.push((*name).to_owned());
+                    delivery.plugins.push(
+                        Paths::new(&checked.project.join(".roundup"), checked.id)
+                            .plugins
+                            .join(name),
+                    );
+                }
+            }
+        }
         Ok(Facts {
             carried,
             output_style,
-            // The bundled plugins are not delivered to a Machine, so a Door there lacks its skill.
-            missing_intent: role == Role::Door,
+            missing_intent,
+            bundled,
             delivery,
             path: ground.path.clone(),
             inherited_mode,
@@ -264,10 +286,40 @@ impl Launcher {
                 remote.copy_tree(source, &folder.join("skills").join(name), 0)?;
             }
         }
+        if !plan.bundled.is_empty() {
+            self.deliver_plugins(ground, &paths.plugins, &plan.bundled)?;
+        }
         if let Some(run) = plan.socket.parent() {
             remote.succeeds("mkdir -p -m 700 \"$1\"", &[run])?;
         }
         remote.succeeds("rm -f \"$1\"", &[&plan.socket])
+    }
+
+    /// MC80: the bundled plugins `names` replace `folder` on the Machine.
+    fn deliver_plugins(
+        &self,
+        ground: &Ground,
+        folder: &Path,
+        names: &[String],
+    ) -> Result<(), RpcError> {
+        let remote = &ground.remote;
+        if remote.is_symlink(folder)? {
+            return Err(RpcError::new(
+                code::INVALID_PARAMS,
+                format!(
+                    "{} is a symlink on Machine {}",
+                    folder.display(),
+                    remote.machine
+                ),
+            ));
+        }
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        let files = plugins::files(&names).map_err(RpcError::internal)?;
+        remote.succeeds("rm -rf \"$1\"", &[folder])?;
+        for (path, bytes) in files {
+            remote.write(&folder.join(path), &bytes)?;
+        }
+        Ok(())
     }
 
     /// The Machine's Claude config trusts `cwd`, as `trust` does here.
