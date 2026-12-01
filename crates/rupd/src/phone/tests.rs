@@ -546,6 +546,35 @@ async fn ph3_the_list_is_served_to_a_signed_in_phone_only() {
     assert_eq!(body["projects"][0]["project"], "Home");
 }
 
+#[tokio::test]
+async fn ph3_the_page_is_served_to_a_signed_in_phone_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let (phone, addr) = on(dir.path()).await;
+    let none = https(&phone, addr, "GET /page.js HTTP/1.1\r\n")
+        .await
+        .unwrap();
+    assert_eq!((none.status, none.body.len()), (401, 0));
+    let cookie = signed_in(&phone, addr).await;
+    for path in [
+        "/",
+        "/page.js",
+        "/state.js",
+        "/input.js",
+        "/draft.js",
+        "/vendor/xterm.mjs",
+    ] {
+        let got = https(
+            &phone,
+            addr,
+            &format!("GET {path} HTTP/1.1\r\nCookie: {cookie}\r\n"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(got.status, 200, "{path}");
+        assert!(!got.body.is_empty(), "{path}");
+    }
+}
+
 /// Lets the server accept what has connected before the paused clock moves.
 async fn settle() {
     for _ in 0..200 {
