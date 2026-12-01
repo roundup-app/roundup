@@ -96,6 +96,23 @@ pub fn resolve(
     }
 }
 
+/// CC2: the one list of what a Role starts on when neither the call nor the Project sets it. Only a
+/// Builder (a Subagent a Door or an Agent starts that is not a scout) has a row; the rest keep none.
+pub const DEFAULTS: [(Role, &str, &str); 1] = [(Role::Agent, "sonnet", "medium")];
+
+/// CC2: fill each half of `pair` the call and the Project left unset with the Role's default. A
+/// Builder only: a scout, a user-started Agent, a Door and a Readback keep none.
+pub fn with_defaults(mut pair: LaunchFacts, role: Role, child: bool, scout: bool) -> LaunchFacts {
+    if !child || scout {
+        return pair;
+    }
+    if let Some(&(_, model, effort)) = DEFAULTS.iter().find(|row| row.0 == role) {
+        pair.model.get_or_insert_with(|| model.to_owned());
+        pair.effort.get_or_insert_with(|| effort.to_owned());
+    }
+    pair
+}
+
 /// U3802: refuse unsupported launch engines before allocating an Agent or starting a program.
 pub fn check_engine(engine: Option<&str>) -> Result<(), RpcError> {
     if let Some(id) = engine
@@ -152,6 +169,38 @@ mod tests {
         let pair = resolve(&project(), Role::Agent, Some("opus".into()), None);
         assert_eq!(pair.model.as_deref(), Some("opus"));
         assert_eq!(pair.effort.as_deref(), Some("low"));
+    }
+
+    #[test]
+    fn cc2_a_role_with_no_project_row_gets_its_default_model() {
+        let builder = |pair| with_defaults(pair, Role::Agent, true, false);
+        let unset = builder(LaunchFacts::default());
+        assert_eq!(unset.model.as_deref(), Some("sonnet"));
+        assert!(unset.effort.is_some());
+        assert_eq!(
+            with_defaults(LaunchFacts::default(), Role::Agent, true, true),
+            LaunchFacts::default()
+        );
+        let listed = list();
+        for (_, model, effort) in DEFAULTS {
+            assert!(listed.models.iter().any(|c| c.id == model));
+            assert!(listed.efforts.iter().any(|c| c.id == effort));
+        }
+    }
+
+    #[test]
+    fn cc2_a_project_row_beats_the_default() {
+        let pair = resolve(&project(), Role::Agent, None, None);
+        let pair = with_defaults(pair, Role::Agent, true, false);
+        assert_eq!(pair.model.as_deref(), Some("haiku"));
+        assert_eq!(pair.effort.as_deref(), Some("low"));
+        let call = resolve(&project(), Role::Agent, Some("opus".into()), None);
+        assert_eq!(
+            with_defaults(call, Role::Agent, true, false)
+                .model
+                .as_deref(),
+            Some("opus")
+        );
     }
 
     #[test]

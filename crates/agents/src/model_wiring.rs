@@ -18,6 +18,28 @@ impl Agents {
         Ok(models::resolve(&project, role, model, effort))
     }
 
+    /// CC2: `choose` for an `agent.spawn`, then the default pair for a Builder child (`lean`).
+    pub(super) fn choose_child(
+        &self,
+        actor: &Actor,
+        launch: &mut contracts::agent::LaunchParams,
+        lean: Option<&claude_code::Lean>,
+    ) -> Result<LaunchFacts, RpcError> {
+        let pair = self.choose(
+            actor,
+            Role::Agent,
+            launch.model.take(),
+            launch.effort.take(),
+        )?;
+        let scout = lean.is_some_and(|lean| lean.scout);
+        Ok(models::with_defaults(
+            pair,
+            Role::Agent,
+            lean.is_some(),
+            scout,
+        ))
+    }
+
     pub(super) fn project_models(&self) -> Result<ProjectModels, RpcError> {
         let roles: Vec<&str> = Role::ALL.iter().map(|role| role.id()).collect();
         Ok(self.shared.rail().get_models(&roles)?)
