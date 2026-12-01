@@ -740,5 +740,10 @@
     "cleanup": "Runs rupd --ci as a child in its own TempDir; the run ends the child and the TempDir is removed with the test.",
     "data": "ROUNDUP_DATA_DIR, RUPD_SOCKET and HOME all point into the test's TempDir, with a fake claude; no fallback data resolver.",
     "kind": "fake"
+  },
+  "crates/rupd/tests/pu2_pickup.rs": {
+    "cleanup": "No separate built-Daemon launch site.",
+    "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
+    "kind": "reference"
   }
 }

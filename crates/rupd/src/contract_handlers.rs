@@ -198,6 +198,14 @@ impl Daemon {
         self.restart_mode(&conn.actor, p).await
     }
 
+    pub(super) async fn agent_pick_up(
+        &self,
+        conn: &mut Conn,
+        p: contracts::agent::PickUpParams,
+    ) -> Result<contracts::agent::RailNode, RpcError> {
+        self.pick_up(&conn.actor, p).await
+    }
+
     pub(super) async fn agent_handoff(
         &self,
         conn: &mut Conn,

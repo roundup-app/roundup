@@ -1,5 +1,5 @@
 import { notices } from "../testing/notices";
-import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
 import type { Machine } from "@contracts/machine/Machine";
 import { agent } from "../testing/nodes";
@@ -44,4 +44,11 @@ it("u7205d_a_remote_agent_shows_the_server_icon_with_the_machine_name_or_offline
   expect(notices("alert")).toEqual([]);
   fireEvent.pointerEnter(icon, { pointerType: "mouse", clientX: 0, clientY: 0 });
   await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe(icon.getAttribute("aria-label")));
+});
+
+it("mc26_away_shows_as_a_status_on_the_rows_with_no_alert", async () => {
+  await mountRail(nodes, [], undefined, undefined, { machines: [{ ...box(true), away: true }, other] });
+  await waitFor(() => within(itemOf("alpha")).getByRole("img", { name: copy.machineAway }));
+  expect(within(itemOf("beta")).queryByRole("img", { name: copy.machineAway })).toBeNull();
+  expect(notices("alert")).toEqual([]);
 });
