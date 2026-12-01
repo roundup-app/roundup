@@ -15,6 +15,19 @@ use crate::worktree::Machines;
 /// The longest one probe of a Machine may take.
 const LIMIT: Duration = Duration::from_secs(30);
 
+/// MC25: where roundup installs `rup` on a Machine, under its home.
+const MACHINE_RUP: &str = ".rupq/bin/rup";
+
+/// MC79: the folder of the Machine's `rup`, then the `PATH` the Machine has.
+fn machine_path(rup: &Path, path: &OsString) -> OsString {
+    let mut led = rup
+        .parent()
+        .map_or_else(OsString::new, |dir| dir.as_os_str().to_owned());
+    led.push(":");
+    led.push(path);
+    led
+}
+
 /// A Machine and the program that reaches it.
 #[derive(Clone)]
 pub(super) struct Remote {
@@ -193,6 +206,7 @@ impl Launcher {
     ) -> Result<Facts, RpcError> {
         let remote = &ground.remote;
         let config = ground.home.join(".claude");
+        let rup = ground.home.join(MACHINE_RUP);
         let read = |file: &Path| remote.read(file);
         let carried = user_settings_read(&read, &config, &checked.project)
             .map_err(|err| remote.failed(err))?;
@@ -219,7 +233,8 @@ impl Launcher {
             // The bundled plugins are not delivered to a Machine, so a Door there lacks its skill.
             missing_intent: role == Role::Door,
             delivery,
-            path: ground.path.clone(),
+            path: machine_path(&rup, &ground.path),
+            rup,
             inherited_mode,
             socket: checked
                 .paths

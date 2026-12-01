@@ -169,6 +169,7 @@ impl Launcher {
             missing_intent,
             delivery,
             path: self.shell_path(),
+            rup: self.rup.clone(),
             inherited_mode,
             socket: self
                 .socket_dir()

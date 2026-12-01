@@ -29,6 +29,8 @@ pub(super) struct Facts {
     pub delivery: extras::Delivery,
     /// The Agent's `PATH`.
     pub path: OsString,
+    /// The `rup` the Agent's hooks and MCP server run: this Mac's, or the one on its Machine.
+    pub rup: PathBuf,
     /// The mode Claude Code takes when none is chosen.
     pub inherited_mode: String,
     pub socket: PathBuf,
@@ -169,10 +171,9 @@ fn start_mode<'a>(spec: &'a Spec<'_>) -> Option<&'a str> {
 /// A20: the hook command, not the program, carries the launch's Attempt.
 /// A43: `path` is the Agent's `PATH` in Claude Code's `env`, and `ROUNDUP_AGENT_ID` its id.
 fn settings_json(spec: &Spec<'_>, facts: &Facts) -> Result<Value, RpcError> {
-    let launcher = spec.launcher;
     let agent_id = spec.id.to_string();
     let rup = try_quote(
-        launcher
+        facts
             .rup
             .to_str()
             .ok_or_else(|| RpcError::internal("rup path is not UTF-8"))?,
@@ -254,7 +255,7 @@ fn mcp_config(spec: &Spec<'_>, facts: &Facts) -> Option<Value> {
     if spec.mcp() {
         let mut server = Map::new();
         server.insert("type".into(), json!("stdio"));
-        server.insert("command".into(), json!(spec.launcher.rup.to_string_lossy()));
+        server.insert("command".into(), json!(facts.rup.to_string_lossy()));
         server.insert("args".into(), json!(["mcp", spec.id.to_string()]));
         if let Some(guide) = &spec.facts.naming_guide {
             server.insert("env".into(), json!({"ROUNDUP_NAMING_GUIDE": guide}));
