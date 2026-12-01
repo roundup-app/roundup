@@ -26,6 +26,8 @@ pub(super) struct Link {
 pub(super) struct Remotes {
     conns: tokio::sync::Mutex<BTreeMap<String, Arc<herdr::Conn>>>,
     reach: watch::Sender<BTreeMap<String, bool>>,
+    /// MC77: the host ssh dials for each listed Machine whose host is not its name.
+    hosts: std::sync::Mutex<BTreeMap<String, String>>,
     connect: Box<Connect>,
 }
 
@@ -46,8 +48,35 @@ impl Remotes {
         Self {
             conns: Default::default(),
             reach: watch::channel(BTreeMap::new()).0,
+            hosts: Default::default(),
             connect: Box::new(connect),
         }
+    }
+
+    /// MC77: the core's list as it stands, each listed name with the host ssh dials for it. A
+    /// connection to a Machine whose host changed is dropped, so the next one dials the new host.
+    pub(super) async fn listed(&self, machines: &[(String, String)]) {
+        let hosts: BTreeMap<String, String> = machines
+            .iter()
+            .filter(|(name, host)| name != host)
+            .cloned()
+            .collect();
+        let mut conns = self.conns.lock().await;
+        let mut known = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
+        conns.retain(|name, _| {
+            let was = known.get(name).map_or(name.as_str(), String::as_str);
+            let now = hosts.get(name).map_or(name.as_str(), String::as_str);
+            was == now
+        });
+        *known = hosts;
+    }
+
+    fn host(&self, machine: &str) -> String {
+        let hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
+        hosts
+            .get(machine)
+            .cloned()
+            .unwrap_or_else(|| machine.to_owned())
     }
 
     /// MC15: each Machine roundup has tried, and whether its ssh answered.
@@ -67,7 +96,7 @@ impl Remotes {
         if let Some(conn) = conns.get(machine).filter(|conn| !conn.is_closed()) {
             return Ok(Arc::clone(conn));
         }
-        match (self.connect)(herdr::targets::resolve(machine)).await {
+        match (self.connect)(self.host(machine)).await {
             Ok(conn) => {
                 let conn = Arc::new(conn);
                 conns.insert(machine.to_owned(), Arc::clone(&conn));
@@ -368,7 +397,6 @@ mod tests {
 
     #[tokio::test]
     async fn mc77_terminal_connection_reaches_a_machine_by_its_target() {
-        herdr::targets::record("mc77term", "mc77term.example.test");
         let dir = tempfile::tempdir().unwrap();
         let mut terminals = Terminals::open(dir.path(), Bus::new()).unwrap();
         let hosts = Arc::new(Mutex::new(Vec::new()));
@@ -377,8 +405,12 @@ mod tests {
             seen.lock().unwrap().push(host);
             Box::pin(async { Err(herdr::Error::Closed) })
         }));
-        let _ = terminals.remotes.conn("mc77term").await;
-        assert_eq!(*hosts.lock().unwrap(), ["mc77term.example.test"]);
+        let listed = |host: &str| [("box".to_owned(), host.to_owned())];
+        terminals.machines_listed(&listed("box.example.test")).await;
+        let _ = terminals.remotes.conn("box").await;
+        terminals.machines_listed(&listed("box")).await;
+        let _ = terminals.remotes.conn("box").await;
+        assert_eq!(*hosts.lock().unwrap(), ["box.example.test", "box"]);
     }
 
     #[tokio::test]

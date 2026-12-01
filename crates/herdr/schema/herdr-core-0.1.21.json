@@ -178,7 +178,7 @@
       "result": {
         "type": "object",
         "required": ["machines"],
-        "properties": {"machines": {"type": "array", "items": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "state": {"type": "string"}, "target": {"type": ["string", "null"]}, "via": {"type": ["string", "null"]}}}}}
+        "properties": {"machines": {"type": "array", "items": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "state": {"type": "string"}, "target": {"type": ["string", "null"]}, "via": {"type": "boolean"}}}}}
       }
     },
     "machine.add": {

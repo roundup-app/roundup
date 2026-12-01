@@ -322,6 +322,11 @@ impl Terminals {
         })
     }
 
+    /// MC77: the core's list as it stands, each listed Machine with the host ssh dials for it.
+    pub async fn machines_listed(&self, machines: &[(String, String)]) {
+        self.remotes.listed(machines).await;
+    }
+
     /// Adapt each PTY input writer before its input thread starts, for isolated physical-IO observers.
     pub fn with_input_writer(
         mut self,
