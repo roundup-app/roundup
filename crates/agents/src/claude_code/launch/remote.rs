@@ -229,14 +229,16 @@ impl Launcher {
         };
         // MC80: a lean launch gets the bundled plugins, from the folder the Machine holds them in.
         // A user's enabled install of the same name takes precedence (LC5), and a user's `hope`
-        // there is not known to hold the skill, so its Door still lacks it.
+        // there is the install the Machine holds, which the Door reads for the skill (MC81).
         let mut missing_intent = false;
         let mut bundled = Vec::new();
         if let Some(lean) = lean_of(role, request.facts) {
             let names = profile(if lean.scout { Role::Scout } else { role }).bundled_plugins;
-            let user_hope = enabled_plugin(&carried, "hope").is_some();
-            missing_intent =
-                role == Role::Door && (user_hope || self.lacks_intent || !plugins::has_intent());
+            missing_intent = role == Role::Door
+                && match enabled_plugin(&carried, "hope") {
+                    Some(key) => !user_hope_has_intent(&read, &config, key),
+                    None => self.lacks_intent || !plugins::has_intent(),
+                };
             for name in names {
                 if enabled_plugin(&carried, name).is_none() && !(*name == "hope" && missing_intent)
                 {
@@ -364,4 +366,29 @@ impl Launcher {
         serde_json::from_slice(&remote.read(path).map_err(|err| remote.failed(err))?)
             .map_err(RpcError::internal)
     }
+}
+
+/// MC81: whether the `hope` install that `key` names in the Machine's `installed_plugins.json`
+/// holds the `intent` skill; an unreadable file or install counts as not holding it.
+fn user_hope_has_intent(
+    read: &dyn Fn(&Path) -> std::io::Result<Vec<u8>>,
+    config: &Path,
+    key: &str,
+) -> bool {
+    let Ok(bytes) = read(&config.join("plugins/installed_plugins.json")) else {
+        return false;
+    };
+    let Ok(installed) = serde_json::from_slice::<Value>(&bytes) else {
+        return false;
+    };
+    let Some(install) = installed
+        .get("plugins")
+        .and_then(|plugins| plugins.get(key))
+        .and_then(|installs| installs.get(0))
+        .and_then(|install| install.get("installPath"))
+        .and_then(Value::as_str)
+    else {
+        return false;
+    };
+    read(&Path::new(install).join("skills/intent/SKILL.md")).is_ok()
 }
