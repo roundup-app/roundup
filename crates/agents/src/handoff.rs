@@ -96,7 +96,10 @@ impl Agents {
         };
         let details = format!(
             "You pick up work an earlier Agent stopped. Its note is Pad `{pad}`; keep it \
-             current by rewriting that Pad, and begin with the note's Next step.\n\n{text}{rest}"
+             current by rewriting that Pad, and begin with the note's Next step.\n\n\
+             Each decision in the note is marked `settled` or `working`. In your first reply, \
+             confirm every `working` decision, and every one with no mark, with the owner. \
+             Never raise a `settled` decision again unless the owner does.\n\n{text}{rest}"
         );
         let takes = Takes {
             parent: node.parent.clone(),
