@@ -7,6 +7,13 @@ use contracts::agent::Order;
 pub(super) struct Takes {
     pub parent: Option<String>,
     pub before: Option<String>,
+    /// PU2: the first prompt's `Details`, and the Role the picked-up Agent keeps.
+    pub fresh: Option<Fresh>,
+}
+
+pub(super) struct Fresh {
+    pub details: String,
+    pub role: Option<contracts::agent::SpawnRole>,
 }
 
 impl Agents {
@@ -25,6 +32,7 @@ impl Agents {
         let takes = Takes {
             parent: caller.parent.clone().filter(|_| !mode),
             before: (!mode).then(|| caller.id.clone()),
+            fresh: None,
         };
         let params = serde_json::from_value(serde_json::json!({
             "cwd": self.project_dir(),
@@ -42,5 +50,73 @@ impl Agents {
     /// goes with it (A32).
     pub async fn end_caller(&self, actor: Actor, id: &str) -> Result<(), RpcError> {
         self.shared.retire(actor, id).await
+    }
+}
+
+/// PU2: the most of a pickup note the first prompt carries.
+const NOTE_MAX: usize = 32 * 1024;
+
+impl Agents {
+    /// PU2: `id` is an exited Agent that is not a Door.
+    pub fn pickable(&self, id: &str) -> Result<RailNode, RpcError> {
+        let node = self.shared.node(id)?;
+        if self.is_door(id) || node.kind() != NodeKind::Agent {
+            return Err(RpcError::conflict(format!(
+                "{id} is a Door: nothing to pick up"
+            )));
+        }
+        if matches!(self.shared.runs().slot(id), Some(Slot::Running(run)) if !run.ended()) {
+            return Err(RpcError::conflict(format!(
+                "{id} is running: nothing to pick up"
+            )));
+        }
+        Ok(node)
+    }
+
+    /// PU2: start one Agent afresh from exited Agent `id`'s Work order, Role, Model, Effort and
+    /// `note`, in its place; `id` is retired only once the new Agent runs.
+    pub async fn start_pickup(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        pad: &str,
+        note: &str,
+    ) -> Result<RailNode, RpcError> {
+        let node = self.pickable(id)?;
+        let order = node.work();
+        let role = self.shared.rail().role(crate::rail::agent_id(id)?)?;
+        let (text, cut) = match note.char_indices().nth(NOTE_MAX) {
+            Some((end, _)) => (&note[..end], true),
+            None => (note, false),
+        };
+        let rest = if cut {
+            format!("\n\n(The note is cut here; read Pad `{pad}` with `pad_read` for the rest.)")
+        } else {
+            String::new()
+        };
+        let details = format!(
+            "You pick up work an earlier Agent stopped. Its note is Pad `{pad}`; keep it \
+             current by rewriting that Pad, and begin with the note's Next step.\n\n{text}{rest}"
+        );
+        let takes = Takes {
+            parent: node.parent.clone(),
+            before: Some(node.id.clone()),
+            fresh: order.is_some().then(|| Fresh {
+                details: details.clone(),
+                role,
+            }),
+        };
+        let params = serde_json::from_value(serde_json::json!({
+            "cwd": self.project_dir(),
+            "parent": node.parent,
+            "order": order,
+            "prompt": order.is_none().then_some(&details),
+            "model": node.model(),
+            "effort": node.effort(),
+        }))
+        .map_err(RpcError::internal)?;
+        let fresh = self.spawn_in(ctx, params, Some(&takes)).await?;
+        self.shared.retire(Actor::user(), id).await?;
+        Ok(fresh)
     }
 }

@@ -70,3 +70,22 @@ impl Daemon {
         }
     }
 }
+
+impl Daemon {
+    /// PU2: the user starts an exited Agent afresh from its pickup note `note-<id>`.
+    pub(crate) async fn pick_up(
+        &self,
+        actor: &Actor,
+        p: contracts::agent::PickUpParams,
+    ) -> Result<RailNode, RpcError> {
+        self.agents.pickable(&p.id)?;
+        let pad = format!("note-{}", p.id);
+        let note: contracts::pad::Pad = self
+            .reader()
+            .call("pad", "pad.read", json!({"name": pad}), actor.clone())
+            .await?;
+        self.agents
+            .start_pickup(&self.ctx(actor.clone()), &p.id, &pad, &note.text)
+            .await
+    }
+}
