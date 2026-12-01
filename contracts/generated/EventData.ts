@@ -29,6 +29,11 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 } } | { "name": "terminal.title", "data": TitleEvent } | { "name": "terminal.status", "data": TerminalStatusEvent } | { "name": "terminal.exited", "data": ExitedEvent } | 
 /**  A Terminal with an owner opened, closed or was forgotten (X11, X12): read `terminal.list`. */
 { "name": "terminal.changed" } | 
+/**
+ *  PH2, PH8, PH9: a phone signed in or out, opened or closed an Agent's Terminal, or a node's No
+ *  phone access changed: read `phone.list`, `phone.looking` and `phone.hidden`.
+ */
+{ "name": "phone.changed" } | 
 /**  B53: the Daemon answered a Show request; the App selects the Terminal's owner so the user sees it. */
 { "name": "terminal.shown", "data": TerminalId } | { "name": "todo.created", "data": Todo } | { "name": "todo.updated", "data": Todo } | 
 /**  Data restoration only: consumers must not replay creation or external effects. */

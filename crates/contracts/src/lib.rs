@@ -27,6 +27,7 @@ pub mod machine;
 pub mod message;
 pub mod methods;
 pub mod pad;
+pub mod phone;
 pub mod project;
 pub mod search;
 pub mod terminal;

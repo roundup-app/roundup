@@ -30,6 +30,94 @@ impl Daemon {
         crate::data::write_naming(&db, &settings).map_err(RpcError::internal)
     }
 
+    pub(super) async fn phone_state(
+        &self,
+        _conn: &mut Conn,
+    ) -> Result<contracts::phone::PhoneSwitch, RpcError> {
+        Ok(contracts::phone::PhoneSwitch {
+            on: self.phone().enabled(),
+        })
+    }
+
+    pub(super) async fn phone_set_on(
+        &self,
+        _conn: &mut Conn,
+        switch: contracts::phone::PhoneSwitch,
+    ) -> Result<(), RpcError> {
+        self.set_phone_access(switch.on)
+            .await
+            .map_err(RpcError::internal)
+    }
+
+    pub(super) async fn phone_add(
+        &self,
+        _conn: &mut Conn,
+    ) -> Result<contracts::phone::PhoneAdd, RpcError> {
+        self.phone().add().map_err(RpcError::internal)
+    }
+
+    pub(super) async fn phone_list(
+        &self,
+        _conn: &mut Conn,
+    ) -> Result<Vec<contracts::phone::PhoneSession>, RpcError> {
+        Ok(self
+            .signed_in_phones()
+            .into_iter()
+            .map(|phone| contracts::phone::PhoneSession {
+                id: phone.id,
+                name: phone.label,
+                open: phone.open,
+                last_seen_secs: u32::try_from(phone.last_seen.as_secs()).unwrap_or(u32::MAX),
+            })
+            .collect())
+    }
+
+    pub(super) async fn phone_sign_out(
+        &self,
+        _conn: &mut Conn,
+        phone: contracts::phone::PhoneId,
+    ) -> Result<(), RpcError> {
+        if self.sign_out_phone(phone.id) {
+            Ok(())
+        } else {
+            Err(RpcError::not_found(format!("no phone {}", phone.id)))
+        }
+    }
+
+    pub(super) async fn phone_looking(
+        &self,
+        _conn: &mut Conn,
+    ) -> Result<Vec<contracts::phone::PhoneLook>, RpcError> {
+        Ok(self.phone().looking())
+    }
+
+    pub(super) async fn phone_disconnect(
+        &self,
+        _conn: &mut Conn,
+        phone: contracts::phone::PhoneId,
+    ) -> Result<(), RpcError> {
+        if self.phone().disconnect(phone.id).await {
+            Ok(())
+        } else {
+            Err(RpcError::not_found(format!("no phone {}", phone.id)))
+        }
+    }
+
+    pub(super) async fn phone_hidden(&self, _conn: &mut Conn) -> Result<Vec<String>, RpcError> {
+        Ok(self.phone().hidden())
+    }
+
+    pub(super) async fn phone_set_hidden(
+        &self,
+        _conn: &mut Conn,
+        flag: contracts::phone::NoPhoneAccess,
+    ) -> Result<(), RpcError> {
+        self.phone()
+            .set_hidden(&flag.node, flag.on)
+            .await
+            .map_err(RpcError::internal)
+    }
+
     /// FK5977: only the user forks the data folder; the copy runs off the connection's task.
     pub(super) async fn data_fork(
         &self,

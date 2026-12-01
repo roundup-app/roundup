@@ -22,6 +22,10 @@ pub enum EventData {
     /// A Terminal with an owner opened, closed or was forgotten (X11, X12): read `terminal.list`.
     #[serde(rename = "terminal.changed")]
     TerminalChanged,
+    /// PH2, PH8, PH9: a phone signed in or out, opened or closed an Agent's Terminal, or a node's No
+    /// phone access changed: read `phone.list`, `phone.looking` and `phone.hidden`.
+    #[serde(rename = "phone.changed")]
+    PhoneChanged,
     /// B53: the Daemon answered a Show request; the App selects the Terminal's owner so the user sees it.
     #[serde(rename = "terminal.shown")]
     TerminalShown(terminal::TerminalId),
