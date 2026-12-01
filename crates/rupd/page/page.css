@@ -1,38 +1,40 @@
 :root {
   color-scheme: dark light;
   font: 16px/1.4 system-ui, sans-serif;
-  --ink: light-dark(#1b1b1f, #ececf0);
-  --ground: light-dark(#fafafb, #141416);
-  --muted: light-dark(#6b6b76, #9a9aa6);
-  --line: light-dark(#e2e2e8, #2a2a30);
-  --attention: light-dark(#b45309, #f5a524);
-  --accent: light-dark(#2f5fe0, #6d93ff);
-  --on-accent: #fff;
+  /* Values of apps/desktop/src/tokens.css, which this standalone page cannot import. */
+  --text: light-dark(#202020, #eeeeee);
+  --ground: light-dark(#ffffff, #1a1b1d);
+  --grey: light-dark(#646464, #b4b4b4);
+  --hairline: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.12));
+  --amber: light-dark(#ab6400, #ffca16);
+  --accent: light-dark(#b23300, #fc6a3e);
+  --button-accent-fill: #b23300;
+  --button-accent-ink: #ffffff;
 }
-body { margin: 0; background: var(--ground); color: var(--ink); }
+body { margin: 0; background: var(--ground); color: var(--text); }
 main { display: flex; flex-direction: column; min-height: 100dvh; }
 button { border: 0; background: none; color: inherit; font: inherit; border-radius: 8px; cursor: pointer; }
 h1 { font-size: 1.25rem; margin: 0 0 0.5rem; }
-h2 { font-size: 0.8rem; margin: 1rem 1rem 0.25rem; color: var(--muted); font-weight: 600; }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.75rem; width: 100%; padding: 0.9rem 1rem; border-radius: 0; border-bottom: 1px solid var(--line); text-align: start; touch-action: pan-y; }
+h2 { font-size: 0.8rem; margin: 1rem 1rem 0.25rem; color: var(--grey); font-weight: 600; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.75rem; width: 100%; padding: 0.9rem 1rem; border-radius: 0; border-bottom: 1px solid var(--hairline); text-align: start; touch-action: pan-y; }
 .row .name { grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row .wait { grid-column: 2; color: var(--attention); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.row .status { grid-column: 1 / -1; color: var(--muted); font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .wait { grid-column: 2; color: var(--amber); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row .status { grid-column: 1 / -1; color: var(--grey); font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.snap { transition: transform 120ms ease-out; }
 .empty { margin: auto; text-align: center; padding: 2rem; }
-.empty p { color: var(--muted); margin: 0.25rem 0; }
+.empty p { color: var(--grey); margin: 0.25rem 0; }
 .bar { display: flex; gap: 0.5rem; padding: 0.5rem; align-items: center; }
 .bar .title { flex: 1; min-width: 0; }
 .bar .title div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bar .title .sub { color: var(--muted); font-size: 0.8rem; }
+.bar .title .sub { color: var(--grey); font-size: 0.8rem; }
 .bar button, .dock button, .sheet button, .banner button, .empty button { min-height: 44px; padding: 0 1rem; }
 .bar .action, .banner button, .sheet .cancel, .empty button { color: var(--accent); }
 .term { flex: 1; min-height: 0; overflow: hidden; }
 .keys { display: flex; gap: 0.25rem; padding: 0.25rem; }
-.keys button { flex: 1; min-width: 0; min-height: 44px; padding: 0; white-space: nowrap; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.keys button { flex: 1; min-width: 0; min-height: 44px; padding: 0; white-space: nowrap; background: color-mix(in srgb, var(--text) 10%, transparent); }
 .dock { position: sticky; bottom: 0; margin-top: auto; padding: 0.5rem; }
-.dock button, .sheet .send { width: 100%; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.dock button, .sheet .send { width: 100%; background: var(--button-accent-fill); color: var(--button-accent-ink); font-weight: 600; }
 .sheet { display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem; }
-.sheet select, .sheet textarea { font: inherit; color: inherit; background: color-mix(in srgb, var(--ink) 8%, transparent); border: 0; border-radius: 8px; padding: 0.6rem; }
+.sheet select, .sheet textarea { font: inherit; color: inherit; background: color-mix(in srgb, var(--text) 8%, transparent); border: 0; border-radius: 8px; padding: 0.6rem; }
 .sheet textarea { min-height: 8rem; }
-.banner { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.banner { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; background: color-mix(in srgb, var(--text) 10%, transparent); }
