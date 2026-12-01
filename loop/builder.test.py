@@ -823,6 +823,16 @@ class Body(unittest.TestCase):
                     self.assertFalse([w for w in github.writes if 'comments' in w[1]
                                       and 'fix-attempt' not in w[3]])
 
+    def test_l82_an_issue_that_awaits_a_mac_observation_is_held_not_closed(self):
+        label = ('api', 'repos/{owner}/{repo}/issues/1/labels', '-f', 'labels[]=flag:needs-mac')
+        for done, closes, held in (('Done when: tests pass, and a Mac observation (`flag:needs-mac`) passes.', 'Refs #1', True),
+                                   ('Done when: tests pass.', 'Closes #1', False)):
+            with self.subTest(done=done), patch.object(builder.orders, 'delivers', return_value=True), \
+                    GitHub(prs=[pr(body='')], view=pr(body=''), order=f'Scenarios: U1\n{done}\n') as github:
+                builder.built(1, 'U1', True, '', 'https://run/1')
+                self.assertEqual(github.bodies_set(), [f'{closes}\nScenarios: U1\n'])
+                self.assertEqual(label in github.writes, held)
+
     def test_l82_scenarios_come_from_the_diff_when_the_issue_names_none(self):
         with GitHub(prs=[pr(body='Refs #1\n')], order='no scenarios line', diff=SCENARIO_DIFF, file=SCENARIO_FILE) as github:
             builder.built(1, 'U1', True, '', 'https://run/1')

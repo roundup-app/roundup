@@ -238,21 +238,56 @@ def order(issue):
     return row
 
 
+def scenario_tests(name):
+    """The tests the paragraph of scenario `name` names: each backticked `<id>_…` or Python `test_<id>_…` in it, the
+    paragraph running from its `**<ID> ` heading to the next heading, Markdown title or end of file."""
+    for path in sorted(Path('scenarios').glob('*.md')):
+        if found := re.search(rf'^\*\*{re.escape(name)}[ .](.*?)(?=^\*\*[A-Za-z]+[0-9]+[a-z]?[ .]|^#|\Z)', path.read_text(), re.M | re.S):
+            return re.findall(rf'`((?:test_)?{name.lower()}_\w+)`', found[1])
+    return []
+
+
+def on_checkout(test):
+    """Whether test `test` is in a file of the checkout outside `scenarios/`."""
+    found = subprocess.run(['git', 'grep', '-qw', '-F', '-e', test, '--', '.', ':(exclude)scenarios'])
+    if found.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(found.returncode, found.args)
+    return found.returncode == 0
+
+
 def delivers(pr, issue):
     """L82: whether PR number `pr` delivers all the work of `issue` (its JSON): an implementation order whose scenarios
-    `main` holds, a change outside `scenarios/`, and for each scenario id a line the diff adds that names a test after it
-    (`u1_…`). An order the queue cannot read, or a diff GitHub refuses (over 300 files), delivers nothing."""
+    `main` holds, a change outside `scenarios/`, and for each scenario id every test its paragraph names after the id
+    (`u1_…`), each added by a line of the diff outside `scenarios/` or already on the checkout; a paragraph naming none
+    needs one added line naming a test after the id. An order the queue cannot read, or a diff GitHub refuses (over 300
+    files), delivers nothing."""
     try:
         row = order(issue)
         if row['mode'] != 'implement':
             return False
         diff = call('pr', 'diff', str(pr), '--allow-escape-sequences')
+        names = {name: scenario_tests(name) for name in scenario_ids(row['ids'])}
+        files, added, path = set(), [], ''
+        for line in diff.splitlines():
+            if found := re.match(r'diff --git a/(\S+) b/', line):
+                path = found[1]
+                if not path.startswith('scenarios/'):
+                    files.add(path)
+            elif path in files and line.startswith('+') and not line.startswith('+++ '):
+                added.append(line)
+        code = '\n'.join(added)
+        return bool(files) and all(
+            all(re.search(rf'\b{test}\b', code) or on_checkout(test) for test in tests) if tests
+            else re.search(rf'\b{name.lower()}_', code) for name, tests in names.items())
     except (KeyError, TypeError, ValueError, subprocess.CalledProcessError) as error:
         print(f'PR #{pr}: the Issue order or the diff is unreadable, so no Closes line: {error}', file=sys.stderr)
         return False
-    added = '\n'.join(line for line in diff.splitlines() if line.startswith('+') and not line.startswith('+++ '))
-    return any(not path.startswith('scenarios/') for path in re.findall(r'^diff --git a/(\S+) b/', diff, re.M)) and \
-        all(re.search(rf'\b{name.lower()}_', added) for name in scenario_ids(row['ids']))
+
+
+def awaits_mac(issue):
+    """Whether the work Issue `issue` (its JSON) has a `Done when:` line naming a Mac observation (L82): its build
+    alone does not finish it."""
+    return re.search(r'^Done when\b.*(?:flag:needs-mac|Mac observation)', issue['body'] or '', re.M | re.I) is not None
 
 
 def waits(item):

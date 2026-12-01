@@ -847,7 +847,8 @@ def issue_of(branch):
 
 
 def link(pr, issue=None):
-    """L82: the loop writes PR `pr`'s `Closes #<issue>` when `orders.delivers` finds all the Issue's work in it, else
+    """L82: the loop writes PR `pr`'s `Closes #<issue>` when `orders.delivers` finds all the Issue's work in it and its
+    `Done when` needs no Mac observation (else it holds the Issue under `flag:needs-mac`), else
     `Refs #<issue>`, and its `Scenarios:` line, never the Builder: the Issue is `issue`, else the one the branch's work Key
     names, else the one the body links; `Scenarios:` is the Issue's line, else the diff's scenarios. A wrong or missing
     line is replaced in place; `Closes` or `Fixes` naming the Issue stays, `Refs` becomes `Closes`. Returns the PR with its new body."""
@@ -858,7 +859,11 @@ def link(pr, issue=None):
     if issue is None:
         print(f"PR #{pr['number']} names no Issue and no work Key finds one; no Closes or Refs line to write", file=sys.stderr)
     else:
-        verb = 'Closes' if orders.delivers(pr['number'], target := orders.gh('api', f'repos/{{owner}}/{{repo}}/issues/{issue}')) else 'Refs'
+        target = orders.gh('api', f'repos/{{owner}}/{{repo}}/issues/{issue}')
+        verb = 'Closes' if orders.delivers(pr['number'], target) else 'Refs'
+        if verb == 'Closes' and orders.awaits_mac(target):
+            verb = 'Refs'
+            flag(issue, f"PR #{pr['number']} delivers the build; this Issue's `Done when` also needs a Mac observation, so it stays open.", NEEDS_MAC)
         if not found or int(found[1]) != issue or (verb == 'Closes' and found[0].startswith('Refs')):
             body = f"{verb} #{issue}\n{re.sub(r'^(?:Refs|Closes|Fixes):? #?\d+.*\n?', '', body, count=1, flags=re.M)}"
         ids = orders.field(target['body'] or '', 'Scenarios', '')
