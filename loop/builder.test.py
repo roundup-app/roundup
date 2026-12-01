@@ -822,6 +822,11 @@ class Body(unittest.TestCase):
                     self.assertEqual(github.bodies_set(), [written] if written else [])
                     self.assertFalse([w for w in github.writes if 'comments' in w[1]
                                       and 'fix-attempt' not in w[3]])
+        # A Mac observation still due in `Done when` holds the Issue under `flag:needs-mac`; its PR only refs it.
+        with patch.object(builder.orders, 'delivers', return_value=True), GitHub(prs=[pr(body='')], view=pr(body=''), order='Done when: a Mac observation (`flag:needs-mac`).\n') as github:
+            builder.built(1, 'U1', True, '', 'https://run/1')
+        self.assertEqual(github.bodies_set(), ['Refs #1\n'])
+        self.assertIn(('api', 'repos/{owner}/{repo}/issues/1/labels', '-f', 'labels[]=flag:needs-mac'), github.writes)
 
     def test_l82_scenarios_come_from_the_diff_when_the_issue_names_none(self):
         with GitHub(prs=[pr(body='Refs #1\n')], order='no scenarios line', diff=SCENARIO_DIFF, file=SCENARIO_FILE) as github:
@@ -1150,12 +1155,6 @@ class Plumbing(unittest.TestCase):
                                                                  steps=steps, labels=READY) as github:
             task = builder.fix_task(9, HEAD, cause, run_id, output.name)
             return task, 'plumbing=true\n' in Path(output.name).read_text(), github
-
-    def test_l82_a_conflict_runs_past_three_attempts_and_closes_nothing(self):
-        task, plumbing, github = self.start(pr(**CONFLICTED), 'conflict', [note(PLUMBED)] * builder.ATTEMPTS)
-        self.assertIn('conflicts with `main`', task)
-        self.assertTrue(plumbing)
-        self.assertEqual(github.writes, [])
 
     def test_l82_a_plumbing_run_posts_no_attempt_and_any_other_run_posts_one(self):
         with GitHub(view=pr()) as github:

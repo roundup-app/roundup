@@ -170,6 +170,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("agent.makeWorkstream", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.offshoot", Policy { observes: true, inputs: Inputs::Id, ..PLAIN }),
     ("agent.ownedChanges", Policy { inputs: Inputs::Id, ..PLAIN }),
+    ("agent.pickUp", Policy { observes: true, inputs: Inputs::Id, ..PLAIN }),
     ("agent.postSpots", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.printedCommands", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.prompt", Policy { actor: Actor::Caller, observed: true, inputs: Inputs::Id, ..PLAIN }),
