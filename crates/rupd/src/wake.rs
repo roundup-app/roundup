@@ -338,59 +338,6 @@ impl Waker {
     }
 }
 
-/// B2704a: turn each committed name into one ordinary Daemon note. The Message module owns
-/// idle delivery, persistence and transcript acknowledgement.
-pub async fn tell_renames(reader: Reader, mut events: rpc::Subscription) {
-    while let Some(event) = events.next().await {
-        let EventData::RailRenamed { id, name } = event.data else {
-            continue;
-        };
-        let nodes: Vec<RailNode> = match reader
-            .call(
-                "rail",
-                "rail.tree",
-                serde_json::Value::Null,
-                Actor::daemon(),
-            )
-            .await
-        {
-            Ok(nodes) => nodes,
-            Err(err) => {
-                eprintln!("rupd: Rail rename note for {name} not sent, Rail unreadable: {err}");
-                return;
-            }
-        };
-        if !nodes.iter().any(|node| {
-            node.id == id
-                && is_agent(node)
-                && node.terminal_id().is_some()
-                && node
-                    .status()
-                    .is_some_and(|status| status.kind != Kind::Done)
-        }) {
-            continue;
-        }
-        let sent = reader.call::<contracts::message::Message>("message", "message.send", serde_json::json!({
-            "to": id, "kind": "note", "body": format!("you are now called \"{name}\" on the Rail")
-        }), Actor::daemon()).await;
-        if let Err(err) = sent {
-            match err.code {
-                // B51 saves a mismatched-inbox note saved before returning this error.
-                rpc::code::INBOX_UNAVAILABLE => {}
-                // Ordinary B1/B51 send refusals (including a concurrent stop) must not
-                // terminate the observer and prevent later committed names being sent.
-                rpc::code::NOT_FOUND | rpc::code::CONFLICT | rpc::code::INVALID_PARAMS => {
-                    eprintln!("rupd: Rail rename note for {name} refused: {err}");
-                }
-                _ => {
-                    eprintln!("rupd: Rail rename note for {name} failed: {err}");
-                    return;
-                }
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
