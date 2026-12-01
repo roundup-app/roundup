@@ -133,10 +133,10 @@ impl Bridges {
             return;
         };
         let mut kept = self.kept.lock();
-        kept.retain(|name, held| {
+        kept.retain(|name, bridge| {
             machines
                 .iter()
-                .any(|(listed, host)| listed == name && *host == held.host)
+                .any(|(listed, host)| listed == name && *host == bridge.host)
         });
         for (name, host) in machines.iter().filter(|(name, _)| is_name(name)) {
             if kept.contains_key(name) || !is_name(host) {

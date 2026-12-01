@@ -204,7 +204,7 @@ async fn run(marks: bool, fault: impl AsyncFnOnce(&Net)) -> Vec<String> {
     let mut relay = start_relay(dir.path()).await;
     let bridges = dial(dir.path().join("relay.sock"), Arc::clone(&net));
     bridges.serving(&dir.path().join("rupd.sock"));
-    bridges.sync(&["box".to_owned()]);
+    bridges.sync(&[("box".to_owned(), "box".to_owned())]);
     let mut sent = Vec::new();
     let mut pace = interval(Duration::from_millis(10));
     for n in 0..REPORTS {
