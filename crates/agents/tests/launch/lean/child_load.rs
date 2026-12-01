@@ -12,7 +12,7 @@ fn cc3_a_child_starts_with_strict_mcp_and_a_tools_list() {
             "{row:?}"
         );
         assert!(has(&argv, "--mcp-config"), "{row:?}");
-        assert_eq!(Setup::after(&argv, "--tools").is_some(), true, "{row:?}");
+        assert!(Setup::after(&argv, "--tools").is_some(), "{row:?}");
     }
 }
 
