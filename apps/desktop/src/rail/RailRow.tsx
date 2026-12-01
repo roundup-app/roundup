@@ -62,14 +62,15 @@ const WorktreeChips = (props: { id: string }) => {
 const MachineIcon = (props: { node: RailNode }) => {
   const connected = useConnectedProject();
   const machine = () => props.node.kind === "agent" && props.node.status !== null ? props.node.machine : undefined;
-  const text = (name: string) => connected.machines.offline(name) ? copy.machineOffline : connected.machines.away(name) ? copy.machineAway : name;
+  const state = (name: string) => connected.machines.offline(name) ? "offline" : connected.machines.away(name) ? "away" : undefined;
+  const text = (name: string) => state(name) === "offline" ? copy.machineOffline : state(name) === "away" ? copy.machineAway : name;
 
   const place = () => props.node.kind === "agent" ? props.node.place : undefined;
 
   return <><Show when={place()}>{ci => <span class="row-slot row-machine">
     <Tip kind="changing" text={copy.ciMarkTip(ci().repo)}>{trigger => <span {...trigger()} class="machine-icon" role="img" aria-label={copy.ciMark}><Icon name="cloud" /></span>}</Tip>
   </span>}</Show><Show when={machine()}>{name => <span class="row-slot row-machine">
-    <Tip kind="changing" text={text(name())}>{trigger => <span {...trigger()} class="machine-icon" data-offline={connected.machines.offline(name()) ? "" : undefined} data-away={!connected.machines.offline(name()) && connected.machines.away(name()) ? "" : undefined} role="img" aria-label={text(name())}><Icon name="server" /></span>}</Tip>
+    <Tip kind="changing" text={text(name())}>{trigger => <span {...trigger()} class="machine-icon" data-offline={state(name()) === "offline" ? "" : undefined} role="img" aria-label={text(name())}><Icon name="server" /></span>}</Tip>
   </span>}</Show></>;
 };
 
