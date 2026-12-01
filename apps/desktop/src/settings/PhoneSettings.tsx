@@ -122,11 +122,11 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
       <Switch checked={value().on} disabled={changing()} description={copy.phoneSwitchHint} onCheckedChange={on => void toggle(on)}>{copy.phoneSwitch}</Switch>
       <Show when={value().on}>
         <Show when={adding()} fallback={<div class="settings-phone-add">
-          <BusyButton kind="add" busy={making()} busyLabel={copy.phoneAdding} onClick={() => begin()}>{copy.phoneAdd}</BusyButton>
+          <BusyButton kind="add" busy={making()} busyLabel={copy.adding} onClick={() => begin()}>{copy.phoneAdd}</BusyButton>
         </div>}>{current => <section class="settings-phone-add" aria-label={copy.phoneAdd}>
           <Show when={current().step !== "expired"} fallback={<>
             <p class="settings-hint">{copy.phoneExpired}</p>
-            <BusyButton kind="quiet" class="word" busy={making()} busyLabel={copy.phoneAdding} onClick={() => begin()}>{copy.phoneNewCode}</BusyButton>
+            <BusyButton kind="quiet" class="word" busy={making()} busyLabel={copy.adding} onClick={() => begin()}>{copy.phoneNewCode}</BusyButton>
           </>}>
             <Show when={current().step === "certificate"} fallback={<>
               <p class="settings-hint">{copy.phoneSignInStep}</p>
