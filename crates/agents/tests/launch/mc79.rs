@@ -73,3 +73,14 @@ fn mc79_a_local_launch_keeps_this_macs_rup() {
             .starts_with(rup.trim_end_matches("/rup"))
     );
 }
+
+#[test]
+fn mc79_a_machine_launch_needs_no_rup_file_on_this_mac() {
+    let s = setup();
+    std::fs::remove_file(&s.rup).unwrap();
+    let core = Core::on_m(&["/srv/m/proj/work"]);
+    assert!(
+        core.launch(&core, &s, Path::new("/srv/m/proj/work"))
+            .is_ok()
+    );
+}
