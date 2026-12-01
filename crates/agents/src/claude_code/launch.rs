@@ -58,6 +58,9 @@ static TRUSTING: Mutex<()> = Mutex::new(());
 #[cfg(any(test, feature = "test-support"))]
 pub type ImportObserver = Arc<dyn Fn(&Path, &'static str, u64) + Send + Sync>;
 
+/// CC3: the Subagent prompt cache lifetime a child starts with when no source sets it.
+pub(super) const SUBAGENT_CACHE_TTL: &str = "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL";
+
 #[derive(Clone)]
 pub struct Launcher {
     pub(super) bin: String,
@@ -383,6 +386,7 @@ impl Launcher {
             "ENABLE_TOOL_SEARCH",
             "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS",
             "CLAUDE_CODE_PLUGIN_DIR_WATCH",
+            SUBAGENT_CACHE_TTL,
         ]
         .into_iter()
         .filter(|name| var(name).is_some())
