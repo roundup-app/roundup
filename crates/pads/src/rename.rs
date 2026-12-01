@@ -8,11 +8,14 @@ use contracts::{
 };
 use rpc::Ctx;
 
+use crate::operations::guard_note;
 use crate::{Error, Pads, RemovalFiles, files, get, name, store, wrote};
 
 impl Pads {
     pub(super) async fn rename(&self, ctx: &Ctx, p: RenameParams) -> Result<Pad, Error> {
         name::validate(&p.new_name)?;
+        guard_note(ctx, &p.name)?;
+        guard_note(ctx, &p.new_name)?;
         let store = self.store()?;
         let mut mirror = MirrorRename::default();
         let pad = store.atomically(|_tx| {

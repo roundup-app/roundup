@@ -337,3 +337,65 @@ fn mc80_a_local_door_is_unchanged() {
     assert!(core.execs.lock().unwrap().is_empty());
     assert!(core.writes.lock().unwrap().is_empty());
 }
+
+fn remote_hope(core: &Core, with_skill: bool) {
+    core.has(
+        "/home/m/.claude/settings.json",
+        r#"{"enabledPlugins":{"hope@mk":true}}"#,
+    );
+    core.has(
+        "/home/m/.claude/plugins/installed_plugins.json",
+        r#"{"plugins":{"hope@mk":[{"installPath":"/home/m/hope"}]}}"#,
+    );
+    if with_skill {
+        core.has("/home/m/hope/skills/intent/SKILL.md", "REMOTE INTENT");
+    }
+}
+
+fn marked_missing(core: &Core, argv: &[String]) -> bool {
+    core.files.lock().unwrap()[Path::new(&argv[2])].contains("statusLine")
+}
+
+#[test]
+fn mc81_a_remote_door_with_the_users_hope_has_the_skill() {
+    let s = setup();
+    let core = Core::on_m(&[WORK]);
+    remote_hope(&core, true);
+    let argv = door(&core, &s);
+    assert!(!marked_missing(&core, &argv));
+    assert!(
+        !plugin_dirs(&argv).iter().any(|dir| dir.ends_with("/hope")),
+        "the bundled hope is not delivered: {argv:?}"
+    );
+}
+
+#[test]
+fn mc81_a_remote_users_hope_without_the_skill_is_marked_missing() {
+    let s = setup();
+    let core = Core::on_m(&[WORK]);
+    remote_hope(&core, false);
+    let argv = door(&core, &s);
+    assert!(marked_missing(&core, &argv));
+}
+
+#[test]
+fn mc81_the_remote_intent_check_reads_no_file_of_this_mac() {
+    let s = setup();
+    let core = Core::on_m(&[WORK]);
+    // The Mac's own install holds the skill; `m`'s does not.
+    remote_hope(&core, false);
+    let mac = s.root.path().join("hope");
+    std::fs::create_dir_all(mac.join("skills/intent")).unwrap();
+    std::fs::write(mac.join("skills/intent/SKILL.md"), "MAC").unwrap();
+    std::fs::create_dir_all(s.root.path().join("plugins")).unwrap();
+    std::fs::write(
+        s.root.path().join("plugins/installed_plugins.json"),
+        format!(
+            r#"{{"plugins":{{"hope@mk":[{{"installPath":"{}"}}]}}}}"#,
+            mac.display()
+        ),
+    )
+    .unwrap();
+    let argv = door(&core, &s);
+    assert!(marked_missing(&core, &argv));
+}
