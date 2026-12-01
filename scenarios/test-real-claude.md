@@ -125,7 +125,7 @@ Cost observer (TC1): `e11_a_tool_result_matches_the_next_turn` also asserts D3â€
 </details>
 
 
-**E2704b real Claude speaks its current Rail name.** Given a started Agent named `sad` in an isolated test Project, when asked `who are you`, its answer identifies itself as `sad` and contains no machine-id token. Rename it through `rail.rename` to `sad-2`, wait for B2704a's rename note in the Claude inbox to be acknowledged by its `msg_id` in the transcript (B50â€“B52), with no Terminal delivery, then ask again: the answer identifies itself as `sad-2`, not `sad` as its current name, and contains no machine-id token. Repeat for a Door and Scout. Observer: `e2704b_real_claude_answers_with_current_rail_name` in `crates/rup/tests`, using real Claude through roundup's hooks and MCP. A fake-Claude or model fixture reply scripted to say the expected name proves transport only and does not satisfy this observer (policy). Record commit, Claude version, Context, delivered note and answers on Issue #2704; use an authorized isolated real-model run, or the required logged-in Mac observation when unavailable. Existing credential stripping and personal-profile isolation remain policy. This scenario extends this file's test ownership for #2704 only; it does not expand E10's migration inventory (policy).
+**E2704b retired.** B2704a's rename note is gone (UN1b): a renamed Agent reads its new name from `agent_context`, which `e2704a_destinations_follow_names_once` and `e9_the_context_text_starts_with_the_name_line` hold.
 
 
 **E3206 the real-Claude tests live in concept files, each under 1000 lines.** Given `crates/rup/tests/real_claude.rs` at 5338 lines, when it is split, then:
