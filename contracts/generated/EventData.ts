@@ -4,6 +4,7 @@ import type { AutoParams } from "./workstream/AutoParams";
 import type { ChannelEvent } from "./agent/ChannelEvent";
 import type { Completion } from "./Completion";
 import type { ConfigProblem } from "./config/ConfigProblem";
+import type { DayEnded } from "./agent/DayEnded";
 import type { Deliverable } from "./deliverable/Deliverable";
 import type { ExitedEvent } from "./terminal/ExitedEvent";
 import type { ExtensionProblem } from "./action/ExtensionProblem";
@@ -47,7 +48,9 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 /**  T27: a ref was removed from the Todo. */
 { "name": "todo.refRemoved", "data": TodoId } | 
 /**  T7708b: the Daemon read the Todo's linked pull request. */
-{ "name": "todo.prChecked", "data": PrCheck } | { "name": "pad.changed", "data": PadName } | 
+{ "name": "todo.prChecked", "data": PrCheck } | 
+/**  PU3: a call it a day finished: read `stopped` and `kept`. */
+{ "name": "agent.callItADay", "data": DayEnded } | { "name": "pad.changed", "data": PadName } | 
 /**  Accepted name change; the original incarnation remains authoritative. */
 { "name": "pad.renamed", "data": {
 	incarnation: string,

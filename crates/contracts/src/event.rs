@@ -55,6 +55,9 @@ pub enum EventData {
     /// T7708b: the Daemon read the Todo's linked pull request.
     #[serde(rename = "todo.prChecked")]
     TodoPrChecked(todo::PrCheck),
+    /// PU3: a call it a day finished: read `stopped` and `kept`.
+    #[serde(rename = "agent.callItADay")]
+    AgentCallItADay(Box<agent::DayEnded>),
     #[serde(rename = "pad.changed")]
     PadChanged(pad::PadName),
     /// Accepted name change; the original incarnation remains authoritative.
