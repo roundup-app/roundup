@@ -384,7 +384,7 @@ fn user_hope_has_intent(
     let Some(install) = installed
         .get("plugins")
         .and_then(|plugins| plugins.get(key))
-        .and_then(|installs| installs.get(0))
+        .and_then(|installs| installs.get(0).or(Some(installs)))
         .and_then(|install| install.get("installPath"))
         .and_then(Value::as_str)
     else {
