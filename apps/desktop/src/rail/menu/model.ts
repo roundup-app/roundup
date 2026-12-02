@@ -361,6 +361,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
     return offered([
       ...lifecycleEntries(node, exit),
+      ...(node.kind === "workstream" ? dayEntries({ app, rail, onFailure, acknowledge }, node) : []),
       alertsEntry(node),
       ...phoneEntries(phone, node),
       ...extra(node),

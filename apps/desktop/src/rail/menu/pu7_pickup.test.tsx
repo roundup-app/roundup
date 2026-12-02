@@ -1,7 +1,7 @@
 import { copy } from "../copy";
 import { cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
-import { agent, workstream } from "../../testing/nodes";
+import { agent, door, workstream } from "../../testing/nodes";
 import { exitedTerminal, mountRail, railCallsTo, rowOf } from "../railFixture";
 
 afterEach(cleanup);
@@ -29,14 +29,14 @@ it("pu7_a_live_agent_has_no_pick_up", async () => {
 });
 
 it("pu7_a_workstream_offers_call_it_a_day_and_pick_up_by_what_is_under_it", async () => {
-  const { app } = await mountRail([workstream("w"), agent("l", "idle", "ready", { parent: "w" })]);
+  const { app } = await mountRail([door("w", "idle", "ready"), agent("l", "idle", "ready", { parent: "w" })]);
 
   open("w");
   expect(app.menuLabels()).toContain(copy.callItADay);
   expect(app.menuLabels()).not.toContain(copy.pickUp);
   cleanup();
 
-  const both = await mountRail([workstream("w"), exited("x", { parent: "w" })], [exitedTerminal("x", 0)]);
+  const both = await mountRail([door("w", "idle", "ready"), exited("x", { parent: "w" })], [exitedTerminal("x", 0)]);
 
   open("w");
   expect(both.app.menuLabels()).toContain(copy.pickUp);
@@ -44,7 +44,7 @@ it("pu7_a_workstream_offers_call_it_a_day_and_pick_up_by_what_is_under_it", asyn
 });
 
 it("pu7_choosing_an_item_sends_one_call", async () => {
-  const { app } = await mountRail([workstream("w"), agent("l", "idle", "ready", { parent: "w" }), exited("x", { parent: "w" })], [exitedTerminal("x", 0)]);
+  const { app } = await mountRail([door("w", "idle", "ready"), agent("l", "idle", "ready", { parent: "w" }), exited("x", { parent: "w" })], [exitedTerminal("x", 0)]);
   app.handlers["agent.callItADay"] = () => ({ asked: ["l"] });
   app.handlers["agent.pickUp"] = () => ({ started: [], failed: [] });
 
