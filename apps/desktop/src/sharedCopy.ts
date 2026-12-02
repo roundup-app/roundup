@@ -70,6 +70,8 @@ export const copy = {
   typescript: "TypeScript",
   closeView: (name: string) => `Close ${name}`,
   railDraftConflict: "The original name has changed. Your text stays in its field. Copy it or discard it before renaming again.",
+  callItADay: "Call it a day",
+  pickUp: "Pick up",
   settings: "Settings",
   settingsForward: "Forward →",
   deliverables: "Made",
