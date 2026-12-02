@@ -37,6 +37,8 @@ pub(super) struct Launch<'a> {
     pub size: (u16, u16),
     /// HU8: the branch of the Worktree the Agent starts in.
     pub branch: Option<&'a str>,
+    /// OA2: the opening prompt, for an Adapter whose launch carries it.
+    pub prompt: Option<&'a str>,
 }
 
 /// A spawn after parsing: every value the new Agent starts with.
@@ -123,6 +125,7 @@ impl Agents {
                     permission: request.permission,
                     size: request.size,
                     branch: request.branch.as_deref(),
+                    prompt: None,
                 },
                 None,
                 true,
@@ -544,6 +547,13 @@ impl Agents {
         let Launch {
             id, attempt, cwd, ..
         } = launch;
+        let adapter = models::adapter(
+            self.shared
+                .rail()
+                .node(crate::rail::agent_id(id)?)?
+                .engine()
+                .as_deref(),
+        )?;
         let (node, prompt) = {
             let mut rail = self.shared.rail();
             let node = rail.node(crate::rail::agent_id(id)?)?;
@@ -591,6 +601,7 @@ impl Agents {
         let spawned = match self
             .start(Launch {
                 cwd: &effective_cwd,
+                prompt: prompt.as_deref(),
                 ..launch
             })
             .await
@@ -599,7 +610,7 @@ impl Agents {
             Err(err) => {
                 report_undo(
                     "delete the Agent's settings file",
-                    Launcher::discard(&self.dir, id),
+                    crate::models::discard_launch(&self.dir, id),
                 );
                 if let Some((_, worktree)) = provisioned {
                     self.discard_worktree(id, worktree).await;
@@ -609,6 +620,7 @@ impl Agents {
         };
         let prompts = self.shared.finish_starting(id, attempt, |named| {
             Run::starting(
+                adapter,
                 Arc::clone(&self.shared.clock),
                 attempt.clone(),
                 spawned.id.clone(),
@@ -715,6 +727,7 @@ impl Agents {
         self.shared.mark_starting(id, attempt.clone());
         let prompts = self.shared.finish_starting(id, &attempt, |named| {
             Run::starting(
+                models::Adapter::ClaudeCode,
                 Arc::clone(&self.shared.clock),
                 attempt.clone(),
                 "fixture".into(),
@@ -768,6 +781,7 @@ mod idle_tests {
                 .unwrap();
             if restart {
                 let mut earlier = Run::starting(
+                    models::Adapter::ClaudeCode,
                     Arc::new(|| 0),
                     contracts::agent::Ordinal::parse("1").unwrap(),
                     "old".into(),
@@ -791,6 +805,7 @@ mod idle_tests {
                 if restart { "2" } else { "1" },
             );
             let mut run = Run::starting(
+                models::Adapter::ClaudeCode,
                 Arc::new(|| 0),
                 contracts::agent::Ordinal::parse("1").unwrap(),
                 "none".into(),
@@ -839,6 +854,7 @@ mod idle_tests {
             )
             .unwrap();
         let mut earlier = Run::starting(
+            models::Adapter::ClaudeCode,
             Arc::new(|| 0),
             contracts::agent::Ordinal::parse("1").unwrap(),
             "old".into(),
