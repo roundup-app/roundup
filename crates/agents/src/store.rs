@@ -288,8 +288,7 @@ impl Agents {
 
     /// MC83: the Launcher that reaches Agent `id`'s inbox, on its Machine when it has one.
     fn inbox_launcher(&self, id: &str) -> std::borrow::Cow<'_, claude_code::Launcher> {
-        let machine: Option<String> = None;
-        let _x = crate::rail::agent_id(id)
+        let machine = crate::rail::agent_id(id)
             .ok()
             .and_then(|node| self.shared.rail().machine(node));
         match machine {
@@ -650,6 +649,48 @@ pub(super) mod tests {
             wiring: crate::Quiet::default().shared(),
         });
         (dir, bus, shared)
+    }
+
+    /// MC83: Agents routes an Agent's inbox to its Machine, and a local Agent's to this Mac.
+    #[test]
+    fn mc83_agents_reaches_a_machine_agents_inbox_on_its_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let bus = Bus::new();
+        let terminals = Arc::new(Terminals::open(dir.path(), bus.clone()).unwrap());
+        let launcher = crate::Launcher::new(
+            "claude",
+            dir.path().join("claude.json"),
+            dir.path().join("rup"),
+            None,
+        );
+        let agents = crate::Agents::open_with(
+            dir.path(),
+            bus,
+            terminals,
+            launcher,
+            worktree::Git::from_env(),
+            crate::Quiet::default().shared(),
+        )
+        .unwrap();
+        let db = rusqlite::Connection::open(dir.path().join("agents.db")).unwrap();
+        db.execute(
+            "INSERT INTO nodes (id,kind,name,ord,machine) VALUES (31,'agent','far',0,'m')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO nodes (id,kind,name,ord) VALUES (32,'agent','near',1)",
+            [],
+        )
+        .unwrap();
+        assert!(matches!(
+            agents.inbox_launcher("31"),
+            std::borrow::Cow::Owned(_)
+        ));
+        assert!(matches!(
+            agents.inbox_launcher("32"),
+            std::borrow::Cow::Borrowed(_)
+        ));
     }
 
     /// Fail real Rail writes immediately; SQLite lock waiting is not the behavior under test.
