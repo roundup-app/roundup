@@ -10,7 +10,10 @@ use super::parts::accept_trust;
 use super::plan::{Facts, Plan};
 use super::write::Checked;
 use super::*;
+use crate::claude_code::conversation::at;
+use crate::claude_code::inbox::Session;
 use crate::worktree::Machines;
+use contracts::agent::Inbox;
 
 /// The longest one probe of a Machine may take.
 const LIMIT: Duration = Duration::from_secs(30);
@@ -134,6 +137,68 @@ impl Remote {
 }
 
 impl Launcher {
+    pub(in crate::claude_code) fn is_remote(&self) -> bool {
+        self.remote.is_some()
+    }
+
+    /// MC83: the live session listening on `socket` on the Machine, found as `session` finds it
+    /// here: from the session and key files in the Machine's `~/.claude/sessions`.
+    pub(in crate::claude_code) fn session_remote(&self, socket: &Path) -> Option<Session> {
+        let remote = self.remote.as_ref()?;
+        let home = remote.output("printf %s \"$HOME\"", &[]).ok()??;
+        let sessions = Path::new(&home).join(".claude/sessions");
+        let listing = remote.output("ls -1 \"$1\"", &[&sessions]).ok()??;
+        let names: Vec<&str> = listing.lines().collect();
+        let read = |name: &str| -> Option<Value> {
+            serde_json::from_slice(&remote.read(&sessions.join(name)).ok()?).ok()
+        };
+        let (pid, protocol, id) = names.iter().find_map(|name| {
+            let pid = name.strip_suffix(".json")?;
+            let session = read(name)?;
+            (at(&session, "messagingSocketPath").as_str()? == socket.to_str()?
+                && remote
+                    .sh("kill -0 \"$1\"", &[Path::new(pid)])
+                    .ok()?
+                    .status
+                    .success())
+            .then(|| {
+                let id = at(&session, "sessionId").as_str()?.to_owned();
+                Some((pid.to_owned(), at(&session, "peerProtocol").as_u64(), id))
+            })?
+        })?;
+        let token = names.iter().find_map(|name| {
+            name.strip_prefix(&format!("{pid}."))?
+                .strip_suffix(".key")?;
+            at(&read(name)?, "peerToken").as_str().map(str::to_owned)
+        })?;
+        Some(Session {
+            id,
+            protocol,
+            token,
+        })
+    }
+
+    /// MC83: `body` to the socket on the Machine, through herdr-core's file and exec methods. The
+    /// file waits in the Agent's private run folder only while `socat` reads it. Any failure, an
+    /// away Machine included, leaves the notes pending to be sent again.
+    pub(in crate::claude_code) fn deliver_remote(
+        &self,
+        socket: &Path,
+        body: &[u8],
+    ) -> Result<(), Inbox> {
+        let remote = self.remote.as_ref().ok_or(Inbox::Missing)?;
+        let file = socket.with_extension("note");
+        remote.write(&file, body).map_err(|_| Inbox::Missing)?;
+        let out = remote.sh(
+            "socat -u \"FILE:$1\" \"UNIX-CONNECT:$2\"; status=$?; rm -f \"$1\"; exit $status",
+            &[&file, socket],
+        );
+        match out {
+            Ok(out) if out.status.success() => Ok(()),
+            _ => Err(Inbox::Missing),
+        }
+    }
+
     /// What a launch on `remote` finds: the cwd as the Machine resolves it, its home, its `PATH`
     /// and its `claude`.
     pub(super) fn check_remote(

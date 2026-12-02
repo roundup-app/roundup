@@ -126,10 +126,10 @@ fn attribute(name: &str) -> String {
 }
 
 /// A live session's listing: the `peerProtocol` it names and its `peerToken`.
-struct Session {
-    id: String,
-    protocol: Option<u64>,
-    token: String,
+pub(super) struct Session {
+    pub id: String,
+    pub protocol: Option<u64>,
+    pub token: String,
 }
 
 impl Launcher {
@@ -164,6 +164,9 @@ impl Launcher {
     /// `<config>/sessions/<pid>.json` and keeps its token in a `<pid>.<hash>.key` beside it. A
     /// session that was killed leaves its files, so only a listed process still running counts.
     fn session(&self, socket: &Path) -> Option<Session> {
+        if self.is_remote() {
+            return self.session_remote(socket);
+        }
         let socket = socket.canonicalize().ok()?;
         let sessions = self.conversation_dir.join("sessions");
         let files: Vec<_> = std::fs::read_dir(&sessions).ok()?.flatten().collect();
@@ -250,10 +253,6 @@ impl Launcher {
         let permission_mode = self.inbox_mode(agent, yolo);
         let socket = self.socket_path(agent).map_err(|_| Inbox::Missing)?;
         let token = self.session(&socket).ok_or(Inbox::Missing)?.token;
-        let mut stream = UnixStream::connect(&socket).map_err(|_| Inbox::Missing)?;
-        stream
-            .set_write_timeout(Some(WRITE_BOUND))
-            .map_err(|_| Inbox::Missing)?;
         let from = self.peer_origin().map_err(|_| Inbox::Missing)?;
         let mut lines = vec![json!({ "type": "auth", "token": token })];
         for note in notes {
@@ -269,6 +268,13 @@ impl Launcher {
             serde_json::to_writer(&mut body, line).map_err(|_| Inbox::Missing)?;
             body.push(b'\n');
         }
+        if self.is_remote() {
+            return self.deliver_remote(&socket, &body);
+        }
+        let mut stream = UnixStream::connect(&socket).map_err(|_| Inbox::Missing)?;
+        stream
+            .set_write_timeout(Some(WRITE_BOUND))
+            .map_err(|_| Inbox::Missing)?;
         stream.write_all(&body).map_err(|_| Inbox::Missing)
     }
 }

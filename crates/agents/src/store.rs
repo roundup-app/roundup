@@ -286,12 +286,27 @@ impl Agents {
         let _ = self.shared.events.inbox.observer.set(observer);
     }
 
+    /// MC83: the Launcher that reaches Agent `id`'s inbox, on its Machine when it has one.
+    fn inbox_launcher(&self, id: &str) -> std::borrow::Cow<'_, claude_code::Launcher> {
+        let machine = crate::rail::agent_id(id)
+            .ok()
+            .and_then(|node| self.shared.rail().node(node).ok())
+            .and_then(|node| node.machine());
+        match machine {
+            Some(machine) => std::borrow::Cow::Owned(
+                self.launcher
+                    .on_machine(Some(&machine), Arc::clone(&self.shared.terminals)),
+            ),
+            None => std::borrow::Cow::Borrowed(&self.launcher),
+        }
+    }
+
     /// B51: check Agent `id`'s Claude inbox and keep the outcome as its Rail fact `inbox`.
     pub fn inbox_check(&self, id: &str) -> contracts::agent::Inbox {
         let state = if self.awaiting_channel(id) {
             contracts::agent::Inbox::Missing
         } else {
-            self.launcher.inbox_check(id)
+            self.inbox_launcher(id).inbox_check(id)
         };
         self.shared.events.inbox.set(id, state);
         state
@@ -313,7 +328,7 @@ impl Agents {
 
     /// B5763b: the receiving peer session used for durable inbox comparison.
     pub fn inbox_session(&self, id: &str) -> Option<String> {
-        self.launcher.inbox_session(id)
+        self.inbox_launcher(id).inbox_session(id)
     }
 
     /// B5763c: recover the current peer's last admitted entry when durable history is absent.
@@ -328,7 +343,7 @@ impl Agents {
             .get(id)
             .map(|(path, _)| path.clone());
         match path {
-            Some(path) => self.launcher.inbox_previous(id, &path),
+            Some(path) => self.inbox_launcher(id).inbox_previous(id, &path),
             None => Ok(None),
         }
     }
@@ -341,7 +356,7 @@ impl Agents {
     ) -> Result<String, contracts::agent::Inbox> {
         let runs = self.shared.runs();
         let yolo = matches!(runs.slot(id), Some(Slot::Running(run)) if run.yolo());
-        self.launcher.inbox_content(id, note, yolo)
+        self.inbox_launcher(id).inbox_content(id, note, yolo)
     }
 
     /// B50: write notes to Agent `id`'s Claude inbox; a failure is the state they stay pending under,
@@ -353,7 +368,7 @@ impl Agents {
     ) -> Result<(), contracts::agent::Inbox> {
         let runs = self.shared.runs();
         let yolo = matches!(runs.slot(id), Some(Slot::Running(run)) if run.yolo());
-        self.launcher
+        self.inbox_launcher(id)
             .inbox_write(id, notes, yolo)
             .inspect_err(|state| {
                 self.shared.events.inbox.set(id, *state);
