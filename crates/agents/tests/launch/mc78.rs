@@ -339,14 +339,19 @@ fn mc80_a_local_door_is_unchanged() {
 }
 
 fn remote_hope(core: &Core, with_skill: bool) {
+    remote_hope_listed(
+        core,
+        with_skill,
+        r#"{"plugins":{"hope@mk":[{"installPath":"/home/m/hope"}]}}"#,
+    );
+}
+
+fn remote_hope_listed(core: &Core, with_skill: bool, installed: &str) {
     core.has(
         "/home/m/.claude/settings.json",
         r#"{"enabledPlugins":{"hope@mk":true}}"#,
     );
-    core.has(
-        "/home/m/.claude/plugins/installed_plugins.json",
-        r#"{"plugins":{"hope@mk":[{"installPath":"/home/m/hope"}]}}"#,
-    );
+    core.has("/home/m/.claude/plugins/installed_plugins.json", installed);
     if with_skill {
         core.has("/home/m/hope/skills/intent/SKILL.md", "REMOTE INTENT");
     }
@@ -398,4 +403,97 @@ fn mc81_the_remote_intent_check_reads_no_file_of_this_mac() {
     .unwrap();
     let argv = door(&core, &s);
     assert!(marked_missing(&core, &argv));
+}
+
+const V1: &str = r#"{"plugins":{"hope@mk":{"installPath":"/home/m/hope"}}}"#;
+
+#[test]
+fn mc82_a_version_1_plugin_list_with_the_skill_has_it() {
+    let s = setup();
+    let core = Core::on_m(&[WORK]);
+    remote_hope_listed(&core, true, V1);
+    let argv = door(&core, &s);
+    assert!(!marked_missing(&core, &argv));
+}
+
+#[test]
+fn mc82_a_version_1_plugin_list_without_the_skill_is_marked_missing() {
+    let s = setup();
+    let core = Core::on_m(&[WORK]);
+    remote_hope_listed(&core, false, V1);
+    let argv = door(&core, &s);
+    assert!(marked_missing(&core, &argv));
+}
+
+#[test]
+fn mc82_a_list_of_installs_still_reads_its_first_entry() {
+    let s = setup();
+    let core = Core::on_m(&[WORK]);
+    remote_hope_listed(
+        &core,
+        true,
+        r#"{"plugins":{"hope@mk":[{"installPath":"/home/m/hope"},{"installPath":"/home/m/other"}]}}"#,
+    );
+    let argv = door(&core, &s);
+    assert!(!marked_missing(&core, &argv));
+}
+
+fn launched_on_m(s: &Setup, core: &Arc<Core>) -> agents::claude_code::Launcher {
+    let launcher = s.launcher().on_machine(Some("m"), Arc::clone(core));
+    launcher
+        .prepare_on(&Request {
+            folders: Folders {
+                project: Path::new(PROJECT),
+                data: &s.dir,
+                adopted: None,
+            },
+            id: "7",
+            attempt: "1",
+            cwd: Path::new(PROJECT),
+            resume: None,
+            role: Role::Agent,
+            facts: &Default::default(),
+        })
+        .unwrap();
+    launcher
+}
+
+#[test]
+fn mc84_a_restarted_daemon_writes_a_note_to_the_machines_inbox_socket() {
+    let s = setup();
+    let core = Core::on_m(&[PROJECT]);
+    let launcher = launched_on_m(&s, &core);
+    let socket = launcher.socket_path("7").unwrap();
+    assert!(socket.starts_with(PROJECT), "{}", socket.display());
+    assert!(socket.ends_with("run/7.sock"));
+}
+
+#[test]
+fn mc84_an_unverified_saved_socket_leaves_the_note_pending() {
+    let s = setup();
+    let core = Core::on_m(&[PROJECT]);
+    let launcher = launched_on_m(&s, &core);
+    assert!(matches!(
+        launcher.inbox_check("7"),
+        contracts::agent::Inbox::Missing
+    ));
+    assert!(launcher.inbox_write("7", &[], false).is_err());
+    assert!(
+        !launcher
+            .socket_path("7")
+            .unwrap()
+            .starts_with(s.dir.canonicalize().unwrap())
+    );
+}
+
+#[test]
+fn mc84_a_local_agent_restarts_unchanged() {
+    let s = setup();
+    let launcher = s.launcher();
+    s.prepare("7").unwrap();
+    assert_eq!(
+        launcher.socket_path("7").unwrap().file_name().unwrap(),
+        "7.sock"
+    );
+    assert!(!launcher.socket_path("7").unwrap().starts_with(PROJECT));
 }

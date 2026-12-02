@@ -186,7 +186,8 @@ impl Launcher {
             Some(ground) => self.write_remote(ground, plan, checked)?,
             None => self.write_local(plan, checked)?,
         }
-        self.retained_inboxes
+        self
+            .retained_inboxes
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&id.to_string());
