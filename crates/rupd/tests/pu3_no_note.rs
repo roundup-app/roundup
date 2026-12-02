@@ -60,13 +60,13 @@ async fn pu3_an_agent_that_writes_no_note_keeps_running() {
         .await
         .unwrap();
     assert_eq!(out["asked"], json!([id]));
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
     let ended = tokio::time::timeout(std::time::Duration::from_secs(15), async {
         loop {
             // Each tick moves the clock past one wait, so the ask is overdue whenever it was made.
-            let tick = tokio::time::sleep(std::time::Duration::from_millis(50));
             let event = tokio::select! {
                 event = client.next_event() => event.expect("connection open"),
-                () = tick => {
+                _ = tick.tick() => {
                     now.fetch_add(130_000, Ordering::SeqCst);
                     continue;
                 }
