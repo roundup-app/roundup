@@ -687,3 +687,27 @@ async fn ph13_listen_reports_who_holds_the_port() {
     assert!(message.ends_with("Quit it, then turn this on again."));
     assert!(!phone.enabled());
 }
+
+#[tokio::test]
+async fn ph12_the_switch_reads_the_same_in_every_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, _) = on(dir.path()).await;
+    let (second, ..) = phone(dir.path(), loopback(), Ranges::private());
+    assert!(second.enabled());
+    assert_eq!(first.address(), second.address());
+    first.turn_off().unwrap();
+    assert!(!second.enabled());
+    assert_eq!(second.address(), None);
+}
+
+#[tokio::test]
+async fn ph14_each_mac_wide_resource_is_shared_or_per_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, _) = on(dir.path()).await;
+    let (second, _) = on(dir.path()).await;
+    for shared in ["enabled", "address", "server.lock"] {
+        assert!(first.parts.dir.join(shared).exists(), "{shared}");
+        assert_eq!(first.parts.dir, second.parts.dir);
+    }
+    assert!(second.serving.lock().is_none());
+}
