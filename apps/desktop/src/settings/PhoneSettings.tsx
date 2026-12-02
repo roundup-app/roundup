@@ -29,7 +29,12 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
   const [signingOut, setSigningOut] = createSignal<number | null>(null);
   const [adding, setAdding] = createSignal<{ add: PhoneAdd; step: "certificate" | "sign-in" | "expired" } | null>(null);
   const [making, setMaking] = createSignal(false);
+  let page: HTMLDivElement | undefined;
+  let afterSignOut: number | null = null;
   let expiry: ReturnType<typeof setTimeout> | undefined;
+
+  const focusTarget = (name: string) => page?.querySelector<HTMLElement>(`[data-phone-focus="${name}"]`)?.focus();
+  const focusAfter = (name: string) => queueMicrotask(() => focusTarget(name));
 
   const fail = (_error: Error) => setFailure(copy.phoneFailure);
 
@@ -55,6 +60,15 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
     }
   }, { loadingValue: [] });
 
+  createEffect(phones, list => {
+    if (afterSignOut === null) return;
+
+    const index = Math.min(afterSignOut, list.length - 1);
+
+    afterSignOut = null;
+    focusTarget(index >= 0 ? `out-${index}` : "list");
+  });
+
   const reload = () => refresh(phones);
 
   createEffect(() => props.connectionOf?.(props.project() ?? "")?.events, events => events?.subscribe(event => {
@@ -77,6 +91,7 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
     try {
       setAdding({ add: await calls().rpc("phone.add", null), step: "certificate" });
       arm();
+      focusAfter("certificate-done");
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
@@ -84,7 +99,7 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
     } finally { setMaking(false); }
   };
 
-  const close = () => { clearTimeout(expiry); setAdding(null); };
+  const close = () => { clearTimeout(expiry); setAdding(null); focusAfter("add"); };
 
   const toggle = async (on: boolean) => {
     setChanging(true);
@@ -117,16 +132,16 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
     } finally { setSigningOut(null); }
   };
 
-  return <div class="settings-phone-page">
+  return <div class="settings-phone-page" ref={page}>
     <Show when={state()}>{value => <>
       <Switch checked={value().on} disabled={changing()} description={copy.phoneSwitchHint} onCheckedChange={on => void toggle(on)}>{copy.phoneSwitch}</Switch>
       <Show when={value().on}>
         <Show when={adding()} fallback={<div class="settings-phone-add">
-          <BusyButton kind="add" busy={making()} busyLabel={copy.adding} onClick={() => begin()}>{copy.phoneAdd}</BusyButton>
+          <BusyButton kind="add" data-phone-focus="add" busy={making()} busyLabel={copy.adding} onClick={() => begin()}>{copy.phoneAdd}</BusyButton>
         </div>}>{current => <section class="settings-phone-add" aria-label={copy.phoneAdd}>
           <Show when={current().step !== "expired"} fallback={<>
             <p class="settings-hint">{copy.phoneExpired}</p>
-            <BusyButton kind="quiet" class="word" busy={making()} busyLabel={copy.adding} onClick={() => begin()}>{copy.phoneNewCode}</BusyButton>
+            <BusyButton kind="quiet" class="word" data-phone-focus="new-code" busy={making()} busyLabel={copy.adding} onClick={() => begin()}>{copy.phoneNewCode}</BusyButton>
           </>}>
             <Show when={current().step === "certificate"} fallback={<>
               <p class="settings-hint">{copy.phoneSignInStep}</p>
@@ -135,16 +150,18 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
               <p class="settings-hint">{copy.phoneCertificateStep}</p>
               <QrCode text={current().add.certificate_url} label={copy.phoneCertificateCode} />
               <p class="settings-phone-fingerprint">{copy.phoneFingerprint(current().add.fingerprint)}</p>
-              <button data-button="quiet" class="word" type="button" onClick={() => setAdding({ add: current().add, step: "sign-in" })}>{copy.phoneCertificateDone}</button>
+              <button data-button="quiet" class="word" type="button" data-phone-focus="certificate-done" onClick={() => { setAdding({ add: current().add, step: "sign-in" }); focusAfter("done"); }}>{copy.phoneCertificateDone}</button>
             </Show>
           </Show>
-          <button data-button="quiet" class="word" type="button" onClick={close}>{copy.phoneDone}</button>
+          <button data-button="quiet" class="word" type="button" data-phone-focus="done" onClick={close}>{copy.phoneDone}</button>
         </section>}</Show>
-        <ul class="settings-phones settings-rows" aria-label={copy.phonesHeading}>
-          <For each={phones()}>{phone => <li class="settings-phone">
+        <ul class="settings-phones settings-rows" aria-label={copy.phonesHeading} tabindex="-1" data-phone-focus="list">
+          <For each={phones()}>{(phone, index) => <li class="settings-phone">
             <span class="settings-phone-name">{phone.name}</span>
             <span class="settings-phone-facts">{copy.phoneFacts(phone.open ? copy.phoneOpen(phone.open.name) : copy.phoneNothingOpen, copy.phoneSeen(phone.last_seen_secs))}</span>
-            <BusyButton kind="quiet" class="settings-phone-out" busy={signingOut() === phone.id} busyLabel={copy.phoneSigningOut} aria-label={copy.phoneSignOutLabel(phone.name)} onClick={() => signOut(phone)}>{copy.phoneSignOut}</BusyButton>
+            <BusyButton kind="quiet" class="settings-phone-out" data-phone-focus={`out-${index()}`} busy={signingOut() === phone.id} busyLabel={copy.phoneSigningOut} aria-label={copy.phoneSignOutLabel(phone.name)} onClick={() => { afterSignOut = index();
+
+ return signOut(phone); }}>{copy.phoneSignOut}</BusyButton>
           </li>}</For>
         </ul>
         <Show when={phones().length === 0}><p class="settings-hint settings-phone-note">{copy.noPhones}</p></Show>
