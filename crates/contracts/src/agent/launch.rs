@@ -273,10 +273,36 @@ pub struct HandoffParams {
     pub pad: String,
 }
 
-/// PU2: the exited Agent to start afresh from its pickup note.
+/// PU2, PU4: the exited Agent `id` to start afresh from its pickup note, or every such Agent
+/// under `scope`, a Workstream's id or `"project"`.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PickUpParams {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+/// PU4: an Agent a scope's pickup could not start, and why.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PickUpFailure {
     pub id: String,
+    pub error: String,
+}
+
+/// PU4: what one pickup of a scope started and what failed.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PickedUp {
+    pub started: Vec<super::RailNode>,
+    pub failed: Vec<PickUpFailure>,
+}
+
+/// PU2 answers with the one Agent started, PU4 with the scope's outcome.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(untagged)]
+pub enum PickUpResult {
+    One(Box<super::RailNode>),
+    Many(PickedUp),
 }
 
 /// A4452c: a user-requested fresh Mode Agent run. Retries retain `request`.

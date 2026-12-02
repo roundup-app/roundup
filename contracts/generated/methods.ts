@@ -33,6 +33,7 @@ import type { MoveParams as agent_MoveParams } from "./agent/MoveParams";
 import type { NodeId as agent_NodeId } from "./agent/NodeId";
 import type { OwnedChanges as agent_OwnedChanges } from "./agent/OwnedChanges";
 import type { PickUpParams as agent_PickUpParams } from "./agent/PickUpParams";
+import type { PickUpResult as agent_PickUpResult } from "./agent/PickUpResult";
 import type { PostSpotsParams as agent_PostSpotsParams } from "./agent/PostSpotsParams";
 import type { PrintedCommands as agent_PrintedCommands } from "./agent/PrintedCommands";
 import type { PromptParams as agent_PromptParams } from "./agent/PromptParams";
@@ -458,7 +459,7 @@ export type RpcMethods = {
   "message.retryDelivery": { params: agent_NodeId; result: null };
   "workstream.rewind": { params: workstream_RewindParams; result: workstream_Rewind };
   "agent.restartMode": { params: agent_ModeRestartParams; result: agent_RailNode };
-  "agent.pickUp": { params: agent_PickUpParams; result: agent_RailNode };
+  "agent.pickUp": { params: agent_PickUpParams; result: agent_PickUpResult };
   "agent.handoff": { params: agent_HandoffParams; result: agent_RailNode };
   "todo.startWorkstream": { params: workstream_StartWorkstreamParams; result: agent_RailNode };
   "workstream.queue": { params: null; result: workstream_QueueState };
