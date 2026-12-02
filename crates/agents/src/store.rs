@@ -353,9 +353,10 @@ impl Agents {
         id: &str,
         note: &claude_code::inbox::Entry,
     ) -> Result<String, contracts::agent::Inbox> {
+        let launcher = self.inbox_launcher(id);
         let runs = self.shared.runs();
         let yolo = matches!(runs.slot(id), Some(Slot::Running(run)) if run.yolo());
-        self.inbox_launcher(id).inbox_content(id, note, yolo)
+        launcher.inbox_content(id, note, yolo)
     }
 
     /// B50: write notes to Agent `id`'s Claude inbox; a failure is the state they stay pending under,
@@ -365,9 +366,10 @@ impl Agents {
         id: &str,
         notes: &[claude_code::inbox::Entry],
     ) -> Result<(), contracts::agent::Inbox> {
+        let launcher = self.inbox_launcher(id);
         let runs = self.shared.runs();
         let yolo = matches!(runs.slot(id), Some(Slot::Running(run)) if run.yolo());
-        self.inbox_launcher(id)
+        launcher
             .inbox_write(id, notes, yolo)
             .inspect_err(|state| {
                 self.shared.events.inbox.set(id, *state);
