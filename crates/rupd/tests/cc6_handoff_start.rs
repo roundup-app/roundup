@@ -122,9 +122,10 @@ impl Run {
     }
 
     async fn advance(&self, ms: i64) {
+        let mut tick = tokio::time::interval(Duration::from_millis(60));
         for _ in 0..(ms / 1000) {
             self.now.fetch_add(1000, Ordering::SeqCst);
-            tokio::time::sleep(Duration::from_millis(60)).await;
+            tick.tick().await;
         }
     }
 
