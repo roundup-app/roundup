@@ -24,6 +24,7 @@ pub(crate) fn invoke_handler<R: Runtime>()
         projects,
         recent_projects,
         claude_binary,
+        opencode_binary,
         open_project,
         canonical_project_path,
         close_project,
@@ -72,6 +73,13 @@ async fn claude_binary(
     state: State<'_, AppState>,
 ) -> Result<Option<facts::ClaudeBinary>, RpcError> {
     Ok(state.claude_binary().await)
+}
+
+#[tauri::command]
+async fn opencode_binary(
+    state: State<'_, AppState>,
+) -> Result<Option<facts::OpencodeBinary>, RpcError> {
+    Ok(state.opencode_binary().await)
 }
 
 #[tauri::command]

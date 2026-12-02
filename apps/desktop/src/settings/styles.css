@@ -504,3 +504,15 @@
 .settings-phone-facts { grid-column: 1; font-size: var(--text-caption); color: var(--grey); }
 .settings-phone-out { grid-column: 2; grid-row: 1; align-self: baseline; }
 .settings-phone-page [data-button] { font-family: var(--font-ui); }
+
+.settings-models-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(0, 2fr));
+  align-items: end;
+  column-gap: var(--space-3);
+}
+
+.settings-models-role {
+  color: var(--text);
+  padding-block: var(--space-2);
+}

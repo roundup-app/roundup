@@ -6,6 +6,7 @@ import { storageOpened, storageSchema, storedValue } from "../state/storage";
 import { DEFAULT_FONT_SIZE, MIN_FONT_SIZE, MAX_FONT_SIZE } from "../terminal/fontSize";
 import { fileKeys, lookColours, lookSettings } from "./configFile";
 import type { CapturePort, AppSeam } from "../app/seam";
+import { takeStartEngine } from "./startEngine";
 
 const tokenNumber = (name: string) => Number.parseFloat(new RegExp(`--${name}:\\s*([^;]+);`).exec(tokens)![1]!);
 
@@ -195,9 +196,14 @@ export const withAppSettings = (app: AppSeam, resumesDoor: (id: string | number 
     }
 
     if (LAUNCHES.has(method)) {
+      const named = params && "engine" in params && params.engine ? params.engine : takeStartEngine(method);
+      const own = named ?? settings.engine;
+      // The saved Model is its saved Engine's; another Engine's start does not carry it.
+      const savedModel = named === undefined || named === settings.engine ? settings.model : "";
+
       return app.rpc(method, Object.assign({}, params,
-        settings.engine ? { engine: settings.engine } : {},
-        settings.model && !(params && "model" in params && params.model) ? { model: settings.model } : {},
+        own ? { engine: own } : {},
+        savedModel && !(params && "model" in params && params.model) ? { model: savedModel } : {},
         permission,
       ));
     }

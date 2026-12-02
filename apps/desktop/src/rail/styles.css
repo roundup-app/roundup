@@ -749,3 +749,9 @@
 
 /* U7915a: the amber dot marks the row done on a pointer click; it stays state, never a control. */
 .rail-row .row-mark { cursor: pointer; }
+
+.rail-engine-state {
+  margin-inline-start: auto;
+  font-size: var(--text-caption);
+  color: var(--disabled);
+}

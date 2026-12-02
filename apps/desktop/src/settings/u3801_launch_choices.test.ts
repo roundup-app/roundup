@@ -70,6 +70,14 @@ it("u3802_engine_and_model_ride_a_new_agent", async () => {
   connected.stopTerminalScheme();
 });
 
+it("u8335_a_start_that_names_an_engine_keeps_it_over_the_app_default", async () => {
+  const { app, connected } = await connect();
+  await saveAppSettings({ engine: "saved-engine", model: "saved-model" });
+  await connected.app.rpc("agent.spawn", { cwd: "/p", prompt: null, parent: null, engine: "own-engine" });
+  expect(app.calls.at(-1)?.params).toEqual({ cwd: "/p", prompt: null, parent: null, engine: "own-engine" });
+  connected.stopTerminalScheme();
+});
+
 it("u3806_every_open_tab_sees_a_change", async () => {
   const first = await connect();
   const second = await connect("/other-project");

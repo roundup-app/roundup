@@ -124,6 +124,7 @@ export const SEAM_COMMANDS = [
   "projects",
   "recent_projects",
   "claude_binary",
+  "opencode_binary",
   "record_idle_evidence",
   "state_alert",
   "set_menu_bar",
@@ -221,6 +222,8 @@ export const answerOf = (answer: NativeAnswer): { accepted: boolean; suppressed:
 /** The Tauri commands of `scenarios/app.md` and `scenarios/project-tabs.md`, plus the macOS choosers and the Dock badge; the only door from the webview to Tauri. */
 export const claudeBinarySchema = v.object({ path: v.string(), version: v.string() });
 
+export const opencodeBinarySchema = v.object({ path: v.string(), version: v.string() });
+
 /** U5502/U5503: both native menus retain original identities and surface Dock failures. */
 export const menuBarActionSchema = v.variant("kind", [
   v.object({ kind: v.literal("agent"), path: v.string(), agent: v.string() }),
@@ -259,6 +262,7 @@ export type ForkListed = { path: string; name: string; colour: ForkColour; colli
 export type App = {
   recentProjects(): Promise<string[]>;
   claudeBinary(): Promise<v.InferOutput<typeof claudeBinarySchema> | null>;
+  opencodeBinary(): Promise<v.InferOutput<typeof opencodeBinarySchema> | null>;
   /** Initial macOS accent and later preference changes; null selects the Radix fallback. */
   capture?: CapturePort | undefined;
   onNativeOpen?: ((listener: (request: NativeOpen) => void, fail?: (cause: string) => void) => Unsubscribe) | undefined;
