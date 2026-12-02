@@ -290,10 +290,7 @@ impl Agents {
     fn inbox_launcher(&self, id: &str) -> std::borrow::Cow<'_, claude_code::Launcher> {
         let machine = crate::rail::agent_id(id).ok().and_then(|node| {
             let g = self.shared.rail();
-            let m = g.machine(node);
-            drop(g);
-            std::thread::sleep(std::time::Duration::from_micros(300));
-            m
+            g.machine(node)
         });
         match machine {
             Some(machine) => std::borrow::Cow::Owned(
