@@ -237,3 +237,44 @@ async fn dtc6_a_waiting_settled_note_is_not_rearmed_by_a_later_child_change() {
     run.compared().await;
     assert_eq!(run.stored("[settled]").await.len(), 1, "no second note");
 }
+
+#[tokio::test]
+async fn cc4_a_progress_digest_updates_the_rail_and_wakes_no_door_turn() {
+    let run = Run::start_live().await;
+    run.let_settled_pass().await;
+    std::fs::write(run.dir.path().join("attempts"), "").unwrap();
+    let before = run.digests().await.len();
+    run.change("progress").await;
+    run.settle_quiet().await;
+    assert_eq!(
+        run.digests().await.len(),
+        before,
+        "no inbox write, no prompt"
+    );
+    let tree = run.user.request("rail.tree", json!({})).await.unwrap();
+    assert!(
+        tree.as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["id"] == run.child),
+        "the Rail still shows the child"
+    );
+}
+
+#[tokio::test]
+async fn cc4_a_blocked_finished_or_asking_child_still_wakes_the_door() {
+    let run = Run::start_live().await;
+    run.let_settled_pass().await;
+    let before = run.digests().await.len();
+    run.signal(&run.child, json!({"hook_event_name":"UserPromptSubmit"}))
+        .await;
+    run.signal(&run.child, json!({"hook_event_name":"StopFailure"}))
+        .await;
+    tokio::time::timeout(Duration::from_secs(40), async {
+        while run.digests().await.len() == before {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("an errored child wakes the Door");
+}
