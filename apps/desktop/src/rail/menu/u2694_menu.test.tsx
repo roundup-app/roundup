@@ -408,7 +408,7 @@ it.each([
   },
   {
     name: "Project tab",
-    expected: [["rename", "5"], ["alerts", "5"], ["close", "7"], ["call-it-a-day", undefined]],
+    expected: [["call-it-a-day", "2"], ["rename", "5"], ["alerts", "5"], ["close", "7"]],
     receivers: [],
     mount: async () => {
       const { app } = await openTabs({ api: [agent("a", "idle", "ready")] });
