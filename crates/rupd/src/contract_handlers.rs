@@ -198,6 +198,14 @@ impl Daemon {
         self.restart_mode(&conn.actor, p).await
     }
 
+    pub(super) async fn agent_call_it_a_day(
+        &self,
+        _conn: &mut Conn,
+        p: contracts::agent::CallItADayParams,
+    ) -> Result<contracts::agent::CalledItADay, RpcError> {
+        self.call_it_a_day(p).await
+    }
+
     pub(super) async fn agent_pick_up(
         &self,
         conn: &mut Conn,

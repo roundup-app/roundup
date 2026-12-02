@@ -56,7 +56,33 @@ impl Agents {
 /// PU2: the most of a pickup note the first prompt carries.
 const NOTE_MAX: usize = 32 * 1024;
 
+/// PU1, PU5: the one message that asks Agent `id` for its pickup note.
+pub fn note_ask(id: &str) -> String {
+    format!(
+        "Write your pickup note now: create or rewrite Pad `note-{id}`, in your Workstream, and no \
+         other Pad. It has four sections, in this order: `Stopped at` (where you stopped), \
+         `Next step` (the exact next step), `Open questions`, and `Decisions` (each decision with \
+         why). Start each decision line with `settled` or `working`: mark it `settled` only when \
+         the owner's own words in this conversation decided it, and `working` when you assumed it."
+    )
+}
+
 impl Agents {
+    /// PU3: the time on the injected clock, in milliseconds.
+    pub fn now(&self) -> i64 {
+        (self.shared.clock)()
+    }
+
+    /// PU3: `id` is an Agent, not a Door, whose process runs.
+    pub fn live_agent(&self, id: &str) -> bool {
+        !self.is_door(id)
+            && self
+                .shared
+                .node(id)
+                .is_ok_and(|node| node.kind() == NodeKind::Agent)
+            && matches!(self.shared.runs().slot(id), Some(Slot::Running(run)) if !run.ended())
+    }
+
     /// PU2: `id` is an exited Agent that is not a Door.
     pub fn pickable(&self, id: &str) -> Result<RailNode, RpcError> {
         let node = self.shared.node(id)?;
