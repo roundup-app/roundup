@@ -1,4 +1,5 @@
 import { createEffect, createSignal, For, Show, onSettled, untrack } from "solid-js";
+import { logFailure } from "../app/log";
 import { Tabs } from "../ui/Tabs";
 import type { JSX } from "@solidjs/web";
 import type { SettingValue } from "@contracts/extension/SettingValue";
@@ -30,11 +31,17 @@ export const createExtensionEntries = (connection: () => ConnectedProject | unde
 
       try {
         for (const { dir, name } of await open.app.rpc("extension.capabilities", null)) {
-          const read = await open.app.rpc("extension.settings", { dir }).catch(() => null);
+          const read = await open.app.rpc("extension.settings", { dir }).catch((error: Error) => {
+            logFailure("extension.settings", error);
+
+            return null;
+          });
 
           if (read && read.settings.length > 0) found.push({ dir, name });
         }
-      } catch {
+      } catch (error) {
+        logFailure("extension.capabilities", error);
+
         return;
       }
 

@@ -89,21 +89,32 @@ it("ph2_add_a_phone_shows_the_certificate_code_then_the_sign_in_code", async () 
   expect(app.calls.filter(call => call.method === "phone.add")).toHaveLength(1);
 });
 
-it("ph13_each_cause_has_its_own_sentence_and_action", async () => {
+const failTurningOn = async (error: Error, sentence: string) => {
   const { app } = await open(false);
 
-  const cases: [Error, string][] = [
-    [new RpcError(-32603, "Port 7443 is in use by Zoom. Quit it, then turn this on again."), "Port 7443 is in use by Zoom. Quit it, then turn this on again."],
-    [new RpcError(-32603, "Can't read /x/authority.key: bad. Delete it, then turn this on again."), "Can't read /x/authority.key: bad. Delete it, then turn this on again."],
-    [new Error("ipc closed"), "roundup's background service is not running. Restart roundup."],
-  ];
+  app.handlers["phone.setOn"] = () => { throw error; };
 
-  for (const [error, sentence] of cases) {
-    app.handlers["phone.setOn"] = () => { throw error; };
+  fireEvent.click(await screen.findByRole("switch", { name: "Answer from your phone" }));
+  expect(await screen.findByText(sentence)).toBeTruthy();
+  expect(screen.getByRole("switch", { name: "Answer from your phone" }).getAttribute("aria-checked")).toBe("false");
+};
 
-    fireEvent.click(await screen.findByRole("switch", { name: "Answer from your phone" }));
-    expect(await screen.findByText(sentence)).toBeTruthy();
+it("ph12_settings_shows_on_in_a_second_project", async () => {
+  await open(true);
 
-    expect(screen.getByRole("switch", { name: "Answer from your phone" }).getAttribute("aria-checked")).toBe("false");
-  }
+  expect((await screen.findByRole("switch", { name: "Answer from your phone" })).getAttribute("aria-checked")).toBe("true");
+});
+
+it("ph13_a_port_held_by_another_process_names_it_and_the_switch_stays_off", () => {
+  const sentence = "Port 7443 is in use by Zoom. Quit it, then turn this on again.";
+
+  return failTurningOn(new RpcError(-32603, sentence), sentence);
+});
+
+it("ph13_the_rupd_away_message_names_the_service", () => failTurningOn(new Error("ipc closed"), "roundup's background service is not running. Restart roundup."));
+
+it("ph13_each_cause_has_its_own_sentence_and_action", () => {
+  const sentence = "Can't read /x/authority.key: bad. Delete it, then turn this on again.";
+
+  return failTurningOn(new RpcError(-32603, sentence), sentence);
 });

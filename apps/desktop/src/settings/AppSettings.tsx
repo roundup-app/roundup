@@ -1,4 +1,5 @@
 import { createEffect, createSignal, createMemo, For, onCleanup, refresh, Show, untrack } from "solid-js";
+import { logFailure } from "../app/log";
 import type { JSX } from "@solidjs/web";
 import type { App, AppSettingsPage } from "../app/seam";
 import { useUpdates } from "../state/updates";
@@ -152,7 +153,11 @@ export const AppSettings = (props: { app: App; project: () => string | null; con
     return path ? listModels(path) : previous;
   }, { loadingValue: undefined });
 
-  const editors = createMemo<Awaited<ReturnType<typeof props.app.listEditors>> | undefined>(previous => view.open() ? props.app.listEditors().catch(() => []) : previous, { loadingValue: undefined });
+  const editors = createMemo<Awaited<ReturnType<typeof props.app.listEditors>> | undefined>(previous => view.open() ? props.app.listEditors().catch((error: Error) => {
+    logFailure("listEditors", error);
+
+    return [];
+  }) : previous, { loadingValue: undefined });
 
   const save = async (patch: Parameters<typeof saveAppSettings>[0]) => setFailure(await saveAppSettings(patch));
 
