@@ -90,7 +90,8 @@ fn lc1_each_role_launches_as_its_row() {
                     Some("Read,Grep,Glob,Write,Edit,Bash,ToolSearch,AskUserQuestion")
                 }
                 (Role::Scout, false) => Some("Read,Grep,Glob,Write,Edit,Bash,AskUserQuestion"),
-                _ => None,
+                (_, true) => Some(agents::claude_code::WORKER_TOOLS),
+                (_, false) => Some(agents::claude_code::WORKER_TOOLS_NO_MCP),
             };
             assert_eq!(Setup::after(&argv, "--tools"), tools, "{row:?} mcp={mcp}");
             assert!(!has(&argv, "--disable-slash-commands"), "{row:?}");
@@ -124,7 +125,8 @@ fn lc2_a_child_starts_from_its_own_settings() {
         );
         let argv = s.prepare_lean("7", role, &pair, None).unwrap();
         assert!(!has(&argv, "--setting-sources"));
-        assert!(!has(&argv, "--strict-mcp-config") && has(&argv, "--mcp-config"));
+        assert_eq!(has(&argv, "--strict-mcp-config"), row != Role::Door);
+        assert!(has(&argv, "--mcp-config"));
         let settings = read(Path::new(Setup::after(&argv, "--settings").unwrap()));
         if row == Role::Door {
             assert!(
@@ -195,11 +197,7 @@ async fn lc2_the_users_output_style_shapes_a_child() {
                 })
                 .await
                 .unwrap();
-            for flag in [
-                "--strict-mcp-config",
-                "--setting-sources",
-                "--disable-slash-commands",
-            ] {
+            for flag in ["--setting-sources", "--disable-slash-commands"] {
                 assert!(!has(&argv, flag), "{row:?}: {flag}");
             }
             assert!(!env.contains_key("CLAUDE_CODE_DISABLE_AUTO_MEMORY"));
@@ -209,7 +207,10 @@ async fn lc2_the_users_output_style_shapes_a_child() {
                     Some("Read,Grep,Glob,Bash,Write,Edit,Agent,ToolSearch,Skill,AskUserQuestion")
                 }
                 Role::Scout => Some("Read,Grep,Glob,Write,Edit,Bash,ToolSearch,AskUserQuestion"),
-                Role::Agent | Role::Readback => None,
+                Role::Agent | Role::Readback => pair
+                    .lean
+                    .is_some()
+                    .then_some(agents::claude_code::WORKER_TOOLS),
             };
             assert_eq!(Setup::after(&argv, "--tools"), tools);
             let settings = read(Path::new(Setup::after(&argv, "--settings").unwrap()));
@@ -903,6 +904,8 @@ fn lc18_a_start_without_it_has_no_switch() {
     assert!(!has(&argv, "--computer-use-mcp"));
 }
 
+#[path = "lean/child_load.rs"]
+mod child_load;
 #[path = "lean/environment.rs"]
 mod environment;
 
