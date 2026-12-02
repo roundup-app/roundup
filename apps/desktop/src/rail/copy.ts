@@ -157,6 +157,8 @@ export const copy = {
   restarting: sharedCopy.restarting,
   startYolo: "Start YOLO",
   handOff: "Hand off",
+  pickUp: sharedCopy.pickUp,
+  callItADay: sharedCopy.callItADay,
   startNormal: "Start normal",
   failed: sharedCopy.failed,
   newMode: sharedCopy.newMode,

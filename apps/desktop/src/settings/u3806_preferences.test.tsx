@@ -28,7 +28,10 @@ const mount = async (fail = false) => {
   app.handlers["models.list"] = () => {
     if (fail) throw new RpcError(-32603, "Model list unavailable; reopen Settings to retry.");
 
-    return { engines: [{ id: "engine-one", label: "Engine One" }, { id: "engine-two", label: "Engine Two" }], models: [{ id: "model-one", label: "Model One" }], efforts: [] };
+    return { engines: [
+      { id: "engine-one", label: "Engine One", models: [{ id: "model-one", label: "Model One" }], efforts: [] },
+      { id: "engine-two", label: "Engine Two", models: [{ id: "model-two", label: "Model Two" }], efforts: [] },
+    ] };
   };
 
   render(() => <ToastHost><AppSettings app={app} project={() => "/p"} /></ToastHost>);
@@ -111,6 +114,17 @@ it("u3802_selecting_the_same_engine_keeps_its_model", async () => {
   await pick("Model", "Model One");
   await pick("Engine", "Engine One");
   expect(appSettings().model).toBe("model-one");
+});
+
+it("u3802_the_model_picker_lists_only_the_chosen_engines_models", async () => {
+  await mount();
+  await pick("Engine", "Engine Two");
+  const page = await section("Agents");
+  fireEvent.click(page.getByLabelText(/^Model /, { selector: "button" }));
+  const list = await screen.findByRole("listbox", { name: "Model" });
+  expect(within(list).getAllByRole("option")).toHaveLength(2);
+  await pick("Model", "Model Two");
+  expect(appSettings()).toMatchObject({ engine: "engine-two", model: "model-two" });
 });
 
 it("u3802_a_failed_list_shows_the_message_and_keeps_the_choice", async () => {

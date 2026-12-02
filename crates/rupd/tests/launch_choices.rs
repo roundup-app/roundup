@@ -68,7 +68,22 @@ async fn u3802_models_list_returns_the_offered_engines() {
     let listed = run.user.request("models.list", Value::Null).await.unwrap();
     assert_eq!(
         listed["engines"],
-        json!([{"id":"claude-code", "label":"Claude Code"}])
+        json!([{
+            "id":"claude-code", "label":"Claude Code",
+            "models": [
+                {"id":"fable", "label":"Fable"},
+                {"id":"opus", "label":"Opus"},
+                {"id":"sonnet", "label":"Sonnet"},
+                {"id":"haiku", "label":"Haiku"}
+            ],
+            "efforts": [
+                {"id":"low", "label":"Low"},
+                {"id":"medium", "label":"Medium"},
+                {"id":"high", "label":"High"},
+                {"id":"xhigh", "label":"Extra high"},
+                {"id":"max", "label":"Max"}
+            ]
+        }])
     );
     run.user
         .request(

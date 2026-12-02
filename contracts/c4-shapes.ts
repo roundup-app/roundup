@@ -158,6 +158,7 @@ type After = {
   "pad/WriteParams": import("./generated/pad/WriteParams").WriteParams;
   "project/AgentResources": import("./generated/project/AgentResources").AgentResources;
   "project/Choice": import("./generated/project/Choice").Choice;
+  "project/EngineOffer": import("./generated/project/EngineOffer").EngineOffer;
   "project/ImportCandidate": import("./generated/project/ImportCandidate").ImportCandidate;
   "project/ImportCommitParams": import("./generated/project/ImportCommitParams").ImportCommitParams;
   "project/ImportDiscoverParams": import("./generated/project/ImportDiscoverParams").ImportDiscoverParams;

@@ -252,13 +252,14 @@ impl Rail {
     pub fn get_models(&self, roles: &[&str]) -> Result<ProjectModels, StoreError> {
         let mut set = self
             .db
-            .prepare("SELECT role, model, effort FROM role_models")?;
+            .prepare("SELECT role, engine, model, effort FROM role_models")?;
         let set: Vec<RoleModels> = set
             .query_map([], |row| {
                 Ok(RoleModels {
                     role: row.get(0)?,
-                    model: row.get(1)?,
-                    effort: row.get(2)?,
+                    engine: row.get(1)?,
+                    model: row.get(2)?,
+                    effort: row.get(3)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -270,6 +271,7 @@ impl Rail {
                     .cloned()
                     .unwrap_or_else(|| RoleModels {
                         role: (*role).to_owned(),
+                        engine: None,
                         model: None,
                         effort: None,
                     })
@@ -284,23 +286,24 @@ impl Rail {
         tx.execute("DELETE FROM role_models", [])?;
         for role in &models.roles {
             tx.execute(
-                "INSERT INTO role_models (role, model, effort) VALUES (?, ?, ?)",
-                params![role.role, role.model, role.effort],
+                "INSERT INTO role_models (role, engine, model, effort) VALUES (?, ?, ?, ?)",
+                params![role.role, role.engine, role.model, role.effort],
             )?;
         }
         Ok(tx.commit()?)
     }
 
-    /// A36: store the Model and Effort node `id` runs on.
+    /// A36, U3802: store the Engine, Model and Effort node `id` runs on.
     pub fn set_pair(
         &mut self,
         id: AgentId,
+        engine: Option<&str>,
         model: Option<&str>,
         effort: Option<&str>,
     ) -> Result<(), StoreError> {
         let changed = self.db.execute(
-            "UPDATE nodes SET model = ?, effort = ? WHERE id = ?",
-            params![model, effort, id.get()],
+            "UPDATE nodes SET engine = ?, model = ?, effort = ? WHERE id = ?",
+            params![engine, model, effort, id.get()],
         )?;
         if changed == 0 {
             return Err(StoreError::not_found(GONE_AGENT));

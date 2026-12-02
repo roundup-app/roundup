@@ -6,9 +6,24 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 /// How long, on the injected clock, an Agent has to write its note after the ask.
-const NOTE_WAIT_MS: i64 = 120_000;
+pub(crate) const NOTE_WAIT_MS: i64 = 120_000;
 
 impl Daemon {
+    pub(crate) fn day(&self) -> Result<Day, RpcError> {
+        Ok(Day {
+            module: self
+                .modules
+                .get("agent")
+                .cloned()
+                .ok_or_else(|| RpcError::internal("agent module is not registered"))?,
+            touches: Arc::clone(&self.touches),
+            agents: Arc::clone(&self.agents),
+            events: self.bus.subscribe(),
+            bus: self.bus.clone(),
+            reader: self.reader(),
+        })
+    }
+
     pub(crate) async fn call_it_a_day(
         &self,
         p: CallItADayParams,
@@ -41,17 +56,7 @@ impl Daemon {
             })
             .map(|n| n.id.clone())
             .collect();
-        let day = Day {
-            module: self
-                .modules
-                .get("agent")
-                .cloned()
-                .ok_or_else(|| RpcError::internal("agent module is not registered"))?,
-            touches: Arc::clone(&self.touches),
-            agents: Arc::clone(&self.agents),
-            events: self.bus.subscribe(),
-            bus: self.bus.clone(),
-        };
+        let day = self.day()?;
         let waiting = asked.clone();
         let mut busy = HashSet::new();
         for id in &asked {
@@ -71,16 +76,25 @@ impl Daemon {
     }
 }
 
-struct Day {
+pub(crate) struct Day {
     module: Arc<dyn Module>,
     touches: Arc<Touches>,
-    agents: Arc<agents::Agents>,
-    events: tokio::sync::broadcast::Receiver<Event>,
-    bus: rpc::Bus,
+    pub(crate) agents: Arc<agents::Agents>,
+    pub(crate) events: tokio::sync::broadcast::Receiver<Event>,
+    pub(crate) bus: rpc::Bus,
+    pub(crate) reader: digest::Reader,
 }
 
 impl Day {
-    async fn call(&self, method: &str, params: serde_json::Value) -> Result<(), RpcError> {
+    pub(crate) fn touches(&self) -> Arc<Touches> {
+        Arc::clone(&self.touches)
+    }
+
+    pub(crate) async fn call(
+        &self,
+        method: &str,
+        params: serde_json::Value,
+    ) -> Result<(), RpcError> {
         let ctx = Ctx {
             actor: Actor::user(),
             bus: self.bus.clone(),
@@ -89,7 +103,7 @@ impl Day {
         self.module.call(&ctx, method, params).await.map(drop)
     }
 
-    async fn ask(&self, id: &str) {
+    pub(crate) async fn ask(&self, id: &str) {
         let text = agents::note_ask(id);
         let sent = self
             .call("agent.prompt", json!({"id": id, "text": text}))

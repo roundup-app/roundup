@@ -40,7 +40,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Fork rename, Fork recolour (`fork_rename`, `fork_recolour`: App seam commands that rewrite one Fork's `fork.json` and remake its `.app`) | Rename, Recolour | — |
 | Channel identity (`contracts::identity`: `ChannelIdentity`, `CHANNELS`, `TakenFork`, the one comparison `same_name` and the refusal text of `data.fork`) | none | — |
 | Channel (`Channel`: `Stable`, `Dev`, `Source`; the build an identifier names) | Stable, Dev | — |
-| Engine (`engine`, `ModelList.engines`) | same | — |
+| Engine (`engine`, `ModelList.engines`) | same | One Engine offer (`EngineOffer`) carries the Engine's own Models and Efforts; a Role or node names the Engine its starts use, `None` keeping the current Adapter. |
 | Permission mode (`PermissionMode`, `permissionMode` on launch calls) | same | — |
 | Agent name (`agent_name`) | same | — |
 | Agent | same | bot, worker; and session for an Agent. |

@@ -1,0 +1,146 @@
+//! CC1: an Agent whose context reaches the hand-off threshold is asked for its note at its next
+//! Stop, stopped once it wrote it, and replaced by a fresh Agent that starts from the note.
+use crate::call_it_a_day::{Day, NOTE_WAIT_MS};
+use crate::*;
+use contracts::{Event, EventData};
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Seek, SeekFrom};
+use std::time::Duration;
+
+const DEFAULT_TOKENS: u64 = 110_000;
+const TUNE_TOKENS: std::ops::RangeInclusive<u64> = 100_000..=120_000;
+const TAIL: u64 = 256 * 1024;
+
+/// What the Daemon keeps about each Agent's context, and which Agents are mid hand-off.
+#[derive(Default)]
+pub(crate) struct ContextWatch {
+    used: parking_lot::Mutex<HashMap<String, u64>>,
+    handing: parking_lot::Mutex<HashSet<String>>,
+}
+
+/// The size at which an Agent is asked for its note: `RUPD_HANDOFF_TOKENS`, kept in 100k to 120k.
+fn threshold(tuned: Option<u64>) -> u64 {
+    tuned.map_or(DEFAULT_TOKENS, |n| {
+        n.clamp(*TUNE_TOKENS.start(), *TUNE_TOKENS.end())
+    })
+}
+
+/// The sum of a `usage` object's input, cache-read and cache-creation tokens, as `overview_cache`
+/// reads it.
+fn usage_total(usage: &Value) -> Option<u64> {
+    let count = |key: &str| usage.get(key).and_then(Value::as_u64);
+    count("input_tokens")?
+        .checked_add(count("cache_read_input_tokens").unwrap_or(0))?
+        .checked_add(count("cache_creation_input_tokens").unwrap_or(0))
+}
+
+/// The size after the latest assistant record at the end of a transcript.
+fn transcript_usage(path: &str) -> Option<u64> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(TAIL))).ok()?;
+    let mut text = String::new();
+    file.take(TAIL).read_to_string(&mut text).ok()?;
+    text.lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|record| record.get("type").and_then(Value::as_str) == Some("assistant"))
+        .find_map(|record| usage_total(record.pointer("/message/usage")?))
+}
+
+impl Daemon {
+    /// CC1: read the size an `agent.signal` carries; at a Stop over the threshold, hand off.
+    pub(crate) fn watch_context(&self, params: &Value) {
+        let (Some(id), Some(payload)) = (
+            params.get("id").and_then(Value::as_str),
+            params.get("payload"),
+        ) else {
+            return;
+        };
+        let stop = payload.get("hook_event_name").and_then(Value::as_str) == Some("Stop");
+        let size = payload.get("usage").and_then(usage_total).or_else(|| {
+            let path = payload.get("transcript_path")?.as_str()?;
+            stop.then(|| transcript_usage(path)).flatten()
+        });
+        if let Some(size) = size {
+            self.context.used.lock().insert(id.to_owned(), size);
+        }
+        let over = self
+            .context
+            .used
+            .lock()
+            .get(id)
+            .is_some_and(|size| *size >= threshold(self.observers.handoff_tokens));
+        if !stop || !over || !self.agents.live_agent(id) {
+            return;
+        }
+        if !self.context.handing.lock().insert(id.to_owned()) {
+            return;
+        }
+        let Ok(day) = self.day() else {
+            self.context.handing.lock().remove(id);
+            return;
+        };
+        let (id, watch) = (id.to_owned(), Arc::clone(&self.context));
+        tokio::spawn(async move {
+            if day.hand_off(&id).await {
+                watch.used.lock().remove(&id);
+            }
+            watch.handing.lock().remove(&id);
+        });
+    }
+}
+
+impl Day {
+    /// Asks `id` for its note, and once it is written stops `id` and starts its replacement.
+    /// `false` when no note came within `NOTE_WAIT_MS`: nothing changed.
+    async fn hand_off(mut self, id: &str) -> bool {
+        self.ask(id).await;
+        let due = self.agents.now() + NOTE_WAIT_MS;
+        let pad = format!("note-{id}");
+        loop {
+            match tokio::time::timeout(Duration::from_millis(25), self.events.recv()).await {
+                Ok(Ok(Event {
+                    data: EventData::PadChanged(changed),
+                    ..
+                })) if changed.name == pad => break,
+                Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) => return false,
+                _ => {}
+            }
+            if self.agents.now() >= due {
+                return false;
+            }
+        }
+        if self.call("agent.stop", json!({"id": id})).await.is_err() {
+            return false;
+        }
+        for _ in 0..200 {
+            if self.agents.pickable(id).is_ok() {
+                break;
+            }
+            let _ = tokio::time::timeout(Duration::from_millis(25), self.events.recv()).await;
+        }
+        let note: Result<contracts::pad::Pad, _> = self
+            .reader
+            .call("pad", "pad.read", json!({"name": pad}), Actor::user())
+            .await;
+        let started = match note {
+            Ok(note) => {
+                let ctx = Ctx {
+                    actor: Actor::user(),
+                    bus: self.bus.clone(),
+                    touches: self.touches(),
+                };
+                self.agents
+                    .start_pickup(&ctx, id, &pad, &note.text, false)
+                    .await
+            }
+            Err(err) => Err(err),
+        };
+        if let Err(err) = started {
+            eprintln!("rupd: hand off of {id}: {}", err.message);
+        }
+        true
+    }
+}

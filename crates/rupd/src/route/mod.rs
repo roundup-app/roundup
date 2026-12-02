@@ -90,6 +90,9 @@ impl Daemon {
                         Ok(rpc::Reply::Json(builtin::ping_json(self)))
                     }
                     Entry::Routed => {
+                        if row.after == After::AgentSignal {
+                            self.watch_context(&params);
+                        }
                         let routed = match self.report_once(conn, method, params).await {
                             Ok(Report::Ack(ack)) => Ok(ack),
                             Ok(Report::Applied(routed)) => routed,

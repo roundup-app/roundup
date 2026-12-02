@@ -68,18 +68,29 @@ pub struct Choice {
     pub label: String,
 }
 
-/// A36: `models.list`, the Models and Efforts the Adapter offers.
+/// U3802: one Engine's whole offer: its identity and the Models and Efforts its Adapter starts.
+/// Outside the Engine's Adapter `id` is opaque (P4).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-pub struct ModelList {
-    pub engines: Vec<Choice>,
+pub struct EngineOffer {
+    pub id: String,
+    pub label: String,
     pub models: Vec<Choice>,
     pub efforts: Vec<Choice>,
 }
 
-/// A36: the Model and Effort of one Role; `None` passes nothing, so the user's own default applies.
+/// A36: `models.list`, every Engine this Daemon can start, each with its own Models and Efforts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ModelList {
+    pub engines: Vec<EngineOffer>,
+}
+
+/// A36: the Engine, Model and Effort of one Role; `None` passes nothing, so the user's own
+/// default applies. A Role's Model and Effort are its Engine's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct RoleModels {
     pub role: String,
+    /// U3802: the Engine this Role's starts use; `None` keeps the Daemon's current Adapter.
+    pub engine: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
 }

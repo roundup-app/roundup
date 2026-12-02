@@ -397,17 +397,14 @@ export const Strip = (props: {
   onSelect: (path: string) => void;
   /** A click on a Tab mark, and leader `⇧J`: that Project opens and its most urgent Agent is selected (U181). */
   onMark: (path: string) => void;
-  onRename: (
-    path: string,
-    name: string,
-    base?: string,
-  ) => ReturnType<ProjectsState["rename"]>;
+  onRename: (path: string, name: string, base?: string) => ReturnType<ProjectsState["rename"]>;
   onClose: (path: string) => void | Promise<void>;
   /** U6220c: a drag put the tabs in this order. */
   onReorder: (paths: string[]) => void;
   /** U6220d: each Project's alert level, and the menu's way to change it. */
   alerts: ProjectAlertLevels;
   onChoose: () => void;
+  onDay: (path: string, call: "callItADay" | "pickUp") => void;
   /** U2694a: the seam that shows a tab's system menu. */
   app: Pick<AppCalls, "showContextMenu" | "ask" | "writeClipboardText">;
 }) => {
@@ -537,6 +534,7 @@ export const Strip = (props: {
                                 : undefined,
                           }}
                           app={props.app}
+                          onDay={(call) => props.onDay(path, call)}
                           alerts={props.alerts.level(path)}
                           onAlerts={(level) => props.alerts.set(path, level)}
                         />

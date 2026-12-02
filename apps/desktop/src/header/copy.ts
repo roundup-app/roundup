@@ -9,6 +9,8 @@ export const copy = {
   close: sharedCopy.close,
   closeOthers: "Close Others",
   closeToLeft: "Close to the Left",
+  callItADay: sharedCopy.callItADay,
+  pickUp: sharedCopy.pickUp,
   closeToRight: "Close to the Right",
   keep: sharedCopy.keep,
   andMore: (value1: CopyValue) => ` and ${value1} more`,

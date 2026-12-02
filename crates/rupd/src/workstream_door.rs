@@ -97,6 +97,7 @@ for line in sys.stdin:
         restarting: Default::default(),
         attest_secret: Default::default(),
         handoffs: Default::default(),
+        context: Default::default(),
         reports: Default::default(),
         queue: Default::default(),
         auto: Default::default(),
