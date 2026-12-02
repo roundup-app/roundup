@@ -369,11 +369,9 @@ impl Agents {
         let launcher = self.inbox_launcher(id);
         let runs = self.shared.runs();
         let yolo = matches!(runs.slot(id), Some(Slot::Running(run)) if run.yolo());
-        launcher
-            .inbox_write(id, notes, yolo)
-            .inspect_err(|state| {
-                self.shared.events.inbox.set(id, *state);
-            })?;
+        launcher.inbox_write(id, notes, yolo).inspect_err(|state| {
+            self.shared.events.inbox.set(id, *state);
+        })?;
         let attempt = matches!(runs.slot(id), Some(Slot::Running(_)))
             .then(|| runs.slot(id).map(|slot| slot.attempt().to_string()))
             .flatten();
