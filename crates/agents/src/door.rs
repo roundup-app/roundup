@@ -189,8 +189,9 @@ impl Agents {
             permission_mode: params
                 .permission_mode
                 .or_else(|| self.launcher.selected_permission_mode(id)),
-            // U3802: the Engine the Mode parked; the call's own choice replaces it.
-            engine: parked.engine().or(params.engine.clone()),
+            // U3802: the Engine the call names; a start naming none keeps the one the Mode
+            // parked, in `start_with_role`.
+            engine: params.engine.clone(),
             cols: None,
             rows: None,
         };
@@ -302,7 +303,7 @@ impl Agents {
         kind: NodeKind,
     ) -> Result<RailNode, RpcError> {
         let size = terminal::window(cols.unwrap_or(80), rows.unwrap_or(24))?;
-        models::check_engine(engine.as_deref())?;
+        models::check_engine(&ctx.actor, engine.as_deref())?;
         models::check_permissions(&ctx.actor, permission_mode)?;
         let _lifecycle = self.shared.door_lifecycle.read().await;
         let id = id.as_str();
@@ -315,18 +316,27 @@ impl Agents {
             }
             rail.has_conversation(crate::rail::agent_id(id)?)?
         };
-        let own = model.is_some() || effort.is_some() || engine.is_some();
+        let own = model.is_some() || effort.is_some();
         // A5214b: a Mode Agent starts on the Model its Mode parked.
-        let named_engine = engine.clone();
-        let (engine, model, effort) = match self.shared.rail().node(crate::rail::agent_id(id)?)? {
-            parked if !saved && !own => (parked.engine(), parked.model(), parked.effort()),
-            _ => (engine, model, effort),
+        let named_engine = engine;
+        let parked = self.shared.rail().node(crate::rail::agent_id(id)?)?;
+        // U3802: a fresh start runs the Engine the call names, else the one the node parked;
+        // a saved conversation resumes on the Engine it parked, a call naming another refused
+        // below.
+        let engine = if saved && first.is_none() {
+            parked.engine()
+        } else {
+            named_engine.clone().or_else(|| parked.engine())
+        };
+        let (model, effort) = if !saved && !own {
+            (parked.model(), parked.effort())
+        } else {
+            (model, effort)
         };
         let pair = self.choose(&ctx.actor, role, engine, model, effort)?;
         if saved && first.is_none() {
             // A36: a resume takes the pair the Door parked; one the call names replaces it.
             if own {
-                let parked = self.shared.rail().node(crate::rail::agent_id(id)?)?;
                 let current = models::current();
                 let parked_engine = parked.engine();
                 let parked_engine = parked_engine.as_deref().unwrap_or(&current);

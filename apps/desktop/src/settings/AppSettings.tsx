@@ -271,18 +271,11 @@ export const AppSettings = (props: { app: App; project: () => string | null; con
             items={[...defaults, ...(offered()?.list?.engines ?? []).map(item => ({ value: item.id, label: item.label }))]}
             onSelect={chooseEngine} /><Field.HelperText>{copy.engineHint}</Field.HelperText></Field.Root>
     ),
-    model: () => {
-      // U3802: a Model belongs to one Engine; the picker lists the chosen Engine's own, and an
-      // unset Engine is the Daemon's current Adapter, the first offered.
-      const engines = offered()?.list?.engines ?? [];
-      const models = (engines.find(item => item.id === appSettings().engine) ?? engines[0])?.models ?? [];
-
-      return (
-            <Field.Root class="settings-field"><Field.Label>{copy.model}</Field.Label><Combobox.Picker label={copy.model} value={appSettings().model} savedLabel={appSettings().modelLabel || copy.model}
-            items={[...defaults, ...models.map(item => ({ value: item.id, label: item.label }))]}
-            onSelect={model => save({ model, modelLabel: models.find(item => item.id === model)?.label ?? "" })} /><Field.HelperText>{copy.modelHint}</Field.HelperText></Field.Root>
-      );
-    },
+    model: () => (
+          <Field.Root class="settings-field"><Field.Label>{copy.model}</Field.Label><Combobox.Picker label={copy.model} value={appSettings().model} savedLabel={appSettings().modelLabel || copy.model}
+            items={[...defaults, ...((offered()?.list?.engines.find(item => item.id === appSettings().engine) ?? offered()?.list?.engines[0])?.models ?? []).map(item => ({ value: item.id, label: item.label }))]}
+            onSelect={model => save({ model, modelLabel: (offered()?.list?.engines.find(item => item.id === appSettings().engine) ?? offered()?.list?.engines[0])?.models.find(item => item.id === model)?.label ?? "" })} /><Field.HelperText>{copy.modelHint}</Field.HelperText></Field.Root>
+    ),
     naming: () => <Deferred load={() => import("./NamingSettings")} label={copy.automaticRenaming}>{module => <module.NamingSettings app={props.app} />}</Deferred>,
     codeEditor: () => {
       const saved = appSettings().codeEditor;

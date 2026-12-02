@@ -13,7 +13,7 @@ impl Agents {
         effort: Option<String>,
     ) -> Result<models::Resolved, RpcError> {
         if actor.kind == ActorKind::Agent {
-            models::check_agents_choice(effort.as_deref(), engine.as_deref())?;
+            models::check_agents_choice(effort.as_deref())?;
         }
         models::check_listed(engine.as_deref(), model.as_deref(), effort.as_deref())?;
         let project = self.project_models()?;
@@ -26,10 +26,12 @@ impl Agents {
         actor: &Actor,
         launch: &mut contracts::agent::LaunchParams,
         lean: Option<&claude_code::Lean>,
-    ) -> Result<LaunchFacts, RpcError> {
+        engine: Option<String>,
+    ) -> Result<models::Resolved, RpcError> {
         let pair = self.choose(
             actor,
             Role::Agent,
+            engine,
             launch.model.take(),
             launch.effort.take(),
         )?;
@@ -85,7 +87,13 @@ impl Agents {
             model.as_deref(),
             effort.as_deref(),
         )?;
-        let pair = models::resolve(&self.project_models()?, role, parked.engine(), model, effort);
+        let pair = models::resolve(
+            &self.project_models()?,
+            role,
+            parked.engine(),
+            model,
+            effort,
+        );
         if (&parked.model(), &parked.effort()) == (&pair.model, &pair.effort) {
             return Ok(parked);
         }

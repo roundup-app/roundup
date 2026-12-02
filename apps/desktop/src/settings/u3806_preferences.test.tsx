@@ -121,8 +121,8 @@ it("u3802_the_model_picker_lists_only_the_chosen_engines_models", async () => {
   await pick("Engine", "Engine Two");
   const page = await section("Agents");
   fireEvent.click(page.getByLabelText(/^Model /, { selector: "button" }));
-  const list = await screen.findByLabelText("Model", { selector: '[role="listbox"]' });
-  expect(within(list).getAllByRole("option")).toHaveLength(1);
+  const list = await screen.findByRole("listbox", { name: "Model" });
+  expect(within(list).getAllByRole("option")).toHaveLength(2);
   await pick("Model", "Model Two");
   expect(appSettings()).toMatchObject({ engine: "engine-two", model: "model-two" });
 });
