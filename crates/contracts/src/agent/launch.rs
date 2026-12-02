@@ -305,6 +305,26 @@ pub enum PickUpResult {
     Many(PickedUp),
 }
 
+/// PU3: the Workstream's id, or `"project"`, whose live Agents write their notes and stop.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct CallItADayParams {
+    pub scope: String,
+}
+
+/// PU3: the Agents the call asked for their notes.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct CalledItADay {
+    pub asked: Vec<String>,
+}
+
+/// PU3: the Agents a call it a day stopped once their notes were written, and those that wrote
+/// none in time and keep running.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct DayEnded {
+    pub stopped: Vec<String>,
+    pub kept: Vec<String>,
+}
+
 /// A4452c: a user-requested fresh Mode Agent run. Retries retain `request`.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ModeRestartParams {

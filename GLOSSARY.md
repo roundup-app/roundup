@@ -72,6 +72,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Group (`NodeKind::Group`, `GroupParams`, `rail.group`, `Rail::group`) | same | — |
 | Mode (`agent.createMode`, `agent.setModePrompt`, `agent.restartMode`, `RailNode.mode_prompt`, `CreateModeParams`, `ModePromptParams`, `ModeRestartParams`, `SpawnRole::Mode`: the `agent.spawn` role that starts a Mode beneath a root Agent; `Role::Extension`, `NodeKind::Extension`, `ExtensionNode`, `ExtensionState`: an Extension's Mode, EP12) | same | — |
 | Pick up (`agent.pickUp`, `agent_pick_up`, `PickUpParams`, `Daemon::pick_up`, `Agents::start_pickup`) | Pick up | — |
+| Call it a day (`agent.callItADay`, `agent_call_it_a_day`, `CallItADayParams`, `Daemon::call_it_a_day`) | Call it a day | — |
 | Pickup note (the Pad `note-<Agent id>`) | — | — |
 | Handoff (`agent.handoff`, `agent_handoff`, `HandoffParams`, `/handoff`, `Daemon::handoff`, `Agents::start_handoff`, `Agents::end_caller`) | Hand off | — |
 | Make a Workstream (`agent.makeWorkstream`, `Agents::make_workstream`) | Make a Workstream | — |

@@ -6,8 +6,10 @@ import type { AdoptParams as agent_AdoptParams } from "./agent/AdoptParams";
 import type { Adoptable as agent_Adoptable } from "./agent/Adoptable";
 import type { AgentDir as agent_AgentDir } from "./agent/AgentDir";
 import type { Brief as agent_Brief } from "./agent/Brief";
+import type { CallItADayParams as agent_CallItADayParams } from "./agent/CallItADayParams";
 import type { CallPaths as agent_CallPaths } from "./agent/CallPaths";
 import type { CallPathsParams as agent_CallPathsParams } from "./agent/CallPathsParams";
+import type { CalledItADay as agent_CalledItADay } from "./agent/CalledItADay";
 import type { ChangedFiles as agent_ChangedFiles } from "./agent/ChangedFiles";
 import type { ChangedFilesParams as agent_ChangedFilesParams } from "./agent/ChangedFilesParams";
 import type { CompareFileParams as agent_CompareFileParams } from "./agent/CompareFileParams";
@@ -459,6 +461,7 @@ export type RpcMethods = {
   "message.retryDelivery": { params: agent_NodeId; result: null };
   "workstream.rewind": { params: workstream_RewindParams; result: workstream_Rewind };
   "agent.restartMode": { params: agent_ModeRestartParams; result: agent_RailNode };
+  "agent.callItADay": { params: agent_CallItADayParams; result: agent_CalledItADay };
   "agent.pickUp": { params: agent_PickUpParams; result: agent_PickUpResult };
   "agent.handoff": { params: agent_HandoffParams; result: agent_RailNode };
   "todo.startWorkstream": { params: workstream_StartWorkstreamParams; result: agent_RailNode };
