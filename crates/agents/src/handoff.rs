@@ -81,6 +81,7 @@ impl Agents {
         id: &str,
         pad: &str,
         note: &str,
+        briefing: bool,
     ) -> Result<RailNode, RpcError> {
         let node = self.pickable(id)?;
         let order = node.work();
@@ -94,9 +95,18 @@ impl Agents {
         } else {
             String::new()
         };
+        let briefing = if briefing {
+            "Make your first reply a briefing of 3 to 5 lines: where the earlier Agent stopped, \
+             the next step, and the open questions and `working` decisions you need the owner for.\n\n"
+        } else {
+            ""
+        };
         let details = format!(
             "You pick up work an earlier Agent stopped. Its note is Pad `{pad}`; keep it \
-             current by rewriting that Pad, and begin with the note's Next step.\n\n{text}{rest}"
+             current by rewriting that Pad, and begin with the note's Next step.\n\n\
+             Each decision in the note is marked `settled` or `working`. In your first reply, \
+             confirm every `working` decision, and every one with no mark, with the owner. \
+             Never raise a `settled` decision again unless the owner does.\n\n{briefing}{text}{rest}"
         );
         let takes = Takes {
             parent: node.parent.clone(),

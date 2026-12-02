@@ -202,7 +202,7 @@ impl Daemon {
         &self,
         conn: &mut Conn,
         p: contracts::agent::PickUpParams,
-    ) -> Result<contracts::agent::RailNode, RpcError> {
+    ) -> Result<contracts::agent::PickUpResult, RpcError> {
         self.pick_up(&conn.actor, p).await
     }
 
