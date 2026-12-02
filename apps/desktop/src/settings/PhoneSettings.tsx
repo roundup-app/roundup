@@ -126,6 +126,8 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
       await calls().rpc("phone.signOut", { id: phone.id });
       refresh(phones);
     } catch (error) {
+      afterSignOut = null;
+
       if (!(error instanceof Error)) throw error;
 
       fail(error);
