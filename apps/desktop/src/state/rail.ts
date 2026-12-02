@@ -197,6 +197,7 @@ const provisionalRow = (tree: readonly RailNode[], kind: "agent" | "workstream",
     stray: [],
     model: null,
     effort: null,
+    engine: null,
     work: null,
   };
 

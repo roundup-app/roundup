@@ -44,7 +44,7 @@ fn word(value: &impl serde::Serialize) -> Result<String, StoreError> {
 /// The columns `load_with` selects, in `NodeRow::read`'s order. The `opening_prompt` column holds a
 /// Mode's `mode_prompt`: Project migrations only add (MG1), so the column keeps its first name.
 pub(super) const COLUMNS: &str = "SELECT id, kind, name, parent, ord, attempt, terminal_id,
-                worktree_path, worktree_branch, worktree_base, work, model, effort,
+                worktree_path, worktree_branch, worktree_base, work, model, effort, engine,
                 conversation_id, conversation_cwd, auto, finished, opening_prompt, alert_level, start_attribution, visibility, machine FROM nodes";
 
 /// One stored node, before live Agent facts are applied.
@@ -60,6 +60,7 @@ pub(super) struct NodeRow {
     work: Option<Order>,
     model: Option<String>,
     effort: Option<String>,
+    engine: Option<String>,
     can_resume: bool,
     auto: bool,
     pub finished: u64,
@@ -96,22 +97,23 @@ impl NodeRow {
                 .and_then(|json| serde_json::from_str(json).ok()),
             model: row.get(11)?,
             effort: row.get(12)?,
+            engine: row.get(13)?,
             // R3696c: SQL null predicates cost 280 extra VM steps per forty nodes.
             // Borrow the fields without copying conversation text; presentation gates
             // availability on the live Attempt (R16).
-            can_resume: !matches!(row.get_ref(13)?, ValueRef::Null)
-                && !matches!(row.get_ref(14)?, ValueRef::Null),
-            auto: row.get(15)?,
-            finished: row.get::<_, i64>(16)?.cast_unsigned(),
-            mode_prompt: row.get(17)?,
-            alert_level: row.get::<_, Json<_>>(18)?.0,
+            can_resume: !matches!(row.get_ref(14)?, ValueRef::Null)
+                && !matches!(row.get_ref(15)?, ValueRef::Null),
+            auto: row.get(16)?,
+            finished: row.get::<_, i64>(17)?.cast_unsigned(),
+            mode_prompt: row.get(18)?,
+            alert_level: row.get::<_, Json<_>>(19)?.0,
             start_attribution: row
-                .get_ref(19)?
+                .get_ref(20)?
                 .as_str_or_null()?
-                .map(|_| row.get::<_, Json<_>>(19).map(|json| json.0))
+                .map(|_| row.get::<_, Json<_>>(20).map(|json| json.0))
                 .transpose()?,
-            visibility: row.get::<_, Word<RailVisibility>>(20)?.0,
-            machine: row.get(21)?,
+            visibility: row.get::<_, Word<RailVisibility>>(21)?.0,
+            machine: row.get(22)?,
         })
     }
 
@@ -137,6 +139,7 @@ impl NodeRow {
             channel: None,
             work,
             stray: Vec::new(),
+            engine: self.engine,
             model: self.model,
             effort: self.effort,
             inbox: None,
@@ -177,6 +180,8 @@ pub struct NewAgent<'a> {
     /// O13: the Agent that started it.
     pub spawner: Option<&'a str>,
     pub role: Option<SpawnRole>,
+    /// U3802: the Engine the Agent starts; `None` keeps the current Adapter.
+    pub engine: Option<&'a str>,
     pub model: Option<&'a str>,
     pub effort: Option<&'a str>,
     pub mode_prompt: Option<&'a str>,
@@ -201,8 +206,8 @@ impl Rail {
         let order = siblings(&nodes, new.parent).len() as i64;
         tx.execute(
             "INSERT INTO nodes (kind, name, parent, ord, work, start_attribution, visibility,
-                    spawn_prompt, spawner, role, model, effort, opening_prompt, machine)
-                VALUES ('agent', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    spawn_prompt, spawner, role, engine, model, effort, opening_prompt, machine)
+                VALUES ('agent', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 new.name,
                 new.parent,
@@ -213,6 +218,7 @@ impl Rail {
                 new.spawn_prompt,
                 new.spawner,
                 role,
+                new.engine,
                 new.model,
                 new.effort,
                 new.mode_prompt,

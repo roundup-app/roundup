@@ -34,6 +34,7 @@ describe("u7 exited wording", () => {
       stray: [],
       model: null,
       effort: null,
+      engine: null,
       work: null,
     }));
 

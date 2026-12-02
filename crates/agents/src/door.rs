@@ -169,7 +169,8 @@ impl Agents {
             permission_mode: params
                 .permission_mode
                 .or_else(|| self.launcher.selected_permission_mode(id)),
-            engine: params.engine.clone(),
+            // U3802: the Engine the Mode parked; the call's own choice replaces it.
+            engine: parked.engine().or(params.engine.clone()),
             cols: None,
             rows: None,
         };
@@ -294,19 +295,33 @@ impl Agents {
             }
             rail.has_conversation(crate::rail::agent_id(id)?)?
         };
-        let own = model.is_some() || effort.is_some();
+        let own = model.is_some() || effort.is_some() || engine.is_some();
         // A5214b: a Mode Agent starts on the Model its Mode parked.
-        let (model, effort) = match self.shared.rail().node(crate::rail::agent_id(id)?)? {
-            parked if !saved && !own => (parked.model(), parked.effort()),
-            _ => (model, effort),
+        let named_engine = engine.clone();
+        let (engine, model, effort) = match self.shared.rail().node(crate::rail::agent_id(id)?)? {
+            parked if !saved && !own => (parked.engine(), parked.model(), parked.effort()),
+            _ => (engine, model, effort),
         };
-        let pair = self.choose(&ctx.actor, role, model, effort)?;
+        let pair = self.choose(&ctx.actor, role, engine, model, effort)?;
         if saved && first.is_none() {
             // A36: a resume takes the pair the Door parked; one the call names replaces it.
             if own {
                 let parked = self.shared.rail().node(crate::rail::agent_id(id)?)?;
+                let current = models::current();
+                let parked_engine = parked.engine();
+                let parked_engine = parked_engine.as_deref().unwrap_or(&current);
+                // U3802: a saved conversation is its Engine's; a resume naming another Engine is
+                // refused rather than restarted on a fresh one.
+                if let Some(named) = named_engine.as_deref()
+                    && named != parked_engine
+                {
+                    return Err(RpcError::conflict(format!(
+                        "{id} parked a {parked_engine} conversation: restart it on its own engine or reopen it"
+                    )));
+                }
                 self.shared.rail().set_pair(
                     crate::rail::agent_id(id)?,
+                    named_engine.as_deref().or(Some(parked_engine)),
                     pair.model.as_deref().or(parked.model().as_deref()),
                     pair.effort.as_deref().or(parked.effort().as_deref()),
                 )?;
@@ -350,6 +365,7 @@ impl Agents {
             }
             rail.set_pair(
                 crate::rail::agent_id(id)?,
+                Some(pair.engine.as_str()),
                 pair.model.as_deref(),
                 pair.effort.as_deref(),
             )?;

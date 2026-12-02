@@ -76,6 +76,11 @@ impl RailNode {
         self.door()?.effort.clone()
     }
 
+    /// U3802: the Engine the Agent or Door runs on; `None` keeps the current Adapter.
+    pub fn engine(&self) -> Option<String> {
+        self.door()?.engine.clone()
+    }
+
     pub fn channel(&self) -> Option<Channel> {
         self.door()?.channel
     }
@@ -252,6 +257,9 @@ pub struct DoorFacts {
     pub model: Option<String>,
     /// A36: the Effort the Agent runs on; `None` passes none. `None` for a Terminal.
     pub effort: Option<String>,
+    /// U3802: the Engine the Agent or Door runs on; `None` keeps the current Adapter. `None`
+    /// for a Terminal.
+    pub engine: Option<String>,
     /// B51: whether the Claude inbox a `note` is written to is usable, from the Agent's latest check; absent before the first check and on a Terminal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = Inbox)]

@@ -18,7 +18,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); });
 
 const mount = async (navigation: () => string = () => "") => {
   const app = createFakeApp();
-  app.handlers["models.list"] = () => ({ engines: [{ id: "engine-one", label: "Engine One" }], models: [{ id: "model-one", label: "Model One" }], efforts: [] });
+  app.handlers["models.list"] = () => ({ engines: [{ id: "engine-one", label: "Engine One", models: [{ id: "model-one", label: "Model One" }], efforts: [] }] });
   render(() => <AppSettings app={app} project={() => "/p"} navigation={navigation} />);
   await Promise.resolve();
   window.dispatchEvent(new Event("open-app-settings"));

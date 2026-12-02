@@ -42,7 +42,8 @@ struct SpawnRequest {
     order: Option<Order>,
     spawn_prompt: Option<String>,
     spawner: Option<String>,
-    pair: LaunchFacts,
+    /// U3802: the Engine, Model and Effort the new Agent starts on.
+    pair: models::Resolved,
     lean: Option<claude_code::Lean>,
     start_attribution: Option<contracts::agent::StartAttribution>,
     by_user_named: bool,
@@ -214,6 +215,7 @@ impl Agents {
         let pair = self.choose(
             &ctx.actor,
             Role::Agent,
+            params.engine.take(),
             params.model.take(),
             params.effort.take(),
         )?;
@@ -357,6 +359,7 @@ impl Agents {
             spawn_prompt: request.spawn_prompt.as_deref(),
             spawner: request.spawner.as_deref(),
             role: request.role,
+            engine: Some(request.pair.engine.as_str()),
             model: request.pair.model.as_deref(),
             effort: request.pair.effort.as_deref(),
             mode_prompt: None,

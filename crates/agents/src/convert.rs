@@ -89,6 +89,8 @@ impl Agents {
                 spawn_prompt: None,
                 spawner: None,
                 role: None,
+                // U3802: the Mode parks the Agent's Engine with its Model and Effort.
+                engine: agent.engine().as_deref(),
                 model: agent.model().as_deref(),
                 effort: agent.effort().as_deref(),
                 mode_prompt: Some(&prompt),
@@ -137,6 +139,7 @@ impl Agents {
             spawn_prompt: None,
             spawner: None,
             role: None,
+            engine: None,
             model: None,
             effort: None,
             mode_prompt: Some(&prompt),
