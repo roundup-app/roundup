@@ -103,13 +103,58 @@ impl Daemon {
     ) -> Result<RailNode, RpcError> {
         self.agents.pickable(id)?;
         let pad = format!("note-{id}");
-        let note: contracts::pad::Pad = self
+        let read = self
             .reader()
             .call("pad", "pad.read", json!({"name": pad}), actor.clone())
-            .await?;
+            .await;
+        let note: contracts::pad::Pad = match read {
+            Err(err) if err.code == rpc::code::NOT_FOUND => {
+                self.write_note_from_conversation(actor, id, &pad).await?
+            }
+            read => read?,
+        };
         self.agents
             .start_pickup(&self.ctx(actor.clone()), id, &pad, &note.text, briefing)
             .await
+    }
+
+    /// PU6: an Agent stopped before notes existed has none; Haiku writes it from the saved
+    /// conversation, once, into `pad` in the Agent's Workstream.
+    async fn write_note_from_conversation(
+        &self,
+        actor: &Actor,
+        id: &str,
+        pad: &str,
+    ) -> Result<contracts::pad::Pad, RpcError> {
+        let text = self.agents.note_from_conversation(id).await?;
+        let home = {
+            let rail = self.rail().await?;
+            crate::rail_index::RailIndex::new(&rail)
+                .workstream_of(id)
+                .map(|node| node.id.clone())
+        };
+        let reader = self.reader();
+        let made: contracts::pad::Pad = reader
+            .call(
+                "pad",
+                "pad.create",
+                json!({"name": pad, "text": text}),
+                actor.clone(),
+            )
+            .await?;
+        match home {
+            Some(home) => {
+                reader
+                    .call(
+                        "pad",
+                        "pad.move",
+                        json!({"name": pad, "home": home}),
+                        actor.clone(),
+                    )
+                    .await
+            }
+            None => Ok(made),
+        }
     }
 
     /// PU4: PU2 once for each exited Agent with a note under `scope`; a failure stops no other.

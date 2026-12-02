@@ -200,6 +200,13 @@ impl Launcher {
         }
     }
 
+    /// PU6: the call that writes a pickup note from a saved conversation.
+    pub fn note_call(&self) -> super::NoteCall {
+        super::NoteCall {
+            launcher: self.clone(),
+        }
+    }
+
     /// RS2: the body of the user's Skill `name` for an Agent working in `cwd`, read inside the
     /// Adapter. `None` when the Skill is not one `agent.skills` lists for that Agent.
     pub fn skill_body(&self, cwd: &Path, root: &Path, name: &str) -> Option<String> {
