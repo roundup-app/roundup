@@ -13,7 +13,7 @@ import type { QueueView } from "../../state/queue";
 import type { createPhoneView } from "../../state/phone";
 import { goesLine, staysLine } from "./removal";
 import { isMode } from "../layout";
-import { railOrder } from "../../state/railTopology";
+import { descendantsOf, railOrder } from "../../state/railTopology";
 import { judgeRemoval } from "./removal";
 import { isNotFound, railCommand } from "../railCommands";
 import type { Known, Removal } from "./removal";
@@ -70,6 +70,29 @@ const phoneEntries = (phone: RailMenuDeps["phone"], node: RailNode): Candidate[]
   return [
     { id: "no-phone-access", label: copy.noPhoneAccess, checked: phone.hidden(node.id), run: async () => { await phone.setHidden(node.id, !phone.hidden(node.id)); } },
     { when: phoneId !== undefined, id: "disconnect-phone", label: copy.disconnectPhone, run: async () => { if (phoneId !== undefined) await phone.disconnect(phoneId); } },
+  ];
+};
+
+type DayDeps = Pick<RailMenuDeps, "app" | "rail" | "onFailure" | "acknowledge">;
+
+/** PU7: one call with the row's id or scope, typing nothing into any Agent; a failure shows as any row action's. */
+const dayCall = ({ onFailure, acknowledge }: DayDeps, node: RailNode, call: () => Promise<void>) => async () => {
+  const failed = await failureOf(call);
+
+  if (failed === null) acknowledge(node.id);
+  else onFailure(failed, node.id);
+};
+
+/** PU7: an exited Agent offers Pick up; a Workstream offers Call it a day while a live Agent is under it, Pick up while an exited one is. */
+const dayEntries = (deps: DayDeps, node: RailNode): Candidate[] => {
+  const scoped = node.kind === "workstream";
+  const agents = scoped ? descendantsOf(deps.rail.nodes, node.id).filter(each => each.kind === "agent") : node.kind === "agent" ? [node] : [];
+  const live = agents.some(each => isRunning(each, deps.rail.exitOf(each)));
+  const exited = agents.some(each => !isRunning(each, deps.rail.exitOf(each)));
+
+  return [
+    { when: scoped && live, id: "call-it-a-day", label: copy.callItADay, run: dayCall(deps, node, async () => { await deps.app.rpc("agent.callItADay", { scope: node.id }); }) },
+    { when: exited, id: "pick-up", label: copy.pickUp, run: dayCall(deps, node, async () => { await deps.app.rpc("agent.pickUp", { id: scoped ? null : node.id, scope: scoped ? node.id : null }); }) },
   ];
 };
 
@@ -317,7 +340,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     const running = isRunning(node, exit);
 
     return [
-      renameEntry(node),
+      renameEntry(node), ...dayEntries({ app, rail, onFailure, acknowledge }, node),
       { when: hasConversation(node) || isMode(node), id: "restart", label: copy.restart, shortcut: isMode(node) ? "R" : undefined, run: () => { if (isMode(node)) restartRow(node.id); else requestRestart(node, exit); } },
       { when: isYolo(node) && !isMode(node) && running, id: "normal", label: copy.startNormal, run: () => restart(node, "normal") },
       // A5213: the Daemon takes `mode` for a live row, or an exited one holding a saved conversation.
@@ -333,7 +356,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     const remove: MenuEntry = { id: "remove", label: copy.remove, shortcut: "⇧⌘⌫", run: () => requestRemove(node, exit, removed) };
     const queued = node.kind === "workstream" ? queue.entryOf(node.id) : null;
 
-    if (queued || (node.kind === "workstream" && node.attempt === null)) return offered([...(queued ? queuedEntries(node, queued) : []), ...phoneEntries(phone, node), ...extra(node), alertsEntry(node), remove]);
+    if (queued || (node.kind === "workstream" && node.attempt === null)) return offered([...(queued ? queuedEntries(node, queued) : []), ...(node.kind === "workstream" ? dayEntries({ app, rail, onFailure, acknowledge }, node) : []), ...phoneEntries(phone, node), ...extra(node), alertsEntry(node), remove]);
 
     return offered([
       ...lifecycleEntries(node, exit),
