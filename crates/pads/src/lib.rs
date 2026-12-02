@@ -30,6 +30,7 @@ pub use store::{
 pub struct Pads {
     store: Mutex<Store>,
     files_dir: PathBuf,
+    roster: std::sync::OnceLock<Box<dyn Fn() -> Vec<String> + Send + Sync>>,
 }
 
 impl Pads {

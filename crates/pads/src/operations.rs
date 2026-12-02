@@ -14,34 +14,49 @@ use rpc::{Bus, Ctx, OpenError};
 use crate::store::Store;
 use crate::{Pads, files, name, reference, section};
 
-/// PU1: only the Agent whose id follows `note-` rewrites its pickup note (the user may too).
-/// Names compare through `store::key`, as the store does, so `NOTE-A1` is the note of `a1`.
-pub(crate) fn guard_note(ctx: &Ctx, name: &str) -> Result<(), Error> {
-    let key = crate::store::key(name);
-    match key.strip_prefix("note-") {
-        Some(owner)
-            if ctx.actor.kind == ActorKind::Agent && crate::store::key(&ctx.actor.id) != owner =>
-        {
-            Err(Error::forbidden(format!(
-                "{name} is the pickup note of Agent {owner}"
-            )))
-        }
-        _ => Ok(()),
-    }
-}
-
 impl Pads {
+    /// PU1, PU9: only the Agent whose id follows `note-` rewrites its pickup note (the user may too).
+    /// Names compare through `store::key`, as the store does, so `NOTE-A1` is the note of `a1`.
+    /// A suffix that is the id of no Agent on the Rail names an ordinary Pad.
+    pub(crate) fn guard_note(&self, ctx: &Ctx, name: &str) -> Result<(), Error> {
+        let key = crate::store::key(name);
+        match key.strip_prefix("note-") {
+            Some(owner)
+                if ctx.actor.kind == ActorKind::Agent
+                    && crate::store::key(&ctx.actor.id) != owner
+                    && self.on_rail(owner) =>
+            {
+                Err(Error::forbidden(format!(
+                    "{name} is the pickup note of Agent {owner}"
+                )))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The Daemon says which ids are Agents on the Rail; until it does, every suffix counts as one.
+    pub fn set_roster(&self, agent_ids: impl Fn() -> Vec<String> + Send + Sync + 'static) {
+        let _ = self.roster.set(Box::new(agent_ids));
+    }
+
+    fn on_rail(&self, key: &str) -> bool {
+        self.roster
+            .get()
+            .is_none_or(|agent_ids| agent_ids().iter().any(|id| crate::store::key(id) == key))
+    }
+
     /// `dir` is the Project's data folder (N1). `bus` is for events no call caused.
     pub fn open(dir: &Path, _bus: Bus) -> Result<Self, OpenError> {
         Ok(Self {
             store: Mutex::new(Store::open(dir)?),
             files_dir: dir.join("pads"),
+            roster: Default::default(),
         })
     }
 
     pub(super) async fn create(&self, ctx: &Ctx, p: CreateParams) -> Result<Pad, Error> {
         name::validate(&p.name)?;
-        guard_note(ctx, &p.name)?;
+        self.guard_note(ctx, &p.name)?;
         let pad = Pad {
             incarnation: String::new(), // Assigned by the existing source-creation trigger.
             name: p.name,
@@ -94,7 +109,7 @@ impl Pads {
     }
 
     pub(super) async fn write(&self, ctx: &Ctx, p: WriteParams) -> Result<Pad, Error> {
-        guard_note(ctx, &p.name)?;
+        self.guard_note(ctx, &p.name)?;
         let store = self.store()?;
         let pad = store.atomically(|_tx| {
             let pad = get(&store, &p.name)?;
@@ -126,7 +141,7 @@ impl Pads {
     }
 
     pub(super) async fn append(&self, ctx: &Ctx, p: AppendParams) -> Result<Pad, Error> {
-        guard_note(ctx, &p.name)?;
+        self.guard_note(ctx, &p.name)?;
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
         let text = pad.text + &p.text;
@@ -144,7 +159,7 @@ impl Pads {
         ctx: &Ctx,
         p: AppendSectionParams,
     ) -> Result<Pad, Error> {
-        guard_note(ctx, &p.name)?;
+        self.guard_note(ctx, &p.name)?;
         let store = self.store()?;
         get(&store, &p.name)?;
         let wanted = section::wanted(&p.heading);
@@ -231,7 +246,7 @@ impl Pads {
 
     /// The Daemon has checked `home` against the Rail (P12). A move to the Home it has changes nothing.
     pub(super) async fn move_to(&self, ctx: &Ctx, p: MoveParams) -> Result<Pad, Error> {
-        guard_note(ctx, &p.name)?;
+        self.guard_note(ctx, &p.name)?;
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
         if pad.home == p.home {
@@ -251,7 +266,7 @@ impl Pads {
         ctx: &Ctx,
         p: SetVisibilityParams,
     ) -> Result<Pad, Error> {
-        guard_note(ctx, &p.name)?;
+        self.guard_note(ctx, &p.name)?;
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
         if pad.visibility == p.visibility {
