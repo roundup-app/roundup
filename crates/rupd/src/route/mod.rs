@@ -149,20 +149,22 @@ impl Daemon {
                     "report must be <agent>:<seq>, seq from 1",
                 )
             })?;
-        let _one_at_a_time = self.reports.lock().await;
-        let db = rusqlite::Connection::open(self.data_dir.join("project.db"))
-            .and_then(|db| {
-                db.busy_timeout(std::time::Duration::from_secs(5))
-                    .map(|()| db)
-            })
+        let gate = Arc::clone(self.reports.lock().entry(agent.to_owned()).or_default());
+        let _one_at_a_time = gate.lock().await;
+        let path = self.data_dir.join("project.db");
+        let who = agent.to_owned();
+        let mark = crate::data::blocking(path.clone(), move |db| crate::data::read_mark(db, &who))
+            .await
             .map_err(RpcError::internal)?;
-        let mark = crate::data::read_mark(&db, agent).map_err(RpcError::internal)?;
         if seq <= mark {
             return Ok(Report::Ack(serde_json::json!({ "ack": report })));
         }
         let routed = self.route(conn, method, params).await;
         if routed.is_ok() {
-            crate::data::write_mark(&db, agent, seq).map_err(RpcError::internal)?;
+            let who = agent.to_owned();
+            crate::data::blocking(path, move |db| crate::data::write_mark(db, &who, seq))
+                .await
+                .map_err(RpcError::internal)?;
         }
         Ok(Report::Applied(routed))
     }
