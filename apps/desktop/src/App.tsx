@@ -19,6 +19,7 @@ import { appSettings, applyAppAppearance } from "./settings/preferences";
 import { captureActions, registerKeys } from "./keys/registry";
 import { CHORDS, LEADER, chordsOf } from "./keys/chords";
 import { copy } from "./app/copy";
+import { dayCall } from "./header/dayCall";
 import { BusyButton } from "./ui/BusyButton";
 import "./buttons.css";
 import { lazy, createEffect, createMemo, createRoot, createSignal, createUniqueId, For, getOwner, isDisposed, Loading, onCleanup, onSettled, runWithOwner, Show, untrack, type Accessor } from "solid-js";
@@ -114,6 +115,8 @@ const stripTabOf = (tab: OpenTab, rail: ConnectedProject["rail"] | undefined, ba
     causes: causesOf(tab.exit ? tab.notRunning ? "notRunning" : "exited" : null, attentionOrder(nodes, terminals, rail?.dismissed), nameOf),
     busy,
     ...attentionCounts(attentionHolders(nodes, terminals, rail?.dismissed)),
+    live: nodes.filter(node => node.kind === "agent" && rail?.exitOf(node) === null).length,
+    exited: nodes.filter(node => node.kind === "agent" && rail?.exitOf(node) !== null).length,
     running: nodes.flatMap((node) => (isDoor(node) && node.status && RUNNING.has(node.status.kind) ? [node.name] : [])),
   };
 };
@@ -486,7 +489,7 @@ export const App = (props: {
               onClose={(path) => projects.close(path)}
               onReorder={projects.reorder}
               alerts={projectAlerts}
-              onChoose={() => void projects.choose()}
+              onChoose={() => void projects.choose()} onDay={(path, call) => void dayCall(connectionOf(path), call)}
               app={props.app}
             /></Show>
           </WindowBar>
