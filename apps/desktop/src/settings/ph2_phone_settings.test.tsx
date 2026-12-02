@@ -95,7 +95,7 @@ it("ph13_each_cause_has_its_own_sentence_and_action", async () => {
   const cases: [Error, string][] = [
     [new RpcError(-32603, "Port 7443 is in use by Zoom. Quit it, then turn this on again."), "Port 7443 is in use by Zoom. Quit it, then turn this on again."],
     [new RpcError(-32603, "Can't read /x/authority.key: bad. Delete it, then turn this on again."), "Can't read /x/authority.key: bad. Delete it, then turn this on again."],
-    [new Error("ipc closed"), "roundup's background service isn't running. Restart roundup."],
+    [new Error("ipc closed"), "roundup's background service is not running. Restart roundup."],
   ];
 
   for (const [error, sentence] of cases) {
