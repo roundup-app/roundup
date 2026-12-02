@@ -183,14 +183,14 @@ export const applyAppAppearance = () => {
 const LAUNCHES: ReadonlySet<string> = new Set(["agent.spawn", "rail.startDoor", "agent.restartMode"]);
 
 /** Only user launch calls receive App defaults. A saved Door resumes its own engine/model; only its permission default changes. */
-export const withAppSettings = (app: AppSeam, resumesDoor: (id: string | number) => boolean): AppSeam => {
+export const withAppSettings = (app: AppSeam, resumesDoor: (id: string | number | null) => boolean): AppSeam => {
   const rpc: AppSeam["rpc"] = (method, params) => {
     const settings = untrack(appSettings);
 
     const normal = !(params && "mode" in params && params.mode === "yolo");
     const permission = normal && settings.permissionMode ? { permissionMode: settings.permissionMode } : {};
 
-    if (method === "rail.startDoor" && params && "id" in params && params.id !== null && resumesDoor(params.id)) {
+    if (method === "rail.startDoor" && params && "id" in params && resumesDoor(params.id)) {
       return app.rpc(method, Object.assign({}, params, permission));
     }
 
