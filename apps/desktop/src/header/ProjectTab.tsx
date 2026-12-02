@@ -130,8 +130,10 @@ const closeOnKey = (close: () => void) => (press: KeyboardEvent) => {
 };
 
 /** U2694a: the Project tab's system menu. */
-const tabMenu = (tab: { edit: () => void; alerts: ProjectAlerts; onAlerts: (level: ProjectAlerts) => void; close: () => void; closing: BulkCloses | undefined }): MenuEntry[] => [
+const tabMenu = (tab: { edit: () => void; alerts: ProjectAlerts; onAlerts: (level: ProjectAlerts) => void; close: () => void; closing: BulkCloses | undefined; live: number; exited: number; onDay: (call: "callItADay" | "pickUp") => void }): MenuEntry[] => [
   { id: "rename", label: copy.rename, shortcut: "F2", run: tab.edit },
+  ...(tab.live > 0 ? [{ id: "call-it-a-day", label: copy.callItADay, run: () => tab.onDay("callItADay") }] : []),
+  ...(tab.exited > 0 ? [{ id: "pick-up", label: copy.pickUp, run: () => tab.onDay("pickUp") }] : []),
   { id: "alerts", label: copy.alerts, children: PROJECT_ALERTS.map(level => ({ id: `alerts:${level}`, label: copy.alertLevels[level], checked: tab.alerts === level, run: () => tab.onAlerts(level) })) },
   { id: "close", label: copy.close, run: tab.close },
   ...bulkCloseItems(tab.closing),
@@ -154,6 +156,8 @@ export const ProjectTab = (props: {
   onClose: () => void;
   /** U6544b: the menu's bulk closes; absent when that item would close nothing. */
   closing?: BulkCloses | undefined;
+  /** PU10: the menu's Call it a day and Pick up, offered by `tab.live` and `tab.exited`. */
+  onDay?: (call: "callItADay" | "pickUp") => void;
   /** U2694a: the seam that shows the tab's system menu; a tab without one has none. */
   app?: Pick<App, "showContextMenu" | "writeClipboardText"> | undefined;
   ref?: (element: HTMLElement) => void;
@@ -262,7 +266,7 @@ export const ProjectTab = (props: {
         const app = props.app;
 
         // The menu shows the tab as it is when the press is released.
-        if (app) openOnRelease(press, (x, y) => void contextMenu(app, untrack(() => tabMenu({ edit, alerts: props.alerts, onAlerts: props.onAlerts, close: props.onClose, closing: props.closing })), x, y));
+        if (app) openOnRelease(press, (x, y) => void contextMenu(app, untrack(() => tabMenu({ edit, alerts: props.alerts, onAlerts: props.onAlerts, close: props.onClose, closing: props.closing, live: props.tab.live ?? 0, exited: props.tab.exited ?? 0, onDay: call => props.onDay?.(call) })), x, y));
       }}>
       <Show when={editing() === null} fallback={<Show when={editing()} keyed>{session => {
         const draft = drafts && createDraftField(drafts, destination, schema, session.from);
