@@ -41,6 +41,12 @@ impl Launcher {
             command.env_remove(super::super::models::EFFORT_VARIABLE);
         }
         command.env("ROUNDUP_AGENT", id);
+        if request.role != Role::Door
+            && lean_of(request.role, request.facts).is_some()
+            && !self.user_defaults.contains(SUBAGENT_CACHE_TTL)
+        {
+            command.env(SUBAGENT_CACHE_TTL, "5m");
+        }
         if self.remote.is_none()
             && let Some(dir) = self.rup.parent().filter(|dir| dir.is_absolute())
         {
