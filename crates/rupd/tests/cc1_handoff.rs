@@ -114,7 +114,7 @@ async fn cc1_a_fresh_agent_starts_from_the_note_in_the_old_ones_place() {
             {
                 return node.clone();
             }
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            tokio::task::yield_now().await;
         }
     })
     .await

@@ -20,13 +20,10 @@ pub(crate) struct ContextWatch {
 }
 
 /// The size at which an Agent is asked for its note: `RUPD_HANDOFF_TOKENS`, kept in 100k to 120k.
-fn threshold() -> u64 {
-    std::env::var("RUPD_HANDOFF_TOKENS")
-        .ok()
-        .and_then(|raw| raw.parse().ok())
-        .map_or(DEFAULT_TOKENS, |n: u64| {
-            n.clamp(*TUNE_TOKENS.start(), *TUNE_TOKENS.end())
-        })
+fn threshold(tuned: Option<u64>) -> u64 {
+    tuned.map_or(DEFAULT_TOKENS, |n| {
+        n.clamp(*TUNE_TOKENS.start(), *TUNE_TOKENS.end())
+    })
 }
 
 /// The sum of a `usage` object's input, cache-read and cache-creation tokens, as `overview_cache`
@@ -74,7 +71,7 @@ impl Daemon {
             .used
             .lock()
             .get(id)
-            .is_some_and(|size| *size >= threshold());
+            .is_some_and(|size| *size >= threshold(self.observers.handoff_tokens));
         if !stop || !over || !self.agents.live_agent(id) {
             return;
         }
@@ -122,7 +119,7 @@ impl Day {
             if self.agents.pickable(id).is_ok() {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            let _ = tokio::time::timeout(Duration::from_millis(25), self.events.recv()).await;
         }
         let note: Result<contracts::pad::Pad, _> = self
             .reader
