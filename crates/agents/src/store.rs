@@ -366,10 +366,13 @@ impl Agents {
         id: &str,
         notes: &[claude_code::inbox::Entry],
     ) -> Result<(), contracts::agent::Inbox> {
+        eprintln!("DBG write start {id}");
         let launcher = self.inbox_launcher(id);
+        eprintln!("DBG got launcher {id}");
         let runs = self.shared.runs();
         let yolo = matches!(runs.slot(id), Some(Slot::Running(run)) if run.yolo());
         launcher.inbox_write(id, notes, yolo).inspect_err(|state| {
+            eprintln!("DBG write err {id} {state:?}");
             self.shared.events.inbox.set(id, *state);
         })?;
         let attempt = matches!(runs.slot(id), Some(Slot::Running(_)))
