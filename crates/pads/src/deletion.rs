@@ -191,7 +191,7 @@ pub fn restore(
 impl Pads {
     /// Delete within the Pad transaction, retaining the trusted deletion cause.
     pub(super) async fn delete(&self, ctx: &Ctx, p: DeleteParams) -> Result<Deletion, Error> {
-        crate::operations::guard_note(ctx, &p.name)?;
+        self.guard_note(ctx, &p.name)?;
         let cause = cause(&ctx.actor);
         let store = self.store()?;
         let mut files = RemovalFiles::default();
