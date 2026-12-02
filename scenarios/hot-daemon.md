@@ -1,0 +1,28 @@
+# Hot Daemon record
+
+Module: `crates/rupd` (the router in `src/connection.rs`, the periodic passes `digest.rs` `push_once`, `workstream_state.rs` `tell_changes`), `crates/messages` (`delivery.rs` `spawn_push_clock`, `pushes.rs` `flush`, `failure.rs` `sweep`), `crates/rup` (`cli.rs`) and `tools/release/promote.py`. Ids: HD8493a–HD8493e. Work order: [#8493](https://github.com/roundup-app/roundup/issues/8493) (refs #8473, #5180). Terms: Daemon, Project, Message (`GLOSSARY.md`). Principles: P10 (one idle batch).
+
+When a Project's Daemon runs hot, it records what it did and keeps a profile that can be symbolized, so a diagnosis after the hot period still names the cause. Adds one read method and one `rup` verb; new names join `GLOSSARY.md` in the implementing PR (Contract recipe). Tests use no process and no real clock: the clock, the CPU reading and the stack capture are injected.
+
+**HD8493a a method call is counted.** Given a Daemon routing `daemon.ping` N times and another method M times, when `daemon.busy` is read, then it lists each method with its call count (N, M) and a busy time above zero, in milliseconds, summed over its calls since the Daemon started; the call to `daemon.busy` is counted as any other. Counters are atomics: a count never takes a lock the request path holds (policy: review traces the path). Test: `hd8493a_router_counts_calls_and_busy_time`, in `crates/rupd/src/tests.rs`, through the router.
+
+**HD8493b a periodic pass is counted.** Given the passes `push_once`, `tell_changes`, `push_flush`, `sweep` (the last two are `pushes::flush` and `failure::sweep`, run by `spawn_push_clock`), when one runs, then `daemon.busy` lists that pass with its count raised by one and its busy time raised by the pass's elapsed ms, and a pass that does not run adds nothing. Test: `hd8493b_each_pass_adds_one_to_its_count`, driving each production pass once under a paused clock. Audit (policy, independent review): the PR lists every periodic loop in `crates/rupd` and `crates/messages` (each `interval`, `sleep` and `sleep_until` loop outside tests) and the counter covering it, and a loop with none is counted or named as one that does no work between wakes. The counters read from every Project's Daemon alike: `rup` shows the Daemon of the Project it acts in, and nothing is kept per Project by the App.
+
+**HD8493c `rup` prints the counters, busiest first.** Given `daemon.busy` returns counts and busy times, when `rup busy` runs, then it prints one row per method or pass, sorted by busy ms descending (ties by name), with `--json` printing the same rows, and `rup api list` lists `daemon.busy` (`crates/rup/tests/i11.rs` holds the listing check). Test: `hd8493c_rup_busy_sorts_by_busy_ms`, in `crates/rup`, over an injected reply.
+
+**HD8493d a sustained hot Daemon writes one stack sample.** Given a pure function over injected readings (CPU percent, instant, last sample instant), when CPU has stayed above 30% for 60 s, then it says sample; below 30% at any reading in the window, or under 60 s above, it says no; a sample inside 30 min of the last says no, and exactly 30 min later says sample again. On sample, rupd writes one file in the Project data dir holding the stack addresses of each thread, the load address and the build UUID, and logs one line naming the file; it calls neither `sample` nor `dtrace`. A capture that fails logs one line and writes no file, and the cool-down starts. Tests: `hd8493d_threshold_is_a_pure_function_of_readings` (window, boundary and cool-down rows) and `hd8493d_hot_window_writes_one_file_and_the_cooldown_none`, with injected clock, CPU reading and capture.
+
+**HD8493e the sample can be symbolized later.** Given the sample file, when it is read, then its first line names the build UUID of the running Daemon, and `just promote <dev version>` writes the symbol file of each shipped Daemon, named by that UUID, outside the App bundle, so `apps/desktop` bundle size and C9b's 20,000,000-byte limit are unchanged (`strip = "symbols"` stays in `Cargo.toml`). A helper turns a sample file and its symbol file into function names with `atos`, and fails with exit 1 naming the UUID when no symbol file matches. Tests: `hd8493e_sample_file_names_the_running_build_uuid`, in `crates/rupd`; `hd8493e_promote_keeps_a_symbol_file_by_uuid` in `tools/release/promote.test.py`; `hd8493e_symbolize_fails_on_an_unknown_uuid` for the helper, with `atos` replaced by a fake.
+
+## Reuse (rule 9, for the implementing PR)
+
+Candidates named by the order: `tokio-metrics` (task poll and busy time), `tracing` with a counting layer, `pprof` or `backtrace` for the sample. The PR names two with release evidence and says which covers what, and why a rejected one lacks a capability, rule 7's cold start or RSS, or recent releases. Counters stay atomics; rule 7 holds.
+
+## Verification
+
+| Command | Pass | Failure row, one per failure |
+|---|---|---|
+| `cargo nextest run -p rupd -p rup -E 'test(hd8493)'` | exit 0, all five ids selected | command, exit code, failed test or missing selection |
+| `python3 tools/release/promote.test.py` | exit 0 | command, exit code, failed test |
+| `loop/rules.sh scenario-ids` | exit 0 | command, exit code, duplicate heading |
+| `loop/rules.sh vocab` | exit 0 | command, exit code, offending name |
