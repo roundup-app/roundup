@@ -11,12 +11,8 @@
 #[path = "e2e/daemon.rs"]
 mod daemon;
 
-use std::time::{Duration, Instant};
-
 use daemon::start;
 use serde_json::{Value, json};
-
-const BOUND: Duration = Duration::from_secs(30);
 
 #[tokio::test]
 async fn oa2_an_opencode_agent_starts_through_the_daemon_on_its_own_launch() {
@@ -39,18 +35,12 @@ async fn oa2_an_opencode_agent_starts_through_the_daemon_on_its_own_launch() {
         .await
         .unwrap();
 
-    let deadline = Instant::now() + BOUND;
-    let launch: Value = loop {
-        if let Some(line) = std::fs::read_to_string(&log)
-            .unwrap_or_default()
-            .lines()
-            .next()
-        {
-            break serde_json::from_str(line).unwrap();
-        }
-        assert!(Instant::now() < deadline, "no launch recorded");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    };
+    let launch: Value = daemon::poll_until("a recorded launch", async || {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        let line = text.lines().next()?;
+        Some(serde_json::from_str(line).unwrap())
+    })
+    .await;
     let argv = launch["argv"].as_array().unwrap();
     let project_dir = argv[0].as_str().unwrap();
     assert!(
