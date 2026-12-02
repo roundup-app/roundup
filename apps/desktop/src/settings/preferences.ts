@@ -183,7 +183,7 @@ export const applyAppAppearance = () => {
 const LAUNCHES: ReadonlySet<string> = new Set(["agent.spawn", "rail.startDoor", "agent.restartMode"]);
 
 /** Only user launch calls receive App defaults. A saved Door resumes its own engine/model; only its permission default changes. */
-export const withAppSettings = (app: AppSeam, resumesDoor: (id: string | number) => boolean): AppSeam => {
+export const withAppSettings = (app: AppSeam, resumesDoor: (id: string | number | null) => boolean): AppSeam => {
   const rpc: AppSeam["rpc"] = (method, params) => {
     const settings = untrack(appSettings);
 

@@ -83,6 +83,33 @@ async fn pu2_a_pickup_starts_a_fresh_agent_with_the_work_order_and_the_note() {
 }
 
 #[tokio::test]
+async fn pu5_the_first_prompt_carries_the_confirm_and_never_reopen_rules() {
+    let (run, a) = stopped_with_note("Decisions: working use sqlite").await;
+    let b = run
+        .user
+        .request("agent.pickUp", json!({"id": a}))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let prompt = run
+        .user
+        .request("agent.spawnPrompt", json!({"id": b}))
+        .await
+        .unwrap()
+        .to_string();
+    assert!(
+        prompt.contains("confirm every `working` decision"),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("Never raise a `settled` decision again"),
+        "{prompt}"
+    );
+}
+
+#[tokio::test]
 async fn pu2_the_fresh_agent_takes_the_exited_ones_place() {
     let (run, a) = stopped_with_note("Next step: x").await;
     let b = run
