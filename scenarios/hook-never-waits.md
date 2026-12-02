@@ -1,0 +1,33 @@
+# A hook never waits on the Daemon, and a run ends only for a named cause (A8473)
+
+Module: `crates/rup` (signal, spool), `crates/rupd` (route, drain), `crates/agents` (run end, resume). Ids: A8473a–A8473i. Work order: #8473. Extends MC20 and MC21 from a Machine to every Agent; refs #7717, #7055, #7722 and #5180, earlier causes of the same `acknowledge failed` text. Contract: a run-end cause is a new field on an existing record and each caller changes in the same PR (Contract recipe of `.agents/builder.md`).
+
+## Checks on main
+
+1. `crates/rup/src/main.rs`, `SIGNAL_DEADLINE`: a live `rup signal` waits 1 s for the Daemon once and drops the report on a miss.
+2. `crates/rup/src/machine.rs`, `spool`: MC21's Spool line with fsync, used only on a Machine.
+3. `crates/rup/src/seq.rs`, `next`: the per-Agent `seq`, numbered under a file lock and fsynced.
+4. `crates/rupd/src/route/mod.rs`, `report_once`: MC20's Mark check; it takes the one `reports` lock for every Agent's `agent.signal`.
+5. `crates/agents/src/resume.rs`, `resume_steps`: the resume path whose start ack the first signal of the new run completes.
+
+**A8473a a hook returns at once whatever the Daemon does.** Given `rup signal` run by a hook while rupd is slow (its `agent.signal` takes 1.5 s), away (no socket) or mid-update (the `rup` binary is replaced), when the hook runs, then `rup signal` appends one fsynced Spool line numbered by `seq`, prints nothing it did not print before and exits 0 within 100 ms; it never connects to the Daemon. A Spool it cannot write exits 1 with the cause on stderr (MC21). Tests: `a8473a_signal_spools_and_exits_0_with_a_slow_daemon`, `a8473a_signal_spools_and_exits_0_with_no_daemon` (`crates/rup/tests`).
+
+**A8473b the Daemon drains the Spool once, in order.** Given Spool lines `a1:7`, `a1:8`, `b2:3` written while rupd was away or 30 s slow, when rupd starts or answers, then it applies each line by MC20 (`seq` above the Mark, Mark per Agent), in `seq` order per Agent, and acks it; the `seq` numbers applied for an Agent equal the `seq` numbers its hooks wrote, with no gap and no repeat, and a line applied before a crash is not applied again (MC20b). Tests: `a8473b_a_drain_applies_each_line_once_in_seq_order`, `a8473b_a_restart_mid_drain_repeats_no_line` (`crates/rupd/tests`).
+
+**A8473c a slow Daemon delays the start ack and never drops it.** Given a resumed Agent whose `SessionStart` signal is Spooled while rupd's `agent.signal` takes 1.5 s, when the Daemon answers, then the run's start ack arrives once, and the resume does not fail with `no acknowledgement`; the Status of the drained reports follows their order. Tests: `a8473c_a_slow_daemon_still_acks_the_start_signal` (`crates/rupd/tests`).
+
+**A8473d one Agent's write never blocks another's signal.** Given a second connection holding a write lock on `project.db` for 2 s and an `agent.signal` in flight for Agent A, when Agent B's `agent.signal` is drained, then B's is applied within 1 s: `report_once` holds a lock per Agent, and its database work runs off the async runtime on one long-lived connection shared with the event log and the asks store. The observer is one rupd test with no process and no clock over 3 s; it fails on `main` at the global `reports` lock. Tests: `a8473d_one_agents_write_does_not_block_anothers_signal` (`crates/rupd/tests`).
+
+**A8473e a run ends only for a named cause.** Given any run that ends, when its end record is written, then it holds `ended_by` from `user_stop`, `agent_exit` (with Claude Code's exit code), `guard` or `host_died`, and the Rail shows it; a run ended by `signal 9` names which of those sent it, and a record with another value or none fails. Tests: `a8473e_every_run_end_holds_a_named_cause` (`crates/agents/tests/scenarios/`; one end per path: stop, exit, guard, host died, resume rollback).
+
+**A8473f a run outlives its Daemon.** Given an Agent mid-turn, when rupd is killed with `kill -9`, stalled 30 s, the App quits, or the App bundle is replaced, then within 10 s of the new rupd starting the same `claude` pid is alive and attached, its Rail Status equals the Status before, and no `Did not start` shows; A8473e's causes and A8473b's `seq` list hold after each kill point. The fixture runs once per kill point and fails on `main` at A8473a. Tests: `a8473f_a_run_survives_each_kill_point` (`crates/rupd/tests`, fake owner; the real update is the Mac observation).
+
+**A8473g one live run per conversation, and a Retry that repeats stops.** Given a conversation id, when Retry or a resume after an update runs, then at most one `claude` holds it: a live run of it is reattached, never doubled, and when the only live holder is outside roundup the Rail names that holder and its pid instead of `Did not start`. A Retry whose run ends the same way twice in a row stops retrying and shows Claude Code's last output. Tests: `a8473g_a_resume_reattaches_the_live_run`, `a8473g_an_outside_holder_is_named_with_its_pid`, `a8473g_a_repeating_retry_stops_and_shows_the_last_output` (`crates/agents/tests/scenarios/`).
+
+**A8473h no other call a hook makes waits on the Daemon once.** Given `rup context` (4 s deadline, `no Context` on a miss), and every `Connection::open` or `.lock().await` on a route path a hook reaches, when the Daemon is slow, then the audit's finding for each is fixed in this work or named in the PR with the Brief a resumed Agent loses on a miss. Policy: reviewed from the PR; the observer is the A8473d test.
+
+**A8473i a test never touches the owner's session.** Given any test run, when it starts, then no test process connects to herdr-core session `roundup` or writes under `~/.local/state/herdr-core/roundup`. Tests: `a8473i_no_test_reaches_the_owners_session` (`crates/rupd/tests`; a fake `HOME` and a refusal of the real session name).
+
+## Gates
+
+Applies P4 (a lost signal is never silent) and P9 (a run that may have spent tokens is never started twice). Observer on the Mac, outside CI: update the Stable App with three Agents running; each resumes with no `no acknowledgement`, and `grep -c 'rupd did not answer'` over the new transcripts is 0. No App surface changes beyond the Rail's cause text, so a design-critic pass covers it in the implementation PR. A test no clause needs is cut under rule 10.
