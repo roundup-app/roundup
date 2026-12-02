@@ -50,7 +50,7 @@ const find = (entries: MenuEntry[], id: string): MenuEntry | undefined => {
 const groups = [
   ["open", "reply", "dismiss", "recover"],
   ["start-now", "dequeue", "move-up", "move-down"],
-  ["start", "restart", "normal", "yolo", "hand-off", "stop", "disconnect-phone", "resume"],
+  ["start", "pick-up", "restart", "call-it-a-day", "normal", "yolo", "hand-off", "stop", "disconnect-phone", "resume"],
   ["complete"],
   ["folder", "editor", "send", "copy-link", "copy"],
   ["rename", "alerts", "no-phone-access", "clear", "mode-prompt", "assign", "make-yours", "move", "move-up", "move-down", "make-workstream", "save-as-mode"],
