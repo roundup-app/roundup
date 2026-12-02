@@ -258,6 +258,8 @@ type AutomaticChanges = { name: "deliverable.changed" }
   // MC40, MC41 add the Config's two Events.
   // LH4 adds the links event; LH28 adds the `file` kind and its optional `path` and `line`.
   | { name: "agent.links"; data: { id: string; set: { entries: { kind: "pr" | "tracker" | "dev-server" | "asked" | "file"; url: string; tooltip: string; path?: string | null; line?: number | null }[] } } }
+  // PU3 adds the call-it-a-day event.
+  | { name: "agent.callItADay"; data: import("./generated/agent/DayEnded").DayEnded }
   // LH20 adds the made-items event.
   | { name: "agent.made"; data: import("./generated/agent/NodeId").NodeId }
   // T7708b adds the pull request read.

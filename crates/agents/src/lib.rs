@@ -404,6 +404,7 @@ mod ending;
 mod events;
 mod extension_state;
 mod handoff;
+pub use handoff::note_ask;
 mod import_work;
 mod jobs;
 pub use jobs::{JobStop, OpenJob};
