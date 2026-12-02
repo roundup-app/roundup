@@ -77,6 +77,7 @@ it("u8336_a_refused_commit_shows_as_the_pages_failures_do", async () => {
   const app = await mount();
 
   app.handlers["project.setModels"] = () => { throw new RpcError(-32602, "Model refused"); };
+
   await pick("Agent Engine", "OpenCode");
 
   await waitFor(() => notice("alert"));

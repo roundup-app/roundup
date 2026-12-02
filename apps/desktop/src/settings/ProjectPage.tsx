@@ -128,7 +128,9 @@ export const ProjectPage = () => {
 
   const defaults = [{ value: "", label: copy.modelDefault }];
 
-  const roleLabel = (role: string) => copy.roleLabels.get(role) ?? role;
+  const roleLabels = new Map([["door", copy.roleDoor], ["subagent", copy.roleSubagent], ["readback", copy.roleReadback]]);
+
+  const roleLabel = (role: string) => roleLabels.get(role) ?? role;
 
   const modelRow = (role: string) => (
     <div class="settings-models-row" role="group" aria-label={roleLabel(role)}>

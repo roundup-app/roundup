@@ -262,7 +262,7 @@ export const copy = {
   grammarFailed: (language: string, status: number) => `Moves can't be checked for ${language}: ${status}.`,
   renamedWord: "renamed",
   /** U7688a to U7688f: the readback the Overview carries, its states, the gaps and the diagram. */
-  readback: "Readback",
+  readback: sharedCopy.readback,
   /** @prose */
   readbackQuiet: "A model that never saw the conversation reads only the diff. It says what it changes.",
   readBack: "Read back changes",
