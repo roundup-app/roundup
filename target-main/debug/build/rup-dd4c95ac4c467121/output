@@ -1,0 +1,3 @@
+cargo:rerun-if-env-changed=ROUNDUP_COMMIT
+cargo:rerun-if-changed=../../.git/HEAD
+cargo:rustc-env=ROUNDUP_BUILD_COMMIT=da4e625791b782aaffece66ccc32833cfce28e8e

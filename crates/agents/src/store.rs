@@ -289,7 +289,7 @@ impl Agents {
     /// MC83: the Launcher that reaches Agent `id`'s inbox, on its Machine when it has one.
     fn inbox_launcher(&self, id: &str) -> std::borrow::Cow<'_, claude_code::Launcher> {
         let machine = crate::rail::agent_id(id).ok().and_then(|node| {
-            let g = self.shared.rail();
+            let g = match self.shared.rail.try_lock() { Ok(g) => g, Err(_) => { eprintln!("DBGM blocked\n{}", std::backtrace::Backtrace::force_capture()); self.shared.rail() } };
             g.machine(node)
         });
         match machine {
@@ -367,11 +367,11 @@ impl Agents {
         notes: &[claude_code::inbox::Entry],
     ) -> Result<(), contracts::agent::Inbox> {
         let launcher = self.inbox_launcher(id);
-        let yolo = matches!(self.shared.runs().slot(id), Some(Slot::Running(run)) if run.yolo());
+        let runs = self.shared.runs();
+        let yolo = matches!(runs.slot(id), Some(Slot::Running(run)) if run.yolo());
         launcher.inbox_write(id, notes, yolo).inspect_err(|state| {
             self.shared.events.inbox.set(id, *state);
         })?;
-        let runs = self.shared.runs();
         let attempt = matches!(runs.slot(id), Some(Slot::Running(_)))
             .then(|| runs.slot(id).map(|slot| slot.attempt().to_string()))
             .flatten();
