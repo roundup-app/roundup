@@ -287,13 +287,7 @@ async fn push_once(
     facts: &mut Facts,
 ) -> Result<Option<std::time::Duration>, RpcError> {
     let world = reader.world().await?;
-    for push in seen.changed(&world.sources()) {
-        // Messages owns waiting and retry weights; releasing Seen here would count a refusal
-        // again as a new change when the next comparison runs.
-        messages
-            .push_digest(&push.meta, push.subagent(), &push.entry, push.waking)
-            .await;
-    }
+    messages.push_changes(seen, &world.sources()).await;
     // DTC2: a quiet note waits for the Message that settles the Workstream, so it is no wait.
     let waiting = messages.waiting_counts_unquiet().await.unwrap_or_default();
     let deferred = messages.deferred_digests().await.unwrap_or_default();
