@@ -13,6 +13,7 @@ export const SETTINGS_PAGES = {
   alerts: copy.settingsAlerts,
   pads: copy.settingsPads,
   machines: copy.settingsMachines,
+  phone: copy.settingsPhone,
   updates: copy.settingsUpdates,
   project: copy.settingsProject,
 } as const;
