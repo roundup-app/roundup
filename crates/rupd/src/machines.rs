@@ -157,8 +157,11 @@ impl Daemon {
     /// The core's list as it stands, with a bridge kept for each Machine on it (MC26).
     async fn listed_now(&self, core: &herdr::Conn) -> Result<Vec<Machine>, RpcError> {
         let machines = core.machine_list().await.map_err(failed)?;
-        let names: Vec<String> = machines.iter().map(|m| m.name.clone()).collect();
-        self.bridges.sync(&names);
+        let dialled: Vec<(String, String)> = machines
+            .iter()
+            .map(|m| (m.name.clone(), m.dial_host()))
+            .collect();
+        self.bridges.sync(&dialled);
         Ok(listed(
             machines,
             &self.terminals.machine_reachability(),
@@ -198,7 +201,14 @@ impl Daemon {
         self.machine_core.arm(&core).await;
         if let Some(setup) = &self.machine_core.1 {
             // MC25: the machine's Agents get roundup's hooks and tools.
-            install(setup, &params.name)
+            let host = core
+                .machine_list()
+                .await
+                .map_err(failed)?
+                .iter()
+                .find(|m| m.name == params.name || m.dial_host() == params.name)
+                .map_or_else(|| params.name.clone(), herdr::Machine::dial_host);
+            install(setup, &host)
                 .await
                 .map_err(|f| RpcError::internal(format!("{}: {}", f.code, f.message)))?;
         }
@@ -326,7 +336,15 @@ mod tests {
                         let machines: Vec<Value> = names
                             .lock()
                             .iter()
-                            .map(|n| json!({"name": n, "state": "ready"}))
+                            .map(|n| match n.strip_suffix(".example.test") {
+                                Some(short) if short.starts_with("via-") => {
+                                    json!({"name": short, "state": "ready", "target": format!("ssh-wrap {short}"), "via": true})
+                                }
+                                Some(short) => {
+                                    json!({"name": short, "state": "ready", "target": n, "via": false})
+                                }
+                                None => json!({"name": n, "state": "ready"}),
+                            })
                             .collect();
                         let result = if req["method"] == "machine.list" {
                             json!({"machines": machines})
@@ -498,6 +516,63 @@ mod tests {
             .message
             .starts_with("invalid_params:")
         );
+    }
+
+    #[allow(clippy::type_complexity)]
+    /// A Daemon whose bridges and install record the host each ssh dials.
+    fn dialling(
+        dir: &std::path::Path,
+        core: Core,
+    ) -> (Daemon, Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<String>>>) {
+        let bridged = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&bridged);
+        let installed = Arc::new(Mutex::new(Vec::new()));
+        let ran = Arc::clone(&installed);
+        let setup = Setup::new(dir.into(), move |host, _, _| {
+            ran.lock().push(host);
+            Box::pin(async { Err(std::io::ErrorKind::NotFound.into()) })
+        });
+        let mut daemon = daemon_in(dir);
+        daemon.machine_core = core.with_setup(setup);
+        daemon.bridges = Bridges::with_dial(move |host| {
+            log.lock().push(host);
+            let (read, _) = duplex(64);
+            let (_, write) = duplex(64);
+            Box::pin(async move {
+                Ok(crate::bridge::Link {
+                    read: Box::new(read),
+                    write: Box::new(write),
+                    hold: Box::new(()),
+                })
+            })
+        });
+        daemon.bridges.serving(std::path::Path::new("/none"));
+        (daemon, bridged, installed)
+    }
+
+    #[tokio::test]
+    async fn mc77_bridge_reaches_a_listed_machine_by_its_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, ..) = counted_core(&["box.example.test", "via-x.example.test"]);
+        let (daemon, bridged, _) = dialling(dir.path(), core);
+        ask(&daemon, LIST).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut hosts = bridged.lock().clone();
+        hosts.sort();
+        assert_eq!(hosts, ["box.example.test", "via-x"]);
+    }
+
+    #[tokio::test]
+    async fn mc77_install_reaches_a_machine_by_its_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, ..) = counted_core(&[]);
+        let (daemon, _, installed) = dialling(dir.path(), core);
+        ask(
+            &daemon,
+            r#"{"jsonrpc":"2.0","id":1,"method":"machine.add","params":{"name":"box.example.test"}}"#,
+        )
+        .await;
+        assert_eq!(*installed.lock(), ["box.example.test"]);
     }
 
     #[tokio::test]
