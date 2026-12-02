@@ -186,10 +186,15 @@ impl Launcher {
             Some(ground) => self.write_remote(ground, plan, checked)?,
             None => self.write_local(plan, checked)?,
         }
-        self.retained_inboxes
+        let mut retained = self
+            .retained_inboxes
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&id.to_string());
+            .unwrap_or_else(PoisonError::into_inner);
+        match &checked.ground {
+            Some(_) => retained.insert(id.to_string(), plan.socket.clone()),
+            None => retained.remove(&id.to_string()),
+        };
+        drop(retained);
         let mut modes = self.modes.lock().unwrap_or_else(PoisonError::into_inner);
         match &plan.mode {
             Some(mode) => modes.insert(id.to_string(), mode.clone()),

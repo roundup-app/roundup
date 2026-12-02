@@ -23,6 +23,8 @@ export const createMachines = (app: AppSeam, now: Accessor<number>, daemonExit: 
 
       return loaded() && (entry === undefined || entry.reachable === false);
     },
+    /** MC26: whether the named Machine's ssh works but no bridge is up; its Agents' rows show Away. */
+    away: (name: string) => list().find(machine => machine.name === name)?.away === true,
     /** Called once by the connected Project's rendered owner. */
     watch: (visible: Accessor<boolean>) => {
       createEffect(() => {

@@ -94,6 +94,15 @@ impl Daemon {
         let agents_at = begun.elapsed();
         let agents_module: Arc<dyn Module> = agents.clone();
         let pads = Arc::new(pads::Pads::open(dir, bus.clone())?);
+        let rail = Arc::clone(&agents);
+        pads.set_roster(move || {
+            rail.tree()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|node| node.kind() == contracts::agent::NodeKind::Agent)
+                .map(|node| node.id.clone())
+                .collect()
+        });
         let publications = Arc::new(deliverables::Publications::open(dir)?);
         let mut daemon = Self {
             naming,
