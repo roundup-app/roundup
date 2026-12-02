@@ -63,9 +63,7 @@ pub(super) fn finished_of(rail: &rail::Rail, wire: &str) -> Result<u64, RpcError
 
 impl Shared {
     pub(super) fn rail(&self) -> MutexGuard<'_, rail::Rail> {
-        let g = agent_lock(&self.rail).unwrap_or_else(std::sync::PoisonError::into_inner);
-        *LASTRAIL.lock().unwrap() = format!("{}", std::backtrace::Backtrace::force_capture());
-        g
+        agent_lock(&self.rail).unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// A33: replace the blockers Agents wait on. A running Agent whose reading changes gets a
@@ -456,5 +454,3 @@ pub(super) fn visibility_protection(kind: Option<Kind>) -> Option<&'static str> 
         _ => None,
     }
 }
-
-pub static LASTRAIL: Mutex<String> = Mutex::new(String::new());

@@ -288,13 +288,10 @@ impl Agents {
 
     /// MC83: the Launcher that reaches Agent `id`'s inbox, on its Machine when it has one.
     fn inbox_launcher(&self, id: &str) -> std::borrow::Cow<'_, claude_code::Launcher> {
-        let machine = crate::rail::agent_id(id)
-            .ok()
-            .and_then(|node| {
-                let start = std::time::Instant::now();
-                let g = loop { if let Ok(g) = self.shared.rail.try_lock() { break g; } if start.elapsed().as_secs() > 5 { panic!("DEADLOCKDBG {}", crate::rail_view::LASTRAIL.lock().unwrap()); } std::thread::sleep(std::time::Duration::from_millis(10)); };
-                g.machine(node)
-            });
+        let machine = crate::rail::agent_id(id).ok().and_then(|node| {
+            let g = self.shared.rail();
+            g.machine(node)
+        });
         match machine {
             Some(machine) => std::borrow::Cow::Owned(
                 self.launcher
