@@ -797,6 +797,24 @@ impl Messages {
         pushes::push(&self.inner, meta, subagent, entry, waking).await
     }
 
+    /// B21: pushes every change `seen` finds between its told book and `from`. One comparison runs
+    /// at a time and returns only once its pushes are stored, so a caller that compares after
+    /// another's `changed` has taken a change waits for that change to be stored (DTC3: the digest
+    /// of the Job's last turn is stored before the Wake request that report fires is written).
+    pub async fn push_changes(
+        &self,
+        seen: &crate::digest::Seen,
+        from: &crate::digest::Sources<'_>,
+    ) {
+        let _one = self.inner.comparing.lock().await;
+        for push in seen.changed(from) {
+            // Messages owns waiting and retry weights; releasing Seen here would count a refusal
+            // again as a new change when the next comparison runs.
+            self.push_digest(&push.meta, push.subagent(), &push.entry, push.waking)
+                .await;
+        }
+    }
+
     /// DCL10: per Door, how many changes it has not received, read from the stored backlog.
     pub async fn waiting_counts(&self) -> Result<HashMap<String, u32>, Error> {
         waiting_counts(&self.inner, true).await
