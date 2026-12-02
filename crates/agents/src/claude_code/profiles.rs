@@ -15,9 +15,15 @@ pub const SCOUT_TOOLS: &str = "Read,Grep,Glob,Write,Edit,Bash,ToolSearch,AskUser
 /// M2219 for a scout.
 pub const SCOUT_TOOLS_NO_MCP: &str = "Read,Grep,Glob,Write,Edit,Bash,AskUserQuestion";
 
+/// CC3: a worker's tools, the built-ins its work uses; `ToolSearch` is there for the deferred roundup tools.
+pub const WORKER_TOOLS: &str = "Read,Grep,Glob,Bash,Write,Edit,NotebookEdit,Agent,ToolSearch,Skill,AskUserQuestion,TodoWrite,WebFetch,WebSearch";
+
+/// CC3: a worker's tools with no roundup server.
+pub const WORKER_TOOLS_NO_MCP: &str = "Read,Grep,Glob,Bash,Write,Edit,NotebookEdit,Agent,Skill,AskUserQuestion,TodoWrite,WebFetch,WebSearch";
+
 /// LC1: what a Role's child starts with, on top of the user's setup (LC2).
 pub struct Profile {
-    /// `--tools` with roundup's MCP server and without it; `None` is every tool.
+    /// `--tools` with roundup's MCP server and without it; `None` is every tool (CC3: a user-started Agent never reads its row).
     pub tools: Option<(&'static str, &'static str)>,
     /// The bundled plugins passed with `--plugin-dir`, by name (LC5, LC14).
     pub bundled_plugins: &'static [&'static str],
@@ -35,7 +41,7 @@ static SCOUT: Profile = Profile {
 };
 
 static AGENT: Profile = Profile {
-    tools: None,
+    tools: Some((WORKER_TOOLS, WORKER_TOOLS_NO_MCP)),
     bundled_plugins: &["hope", "hunch", "hold", "roundup"],
 };
 
@@ -51,6 +57,7 @@ pub fn profile(role: Role) -> &'static Profile {
     match role {
         Role::Door => &DOOR,
         Role::Scout => &SCOUT,
-        Role::Agent => &AGENT,
+        // A Readback launches no Agent, so no profile is ever read for it.
+        Role::Agent | Role::Readback => &AGENT,
     }
 }

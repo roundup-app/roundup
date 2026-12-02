@@ -238,21 +238,76 @@ def order(issue):
     return row
 
 
+# A scenario id, such as U467 or V4b.
+SCENARIO_ID = r'[A-Za-z]+[0-9]+[a-z]?'
+# A scenario file's heading line, `**<id> <title>.**`, where a scenario starts.
+HEADING = re.compile(rf'\*\*({SCENARIO_ID}) ')
+
+
+def clauses(ids, folder=Path('scenarios')):
+    """The full text of each scenario `ids` names, as `folder` (this checkout's `scenarios/`) holds it: its heading line through the
+    line before the next scenario or Markdown heading, in file order. An id no heading holds gets a line saying so."""
+    wanted, found = set(re.findall(rf'\b{SCENARIO_ID}\b', ids)), {}
+    for path in sorted(folder.glob('*.md')):
+        current = None
+        for line in path.read_text().splitlines():
+            heading = HEADING.match(line)
+            if heading or re.match(r'#+ ', line):
+                current = heading[1] if heading and heading[1] in wanted else None
+                if current:
+                    found[current] = [f'From `scenarios/{path.name}`:', '']
+            if current:
+                found[current].append(line)
+    missing = [f'No scenario on `main` holds {name}.' for name in sorted(wanted - found.keys())]
+    return '\n\n'.join(['\n'.join(text).rstrip() for text in found.values()] + missing)
+
+
+def scenario_tests(name):
+    """The tests the text of scenario `name` (`clauses`) names: each backticked `<id>_…` or `test_<id>_…`."""
+    return re.findall(rf'`((?:test_)?{name.lower()}_\w+)`', clauses(name))
+
+
+def on_checkout(test):
+    """Whether test `test` is in a file of the checkout outside `scenarios/`, as the name or after a prefix such as `test_`."""
+    found = subprocess.run(['git', 'grep', '-qE', '-e', f'(^|[^a-z0-9]){test}([^A-Za-z0-9_]|$)', '--', '.', ':(exclude)scenarios'])
+    if found.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(found.returncode, found.args)
+    return found.returncode == 0
+
+
 def delivers(pr, issue):
     """L82: whether PR number `pr` delivers all the work of `issue` (its JSON): an implementation order whose scenarios
-    `main` holds, a change outside `scenarios/`, and for each scenario id a line the diff adds that names a test after it
-    (`u1_…`). An order the queue cannot read, or a diff GitHub refuses (over 300 files), delivers nothing."""
+    `main` holds, a change outside `scenarios/`, and for each scenario id every test its paragraph names after the id
+    (`u1_…`, which Python's `test_u1_…` also is), each added by a line of the diff outside `scenarios/` or already on the checkout;
+    a paragraph naming none needs one added line naming a test after the id. An order the queue cannot read, or a diff GitHub
+    refuses (over 300 files), delivers nothing."""
     try:
         row = order(issue)
         if row['mode'] != 'implement':
             return False
         diff = call('pr', 'diff', str(pr), '--allow-escape-sequences')
+        names = {name: scenario_tests(name) for name in scenario_ids(row['ids'])}
+        files, added, path = set(), [], ''
+        for line in diff.splitlines():
+            if found := re.match(r'diff --git a/(\S+) b/', line):
+                path = found[1]
+                if not path.startswith('scenarios/'):
+                    files.add(path)
+            elif path in files and line.startswith('+') and not line.startswith('+++ '):
+                added.append(line)
+        code = '\n'.join(added)
+        return bool(files) and all(
+            all(re.search(rf'(?<![a-z0-9]){test}\b', code) or on_checkout(test) for test in tests) if tests
+            else re.search(rf'(?<![a-z0-9]){name.lower()}_', code) for name, tests in names.items())
     except (KeyError, TypeError, ValueError, subprocess.CalledProcessError) as error:
         print(f'PR #{pr}: the Issue order or the diff is unreadable, so no Closes line: {error}', file=sys.stderr)
         return False
-    added = '\n'.join(line for line in diff.splitlines() if line.startswith('+') and not line.startswith('+++ '))
-    return any(not path.startswith('scenarios/') for path in re.findall(r'^diff --git a/(\S+) b/', diff, re.M)) and \
-        all(re.search(rf'\b{name.lower()}_', added) for name in scenario_ids(row['ids']))
+
+
+def awaits_mac(issue):
+    """Whether the work Issue `issue` (its JSON) has a `Done when:` line naming a Mac observation (L82): its build
+    alone does not finish it."""
+    return re.search(r'^Done when\b.*(?:flag:needs-mac|Mac observation)', issue['body'] or '', re.M | re.I) is not None
 
 
 def waits(item):

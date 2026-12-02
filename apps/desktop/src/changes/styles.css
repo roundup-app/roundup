@@ -1,23 +1,5 @@
 /* Keep "styles.css" in the name: vite.config.ts loads only CSS files matching it. */
 
-/* U2539b: the bar's Worktree control and its panel; tokens only. */
-.worktree-control {
-  --button-inline: var(--space-1);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  max-width: calc(var(--space-6) * 6);
-  color: var(--grey);
-  font-size: var(--text-small);
-}
-
-.worktree-branch {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .worktree-panel {
   display: flex;
   flex-direction: column;
@@ -29,74 +11,42 @@
   font-size: var(--text-small);
 }
 
-.worktree-facts {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-1) var(--space-3);
-  margin: 0;
-}
-
-.worktree-facts dt {
-  color: var(--grey);
-}
-
-.worktree-facts dd {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.worktree-tree {
-  position: relative;
-  height: min(calc(var(--space-6) * 8), calc(var(--space-5) * var(--worktree-rows, 1)));
-  min-height: 0;
-  overflow: hidden;
-  font-family: var(--font-ui);
-  --trees-fg-override: var(--text);
-  --trees-border-color-override: var(--hairline);
-}
-
-/* Match the Shelf's clipped-edge cue around Pierre's shadow-root scroller. */
-.worktree-tree::before,
-.worktree-tree::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  left: 0;
-  z-index: 1;
-  height: var(--space-2);
-  opacity: 0;
-  pointer-events: none;
-}
-.worktree-tree::before { top: 0; }
-.worktree-tree::after { bottom: 0; transform: scaleY(-1); }
-.worktree-tree[data-clipped-top]::before,
-.worktree-tree[data-clipped-bottom]::after { opacity: 1; }
-
-.worktree-panel[data-diff] { width: min(80vw, calc(var(--space-6) * 36)); }
 .diff-actions { display: flex; justify-content: flex-end; gap: var(--space-3); }
-.diff-reader { flex: none; display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.diff-reader { flex: 1; display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; min-width: 0; }
 .diff-path { margin: 0; overflow-wrap: anywhere; }
-.diff-content { overflow-anchor: none; max-height: min(40vh, calc(var(--space-6) * 12)); flex: none; overflow: auto; overscroll-behavior: contain; min-height: 0; }
-.note-form { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+.diff-content { overflow-anchor: none; flex: 1; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+/* U7677a, U8035: the diff follows the App's theme; a note drawn under its lines takes the diff's colours, the notes bar keeps the App's. */
+[data-surface="diff"] { --text: var(--diff-text); --grey: var(--diff-grey); --sunken: var(--diff-ground); --accent: var(--diff-accent); --form-ground: var(--diff-ground); --form-border: var(--diff-grey); color: var(--text); background: var(--sunken); }
+/* U7677a: the note starts on the code text and carries the bar down beside it, so it reads as attached to its lines. */
+.note-view { display: flex; flex-direction: column; gap: var(--space-1); position: relative; padding: var(--space-2) var(--space-3); font: var(--text-body) var(--font-ui); outline: none; background: var(--note-surface); }
+/* U7677e: a Sent or Outdated note is dimmed by its grey ink, so its text keeps D5. */
+.note-view[data-state="waiting"], .note-view[data-state="sent"], .note-view[data-state="outdated"] { color: var(--grey); }
+/* U7677c: a note that holds focus draws the full bar, as the composer does. */
+.note-view[data-focused] { background: var(--note-surface-focused); }
+.note-view p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-body { cursor: text; }
+.note-meta { color: var(--grey); font-size: var(--text-small); }
+.note-actions { position: absolute; inset-block-start: var(--space-1); inset-inline-end: var(--space-2); display: flex; gap: var(--space-1); }
+.note-form { display: flex; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-2) var(--space-3); font: var(--text-body) var(--font-ui); background: var(--note-surface); }
+.note-form[data-focused] { background: var(--note-surface-focused); }
+/* U7677d: the field is borderless on the note's ground; the form's bar marks focus, so no ring and no grip. It outranks the shared `.note-form textarea` paint. */
+.note-form .note-input { width: 100%; padding: 0; border: 0; outline: none; background: var(--transparent); color: inherit; font: inherit; resize: none; overflow-y: auto; overscroll-behavior: contain; }
+.note-form .note-input:focus-visible { outline: none; }
+.note-hint { margin-inline-end: auto; color: var(--grey); font-size: var(--text-small); }
 .note-form label { display: flex; flex-direction: column; gap: var(--space-1); }
 .note-form input { width: calc(var(--space-6) * 3); }
 .note-field { flex: 1 0 100%; }
-.note-form textarea { min-height: calc(var(--space-6) * 2); resize: vertical; }
-.note-batch { min-height: 0; }
-.note-batch ul { margin: 0; padding: 0; list-style: none; }
+.note-batch { min-height: 0; max-height: calc(var(--space-6) * 8); overflow-y: auto; overscroll-behavior: contain; flex: none; }
+.note-batch ul, .note-group { margin: 0; padding: 0; list-style: none; }
+.note-group li { padding-block: var(--space-2); }
+.note-group p { margin: 0; }
 .note-batch li { padding-block: var(--space-2); }
 .note-batch p { margin: 0; overflow-wrap: anywhere; }
 .note-text { white-space: pre-wrap; }
 .worktree-panel { max-height: 85vh; overflow: auto; overscroll-behavior: contain; }
 
-.worktree-panel .diff-actions { position: sticky; top: 0; z-index: 1; background-color: var(--sunken); }
-
 .diff-header { display: flex; align-items: flex-start; gap: var(--space-5); position: sticky; top: 0; z-index: 1; background: var(--sunken); }
 .diff-identity { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
-.diff-header .diff-actions { flex: none; }
 
 .note-form .app-tabs-trigger[data-selected] { --button-surface: var(--transparent); color: var(--text); }
 .note-form .app-tabs-trigger { color: var(--grey); }
@@ -106,9 +56,13 @@
 .note-batch li { padding-inline-end: var(--space-3); }
 
 .note-form p { flex: 1; }
-.note-form .diff-actions { margin-inline-start: auto; }
+/* U7677d: the footer takes its own row, the hint left and Save right. */
+.note-form .diff-actions { flex: 1 0 100%; }
 
 .note-batch button { margin-block-start: var(--space-2); }
+/* U7676d: the bar's controls sit in one wrapped row with a gap between them; its lines and list take a row each. */
+.note-bar { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-3); }
+.note-bar p, .note-bar ul { flex: 1 0 100%; }
 .note-recovery { width: min(var(--measure), calc(100vw - var(--space-6) * 2)); overflow-wrap: anywhere; }
 .note-recovery .diff-header { align-items: baseline; background: var(--surface); }
 .note-recovery .note-batch { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -123,86 +77,94 @@
 
 /* U7186c, U7186d: the centre's Changes view over the Pane; tokens only. */
 .changes-view {
+  /* One height for the list's first row and the diff's first row, which share a top line. */
+  --changes-row: var(--space-6);
   position: absolute;
   inset: 0;
   z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   box-sizing: border-box;
-  padding: var(--space-3);
   overflow: clip;
+  container: changes / inline-size;
   background: var(--surface);
   font-family: var(--font-ui);
   font-size: var(--text-small);
 }
 
-/* OverlayScrollbars gives every scrolling element position: relative, so the box over the centre never scrolls and its body does. */
 .changes-body {
   flex: 1;
+  display: flex;
   min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+  overflow: clip;
 }
 
-.changes-head {
+.changes-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  inline-size: min(40%, calc(var(--space-6) * 10));
+  min-height: 0;
+  background: var(--sunken);
+}
+
+/* The only control drawn above the diff: Close, and Send notes when notes wait, in the top-right corner of the diff's first row. */
+.changes-corner {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+  block-size: var(--changes-row);
+  padding-inline-end: var(--space-2);
 }
 
-.changes-head h2 {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  font-size: inherit;
-  text-overflow: ellipsis;
+/* The corner stands over the diff's first row, whose own buttons stop short of it. */
+.changes-view .module-head { flex: none; box-sizing: border-box; block-size: var(--changes-row); }
+.changes-view .module-head::after { content: ""; flex: none; width: calc(var(--space-5) + var(--space-3)); }
+.changes-view:has(.changes-send) .module-head::after { width: calc(var(--space-5) * 2 + var(--space-3)); }
+.changes-view .changes-overview { margin-block-start: var(--changes-row); }
+
+/* The list's first row: the lens tabs, then the toggle that shows viewed items. */
+.changes-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); block-size: var(--changes-row); box-sizing: border-box; padding-inline-end: var(--space-2); }
+
+.changes-remote {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  color: var(--amber);
+  font-size: var(--text-small);
   white-space: nowrap;
 }
 
-.changes-pickers {
-  display: flex;
-  gap: var(--space-3);
+.changes-remote-cause {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  color: var(--grey);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
 }
 
-.changes-groups,
-.changes-files {
+.changes-remote button { flex: none; }
+
+.changes-groups {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   margin: 0;
-  padding: 0;
+  padding: var(--space-2) var(--space-4) 0;
   list-style: none;
 }
 
-.changes-file {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  width: 100%;
-  text-align: start;
-}
+.changes-groups button { max-inline-size: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.changes-groups button[aria-pressed="true"], .module-head button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
 
-.changes-path {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-.changes-status {
-  color: var(--grey);
-}
-
-.changes-groups button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
-
-.changes-counts [data-sign="added"] { color: var(--text); }
-
-.changes-counts [data-sign="removed"] { color: var(--grey); }
-
-/* The count is part of the button, so the button is as wide as its mark and count and the revealed grip never covers a digit. */
+/* The count is part of the button, so the button is as wide as its mark and count and the revealed icon beside it never covers a digit. */
 .changes-icon[data-button="icon"] {
   display: inline-flex;
   flex: none;
@@ -211,4 +173,181 @@
   gap: var(--space-1);
   color: var(--grey);
   font-size: var(--text-small);
+}
+
+/* U7694b: a changed image's versions, one above the other, each fitting the pane's width. */
+.image-pane { flex: 1; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--space-3); }
+.image-version { margin: 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.image-version figcaption { margin: 0; color: var(--text); font: var(--text-small) var(--font-ui); }
+.image-note { margin: 0; color: var(--grey); font: var(--text-small) var(--font-ui); }
+.image-version img { max-width: 100%; height: auto; align-self: flex-start; background: var(--sunken); }
+.image-failed { margin: 0; color: var(--text); font: var(--text-small) var(--font-ui); }
+
+/* U7680a: the open module's header holds the Viewed button and, after a change, its words. */
+.module-head { display: flex; align-items: center; gap: var(--space-3); padding-inline: var(--space-3); }
+.module-identity { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--space-3); }
+.module-identity p { margin: 0; }
+.module-identity .diff-identity { flex: 0 1 auto; flex-direction: row; align-items: baseline; gap: var(--space-2); }
+.module-identity .diff-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.module-identity .diff-counts { flex: none; color: var(--grey); }
+.module-changed { flex: none; color: var(--text); font: var(--text-small) var(--font-ui); }
+.module-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+/* U7543c: no `position` here; the scroll bars' sheet makes this host the offset parent of its files, which DiffReader reads as `offsetTop`. */
+.module-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; }
+.module-file { display: flex; flex-direction: column; border-block-end: var(--hairline-width) solid var(--hairline); }
+.module-file .diff-reader { flex: none; }
+/* U8031b: a waiting file's block is the library's own ground (white, not --diff-ground), so the ground does not change when its lines arrive; no text sits on it. */
+.module-file .diff-reader[data-waiting] { flex: 1; gap: 0; }
+.diff-waiting { flex: 1; background: var(--diff-code-ground); }
+/* U7854c: a file's header and the lines under it sit inside the diff's edges. */
+.module-file .diff-header { padding: var(--space-1) var(--space-3); }
+.module-file .mounted-line { padding-inline: var(--space-3); }
+.module-file .diff-content { flex: none; overflow: visible; }
+.changes-listing { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+/* U8012c: the map stands where the scrollbar was; the tree's own bar is hidden so none stands beside it. */
+.changes-tree { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding-inline-end: var(--space-2); }
+.change-map { position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: var(--space-2); display: flex; flex-direction: column; gap: calc(var(--space-1) / 2); padding: 0; margin: 0; }
+.change-map-block { position: relative; flex: 0 1 0; min-block-size: var(--space-1); border-radius: var(--radius-scrollbar); background: var(--scrollbar-thumb); }
+.change-map-block:has([data-viewed]) { background: var(--grey); }
+.change-map-block:has([data-open]) { background: var(--accent); }
+.change-map-block:not(:has([data-open])):has(.change-map-hit:hover) { background: var(--text); }
+/* U8012c: the button covers its block and half the gap on each side, so neighbours' targets meet and never overlap. */
+.change-map-hit { position: absolute; inset-inline: 0; inset-block: calc(var(--space-1) / -4); padding: 0; border: 0; background: none; cursor: pointer; }
+.changes-tree .changes-row { align-items: baseline; min-height: var(--space-5); padding: var(--space-1) var(--space-3); font: var(--text-small) var(--font-ui); text-align: start; }
+/* U8009a: a file row sits one indent step inside its module's name, which starts after the row padding, the mark and the gap: 8 + 12 + 4 px. */
+.changes-tree .changes-row[data-level="2"] { padding-inline-start: var(--space-6); }
+.changes-tree .changes-noise { color: var(--grey); }
+.changes-row-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* U8009a: a module row is a mark, a name, a length bar and one icon; the open row adds its exact counts on a solid ground and a left accent bar. */
+.changes-tree .changes-row[data-row="module"] { align-items: center; gap: var(--space-1); padding-inline-start: var(--space-2); }
+.changes-row-bar, .changes-row-slot { margin-inline-start: var(--space-1); }
+.changes-row-text { flex: 1; min-width: 0; display: flex; align-items: baseline; }
+.changes-row-text .changes-row-function, .changes-row-text .changes-row-counts { margin-inline-start: var(--space-2); }
+.changes-row[data-row="module"] .changes-row-name { flex: 0 1 auto; font-weight: 500; }
+.changes-row-mark { flex: none; inline-size: var(--space-3); block-size: var(--space-3); }
+.changes-row-folder { flex: 0 1 auto; min-width: 0; max-inline-size: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); font: var(--text-small) var(--font-ui); }
+.changes-tree .changes-row.row-wash[data-open="true"] { --row-wash: var(--row-open-wash); position: relative; }
+.changes-row[data-open="true"]::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: var(--row-inset); inline-size: var(--space-1); border-start-start-radius: var(--radius-control); border-end-start-radius: var(--radius-control); background: var(--accent); }
+.changes-row-bar { flex: none; display: flex; inline-size: calc(var(--space-6) * 3); block-size: var(--space-1); }
+.changes-row-added, .changes-row-removed { block-size: 100%; }
+.changes-row-added { background: var(--green-11); }
+.changes-row-removed { background: var(--red-11); }
+.changes-row-slot { flex: none; position: relative; display: flex; align-items: center; justify-content: center; inline-size: var(--space-3); }
+.changes-row-slot:has(.changes-row-icon, .risk-mark) { cursor: pointer; }
+.changes-row-slot:has(.changes-row-icon, .risk-mark)::before { content: ""; position: absolute; inset-block: calc(var(--space-3) * -1); inset-inline: calc(var(--space-2) * -1); }
+.changes-row-icon { display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; color: var(--grey); cursor: pointer; }
+.changes-row-icon svg, .risk-mark svg { inline-size: var(--space-3); block-size: var(--space-3); }
+.changes-row-icon[data-signal="finding"] { color: var(--red); }
+.changes-row-icon[data-signal="repeat"] { color: var(--amber); }
+.changes-row-icon[data-signal="moved"] { color: var(--accent); }
+.changes-row-name[data-stale="true"], .flow-account[data-stale="true"] .readback-text { opacity: 0.6; }
+.changes-row-function { flex: none; max-inline-size: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); font: var(--text-small) var(--font-ui); }
+.flow-account { padding: var(--space-3); font: var(--text-small) var(--font-ui); }
+.flow-account p { margin: 0; }
+.changes-row-files, .changes-row-counts, .changes-row-status { flex: none; color: var(--grey); }
+/* U7680a, U7680d: a module row's state is a glyph in its mark; the row's accessible name says it in words. */
+.changes-row-state { flex: none; align-self: center; width: var(--space-3); height: var(--space-3); color: var(--grey); }
+.changes-row-state[data-state="changed"] { color: var(--text); }
+.module-slot { flex: 1; display: flex; min-width: 0; min-height: 0; }
+/* U7679a, U7679d: the lens switch and the find sit above the list; the no-match line takes the list's place. */
+.changes-side .app-segments, .changes-find { flex: none; margin-inline: var(--space-3); }
+/* U8009c: the tabs carry their counts and a line says what the open one lists; the group's name stays for readers of the page. */
+.changes-side .app-segments-label { position: absolute; inline-size: 0; block-size: 0; overflow: hidden; }
+.changes-tab-count { margin-inline-start: var(--space-1); color: var(--grey); font-variant-numeric: tabular-nums; }
+.app-segment[data-checked] .changes-tab-count { color: inherit; }
+.changes-nomatch { margin: 0; padding-inline: var(--space-3); color: var(--grey); font: var(--text-small) var(--font-ui); overflow-wrap: anywhere; }
+/* U8032a: an open item's call rows step in one space step with each level under the item's row; D2 reads the depth from --flow-depth. The `←N` mark follows the name, the +/− mark closes the row. */
+.changes-tree .changes-row[data-row="call"] { padding-inline-start: calc(var(--space-6) + var(--flow-depth, 0) * var(--space-2)); }
+[data-row="call"] .changes-row-name { flex: 0 1 auto; }
+.changes-row-called { flex: none; margin-inline-start: var(--space-2); color: var(--grey); font-variant-numeric: tabular-nums; }
+.changes-row-status[data-mark] { margin-inline-start: auto; }
+.changes-row-status[data-mark="+"] { color: var(--green-11); }
+.changes-row-status[data-mark="−"] { color: var(--red-11); }
+/* U7683d, U7683f: a section's function name and the trace lines sit on their column's text edge; a failed trace's cause sets apart on its own line. */
+.module-function { margin: 0; padding: var(--space-2) var(--space-3) var(--space-1); color: var(--grey); font: var(--text-small) var(--font-ui); overflow-wrap: anywhere; }
+.flow-states { display: flex; flex-direction: column; gap: var(--space-1); padding-inline: var(--space-4); }
+.flow-states p { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); color: var(--grey); font: var(--text-small) var(--font-ui); overflow-wrap: anywhere; }
+.flow-cause { flex-basis: 100%; }
+
+
+/* U7685a, U7685b: the mark under a repeat's last line, and the other place it shows: sunken, in the diff's own type. */
+.repeat-mark { padding: var(--space-2); background: var(--sunken); color: var(--text); font: var(--text-small) var(--font-ui); }
+.repeat-place p, .repeat-excerpt { margin: 0; padding-block: var(--space-2); }
+.repeat-excerpt { font: var(--text-small) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* U7688e, U7704a: the mark under the line a gap names, and under a tool's spot: the same sunken ground as a repeat's. */
+.gap-mark, .spot-mark { padding: var(--space-2); background: var(--sunken); color: var(--text); font: var(--text-small) var(--font-ui); }
+.gap-mark p, .spot-mark p { margin: 0; overflow-wrap: anywhere; }
+/* U7704a: an Outdated spot dims to the grey of the counts. */
+.spot-mark[data-stale] { color: var(--grey); }
+.explained { margin: 0; padding: var(--space-2); background: none; color: var(--diff-text); font: var(--text-small) var(--font-ui); }
+.explained p { margin: 0; overflow-wrap: anywhere; }
+.finding { margin: 0; padding: var(--space-2); background: none; color: var(--diff-text); font: var(--text-small) var(--font-ui); }
+.finding p { margin: 0; overflow-wrap: anywhere; }
+.finding[data-changed="true"] { opacity: 0.6; }
+.finding-actions { display: flex; gap: var(--space-2); }
+/* U7696a: the mark under a move's first range: the diff's own ground shows through (D3 reads --diff-ground as saturated) under the diff's own ink. */
+.moved-mark { margin: 0; padding: var(--space-2); color: var(--diff-text); font: var(--text-small) var(--font-ui); overflow-wrap: anywhere; }
+/* U7688b, U7688c: the readback above the Overview's modules; a stale one is dimmed, and a narrow pane shows the diagram's words alone. */
+.readback { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; container: readback / inline-size; gap: var(--space-3); padding: var(--space-3); font: var(--text-small) var(--font-ui); }
+.readback-diagram { margin: 0; }
+.readback p, .readback ul { margin: 0; }
+.readback-start { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+.readback-start .app-select { flex-direction: row; align-items: center; inline-size: auto; }
+.readback-start .app-select-trigger { inline-size: auto; min-block-size: var(--space-5); padding: 0; border: 0; background: none; }
+.readback-start .app-select-trigger:disabled { background: none; }
+.readback-credit { color: var(--grey); }
+.readback-account[data-stale="true"] .readback-text { opacity: 0.6; }
+.readback-gaps, .readback-words { padding-inline-start: var(--space-4); }
+.readback .readback-gap[data-button] { text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.readback-panel-label { color: var(--grey); }
+.readback-figure { max-inline-size: 100%; block-size: auto; stroke: var(--text); fill: none; }
+.readback-figure rect { fill: var(--sunken); }
+.readback-figure text { fill: var(--text); stroke: none; font: var(--text-small) var(--font-ui); }
+/* U7703b: the stepper's text leads and its two icons sit at the trailing edge; the lit part is marked by one cue (the selected ground), with no transition (#7675), and the figure shows its focus by the accent on the lit part. */
+.readback-stepper { display: flex; align-items: center; gap: var(--space-4); }
+.readback-stepper p { display: flex; gap: var(--space-2); flex: 1 1 12ch; min-inline-size: 0; overflow-wrap: anywhere; }
+.readback-stepper-actions { display: flex; gap: var(--space-2); margin-inline-start: auto; }
+.readback-stop-count { color: var(--grey); }
+.readback-figure rect[data-lit="true"] { fill: var(--selected); }
+.readback-words li[aria-current="step"] { background: var(--selected); }
+.readback-diagram:focus-visible rect[data-lit="true"] { stroke: var(--accent); }
+.readback-diagram:focus-visible li[aria-current="step"] { color: var(--accent); }
+.readback-arrow { fill: var(--text); stroke: none; }
+.module-account { margin: 0; padding: var(--space-3); font: var(--text-small) var(--font-ui); }
+@container readback (width < env(--query-readback-figure)) { .readback-figure { display: none; } }
+/* U7679c: the Overview pane lists the lens's modules, one entry for each, with the numbers of its row. */
+.changes-overview { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.changes-overview ul { margin: 0; padding: 0; list-style: none; }
+.changes-overview p { margin: 0; padding: var(--space-3); color: var(--grey); font: var(--text-small) var(--font-ui); overflow-wrap: anywhere; }
+.changes-overview .changes-row { display: flex; gap: var(--space-2); align-items: baseline; inline-size: 100%; min-height: var(--space-5); padding: var(--space-1) var(--space-3); font: var(--text-small) var(--font-ui); text-align: start; }
+/* The next module paints over the one that stays until its first screen is drawn. */
+.changes-body { position: relative; }
+.module-slot[data-pending="true"] { position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: calc(100% - min(40%, calc(var(--space-6) * 10)) - var(--space-3)); opacity: 0; pointer-events: none; }
+/* U7854a: under 560 px the tree stacks above the diff, so a row has the view's width (the prototype's narrow centre). */
+@container changes (width < env(--query-changes-stack)) {
+  .changes-body { flex-direction: column; }
+  .changes-side { flex: 0 1 36%; inline-size: auto; min-block-size: calc(var(--space-6) * 3); }
+  .module-slot[data-pending="true"] { inset: 0; inline-size: auto; }
+}
+.note-label button[aria-pressed="true"], .note-form button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+.note-label { display: flex; gap: var(--space-3); }
+.note-replacement { margin: 0; font: var(--text-small) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-jump .app-combobox-input { border-bottom: 0; }
+.note-jump-path { font-family: var(--font-mono); }
+.note-jump-path, .note-jump-meta { flex-shrink: 0; white-space: nowrap; }
+.note-jump-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-field .note-input { font-family: var(--font-mono); }
+
+.risk-mark { flex: none; display: flex; align-self: center; color: var(--text); }
+.risk-mark[data-risk="medium"] { color: var(--grey); }
+.risk-mark[data-stale="true"] { opacity: 0.6; }
+.diff-rank { margin: 0; color: var(--grey); }
+.risk-reason, .risk-credit { display: block; }
+.risk-credit { color: var(--grey); }
+
+.selection-bar { display: flex; gap: var(--space-2); padding: var(--space-2); min-width: 0; }
+
+/* U8033a: the bar's icons are bare, as the links reveal's are: one box, no pill per icon. The tripled class outranks the floating-button recipe. */
+.app-popover.selection-bar.selection-bar button[data-button="icon"] {
+  --button-surface: var(--transparent);
 }

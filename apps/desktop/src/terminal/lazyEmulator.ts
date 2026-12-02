@@ -65,6 +65,8 @@ export const lazyEmulators = (load: Loader): EmulatorFactory => {
       selection: () => real?.selection() ?? "",
       turns: () => real?.turns() ?? [],
       selectTurn: (index, extend) => run(emulator => emulator.selectTurn(index, extend)),
+      playLines: printed => real?.playLines?.(printed) ?? [],
+      onFrame: listener => run(emulator => emulator.onFrame?.(listener)),
       paste: (text) => run(emulator => emulator.paste(text)),
       show: (host, focus) => {
         shownHost = host;
@@ -94,6 +96,7 @@ export const lazyEmulators = (load: Loader): EmulatorFactory => {
       onResize: (listener) => run(emulator => emulator.onResize?.(listener)),
       isAtBottom: () => real?.isAtBottom() ?? true,
       onScroll: (listener) => run(emulator => emulator.onScroll(listener)),
+      onRows: (listener) => run(emulator => emulator.onRows?.(listener)),
       scrollToBottom: () => run(emulator => emulator.scrollToBottom()),
       dispose: () => {
         disposed = true;

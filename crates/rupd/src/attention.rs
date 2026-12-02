@@ -34,6 +34,13 @@ const SURFACE: [&str; 10] = [
 /// as words, split at punctuation and camelCase humps, so `alertLevel`, `rail.setAlertLevel` and
 /// `pr-panel` match while `trail` or `todo.add` do not.
 pub(crate) fn refusal(name: &str) -> Option<&'static str> {
+    refusal_for(name, false)
+}
+
+/// `refusal`, except that EP10 lets the word `panel` through for an Extension granted `panel`:
+/// its panel is the centre of its own Mode, so it is no second matter beside the centre. A toast,
+/// a badge or any other word of a second surface stays refused.
+pub(crate) fn refusal_for(name: &str, panel_granted: bool) -> Option<&'static str> {
     let mut words = Vec::new();
     let mut word = String::new();
     for c in name.chars() {
@@ -49,7 +56,10 @@ pub(crate) fn refusal(name: &str) -> Option<&'static str> {
     let rail_level = words.iter().any(|w| w == "rail") && words.iter().any(|w| w == "level");
     if any(&ATTENTION) || rail_level || name.to_lowercase().contains("alertlevel") {
         Some("attention rules are not customisable")
-    } else if any(&SURFACE) {
+    } else if words
+        .iter()
+        .any(|w| SURFACE.contains(&w.as_str()) && !(panel_granted && w == "panel"))
+    {
         Some("a second surface or an interruption is not customisable")
     } else {
         None
@@ -66,5 +76,20 @@ pub(crate) fn refused_key(value: &serde_json::Value) -> Option<String> {
         }),
         serde_json::Value::Array(items) => items.iter().find_map(refused_key),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ep10_panel_passes_attention_only_for_the_panel_capability() {
+        assert!(refusal_for("panel.show", false).is_some());
+        assert_eq!(refusal_for("panel.show", true), None);
+        for second in ["toast.show", "badge.set", "panel.toast", "sidebar.panel"] {
+            assert!(refusal_for(second, true).is_some(), "{second}");
+        }
+        assert!(refusal_for("rail.setAlertLevel", true).is_some());
     }
 }

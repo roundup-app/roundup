@@ -1,6 +1,6 @@
-import { batch } from "solid-js";
 import { copy } from "../copy";
 import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountTodos, todo } from "../../todos/testHarness";
 import { RpcError } from "../../app/seam";
@@ -14,7 +14,7 @@ import { mountApp, rpcCalls, select } from "../../testing/appFixture";
 import { openTabs, tab } from "../../header/stripFixture";
 import { openLane } from "../../todos/laneBrowser";
 
-afterEach(() => batch(cleanup));
+afterEach(cleanup);
 
 const open = (name: string) => fireEvent.contextMenu(rowOf(name), { clientX: 120, clientY: 80 });
 
@@ -46,7 +46,7 @@ describe("u2694 the Rail's system menu", () => {
 
     open("g");
 
-    expect(app.menuLabels()).toEqual([copy.startDoor, copy.openFolder, copy.openInEditor, copy.alerts, copy.addMenu, copy.remove]);
+    expect(app.menuLabels()).toEqual([copy.startDoor, copy.openFolder, copy.openInEditor, copy.alerts, copy.noPhoneAccess, copy.addMenu, copy.remove]);
 
   });
 
@@ -81,7 +81,7 @@ describe("u2694 the Rail's system menu", () => {
 
     open("w");
 
-    expect(app.menuLabels()).toEqual([...(!running ? [copy.startDoor] : []), ...actions, copy.openFolder, copy.openInEditor, copy.copyLink, copy.rename, copy.alerts, copy.addMenu, copy.remove]);
+    expect(app.menuLabels()).toEqual([...(!running ? [copy.startDoor] : []), ...actions, copy.openFolder, copy.openInEditor, copy.copyLink, copy.rename, copy.alerts, copy.noPhoneAccess, copy.addMenu, copy.remove]);
   });
 
   it("u7190_the_agent_row_menu_has_no_work_progress", async () => {
@@ -175,6 +175,7 @@ it("u3515a_send_offers_other_project_receivers_in_rail_order", async () => {
 
   rail.select("b");
   rail.toggleCollapsed("w2");
+  flush();
   fireEvent.contextMenu(document.querySelector('.rail-row[data-id="a"]')!, { clientX: 120, clientY: 80 });
   expect(entry(app, copy.sendToAgentMenu).children?.map(child => child.label)).toEqual(["w1", "b", "w2", "c", "root"]);
   expect(foreign.app.shownMenus).toEqual([]);
@@ -204,7 +205,7 @@ it("u3515a_source_identity_follows_the_object_not_selection", async () => {
       await app.closeMenu();
     }
 
-    batch(cleanup); window.localStorage.clear();
+    cleanup(); window.localStorage.clear();
   }
 });
 
@@ -220,41 +221,15 @@ it("u3515d_exhausted_targets_preserve_picker_policy_and_native_omission", async 
       await app.closeMenu();
       expect(actionCalls(app)).toEqual([]);
     } })),
-    { name: "Rail reparent keys: only itself at the current root", run: async () => {
+    { name: "Rail row chords: only itself at the current root", run: async () => {
       const { app } = await mountRail([workstream("w")]);
-      const source = within(rowOf("w")).getByRole("button", { name: "Move w" });
+      const row = rowOf("w");
 
-      // jsdom lacks these platform APIs; without them the DnD keyboard sensor throws before lifting.
-      const animations = Object.getOwnPropertyDescriptor(document, "getAnimations");
-      const elementAnimations = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations");
+      row.focus();
 
-      document.getAnimations = () => [];
-      Element.prototype.getAnimations = () => [];
-      vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
-      vi.stubGlobal("IntersectionObserver", class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      });
-
-      try {
-        source.focus();
-        fireEvent.keyDown(source, { key: " ", code: "Space" });
-        await waitFor(() => expect(document.querySelector('[data-dnd-placeholder]')).not.toBeNull());
-        fireEvent.keyDown(source, { key: "ArrowRight", code: "ArrowRight" });
-        fireEvent.keyDown(source, { key: " ", code: "Space" });
-        await waitFor(() => expect(document.querySelector('[data-dnd-placeholder]')).toBeNull());
-        expect(actionCalls(app)).toEqual([]);
-      } finally {
-        batch(cleanup);
-
-        if (animations) Object.defineProperty(document, "getAnimations", animations);
-        else Reflect.deleteProperty(document, "getAnimations");
-
-        if (elementAnimations) Object.defineProperty(Element.prototype, "getAnimations", elementAnimations);
-        else Reflect.deleteProperty(Element.prototype, "getAnimations");
-        vi.unstubAllGlobals();
-      }
+      for (const key of ["ArrowUp", "ArrowDown", "ArrowRight", "ArrowLeft"]) fireEvent.keyDown(row, { key, code: key, altKey: true });
+      await new Promise(resolve => setTimeout(resolve));
+      expect(actionCalls(app)).toEqual([]);
     } },
     { name: "Terminal tab: no eligible receiver", run: async () => {
       const { app } = await mountBubbles(null, [info("shell", { owner: "/p" })], []);
@@ -298,15 +273,15 @@ it("u3515d_exhausted_targets_preserve_picker_policy_and_native_omission", async 
           return true;
         })()`);
 
-        for (const [tab, row] of [["todos", ".todo-row-button"], ["pads", ".sortable-handle"]]) {
+        for (const [tab, row] of [["todos", ".todo-row-button"], ["pads", ".pad-name"]]) {
           await lane.evaluate(`(() => { const tab = document.querySelector('#shelf-tab-${tab}'); if (tab.getAttribute('aria-expanded') !== 'true') tab.click(); return true; })()`);
           const group = tab === "pads" ? "unassigned" : "me";
           await lane.until(`!!document.querySelector('.shelf [data-shelf-group="${group}"] ${row}')`);
-          await lane.evaluate(`(() => { const group = document.querySelector('.shelf [data-shelf-group="${group}"]'); if (group.getAttribute('aria-expanded') === 'false') group.querySelector('[data-part="branch-control"]').click(); return true; })()`);
+          await lane.evaluate(`(() => { const control = document.querySelector('.shelf [data-shelf-group="${group}"] .shelf-group-control'); if (control.getAttribute('aria-expanded') === 'false') control.click(); return true; })()`);
 
           const points = await lane.evaluate<{ from: { x: number; y: number }; to: { x: number; y: number } }>(`(() => {
             const point = element => { const box = element.getBoundingClientRect(); return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) }; };
-            return { from: point(document.querySelector('.shelf ${row}').closest('[data-shelf-row]').querySelector('.sortable-handle')), to: point(document.querySelector('.shelf [data-shelf-group="${group}"] .shelf-group-head')) };
+            return { from: point(document.querySelector('.shelf ${row}')), to: point(document.querySelector('.shelf [data-shelf-group="${group}"] .shelf-group-head')) };
           })()`);
 
           await lane.resetCalls();
@@ -343,9 +318,9 @@ it("u3515d_exhausted_targets_preserve_picker_policy_and_native_omission", async 
       const { app, connected } = await openShelf([padOf("mine", USER)]);
       app.handlers["rail.tree"] = () => [];
       await connected.rail.refresh();
-      const me = document.querySelector<HTMLElement>('[data-shelf-group="unassigned"] [data-part="branch-control"]');
+      const me = document.querySelector<HTMLElement>('[data-shelf-group="unassigned"] .shelf-group-control');
 
-      if (me?.closest('[data-shelf-group]')?.querySelector('[data-part="branch-content"]')?.hasAttribute("hidden")) fireEvent.click(me);
+      if (me?.getAttribute("aria-expanded") === "false") fireEvent.click(me);
       screen.getByRole("button", { name: "mine" }).focus();
       const button = screen.getByRole("button", { name: "mine" });
       fireEvent.contextMenu(button);
@@ -365,9 +340,9 @@ it("u3515d_exhausted_targets_preserve_picker_policy_and_native_omission", async 
       const { app, connected } = await mountTodos([todo(1, { owner: USER, title: "review" })]);
       app.handlers["rail.tree"] = () => [];
       await connected.rail.refresh();
-      const me = document.querySelector<HTMLElement>('[data-shelf-group="unassigned"] [data-part="branch-control"]');
+      const me = document.querySelector<HTMLElement>('[data-shelf-group="unassigned"] .shelf-group-control');
 
-      if (me?.closest('[data-shelf-group]')?.querySelector('[data-part="branch-content"]')?.hasAttribute("hidden")) fireEvent.click(me);
+      if (me?.getAttribute("aria-expanded") === "false") fireEvent.click(me);
       const button = await screen.findByRole("button", { name: /Idle #1 / });
       fireEvent.contextMenu(button);
       expect(app.menuLabels()).not.toContain(copy.sendToAgentMenu);
@@ -384,7 +359,7 @@ it("u3515d_exhausted_targets_preserve_picker_policy_and_native_omission", async 
       expect(screen.queryByRole("menu")).toBeNull();
       fireEvent.keyDown(button, { key: "a", code: "KeyA" });
       const menu = await screen.findByRole("menu");
-      expect(within(menu).getAllByRole("menuitem").map(item => item.getAttribute("data-value"))).not.toContain("me");
+      expect(within(menu).getAllByRole("menuitem").map(item => item.id.replace(/^.*-item-/, ""))).not.toContain("me");
       expect(within(menu).getByRole("menuitem", { name: copy.newWorkstreamOffer }).getAttribute("aria-disabled")).not.toBe("true");
       expect(actionCalls(app)).toEqual([]);
     } },
@@ -393,7 +368,7 @@ it("u3515d_exhausted_targets_preserve_picker_policy_and_native_omission", async 
   for (const each of cases) {
     try { await each.run(); }
     catch (error) { throw new Error(each.name, { cause: error }); }
-    finally { batch(cleanup); window.localStorage.clear(); }
+    finally { cleanup(); window.localStorage.clear(); }
   }
 }, 60_000);
 
@@ -401,7 +376,7 @@ it("u3515d_exhausted_targets_preserve_picker_policy_and_native_omission", async 
 it.each([
   {
     name: "Workstream row",
-    expected: [["yolo", "2"], ["stop", "2"], ["folder", "4"], ["editor", "4"], ["send", "4"], ["copy-link", "4"], ["rename", "5"], ["alerts", "5"], ["add", "6"], ["remove", "7"]],
+    expected: [["yolo", "2"], ["stop", "2"], ["folder", "4"], ["editor", "4"], ["send", "4"], ["copy-link", "4"], ["rename", "5"], ["alerts", "5"], ["no-phone-access", "5"], ["add", "6"], ["remove", "7"]],
     receivers: ["a"],
     mount: async () => {
       const { app } = await mountRail([door("w", "idle", "ready"), agent("a", "idle", "ready")]);
@@ -411,7 +386,7 @@ it.each([
   },
   {
     name: "Agent row",
-    expected: [["yolo", "2"], ["hand-off", "2"], ["stop", "2"], ["folder", "4"], ["editor", "4"], ["send", "4"], ["copy-link", "4"], ["rename", "5"], ["alerts", "5"], ["make-workstream", "5"], ["save-as-mode", "5"], ["remove", "7"]],
+    expected: [["yolo", "2"], ["hand-off", "2"], ["stop", "2"], ["folder", "4"], ["editor", "4"], ["send", "4"], ["copy-link", "4"], ["rename", "5"], ["alerts", "5"], ["no-phone-access", "5"], ["make-workstream", "5"], ["save-as-mode", "5"], ["remove", "7"]],
     receivers: ["b"],
     mount: async () => {
       const { app } = await mountRail([agent("a", "idle", "ready", { can_make_workstream: true, can_save_as_mode: true }), agent("b", "idle", "ready", { order: 1 })]);
@@ -421,7 +396,7 @@ it.each([
   },
   {
     name: "Queued Workstream row",
-    expected: [["start-now", "1"], ["dequeue", "1"], ["move-up", "1"], ["move-down", "1"], ["folder", "4"], ["editor", "4"], ["alerts", "5"], ["add", "6"], ["remove", "7"]],
+    expected: [["start-now", "1"], ["dequeue", "1"], ["move-up", "1"], ["move-down", "1"], ["folder", "4"], ["editor", "4"], ["alerts", "5"], ["no-phone-access", "5"], ["add", "6"], ["remove", "7"]],
     receivers: [],
     mount: async () => {
       const { app, connected } = await mountRail([workstream("first"), workstream("middle", { order: 1 }), workstream("last", { order: 2 })]);
@@ -469,7 +444,7 @@ it.each([
       const { app, connected } = await openShelf([padOf("notes", { kind: "agent", id: "a", parent: null })]);
       app.handlers["rail.tree"] = () => [agent("a", "idle", "ready"), agent("b", "idle", "ready", { order: 1 })];
       await connected.rail.refresh();
-      const disclosure = document.querySelector<HTMLElement>('[data-shelf-group="a"] [data-part="branch-control"]');
+      const disclosure = document.querySelector<HTMLElement>('[data-shelf-group="a"] .shelf-group-control');
 
       if (disclosure?.getAttribute("aria-expanded") === "false") fireEvent.click(disclosure);
 
@@ -483,7 +458,7 @@ it.each([
     mount: async () => {
       const owner = { kind: "agent" as const, id: "a", parent: null };
       const { app } = await mountTodos([1, 2, 3].map(id => todo(id, { owner, creator: owner })), true, [agent("a", "idle", "ready"), agent("b", "idle", "ready", { order: 1 }), workstream("other", { order: 2 })]);
-      const disclosure = document.querySelector<HTMLElement>('[data-shelf-group="a"] [data-part="branch-control"]');
+      const disclosure = document.querySelector<HTMLElement>('[data-shelf-group="a"] .shelf-group-control');
 
       if (disclosure?.getAttribute("aria-expanded") === "false") fireEvent.click(disclosure);
       const todos = screen.getByRole("region", { name: copy.todos });
@@ -527,7 +502,7 @@ it.each([
 
   await app.closeMenu();
   // These are the read-only refreshes the mounted surfaces may perform; every action RPC fails this assertion.
-  expect(app.calls.slice(before).filter(call => !["rail.tree", "terminal.list", "terminal.snapshot", "todo.list", "pad.list", "workstream.queue", "deliverable.list", "ask.list"].includes(call.method))).toEqual([]);
+  expect(app.calls.slice(before).filter(call => !["rail.tree", "terminal.list", "terminal.snapshot", "todo.list", "pad.list", "workstream.queue", "deliverable.list", "ask.list", "phone.looking", "phone.hidden"].includes(call.method))).toEqual([]);
   expect(app.clipboardWrites).toEqual(clipboard);
 });
 

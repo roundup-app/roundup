@@ -1,6 +1,6 @@
 //! H7200: `agent.handoff` starts a builder in its caller's place; the caller ends after its reply.
 use crate::*;
-use contracts::agent::{HandoffParams, RailNode};
+use contracts::agent::{HandoffParams, NodeKind, PickUpFailure, PickUpResult, PickedUp, RailNode};
 
 /// A handoff whose builder runs and whose caller is yet to end or restart (H7200b).
 pub(crate) struct Pending {
@@ -32,7 +32,7 @@ impl Daemon {
             .into_iter()
             .find(|n| n.id == actor.id)
             .ok_or_else(|| RpcError::not_found(&actor.id))?;
-        let mode = caller.parent.is_none() && caller.mode_prompt().is_some();
+        let mode = caller.mode_prompt().is_some();
         let builder = self.agents.start_handoff(&ctx, p.order, &p.pad).await?;
         self.handoffs.lock().push(Pending {
             caller: actor.id.clone(),
@@ -68,5 +68,98 @@ impl Daemon {
                 eprintln!("rupd: handoff of {}: {}", handoff.caller, err.message);
             }
         }
+    }
+}
+
+impl Daemon {
+    /// PU2, PU4: the user starts an exited Agent, or every one under a scope, afresh from its
+    /// pickup note `note-<id>`.
+    pub(crate) async fn pick_up(
+        &self,
+        actor: &Actor,
+        p: contracts::agent::PickUpParams,
+    ) -> Result<PickUpResult, RpcError> {
+        match (p.id, p.scope) {
+            (Some(id), None) => self
+                .pick_up_one(actor, &id, false)
+                .await
+                .map(|node| PickUpResult::One(Box::new(node))),
+            (None, Some(scope)) => self
+                .pick_up_scope(actor, &scope)
+                .await
+                .map(PickUpResult::Many),
+            _ => Err(RpcError::new(
+                rpc::code::INVALID_PARAMS,
+                "pick up takes an id or a scope, not both",
+            )),
+        }
+    }
+
+    async fn pick_up_one(
+        &self,
+        actor: &Actor,
+        id: &str,
+        briefing: bool,
+    ) -> Result<RailNode, RpcError> {
+        self.agents.pickable(id)?;
+        let pad = format!("note-{id}");
+        let note: contracts::pad::Pad = self
+            .reader()
+            .call("pad", "pad.read", json!({"name": pad}), actor.clone())
+            .await?;
+        self.agents
+            .start_pickup(&self.ctx(actor.clone()), id, &pad, &note.text, briefing)
+            .await
+    }
+
+    /// PU4: PU2 once for each exited Agent with a note under `scope`; a failure stops no other.
+    async fn pick_up_scope(&self, actor: &Actor, scope: &str) -> Result<PickedUp, RpcError> {
+        let rail = self.rail().await?;
+        let under = |node: &RailNode| {
+            let mut at = node.parent.as_deref();
+            while let Some(id) = at {
+                if id == scope {
+                    return true;
+                }
+                at = rail
+                    .iter()
+                    .find(|n| n.id == id)
+                    .and_then(|n| n.parent.as_deref());
+            }
+            scope == "project"
+        };
+        let mut done = PickedUp {
+            started: Vec::new(),
+            failed: Vec::new(),
+        };
+        for node in rail
+            .iter()
+            .filter(|n| n.kind() == NodeKind::Agent && under(n))
+        {
+            if self.agents.pickable(&node.id).is_err() {
+                continue;
+            }
+            let noted = self
+                .reader()
+                .call::<contracts::pad::Pad>(
+                    "pad",
+                    "pad.read",
+                    json!({"name": format!("note-{}", node.id)}),
+                    actor.clone(),
+                )
+                .await
+                .is_ok();
+            if !noted {
+                continue;
+            }
+            match self.pick_up_one(actor, &node.id, true).await {
+                Ok(started) => done.started.push(started),
+                Err(err) => done.failed.push(PickUpFailure {
+                    id: node.id.clone(),
+                    error: err.message,
+                }),
+            }
+        }
+        Ok(done)
     }
 }

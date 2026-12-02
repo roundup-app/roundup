@@ -12,7 +12,7 @@ use rpc::RpcError;
 /// An Agent, or a Workstream whose Door has run: only these have a Context.
 fn is_agent(node: &RailNode) -> bool {
     match node.kind() {
-        NodeKind::Group => false,
+        NodeKind::Group | NodeKind::Extension => false,
         NodeKind::Agent => true,
         NodeKind::Workstream => node.attempt().is_some(),
     }
@@ -39,7 +39,15 @@ pub(crate) fn compose(nodes: &[RailNode], todos: &[Todo], id: &str) -> Result<Co
             .and_then(|node| node.parent.as_deref())
             .and_then(|id| nodes.iter().find(|candidate| candidate.id == id));
     }
+    // A7494b: a nested Mode keeps its starter as Parent but asks the user.
     let ask = match parent {
+        Some(_)
+            if node
+                .mode_prompt()
+                .is_some_and(|prompt| !prompt.trim().is_empty()) =>
+        {
+            Actor::user().id
+        }
         Some(parent) if is_agent(parent) => parent.id.clone(),
         _ => Actor::user().id,
     };
@@ -256,7 +264,7 @@ mod tests {
             ..Default::default()
         };
         let role = match kind {
-            NodeKind::Group => Role::Group,
+            NodeKind::Group | NodeKind::Extension => Role::Group,
             NodeKind::Workstream => Role::Workstream(WorkstreamNode {
                 door: facts,
                 ..Default::default()
@@ -296,6 +304,7 @@ mod tests {
             owner: None,
             refs: vec![],
             priority: None,
+            pr: None,
         }
     }
 

@@ -41,7 +41,21 @@ async fn i1_every_mcp_tool_is_a_command_and_no_command_is_extra() {
         .filter(|line| line.starts_with("    rup "))
         .map(|line| line.split_whitespace().nth(1).unwrap())
         .collect();
-    assert_eq!(other, ["help", "ping", "mcp", "signal", "context", "skill"]);
+    assert_eq!(other, ["help", "ping", "mcp", "signal", "context"]);
+}
+
+#[tokio::test]
+async fn a7505a_rup_skill_is_an_unknown_noun() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = on(&dir.path().join("none"));
+    let reply = run.rup(&["skill", "status"]).await;
+    assert_eq!(reply.status.code(), Some(2));
+    let help = out(&run.rup(&["help"]).await);
+    assert!(
+        !listed_commands(&help)
+            .iter()
+            .any(|(usage, _)| usage.contains("skill"))
+    );
 }
 
 #[tokio::test]
@@ -130,12 +144,10 @@ async fn m2219_a_rup_command_is_judged_and_touched_like_the_tool() {
         .as_str()
         .unwrap()
         .to_owned();
-    // Reach (M7): the maker changes what it made; another Agent is refused, as over MCP.
+    // AP4: any Agent changes a node, as over MCP.
     assert_eq!(code(&maker.rup(&["rail", "rename", &id, "w2"]).await), 0);
     let other = on(&project.socket).acting_as(Some("a8"));
-    let refused = other.rup(&["rail", "rename", &id, "w3"]).await;
-    assert_eq!(code(&refused), 1);
-    assert!(err(&refused).contains("FORBIDDEN"), "{}", err(&refused));
+    assert_eq!(code(&other.rup(&["rail", "rename", &id, "w3"]).await), 0);
     // The Touch names the calling Agent.
     let touched = out(&maker.rup(&["provenance", "touched", "a7", "--json"]).await);
     assert!(touched.contains(&format!("rail:{id}")), "{touched}");
@@ -167,6 +179,7 @@ async fn m2219_every_command_the_off_brief_names_is_in_rup_help() {
                 folders: Folders {
                     project: &project,
                     data: &data,
+                    adopted: None,
                 },
                 id: "7",
                 attempt: "1",

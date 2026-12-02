@@ -13,6 +13,10 @@ import { useBrowserStorage } from "../state/storage";
 import { createFakeApp } from "../testing/fakeApp";
 import { AppSettings } from "./AppSettings";
 import { copy } from "./copy";
+import { ToastHost } from "../testing/toastHost";
+
+/** U7314e: an update failure shows in the App's Toast region, not in its row. */
+const toasts = () => within(screen.getByRole("region", { name: "Updates" }));
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -32,9 +36,11 @@ const mount = async (facts: UpdateFacts, page?: "updates") => {
 
   app.updateFacts = facts;
   render(() => (
-    <UpdatesProvider value={createUpdates(app)}>
-      <AppSettings app={app} project={() => "/p"} />
-    </UpdatesProvider>
+    <ToastHost>
+      <UpdatesProvider value={createUpdates(app)}>
+        <AppSettings app={app} project={() => "/p"} />
+      </UpdatesProvider>
+    </ToastHost>
   ));
   await Promise.resolve();
   window.dispatchEvent(new CustomEvent("open-app-settings", { detail: page }));
@@ -104,7 +110,7 @@ it("u7208a_search_finds_each_update_row_with_its_button", async () => {
 it("u7208b_a_failed_install_shows_its_cause_and_keeps_the_button", async () => {
   const app = await mount(BOTH_READY, "updates");
   const press = await screen.findByRole("button", { name: copy.updateRoundup });
-  const cutOff = new RpcError(INTERNAL_CODE, "the download was cut off");
+  const cutOff = new RpcError(INTERNAL_CODE, "broke_off: the download broke off");
   let installs = 0;
   let finish!: () => void;
 
@@ -117,11 +123,11 @@ it("u7208b_a_failed_install_shows_its_cause_and_keeps_the_button", async () => {
   };
 
   fireEvent.click(press);
-  await waitFor(() => expect(press).toHaveProperty("disabled", true));
+  await waitFor(() => expect(press.getAttribute("aria-busy")).toBe("true"));
   expect(installs).toBe(1);
 
   finish();
-  await waitFor(() => expect(press).toHaveProperty("disabled", false));
+  await waitFor(() => expect(press.matches("[aria-busy]")).toBe(false));
 
   app.installUpdate = async () => {
     installs += 1;
@@ -130,12 +136,57 @@ it("u7208b_a_failed_install_shows_its_cause_and_keeps_the_button", async () => {
   };
 
   fireEvent.click(press);
-  expect(await row(copy.roundup).findByText(cutOff.message)).toBeTruthy();
+  expect(await waitFor(() => toasts().getByText(copy.updateFailures.broke_off))).toBeTruthy();
+  expect(screen.queryByText(cutOff.message)).toBeNull();
   expect(installs).toBe(2);
-  expect(press).toHaveProperty("disabled", false);
+  expect(press.matches("[aria-busy]")).toBe(false);
   expect(
     row(copy.roundup).getByText(copy.updateReady("0.5.0", copy.settingsAgents)),
   ).toBeTruthy();
+});
+
+it("u7208b_a_pending_install_shows_updating_and_its_progress_and_ignores_a_second_click", async () => {
+  const app = await mount(BOTH_READY, "updates");
+  const press = await screen.findByRole("button", { name: copy.updateRoundup });
+  let finish!: () => void;
+
+  app.updateGate = new Promise<void>((resolve) => { finish = resolve; });
+  fireEvent.click(press);
+  fireEvent.click(press);
+  await waitFor(() => expect(press.getAttribute("aria-busy")).toBe("true"));
+  expect(screen.getByText("Updating…").closest("button")).toBe(press);
+  expect(app.updateInstalls).toBe(1);
+
+  const mb = 1_000_000;
+
+  app.emitUpdateProgress({ downloaded: 12 * mb, total: 40 * mb, stage: "downloading" });
+  // U7208b: the row counts megabytes come and megabytes in all, never a percent.
+  const line = await screen.findByText(copy.updateDownloading(12 * mb, 40 * mb));
+
+  expect(line.textContent?.match(/\d+/g)?.map(Number)).toEqual([12, 40]);
+  app.emitUpdateProgress({ downloaded: 40_000_000, total: 40_000_000, stage: "installing" });
+  expect(await screen.findByText(copy.updateInstalling)).toBeTruthy();
+
+  finish();
+  await waitFor(() => expect(press.matches("[aria-busy]")).toBe(false));
+  expect(screen.queryByText(copy.updateInstalling)).toBeNull();
+  expect(screen.getByRole("button", { name: copy.updateRoundup })).toBe(press);
+});
+
+it("u7208c_a_pending_core_update_shows_updating_and_ignores_a_second_click", async () => {
+  const app = await mount(BOTH_READY, "updates");
+  const press = await screen.findByRole("button", { name: copy.updateCore });
+  let finish!: () => void;
+
+  app.updateGate = new Promise<void>((resolve) => { finish = resolve; });
+  fireEvent.click(press);
+  fireEvent.click(press);
+  await waitFor(() => expect(press.getAttribute("aria-busy")).toBe("true"));
+  expect(screen.getByText("Updating…").closest("button")).toBe(press);
+  expect(app.coreUpdates).toBe(1);
+
+  finish();
+  await waitFor(() => expect(screen.queryByRole("button", { name: copy.updateCore })).toBeNull());
 });
 
 it("u7208c_the_core_row_shows_the_new_version_or_the_failure", async () => {
@@ -144,7 +195,7 @@ it("u7208c_the_core_row_shows_the_new_version_or_the_failure", async () => {
 
   app.coreUpdateFailure = noSpace;
   fireEvent.click(await screen.findByRole("button", { name: copy.updateCore }));
-  expect(await row(copy.herdrCore).findByText(noSpace.message)).toBeTruthy();
+  expect(await waitFor(() => toasts().getByText(noSpace.message))).toBeTruthy();
   expect(
     row(copy.herdrCore).getByRole("button", { name: copy.updateCore }),
   ).toBeTruthy();
@@ -187,4 +238,39 @@ it("u7208f_the_updates_payload_shows_the_updates_page", async () => {
       .getAttribute("aria-selected"),
   ).toBe("true");
   expect(screen.getByRole("searchbox")).toHaveProperty("value", "");
+});
+
+it("u7208g_the_check_button_shows_the_result_and_ignores_a_press_while_busy", async () => {
+  const app = await mount({ roundup: { version: "0.4.0", ready: null }, core: { version: "0.1.21", ready: null } }, "updates");
+  const press = await screen.findByRole("button", { name: copy.checkForUpdates });
+  let release!: () => void;
+
+  app.updateGate = new Promise<void>((resolve) => { release = resolve; });
+  app.updateCheckFacts = BOTH_READY;
+
+  fireEvent.click(press);
+  await waitFor(() => expect(press.getAttribute("aria-busy")).toBe("true"));
+  fireEvent.click(press);
+  expect(app.updateChecks).toBe(1);
+
+  release();
+  await waitFor(() => expect(press.matches("[aria-busy]")).toBe(false));
+  expect(
+    await waitFor(() => row(copy.roundup).getByText(copy.updateReady("0.5.0", copy.settingsAgents))),
+  ).toBeTruthy();
+  expect(app.updateChecks).toBe(1);
+});
+
+it("u7208g_a_failed_check_is_a_failure_toast", async () => {
+  const app = await mount(BOTH_READY, "updates");
+  const press = await screen.findByRole("button", { name: copy.checkForUpdates });
+
+  app.updateCheckFailure = new RpcError(INTERNAL_CODE, "the herdr-core release feed could not be reached");
+  fireEvent.click(press);
+
+  expect(
+    await waitFor(() => toasts().getByText(copy.updateCheckFailed)),
+  ).toBeTruthy();
+  expect(press.matches("[aria-busy]")).toBe(false);
+  expect(row(copy.roundup).getByText(copy.updateReady("0.5.0", copy.settingsAgents))).toBeTruthy();
 });

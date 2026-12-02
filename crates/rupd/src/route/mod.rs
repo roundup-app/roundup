@@ -6,6 +6,14 @@ pub(crate) mod policy;
 
 use policy::{Actor as Caller, After, Entry, Gate, policy};
 
+/// EP1: a method behind `Gate::Attested` runs only on a connection that sent the start's secret.
+pub(crate) fn require_attested(gate: Gate, conn: &Conn) -> Result<(), RpcError> {
+    if gate == Gate::Attested && !conn.attested {
+        return Err(RpcError::forbidden("not attested"));
+    }
+    Ok(())
+}
+
 /// The `owner` of a `todo.create` or `todo.assign`.
 #[derive(serde::Deserialize)]
 pub(crate) struct OwnerOnly {
@@ -202,6 +210,23 @@ impl Daemon {
             }
         }
         crate::workstream_state::present(&mut nodes, &counts, &stalled, self.sender.get());
+        let takes_notes = self.extensions.takes_notes(self);
+        for node in &mut nodes {
+            if let contracts::agent::Role::Agent(agent) = &mut node.role
+                && agent.place.is_some()
+            {
+                agent.takes_notes = Some(takes_notes);
+            }
+        }
+        for node in &nodes {
+            if node.parent.is_none()
+                && let Some(link) = self.agents.ci_link_of(&node.id)?
+                && let Some(dir) = link.dir
+            {
+                self.extensions.placed_if_new(&node.id, &dir);
+            }
+        }
+        let nodes = self.extensions.on_rail(nodes);
         Ok(rpc::Reply::Value(rpc::reply(&nodes)?))
     }
 
@@ -217,8 +242,9 @@ impl Daemon {
             self.before_prompt_effect(&conn.actor, method).await?;
         }
         if row.gate == Gate::UserOnly && conn.actor.kind != ActorKind::User {
-            return Err(RpcError::forbidden("only the user restores deleted Todos"));
+            return Err(RpcError::forbidden("only the user may call this"));
         }
+        require_attested(row.gate, conn)?;
         if row.entry == Entry::Rail {
             return rpc::reply(&self.presented_rail(conn).await?);
         }
@@ -311,43 +337,27 @@ impl Daemon {
                     ));
                 }
             }
-            Gate::None | Gate::UserOnly | Gate::RefTarget | Gate::Spawn => {}
+            Gate::Spawn => self.guard_spawn(conn, &params)?,
+            Gate::Adopt | Gate::Adoptable => self.guard_adopt(conn)?,
+            Gate::None | Gate::UserOnly | Gate::Attested | Gate::RefTarget => {}
         }
-        let outcome = if row.gate == Gate::Spawn && params.field("specialist").is_string() {
-            self.spawn_specialist(&conn.actor, params.clone()).await
+        let note_run = if row.after == After::MessageSend {
+            self.ci_note_run(&params)?
         } else {
-            module
-                .call(&self.ctx(conn.actor.clone()), method, params.clone())
-                .await
+            None
         };
+        let ctx = self.ctx(conn.actor.clone());
+        let outcome =
+            agents::with_attestation(conn.attested, module.call(&ctx, method, params.clone()))
+                .await;
+        if let (Some(run_key), Ok(_)) = (&note_run, &outcome) {
+            let body = params
+                .get("body")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            crate::ci_notes::push(&self.project, run_key, body).await?;
+        }
         match row.after {
-            After::MessageSend | After::AgentSignal if outcome.is_ok() => {
-                let id = if row.after == After::MessageSend {
-                    Some(conn.actor.id.as_str())
-                } else if params.field("payload").field("hook_event_name") == "Stop" {
-                    Some(params.field("id").as_str().unwrap_or_default())
-                } else {
-                    None
-                };
-                if let Some(id) = id {
-                    let is_specialist = self
-                        .specialists
-                        .lock()
-                        .await
-                        .values()
-                        .any(|specialist| specialist.id == id);
-                    if is_specialist {
-                        let repair = if row.after == After::MessageSend {
-                            self.specialist_summary(&conn.actor, &params).await
-                        } else {
-                            self.specialist_stop(&params).await
-                        };
-                        if let Err(err) = repair {
-                            eprintln!("rupd: specialist handoff: {}", err.message);
-                        }
-                    }
-                }
-            }
             After::TodoCreate | After::PadCreate if conn.actor.kind == ActorKind::Agent => {
                 return self
                     .home_in_workstream(row.after == After::PadCreate, &conn.actor, outcome?)
@@ -357,8 +367,14 @@ impl Daemon {
                 self.reset_orphans().await?;
                 return outcome;
             }
+            After::Spawn if params.get("role").is_some_and(|role| role == "mode") => {
+                return self.start_nested_mode(outcome?).await;
+            }
             After::PadDelete if outcome.is_ok() => {
                 self.publications.invalidate_revoked()?;
+            }
+            After::TodoNotice if outcome.is_ok() => {
+                self.extensions.tell_notices(self).await;
             }
             _ => {}
         }
@@ -439,6 +455,8 @@ mod tests {
         daemon.register(Arc::new(Listed));
         let (events, _) = mpsc::unbounded_channel();
         let conn = Conn {
+            attested: false,
+            settings_granted: false,
             actor: Actor::user(),
             peer: None,
             events,
@@ -507,12 +525,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn r5638d_resolved_agent_cannot_write_as_user() {
+    async fn r5638d_resolved_agent_writes_as_that_agent() {
         let (_dir, daemon, mut conn, input) = fixture();
         let reply = daemon
             .dispatch_parsed(
                 &mut conn,
-                request(json!({"id":"1","data":"!"})),
+                request(json!({"id":"1","data":"eA=="})),
                 Some(actor("2")),
             )
             .await
@@ -520,8 +538,8 @@ mod tests {
             .into_value()
             .unwrap();
         assert_eq!(conn.actor, actor("2"));
-        assert_eq!(reply["error"]["code"], code::FORBIDDEN);
-        assert!(input.0.lock().is_empty());
+        assert!(reply.get("error").is_none(), "{reply}");
+        assert_eq!(input.0.lock().as_slice(), &[b"x".to_vec()]);
     }
     #[tokio::test]
     async fn r5638d_malformed_write_has_no_effect() {
@@ -609,10 +627,10 @@ mod tests {
                     .unwrap();
                 let reply: Value = serde_json::from_slice(&line).unwrap();
                 assert_eq!(reply["id"], id);
-                assert_eq!(reply.get("result").is_some(), caller == "1");
+                assert!(reply.get("result").is_some(), "{caller}");
             }
         }
-        assert_eq!(input.0.lock().len(), 9);
+        assert_eq!(input.0.lock().len(), 18);
         let parse = daemon
             .dispatch(&mut conn, "{", None)
             .await
@@ -634,7 +652,7 @@ mod tests {
                     .await
                     .is_none()
             );
-            assert_eq!(input.0.lock().as_slice(), &[b"x".to_vec()]);
         }
+        assert_eq!(input.0.lock().as_slice(), &[b"x".to_vec(), b"x".to_vec()]);
     }
 }

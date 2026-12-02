@@ -16,11 +16,6 @@
   font-weight: 400;
 }
 
-/* U155: a row can be dragged, so it reads as grabbable; the fold's rows are not rows of the order. */
-.todo-row [data-reorderable] {
-  cursor: grab;
-}
-
 /* U3731: a Todo's body line sits under its title, grey, one line, cut with `…` (the whole line is its title attribute); no key hint is drawn, since no chord addresses one row. */
 
 /* U361: a Todo or Pad row's wash is the row's box and its content is inset from the wash by --space-2 sideways and --space-1 above and below (the row's own padding). */
@@ -31,7 +26,7 @@
 
 /* U361: draw a 16 px Token box; the native input retains a 24 px hit area
    starting on the Glyph edge. Its extra width stays in the column gap. */
-.todo-tick {
+input.todo-tick {
   appearance: none;
   font-size: var(--text-body);
   position: relative;
@@ -212,14 +207,12 @@
   white-space: nowrap;
 }
 
-
 /* U3720: the owner list floats over the Shelf: opaque, lifted, and as tall as the window leaves room for. */
 .owner-picker {
   box-sizing: border-box;
   max-height: min(var(--available-height, 100vh), calc(var(--space-6) * 8));
   overflow-y: auto;
   overscroll-behavior: contain;
-  z-index: var(--layer-menu);
 }
 
 .pad-inset .shelf-glyph { color: var(--grey); }
@@ -232,6 +225,14 @@
 .todo-row[role="treeitem"]:hover {
   color: var(--text);
 }
+/* A Pad row is a treeitem like a Todo row: it rests at --grey and lifts to --text on hover (D6); its wash is the row's own. */
+.pad-inset[role="treeitem"] {
+  color: var(--grey);
+  cursor: pointer;
+}
+.pad-inset[role="treeitem"]:hover {
+  color: var(--text);
+}
 .todo-row[role="treeitem"][data-pressed="true"]:not([data-dnd-dragging]) {
   color: var(--ink-pressed);
   transition-duration: var(--duration-instant);
@@ -240,10 +241,6 @@
 /* U53, U6398a: the done rows mount and unmount with the fold; ui/fold.ts projects the rows below. */
 .todo-done-toggle {
   display: contents;
-}
-
-.todo-row-notice {
-  position: relative;
 }
 
 /* U3768/U4463: scope progress keeps its quiet count when composed into the head. */
@@ -270,11 +267,11 @@
   }
 }
 
-/* U3809: Ark owns branch disclosure; each row already carries its absolute tree indent. */
+/* U3809: each row already carries its absolute tree indent; a group body folds by grid rows. */
 .todo-list .todo-dependency { cursor: auto; margin-block: 0; }
-.todo-dependency [data-part="branch-content"] { padding-inline-start: 0; }
-.todo-dependency [data-part="branch-content"] { display: grid; grid-template-rows: 1fr; }
-.todo-dependency [data-part="branch-content"][inert] { grid-template-rows: 0fr; }
+.todo-dependency .todo-group-body { padding-inline-start: 0; }
+.todo-dependency .todo-group-body { display: grid; grid-template-rows: 1fr; }
+.todo-dependency .todo-group-body[inert] { grid-template-rows: 0fr; }
 .todo-group-content { min-height: 0; overflow: hidden; }
 
 .todo-row [data-group-toggle] {
@@ -287,7 +284,7 @@
 .todo-row .app-progress { margin-block: var(--space-1); font-size: var(--text-caption); color: var(--grey); }
 .todo-row .app-progress-track { height: calc(var(--space-1) / 2); }
 
-.todo-list .todo-dependency[data-depth="1"]:not(:first-child) { margin-top: 0; }
+.todo-list .todo-dependency[data-level="1"]:not(:first-child) { margin-top: 0; }
 
 @media (prefers-reduced-motion: no-preference) {
  .todo-row[data-aggregate-motion="play"][data-group-complete="true"] .todo-strike::after {
@@ -309,22 +306,40 @@
   position: relative;
   z-index: 1;
 }
-:is(.shelf-row, .rail-row, .rail-leaf):focus-within .row-controls,
-:is(.shelf-row, .rail-row, .rail-leaf, .pad-row-head)[data-selected="true"] .row-controls { opacity: 1; pointer-events: auto; }
+.row-controls,
+.row-icons { opacity: 0; pointer-events: none; }
+/* U7488b: one reveal for Rail, Shelf, Todo and Pad rows; hover, focus within and selection all set `data-reveal` (rowReveal.ts). */
+[data-reveal="shown"] :is(.row-controls, .row-icons) { opacity: 1; pointer-events: auto; }
 .todo-row [data-group-toggle] { opacity: 0; pointer-events: none; }
 .todo-row:focus-within [data-group-toggle],
 .todo-row[data-selected="true"] [data-group-toggle] { opacity: 1; pointer-events: auto; }
 .row-name-editor { flex: 1; min-width: 0; position: relative; z-index: 1; }
-.row-name-editor input {
+
+/* U7314g: the draft-conflict note takes its own line under the field, in flow, so the rows below move down and none is covered. */
+.row-name-editor .mounted-line {
+  padding-block: var(--space-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* U7641a: renaming in place keeps the name's own box, so only the caret and the selection show the edit. */
+.row-name-editor input.shelf-title {
   box-sizing: border-box;
   width: 100%;
-  min-height: var(--space-5);
+  min-height: 0;
   margin: 0;
   padding: 0;
   border: 0;
   font: inherit;
+  height: var(--name-field-height, auto);
+  line-height: var(--name-field-line, inherit);
   color: var(--text);
   background: var(--transparent);
+}
+.row-name-editor input.shelf-title:focus-visible { outline: none; }
+/* U7641a, D6: in a Shelf row the field is the row's 24 px head with the name's 16 px line centred in it, where the name sits. */
+.shelf-row .row-name-editor {
+  --name-field-height: var(--space-5);
+  --name-field-line: var(--space-4);
 }
 
 .row-secondary { opacity: 0; pointer-events: none; }
@@ -334,19 +349,6 @@
 /* Parent-row failures reserve their owned-items control while exposing recovery. */
 .row-control-slot { display: inline-flex; }
 .row-control-slot[inert] { opacity: 0; pointer-events: none; }
-
-/* Creation feedback stays beside its field; retained revisions wrap below it. */
-.todo-draft-recovery .reserved-line {
-  block-size: auto;
-  max-block-size: none;
-}
-.todo-draft-recovery .reserved-content { flex-wrap: wrap; }
-.todo-draft-recovery .reserved-status { flex-basis: 100%; }
-.todo-draft-recovery .reserved-actions {
-  flex-wrap: wrap;
-  max-inline-size: 100%;
-}
-.todo-draft-recovery .todo-draft-revision { flex-wrap: wrap; }
 
 /* U4335a: glyph and name share the tree depth; notices keep their row target. */
 .shelf-row.todo-row {
@@ -358,20 +360,8 @@
   position: relative;
 }
 .todo-row .shelf-text:empty { display: none; }
-.todo-row-notice { grid-column: 1 / -1; }
-.todo-row .todo-row-notice:has([role="alert"]) { padding-block-start: var(--space-1); }
 .todo-row [data-group-toggle] { position: absolute; right: 100%; }
 .todo-group-content { position: relative; }
-.todo-row-notice .reserved-line[data-overlay="true"] {
-  position: relative;
-  block-size: auto;
-  max-block-size: none;
-}
-.todo-row-notice .reserved-line[data-empty="true"] { display: none; }
-.todo-row-notice :is(.ink, .reserved-status) {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 
 /* Keep aggregate progress available to assistive technology without a detail row. */
 .todo-row .todo-group-status {
@@ -382,13 +372,11 @@
   clip-path: inset(50%);
 }
 .shelf-row.todo-row .shelf-text { min-block-size: 0; }
-.shelf-row.todo-row .todo-row-notice { block-size: auto; }
 .shelf-row.todo-row .shelf-text {
   column-gap: 0;
   display: grid;
   grid-template-columns: 0 minmax(0, 1fr);
 }
-
 
 /* Todo names keep their existing ink tones inside the shared row paint. */
 .shelf-row.todo-row {

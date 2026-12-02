@@ -433,8 +433,8 @@ async fn b5763b_unavailable_repeats_wait_for_a_passing_check() {
 
 // Seed a prior successful write, then exercise the actual committed producer and shared guard.
 #[tokio::test]
-async fn b5763d_committed_rename_and_todo_handoff_share_the_repeat_rule() {
-    for producer in ["rename", "todo"] {
+async fn b5763d_committed_todo_handoff_shares_the_repeat_rule() {
+    {
         let mut run = Run::start().await;
         let first = run.note("seed sender address").await;
         until("seed entry", async || {
@@ -443,9 +443,7 @@ async fn b5763d_committed_rename_and_todo_handoff_share_the_repeat_rule() {
         .await;
         // TS1: a delivered note starts a turn that the Agent's Stop ends.
         run.idle_edge().await;
-        let body = if producer == "rename" {
-            "you are now called \"final-name\" on the Rail".to_owned()
-        } else {
+        let body = {
             run.sender
                 .request(
                     "daemon.identify",
@@ -488,14 +486,7 @@ async fn b5763d_committed_rename_and_todo_handoff_share_the_repeat_rule() {
         );
         drop(db);
         let before = run.entries();
-        if producer == "rename" {
-            run.user
-                .request("rail.rename", json!({"id":run.child,"name":"final-name"}))
-                .await
-                .unwrap();
-        } else {
-            run.idle_edge().await;
-        }
+        run.idle_edge().await;
         let repeat = until("producer repeat is final", async || {
             let listed = run
                 .user
@@ -510,7 +501,7 @@ async fn b5763d_committed_rename_and_todo_handoff_share_the_repeat_rule() {
                 .map(|m| m["id"].as_u64().unwrap() as u32)
         })
         .await;
-        assert_eq!(run.entries(), before, "{producer}");
+        assert_eq!(run.entries(), before);
         assert_eq!(
             run.seen().await.iter().filter(|id| **id == repeat).count(),
             1

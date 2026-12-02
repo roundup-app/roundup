@@ -110,27 +110,10 @@ pub(super) fn read(
         let (seen, reported) = {
             let mut state = screen.locked("terminal screen lock")?;
             let offset = state.after;
-            // U6144a: the parser reads the chunk up to each Kitty query's end, so every reply keeps
-            // the order the program wrote its queries in.
-            let mut kitty = Vec::new();
-            state.kitty.feed(data, &mut kitty);
             let parsed = state.ensure_parser().map(|parser| {
                 catch_unwind(AssertUnwindSafe(|| {
-                    let mut seen = Seen::default();
-                    let mut from = 0;
-                    for &(end, request) in &kitty {
-                        parser.process(within(data, from..end));
-                        from = end;
-                        let mut part = std::mem::take(parser.callbacks_mut());
-                        seen.titles.append(&mut part.titles);
-                        seen.requests.append(&mut part.requests);
-                        seen.requests.push(request);
-                    }
-                    parser.process(within(data, from..));
-                    let mut part = std::mem::take(parser.callbacks_mut());
-                    seen.titles.append(&mut part.titles);
-                    seen.requests.append(&mut part.requests);
-                    seen
+                    parser.process(data);
+                    std::mem::take(parser.callbacks_mut())
                 }))
             });
             let reported = state.status.feed(data, (shared.clock)());
@@ -153,9 +136,9 @@ pub(super) fn read(
                 Some(Err(_)) => {
                     eprintln!("terminal {number}: screen parser panicked; snapshots are off");
                     state.parser = ScreenParser::Failed;
-                    only_queries(&kitty)
+                    Seen::default()
                 }
-                None => only_queries(&kitty),
+                None => Seen::default(),
             };
             (seen, reported)
         };
@@ -171,14 +154,6 @@ pub(super) fn read(
             .try_for_each(|title| shared.retitle(number, title))?;
     }
     Ok(())
-}
-
-/// What a chunk asked when no screen parser reads it: the Kitty queries alone.
-fn only_queries(kitty: &[(usize, scheme::Request)]) -> Seen {
-    Seen {
-        requests: kitty.iter().map(|(_, request)| *request).collect(),
-        ..Seen::default()
-    }
 }
 
 impl Shared {
@@ -213,7 +188,6 @@ impl Shared {
                 scheme::Request::Ask(scheme::Query::Version) => Some(scheme::version()),
                 scheme::Request::Ask(query) => palette.map(|palette| palette.answer(*query)),
                 scheme::Request::Notices(_) => None,
-                scheme::Request::Kitty(id) => Some(scheme::kitty_ok(*id)),
             })
             .flatten()
             .collect();

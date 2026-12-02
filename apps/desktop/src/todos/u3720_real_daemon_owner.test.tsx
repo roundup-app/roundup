@@ -8,6 +8,7 @@ import type { Actor } from "@contracts/Actor";
 import { startRealDaemon } from "../testing/realDaemonFixture";
 import { createServedApp } from "../testing/realSeam";
 import { openLane, type LaneBrowser } from "./laneBrowser";
+import { editWalk } from "../pads/editWalkBrowser";
 
 const openHistory = async (lane: LaneBrowser, selector: string) => {
   // Blurring the body editor moves the controls, so focus the disclosure before activating it.
@@ -33,7 +34,7 @@ while time.monotonic()<end:
  time.sleep(.1)
 `;
 
-// Ark's Editable keeps the title field mounted and hides it by visibility outside an edit.
+// The Editable keeps the title field mounted and hides it by visibility outside an edit.
 const titleEditing = "!!document.querySelector('.todo-detail-title textarea[aria-label=Title]')?.checkVisibility({visibilityProperty:true})";
 
 // U3311 names a real Daemon and pointer/clock observer; the fake vendor never supplies App or Todo success facts.
@@ -81,6 +82,7 @@ it.skipIf(Boolean(captureDir("U4698e")) && !captureDir("U3311"))("u3311_real_dae
 
   try {
     const home = await app.rpc("rail.createWorkstream", { name: "Release", parent: null, order: { kind: "work", ask: "Prepare the release", limits: [] } });
+    await app.rpc("workstream.setAuto", { id: home.id, auto: false }); // A7718: these assert the Door's own turns
     homeId = home.id;
     const agents: { id: string }[] = [];
 
@@ -116,10 +118,10 @@ it.skipIf(Boolean(captureDir("U4698e")) && !captureDir("U3311"))("u3311_real_dae
     await lane.browser("focus", `.rail-row[data-id="${home.id}"]`);
     await lane.until(`document.activeElement?.matches('.rail-row[data-id="${home.id}"]')`);
     await lane.browser("press", "Enter");
-    await lane.until(`document.querySelector('.rail-row[data-id="${home.id}"]')?.dataset.selected === 'true'`);
+    await lane.until(`!!document.querySelector('.rail-row[data-id="${home.id}"][data-selected]')`);
     await lane.evaluate("(() => {const tab=document.querySelector('#shelf-tab-todos');if(tab.getAttribute('aria-expanded')!=='true')tab.click();return true;})()");
     await lane.until(`!!document.querySelector('${group("unassigned")}')`);
-    await lane.evaluate(`(() => {const g=document.querySelector('${group("unassigned")}');if(g.dataset.state==='closed')g.querySelector('[data-part=branch-control]').click();return true;})()`);
+    await lane.evaluate(`(() => {const g=document.querySelector('${group("unassigned")}');const control=g.querySelector('.shelf-group-control');if(control.getAttribute('aria-expanded')==='false')control.click();return true;})()`);
     await lane.evaluate(`(() => { window.__assignCalls = []; const fetch = window.fetch.bind(window); window.fetch = (url, options) => { if (String(url).endsWith('/__daemon/rpc')) { const call = JSON.parse(options.body); if (call.method === 'todo.assign') window.__assignCalls.push(call); if (call.method === window.__failure?.method) { const failure = window.__failure; window.__failure = null; return Promise.resolve(new Response(JSON.stringify({error:{code:-32003,message:failure.message}}), {headers:{'Content-Type':'application/json'}})); } } return fetch(url, options); }; return true; })()`);
     await lane.browser("click", ".shelf-done-line button:first-child");
     await lane.until("document.querySelector('.todo-done-fold') !== null");
@@ -147,7 +149,7 @@ it.skipIf(Boolean(captureDir("U4698e")) && !captureDir("U3311"))("u3311_real_dae
     })()`);
 
     const moved = made[4]!;
-    const from = await point(`.shelf [data-todo="${moved.id}"] .sortable-handle`);
+    const from = await point(`.shelf [data-todo="${moved.id}"] .todo-row-button`);
     const to = await point(`${group(agents[0]!.id)} .shelf-group-head`);
     await lane.browser("mouse", "move", String(from.x), String(from.y));
     await lane.browser("mouse", "down");
@@ -175,7 +177,7 @@ it.skipIf(Boolean(captureDir("U4698e")) && !captureDir("U3311"))("u3311_real_dae
     await focus(made[5]!.id);
     await lane.evaluate("window.__failure = {method:'todo.assign',message:'Agent unavailable; choose another owner'}");
     await key("3", "Digit3");
-    await lane.until(`!!document.querySelector('.shelf [data-todo="${made[5]!.id}"] [role=alert]')`);
+    await lane.until(`!!document.querySelector('.app-toast [role=alert]')`);
     expect(await app.rpc("todo.get", { id: made[5]!.id })).toMatchObject({ id: made[5]!.id, home: home.id, owner: me, ...saved.get(made[5]!.id) });
     await capture("assign-failure");
     await key("3", "Digit3");
@@ -231,12 +233,12 @@ it.skipIf(Boolean(captureDir("U4698e")) && !captureDir("U3311"))("u3311_real_dae
     await lane.until(titleEditing);
     await lane.browser("fill", "textarea[aria-label=Title]", "Release notes revised");
     await lane.evaluate("window.__failure = {method:'todo.update',message:'Save unavailable; retry your retained edit'}");
-    await lane.browser("press", "Tab");
-    await lane.until("!!document.querySelector('.todo-detail [role=alert]')");
+    await lane.browser("press", "Enter");
+    await lane.until("document.querySelector('.app-toast [role=alert]')?.textContent.includes('Save unavailable')");
     expect(await app.rpc("todo.get", { id: moved.id })).toMatchObject({ id: moved.id, home: home.id, owner: actor(agents[0]!.id), ...saved.get(moved.id) });
     await capture("save-failure");
     await lane.until(titleEditing);
-    await lane.browser("click", ".todo-detail-title .todo-editable button:last-child");
+    await lane.browser("press", "Enter");
     await lane.until(`!${titleEditing}`);
     await lane.until("document.querySelector('.todo-detail-title .todo-editable p')?.textContent === 'Release notes revised' && document.activeElement !== document.body");
     saved.set(moved.id, { title: "Release notes revised", body: "" });
@@ -244,7 +246,6 @@ it.skipIf(Boolean(captureDir("U4698e")) && !captureDir("U3311"))("u3311_real_dae
     await lane.browser("click", ".todo-add-notes");
     await lane.until("!!document.querySelector('.todo-detail-body .ProseMirror[aria-label=Body]')");
     await lane.browser("fill", ".todo-detail-body .ProseMirror[aria-label=Body]", "Exact body é 🧪 次の行"); // taste-skill-ignore: Unicode draft probe, not interface decoration.
-    await lane.browser("press", "Control+Enter");
     await expect.poll(async () => (await app.rpc("todo.get", { id: moved.id })).body).toBe("Exact body é 🧪 次の行"); // taste-skill-ignore: Exact Unicode round-trip assertion.
     await lane.until("document.activeElement !== document.body && !!document.querySelector('.todo-detail-body .ProseMirror')");
     saved.set(moved.id, { title: "Release notes revised", body: "Exact body é 🧪 次の行" }); // taste-skill-ignore: Expected Unicode draft value.
@@ -268,7 +269,7 @@ it.skipIf(Boolean(captureDir("U4698e")) && !captureDir("U3311"))("u3311_real_dae
     await capture("project-reopened");
     await lane.browser("focus", `.rail-row[data-id="${agents[3]!.id}"]`);
     await lane.browser("press", "Enter");
-    await lane.until(`document.querySelector('.rail-row[data-id="${agents[3]!.id}"]')?.dataset.selected === 'true'`);
+    await lane.until(`!!document.querySelector('.rail-row[data-id="${agents[3]!.id}"][data-selected]')`);
     await capture("empty-agent");
     expect(lostFocus).toEqual([]);
   } catch (error) {
@@ -311,6 +312,7 @@ print(json.dumps({'todo':todo,'pad':pad}))
 
   try {
     const home = await app.rpc("rail.createWorkstream", { name: "Release", parent: null, order: { kind: "work", ask: "Prepare the release", limits: [] } });
+    await app.rpc("workstream.setAuto", { id: home.id, auto: false }); // A7718: these assert the Door's own turns
     await app.rpc("rail.startDoor", { id: home.id });
     await expect.poll(async () => (await app.rpc("todo.list", null)).length, { timeout: 20_000 }).toBe(1);
     await expect.poll(async () => (await app.rpc("pad.list", null)).length, { timeout: 20_000 }).toBe(1);
@@ -331,12 +333,12 @@ print(json.dumps({'todo':todo,'pad':pad}))
     const selectHome = async () => {
       await lane.browser("focus", `.rail-row[data-id="${home.id}"]`);
       await lane.browser("press", "Enter");
-      await lane.until(`document.querySelector('.rail-row[data-id="${home.id}"]')?.dataset.selected === 'true'`);
+      await lane.until(`!!document.querySelector('.rail-row[data-id="${home.id}"][data-selected]')`);
     };
 
     const openTodo = async () => {
       await lane.evaluate("(() => {const tab=document.querySelector('#shelf-tab-todos');if(tab.getAttribute('aria-expanded')!=='true')tab.click();return true;})()");
-      await lane.until(`(() => {document.querySelector('.shelf').querySelectorAll('[data-shelf-group][data-state=closed] [data-part=branch-control]').forEach(control => control.click()); return !!document.querySelector('[data-todo="${todo.id}"] .todo-row-button');})()`);
+      await lane.until(`(() => {document.querySelector('.shelf').querySelectorAll('[data-shelf-group] .shelf-group-control[aria-expanded=false]').forEach(control => control.click()); return !!document.querySelector('[data-todo="${todo.id}"] .todo-row-button');})()`);
       await lane.browser("focus", `[data-todo="${todo.id}"] .todo-row-button`);
       await lane.browser("press", "Enter");
       await lane.until("!!document.querySelector('.todo-comment-field')");
@@ -344,10 +346,10 @@ print(json.dumps({'todo':todo,'pad':pad}))
 
     const openPad = async () => {
       await lane.browser("click", "#shelf-tab-pads");
-      await lane.until("(() => {document.querySelector('.shelf').querySelectorAll('[data-shelf-group][data-state=closed] [data-part=branch-control]').forEach(control => control.click());return !!document.querySelector('.pad-name');})()");
+      await lane.until("(() => {document.querySelector('.shelf').querySelectorAll('[data-shelf-group] .shelf-group-control[aria-expanded=false], .pad-fold[aria-expanded=false]').forEach(control => control.click());return !!document.querySelector('.pad-name');})()");
       await lane.browser("focus", ".pad-name");
       await lane.browser("press", "Enter");
-      await lane.until("!!document.querySelector('.drawer .ProseMirror')");
+      await editWalk(lane.browser);
     };
 
     await selectHome();

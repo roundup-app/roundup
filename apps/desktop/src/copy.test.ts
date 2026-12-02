@@ -1,8 +1,11 @@
 import { copy } from "./app/copy";
 import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { flush } from "solid-js";
 import { afterEach, expect, it } from "vitest";
+import { RpcError } from "./app/seam";
 import { door, workstream } from "./testing/nodes";
 import { mountRailAndPane } from "./terminal/paneHarness";
+import { notices } from "./testing/notices";
 
 afterEach(cleanup);
 
@@ -18,7 +21,7 @@ const files = () => readdirSync(ROOT, { recursive: true, encoding: "utf8" }).fil
 
 const catalogue = (file: string) => /(?:^|\/)copy\.ts$|^sharedCopy\.ts$/.test(file);
 
-const production = (file: string) => !/(\.test\.|Fixture|Browser|Harness|^testing\/|^perf\/|\.d\.ts$|^terminal\/drawnImages\.ts$)/.test(file);
+const production = (file: string) => !/(\.test\.|Fixture|Browser|Harness|^testing\/|^perf\/|\.d\.ts$)/.test(file);
 
 const sources = () => files().filter((file) => production(file) && !catalogue(file));
 
@@ -39,6 +42,9 @@ it("u471_copy_modules_belong_to_their_surfaces", () => {
       const target = posix.normalize(join(dirname(file), node.source.value)) + ".ts";
 
       if (file === "sharedCopy.ts") expect(node.importKind, node.source.value).toBe("type");
+
+      // A package module (an icon named copy) is no surface's catalogue.
+      if (!node.source.value.startsWith(".")) return;
 
       if (!catalogue(target)) return;
 
@@ -89,14 +95,21 @@ const STRUCTURE = new Set([
   "layer",
   // U3794: tool names the Agent runtime sends and a selector for text fields are executable structure, not prose.
   "Edit", "MultiEdit", "Write", "NotebookEdit", "textarea, select, [contenteditable]:not([contenteditable=false]), input:not([type=radio]):not([type=checkbox]):not([type=button])",
+  // ELK layout option values for the statechart Pad, never shown.
+  "DOWN", "POLYLINE",
   // U3517a: a console-only font fallback diagnostic, never rendered by the App.
   "Terminal font unavailable; using the fallback face",
+  // U8069b: a console-only refusal diagnostic, never rendered by the App.
+  " : missing terminal id",
   // U2749b: a development/test invariant, never App copy.
   "Tooltip anchor excludes its opening pointer",
   // U3309: physical key codes (including the generated Digit template) never render as copy.
-  "ArrowUp", "ArrowDown", "Digit ",
+  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Digit ",
   // U2239/U3721–U3724: registry key names and physical codes are executable structure, not prose.
   "N", "KeyN", "R", "KeyR", "D", "E", "O", "A", "X", "C", "Tab", "J K", "P", "KeyP", "KeyA", "KeyX", "KeyC", "shift+Tab", "Esc", "Escape", "Enter", "KeyD", "KeyE", "KeyO", "J", "⇧J", "K", "M", "W", "B", "T", "I", "U", "KeyI", "KeyJ", "KeyK", "KeyM", "KeyW", "KeyB", "KeyU", "KeyT", "Shift+KeyJ", "Shift", "Control", "Alt", "Meta", "CapsLock",
+  // Solid 2 and ui-sdk wiring: DOM event names, key names, ARIA token values, CSS shorthand, ui-sdk part names, an id prefix, the Rail row's class and developer invariants are never shown.
+  "blur", "F2", "Home", "End", "true", "false", "treeitem", "a:", "root", "div", "side", "rest", "1 / 1 / auto / auto", "rail-row row-wash", "rail-row row-wash rail-root-divider",
+  "no item parent at depth   for  ", "A Dialog's content renders inside its Root.", "A Panel's content renders inside its Root.", "Popover parts belong inside Popover.Root", "A ui-sdk primitive declares no options",
   "index.html has no #root element", "the keystroke run needs a Project open", "RpcError",
   "(prefers-reduced-motion: reduce)", "(prefers-color-scheme: dark)",
   // U3529: display media and a recovery availability discriminant, never displayed copy.
@@ -105,6 +118,7 @@ const STRUCTURE = new Set([
   'input, textarea, select, [contenteditable="true"]', "select, input, button",
   "input, textarea, select, [contenteditable], .todo-blocker", "visual-source is-open",
   'ui-monospace, "SF Mono", Menlo, monospace', "no open Project: a region read the ConnectedProject outside one",
+  "no toast region: a view showed a message outside the App's Toast queue",
   "the Rail's indent step has no width", "  last: ", "  open todos: ", "  pads: ",
 ]);
 
@@ -154,8 +168,8 @@ const candidates = (source: string): { line: number; text: string }[] => {
 
     if (ancestors.some((each) => each.type === "TemplateLiteral" && /^<a href=/.test(each.quasis[0]?.value.cooked ?? ""))) return;
 
-    // Pad Markdown wrappers are serialized source delimiters; their contents remain expressions checked below.
-    if (node.type === "TemplateLiteral" && /^(?:<span data-pad-color=" "> <\/span>|<mark> <\/mark>)$/.test(node.quasis.map(part => part.value.cooked ?? "").join(" "))) return;
+    // Pad Markdown wrappers and the For Agents fold (U7312a) are markup delimiters; their contents remain expressions checked below.
+    if (node.type === "TemplateLiteral" && /^(?:<span data-pad-color=" "> <\/span>|<mark> <\/mark>|<details data-pad-agents><summary> <\/summary> <\/details>)$/.test(node.quasis.map(part => part.value.cooked ?? "").join(" "))) return;
     const parent = ancestors.at(-1);
 
     // FontFaceSet.load consumes CSS font syntax, never App copy.
@@ -286,13 +300,14 @@ it("u471_serialized_pad_wrappers_are_structure_while_authored_text_is_copy", () 
 it("u471_action_labels_describe_the_existing_action_retry_supervisor", async () => {
   const { app, connected } = await mountRailAndPane([workstream("w")]);
 
-  app.handlers["rail.startDoor"] = () => { throw new Error("keep THIS launch failure 🧭"); };
+  app.handlers["rail.startDoor"] = () => { throw new RpcError(-32602, "keep THIS launch failure 🧭"); };
 
   connected.rail.select("w");
+  flush();
   fireEvent.click((await screen.findAllByRole("button", { name: copy.start })).find((button) => button.closest(".pane-door"))!);
   const retry = (await screen.findAllByRole("button", { name: copy.retry })).find((button) => button.closest(".pane-door"))!;
 
-  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(notices("alert")).toHaveLength(1);
   app.handlers["rail.startDoor"] = () => door("w", "working", "starting");
   fireEvent.click(retry);
   await waitFor(() => expect(app.calls.filter((call) => call.method === "rail.startDoor").map((call) => call.params)).toEqual([{ id: "w", cols: 100, rows: 30 }, { id: "w", cols: 100, rows: 30 }]));

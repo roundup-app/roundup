@@ -22,6 +22,9 @@ p {
 
 :focus { outline: none; }
 
+/* U8075: Changes folds the Bench and the Rail in the layout duration, a key in the key duration. */
+.window[data-shelf-fold="true"] { --slide-duration: var(--duration-layout); }
+
 .window[data-shelf-key="true"] { --slide-duration: var(--duration-key); }
 
 /* U449: every content region starts beneath the shared window bar. */
@@ -51,7 +54,12 @@ p {
   pointer-events: none;
 }
 
-.overlay :is(.drawer, .help, .app-dialog-positioner, .reserved-line) {
+.overlay :is(.drawer, .help, .floating-line) {
+  pointer-events: auto;
+}
+
+/* A closing Dialog keeps its own `pointer-events: none` (Dialog.css). */
+.overlay .app-dialog:not([data-closed]) {
   pointer-events: auto;
 }
 
@@ -94,19 +102,13 @@ p {
   padding-left: 0;
 }
 
-/* U391: the Rail is a column: the list scrolls above the footer, which is the Rail's last child and never scrolls. The failure line takes the Rail's side padding; the list and footer reach both edges. */
+/* U391: the Rail is a column: the list scrolls above the footer, which is the Rail's last child and never scrolls. The list and footer reach both edges. */
 .rail {
   display: flex;
   flex-direction: column;
   padding-right: 0;
   padding-left: 0;
   overflow: clip;
-}
-
-.rail :is(.rail-recovery, .rail-command-notice) {
-  box-sizing: border-box;
-  padding-right: var(--space-4);
-  padding-left: var(--space-4);
 }
 
 /* U6228: the Rail's content in one box, so a collapsed Rail can hide it whole while it stays mounted and keeps its keys. */
@@ -143,6 +145,8 @@ p {
 
 /* U6228g: a key slides in the key duration; reduced motion fades (M10) instead of sliding. */
 .rail[data-slide="key"] { --rail-slide-duration: var(--duration-key); }
+
+.rail[data-slide="fold"] { --rail-slide-duration: var(--duration-layout); }
 
 .rail[data-slide="fade"] { --rail-slide-duration: var(--duration-reduced); }
 
@@ -186,7 +190,9 @@ p {
   bottom: 0;
   z-index: 1;
   width: var(--space-2);
-  cursor: col-resize;
+  /* ui-sdk paints its resize handle as a bar with a focus ring; the edge draws only the accent bar below (no shadow: tokens.css). */
+  background: none;
+  cursor: ew-resize;
   touch-action: none;
 }
 
@@ -245,7 +251,12 @@ p {
 }
 
 .shelf-edge {
-  left: calc(-1 * var(--space-1));
+  left: 0;
+}
+
+/* The hit area lies on the Shelf's side of the hairline, so it never covers the centre's scroll thumb at the centre's trailing edge (U7543a). */
+.shelf-edge::before {
+  left: calc(-1 * var(--hairline-width));
 }
 
 .shelf-edge::after {
@@ -253,7 +264,7 @@ p {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--space-1) - var(--hairline-width));
+  left: calc(-1 * var(--hairline-width));
   width: var(--hairline-width);
   background-color: var(--hairline);
 }
@@ -351,6 +362,17 @@ p {
 .window[data-shelf-mode="reserved"][data-shelf-shown="true"]:not([data-shelf-maximised="true"]) { --fill-reserve: var(--shelf-span); }
 /* U7192: a shown Shelf holds the top right under the window bar, so the Toast stack ends at its leading edge, clear of its header controls. */
 .window[data-shelf-shown="true"] { --toast-inset: var(--shelf-span); }
+/* U7314b: a Pane keeps its three controls at the top right under the window bar, so the Toast stack starts below that row and never covers a control while a Terminal failure shows. */
+.window:has(.pane) { --toast-top: var(--space-5); }
+/* U7310d: a Drawer at its default size holds the right edge, so the Toast stack sits left of it, clear of every Drawer control. */
+.window:has(.drawer[data-open="true"]:not([data-fill="true"])) { --toast-inset: var(--drawer-span); }
+/* A filled Drawer has no free column: the stack holds its bottom-right corner above the Rail actions bar, and the Drawer's scroll end keeps a stack's height free while a Toast shows, so the Activity and comment block stay clear. */
+.window:has(.drawer[data-fill="true"]) .app-toasts { top: auto; bottom: calc(var(--rail-actions-height) + var(--space-3)); }
+.window:has(.app-toast) .drawer[data-fill="true"] { padding-bottom: calc(var(--space-6) * 6); }
+/* U7314e: a settings page keeps Close in its head at the top right of the centre, so the Toast stack starts below that head. */
+.window:has(.settings-head) { --toast-top: calc(var(--space-4) + var(--space-5)); }
+/* U7314e: the importer keeps Start import Agent in its head row, so the Toast stack starts below that row and never covers the control whose failure it reports. */
+.window:has(.import-panel) { --toast-top: calc(var(--space-6) * 3 + var(--space-5)); }
 .drawer[data-fill="true"] {
   --drawer-right: var(--fill-reserve);
   --drawer-bottom: var(--rail-actions-height);
@@ -390,6 +412,10 @@ p {
   transition: opacity var(--slide-duration) var(--easing-out);
 }
 
+/* U7638a: a Todo or a Pad takes the main area at once: the Terminal is hidden, not unmounted, so its program runs on and its size never changes; closed, the panel is gone with no exit. */
+.drawer[data-fill="true"][data-open="false"] { display: none; }
+.window[data-main-area] .centre { visibility: hidden; }
+
 /* U430, U3721b: the columns end where the Drawer begins, taking that width once when its slide ends; a width never interpolates. */
 .window[data-shelf-mode]:has(.drawer[data-reserve="true"]:not([data-fill="true"])) .columns,
 .window[data-shelf-mode][data-shelf-maximised="true"]:has(.drawer[data-reserve="true"]) .columns {
@@ -403,9 +429,6 @@ p {
 /* DrawerHost keeps content mounted through closing; restoring the floor sooner jumps beneath the slide. */
 .window[data-rail="open"]:has(.drawer[data-mounted="true"]) .columns {
   grid-template-columns: var(--rail-width) minmax(0, 1fr);
-}
-
-.drawer[data-open="true"] {
 }
 
 /* U409: the Shelf lies wholly under an open Drawer, so once the slide ends it leaves the tab order; closing shows it at once. */
@@ -423,17 +446,6 @@ p {
 
 .drawer-controls {
   top: var(--space-2);
-}
-
-/* Todo CSS loads with its lazy chunk, after this file: the header Drawer rule ties on specificity, so this one outranks it. */
-.drawer[data-maximised="true"] .todo-detail,
-.drawer[data-maximised="true"]:has(.todo-header) .todo-detail {
-  width: min(100%, var(--measure));
-  align-self: center;
-}
-
-.drawer[data-maximised="true"] .todo-comments-send {
-  justify-content: flex-start;
 }
 
 .header .ink:not(.tab-mark):not(.strip-edge) {
@@ -457,8 +469,6 @@ p {
 .help-shelf p {
   margin: 0;
 }
-
-
 
 /* U3800b: the one file target under the pointer (a Rail row, a Project tab, or the Terminal pane or Bubble as it reports `drop-over`) takes the drop look of a Sortable slot, a dashed --accent edge inside its rectangle; other targets paint nothing, and no size changes (U5, U46). */
 .project-tab[data-drop="hover"]::after,
@@ -491,6 +501,22 @@ pre {
   font-family: var(--font-mono);
 }
 
+/* U7761: the one fill and ink for code and fenced blocks on the Markdown surfaces only (.reading, .pad-body, .markdown); --key-chip-fill differs from --ground in both Modes. */
+:is(.reading, .pad-body, .markdown) {
+  --code-fill: var(--key-chip-fill);
+}
+
+:is(.reading, .pad-body, .markdown) :is(code, pre:not(.pad-changes-part, .call-text)) {
+  background: var(--code-fill);
+  color: var(--text);
+}
+
+/* A code inside a fenced pre inherits no second fill. */
+:is(.reading, .pad-body, .markdown) pre:not(.pad-changes-part, .call-text) {
+  --code-fill: none;
+  background: var(--key-chip-fill);
+}
+
 /* Content must remain copyable even when its editor is read-only. */
 input,
 textarea,
@@ -502,87 +528,6 @@ code {
   -webkit-user-select: text;
   user-select: text;
 }
-
-.draft-recovery:has(.empty-state) {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-
-.draft-recovery {
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: var(--space-4);
-}
-
-.draft-identity {
-  overflow-wrap: anywhere;
-}
-
-.draft-revisions {
-  margin: var(--space-4) 0;
-  padding: 0;
-  list-style: none;
-}
-
-.draft-revisions li {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-4);
-  margin-block: var(--space-4);
-}
-
-.draft-value {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono);
-  user-select: text;
-}
-
-.draft-recovery h2 {
-  margin: 0 0 var(--space-4);
-  font-size: var(--text-title);
-}
-
-.draft-recovery h3 {
-  margin: var(--space-4) 0 var(--space-2);
-  font-size: var(--text-body);
-}
-
-.draft-recovery p, .draft-value {
-  margin: var(--space-3) 0;
-}
-
-.draft-destination {
-  display: flex;
-  flex: 1;
-  align-items: flex-start;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.draft-text .draft-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.draft-revisions button {
-  flex-shrink: 0;
-}
-
-.draft-identity { color: var(--grey); }
-li:has([aria-pressed="true"]) .draft-name,
-.draft-revisions button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
-.draft-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
-.draft-destination .icon { flex-shrink: 0; }
-
-.draft-revisions li { align-items: baseline; }
-.draft-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.draft-cause { color: var(--grey); }
-.draft-destination { align-items: baseline; }
 
 ::selection {
   background-color: var(--text-selection);

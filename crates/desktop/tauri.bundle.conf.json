@@ -9,7 +9,8 @@
     ],
     "macOS": {
       "files": {
-        "MacOS/sidecar": "../../target/app-bundle-inputs/sidecar"
+        "MacOS/sidecar": "../../target/app-bundle-inputs/sidecar",
+        "MacOS/extensions": "../../target/app-bundle-inputs/extensions"
       }
     }
   }

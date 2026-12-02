@@ -3,7 +3,7 @@ import type { Status } from "@contracts/Status";
 import { createCut } from "./Tip";
 import { Tip } from "../ui/Tip";
 import { copy } from "./copy";
-import { RecoveryButtons, type Recovery } from "./ReservedLine";
+import { RecoveryButtons, type Recovery } from "./recovery";
 import "./failureLine.css";
 
 /** The failure text with its cut Tip, for a cause that is not an Agent Status. */
@@ -11,13 +11,13 @@ export const Line = (props: { label: string; class?: string | undefined }) => {
   const [ref, cut] = createCut(() => props.label);
 
   return (
-    <Tip text={props.label} cut={cut}>
-      {trigger => <span {...trigger()} ref={ref} class={`failure-line ${props.class ?? ""}`} data-failure="">{props.label}</span>}
+    <Tip kind="changing" text={props.label} cut={cut}>
+      {trigger => <span {...trigger({ ref })} class={`failure-line ${props.class ?? ""}`} data-failure="">{props.label}</span>}
     </Tip>
   );
 };
 
-/** U5151a: the Adapter's cause and next action for an Agent whose last turn failed, for a surface that lists the Agent in a row it cannot hold a control in (a picker, a mention); the row's `ReservedLine` shows it as status text. */
+/** U5151a: the Adapter's cause and next action for an Agent whose last turn failed, for a surface that lists the Agent in a row it cannot hold a control in (a picker, a mention); the row shows it as a `Line`. */
 export const errorCause = (status: Status | null | undefined, dismissed: boolean | undefined) =>
   status?.kind === "error" ? (dismissed ? copy.dismissedFailure(status.label) : status.label) : null;
 

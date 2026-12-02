@@ -6,8 +6,8 @@ impl Agents {
     /// live Agent restarts once on that conversation so it launches with the Door's Brief and
     /// tools; an exited one converts without a launch. A refusal leaves the node as it was.
     pub(super) async fn make_workstream(&self, ctx: &Ctx, id: &str) -> Result<RailNode, RpcError> {
-        if ctx.actor.kind != ActorKind::User {
-            return Err(RpcError::forbidden("only the user converts an Agent"));
+        if ctx.actor.kind == ActorKind::Ext {
+            return Err(RpcError::forbidden("an Extension may not convert an Agent"));
         }
         let _lifecycle = self.shared.door_lifecycle.read().await;
         let live = {
@@ -33,6 +33,7 @@ impl Agents {
                     Resumption {
                         ack_bound: RESUME_ACK_BOUND,
                         conversation: None,
+                        fork: false,
                         prompt: None,
                         publication: RailPublication::Immediate,
                         mode: Some(ResumeMode::Normal),
@@ -58,8 +59,8 @@ impl Agents {
         ctx: &Ctx,
         SaveAsModeParams { id, name }: SaveAsModeParams,
     ) -> Result<RailNode, RpcError> {
-        if ctx.actor.kind != ActorKind::User {
-            return Err(RpcError::forbidden("only the user saves a Mode"));
+        if ctx.actor.kind == ActorKind::Ext {
+            return Err(RpcError::forbidden("an Extension may not save a Mode"));
         }
         let name = name.trim();
         if name.is_empty() {
@@ -80,7 +81,7 @@ impl Agents {
                 Some(Order::Work { ask, .. }) if !ask.trim().is_empty() => ask.clone(),
                 _ => agent.name.clone(),
             };
-            rail.insert_agent(crate::rail::NewAgent {
+            let mode = rail.insert_agent(crate::rail::NewAgent {
                 name,
                 parent: None,
                 work: None,
@@ -95,7 +96,9 @@ impl Agents {
                 effort: agent.effort().as_deref(),
                 mode_prompt: Some(&prompt),
                 machine: None,
-            })?
+            })?;
+            rail.set_user_named(crate::rail::agent_id(&mode.id)?)?;
+            mode
         };
         Launcher::save_lean(&self.dir, &mode.id, &lean)?;
         ctx.emit(EventData::RailChanged);
@@ -111,8 +114,8 @@ impl Agents {
             prompt,
         }: CreateModeParams,
     ) -> Result<RailNode, RpcError> {
-        if ctx.actor.kind != ActorKind::User {
-            return Err(RpcError::forbidden("only the user creates a Mode"));
+        if ctx.actor.kind == ActorKind::Ext {
+            return Err(RpcError::forbidden("an Extension may not create a Mode"));
         }
         let name = name.trim();
         if name.is_empty() || name.chars().count() > crate::name::MAX_CHARS {
@@ -130,7 +133,8 @@ impl Agents {
                 "the Mode prompt is too long",
             ));
         }
-        let mode = self.shared.rail().insert_agent(crate::rail::NewAgent {
+        let mut rail = self.shared.rail();
+        let mode = rail.insert_agent(crate::rail::NewAgent {
             name,
             parent: None,
             work: None,
@@ -145,6 +149,8 @@ impl Agents {
             mode_prompt: Some(&prompt),
             machine: None,
         })?;
+        rail.set_user_named(crate::rail::agent_id(&mode.id)?)?;
+        drop(rail);
         Self::touch_creation(ctx, &mode.id, start_attribution.as_ref())?;
         ctx.emit(EventData::RailChanged);
         self.shared.node(&mode.id)
@@ -155,8 +161,10 @@ impl Agents {
         ctx: &Ctx,
         ModePromptParams { id, prompt }: ModePromptParams,
     ) -> Result<(), RpcError> {
-        if ctx.actor.kind != ActorKind::User {
-            return Err(RpcError::forbidden("only the user sets a Mode prompt"));
+        if ctx.actor.kind == ActorKind::Ext {
+            return Err(RpcError::forbidden(
+                "an Extension may not set a Mode prompt",
+            ));
         }
         let prompt = prompt.as_deref().filter(|text| !text.trim().is_empty());
         if prompt.is_some_and(|text| text.chars().count() > contracts::agent::MODE_PROMPT_MAX) {
@@ -167,7 +175,10 @@ impl Agents {
         }
         let mut rail = self.shared.rail();
         let node = rail.node(crate::rail::agent_id(&id)?)?;
-        if node.kind() != NodeKind::Agent || node.parent.is_some() {
+        // A7494c: a nested Mode's prompt can be cleared, never set on a Subagent.
+        if node.kind() != NodeKind::Agent
+            || (node.parent.is_some() && (prompt.is_some() || node.mode_prompt().is_none()))
+        {
             return Err(RpcError::not_found("root Agent"));
         }
         if rail.set_mode_prompt(crate::rail::agent_id(&id)?, prompt)? {

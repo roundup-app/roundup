@@ -90,7 +90,8 @@ fn lc1_each_role_launches_as_its_row() {
                     Some("Read,Grep,Glob,Write,Edit,Bash,ToolSearch,AskUserQuestion")
                 }
                 (Role::Scout, false) => Some("Read,Grep,Glob,Write,Edit,Bash,AskUserQuestion"),
-                _ => None,
+                (_, true) => Some(agents::claude_code::WORKER_TOOLS),
+                (_, false) => Some(agents::claude_code::WORKER_TOOLS_NO_MCP),
             };
             assert_eq!(Setup::after(&argv, "--tools"), tools, "{row:?} mcp={mcp}");
             assert!(!has(&argv, "--disable-slash-commands"), "{row:?}");
@@ -124,7 +125,8 @@ fn lc2_a_child_starts_from_its_own_settings() {
         );
         let argv = s.prepare_lean("7", role, &pair, None).unwrap();
         assert!(!has(&argv, "--setting-sources"));
-        assert!(!has(&argv, "--strict-mcp-config") && has(&argv, "--mcp-config"));
+        assert_eq!(has(&argv, "--strict-mcp-config"), row != Role::Door);
+        assert!(has(&argv, "--mcp-config"));
         let settings = read(Path::new(Setup::after(&argv, "--settings").unwrap()));
         if row == Role::Door {
             assert!(
@@ -195,11 +197,7 @@ async fn lc2_the_users_output_style_shapes_a_child() {
                 })
                 .await
                 .unwrap();
-            for flag in [
-                "--strict-mcp-config",
-                "--setting-sources",
-                "--disable-slash-commands",
-            ] {
+            for flag in ["--setting-sources", "--disable-slash-commands"] {
                 assert!(!has(&argv, flag), "{row:?}: {flag}");
             }
             assert!(!env.contains_key("CLAUDE_CODE_DISABLE_AUTO_MEMORY"));
@@ -209,7 +207,10 @@ async fn lc2_the_users_output_style_shapes_a_child() {
                     Some("Read,Grep,Glob,Bash,Write,Edit,Agent,ToolSearch,Skill,AskUserQuestion")
                 }
                 Role::Scout => Some("Read,Grep,Glob,Write,Edit,Bash,ToolSearch,AskUserQuestion"),
-                Role::Agent => None,
+                Role::Agent | Role::Readback => pair
+                    .lean
+                    .is_some()
+                    .then_some(agents::claude_code::WORKER_TOOLS),
             };
             assert_eq!(Setup::after(&argv, "--tools"), tools);
             let settings = read(Path::new(Setup::after(&argv, "--settings").unwrap()));
@@ -731,21 +732,7 @@ fn lc11_the_doors_start_allows_no_shell_or_terminal_start() {
 }
 
 #[test]
-fn lc11_the_brief_names_a_standing_specialist_and_a_job_sized_child() {
-    let s = setup();
-    let text = brief(&s, "7", Role::Door);
-    for token in ["standing specialist", "job-sized"] {
-        assert!(text.contains(token), "{token}");
-    }
-}
-
-#[test]
-fn lc12_the_brief_names_the_specialist_field() {
-    assert!(brief(&setup(), "7", Role::Door).contains("`specialist: \"<name>\"`"));
-}
-
-#[test]
-fn lc13_the_brief_sizes_a_job_under_160k() {
+fn lc27_the_brief_sizes_a_job_under_160k() {
     let text = brief(&setup(), "7", Role::Door);
     for token in ["160k", "whole job"] {
         assert!(text.contains(token), "{token}");
@@ -917,5 +904,41 @@ fn lc18_a_start_without_it_has_no_switch() {
     assert!(!has(&argv, "--computer-use-mcp"));
 }
 
+#[path = "lean/child_load.rs"]
+mod child_load;
 #[path = "lean/environment.rs"]
 mod environment;
+
+#[test]
+fn hu72_a_bound_extension_skill_joins_the_extras_plugin() {
+    let s = setup();
+    let skill = s.dir.join("ext-skill");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: hum\n---\n").unwrap();
+    let hollow = s.dir.join("ext-hollow");
+    std::fs::create_dir_all(&hollow).unwrap();
+    let bound = vec![
+        ("hum:hum".to_owned(), skill),
+        ("hum:empty".to_owned(), hollow),
+    ];
+    let launcher = s.launcher();
+    launcher.bind_extension_skills(std::sync::Arc::new(move || bound.clone()));
+    let argv = launcher
+        .prepare_on(&agents::claude_code::Request {
+            folders: folders(&s.dir),
+            id: "7",
+            attempt: "1",
+            cwd: &s.cwd,
+            resume: None,
+            role: Role::Agent,
+            facts: &lean_pair(false, Extras::default()),
+        })
+        .unwrap();
+    let dir = argv
+        .windows(2)
+        .find(|pair| pair[0] == "--plugin-dir")
+        .map(|pair| pair[1].clone())
+        .unwrap();
+    assert!(Path::new(&dir).join("skills/hum:hum/SKILL.md").is_file());
+    assert!(!Path::new(&dir).join("skills/hum:empty").exists());
+}

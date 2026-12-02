@@ -21,6 +21,9 @@ fn main() -> io::Result<()> {
 async fn run(runtime_ms: f64) -> io::Result<()> {
     let begun = std::time::Instant::now();
     let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.iter().any(|arg| arg == "--ci") {
+        return ci(&args).await;
+    }
     let attached = args.iter().any(|arg| arg == "--attached");
     let notify_bound = args.iter().any(|arg| arg == "--notify-bound");
     args.retain(|arg| arg != "--attached" && arg != "--notify-bound");
@@ -33,7 +36,7 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
     let project = args
         .first()
         .map_or_else(std::env::current_dir, |dir| Ok(PathBuf::from(dir)))?;
-    // N1: the Project's data lives in the App's data folder, never in the Project folder.
+    // N1: the Project's data lives in the App's data dir, never in the Project dir.
     let data = rupd::data::data_dir()?;
     let opened = rupd::Daemon::open_observed(&project, &data, rupd::Observers::from_env());
     let opened_at = begun.elapsed();
@@ -63,8 +66,21 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
         opened_at.as_secs_f64() * 1e3,
         begun.elapsed().as_secs_f64() * 1e3
     );
+    // EP1: a fresh secret per start, kept in memory and written only to the App's stdout.
+    let secret = if notify_bound {
+        let mut bytes = [0u8; 32];
+        getrandom::fill(&mut bytes).map_err(|err| io::Error::other(err.to_string()))?;
+        let secret = hex::encode(bytes);
+        daemon.set_attest_secret(&secret);
+        Some(secret)
+    } else {
+        None
+    };
     let daemon = Arc::new(daemon);
     daemon.start_memory_guard()?;
+    if let Err(err) = daemon.start_phone().await {
+        let _ = writeln!(io::stderr(), "rupd: phone access did not start: {err}");
+    }
     // A12a, S1: retained programs still call the socket of the run that started them.
     for old in daemon.reattach_owners().await.map_err(io::Error::other)? {
         if old == path {
@@ -86,7 +102,8 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
             // Do this before starting the blocking stdin reader so failure can exit while
             // the parent still holds stdin open, and still reaches Terminal cleanup below.
             let mut stdout = Sender::from_owned_fd(io::stdout().as_fd().try_clone_to_owned()?)?;
-            tokio::time::timeout(Duration::from_secs(1), stdout.write_all(b"rupd-bound\n"))
+            let line = format!("rupd-bound {}\n", secret.unwrap_or_default());
+            tokio::time::timeout(Duration::from_secs(1), stdout.write_all(line.as_bytes()))
                 .await
                 .map_err(|_| {
                     io::Error::new(io::ErrorKind::TimedOut, "startup notification timed out")
@@ -106,4 +123,42 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
     let _ = writeln!(io::stderr(), "rupd: stopping");
     let stopped = daemon.stop_terminals().await.map_err(io::Error::other);
     ended.and(stopped)
+}
+
+/// HU11a: `rupd --ci --run <run key> [--out <dir>]`, with no App and no Mac socket.
+async fn ci(args: &[std::ffi::OsString]) -> io::Result<()> {
+    let after = |flag: &str| {
+        args.iter()
+            .position(|arg| arg == flag)
+            .and_then(|at| args.get(at + 1))
+    };
+    if let Some(run_id) = after("--after").and_then(|id| id.to_str()) {
+        let here = std::env::current_dir()?;
+        match rupd::ci::after("gh".as_ref(), &here, run_id).await {
+            Ok(done) => {
+                let _ = writeln!(io::stderr(), "rupd --ci: after {run_id}: {done:?}");
+                return Ok(());
+            }
+            Err(err) => {
+                let _ = writeln!(io::stderr(), "rupd --ci: {err}");
+                std::process::exit(1)
+            }
+        }
+    }
+    let Some(key) = after("--run").and_then(|key| key.to_str()) else {
+        let _ = writeln!(
+            io::stderr(),
+            "rupd --ci: needs --run <run key> or --after <run id>"
+        );
+        std::process::exit(2)
+    };
+    let out = after("--out").map_or_else(
+        || std::env::temp_dir().join(format!("roundup-ci-{key}")),
+        PathBuf::from,
+    );
+    if let Err(err) = rupd::ci::run(key, &out).await {
+        let _ = writeln!(io::stderr(), "rupd --ci: {err}");
+        std::process::exit(1)
+    }
+    Ok(())
 }

@@ -1,6 +1,6 @@
 # Worktrees
 
-Design for `scenarios/worktrees.md` (G1–G9 and G2542a–G2542e). G1–G9 describe legacy behavior; prepared-directory mode below is specified for separate implementation. Terms: Worktree, Base, Landing (`GLOSSARY.md`).
+Design for `scenarios/worktrees.md` (G1–G12 and G2542a–G2542e). G1–G9 describe legacy behavior; prepared-directory mode below is specified for separate implementation. Terms: Worktree, Base, Landing (`GLOSSARY.md`).
 
 ## Principles served
 
@@ -8,7 +8,7 @@ Design for `scenarios/worktrees.md` (G1–G9 and G2542a–G2542e). G1–G9 descr
 |---|---|
 | P2 | Does a new path let two Agents with Kind `working` share one cwd? Yes while a Project's `worktrees` setting is off, which is the default and `docs/wireframes.md` decision 12. With it on, no: G2's test spawns two Agents, starts two Doors and compares their cwds; `agent.spawn` and `rail.startDoor` are the two paths that start an Agent. P2 stays a goal, as it says. |
 | P4 | Does code outside `crates/agents/<vendor>/` read a vendor string, and does `AgentAdapter` gain a seam? No to both. Provisioning runs in `crates/agents` before the Agent's Terminal starts, and the Adapter trait gains nothing: the working directory it is given is the Worktree. |
-| P5 | Does a path write the Base other than rebase, check, fast-forward? No: `agent.land` is the only writer. No gap: with the Project's `check` `null`, `agent.land` refuses (`check_missing`) instead of skipping, because P5 requires "check green" and nothing in it allows a skip. Isolation (G2) needs no check, so the setting may be on without one. Does a rejected Agent leave a worktree or branch? No: G5's test compares `git worktree list` and `git branch` before and after. |
+| P5 | Does a path write the Base other than rebase, check, fast-forward? No: `agent.land` is the only writer. No gap: with the Project's `check` `null`, `agent.land` refuses (`check_missing`) instead of skipping, because P5 requires "check green" and nothing in it allows a skip. Isolation (G2) needs no check, so the setting may be on without one. Does a rejected Agent leave a worktree or branch? No: G5's test compares `git worktree list` and `git branch` before and after; an adopted Worktree (G10–G12) is the exception and is always kept. |
 
 P5 says "a dropped or rejected Agent leaves no worktree and no branch". The user's rule here is that removal never deletes unlanded or dirty work. Both hold: `rail.remove` refuses when work would be lost (`worktree_unlanded`), and `agent.discard` is the deliberate drop that deletes it. P5's "dropped" means `agent.discard`. The user confirmed this reading.
 
@@ -28,8 +28,12 @@ P5 says "a dropped or rejected Agent leaves no worktree and no branch". The user
 | `project.setWorktrees` | `{on, check}` | `null` |
 | `project.get` | `null` | `{worktrees: {on, check}}` |
 | `agent.worktreeState` | `{id}` | `{ahead, behind, dirty}` |
-| `agent.changedFiles` | `{id, from?, to?}` | `{files: [{path, status, line, from?}]}` (U2539a) |
-| `project.compareRefs` | `null` | `{refs: [{kind, path?, branch, label}]}` (U7186b) |
+| `agent.changedFiles` | `{id, to?: "tree" \| "branch"}` | `{files: [{path, status, line, from?}]}` (U2539a) |
+| `agent.callPaths` | `{id, to?, language?}` | without `language` `{languages: [{language, files, server}]}`, else `{state: "done", symbols, calls, flows, capped, oldSideResolvedThroughNewDependencies, unresolved?, directions?}`, `{state: "noServer", cause}` or `{state: "failed", cause}` (CP1; Rust RA1 to RA4: `unresolved: ["macroGenerated"]` and `directions: "outgoing"` name a lever that cut calls, cause `cargoOffline` a dependency missing offline) |
+| `agent.readbackStart` | `{id, to?}` | `{state: "reading"}`, or `{state: "failed", kind, cause}` at once (RB2, RB8); the user's call only |
+| `agent.explain` | `{id, to?, path, side: "old" \| "new", start, end, form: "words" \| "diagram"}` | `{state: "explained", form, text}`, or `{state: "failed", kind, cause}` (RB13 to RB15); one blocking call, the user's only, and the Daemon keeps nothing |
+| `agent.findDefects` | `{id, to?}` | `{state: "found", findings: [{path, start, end, source, text, label: "issue" \| "nit"}]}`, or `{state: "failed", kind, cause}` (RB18 to RB20); one blocking call, the user's only, and the Daemon keeps nothing |
+| `agent.readback` | `{id, to?}` | `{state: "notRead" \| "reading" \| "read" \| "stale" \| "failed", ...}`; a result holds `{overview, diagram, flows, modules, unplaced, ranks, risks, explanations, stops, gaps}` (RB3, RB5, RB7, RB16, RB21) |
 | `agent.ownedChanges` | `{id}` | `{groups: [{repo, branch, base, files: [{path, status, line, from?}]}]}` (U7186a) |
 | `agent.land` | `{id}` | `{base}` |
 | `agent.discard` | `{id}` | `null` |

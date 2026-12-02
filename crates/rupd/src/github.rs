@@ -2,7 +2,9 @@
 //! folder with the Daemon's own environment, so the owner's login decides what it may do.
 
 use contracts::ActorKind;
-use contracts::github::{Issue, Number, Pr, SetBodyParams, State};
+use contracts::github::{
+    BranchParams, BranchRules, Issue, Number, Pr, PrCreateParams, SetBodyParams, State,
+};
 use rpc::{RpcError, code};
 use serde::Deserialize;
 use serde_json::Value;
@@ -78,7 +80,7 @@ pub(crate) async fn gh(
 }
 
 /// The `gh` on the Daemon's `PATH`; a test names a fake on its own thread.
-fn program() -> std::ffi::OsString {
+pub(crate) fn program() -> std::ffi::OsString {
     #[cfg(test)]
     if let Some(fake) = tests::FAKE.with(|fake| fake.borrow().clone()) {
         return fake.into();
@@ -87,7 +89,7 @@ fn program() -> std::ffi::OsString {
 }
 
 /// `program` is `gh` itself; a test names a fake.
-async fn run(
+pub(crate) async fn run(
     program: &std::ffi::OsStr,
     dir: &std::path::Path,
     args: &[&str],
@@ -188,8 +190,29 @@ struct RawIssue {
     state_reason: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct RawRule {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    parameters: RawRuleParameters,
+}
+
+#[derive(Deserialize, Default)]
+struct RawRuleParameters {
+    #[serde(default)]
+    allowed_merge_methods: Vec<String>,
+    #[serde(default)]
+    required_status_checks: Vec<RawCheck>,
+}
+
+#[derive(Deserialize)]
+struct RawCheck {
+    context: String,
+}
+
 impl Daemon {
-    async fn pr_now(&self, number: &str) -> Result<Pr, RpcError> {
+    pub(crate) async fn pr_now(&self, number: &str) -> Result<Pr, RpcError> {
         let raw: RawPr = parse(
             &gh(
                 &self.project,
@@ -289,6 +312,95 @@ impl Daemon {
         self.change_pr(&number(p.number)?, false).await
     }
 
+    /// HU26: open a PR; `gh` prints its URL, which names the number.
+    pub(crate) async fn github_pr_create(
+        &self,
+        conn: &mut Conn,
+        p: PrCreateParams,
+    ) -> Result<Pr, RpcError> {
+        self.github_caller(conn).await?;
+        for (name, value) in [("head", &p.head), ("base", &p.base), ("title", &p.title)] {
+            if value.trim().is_empty() {
+                return Err(RpcError::new(
+                    code::INVALID_PARAMS,
+                    format!("{name} must not be empty"),
+                ));
+            }
+        }
+        let printed = gh(
+            &self.project,
+            &[
+                "pr",
+                "create",
+                "--head",
+                &p.head,
+                "--base",
+                &p.base,
+                "--title",
+                &p.title,
+                "--body-file",
+                "-",
+            ],
+            Some(&p.body),
+        )
+        .await?;
+        let n = printed
+            .lines()
+            .rev()
+            .find_map(|line| {
+                line.trim()
+                    .rsplit('/')
+                    .next()
+                    .filter(|n| n.parse::<u32>().is_ok())
+            })
+            .ok_or_else(|| {
+                RpcError::internal(format!(
+                    "gh printed no PR address: {}",
+                    first_line(&printed)
+                ))
+            })?
+            .to_owned();
+        self.pr_now(&n).await
+    }
+
+    /// HU26: the rules that apply to `branch`, from one `gh api` read.
+    pub(crate) async fn github_branch_rules(
+        &self,
+        conn: &mut Conn,
+        p: BranchParams,
+    ) -> Result<BranchRules, RpcError> {
+        self.github_caller(conn).await?;
+        if p.branch.trim().is_empty() || p.branch.contains(['?', '#']) {
+            return Err(RpcError::new(
+                code::INVALID_PARAMS,
+                "branch is not a branch name",
+            ));
+        }
+        let path = format!("repos/{{owner}}/{{repo}}/rules/branches/{}", p.branch);
+        let rows: Vec<RawRule> = parse(&gh(&self.project, &["api", &path], None).await?)?;
+        let mut rules = BranchRules {
+            requires_pr: false,
+            required_checks: Vec::new(),
+            merge_methods: Vec::new(),
+        };
+        for row in rows {
+            match row.kind.as_str() {
+                "pull_request" => {
+                    rules.requires_pr = true;
+                    rules.merge_methods = row.parameters.allowed_merge_methods;
+                }
+                "required_status_checks" => rules.required_checks.extend(
+                    row.parameters
+                        .required_status_checks
+                        .into_iter()
+                        .map(|check| check.context),
+                ),
+                _ => {}
+            }
+        }
+        Ok(rules)
+    }
+
     /// Mark a draft PR ready (`ready`) or enable auto-merge on it; one already so is left as it is.
     async fn change_pr(&self, n: &str, ready: bool) -> Result<Pr, RpcError> {
         let before = self.pr_now(n).await?;
@@ -340,6 +452,8 @@ pub(crate) mod tests {
     async fn call(daemon: &Daemon, method: &str, params: Value) -> Result<Value, RpcError> {
         let (events, _) = tokio::sync::mpsc::unbounded_channel();
         let mut conn = Conn {
+            attested: false,
+            settings_granted: false,
             actor: contracts::Actor::user(),
             peer: None,
             events,

@@ -327,6 +327,112 @@ impl Daemon {
         Ok(self.extensions.rows())
     }
 
+    /// EP5: behind `Gate::Attested`; the Extension reloads to be told what it is now granted.
+    pub(super) async fn extension_approve(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::ApproveParams,
+    ) -> Result<(), RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Wrote, &format!("extension:{}", p.dir))?;
+        self.extensions.approve(p)
+    }
+
+    pub(super) async fn extension_settings(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::SettingsRead,
+    ) -> Result<contracts::extension::ExtensionSettings, RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Read, &format!("extension:{}", p.dir))?;
+        self.extensions.settings(self, &p.dir)
+    }
+
+    /// HU9: behind `Gate::Attested`, so only the App's connection sets a value.
+    pub(super) async fn extension_set_setting(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::SetSettingParams,
+    ) -> Result<(), RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Wrote, &format!("extension:{}", p.dir))?;
+        self.extensions.set_setting(self, p)
+    }
+
+    /// HU9: behind `Gate::Attested`, like `extension.approve`.
+    pub(super) async fn extension_set_on(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::SetOnParams,
+    ) -> Result<contracts::extension::SetOnResult, RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Wrote, &format!("extension:{}", p.dir))?;
+        let loading = self.extensions.set_on(&p)?;
+        let _ = loading.await;
+        Ok(self.extensions.waiting(&p.dir))
+    }
+
+    /// EP14: behind `Gate::Attested`, like the Start and Stop beside it.
+    pub(super) async fn extension_restart(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::SupervisionParams,
+    ) -> Result<(), RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Wrote, &format!("extension:{}", p.dir))?;
+        self.extensions.restart(&p.dir).await
+    }
+
+    pub(super) async fn extension_start(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::SupervisionParams,
+    ) -> Result<(), RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Wrote, &format!("extension:{}", p.dir))?;
+        self.extensions.start_stopped(&p.dir).await
+    }
+
+    pub(super) async fn extension_stop(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::SupervisionParams,
+    ) -> Result<(), RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Wrote, &format!("extension:{}", p.dir))?;
+        self.extensions.stop_stopped(&p.dir).await
+    }
+
+    /// EP9: behind `Gate::Attested`, so only the App's connection presses a button.
+    pub(super) async fn panel_click(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::PanelClick,
+    ) -> Result<(), RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Wrote, &format!("panel:{}", p.render))?;
+        self.extensions.click(p).await
+    }
+
+    pub(super) async fn panel_read(
+        &self,
+        conn: &mut Conn,
+        p: contracts::extension::PanelRead,
+    ) -> Result<contracts::extension::CurrentPanel, RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Read, &format!("panel:{}", p.dir))?;
+        Ok(self.extensions.panel(&p.dir))
+    }
+
+    pub(super) async fn extension_capabilities(
+        &self,
+        conn: &mut Conn,
+    ) -> Result<Vec<contracts::extension::ExtensionCapabilities>, RpcError> {
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Read, "extension:capabilities")?;
+        Ok(self.extensions.capabilities())
+    }
+
     pub(super) async fn config_read(
         &self,
         conn: &mut Conn,
@@ -357,13 +463,14 @@ impl Daemon {
         run: RunParams,
     ) -> Result<contracts::action::RunResult, RpcError> {
         let ctx = self.ctx(conn.actor.clone());
-        if conn.actor.kind != ActorKind::User {
+        // HU61: an Extension's own `rup` command is the one action an Agent runs too.
+        if conn.actor.kind != ActorKind::User && !self.extensions.is_command(&run.name) {
             return Err(RpcError::forbidden(
                 "only the user runs an action; typing and keys stay the user's",
             ));
         }
         // UA5: a User action runs in the host and does not need the App.
-        if let Some(result) = self.extensions.run(self, &run).await {
+        if let Some(result) = self.extensions.run(self, &run, &conn.actor).await {
             return serde_json::from_value(result?).map_err(RpcError::internal);
         }
         // Decode-only: the rows are read here, never re-encoded.

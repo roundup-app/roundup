@@ -124,14 +124,15 @@ impl Store {
         creator: &Actor,
         owner: Option<&Actor>,
         priority: Option<Priority>,
+        pr: Option<u32>,
         after_touch: i64,
     ) -> Result<Todo, Error> {
         self.require_all(blockers)?;
         let created_at = now_ms().max(0);
         let tx = self.db.unchecked_transaction()?;
         tx.execute(
-            "INSERT INTO todos (title, body, created_at, updated_at, creator, owner, priority, pos)
-             VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, (SELECT COALESCE(MAX(pos), 0) + 1 FROM todos))",
+            "INSERT INTO todos (title, body, created_at, updated_at, creator, owner, priority, pr, pos)
+             VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7, (SELECT COALESCE(MAX(pos), 0) + 1 FROM todos))",
             params![
                 title,
                 body,
@@ -140,19 +141,21 @@ impl Store {
                 owner.map(creator_json).transpose()?,
                 priority
                     .map(|value| serde_json::to_string(&value))
-                    .transpose()?
+                    .transpose()?,
+                pr
             ],
         )?;
         let id = u32::try_from(tx.last_insert_rowid()).map_err(Error::internal)?;
         self.insert_blockers(id, blockers)?;
         self.record_change(id, None, after_touch, creator)?;
+        self.rehold(id, owner, creator)?;
         tx.commit()?;
         self.get(id)
     }
 
     pub(crate) fn get(&self, id: u32) -> Result<Todo, Error> {
         let mut todo = self.db.query_row(
-            "SELECT id, title, body, done, created_at, updated_at, creator, home, owner, priority,
+            "SELECT id, title, body, done, created_at, updated_at, creator, home, owner, priority, pr,
              EXISTS(SELECT 1 FROM blockers b JOIN todos o ON o.id = b.blocker
                     WHERE b.todo = todos.id AND o.done = 0)
              FROM todos WHERE id = ?1", [id], |r| Ok(todo_row(r)),
@@ -201,6 +204,7 @@ impl Store {
         title: Option<&str>,
         body: Option<&str>,
         priority: Option<Option<Priority>>,
+        pr: Option<Option<u32>>,
         expected_change: Option<u32>,
         after_touch: i64,
         actor: &Actor,
@@ -211,8 +215,8 @@ impl Store {
         self.require_change(id, expected_change)?;
         self.db
             .execute(
-                "UPDATE todos SET title = COALESCE(?2, title), body = COALESCE(?3, body), priority = ?4 WHERE id = ?1",
-                params![id, title, body, priority.unwrap_or(current.priority).map(|value| serde_json::to_string(&value)).transpose()?],
+                "UPDATE todos SET title = COALESCE(?2, title), body = COALESCE(?3, body), priority = ?4, pr = ?5 WHERE id = ?1",
+                params![id, title, body, priority.unwrap_or(current.priority).map(|value| serde_json::to_string(&value)).transpose()?, pr.unwrap_or(current.pr)],
             )
             ?;
         self.record_change(id, Some(before), after_touch, actor)?;
@@ -232,6 +236,36 @@ impl Store {
         tx.execute(
             "UPDATE todos SET done = ?2 WHERE id = ?1",
             params![id, done],
+        )?;
+        self.record_change(id, Some(before), after_touch, actor)?;
+        tx.commit()?;
+        self.get(id)
+    }
+
+    /// T7708c: the merge (PR number and `mergedAt`) that last completed the Todo, if one did.
+    pub(crate) fn merge_record(&self, id: u32) -> Result<Option<(u32, String)>, Error> {
+        let record: (Option<u32>, Option<String>) = self.db.query_row(
+            "SELECT merge_pr, merged_at FROM todos WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(record.0.zip(record.1))
+    }
+
+    /// T7708c: completes the Todo and records the merge that did it, in one transaction.
+    pub(crate) fn set_done_by_merge(
+        &self,
+        id: u32,
+        pr: u32,
+        merged_at: &str,
+        after_touch: i64,
+        actor: &Actor,
+    ) -> Result<Todo, Error> {
+        let before = values(&self.get(id)?);
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE todos SET done = 1, merge_pr = ?2, merged_at = ?3 WHERE id = ?1",
+            params![id, pr, merged_at],
         )?;
         self.record_change(id, Some(before), after_touch, actor)?;
         tx.commit()?;
@@ -293,6 +327,20 @@ impl Store {
         actor: &Actor,
     ) -> Result<Todo, Error> {
         let tx = self.db.unchecked_transaction()?;
+        self.set_owner_in(id, owner, expected_change, after_touch, actor)?;
+        tx.commit()?;
+        self.get(id)
+    }
+
+    /// `set_owner` inside the caller's transaction (HU12b).
+    pub(crate) fn set_owner_in(
+        &self,
+        id: u32,
+        owner: Option<&Actor>,
+        expected_change: Option<u32>,
+        after_touch: i64,
+        actor: &Actor,
+    ) -> Result<(), Error> {
         let before = values(&self.get(id)?);
         self.require_change(id, expected_change)?;
         self.db.execute(
@@ -300,13 +348,12 @@ impl Store {
             params![id, owner.map(creator_json).transpose()?],
         )?;
         self.record_change(id, Some(before), after_touch, actor)?;
-        tx.execute(
+        self.db.execute(
             "DELETE FROM rail_removal_items WHERE kind='todo-owner' AND id=? AND operation IN (SELECT operation FROM rail_deletions WHERE restored=0)",
             [id.to_string()],
-        )
-        ?;
-        tx.commit()?;
-        self.get(id)
+        )?;
+        self.rehold(id, owner, actor)?;
+        self.close_question(id)
     }
 
     /// T25, T26: records a hand-off Change for the first open, unblocked Todo `agent` owns that no
@@ -386,7 +433,7 @@ impl Store {
     }
 
     /// T20: appends a line to the thread. It is no Change: no field of the Todo moves.
-    pub(crate) fn add_comment(&self, id: u32, author: &Actor, body: &str) -> Result<(), Error> {
+    pub(crate) fn add_comment(&self, id: u32, author: &Actor, body: &str) -> Result<u32, Error> {
         self.get(id)?;
         // An Agent's comment waits for the user to read it (T23); the user's own is born read.
         let read = author.kind == contracts::ActorKind::User;
@@ -396,7 +443,7 @@ impl Store {
                 params![id, creator_json(author)?, body, now_ms().max(0), read],
             )
             ?;
-        Ok(())
+        Ok(u32::try_from(self.db.last_insert_rowid()).unwrap_or(0))
     }
 
     /// T27: the links in the order added. An unknown Todo has none; callers check it first.
@@ -432,7 +479,7 @@ impl Store {
     /// Oldest first.
     pub(crate) fn comments(&self, id: u32) -> Result<Vec<Comment>, Error> {
         self.get(id)?;
-        self.comment_rows("WHERE todo = ?1 ORDER BY id", params![id])
+        self.with_questions(self.comment_rows("WHERE todo = ?1 ORDER BY id", params![id])?)
     }
 
     /// Every unread comment with its Todo, oldest first.
@@ -444,10 +491,14 @@ impl Store {
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, comment_row(r, 2)?)))?;
         rows.map(|row| {
             let (todo, title, raw) = row?;
+            let comment = self
+                .with_questions(vec![comment_of(raw)?])?
+                .pop()
+                .ok_or_else(|| Error::internal("one comment in, one out"))?;
             Ok(UnreadComment {
                 todo,
                 title,
-                comment: comment_of(raw)?,
+                comment,
             })
         })
         .collect()
@@ -593,7 +644,7 @@ impl Store {
 fn list_in(db: &Connection) -> Result<Vec<Todo>, Error> {
     // T5642a: three executions replace 1 + 3N reads; only ids/indices accompany final Todos.
     let mut stmt = db.prepare(
-        "SELECT id, title, body, done, created_at, updated_at, creator, home, owner, priority,
+        "SELECT id, title, body, done, created_at, updated_at, creator, home, owner, priority, pr,
          EXISTS(SELECT 1 FROM blockers b JOIN todos o ON o.id = b.blocker
                 WHERE b.todo = todos.id AND o.done = 0)
          FROM todos ORDER BY pos, id",
@@ -639,10 +690,23 @@ fn todo_row(r: &rusqlite::Row<'_>) -> Result<Todo, Error> {
             r.get::<_, Option<String>>(8)?,
             r.get::<_, Option<String>>(9)?,
             r.get(10)?,
+            r.get(11)?,
         ))
     })()?;
-    let (id, title, body, done, created_at, updated_at, creator, home, owner, priority, blocked) =
-        row;
+    let (
+        id,
+        title,
+        body,
+        done,
+        created_at,
+        updated_at,
+        creator,
+        home,
+        owner,
+        priority,
+        pr,
+        blocked,
+    ) = row;
     Ok(Todo {
         id,
         title,
@@ -659,6 +723,7 @@ fn todo_row(r: &rusqlite::Row<'_>) -> Result<Todo, Error> {
             .transpose()?,
         blockers: Vec::new(),
         refs: Vec::new(),
+        pr,
     })
 }
 
@@ -681,6 +746,7 @@ fn comment_of((id, author, body, created_at, read): CommentRow) -> Result<Commen
         body,
         created_at,
         read,
+        question: None,
     })
 }
 
@@ -695,11 +761,11 @@ pub(super) fn values(todo: &Todo) -> Values {
     }
 }
 
-fn creator_json(creator: &Actor) -> serde_json::Result<String> {
+pub(super) fn creator_json(creator: &Actor) -> serde_json::Result<String> {
     serde_json::to_string(creator)
 }
 
-fn parse_creator(text: &str) -> serde_json::Result<Actor> {
+pub(super) fn parse_creator(text: &str) -> serde_json::Result<Actor> {
     serde_json::from_str(text)
 }
 
@@ -708,6 +774,8 @@ impl super::Todos {
     pub(super) fn open_store(dir: &Path) -> Result<Self, OpenError> {
         Ok(Self {
             store: Mutex::new(Store::open(dir)?),
+            pr_reads: Mutex::default(),
+            notices: Mutex::default(),
         })
     }
 

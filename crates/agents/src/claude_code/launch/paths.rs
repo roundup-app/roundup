@@ -11,6 +11,7 @@ pub(in crate::claude_code) struct Paths {
     pub mcp_config: PathBuf,
     pub brief: PathBuf,
     pub extras: PathBuf,
+    pub plugins: PathBuf,
 }
 
 impl Paths {
@@ -21,6 +22,7 @@ impl Paths {
             mcp_config: mcp_config_path(dir, id),
             brief: brief_path(dir, id),
             extras: extras_dir(dir, id),
+            plugins: agents_dir(dir).join(format!("{id}.plugins")),
         }
     }
 }
@@ -46,6 +48,11 @@ pub fn settings_marker(dir: &Path, id: &str) -> Option<PathBuf> {
 
 pub(in crate::claude_code) fn lean_path(dir: &Path, id: AgentId) -> PathBuf {
     agents_dir(dir).join(format!("{id}.lean.json"))
+}
+
+/// ST2: what the starter sent, kept for every launch after.
+pub(in crate::claude_code) fn start_settings_path(dir: &Path, id: AgentId) -> PathBuf {
+    agents_dir(dir).join(format!("{id}.start.json"))
 }
 
 pub(in crate::claude_code) fn extras_dir(dir: &Path, id: AgentId) -> PathBuf {

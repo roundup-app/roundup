@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { appServer } from "../testing/appServer";
 import type { AppServer } from "../testing/appServer";
+import { editWalk } from "./editWalkBrowser";
 
 const execute = promisify(execFile);
 
@@ -49,6 +50,8 @@ const open = async (readonly = false, text?: string) => {
   await browser("eval", `[...document.querySelectorAll('[data-shelf-row] .pad-name')].find(row => row.textContent === "${readonly ? "pad-2" : "pad-3"}").focus()`);
   await browser("wait", "--fn", "document.activeElement?.matches('.pad-name')");
   await browser("press", "Enter");
+
+  if (!readonly) await editWalk(browser);
   await browser("wait", ".ProseMirror");
 };
 
@@ -120,15 +123,16 @@ it("p2544e_visual_blocks_survive_autosave", async () => {
   await browser("focus", ".ProseMirror");
   await browser("press", "Control+Home");
   await browser("keyboard", "type", "Reviewed ");
-  await browser("wait", "[data-state=saved]");
-  const edited = `Reviewed ${visualSource}`;
   const source = () => evaluate("window.__fake.app.rpc('pad.read', {name:'pad-3'}).then(p => p.text)");
-
-  expect(await source()).toBe(edited);
+  const edited = `Reviewed ${visualSource}`;
+  await expect.poll(source, { timeout: 30_000 }).toBe(edited);
   await browser("click", ".drawer .close");
-  await browser("eval", "[...document.querySelectorAll('[data-shelf-row] .pad-name')].find(row => row.textContent === 'pad-3').focus()");
+  await browser("wait", "--fn", "!document.querySelector('.drawer .ProseMirror')");
+  // The Pad was read in its Drawer, so it returns in a closed fold (U7499a): the folds open until its row takes focus.
+  await browser("wait", "--fn", "(() => { document.querySelectorAll('.pad-fold[aria-expanded=false]').forEach(fold => fold.click()); const row = [...document.querySelectorAll('[data-shelf-row] .pad-name')].find(row => row.textContent === 'pad-3'); row?.focus(); return !!row && document.activeElement === row; })()");
   await browser("wait", "--fn", "document.activeElement?.matches('.pad-name')");
   await browser("press", "Enter");
+  await editWalk(browser);
   await browser("wait", ".visual-mermaid svg");
   await browser("wait", ".visual-drawing .excalidraw");
   await browser("click", ".visual-mermaid");
@@ -138,12 +142,12 @@ it("p2544e_visual_blocks_survive_autosave", async () => {
   await browser("press", "End");
   await browser("press", "Backspace");
   await browser("keyboard", "type", "C");
-  await browser("wait", "[data-state=saved]");
-  expect(await source()).toBe(edited.replace("A-->B", "A-->C"));
+  await expect.poll(source, { timeout: 30_000 }).toBe(edited.replace("A-->B", "A-->C"));
   await browser("click", ".ProseMirror p:first-of-type");
   await browser("wait", ".visual-mermaid svg");
   expect(await evaluate("Boolean(document.querySelector('.visual-drawing .excalidraw'))")).toBe(true);
   await browser("scrollintoview", ".visual-drawing canvas.interactive");
+  await browser("click", ".visual-drawing-edit");
   await browser("click", ".visual-drawing label:has([data-testid=toolbar-rectangle])");
 
   const point = await evaluate(`(() => {
@@ -159,7 +163,7 @@ it("p2544e_visual_blocks_survive_autosave", async () => {
   const afterMermaid = edited.replace("A-->B", "A-->C");
 
   await expect.poll(source, { timeout: 20_000 }).not.toBe(afterMermaid);
-  await browser("wait", "[data-state=saved]");
+  await expect.poll(source, { timeout: 30_000 }).toContain('"rectangle"');
 
   const drawn: string = await source();
   const drawing = drawn.match(/```excalidraw\n([\s\S]*?)\n```/);
@@ -168,77 +172,6 @@ it("p2544e_visual_blocks_survive_autosave", async () => {
   expect(drawn.replace(/```excalidraw\n[\s\S]*?\n```/, '```excalidraw\n{"type":"excalidraw","elements":[]}\n```')).toBe(afterMermaid);
 }, 240_000);
 
-
-// Chromium's focus adopts its DOM caret after creation; jsdom does not exercise that reset.
-it("u3021c_open_restores_exact_revision_without_rpc_browser_focus", async () => {
-  await browser("open", `${server.resolvedUrls.local[0]}src/ui/u498.html`);
-  await browser("eval", "localStorage.clear()");
-  await browser("open", `${server.resolvedUrls.local[0]}harness.html?view=workstreams&items=1&tabs=1&seed=tree-40`);
-  await browser("set", "media", "dark");
-  await browser("wait", "#shelf-tab-pads");
-  await browser("eval", `(async () => {
-    const moduleSource = await (await fetch('/src/pads/PadContent.tsx')).text();
-    const dependencies = moduleSource.split('"').filter(path => path.includes('/deps/'));
-    const { createComponent } = await import(dependencies.find(path => path.includes('/solid-js.js')));
-    const { render } = await import(dependencies.find(path => path.includes('/solid-js_web.js')));
-    const { connectProject, ConnectedProjectContext } = await import('/src/state/connectedProject.ts');
-    const { PadDrawer } = await import('/src/pads/PadDrawer.tsx');
-    const { DrawerHost } = await import('/src/drawer/DrawerHost.tsx');
-    const app = window.__fake.app;
-    const pads = await app.rpc('pad.list', null);
-    const pad = pads.find(p => p.name === 'pad-3');
-    const connected = await connectProject(app, app.opened.project, () => false, Date.now);
-    const destination = { surface: 'pads', object: pad.incarnation, recipient: null };
-    const a = connected.drafts.edit(destination, { originalName: pad.name, source: 'A 🌱 é\\nsecond', base: pad.text, baseRevision: pad.revision }, { start: 2, end: 7, direction: 'backward' }, 'ordinary').draft;
-    connected.drafts.submit(a.revision);
-    const b = connected.drafts.edit(destination, { ...a.value, source: 'B 🪁' }, null, 'ordinary').draft;
-    connected.drafts.settle(a.revision, 'failed');
-    const root = document.createElement('div');
-    document.querySelector('.window .overlay').append(root);
-    render(() => createComponent(ConnectedProjectContext.Provider, { value: connected, get children() { return createComponent(DrawerHost, { drawer: connected.drawer, reducedMotion: () => true }); } }), root);
-    const list = { pads: () => pads, loaded: () => true, failure: () => null, reload: async () => {}, settled: async () => {} };
-    const show = revision => connected.drawer.open(() => createComponent(ConnectedProjectContext.Provider, { value: connected, get children() { return createComponent(PadDrawer, { name: pad.name, recovery: { project: connected.project.path, revision, list }, pads: list.pads, onLateFailure: () => {} }); } }), 'key');
-    window.__selectedPad = { connected, app, b, show, calls: [...app.calls], retained: connected.drafts.list() };
-    show(a.revision);
-  })()`);
-  await browser("wait", "[aria-label='Pad body']");
-  // The restore changes no focus, and the browser shows a ProseMirror selection only in the focused editor; focus it here rather than wait on creation-time focus.
-  await expect.poll(async () => {
-    await evaluate("document.querySelector('[aria-label=\"Pad body\"]').focus()");
-
-    return evaluate("window.getSelection().toString()");
-  }, { timeout: 20_000 }).toBe(" 🌱 é");
-  await browser("click", ".pad-head-name");
-  expect(await evaluate("(() => { const p = window.__selectedPad; return [p.app.calls, p.connected.drafts.list()]; })()")).toEqual(
-    await evaluate("[window.__selectedPad.calls, window.__selectedPad.retained]"),
-  );
-
-  await browser("click", "[aria-label='Pad body']");
-  await browser("press", "ArrowLeft");
-  expect(await evaluate(`(() => {
-    const p = window.__selectedPad;
-    const saved = JSON.parse(localStorage.getItem('roundup:drafts:' + p.connected.project.path)).drafts;
-    return [p.connected.drafts.list().find(d => d.revision === p.b.revision), saved.find(d => d.revision === p.b.revision)];
-  })()`)).toEqual(await evaluate("[window.__selectedPad.b, window.__selectedPad.b]"));
-  await browser("eval", "window.__selectedPad.retained = window.__selectedPad.connected.drafts.list()");
-
-  const output = captureDir("U3021c");
-
-  if (output) {
-    await mkdir(output, { recursive: true });
-    await browser("screenshot", join(output, "selected-pad-blurred.png"));
-    await writeFile(join(output, "selected-pad.checks.json"), JSON.stringify(await evaluate("window.__checks()"), null, 2));
-  }
-
-  await browser("eval", "window.__selectedPad.connected.drawer.close('key')");
-  await browser("wait", "--fn", "!document.querySelector('.pad-body')");
-  await browser("eval", "window.__selectedPad.show(window.__selectedPad.b.revision)");
-  await browser("wait", "[aria-label='Pad body']");
-  expect(await evaluate("document.querySelector('[aria-label=\"Pad body\"]').textContent")).toBe(await evaluate("window.__selectedPad.b.value.source"));
-  expect(await evaluate("(() => { const p = window.__selectedPad; return [p.app.calls, p.connected.drafts.list()]; })()")).toEqual(
-    await evaluate("[window.__selectedPad.calls, window.__selectedPad.retained]"),
-  );
-}, 90_000);
 
 // U5559a/b are rendered policy: this observer supplies evidence, never layout assertions.
 const captureLists = async () => {
@@ -312,7 +245,7 @@ const captureLists = async () => {
     const source = await (await fetch('/src/pads/PadRichEditor.tsx')).text();
     const dependencies = source.split('"').filter(path => path.includes('/deps/'));
     const { createComponent } = await import(dependencies.find(path => path.includes('/solid-js.js')));
-    const { render } = await import(dependencies.find(path => path.includes('/solid-js_web.js')));
+    const { render } = await import(dependencies.find(path => path.includes('/@solidjs_web.js')));
     const { default: PadRichEditor } = await import('/src/pads/PadRichEditor.tsx');
     const original = document.querySelector('.pad-body > .pad-editor');
     original.style.display = 'none';

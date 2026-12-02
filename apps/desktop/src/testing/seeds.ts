@@ -1,4 +1,5 @@
 import { descendantsOf } from "../state/railTopology";
+import { padReadStorage } from "../pads/padRead";
 import type { Actor } from "@contracts/Actor";
 import type { Event as DaemonEvent } from "@contracts/Event";
 import type { EventData } from "@contracts/EventData";
@@ -111,6 +112,7 @@ const nestedTree = (now: number): RailNode[] => [
     parent: "backend",
     order: 1,
     status: statusAt(now, "needs-you", "asks: keep v1 routes? and a long label that should truncate in the live line", 4),
+    worktree: { path: "/p/.roundup/migrate", branch: "roundup/migrate", adopted: false, base: "main" },
   }),
   agent("tokens", "working", "editing src/auth/token.rs", {
     name: "token-rotation",
@@ -146,6 +148,7 @@ const todosAt = (now: number): Todo[] =>
     owner: null,
     refs: [],
     priority: null,
+    pr: null,
   }));
 
 const padsAt = (now: number): Pad[] =>
@@ -156,7 +159,9 @@ const padsAt = (now: number): Pad[] =>
     text: "# hello\nsome text\n".repeat(30),
     updated_at: now,
     revision: 1,
+    creator: { kind: "user" as const, id: "you", parent: null },
     home: index % 2 === 1 ? "payments" : null,
+    visibility: "shown" as const,
   }));
 
 const exitCodeOf = (target: RailNode): number | null => {
@@ -349,7 +354,10 @@ const installDaemon = (app: FakeApp, tree: RailNode[], now: number, withShelf: b
   app.handlers["agent.restartMode"] = ({ id }) => {
     const target = find(id);
 
-    if (target.kind !== "agent" || target.parent !== null || !target.mode_prompt?.trim()) throw new RpcError(CONFLICT, "only a root Mode Agent can be restarted");
+    const starter = target.parent === null ? undefined : find(target.parent);
+
+    // A7494c: a Mode sits at the root or directly under its root starter.
+    if (target.kind !== "agent" || !target.mode_prompt?.trim() || (starter !== undefined && (starter.kind !== "agent" || starter.parent !== null))) throw new RpcError(CONFLICT, "only a Mode Agent at the root or under its root starter can be restarted");
     const attempt = String(BigInt(target.attempt ?? "0") + 1n);
 
     return changed(Object.assign(target, { attempt, status_revision: "1", terminal_id: `t-${id}-${attempt}`, status: statusAt(Date.now(), "working", "starting", 0) }));
@@ -586,7 +594,7 @@ export const seedApp = (name: SeedName, now: number): Controls => {
       ? [agent("earlier-agent", "done", "finished", { name: "earlier agent", overview: { program: "Claude Code", id: "earlier-session", name: "Recipe notebook", used: 84000, limit: 200000, card: { intent: "Collect household recipes", facts: ["Recipes stay local"], outcome: "Notebook saved" } }, terminal_id: null, status: statusAt(now, "done", "finished", 0) })]
       : name === "resources"
       ? [
-        agent("worktree-agent", "working", "building", { name: "worktree agent", status: statusAt(now, "working", "building", 1), worktree: { path: "/p/.roundup/worktree-agent", branch: "roundup/worktree-agent", base: "main" } }),
+        agent("worktree-agent", "working", "building", { name: "worktree agent", status: statusAt(now, "working", "building", 1), worktree: { path: "/p/.roundup/worktree-agent", branch: "roundup/worktree-agent", adopted: false, base: "main" } }),
         agent("bare-agent", "idle", "idle", { name: "bare agent", order: 1, status: statusAt(now, "idle", "idle", 2) }),
         agent("finished-agent", "done", "finished", { name: "finished agent", order: 2, terminal_id: null, status: statusAt(now, "done", "finished", 3) }),
       ]
@@ -615,6 +623,9 @@ export const seedApp = (name: SeedName, now: number): Controls => {
   const controls = installDaemon(app, nodes, now, name === "tree-40" || name === "selection" || name === "conflict" || name === "import-candidates", name === "bubbles", name === "import-candidates");
   app.opened.project = name.startsWith("first-run") ? null : PROJECT;
 
+  // U7499b: an empty read record, so the seed's Pads are unread and list above the folds; only a Project with no record counts them read.
+  padReadStorage(PROJECT.path).write({});
+
   if (name === "menu-bar-10") {
     app.of(PROJECT.path);
 
@@ -627,6 +638,7 @@ export const seedApp = (name: SeedName, now: number): Controls => {
     const waiting = nodes.find(node => node.kind === "workstream" && node.attempt === null);
 
     app.handlers["project.get"] = () => ({ worktrees: { on: false, check: null }, mcp: { on: true }, workstreamCap: 3, machine: null, models: { roles: [] } });
+    app.handlers["agent.worktreeState"] = () => ({ ahead: 3, behind: 0, dirty: false, ci: { state: "passed", stale: false }, pr: { number: 7205, stale: false } });
     app.handlers["workstream.queue"] = () => ({ running: 3, cap: 3, entries: waiting ? [{ workstream: waiting.id, start: { kind: "queued" } }] : [] });
   }
 

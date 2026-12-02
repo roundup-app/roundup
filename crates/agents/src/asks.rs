@@ -7,7 +7,14 @@ use contracts::ask::{
 use placement::{Destination, EarlierAsk, Placement, Request};
 use std::collections::{HashMap, HashSet};
 
+mod extension;
+mod parts;
+mod placed;
 mod store;
+mod tokens;
+pub use extension::{ExtensionModes, ExtensionSlot, with_attestation};
+use parts::{earlier_part, stored_part, user_ctx};
+use placed::placed_parts;
 use store::Store;
 
 pub struct Asks {
@@ -26,6 +33,11 @@ struct Intake {
     doors: Mutex<HashSet<String>>,
     /// U6271a: the Project the owner fixed for an Ask whose Placement call is still pending.
     fixed: Mutex<HashMap<String, String>>,
+    /// U8045c: the open Projects an Ask's tokens are read against, for an Ask whose Placement is still pending.
+    scopes: Mutex<HashMap<String, tokens::Scope>>,
+    /// EP19: the Asks whose `ask.send` came on an attested connection, until each is placed.
+    attested: Mutex<HashSet<String>>,
+    extensions: ExtensionSlot,
 }
 
 impl Agents {
@@ -56,8 +68,16 @@ impl Asks {
                 recovered: AtomicBool::new(false),
                 doors: Mutex::new(HashSet::new()),
                 fixed: Mutex::new(HashMap::new()),
+                scopes: Mutex::new(HashMap::new()),
+                attested: Mutex::new(HashSet::new()),
+                extensions: ExtensionSlot::default(),
             }),
         })
+    }
+
+    /// EP19: where the Daemon binds the Extension host Asks to a Mode are delivered through.
+    pub fn extension_slot(&self) -> ExtensionSlot {
+        self.shared.extensions.clone()
     }
 }
 
@@ -147,10 +167,37 @@ impl Intake {
             _ => None,
         });
         let fixed = lock(&self.fixed, "fixed Projects")?.remove(&ask.id);
+        let scope = lock(&self.scopes, "Ask scopes")?.remove(&ask.id);
+        let attested = lock(&self.attested, "attested Asks")?.remove(&ask.id);
+        let modes = self
+            .extensions
+            .0
+            .get()
+            .map(|host| host.modes())
+            .unwrap_or_default();
+        if captured.is_none()
+            && let Some(part) = self
+                .ask_to_extension(&ask, &rail, scope.as_ref(), attested)
+                .await?
+        {
+            self.store()?.replace(&ask.id, &[part])?;
+            self.emit(&ask.id)?;
+            return Ok(());
+        }
+        let marked = if captured.is_some() {
+            None
+        } else {
+            tokens::read(&ask.text, &rail, scope.as_ref(), fixed.as_deref(), &modes)
+                .filter(|read| !ask.text.starts_with('@') || !read.modes.is_empty())
+        };
+        let fixed = marked
+            .as_ref()
+            .and_then(|marked| marked.fixed.clone())
+            .or(fixed);
         let named = ask
             .text
             .strip_prefix('@')
-            .filter(|_| captured.is_none())
+            .filter(|_| captured.is_none() && marked.is_none())
             .and_then(|rest| {
                 // Names may contain spaces. Match the longest supplied name before its separator.
                 let max_prefix = rail
@@ -188,6 +235,11 @@ impl Intake {
                 text: ask.text.clone(),
                 destination: Destination::Routed { workstream },
             }]
+        } else if let Some(tokens::Read {
+            route: Some(route), ..
+        }) = marked
+        {
+            vec![route.into_part(&ask.text)]
         } else if let Some((name, text)) = named {
             let ids: Vec<_> = rail
                 .iter()
@@ -228,27 +280,38 @@ impl Intake {
                 .take(5)
                 .map(|ask| EarlierAsk {
                     at: ask.at,
-                    parts: ask.parts.into_iter().map(earlier_part).collect(),
+                    parts: ask.parts.into_iter().filter_map(earlier_part).collect(),
                 })
                 .collect();
-            let request = match &fixed {
-                Some(project) => Request::across(
-                    ask.text.clone(),
-                    earlier,
-                    vec![(Some(project.clone()), rail)],
-                    Some(project),
-                ),
-                None => Request::new(ask.text.clone(), earlier, rail),
-            };
-            placement::place(self.placement.as_ref(), &ask.id, &request, |id, cause| {
-                eprintln!("agents: Ask {id}: {cause}")
-            })
-            .await
+            let request = tokens::request(
+                ask.text.clone(),
+                earlier,
+                rail,
+                scope.as_ref(),
+                fixed.as_deref(),
+                marked.as_ref(),
+            );
+            let log = |id: &str, cause: &str| eprintln!("agents: Ask {id}: {cause}");
+            match &marked {
+                Some(read) => {
+                    let assigning = tokens::Assigning {
+                        inner: self.placement.as_ref(),
+                        read,
+                    };
+                    placement::place(&assigning, &ask.id, &request, log).await
+                }
+                None => placement::place(self.placement.as_ref(), &ask.id, &request, log).await,
+            }
         };
-        let parts: Vec<_> = parts
+        let mut parts: Vec<_> = parts
             .into_iter()
             .map(|part| stored_part(part, fixed.as_deref()))
             .collect();
+        for part in &mut parts {
+            if matches!(part.placement, Place::Extension { .. }) {
+                *part = self.deliver_placed(part.clone(), &modes, attested).await;
+            }
+        }
         self.store()?.replace(&ask.id, &parts)?;
         self.emit(&ask.id)?;
         self.dispatch(&ctx, &ask.id, parts)?;
@@ -280,6 +343,8 @@ impl Intake {
 
     /// A42, A4452d: type the part's words byte for byte into the new Door once it takes input.
     async fn type_part(&self, workstream: &str, attempt: &str, text: &str) -> Result<(), RpcError> {
+        // A7498a: bytes written with no receipt leave the part `typed`; only nothing written fails.
+        let wrote = Arc::new(std::sync::atomic::AtomicBool::new(false));
         loop {
             let observed = self.agents.shared.events.observed.notified();
             let deadline = match self.agents.shared.runs().slot(workstream) {
@@ -306,7 +371,14 @@ impl Intake {
                     Some(PromptRecord {
                         attempt: Some(attempt.to_owned()),
                         revision: None,
-                        written: None,
+                        written: Some({
+                            let wrote = Arc::clone(&wrote);
+                            Arc::new(move |_| {
+                                wrote.store(true, std::sync::atomic::Ordering::SeqCst);
+                                Ok(())
+                            })
+                        }),
+                        retry_enter: true,
                     }),
                 )
                 .await
@@ -317,6 +389,11 @@ impl Intake {
                     tokio::time::timeout_at(deadline, observed)
                         .await
                         .map_err(|_| RpcError::not_accepted("prompt not accepted"))?;
+                }
+                Err(PromptError::NotAccepted { .. })
+                    if wrote.load(std::sync::atomic::Ordering::SeqCst) =>
+                {
+                    return Ok(());
                 }
                 Err(_) => return Err(RpcError::not_accepted("prompt not accepted")),
             }
@@ -541,6 +618,7 @@ impl Intake {
                                 attempt: None,
                                 revision: None,
                                 written: Some(Arc::new(move |_| intake.emit(&ask_id).map(|_| ()))),
+                                retry_enter: false,
                             }),
                         )
                         .await
@@ -578,81 +656,6 @@ impl Intake {
     }
 }
 
-fn earlier_part(part: Part) -> placement::AskPart {
-    let (project, destination) = match part.placement {
-        Place::Routed {
-            workstream,
-            project,
-        } => (project, Destination::Routed { workstream }),
-        Place::New {
-            title,
-            workstream,
-            project,
-        } => (
-            project,
-            workstream.map_or(Destination::New { title }, |workstream| {
-                Destination::Routed { workstream }
-            }),
-        ),
-        Place::Unclear {
-            question,
-            candidates,
-        } => (
-            None,
-            Destination::Unclear {
-                question,
-                candidates,
-            },
-        ),
-    };
-    placement::AskPart {
-        project,
-        text: part.text,
-        destination,
-    }
-}
-
-/// A checked part as stored: a `new` part without a Project of its own starts in `fixed`.
-fn stored_part(part: placement::AskPart, fixed: Option<&str>) -> Part {
-    let placement = match part.destination {
-        Destination::Routed { workstream } => Place::Routed {
-            workstream,
-            project: part.project,
-        },
-        Destination::New { title } => Place::New {
-            title,
-            workstream: None,
-            project: part.project.or_else(|| fixed.map(str::to_owned)),
-        },
-        Destination::Unclear {
-            question,
-            candidates,
-        } => Place::Unclear {
-            question,
-            candidates,
-        },
-    };
-    let state = if matches!(placement, Place::Unclear { .. }) {
-        State::Waiting
-    } else {
-        State::Queued
-    };
-    Part {
-        text: part.text,
-        placement,
-        state,
-        reason: None,
-    }
-}
-
-fn user_ctx(ctx: &Ctx) -> Ctx {
-    Ctx {
-        actor: Actor::user(),
-        bus: ctx.bus.clone(),
-        touches: ctx.touches.clone(),
-    }
-}
-
 #[async_trait]
 impl Module for Asks {
     fn namespaces(&self) -> &'static [&'static str] {
@@ -682,6 +685,7 @@ impl Asks {
                 workstream,
                 project,
                 parts,
+                projects,
             } = p;
             if submission
                 .as_ref()
@@ -732,6 +736,14 @@ impl Asks {
                 if let Some(project) = project.filter(|_| first_state == State::Placing) {
                     lock(&shared.fixed, "fixed Projects")?.insert(ask.id.clone(), project);
                 }
+                shared.note_attestation(&ask.id)?;
+                if let Some(projects) = projects.filter(|_| first_state == State::Placing) {
+                    let scope = projects
+                        .into_iter()
+                        .map(|each| (each.name, each.tree))
+                        .collect();
+                    lock(&shared.scopes, "Ask scopes")?.insert(ask.id.clone(), scope);
+                }
                 (ask, first_state)
             };
             let (ask, first_state) = ask;
@@ -781,7 +793,7 @@ impl Asks {
             .take(5)
             .map(|ask| EarlierAsk {
                 at: ask.at,
-                parts: ask.parts.into_iter().map(earlier_part).collect(),
+                parts: ask.parts.into_iter().filter_map(earlier_part).collect(),
             })
             .collect();
         // The owner of each Workstream, for a `routed` part the call left without a Project.
@@ -922,55 +934,6 @@ impl Asks {
             Ok(ask)
         }
     }
-}
-
-/// Check already-placed parts before storing them: together they are the Ask's words, in order.
-fn placed_parts(
-    shared: &Intake,
-    text: &str,
-    parts: Vec<PlacedPart>,
-) -> Result<Vec<Part>, RpcError> {
-    let invalid = |message: &str| RpcError::new(code::INVALID_PARAMS, message);
-    if parts.is_empty() || parts.iter().any(|part| part.text.is_empty()) {
-        return Err(invalid("placed parts must be non-empty"));
-    }
-    if parts.iter().map(|part| part.text.len()).sum::<usize>() > text.len() {
-        return Err(invalid("placed parts must be spans of the Ask text"));
-    }
-    parts
-        .into_iter()
-        .map(|part| {
-            if !text.contains(&part.text) {
-                return Err(invalid("placed parts must be spans of the Ask text"));
-            }
-            if let Place::Routed { workstream, .. } = &part.placement
-                && shared.agents.shared.node(workstream)?.kind() != NodeKind::Workstream
-            {
-                return Err(invalid("target must be a Workstream"));
-            }
-            if let Place::New { title, .. } = &part.placement {
-                Order::Work {
-                    title: Some(title.clone()),
-                    ask: part.text.clone(),
-                    done: None,
-                    limits: vec![],
-                }
-                .validate_explicit()
-                .map_err(|err| invalid(&err.to_string()))?;
-            }
-            let state = if matches!(part.placement, Place::Unclear { .. }) {
-                State::Waiting
-            } else {
-                State::Queued
-            };
-            Ok(Part {
-                text: part.text,
-                placement: part.placement,
-                state,
-                reason: None,
-            })
-        })
-        .collect()
 }
 
 fn lock<'a, T>(mutex: &'a Mutex<T>, what: &str) -> Result<MutexGuard<'a, T>, RpcError> {

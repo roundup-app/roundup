@@ -2,7 +2,7 @@ import { stubDialogLayout } from "../shelf/bulkQuestionHarness";
 import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
 import { agent } from "../testing/nodes";
-import { TodoDrawer } from "./TodoDrawer";
+import { notices } from "../testing/notices";
 import { RpcError } from "../app/seam";
 import { mountTodos, todo, todoCallsTo, todoEvent } from "./testHarness";
 
@@ -26,7 +26,7 @@ it("u461_completion_failure_keeps_focus", async () => {
   app.handlers["todo.complete"] = () => Promise.reject(new RpcError(-32003, "Try again"));
   const box = within(panel()).getByRole<HTMLInputElement>("checkbox", { name: "Complete Ship" });
   box.focus(); fireEvent.click(box);
-  await within(panel()).findByText("Try again");
+  await screen.findByText("Try again");
   expect(box.checked).toBe(false); expect(document.activeElement).toBe(box);
 });
 
@@ -50,6 +50,9 @@ it("u461_delete_failure_is_retryable", async () => {
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete Todo" }));
   fireEvent.click(within(panel()).getByRole("button", { name: "More actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete Todo" }));
+  // The pending Delete is disabled: choosing it again leaves the menu open, so close it as a user would before the next try.
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
   expect(todoCallsTo(app, "todo.delete")).toHaveLength(1);
   reject(new RpcError(-32003, "Delete failed"));
@@ -134,13 +137,13 @@ for (const surface of ["fold", "drawer", "agent"] as const) {
       expect(box.checked).toBe(true);
       await waitFor(() => expect(todoCallsTo(mounted.app, "todo.reopen").map(call => call.params)).toEqual([{id:1}]));
       reject(new RpcError(-32003, "Cannot reopen yet"));
-      await within(area).findByText("Cannot reopen yet");
+      await screen.findByText("Cannot reopen yet");
       expect(box.checked).toBe(true);
       expect(document.activeElement).toBe(box);
       mounted.app.handlers["todo.reopen"] = reopen;
       activate();
       await waitFor(() => expect(todoCallsTo(mounted.app, "todo.reopen").map(call => call.params)).toEqual([{id:1},{id:1}]));
-      await waitFor(() => expect(within(area).queryByRole("alert")).toBeNull());
+      await waitFor(() => expect(notices("alert")).toEqual([]));
     });
   }
 }
@@ -166,8 +169,8 @@ for (const { remaining, reopened, target } of [
 }
 
 it("u461a_success_refetches_surfaces_and_keeps_focus_in_the_drawer", async () => {
+  // The harness has opened the Unassigned group already; clicking it again would fold the rows away.
   const mounted = await mountTodos([todo(1, { done: true }), todo(2, { blockers: [1] }), todo(3)]);
-  fireEvent.click(await screen.findByText("Unassigned"));
   { const row = await screen.findByRole("button", { name: "Done #1 todo 1" }); row.focus(); fireEvent.keyDown(row, { key: "Enter", code: "Enter" }); }
 
   const box = await within(panel()).findByRole<HTMLInputElement>("checkbox", { name: "Reopen todo 1" });
@@ -183,30 +186,4 @@ it("u461a_success_refetches_surfaces_and_keeps_focus_in_the_drawer", async () =>
   expect(rows[1]!.getAttribute("aria-level")).toBe("2");
   expect(within(rows[1]!).getByRole("button", { name: "Blocked #2 todo 2" }).closest("[role=treeitem]")?.getAttribute("aria-level")).toBe("2");
 
-});
-
-it("u461a_recovery_drawer_reopens_accepted_state_and_preserves_the_retained_form", async () => {
-  const { app, connected, todos, store } = await mountTodos([todo(1)]);
-  const destination = { surface: "todos", object: "1", recipient: "blockers:original" };
-
-  const form = { title: "Retained title", body: "Retained body", done: false, blockers: [], baseBlockers: [], expected_change: 1,
-    originalTitle: "todo 1", originalBody: "", originalDone: false, originalBlockers: [], originalChange: 1, action: "add", blocker: 2 };
-
-  const retained = connected.drafts.edit(destination, form, null, "ordinary").draft;
-  connected.drafts.submit(retained.revision); connected.drafts.settle(retained.revision, "failed");
-  await app.rpc("todo.complete", { id: 1 });
-  app.emit(todoEvent("todo.updated", store.todos[0]!));
-  await screen.findByRole("button", { name: "1 done" });
-  const drafts = connected.drafts.list();
-  const calls = [...app.calls];
-  connected.drawer.open(() => <TodoDrawer id={1} todos={todos} recovery={{ project: connected.project.path, revision: retained.revision }} />, "key");
-  const box = await within(panel()).findByRole<HTMLInputElement>("checkbox", { name: "Reopen todo 1" });
-  expect(box.checked).toBe(true);
-  expect(app.calls).toEqual(calls);
-  box.focus(); fireEvent.click(box);
-  await waitFor(() => expect(todoCallsTo(app, "todo.reopen")).toHaveLength(1));
-  app.emit(todoEvent("todo.updated", store.todos[0]!));
-  await waitFor(() => expect(box.checked).toBe(false));
-  expect(document.activeElement).toBe(box);
-  expect(connected.drafts.list()).toEqual(drafts);
 });

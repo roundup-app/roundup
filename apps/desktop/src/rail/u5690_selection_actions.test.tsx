@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 const nodes = () => ["a", "b", "c", "d", "e"].map((id, order) => agent(id, "done", "", { terminal_id: null, order }));
 
-const selected = () => [...document.querySelectorAll<HTMLElement>('.rail-row[data-selected=true]')].map(row => row.dataset.id);
+const selected = () => [...document.querySelectorAll<HTMLElement>('.rail-row[data-selected]')].map(row => row.dataset.id);
 
 // A press focuses the row before its click, and Ark applies the toggle a task later.
 const select = async (...ids: string[]) => {
@@ -38,7 +38,7 @@ it("u358_select_all_selects_data_rows_only", async () => {
   rowOf("a").focus();
   fireEvent.keyDown(rowOf("a"), { key: "a", code: "KeyA", metaKey: true });
   await waitFor(() => expect(selected()).toEqual(["a", "b", "c", "d", "e"]));
-  expect(document.querySelectorAll('.rail-section[data-selected=true], .rail-fold[data-selected=true]')).toHaveLength(0);
+  expect(document.querySelectorAll('.rail-section[data-selected], .rail-fold[data-selected]')).toHaveLength(0);
 });
 
 it("u358_ctrl_click_opens_the_menu_and_never_toggles", async () => {
@@ -113,7 +113,7 @@ it.each([
 
 it("u5690d_mixed_losses_are_named_once_and_consent_uses_default_scopes", async () => {
   const tree = nodes();
-  tree[0]!.worktree = { path: "/p/a", branch: "a", base: "main" };
+  tree[0]!.worktree = { path: "/p/a", branch: "a", adopted: false, base: "main" };
   tree[2]!.terminal_id = "t-c";
   const { app, connected } = await mountRail(tree);
   await select("e", "c", "a");
@@ -132,7 +132,7 @@ it("u5690d_mixed_losses_are_named_once_and_consent_uses_default_scopes", async (
 
 it.each(["Enter", "Escape"])("u5690c_group_collects_in_rail_order_and_focuses_rename_%s", async key => {
   const tree: RailNode[] = nodes();
-  const { app, rail } = await mountRail(tree);
+  const { app } = await mountRail(tree);
   app.handlers["rail.group"] = () => {
     const group = groupNode("group", { kind: "group", name: "Group" });
 
@@ -151,7 +151,6 @@ it.each(["Enter", "Escape"])("u5690c_group_collects_in_rail_order_and_focuses_re
   await app.pickMenu("Group");
   const input = await screen.findByRole("textbox", { name: "Name" });
   await waitFor(() => expect(document.activeElement).toBe(input));
-  expect(rail.selected()).toBe("group");
   expect(railCallsTo(app, "rail.group")).toEqual([{ ids: ["a", "c", "e"] }]);
   fireEvent.input(input, { target: { value: "Organized" } });
   fireEvent.keyDown(input, { key });

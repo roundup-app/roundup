@@ -1,10 +1,10 @@
-import { createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, type Setter } from "solid-js";
-import * as v from "valibot";
+import { createEffect, createMemo, createSignal, untrack, type Accessor, type Setter } from "solid-js";
 import type { Actor } from "@contracts/Actor";
 import { applied, applying } from "../app/pending";
 import { failureOf } from "../app/failureOf";
 import { EntryRow } from "../ink/EntryRow";
-import { ReservedLine } from "../ink/ReservedLine";
+import { createMessageToast } from "../ink/messageToast";
+import { failedLabel } from "../ink/failedLabel";
 import { registerKeys } from "../keys/registry";
 import { todoCreationKeys } from "../shelf/keys";
 import { useConnectedProject, useCreation } from "../state/connectedProject";
@@ -14,9 +14,6 @@ import { creationSchema, sentFailure } from "./EditableText";
 
 /** The Todo creation form of the Todos tab: its draft, its submission and the field that edits it. */
 export const createTodoCreation = (inputs: {
-  form: v.SafeParseResult<typeof creationSchema>;
-  /** The retained revision a recovery opens; without it the tab creates as usual. */
-  retained: { revision: string } | undefined;
   homeExists: (home: string | null) => boolean;
   typing: Accessor<boolean>;
   setTyping: Setter<boolean>;
@@ -30,26 +27,28 @@ export const createTodoCreation = (inputs: {
   section: () => HTMLElement | undefined;
 }) => {
   const connected = useConnectedProject();
-  const { form, retained, homeExists, typing, setTyping, createFailure, setCreateFailure, setFiled, active, scope, selectedWorkstream, plusButton, section } = inputs;
+  const { homeExists, typing, setTyping, createFailure, setCreateFailure, setFiled, active, scope, selectedWorkstream, plusButton, section } = inputs;
 
-  const [creationHome, setCreationHome] = createSignal<string | null>(form.success ? form.output.home : null);
-  const [creationOwner, setCreationOwner] = createSignal<string | null>(form.success ? form.output.owner : null);
+  const [creationHome, setCreationHome] = createSignal<string | null>(null);
+  const [creationOwner, setCreationOwner] = createSignal<string | null>(null);
   const creationTarget = () => ({ surface: "todos", object: "new", recipient: creationHome() });
-  // A recovery reopens its retained revision in its own home; any other home follows that home's newest draft.
-  const recoveredHome = form.success ? form.output.home : null;
-  const draft = createMemo(() => createDraftField(connected.drafts, creationTarget(), creationSchema, untrack(creationHome) === recoveredHome ? retained : undefined));
+  const draft = createMemo(() => createDraftField(connected.drafts, creationTarget(), creationSchema));
   const creation = () => draft().draft();
 
-  createEffect(() => {
-    if (typing()) onCleanup(connected.drafts.editor(creationTarget()));
-  });
-
-  // The recovered revision discarded from another control closes its editor.
-  createEffect(() => {
-    if (typing() && retained && draft().recovered() && !connected.drafts.list().some(each => each.revision === retained.revision)) setTyping(false);
-  });
+  createEffect(
+    () => typing() ? creationTarget() : null,
+    target => target === null ? undefined : connected.drafts.editor(target),
+  );
 
   let creationRow: HTMLDivElement | undefined;
+
+  // While the field is open the failure names the action; beside a closed field the shelf's own line shows it.
+  createMessageToast({
+    started: true,
+    get message() { return typing() && createFailure(); },
+    dismiss: () => setCreateFailure(null),
+    get content() { return failedLabel(copy.addTodo, createFailure()); },
+  });
 
   registerKeys({ kind: "region", element: () => creationRow }, [{
     chords: ["Enter"],
@@ -62,7 +61,7 @@ export const createTodoCreation = (inputs: {
     const kept = draft().value();
 
     if (kept.success && kept.output.title === field.value) {
-      if (!retained || document.activeElement === field) draft().select(caret);
+      draft().select(caret);
 
       return;
     }
@@ -138,7 +137,7 @@ export const createTodoCreation = (inputs: {
     <div class="shelf-list todo-create" ref={element => { creationRow = element; }}>
 
       <EntryRow
-        glyph={<input type="checkbox" class="todo-tick" disabled tabIndex={-1} aria-hidden="true" />}
+        glyph={<input type="checkbox" class="todo-tick" disabled tabindex={-1} aria-hidden="true" />}
         class="todo-inset"
         label={copy.newTodoTitle}
         placeholder={copy.newTodoPlaceholder}
@@ -158,7 +157,6 @@ export const createTodoCreation = (inputs: {
           if (reason !== "blur") plusButton()?.focus();
         }}
       />
-      <ReservedLine message={createFailure()} dismiss={() => setCreateFailure(null)} content={createFailure() ? <>{copy.failed(copy.addTodo, "")}<span>{createFailure()}</span></> : undefined} />
     </div>
   );
 

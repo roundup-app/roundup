@@ -1,0 +1,268 @@
+//! PH2: who may reach the phone server: the private ranges, sign-in codes, sessions, and the
+//! window in which the certificate may be downloaded.
+
+use std::collections::{HashMap, VecDeque};
+use std::net::{IpAddr, Ipv6Addr};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
+use sha2::{Digest, Sha256};
+use tokio::sync::watch;
+
+use contracts::phone::PhoneOpen;
+
+use super::SignedIn;
+
+/// How long a sign-in code, and the certificate download, stay open.
+pub(crate) const OPEN_FOR: Duration = Duration::from_secs(120);
+const FAILURES: usize = 5;
+const FAILURE_WINDOW: Duration = Duration::from_secs(60);
+
+/// Time since the server began, which a test may move forward.
+pub(crate) struct Clock {
+    begun: Instant,
+    skew: Mutex<Duration>,
+}
+
+impl Clock {
+    pub(crate) fn new() -> Self {
+        Self {
+            begun: Instant::now(),
+            skew: Mutex::new(Duration::ZERO),
+        }
+    }
+
+    pub(crate) fn now(&self) -> Duration {
+        self.begun.elapsed() + *self.skew.lock()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn advance(&self, by: Duration) {
+        *self.skew.lock() += by;
+    }
+}
+
+/// The addresses a request may come from.
+#[derive(Clone)]
+pub(crate) struct Ranges(Vec<(IpAddr, u8)>);
+
+impl Ranges {
+    /// 10/8, 172.16/12, 192.168/16 and fe80::/10.
+    pub(crate) fn private() -> Self {
+        let v4 = |a, b, prefix| (IpAddr::from([a, b, 0, 0]), prefix);
+        Self(vec![
+            v4(10, 0, 8),
+            v4(172, 16, 12),
+            v4(192, 168, 16),
+            (IpAddr::V6(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0)), 10),
+        ])
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_loopback(mut self) -> Self {
+        self.0.push((IpAddr::from([127, 0, 0, 0]), 8));
+        self
+    }
+
+    pub(crate) fn admits(&self, ip: IpAddr) -> bool {
+        let ip = match ip {
+            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+            v4 => v4,
+        };
+        self.0.iter().any(|&(net, prefix)| within(ip, net, prefix))
+    }
+}
+
+fn within(ip: IpAddr, net: IpAddr, prefix: u8) -> bool {
+    let (ip, net, bits) = match (ip, net) {
+        (IpAddr::V4(ip), IpAddr::V4(net)) => {
+            (u128::from(u32::from(ip)), u128::from(u32::from(net)), 32)
+        }
+        (IpAddr::V6(ip), IpAddr::V6(net)) => (u128::from(ip), u128::from(net), 128),
+        _ => return false,
+    };
+    let shift = bits - u32::from(prefix);
+    ip >> shift == net >> shift
+}
+
+pub(crate) enum SignIn {
+    Granted(String),
+    Refused,
+    TooMany,
+}
+
+struct Session {
+    phone: SignedIn,
+    ended: watch::Sender<()>,
+}
+
+#[derive(Default)]
+struct State {
+    codes: HashMap<String, Duration>,
+    /// Keyed by the SHA-256 of the cookie's token, so the server holds no usable cookie.
+    sessions: HashMap<String, Session>,
+    failures: VecDeque<Duration>,
+    download_until: Option<Duration>,
+    next: u32,
+}
+
+pub(crate) struct Access {
+    clock: Clock,
+    state: Mutex<State>,
+    changed: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+}
+
+fn secret() -> String {
+    let mut bytes = [0u8; 32];
+    // A failed system random source leaves no safe secret to make.
+    if getrandom::fill(&mut bytes).is_err() {
+        std::process::abort();
+    }
+    hex::encode(bytes)
+}
+
+fn key(token: &str) -> String {
+    hex::encode(Sha256::digest(token.as_bytes()))
+}
+
+impl Access {
+    pub(crate) fn new(clock: Clock) -> Self {
+        Self {
+            clock,
+            state: Mutex::default(),
+            changed: OnceLock::new(),
+        }
+    }
+
+    /// Where a phone signing in or out, or opening or closing a Terminal, is told; set once.
+    pub(crate) fn on_change(&self, changed: Arc<dyn Fn() + Send + Sync>) {
+        let _ = self.changed.set(changed);
+    }
+
+    /// Tells what listens that the phones, or what they look at, changed.
+    pub(crate) fn changed(&self) {
+        if let Some(changed) = self.changed.get() {
+            changed();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clock(&self) -> &Clock {
+        &self.clock
+    }
+
+    /// A one-time code for the Sign in QR code.
+    pub(crate) fn issue_code(&self) -> String {
+        let code = secret();
+        let now = self.clock.now();
+        let mut state = self.state.lock();
+        state.codes.retain(|_, until| *until > now);
+        state.codes.insert(code.clone(), now + OPEN_FOR);
+        code
+    }
+
+    /// Trades `code` for a session token; a used or expired code is refused.
+    pub(crate) fn sign_in(&self, code: &str, label: &str) -> SignIn {
+        let now = self.clock.now();
+        let mut state = self.state.lock();
+        state
+            .failures
+            .retain(|&at| now.saturating_sub(at) < FAILURE_WINDOW);
+        if state.failures.len() >= FAILURES {
+            return SignIn::TooMany;
+        }
+        match state.codes.remove(code) {
+            Some(until) if until > now => {
+                let token = secret();
+                state.next += 1;
+                let phone = SignedIn {
+                    id: state.next,
+                    label: label.to_owned(),
+                    open: None,
+                    last_seen: now,
+                };
+                let (ended, _) = watch::channel(());
+                state.sessions.insert(key(&token), Session { phone, ended });
+                drop(state);
+                self.changed();
+                SignIn::Granted(token)
+            }
+            _ => {
+                state.failures.push_back(now);
+                SignIn::Refused
+            }
+        }
+    }
+
+    /// The phone behind `token`, seen now; and a receiver that ends when its session does.
+    pub(crate) fn session(&self, token: &str) -> Option<(u32, watch::Receiver<()>)> {
+        let now = self.clock.now();
+        let mut state = self.state.lock();
+        let session = state.sessions.get_mut(&key(token))?;
+        session.phone.last_seen = now;
+        Some((session.phone.id, session.ended.subscribe()))
+    }
+
+    pub(crate) fn set_open(&self, id: u32, open: Option<PhoneOpen>) {
+        let mut state = self.state.lock();
+        if let Some(session) = state.sessions.values_mut().find(|s| s.phone.id == id) {
+            session.phone.open = open;
+        }
+        drop(state);
+        self.changed();
+    }
+
+    pub(crate) fn phones(&self) -> Vec<SignedIn> {
+        let now = self.clock.now();
+        let state = self.state.lock();
+        let mut phones: Vec<SignedIn> = state
+            .sessions
+            .values()
+            .map(|session| SignedIn {
+                last_seen: now.saturating_sub(session.phone.last_seen),
+                ..session.phone.clone()
+            })
+            .collect();
+        phones.sort_by_key(|phone| phone.id);
+        phones
+    }
+
+    /// Ends that phone's session only.
+    pub(crate) fn sign_out(&self, id: u32) -> bool {
+        let mut state = self.state.lock();
+        let key = state
+            .sessions
+            .iter()
+            .find(|(_, session)| session.phone.id == id)
+            .map(|(key, _)| key.clone());
+        let ended = key.is_some_and(|key| state.sessions.remove(&key).is_some());
+        drop(state);
+        if ended {
+            self.changed();
+        }
+        ended
+    }
+
+    pub(crate) fn sign_out_all(&self) {
+        let mut state = self.state.lock();
+        state.sessions.clear();
+        state.codes.clear();
+        state.download_until = None;
+        drop(state);
+        self.changed();
+    }
+
+    /// Add a phone is open: the certificate may be downloaded for the next 2 minutes.
+    pub(crate) fn open_download(&self) {
+        self.state.lock().download_until = Some(self.clock.now() + OPEN_FOR);
+    }
+
+    pub(crate) fn download_open(&self) -> bool {
+        let now = self.clock.now();
+        self.state
+            .lock()
+            .download_until
+            .is_some_and(|until| until > now)
+    }
+}

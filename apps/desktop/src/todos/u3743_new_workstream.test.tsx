@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 const pick = async (radio: HTMLElement) => {
   fireEvent.click(radio);
-  await waitFor(() => expect(radio.closest("label")?.getAttribute("data-state")).toBe("checked"));
+  await waitFor(() => expect(radio.getAttribute("aria-checked")).toBe("true"));
 };
 
 const mount = () => mountTodos([todo(1, { title: "Ship the login fix", owner: { kind: "user", id: "you", parent: null } }), todo(2, { title: "Write docs" }), todo(3, { title: "Done thing", done: true })], true, [agent("a", "idle", "A", { name: "alpha" })]);
@@ -44,7 +44,7 @@ it("u3743_create_calls_start_workstream_once_with_the_chosen_start", async () =>
 
   expect(dialog.getByLabelText<HTMLTextAreaElement>("Workstream name").value).toBe("Ship the login fix");
   expect(dialog.getAllByRole("radio").map(radio => radio.closest("label")?.textContent)).toEqual(["Start now", "Start when free", "Start after Todo"]);
-  expect(dialog.getByRole<HTMLInputElement>("radio", { name: "Start when free" }).checked).toBe(true);
+  expect(dialog.getByRole("radio", { name: "Start when free" }).getAttribute("aria-checked")).toBe("true");
   await pick(dialog.getByRole("radio", { name: "Start now" }));
   fireEvent.input(dialog.getByLabelText("Workstream name"), { target: { value: "Login" } });
   fireEvent.click(dialog.getByRole("button", { name: "Create" }));
@@ -67,7 +67,7 @@ it("u3743_after_todo_needs_a_picked_todo_and_a_name_is_required", async () => {
   fireEvent.input(dialog.getByLabelText("Workstream name"), { target: { value: "  " } });
   expect(create().getAttribute("aria-disabled")).toBe("true");
   fireEvent.input(dialog.getByLabelText("Workstream name"), { target: { value: "Docs" } });
-  expect(create().getAttribute("aria-disabled")).toBe("false");
+  expect(create().getAttribute("aria-disabled")).not.toBe("true");
   await pick(dialog.getByRole("radio", { name: "Start after Todo" }));
   expect(create().getAttribute("aria-disabled")).toBe("true");
 
@@ -77,7 +77,7 @@ it("u3743_after_todo_needs_a_picked_todo_and_a_name_is_required", async () => {
   expect(options.map(option => option.textContent)).toEqual(expect.arrayContaining(["Write docs#2"]));
   expect(options).toHaveLength(1);
   fireEvent.click(options.find(option => option.textContent?.includes("#2"))!);
-  await waitFor(() => expect(create().getAttribute("aria-disabled")).toBe("false"));
+  await waitFor(() => expect(create().getAttribute("aria-disabled")).not.toBe("true"));
   fireEvent.click(create());
 
   await waitFor(() => expect(callsTo(app, "todo.startWorkstream")).toHaveLength(1));

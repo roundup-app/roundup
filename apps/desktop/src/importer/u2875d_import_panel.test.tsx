@@ -5,6 +5,7 @@ import { openProjectPage } from "../testing/menuProbe";
 import { openLane } from "../todos/laneBrowser";
 import { captureDir } from "../testing/captures";
 import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "@solidjs/testing-library";
 import { connectProject, ConnectedProjectContext } from "../state/connectedProject";
@@ -14,6 +15,8 @@ import { RpcError } from "../app/seam";
 import { connectFakeProject } from "../terminal/paneHarness";
 import { workstream } from "../testing/nodes";
 import { createFakeApp } from "../testing/fakeApp";
+import { ToastHost } from "../testing/toastHost";
+import { notice } from "../testing/notices";
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.useRealTimers(); });
 
@@ -30,7 +33,7 @@ const mount = async () => {
     outcomes: params.selections.map((entry) => ({ source: entry.source, workstream: `w-${entry.source}`, agent: `a-${entry.source}`, error: null })),
   });
 
-  render(() => <ConnectedProjectContext.Provider value={connected}><Rail /><ProjectSettingsView /></ConnectedProjectContext.Provider>);
+  render(() => <ToastHost><ConnectedProjectContext value={connected}><Rail /><ProjectSettingsView /></ConnectedProjectContext></ToastHost>);
 
   return { app, connected };
 };
@@ -40,7 +43,14 @@ const calls = (app: Awaited<ReturnType<typeof mount>>["app"], method: string) =>
 const isChecked = (name: RegExp): boolean => {
   const box = screen.getByRole("checkbox", { name });
 
-  return box instanceof HTMLInputElement && box.checked;
+  return box.getAttribute("aria-checked") === "true";
+};
+
+/** The confirm button once the listing it confirms is verified: it stays disabled while a refresh is under way. */
+const readyButton = async (name: string) => {
+  await waitFor(() => expect(screen.getByRole("button", { name }).getAttribute("aria-disabled")).not.toBe("true"));
+
+  return screen.getByRole("button", { name });
 };
 
 const open = async () => {
@@ -71,7 +81,7 @@ it("u2875d_period_change_clears_selection", async () => {
   await waitFor(() => expect(calls(app, "project.importDiscover")).toHaveLength(2));
   await waitFor(() => expect(screen.getByRole("checkbox", { name: /first/ })).toBeTruthy());
   await waitFor(() => expect(isChecked(/first/)).toBe(false));
-  expect(screen.getByRole("button", { name: "Import" })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", { name: "Import" }).getAttribute("aria-disabled")).toBe("true");
 });
 
 it.each([new RpcError(-32003, "daemon said no"), new Error("daemon said no")])("u2875d_rejected_call_keeps_period_and_selection (%s)", async (failure) => {
@@ -83,11 +93,11 @@ it.each([new RpcError(-32003, "daemon said no"), new Error("daemon said no")])("
   fireEvent.click(screen.getByRole("button", { name: "Last month" }));
   await waitFor(() => expect(screen.getByRole("checkbox", { name: /first/ })).toBeTruthy());
   fireEvent.click(screen.getByText("first"));
-  fireEvent.click(await screen.findByRole("button", { name: "Import 1" }));
+  fireEvent.click(await readyButton("Import 1"));
   await waitFor(() => expect(screen.getByText("daemon said no")).toBeTruthy());
   expect(connected.drafts.list().find((draft) => draft.destination.surface === "import")?.status).toBe(failure instanceof RpcError ? "failed" : "unknown");
   cleanup();
-  render(() => <ConnectedProjectContext.Provider value={connected}><Rail /><ProjectSettingsView /></ConnectedProjectContext.Provider>);
+  render(() => <ToastHost><ConnectedProjectContext value={connected}><Rail /><ProjectSettingsView /></ConnectedProjectContext></ToastHost>);
   await open();
   expect(calls(app, "project.importCommit")).toHaveLength(1);
   expect(isChecked(/first/)).toBe(true);
@@ -134,7 +144,7 @@ it.each([false, true])("u3815_cancel_keeps_the_exact_current_choices (empty: %s)
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("checkbox")).toBeNull());
   cleanup();
-  render(() => <ConnectedProjectContext.Provider value={connected}><Rail /><ProjectSettingsView /></ConnectedProjectContext.Provider>);
+  render(() => <ToastHost><ConnectedProjectContext value={connected}><Rail /><ProjectSettingsView /></ConnectedProjectContext></ToastHost>);
   await open();
   expect(isChecked(/first/)).toBe(!empty);
   expect(isChecked(/second/)).toBe(!empty);
@@ -160,12 +170,12 @@ it.skipIf(!captureDir("U3049a"))("u3049a_u3049b_rendered_conflict_recovery", asy
       document.querySelectorAll('.import-check')[2].click();
       return true;
     })()`);
-    await lane.until("!!document.querySelector('.import-panel [role=status][aria-label=\"Import choices conflict\"]')");
+    await lane.until("!!document.querySelector('.import-recovery')");
     await lane.capture("U3049a", "conflict");
     expect(await lane.calls("project.importCommit")).toEqual([]);
     await lane.evaluate("[...document.querySelectorAll('.import-recovery button')].find(button => button.textContent === 'Open choices 1').focus()");
     await lane.browser("press", "Enter");
-    await lane.until("document.querySelector('.import-confirm')?.disabled === false && document.querySelector('.import-confirm')?.textContent === 'Import 1'");
+    await lane.until("document.querySelector('.import-confirm')?.getAttribute('aria-disabled') !== 'true' && document.querySelector('.import-confirm')?.textContent === 'Import 1'");
     await lane.capture("U3049b", "recovered");
     await lane.evaluate(`(() => {
       const read = Storage.prototype.getItem;
@@ -174,7 +184,7 @@ it.skipIf(!captureDir("U3049a"))("u3049a_u3049b_rendered_conflict_recovery", asy
       return true;
     })()`);
     await lane.until("document.querySelector('.import-panel').textContent.includes('could not be restored')");
-    await lane.browser("scrollintoview", ".import-panel [role=alert]");
+    await lane.browser("scrollintoview", ".app-toasts [role=alert]");
     await lane.capture("U3049b", "retention-failure");
     expect(await lane.calls("project.importCommit")).toEqual([]);
   } finally {
@@ -192,14 +202,14 @@ it("u3037d_discovery_deadline_and_retry", async () => {
   expect(within(screen.getByRole("region", { name: "Import Claude Code" })).getByRole("status")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Close" })).toHaveProperty("disabled", false);
   await vi.advanceTimersByTimeAsync(20_000);
-  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(notice("alert")).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "Import Claude Code" })).queryByRole("status")).toBeNull();
   expect(calls(app, "project.importCommit")).toHaveLength(0);
   app.handlers["project.importDiscover"] = () => ({ candidates, excluded: [] });
   await connected.importing.refresh();
   await vi.advanceTimersByTimeAsync(0);
   expect(screen.getByRole("checkbox", { name: /first/ })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Import" })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", { name: "Import" }).getAttribute("aria-disabled")).toBe("true");
 });
 
 
@@ -227,16 +237,17 @@ it.each(["timeout", "period", "dismiss", "project"])("u3037d_late_results_cannot
     other.handlers["project.importDiscover"] = () => { throw new Error("current failure"); };
 
     const connected = await connectProject(other, { name: "q", path: "/q" }, () => false, () => 0, () => null);
-    render(() => <ConnectedProjectContext.Provider value={connected}><Rail /><ProjectSettingsView /></ConnectedProjectContext.Provider>);
+    render(() => <ToastHost><ConnectedProjectContext value={connected}><Rail /><ProjectSettingsView /></ConnectedProjectContext></ToastHost>);
     openProjectPage("import-work", "/q");
     await vi.advanceTimersByTimeAsync(0);
   }
 
+  flush();
   complete({ candidates, excluded: [] });
   await vi.advanceTimersByTimeAsync(0);
   expect(screen.queryByRole("checkbox", { name: /first/ })).toBeNull();
 
-  if (action !== "dismiss") expect(within(screen.getByRole("region", { name: "Import Claude Code" })).getByRole("alert")).toBeTruthy();
+  if (action !== "dismiss") expect(notice("alert")).toBeTruthy();
   expect(calls(app, "project.importCommit")).toHaveLength(0);
 });
 
@@ -402,7 +413,7 @@ it.skipIf(!captureDir("U3299a")).each(["names", "retention"] as const)("u5014a_u
 
       if (phase === "retention") {
       await lane.browser("click", '.rail-row[data-id="backend"]');
-      await lane.until("document.querySelector('.rail-row[data-id=backend]')?.dataset.selected === 'true' && !document.querySelector('.ask-input')");
+      await lane.until("document.querySelector('.rail-row[data-id=backend]')?.hasAttribute('data-selected') && !document.querySelector('.ask-input')");
       await lane.evaluate("window.__select(null)");
       await lane.until("!!document.querySelector('.ask-input')");
       await lane.evaluate(`(() => {
@@ -414,7 +425,7 @@ it.skipIf(!captureDir("U3299a")).each(["names", "retention"] as const)("u5014a_u
       await lane.browser("fill", ".spawn-prompt-field", "Exact retained task /Users/authored/path");
       await lane.until("!!document.querySelector('.rail-command-notice [role=alert]')");
       await lane.browser("click", '.rail-row[data-id="backend"]');
-      await lane.until("!!document.querySelector('.rail-tree .reserved-line[role=status]')");
+      await lane.until("!!document.querySelector('.rail-tree .mounted-line[role=status]')");
       await capture("U3299c", side!, "retained-task");
       await lane.browser("focus", ".spawn-prompt-field");
       await lane.until("document.activeElement === document.querySelector('.spawn-prompt-field')");
@@ -425,7 +436,7 @@ it.skipIf(!captureDir("U3299a")).each(["names", "retention"] as const)("u5014a_u
       await lane.browser("fill", ".ask-input", "Exact Ask /Users/authored/path");
       await lane.until("!!document.querySelector('.ask-send-status [role=alert]')");
       await capture("U3299c", side!, "retained-ask");
-      await lane.evaluate("(() => { document.dispatchEvent(new KeyboardEvent('keydown',{key:'t',code:'KeyT',metaKey:true,shiftKey:true,bubbles:true})); return true; })()");
+      await lane.evaluate("(() => { document.dispatchEvent(new KeyboardEvent('keydown',{key:'t',code:'KeyT',metaKey:true,altKey:true,bubbles:true})); return true; })()");
       await lane.until("!!document.querySelector('.capture-field')");
       await lane.browser("fill", ".capture-field", "Exact Todo /Users/authored/path");
       await lane.until("!!document.querySelector('.capture [role=alert]')");
@@ -447,14 +458,14 @@ it.skipIf(!captureDir("U3299a")).each(["names", "retention"] as const)("u5014a_u
       await lane.until("!!document.querySelector('.pads-tab [role=alert]')");
       await capture("U3299c", side!, "retained-pad-name");
       await lane.browser("press", "Escape");
-      await lane.evaluate(`(() => { for (const group of document.querySelectorAll('.shelf [data-shelf-group][data-state="closed"] [data-part="branch-control"]')) group.click(); return true; })()`);
+      await lane.evaluate(`(() => { for (const group of document.querySelectorAll('.shelf [data-shelf-group] .shelf-group-control[aria-expanded="false"]')) group.click(); return true; })()`);
       await lane.until("!!document.querySelector('.pad-name')");
       await lane.browser("find", "role", "button", "click", "--name", "retained-notes");
       await lane.until("document.activeElement?.matches('.pad-name')");
       await lane.browser("press", "Enter");
       await lane.until("!!document.querySelector('.drawer [contenteditable=true]')");
       await lane.browser("fill", ".drawer [contenteditable=true]", "Exact retained Pad body /Users/authored/path");
-      await lane.until("!!document.querySelector('.drawer .pad-body [role=alert]')");
+      await lane.until("!!document.querySelector('.app-toast [role=alert]')");
       await capture("U3299c", side!, "retained-pad-body");
       await lane.browser("click", ".drawer .close");
       await lane.until("document.querySelector('.drawer')?.dataset.open === 'false'");
@@ -483,7 +494,7 @@ it.skipIf(!captureDir("U3299a")).each(["names", "retention"] as const)("u5014a_u
         const removed = {kind:'agent',id:'removed-original-owner',parent:null};
         window.__fake.app.handlers['todo.getHistory'] = () => ({unread:null,changes:[{seq:1,actor:owner,changed_at:null,before:values,after:{...values,owner}}, {seq:2,actor:removed,changed_at:null,before:{...values,owner},after:{...values,owner:removed},handed:removed}]});
         window.__fake.app.handlers['todo.readHistory'] = () => null;
-        for (const group of document.querySelectorAll('.shelf [data-shelf-group][data-state="closed"] [data-part="branch-control"]')) group.click();
+        for (const group of document.querySelectorAll('.shelf [data-shelf-group] .shelf-group-control[aria-expanded="false"]')) group.click();
         return true;
       })()`);
       await lane.until("!!document.querySelector('.todo-row-button')");
@@ -518,17 +529,6 @@ it.skipIf(!captureDir("U3299a")).each(["names", "retention"] as const)("u5014a_u
       await lane.browser("hover", ".project-tab[data-selected=true] .tab-name");
       await lane.until("!!document.querySelector('[role=tooltip]')");
       await capture("U3299d", side!, "project-tooltip");
-      } else {
-      await lane.browser("dblclick", ".project-tab[data-selected=true] .tab-name");
-      await lane.until("!!document.querySelector('.tab-rename')");
-      await lane.evaluate("(() => { Storage.prototype.setItem = () => { throw new Error('Storage is full'); }; return true; })()");
-      await lane.browser("fill", ".tab-rename", "Original retained Project name");
-      await lane.browser("press", "Escape");
-      await lane.until("!document.querySelector('.tab-rename')");
-      await lane.evaluate(`(() => { window.__fake.app.menuChoice = 'recover'; document.querySelector('.project-tab[data-selected=true], .project-tab').dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true})); return true; })()`);
-      await lane.until("!!document.querySelector('.header-recovery [role=alert]')");
-      expect(await lane.evaluate("document.querySelector('.header-recovery').contains(document.activeElement)")).toBe(true);
-      await capture("U3299c", side!, "project-recovery");
       }
     }
   } finally {
@@ -549,9 +549,7 @@ it("u3817_closing_a_page_keeps_a_pending_import", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Import 1" }));
   await waitFor(() => expect(calls(app, "project.importCommit")).toHaveLength(1));
 
-  openProjectPage("project-settings");
   fireEvent.click(await screen.findByRole("button", { name: /Close/ }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: /Close/ })).toBeNull());
 
   expect(connected.importing.open()).toBe(true);
   expect(connected.importing.pending()).toBe(true);
@@ -609,13 +607,13 @@ it("u3791b_copy_depends_on_codes_not_messages_import_refusals", async () => {
     fireEvent.click(await screen.findByRole("button", { name: "Import 1" }));
     await waitFor(() => expect(connected.importing.failed().get("s1")).toMatchObject({ code, message }));
     await waitFor(() => expect(connected.importing.pending()).toBe(false));
-    expect(screen.getByRole("button", { name: "Import 1" })).toHaveProperty("disabled", ![-32003, -32001].includes(code));
+    expect(screen.getByRole("button", { name: "Import 1" }).getAttribute("aria-disabled") === "true").toBe(![-32003, -32001].includes(code));
     const row = screen.getByText("first").closest("li")!;
     fireEvent.click(within(row).getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(JSON.parse(app.clipboardWrites.at(-1)!).error.message).toBe(message));
 
     // A row refusal is status text on its row; an uncertain outcome is the panel's failure line.
-    return (within(row).queryByRole("status") ?? screen.getByRole("alert")).textContent;
+    return (within(row).queryByRole("status") ?? notice("alert")).textContent;
   };
 
   const refusal = await submit();
@@ -628,7 +626,7 @@ it("u3791b_copy_depends_on_codes_not_messages_import_refusals", async () => {
   expect(uncertain).not.toBe(refusal);
   code = -99999;
   await connected.importing.refresh();
-  await waitFor(() => expect(screen.getByRole("button", { name: "Import 1" })).toHaveProperty("disabled", false));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Import 1" }).getAttribute("aria-disabled")).not.toBe("true"));
   expect(await submit()).toBe(uncertain);
 });
 
@@ -713,7 +711,7 @@ it.skipIf(!captureDir("U5558a"))("u5558e_open_surfaces_update_and_keep_failed_re
     })()`);
     await wait("!!document.querySelector('.import-prompt')");
     await click("Start import Agent");
-    await wait("window.__fake.app.calls.some(call => call.method === 'agent.spawn') && !document.querySelector('.import-instructions button').disabled");
+    await wait("window.__fake.app.calls.some(call => call.method === 'agent.spawn') && document.querySelector('.import-instructions button').getAttribute('aria-disabled') !== 'true'");
     await evaluate(`window.__fake.app.handlers['project.importDiscover'] = () => ({candidates:Array.from({length:10},(_,n)=>({source:'candidate-'+n,revision:'saved-'+n,title:'Conversation '+n+' — '+ '長い成果 🐝 '.repeat(6),cwd:'src/'+ 'long-path/'.repeat(5),last_activity_ms:1n})),excluded:[{source:'incomplete',title:'Incomplete saved conversation',cause:'noCompleteRecords',reason:'No complete records',last_activity_ms:null}]})`);
     await evaluate("window.__fake.emit({actor:{kind:'agent',id:'listing-agent',parent:null},name:'rail.changed'})");
     await wait("document.querySelectorAll('.import-check input').length === 10");
@@ -725,19 +723,20 @@ it.skipIf(!captureDir("U5558a"))("u5558e_open_surfaces_update_and_keep_failed_re
     await capture("U5558d", "saved-listing");
     await evaluate("window.__fake.app.handlers['project.importDiscover'] = () => { throw new Error('Saved listing unavailable: permission denied. Retry to read the listing again.'); }");
     await evaluate("window.__fake.emit({actor:{kind:'agent',id:'listing-agent',parent:null},name:'rail.changed'})");
-    await wait("document.querySelector('.import-panel [role=alert]')?.textContent.includes('permission denied')");
-    await browser("scrollintoview", ".import-panel [role=alert]");
+    await wait("document.querySelector('.app-toasts [role=alert]')?.textContent.includes('permission denied')");
+    await browser("scrollintoview", ".app-toasts [role=alert]");
     await capture("U5558e", "import-reload-failed");
 
     await evaluate("localStorage.clear()");
     await browser("open", `${server.resolvedUrls.local[0]}src/changes/u2540.html`);
-    await wait("!!document.querySelector('.worktree-control')");
-    await browser("click", ".worktree-control");
-    await wait("!!document.querySelector('file-tree-container')?.shadowRoot?.querySelector('[data-item-type=file]')");
-    await evaluate("document.querySelector('file-tree-container').shadowRoot.querySelector('[data-item-type=file]').click()");
-    await click("View diff");
+    await wait("!!document.querySelector('.changes-icon')");
+    await browser("click", ".changes-icon");
+    // The view opens on the Overview and reads no file (U7679c): choose the first module for its diff.
+    await wait("!!document.querySelector('.changes-side [data-row=\"module\"]')");
+    await browser("click", '.changes-side [data-row="module"]');
     await wait("!!document.querySelector('diffs-container')?.shadowRoot?.querySelector('[data-column-number]')");
-    await click("Add note");
+    await evaluate("document.querySelector('.diff-content').focus()");
+    await browser("press", "n");
     await browser("fill", ".note-field textarea", "  keep this exact unfinished note 🐝  ");
     await evaluate("window.__fake.app.handlers['agent.compareFile'] = () => ({base:'base',oldPath:'src/example.ts',newPath:'src/example.ts',status:'modified',old:{kind:'text',revision:'old',text:'before\\n'},new:{kind:'text',revision:'automatic',text:'automatic comparison update\\n'}})");
     await evaluate("window.__worktrees.refresh('agent-1')");
@@ -754,12 +753,9 @@ it.skipIf(!captureDir("U5558a"))("u5558e_open_surfaces_update_and_keep_failed_re
     await wait("!document.querySelector('.diff-reader [role=alert]') && document.querySelector('diffs-container')?.shadowRoot?.textContent.includes('recovered comparison')");
     expect(await evaluate("document.querySelector('.note-field textarea').value")).toBe("  keep this exact unfinished note 🐝  ");
     await capture("U5558e", "diff-keyboard-recovered");
-    await browser("focus", ".diff-header [aria-label=Close]");
+    await browser("focus", ".changes-corner button[aria-label=\"Close changes\"]");
     await browser("press", "Enter");
-    await wait("!document.querySelector('.diff-reader') && !!document.querySelector('file-tree-container')");
-    await browser("focus", ".worktree-panel > .diff-actions button");
-    await browser("press", "Enter");
-    await wait("!document.querySelector('.worktree-panel')");
+    await wait("!document.querySelector('.changes-view')");
     expect(await evaluate("[...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='Refresh')")).toBe(false);
   } finally {
     try {

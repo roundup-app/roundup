@@ -47,19 +47,35 @@ impl Terminals {
         owner: Option<String>,
         labels: Option<Value>,
     ) -> Result<Spawned, Error> {
+        // U7191e: a closed core connection is reopened and the start tried once more; the retry
+        // attaches a program the first try already started (MC52), never a second one.
+        reopen_once(
+            || self.start_once(params.clone(), owner.clone(), labels.clone()),
+            || async { self.core.lock().await.take() },
+        )
+        .await
+    }
+
+    async fn start_once(
+        &self,
+        params: SpawnParams,
+        owner: Option<String>,
+        labels: Option<Value>,
+    ) -> Result<Spawned, Error> {
         check_program(&params)?;
         window(params.cols, params.rows)?;
-        let conn = match &params.machine {
+        let (conn, host) = match &params.machine {
             // The core of a Machine checks the cwd itself and answers `spawn_failed`.
             Some(machine) => {
                 remote::check_machine(machine)?;
-                self.remotes.conn(machine).await?
+                let (conn, host) = self.remote_with_host(machine).await?;
+                (conn, Some(host))
             }
             None => {
                 if !Path::new(&params.cwd).is_dir() {
                     return Err(invalid(format!("cwd is not a directory: {}", params.cwd)));
                 }
-                self.core().await?
+                (self.core().await?, None)
             }
         };
         let number = self.next.fetch_add(1, Ordering::Relaxed);
@@ -79,7 +95,9 @@ impl Terminals {
                 program: program_name(params.command.as_deref()),
                 machine: params.machine,
             };
-            return self.adopt(conn, address, pid, adopted, owner, number).await;
+            return self
+                .adopt(conn, host, address, pid, adopted, owner, number)
+                .await;
         }
         let ran = host::run(&conn, &self.shared, &params, number, labels.as_ref()).await?;
         let core_id = ran
@@ -93,6 +111,7 @@ impl Terminals {
             .and_then(|pid| u32::try_from(pid).ok());
         self.adopt(
             conn,
+            host,
             core_id,
             pid,
             Adopted {
@@ -106,6 +125,22 @@ impl Terminals {
             number,
         )
         .await
+    }
+
+    /// UKR3: whether the core already runs a program for the Agent `labels` name on `machine`
+    /// (`None` is this Mac). False for a list that cannot be read, as a start goes on then.
+    pub async fn has_live_program(&self, machine: Option<&str>, labels: &Value) -> bool {
+        let conn = match machine {
+            Some(machine) => match self.remote(machine).await {
+                Ok(conn) => conn,
+                Err(_) => return false,
+            },
+            None => match self.core().await {
+                Ok(conn) => conn,
+                Err(_) => return false,
+            },
+        };
+        self.live_program(&conn, Some(labels)).await.is_some()
     }
 
     /// The live program the core already holds for the Agent `labels` name, after ending its idle
@@ -175,6 +210,7 @@ impl Terminals {
         let mut spawned = self
             .adopt(
                 Arc::clone(conn),
+                None,
                 address.to_owned(),
                 None,
                 Adopted {
@@ -236,12 +272,13 @@ impl Terminals {
         owner: Option<String>,
     ) -> Result<Spawned, Error> {
         window(adopted.cols, adopted.rows)?;
-        let conn = match &adopted.machine {
+        let (conn, host) = match &adopted.machine {
             Some(machine) => {
                 remote::check_machine(machine)?;
-                self.remotes.conn(machine).await?
+                let (conn, host) = self.remote_with_host(machine).await?;
+                (conn, Some(host))
             }
-            None => self.core().await?,
+            None => (self.core().await?, None),
         };
         let got = conn
             .call("terminal.get", serde_json::json!({"terminal": core_id}))
@@ -255,14 +292,16 @@ impl Terminals {
             .and_then(Value::as_u64)
             .and_then(|pid| u32::try_from(pid).ok());
         let number = self.next.fetch_add(1, Ordering::Relaxed);
-        self.adopt(conn, core_id.to_owned(), pid, adopted, owner, number)
+        self.adopt(conn, host, core_id.to_owned(), pid, adopted, owner, number)
             .await
     }
 
     /// Attach `core_id` and publish its stream as Terminal `number`.
+    #[allow(clippy::too_many_arguments)]
     async fn adopt(
         &self,
         conn: Arc<herdr::Conn>,
+        host: Option<String>,
         core_id: String,
         pid: Option<u32>,
         adopted: Adopted,
@@ -329,6 +368,7 @@ impl Terminals {
                 events: sender,
                 output: Some(output.clone()),
                 handle: Some(Arc::clone(&handle)),
+                read_only: false,
                 screen: Arc::clone(&screen),
             },
         );
@@ -341,10 +381,11 @@ impl Terminals {
         let exit_hold = self.exit_hold.clone();
         let runtime = tokio::runtime::Handle::current();
         // MC14: a Machine's Terminal finds its channel again when the ssh to it is lost.
-        let relink = machine.map(|machine| {
+        let relink = machine.zip(host).map(|(machine, host)| {
             remote::relink(
                 Arc::clone(&self.remotes),
                 machine,
+                host,
                 core_id.clone(),
                 Arc::clone(&link),
                 Arc::clone(&screen),
@@ -435,7 +476,7 @@ fn program_name(command: Option<&[String]>) -> String {
 
 /// U6144b: variables other terminals set that a program reads as that terminal's features.
 pub(super) const OTHER_TERMINALS: &[&str] = &[
-    // Owner decision 2026-11-06: Claude Code's Kitty placeholders break in this emulator.
+    // Owner decisions 2026-11-06 and 2026-11-28: the Terminal draws no pictures (U5984a).
     "CLAUDE_CODE_FORCE_TERMINAL_IMAGES",
     "TERM_PROGRAM",
     "TERM_PROGRAM_VERSION",
@@ -470,3 +511,69 @@ pub(super) const OTHER_TERMINALS: &[&str] = &[
     "TMUX_PANE",
     "STY",
 ];
+
+/// U7191e: whether `error` is a core connection that closed, went silent or is missing.
+fn is_core_loss(error: &Error) -> bool {
+    matches!(error, Error::Internal(text)
+        if ["core_closed", "core_silent", "core_missing"].iter().any(|code| text.starts_with(code)))
+}
+
+/// U7191e: run `op`; after a core-loss failure `reopen` the connection and run it once more. A
+/// second failure is returned as it is.
+async fn reopen_once<T, Op, Fut, Re, ReFut, Dropped>(mut op: Op, reopen: Re) -> Result<T, Error>
+where
+    Op: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, Error>>,
+    Re: FnOnce() -> ReFut,
+    ReFut: std::future::Future<Output = Dropped>,
+{
+    match op().await {
+        Err(error) if is_core_loss(&error) => {
+            reopen().await;
+            op().await
+        }
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod reopen_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn u7191e_a_closed_core_connection_is_reopened_and_the_start_retried_once() {
+        let (runs, reopened) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let out = reopen_once(
+            || async {
+                if runs.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err(Error::internal("core_closed: the core closed"))
+                } else {
+                    Ok(7)
+                }
+            },
+            || async { reopened.fetch_add(1, Ordering::SeqCst) },
+        )
+        .await;
+        assert_eq!(out.unwrap(), 7);
+        assert_eq!(
+            (runs.load(Ordering::SeqCst), reopened.load(Ordering::SeqCst)),
+            (2, 1)
+        );
+    }
+
+    #[tokio::test]
+    async fn u7191e_a_second_core_failure_is_not_retried_again() {
+        let runs = AtomicUsize::new(0);
+        let out: Result<(), Error> = reopen_once(
+            || async {
+                runs.fetch_add(1, Ordering::SeqCst);
+                Err(Error::internal("core_silent: no answer"))
+            },
+            || async {},
+        )
+        .await;
+        assert!(out.is_err());
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
+    }
+}

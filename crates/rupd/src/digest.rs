@@ -129,6 +129,10 @@ impl Reader {
             pads,
             touches,
             completed,
+            undelivered: self
+                .agents
+                .as_ref()
+                .map_or_else(HashMap::new, |agents| agents.undelivered_prompts()),
             stalled: self
                 .agents
                 .as_ref()
@@ -150,6 +154,7 @@ pub struct World {
     compactions: HashMap<String, u64>,
     stalled: std::collections::HashSet<String>,
     completed: HashMap<String, (String, i64, i64, String)>,
+    undelivered: HashMap<String, String>,
     nodes: Vec<contracts::agent::RailNode>,
     todos: Vec<contracts::todo::Todo>,
     pads: Vec<contracts::pad::Pad>,
@@ -171,6 +176,10 @@ impl World {
         &self.compactions
     }
 
+    pub(crate) fn undelivered(&self) -> &HashMap<String, String> {
+        &self.undelivered
+    }
+
     pub(crate) fn stalled(&self) -> &std::collections::HashSet<String> {
         &self.stalled
     }
@@ -182,6 +191,7 @@ impl World {
     pub fn sources(&self) -> messages::digest::Sources<'_> {
         messages::digest::Sources {
             completed: self.completed.clone(),
+            undelivered: self.undelivered.clone(),
             nodes: &self.nodes,
             todos: &self.todos,
             pads: &self.pads,
@@ -277,13 +287,7 @@ async fn push_once(
     facts: &mut Facts,
 ) -> Result<Option<std::time::Duration>, RpcError> {
     let world = reader.world().await?;
-    for push in seen.changed(&world.sources()) {
-        // Messages owns waiting and retry weights; releasing Seen here would count a refusal
-        // again as a new change when the next comparison runs.
-        messages
-            .push_digest(&push.meta, push.subagent(), &push.entry, push.waking)
-            .await;
-    }
+    messages.push_changes(seen, &world.sources()).await;
     // DTC2: a quiet note waits for the Message that settles the Workstream, so it is no wait.
     let waiting = messages.waiting_counts_unquiet().await.unwrap_or_default();
     let deferred = messages.deferred_digests().await.unwrap_or_default();
@@ -336,6 +340,8 @@ mod tests {
                 updated_at: 0,
                 revision: 1,
                 home: None,
+                visibility: contracts::agent::RailVisibility::Shown,
+                creator: contracts::Actor::user(),
             }]),
             reads,
         });

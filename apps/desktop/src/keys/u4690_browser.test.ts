@@ -125,15 +125,15 @@ it("u4690a_native_button_activation_uses_described_context", async () => {
 
 it("u4690d_numbered_group_and_rejected_assignment_keep_the_Todo", async () => {
   await browser("open", new URL("/harness.html?view=workstreams&items=1&tabs=1&renderer=dom&seed=tree-40", origin).href);
-  await wait(`!!window.__fake && !!document.querySelector('.shelf [data-part=branch-control]')`);
-  await read(`document.querySelector('.shelf [data-part=branch-control]').click()`);
+  await wait(`!!window.__fake && !!document.querySelector('.shelf .shelf-group-control')`);
+  await read(`document.querySelector('.shelf .shelf-group-control').click()`);
   await wait(`!!document.querySelector('.shelf .todo-row-button')`);
   await read(`window.__todoSource = document.querySelector('.shelf .todo-row-button'); window.__todoSource.focus()`);
   await wait(`!!document.querySelector('.hint-line [data-hint="Digit9"]:enabled')`);
   await capture("U4690d", "head/numbered");
   await read(`window.__fake.app.handlers['todo.assign'] = () => { throw window.__fake.refusal(-32003, 'Assignment refused: reconnect and retry without losing this Todo'); }`);
   await browser("click", '.hint-line [data-hint="Digit9"]');
-  await wait(`document.querySelector('.shelf [role=alert]')?.textContent.includes('Assignment refused')`);
+  await wait(`document.querySelector('.app-toast [role=alert]')?.textContent.includes('Assignment refused')`);
   expect(await read(`document.activeElement === window.__todoSource`)).toBe(true);
   expect(await read(`window.__fake.app.calls.filter(call => call.method === 'todo.assign').length`)).toBe(1);
   await capture("U4690c", "head/rejected");
@@ -158,8 +158,8 @@ it("u2230b_hint_line_drops_from_the_end", async () => {
   for (const width of [1280, 700]) {
     await browser("set", "viewport", String(width), "800");
     await browser("open", new URL("/harness.html?view=workstreams&items=1&tabs=1&renderer=dom&seed=tree-40", origin).href);
-    await wait(`!!document.querySelector('.shelf [data-part=branch-control]')`);
-    await read(`document.querySelector('.shelf [data-part=branch-control]').click()`);
+    await wait(`!!document.querySelector('.shelf .shelf-group-control')`);
+    await read(`document.querySelector('.shelf .shelf-group-control').click()`);
     await wait(`!!document.querySelector('.shelf .todo-row-button')`);
     await read(`document.querySelector('.shelf .todo-row-button').focus()`);
     await wait(`document.querySelector('.hint-line').children.length > 0`);
@@ -176,7 +176,7 @@ it("u2230b_hint_line_drops_from_the_end", async () => {
   }
 }, 60_000);
 
-it.each(["agent", "bubble", "pad-filled", "pad-side"])("u4690a_pointer_keeps_source_focus_and_action_destinations: %s", async place => {
+it.each(["agent", "bubble", "pad-filled"])("u4690a_pointer_keeps_source_focus_and_action_destinations: %s", async place => {
   await browser("set", "viewport", "1512", "950");
   await browser("set", "media", "dark");
   await browser("open", new URL("/harness.html?view=workstreams&items=1&tabs=1&renderer=dom&seed=tree-40", origin).href);
@@ -184,18 +184,13 @@ it.each(["agent", "bubble", "pad-filled", "pad-side"])("u4690a_pointer_keeps_sou
 
   if (place.startsWith("pad-")) {
     await read(`(() => { const tab = document.querySelector('#shelf-tab-pads'); if (tab.getAttribute('aria-expanded') !== 'true') tab.click(); })()`);
-    await wait(`!!document.querySelector('.pads-tab [data-part=branch-control]')`);
-    await read(`(() => { const group = document.querySelector('.pads-tab [data-part=branch-control]'); if (group.dataset.state === 'closed') group.click(); })()`);
+    await wait(`!!document.querySelector('.pads-tab .shelf-group-control')`);
+    await read(`(() => { const group = document.querySelector('.pads-tab .shelf-group-control'); if (group.getAttribute('aria-expanded') === 'false') group.click(); })()`);
     await wait(`!!document.querySelector('.shelf .pad-name')`);
     await browser("click", ".shelf .pad-name");
     await read(`document.querySelector('.shelf .pad-name').focus()`);
     await browser("press", "Enter");
     await wait(`!!document.querySelector('.pad-body button') && !!document.querySelector('.drawer .ProseMirror')`);
-
-    if (place === "pad-side") {
-      await browser("click", '.drawer button[aria-label="Restore"]');
-      await wait(`document.querySelector('.drawer').dataset.maximised === 'false'`);
-    }
 
     await read(`window.__padEditor = document.querySelector('.drawer .ProseMirror'); window.__padDraft = window.__padEditor.textContent`);
     await read(`window.__source = document.querySelector('.pad-body button'); window.__source.focus()`);

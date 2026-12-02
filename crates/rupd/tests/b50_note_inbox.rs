@@ -8,8 +8,6 @@
     clippy::indexing_slicing
 )]
 #![allow(clippy::disallowed_methods)] // a test reads its own harness environment
-#[path = "support/rename_delivery.rs"]
-mod rename_delivery;
 #[path = "support/rupd_harness.rs"]
 mod rupd_harness;
 
@@ -142,7 +140,7 @@ impl Run {
         sender
             .request(
                 "daemon.identify",
-                json!({"actor":{"kind":"ext","id":"b50"}}),
+                json!({"actor":{"kind":"agent","id":"b50"}}),
             )
             .await
             .unwrap();
@@ -339,10 +337,13 @@ impl Run {
             .collect()
     }
 
-    async fn identify_sender(&self, kind: &str) {
+    async fn identify_sender(&mut self, kind: &str) {
         let (kind, id) = match kind {
-            "daemon" => ("ext", "rupd"),
-            "user" => ("user", "you"),
+            // A connection cannot claim to be the user (EP2); a fresh one is.
+            "user" => {
+                self.sender = Client::connect(&self.daemon.socket).await.unwrap();
+                return;
+            }
             kind => (kind, "b50"),
         };
         self.sender
@@ -485,7 +486,7 @@ async fn b50_a_note_goes_over_the_socket_labelled_with_its_sender() {
         .to_owned();
     assert!(
         content.contains(
-            "from-name=\"b50\" from-mode=\"default\">\nlook at the build\n</cross-session-message>"
+            "from-name=\"an Agent that is gone\" from-mode=\"default\">\nlook at the build\n</cross-session-message>"
         ),
         "{content}"
     );
@@ -579,7 +580,7 @@ async fn u6404b_a_receiver_with_a_background_shell_gets_its_note_after_its_stop(
 
 #[tokio::test]
 async fn b3563c_all_senders_use_the_inbox_while_terminal_input_is_unsent() {
-    for sender in ["user", "agent", "ext", "daemon"] {
+    for sender in ["user", "agent"] {
         let mut run = Run::start().await;
         run.identify_sender(sender).await;
         run.draft("wip").await;
@@ -655,7 +656,7 @@ async fn b3563c_all_senders_use_the_inbox_while_terminal_input_is_unsent() {
 
 #[tokio::test]
 async fn b3563c_receipt_and_restart_preserve_each_message_once() {
-    for (sender, kind) in [("user", "note"), ("ext", "question"), ("agent", "note")] {
+    for (sender, kind) in [("user", "note"), ("agent", "question"), ("agent", "note")] {
         let mut run = Run::start().await;
         run.identify_sender(sender).await;
         run.kind = kind;
@@ -700,12 +701,11 @@ async fn b3563c_unavailable_inbox_keeps_pending_identity_and_reports_the_cause()
     for (sender, kind, mismatch, restart) in [
         ("user", "note", false, false),
         ("agent", "question", false, true),
-        ("ext", "note", true, false),
-        ("daemon", "question", true, true),
+        ("agent", "note", true, false),
+        ("user", "question", true, true),
         ("user", "question", true, false),
         ("agent", "note", false, false),
-        ("ext", "question", false, true),
-        ("daemon", "note", true, true),
+        ("user", "note", true, true),
     ] {
         let case = format!("{sender} {kind} mismatch={mismatch} restart={restart}");
         let mut run = Run::start_on(if mismatch { 99 } else { 1 }).await;
@@ -755,13 +755,11 @@ async fn b3563c_unavailable_inbox_keeps_pending_identity_and_reports_the_cause()
                 .count();
             assert_eq!(lines, 1, "{case}: {log}");
         }
-        // B8, B46: a Daemon note waits for the resumed Agent; any other Message with no inbox
-        // write made goes with the Attempt that does not survive.
-        let waits = sender == "daemon" && kind == "note";
+        // B46: a Message with no inbox write made goes with the Attempt that does not survive.
         if restart {
             run.restart().await;
         }
-        if restart && !waits {
+        if restart {
             for id in &ids {
                 assert_eq!(
                     run.status(*id).await,
@@ -835,7 +833,7 @@ async fn b50_an_inbox_question_preserves_its_message_and_reply_identity() {
         content.contains(&format!("[question, replyTo: {id}] {body}\n")),
         "{content}"
     );
-    assert!(content.contains("from-name=\"b50\""));
+    assert!(content.contains("from-name=\"an Agent that is gone\""));
     assert_eq!(before["kind"], "question");
     assert_eq!(before["body"], body);
     assert_eq!(before["replyTo"], earlier["id"]);

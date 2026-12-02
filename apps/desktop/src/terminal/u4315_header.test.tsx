@@ -3,6 +3,7 @@ import { openLane } from "../todos/laneBrowser";
 import { agent, door, workstream } from "../testing/nodes";
 import { openProjectPage } from "../testing/menuProbe";
 import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
 import { afterEach, expect, it } from "vitest";
 import { mountNavigation } from "../testing/navigationFixture";
 
@@ -45,7 +46,7 @@ it("u4454a_the_centre_has_no_time_timeline_or_back_to_ask", async () => {
   expect(daemon.calls.filter(call => ["agent.spawn", "terminal.open", "ask.send", "message.send"].includes(call.method))).toHaveLength(0);
 });
 
-it.each(["project-settings", "import-work", "app-settings"])("u4315a_requested_screens_close_themselves: %s", async command => {
+it.each(["import-work", "app-settings"])("u4315a_requested_screens_close_themselves: %s", async command => {
   const { connected, daemon } = await mountNavigation(false, 0, 1);
 
   if (command === "import-work") daemon.handlers["project.importDiscover"] = () => new Promise(() => {});
@@ -53,7 +54,7 @@ it.each(["project-settings", "import-work", "app-settings"])("u4315a_requested_s
 
   if (command === "app-settings") window.dispatchEvent(new Event("open-app-settings"));
   else openProjectPage(command, "/p");
-  const name = command === "project-settings" ? "Project settings" : command === "import-work" ? "Import Claude Code" : "Settings";
+  const name = command === "import-work" ? "Import Claude Code" : "Settings";
   const view = await screen.findByRole("region", { name });
   fireEvent.click(within(view).getByRole("button", { name: command === "app-settings" ? "← Back" : "Close" }));
   await waitFor(() => expect(screen.queryByRole("region", { name })).toBeNull());
@@ -72,6 +73,7 @@ it.each(["success", "refused"])("u4355_close_keeps_pending_import: %s", async ou
   daemon.handlers["project.importCommit"] = () => new Promise(resolve => { settle = resolve; });
   const commits = () => daemon.calls.filter(call => call.method === "project.importCommit");
   connected().rail.select("a0");
+  flush();
   openProjectPage("import-work", "/p");
   const region = await screen.findByRole("region", { name: "Import Claude Code" });
   const panel = within(region);
@@ -121,8 +123,8 @@ it.each(["success", "refused"])("u4355_close_keeps_pending_import: %s", async ou
     openProjectPage("import-work", "/p");
     await waitFor(() => expect(connected().importing.loading()).toBe(false));
     const reopened = within(await screen.findByRole("region", { name: "Import Claude Code" }));
-    expect(reopened.getByRole("checkbox", { name: /First work/ })).toHaveProperty("checked", true);
-    expect(reopened.getByRole("checkbox", { name: /Second work/ })).toHaveProperty("checked", true);
+    expect(reopened.getByRole("checkbox", { name: /First work/ }).getAttribute("aria-checked")).toBe("true");
+    expect(reopened.getByRole("checkbox", { name: /Second work/ }).getAttribute("aria-checked")).toBe("true");
     expect(reopened.getByRole("button", { name: "Last month" }).getAttribute("aria-pressed")).toBe("true");
     expect(connected().project.path).toBe("/p");
   }

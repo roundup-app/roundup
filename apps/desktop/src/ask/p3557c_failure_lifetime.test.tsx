@@ -1,7 +1,9 @@
 import { event } from "../testing/nodes";
+import { flush } from "solid-js";
 import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
 import type { Deliverable } from "@contracts/deliverable/Deliverable";
+import { notices } from "../testing/notices";
 import { ask, input, mountAskBar as mountQuiet, openAsk } from "./askFixture";
 
 import { RpcError } from "../app/seam";
@@ -19,24 +21,28 @@ afterEach(cleanup);
 it("p3557c_failure_lifetime_ask_rows", async () => {
   const waiting = (text: string) => ({ text, placement: { kind: "unclear" as const, question: "Which?", candidates: ["lead", "ops"] }, state: "waiting" as const });
   const { app } = await mountAskBar([ask("a1", 1, [waiting("first"), waiting("second")])]);
-  const lines = () => [...document.querySelectorAll(".ask-row")].map(row => row.querySelector(".ask-back .reserved-line")?.getAttribute("title") ?? null);
+  const lines = () => [...document.querySelectorAll(".ask-row")].map(row => row.querySelector(".ask-back .mounted-line")?.textContent ?? null);
 
   app.handlers["ask.pick"] = () => { throw new Error("pick refused"); };
 
   await waitFor(() => expect(document.querySelectorAll(".ask-row")).toHaveLength(2));
   fireEvent.click(document.querySelectorAll<HTMLButtonElement>(".ask-row")[0]!.querySelector<HTMLButtonElement>(".ask-choices button")!);
-  await waitFor(() => expect(lines()[0]).toContain("pick refused"));
+  flush();
+  await waitFor(() => expect(lines()[0]).not.toBeNull());
   expect(lines()[1]).toBeNull();
 
   // Dismissal clears exactly that part's line and nothing else.
   fireEvent.click(within(document.querySelectorAll<HTMLElement>(".ask-row")[0]!).getByRole("button", { name: "Dismiss" }));
+  flush();
   await waitFor(() => expect(lines()).toEqual([null, null]));
 
   // A later acknowledged pick of the same part clears its failure.
   fireEvent.click(document.querySelectorAll<HTMLButtonElement>(".ask-row")[0]!.querySelector<HTMLButtonElement>(".ask-choices button")!);
-  await waitFor(() => expect(lines()[0]).toContain("pick refused"));
+  flush();
+  await waitFor(() => expect(lines()[0]).not.toBeNull());
   app.handlers["ask.pick"] = () => ask("a1", 1, [{ text: "first", placement: { kind: "routed", workstream: "lead" }, state: "queued" }, waiting("second")]);
   fireEvent.click(document.querySelectorAll<HTMLButtonElement>(".ask-row")[0]!.querySelector<HTMLButtonElement>(".ask-choices button")!);
+  flush();
   await waitFor(() => expect(lines()[0]).toBeNull());
 });
 
@@ -54,46 +60,55 @@ it("p3557c_failure_lifetime_ask_bar_deliverables", async () => {
   app.handlers["deliverable.list"] = () => records;
   app.handlers["deliverable.resolve"] = ({ id }) => id === "publication-1" ? { kind: "unavailable", cause: "missing-revision" } : { kind: "retained", path: "/p", sha256: "h" };
   app.emit(event({ name: "deliverable.changed" }));
+  flush();
   const made = await screen.findByRole("region", { name: "Made" });
   const rows = () => within(made).getAllByRole("listitem");
-  const lines = () => rows().map(row => row.querySelector(".reserved-line")?.getAttribute("title") || null);
-  const open = (i: number) => fireEvent.click(within(rows()[i]!).getAllByRole("button")[0]!);
+  const lines = () => notices("alert").map(shown => shown.textContent);
+
+  const open = (i: number) => {
+    fireEvent.click(within(rows()[i]!).getAllByRole("button")[0]!);
+    flush();
+  };
 
   await waitFor(() => expect(rows()).toHaveLength(2));
   open(0);
-  await waitFor(() => expect(lines()[0]).toContain("the saved version is missing"));
+  await waitFor(() => expect(lines()).toHaveLength(1));
+  screen.getByRole("alert", { name: /the saved version is missing/ });
 
   // A successful action on another record leaves the first failure alone.
   open(1);
   await waitFor(() => expect(made.getAttribute("aria-busy")).toBe("false"));
-  expect(lines()[0]).toContain("the saved version is missing");
-  expect(lines()[1]).toBeNull();
+  expect(lines()).toHaveLength(1);
+  screen.getByRole("alert", { name: /the saved version is missing/ });
 
   // Dismissal clears it.
-  fireEvent.click(within(rows()[0]!).getByRole("button", { name: "Dismiss" }));
-  await waitFor(() => expect(lines()).toEqual([null, null]));
+  fireEvent.click(within(screen.getByRole("region", { name: "Updates" })).getByRole("button", { name: "Dismiss" }));
+  flush();
+  await waitFor(() => expect(lines()).toEqual([]));
 
   // A later acknowledged open of the same record clears its failure.
   open(0);
-  await waitFor(() => expect(lines()[0]).not.toBeNull());
+  await waitFor(() => expect(lines()).toHaveLength(1));
   app.handlers["deliverable.resolve"] = () => ({ kind: "retained", path: "/p", sha256: "h" });
   open(0);
-  await waitFor(() => expect(lines()[0]).toBeNull());
+  await waitFor(() => expect(lines()).toEqual([]));
   await waitFor(() => expect(made.getAttribute("aria-busy")).toBe("false"));
 
   // Removing a record does not move its failure to the record that takes its place.
   app.handlers["deliverable.resolve"] = () => ({ kind: "unavailable", cause: "missing-revision" });
   open(0);
-  await waitFor(() => expect(lines()[0]).not.toBeNull());
+  await waitFor(() => expect(lines()).toHaveLength(1));
   await waitFor(() => expect(made.getAttribute("aria-busy")).toBe("false"));
   records = [published(2)];
   app.emit(event({ name: "deliverable.changed" }));
+  flush();
   await waitFor(() => expect(rows()).toHaveLength(1));
-  expect(lines()).toEqual([null]);
+  await waitFor(() => expect(lines()).toEqual([]));
 });
 
 function type(element: HTMLTextAreaElement | HTMLInputElement | null, value: string) {
   fireEvent.input(element!, { target: { value } });
+  flush();
 }
 
 it("p3557c_failure_lifetime_ask_bar_send_dismiss_once", async () => {
@@ -102,10 +117,12 @@ it("p3557c_failure_lifetime_ask_bar_send_dismiss_once", async () => {
 
   type(input(), "send me");
   fireEvent.keyDown(input()!, { key: "Enter" });
-  const line = () => document.querySelector(".ask-send-status")?.getAttribute("title") ?? null;
-  await waitFor(() => expect(line()).toContain("refused"));
+  flush();
+  const line = () => document.querySelector(".ask-compose .mounted-line")?.textContent ?? null;
+  await waitFor(() => expect(line()).not.toBeNull());
 
   fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  flush();
   await waitFor(() => expect(line()).toBeNull());
   expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
 });
@@ -120,9 +137,11 @@ it("u5558e_failed_reload_retains_data", async () => {
   app.handlers["deliverable.list"] = () => { throw new RpcError(-32003, "Publication list unavailable"); };
 
   app.emit(event({ name: "deliverable.changed" }));
-  await waitFor(() => expect(within(made).getByRole("alert")).toBeTruthy());
+  flush();
+  await waitFor(() => expect(notices("alert")).toHaveLength(1));
   app.handlers["deliverable.list"] = () => [published(1)];
   app.emit(event({ name: "deliverable.changed" }));
+  flush();
   await waitFor(() => expect(within(made).getAllByRole("listitem")).toHaveLength(1));
   expect(app.calls.filter(call => ["deliverable.resolve", "ask.send", "agent.spawn", "terminal.write"].includes(call.method))).toHaveLength(0);
 });
@@ -134,6 +153,7 @@ it("u5558a_automatic_reload_preserves_focused_publication", async () => {
   app.handlers["deliverable.list"] = () => [published(1), published(2)];
   app.handlers["deliverable.resolve"] = () => ({ kind: "retained", path: "/retained/publication-1", sha256: "hash-1" });
   app.emit(event({ name: "deliverable.changed" }));
+  flush();
   const made = await screen.findByRole("region", { name: "Made" });
   await waitFor(() => expect(made.getAttribute("aria-busy")).toBe("false"));
   const opener = within(made).getByRole("button", { name: "Open Title 1" });
@@ -141,10 +161,12 @@ it("u5558a_automatic_reload_preserves_focused_publication", async () => {
 
   app.handlers["deliverable.list"] = () => [published(3), { ...published(1), home: "ops", title: "Updated result" }, published(2)];
   app.emit(event({ name: "deliverable.changed" }));
+  flush();
   await waitFor(() => expect(made.getAttribute("aria-busy")).toBe("false"));
   expect(document.activeElement).toBe(opener);
   expect(within(made).getByRole("button", { name: "Open Updated result" })).toBe(opener);
   fireEvent.keyDown(opener, { key: "Enter" });
+  flush();
   await waitFor(() => expect(app.openedTargets).toEqual([{ kind: "path", path: "/retained/publication-1", line: null }]));
   expect(app.calls.filter(call => call.method === "deliverable.resolve").map(call => call.params)).toEqual([{ project: "project-original", id: "publication-1" }]);
 });

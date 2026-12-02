@@ -23,11 +23,14 @@ use serde_json::Value;
 
 use operations::{found, get, wrote};
 use store::Store;
-pub use store::{PadDeletion, PadSource, PadSourceState, source, source_state};
+pub use store::{
+    PadDeletion, PadSource, PadSourceState, files_on, set_text_in, source, source_state,
+};
 
 pub struct Pads {
     store: Mutex<Store>,
     files_dir: PathBuf,
+    roster: std::sync::OnceLock<Box<dyn Fn() -> Vec<String> + Send + Sync>>,
 }
 
 impl Pads {

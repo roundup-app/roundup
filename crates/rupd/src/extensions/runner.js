@@ -1,5 +1,5 @@
 // The Extension host's side of the process boundary: loads the owner's module, runs
-// `register(on)` and answers the host's runs, speaking JSON lines over stdio.
+// `register(on, hello, $)` and answers the host's runs, speaking JSON lines over stdio.
 const { pathToFileURL } = require("node:url");
 
 const readline = require("node:readline");
@@ -30,8 +30,116 @@ const namespace = (ns) =>
 
 const $ = new Proxy({}, { get: (_, ns) => (isText(ns) ? namespace(ns) : undefined) });
 
+const clickHooks = [];
+
+// EP19: the ask ids this process already acted on, so an `ask` seen twice acts once.
+const askHooks = [];
+
+// HU4: the hooks of `on("todo", hook)`, run for each `todo` frame.
+const todoHooks = [];
+
+// HU4b: the hooks of `on("agent", hook)`, run for each `agent` frame.
+const agentHooks = [];
+
+const seenAsks = new Set();
+
+// EP8: one `show` waits for its answer at a time; `shows` holds the ones not yet answered.
+const shows = new Map();
+
+let nextAsk = 1;
+
+let showQueue = Promise.resolve();
+
+// EP9: the newest render roundup answered, and the click ids this process already acted on.
+let newest = null;
+
+const seenClicks = new Set();
+
+function show(panel) {
+  const ask = nextAsk++;
+  const answered = new Promise((resolve, reject) => shows.set(ask, { resolve, reject }));
+
+  showQueue = showQueue.then(() => {
+    send({ t: "show", ask, panel });
+
+    return answered.catch(() => {});
+  });
+
+  return answered;
+}
+
+function health(note) {
+  send({ t: "health", note: String(note).slice(0, 80) });
+}
+
+// A click acts only when its render is the newest, no newer `show` is unanswered and its id is unseen.
+async function click(message) {
+  if (message.render !== newest || shows.size > 0 || seenClicks.has(message.id)) return;
+
+  seenClicks.add(message.id);
+
+  for (const hook of clickHooks) {
+    try { await hook($, message); } catch (error) { console.error(cause(error)); }
+  }
+}
+
+async function ask(message) {
+  if (seenAsks.has(message.id)) return;
+
+  seenAsks.add(message.id);
+
+  for (const hook of askHooks) {
+    try { await hook($, message); } catch (error) { console.error(cause(error)); }
+  }
+}
+
+async function todo(message) {
+  for (const hook of todoHooks) {
+    try { await hook($, message); } catch (error) { console.error(cause(error)); }
+  }
+}
+
+async function agent(message) {
+  for (const hook of agentHooks) {
+    try { await hook($, message); } catch (error) { console.error(cause(error)); }
+  }
+}
+
 function on(event, matcher, hook) {
-  if (event !== "action") throw new Error(`on("${event}"): unsupported event`);
+  if (event === "agent") {
+    if (!(matcher instanceof Function)) throw new Error('on("agent") needs a hook function');
+    agentHooks.push(matcher);
+
+    return { catch: () => ({}) };
+  }
+
+  if (event === "todo") {
+    if (!(matcher instanceof Function)) throw new Error('on("todo") needs a hook function');
+    todoHooks.push(matcher);
+
+    return { catch: () => ({}) };
+  }
+
+  if (event === "ask") {
+    if (!(matcher instanceof Function)) throw new Error('on("ask") needs a hook function');
+    askHooks.push(matcher);
+
+    return { catch: () => ({}) };
+  }
+
+  if (event === "click") {
+    if (!(matcher instanceof Function)) throw new Error('on("click") needs a hook function');
+    clickHooks.push(matcher);
+
+    return { catch: () => ({}) };
+  }
+
+  // The interface only grows: an event this host does not know is ignored, never a load failure.
+  if (event !== "action") {
+    const ignored = { catch: () => ignored };
+
+    return ignored;
+  }
 
   if (matcher instanceof Function) [matcher, hook] = [undefined, matcher];
 
@@ -51,6 +159,8 @@ function on(event, matcher, hook) {
 
   return handle;
 }
+
+Object.assign(on, { show, health });
 
 const cause = (error) => String((error && error.message) || error);
 
@@ -82,14 +192,44 @@ async function run(id, name, args) {
   send({ t: "result", id, answer: answered ? answer : null, failure: failures[0] ?? null });
 }
 
-readline.createInterface({ input: process.stdin }).on("line", (line) => {
+let toldHello;
+
+// The host's first line; `register` gets it as its second argument.
+const hello = new Promise((resolve) => { toldHello = resolve; });
+
+const input = readline.createInterface({ input: process.stdin });
+
+input.on("close", () => toldHello(null));
+
+input.on("line", (line) => {
   let message;
 
   try { message = JSON.parse(line); } catch { return; }
 
-  if (message.t === "run") {
+  if (message.t === "hello") {
+    toldHello(message);
+  } else if (message.t === "run") {
     run(message.id, message.name, message.args).catch((error) =>
       send({ t: "result", id: message.id, answer: null, failure: cause(error) }));
+  } else if (message.t === "shown") {
+    const waiting = shows.get(message.ask);
+    shows.delete(message.ask);
+
+    if (!waiting) return;
+
+    if (message.refused) waiting.reject(Object.assign(new Error(message.refused.cause), { code: message.refused.code }));
+    else {
+      newest = message.render;
+      waiting.resolve({ render: message.render });
+    }
+  } else if (message.t === "click") {
+    click(message).catch((error) => console.error(cause(error)));
+  } else if (message.t === "ask") {
+    ask(message).catch((error) => console.error(cause(error)));
+  } else if (message.t === "todo") {
+    todo(message).catch((error) => console.error(cause(error)));
+  } else if (message.t === "agent") {
+    agent(message).catch((error) => console.error(cause(error)));
   } else if (message.t === "callResult") {
     const pending = calls.get(message.id);
     calls.delete(message.id);
@@ -106,7 +246,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     const module = await import(pathToFileURL(process.argv[process.argv.length - 1]).href);
 
     if (!(module.register instanceof Function)) throw new Error("the module exports no register function");
-    await module.register(on);
+    await module.register(on, await hello, $);
     send({ t: "registered", actions: entries.map((entry) => entry.spec) });
   } catch (error) {
     send({ t: "failed", cause: cause(error) });

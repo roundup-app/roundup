@@ -5,7 +5,7 @@
 
 use crate::Error;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use contracts::Actor;
 use contracts::agent::DigestEntry;
@@ -13,6 +13,7 @@ use contracts::message::{Message, MessageKind, SendParams};
 use rpc::Ctx;
 
 use crate::digest::{self, cut, entry_text, push_body};
+use crate::store::Store;
 use crate::{Inner, Messages, lock, pushes};
 
 pub(crate) const PREFIX: &str = "[digest]";
@@ -69,7 +70,7 @@ impl Ledger {
     /// leave every row as it is, and replaces no `push_intents` row, makes no transaction. A
     /// refused write is returned and leaves the stored rows as they were (DCL10a).
     /// `queued` names the Door and child whose `push_intents` row this write replaces (DCL4).
-    fn save(&mut self, inner: &Inner, queued: Option<(&str, &str)>) -> rusqlite::Result<()> {
+    fn save(&mut self, store: &Mutex<Store>, queued: Option<(&str, &str)>) -> rusqlite::Result<()> {
         let rows = self
             .metas
             .iter()
@@ -82,7 +83,7 @@ impl Ledger {
         if queued.is_none() && rows == self.stored {
             return Ok(());
         }
-        let store = lock(&inner.store);
+        let store = lock(store);
         let tx = store.db.unchecked_transaction()?;
         if let Some((door, child)) = queued {
             tx.execute(
@@ -103,8 +104,8 @@ impl Ledger {
     }
 
     /// `save`, logging a refused write; the entries stay waiting in memory.
-    fn persist(&mut self, inner: &Inner, queued: Option<(&str, &str)>) {
-        if let Err(err) = self.save(inner, queued) {
+    fn persist(&mut self, store: &Mutex<Store>, queued: Option<(&str, &str)>) {
+        if let Err(err) = self.save(store, queued) {
             crate::log_failure("push ledger", &err.to_string());
         }
     }
@@ -420,7 +421,7 @@ async fn push_locked(
     slot.waiting
         .push((subagent.to_owned(), entry.clone(), weight));
     inner.work.notify_one();
-    ledger.persist(inner, Some((meta, subagent)));
+    ledger.persist(&inner.store, Some((meta, subagent)));
     if quiet {
         return;
     }
@@ -429,7 +430,30 @@ async fn push_locked(
         Ok(nodes) => roll_up(inner, meta, slot, now, plain, &nodes).await,
         Err(err) => crate::log_failure("push", &format!("{meta}: {}", err)),
     }
-    ledger.persist(inner, Some((meta, subagent)));
+    ledger.persist(&inner.store, Some((meta, subagent)));
+}
+
+/// B34: an attention note sent at once is the newest word of its child, so the entries of that
+/// child still waiting for `door` are older than it. They leave the ledger here and the note
+/// carries their weight (B22(c)); left waiting, a later rollup would take a higher id and give the
+/// note's text way to a state the child has left.
+pub(crate) async fn take_waiting(inner: &Arc<Inner>, door: &str, name: &str) -> u32 {
+    let mut ledger = inner.pushes.lock().await;
+    let Some(slot) = ledger.metas.get_mut(door) else {
+        return 0;
+    };
+    let mut taken = 0;
+    slot.waiting.retain(|(_, entry, weight)| {
+        let older = entry.name == name;
+        if older {
+            taken += weight;
+        }
+        !older
+    });
+    if taken > 0 {
+        ledger.persist(&inner.store, None);
+    }
+    taken
 }
 
 /// DTC2: a Door is about to take Messages, so the quiet entries waiting for it go out with them, as
@@ -489,7 +513,7 @@ async fn release_locked(inner: &Arc<Inner>, door: &str, turn_start: bool, ledger
         Ok(nodes) => roll_up(inner, door, slot, now, false, &nodes).await,
         Err(err) => crate::log_failure("push", &format!("{door}: {err}")),
     }
-    ledger.persist(inner, None);
+    ledger.persist(&inner.store, None);
 }
 
 /// DTC4: a Door at its Stop is written one note for what the Daemon has pending for it: its pending
@@ -585,7 +609,7 @@ async fn flush_locked(inner: &Arc<Inner>) -> bool {
     ledger
         .metas
         .retain(|_, slot| !slot.sent.is_empty() || !slot.waiting.is_empty());
-    ledger.persist(inner, None);
+    ledger.persist(&inner.store, None);
     !ledger.metas.is_empty()
 }
 
@@ -720,6 +744,16 @@ pub(crate) async fn waiting_counts(
     Ok(counts)
 }
 
+/// DTC6: the Daemon's settled, stop and compaction notes about a Workstream's children tell a Door
+/// nothing to decide, so they wait for the turn another Message starts, as a quiet digest does.
+pub(crate) fn is_passive(message: &Message) -> bool {
+    message.kind == MessageKind::Note
+        && message.from == Actor::daemon()
+        && ["[settled]", "[stopped]", "[compacted]"]
+            .iter()
+            .any(|tag| message.body.starts_with(tag))
+}
+
 /// DTC2: the pending digests no inbox write carries, which a Door at rest takes only with a
 /// Message that is no quiet digest (B5168f); the Message that settles a Workstream is such a one.
 fn deferred_digests_in(
@@ -729,7 +763,9 @@ fn deferred_digests_in(
 ) -> Result<HashSet<u32>, Error> {
     let mut deferred = HashSet::new();
     for message in pending {
-        if payloads.of(message).is_digest() && !store.in_flight(message.id)? {
+        if (payloads.of(message).is_digest() || is_passive(message))
+            && !store.in_flight(message.id)?
+        {
             deferred.insert(message.id);
         }
     }
@@ -759,6 +795,24 @@ impl Messages {
         waking: bool,
     ) {
         pushes::push(&self.inner, meta, subagent, entry, waking).await
+    }
+
+    /// B21: pushes every change `seen` finds between its told book and `from`. One comparison runs
+    /// at a time and returns only once its pushes are stored, so a caller that compares after
+    /// another's `changed` has taken a change waits for that change to be stored (DTC3: the digest
+    /// of the Job's last turn is stored before the Wake request that report fires is written).
+    pub async fn push_changes(
+        &self,
+        seen: &crate::digest::Seen,
+        from: &crate::digest::Sources<'_>,
+    ) {
+        let _one = self.inner.comparing.lock().await;
+        for push in seen.changed(from) {
+            // Messages owns waiting and retry weights; releasing Seen here would count a refusal
+            // again as a new change when the next comparison runs.
+            self.push_digest(&push.meta, push.subagent(), &push.entry, push.waking)
+                .await;
+        }
     }
 
     /// DCL10: per Door, how many changes it has not received, read from the stored backlog.

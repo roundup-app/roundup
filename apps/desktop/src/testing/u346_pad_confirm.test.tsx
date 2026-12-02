@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { batch } from "solid-js";
-import { cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { flush } from "solid-js";
 import { expect, it } from "vitest";
 import { openPad, openShelf, waitForReload } from "../pads/padsFixture";
 import { RpcError } from "../app/seam";
@@ -11,7 +11,7 @@ Range.prototype.getClientRects ??= () => document.body.getClientRects();
 Range.prototype.getBoundingClientRect ??= () => document.body.getBoundingClientRect();
 
 it("p2544d_stale_write_without_event_keeps_draft", async () => {
-  const pad = { incarnation: "original-notes", name: "notes", text: "original", revision: 1, updated_at: 0, home: null };
+  const pad = { incarnation: "original-notes", name: "notes", text: "original", revision: 1, updated_at: 0, home: null, creator: { kind: "user" as const, id: "you", parent: null }, visibility: "shown" as const };
   const { app } = await openShelf([pad]);
   const remote = { ...pad, text: "original remote", revision: 2 };
   const intervening = { ...pad, text: "original remote intervening", revision: 3 };
@@ -24,14 +24,14 @@ it("p2544d_stale_write_without_event_keeps_draft", async () => {
 
   try {
     const field = await openPad("notes");
-    const drawer = within(document.querySelector<HTMLElement>(".drawer")!);
 
     // No pad.changed Event precedes either stale reply.
     app.handlers["pad.list"] = () => [remote];
     fireEvent.input(field, { target: { value: "my draft" } });
+    flush();
     fireEvent.focusOut(field);
-    await drawer.findByText("Use theirs");
-    await waitFor(() => expect(drawer.queryByText(/pad notes is at revision/)).toBeNull());
+    await screen.findByText("Use theirs");
+    await waitFor(() => expect(screen.queryByText(/pad notes is at revision/)).toBeNull());
     await waitForReload(app);
     expect(field.value).toBe("my draft");
     expect(calls.filter((call) => call.method === "pad.write")).toEqual([
@@ -40,9 +40,9 @@ it("p2544d_stale_write_without_event_keeps_draft", async () => {
     app.handlers["pad.list"] = () => [intervening];
     app.handlers["pad.write"] = () => { throw new RpcError(-32003, "pad notes is at revision 3"); };
 
-    fireEvent.click(drawer.getByText("Keep mine"));
+    fireEvent.click(screen.getByText("Keep mine"));
     await waitForReload(app, 2);
-    expect(drawer.queryByText(/pad notes is at revision/)).toBeNull();
+    expect(screen.queryByText(/pad notes is at revision/)).toBeNull();
     expect(calls.filter((call) => call.method === "pad.write").at(-1)?.params).toEqual({
       name: "notes", text: "my draft", expectedRevision: 2, expectedIncarnation: pad.incarnation,
     });
@@ -50,11 +50,12 @@ it("p2544d_stale_write_without_event_keeps_draft", async () => {
     // Observation window: PadDrawer.tsx debounces autosave at 500 ms; a conflict must suppress it.
     await new Promise((done) => setTimeout(done, 550));
     expect(calls.filter((call) => call.method === "pad.write")).toHaveLength(2);
-    fireEvent.click(drawer.getByText("Use theirs"));
+    fireEvent.click(screen.getByText("Use theirs"));
     await waitFor(() => expect(field.value).toBe("original remote intervening"));
-    expect(drawer.queryByText(/pad notes is at revision/)).toBeNull();
+    expect(screen.queryByText(/pad notes is at revision/)).toBeNull();
     app.handlers["pad.write"] = () => ({ ...intervening, text: "after choice", revision: 4 });
     fireEvent.input(field, { target: { value: "after choice" } });
+    flush();
     fireEvent.focusOut(field);
     await waitFor(() => expect(calls.filter((call) => call.method === "pad.write")).toEqual([
       { method: "pad.write", params: { name: "notes", text: "my draft", expectedRevision: 1, expectedIncarnation: pad.incarnation } },
@@ -63,7 +64,7 @@ it("p2544d_stale_write_without_event_keeps_draft", async () => {
     ]));
     expect(calls.filter((call) => call.method === "pad.read")).toHaveLength(1);
   } finally {
-    batch(cleanup);
+    cleanup();
   }
 }, 180_000);
 
@@ -76,6 +77,7 @@ it("p2544e_reopen_saved_agent_work", async () => {
   const { startRealDaemon } = await import("./realDaemonFixture");
   const { createServedApp } = await import("./realSeam");
   const { agentBrowserExecutable } = await import("./chromePage");
+  const { editWalk } = await import("../pads/editWalkBrowser");
   const report = await mkdtemp(join(tmpdir(), "p2544e-tool-"));
 
   const profile = join(report, "browser");
@@ -86,7 +88,7 @@ it("p2544e_reopen_saved_agent_work", async () => {
   const visualSource = 'Agent prose.\n\n```mermaid\ngraph LR\nA-->B\n```\n\n```excalidraw\n{"type":"excalidraw","elements":[]}\n```\n\nTail prose.\n';
 
   const real = await startRealDaemon({
-    FAKE_CLAUDE_RUN: JSON.stringify([[resolve(process.cwd(), "../../target/debug/rup"), "pad", "create", "agent-work", "--text", visualSource]]),
+    FAKE_CLAUDE_RUN: JSON.stringify([[resolve(process.cwd(), "../../target/debug/rup"), "pad", "create", "agent-work", "--text", visualSource, "--visibility", "shown"]]),
     FAKE_CLAUDE_RUN_REPORT: join(report, "calls.json"),
   }, true);
 
@@ -111,7 +113,7 @@ it("p2544e_reopen_saved_agent_work", async () => {
     await browser("open", `${real.base}/__daemon/open`);
     await evaluate(`(async () => {
       const source = await (await fetch('/src/App.tsx')).text();
-      const { render } = await import(source.split('"').find(path => path.includes('/deps/solid-js_web.js')));
+      const { render } = await import(source.split('"').find(path => path.includes('/deps/@solidjs_web.js')));
       const { App } = await import('/src/App.tsx');
       const { createServedApp } = await import('/src/testing/realSeam.ts');
       const { useBrowserStorage } = await import('/src/state/storage.ts');
@@ -132,12 +134,14 @@ it("p2544e_reopen_saved_agent_work", async () => {
     let currentName = "agent-work";
 
     const openRealPad = async () => {
-      await browser("wait", `[data-id='${home.id}'] [data-part=branch-control]`);
+      await browser("wait", `.rail-row[data-id='${home.id}']`);
 
       if (await evaluate("document.querySelector('#shelf-tab-pads').getAttribute('aria-expanded')") !== "true") await browser("click", "#shelf-tab-pads");
-      await browser("wait", "[data-shelf-row] .pad-name");
+      // The agent's Pad lists in a closed fold (U7499a).
+      await browser("wait", "--fn", "(() => { document.querySelectorAll('.pad-fold[aria-expanded=false]').forEach(fold => fold.click()); return !!document.querySelector('[data-shelf-row] .pad-name'); })()");
       await browser("click", "[data-shelf-row] .pad-name");
       await browser("press", "Enter");
+      await editWalk(browser);
       await browser("wait", ".ProseMirror[role=textbox]");
       // DrawerHost and styles.css's Shelf transitions finish independently before the next pointer input.
       // Readiness comes after the lazy editor mounts, so its layout participates in the settled frame.
@@ -155,8 +159,9 @@ it("p2544e_reopen_saved_agent_work", async () => {
     await browser("focus", ".ProseMirror");
     await browser("press", "Control+Home");
     await browser("keyboard", "type", "Reviewed ");
-    await browser("wait", "[data-state=saved]");
     const expected = `Reviewed ${visualSource}`;
+
+    await expect.poll(() => app.rpc("pad.read", { name: "agent-work" }), { timeout: 30_000 }).toMatchObject({ text: expected, revision: 2 });
 
     expect(await app.rpc("pad.read", { name: "agent-work" })).toMatchObject({ text: expected, revision: 2 });
     await browser("click", ".drawer .close");
@@ -170,7 +175,8 @@ it("p2544e_reopen_saved_agent_work", async () => {
     await browser("wait", "--fn", "document.querySelector('.pad-name')?.textContent === 'reviewed-work'");
     const destination = await app.rpc("rail.createWorkstream", { name: "Reviewed", parent: null });
     await app.rpc("pad.move", { name: currentName, home: destination.id });
-    await browser("wait", "--fn", `document.querySelector('[data-pad="reviewed-work"]')?.closest('[data-shelf-group]')?.dataset.shelfGroup === ${JSON.stringify(destination.id)}`);
+    // The moved Pad lists in its new group's closed fold (U7499a).
+    await browser("wait", "--fn", `(() => { document.querySelectorAll('.pad-fold[aria-expanded=false]').forEach(fold => fold.click()); return document.querySelector('[data-pad="reviewed-work"]')?.closest('[data-shelf-group]')?.dataset.shelfGroup === ${JSON.stringify(destination.id)}; })()`);
     await browser("wait", `[data-path='${real.dir}']`);
     await browser("click", `[data-path='${real.dir}'] button[aria-label^='Close ']`);
     await browser("wait", "--fn", "!document.querySelector('.project-tab')");
@@ -180,7 +186,7 @@ it("p2544e_reopen_saved_agent_work", async () => {
     await browser("wait", ".visual-mermaid svg");
     await browser("wait", ".visual-drawing .excalidraw");
     expect(await evaluate("document.querySelector('.ProseMirror p')?.textContent")).toBe(expected.split("\n")[0]);
-    expect(await app.rpc("pad.read", { name: currentName })).toMatchObject({ text: expected, revision: 2, home: destination.id });
+    expect(await app.rpc("pad.read", { name: currentName })).toMatchObject({ text: expected, revision: 2, home: destination.id, visibility: "shown" as const });
     const evidence = process.env.ROUNDUP_PAD_EVIDENCE;
 
     if (evidence) {

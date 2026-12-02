@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { useDisplayNow } from "../state/clock";
 import type { EmulatorFactory } from "../terminal/emulator";
 import type { Kind } from "@contracts/Kind";
@@ -23,22 +23,26 @@ const stopped: (Kind | null)[] = ["idle", "blocked", "needs-you", "error", "done
 const visibility = (value: "hidden" | "visible") => {
   Object.defineProperty(document, "visibilityState", { value, configurable: true });
   document.dispatchEvent(new Event("visibilitychange"));
+  flush();
 };
 
 let revision = 1;
 
-const status = (app: FakeApp, id: string, kind: Kind) => app.emit(event({ name: "agent.status", data: { id, attempt: "1", status_revision: String(++revision), status: { kind, label: "stopped", since: Date.now(), finished: "0" } } }));
+const status = (app: FakeApp, id: string, kind: Kind) => {
+  app.emit(event({ name: "agent.status", data: { id, attempt: "1", status_revision: String(++revision), status: { kind, label: "stopped", since: Date.now(), finished: "0" } } }));
+  flush();
+};
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
-const mount = async (nodes: RailNode[] = [door("a", "working", "building", { worktree: { path: "/p/a", branch: "a", base: "main" } })], setup?: (app: FakeApp) => void, createEmulator?: EmulatorFactory) => {
+const mount = async (nodes: RailNode[] = [door("a", "working", "building", { worktree: { path: "/p/a", branch: "a", adopted: false, base: "main" } })], setup?: (app: FakeApp) => void, createEmulator?: EmulatorFactory) => {
   // R17 observes absent display demand; the visible Board now subscribes even with idle Agents.
   localStorage.setItem("roundup:viewer", JSON.stringify({ frame: { open: false } }));
   const app = createFakeApp();
   app.opened.project = { path: "/p", name: "p" };
   app.handlers["rail.tree"] = () => nodes;
   app.handlers["project.resources"] = () => ({ agents: [], total: { memory_bytes: 0, cpu_percent: 0, disk_bytes: null } });
-  app.handlers["agent.changedFiles"] = () => ({ files: [{ path: "a.ts", status: "modified", line: 1 }] });
+  app.handlers["agent.changedFiles"] = () => ({ files: [{ path: "a.ts", status: "modified", line: 1, counts: null, blob: null }] });
 
   setup?.(app);
   const clock = vi.fn(() => Date.now());
@@ -120,6 +124,7 @@ it("r17_any_working_descendant_or_connected_project_keeps_the_clock_live", async
   expect(clock).toHaveBeenCalledTimes(reads);
   expect(app.calls).toEqual([]);
   status(app.of("/other"), "other", "working");
+  await settle();
   expect(intervals.size).toBe(1);
   app.exitDaemon({ code: 0 }, "/other");
   expect(intervals.size).toBe(0);
@@ -159,13 +164,9 @@ it("r17_blur_is_not_hide", async () => {
 });
 
 it("r17_events_and_explicit_refresh_work_while_suspended", async () => {
-  const { app } = await mount([door("a", "idle", "stopped", { worktree: { path: "/p/a", branch: "branch-a", base: "main" } })]);
-  const reads = () => app.calls.filter((call) => call.method === "agent.worktreeState").length;
-  expect(reads()).toBe(1);
-  fireEvent.click(screen.getByRole("button", { name: /\d+ changed files?/ }));
-  await settle();
-  expect(reads()).toBe(2);
+  const { app } = await mount([door("a", "idle", "stopped", { worktree: { path: "/p/a", branch: "branch-a", adopted: false, base: "main" } })]);
   status(app, "a", "blocked");
+  await settle();
   expect(screen.getAllByRole("img", { name: /^Blocked/ }).length).toBeGreaterThan(0);
   expect(intervals.size).toBe(0);
   app.calls.length = 0;
@@ -213,7 +214,7 @@ it("u3308_idle_display_clock_demand_never_enables_periodic_rpcs", async () => {
   let board: (() => number) | undefined;
 
   const { app, clock, view } = await mount([
-    door("a", "idle", "stopped", { worktree: { path: "/p/a", branch: "branch-a", base: "main" } }),
+    door("a", "idle", "stopped", { worktree: { path: "/p/a", branch: "branch-a", adopted: false, base: "main" } }),
   ], undefined, (id) => {
     board = useDisplayNow(active);
 
@@ -240,8 +241,10 @@ it("u3308_idle_display_clock_demand_never_enables_periodic_rpcs", async () => {
   expect(board!()).toBe(NOW + 3_660_000);
   expect(app.calls).toEqual([]);
   activate(false);
+  flush();
   expect(intervals.size).toBe(0);
   activate(true);
+  flush();
   expect(intervals.size).toBe(1);
   view.unmount();
   expect(intervals.size).toBe(0);

@@ -2,6 +2,7 @@ import pRetry from "p-retry";
 import { createProjectOpening, ProjectOpening } from "./window/ProjectOpening";
 import { isTextEntry } from "./keys/focus";
 import { focusPane } from "./bubbles/focus";
+import { LinksHeader } from "./links/LinksHeader";
 import { ResumeBar } from "./continuation/ResumeBar";
 import { createProjectPanes } from "./terminal/ProjectPanes";
 import { InProject } from "./window/InProject";
@@ -16,11 +17,11 @@ import { AppSettings } from "./settings/AppSettings";
 import { createSettingsView } from "./state/settingsView";
 import { appSettings, applyAppAppearance } from "./settings/preferences";
 import { captureActions, registerKeys } from "./keys/registry";
-import { CHORDS, LEADER } from "./keys/chords";
+import { CHORDS, LEADER, chordsOf } from "./keys/chords";
 import { copy } from "./app/copy";
+import { BusyButton } from "./ui/BusyButton";
 import "./buttons.css";
-import { batch, lazy, createEffect, createMemo, createSignal, createUniqueId, For, getOwner, on, onCleanup, onMount, runWithOwner, Show, untrack } from "solid-js";
-import type { Accessor } from "solid-js";
+import { lazy, createEffect, createMemo, createRoot, createSignal, createUniqueId, For, getOwner, isDisposed, Loading, onCleanup, onSettled, runWithOwner, Show, untrack, type Accessor } from "solid-js";
 import { ChooseProject, EmptyShelf } from "./window/FirstRun";
 import { EmptyRail } from "./rail/EmptyRail";
 import { Layout } from "./window/Layout";
@@ -38,25 +39,27 @@ import { InboxKey } from "./inbox/Inbox";
 import { WindowBar } from "./header/WindowBar";
 import { Strip } from "./header/Strip";
 import type { StripTab } from "./header/tab";
-import { ReservedLine } from "./ink/ReservedLine";
-import { dismissable } from "./ink/ReservedLine";
+import { dismissable } from "./ink/recovery";
+import { FloatingLine } from "./ink/FloatingLine";
 import { exitText } from "./ink/exitText";
 import { AttentionKey } from "./rail/AttentionKey";
-import { attentionCounts, attentionHolders, nextAttention } from "./rail/attention";
-import { DockBadge } from "./rail/DockBadge";
+import { attentionCounts, attentionHolders, attentionOrder } from "./rail/attention";
+import { causesOf } from "./header/tab";
+import { nameOf, revealTerminal } from "./bubbles/places";
+import { createDockBadge } from "./rail/DockBadge";
 import { createProjectAlerts } from "./state/projectAlerts";
-import { UpdatesHost } from "./toasts/UpdatesHost";
 import { createStateAlerts } from "./rail/stateAlerts";
 import { Rail } from "./rail/Rail";
 import { createRailPeek } from "./rail/peek";
-import { createRailSlide } from "./rail/slide";
+import { createRailSlide, createChangesFold } from "./rail/slide";
 import { Help } from "./keys/Help";
-import { Leader } from "./keys/Leader";
+import { createLeader } from "./keys/Leader";
 import type { LinkContent } from "@contracts/link/LinkContent";
 import { Capture } from "./todos/Capture";
 import { createNow, DisplayClockContext } from "./state/clock";
 import type { Clock } from "./state/clock";
-import { createProjectsState } from "./state/projects";
+import { createProjectRenames } from "./state/projectRenames";
+import { createProjectsState, type OpenTab } from "./state/projects";
 import { createProjectDrafts, ProjectDraftsContext } from "./state/connectedProject";
 import type { ConnectedProject } from "./state/connectedProject";
 import { connectedEntries, connectedOf, createConnections, failedOf } from "./state/connections";
@@ -67,7 +70,9 @@ import type { Chime } from "./toasts/chime";
 import { AskBar } from "./ask/AskBar";
 import { Feedback } from "./feedback/Feedback";
 import { createToastQueue } from "./toasts/queue";
+import { createMessageToast, createMessageToasts, ToastQueueContext } from "./ink/messageToast";
 import { Toasts } from "./toasts/Toasts";
+import { UpdatesHost } from "./toasts/UpdatesHost";
 import { watchProject } from "./toasts/watch";
 import { Switcher } from "./switcher/Switcher";
 import { ProjectPicker } from "./switcher/ProjectPicker";
@@ -84,26 +89,48 @@ const ForkSheet = lazy(() => import("./fork/ForkSheet").then(module => ({ defaul
 
 const TodoHost = lazy(() => import("./todos/TodoDrawer").then(module => ({ default: module.TodoHost })));
 
+const WalkHost = lazy(() => import("./pads/WalkHost").then(module => ({ default: module.WalkHost })));
+
 const PadHost = lazy(() => import("./pads/PadDrawer").then(module => ({ default: module.PadHost })));
+
+const revealCause = (rail: ConnectedProject["rail"], path: string, id: string) => {
+  const terminal = rail.terminals().find(each => each.id === id);
+
+  if (terminal) queueMicrotask(() => revealTerminal(rail, path, terminal));
+};
 
 const daemonExitText = ({ code, recovery, cause }: DaemonExit): string | null =>
   recovery ? null : cause ?? copy.daemonExit(exitText(code === null ? { kind: "signal" } : { kind: "code", code }));
+
+const stripTabOf = (tab: OpenTab, rail: ConnectedProject["rail"] | undefined, base: StripTab["base"], busy: boolean): StripTab => {
+  const nodes = rail?.nodes ?? [];
+  const terminals = rail?.terminals() ?? [];
+
+  return {
+    path: tab.project.path,
+    name: tab.project.name,
+    base,
+    exitText: tab.exit ? daemonExitText(tab.exit) : null,
+    causes: causesOf(tab.exit ? tab.notRunning ? "notRunning" : "exited" : null, attentionOrder(nodes, terminals, rail?.dismissed), nameOf),
+    busy,
+    ...attentionCounts(attentionHolders(nodes, terminals, rail?.dismissed)),
+    running: nodes.flatMap((node) => (isDoor(node) && node.status && RUNNING.has(node.status.kind) ? [node.name] : [])),
+  };
+};
 
 const linkedItem = (content: LinkContent, onLateFailure: (message: string) => void) =>
   content.kind === "pad" ? <PadHost name={content.id} heading={content.section?.heading} onLateFailure={onLateFailure} />
     : content.kind === "todo" ? <TodoHost id={content.todo.id} /> : null;
 
+const linkedWalk = (content: Extract<LinkContent, { kind: "pad" }>, path: string, finish: () => void) => <WalkHost name={content.id} text={content.pad.text} path={path} finish={finish} />;
+
 const RUNNING = new Set(["working", "needs-you", "blocked"]);
 
 // The fold helper loads after mount so Motion's layout projection stays out of the entry bundle (R3800).
 const documentMotion = (reducedMotion: Accessor<boolean>) => {
-  const stopPress = pressFeedback(document);
   const fold = import("./ui/fold").then(({ foldMotion }) => foldMotion(document, reducedMotion));
 
-  return () => {
-    stopPress();
-    void fold.then(stop => stop());
-  };
+  return () => void fold.then(stop => stop());
 };
 
 export const App = (props: {
@@ -139,7 +166,8 @@ export const App = (props: {
     if (!textTarget(event.target)) event.preventDefault();
   };
 
-  onMount(() => onCleanup(documentMotion(props.reducedMotion)));
+  pressFeedback(document);
+  onSettled(() => documentMotion(props.reducedMotion));
   makeEventListener(window, "contextmenu", suppressBrowserMenu);
   makeEventListener(window, "pointerdown", clearBrowserSelection, true);
 
@@ -213,29 +241,15 @@ export const App = (props: {
   const railLine = dismissable(railFailure);
   const storageLine = dismissable(() => storageFailures().length > 0 ? storageCopy.failure(storageFailures()) : null);
   const capture = props.app.capture;
-  onMount(() => {
+  onSettled(() => {
     // U6249d: C1 retries twice, at 0.5 s and 2 s, then goes to the log.
     if (capture) void pRetry(() => capture.configure(appSettings().quickAddAnywhere || null), { retries: 2, minTimeout: 500, factor: 4 }).catch(error => hide(String(error)));
   });
   onCleanup(() => { void capture?.configure(null); });
 
-  createEffect(on(projects.active, () => setJumpFailure(null), { defer: true }));
+  createEffect(projects.active, () => { setJumpFailure(null); }, { defer: true });
 
-  const [renamingProjects, setRenamingProjects] = createSignal<ReadonlyMap<string, { name: string; revision: number }>>(new Map());
-  let renameRevision = 0;
-
-  const renameProject = async (path: string, name: string, base?: string) => {
-    const before = renamingProjects().get(path)?.name ?? projects.tabs().find((tab) => tab.project.path === path)?.project.name;
-
-    const revision = ++renameRevision;
-    setRenamingProjects((all) => new Map(all).set(path, { name: before ?? name, revision }));
-    const outcome = await projects.rename(path, name, base);
-
-    if (renamingProjects().get(path)?.revision !== revision) return outcome;
-    setRenamingProjects((all) => new Map([...all].filter(([key]) => key !== path)));
-
-    return outcome;
-  };
+  const { renaming: renamingProjects, rename: renameProject } = createProjectRenames(projects);
 
   const opening = createProjectOpening(projects, path => props.app.forProject(path));
   const answer = (request: Requested) => void renameProject(request.path, request.name);
@@ -246,51 +260,38 @@ export const App = (props: {
   const failNative = (message: string | null, action?: { label: string; run: () => void }) => setNativeFailure(message === null ? null : action ? { message, action } : { message });
   let nativeHandler: Promise<(request: OpenRequest) => void> | undefined;
   const routeNativeOpen = (request: OpenRequest) => void nativeHandler?.then(handle => handle(request)).catch(error => failNative(String(error)));
-  onMount(() => {
-    const owner = getOwner();
-    nativeHandler = import("./window/nativeOpen").then(({ watchNativeOpen }) => runWithOwner(owner, () => watchNativeOpen({ solid: { createEffect, createSignal, onCleanup }, app: props.app, projects, connectionOf, item: linkedItem, fail: failNative }))!);
-    const stop = props.app.onNativeOpen?.(routeNativeOpen, cause => failNative(cause));
+  const owner = getOwner();
+  // The module can load after the App has gone; a gone App watches nothing.
+  onSettled(() => {
+    const app = props.app;
 
-    if (stop) onCleanup(stop);
+    nativeHandler = import("./window/nativeOpen").then(({ watchNativeOpen }) => owner && isDisposed(owner) ? () => {} : runWithOwner(owner, () => watchNativeOpen({ solid: { createEffect, createSignal, onCleanup, untrack }, app, projects, connectionOf, item: linkedItem, walk: linkedWalk, fail: failNative, openShelf: tab => { settingsView.close(false); openShelf(tab); } }))!);
+
+    return app.onNativeOpen?.(routeNativeOpen, cause => failNative(cause));
   });
 
   untrack(() => watchMenuBar({
     solid: { createEffect, createMemo, createSignal, onCleanup }, app: props.app, tabs: projects.tabs,
     connection: connectionOf, open: () => setFocus("menu"),
-    select: (path, agent) => batch(() => {
+    select: (path, agent) => {
       settingsView.close(false);
       connectionOf(path)!.settingsView.close(false);
       railOf(path)!.select(agent);
       projects.select(path);
       setFocus(document.hasFocus() ? "focused" : "blurred");
-    }),
+    },
     fail: setMenuBarFailure, hide,
   }));
 
   const stripTabs = createMemo<StripTab[]>(() =>
-    projects.tabs().map((tab) => {
-      const nodes = railOf(tab.project.path)?.nodes ?? [];
-
-      return {
-        path: tab.project.path,
-        name: tab.project.name,
-        base: projects.base(tab.project.path),
-        exitText: tab.exit ? daemonExitText(tab.exit) : null,
-        busy: connections().get(tab.project.path)?.kind === "connecting",
-        ...attentionCounts(attentionHolders(nodes, railOf(tab.project.path)?.terminals() ?? [], railOf(tab.project.path)?.dismissed)),
-        running: nodes.flatMap((node) => (isDoor(node) && node.status && RUNNING.has(node.status.kind) ? [node.name] : [])),
-      };
-    }),
+    projects.tabs().map((tab) => stripTabOf(tab, railOf(tab.project.path), projects.base(tab.project.path), connections().get(tab.project.path)?.kind === "connecting")),
   );
 
   const activeTab = createMemo(() => projects.tabs().find((tab) => tab.project.path === projects.active()));
 
   const activeConnection = createMemo(() => connectionOf(projects.active() ?? ""));
-
   const activeFailure = createMemo(() => failedOf(connections().get(projects.active() ?? "")));
-
   const activeBusy = () => projects.tabs().length > 0 && activeConnection() === undefined && activeFailure() === undefined;
-
   const [captureConnection, setCaptureConnection] = createSignal<ConnectedProject>();
   const captureOwner = () => captureConnection() ?? activeConnection();
 
@@ -311,13 +312,21 @@ export const App = (props: {
     setCaptureOpen(true);
   };
 
-  createEffect(() => registerKeys({ kind: "app" }, [{
-    action: CHORDS["todo.capture"],
-    capture: () => ({
-      available: () => !captureChoosing() && (projects.active() === null || connectionOf(projects.active()!)?.daemonExit() === null),
-      invoke: () => void openCapture(),
-    }),
-  }]));
+  registerKeys({ kind: "app" }, [{ action: CHORDS["tab.reopen"], capture: () => ({ available: () => true, invoke: () => void projects.reopenClosed() }) }]);
+
+  // The quick-add press is a setting: the registration follows it.
+  createEffect(() => chordsOf(CHORDS["todo.capture"]), chords => runWithOwner(owner, () => createRoot(dispose => {
+    registerKeys({ kind: "app" }, [{
+      action: CHORDS["todo.capture"],
+      chords,
+      capture: () => ({
+        available: () => !captureChoosing() && (projects.active() === null || connectionOf(projects.active()!)?.daemonExit() === null),
+        invoke: () => void openCapture(),
+      }),
+    }]);
+
+    return dispose;
+  })));
 
   const storageFailures = createMemo(() => {
     const open = activeConnection();
@@ -326,13 +335,7 @@ export const App = (props: {
     return storageProblems().filter(problem => problem.key !== railKey);
   });
 
-  createEffect(() => {
-    if (!props.prepareIdle) return;
-
-    const open = activeConnection();
-
-    if (open) props.prepareIdle(open);
-  });
+  createEffect(() => props.prepareIdle && activeConnection(), open => { if (open) untrack(() => props.prepareIdle?.(open)); });
 
   // U370, U373, U4457: the Shelf's open state and open tab, kept per Project.
   const shelfElement = () => document.querySelector<HTMLElement>(".shelf");
@@ -350,9 +353,9 @@ export const App = (props: {
   const railSlide = createRailSlide(widths, () => props.reducedMotion());
 
   registerKeys({ kind: "leader" }, [{ action: LEADER["leader.rail"], capture: () => ({
-    available: () => activeConnection() != null,
-    invoke: () => railSlide.set(!widths.collapsed(), "key"),
+    available: () => activeConnection() != null, invoke: () => railSlide.set(!widths.collapsed(), "key"),
   }) }]);
+  createChangesFold(() => activeConnection()?.hasView("changes") === true, widths, railSlide, frame, () => activeConnection()?.viewSource() ?? "pointer", projects.active);
   const railToggle = () => projects.tabs().length > 0 ? { collapsed: widths.collapsed(), onToggle: () => railSlide.set(!widths.collapsed(), "click") } : undefined;
   const railPeeking = createRailPeek(widths.collapsed, () => document.querySelector(".rail"));
   const shelfTabs = createShelfTabs(frame);
@@ -375,11 +378,7 @@ export const App = (props: {
 
   const writeMenu = untrack(() => createMenuWriter(props.app, setWindowFailure));
 
-  createEffect(() => {
-    nativeMenu();
-
-    void writeMenu(nativeMenu);
-  });
+  createEffect(nativeMenu, () => { void writeMenu(() => untrack(nativeMenu)); });
   onCleanup(untrack(() => props.app.onProjectPage(({ path, command }) => {
     if (path !== projects.active()) return;
     const open = connectionOf(path);
@@ -399,14 +398,15 @@ export const App = (props: {
   onCleanup(untrack(() => props.app.onForkSheet(() => { if (projects.tabs().length > 0) { setForkAsked(true); setForkOpen(true); } })));
   const forkSources = () => projects.tabs().map(tab => ({ path: tab.project.path, name: tab.project.name, nodes: railOf(tab.project.path)?.nodes ?? [] }));
 
-  /** U181: that Project opens and its most urgent Agent is selected, as leader `J` does. */
+  /** U181, U180: that Project opens and the first cause of its mark is reached by its own route: an Agent's row selected, a Terminal's Bubble, an exit's `Reopen`. */
   const jumpTo = (path: string) => {
     const rail = railOf(path);
-    const next = rail && nextAttention(rail.nodes, rail.selected(), rail.dismissed);
+    const first = stripTabs().find(tab => tab.path === path)?.causes[0];
 
-    if (next) rail?.select(next.id);
-
+    if (first?.kind === "agent") rail?.select(first.id);
     projects.select(path);
+
+    if (rail && first?.kind === "terminal") revealCause(rail, path, first.id);
   };
 
 
@@ -415,7 +415,7 @@ export const App = (props: {
   onCleanup(untrack(() => props.app.onStateAlertClicked(agent => {
     const path = [...connections().keys()].find(each => railOf(each)?.nodes.some(node => node.id === agent));
 
-    if (path === undefined) return;
+    if (path === undefined) return setNativeFailure({ message: copy.alertAgentGone });
 
     railOf(path)?.select(agent, "open");
     projects.select(path);
@@ -432,15 +432,31 @@ export const App = (props: {
     };
   } }]);
 
+  createDockBadge({ app: untrack(() => props.app), rails: () => connectedEntries(connections()).map(([path, connection]) => ({ alerts: projectAlerts.level(path), nodes: attentionHolders(connection.rail.nodes, connection.rail.terminals(), connection.rail.dismissed) })), onFailure: hide });
+
   const panes = createProjectPanes({
-    active: projects.active, connectionOf, createEmulator: () => props.createEmulator ?? lazyXtermEmulators(), observeTerminal: (path, id) => props.observeTerminal?.(path, id),
-    arrival: projects.arrival, focusPane, notice: jumpFailure, openObject: (url, surface) => routeNativeOpen({ kind: "link", url, surface }), top: active => <ResumeBar notify={toasts.notify} active={active} />,
+    toasts, active: projects.active, connectionOf, createEmulator: () => props.createEmulator ?? lazyXtermEmulators(), observeTerminal: (path, id) => props.observeTerminal?.(path, id),
+    arrival: projects.arrival, focusPane, notice: jumpFailure, openObject: (url, surface) => routeNativeOpen({ kind: "link", url, surface }), over: active => <ResumeBar notify={toasts.notify} active={active} />, header: active => <LinksHeader active={active} />,
   });
 
+  // U7314g: the window's failures show in the Toast queue this component provides, so the queue is passed, not read from context.
+  createMessageToast({ started: true, get message() { return railLine.message(); }, dismiss: railLine.dismiss, get recover() { return projects.readFailure() && projects.tabs().length > 0 && !windowFailure() && !activeTab()?.exit ? { run: () => projects.reload() } : undefined; },
+    get action() { return <Show when={activeTab()?.exit && !activeTab()?.exit?.recovery}><Reopen onReopen={() => void projects.reopen(activeTab()!.project.path)} busy={projects.reopening()} /></Show>; } }, toasts);
+
+  createMessageToasts(keys, path => {
+    const failure = () => connectionOf(path)?.rail.commandFailure;
+    const name = () => tabOf(path)()?.project.name ?? "";
+    const text = () => projects.active() !== path && failure()?.surface() === "rail" ? failure()?.message() : null;
+
+    return { started: true, get message() { return text() && `${name()}: ${text()}`; }, dismiss: () => failure()?.clear(), action: <button data-button="quiet" type="button" onClick={() => projects.select(path)}>{copy.openDraft} {name()}</button> };
+  }, toasts);
+
+  createMessageToast({ started: true, get message() { return nativeFailure()?.message; }, dismiss: () => setNativeFailure(null), get recover() { return nativeFailure()?.action; } }, toasts);
+  createMessageToast({ started: true, get message() { return storageLine.message(); }, dismiss: storageLine.dismiss, recover: { run: () => Promise.all(storageFailures().map(problem => problem.retry())), label: storageCopy.saveRetry } }, toasts);
+
   return (
-    <ReducedMotionContext.Provider value={props.reducedMotion}><DisplayClockContext.Provider value={now.subscribe}><ProjectDraftsContext.Provider value={drafts}><Show when={projects.loaded()}>
+    <ReducedMotionContext value={props.reducedMotion}><DisplayClockContext value={now.subscribe}><ProjectDraftsContext value={drafts}><ToastQueueContext value={toasts}><Show when={projects.loaded()}>
       <ProjectOpening opening={opening} />
-      <DockBadge app={props.app} rails={() => connectedEntries(connections()).map(([path, connection]) => ({ alerts: projectAlerts.level(path), nodes: attentionHolders(connection.rail.nodes, connection.rail.terminals(), connection.rail.dismissed) }))} onFailure={hide} />
       <Tabs.Root id={tabsId} value={projects.active()} onValueChange={({ value }) => projects.select(value)} activationMode="manual" style={{ display: "contents" }}
         ids={{
           trigger: (path) => `tabs:${tabsId}:trigger-${encodeURIComponent(path)}`,
@@ -453,7 +469,7 @@ export const App = (props: {
         onOverlaid={frame.setOverlaid}
         railOpen={projects.tabs().length > 0}
         busy={activeBusy()}
-        shelfPlacement={{ maximised: frame.maximised(), onMaximise: frame.toggleMaximise, open: frame.open(), peeking: frame.peeking(), covering: frame.covering(), rendered: frame.rendered(), shown: frame.shown(), animated: frame.animated(), keyed: frame.keyed(), reducedMotion: props.reducedMotion(), onClose: source => shelfFocus.toggle(source), onSettle: frame.settle, attach: frame.attach, sliding: frame.sliding() }}
+        shelfPlacement={{ maximised: frame.maximised(), onMaximise: frame.toggleMaximise, open: frame.open(), peeking: frame.peeking(), covering: frame.covering(), rendered: frame.rendered(), shown: frame.shown(), animated: frame.animated(), keyed: frame.keyed(), folding: frame.folding(), reducedMotion: props.reducedMotion(), onClose: source => shelfFocus.toggle(source), onSettle: frame.settle, attach: frame.attach, sliding: frame.sliding() }}
         header={
           <WindowBar
             app={props.app}
@@ -480,10 +496,6 @@ export const App = (props: {
         railSlide={railSlide.motion()}
         railStrip={<InProject open={activeConnection()} failure={activeFailure()}>{() => <RailStrip />}</InProject>}
         rail={
-          <>
-            <ReservedLine overlay message={railLine.message()} dismiss={railLine.dismiss} recover={projects.readFailure() && projects.tabs().length > 0 && !windowFailure() && !activeTab()?.exit ? { run: () => void projects.reload() } : undefined} action={<>
-              <Show when={activeTab()?.exit && !activeTab()?.exit?.recovery}><Reopen onReopen={() => void projects.reopen(activeTab()!.project.path)} busy={projects.reopening()} /></Show>
-            </>} />
             <Show when={projects.tabs().length > 0} fallback={<EmptyRail />}>
               <InProject open={activeConnection()} failure={activeFailure()}>
                 {() => (
@@ -494,7 +506,6 @@ export const App = (props: {
                 )}
               </InProject>
             </Show>
-          </>
         }
         centre={
           <div class="storage-center">
@@ -503,32 +514,21 @@ export const App = (props: {
 
             const failure = () => projects.active() === path ? undo.feedbackFailure() : null;
 
-            return <ReservedLine class="todo-undo" overlay message={failure()} dismiss={undo.dismiss} action={<Show when={undo.uncertain()}><button data-button="quiet" type="button" disabled={undo.pending()} onClick={() => void undo.retryDelete()}>{copy.todoDeleteRetry}</button></Show>} />;
+            return <FloatingLine class="todo-undo" message={failure()} dismiss={undo.dismiss} action={<Show when={undo.uncertain()}><BusyButton kind="quiet" busy={undo.pending()} busyLabel={copy.retrying} onClick={() => undo.retryDelete()}>{copy.todoDeleteRetry}</BusyButton></Show>} />;
           }}</For>
-          <div class="centre-failures">
-            <For each={keys()}>{path => {
-              const failure = () => connectionOf(path)?.rail.commandFailure;
-              const message = () => projects.active() !== path && failure()?.surface() === "rail" ? failure()?.message() : null;
-              const name = () => tabOf(path)()?.project.name ?? "";
-  
-              return <Show when={message()}>{message => <ReservedLine class="centre-notice" message={`${name()}: ${message()}`} dismiss={() => failure()?.clear()} action={<button data-button="quiet" type="button" onClick={() => projects.select(path)}>{copy.openDraft} {name()}</button>} />}</Show>;
-            }}</For>
-            <Show when={nativeFailure()}>{failure => <ReservedLine class="centre-notice" message={failure().message} dismiss={() => setNativeFailure(null)} recover={failure().action ?? undefined} />}</Show>
-            <Show when={storageFailures().length > 0}><div class="storage-failure"><ReservedLine message={storageLine.message()} dismiss={storageLine.dismiss} recover={{ run: () => void Promise.all(storageFailures().map(problem => problem.retry())), label: storageCopy.saveRetry }} /></div></Show>
-          </div>
           <div class="centre-frame">
           <div class="settings-center">
           <div class="settings-center-content" inert={settingsOpen()} style={{ visibility: settingsOpen() ? "hidden" : "visible" }}>
           <Show when={projects.tabs().length > 0} fallback={<ChooseProject app={props.app} onOpen={path => void projects.open(path)} failure={projects.failure()} onChoose={() => void projects.choose()} onRetry={projects.readFailure() ? () => void projects.reload() : undefined} />}>
             <ProjectCentre panes={panes} open={activeConnection()} failure={activeFailure()} retry={() => void projects.reopen(projects.active()!)}>
-              <AskBar viewLabel={id => views.find(([view]) => view === id)?.[1]} />
+              <AskBar />
               <Feedback notify={toasts.notify} />
               <Switcher notify={toasts.notify} onFailure={setJumpFailure} onOpen={() => { if (frame.open() && frame.overlaid()) shelfFocus.toggle("key"); }} />
             </ProjectCentre>
           </Show>
           </div>
-          <Show when={forkAsked()}><ForkSheet app={props.app} open={forkOpen()} sources={forkSources} onClose={() => setForkOpen(false)} /></Show>
-          <UpdatesHost app={props.app} notify={toasts.notify}><AppSettings app={props.app} project={() => projects.active()} view={settingsView} navigation={() => {
+          <Show when={forkAsked()}><Loading><ForkSheet app={props.app} open={forkOpen()} sources={forkSources} onClose={() => setForkOpen(false)} /></Loading></Show>
+          <UpdatesHost app={props.app} notify={toasts.notify}><AppSettings app={props.app} project={() => projects.active()} connectionOf={connectionOf} view={settingsView} navigation={() => {
             const open = activeConnection();
 
             return `${projects.active()}\n${open?.rail.selected()}`;
@@ -554,14 +554,16 @@ export const App = (props: {
         overlay={
           <>
             <InProject open={activeConnection()} failure={activeFailure()}>
-              {(open) => (
-                <>
-                  <DrawerHost drawer={open.drawer} reducedMotion={open.reducedMotion} />
-                  <Leader />
-                  <InboxKey />
-                  
-                </>
-              )}
+              {(open) => {
+                createLeader(open);
+
+                return (
+                  <>
+                    <DrawerHost drawer={open.drawer} reducedMotion={open.reducedMotion} />
+                    <InboxKey />
+                  </>
+                );
+              }}
             </InProject>
             <ProjectPicker projects={projects} />
             <InProject open={captureOwner()}>{(open) => <Capture open={captureOpen()} onOpenChange={setCaptureOpen} onNativeOpen={shown => setCaptureConnection(shown ? open : undefined)} onFile={() => { if (!frame.open()) shelfFocus.toggle("key"); frame.setTab("todos"); }} />}</InProject>
@@ -571,6 +573,6 @@ export const App = (props: {
         }
       />}</Tabs.Context>
       </Tabs.Root>
-    </Show></ProjectDraftsContext.Provider></DisplayClockContext.Provider></ReducedMotionContext.Provider>
+    </Show></ToastQueueContext></ProjectDraftsContext></DisplayClockContext></ReducedMotionContext>
   );
 };

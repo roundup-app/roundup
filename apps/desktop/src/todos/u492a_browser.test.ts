@@ -41,7 +41,7 @@ describe.each([[1512, "dark"], [1512, "light"]] as const)("u492a at %i %s", (wid
     // A click anywhere clears a row's failure, and the fake Daemon answers within the click, so the chord stands in for the control.
     await lane.browser("focus", `.shelf [data-todo="${one}"] .todo-row-button`);
     await lane.browser("press", "Alt+ArrowUp");
-    await lane.until("document.querySelector('.shelf [role=alert]')?.textContent.includes('cannot reorder')");
+    await lane.until("document.querySelector('.app-toast [role=alert]')?.textContent.includes('cannot reorder')");
     await read(lane, "reorder-failure");
     expect((await lane.calls("todo.reorder")).map(call => call.params)).toEqual([{ id: one, before: initial[2] }]);
 
@@ -97,7 +97,7 @@ describe.each([[1512, "dark"], [1512, "light"]] as const)("u492a at %i %s", (wid
       return true;
     })()`);
     await lane.browser("click", ".shelf-bulk-line button:nth-of-type(1)");
-    await lane.until("document.querySelector('.shelf-bulk')?.textContent.includes('no longer available')");
+    await lane.until("document.querySelector('.app-toast')?.textContent.includes('no longer available')");
     await read(lane, "bulk-failure");
     expect(await lane.order()).toEqual([first, initial[2]]);
     expect((await lane.calls("todo.delete")).map(call => call.params)).toEqual([{ operation: expect.any(String), ids: [second, first] }]);
@@ -118,11 +118,11 @@ describe.each([[1512, "dark"], [1512, "light"]] as const)("u492a at %i %s", (wid
     await lane.until(`!!document.querySelector('.shelf [data-todo="${made}"]')`);
     const owner = await lane.evaluate<string>(`document.querySelector('.shelf [data-todo="${made}"]').closest('[data-shelf-group]').dataset.shelfGroup`);
 
-    if (await lane.evaluate<boolean>(`document.querySelector('[data-shelf-group="${owner}"]').getAttribute('aria-expanded') !== 'true'`)) {
+    if (await lane.evaluate<boolean>(`document.querySelector('[data-shelf-group="${owner}"] .shelf-group-control').getAttribute('aria-expanded') !== 'true'`)) {
       await lane.browser("click", `[data-shelf-group="${owner}"] .shelf-group-control`);
     }
 
-    await lane.until(`document.querySelector('[data-shelf-group="${owner}"]').getAttribute('aria-expanded') === 'true'`);
+    await lane.until(`document.querySelector('[data-shelf-group="${owner}"] .shelf-group-control').getAttribute('aria-expanded') === 'true'`);
     await lane.browser("scrollintoview", `.shelf [data-todo="${made}"] .todo-row-button`);
     const point = await lane.evaluate<{x: number; y: number}>(`(() => {const box=document.querySelector('.shelf [data-todo="${made}"] .todo-row-button').getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)};})()`);
 
@@ -153,11 +153,11 @@ describe.each([[1512, "dark"], [1512, "light"]] as const)("u492a at %i %s", (wid
 
     const ids = (await lane.order()).toSorted((left, right) => left - right);
 
-    // An injected move error shows on its row.
+    // An injected move error shows as a Toast.
     await lane.evaluate("(() => { window.__fake.failNext(-32001, 'cannot move this Todo because the Daemon refused it', 'todo.reorder'); return true; })()");
     await lane.browser("focus", `.shelf [data-todo="${ids[0]}"] .todo-row-button`);
     await lane.browser("press", "Alt+ArrowDown");
-    await lane.until("document.querySelector('.shelf [role=alert]')?.textContent.includes('cannot move this Todo')");
+    await lane.until("document.querySelector('.app-toast [role=alert]')?.textContent.includes('cannot move this Todo')");
     await read(lane, "dense-failure");
     expect(await lane.order()).toContain(ids[0]);
     expect(await lane.calls("todo.reorder")).toEqual([]);
@@ -169,7 +169,7 @@ describe.each([[1512, "dark"], [1512, "light"]] as const)("u492a at %i %s", (wid
     await lane.browser("press", "Meta+Enter");
     await lane.evaluate("(() => { window.__fake.failNext(-32001, 'cannot delete this Todo because the Daemon refused it', 'todo.delete'); return true; })()");
     await lane.browser("click", ".shelf-bulk-line button:nth-of-type(1)");
-    await lane.until("document.querySelector('.shelf-bulk')?.textContent.includes('cannot delete this Todo')");
+    await lane.until("document.querySelector('.app-toast')?.textContent.includes('cannot delete this Todo')");
     await read(lane, "dense-failure");
     expect(await lane.order()).toContain(ids[1]);
     expect(await lane.order()).toContain(ids[2]);

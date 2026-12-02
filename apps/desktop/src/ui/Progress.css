@@ -8,7 +8,9 @@
 }
 
 .app-progress-track {
-  flex: 1;
+  display: block;
+  gap: 0;
+  width: auto;
   min-width: 0;
   height: var(--space-1);
   overflow: hidden;

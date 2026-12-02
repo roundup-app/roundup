@@ -1,8 +1,7 @@
 import { leaderKeys, CHORD_ROWS, LEADER_ROWS } from "./chords";
 import { rowKey } from "../ui/RowCollection";
 import { strayKey } from "./stray";
-import { setInteractionModality } from "@zag-js/focus-visible";
-import { createSignal, onCleanup } from "solid-js";
+import { createMemo, createRoot, createSignal, flush, onCleanup, untrack } from "solid-js";
 import { CHORDS, LEADER, chordsOf, defaultKeys, TEXT_FIELDS } from "./chords";
 import type { ActionValues, Chord, LeaderKey } from "./chords";
 import { matchKeybindingPress, parseKeybinding } from "tinykeys";
@@ -30,7 +29,7 @@ type Registration = { scope: KeyScope; actions: ActionBinding[]; bindings: { mat
 const registrations = new Set<Registration>();
 
 /** Bumped as layers register and leave, so `modalOpen` read in an effect reruns. */
-const [layers, setLayers] = createSignal(0);
+const [layers, setLayers] = createSignal(0, { ownedWrite: true });
 
 const rootOf = (scope: KeyScope) => scope.kind === "app" || scope.kind === "leader" ? undefined : scope.element();
 
@@ -103,14 +102,23 @@ export const modalOpen = (): boolean => {
   return [...registrations].some(({ scope }) => scope.kind === "layer" && scope.modal && scope.active());
 };
 
-/** Whether the most recently mounted active modal excludes this control's owner, including through a Portal. */
-export const modalOutside = (owner: HTMLElement | undefined): boolean => {
+/** The most recently mounted active modal layer, as the registrations stand now. */
+const topModal = (): KeyScope | undefined => {
   layers();
 
-  const modal = [...registrations].filter(({ scope }) => scope.kind === "layer" && scope.modal && scope.active()).at(-1)?.scope;
-
-  return modal?.kind === "layer" && (!owner || !modal.element()?.contains(owner));
+  return [...registrations].filter(({ scope }) => scope.kind === "layer" && scope.modal && scope.active()).at(-1)?.scope;
 };
+
+/** `topModal` as one memo that every reader of `modalOutsideTracked` shares. */
+const shownModal = createRoot(() => createMemo(topModal));
+
+const excludes = (modal: KeyScope | undefined, owner: HTMLElement | undefined): boolean => modal?.kind === "layer" && (!owner || !modal.element()?.contains(owner));
+
+/** Whether the most recently mounted active modal excludes this control's owner, including through a Portal. */
+export const modalOutside = (owner: HTMLElement | undefined): boolean => excludes(topModal(), owner);
+
+/** `modalOutside` for reactive readers: a registration that leaves the top modal unchanged, as when a view opens, reruns none of them. Its memo lags until Solid flushes, so code that reads once, as a click does, calls `modalOutside`. */
+export const modalOutsideTracked = (owner: HTMLElement | undefined): boolean => excludes(shownModal(), owner);
 
 /** The wait's one key: a registered leader key runs, any other key ends the wait and runs nothing. Either way the webview handles it, so no Terminal, field or Rail sees it. A lone modifier changes nothing. */
 const takeLeaderKey = (event: KeyboardEvent): void => {
@@ -150,9 +158,6 @@ const eligibleAt = (focus: Element | null): Registration[] => [...registrations]
   });
 
 const dispatch = (event: KeyboardEvent): void => {
-  // Modifier chords are keyboard actions too; the focus-visible library excludes them by default.
-  setInteractionModality("keyboard");
-
   if (!(event instanceof KeyboardEvent)) return;
 
   if (event.repeat && event.code === kept) {
@@ -212,13 +217,16 @@ export const registerKeys = (scope: KeyScope, bindings: readonly (Binding | Acti
   const keys = bindings.map((binding): Binding => {
     if (!("action" in binding)) return binding;
 
+    const { action } = binding;
+
     const key: Binding = {
-      chords: binding.chords ?? (binding.press ? [binding.press] : "presses" in binding.action ? chordsOf(binding.action, binding.match) : [binding.action.press]),
+      chords: binding.chords ?? (binding.press ? [binding.press] : "presses" in action ? untrack(() => chordsOf(action, binding.match)) : [action.press]),
       run: (event) => {
         const captured = binding.capture(event.target instanceof Element ? event.target : document.activeElement);
 
         if ((!event.repeat || binding.repeat) && captured.available()) {
           captured.invoke();
+          flush();
 
           if (armed()) kept = event.code;
         }

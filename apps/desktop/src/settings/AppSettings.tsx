@@ -1,14 +1,16 @@
-import fuzzysort from "fuzzysort";
-import { createEffect, createResource, createSignal, createMemo, For, on, onCleanup, Show, untrack, type JSX } from "solid-js";
+import { createEffect, createSignal, createMemo, For, onCleanup, refresh, Show, untrack } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { App, AppSettingsPage } from "../app/seam";
 import { useUpdates } from "../state/updates";
 import { copy } from "./copy";
-import { dismissable, ReservedLine } from "../ink/ReservedLine";
+import { BusyButton } from "../ui/BusyButton";
+import { Icon } from "../ink/Icon";
+import { dismissable } from "../ink/recovery";
+import { createMessageToast } from "../ink/messageToast";
 import { registerKeys } from "../keys/registry";
 import { Combobox } from "../ui/Combobox";
 import { Tabs } from "../ui/Tabs";
 import { Field } from "../ui/Field";
-import { FeedbackSetting } from "./FeedbackSetting";
 import { Deferred } from "../ui/Deferred";
 import { Switch } from "../ui/Switch";
 import { Select } from "../ui/Select";
@@ -18,23 +20,37 @@ import { createSettingsView, type SettingsViewState } from "../state/settingsVie
 import { setByFile } from "./configFile";
 import { appSettings, saveAppSettings, terminalRanges, terminalType } from "./preferences";
 import { AlertSettings } from "./AlertSettings";
+import { chooseIconNames } from "../ui/Tip";
 import { ResetWarnings } from "./ResetWarnings";
 import { MachinesSettings } from "./MachinesSettings";
+import { PhoneSettings } from "./PhoneSettings";
 import { settingsEntries } from "./entries";
-import { UpdateRow } from "./UpdateRow";
+import { markControls } from "./place";
+import { UpdateRow, updateFailure } from "./UpdateRow";
 import { SettingsGroup, SettingsResults, SettingsShell } from "./SettingsShell";
+import { type ConnectedProject } from "../state/connectedProject";
+import { ProjectContent, ProjectTab } from "./ProjectPage";
+import { createSettingsSearch } from "./search";
+import { createViewedProject } from "./viewedProject";
+import { createExtensionEntries, ExtensionContents, ExtensionTabs } from "./ExtensionPage";
 
 /** The segment control loads with the first page that shows one, not with the App. */
 const SegmentGroup = <V extends string>(props: Parameters<typeof import("../ui/SegmentGroup").SegmentGroup<V>>[0]) =>
   <Deferred load={() => import("../ui/SegmentGroup")} label={props.label}>{module => <module.SegmentGroup {...props} />}</Deferred>;
 
+/** U7650a: Hide, Show once or Always show for the tooltips that only name an icon. */
+const IconNames = (props: { onFailure: (failure: string | null) => void }) => (
+  <SegmentGroup label={copy.iconNamesLabel} segments={[{ value: "hide", label: copy.iconNamesHide }, { value: "once", label: copy.iconNamesOnce }, { value: "always", label: copy.iconNamesAlways }]} value={appSettings().iconNames} onValueChange={choice => { if (choice === "hide" || choice === "once" || choice === "always") void chooseIconNames(choice).then(props.onFailure); }} />
+);
+
 /** One App-wide center view, available even before a Project is open. */
-export const AppSettings = (props: { app: App; project: () => string | null; onOpenChange?: (open: boolean) => void; view?: SettingsViewState; navigation?: () => string }) => {
+export const AppSettings = (props: { app: App; project: () => string | null; connectionOf?: (path: string) => ConnectedProject | undefined; onOpenChange?: (open: boolean) => void; view?: SettingsViewState; navigation?: () => string }) => {
   const view = props.view ?? createSettingsView();
   const updates = useUpdates();
   const [section, setSection] = createSignal<string>(copy.settingsAgents);
   const [failure, setFailure] = createSignal<string | null>(null);
-  const [numericFailure, setNumericFailure] = createSignal<Record<string, string | null>>({});
+  const { viewed, connection: viewedConnection, setNamed } = createViewedProject(props, () => { if (section() === copy.settingsProject) setSection(copy.settingsAgents); });
+  const extensions = createExtensionEntries(viewedConnection); const [numericFailure, setNumericFailure] = createSignal<Record<string, string | null>>({});
   const drafts = draftStorage("app-settings");
   const offeredLine = dismissable(() => offered()?.failure);
   const conflictLine = dismissable(() => numericFields.some(({ name }) => conflicted(name)) ? copy.settingsConflict : null);
@@ -90,7 +106,7 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
 
   const back = () => { setForward(true); close(); };
 
-  createEffect(on(() => props.navigation?.(), () => setForward(false), { defer: true }));
+  createEffect(() => props.navigation?.(), () => { setForward(false); }, { defer: true });
 
   /** U7208f: a named page shows whether Settings is closed, open on another page or showing a search. */
   const show = (page?: AppSettingsPage | null) => {
@@ -119,7 +135,7 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
     { chords: ["Meta+BracketRight"], when: () => forward() && !view.open(), run: event => { event.preventDefault(); show(); } },
   ]);
 
-  const [offered, { refetch: refetchOffered }] = createResource(() => view.open() && props.project(), async path => {
+  const listModels = async (path: string) => {
     try {
       return { list: await props.app.forProject(path).rpc("models.list", null), failure: null };
     } catch (error) {
@@ -127,9 +143,16 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
 
       return { list: null, failure: error.message };
     }
-  });
+  };
 
-  const [editors] = createResource(() => view.open(), async open => open ? await props.app.listEditors().catch(() => []) : []);
+  // Closed, the last answer stays; each opening of the view asks again.
+  const offered = createMemo<Awaited<ReturnType<typeof listModels>> | undefined>(previous => {
+    const path = view.open() && props.project();
+
+    return path ? listModels(path) : previous;
+  }, { loadingValue: undefined });
+
+  const editors = createMemo<Awaited<ReturnType<typeof props.app.listEditors>> | undefined>(previous => view.open() ? props.app.listEditors().catch(() => []) : previous, { loadingValue: undefined });
 
   const save = async (patch: Parameters<typeof saveAppSettings>[0]) => setFailure(await saveAppSettings(patch));
 
@@ -222,20 +245,12 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
   const previewScale = () => pendingAppearance().interfaceScale ?? appSettings().interfaceScale;
 
   const numericControl = (name: Numeric, label: string, hint: string) => <>
-        <Field.Root class="settings-field" invalid={!!numericFailure()[name]}>
+        <Field.Root class="settings-field" disabled={setByFile(name)} invalid={!!numericFailure()[name]}>
           <Field.Label>{label}</Field.Label>
-          <Deferred load={() => import("../ui/NumberInput")} label={label}>{module => <module.NumberInput.Root disabled={setByFile(name)} value={field(name)} {...terminalRanges[name]} clampValueOnBlur={false} allowOverflow pattern=".*" onValueChange={({ value, valueAsNumber }) => {
-            const range = terminalRanges[name];
-
-            if (value !== field(name) && value.trim() !== "" && Number.isFinite(valueAsNumber) && valueAsNumber >= range.min && valueAsNumber <= range.max)
-              drafts.edit(destination(name), { text: value, saved: current(name)?.value.saved ?? String(appSettings()[name]) }, null, "ordinary");
-          }}>
-            <module.NumberInput.Input aria-label={label} inputMode="decimal" value={field(name)}
-              onInput={event => edit(name, event.currentTarget)} onBlur={() => commitNumber(name, label)}
-              onKeyDown={event => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); commitNumber(name, label); } }} />
-          </module.NumberInput.Root>}</Deferred>
+          <Field.Input type="number" aria-label={label} {...terminalRanges[name]} value={field(name)}
+            onInput={event => edit(name, event.currentTarget)} onBlur={() => commitNumber(name, label)}
+            onKeyDown={event => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); commitNumber(name, label); } }} />
           <Show when={setByFile(name) ? copy.setByFile("look.json") : hint}>{text => <Field.HelperText>{text()}</Field.HelperText>}</Show>
-          <ReservedLine status={numericFailure()[name]} />
         </Field.Root>
   </>;
 
@@ -244,7 +259,7 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
   const lineHeightControl = () => numericControl("lineHeight", copy.lineHeight, copy.lineHeightHint);
   const letterSpacingControl = () => numericControl("letterSpacing", copy.letterSpacing, copy.letterSpacingHint);
 
-  const controls = {
+  const controls = markControls({
     permission: () => (
         <Select description={copy.permissionHint} label={copy.permissionMode} value={appSettings().permissionMode} choices={[
           { value: "", label: copy.permissionDefault }, { value: "default", label: copy.settingsDefault },
@@ -269,8 +284,6 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
       );
     },
     naming: () => <Deferred load={() => import("./NamingSettings")} label={copy.automaticRenaming}>{module => <module.NamingSettings app={props.app} />}</Deferred>,
-    feedbackIssue: () => <FeedbackSetting onFailure={setFailure} />,
-    skill: () => <Deferred load={() => import("./SkillSetting")} label={copy.skill}>{module => <module.SkillSetting app={props.app} />}</Deferred>,
     codeEditor: () => {
       const saved = appSettings().codeEditor;
       const installed = editors() ?? [];
@@ -283,7 +296,7 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
         <Select label={copy.fontFamily} description={setByFile("fontFamily") ? copy.setByFile("look.json") : copy.fontFamilyHint} disabled={setByFile("fontFamily")} value={appSettings().fontFamily}
           choices={[{ value: "", label: copy.settingsDefault }, ...[...new Set(["Fira Code", "Menlo", "Monaco", "monospace", appSettings().fontFamily].filter(Boolean))].map(value => ({ value, label: value }))]}
           onValueChange={value => chooseType({ fontFamily: value })} />
-        <Show when={current("fontFamily")}>{draft => <Field.Root class="settings-field"><Field.Label>{copy.fontFamily}</Field.Label><Field.Input aria-label={copy.fontFamily} value={String(draft().value.text)} spellcheck={false} autocorrect="off" autocapitalize="off"
+        <Show when={current("fontFamily")}>{draft => <Field.Root class="settings-field"><Field.Label>{copy.fontFamily}</Field.Label><Field.Input aria-label={copy.fontFamily} value={String(draft().value.text)} spellcheck="false" autocorrect="off" autocapitalize="off"
           onInput={event => edit("fontFamily", event.currentTarget)}
           onKeyDown={event => { if (event.key === "Enter" && !event.isComposing) void commit("fontFamily", field("fontFamily")); }} /></Field.Root>}</Show>
     </>,
@@ -315,21 +328,27 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
     focusMarkers: () => (
         <Switch description={copy.focusMarkersHint} checked={appSettings().focusMarkers} onCheckedChange={focusMarkers => save({ focusMarkers })}>{copy.focusMarkers}</Switch>
     ),
-  };
+  });
 
+  // U7314e: every failure of this screen is a Toast, whichever page or search result holds its field.
+  createMessageToast({ started: true, get message() { return failure(); }, dismiss: () => setFailure(null) });
+  createMessageToast({ started: true, get message() { return offeredLine.message(); }, dismiss: offeredLine.dismiss, recover: { run: () => refresh(offered), label: copy.storageRetry } });
+  createMessageToast({ started: true, get message() { return draftLine.message(); }, dismiss: draftLine.dismiss, recover: { run: () => drafts.retry(), label: copy.storageRetry } });
+  createMessageToast({ started: true, get message() { return conflictLine.message(); }, dismiss: conflictLine.dismiss, action: <For each={numericFields.filter(({ name }) => conflicted(name))}>{({ name, label }) => <BusyButton kind="quiet" busyLabel={copy.discarding} onClick={() => { const draft = current(name);
 
-  const entries = () => settingsEntries({ project: props.project, updates, numericFields });
+ return draft ? drafts.discard(draft.revision) : undefined; }}>{copy.discardSettingsEdit(label)}</BusyButton>}</For> });
 
-  // U5243a: `fuzzysort` ranks the live entries by label, description, page and group.
-  const [query, setQuery] = createSignal("");
-  const searching = () => query().trim() !== "";
-  const results = createMemo(() => searching() ? fuzzysort.go(query().trim(), entries(), { keys: ["label", "description", "page", "group"] }).map(result => result.obj) : []);
-  let searchInput: HTMLInputElement | undefined;
+  for (const { name } of numericFields) createMessageToast({ started: true, get message() { return numericFailure()[name]; }, dismiss: () => setNumericFailure(previous => ({ ...previous, [name]: null })) });
+
+  for (const program of ["roundup", "core", "check"] as const) createMessageToast({ started: true, get message() { return program === "check" ? (updates.checkFailed() ? copy.updateCheckFailed : null) : updateFailure(updates, program); }, dismiss: () => program === "check" ? updates.dismissCheck() : updates.dismiss(program) });
+
+  const entries = (path: string | null = viewed()) => settingsEntries({ project: props.project, viewed: () => path, updates, numericFields });
+  const { query, setQuery, searching, results } = createSettingsSearch(entries, { setProject: setNamed, setSection, show: () => show() });
 
   return <>
     <Show when={view.open()}>
     <SettingsShell heading={copy.settings} hideHeading onClose={back}>
-      <Tabs.Root lazyMount value={section()} onValueChange={({ value }) => setSection(value)} onFocusChange={({ focusedValue }) => { if (focusedValue !== null) setSection(focusedValue); }} activationMode="automatic" orientation="vertical" class="settings-sections">
+      <Tabs.Root lazyMount value={section()} onValueChange={({ value }) => setSection(value)} activationMode="automatic" orientation="vertical" class="settings-sections">
         <aside class="settings-navigation">
         <div class="settings-history">
           <button data-button="quiet" class="settings-back word" type="button" onClick={back}>{copy.settingsBack}</button>
@@ -338,7 +357,7 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
         <h2 class="settings-title">{copy.settings}</h2>
         <Field.Root class="settings-search">
           <Field.Label class="settings-search-label">{copy.settingsSearch}</Field.Label>
-          <Field.Input ref={searchInput} type="search" placeholder={copy.settingsSearch} value={query()} spellcheck={false} autocorrect="off" autocapitalize="off" autocomplete="off"
+          <Field.Input type="search" placeholder={copy.settingsSearch} value={query()} spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"
             onInput={event => setQuery(event.currentTarget.value)}
             onKeyDown={event => {
               if (event.isComposing) return;
@@ -355,6 +374,7 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
         <Tabs.List aria-label={copy.settings}>
           <div class="settings-category" aria-hidden="true">{copy.settingsAgents}</div>
           <Tabs.Trigger value="Agents">{copy.settingsAgents}</Tabs.Trigger>
+          <ProjectTab viewed={viewed()} />
           <div class="settings-category" aria-hidden="true">{copy.settingsTerminal}</div>
           <Tabs.Trigger value="Terminal">{copy.settingsTerminal}</Tabs.Trigger>
           <div class="settings-category" aria-hidden="true">{copy.settingsEditor}</div>
@@ -364,8 +384,8 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
           <Tabs.Trigger value="Appearance">{copy.settingsAppearance}</Tabs.Trigger>
           <Tabs.Trigger value="Alerts">{copy.settingsAlerts}</Tabs.Trigger>
           <Tabs.Trigger value="Pads">{copy.settingsPads}</Tabs.Trigger>
-          <Tabs.Trigger value="Machines">{copy.settingsMachines}</Tabs.Trigger>
-          <Tabs.Trigger value="Updates">{copy.settingsUpdates}</Tabs.Trigger>
+          <Tabs.Trigger value="Machines">{copy.settingsMachines}</Tabs.Trigger><Tabs.Trigger value="Phone">{copy.settingsPhone}</Tabs.Trigger>
+          <Tabs.Trigger value="Updates">{copy.settingsUpdates}</Tabs.Trigger><ExtensionTabs entries={extensions()} />
         </Tabs.List>
         </Show>
         </aside>
@@ -378,10 +398,8 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
           {controls.model()}
         </Show>
         {controls.naming()}
-        {controls.skill()}
-        {controls.feedbackIssue()}
-        <ReservedLine message={offeredLine.message()} dismiss={offeredLine.dismiss} recover={{ run: () => void refetchOffered(), label: copy.storageRetry }} />
       </SettingsGroup></Tabs.Content>
+      <Tabs.Content value={copy.settingsProject}><ProjectContent connection={viewedConnection()} /></Tabs.Content>
       <Tabs.Content value="Terminal"><SettingsGroup hideHeading name={copy.settingsTerminal}>
         {controls.fontFamily()}
         {controls.fontWeight()}
@@ -389,18 +407,18 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
         <Deferred load={() => import("./TerminalPreview")} label={copy.terminalPreview}>{module => <module.TerminalPreview type={preview()} />}</Deferred>
       </SettingsGroup></Tabs.Content>
       <Tabs.Content value="Editor"><SettingsGroup hideHeading name={copy.settingsEditor}>{controls.codeEditor()}</SettingsGroup></Tabs.Content>
-      <Tabs.Content value="Shortcuts"><SettingsGroup name={copy.settingsShortcuts}><Deferred load={() => import("./ShortcutSetting")} label={copy.settingsShortcuts}>{module => <module.ShortcutSettings capture={props.app.capture} app={props.app} onFailure={setFailure} />}</Deferred></SettingsGroup></Tabs.Content>
+      <Tabs.Content value="Shortcuts"><SettingsGroup name={copy.settingsShortcuts}><Deferred load={() => import("./ShortcutSetting")} label={copy.settingsShortcuts}>{module => <module.ShortcutSettings capture={props.app.capture} app={props.app} project={props.project} onFailure={setFailure} />}</Deferred></SettingsGroup></Tabs.Content>
       <Tabs.Content value="Appearance"><SettingsGroup name={copy.settingsAppearance}>
         {controls.mode()}
         {controls.interfaceScale()}
         <section class={`settings-appearance-preview ${previewMode()}-theme`} aria-label={copy.appearancePreview} data-mode={previewMode()} data-scale={previewScale()}>
           <div class="settings-mode-preview">{copy.appearancePreviewSample}</div>
         </section>
-        {controls.focusMarkers()}
+        {controls.focusMarkers()}<IconNames onFailure={setFailure} />
       </SettingsGroup></Tabs.Content>
-      <Tabs.Content value="Machines"><SettingsGroup hideHeading name={copy.settingsMachines}><MachinesSettings app={props.app} project={props.project} /></SettingsGroup></Tabs.Content>
-      <Tabs.Content value="Pads"><SettingsGroup name={copy.settingsPads}>{controls.padWidth()}</SettingsGroup></Tabs.Content>
-      <Tabs.Content value="Updates"><SettingsGroup name={copy.settingsUpdates}>
+      <Tabs.Content value="Machines"><SettingsGroup hideHeading name={copy.settingsMachines}><MachinesSettings app={props.app} project={props.project} /></SettingsGroup></Tabs.Content><Tabs.Content value="Phone"><SettingsGroup hideHeading name={copy.settingsPhone}><PhoneSettings app={props.app} project={props.project} connectionOf={props.connectionOf} /></SettingsGroup></Tabs.Content>
+      <Tabs.Content value="Pads"><SettingsGroup name={copy.settingsPads}>{controls.padWidth()}</SettingsGroup></Tabs.Content><ExtensionContents entries={extensions()} connection={viewedConnection()} />
+      <Tabs.Content value="Updates"><SettingsGroup name={copy.settingsUpdates} action={<BusyButton kind="icon" aria-label={copy.checkForUpdates} busyLabel={copy.checkingForUpdates} busy={updates.checking()} onClick={() => updates.check()}><Icon name="rotate-cw" /></BusyButton>}>
         <Show when={updates.facts()?.roundup}>{controls.updateRoundup()}</Show>
         <Show when={updates.facts()}>{controls.updateCore()}</Show>
       </SettingsGroup>
@@ -410,13 +428,6 @@ export const AppSettings = (props: { app: App; project: () => string | null; onO
         <AlertSettings save={save} /><ResetWarnings onFailure={setFailure} />
       </SettingsGroup></Tabs.Content>
       </Show>
-      <ReservedLine message={failure()} dismiss={() => setFailure(null)} />
-      <ReservedLine message={conflictLine.message()} dismiss={conflictLine.dismiss} action={<>
-        <For each={numericFields.filter(({ name }) => conflicted(name))}>{({ name, label }) => <button data-button="quiet" type="button" onClick={() => { const draft = current(name);
-
- if (draft) void drafts.discard(draft.revision); }}>{copy.discardSettingsEdit(label)}</button>}</For>
-      </>} />
-      <ReservedLine message={draftLine.message()} dismiss={draftLine.dismiss} recover={{ run: () => drafts.retry(), label: copy.storageRetry }} />
       </div></Tabs.Root>
     </SettingsShell>
     </Show>

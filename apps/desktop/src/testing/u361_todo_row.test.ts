@@ -41,8 +41,8 @@ run("u361 the rendered Todo row", () => {
     await page.load("/harness.html?view=workstreams&items=1&tabs=1&seed=tree-40", width, height);
     await page.until(`() => Boolean(document.querySelector('.shelf-tabs [role=tab]')) && Boolean(window.__fake)`);
     await page.call(FIXTURE);
-    await page.until(`() => Boolean(document.querySelector('.shelf [data-shelf-group="unassigned"] [data-part="branch-control"]'))`);
-    await page.call(`() => document.querySelector('.shelf [data-shelf-group="unassigned"][data-state="closed"] [data-part="branch-control"]')?.click()`);
+    await page.until(`() => Boolean(document.querySelector('.shelf [data-shelf-group="unassigned"] .shelf-group-control'))`);
+    await page.call(`() => document.querySelector('.shelf [data-shelf-group="unassigned"] .shelf-group-control[aria-expanded="false"]')?.click()`);
     await page.until(`() => Boolean(document.querySelector('.shelf .todo-row-button'))`);
     // The real keyboard generates the native change event; visit the row controls until its tick box.
     await page.call(`() => document.querySelector('.shelf [data-todo="1"] .todo-row-button').focus()`);
@@ -56,7 +56,7 @@ run("u361 the rendered Todo row", () => {
     expect(await page.call<string>(`() => document.activeElement.type`)).toBe("checkbox");
     await page.call(`() => window.__fake.failNext(-32003, 'cannot complete this Todo', 'todo.complete')`);
     await page.press(" ", "Space");
-    await page.until(`() => document.querySelector('.shelf .error')?.textContent.includes('cannot complete') || document.querySelector('.shelf').textContent.includes('cannot complete this Todo')`);
+    await page.until(`() => document.querySelector('.app-toast [role=alert]')?.textContent.includes('cannot complete this Todo')`);
     expect(await page.call<boolean>(`() => document.activeElement.checked`)).toBe(false);
   }, 30_000);
 });

@@ -36,12 +36,12 @@
   flex-basis: 100%;
 }
 
-.fork-swatches .app-radio-mark[data-state="checked"]::after {
+.fork-swatches .app-radio-dot {
   background: var(--ground);
 }
 
 /* The colour word stays as the accessible name; the dot is the visible choice. */
-.fork-swatches [data-part="item-text"] {
+.fork-swatches .app-radio-text {
   position: absolute;
   inline-size: 0;
   block-size: 0;
@@ -71,17 +71,6 @@
 .fork-dot[data-colour="violet"] { --swatch: var(--fork-violet); }
 .fork-swatches [data-choice="pink"],
 .fork-dot[data-colour="pink"] { --swatch: var(--fork-pink); }
-
-.fork-failure {
-  margin-inline-end: auto;
-  color: var(--text);
-}
-
-/* U6264b: the line stays out of the sheet's intrinsic width and truncates before the actions. */
-.fork-failure {
-  min-inline-size: 0;
-  contain: inline-size;
-}
 
 /* AI7152e: the Forks list: one row per Fork, its colour as the swatches' dot, its name, a collision mark and text actions. */
 .fork-list {
@@ -126,9 +115,13 @@
   margin-inline-start: auto;
 }
 
-.fork-edit {
+/* U7314c: a refusal under a row takes the row's whole width, as the editor above it does. */
+.fork-edit,
+.fork-row .mounted-line {
   flex-basis: 100%;
 }
+
+.fork-edit-host { display: block; position: relative; }
 
 .fork-colours-full {
   margin: 0;

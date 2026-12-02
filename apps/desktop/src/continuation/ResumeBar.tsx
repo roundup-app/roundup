@@ -1,16 +1,16 @@
 import "./styles.css";
-import { createEffect, on, Show } from "solid-js";
-import { RpcError } from "../app/seam";
-import { dismissable, RecoveryButtons, ReservedLine } from "../ink/ReservedLine";
+import { createEffect, Show, untrack } from "solid-js";
+import { unknownOutcomeLine } from "../app/failureOf";
+import { dismissable, RecoveryButtons } from "../ink/recovery";
+import { FloatingLine } from "../ink/FloatingLine";
 import { focusCentre, queueFocus } from "../keys/focus";
+import { createMessageToast } from "../ink/messageToast";
 import { LEADER } from "../keys/chords";
 import { registerKeys } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
 import type { Tally } from "../state/continuation";
 import type { ToastQueue } from "../toasts/queue";
 import { copy } from "./copy";
-
-const reason = (error: Error): string => copy.rpcFailure(error instanceof RpcError ? error.code : 0);
 
 const lineOf = ({ resumed, failed }: Tally): string => {
   if (failed > 0) return copy.resumedSome(resumed, resumed + failed);
@@ -19,11 +19,11 @@ const lineOf = ({ resumed, failed }: Tally): string => {
 };
 
 /**
- * U7211a to U7211c: the one slim line in the top row every Pane reserves above its Terminal. It says so when the shown Project's
- * selected Agent has unfinished work the user has not dismissed, with Resume and Dismiss, and stays empty otherwise, so showing it
- * moves nothing (U3807), covers no output (U7192) and keeps the first PTY grid the fitted one (U4590). It never resumes by itself. `⌘K U` and the command
- * list resume every Agent's, while one has some, and a Toast says how many resumed. When the read of unfinished work
- * fails the line says so instead, with a retry.
+ * U7211a to U7211c: the one slim line in the Terminal's top inset (Pane's `over`). It says so when the shown Project's
+ * selected Agent has unfinished work the user has not dismissed, with Resume and Dismiss, and stays empty and hidden otherwise; showing it
+ * resizes nothing (U3807, U4590) and lies within the inset, off every row (LH12). It never resumes by itself. `⌘K U` and the command
+ * list resume every Agent's, while one has some, and a Toast says how many resumed. A failed resume, or a failed read of
+ * unfinished work, shows as a Toast with its retry and Dismiss (U7314g); the line is only the notice and holds no failure.
  */
 export const ResumeBar = (props: { notify: ToastQueue["notify"]; active: () => boolean }) => {
   const { rail, continuation: work, project } = useConnectedProject();
@@ -32,7 +32,7 @@ export const ResumeBar = (props: { notify: ToastQueue["notify"]; active: () => b
   const unchecked = dismissable(() => {
     const error = work.readFailure();
 
-    return error === null ? null : copy.checkFailed(reason(error));
+    return error === null ? null : copy.checkFailed(unknownOutcomeLine(error));
   });
 
   const pending = () => work.shown(id());
@@ -40,29 +40,28 @@ export const ResumeBar = (props: { notify: ToastQueue["notify"]; active: () => b
   const failed = (): string | null => {
     const error = work.failure(id());
 
-    return error === null ? null : reason(error);
+    return error === null ? null : unknownOutcomeLine(error);
   };
 
   const message = () => pending() ? failed() : unchecked.message();
   const visible = () => pending() || !!message();
   const dismiss = () => pending() ? work.dismiss(id()) : unchecked.dismiss();
-  const recover = () => pending() ? { run: () => void work.resume(id()), label: copy.resume } : { run: work.reread };
+  const recover = () => pending() ? { run: () => work.resume(id()), label: copy.resume } : { run: work.reread };
 
   const report = (tally: Tally) => props.notify({ key: `resume:${project.path}`, item: `resume:${project.path}`, project: project.path, selected: false, kind: tally.failed > 0 ? "error" : "done", name: copy.title, line: lineOf(tally), open: () => null });
 
   registerKeys({ kind: "leader" }, [{ action: LEADER["leader.resume"], capture: () => ({ available: () => props.active() && work.count() > 0, invoke: () => void work.resumeAll().then(report) }) }]);
 
-  createEffect(on(visible, (now, was) => {
-    if (props.active() && was && !now && document.activeElement === document.body) queueFocus(() => void focusCentre());
-  }, { defer: true }));
+  createEffect(visible, (now, was) => {
+    if (untrack(props.active) && was && !now && document.activeElement === document.body) queueFocus(() => void focusCentre());
+  });
+
+  createMessageToast({ started: true, get message() { return message(); }, dismiss, get recover() { return recover(); } });
 
   return (
-    <ReservedLine
+    <FloatingLine
       class="resume-bar"
-      message={message()}
-      status={visible() ? work.busy(id()) ? copy.resuming : copy.stopped : null}
-      dismiss={dismiss}
-      recover={recover()}
+      status={pending() && !message() ? work.busy(id()) ? copy.resuming : copy.stopped : null}
       action={<Show when={pending() && !message()}><RecoveryButtons dismiss={dismiss} recover={work.busy(id()) ? undefined : recover()} /></Show>}
       onKeyDown={event => {
         if (event.key !== "Escape") return;

@@ -5,6 +5,7 @@ import { App } from "../../App";
 import { createFakeApp } from "../../testing/fakeApp";
 import { agent, workstream } from "../../testing/nodes";
 import { rowOf } from "../railFixture";
+import { notices } from "../../testing/notices";
 import { fakeEmulators } from "../../terminal/paneHarness";
 import { useBrowserStorage } from "../../state/storage";
 import { stubDialogLayout, answerQuestion } from "../../shelf/bulkQuestionHarness";
@@ -83,7 +84,7 @@ it.each(["menu", "key", "unknown", "pending"].flatMap(entry => ["agent", "workst
     else fireEvent.keyDown(document.activeElement ?? document.body, { key: "z", code: "KeyZ", metaKey: true });
     await waitFor(() => expect(daemon.calls.filter(c => c.method === "rail.restore")).toHaveLength(1));
     await waitFor(() => expect([screen.queryByRole("button", { name: "Undo" })]).toEqual([null]));
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(notices("alert")).toEqual([]);
 
     return;
   }
@@ -106,7 +107,7 @@ it.each(["process", "worktree", "cascade"])("u3787a_rail_%s_requires_native_cons
   const app = createFakeApp();
   app.add("/p");
   const daemon = app.of("/p");
-  daemon.handlers["rail.tree"] = () => effect === "cascade" ? [workstream("chosen"), workstream("child", { parent: "chosen", worktree: { path: "/p/tree", branch: "work", base: "main" } })] : [agent("chosen", "idle", "idle", effect === "process" ? {} : { terminal_id: null, worktree: { path: "/p/tree", branch: "work", base: "main" } })];
+  daemon.handlers["rail.tree"] = () => effect === "cascade" ? [workstream("chosen"), workstream("child", { parent: "chosen", worktree: { path: "/p/tree", branch: "work", adopted: false, base: "main" } })] : [agent("chosen", "idle", "idle", effect === "process" ? {} : { terminal_id: null, worktree: { path: "/p/tree", branch: "work", adopted: false, base: "main" } })];
   render(() => <App clock={() => 0} app={app} reducedMotion={() => true} createEmulator={fakeEmulators().factory} prepareIdle={open => open.showView("workstreams")} />);
   await screen.findByText("chosen", { selector: ".name" });
   fireEvent.contextMenu(rowOf("chosen"));

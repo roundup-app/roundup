@@ -46,7 +46,7 @@ const surfaces: {
   },
   {
     name: "Capture",
-    open: () => key("T", { metaKey: true, shiftKey: true }),
+    open: () => key("T", { metaKey: true, altKey: true }),
     shown: () => screen.queryByRole("dialog", { name: /capture/i }),
   },
   {

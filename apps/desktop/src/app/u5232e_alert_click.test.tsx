@@ -4,8 +4,10 @@ import { App } from "../App";
 import { createFakeApp } from "./../testing/fakeApp";
 import { agent } from "../testing/nodes";
 import { openTabs, rowSelected, tab } from "../header/stripFixture";
+import { notices } from "../testing/notices";
 
-afterEach(() => { cleanup(); localStorage.clear(); });
+// The Rail saves its selection through a write queue: let it land before the storage is cleared, or the next test opens on this one's selection.
+afterEach(async () => { cleanup(); await new Promise(resolve => setTimeout(resolve)); localStorage.clear(); });
 
 const started = async () => {
   const app = createFakeApp();
@@ -33,14 +35,12 @@ it("u5232e_a_click_selects_the_agent_and_shows_its_terminal", async () => {
   await waitFor(() => expect(selectedIndex()).toBe(first + 1));
 });
 
-it("u5232e_a_click_for_a_gone_agent_changes_nothing_and_shows_nothing", async () => {
+it("u5232e_a_click_for_a_gone_agent_shows_the_failure_line", async () => {
   const app = await started();
   const before = selectedIndex();
 
   app.clickStateAlert("nobody");
-  await new Promise(resolve => setTimeout(resolve));
-
-  expect(screen.queryByRole("alert")).toBeNull();
+  await waitFor(() => expect(notices("alert")).toHaveLength(1));
   expect(selectedIndex()).toBe(before);
 });
 

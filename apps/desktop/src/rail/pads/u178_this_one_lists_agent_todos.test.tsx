@@ -1,5 +1,6 @@
 import { DisplayClockContext } from "../../state/clock";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { ToastHost } from "../../testing/toastHost";
+import { cleanup, fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import { showEverything, withScopeRow } from "../../testing/showEverything";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@contracts/Actor";
@@ -25,7 +26,7 @@ afterEach(() => { cleanup(); localStorage.clear(); vi.restoreAllMocks(); });
 
 const by = (id: string): Actor => ({ kind: "agent", id, parent: null });
 
-const padOf = (name: string): Pad => ({ incarnation: `fixture-${name}`, name, text: "", updated_at: 0, revision: 1, home: null });
+const padOf = (name: string): Pad => ({ incarnation: `fixture-${name}`, name, text: "", updated_at: 0, revision: 1, home: null, creator: { kind: "user" as const, id: "you", parent: null }, visibility: "shown" as const });
 
 const mount = async (tree: RailNode[], todos: Todo[], pads: Pad[] = [], railOnly = false) => {
   const padState: PadStore = { pads, history: [] };
@@ -39,11 +40,11 @@ const mount = async (tree: RailNode[], todos: Todo[], pads: Pad[] = [], railOnly
   await showEverything(connected);
 
   render(() => (
-    <DisplayClockContext.Provider value={() => () => 0}><ConnectedProjectContext.Provider value={connected}>
+    <DisplayClockContext value={() => () => 0}><ToastHost><ConnectedProjectContext value={connected}>
       <Rail />
       {railOnly ? null : <><Pads /><Todos /></>}
       <DrawerHost drawer={connected.drawer} reducedMotion={() => true} />
-    </ConnectedProjectContext.Provider></DisplayClockContext.Provider>
+    </ConnectedProjectContext></ToastHost></DisplayClockContext>
   ));
 
   await connected.rail.settled();
@@ -65,18 +66,14 @@ describe("u178 this one lists every open Todo of the Workstream", () => {
   it("u178_the_control_is_named_by_what_it_holds", async () => {
     await mount(TREE, [todo(2, { home: "w1", creator: by("a1") }), todo(3, { home: "w1", creator: by("a2") })], [padOf("n")]);
 
-    const named = async (row: string, name: string) => {
-      const button = await waitFor(() => within(document.querySelector(`.rail-row[data-id="${row}"]`)!).getByRole("button", { name }));
+    // U7488c: the count is not visible, so its name reads it.
+    for (const row of ["a1", "a2"]) {
+      const button = await waitFor(() => within(document.querySelector(`.rail-row[data-id="${row}"]`)!).getByRole("button", { name: "0/1 Todos" }));
 
       fireEvent.keyDown(document, { key: "Tab" });
       button.focus();
-      await waitFor(() => expect(screen.getAllByRole("tooltip").map((tip) => tip.textContent)).toContain(name));
       button.blur();
-      await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
-    };
-
-    await named("a1", "1 todos");
-    await named("a2", "1 todos");
+    }
   });
 
 
@@ -116,7 +113,7 @@ it.each([1, 10, 40])("u5645b_one_todo_pass_counts_creators_for_every_agent (%i A
   const visits = observeVisits();
   const nodes = Array.from({ length: count }, (_, at) => agent(`a${at}`, "working", "x", { order: at }));
   const { connected } = await mount(nodes, countedTodos(), [], true);
-  const control = await waitFor(() => within(rowOf("a0")).getByRole("button", { name: "2 todos" }));
+  const control = await waitFor(() => within(rowOf("a0")).getByRole("button", { name: "1/2 Todos" }));
   expect(visits.read()).toBe(4);
 
   for (let at = 1; at < count; at += 1) expect(rowOf(`a${at}`).querySelector("[data-pads-control]")).toBeNull();
@@ -132,7 +129,7 @@ it("u5645b_todo_revisions_update_counts_without_row_rescans", async () => {
   const visits = observeVisits();
   const nodes = [agent("a0", "working", "x"), agent("a1", "working", "x", { order: 1 })];
   const { connected, app, store } = await mount(nodes, countedTodos(), [], true);
-  await waitFor(() => within(rowOf("a0")).getByRole("button", { name: copy.todoCount(2) }));
+  await waitFor(() => within(rowOf("a0")).getByRole("button", { name: copy.todoProgress(1, 2) }));
   expect(visits.read()).toBe(4);
   const built = construction.mock.calls.length;
   fireEvent.click(rowOf("a0"));
@@ -142,14 +139,14 @@ it("u5645b_todo_revisions_update_counts_without_row_rescans", async () => {
   const node = connected.rail.nodes.find(node => node.id === "a0");
   visits.reset();
 
-  const refresh = async (todos: Todo[], expected: number[]) => {
+  const refresh = async (todos: Todo[], expected: [number, number][]) => {
     store.todos = todos;
     app.emit(event({ name: "todo.updated", data: todos[0]! }));
     await waitFor(() => expect(visits.read()).toBe(todos.length));
 
-    for (const [at, count] of expected.entries()) {
+    for (const [at, [done, count]] of expected.entries()) {
       const control = rowOf(`a${at}`).querySelector("[data-pads-control]");
-      expect(control?.getAttribute("aria-label") ?? null).toBe(count ? copy.todoCount(count) : null);
+      expect(control?.getAttribute("aria-label") ?? null).toBe(count ? copy.todoProgress(done, count) : null);
     }
 
     expect(construction.mock.calls.length).toBe(built);
@@ -160,10 +157,10 @@ it("u5645b_todo_revisions_update_counts_without_row_rescans", async () => {
     visits.reset();
   };
 
-  await refresh([...countedTodos(), todo(5, { creator: by("a1") })], [2, 1]);
-  await refresh([...countedTodos().map(todo => ({ ...todo, done: true })), todo(5, { creator: by("a1") })], [2, 1]);
-  await refresh([countedTodos()[0]!, countedTodos()[2]!, countedTodos()[3]!], [1, 0]);
-  await refresh([todo(1, { creator: by("a1") }), countedTodos()[2]!, countedTodos()[3]!], [0, 1]);
+  await refresh([...countedTodos(), todo(5, { creator: by("a1") })], [[1, 2], [0, 1]]);
+  await refresh([...countedTodos().map(todo => ({ ...todo, done: true })), todo(5, { creator: by("a1") })], [[2, 2], [0, 1]]);
+  await refresh([countedTodos()[0]!, countedTodos()[2]!, countedTodos()[3]!], [[0, 1], [0, 0]]);
+  await refresh([todo(1, { creator: by("a1") }), countedTodos()[2]!, countedTodos()[3]!], [[0, 0], [0, 1]]);
   app.handlers["rail.tree"] = () => [...nodes, agent("extra", "working", "x")];
   await connected.rail.refresh();
   connected.rail.select("a1");

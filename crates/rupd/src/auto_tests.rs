@@ -17,6 +17,12 @@ async fn a3308_set_auto_persists_and_emits_once() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = daemon_in(dir.path());
     let node = call(&daemon, "rail.createWorkstream", json!({"name":"Ship"})).await;
+    call(
+        &daemon,
+        "workstream.setAuto",
+        json!({"id":node["id"],"auto":false}),
+    )
+    .await;
     let mut events = daemon.bus.subscribe();
     call(
         &daemon,
@@ -86,6 +92,12 @@ async fn a3308_auto_on_sends_each_unassigned_todo_to_the_door_once() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = running_daemon(dir.path());
     let home = door(&daemon).await;
+    call(
+        &daemon,
+        "workstream.setAuto",
+        json!({"id":home,"auto":false}),
+    )
+    .await;
     let first = todo(&daemon, &home, "First task", Value::Null).await;
     let second = todo(&daemon, &home, "Second task", Value::Null).await;
     call(
@@ -128,13 +140,13 @@ async fn a3308_setting_the_same_value_emits_nothing() {
     call(
         &daemon,
         "workstream.setAuto",
-        json!({"id":node["id"],"auto":false}),
+        json!({"id":node["id"],"auto":true}),
     )
     .await;
     assert!(events.try_recv().is_err());
     assert_eq!(
         call(&daemon, "rail.tree", Value::Null).await[0]["auto"],
-        false
+        true
     );
 }
 
@@ -155,6 +167,12 @@ async fn a3308_me_and_agent_owned_todos_never_move() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = running_daemon(dir.path());
     let home = door(&daemon).await;
+    call(
+        &daemon,
+        "workstream.setAuto",
+        json!({"id":home,"auto":false}),
+    )
+    .await;
     let mine = todo(&daemon, &home, "Mine", json!(Actor::user())).await;
     let child = subagent(&daemon, &home, dir.path()).await;
     let theirs = todo(
@@ -194,6 +212,12 @@ async fn a3308_auto_off_sends_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = running_daemon(dir.path());
     let home = door(&daemon).await;
+    call(
+        &daemon,
+        "workstream.setAuto",
+        json!({"id":home,"auto":false}),
+    )
+    .await;
     todo(&daemon, &home, "Before", Value::Null).await;
     assert!(notices(&daemon, &home).await.is_empty());
     call(
@@ -285,6 +309,8 @@ async fn a3308_a_restart_resends_nothing() {
 pub(crate) async fn as_door(daemon: &Daemon, home: &str, method: &str, params: Value) -> Value {
     let (events, _) = mpsc::unbounded_channel();
     let mut conn = Conn {
+        attested: false,
+        settings_granted: false,
         actor: Actor {
             kind: ActorKind::Agent,
             id: home.into(),
@@ -367,37 +393,6 @@ async fn a3308_a_subagent_start_obeys_the_cap() {
 }
 
 #[tokio::test]
-async fn a3308_an_agent_cannot_authorize_auto() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = daemon_in(dir.path());
-    let node = call(&daemon, "rail.createWorkstream", json!({"name":"Ship"})).await;
-    let (events, _) = mpsc::unbounded_channel();
-    let mut conn = Conn {
-        actor: Actor {
-            kind: ActorKind::Agent,
-            id: node["id"].as_str().unwrap().into(),
-            parent: None,
-        },
-        peer: None,
-        events,
-        output: None,
-    };
-    let error = daemon
-        .route(
-            &mut conn,
-            "workstream.setAuto",
-            json!({"id":node["id"],"auto":true}),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, code::FORBIDDEN);
-    assert_eq!(
-        call(&daemon, "rail.tree", Value::Null).await[0]["auto"],
-        false
-    );
-}
-
-#[tokio::test]
 async fn a3308_an_idle_auto_workstream_cannot_start_over_the_cap() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = running_daemon(dir.path());
@@ -421,6 +416,8 @@ async fn a3308_an_idle_auto_workstream_cannot_start_over_the_cap() {
     assert_ne!(home, other);
     let (events, _) = mpsc::unbounded_channel();
     let mut conn = Conn {
+        attested: false,
+        settings_granted: false,
         actor: Actor {
             kind: ActorKind::Agent,
             id: home.clone(),
@@ -445,44 +442,6 @@ async fn a3308_an_idle_auto_workstream_cannot_start_over_the_cap() {
 
 async fn subagent(daemon: &Daemon, home: &str, cwd: &std::path::Path) -> Value {
     as_door(daemon, home, "agent.spawn", json!({"cwd":cwd,"role":"job","order":{"kind":"work","ask":"Implement the Todo","done":"The Todo is implemented","limits":[]}})).await
-}
-
-#[tokio::test]
-async fn a3308_an_agent_cannot_enable_auto_by_claiming_user() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = running_daemon(dir.path());
-    let home = door(&daemon).await;
-    let peer = daemon
-        .agents
-        .running_programs()
-        .into_iter()
-        .find(|(id, _)| id == &home)
-        .unwrap()
-        .1;
-    let (events, _) = mpsc::unbounded_channel();
-    let mut conn = Conn {
-        actor: Actor::user(),
-        peer: Some(peer),
-        events,
-        output: None,
-    };
-    let response = daemon
-        .dispatch(
-            &mut conn,
-            &json!({"id":1,"method":"workstream.setAuto","params":{"id":home,"auto":true}})
-                .to_string(),
-            None,
-        )
-        .await
-        .unwrap()
-        .into_value()
-        .unwrap();
-    assert_eq!(response["error"]["code"], code::FORBIDDEN);
-    assert_eq!(
-        call(&daemon, "rail.tree", Value::Null).await[0]["auto"],
-        false
-    );
-    daemon.stop_terminals().await.unwrap();
 }
 
 #[tokio::test]
@@ -706,4 +665,31 @@ async fn ec5637d_auto_required_reads_propagate() {
         assert!(auto::tell(&reader).await.is_err(), "{method}");
         assert!(fixture.sent.lock().is_empty(), "{method}");
     }
+}
+
+#[tokio::test]
+async fn a7718_a_new_workstream_starts_auto_on_and_a_stored_false_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = daemon_in(dir.path());
+    let old = call(&daemon, "rail.createWorkstream", json!({"name":"Old"})).await;
+    call(
+        &daemon,
+        "workstream.setAuto",
+        json!({"id":old["id"],"auto":false}),
+    )
+    .await;
+    let new = call(&daemon, "rail.createWorkstream", json!({"name":"New"})).await;
+    drop(daemon);
+    let reopened = daemon_in(dir.path());
+    let rail = call(&reopened, "rail.tree", Value::Null).await;
+    let auto = |id: &Value| {
+        rail.as_array()
+            .unwrap()
+            .iter()
+            .find(|node| node["id"] == *id)
+            .unwrap()["auto"]
+            .clone()
+    };
+    assert_eq!(auto(&new["id"]), true);
+    assert_eq!(auto(&old["id"]), false);
 }

@@ -8,8 +8,9 @@ import { appSettings, saveAppSettings } from "./preferences";
 import { createFakeApp } from "../testing/fakeApp";
 import { ACTION_ROWS, CHORDS, type ChordName, HELP_ROWS, type Chord } from "../keys/chords";
 import { copy } from "./copy";
+import { ToastHost } from "../testing/toastHost";
 
-afterEach(async () => { cleanup(); vi.restoreAllMocks(); await saveAppSettings({ shortcuts: {}, quickAdd: "meta+shift+KeyT" }); localStorage.clear(); });
+afterEach(async () => { cleanup(); vi.restoreAllMocks(); await saveAppSettings({ shortcuts: {}, quickAdd: "alt+meta+KeyT" }); localStorage.clear(); });
 
 const mount = async () => {
   vi.spyOn(Terminal.prototype, "open").mockImplementation(() => {});
@@ -17,7 +18,7 @@ const mount = async () => {
 
   const app = createFakeApp();
 
-  render(() => <AppSettings app={app} project={() => "/p"} />);
+  render(() => <ToastHost><AppSettings app={app} project={() => "/p"} /></ToastHost>);
   await Promise.resolve();
   window.dispatchEvent(new Event("open-app-settings"));
   const view = within(await screen.findByRole("region", { name: "Settings" }));
@@ -62,11 +63,11 @@ it("u5239b_a_recorded_key_runs_the_action_at_once_and_after_reload", async () =>
   const { view } = await mount();
 
   fireEvent.click(rowOf(view, "terminal.new"));
-  press("KeyT", { metaKey: true, shiftKey: true });
-  await waitFor(() => expect(appSettings().shortcuts).toEqual({ "terminal.new": "meta+shift+KeyT" }));
-  expect(chord("terminal.new").presses).toEqual(["meta+shift+KeyT"]);
-  expect(HELP_ROWS.find(row => row.what === chord("terminal.new").what)?.keys).toBe("⇧⌘T");
-  expect(JSON.parse(localStorage.getItem("roundup:app-settings")!).shortcuts).toEqual({ "terminal.new": "meta+shift+KeyT" });
+  press("KeyT", { metaKey: true, altKey: true });
+  await waitFor(() => expect(appSettings().shortcuts).toEqual({ "terminal.new": "alt+meta+KeyT" }));
+  expect(chord("terminal.new").presses).toEqual(["alt+meta+KeyT"]);
+  expect(HELP_ROWS.find(row => row.what === chord("terminal.new").what)?.keys).toBe("⌥⌘T");
+  expect(JSON.parse(localStorage.getItem("roundup:app-settings")!).shortcuts).toEqual({ "terminal.new": "alt+meta+KeyT" });
 });
 
 it("u5239b_a_clash_or_reserved_chord_is_refused_naming_the_holder", async () => {
@@ -74,11 +75,11 @@ it("u5239b_a_clash_or_reserved_chord_is_refused_naming_the_holder", async () => 
 
   fireEvent.click(rowOf(view, "terminal.new"));
   press("KeyN", { metaKey: true });
-  expect(await view.findByText(copy.shortcutRefusal("⌘N", chord("agent.new").what))).toBeTruthy();
+  expect(await screen.findByText(copy.shortcutRefusal("⌘N", chord("agent.new").what))).toBeTruthy();
   press("KeyQ", { metaKey: true });
-  expect(await view.findByText(copy.shortcutRefusal("⌘Q", copy.quitApp))).toBeTruthy();
+  expect(await screen.findByText(copy.shortcutRefusal("⌘Q", copy.quitApp))).toBeTruthy();
   press("KeyY", {});
-  expect(await view.findByText(copy.shortcutModifier)).toBeTruthy();
+  expect(await screen.findByText(copy.shortcutModifier)).toBeTruthy();
   expect(appSettings().shortcuts).toEqual({});
 });
 
@@ -91,7 +92,7 @@ it("u5239b_escape_cancels_and_reset_restores_the_default", async () => {
   expect(rowOf(view, "terminal.new").getAttribute("aria-pressed")).toBe("false");
   const resets = view.queryAllByRole("button", { name: copy.reset }).length;
   fireEvent.click(rowOf(view, "terminal.new"));
-  press("KeyT", { metaKey: true, shiftKey: true });
+  press("KeyT", { metaKey: true, altKey: true });
   await waitFor(() => expect(view.queryAllByRole("button", { name: copy.reset })).toHaveLength(resets + 1));
   fireEvent.click(view.getAllByRole("button", { name: copy.reset })[0]!);
   await waitFor(() => expect(appSettings().shortcuts).toEqual({}));
@@ -130,7 +131,7 @@ it("u5239d_a_chord_a_terminal_needs_is_refused", async () => {
   for (const [code, mods, label] of [["KeyV", { metaKey: true }, "⌘V"], ["KeyY", { ctrlKey: true }, "⌃Y"], ["KeyY", { altKey: true, metaKey: true }, "⌥⌘Y"]] as const) {
     fireEvent.click(rowOf(view, "terminal.new"));
     press(code, mods);
-    expect(await view.findByText(copy.shortcutTerminal(label))).toBeTruthy();
+    expect(await screen.findByText(copy.shortcutTerminal(label))).toBeTruthy();
   }
 
   expect(appSettings().shortcuts).toEqual({});
@@ -141,26 +142,26 @@ it("u5239d_the_terminal_sweep_holds_with_overrides", async () => {
   const { view } = await mount();
 
   fireEvent.click(rowOf(view, "terminal.new"));
-  press("KeyT", { metaKey: true, shiftKey: true });
-  await waitFor(() => expect(appSettings().shortcuts["terminal.new"]).toBe("meta+shift+KeyT"));
+  press("KeyT", { metaKey: true, altKey: true });
+  await waitFor(() => expect(appSettings().shortcuts["terminal.new"]).toBe("alt+meta+KeyT"));
 
   const appScope = CHORD_ROWS.filter(row => row.name !== "todo.capture" && !row.inFirstRun && !row.inRail && !row.inTerminals && !row.inShelf && !row.ownsEscape && !row.inEditor).flatMap(row => row.presses);
 
   expect(appScope).toContain("meta+shift+KeyT");
   expect(appScope).not.toContain("meta+KeyT");
-  expect(appScope.filter(each => /ctrl|alt|meta/.test(each) && !/^(meta\+(shift\+)?Key[NTKMZPF]|meta\+shift\+Backspace|alt\+meta\+KeyN|ctrl\+meta\+KeyJ|meta\+(Slash|Comma))$/.test(each))).toEqual([]);
+  expect(appScope.filter(each => /ctrl|alt|meta/.test(each) && !/^(meta\+(shift\+)?Key[NTKMZPF]|meta\+shift\+Backspace|alt\+meta\+Key[NT]|ctrl\+meta\+KeyJ|meta\+(Slash|Comma))$/.test(each))).toEqual([]);
 });
 
 it("u5239e_the_file_holds_exactly_the_overrides", async () => {
   await freeTShift();
-  await saveAppSettings({ shortcuts: { "terminal.new": "meta+shift+KeyT" } });
+  await saveAppSettings({ shortcuts: { "terminal.new": "alt+meta+KeyT" } });
   const { app, view } = await mount();
 
   app.chooser.savePath = "/tmp/shortcuts.json";
-  const daemon = app.of("");
+  const daemon = app.of("/p");
   daemon.handlers["shortcuts.export"] = () => null;
   fireEvent.click(view.getByRole("button", { name: copy.saveToFile }));
-  await waitFor(() => expect(daemon.calls.filter(call => call.method === "shortcuts.export")).toEqual([{ method: "shortcuts.export", params: { path: "/tmp/shortcuts.json", keys: { "terminal.new": "meta+shift+KeyT" } } }]));
+  await waitFor(() => expect(daemon.calls.filter(call => call.method === "shortcuts.export")).toEqual([{ method: "shortcuts.export", params: { path: "/tmp/shortcuts.json", keys: { "terminal.new": "alt+meta+KeyT" } } }]));
   expect(app.chooser.suggestedNames).toEqual(["shortcuts.json"]);
 });
 
@@ -172,20 +173,20 @@ it("u5239e_cancel_writes_nothing_and_no_override_disables_the_control", async ()
   expect(saveButton().getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(saveButton());
   expect(app.chooser.suggestedNames).toEqual([]);
-  await saveAppSettings({ shortcuts: { "terminal.new": "meta+shift+KeyT" } });
-  await waitFor(() => expect(saveButton().getAttribute("aria-disabled")).toBe("false"));
+  await saveAppSettings({ shortcuts: { "terminal.new": "alt+meta+KeyT" } });
+  await waitFor(() => expect(saveButton().getAttribute("aria-disabled")).not.toBe("true"));
   app.chooser.savePath = null;
   fireEvent.click(view.getByRole("button", { name: copy.saveToFile }));
   await waitFor(() => expect(app.chooser.suggestedNames).toEqual(["shortcuts.json"]));
-  expect(app.of("").calls.some(call => call.method === "shortcuts.export")).toBe(false);
+  expect(app.of("/p").calls.some(call => call.method === "shortcuts.export")).toBe(false);
 });
 
 it("u5239e_a_failed_write_shows_its_cause", async () => {
-  await saveAppSettings({ shortcuts: { "terminal.new": "meta+shift+KeyT" } });
+  await saveAppSettings({ shortcuts: { "terminal.new": "alt+meta+KeyT" } });
   const { app, view } = await mount();
 
   app.chooser.savePath = "/nope/shortcuts.json";
-  app.of("").handlers["shortcuts.export"] = () => { throw new Error("cannot export to /nope/shortcuts.json: denied"); };
+  app.of("/p").handlers["shortcuts.export"] = () => { throw new Error("cannot export to /nope/shortcuts.json: denied"); };
 
   fireEvent.click(view.getByRole("button", { name: copy.saveToFile }));
   expect(await screen.findByText(/cannot export to \/nope\/shortcuts.json: denied/)).toBeTruthy();

@@ -1,5 +1,5 @@
-import { batch } from "solid-js";
 import { copy } from "./copy";
+import { copy as importerCopy } from "../importer/copy";
 import { openProjectPage } from "../testing/menuProbe";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,11 +14,19 @@ import { agent, workstream } from "../testing/nodes";
 import { openTabs, tab, path } from "../header/stripFixture";
 import { createImport } from "../state/importState";
 import { exitedTerminal, mountRail, rowOf } from "./railFixture";
+import { isChecked } from "../testing/checked";
+import { notices } from "../testing/notices";
 
-afterEach(() => { batch(cleanup); localStorage.clear(); });
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 // Resolve the current panel after navigation or remount; role queries stay inside its content.
 const panel = () => within(screen.getByLabelText(copy.importTitle, { selector: "section" }));
+
+// U7314e: the panel shows its failures and its conflict as Toasts, so their Retry is in the Toast region.
+const toasts = () => within(screen.getByRole("region", { name: "Updates" }));
+
+// ui-sdk announces each Toast once more in its own live region, so the name matches both.
+const conflictToast = async () => (await screen.findAllByRole("alert", { name: importerCopy.importConflictExplanation }))[0]!;
 
 const found = (revision = "r1"): ImportDiscovery => ({
   candidates: [
@@ -55,7 +63,7 @@ describe("u2875d the import panel is an ordinary Rail action", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Import 2" }));
     await screen.findByText("daemon refused");
-    expect(panel().getAllByRole("checkbox").filter(box => box instanceof HTMLInputElement && box.checked)).toHaveLength(2);
+    expect(panel().getAllByRole("checkbox").filter(isChecked)).toHaveLength(2);
 
     // Partial failure: the success leaves the selection, the failure stays for retry, and each call names its sources.
     commit = () => ({ outcomes: [{ source: "s1", workstream: "w1", agent: "a1", error: null }, { source: "s2", workstream: null, agent: null, error: { code: -32003, message: "disk full", outcome: "failed" } }] });
@@ -70,7 +78,7 @@ describe("u2875d the import panel is an ordinary Rail action", () => {
     let release: (result: ImportResult) => void = () => undefined;
     app.handlers["project.importCommit"] = () => new Promise<ImportResult>((resolve) => { release = resolve; });
     const retry = panel().getByRole("button", { name: "Import 1" });
-    await waitFor(() => expect(retry).toHaveProperty("disabled", false));
+    await waitFor(() => expect(retry.getAttribute("aria-disabled")).not.toBe("true"));
     fireEvent.click(retry);
     fireEvent.click(retry);
     await waitFor(() => expect(calls(app, "project.importCommit").length).toBe(3));
@@ -112,7 +120,7 @@ describe("u2875d the import panel is an ordinary Rail action", () => {
     openProjectPage("import-work");
     await screen.findByRole("button", { name: "Import 1" });
     expect(daemon.calls.filter((call) => call.method === "project.importCommit")).toHaveLength(1);
-    batch(cleanup);
+    cleanup();
 
     const restored = createImport(daemon, path("api"), () => undefined);
 
@@ -156,12 +164,12 @@ describe("u2875d the import panel is an ordinary Rail action", () => {
       await waitFor(() => expect(tab("web").getAttribute("aria-selected")).toBe("true"));
       fireEvent.click(tab("api"));
       await waitFor(() => expect(tab("api").getAttribute("aria-selected")).toBe("true"));
-      expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Import 1" })).disabled).toBe(false);
+      expect((await screen.findByRole("button", { name: "Import 1" })).getAttribute("aria-disabled")).not.toBe("true");
       expect(screen.getByText(/Import choices.*could not be saved for reload/)).toBeTruthy();
       writes.mockRestore();
-      fireEvent.click(panel().getByRole("button", { name: copy.retryStorage }));
+      fireEvent.click(toasts().getByRole("button", { name: copy.retryStorage }));
       await waitFor(() => expect(screen.queryByText(/Import choices.*could not be saved for reload/)).toBeNull());
-      batch(cleanup);
+      cleanup();
       const restored = createImport(daemon, path("api"), () => undefined);
       expect([...restored.selected().keys()]).toEqual(["s1"]);
       expect(daemon.calls.filter((call) => call.method === "project.importCommit")).toEqual([]);
@@ -185,7 +193,7 @@ describe("u2875d the import panel is an ordinary Rail action", () => {
     await waitFor(() => expect(panel().getAllByRole("checkbox").length).toBeGreaterThan(0));
     expect(screen.queryByText(/Changed or gone since you chose them/)).toBeNull();
     expect(calls(app, "project.importDiscover").at(-1)?.params).toEqual({ period: "month" });
-    expect(panel().getAllByRole("checkbox").every((box) => box instanceof HTMLInputElement && !box.checked)).toBe(true);
+    expect(panel().getAllByRole("checkbox").every(box => !isChecked(box))).toBe(true);
   });
 
   it("u3083d_stale_picks_drop_without_a_notice", async () => {
@@ -200,7 +208,7 @@ describe("u2875d the import panel is an ordinary Rail action", () => {
     const checked = (name: RegExp) => {
       const box = panel().getByRole("checkbox", { name });
 
-      return box instanceof HTMLInputElement && box.checked;
+      return isChecked(box);
     };
 
     expect(screen.queryByText(/Changed or gone since you chose them/)).toBeNull();
@@ -259,8 +267,8 @@ const importKey = (project = "/p") => `roundup:import:${project}`;
 
 const clickSource = async (title: string, retained = true, project = "/p") => {
   const box = panel().getByRole("checkbox", { name: new RegExp(title) });
-  const selected = panel().getAllByRole("checkbox").filter(entry => entry instanceof HTMLInputElement && entry.checked).length;
-  const count = selected + (box instanceof HTMLInputElement && box.checked ? -1 : 1);
+  const selected = panel().getAllByRole("checkbox").filter(isChecked).length;
+  const count = selected + (isChecked(box) ? -1 : 1);
 
   fireEvent.click(box);
   await screen.findByRole("button", { name: count ? `Import ${count}` : copy.importAgentName });
@@ -284,7 +292,7 @@ it.each([false, true])("u3049a_external_save_keeps_both_versions_shared_record_%
 
   localStorage.setItem("roundup:import:/p", JSON.stringify({ revision: externalRevision, open: true, period: "month", selected: [{ source: "s2", revision: "preview-2", title: titles[1] }] }));
   await clickSource("三つ目");
-  expect(await screen.findByRole("status", { name: /conflict/i })).toBeTruthy();
+  expect(await conflictToast()).toBeTruthy();
   const forms = connected.drafts.list().filter(draft => draft.destination.surface === "import").map(draft => draft.value);
   expect(forms).toHaveLength(2);
   expect(forms).toEqual(expect.arrayContaining([
@@ -303,8 +311,8 @@ it("u3049a_unchanged_record_saves_normally", async () => {
   await screen.findByRole("checkbox", { name: /一つ目/ });
   await clickSource("一つ目");
   await clickSource("三つ目");
-  expect(screen.queryByRole("status", { name: /conflict/i })).toBeNull();
-  batch(cleanup);
+  expect(notices("alert")).toEqual([]);
+  cleanup();
   const { connected } = await mountRail([]);
   expect([connected.importing.period(), [...connected.importing.selected()].map(([source, { revision, title }]) => [source, { revision, title }])]).toEqual(["week", [
     ["s1", { revision: "preview-1", title: titles[0] }], ["s3", { revision: "preview-3", title: titles[2] }],
@@ -334,7 +342,7 @@ const conflictingProjects = async () => {
   await state.choose("s3", titles[2]!, "preview-3", true);
   render(() => <App app={app} reducedMotion={() => false} clock={() => 0} createEmulator={fakeEmulators().factory} />);
   fireEvent.click(await screen.findByRole("tab", { name: /^api/ }));
-  await screen.findByRole("status", { name: /conflict/i });
+  await conflictToast();
 
   return { app, daemon, other };
 };
@@ -359,14 +367,14 @@ it("u3049b_reopen_keeps_conflicting_choices", async () => {
   reads.mockRestore();
   fireEvent.click(retry);
   await waitFor(() => expect(retry.isConnected).toBe(false));
-  batch(cleanup);
+  cleanup();
   render(() => <App app={app} reducedMotion={() => false} clock={() => 0} createEmulator={fakeEmulators().factory} />);
-  await screen.findByRole("status", { name: /conflict/i });
+  await conflictToast();
 
   for (const [number, period, sources] of [[1, "month", ["s2"]], [2, "week", ["s1", "s3"]]] as const) {
     fireEvent.click(panel().getByRole("button", { name: `Open choices ${number}` }));
     expect((await screen.findByRole("button", { name: `Last ${period}` })).getAttribute("aria-pressed")).toBe("true");
-    expect(panel().getByRole("button", { name: `Import ${sources.length}` })).toHaveProperty("disabled", true);
+    expect(panel().getByRole("button", { name: `Import ${sources.length}` }).getAttribute("aria-disabled")).toBe("true");
     await waitFor(() => expect(JSON.parse(localStorage.getItem(importKey(path("api")))!).selected).toEqual(sources.map(source => ({ source, revision: `preview-${source.slice(1)}`, title: titles[Number(source.slice(1)) - 1] }))));
     expect(panel().getAllByRole("button", { name: /Open choices/ })).toHaveLength(2);
   }
@@ -374,17 +382,17 @@ it("u3049b_reopen_keeps_conflicting_choices", async () => {
   expect(localStorage.getItem(importKey(path("web")))).toBe(other);
   expect(calls(daemon, "project.importCommit")).toEqual([]);
   // Restored choices must first be validated, then explicitly confirmed.
-  await waitFor(() => expect(panel().getByRole("button", { name: "Import 2" })).toHaveProperty("disabled", false));
+  await waitFor(() => expect(panel().getByRole("button", { name: "Import 2" }).getAttribute("aria-disabled")).not.toBe("true"));
   expect(calls(daemon, "project.importCommit")).toEqual([]);
 });
 
 it.each([1, 2])("u3049b_discard_consumes_only_selected_version_%s", async (number) => {
   const { app, daemon, other } = await conflictingProjects();
   fireEvent.click(panel().getByRole("button", { name: `Discard choices ${number}` }));
-  await waitFor(() => expect(screen.queryByRole("status", { name: /conflict/i })).toBeNull());
+  await waitFor(() => expect(notices("alert")).toEqual([]));
   const sources = number === 2 ? ["s2"] : ["s1", "s3"];
   await waitFor(() => expect(JSON.parse(localStorage.getItem(importKey(path("api")))!).selected.map((entry: { source: string }) => entry.source)).toEqual(sources));
-  batch(cleanup);
+  cleanup();
   render(() => <App app={app} reducedMotion={() => false} clock={() => 0} createEmulator={fakeEmulators().factory} />);
 
   await screen.findByRole("button", { name: `Import ${sources.length}` });
@@ -431,8 +439,8 @@ it.each(["read", "json", "schema", "write", "draft-write"])("u3049b_retention_fa
   }
 
   localStorage.setItem(importKey(), externalChoices);
-  fireEvent.click(panel().getByRole("button", { name: copy.retryStorage }));
-  await screen.findByRole("status", { name: /conflict/i });
+  fireEvent.click(toasts().getByRole("button", { name: copy.retryStorage }));
+  await conflictToast();
   expect(connected.importing.choices().sort((a, b) => a.period.localeCompare(b.period)).map(entry => [entry.period, entry.sources, entry.revisions, entry.titles])).toEqual([
     ["month", ["s2"], ["preview-2"], [titles[1]]], ["week", ["s1", "s3"], ["preview-1", "preview-3"], [titles[0], titles[2]]],
   ]);
@@ -457,9 +465,9 @@ it.each(["discovery", "retry"])("u3049a_detects_external_record_before_%s_write"
 
   localStorage.setItem(importKey(), externalChoices);
 
-  if (operation === "retry") fireEvent.click(panel().getByRole("button", { name: copy.retryStorage }));
+  if (operation === "retry") fireEvent.click(toasts().getByRole("button", { name: copy.retryStorage }));
   else await connected.importing.refresh();
-  await screen.findByRole("status", { name: /conflict/i });
+  await conflictToast();
   expect(panel().getAllByRole("button", { name: /Open choices/ })).toHaveLength(2);
   expect(calls(app, "project.importCommit")).toEqual([]);
 });
@@ -494,14 +502,14 @@ it.each([false, true])("u3049b_initial_restore_retry_keeps_versions_separate_rec
     await connected.importing.choose("s3", titles[2]!, "preview-3", true);
     expect(read.call(localStorage, importKey())).toBe(externalChoices);
     unreadable = false;
-    fireEvent.click(panel().getByRole("button", { name: copy.retryStorage }));
-    await screen.findByRole("status", { name: /conflict/i });
+    fireEvent.click(toasts().getByRole("button", { name: copy.retryStorage }));
+    await conflictToast();
     expect(connected.importing.choices().sort((a, b) => a.period.localeCompare(b.period)).map(entry => [entry.period, entry.sources, entry.revisions, entry.titles])).toEqual([
       ["month", ["s2"], ["preview-2"], [titles[1]]], ["week", ["s1", "s3"], ["preview-1", "preview-3"], [titles[0], titles[2]]],
     ]);
     expect([connected.importing.period(), [...connected.importing.selected().keys()]]).toEqual(["week", ["s1", "s3"]]);
     await waitFor(() => expect(connected.importing.restoreFailure()).toBe(false));
-    batch(cleanup);
+    cleanup();
     const reopened = await mountRail([]);
     expect(reopened.connected.importing.choices().map(entry => [entry.period, entry.sources])).toEqual(expect.arrayContaining([
       ["month", ["s2"]], ["week", ["s1", "s3"]],

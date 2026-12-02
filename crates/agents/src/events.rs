@@ -17,9 +17,11 @@ impl Observation {
             Self::Finished(_) => "finished",
             Self::Failed(_) => "failed",
             Self::Resumed(_) => "resumed",
+            Self::Restored(_) => "restored",
             Self::Judged { .. } => "stop judged",
             Self::Delivered => "message delivery",
             Self::Interrupted => "interrupt",
+            Self::Commands(_) => "commands",
         }
     }
 }
@@ -34,6 +36,9 @@ pub(super) struct State {
     pub(super) inbox: Arc<InboxState>,
     /// A7180b: the one model call that reads a Stop the rules cannot.
     pub(super) stop_model: Arc<dyn crate::StopModel>,
+    /// LH1: the one model call that reads a turn's text for links, and the sets it kept (LH4).
+    pub(super) links_model: Arc<dyn crate::LinksModel>,
+    pub(super) links: crate::links::Links,
 }
 
 impl Drop for State {
@@ -237,6 +242,9 @@ impl Shared {
             moves
         };
         if changed {
+            if let Err(error) = self.save_channel(id, attempt, channel) {
+                eprintln!("agents: could not save {id}'s Channel: {error}");
+            }
             self.bus.emit(
                 by,
                 EventData::AgentChannel(ChannelEvent {
@@ -414,7 +422,16 @@ impl Shared {
         payload: &serde_json::Value,
     ) {
         if let Some(path) = claude_code::toolcall::written_path(payload) {
-            agent_facts.edits.insert(path);
+            if !agent_facts
+                .starts
+                .iter()
+                .any(|(top, _)| Path::new(&path).starts_with(top))
+                && let Some((top, head)) = self.git.start_of(&path)
+            {
+                agent_facts.starts.push((top, head));
+            }
+            agent_facts.edits.retain(|each| *each != path);
+            agent_facts.edits.push(path);
         }
         if claude_code::toolcall::fold(&mut agent_facts.tool_call, payload, cwd, (self.clock)())
             && let Some(tracked) = &agent_facts.tool_call
@@ -522,6 +539,10 @@ impl Shared {
         actor: &Actor,
         status: Status,
     ) -> Result<(), RpcError> {
+        // A failed save only costs the reopen its Status; the announcement still leaves.
+        if let Err(err) = self.save_status(id, run.attempt(), &status) {
+            eprintln!("agents: could not keep {id}'s Status: {err}");
+        }
         // U6248b: the raw Status moves the resume table before it is announced.
         let resume_moved = resume_wait::fold(&mut agent_facts.resume, &status, (self.clock)());
         let status = waiting_on(&status, agent_facts.wait);
@@ -813,6 +834,16 @@ impl Agents {
                 }
                 _ => None,
             })
+            .collect()
+    }
+
+    /// U7946b: Rail id to the cause its first prompt was not delivered, while it was not.
+    pub fn undelivered_prompts(&self) -> HashMap<String, String> {
+        self.shared
+            .rail()
+            .undelivered_prompts()
+            .unwrap_or_default()
+            .into_iter()
             .collect()
     }
 

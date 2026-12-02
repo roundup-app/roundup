@@ -1,5 +1,5 @@
 import { copy as windowCopy } from "../window/copy";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFakeApp } from "../testing/fakeApp";
 import type { FakeApp } from "../testing/fakeApp";
@@ -12,8 +12,6 @@ const PROJECT = { name: "payments-api", path: "/Users/me/repos/payments-api" };
 const renderApp = (app: FakeApp) => {
   return render(() => <App app={app} reducedMotion={() => false} clock={() => 0} />);
 };
-
-const region = (name: string) => screen.getByRole("region", { name });
 
 afterEach(cleanup);
 
@@ -53,7 +51,8 @@ describe("u2 first run", () => {
     app.projects = () => Promise.reject(new RpcError(-32603, "app is not ready"));
     renderApp(app);
 
-    expect((await screen.findByText("app is not ready")).className).toBe("ink");
+    // The ink line is a tooltip trigger, and ui-sdk keeps its hidden tooltip content in the page: the text query names the line.
+    expect((await screen.findByText("app is not ready", { selector: ".ink" })).className).toBe("ink");
   });
 
   it("u2_a_failed_chooser_shows_the_message_in_ink", async () => {
@@ -63,7 +62,7 @@ describe("u2 first run", () => {
 
     fireEvent.click(await screen.findByText("Choose Project…"));
 
-    expect((await screen.findByText("the chooser could not open")).className).toBe("ink");
+    expect((await screen.findByText("the chooser could not open", { selector: ".ink" })).className).toBe("ink");
   });
 
   it("u2_a_failed_open_project_shows_the_message_in_ink_in_place_of_the_prompt", async () => {
@@ -75,7 +74,7 @@ describe("u2 first run", () => {
 
     fireEvent.click(await screen.findByText("Choose Project…"));
 
-    expect(await screen.findByText(failure.message)).toBeTruthy();
+    expect(await screen.findByText(failure.message, { selector: ".ink" })).toBeTruthy();
     expect(screen.queryByText(windowCopy.openAFolderToStart)).toBeNull();
   });
 
@@ -86,7 +85,7 @@ describe("u2 first run", () => {
     const { container } = renderApp(app);
 
     fireEvent.click(await screen.findByText("Choose Project…"));
-    await screen.findByText("not a directory");
+    await screen.findByText("not a directory", { selector: ".ink" });
 
     expect(container.querySelectorAll(".ink").length).toBe(1);
   });
@@ -100,7 +99,8 @@ describe("u2 first run", () => {
 
     app.emit({ actor: { kind: "user", id: "you", parent: null }, name: "rail.changed" });
 
-    expect((await within(region("Centre")).findByText("daemon is gone")).className).toBe("ink");
+    // U7314a: the failed refetch shows as a toast; its text and class stay as U80 says.
+    expect((await screen.findByText("daemon is gone", { selector: ".app-toasts .ink" })).className).toBe("ink");
   });
 
 

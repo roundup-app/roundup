@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { captureDir } from "../testing/captures";
 import { shelfBrowser } from "../shelf/u371Browser";
+import { editWalk } from "./editWalkBrowser";
 
 const { browser, evaluate, settle, openShelf } = shelfBrowser();
 
@@ -52,8 +53,8 @@ it.skipIf(typographyOutputs.length > 0 || Boolean(captureDir("U5705"))).each([[1
       await browser("click", "#shelf-tab-todos");
     }
 
-    await browser("wait", '.todos-tab [data-shelf-group="unassigned"] [data-part="branch-control"]');
-    await evaluate(`(() => { const group = document.querySelector('.todos-tab [data-shelf-group="unassigned"]'); if (group?.getAttribute('aria-expanded') === 'false') group.querySelector('[data-part="branch-control"]').click(); return true; })()`);
+    await browser("wait", '.todos-tab [data-shelf-group="unassigned"] .shelf-group-control');
+    await evaluate(`(() => { const group = document.querySelector('.todos-tab [data-shelf-group="unassigned"] .shelf-group-control'); if (group?.getAttribute('aria-expanded') === 'false') group.click(); return true; })()`);
     await browser("wait", ".shelf .todo-row-button");
     await browser("focus", ".shelf .todo-row-button");
     await browser("press", "Enter");
@@ -83,19 +84,13 @@ it.skipIf(typographyOutputs.length > 0 || Boolean(captureDir("U5705"))).each([[1
     return true;
   })()`);
   await browser("wait", "[data-shelf-group=unassigned]");
-  await evaluate(`(() => { const group = document.querySelector('[data-shelf-group=unassigned] [data-part=branch-control]'); if (group?.getAttribute('data-state') === 'closed') group.click(); return true; })()`);
+  await evaluate(`(() => { const group = document.querySelector('[data-shelf-group=unassigned] .shelf-group-control'); if (group?.getAttribute('aria-expanded') === 'false') group.click(); return true; })()`);
   await browser("wait", ".pad-name");
   await evaluate(`(() => { document.querySelector(${JSON.stringify('.pads-tab [data-pad=' + JSON.stringify(name) + '] .pad-name')}).focus(); return true; })()`);
   await browser("press", "Enter");
+  await editWalk(browser);
   await browser("wait", ".drawer .ProseMirror");
   await settle();
-
-  if (output) {
-    await browser("click", '.drawer [aria-label="Restore"]');
-    await settle();
-    await browser("click", '.drawer [aria-label="Maximise"]');
-    await settle();
-  }
 
   if (captureDir("U5560a")) {
     await browser("click", "#shelf-tab-pads");
@@ -107,7 +102,7 @@ it.skipIf(typographyOutputs.length > 0 || Boolean(captureDir("U5705"))).each([[1
     await browser("wait", "--fn", `innerWidth === ${width} && innerHeight === ${height}`);
     await settle();
 
-    expect(await evaluate("document.querySelectorAll('.drawer [aria-label=Restore], .drawer [aria-label=Maximise]').length")).toBe(1);
+    expect(await evaluate("document.querySelectorAll('.drawer [aria-label=Restore], .drawer [aria-label=Maximise]').length")).toBe(0);
 
     if (captureDir("U5560a")) {
       for (const choice of ["Narrow", "Wide", "Full"]) {
@@ -149,14 +144,6 @@ it.skipIf(typographyOutputs.length > 0 || Boolean(captureDir("U5705"))).each([[1
       await settle();
     }
 
-    await browser("click", '.drawer [aria-label="Restore"]');
-    await settle();
-    expect(await evaluate("document.querySelector('.drawer').dataset.maximised")).toBe("false");
-
-    await capture(`minimised-${width}`);
-
-    await browser("click", '.drawer [aria-label="Maximise"]');
-    await settle();
     expect(await evaluate("document.querySelector('.pad-head-name').textContent")).toBe(name);
 
   }
@@ -169,11 +156,11 @@ it.skipIf(typographyOutputs.length > 0 || Boolean(captureDir("U5705"))).each([[1
     await browser("press", "Control+End");
     await evaluate("window.__fake.failNext(-32000, 'The Pad could not be saved', 'pad.write'); true");
     await browser("press", "x");
-    await browser("wait", ".drawer [data-dismiss-failure]");
+    await browser("wait", ".app-toast [data-dismiss-failure]");
     await evaluate("document.querySelector('.pad-editor').scrollTop = 0; true");
     await settle();
     await capture(`save-failure-${viewportWidth}`);
-    await browser("click", ".drawer [data-dismiss-failure]");
+    await browser("click", ".app-toast [data-dismiss-failure]");
     await evaluate(`(async () => {
       const pad = await window.__fake.app.rpc('pad.read', {name: ${JSON.stringify(name)}});
       window.__fake.actAs({kind:'agent',id:'agent-3',parent:null});
@@ -208,12 +195,6 @@ it.skipIf(typographyOutputs.length > 0 || Boolean(captureDir("U5705"))).each([[1
     await settle();
     await capture(`todo-after-editor-${width}`);
     expect(await evaluate("document.querySelectorAll('.pad-width-control [role=radiogroup]').length")).toBe(0);
-    await browser("click", '.drawer [aria-label="Restore"]');
-    await settle();
-    await capture(`todo-collapsed-${width}`);
-    await browser("click", '.drawer [aria-label="Maximise"]');
-    await settle();
-
   }
 });
 
@@ -244,7 +225,7 @@ it.skipIf(typographyOutputs.length === 0).each([{ name: "owner", text: ownerSamp
   await openShelf("tree-40", 288, 320, 1512, "dark");
   await evaluate(`(async () => { await window.__fake.app.rpc('pad.create', ${JSON.stringify({ name: fixture.name, text: fixture.text })}); document.querySelector('#shelf-tab-pads').click(); return true; })()`);
   await browser("wait", "[data-shelf-group=unassigned]");
-  await evaluate(`(() => { const group = document.querySelector('[data-shelf-group=unassigned] [data-part=branch-control]'); if (group?.getAttribute('data-state') === 'closed') group.click(); return true; })()`);
+  await evaluate(`(() => { const group = document.querySelector('[data-shelf-group=unassigned] .shelf-group-control'); if (group?.getAttribute('aria-expanded') === 'false') group.click(); return true; })()`);
   await browser("wait", ".pad-name");
   await evaluate(`(() => { document.querySelector(${JSON.stringify('.pads-tab [data-pad=' + JSON.stringify(fixture.name) + '] .pad-name')}).focus(); return true; })()`);
   await browser("press", "Enter");
@@ -258,7 +239,7 @@ it.skipIf(typographyOutputs.length === 0).each([{ name: "owner", text: ownerSamp
         const source = await (await fetch('/src/pads/PadRichEditor.tsx')).text();
         const dependencies = source.split('"').filter(path => path.includes('/deps/'));
         const { createComponent } = await import(dependencies.find(path => path.includes('/solid-js.js')));
-        const { render } = await import(dependencies.find(path => path.includes('/solid-js_web.js')));
+        const { render } = await import(dependencies.find(path => path.includes('/@solidjs_web.js')));
         const { default: PadRichEditor } = await import('/src/pads/PadRichEditor.tsx');
         const original = document.querySelector('.pad-body > .pad-editor');
         original.style.display = 'none';
@@ -333,7 +314,7 @@ it.skipIf(typographyOutputs.length === 0)("u5574b_empty_document_remains_editabl
   await settle();
   await evaluate(`(async () => { await window.__fake.app.rpc('pad.create', ${JSON.stringify({ name: "rhythm-probe", text: structureSample })}); document.querySelector('#shelf-tab-pads').click(); return true; })()`);
   await browser("wait", "[data-shelf-group=unassigned]");
-  await evaluate(`(() => { const group = document.querySelector('[data-shelf-group=unassigned] [data-part=branch-control]'); if (group?.getAttribute('data-state') === 'closed') group.click(); return true; })()`);
+  await evaluate(`(() => { const group = document.querySelector('[data-shelf-group=unassigned] .shelf-group-control'); if (group?.getAttribute('aria-expanded') === 'false') group.click(); return true; })()`);
   await browser("wait", ".pad-name");
   await evaluate(`(() => { document.querySelector('.pads-tab [data-pad="rhythm-probe"] .pad-name').focus(); return true; })()`);
   await browser("press", "Enter");
@@ -487,7 +468,7 @@ it.skipIf(!todoWidthOutput)("u5705_observe_nonempty_todo_and_pad_reading_columns
   const openTodo = async () => {
     if (await evaluate("document.querySelector('#shelf-tab-todos').getAttribute('aria-expanded') !== 'true'")) await browser("click", "#shelf-tab-todos");
     await browser("wait", '.todos-tab [data-shelf-group="unassigned"]');
-    await evaluate(`(() => { const group = document.querySelector('.todos-tab [data-shelf-group="unassigned"] [data-part="branch-control"]'); if (group?.getAttribute('data-state') === 'closed') group.click(); return true; })()`);
+    await evaluate(`(() => { const group = document.querySelector('.todos-tab [data-shelf-group="unassigned"] .shelf-group-control'); if (group?.getAttribute('aria-expanded') === 'false') group.click(); return true; })()`);
     await browser("wait", '[data-todo="1"] .todo-row-button');
     await browser("focus", '[data-todo="1"] .todo-row-button');
     await browser("press", "Enter");
@@ -502,19 +483,11 @@ it.skipIf(!todoWidthOutput)("u5705_observe_nonempty_todo_and_pad_reading_columns
 
   await openTodo();
   await save("todo-expanded");
-  await browser("click", '.drawer [aria-label="Restore"]');
-  await settle();
-  await browser("focus", ".drawer .ProseMirror");
-  await save("todo-minimised");
-  await browser("click", '.drawer [aria-label="Maximise"]');
-  await settle();
-  await browser("focus", ".drawer .ProseMirror");
-  await save("todo-reexpanded");
   await browser("click", ".drawer .close");
   await settle();
   await browser("click", "#shelf-tab-pads");
   await browser("wait", '[data-shelf-group="unassigned"]');
-  await evaluate(`(() => { const group = document.querySelector('[data-shelf-group="unassigned"] [data-part="branch-control"]'); if (group?.getAttribute('data-state') === 'closed') group.click(); return true; })()`);
+  await evaluate(`(() => { const group = document.querySelector('[data-shelf-group="unassigned"] .shelf-group-control'); if (group?.getAttribute('aria-expanded') === 'false') group.click(); return true; })()`);
   await browser("wait", ".pad-name");
   await evaluate("document.querySelector('.pads-tab [data-pad=\"Reading review\"] .pad-name').focus(); true");
   await browser("press", "Enter");
@@ -522,12 +495,6 @@ it.skipIf(!todoWidthOutput)("u5705_observe_nonempty_todo_and_pad_reading_columns
   await settle();
   await browser("focus", ".drawer .ProseMirror");
   await save("pad-expanded");
-  await browser("click", '.drawer [aria-label="Restore"]');
-  await settle();
-  await browser("focus", ".drawer .ProseMirror");
-  await save("pad-minimised");
-  await browser("click", '.drawer [aria-label="Maximise"]');
-  await settle();
   await browser("focus", ".drawer .ProseMirror");
   await evaluate("window.__fake.failNext(-32000, 'Pad save rejected: disk is full. Free space and retry.', 'pad.write'); true");
   await browser("press", "Control+End");
@@ -572,14 +539,14 @@ it.each(["plus", "slash"].flatMap(entry => [false, true].map(afterPad => ({ entr
 
     if (afterPad) {
       await browser("click", "#shelf-tab-pads");
-      await browser("wait", '.pads-tab [data-shelf-group=unassigned] [data-part=branch-control]');
+      await browser("wait", '.pads-tab [data-shelf-group=unassigned] .shelf-group-control');
 
-      if (await evaluate("document.querySelector('.pads-tab [data-shelf-group=unassigned]').getAttribute('aria-expanded') === 'false'")) await browser("click", '.pads-tab [data-shelf-group=unassigned] [data-part=branch-control]');
+      if (await evaluate("document.querySelector('.pads-tab [data-shelf-group=unassigned] .shelf-group-control').getAttribute('aria-expanded') === 'false'")) await browser("click", '.pads-tab [data-shelf-group=unassigned] .shelf-group-control');
       await browser("wait", ".pad-name");
       await settle();
       await browser("focus", ".pad-name");
       await browser("press", "Enter");
-      await browser("wait", ".drawer .ProseMirror");
+      await editWalk(browser);
       await browser("focus", ".drawer .ProseMirror");
       await browser("press", "Control+End");
       await settle();
@@ -601,15 +568,15 @@ it.each(["plus", "slash"].flatMap(entry => [false, true].map(afterPad => ({ entr
     })()`);
 
     if (await evaluate("document.querySelector('#shelf-tab-todos').getAttribute('aria-expanded') !== 'true'")) await browser("click", "#shelf-tab-todos");
-    await browser("wait", '[data-shelf-group="unassigned"] [data-part="branch-control"]');
+    await browser("wait", '[data-shelf-group="unassigned"] .shelf-group-control');
 
-    if (await evaluate("document.querySelector('.todos-tab [data-shelf-group=unassigned]').getAttribute('aria-expanded') === 'false'")) await browser("click", '.todos-tab [data-shelf-group="unassigned"] [data-part="branch-control"]');
+    if (await evaluate("document.querySelector('.todos-tab [data-shelf-group=unassigned] .shelf-group-control').getAttribute('aria-expanded') === 'false'")) await browser("click", '.todos-tab [data-shelf-group="unassigned"] .shelf-group-control');
     await browser("wait", '[data-todo="1"] .todo-row-button');
     await browser("focus", '[data-todo="1"] .todo-row-button');
     await browser("press", "Enter");
     await browser("wait", ".drawer .ProseMirror");
     await browser("click", ".drawer .ProseMirror");
-    await browser("wait", ".todo-detail-body button.word");
+    await browser("wait", ".drawer .todo-detail-body .top-bar-item");
     await settle();
     await browser("focus", ".drawer .ProseMirror");
     await settle();
@@ -651,18 +618,22 @@ it.each(["plus", "slash"].flatMap(entry => [false, true].map(afterPad => ({ entr
     const selected = await evaluate<string[]>("window.__u5631Selected");
     expect(selected).toEqual(offered);
 
-    const retained = () => evaluate("JSON.parse(localStorage.getItem('roundup:drafts:/Users/you/harness') ?? '{\"drafts\":[]}').drafts.filter(draft => draft.destination.surface === 'todos').map(draft => ({ destination: draft.destination, text: draft.value.text }))");
-    const unfinished = await retained();
+    // The body saves as it is typed (U7641a): what the Daemon holds is the current draft.
+    const saved = () => evaluate<string[]>("window.__fake.app.calls.filter(call => call.method === 'todo.update').map(call => call.params.body)");
+    await browser("wait", "--fn", entry === "slash" ? `window.__fake.app.calls.some(call => call.method === 'todo.update' && call.params.body === ${JSON.stringify(body + "\n\n/For Agents")})` : "window.__fake.app.calls.some(call => call.method === 'todo.update')");
+    const unfinished = await saved();
 
-    if (entry === "slash") expect(unfinished).toEqual([{ destination: { surface: "todos", object: "1", recipient: "body" }, text: body + "\n\n/For Agents" }]);
+    if (entry === "slash") expect(unfinished.at(-1)).toBe(body + "\n\n/For Agents");
 
+    // An open menu takes the Escape alone. A slash query with no match has hidden its menu, so that Escape is the edit's: it puts the body back (U7641a).
     await browser("press", "Escape");
     await settle();
-    expect.soft(await retained()).toEqual(unfinished);
-    expect.soft(await evaluate("document.querySelector('.drawer .ProseMirror').textContent")).toBe(draft);
+    expect.soft(await saved()).toEqual(count ? unfinished : [...unfinished, body]);
+    expect.soft(await evaluate("document.querySelector('.drawer .ProseMirror').textContent")).toBe(count ? draft : body);
     expect(await evaluate("document.querySelectorAll('.drawer details[data-pad-agents]').length")).toBe(0);
     await shot("dismissed");
-    expect(await evaluate("window.__fake.app.calls.filter(call => ['todo.update', 'pad.write'].includes(call.method))")).toEqual([]);
+    // The body saves as it is typed (U7641a): no save writes a Pad or carries agent details.
+    expect(await evaluate("window.__fake.app.calls.filter(call => call.method === 'pad.write' || (call.method === 'todo.update' && /data-pad-agents|<details/.test(call.params.body ?? '')))")).toEqual([]);
     expect(offered.includes("For Agents")).toBe(false);
     expect(selected.includes("For Agents")).toBe(false);
 

@@ -88,6 +88,7 @@ impl Agents {
                             path: made.path.to_string_lossy().into_owned(),
                             branch: made.branch,
                             base: made.base,
+                            adopted: false,
                         },
                     )?;
                     mapped
@@ -169,6 +170,7 @@ impl Agents {
                 Resumption {
                     ack_bound: RESUME_ACK_BOUND,
                     conversation: Some((source, &effective.to_string_lossy())),
+                    fork: false,
                     prompt: None,
                     publication: RailPublication::Immediate,
                     mode: None,

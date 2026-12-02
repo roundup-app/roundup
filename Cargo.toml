@@ -12,6 +12,7 @@ version = "0.0.0"
 async-trait = "0.1"
 base64 = "0.23"
 portable-pty = "0.9"
+strsim = "0.11"
 rusqlite_migration = "2.6"
 rusqlite = { version = "=0.40.2", features = ["bundled", "session"] }
 serde = { version = "1", features = ["derive"] }

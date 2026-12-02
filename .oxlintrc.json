@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "ignorePatterns": [
+    "crates/rupd/page/vendor/**",
     ".agent/**",
     ".agents/**",
     ".claude/**",
@@ -27,8 +28,14 @@
       "specifier": "eslint-plugin-solid"
     }
   ],
+  "settings": {
+    "solid": {
+      "version": 2
+    }
+  },
   "rules": {
     "anti-slop/no-swallowed-catch": "error",
+    "anti-slop/no-unguarded-async-read": "error",
     "anti-slop/no-new-web-assertions": "error",
     "anti-slop/no-tooltip-bypass": "error",
     "anti-slop/no-raw-listener": "error",
@@ -369,7 +376,6 @@
         "apps/desktop/src/rail/u5501_held.test.tsx",
         "apps/desktop/src/rail/u5531_real_daemon.test.tsx",
         "apps/desktop/src/rail/u5531_visibility.test.tsx",
-        "apps/desktop/src/rail/u5555_browser.test.ts",
         "apps/desktop/src/rail/u5557_chips.test.tsx",
         "apps/desktop/src/rail/u5690_selection_actions.test.tsx",
         "apps/desktop/src/rail/u5690c_capture.test.ts",
@@ -411,7 +417,11 @@
         "apps/desktop/src/shelf/u373_clauses.test.tsx",
         "apps/desktop/src/shelf/u373_frame.test.tsx",
         "apps/desktop/src/shelf/u3787c_selection.test.tsx",
-        "apps/desktop/src/shelf/u3789_rows.test.tsx",
+        "apps/desktop/src/shelf/u3789RowsHarness.tsx",
+        "apps/desktop/src/shelf/u3789a_rows.test.tsx",
+        "apps/desktop/src/shelf/u3789b_rows.test.tsx",
+        "apps/desktop/src/shelf/u3789cd_rows.test.tsx",
+        "apps/desktop/src/shelf/u4275_u4709_rows.test.tsx",
         "apps/desktop/src/shelf/u4463_heads.test.tsx",
         "apps/desktop/src/shelf/u458_lifetime.test.tsx",
         "apps/desktop/src/shelf/u460_execution.test.tsx",
@@ -446,9 +456,7 @@
         "apps/desktop/src/switcher/ua9_user_actions.test.tsx",
         "apps/desktop/src/terminal/Pane.tsx",
         "apps/desktop/src/terminal/TargetText.tsx",
-        "apps/desktop/src/terminal/drawnImages.ts",
         "apps/desktop/src/terminal/emulator.ts",
-        "apps/desktop/src/terminal/imageHarness.ts",
         "apps/desktop/src/terminal/links.ts",
         "apps/desktop/src/terminal/p3557c_failure_lifetime_screens.test.tsx",
         "apps/desktop/src/terminal/paneHarness.tsx",
@@ -468,6 +476,7 @@
         "apps/desktop/src/terminal/u175_drop_bytes.test.tsx",
         "apps/desktop/src/terminal/u3517_browser.test.ts",
         "apps/desktop/src/terminal/u3517_type.test.ts",
+        "apps/desktop/src/terminal/u3529abc_browser.test.ts",
         "apps/desktop/src/terminal/u3560_failure.test.tsx",
         "apps/desktop/src/terminal/u365_browser.test.ts",
         "apps/desktop/src/terminal/u365_links.test.tsx",
@@ -480,14 +489,10 @@
         "apps/desktop/src/terminal/u4649_arabic_runs.test.ts",
         "apps/desktop/src/terminal/u4679_arabic_input.test.ts",
         "apps/desktop/src/terminal/u467_door_terminal.test.tsx",
-        "apps/desktop/src/terminal/u514_browser.test.ts",
         "apps/desktop/src/terminal/u514_turns.test.ts",
         "apps/desktop/src/terminal/u5552_emulator.test.tsx",
         "apps/desktop/src/terminal/u5552_focus.test.tsx",
-        "apps/desktop/src/terminal/u5984_terminal_images.test.ts",
-        "apps/desktop/src/terminal/u5985_surfaces.test.ts",
         "apps/desktop/src/terminal/u59_real_daemon.test.ts",
-        "apps/desktop/src/terminal/u6144_placeholder_images.test.ts",
         "apps/desktop/src/terminal/u6249_failures.test.tsx",
         "apps/desktop/src/terminal/u6283_scroll.test.ts",
         "apps/desktop/src/testing/a33_blocked_real_daemon.test.tsx",
@@ -605,9 +610,10 @@
         "apps/desktop/src/ui/RowCollection.ts",
         "apps/desktop/src/ui/Splitter.tsx",
         "apps/desktop/src/ui/Toast.tsx",
+        "apps/desktop/src/ui/fixedSlots.ts",
         "apps/desktop/src/ui/pressFeedback.ts",
         "apps/desktop/src/ui/s3806a_interruption.test.tsx",
-        "apps/desktop/src/ui/s3806b_actions.test.tsx",
+        "apps/desktop/src/testing/s3806b_support.tsx",
         "apps/desktop/src/ui/sortable.tsx",
         "apps/desktop/src/ui/tabsBrowser.ts",
         "apps/desktop/src/ui/treeDrop.ts",

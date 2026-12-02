@@ -17,12 +17,11 @@ const shot = async (id: string, stage: string, step: string): Promise<Checks> =>
     columns: Array.from(document.querySelectorAll('.shelf-group-control, .shelf-row'))
       .filter(row => row.checkVisibility()).map(row => ({
         name: row.textContent,
-        mark: row.querySelector('[data-part=branch-indicator], .shelf-glyph')?.getBoundingClientRect().toJSON(),
+        mark: row.querySelector('[data-slot=tree-indicator], .shelf-glyph')?.getBoundingClientRect().toJSON(),
         title: row.querySelector('.shelf-group-name, .shelf-title, .entry-field')?.getBoundingClientRect().toJSON(),
         age: row.querySelector('.item-age')?.getBoundingClientRect().toJSON(),
         figures: row.querySelector('.item-age') && getComputedStyle(row.querySelector('.item-age')).fontVariantNumeric,
         open: row.querySelector('.todo-open')?.getBoundingClientRect().toJSON(),
-        grip: row.querySelector('.sortable-handle')?.getBoundingClientRect().toJSON(),
         count: row.querySelector('.shelf-group-count')?.getBoundingClientRect().toJSON()
       })),
     boxes: Array.from(document.querySelectorAll('.rail-row, .shelf-row')).map(row => ({
@@ -88,23 +87,20 @@ const dense = async () => {
   })()`);
 };
 
-it("u3800a_owned_todo_grip_reorders_once", async () => {
+// U7276c: ⌥↓ on an owned Todo's focused row moves it one slot with one `todo.reorder`; focus stays on the row.
+it("u3800a_owned_todo_row_reorders_once", async () => {
   await load("tree-40");
   await browser("eval", `document.querySelector('.rail-row[data-id="tokens"] [data-pads-control]').click()`);
-  await wait('document.querySelectorAll(".todos-tab .sortable-handle").length > 1');
-  const grip = '.todos-tab [data-todo="1"] .sortable-handle';
+  await wait('document.querySelectorAll(".todos-tab .todo-row-button").length > 1');
+  const row = '.todos-tab [data-todo="1"] .todo-row-button';
   await browser("eval", "window.__fake.app.calls.length = 0");
-  await browser("focus", grip);
-  await browser("press", "Space");
-  await wait('document.querySelector("[data-dnd-placeholder]")');
-  await shot("U3800a", "head", "owned-todo-slot");
-  await browser("press", "ArrowDown");
-  await wait(`document.querySelector('.todos-tab [data-todo="1"]').closest(".todo-list").dataset.sortableIndex === "1"`);
-  await browser("press", "Space");
-  await wait('!document.querySelector("[data-dnd-placeholder]")');
+  await browser("focus", row);
+  await browser("press", "Alt+ArrowDown");
+  await wait("window.__fake.app.calls.some(c => c.method === 'todo.reorder')");
+  await shot("U3800a", "head", "owned-todo-moved");
   expect(await read("window.__fake.app.calls.filter(c => c.method === 'todo.reorder').map(c => c.params)")).toEqual([{id:1,before:3}]);
   expect(await read("window.__fake.app.calls.filter(c => ['todo.getHistory','todo.complete','todo.update','pad.write'].includes(c.method))")).toEqual([]);
-  await wait(`document.activeElement === document.querySelector('${grip}')`);
+  await wait(`document.activeElement === document.querySelector('${row}')`);
 }, 60_000);
 
 it.each(["pad", "todo"].flatMap(kind => ["pointer", "Enter", "Space"].map(activation => ({ kind, activation }))))("u4908_open_button_opens_chosen_item_once_$kind/$activation", async ({ kind, activation }) => {
@@ -116,7 +112,7 @@ it.each(["pad", "todo"].flatMap(kind => ["pointer", "Enter", "Space"].map(activa
     await wait("document.querySelector('.pads-tab')");
   }
 
-  await browser("eval", "document.querySelectorAll('.shelf-groups [data-state=closed] > .shelf-group-head [data-part=branch-control]').forEach(button => button.click())");
+  await browser("eval", "document.querySelectorAll('.shelf-groups .shelf-group-control[aria-expanded=false]').forEach(button => button.click())");
   const selector = kind === "pad" ? '.pads-tab [data-pad="a-pad-with-a-very-long-name-here"] .todo-open' : '.todos-tab [data-todo="1"] .todo-open';
   // Read the role/name before activating: a missing Pad action is the red case.
   expect(await read(`(() => { const button = document.querySelector('${selector}'); return button ? {role:button.tagName, name:button.getAttribute('aria-label')} : null; })()`)).toEqual({role:"BUTTON", name:kind === "pad" ? "Open a-pad-with-a-very-long-name-here" : "Open todo 1"});
@@ -190,7 +186,7 @@ it.skipIf(!captureDir("U4908") && !ageCaptures().length).each([true, false].flat
 
     if (kind === "pads") await browser("click", "#shelf-tab-pads");
     await wait(`document.querySelector('.${kind}-tab')`);
-    await browser("eval", "document.querySelectorAll('.shelf-groups [data-state=closed] > .shelf-group-head [data-part=branch-control]').forEach(button => button.click())");
+    await browser("eval", "document.querySelectorAll('.shelf-groups .shelf-group-control[aria-expanded=false]').forEach(button => button.click())");
     await browser("eval", "document.querySelectorAll('.todos-tab [data-group-toggle][aria-expanded=false]').forEach(button => button.click())");
     const row = kind === "todos" ? `.todos-tab [data-todo="${seed === "tree-40" ? 1 : 11}"] .todo-row-button` : `.pads-tab [data-pad="${"P".repeat(120)}"] .pad-name`;
     await browser("scrollintoview", row);
@@ -256,7 +252,7 @@ it.skipIf(!captureDir("U4908") && !ageCaptures().length).each([true, false].flat
       await wait("document.body.textContent.includes('Rename refused')");
       await browser("press", "Escape");
       await wait("!document.querySelector('.row-name-editor')");
-      await browser("hover", `.${kind}-tab .ink[role=alert]`);
+      await browser("hover", ".app-toast [role=alert]");
       await shot("U4908", stage, `${prefix}-failure`);
       await browser("press", "Escape");
     }

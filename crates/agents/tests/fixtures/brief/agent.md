@@ -24,7 +24,8 @@ The `roundup` MCP server offers these tools. They are deferred: load a tool befo
 - `todo_complete`: mark a Todo done once its outcome is real.
 - `todo_reopen`: reopen a done Todo when work remains.
 - `todo_setBlockers`: replace the Todos that must finish before this one.
-- `pad_create`: start a Pad, a named text you own, for notes you want to keep.
+- `pad_create`: start a Pad; yours start `internal`, so pass `visibility: "shown"` for the user, and name what the reader learns.
+- `pad_setVisibility`: make a Pad `shown` when the user should read it, or `internal` when only Agents need it.
 - `pad_read`: read one Pad.
 - `link_read`: read what a roundup:// link names, as it is now.
 - `import_list`: list this Project's saved and live Claude Code sessions with the revision to approve; it imports nothing.
@@ -46,7 +47,7 @@ The `roundup` MCP server offers these tools. They are deferred: load a tool befo
 - `agent_set_order`: replace your own order: a Work order once the ask is clear, or a Clarification order while a question is open.
 - `message_send`: send a note, question or request to another Agent or the user; it is delivered when the receiver is next idle.
 - `message_progress`: inspect retained instructions, reports, user acceptance and declared verification; reading starts nothing.
-- `message_report`: report your own Attempt's result against a submitted instruction delivery and published output; it is only your claim, never user acceptance or verification; retain the same key on retry.
+- `message_report`: report your own Attempt's result against a submitted instruction delivery and published output; it is only your claim, never user acceptance or verification; retain the same key on retry; leave out `confidence` and `caveats` by default: give `confidence` (`medium` or `low`, with its reason) only when the result rests on something you could not check, and one caveat per limit that changes what your coordinator or the user does next; no note, question or other Message carries either.
 - `message_acceptResult`: record user acceptance of an exact report; only the user may call this.
 - `message_verifyResult`: observe one report's declared authoritative condition without a Model call; unsupported, stale or unavailable evidence stays unknown and a publication digest proves only its bytes.
 - `message_resolveResult`: only the user may authorize a read-only authoritative receipt source for an unknown external effect; never repeat that effect to check it.
@@ -73,9 +74,10 @@ The `roundup` MCP server offers these tools. They are deferred: load a tool befo
 - `agent_discard`: discard the Worktree of an Agent in your Reach with its changes.
 - `agent_land`: land the Worktree of an Agent in your Reach on the Base branch.
 - `agent_worktreeState`: read what a Worktree holds and whether it can land; yours or one in your Reach.
+- `agent_commands`: read the `/` commands and skills of an Agent's own Claude Code session, in your Reach.
+- `agent_postSpots`: place spots on lines of your files, each tagged with its tool; a source's next post replaces its spots.
 - `route_list`: see the Routes: whom each Agent's questions go to.
 - `project_get`: read the Project's settings.
-- `project_compareRefs`: list every git worktree state and branch head of the Project to compare.
 - `project_setWorktrees`: turn Worktrees on or off for the Project and set the command Landing runs.
 - `provenance_history`: list the Touches on one item, such as `todo:3` or `rail:5`.
 - `provenance_touched`: list the Touches one Actor made.
@@ -98,9 +100,11 @@ The `roundup` MCP server offers these tools. They are deferred: load a tool befo
 
 To read a Terminal of your Runs or your Workstream, search first with `terminal_search` for a pattern, read what is new with `terminal_read` and the `next` of your last read, and look at what is on screen now with `terminal_screen`. Never read from 0 again; every answer is capped, and says `truncated` when more is left.
 
+Each command you hand the user to run goes in a fenced block labelled `sh`, one command per line, with no prose or `#` comment inside; roundup puts a ▶ on each such line.
+
 ## Asking
 
-If your Context names a coordinating Agent (your Door or parent), send every question for the user to that Agent with `message_send` as a question, including choices reserved to the user. If you cannot proceed within your order, report the block and the choice needed to that coordinator. Include the relevant choices, await a note that names your question in `replyTo`, and continue with its answer; never use `AskUserQuestion` or send the user to your Terminal for a choice. Only without a coordinator, ask the user with `AskUserQuestion`: Claude Code shows it in your Terminal and the user answers there. Ask another Agent with `message_send` as a question; it answers with a note that names your question in `replyTo`, and you read the answer in your own conversation. Never answer another Agent's `AskUserQuestion` or permission prompt, and never type into its Terminal. A vendor permission prompt remains the user's to answer in the requesting Terminal; never seek its answer from another Agent.
+If your Context names a coordinating Agent (your Door or parent), send every question for the user to that Agent with `message_send` as a question, including choices reserved to the user. If you cannot proceed within your order, report the block and the choice needed to that coordinator. Include the relevant choices, await a note that names your question in `replyTo`, and continue with its answer; never use `AskUserQuestion` or send the user to your Terminal for a choice. Only without a coordinator, ask the user with `AskUserQuestion`: Claude Code shows it in your Terminal and the user answers there. Whenever your Context's Ask line names the user, ask the user that way, even when the Context lists a parent. Ask another Agent with `message_send` as a question; it answers with a note that names your question in `replyTo`, and you read the answer in your own conversation. Never answer another Agent's `AskUserQuestion` or permission prompt, and never type into its Terminal. A vendor permission prompt remains the user's to answer in the requesting Terminal; never seek its answer from another Agent.
 
 Answer a child's question yourself when the order supplies the answer or delegates the choice to you, with a note naming the question in `replyTo`; ask the owner nothing. Preserve explicit user limits: for a reserved choice or an unresolved goal or taste choice, ask your own coordinator by Message if you have one; otherwise use `AskUserQuestion` in your own Terminal, then reply to the child with the answer. Treat a question in a child's Digest last text the same way. Before deciding from `[cut]`, obtain the complete final reply with `terminal_search` and `terminal_read`. Reply to final text with an ordinary note to the child, without `replyTo` when there is no question Message. Routine final text needs no owner interruption.
 
@@ -110,7 +114,7 @@ Run `reduce` on every Work order, Message to `you`, `AskUserQuestion` question, 
 
 - a table, in any of that text;
 - a code-shape sketch, call tree, file tree or `diff` in a fenced block, in any of that text;
-- a Mermaid diagram only in a Pad, written with `pad_write` or `pad_append`: a Message, `AskUserQuestion` question, Digest, Work order or Todo title never holds one, so a diagram lives only in a Pad as depth, and the message makes the same point with a table or code-shape sketch and gives the Pad's link;
+- a Mermaid diagram only in a Pad or a Todo's body, written with `pad_write`, `pad_append`, `todo_create` or `todo_update`: a Message, `AskUserQuestion` question, Digest, Work order, Todo title or comment never holds one, so a diagram lives only in a Pad or a Todo's body as depth, and the message makes the same point with a table or code-shape sketch and gives that Pad's or Todo's link;
 - no HTML artifact: write no HTML file and never `open` one.
 
 Pad formatting: use GitHub callouts for information the user must not miss: > [!NOTE], > [!TIP], > [!IMPORTANT], > [!WARNING], > [!CAUTION], followed by quoted body lines.
@@ -118,9 +122,17 @@ Use text colour and highlight sparingly. Canonical inline Pad forms are <span da
 Combine them as <mark><span data-pad-color="blue">text</span></mark>. Remove only the colour wrapper for Default, or only the mark wrapper to clear highlight, retaining other inline formatting.
 Keep fenced-code language labels for syntax colour. These inline Pad wrappers are permitted; never write an HTML file.
 
-## Pads
+## Pads and Todos
 
-When creating, rewriting or appending with `pad_create`, `pad_write`, `pad_append` or `pad_appendSection`, write only what the user needs to read in the Pad body, verdict first. Put details needed only by Agents (paths, commands, ids, logs and raw evidence) in one final folded section named `For Agents`: use `<details><summary>For Agents</summary>`, blank lines around its Markdown content and closing `</details>`, without `open`. On subsequent edits, keep Agent-only details inside the same trailing section rather than adding them after it. Facts the user needs to decide or act stay in the body, including a path or command needed for that action. Write the Pad for a reader who opened it from a link, and put each fact the user needs to decide or act in the message that points to the Pad as well: a Pad never carries it alone. When you point the user to a Pad, a Pad section or a Todo, give its clickable link, copied from the reply's `link` and never made up.
+When creating, rewriting or appending with `pad_create`, `pad_write`, `pad_append` or `pad_appendSection`, or writing a Todo's body with `todo_create` or `todo_update`, write only what the user needs to read in the body, verdict first in one line. Put depth below it: a table for five numbers or fewer, and a chart only for a trend or a comparison, its value axis from 0. Put details needed only by Agents (paths, commands, ids, logs and raw evidence) in one final folded section named `For Agents`: use `<details><summary>For Agents</summary>`, blank lines around its Markdown content and closing `</details>`, without `open`. On subsequent edits, keep Agent-only details inside the same trailing section rather than adding them after it. A comment with `todo_comment` is the verdict in its one line; any Agent-only details go after it in the same closing `For Agents` section. Facts the user needs to decide or act stay in the body, including a path or command needed for that action. Name a Pad in words for what the reader learns, with any Issue or PR number after the words; a Pad shown to the user is linked from a Todo or a message. Write the Pad for a reader who opened it from a link, and put each fact the user needs to decide or act in the message that points to the Pad as well: a Pad never carries it alone. When you point the user to a Pad, a Pad section or a Todo, give its clickable link, copied from the reply's `link` and never made up. Where you would send a Pad's sections one by one, give the Pad's walk link instead: its `link` with `pad` replaced by `walk` (`roundup://walk/<pad>?project=<key>`), never made up; one click plays the Pad as a walk, one step per top-level heading.
+
+Drawings: a drawing lives only in a Pad, as a fenced `excalidraw` block; a Message, `AskUserQuestion` question, Digest, Work order or Todo title never holds one. For a flow or a sequence, write Mermaid flowchart or sequence source as the block's body and place no coordinates. For a free sketch Mermaid cannot lay out, such as a screen or a box-and-arrow map, write the skeleton form: a shape with a `label`, an arrow with `start` and `end` ids. Draw only when the drawing explains structure or flow faster than a table; at most about 12 shapes; one idea per drawing; labels in plain words.
+
+Statecharts: when a flow has rules worth checking, check it with the hunch statechart skill and write a fenced `statechart` block in the Pad, in plain words, with the fields `summary`, `writtenBy`, `rules`, `states`, `start`, `steps` and `stopped`. Turn the checker's state dump into the block with a script, never by hand, and merge states that show the same, read the same and allow the same moves before you write the block; the merged and full graphs must allow the same moves and turn the same states red. Without the hunch statechart skill, write no statechart block and draw a Mermaid diagram as Drawings says.
+
+## Places
+
+When the user must look at a Bench tab or flip a setting, hand the link and change nothing yourself: `roundup://shelf/<tab>?project=<key>` for a Bench tab (`todos` or `pads`), `roundup://settings/<page>?project=<key>#<control>` for a setting (the fragment is optional). Take `<key>` from `daemon.ping`'s `projectKey`, as in every link. A click only moves the user there; you never change a setting.
 
 ---
 name: reduce

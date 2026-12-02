@@ -9,6 +9,7 @@ test-support = ["agents/test-support", "terminal/test-support"]
 
 [dependencies]
 async-trait.workspace = true
+backon = "1"
 agents = { path = "../agents" }
 base64.workspace = true
 contracts = { path = "../contracts" }
@@ -24,6 +25,9 @@ rusqlite = { workspace = true, features = ["hooks", "serialize"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+subtle = "2"
+hex = "0.4"
+getrandom = "0.3"
 percent-encoding = "2"
 url = "2"
 herdr = { path = "../herdr" }
@@ -35,6 +39,16 @@ cap-std = "4"
 thiserror.workspace = true
 rustix = { version = "1", features = ["fs"] }
 reflink-copy = "0.1.32"
+ssh2-config = "0.9.0"
+semver = "1"
+tempfile.workspace = true
+fd-lock = "4"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
 
 [dev-dependencies]
 rusqlite_migration.workspace = true
@@ -43,7 +57,6 @@ allocation-counter = "0.8.1"
 tokio = { workspace = true, features = ["test-util"] }
 agents = { path = "../agents", features = ["test-support"] }
 jsonschema = { version = "0.60.2", default-features = false }
-tempfile.workspace = true
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
 [lints]

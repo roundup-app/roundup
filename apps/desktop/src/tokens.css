@@ -54,6 +54,20 @@
   --form-on-ink: var(--ground);
   --form-thumb: #ffffff;
   --transparent: transparent;
+  /* U8035: the diff follows the App's theme through color-scheme (U7761); a note drawn under its lines reads these, the notes bar reads the App's. */
+  --diff-text: light-dark(#1f2328, #e8e8e8);
+  --diff-grey: light-dark(#59636e, #9a9a9a);
+  --diff-ground: light-dark(#f6f8fa, #1a1a1a);
+  --diff-code-ground: light-dark(#ffffff, var(--ground));
+  --diff-accent: light-dark(#b23300, #fc6a3e);
+  /* The accent at 55% for the bar and 6% for the tint, written as rgba because D5 reads a computed wash only in that form. */
+  --note-bar-width: 2px;
+  --note-bar-layer: linear-gradient(light-dark(rgba(178, 51, 0, 0.55), rgba(252, 106, 62, 0.55)), light-dark(rgba(178, 51, 0, 0.55), rgba(252, 106, 62, 0.55)));
+  --note-bar-focused-layer: linear-gradient(var(--diff-accent), var(--diff-accent));
+  --note-tint-layer: linear-gradient(light-dark(rgba(178, 51, 0, 0.06), rgba(252, 106, 62, 0.08)), light-dark(rgba(178, 51, 0, 0.06), rgba(252, 106, 62, 0.08)));
+  /* D5 measures a leading mark over one full wash (U137): the bar, then the diff's ground. */
+  --note-surface: var(--note-bar-layer) left top / var(--note-bar-width) 100% no-repeat, linear-gradient(var(--diff-ground), var(--diff-ground)) left top / auto no-repeat;
+  --note-surface-focused: var(--note-bar-focused-layer) left top / var(--note-bar-width) 100% no-repeat, linear-gradient(var(--diff-ground), var(--diff-ground)) left top / auto no-repeat;
   --ground: var(--gray-1);
   --sunken: var(--gray-2);
   --rail-ground: var(--sunken);
@@ -87,6 +101,8 @@
   --doodle-ground: color-mix(in srgb, var(--ground) 95%, #000000);
   --amber: var(--amber-11);
   --red: var(--red-11);
+  --green: var(--green-11);
+  --meta: #747474;
   --hairline: rgba(0, 0, 0, 0.1);
   --scrollbar-thumb: rgba(0, 0, 0, 0.3);
   --root-ground: var(--ground);
@@ -107,7 +123,7 @@
   --elevation-ambient: 0 12px 24px 0 rgba(0, 0, 0, 0.12);
   --elevation-ring: 0 0 0 .5px rgba(0, 0, 0, 0.16);
   --shadow-scroll: inset 0 8px 8px -8px rgba(0, 0, 0, 0.18);
-  --rail-width: 288px;
+  --rail-width: 348px;
   --shelf-width: 320px;
   --rail-strip-width: 56px;
   --centre-min-width: 388px;
@@ -128,6 +144,7 @@
   --ask-width: 640px;
   --ask-menu-width: 320px;
   --pad-editor-height: 360px;
+  --pad-chart-height: 240px;
   --switcher-width: 480px;
   --capture-width: 480px;
   --dialog-min-width: 360px;
@@ -169,6 +186,7 @@
   --duration-tick: 420ms;
   --delay-tick: 160ms;
   --duration-ring: 560ms;
+  --highlight-peak: 0.12;
   --duration-strike: 620ms;
   --delay-strike: 220ms;
   --duration-bar: 1100ms;
@@ -200,6 +218,7 @@
   --letter-terminal: 0px;
   --weight-terminal: 400;
   --inset-box: color-mix(in srgb, var(--text) 5%, var(--ground));
+  --row-open-wash: color-mix(in srgb, var(--accent) 16%, var(--sunken));
   --text-caption: calc(11px * var(--interface-scale));
   --text-small: calc(12px * var(--interface-scale));
   --text-body-base: 13px;
@@ -219,7 +238,8 @@
   --pad-text-h4: calc(var(--pad-text-body) * var(--pad-type-ratio));
   --pad-text-h3: calc(var(--pad-text-h4) * var(--pad-type-ratio));
   --pad-text-h2: calc(var(--pad-text-h3) * var(--pad-type-ratio));
-  --pad-text-h1: calc(var(--pad-text-h2) * var(--pad-type-ratio));
+  /* U7310b: the first-level heading lands on whole pixels, the same 24 px as a title at the default scale. */
+  --pad-text-h1: round(calc(var(--pad-text-h2) * var(--pad-type-ratio)), 1px);
   --pad-rhythm-base: 4px;
   --pad-rhythm: calc(var(--pad-rhythm-base) * var(--interface-scale));
   --pad-gap-item: var(--pad-rhythm);
@@ -243,6 +263,8 @@
   --query-rail-detail: 360px;
   --query-name-compact: 12rem;
   --query-name-minimal: 6rem;
+  --query-changes-stack: 560px;
+  --query-readback-figure: 480px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -299,6 +321,8 @@
     --doodle-ground: color-mix(in srgb, var(--ground) 95%, #ffffff);
     --amber: var(--amber-11);
     --red: var(--red-11);
+    --green: var(--green-11);
+    --meta: #999999;
     --hairline: rgba(255, 255, 255, 0.12);
     --scrollbar-thumb: rgba(255, 255, 255, 0.3);
     --elevation-contact: 0 2px 4px 0 rgba(0, 0, 0, 0.28);
@@ -332,7 +356,7 @@
 }
 
 /* U510/U133: native buttons and shadow-root controls dim their pressed ink. */
-button, file-tree-container, diffs-container {
+button, diffs-container {
   --ink-pressed: color-mix(in srgb, var(--text) 75%, transparent);
 }
 
@@ -386,6 +410,8 @@ button, file-tree-container, diffs-container {
   --doodle-ground: color-mix(in srgb, var(--ground) 95%, #000000);
   --amber: var(--amber-11);
   --red: var(--red-11);
+  --green: var(--green-11);
+  --meta: #747474;
   --hairline: rgba(0, 0, 0, 0.1);
   --scrollbar-thumb: rgba(0, 0, 0, 0.3);
   --elevation-contact: 0 2px 4px 0 rgba(0, 0, 0, 0.12);
@@ -434,6 +460,8 @@ button, file-tree-container, diffs-container {
     --doodle-ground: color-mix(in srgb, var(--ground) 95%, #ffffff);
     --amber: var(--amber-11);
     --red: var(--red-11);
+    --green: var(--green-11);
+    --meta: #999999;
     --hairline: rgba(255, 255, 255, 0.12);
     --scrollbar-thumb: rgba(255, 255, 255, 0.3);
     --elevation-contact: 0 2px 4px 0 rgba(0, 0, 0, 0.28);
@@ -487,6 +515,10 @@ button, file-tree-container, diffs-container {
   }
 }
 
+/* U7761: color-scheme follows the App's Mode, so ui-sdk's light-dark() values do too. */
+:root[data-mode="light"] { color-scheme: light; }
+:root[data-mode="dark"] { color-scheme: dark; }
+
 /* U3768: the progress bar's track tints the grey. */
 :root {
   --progress-track: color-mix(in srgb, var(--grey) 40%, transparent);
@@ -519,10 +551,6 @@ button, file-tree-container, diffs-container {
 /* Fira Code ships upright faces; xterm/browser synthesize italic at both weights. */
 
 /* U3512e: Drawer/Shelf depth, scroll cues and non-elevation resets retain their roles. */
-.worktree-tree::before,
-.worktree-tree::after {
-  box-shadow: var(--shadow-scroll)
-}
 .shelf-scroll::before,
 .shelf-scroll::after {
   box-shadow: var(--shadow-scroll)
@@ -533,6 +561,9 @@ button, file-tree-container, diffs-container {
 .drawer[data-open="true"] {
   box-shadow: var(--elevation)
 }
+.ask-bar[data-mode="over"] {
+  box-shadow: var(--elevation)
+}
 .rail[data-peek] .rail-body {
   box-shadow: var(--elevation)
 }
@@ -540,6 +571,11 @@ button, file-tree-container, diffs-container {
   box-shadow: none
 }
 [data-flat-tab] {
+  box-shadow: none
+}
+/* ui-sdk's toast card and resize handle carry their own shadow; the stack and the edge are flat. */
+.app-toast[data-slot="toast"],
+.resize-edge {
   box-shadow: none
 }
 
@@ -575,7 +611,7 @@ button, file-tree-container, diffs-container {
 /* U4456c: floating labels and disabled controls keep a distinct dark fill;
    Light retains its sunken fill. Root aliases prevent a local self-reference. */
 .app-tooltip,
-:is([data-scope="field"], [data-scope="number-input"], [data-scope="date-picker"]):is([data-part="input"], [data-part="textarea"]):disabled,
+[data-slot="field"] :is([data-slot="input"], [data-slot="textarea"]):disabled,
 .app-dialog-form textarea:disabled,
 .import-prompt:disabled,
 .note-form input:disabled,

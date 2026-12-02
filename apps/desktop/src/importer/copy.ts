@@ -39,9 +39,10 @@ const importRefusals = new Map<number, string>([
 ]);
 
 export const copy = {
+  starting: sharedCopy.starting,
+  importing: "Importing…",
   retry: sharedCopy.retry,
   retryStorage: sharedCopy.retryStorage,
-  riskTime: sharedCopy.riskTime,
   copyDraftFailure: sharedCopy.copyDraftFailure,
   importPrompt: "Import instructions",
   importStart: "Start import Agent",
@@ -55,7 +56,6 @@ export const copy = {
   importResults: "Conversations",
   importConfirm: (value1: CopyValue) => value1 === 0 ? sharedCopy.importAgentName : `Import ${value1}`,
   importChoices: "Saved Import choices",
-  importConflict: "Import choices conflict",
   importConflictExplanation: "Import choices changed in another window. Both versions are kept separately. Open either version to review it. Discard only the unwanted version.",
   importChoice: (number: number) => `Import choices ${number}`,
   importOpenChoice: (number: number) => `Open choices ${number}`,
@@ -66,7 +66,7 @@ export const copy = {
   importRestored: (count: number) => `${count} were chosen earlier. Waiting to check they are unchanged.`,
   importNotImportable: (count: number) => `${count} not importable`,
   importExcludedReason: (cause: string) => `${importExcludedReasons.get(cause) ?? "Can't be read as a conversation"}.${["missingDirectory", "noCompleteRecords", "incompleteMetadata", "sdkUnreadable", "recordsMissing", "liveWithoutRecords", "unknown"].includes(cause) ? " Start import Agent to list conversations again." : ""}`,
-  importAge: (minutes: number) => minutes < 1440 ? copy.riskTime(minutes) : `${Math.floor(minutes / 1440)} d ago`,
+  importAge: (minutes: number) => minutes < 1 ? "just now" : minutes < 60 ? new Intl.RelativeTimeFormat("en-GB", { style: "short", numeric: "always" }).format(-minutes, "minute") : minutes < 1440 ? `${Math.floor(minutes / 60)} h ago` : `${Math.floor(minutes / 1440)} d ago`,
   importUnconfirmed: "Import completion is unconfirmed. Keep your choices; Start import Agent to check before importing again.",
   importRowRefusal: (failure: { code: number; outcome: string }) => failure.outcome === "failed" && importRefusals.has(failure.code)
     ? `${importRefusals.get(failure.code)} ${[-32001, -32007, -32003, -32009].includes(failure.code) ? "Start import Agent to check available conversations." : "Choose it again, or Start import Agent to list conversations again."}`

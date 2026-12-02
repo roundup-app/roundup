@@ -4,6 +4,7 @@ import valueParser from "postcss-value-parser";
 import { fileURLToPath } from "node:url";
 import solid from "vite-plugin-solid";
 import { visualizer } from "rollup-plugin-visualizer";
+import { compression } from "vite-plugin-compression2";
 import { configDefaults, defineConfig } from "vitest/config";
 import { realDaemon, realDaemonFromEnv } from "./src/testing/realDaemonPlugin.ts";
 import { captureTests } from "./src/testing/captures.ts";
@@ -48,13 +49,19 @@ const served = realDaemonFromEnv(process.env);
 // These scenario-prescribed files own no browser or App server, including S3806b when its caller slice lands.
 const webkitGuards = [
   "src/ui/s3806a_interruption.test.tsx",
-  "src/ui/s3806b_actions.test.tsx",
+  "src/ui/s3806b_app_agent_actions.test.tsx",
+  "src/ui/s3806b_app_todo_workstream_actions.test.tsx",
+  "src/ui/s3806b_bubble_actions.test.tsx",
+  "src/ui/s3806b_rail_actions.test.tsx",
+  "src/ui/s3806b_review_actions.test.tsx",
   "src/terminal/s3806c_scale.test.ts",
 ];
 
 // Files that launch Chromium or a real Daemon starve every test sharing their pool: a shard's reds were a hook timing out
 // beside them. They run one file at a time in their own project, so two of them never overlap.
-const heavy = ["src/**/*_browser.test.{ts,tsx}", "src/**/*_rendered.test.{ts,tsx}", "src/**/*real*.test.{ts,tsx}", "src/todos/u3718_owner_drag.test.ts"];
+const heavy = ["src/**/*_browser.test.{ts,tsx}", "src/**/*_rendered.test.{ts,tsx}", "src/**/*real*.test.{ts,tsx}", "src/todos/u3718_owner_drag.test.ts",
+  // U7610b times the page's main thread, so other browser files running beside it fail it.
+  "src/changes/u7610b_responsive_webkit.test.ts"];
 
 // T7187a: only files that reach Chrome or the App server (`browserTests`) run in a project that starts them, so a run of any other file starts neither.
 const browser = browserTests(fileURLToPath(new URL(".", import.meta.url)));
@@ -67,8 +74,15 @@ const browserSetup = ["src/testing/warmChrome.ts", "src/testing/globalAppServer.
 export default defineConfig({
   // R3800: the native startup gate reached 438,241 gzip bytes against a 437,814-byte cap.
   // Keep Solid’s shared runtime together to reduce per-chunk gzip/import overhead.
-  build: { manifest: true, rolldownOptions: { output: { codeSplitting: { groups: [{ name: "solid", test: /\/node_modules\/solid-js\// }] } } } },
-  plugins: [solid(), buildModules(), visualizer({ filename: "../../target/release-modules.json", template: "raw-data" }), ...(served ? [realDaemon(served)] : []), {
+  // ui-sdk: the App and @ui-sdk/solid share one copy of the core in development.
+  optimizeDeps: { exclude: ["@ui-sdk/core"] },
+  // U7696b: the move reader's Worker is built apart from the App; C9d reads its modules from a report beside the App's.
+  worker: { plugins: () => [visualizer({ filename: "../../target/release-modules-worker.json", template: "raw-data" })] },
+  build: { manifest: true, rolldownOptions: { output: { codeSplitting: { groups: [{ name: "solid", test: /\/node_modules\/(?:solid-js|@solidjs\/web)\// }] } } } },
+  // U7610b: the test servers leave off Solid's Chrome Performance panel tracks: they time every effect and memo run with performance.measure, which about doubled the longest block the responsiveness test reads.
+  plugins: [solid({ performanceTracks: process.env["VITEST"] === undefined }), buildModules(),
+    // U7696b: the move reader's grammars are 1 MB or more each; shipped gzipped they keep the desktop dist under C9c's cap. The reader inflates them in its Worker. Its runtime stays plain: it loads by URL.
+    compression({ include: /\.wasm$/, exclude: /web-tree-sitter/, algorithms: ["gzip"], deleteOriginalAssets: true }), visualizer({ filename: "../../target/release-modules.json", template: "raw-data" }), ...(served ? [realDaemon(served)] : []), {
     name: "roundup-dev-ready",
     apply: "serve",
     configureServer(server) {
@@ -277,16 +291,16 @@ export default defineConfig({
         },
       },
     ],
-    // jsdom resolves the server build of solid-js unless told to use the browser one.
-    server: { deps: { inline: [/solid-js/, /@excalidraw/] } },
+    // jsdom resolves the server build of solid-js unless told to use the browser one. @json-render/solid imports solid-js too, so it runs inline and shares the App's one Solid runtime.
+    server: { deps: { inline: [/solid-js/, /@solidjs\/web/, /@excalidraw/, /@json-render\/solid/] } },
   },
   resolve: {
     conditions: ["browser", "development|production"],
     // tsconfig.json's `@contracts/*` path, for the one value the webview imports from there (S11).
     alias: {
       "@contracts": fileURLToPath(new URL("../../contracts/generated", import.meta.url)),
-      // 0.10 ships its declared ESM module but omits its CommonJS main.
-      "@xterm/addon-ligatures": fileURLToPath(new URL("./node_modules/@xterm/addon-ligatures/lib/addon-ligatures.mjs", import.meta.url)),
+      // 0.11's ESM bundle statically imports node:diagnostics_channel (bundled lru-cache), which a browser build cannot resolve; its UMD bundle has no such import.
+      "@xterm/addon-ligatures": fileURLToPath(new URL("./node_modules/@xterm/addon-ligatures/lib/addon-ligatures.js", import.meta.url)),
     },
   },
 });

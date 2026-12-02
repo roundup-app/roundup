@@ -4,6 +4,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::Actor;
+use crate::agent::RailVisibility;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct Pad {
     /// Opaque never-reused creation identity within this Project; retain the Project too.
@@ -17,13 +20,29 @@ pub struct Pad {
     pub revision: u64,
     /// The Rail id of the Workstream the Pad belongs to, or `None` for the Project root (P12).
     pub home: Option<String>,
+    /// `internal` Pads fold on the Pads tab (P7499a); nothing else treats them differently.
+    #[serde(default)]
+    pub visibility: RailVisibility,
+    /// LH19: who made the Pad. A Pad from before the Daemon kept it reads as the user's.
+    #[serde(default = "Actor::user")]
+    pub creator: Actor,
 }
 
-/// Create a shared Pad.
+/// Create a shared Pad. An Agent's Pad starts `internal` unless `visibility` says otherwise; the user's starts `shown`.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CreateParams {
     pub name: String,
     pub text: Option<String>,
+    #[serde(default)]
+    #[specta(optional, type = RailVisibility)]
+    pub visibility: Option<RailVisibility>,
+}
+
+/// Set whether the Pads tab folds a Pad. Keeps Revision and `updated_at`.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SetVisibilityParams {
+    pub name: String,
+    pub visibility: RailVisibility,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
@@ -71,6 +90,21 @@ pub struct AppendSectionParams {
 pub struct ExportParams {
     pub name: String,
     pub path: String,
+    /// Written to `path` in place of the Pad's text.
+    #[serde(default)]
+    #[specta(optional, type = String)]
+    pub text: Option<String>,
+    /// Each written to the folder named by `path` without its `.md` suffix, created only when this is non-empty.
+    #[serde(default)]
+    #[specta(optional, type = Vec<ExportImage>)]
+    pub images: Option<Vec<ExportImage>>,
+}
+
+/// One image of an export: a plain file name ending `.svg`, and the SVG document.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ExportImage {
+    pub name: String,
+    pub svg: String,
 }
 
 /// Project-wide. `true` mirrors every Pad to `pads/<name>.md` in the Project's data folder (N1); the app database stays the source of truth.

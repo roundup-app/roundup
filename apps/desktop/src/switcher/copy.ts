@@ -1,6 +1,7 @@
 import { copy as sharedCopy } from "../sharedCopy";
 
 export const copy = {
+  copying: sharedCopy.copying,
   switcherRetentionFailure: (operation: "restore" | "retain", project: string) => operation === "restore"
     ? `Your saved search in ${project} could not be restored. Try again to recover it.`
     : `Your search in ${project} won't be kept after reload. Keep this Project open to recover your work.`,
@@ -11,12 +12,18 @@ export const copy = {
   discardQuery: "Discard query",
   close: sharedCopy.close,
   switcherActions: "Actions",
+  textMatches: "Text matches",
+  searching: "Searching",
+  moreMatches: "More matches: add words to narrow",
+  agentGone: "Its Agent is gone",
   footerMove: "move",
   footerChoose: "choose",
   footerClose: "close",
   footerCancel: "stop",
   kindTodo: sharedCopy.todo,
   kindPad: sharedCopy.pad,
+  kindMessage: "Message",
+  messageTo: "to",
   footerRecord: "Set key",
   pressAKey: sharedCopy.pressAKey,
   switchProject: sharedCopy.switchProject,

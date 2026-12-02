@@ -24,7 +24,8 @@ const mouse = (action: "move" | "down" | "up", x = pointer.x, y = pointer.y) => 
   return page.pointer(action, pointer.x, pointer.y);
 };
 
-const handle = (id: string) => read<{ x: number; y: number }>(`(() => { const r = document.querySelector('.rail-row[data-id="${id}"] .sortable-handle').getBoundingClientRect(); return { x: r.x + Math.min(8, r.width / 2), y: r.y + r.height / 2 }; })()`);
+/** U7276a: the row's name is its body, where a press lifts it. */
+const handle = (id: string) => read<{ x: number; y: number }>(`(() => { const r = document.querySelector('.rail-row[data-id="${id}"] .name').getBoundingClientRect(); return { x: r.x + Math.min(8, r.width / 2), y: r.y + r.height / 2 }; })()`);
 
 type Slide = { id: string; translates: number; from: number | null; layout: number };
 
@@ -47,14 +48,37 @@ it("u6550d_escape_after_a_pointer_lift_slides_each_row_once", async () => {
 
   const lifted = await read<Record<string, number>>(`Object.fromEntries([...document.querySelectorAll('.rail-row[data-id]')].map(row => [row.dataset.id, row.getBoundingClientRect().top]))`);
 
+  // A slide lasts a few hundred milliseconds and the read below follows two round trips; on a loaded runner it ended before the read and counted none. The page notes each translate animation as it starts, so the count does not depend on when the read runs.
+  await read<boolean>(`(() => {
+    const seen = window.__slides = {};
+    const note = (row, from) => { if (row.dataset?.id) (seen[row.dataset.id] ??= []).push(from); };
+    const animate = Element.prototype.animate;
+
+    Element.prototype.animate = function (...args) {
+      const animation = animate.apply(this, args);
+      const frames = animation.effect.getKeyframes();
+
+      if (frames.some(frame => "translate" in frame)) note(this, frames[0].translate);
+
+      return animation;
+    };
+    document.addEventListener("transitionrun", event => {
+      if (event.propertyName !== "translate") return;
+      const slide = event.target.getAnimations().find(animation => animation instanceof CSSTransition && animation.transitionProperty === "translate");
+
+      note(event.target, slide?.effect.getKeyframes()[0].translate);
+    }, true);
+
+    return true;
+  })()`);
   await page.press("Escape", "Escape");
   await wait(`document.querySelector('.rail-row[data-id="auth"]')`);
 
   const rows = await read<Slide[]>(`[...document.querySelectorAll('.rail-row[data-id]')].map(row => {
-    const translates = row.getAnimations().filter(a => a.effect instanceof KeyframeEffect && a.effect.getKeyframes().some(frame => "translate" in frame));
+    const seen = window.__slides[row.dataset.id] ?? [];
     const now = parseFloat(getComputedStyle(row).translate.split(" ")[1] ?? "0") || 0;
-    const first = translates[0]?.effect.getKeyframes()[0].translate;
-    return { id: row.dataset.id, translates: translates.length, from: first === undefined ? null : parseFloat(String(first).split(" ")[1]), layout: row.getBoundingClientRect().top - now };
+    const first = seen[0];
+    return { id: row.dataset.id, translates: seen.length, from: first === undefined ? null : parseFloat(String(first).split(" ")[1]), layout: row.getBoundingClientRect().top - now };
   })`);
 
   const moved = rows.filter(row => row.id !== "backend" && row.id in lifted && Math.abs(lifted[row.id]! - row.layout) >= 1);
@@ -78,3 +102,45 @@ it("u6550d_escape_after_a_pointer_lift_slides_each_row_once", async () => {
 
   expect(await read<unknown[]>(`window.__fake.app.calls.filter(call => call.method === 'rail.move')`)).toEqual([]);
 }, 90_000);
+
+// U6550a: a press on the Workstream's body and a move hold it; its children leave the list under a count and come back on Escape or a drop in place; a row with no children carries no count.
+it("u6550a_lifted_workstream_folds_its_children", async () => {
+  await page.scheme("light");
+  await page.load("/harness.html?view=workstreams&items=1&tabs=1&seed=tree-40", 1280, 800);
+  await wait(`document.querySelector('[data-id="backend"]') && window.__fake`);
+
+  const from = await handle("backend");
+
+  await mouse("move", from.x, from.y);
+  await mouse("down");
+  await mouse("move", from.x + 6, from.y + 6);
+  await wait(`document.querySelector('[data-dnd-placeholder]')`);
+  await mouse("move", from.x + 6, from.y + 90);
+  await wait(`!document.querySelector('.rail-row[data-id="auth"]') && document.querySelector('[data-state="lifted"]')`);
+  expect(Number(await read<string>(`document.querySelector('[data-state="lifted"]').textContent.slice(1)`))).toBeGreaterThan(1);
+
+  await page.press("Escape", "Escape");
+  await mouse("up");
+  await wait(`document.querySelector('.rail-row[data-id="auth"]') && !document.querySelector('[data-state="lifted"]') && !document.querySelector('[data-dnd-placeholder]')`);
+
+  // A drop where the hold began puts the children back under the Door and sends no move.
+  await mouse("move", from.x, from.y);
+  await mouse("down");
+  await mouse("move", from.x + 6, from.y + 6);
+  await wait(`!document.querySelector('.rail-row[data-id="auth"]') && document.querySelector('[data-state="lifted"]')`);
+  await mouse("move", from.x, from.y);
+  await page.until(`() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+  await mouse("up");
+  await wait(`document.querySelector('.rail-row[data-id="auth"]') && !document.querySelector('[data-state="lifted"]') && !document.querySelector('[data-dnd-placeholder]')`);
+  expect(await read<unknown[]>(`window.__fake.app.calls.filter(call => call.method === 'rail.move')`)).toEqual([]);
+
+  // tokens has no children: its hold shows no count.
+  const leaf = await handle("tokens");
+  await mouse("move", leaf.x, leaf.y);
+  await mouse("down");
+  await mouse("move", leaf.x + 6, leaf.y + 6);
+  await wait(`document.querySelector('[data-dnd-placeholder]')`);
+  expect(await read<boolean>(`!!document.querySelector('[data-state="lifted"]')`)).toBe(false);
+  await page.press("Escape", "Escape");
+  await mouse("up");
+});

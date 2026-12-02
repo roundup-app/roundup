@@ -1,13 +1,14 @@
-import { batch } from "solid-js";
 import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
 import { afterEach, expect, it } from "vitest";
 import { mountTodos, todo, todoCallsTo } from "../todos/testHarness";
 import { deferred, openShelf, padOf } from "../pads/padsFixture";
 import { RpcError } from "../app/seam";
+import { notices } from "../testing/notices";
 import { USER } from "../testing/nodes";
 import { stubDialogLayout, askToDelete, questionClosed } from "./bulkQuestionHarness";
 
-afterEach(() => batch(cleanup));
+afterEach(() => cleanup());
 
 stubDialogLayout();
 
@@ -59,7 +60,7 @@ it("u460_lost_response_refetches_before_retry", async () => {
   await askToDelete(2);
   await questionClosed();
   expect(screen.queryByRole("button", { name: /^(?:Idle|Blocked|Done) (?:#1 |#2 )/ })).toBeNull();
-  expect(screen.queryByRole("alert")).toBeNull();
+  expect(notices("alert")).toEqual([]);
 });
 
 
@@ -69,7 +70,8 @@ it("u460_confirmation_never_expands_or_outlives_its_scope", async () => {
   await askToDelete(2);
   store.todos.push(todo(3));
   app.emit({ actor: USER, name: "todo.created", data: todo(3) });
-  await screen.findByRole("button", { name: /^(?:Idle|Blocked|Done) #3 / });
+  // The read after the delete lands empty first, so the group remounts folded: the new row is in the list, not on screen.
+  await screen.findByRole("button", { name: /^(?:Idle|Blocked|Done) #3 /, hidden: true });
   connected.rail.select("scope-row");
   await questionClosed();
   expect(todoCallsTo(app, "todo.delete").map(call => call.params)).toEqual([{ operation: expect.any(String), ids: [1, 2] }]);
@@ -120,7 +122,7 @@ it("u460_failed_readback_blocks_retry_until_a_fresh_list_answers", async () => {
 
   await askToDelete(2);
   await screen.findByRole("button", { name: "Retry" });
-  expect(screen.getByRole("button", { name: "Delete 2" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "Delete 2" }).getAttribute("aria-disabled")).toBe("true");
   lost = false;
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByText("2 selected");
@@ -143,7 +145,7 @@ it("u460_readback_waits_for_a_newer_event_refetch_before_retry", async () => {
   old.resolve([todo(1), todo(2)]);
   // Observe that no retry is offered while the newer list response is stale.
   await new Promise((resolve) => setTimeout(resolve, 40));
-  expect(screen.getByRole("button", { name: "Delete 2" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "Delete 2" }).getAttribute("aria-disabled")).toBe("true");
   fresh.resolve([todo(2)]);
   await waitFor(() => expect(screen.queryByRole("button", { name: /^(?:Idle|Blocked|Done) #1 / })).toBeNull());
   await questionClosed();
@@ -160,6 +162,7 @@ it("u460_plain_click_after_failure_clears_the_bar_before_opening_the_drawer", as
   const focusedRow = screen.getByRole("button", { name: /^(?:Idle|Blocked|Done) #1 / });
   focusedRow.focus();
   fireEvent.keyDown(focusedRow, { key: "Enter", code: "Enter" });
+  flush();
   expect(screen.getByRole<HTMLElement>("complementary").inert).toBe(false);
 });
 
@@ -218,10 +221,12 @@ for (const owner of ["todos", "pads"] as const) {
     app.handlers[remove] = () => { throw new RpcError(-32001, "denied"); };
 
     const draft = connected.drafts.edit({ surface: "todos", object: "3", recipient: "body" }, { text: "  unfinished é 🧭\n\nlast  ", base: "", expected_change: null, title: "todo 3", body: "", done: false, blockers: [] }, { start: 2, end: 9, direction: "forward" }, "ordinary").draft;
+    flush();
     const retained = connected.drafts.list();
     await screen.findByRole("button", { name: owner === "todos" ? /^(Idle|Blocked|Done) #1 / : "first" });
     fireEvent.click(row("first"), { metaKey: true });
     fireEvent.click(row("second"), { metaKey: true });
+    flush();
     await askToDelete(2);
       await screen.findByText(message("first"));
     await screen.findByText(message("second"));
@@ -235,9 +240,10 @@ for (const owner of ["todos", "pads"] as const) {
 
       row("first").focus();
       fireEvent.keyDown(row("first"), { key: "d", code: "KeyD" });
-      // The list's own failure line has its Retry too; this one is the deletion's readback.
-      const deletion = () => within(screen.getByRole("group", { name: "Bench deletion" }));
-      await waitFor(() => deletion().getByRole("button", { name: "Retry" }));
+      // The Todos list shows its own failure as a card with its Retry too (U7314f), and a card behind the newest is hidden from the tree while the stack is folded; the newest is the readback of the deletion.
+      const deletion = () => within(screen.getByRole("region", { name: "Updates" }));
+      const readbackActions = () => within(deletion().getAllByRole("alert", { hidden: true }).find(alert => alert.textContent?.includes(readbackError.message))!.closest<HTMLElement>(".message-body")!).getAllByRole("button", { hidden: true });
+      await waitFor(() => expect(readbackActions()).toHaveLength(2), { timeout: 5000 });
 
       if (listTodos) app.handlers["todo.list"] = listTodos;
 
@@ -252,9 +258,9 @@ for (const owner of ["todos", "pads"] as const) {
       }
 
       await waitFor(() => expect(screen.queryByRole("button", { name: owner === "todos" ? /^(Idle|Blocked|Done) #3 / : "other" })).toBeNull());
-      expect(within(screen.getByRole("group", { name: "Bench deletion" })).getByRole("alert").textContent).toContain(readbackError.message);
+      expect(deletion().getAllByRole("alert", { hidden: true }).some(alert => alert.textContent?.includes(readbackError.message))).toBe(true);
       expect(connected.drafts.list()).toEqual(retained);
-      fireEvent.click(deletion().getByRole("button", { name: "Retry" }));
+      fireEvent.click(readbackActions()[0]!);
       await questionClosed();
       expect(screen.getByText(message("second"))).toBeTruthy();
 
@@ -262,7 +268,8 @@ for (const owner of ["todos", "pads"] as const) {
     }
 
     if (action === "dismissed") {
-      fireEvent.click(screen.getAllByRole("button", { name: "Dismiss" })[0]!);
+            const card = document.querySelector<HTMLElement>(`.app-toast [role=alert][aria-label="${message("first")}"]`)!.closest<HTMLElement>(".message-body")!;
+      fireEvent.click(card.querySelector("[data-dismiss-failure]")!);
     } else if (action === "removed-event") {
       if ("store" in fixture) {
         fixture.store.todos = fixture.store.todos.filter(item => item.id !== first);

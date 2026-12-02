@@ -37,7 +37,6 @@ pub(super) fn agent_lock<T>(mutex: &Mutex<T>) -> std::sync::LockResult<MutexGuar
 }
 
 pub(super) struct State {
-    #[cfg(feature = "test-support")]
     pub(super) statuses: Mutex<HashMap<String, Status>>,
     /// Since when an Agent without a Terminal has been `done`.
     pub(super) opened: i64,
@@ -129,6 +128,10 @@ impl Shared {
                     Launcher::load_lean(&self.rail_view.data_dir, &node.base.id),
                     Ok(Some(_))
                 );
+            agent.can_continue_here = match rail.ci_link(crate::rail::agent_id(&node.base.id)?)? {
+                Some(link) => crate::continue_ci::switched_on(rail, &link.dir)?,
+                None => false,
+            };
         }
         let workstream = node.kind() == NodeKind::Workstream;
         let Some(door) = node.role.door_mut() else {
@@ -192,7 +195,6 @@ impl Shared {
             since: self.rail_view.opened,
             finished: finished.to_string(),
         }));
-        #[cfg(feature = "test-support")]
         if let Some(status) = self
             .rail_view
             .statuses
@@ -201,6 +203,12 @@ impl Shared {
             .get(id)
         {
             door.status = Some(status.clone());
+            door.status_revision = Some(Ordinal::first());
+        } else if let Some(status) = rail
+            .ci_link(crate::rail::agent_id(id)?)?
+            .and_then(|link| link.status)
+        {
+            door.status = Some(status);
             door.status_revision = Some(Ordinal::first());
         }
         // A22: exited (no live process, and no start in flight), with A21 data to resume.

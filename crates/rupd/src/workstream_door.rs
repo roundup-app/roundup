@@ -57,6 +57,11 @@ for line in sys.stdin:
         .unwrap(),
     );
     let touches = Arc::new(provenance::Touches::open(&dir).unwrap());
+    let todos = Arc::new(todos::Todos::open(&dir, bus.clone()).unwrap());
+    let pads = Arc::new(pads::Pads::open(&dir, bus.clone()).unwrap());
+    let publications = Arc::new(crate::deliverables::Publications::in_memory(
+        dir.join("deliverables"),
+    ));
     let mut daemon = Daemon {
         naming: Arc::new(parking_lot::Mutex::new(
             crate::data::open_naming(&crate::data::naming_path(&dir)).unwrap(),
@@ -64,9 +69,8 @@ for line in sys.stdin:
         terminals: terminals.clone(),
         program_statuses: Default::default(),
         modules: Default::default(),
-        todos: Arc::new(todos::Todos::open(&dir, bus.clone()).unwrap()),
-        pads: Arc::new(pads::Pads::open(&dir, bus.clone()).unwrap()),
-        specialists: Default::default(),
+        todos: Arc::clone(&todos),
+        pads: Arc::clone(&pads),
         bus: bus.clone(),
         project: dir.to_path_buf(),
         project_key: String::new(),
@@ -76,18 +80,22 @@ for line in sys.stdin:
         rail_told: Default::default(),
         observers: Default::default(),
         resources: Default::default(),
-        publications: crate::deliverables::Publications::in_memory(dir.join("deliverables")),
+        made: Arc::new(crate::made::Made::new(pads, Arc::clone(&publications))),
+        publications,
         prompt_effect_gate: None,
         actions: Default::default(),
         extensions: crate::extensions::Host::new(std::path::PathBuf::new()),
         config: crate::config::Config::new(std::path::PathBuf::new()),
         machine_core: Default::default(),
+        ask_extensions: Default::default(),
         bridges: Default::default(),
+        phone: Default::default(),
         agents: agents.clone(),
         rail: agents.clone(),
         wake_gate: Default::default(),
         sender: Default::default(),
         restarting: Default::default(),
+        attest_secret: Default::default(),
         handoffs: Default::default(),
         reports: Default::default(),
         queue: Default::default(),
@@ -115,6 +123,11 @@ for line in sys.stdin:
         .await
         .unwrap();
     let id = workstream["id"].as_str().unwrap();
+    // This Daemon registers no todo module, which Auto (A7718's default) reads.
+    client
+        .request("workstream.setAuto", json!({"id":id,"auto":false}))
+        .await
+        .unwrap();
     let child = client
         .request(
             "agent.spawn",
@@ -132,14 +145,9 @@ for line in sys.stdin:
         .request("agent.stop", json!({"id":id}))
         .await
         .unwrap();
-    assert_eq!(
-        client
-            .request("message.send", send.clone())
-            .await
-            .unwrap_err()
-            .code,
-        rpc::code::CONFLICT
-    );
+    // AP2: a stopped (done) Door still receives a Message, which waits pending.
+    let waiting = client.request("message.send", send.clone()).await.unwrap();
+    assert_eq!(waiting["status"], "pending");
     let second = client
         .request("rail.startDoor", json!({"id":id}))
         .await
@@ -171,7 +179,7 @@ for line in sys.stdin:
     let ext = Client::connect(&socket).await.unwrap();
     ext.request(
         "daemon.identify",
-        json!({"actor":{"kind":"ext","id":"observer","parent":null}}),
+        json!({"actor":{"kind":"agent","id":"observer","parent":null}}),
     )
     .await
     .unwrap();
@@ -197,6 +205,16 @@ for line in sys.stdin:
             },
         })),
     );
+    let before = client.request("rail.tree", Value::Null).await.unwrap();
+    assert_eq!(
+        before
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == child["id"])
+            .unwrap()["parent"],
+        id
+    );
     // This subscription and Messages consume the same bus in FIFO order; a current-generation
     // status plus its dropped Message is the barrier that proves the old event was consumed.
     let barrier = client
@@ -207,7 +225,7 @@ for line in sys.stdin:
         .await
         .unwrap();
     client
-        .request("agent.stop", json!({"id":child["id"]}))
+        .request("rail.remove", json!({"id":child["id"]}))
         .await
         .unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -239,10 +257,6 @@ for line in sys.stdin:
     assert_eq!(stale, Value::Null);
     let tree = client.request("rail.tree", Value::Null).await.unwrap();
     let nodes = tree.as_array().unwrap();
-    assert_eq!(
-        nodes.iter().find(|n| n["id"] == child["id"]).unwrap()["parent"],
-        id
-    );
     assert_eq!(
         nodes.iter().find(|n| n["id"] == workstream["id"]).unwrap()["terminal_id"],
         second["terminal_id"]
@@ -480,9 +494,6 @@ async fn a5556b_automatic_delivery_waits_for_first_user_input() {
             .unwrap()
         }
         let mut pending = Vec::new();
-        run.call("rail.rename", json!({"id":id,"name":"Waiting renamed"}))
-            .await;
-        pending.push(produced(&mut observed, "you are now called").await);
         let todo = run
             .call("todo.create", json!({"title":"owned task","owner":id}))
             .await;

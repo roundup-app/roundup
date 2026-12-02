@@ -1,4 +1,4 @@
-/* U504: the home screen fills the centre; `⌘/` floats the same panel over it, opaque with Help's hairline (D8: no shadow). */
+/* U504: the home screen fills the centre; `⌘/` floats the same panel over it, opaque with Help's hairline and the App's elevation (tokens.css): without one it reads as cut into the list below (D8). */
 .ask-bar {
   display: flex;
   flex-direction: column;
@@ -18,11 +18,6 @@
   inset: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-
-/* A current Pane failure keeps its recovery action reachable below Ask. */
-.project-center-content:has(.pane-failure) .ask-bar[data-mode="home"] {
-  bottom: var(--line);
 }
 
 .ask-bar[data-mode="over"] {
@@ -47,12 +42,12 @@
   max-height: var(--order-field-max-height);
   field-sizing: content;
   resize: none;
-  padding: var(--space-2);
+  padding: 0;
   font: inherit;
   color: inherit;
-  background: var(--ground);
-  border: var(--hairline-width) solid var(--hairline);
-  border-radius: var(--radius-control);
+  background: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .ask-input::placeholder {
@@ -155,7 +150,6 @@
   box-sizing: border-box;
   width: max-content;
   max-width: min(var(--ask-menu-width), var(--available-width));
-  z-index: var(--layer-menu);
   padding: var(--space-1);
 }
 
@@ -167,7 +161,7 @@
   overscroll-behavior: contain;
 }
 
-.app-mentions [data-part="item-text"] {
+.app-mentions [data-slot="command-item-text"] {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -302,15 +296,6 @@
   position: relative;
 }
 
-.ask-compose {
-  padding-bottom: var(--line);
-}
-
-/* An empty floating composer needs no reserved failure line; a failure still has its place. */
-.ask-bar[data-mode="over"] .ask-compose:has(.ask-send-status[data-empty="true"]) {
-  padding-bottom: 0;
-}
-
 /* U3780b, U3780c: the Agent's tool call line, after AffectUI's Tool Call Card (MIT, https://www.affectui.com/components/tool-call-card), under our Tokens. */
 .overview-calls {
   margin: 0;
@@ -354,7 +339,7 @@
   transform: rotate(-45deg);
 }
 
-.call-trigger[data-state="open"] .call-chevron {
+.call-trigger[data-open] .call-chevron {
   transform: rotate(45deg);
 }
 
@@ -415,11 +400,11 @@
   padding: 0 var(--space-2);
 }
 
-.call-fold[data-state="open"] {
+.call-fold[data-open] {
   animation: call-fold-open var(--duration-todo) var(--easing-out);
 }
 
-.call-fold[data-state="closed"] {
+.call-fold[data-closed] {
   animation: call-fold-close var(--duration-todo) var(--easing-out);
 }
 
@@ -569,22 +554,51 @@
   text-overflow: clip;
 }
 
-.ask-row .reserved-line {
-  grid-column: 1 / -1;
+.ask-field {
+  display: flex;
+  align-items: flex-end;
+  column-gap: var(--space-3);
 }
 
-.ask-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+.ask-body {
+  position: relative;
+  flex: 1;
   min-width: 0;
-  max-width: 100%;
 }
 
-.ask-chip-lead {
-  min-width: 0;
+.ask-pick {
+  flex: none;
+  max-width: 40%;
   overflow: hidden;
+  color: var(--grey);
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--grey);
+  pointer-events: none;
+}
+
+.ask-tint {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: 0;
+  font: inherit;
+  visibility: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ask-token {
+  visibility: visible;
+  color: var(--row-open-wash);
+  background: var(--row-open-wash);
+}
+
+.ask-field .ask-input {
+  position: relative;
+  min-height: 1lh;
+  padding: 0;
+  border: 0;
+  background: none;
 }

@@ -1,6 +1,6 @@
 import { createContext, createSignal, onCleanup, untrack, useContext } from "solid-js";
 import type { Accessor } from "solid-js";
-import type { App, AppSettingsPage, UpdateFacts } from "../app/seam";
+import type { App, AppSettingsPage, UpdateFacts, UpdateProgress } from "../app/seam";
 
 /** U7208: the two programs an update row names. */
 export const PROGRAMS = ["roundup", "core"] as const;
@@ -13,13 +13,22 @@ type ShownPage = NonNullable<AppSettingsPage>;
 export type Updates = {
   /** What the App last said, `null` until it first answers. */
   facts: Accessor<UpdateFacts | null>;
-  /** U7208b, U7208c: the program's update is running; its button is disabled. */
+  /** U7208b, U7208c: the program's update is running; its button is busy (U170). */
   running(program: Program): boolean;
+  /** U7208b: how far roundup's install has come, `null` until the updater reports and once the install ends. */
+  progress: Accessor<UpdateProgress | null>;
   /** The one-line cause of the program's last failed update, until the next attempt or Dismiss. */
   failure(program: Program): string | null;
   dismiss(program: Program): void;
   /** Runs the program's update: roundup installs and relaunches, herdr-core runs `herdr-core update` and shows the version it left. */
   update(program: Program): Promise<void>;
+  /** U7208g: a check for updates is running; its button is busy (U170). */
+  checking: Accessor<boolean>;
+  /** Whether the last check failed, until the next check or Dismiss. */
+  checkFailed: Accessor<boolean>;
+  dismissCheck(): void;
+  /** Reads both feeds now; the facts arrive as `updates-changed`. A second call while one runs does nothing. */
+  check(): Promise<void>;
   /** U7208e: asks Settings to show its Updates page. */
   show(): void;
   /** What shows the page: Settings listens, and is told which page. */
@@ -29,16 +38,21 @@ export type Updates = {
 /** U7208d: the facts the App holds, at launch and after each hourly look. */
 export const createUpdates = (app: App): Updates => {
   const [facts, setFacts] = createSignal<UpdateFacts | null>(null);
+  const [progress, setProgress] = createSignal<UpdateProgress | null>(null);
   const [running, setRunning] = createSignal<ReadonlySet<Program>>(new Set());
 
   const [failures, setFailures] = createSignal<
     Partial<Record<Program, string>>
   >({});
 
+  const [checking, setChecking] = createSignal(false);
+  const [checkFailed, setCheckFailed] = createSignal(false);
+
   // An hourly look that lands first outranks the answer to the launch read.
   let heard = false;
 
   untrack(() => {
+    onCleanup(app.onUpdateProgress(setProgress));
     onCleanup(app.onUpdatesChanged(next => { heard = true; setFacts(next); }));
     void app.updates().then(next => { if (!heard) setFacts(next); });
   });
@@ -50,9 +64,29 @@ export const createUpdates = (app: App): Updates => {
 
   return {
     facts,
+    progress,
     running: (program) => running().has(program),
     failure: (program) => failures()[program] ?? null,
     dismiss: clear,
+    checking,
+    checkFailed,
+    dismissCheck: () => setCheckFailed(false),
+    check: async () => {
+      if (checking()) return;
+
+      setCheckFailed(false);
+      setChecking(true);
+
+      try {
+        await app.checkUpdates();
+      } catch (cause) {
+        if (!(cause instanceof Error)) throw cause;
+
+        setCheckFailed(true);
+      } finally {
+        setChecking(false);
+      }
+    },
     show: () => shows.forEach((listener) => listener("updates")),
     onShow: (listener) => {
       shows.add(listener);
@@ -73,6 +107,7 @@ export const createUpdates = (app: App): Updates => {
 
         setFailures((previous) => ({ ...previous, [program]: cause.message }));
       } finally {
+        setProgress(null);
         setRunning(
           (previous) => new Set([...previous].filter((item) => item !== program)),
         );
@@ -82,10 +117,10 @@ export const createUpdates = (app: App): Updates => {
 };
 
 /** What Settings shows when nothing provides the facts: no rows. */
-const unknown: Updates = { facts: () => null, running: () => false, failure: () => null, dismiss: () => {}, update: async () => {}, show: () => {}, onShow: () => () => {} };
+const unknown: Updates = { facts: () => null, progress: () => null, running: () => false, failure: () => null, dismiss: () => {}, checking: () => false, checkFailed: () => false, dismissCheck: () => {}, check: async () => {}, update: async () => {}, show: () => {}, onShow: () => () => {} };
 
 const UpdatesContext = createContext<Updates>(unknown);
 
-export const UpdatesProvider = UpdatesContext.Provider;
+export const UpdatesProvider = UpdatesContext;
 
 export const useUpdates = (): Updates => useContext(UpdatesContext);

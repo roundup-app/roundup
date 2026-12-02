@@ -1,5 +1,5 @@
 import { cleanup, render } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RailNode } from "@contracts/agent/RailNode";
 import type { Resources } from "@contracts/project/Resources";
@@ -28,9 +28,9 @@ const mount = async (tree: RailNode[], options: { select?: string | null; result
   connected.rail.select(options.select === undefined ? "a" : options.select);
 
   const view = render(() => (
-    <ConnectedProjectContext.Provider value={connected}>
+    <ConnectedProjectContext value={connected}>
       <ResourceStrip />
-    </ConnectedProjectContext.Provider>
+    </ConnectedProjectContext>
   ));
 
   const calls = () => app.calls.filter((call) => call.method === "project.resources").length;
@@ -51,7 +51,7 @@ const valueWords = (item: Element): string => {
 // Read each icon by its accessible name alongside its number.
 const words = () => {
   const values = [...document.querySelectorAll(".resource-inspection .resource-value")].map(valueWords).join(" · ");
-  const notice = document.querySelector(".resource-stale .reserved-status")?.textContent ?? "";
+  const notice = document.querySelector(".resource-stale")?.textContent ?? "";
 
   return [values, notice].filter(Boolean).join(" | ");
 };
@@ -142,6 +142,7 @@ describe("u408 the Resource strip", () => {
     await settle(2000);
     expect(strip()?.querySelector('.resource-values [role="status"]')).toBeNull();
     strip()?.querySelector<HTMLButtonElement>('button')?.click();
+    flush();
     expect(connected.hasView("resources")).toBe(false);
     expect(app.calls.filter(call => ["agent.spawn", "ask.send", "terminal.write"].includes(call.method))).toHaveLength(0);
   });
@@ -202,7 +203,7 @@ describe("u408 the Resource strip", () => {
   it("u408_a_failed_call_keeps_the_last_values_and_says_so", async () => {
     const { app } = await mount([agent("a", "working", "x")]);
     await settle();
-    expect(document.querySelector(".resource-stale[role=status]")?.textContent?.trim()).toBe("");
+    expect(document.querySelector(".resource-stale")).toBeNull();
 
     app.handlers["project.resources"] = () => {
       throw new RpcError(-32603, "gone");
@@ -215,7 +216,7 @@ describe("u408 the Resource strip", () => {
 
     app.handlers["project.resources"] = () => RESULT;
     await settle(2000);
-    expect(document.querySelector(".resource-stale[role=status]")?.textContent?.trim()).toBe("");
+    expect(document.querySelector(".resource-stale")).toBeNull();
   });
 });
 

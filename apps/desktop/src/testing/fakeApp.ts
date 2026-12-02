@@ -1,12 +1,14 @@
+import { flush } from "solid-js";
 import { projectMenu } from "./menuProbe";
 import type { SubscribeParams } from "@contracts/SubscribeParams";
 import type { Event as DaemonEvent } from "@contracts/Event";
 import type { RpcMethodName, RpcMethods } from "@contracts/methods";
+import { isDoor } from "../state/doorNode";
 import { OWN_CONTRACT } from "../app/contractMatch";
 import * as v from "valibot";
 import { RpcError, appSettingsPageSchema } from "../app/seam";
 import { menuProbe, probeQuestion, probeRemovalQuestion, questionProbe } from "./menuProbe";
-import type { ActionRequest, ActionReply, ProjectCalls, AppSeam, RemovalQuestion, RemovalAnswer, NativeOpen, NativeQuestion, DaemonExit, DaemonExited, FileDrop, MenuItem, OpenTarget, EditorChoice, UpdateFacts, OutputMessage, PastedImage, Project, StateAlert, MenuBar, MenuBarAction } from "../app/seam";
+import type { ActionRequest, ActionReply, ProjectCalls, AppSeam, RemovalQuestion, RemovalAnswer, NativeOpen, NativeQuestion, DaemonExit, DaemonExited, FileDrop, MenuItem, OpenTarget, EditorChoice, UpdateFacts, UpdateProgress, OutputMessage, PastedImage, Project, StateAlert, MenuBar, MenuBarAction } from "../app/seam";
 
 const CONFLICT = -32003;
 
@@ -18,21 +20,57 @@ export type Handlers = {
   ) => RpcMethods[M]["result"] | Promise<RpcMethods[M]["result"]>;
 };
 
+/** C7684e: `agent.repeatScan` answers by Agent id: `repeat-hits`, `repeat-partial`, `repeat-failure`, else none. */
+function repeatScanFixture(id: string): RpcMethods["agent.repeatScan"]["result"] {
+  const hit = { source: { kind: "repeats" as const }, path: "new.ts", start: 3, end: 22, other: { path: "owned.ts", start: 12, end: 31 }, stale: false };
+
+  if (id === "repeat-hits") return { spots: [hit], complete: true };
+
+  if (id === "repeat-partial") return { spots: [hit], complete: false };
+
+  if (id === "repeat-failure") throw new RpcError(-32603, "failed: the scan could not read the Worktree");
+
+  return { spots: [], complete: true };
+}
+
+/** C7704b: `agent.spots` answers by Agent id: `spots-tool` (oxlint's on lines 3-5 and an outdated one of tests on lines 7-8 of new.ts), `spots-failure`, else none. */
+function spotsFixture(id: string): RpcMethods["agent.spots"]["result"] {
+  if (id === "spots-tool") return { spots: [{ source: { kind: "tool", name: "oxlint" }, path: "new.ts", start: 3, end: 5, message: "unused variable", stale: false }, { source: { kind: "tool", name: "tests" }, path: "new.ts", start: 7, end: 8, message: "fails here", stale: true }] };
+
+  if (id === "spots-failure") throw new RpcError(-32603, "failed: the spots could not be read");
+
+  return { spots: [] };
+}
+
 /** Reads the regions make once a Project is open answer empty; any other method fails with METHOD_NOT_FOUND until a test installs a handler. */
 const emptyReads: Handlers = {
   "daemon.methods": () => OWN_CONTRACT.methods,
   "daemon.ping": () => ({ pong: true, pid: 1, project: "/project", projectKey: "project-0000000000000000", contract: { fingerprint: OWN_CONTRACT.fingerprint } }),
   "rail.tree": () => [],
-  "machine.list": () => [],
+  "machine.list": () => ({ machines: [], version: "0.1.21" }),
+  "machine.sshHosts": () => [],
   "agent.worktreeState": () => ({ ahead: 0, behind: 0, dirty: false }),
   "agent.ownedChanges": () => ({ groups: [] }),
-  "project.compareRefs": () => ({ refs: [] }),
+  "agent.remoteMain": () => ({ kind: "none" }),
+  "agent.repeatScan": ({ id }) => repeatScanFixture(id),
+  "agent.spots": ({ id }) => spotsFixture(id),
+  "agent.callPaths": ({ language }) => (language ? { state: "noServer", cause: { kind: "notInstalled", detail: `no language server is known for ${language}` } } : { languages: [] }),
+  "agent.readback": () => ({ state: "notRead" }),
+  "agent.readbackStart": () => ({ state: "reading" }),
+  "agent.explain": () => ({ state: "explained", form: "words", text: "It adds a retry." }),
+  "agent.findDefects": () => ({ state: "found", findings: [] }),
+  "agent.skills": () => ({ skills: [] }),
+  "agent.links": () => ({ entries: [] }),
+  "agent.printedCommands": () => ({ commands: [] }),
+  "agent.made": () => [],
+  "agent.dir": () => ({ path: "/p" }),
   "terminal.list": () => [],
   "workstream.queue": () => ({ entries: [], running: 0, cap: 1 }),
   "project.resources": () => ({ agents: [], total: { memory_bytes: 0, cpu_percent: 0, disk_bytes: null } }),
   "models.list": () => ({ engines: [{ id: "test-engine", label: "Claude Code", models: [{ id: "test-model", label: "Offered model" }], efforts: [] }] }),
   "terminal.scheme": () => null,
   "todo.list": () => [],
+  "search.find": () => ({ hits: [], more: false }),
   "todo.unread": () => [],
   "todo.deletion": () => null,
   "todo.listHanded": () => [],
@@ -101,7 +139,14 @@ export type FakeApp = AppSeam & {
   /** U7208d: what `updates` answers; `emitUpdates` replaces it and tells every `onUpdatesChanged` listener, as a look does. */
   updateFacts: UpdateFacts;
   emitUpdates(facts: UpdateFacts): void;
+  /** U7208b, U7208c: while set, `install_update` and `update_core` stay pending until it resolves. `emitUpdateProgress` tells every `onUpdateProgress` listener. */
+  updateGate: Promise<void> | null;
+  emitUpdateProgress(progress: UpdateProgress): void;
   /** U7208b, U7208c: the `install_update` and `update_core` calls so far, and what each rejects with while set. A core update that succeeds moves the ready version into `core.version`. */
+  /** U7208g: the `check_updates` calls so far, what each rejects with while set, and the facts a check sends (`emitUpdates`) when set. Stays pending while `updateGate` is set. */
+  updateChecks: number;
+  updateCheckFailure: RpcError | null;
+  updateCheckFacts: UpdateFacts | null;
   updateInstalls: number;
   updateInstallFailure: RpcError | null;
   coreUpdates: number;
@@ -118,6 +163,9 @@ export type FakeApp = AppSeam & {
   menuLabels(): string[];
   /** Every image `save_pasted_image` was called with, in order; `saveImageFailure` is what it rejects with and `savedImagePath` what it resolves. */
   savedImages: PastedImage[];
+  /** Every path `saveDroppedImage` was called with, in order; it rejects with `saveImageFailure` and resolves `savedDroppedPaths` or `/cache/roundup-pasted/<name>`. */
+  droppedImages: string[];
+  savedDroppedPaths: Map<string, string>;
   clipboardWrites: string[];
   /** Native write edge, kept live through App decorators; tests can replace it after mounting. */
   clipboardWrite(text: string): Promise<void>;
@@ -146,6 +194,17 @@ export type FakeApp = AppSeam & {
 
 const folderOf = (path: string): string => path.split("/").pop() ?? path;
 
+/** U7873a, U7955a: the Daemon refuses a `agent.compareFile` read, and each of `GROUPED`, with no `group` for an Agent with no Worktree; a fake's handler calls this first, so a caller that omits `group` fails its own test. */
+const GROUPED = new Set(["agent.callPaths", "agent.repeatScan", "agent.readback", "agent.readbackStart", "agent.explain", "agent.findDefects"]);
+
+export const refuseUngroupedRead = (app: FakeApp, params: { id: string; group?: object }): void => {
+  const nodes = app.handlers["rail.tree"]?.(null);
+
+  if (params.group || !Array.isArray(nodes)) return;
+
+  if (nodes.some(node => node.id === params.id && isDoor(node) && node.worktree === null)) throw new RpcError(-32001, `no_worktree: ${params.id}`);
+};
+
 export const createFakeApp = (): FakeApp => {
   const menuBarListeners = new Set<(action: MenuBarAction) => void>();
   const nativeListeners = new Set<(request: NativeOpen) => void>();
@@ -156,6 +215,7 @@ export const createFakeApp = (): FakeApp => {
   const alertClicks = new Set<(agent: string) => void>();
   const exitListeners = new Set<(exit: DaemonExited) => void>();
   const updateListeners = new Set<(facts: UpdateFacts) => void>();
+  const progressListeners = new Set<(progress: UpdateProgress) => void>();
   const exited = new Set<string>();
   const dropListeners = new Set<(drop: FileDrop) => void>();
   let open: Project[] = [];
@@ -194,7 +254,6 @@ export const createFakeApp = (): FakeApp => {
     calls: [],
     handlers: { ...emptyReads,
       "daemon.getNaming": () => ({ ...naming }),
-      "skill.status": () => ({ items: [{ item: "skill", state: "missing", path: "/fake/skill" }, { item: "hook", state: "missing", path: "/fake/settings.json" }] }),
       "daemon.setNaming": params => {
         if (!params.namingGuide.trim()) throw new RpcError(-32602, "Enter a naming guide before saving.");
         naming = { ...params };
@@ -218,7 +277,12 @@ export const createFakeApp = (): FakeApp => {
     openedEditors: [],
     editorFailure: null,
     updateFacts: { roundup: null, core: null },
+    updateChecks: 0,
+    updateCheckFailure: null,
+    updateCheckFacts: null,
     updateInstalls: 0,
+    updateGate: null,
+    emitUpdateProgress: (progress) => { for (const listener of progressListeners) listener(progress); },
     updateInstallFailure: null,
     coreUpdates: 0,
     coreUpdateFailure: null,
@@ -235,6 +299,8 @@ export const createFakeApp = (): FakeApp => {
       app.clipboardWrites.push(text);
     },
     savedImages: [],
+    droppedImages: [],
+    savedDroppedPaths: new Map<string, string>(),
     shownMenus: [],
     menuChoice: undefined,
     menuResolve: null,
@@ -268,10 +334,12 @@ export const createFakeApp = (): FakeApp => {
     },
     subscribed: [],
     head: 0,
+    // A platform event reaches the page in a task of its own, so it has applied by the time its call returns.
     emit: (event) => {
       if (!onEvent) throw new Error("the webview has not subscribed yet");
 
       onEvent(event);
+      flush();
     },
     outputSubscriptions: [],
     outputPositions: new Map(),
@@ -297,9 +365,11 @@ export const createFakeApp = (): FakeApp => {
       else exited.add(named);
 
       for (const listener of exitListeners) listener({ path: named, ...exit });
+      flush();
     },
     dropFiles: (drop) => {
       for (const listener of dropListeners) listener(drop);
+      flush();
     },
     canonicalProjectPath: async path => path,
     projects: async () => open.map((project) => ({ ...project, running: !exited.has(project.path) })),
@@ -377,6 +447,7 @@ export const createFakeApp = (): FakeApp => {
         openInEditor: app.openInEditor,
         listEditors: app.listEditors,
         savePastedImage: app.savePastedImage,
+        saveDroppedImage: app.saveDroppedImage,
         writeClipboardText: (text: string) => app.writeClipboardText(text),
         clipboardWrites: app.clipboardWrites,
         showContextMenu: app.showContextMenu,
@@ -445,6 +516,11 @@ export const createFakeApp = (): FakeApp => {
 
       if (!handler) throw new RpcError(METHOD_NOT_FOUND, `no handler for ${method}`);
 
+      // SAFETY: every GROUPED method takes an `id` and an optional `group` object.
+      const grouped = params as { id: string; group?: object };
+
+      if (GROUPED.has(method)) refuseUngroupedRead(app, grouped);
+
       return handler(params);
     },
     subscribe: async (listener, params) => {
@@ -472,13 +548,23 @@ export const createFakeApp = (): FakeApp => {
     },
     listEditors: async () => app.installedEditors,
     updates: async () => app.updateFacts,
+    checkUpdates: async () => {
+      app.updateChecks += 1;
+      await app.updateGate;
+
+      if (app.updateCheckFailure) throw app.updateCheckFailure;
+
+      if (app.updateCheckFacts) app.emitUpdates(app.updateCheckFacts);
+    },
     installUpdate: async () => {
       app.updateInstalls += 1;
+      await app.updateGate;
 
       if (app.updateInstallFailure) throw app.updateInstallFailure;
     },
     updateCore: async () => {
       app.coreUpdates += 1;
+      await app.updateGate;
 
       if (app.coreUpdateFailure) throw app.coreUpdateFailure;
 
@@ -487,6 +573,11 @@ export const createFakeApp = (): FakeApp => {
       if (core?.ready) app.updateFacts = { ...app.updateFacts, core: { version: core.ready, ready: null } };
 
       return app.updateFacts;
+    },
+    onUpdateProgress: (listener) => {
+      progressListeners.add(listener);
+
+      return () => progressListeners.delete(listener);
     },
     onUpdatesChanged: (listener) => {
       updateListeners.add(listener);
@@ -529,6 +620,13 @@ export const createFakeApp = (): FakeApp => {
 
       return app.savedImagePath;
     },
+    saveDroppedImage: async (path) => {
+      if (app.saveImageFailure) throw app.saveImageFailure;
+
+      app.droppedImages.push(path);
+
+      return app.savedDroppedPaths.get(path) ?? `/cache/roundup-pasted/${path.split("/").pop()}`;
+    },
     onFileDrop: (listener) => {
       dropListeners.add(listener);
 
@@ -552,6 +650,11 @@ export const createFakeApp = (): FakeApp => {
       window.addEventListener("open-fork-sheet", listener);
 
       return () => window.removeEventListener("open-fork-sheet", listener);
+    },
+    onFeedback: (listener) => {
+      window.addEventListener("open-feedback", listener);
+
+      return () => window.removeEventListener("open-feedback", listener);
     },
     onAppSettings: (listener) => {
       const receive = (event: Event) => listener(v.parse(appSettingsPageSchema, event instanceof CustomEvent ? event.detail : undefined) ?? null);

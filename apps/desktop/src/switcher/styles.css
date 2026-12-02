@@ -1,10 +1,9 @@
 /* U529: an opaque panel over the centre pane with Help's hairline (D8: only the Drawer and a bubble have a shadow); no hover box. */
 .switcher {
-  position: absolute;
-  top: var(--space-5);
-  left: 50%;
-  z-index: var(--layer-dialog);
-  width: min(var(--switcher-width), calc(100% - var(--space-5)));
+  position: fixed;
+  top: calc(var(--header-height) + var(--space-5));
+  left: calc(var(--fill-rail) + (100vw - var(--fill-rail) - var(--fill-reserve)) / 2);
+  width: min(var(--switcher-width), calc(100vw - var(--fill-rail) - var(--fill-reserve) - var(--space-5)));
   transform: translateX(-50%);
   padding: var(--space-2);
   background-color: var(--surface);
@@ -49,14 +48,17 @@
   position: relative;
 }
 
-/* Recovery keeps its full cause and its actions visible on dense results. */
-.switcher .reserved-line:not([data-empty]) {
-  block-size: auto;
-  max-block-size: none;
+/* U7314d: an errored entry's cause is the row's second line: full width under the name, in the row's size, one line cut by an ellipsis (its Tip shows the rest). */
+.switcher-row .failure-line {
+  font-size: inherit;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* U6249d: the cause and its actions share one row, as the Rail's do; a long cause wraps in its own cell. */
-.switcher .reserved-content {
+.switcher .mounted-line {
   align-items: baseline;
   gap: var(--space-3);
 }
@@ -95,12 +97,6 @@
   outline: 0;
 }
 
-/* Empty recovery places otherwise leave two blank lines below every result set. */
-.switcher[role="dialog"] .reserved-line[data-empty="true"] {
-  block-size: 0;
-  min-block-size: 0;
-}
-
 /* U5240c: one quiet line of the keys that act now. */
 .switcher-footer {
   display: flex;
@@ -124,4 +120,26 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* U7707d: a text match's snippet is the row's second line in the cause's place, one line cut by an ellipsis; its marked words are ink, bold and underlined, no hue (D3). */
+.switcher-snippet {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--grey);
+}
+.switcher-snippet mark {
+  color: var(--text);
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.switcher-text-more {
+  margin: var(--space-2) 0 0;
+  padding-inline: var(--space-2);
+  color: var(--grey);
 }

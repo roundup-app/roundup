@@ -3,9 +3,10 @@ use provenance::now_ms;
 use std::path::Path;
 use std::sync::Mutex;
 
+use contracts::agent::RailVisibility;
 use contracts::pad::{
     AppendParams, AppendSectionParams, CreateParams, ExportParams, MoveParams, Pad, PadName,
-    ReorderParams, SetStorageParams, WriteParams,
+    ReorderParams, SetStorageParams, SetVisibilityParams, WriteParams,
 };
 use contracts::{ActorKind, EventData, Verb};
 use rpc::{Bus, Ctx, OpenError};
@@ -14,16 +15,48 @@ use crate::store::Store;
 use crate::{Pads, files, name, reference, section};
 
 impl Pads {
+    /// PU1, PU9: only the Agent whose id follows `note-` rewrites its pickup note (the user may too).
+    /// Names compare through `store::key`, as the store does, so `NOTE-A1` is the note of `a1`.
+    /// A suffix that is the id of no Agent on the Rail names an ordinary Pad.
+    pub(crate) fn guard_note(&self, ctx: &Ctx, name: &str) -> Result<(), Error> {
+        let key = crate::store::key(name);
+        match key.strip_prefix("note-") {
+            Some(owner)
+                if ctx.actor.kind == ActorKind::Agent
+                    && crate::store::key(&ctx.actor.id) != owner
+                    && self.on_rail(owner) =>
+            {
+                Err(Error::forbidden(format!(
+                    "{name} is the pickup note of Agent {owner}"
+                )))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The Daemon says which ids are Agents on the Rail; until it does, every suffix counts as one.
+    pub fn set_roster(&self, agent_ids: impl Fn() -> Vec<String> + Send + Sync + 'static) {
+        let _ = self.roster.set(Box::new(agent_ids));
+    }
+
+    fn on_rail(&self, key: &str) -> bool {
+        self.roster
+            .get()
+            .is_none_or(|agent_ids| agent_ids().iter().any(|id| crate::store::key(id) == key))
+    }
+
     /// `dir` is the Project's data folder (N1). `bus` is for events no call caused.
     pub fn open(dir: &Path, _bus: Bus) -> Result<Self, OpenError> {
         Ok(Self {
             store: Mutex::new(Store::open(dir)?),
             files_dir: dir.join("pads"),
+            roster: Default::default(),
         })
     }
 
     pub(super) async fn create(&self, ctx: &Ctx, p: CreateParams) -> Result<Pad, Error> {
         name::validate(&p.name)?;
+        self.guard_note(ctx, &p.name)?;
         let pad = Pad {
             incarnation: String::new(), // Assigned by the existing source-creation trigger.
             name: p.name,
@@ -31,6 +64,12 @@ impl Pads {
             updated_at: now_ms().max(0),
             revision: 1,
             home: None,
+            creator: ctx.actor.clone(),
+            // P7499a: an Agent's Pad starts internal; the user's and an Extension's start shown.
+            visibility: p.visibility.unwrap_or(match ctx.actor.kind {
+                ActorKind::Agent => RailVisibility::Internal,
+                _ => RailVisibility::Shown,
+            }),
         };
         let store = self.store()?;
         let pad = store.atomically(|_tx| {
@@ -70,6 +109,7 @@ impl Pads {
     }
 
     pub(super) async fn write(&self, ctx: &Ctx, p: WriteParams) -> Result<Pad, Error> {
+        self.guard_note(ctx, &p.name)?;
         let store = self.store()?;
         let pad = store.atomically(|_tx| {
             let pad = get(&store, &p.name)?;
@@ -101,6 +141,7 @@ impl Pads {
     }
 
     pub(super) async fn append(&self, ctx: &Ctx, p: AppendParams) -> Result<Pad, Error> {
+        self.guard_note(ctx, &p.name)?;
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
         let text = pad.text + &p.text;
@@ -118,6 +159,7 @@ impl Pads {
         ctx: &Ctx,
         p: AppendSectionParams,
     ) -> Result<Pad, Error> {
+        self.guard_note(ctx, &p.name)?;
         let store = self.store()?;
         get(&store, &p.name)?;
         let wanted = section::wanted(&p.heading);
@@ -204,6 +246,7 @@ impl Pads {
 
     /// The Daemon has checked `home` against the Rail (P12). A move to the Home it has changes nothing.
     pub(super) async fn move_to(&self, ctx: &Ctx, p: MoveParams) -> Result<Pad, Error> {
+        self.guard_note(ctx, &p.name)?;
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
         if pad.home == p.home {
@@ -217,6 +260,23 @@ impl Pads {
         })
     }
 
+    /// P7499a: any Actor sets it. Revision and `updated_at` stay; the same value is silent.
+    pub(super) async fn set_visibility(
+        &self,
+        ctx: &Ctx,
+        p: SetVisibilityParams,
+    ) -> Result<Pad, Error> {
+        self.guard_note(ctx, &p.name)?;
+        let store = self.store()?;
+        let pad = get(&store, &p.name)?;
+        if pad.visibility == p.visibility {
+            return Ok(pad);
+        }
+        found(store.set_visibility(&pad.name, p.visibility), &pad.name)?;
+        wrote(ctx, &pad.name)?;
+        get(&store, &pad.name)
+    }
+
     pub(super) async fn export(&self, ctx: &Ctx, p: ExportParams) -> Result<(), Error> {
         if !Path::new(&p.path).is_absolute() {
             return Err(Error::new(
@@ -224,15 +284,48 @@ impl Pads {
                 format!("export path must be absolute: {}", p.path),
             ));
         }
+        let images = p.images.as_deref().unwrap_or_default();
+        let folder = if images.is_empty() {
+            None
+        } else {
+            let Some(stem) = p.path.strip_suffix(".md") else {
+                return Err(Error::new(
+                    rpc::code::INVALID_PARAMS,
+                    format!("export path must end in .md to hold images: {}", p.path),
+                ));
+            };
+            for image in images {
+                let plain = image.name.len() > ".svg".len()
+                    && image.name.ends_with(".svg")
+                    && !image.name.contains(['/', '\\', '\0']);
+                if !plain || image.name.starts_with("..") {
+                    return Err(Error::new(
+                        rpc::code::INVALID_PARAMS,
+                        format!("image name must be a plain .svg file name: {}", image.name),
+                    ));
+                }
+            }
+            Some(stem)
+        };
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
-        std::fs::write(&p.path, &pad.text).map_err(|err| {
+        let failed = |what: &str, err: std::io::Error| {
             let code = match err.kind() {
                 std::io::ErrorKind::NotFound => rpc::code::INVALID_PARAMS,
                 _ => rpc::code::INTERNAL,
             };
-            Error::new(code, format!("cannot export to {}: {err}", p.path))
-        })?;
+            Error::new(code, format!("cannot export to {what}: {err}"))
+        };
+        std::fs::write(&p.path, p.text.as_deref().unwrap_or(&pad.text))
+            .map_err(|err| failed(&p.path, err))?;
+        if let Some(folder) = folder {
+            std::fs::create_dir_all(folder).map_err(|err| failed(folder, err))?;
+            for image in images {
+                let target = Path::new(folder).join(&image.name);
+                std::fs::write(&target, &image.svg)
+                    .map_err(|err| failed(&target.to_string_lossy(), err))?;
+            }
+        }
         ctx.touch(Verb::Read, &item(&pad.name))?;
         Ok(())
     }

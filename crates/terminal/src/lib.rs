@@ -14,6 +14,7 @@ mod input;
 mod integration;
 mod output;
 mod program;
+mod read_only;
 mod reattach;
 pub mod reconcile;
 mod remote;
@@ -192,6 +193,8 @@ struct Entry {
     /// X14: dropped when the program exits, which ends every output stream after its last byte.
     output: Option<broadcast::Sender<Chunk>>,
     handle: Option<Arc<Handle>>,
+    /// HU17: no PTY and no input; fed by `append`.
+    read_only: bool,
     screen: Arc<Mutex<ScreenState>>,
 }
 
@@ -486,6 +489,7 @@ impl Terminals {
 
     async fn resize_in(&self, id: &str, cols: u16, rows: u16) -> Result<(), Error> {
         window(cols, rows)?;
+        self.refuse_read_only(id)?;
         let handle = self.running(id)?;
         let screen = self.screen(id)?;
         let mut state = screen.locked("terminal screen lock")?;
@@ -630,6 +634,22 @@ impl Terminals {
         table.get(&number).and_then(|entry| entry.pid)
     }
 
+    /// U7889c: the oldest running Terminal of `owner` whose shell waits at its prompt by X15's
+    /// marks, claimed in one step so two callers never get the same one; `None` when every
+    /// shell of the owner is busy or has printed no mark.
+    pub fn claim_free_shell(&self, owner: &str) -> Option<String> {
+        let table = self.shared.table().ok()?;
+        let mut owned: Vec<_> = table
+            .iter()
+            .filter(|(_, entry)| entry.info.running && entry.info.owner.as_deref() == Some(owner))
+            .collect();
+        owned.sort_by_key(|(number, _)| **number);
+        owned.into_iter().find_map(|(number, entry)| {
+            let mut state = entry.screen.locked("terminal screen lock").ok()?;
+            state.status.claim_prompt().then(|| number.to_string())
+        })
+    }
+
     fn running(&self, id: &str) -> Result<Arc<Handle>, Error> {
         let number = parse_terminal_number(id)?;
         self.shared
@@ -654,7 +674,7 @@ impl Terminals {
         let table = self.shared.table()?;
         table
             .get(&number)
-            .filter(|entry| entry.handle.is_some())
+            .filter(|entry| entry.handle.is_some() || entry.read_only)
             .map(|entry| entry.events.subscribe())
             .ok_or_else(|| Error::not_found(format!("terminal {id}")))
     }
@@ -671,7 +691,7 @@ impl Terminals {
             let table = self.shared.table()?;
             let entry = table
                 .get(&number)
-                .filter(|entry| entry.handle.is_some())
+                .filter(|entry| entry.handle.is_some() || entry.read_only)
                 .ok_or_else(|| Error::not_found(format!("terminal {id}")))?;
             let sender = entry
                 .output
@@ -750,7 +770,7 @@ impl Terminals {
         cwd: &str,
         limit: Duration,
     ) -> Result<herdr::Exec, RpcError> {
-        let conn = self.remotes.conn(machine).await?;
+        let conn = self.remote(machine).await?;
         conn.exec(argv, cwd, limit)
             .await
             .map_err(|err| Error::core(&err).into())
@@ -758,7 +778,7 @@ impl Terminals {
 
     /// MC32: the file at `path` on `machine`, through the core's `file.read`.
     pub async fn file_read(&self, machine: &str, path: &str) -> Result<String, FileError> {
-        let conn = self.remotes.conn(machine).await.map_err(FileError::from)?;
+        let conn = self.remote(machine).await.map_err(FileError::from)?;
         conn.file_read(path, None).await.map_err(FileError::core)
     }
 
@@ -769,7 +789,7 @@ impl Terminals {
         path: &str,
         bytes: &[u8],
     ) -> Result<(), FileError> {
-        let conn = self.remotes.conn(machine).await.map_err(FileError::from)?;
+        let conn = self.remote(machine).await.map_err(FileError::from)?;
         conn.file_write(path, None, bytes)
             .await
             .map(drop)
@@ -778,9 +798,48 @@ impl Terminals {
 
     /// MC30: the names of the Machines herdr-core lists, from this Mac's core.
     pub async fn machine_names(&self) -> Result<Vec<String>, RpcError> {
+        Ok(self
+            .machine_hosts()
+            .await?
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect())
+    }
+
+    /// MC77: each Machine herdr-core lists with the host ssh dials for it, from this Mac's core.
+    async fn machine_hosts(&self) -> Result<Vec<(String, String)>, Error> {
         let core = self.core().await?;
         let machines = core.machine_list().await.map_err(|err| Error::core(&err))?;
-        Ok(machines.into_iter().map(|m| m.name).collect())
+        Ok(machines
+            .into_iter()
+            .map(|m| {
+                let host = m.dial_host();
+                (m.name, host)
+            })
+            .collect())
+    }
+
+    /// MC77: the host ssh dials for `machine`, as the core lists it now. Its own name when this
+    /// Mac's core cannot say, so a Machine added by a Host alias is still reached.
+    async fn dial_host(&self, machine: &str) -> String {
+        let Ok(hosts) = self.machine_hosts().await else {
+            return machine.to_owned();
+        };
+        hosts
+            .into_iter()
+            .find(|(name, _)| name == machine)
+            .map_or_else(|| machine.to_owned(), |(_, host)| host)
+    }
+
+    /// MC13, MC77: the one connection to `machine`, dialled to the host the core lists for it.
+    async fn remote(&self, machine: &str) -> Result<Arc<herdr::Conn>, Error> {
+        Ok(self.remote_with_host(machine).await?.0)
+    }
+
+    async fn remote_with_host(&self, machine: &str) -> Result<(Arc<herdr::Conn>, String), Error> {
+        let host = self.dial_host(machine).await;
+        let conn = self.remotes.conn(machine, &host).await?;
+        Ok((conn, host))
     }
 
     /// Every Terminal, running or exited, oldest first.

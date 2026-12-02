@@ -1,10 +1,10 @@
-//! A36, A37, M12: which Engine, Model and Effort an Agent starts on. The offers are each Engine's
-//! Adapter's; here an id is opaque (P4).
+//! A36, A37, M12: which Model and Effort an Agent starts on. The lists are the Adapter's; here an
+//! id is opaque (P4).
 
-use contracts::project::{Choice, EngineOffer, ModelList, ProjectModels};
+use contracts::project::{Choice, ModelList, ProjectModels};
 use rpc::{RpcError, code};
 
-use crate::claude_code::{self, Role};
+use crate::claude_code::{self, LaunchFacts, Permission, Role};
 
 fn choices(table: &[(&str, &str)]) -> Vec<Choice> {
     table
@@ -16,81 +16,46 @@ fn choices(table: &[(&str, &str)]) -> Vec<Choice> {
         .collect()
 }
 
-/// U3802: the Engine, Model and Effort one start uses. The Engine is always named: a call that
-/// passes none names the Daemon's current Adapter.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Resolved {
-    pub engine: String,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-}
-
-/// U3802: the Engine of the Daemon's current Adapter: the first Engine `list()` offers, the one a
-/// start naming no Engine runs.
-pub fn current() -> String {
-    list().engines[0].id.clone()
-}
-
-/// `models.list`: what each Engine's Adapter offers. The first Engine is the Daemon's current
-/// Adapter, the one a start naming no Engine runs.
+/// `models.list`: what the Adapter offers.
 pub fn list() -> ModelList {
-    let engines = vec![EngineOffer {
-        id: claude_code::engines()[0].0.to_owned(),
-        label: claude_code::engines()[0].1.to_owned(),
+    ModelList {
+        engines: choices(claude_code::engines()),
         models: choices(claude_code::models()),
         efforts: choices(claude_code::efforts()),
-    }];
-    ModelList { engines }
+    }
 }
 
 fn invalid(message: String) -> RpcError {
     RpcError::new(code::INVALID_PARAMS, message)
 }
 
-/// An id the named Engine's Adapter does not list is `INVALID_PARAMS` naming it. `engine: None`
-/// is the Daemon's current Adapter.
-pub fn check_listed(
-    engine: Option<&str>,
-    model: Option<&str>,
-    effort: Option<&str>,
-) -> Result<(), RpcError> {
-    let engines = list().engines;
-    let offer = match engine {
-        Some(id) => engines
-            .iter()
-            .find(|offer| offer.id == id)
-            .ok_or_else(|| invalid(format!("engine {id:?} is not one the Daemon lists")))?,
-        None => &engines[0],
-    };
-    for (what, id, listed) in [
-        ("model", model, &offer.models),
-        ("effort", effort, &offer.efforts),
-    ] {
+/// An id the Adapter does not list is `INVALID_PARAMS` naming it.
+pub fn check_listed(model: Option<&str>, effort: Option<&str>) -> Result<(), RpcError> {
+    let ModelList {
+        models, efforts, ..
+    } = list();
+    for (what, id, listed) in [("model", model, models), ("effort", effort, efforts)] {
         if let Some(id) = id
-            && !listed.iter().any(|choice| choice.id == *id)
+            && !listed.iter().any(|choice| choice.id == id)
         {
             return Err(invalid(format!(
-                "{what} {id:?} is not one the Engine lists"
+                "{what} {id:?} is not one the Adapter lists"
             )));
         }
     }
     Ok(())
 }
 
-/// M12: an Agent's call may set neither an Effort nor an Engine; only the user does. Its `model`
-/// is checked as any call's is, against the Engine's list.
-pub fn check_agents_choice(effort: Option<&str>, engine: Option<&str>) -> Result<(), RpcError> {
+/// M12: an Agent's call may not set an Effort; only the user does. Its `model` is checked as any
+/// call's is, against the Adapter's list.
+pub fn check_agents_choice(effort: Option<&str>) -> Result<(), RpcError> {
     if effort.is_some() {
         return Err(invalid("only the user sets an effort: omit effort".into()));
-    }
-    if engine.is_some() {
-        return Err(invalid("only the user sets an engine: omit engine".into()));
     }
     Ok(())
 }
 
-/// `project.setModels`: every role is a known Role once, and every id is one the Role's Engine
-/// lists.
+/// `project.setModels`: every role is a known Role once, and every id is one the Adapter lists.
 pub fn check_settings(settings: &ProjectModels) -> Result<(), RpcError> {
     let mut seen = Vec::new();
     for entry in &settings.roles {
@@ -101,11 +66,7 @@ pub fn check_settings(settings: &ProjectModels) -> Result<(), RpcError> {
             return Err(invalid(format!("role {:?} appears twice", entry.role)));
         }
         seen.push(entry.role.as_str());
-        check_listed(
-            entry.engine.as_deref(),
-            entry.model.as_deref(),
-            entry.effort.as_deref(),
-        )?;
+        check_listed(entry.model.as_deref(), entry.effort.as_deref())?;
     }
     Ok(())
 }
@@ -116,35 +77,49 @@ pub fn mcp_on(env: Option<&std::ffi::OsStr>, project: bool) -> bool {
     project && env != Some(std::ffi::OsStr::new("off"))
 }
 
-/// A36, U3802: for each of Engine, Model and Effort, the call's own, else the Project's for `role`
-/// when the Role's Engine is the start's Engine, else none. A Role never set is the Daemon's
-/// current Adapter; a default set for one Engine never starts on another.
+/// A36: for each of Model and Effort, the call's own, else the Project's for `role`, else none.
 pub fn resolve(
     project: &ProjectModels,
     role: Role,
-    engine: Option<String>,
     model: Option<String>,
     effort: Option<String>,
-) -> Resolved {
-    let engine = engine.unwrap_or_else(current);
-    let own = project
-        .roles
-        .iter()
-        .find(|entry| entry.role == role.id() && entry.engine.clone().unwrap_or_else(|| engine.clone()) == engine);
-    Resolved {
+) -> LaunchFacts {
+    let own = project.roles.iter().find(|entry| entry.role == role.id());
+    LaunchFacts {
+        naming_guide: None,
+        permission: Permission::Inherit,
         model: model.or_else(|| own.and_then(|entry| entry.model.clone())),
         effort: effort.or_else(|| own.and_then(|entry| entry.effort.clone())),
-        engine,
+        mcp_off: false,
+        lean: None,
+        start_settings: None,
     }
+}
+
+/// CC2: the one list of what a Role starts on when neither the call nor the Project sets it. Only a
+/// Builder (a Subagent a Door or an Agent starts that is not a scout) has a row; the rest keep none.
+pub const DEFAULTS: [(Role, &str, &str); 1] = [(Role::Agent, "sonnet", "medium")];
+
+/// CC2: fill each half of `pair` the call and the Project left unset with the Role's default. A
+/// Builder only: a scout, a user-started Agent, a Door and a Readback keep none.
+pub fn with_defaults(mut pair: LaunchFacts, role: Role, child: bool, scout: bool) -> LaunchFacts {
+    if !child || scout {
+        return pair;
+    }
+    if let Some(&(_, model, effort)) = DEFAULTS.iter().find(|row| row.0 == role) {
+        pair.model.get_or_insert_with(|| model.to_owned());
+        pair.effort.get_or_insert_with(|| effort.to_owned());
+    }
+    pair
 }
 
 /// U3802: refuse unsupported launch engines before allocating an Agent or starting a program.
 pub fn check_engine(engine: Option<&str>) -> Result<(), RpcError> {
     if let Some(id) = engine
-        && !list().engines.iter().any(|offer| offer.id == id)
+        && !list().engines.iter().any(|choice| choice.id == id)
     {
         return Err(invalid(format!(
-            "engine {id:?} is not one the Daemon lists"
+            "engine {id:?} is not one the Adapter lists"
         )));
     }
     Ok(())
@@ -183,7 +158,6 @@ mod tests {
         ProjectModels {
             roles: vec![RoleModels {
                 role: "subagent".into(),
-                engine: Some("claude-code".into()),
                 model: Some("haiku".into()),
                 effort: Some("low".into()),
             }],
@@ -192,43 +166,48 @@ mod tests {
 
     #[test]
     fn a_call_sets_each_half_apart() {
-        let pair = resolve(
-            &project(),
-            Role::Agent,
-            Some("claude-code".into()),
-            Some("opus".into()),
-            None,
-        );
-        assert_eq!(pair.engine.as_str(), "claude-code");
+        let pair = resolve(&project(), Role::Agent, Some("opus".into()), None);
         assert_eq!(pair.model.as_deref(), Some("opus"));
         assert_eq!(pair.effort.as_deref(), Some("low"));
     }
 
     #[test]
-    fn a_role_never_set_resolves_to_the_current_adapter() {
+    fn cc2_a_role_with_no_project_row_gets_its_default_model() {
+        let builder = |pair| with_defaults(pair, Role::Agent, true, false);
+        let unset = builder(LaunchFacts::default());
+        assert_eq!(unset.model.as_deref(), Some("sonnet"));
+        assert!(unset.effort.is_some());
         assert_eq!(
-            resolve(&project(), Role::Door, None, None, None),
-            Resolved {
-                engine: "claude-code".into(),
-                model: None,
-                effort: None,
-            }
+            with_defaults(LaunchFacts::default(), Role::Agent, true, true),
+            LaunchFacts::default()
+        );
+        let listed = list();
+        for (_, model, effort) in DEFAULTS {
+            assert!(listed.models.iter().any(|c| c.id == model));
+            assert!(listed.efforts.iter().any(|c| c.id == effort));
+        }
+    }
+
+    #[test]
+    fn cc2_a_project_row_beats_the_default() {
+        let pair = resolve(&project(), Role::Agent, None, None);
+        let pair = with_defaults(pair, Role::Agent, true, false);
+        assert_eq!(pair.model.as_deref(), Some("haiku"));
+        assert_eq!(pair.effort.as_deref(), Some("low"));
+        let call = resolve(&project(), Role::Agent, Some("opus".into()), None);
+        assert_eq!(
+            with_defaults(call, Role::Agent, true, false)
+                .model
+                .as_deref(),
+            Some("opus")
         );
     }
 
     #[test]
-    fn u3802_a_roles_default_does_not_transfer_across_engines() {
-        let mut other = project();
-        other.roles[0].engine = Some("codex".into());
-        let pair = resolve(
-            &other,
-            Role::Agent,
-            Some("claude-code".into()),
-            None,
-            None,
+    fn a_role_never_set_resolves_to_none() {
+        assert_eq!(
+            resolve(&project(), Role::Door, None, None),
+            LaunchFacts::default()
         );
-        assert_eq!(pair.engine.as_str(), "claude-code");
-        assert_eq!(pair.model, None);
-        assert_eq!(pair.effort, None);
     }
 }

@@ -56,6 +56,59 @@ impl Rail {
         Ok(())
     }
 
+    /// HU9: whether the Extension in folder `dir` is on in this Project; off until turned on.
+    pub fn get_extension_on(&self, dir: &str) -> Result<bool, StoreError> {
+        Ok(self
+            .db
+            .query_row("SELECT on_ FROM extension_on WHERE dir = ?", [dir], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .unwrap_or(false))
+    }
+
+    pub fn set_extension_on(&mut self, dir: &str, on: bool) -> Result<(), StoreError> {
+        self.db.execute(
+            "INSERT INTO extension_on (dir, on_) VALUES (?, ?)
+                 ON CONFLICT (dir) DO UPDATE SET on_ = excluded.on_",
+            params![dir, on],
+        )?;
+        Ok(())
+    }
+
+    /// HU9: the values this Project set for the Extension in folder `dir`, by setting name.
+    pub fn get_extension_settings(
+        &self,
+        dir: &str,
+    ) -> Result<std::collections::BTreeMap<String, serde_json::Value>, StoreError> {
+        let mut query = self
+            .db
+            .prepare("SELECT name, value FROM extension_setting WHERE dir = ?")?;
+        let rows = query.query_map([dir], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut values = std::collections::BTreeMap::new();
+        for row in rows {
+            let (name, text) = row?;
+            values.insert(name, serde_json::from_str(&text)?);
+        }
+        Ok(values)
+    }
+
+    pub fn set_extension_setting(
+        &mut self,
+        dir: &str,
+        name: &str,
+        value: &serde_json::Value,
+    ) -> Result<(), StoreError> {
+        self.db.execute(
+            "INSERT INTO extension_setting (dir, name, value) VALUES (?, ?, ?)
+                 ON CONFLICT (dir, name) DO UPDATE SET value = excluded.value",
+            params![dir, name, serde_json::to_string(value)?],
+        )?;
+        Ok(())
+    }
+
     /// MC30: the Machine the Project's folder is on; `None` is this Mac.
     pub fn get_machine(&self) -> Result<Option<String>, StoreError> {
         Ok(self

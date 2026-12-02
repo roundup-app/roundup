@@ -5,7 +5,7 @@ const { browser, evaluate, settle, openShelf, toggle } = shelfBrowser();
 
 it("u371_escape_closes_the_drawer_before_the_shelf", async () => {
   await openShelf("tree-40", 480, 560);
-  await evaluate(`(() => { const shelf = document.querySelector('.shelf'); shelf.querySelector('.todos-tab [data-shelf-group=unassigned][data-state=closed] [data-part=branch-control]')?.click(); shelf.querySelector('[data-todo] .todo-row-button').focus(); return true; })()`);
+  await evaluate(`(() => { const shelf = document.querySelector('.shelf'); shelf.querySelector('.todos-tab [data-shelf-group=unassigned] .shelf-group-control[aria-expanded=false]')?.click(); shelf.querySelector('[data-todo] .todo-row-button').focus(); return true; })()`);
   await browser("focus", ".shelf [data-todo] .todo-row-button");
   await browser("press", "Enter");
   await browser("wait", ".drawer[data-open=true]");
@@ -29,7 +29,7 @@ for (const overlay of [false,true]) it(overlay ? "u371_overlay_sends_no_terminal
     await toggle();
     const calls = await evaluate<{method:string;params:unknown}[]>("window.__fake.app.calls");
     // Resource polling and remounting the Pad reader do not resize the Terminal.
-    expect(calls.filter(c => !["project.resources", "pad.list"].includes(c.method)).map(c=>c.method), JSON.stringify(calls)).toEqual(overlay ? [] : Array(n+1).fill("terminal.resize"));
+    expect(calls.filter(c => !["project.resources", "pad.list", "agent.printedCommands"].includes(c.method)).map(c=>c.method), JSON.stringify(calls)).toEqual(overlay ? [] : Array(n+1).fill("terminal.resize"));
   }
 }, 90_000);
 

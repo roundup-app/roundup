@@ -124,21 +124,22 @@ impl Bridges {
         *self.socket.lock() = Some(socket.to_owned());
     }
 
-    /// MC26: exactly one bridge for each of `machines`, to the Daemon at `socket`. A Machine
-    /// already kept keeps its bridge, one no longer listed loses it, and its Spool stays on it.
-    pub fn sync(&self, machines: &[String]) {
+    /// MC26: exactly one bridge for each of `machines`, to the Daemon at `socket`. Each is a listed
+    /// name and the host ssh dials for it (MC77). A Machine already kept keeps its bridge, one no
+    /// longer listed loses it, and its Spool stays on it.
+    pub fn sync(&self, machines: &[(String, String)]) {
         let Some(socket) = self.socket.lock().clone() else {
             return;
         };
         let mut kept = self.kept.lock();
-        kept.retain(|name, _| machines.contains(name));
-        for name in machines.iter().filter(|name| is_name(name)) {
-            if kept.contains_key(name) {
+        kept.retain(|name, _| machines.iter().any(|(listed, _)| listed == name));
+        for (name, host) in machines.iter().filter(|(name, _)| is_name(name)) {
+            if kept.contains_key(name) || !is_name(host) {
                 continue;
             }
             let away = Arc::new(AtomicBool::new(true));
             let task = tokio::spawn(supervise(
-                name.clone(),
+                host.clone(),
                 Arc::clone(&self.dial),
                 socket.clone(),
                 Arc::clone(&away),
@@ -449,6 +450,54 @@ mod tests {
         );
     }
 
+    fn same(names: &[&str]) -> Vec<(String, String)> {
+        names
+            .iter()
+            .map(|n| ((*n).to_owned(), (*n).to_owned()))
+            .collect()
+    }
+
+    /// MC79: the report `rup` on `m` spools for a `PermissionRequest` hook reaches a real Daemon
+    /// through the bridge, which acks it, and the Agent's row turns needs-you.
+    #[tokio::test]
+    async fn mc79_a_remote_needs_you_reaches_the_row() {
+        use crate::dcl5_tests::{Run, call};
+        let run = Run::start().await;
+        let agent = run.spawn("remote").await;
+        let attempt = call(&run.daemon, "rail.tree", Value::Null).await;
+        let attempt = attempt
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == agent.as_str())
+            .unwrap()["attempt"]
+            .clone();
+        let socket = run.dir.path().join("rupd.sock");
+        let daemon = Arc::new(run.daemon);
+        tokio::spawn(crate::connection::accept(
+            UnixListener::bind(&socket).unwrap(),
+            Arc::clone(&daemon),
+        ));
+        let (link, mut machine) = pair();
+        let away = AtomicBool::new(true);
+        tokio::spawn(async move { session(link, &socket, &away).await });
+        let id = format!("{agent}:1");
+        machine
+            .send(json!({"id": id, "method": "agent.signal", "params": {
+                "id": agent, "attempt": attempt, "report": id,
+                "payload": {"hook_event_name": "PermissionRequest", "tool_name": "Bash",
+                    "tool_input": {"command": "ls"}}}}))
+            .await;
+        assert_eq!(machine.next().await, json!({"ack": id}));
+        let tree = call(&daemon, "rail.tree", Value::Null).await;
+        let row = tree
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == agent.as_str());
+        assert_eq!(row.unwrap()["status"]["kind"], "needs-you");
+    }
+
     type Dials = Arc<Mutex<Vec<(String, Instant)>>>;
 
     /// A dial that counts its calls and gives each a link that ends at once, or a kept one.
@@ -472,7 +521,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn mc26_one_bridge_per_machine() {
         let (bridges, dials, _keep) = counting(false);
-        let names = vec!["box".to_owned(), "far".to_owned()];
+        let names = same(&["box", "far"]);
         bridges.serving(Path::new("/none"));
         bridges.sync(&names);
         bridges.sync(&names);
@@ -485,7 +534,7 @@ mod tests {
     async fn mc26_reconnects_by_itself_with_backoff() {
         let (bridges, dials, _) = counting(true);
         bridges.serving(Path::new("/none"));
-        bridges.sync(&["box".to_owned()]);
+        bridges.sync(&same(&["box"]));
         tokio::time::sleep(Duration::from_secs(400)).await;
         let times: Vec<Instant> = dials.lock().iter().map(|(_, t)| *t).collect();
         let gaps: Vec<Duration> = times.windows(2).map(|w| w[1] - w[0]).collect();
@@ -503,7 +552,7 @@ mod tests {
         });
         let (bridges, _, machines) = counting(false);
         bridges.serving(&socket);
-        bridges.sync(&["box".to_owned()]);
+        bridges.sync(&same(&["box"]));
         assert_eq!(bridges.away("box"), Some(true));
         assert_eq!(bridges.away("other"), None);
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -524,7 +573,7 @@ mod tests {
     async fn mc26_a_removed_machine_stops_its_bridge() {
         let (bridges, dials, _keep) = counting(false);
         bridges.serving(Path::new("/none"));
-        bridges.sync(&["box".to_owned()]);
+        bridges.sync(&same(&["box"]));
         tokio::time::sleep(Duration::from_secs(1)).await;
         bridges.sync(&[]);
         assert_eq!(bridges.away("box"), None);

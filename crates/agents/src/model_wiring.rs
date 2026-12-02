@@ -20,6 +20,28 @@ impl Agents {
         Ok(models::resolve(&project, role, engine, model, effort))
     }
 
+    /// CC2: `choose` for an `agent.spawn`, then the default pair for a Builder child (`lean`).
+    pub(super) fn choose_child(
+        &self,
+        actor: &Actor,
+        launch: &mut contracts::agent::LaunchParams,
+        lean: Option<&claude_code::Lean>,
+    ) -> Result<LaunchFacts, RpcError> {
+        let pair = self.choose(
+            actor,
+            Role::Agent,
+            launch.model.take(),
+            launch.effort.take(),
+        )?;
+        let scout = lean.is_some_and(|lean| lean.scout);
+        Ok(models::with_defaults(
+            pair,
+            Role::Agent,
+            lean.is_some(),
+            scout,
+        ))
+    }
+
     pub(super) fn project_models(&self) -> Result<ProjectModels, RpcError> {
         let roles: Vec<&str> = Role::ALL.iter().map(|role| role.id()).collect();
         Ok(self.shared.rail().get_models(&roles)?)
@@ -54,6 +76,7 @@ impl Agents {
             NodeKind::Workstream => Role::Door,
             NodeKind::Agent => Role::Agent,
             NodeKind::Group => return Err(RpcError::conflict("a Group has no model")),
+            NodeKind::Extension => return Err(RpcError::conflict("an Extension has no model")),
         };
         // U3802: the Engine the node runs on owns the list its Model and Effort come from. The
         // Engine itself never changes here: a saved conversation is its Engine's.

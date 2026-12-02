@@ -1,17 +1,34 @@
 import { createElement } from "react";
+import { loadLayout } from "../ui/graphLayout";
 import type { CanvasApi } from "./drawingBlock";
 import { mountDrawing } from "./drawingBlock";
 import type { MermaidApi } from "./mermaidBlock";
 import { mountMermaid } from "./mermaidBlock";
+import type { Controls, StatechartApi } from "./statechartBlock";
+import { mountStatechart } from "./statechartBlock";
 import type { VisualKind, VisualMount } from "./visualBlocks";
 
 /** Where each renderer comes from. A renderer's module is requested when the first block of its kind mounts, never for a Pad without one. */
 export type Renderers = {
   mermaid(): Promise<MermaidApi>;
   canvas(): Promise<CanvasApi>;
+  statechart(): Promise<StatechartApi>;
 };
 
 export const bundledRenderers: Renderers = {
+  statechart: async () => {
+    const [{ createMachine, createActor }, layout] = await Promise.all([import("xstate"), loadLayout()]);
+
+    return {
+      createMachine: (config) => {
+        // SAFETY: the config is a plain states map with string targets, which `createMachine` accepts.
+        const machine = createMachine(config as never);
+
+        return () => createActor(machine);
+      },
+      layout,
+    };
+  },
   mermaid: async () => {
     const { default: mermaid } = await import("mermaid");
 
@@ -33,6 +50,16 @@ export const bundledRenderers: Renderers = {
       convertToExcalidrawElements: (skeleton, options) => module.convertToExcalidrawElements(skeleton as never, options),
       // SAFETY: stored elements are Excalidraw's own output, and restoring them keeps `id` and `version`.
       restoreElements: (elements) => module.restoreElements(elements as never, null) as never,
+      exportToSvg: async (elements) =>
+        // SAFETY: the elements are Excalidraw's own output, as in `restoreElements`.
+        new XMLSerializer().serializeToString(await module.exportToSvg({ elements: elements as never, appState: { exportBackground: true, viewBackgroundColor: "#ffffff" }, files: null })),
+      fromMermaid: async (text) => {
+        const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
+        const { elements } = await parseMermaidToExcalidraw(text);
+
+        // SAFETY: the converter's output is a skeleton, and Excalidraw's own expansion gives it ids and versions.
+        return module.convertToExcalidrawElements(elements as never, { regenerateIds: false });
+      },
     };
   },
 };
@@ -61,8 +88,15 @@ export const useRenderers = (next: Renderers) => {
 /** The empty Drawing the `/` menu inserts. */
 export const emptyDrawing = { language: "excalidraw", body: '{"type":"excalidraw","version":2,"elements":[]}' };
 
+/** The renderers in use, for the export of a Pad's blocks. */
+export const currentRenderers = () => renderers;
+
+/** The statechart viewer for a surface that draws its own controls, requested as a Pad's is. */
+export const statechartMount = (controls: Controls): VisualMount => lazy(renderers.statechart, (api) => mountStatechart(api, controls));
+
 export const visualKinds = () =>
   new Map<string, VisualKind>([
     ["mermaid", { textWhenFocused: true, mount: lazy(renderers.mermaid, mountMermaid) }],
+    ["statechart", { textWhenFocused: false, mount: lazy(renderers.statechart, mountStatechart) }],
     ["excalidraw", { textWhenFocused: false, mount: lazy(renderers.canvas, mountDrawing) }],
   ]);

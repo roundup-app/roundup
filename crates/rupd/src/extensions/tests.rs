@@ -14,6 +14,13 @@ use tokio::net::{UnixListener, UnixStream};
 
 use crate::Daemon;
 
+mod hu13;
+mod hu14;
+mod hu32;
+mod hu4;
+mod hu61;
+mod hu72;
+
 struct Wire {
     lines: tokio::io::Lines<BufReader<OwnedReadHalf>>,
     write: OwnedWriteHalf,
@@ -684,56 +691,60 @@ async fn ua8_a_broken_extension_never_stops_the_daemon() {
 }
 
 #[tokio::test]
-async fn c5461b_unsupported_event_fails_load() {
-    let events = [
-        "rail.sort",
-        "agent.status",
-        "rail.group",
-        "agent.classify",
-        "bus.route",
-        "tool.call",
-        "ui.render",
-        "provenance.render",
-        "unknown",
-    ];
+async fn ep4_an_unknown_event_does_not_stop_the_actions_publishing() {
     let mut fx = with(|root| {
-        for (index, event) in events.iter().enumerate() {
-            let suffix = char::from(b'a' + u8::try_from(index).unwrap());
-            ext(root, &format!("bad-{index}"), &[], &format!(
-                "export function register(on) {{ on('action', {{ name: 'user.bad{suffix}', label: 'Bad' }}, () => ({{ done: true }})); on('{event}', () => undefined); }}"
-            ));
-        }
-        ext(root, "good", &[], &action("user.good", "return { done: true };"));
-    }).await;
-    let mut problems = Vec::new();
-    tokio::time::timeout(Duration::from_secs(4), async {
-        while problems.len() < events.len() {
-            if let EventData::ExtensionProblem(problem) = fx.events.recv().await.unwrap().data {
-                problems.push((problem.extension, problem.cause));
-            }
-        }
+        ext(root, "future", &[], "export function register(on) { on('action', { name: 'user.kept', label: 'Kept' }, () => ({ done: true })); on('rail.sort', () => undefined).catch(() => undefined); on('unknown', { name: 'x' }, () => undefined); }");
     })
-    .await
-    .expect("every unsupported registration must fail by name");
-    fx.listed(&["user.good"]).await;
+    .await;
+    fx.listed(&["user.kept"]).await;
     let mut user = fx.user().await;
     assert_eq!(
-        user.call("daemon.ping", Value::Null).await["result"]["pong"],
-        true
+        user.call("action.run", json!({"name":"user.kept"})).await["result"]["status"],
+        "done"
     );
-    problems.extend(fx.problems());
-    assert_eq!(problems.len(), events.len(), "{problems:?}");
-    for (index, event) in events.iter().enumerate() {
-        let matching: Vec<_> = problems
-            .iter()
-            .filter(|(extension, _)| extension == &format!("bad-{index}"))
-            .collect();
-        assert_eq!(matching.len(), 1, "{problems:?}");
-        assert!(
-            matching[0].1.contains(event) && matching[0].1.contains("unsupported"),
-            "{matching:?}"
-        );
+    assert!(fx.problems().is_empty());
+}
+
+#[tokio::test]
+async fn ep4_the_sdk_ignores_unknown_frames_and_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let module = dir.path().join("m.mjs");
+    std::fs::write(&module, "export function register(on) { on('action', { name: 'user.a', label: 'A' }, () => ({ done: true })); }").unwrap();
+    let mut child = tokio::process::Command::new("node")
+        .arg("-e")
+        .arg(super::child::RUNNER)
+        .arg(&module)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let hello = json!({"t":"hello","offers":["panel","later"],"granted":[],"components":["stack"]});
+    stdin
+        .write_all(format!("{hello}\n").as_bytes())
+        .await
+        .unwrap();
+    let registered: Value =
+        serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+    assert_eq!(registered["t"], "registered");
+    for frame in [
+        json!({"t":"a-frame-from-the-future","x":1}),
+        json!({"t":"stop","reason":"later"}),
+        json!({"t":"run","id":7,"name":"user.a","args":{},"later":true}),
+    ] {
+        stdin
+            .write_all(format!("{frame}\n").as_bytes())
+            .await
+            .unwrap();
     }
+    let result: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+    assert_eq!(
+        (result["t"].as_str(), result["id"].as_u64()),
+        (Some("result"), Some(7))
+    );
+    assert_eq!(result["answer"]["done"], true);
+    child.kill().await.unwrap();
 }
 
 #[tokio::test]
@@ -844,4 +855,142 @@ async fn mc46_a_finished_action_raises_no_alert_of_its_own() {
             "{shown}"
         );
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn ep14_sixty_seconds_alive_resets_the_wait() {
+    use super::supervise::Supervision;
+    let secs = |s| Duration::from_secs(s);
+    let mut supervision = Supervision::for_test();
+    let mut waits = Vec::new();
+    for ran in [1, 1, 1, 1, 1, 1, 1, 60, 59] {
+        tokio::time::advance(secs(ran)).await;
+        waits.push(supervision.exit_wait());
+        supervision.mark_running();
+    }
+    assert_eq!(
+        waits,
+        [1, 2, 4, 8, 16, 30, 30, 1, 2].map(secs),
+        "doubling to 30 s, 60 s alive starts over, 59 s does not"
+    );
+}
+
+fn github_manifest(granted: Vec<contracts::extension::Capability>) -> super::manifest::Manifest {
+    super::manifest::Manifest {
+        name: "hum".into(),
+        module: "index.mjs".into(),
+        permissions: Vec::new(),
+        uses: granted.clone(),
+        dir: "hum".into(),
+        granted,
+        settings: Vec::new(),
+        description: None,
+        commands: Vec::new(),
+    }
+}
+
+const GITHUB_CALLS: [(&str, &str); 3] = [
+    (
+        "prCreate",
+        r#"{"head":"b","base":"main","title":"T","body":"B"}"#,
+    ),
+    ("branchRules", r#"{"branch":"main"}"#),
+    ("prAutoMerge", r#"{"number":7}"#),
+];
+
+#[tokio::test]
+async fn hu26_github_calls_run_through_the_users_gh() {
+    let bin = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let pr = r#"{"number":7,"url":"https://github.com/o/r/pull/7","title":"T","body":"B","state":"OPEN","isDraft":false,"autoMergeRequest":null,"headRefOid":"abc","mergedAt":null}"#;
+    let rules = r#"[{"type":"pull_request","parameters":{"allowed_merge_methods":["merge"]}},{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"check"}]}}]"#;
+    let fake = crate::github::tests::fake_gh(
+        bin.path(),
+        &format!(
+            "case \"$1 $2\" in 'pr create') cp \"$0.stdin\" \"$0.create\"; echo https://github.com/o/r/pull/7;; 'pr view') echo '{pr}';; api*) echo '{rules}';; esac; exit 0"
+        ),
+    );
+    crate::github::tests::FAKE.with(|f| *f.borrow_mut() = Some(fake));
+    let daemon = Arc::new(crate::tests::daemon_in(project.path()));
+    let host = super::Host::new(bin.path().join("ext"));
+    let manifest = github_manifest(vec![contracts::extension::Capability::Github]);
+    let argv = || std::fs::read_to_string(bin.path().join("gh.argv")).unwrap_or_default();
+
+    let created = host
+        .call(
+            &daemon,
+            &manifest,
+            "github.prCreate",
+            serde_json::from_str(GITHUB_CALLS[0].1).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created["number"], 7);
+    assert_eq!(
+        argv().lines().next().unwrap(),
+        "pr create --head b --base main --title T --body-file -"
+    );
+    assert_eq!(
+        std::fs::read_to_string(bin.path().join("gh.create")).unwrap(),
+        "B"
+    );
+
+    let before = argv().lines().count();
+    let found = host
+        .call(
+            &daemon,
+            &manifest,
+            "github.branchRules",
+            json!({"branch":"main"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        found,
+        json!({"requiresPr":true,"requiredChecks":["check"],"mergeMethods":["merge"]})
+    );
+    assert_eq!(argv().lines().count(), before + 1);
+    assert!(argv().contains("api repos/{owner}/{repo}/rules/branches/main"));
+
+    host.call(
+        &daemon,
+        &manifest,
+        "github.prAutoMerge",
+        json!({"number":7}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(argv().matches("pr merge 7 --auto --merge").count(), 1);
+    let cwd = std::fs::canonicalize(&daemon.project).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(bin.path().join("gh.cwd"))
+            .unwrap()
+            .trim(),
+        cwd.to_str().unwrap()
+    );
+}
+
+#[tokio::test]
+async fn hu26_an_extension_without_the_capability_is_refused() {
+    let bin = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let fake = crate::github::tests::fake_gh(bin.path(), "exit 0");
+    crate::github::tests::FAKE.with(|f| *f.borrow_mut() = Some(fake));
+    let daemon = Arc::new(crate::tests::daemon_in(project.path()));
+    let host = super::Host::new(bin.path().join("ext"));
+    let mut manifest = github_manifest(Vec::new());
+    manifest.permissions = vec!["github".into()];
+    for (function, params) in GITHUB_CALLS {
+        let err = host
+            .call(
+                &daemon,
+                &manifest,
+                &format!("github.{function}"),
+                serde_json::from_str(params).unwrap(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, code::FORBIDDEN, "{function}");
+    }
+    assert!(!bin.path().join("gh.argv").exists());
 }

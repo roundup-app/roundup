@@ -1,11 +1,12 @@
 import { applied } from "../app/pending";
-import { createMemo, createSignal, For } from "solid-js";
-import { Portal } from "solid-js/web";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Todo } from "@contracts/todo/Todo";
 import { copy } from "./copy";
 import { useConnectedProject } from "../state/connectedProject";
 import { Icon } from "../ink/Icon";
 import { Menu } from "../ui/Menu";
+import { createCutTitle } from "../ui/cutTitle";
+import { PriorityIcon } from "./PriorityIcon";
 import { TickBox } from "./TickBox";
 import { BlockerMenu } from "./BlockerMenu";
 import { blockerChoices, type blockerGraph } from "./todoView";
@@ -17,6 +18,8 @@ export const TodoMeta = (props: {
   toggle: () => Promise<string | null>;
   change: (action: "add" | "remove", blocker: number, target?: Todo) => void;
   owner: string;
+  /** HU6: where the Extension that owns the Todo runs it. */
+  place?: "mac" | "ci" | undefined;
   assign: (anchor: HTMLButtonElement) => void;
   fail: (message: string | null) => void;
 }) => {
@@ -27,20 +30,22 @@ export const TodoMeta = (props: {
   let blockingButton: HTMLButtonElement | undefined;
   const choices = createMemo(() => blockerChoices(props.todo, props.graph));
   const known = () => props.graph.known;
+  // U7310c: a cut owner name ends in "…" and shows whole on hover.
+  const ownerCut = createCutTitle(() => props.owner);
 
   const priorities = copy.todoPriorities;
 
   return <div class="todo-meta" aria-label={copy.todoDetails}>
     <span class="todo-meta-state"><TickBox todo={props.todo} onToggle={props.toggle} /></span>
-    <Menu.Root onSelect={({ value }) => {
+    <Menu.Root onAction={value => {
       const choice = priorities.find(priority => (priority.value ?? "unset") === value);
 
       if (!choice || choice.value === props.todo.priority) return;
       void applied(() => app.rpc("todo.update", { id: props.todo.id, title: null, body: null, priority: choice.value }))
         .then(() => props.fail(null), error => { if (!(error instanceof Error)) throw error; props.fail(error.message); });
     }}>
-      <Menu.Trigger data-button="quiet" class="word todo-meta-chip" aria-label={copy.todoPriority}><Icon name="diamond" />{priorities.find(priority => priority.value === props.todo.priority)?.label}</Menu.Trigger>
-      <Portal><Menu.Positioner><Menu.Content aria-label={copy.todoPriority}><For each={priorities}>{priority => <Menu.Item value={priority.value ?? "unset"}>{priority.label}</Menu.Item>}</For></Menu.Content></Menu.Positioner></Portal>
+      <Menu.Trigger data-button="quiet" class="word todo-meta-chip" aria-label={copy.todoPriority}><PriorityIcon priority={props.todo.priority} />{priorities.find(priority => priority.value === props.todo.priority)?.label}</Menu.Trigger>
+      <Menu.Content aria-label={copy.todoPriority}><For each={priorities}>{priority => <Menu.Item value={priority.value ?? "unset"}><PriorityIcon priority={priority.value} />{priority.label}</Menu.Item>}</For></Menu.Content>
     </Menu.Root>
     <BlockerMenu open={offering()} onOpenChange={setOffering}
       label={copy.blockedByCount(choices().blockers.filter(todo => !todo.done).length)} icon={<Icon name="branch" />}
@@ -58,6 +63,7 @@ export const TodoMeta = (props: {
       onRemove={id => { blockingButton?.focus(); const target = known().get(id);
 
  if (target) props.change("remove", props.todo.id, target); }} />
-    <button data-button="quiet" type="button" class="word todo-meta-chip" disabled={props.todo.done} onClick={event => props.assign(event.currentTarget)}><Icon name="bot" />{props.owner}</button>
+    <button data-button="quiet" type="button" class="word todo-meta-chip" disabled={props.todo.done} onClick={event => props.assign(event.currentTarget)}><Icon name="bot" /><span class="todo-meta-name" {...ownerCut.attrs()}>{props.owner}</span></button>
+    <Show when={props.place}>{place => <span class="word todo-meta-place" aria-label={copy.askerPlaceLabel}>{copy.askerPlace[place()]}</span>}</Show>
   </div>;
 };

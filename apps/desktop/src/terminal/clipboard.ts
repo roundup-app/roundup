@@ -1,7 +1,8 @@
 import { makeEventListener } from "@solid-primitives/event-listener";
-import { createRoot } from "solid-js";
+import { createRoot, getOwner, runWithOwner } from "solid-js";
+import { logFailure } from "../app/log";
 import { captureFocus } from "../keys/focus";
-import { clipboardFailure, readPaste } from "../app/clipboard";
+import { clipboardFailure, plainMessage, readPaste } from "../app/clipboard";
 import { copy as appCopy } from "./copy";
 import type { ConnectedProject } from "../state/connectedProject";
 import type { Emulator } from "./emulator";
@@ -9,9 +10,13 @@ import type { Failures } from "./failures";
 
 export type Clipboard = {
   copy(id: string, text?: string): Promise<void>;
+  /** U8004a: a Terminal program's OSC 52 write; its failure goes to the App log only, and an empty text never reaches the clipboard. */
+  program(id: string, text: string): Promise<void>;
   paste(id: string, event: Pick<ClipboardEvent, "clipboardData">): Promise<void>;
   /** Pastes dropped paths as one shell line fragment (U162); an exited Terminal or Daemon, or no path, takes nothing. */
   pastePaths(id: string, paths: string[]): void;
+  /** U7659a: copies each dropped image file before pasting, then pastes all paths through `pastePaths`; a failed copy shows its message and pastes nothing for that file. */
+  pasteDropped(id: string, paths: string[]): void;
   /** Routes the host's copy and paste events and keys to this Clipboard; returns the way to stop. */
   listen(id: string, host: HTMLElement): () => void;
 };
@@ -27,6 +32,8 @@ type Deps = {
 /** U3560b, U162: copy, paste and dropped paths of a Terminal. */
 export const createClipboard = ({ connected, failures, emulatorFor, exited, isFocused }: Deps): Clipboard => {
   const { app, daemonExit } = connected;
+  // A Terminal shows from an effect's apply, which has no owner of its own: its listeners belong to this Clipboard's.
+  const owner = getOwner();
 
   const copy: Clipboard["copy"] = async (id, text) => {
     const selection = text ?? emulatorFor(id).selection();
@@ -39,7 +46,17 @@ export const createClipboard = ({ connected, failures, emulatorFor, exited, isFo
     } catch (thrown) {
       if (!(thrown instanceof Error)) throw thrown;
 
-      failures.set(id, "clipboard", clipboardFailure("copy", thrown));
+      failures.set(id, "clipboard", clipboardFailure("copy", thrown), { started: true });
+    }
+  };
+
+  const program: Clipboard["program"] = async (_id, text) => {
+    if (text === "") return;
+
+    try {
+      await app.writeClipboardText(text);
+    } catch (thrown) {
+      logFailure(appCopy.clipboardWriteLog, thrown);
     }
   };
 
@@ -49,6 +66,32 @@ export const createClipboard = ({ connected, failures, emulatorFor, exited, isFo
     emulatorFor(id).paste(`${paths.map((path) => `'${path.replaceAll("'", "'\\''")}'`).join(" ")} `);
   };
 
+  const imagePath = /\.(png|jpe?g|gif|webp)$/i;
+
+  const pasteDropped: Clipboard["pasteDropped"] = (id, paths) => {
+    if (!paths.some((path) => imagePath.test(path))) {
+      pastePaths(id, paths);
+
+      return;
+    }
+
+    if (exited(id) || daemonExit() !== null) return;
+
+    // The temporary file can vanish once the drag ends, so every copy starts inside the drop handler.
+    const copies = paths.map((path) => (imagePath.test(path) ? app.saveDroppedImage(path) : Promise.resolve(path)));
+
+    void Promise.allSettled(copies).then((settled) => {
+      const rejected = settled.find((result) => result.status === "rejected");
+      const reason: unknown = rejected?.reason;
+
+      if (reason !== undefined && !(reason instanceof Error)) throw reason;
+
+      if (reason instanceof Error) failures.set(id, "clipboard", clipboardFailure("drop", reason), { started: true });
+      else failures.set(id, "clipboard", null);
+      pastePaths(id, settled.flatMap((result) => (result.status === "fulfilled" ? [result.value] : [])));
+    });
+  };
+
   const paste: Clipboard["paste"] = async (id, event) => {
     if (!isFocused(id) || exited(id) || daemonExit() !== null) return;
 
@@ -56,7 +99,7 @@ export const createClipboard = ({ connected, failures, emulatorFor, exited, isFo
     const signal = focus.signal();
 
     const check = () => {
-      if (signal.aborted || !isFocused(id)) throw new Error(appCopy.terminalFocusChanged);
+      if (signal.aborted || !isFocused(id)) throw new Error(appCopy.terminalFocusChanged, { cause: plainMessage });
     };
 
     try {
@@ -74,7 +117,7 @@ export const createClipboard = ({ connected, failures, emulatorFor, exited, isFo
     } catch (thrown) {
       if (!(thrown instanceof Error)) throw thrown;
 
-      failures.set(id, "clipboard", clipboardFailure("paste", thrown));
+      failures.set(id, "clipboard", clipboardFailure("paste", thrown), { started: true });
     } finally {
       // Release the pending focus request without moving focus after the paste settles.
       focus(() => {});
@@ -117,14 +160,14 @@ export const createClipboard = ({ connected, failures, emulatorFor, exited, isFo
     };
 
     // One root owns the host's listeners.
-    return createRoot(dispose => {
+    return runWithOwner(owner, () => createRoot(dispose => {
       makeEventListener(host, "paste", onPaste, true);
       makeEventListener(host, "copy", onCopy, true);
       makeEventListener(host, "keydown", onKey, true);
 
       return dispose;
-    });
+    }));
   };
 
-  return { copy, paste, pastePaths, listen };
+  return { copy, program, paste, pastePaths, pasteDropped, listen };
 };

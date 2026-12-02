@@ -58,7 +58,8 @@ p.ink .icon {
 
 
 
-p.ink[role="alert"] {
+p.ink[role="alert"],
+p.ink[data-kind="notice"] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -94,7 +95,13 @@ p.ink[role="alert"] {
 }
 
 /* Keep the title above the expanded row hit area so it receives tooltip pointer events. */
-:is(.todo-row-button, .pad-name) [data-scope="tooltip"][data-part="trigger"] {
+:is(.todo-row-button, .pad-name) [data-slot="tooltip-trigger"] {
+  position: relative;
+  z-index: 1;
+}
+
+/* U7641a: a name's own text sits above the cover, so a double-click on it renames and one beside it opens the item. */
+:is(.todo-row-button, .pad-name) .shelf-title {
   position: relative;
   z-index: 1;
 }
@@ -146,12 +153,11 @@ p.ink[role="alert"] {
   display: flex;
   align-items: center;
   min-width: 0;
-  height: var(--space-5);
+  min-height: var(--space-5);
 }
 .shelf-row :is(.todo-row-button, .pad-name) {
   flex: 1;
   min-width: 0;
-  height: var(--space-5);
   overflow: hidden;
 }
 :is(.todo-row, .pad-inset) .shelf-title {
@@ -246,7 +252,7 @@ p.ink[role="alert"] {
   gap: var(--space-3);
 }
 
-:is(.choose-project, .shelf-area, .note-recovery, .draft-recovery):has(.empty-state) {
+:is(.choose-project, .shelf-area, .note-recovery):has(.empty-state) {
   position: relative;
 }
 
@@ -298,69 +304,9 @@ p.ink[role="alert"] {
   bottom: calc(var(--space-1) * 1.5 + var(--hairline-width));
 }
 
-/* U3807: message text and actions share a fixed edge; neither determines its size. */
-.reserved-line {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  inline-size: 100%;
-  min-inline-size: 0;
-  block-size: var(--line);
-  min-block-size: var(--line);
-  max-block-size: var(--line);
-  line-height: var(--line);
-  flex: none;
-  overflow: hidden;
-  animation-name: none;
-  transition-property: none;
-}
-
-/* U6264b: beside actions the line takes the room they leave and truncates there. */
-.reserved-line:has(~ [data-button]),
-[data-button] ~ .reserved-line {
-  inline-size: auto;
-  flex: 1 1 0;
-}
-
-.reserved-line[data-overlay="true"] {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  z-index: 1;
-  background: var(--ground);
-}
-
-.reserved-content :is(.ink, .reserved-status) {
-  flex: 1;
-  min-inline-size: 0;
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.reserved-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex: none;
-  white-space: nowrap;
-}
-
-.reserved-actions:empty {
-  display: none;
-}
-
-.reserved-actions :is(.todo-draft-revision, .todo-draft-actions) {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  white-space: nowrap;
-}
-
-.reserved-unknown,
-.reserved-unknown .ask-unknown-content {
+/* The Ask bar's line for an answer it cannot read keeps its parts on one row. */
+.ask-unknown-line,
+.ask-unknown-line .ask-unknown-content {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -368,34 +314,17 @@ p.ink[role="alert"] {
   white-space: nowrap;
 }
 
-.reserved-line[data-overlay="true"][data-empty="true"]:not([aria-live]) {
-  visibility: hidden;
-}
-
-.reserved-line .glyph {
-  margin-inline-end: var(--space-1);
-}
-
-.reserved-content {
-  display: flex;
-  align-items: center;
-  gap: inherit;
-  inline-size: 100%;
-  min-inline-size: 0;
-  block-size: 100%;
-}
-
 .kind-mark-leaving { position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center; pointer-events: none; }
 .kind-mark-leaving[data-tone="accent"] { color: var(--accent); }
 .kind-mark-leaving[data-tone="grey"] { color: var(--grey); }
 
-.section-head[data-part="branch-control"] {
+.section-head[role="treeitem"] {
   width: 100%;
   gap: var(--space-2);
   color: var(--grey);
 }
 
-.section-head [data-part="branch-indicator"][data-state="open"] {
+.section-head [data-slot="tree-indicator"][data-expanded] {
   transform: rotate(90deg);
 }
 
@@ -403,7 +332,7 @@ p.ink[role="alert"] {
 .empty-state-actions [data-button="primary"] { --grey: var(--button-key-ink); }
 
 .section-head:focus-visible { color: var(--text); }
-.section-head [data-part="branch-indicator"] { margin-left: auto; }
+.section-head [data-slot="tree-indicator"] { margin-left: auto; }
 
 .empty-state-actions [data-button] { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-caption); white-space: nowrap; --button-inline: var(--space-2); }
 
@@ -418,4 +347,4 @@ p.ink[role="alert"] {
 
 /* U6398a: the chevron turns only during a pointer fold's projection, so a key fold snaps (M1). */
 [data-fold-motion] { --fold-turn: var(--duration-layout); }
-.section-head [data-part="branch-indicator"] { transition: transform var(--fold-turn, var(--duration-instant)) var(--easing-out); }
+.section-head [data-slot="tree-indicator"] { transition: transform var(--fold-turn, var(--duration-instant)) var(--easing-out); }

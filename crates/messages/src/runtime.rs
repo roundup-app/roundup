@@ -37,6 +37,8 @@ pub(super) struct Inner {
     pub(super) completed: tokio::sync::broadcast::Sender<&'static str>,
     /// B22: the pushes of each Door's window.
     pub(super) pushes: tokio::sync::Mutex<pushes::Ledger>,
+    /// DTC3: one comparison of `Seen` with the Rail at a time (`Messages::push_changes`).
+    pub(super) comparing: tokio::sync::Mutex<()>,
     /// The push clock sleeps on this while no Message is `pending` and no push waits; the
     /// `Store` and the ledger signal it. Signalled once more when `Inner` drops, to end the clock.
     pub(super) work: Arc<tokio::sync::Notify>,
@@ -100,6 +102,7 @@ impl Messages {
             #[cfg(test)]
             completed: tokio::sync::broadcast::channel(32).0,
             pushes: tokio::sync::Mutex::new(pushes),
+            comparing: tokio::sync::Mutex::new(()),
             work,
             delivery: tokio::sync::RwLock::default(),
             typing: Mutex::default(),

@@ -1,15 +1,16 @@
 import { useTodoList } from "../todos/todoList";
+import { FoldContent } from "../ui/FoldRow";
 import { usePadList } from "../pads/padList";
 import { createAgentPads } from "./pads/AgentPads";
 import { createMove, MovePicker } from "./MovePicker";
 import { EmptyRail } from "./EmptyRail";
 import { failureOf } from "../app/failureOf";
-import { captureFocus, returnFocus } from "../keys/focus";
+import { captureFocus, provideFocusTarget, returnFocus } from "../keys/focus";
 import { type createCopyFeedback } from "../ui/CopyButton";
 import * as v from "valibot";
 import { copy } from "./copy";
-import { createEffect, createMemo, createRoot, createSignal, For, on, Show, untrack } from "solid-js";
-import { ReservedLine } from "../ink/ReservedLine";
+import { createEffect, createMemo, createRoot, createSignal, flush, For, onCleanup, Show, untrack } from "solid-js";
+import { StatusNote } from "../ink/MountedLine";
 import { SectionHead } from "../ink/SectionHead";
 import { KindGlyph } from "../ink/KindGlyph";
 import { IconButton } from "../ui/IconButton";
@@ -17,36 +18,35 @@ import { Icon } from "../ink/Icon";
 import { CHORDS, type ActionValue } from "../keys/chords";
 import { captureActions, registerKeys } from "../keys/registry";
 import { Sortable, type SortableMove } from "../ui/sortable";
-import { TreeView, Trunks } from "../ui/TreeView";
-import { useTreeView } from "@ark-ui/solid/tree-view";
-import { useConnectedProject, type ConnectedProject } from "../state/connectedProject";
+import { keyMove, type DropRules, type RowKey, type TreeRow } from "../ui/treeDrop";
+import { AppTree, tabStop, Trunks } from "../ui/TreeView";
+import { TreeItem, TreeItemIndicator, createTreeController } from "@ui-sdk/solid/tree";
+import { useConnectedProject } from "../state/connectedProject";
 import { doorStateOf } from "./doorState";
 import { RailDialogs, type RailDialog } from "./dialogs";
 import { RailConfirm } from "./menu/RailConfirm";
 import { createRailMenu } from "./menu/model";
 import { offered } from "./menu/entries";
 import { isMode } from "./layout";
+import { ExtensionRow } from "./ExtensionRow";
 import { ancestorsOf, descendantsOf, isWorkstream, siblingsOf } from "../state/railTopology";
 import { RailRowView } from "./RailRow";
 import { focusedRowId, keyedRowIdAt, ROW, rowIdAt, strandedRow, type RowActions } from "./rows";
 import { strandedRowKeys } from "./strandedKeys";
 import { SpawnPromptField } from "./SpawnPromptField";
 import type { RailNode } from "@contracts/agent/RailNode";
-import { contextMenu, openOnRelease, type MenuEntry } from "../ui/contextMenu";
-import { useRecoveryMenu } from "../drawer/DraftRecovery";
+import { contextMenu } from "../ui/contextMenu";
 import { draftsOf } from "../state/railStorage";
 import { createRailDrag } from "./drag";
-import { createWritableMemo } from "@solid-primitives/memo";
 import { makeEventListener } from "@solid-primitives/event-listener";
 import { afterElseBefore } from "../keys/survivor";
 import { RailToggle } from "./RailToggle";
 import { createRailTree, sameList, sections } from "./railTree";
-import { RailRecovery } from "./RailRecovery";
 import { RailFooter } from "./RailFooter";
 import { StartMachine } from "./StartMachine";
 import { createLaunch, railCommand } from "./railCommands";
-import { statusOf } from "./attention";
-import { isDoor } from "../state/doorNode";
+import { markedBy, statusOf } from "./attention";
+import { hasConversation, isDoor } from "../state/doorNode";
 import { createDraftField } from "../state/draftField";
 import "./styles.css";
 
@@ -56,24 +56,58 @@ type Destination = Parameters<typeof createDraftField>[1];
 
 const sameDestination = (a: Destination, b: Destination) => a.surface === b.surface && a.object === b.object && a.recipient === b.recipient;
 
-/** The revision whose recovery entry stands open, one per Project: a retry from a Rail that closed opens it in the Rail that replaced it. */
-type Recovery = { open: () => string | null; set: (revision: string | null) => void };
-
-const recoveries = new WeakMap<ConnectedProject, Recovery>();
-
-const recoveryOf = (project: ConnectedProject): Recovery => {
-  const known = recoveries.get(project);
-
-  if (known) return known;
-  const [open, set] = createSignal<string | null>(null);
-  const created = { open: () => open(), set: (revision: string | null) => { set(revision); } };
-  recoveries.set(project, created);
-
-  return created;
-};
-
 const toggled = <T,>(set: ReadonlySet<T>, member: T): ReadonlySet<T> =>
   new Set(set.has(member) ? [...set].filter((each) => each !== member) : [...set, member]);
+
+const ROW_KEYS = new Map<string, RowKey>([["ArrowUp", "up"], ["ArrowDown", "down"], ["ArrowRight", "in"], ["ArrowLeft", "out"]]);
+
+// U41, U7276c: `⌥` with an arrow on a focused row moves it one call, and a chord with no move leaves the press as it was; ui-sdk's tree would take Alt+←/→ as collapse or expand of everything below it, so no press of these reaches it.
+const rowKeys = (element: HTMLElement, tree: () => DropRules & { rows: readonly TreeRow[] }, commit: (move: SortableMove) => void) => makeEventListener(element, "keydown", press => {
+  const key = ROW_KEYS.get(press.key);
+
+  if (!key || !press.altKey || press.ctrlKey || press.metaKey || press.shiftKey || !(press.target instanceof HTMLElement) || !press.target.matches(ROW)) return;
+  press.stopPropagation();
+
+  const id = press.target.dataset.id ?? "";
+  // A Mode row stays put, as under a pointer; a row the tree lacks has no move.
+  const move = press.repeat || press.target.dataset.mode === "true" ? null : keyMove(tree(), id, key);
+
+  if (!move) return;
+  press.preventDefault();
+  commit({ id, ...move });
+}, { capture: true });
+
+// U5531b, U5991a: reports the row inside `element` that holds focus, so one that leaves hands its focus to the nearest row left. ui-sdk's tree reports only the keyboard's moves, and a press or a `focus()` call moves focus too.
+const trackFocus = (element: HTMLElement, report: (id: string | null) => void) => {
+  makeEventListener(element, "focusin", press => report(press.target instanceof Element ? press.target.closest<HTMLElement>(ROW)?.dataset.id ?? null : null));
+  makeEventListener(element, "focusout", press => { if (press.relatedTarget instanceof Node && !element.contains(press.relatedTarget)) report(null); });
+};
+
+/** Whether the tree's change came from a plain press of a row, with no modifier key down: the press that replaces the selection. */
+const replacesSelection = (details: { reason: string; event?: Event | undefined }) => details.reason === "item-press" && details.event instanceof MouseEvent && !details.event.ctrlKey && !details.event.metaKey && !details.event.shiftKey;
+
+/** Once the next microtask runs, focus goes to the first row in `tree`, unless it already moved to a row there that survived (a removal's own advance). */
+const focusFirstRowUnlessMoved = (tree: () => HTMLElement | undefined) => queueMicrotask(() => {
+  const active = document.activeElement;
+
+  if (active instanceof HTMLElement && active !== document.body && tree()?.contains(active) && active.isConnected) return;
+  tree()?.querySelector<HTMLElement>(ROW)?.focus();
+});
+
+/** Whether the tree's change is its select-all: ⌘A, or Ctrl+A, with no other modifier. */
+const selectsAll = (details: { reason: string; event?: Event | undefined }) => details.reason === "list-navigation" && details.event instanceof KeyboardEvent && (details.event.metaKey || details.event.ctrlKey) && !details.event.shiftKey && !details.event.altKey && details.event.key.toLowerCase() === "a";
+
+/**
+ * The rows a tree change leaves selected: a plain press replaces them with the row it pressed. The tree's select-all counts
+ * section and fold branches, which no selection holds, so it never finds everything chosen; with every chosen row already
+ * selected, select-all clears instead.
+ */
+const rowsAfterChange = (next: string[], details: { reason: string; event?: Event | undefined }, current: string[], selectable: (id: string) => boolean): string[] => {
+  const pressed = replacesSelection(details) ? next.find(id => !current.includes(id)) ?? current.find(id => !next.includes(id)) : undefined;
+  const chosen = (pressed === undefined ? next : [pressed]).filter(selectable);
+
+  return selectsAll(details) && chosen.every(id => current.includes(id)) ? [] : chosen;
+};
 
 /** macOS Ctrl-click opens the menu: its press and its compatibility click, which may come without ctrlKey, must not focus, toggle or open a row. */
 const ctrlClickGuard = () => {
@@ -105,15 +139,21 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
   const connected = useConnectedProject();
   const { app, project, rail, daemonExit } = connected;
 
-  const recoveryEntries = useRecoveryMenu();
-
   const todoCount = createAgentPads();
-  const collapsed = rail.collapsed;
   const [unfolded, setUnfolded] = createSignal<ReadonlySet<string | null>>(new Set());
   const failure = rail.commandFailure;
   const retained = draftsOf(connected.drafts);
-  // #2788: avoid rescanning all drafts per recovery row; 10k lookups took 527 ms with find, 0.6 ms with Map.
-  const revisions = createMemo(() => new Map(retained.records().map((draft) => [draft.revision, draft])));
+
+  // U7978c: a name or task draft of an Agent or Workstream that is gone has no field to show it.
+  createEffect(() => rail.failure() === null && rail.nodes.length > 0 ? new Set(rail.nodes.map(node => node.id)) : null, ids => {
+    if (!ids) return;
+
+    for (const draft of retained.records()) {
+      const { surface, object } = draft.destination;
+
+      if ((surface === "rail-name" || (surface === "rail-task" && object !== project.path && object !== "")) && !ids.has(object) && (draft.status === "draft" || draft.status === "failed")) retained.discard(draft.revision);
+    }
+  });
 
   const [dialog, setDialog] = createSignal<RailDialog | null>(null);
   const copied = new Map<string, ReturnType<typeof createCopyFeedback>>();
@@ -126,13 +166,14 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
   const knownPads = usePadList();
 
   const menu = createRailMenu({
-    app, rail, onFailure: failure.show, acknowledge: failure.acknowledge, storage: connected.drafts, queue: connected.queue,
+    app, rail, onFailure: failure.show, acknowledge: failure.acknowledge, storage: connected.drafts, queue: connected.queue, phone: connected.phone,
     rename: id => { setEditingName(id); },
     extra: node => {
       const actions = actionsOf(node);
 
       return offered([
         { when: node.kind === "agent" && node.status?.kind === "error" && !rail.dismissed(node), id: "dismiss", label: copy.dismissError, run: () => { rail.dismiss(node); } },
+        { when: markedBy(rail.topology(), node, rail.collapsed().has(node.id), rail.dismissed).length > 0, id: "mark-done", label: copy.markDone, run: () => { for (const each of markedBy(rail.topology(), node, rail.collapsed().has(node.id), rail.dismissed)) rail.dismiss(each); } },
         { when: moveAgent.available(node.id), id: "move", label: copy.moveTo, shortcut: "M", run: () => moveAgent.open(node.id) },
         { when: node.kind === "agent" && node.can_make_workstream, id: "make-workstream", label: copy.makeWorkstream, run: () => { void menu.makeWorkstream(node); } },
         { when: node.kind === "agent" && node.can_save_as_mode, id: "save-as-mode", label: copy.saveAsMode, run: () => { setDialog({ kind: "save-as-mode", id: node.id }); } },
@@ -144,7 +185,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
           { id: "add-pad", label: copy.pad, enabled: daemonExit() === null, run: () => connected.createIn("pad", node.id) },
           { id: "add-terminal", label: copy.addTerminalMenu, enabled: daemonExit() === null, run: () => connected.createIn("terminal", node.id) },
         ] },
-        { when: actions.kind === "workstream" && rail.exitOf(node) !== null && !connected.queue.entryOf(node.id), id: "start", label: rail.doorFailure(node.id) ? copy.retryDoor : copy.startDoor, enabled: !rail.launching(node.id), run: () => { failure.clear(); rail.clearWorkstreamFailure(); void rail.startDoor(node.id); } },
+        { when: actions.kind === "workstream" && rail.exitOf(node) !== null && !connected.queue.entryOf(node.id), id: "start", label: rail.doorRetryable(node.id) ? copy.retryDoor : copy.startDoor, enabled: !rail.launching(node.id), run: () => { failure.clear(); rail.clearWorkstreamFailure(); void rail.startDoor(node.id); } },
       ]);
     },
     feedback: id => copied.get(id),
@@ -152,26 +193,11 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
   });
 
 
-  const [wanted, setWanted] = createSignal<{ id: string; focus: ReturnType<typeof captureFocus> } | null>(null);
   /** Gates `⌘N` in the chord handler and the add-agent click below, so an open field is never dropped mid-type (U33). */
   const [composing, setComposing] = createSignal(false);
   const [editingName, setEditingName] = createSignal<string | null>(null);
   const [taskDestination, setTaskDestination] = createSignal<string | null>(null);
   const task = () => retained.records().filter((entry) => entry.destination.surface === "rail-task").at(-1);
-
-  const recovery = createMemo(() => retained.records().filter((entry) => {
-    const { surface, object } = entry.destination;
-
-    if (!surface.startsWith("rail-")) return false;
-
-    if (surface === "rail-task" && composing() && entry.revision === task()?.revision) return false;
-
-    if (surface === "rail-name" && object === editingName() && rail.nodes.some(node => node.id === object)) {
-      return entry.revision !== retained.records().filter((draft) => draft.destination.surface === surface && draft.destination.object === object).at(-1)?.revision;
-    }
-
-    return true;
-  }));
 
   const destinationName = (id: string) => id === "" || id === project.path ? copy.overview : rail.nodes.find((node) => node.id === id)?.name ?? copy.railDraftMissingTarget;
 
@@ -201,9 +227,13 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
     const under = taskParent();
 
     return task()?.destination ?? { surface: "rail-task", object: under ?? project.path, recipient: taskAction() === "note" ? under : null };
-  }, undefined, { equals: sameDestination });
+  }, { equals: sameDestination });
 
-  const compose = createMemo(on(composeDestination, destination => createDraftField(connected.drafts, destination, taskSchema)));
+  const compose = createMemo(() => {
+    const destination = composeDestination();
+
+    return untrack(() => createDraftField(connected.drafts, destination, taskSchema));
+  });
 
   const keepDraft = (text: string, selection = task()?.selection ?? null) =>
     compose().keep({ text, parent: taskParent(), model: null, effort: null, action: taskAction() }, selection);
@@ -222,7 +252,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
 
   const endCompose = () => setComposing(false);
 
-  const { topology, sectionRows, rows, collection, settleCollection, expanded, entryOf, nodeRows, nodeIds, indexOf, treeRows, byKey, lifted, dropRules } = createRailTree(connected, unfolded, id => rowElement(id), () => container());
+  const { topology, sectionRows, rows, items, settleItems, branches, expanded, nodeRows, nodeIds, indexOf, treeRows, byKey, lifted, dropRules } = createRailTree(connected, unfolded, () => container());
 
 
   /** U38: mounting follows the first tree answer; fetch failure takes precedence. */
@@ -230,14 +260,21 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
 
 
   const [container, setContainer] = createSignal<HTMLElement>();
+  provideFocusTarget("rail.selected", () => untrack(container)?.closest(".rail")?.querySelector<HTMLElement>("[data-selected].rail-row"));
   const [field, setField] = createSignal<HTMLTextAreaElement>();
 
-  /** The focusable element of the row `id`: its item, or the control of its branch. */
-  const rowElement = (id: string) => container()?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.closest<HTMLElement>(ROW) ?? container()?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] [data-part="branch-control"]`) ?? undefined;
+  /** The focusable element of the row `id`: its tree item. */
+  const rowElement = (id: string) => container()?.querySelector<HTMLElement>(`${ROW}[data-id="${CSS.escape(id)}"]`) ?? undefined;
 
   const [focused, setFocused] = createSignal<string | null>(null);
-  createEffect(on(rows, current => {
-    const id = focused();
+  // The row that unmounted while it had focus. ui-sdk's tree has moved focus to the row's parent by the time the rows settle, so `focused` no longer names it.
+  let unmounted: string | null = null;
+
+  // Focus is restored from the rows and focus as they are when the rows change, so the apply reads them as a snapshot.
+  createEffect(rows, current => untrack(() => {
+    const id = unmounted ?? focused();
+
+    unmounted = null;
 
     if (!id || document.activeElement !== document.body && !container()?.contains(document.activeElement)) return;
     const visible = current.some(row => row.kind === "node" ? row.node.id === id : row.key === id);
@@ -248,13 +285,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
 
     if (!parent) {
       // U5991a: a row that left at once takes its focus with it; the first row left keeps the Rail's key history.
-      queueMicrotask(() => {
-        const active = document.activeElement;
-
-        // Focus already moved to a surviving row (the removal's own advance): leave it.
-        if (active instanceof HTMLElement && active !== document.body && container()?.contains(active) && active.isConnected) return;
-        container()?.querySelector<HTMLElement>(ROW)?.focus();
-      });
+      focusFirstRowUnlessMoved(container);
 
       return;
     }
@@ -279,40 +310,34 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
     rail.select(destination);
   };
 
-  // The rows chosen: Zag's tree-view owns range, toggle and select-all; opening a row replaces them. A letter never finds a row here: keys/stray.ts takes it (U7158).
-  const [selected, setSelected] = createWritableMemo<string[]>(() => rail.selected() === null ? [] : [rail.selected()!]);
+  // The rows chosen: the tree owns range, toggle and select-all; a plain press and opening a row replace them. A letter never finds a row here: keys/stray.ts takes it (U7158).
+  const [selected, setSelected] = createSignal<string[]>(() => rail.selected() === null ? [] : [rail.selected()!]);
   const isSelected = (id: string) => selected().includes(id);
 
-  /** A drawn, enabled data row: Zag's select-all also takes section and fold branches and the rows a closed branch holds. */
+  /** A drawn, enabled data row: the tree's select-all also takes section and fold branches and the rows a closed branch holds. */
   const selectable = (value: string) => rail.nodes.some(node => node.id === value) && rowElement(value)?.closest("[hidden], [inert], [aria-disabled=true]") === null;
 
-  const tree = useTreeView(() => ({
-    collection: collection(),
-    focusedValue: focused(),
-    onFocusChange: details => setFocused(details.focusedValue),
-    expandedValue: expanded(),
-    selectionMode: "multiple",
-    selectedValue: selected(),
-    onSelectionChange: details => setSelected(details.selectedValue.filter(selectable)),
-    expandOnClick: false,
-    onExpandedChange: details => {
-      const open = new Set(details.expandedValue);
+  const controller = createTreeController();
 
-      for (const id of collection().getBranchValues()) {
-        const section = sections.find(section => `section:${section.id}` === id);
+  const chooseRows = (next: string[], details: { reason: string; event?: Event | undefined }) => setSelected(rowsAfterChange(next, details, selected(), selectable));
 
-        if (section) rail.setSectionOpen(section.id, open.has(id));
-        else if (id.startsWith("fold:")) {
-          const parent = id.slice(5);
+  const applyExpanded = (expandedValue: string[]) => {
+    const open = new Set(expandedValue);
 
-          if (open.has(id) !== unfolded().has(parent)) setUnfolded(current => toggled(current, parent));
-        }
-        else if (open.has(id) === collapsed().has(id)) rail.toggleCollapsed(id);
+    for (const id of branches()) {
+      const section = sections.find(section => `section:${section.id}` === id);
+
+      if (section) rail.setSectionOpen(section.id, open.has(id));
+      else if (id.startsWith("fold:")) {
+        const parent = id.slice(5);
+
+        if (open.has(id) !== unfolded().has(parent)) setUnfolded(current => toggled(current, parent));
       }
-    },
-  }));
+      else if (open.has(id) === rail.collapsed().has(id)) rail.toggleCollapsed(id);
+    }
+  };
 
-  const focusRow = (id: string) => tree().focus(id);
+  const focusRow = (id: string) => controller.focus(id);
 
   const selectedNodes = () => nodeRows().flatMap(row => isSelected(row.node.id) ? [row.node] : []);
 
@@ -332,17 +357,21 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
     });
   };
 
-  const openSelectionMenu = (node: RailNode, x: number, y: number, extra: MenuEntry[] = []) => {
-    if (!isSelected(node.id)) setSelected([node.id]);
+  const openSelectionMenu = (node: RailNode, x: number, y: number) => {
+    const outside = !isSelected(node.id);
+
+    if (outside) setSelected([node.id]);
 
     focusRow(node.id);
-    const chosen = selectedNodes();
+    // A write shows at the next flush, so the row alone stands for the selection it just replaced.
+    const chosen = outside ? [node] : selectedNodes();
 
-    if (chosen.length < 2) return menu.open(node, rail.exitOf(node), x, y, undefined, extra);
+    if (chosen.length < 2) return menu.open(node, rail.exitOf(node), x, y);
 
     return contextMenu(app, [
       { id: "group", label: copy.group, run: async () => {
         const ids = chosen.map(each => each.id);
+        const added = rail.adding();
         // U5991a: the Rows show grouped now; the refreshed tree or a failure lifts the pending change.
         const outcome = await railCommand(rail, { item: node.id, draw: () => rail.drawGroup(ids, copy.newWorkstreamTitle), call: () => app.rpc("rail.group", { ids }) });
 
@@ -350,7 +379,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
         const group = outcome.value;
 
         if (rail.collapsed().has(group.id)) rail.toggleCollapsed(group.id);
-        rail.select(group.id);
+        added(group.id);
         setSelected([group.id]);
         setEditingName(group.id);
       } },
@@ -398,13 +427,11 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
 
     if (row && node) {
       const box = row.getBoundingClientRect();
-      // U3289c: the keyboard reaches the recovery item through the focused row's menu, since the Rail itself is not a Tab stop.
-      void openSelectionMenu(node, box.left, box.bottom, recoveryEntries("key"));
+      void openSelectionMenu(node, box.left, box.bottom);
     }
   };
 
-  const { railStep, pointerOutside, placeDrop } = createRailDrag(rail, container, openRow, focusRow);
-
+  const { railStep, pointerOutside } = createRailDrag(rail, container, openRow);
 
   /** The index among all of `parent`'s other children for one counted among the shown ones: an Agent in the idle branch is still a sibling. */
   const trueIndex = (id: string, parent: string | null, shown: number): number => {
@@ -420,6 +447,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
 
     return moveAgent.move({ id, parent, index: trueIndex(id, parent, index) });
   };
+
 
   const parent = (): string | null => {
     const selected = rail.nodes.find((node) => node.id === rail.selected());
@@ -437,10 +465,10 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
 
   const spawnAgent = () => {
     if (!canSpawn()) return;
-    const focus = captureFocus(true);
+    const added = rail.adding();
 
     void railCommand(rail, { ...spawn(null), label: copy.newAgent, retry: spawnAgent }).then(outcome => {
-      if (outcome.kind === "applied") setWanted({ id: outcome.value, focus });
+      if (outcome.kind === "applied") added(outcome.value);
     });
   };
 
@@ -474,8 +502,8 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
       },
     };
 
-    if (menu.isRunning(node, exit)) actions.stop = () => menu.requestStop(node, exit);
-    else if (!actions.restart && isDoor(node) && node.can_resume) actions.play = () => menu.requestRestart(node, exit);
+    if (menu.isRunning(node, exit)) Object.assign(actions, { stop: () => menu.requestStop(node, exit), ci: node.kind === "agent" && node.place !== undefined });
+    else if (isMode(node) ? hasConversation(node) : isDoor(node) && node.can_resume) actions.play = () => (isMode(node) ? menu.playRow(node.id) : menu.requestRestart(node, exit));
 
     return actions;
   };
@@ -485,7 +513,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
 
     switch (node.kind) {
       case "workstream": return { ...base, kind: "workstream" };
-      case "group": return { ...base, kind: "group" };
+      case "group": case "extension": return { ...base, kind: "group" };
       case "agent": return agentActions(node, base);
     }
   };
@@ -493,33 +521,30 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
   /** O11: whether a note has been in flight for 500 ms, when U81's `asking the Door…` shows. */
   const [asking, setAsking] = createSignal(false);
 
-  const recovering = recoveryOf(connected);
-
   /** Sends the task revision `sent` as a note to `door`, or as a new Agent's prompt; the composer closes unless newer typing waits. */
   const deliver = async (sent: { revision: string; destination: Destination }, prompt: string | null, door: string | null) => {
-    const focus = captureFocus(true);
+    const added = rail.adding();
 
     const retry = () => {
       const saved = retained.records().find(entry => entry.revision === sent.revision);
 
-      if (!saved || !canSpawn()) return;
+      // An unknown acceptance is never resent (U2773b).
+      if (!saved || !canSpawn() || saved.status === "unknown") return;
 
-      // The open recovery entry shows the exact uncertain revision without sending it twice.
-      if (saved.status === "unknown") recovering.set(saved.revision);
-      else void submitPrompt(prompt, saved);
+      void submitPrompt(prompt, saved);
     };
 
     const slow = setTimeout(() => setAsking(true), 500);
 
     // A retry runs from the failure line after this Rail may have closed, so the send's field lives in its own root until the reply settles.
-    const send = (call: () => ReturnType<typeof railCommand<string | null>>) => createRoot(async dispose => {
-      const field = createDraftField(connected.drafts, sent.destination, taskSchema, sent);
+    const send = async (call: () => ReturnType<typeof railCommand<string | null>>) => {
+      const { field, dispose } = createRoot(dispose => ({ field: createDraftField(connected.drafts, sent.destination, taskSchema, sent), dispose }));
 
       // Enter and Retry are the owner's own send, so a recovered task goes too.
       field.save();
 
       try { return await field.send(call); } finally { dispose(); }
-    });
+    };
 
     try {
       const outcome = await send(() => door === null
@@ -530,7 +555,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
 
       if (outcome.kind !== "applied" || latest?.status === "draft" && sameDestination(latest.destination, sent.destination)) return;
 
-      if (outcome.result !== null) setWanted({ id: outcome.result, focus });
+      if (outcome.result !== null) added(outcome.result);
       endCompose();
     } finally {
       clearTimeout(slow);
@@ -540,7 +565,9 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
 
   /** Sends `saved`, or the newest task revision, keeping the field's text first when no revision exists yet. */
   const submitPrompt = async (prompt: string | null, saved?: NonNullable<ReturnType<typeof task>>) => {
-    if (!saved && !task()) keepDraft(draft());
+    // The kept draft shows in the list at the next flush; the send below reads it now.
+    if (!saved && !task()) { keepDraft(draft()); flush(); }
+
     const snapshot = saved ?? task();
 
     if (!snapshot || snapshot.status === "pending" || snapshot.status === "unknown") return;
@@ -588,18 +615,13 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
       if (composing()) field()?.focus();
       else spawnAgent();
     } }) },
-    { action: { ...CHORDS["agent.new-with-prompt"], get what() { return isEmpty() ? copy.newWorkstreamTitle : copy.newAgentWithAPrompt; } }, match: "key", capture: () => ({ available: canSpawn, invoke: args => { if (isEmpty()) createWorkstream(); else openCompose(args?.prompt); } }) },
+    // The spread copies the chord's keys once, as the key table is built; `what` stays live.
+    { action: untrack(() => ({ ...CHORDS["agent.new-with-prompt"], get what() { return isEmpty() ? copy.newWorkstreamTitle : copy.newAgentWithAPrompt; } })), match: "key", capture: () => ({ available: canSpawn, invoke: args => { if (isEmpty()) createWorkstream(); else openCompose(args?.prompt); } }) },
     { action: CHORDS["workstream.new"], capture: () => ({ available: canSpawn, invoke: createWorkstream }) },
     { action: CHORDS["mode.new"], capture: () => ({ available: canSpawn, invoke: () => setDialog({ kind: "create-mode" }) }) },
     { chords: ["ContextMenu", "Shift+F10"], when: (press) => focusedRowId(press) !== undefined, run: openMenuAtFocusedRow },
     // U6249d: Escape on a focused row dismisses the failure its line shows, as the line's Dismiss does.
     { chords: ["Escape"], when: press => shownFailure(focusedRowId(press)) !== undefined, run: press => rail.dismiss(shownFailure(focusedRowId(press))!) },
-    // U3289c: with the Rail itself focused (no row), the same keys open the recovery item the background right-click opens.
-    { chords: ["ContextMenu", "Shift+F10"], when: () => document.activeElement === container() && recoveryEntries().length > 0, run: () => {
-      const box = container()!.getBoundingClientRect();
-
-      void contextMenu(app, recoveryEntries(), box.left + 8, box.top + 8);
-    } },
     { action: CHORDS["rail.remove"], capture: () => ({ available: () => (selectedNodes().length > 0 || rail.nodes.some((node) => node.id === rail.selected())) && daemonExit() === null, invoke: () => removeSelected(false) }) },
   ]);
 
@@ -610,52 +632,35 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
   } });
 
   registerKeys({ kind: "region", element: container }, [rename()]);
-  registerKeys({ kind: "app" }, [rename(strandedRow), ...strandedRowKeys({ nodes: () => rail.nodes, ids: nodeIds, selected: rail.selected, collapsed, active: () => daemonExit() === null, toggle: rail.toggleCollapsed, go: next => { setSelected([next]); rail.select(next); focusRow(next); } })]);
+  registerKeys({ kind: "app" }, [rename(strandedRow), ...strandedRowKeys({ nodes: () => rail.nodes, ids: nodeIds, selected: rail.selected, collapsed: rail.collapsed, active: () => daemonExit() === null, toggle: rail.toggleCollapsed, go: next => { setSelected([next]); rail.select(next); focusRow(next); } })]);
 
   /** Restoring must not scroll before the window has placed focus (U100). */
   createEffect(
-    on(rail.selected, (id) => {
-      if (id === null || rail.restored()) return;
+    rail.selected,
+    (id) => {
+      if (id === null || untrack(rail.restored)) return;
 
       queueMicrotask(() => rowElement(id)?.scrollIntoView({ block: "nearest" }));
-    }),
+    },
   );
 
-  createEffect(() => {
-    const request = wanted();
+  const guardCtrlClick = (element: HTMLElement) => {
+    const ctrlClick = ctrlClickGuard();
+    const disarm = () => { settleItems(); ctrlClick.disarm(); };
 
-    if (request !== null && rail.nodes.some((node) => node.id === request.id)) {
-      request.focus(() => rail.select(request.id));
-      setWanted(null);
-    }
-  });
+    makeEventListener(element, "keydown", disarm, { capture: true });
+    makeEventListener(element, "pointerdown", ctrlClick.press, { capture: true });
+    makeEventListener(element, "click", ctrlClick.click, { capture: true });
+  };
 
   return (
     <>
     <MovePicker replacement={rowElement} target={moveAgent.target()} destinations={moveAgent.destinations()} close={moveAgent.close} choose={(id, parent) => { void moveAgent.move({ id, parent, index: siblingsOf(topology(), parent).length }); }} />
     <Show when={isEmpty()}><EmptyRail onNew={() => captureActions(document.activeElement).find(action => action.value === "action:chord:⌘N")?.run()} onWorkstream={() => captureActions(document.activeElement).find(action => action.value === "action:chord:⇧⌘N")?.run()} available={canSpawn()} /></Show>
-    <div class="rail-scroll" onContextMenu={(press: MouseEvent) => {
-      // U3289c: the Rail background holds the recovery item; a row keeps its own menu.
-      if (press.target instanceof Element && press.target.closest(".rail-row")) return;
-      openOnRelease(press, (x, y) => {
-        const entries = recoveryEntries();
-
-        if (entries.length > 0) void contextMenu(app, entries, x, y);
-      });
-    }}>
-    <TreeView.RootProvider value={tree}
-      class="rail-tree" data-history-region="rail" tabindex="-1"
-      ref={(element) => {
-        setContainer(element);
-        const ctrlClick = ctrlClickGuard();
-        // Ark's keys walk the collection, so it shows the rows as drawn first.
-        makeEventListener(element, "keydown", () => { settleCollection(); ctrlClick.disarm(); }, { capture: true });
-        makeEventListener(element, "pointerdown", ctrlClick.press, { capture: true });
-        makeEventListener(element, "click", ctrlClick.click, { capture: true });
-      }}
-    >
+    <div class="rail-scroll">
+    <div class="rail-tree" data-history-region="rail" tabindex="-1" ref={element => { setContainer(element); guardCtrlClick(element); rowKeys(element, () => ({ rows: treeRows(), ...dropRules }), moveTo); trackFocus(element, setFocused); }}>
       <Show when={composing()}>
-        <ReservedLine status={task() && taskParent() !== parent() ? (copy.railDraftTaskTarget(taskParent() === null ? project.name : destinationName(taskParent()!))) : null} />
+        <StatusNote text={task() && taskParent() !== parent() ? (copy.railDraftTaskTarget(taskParent() === null ? project.name : destinationName(taskParent()!))) : null} />
         <SpawnPromptField
           ref={setField}
           value={draft()}
@@ -682,16 +687,19 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
           },
           ...dropRules,
           onMove: moveTo,
-          onPreview: (next) => placeDrop(next),
           accepts: () => !pointerOutside(),
         }}
       >
-      <TreeView.Tree aria-label={copy.rail} aria-disabled={daemonExit() !== null ? true : undefined}>
+      {/* U7156a: the Workstreams header's button stands beside the tree, which owns only its items; the stylesheet puts it in that header. */}
+      <Show when={props.toggle && sectionRows().some(each => each.id === "workstreams") ? props.toggle : undefined}>{toggle => <RailToggle collapsed={toggle().collapsed} onToggle={toggle().onToggle} />}</Show>
+      <AppTree<"multiple"> aria-label={copy.rail} aria-disabled={daemonExit() !== null ? "true" : undefined}
+        items={items()} mode="multiple" expandOnPress={false} controller={controller}
+        expanded={expanded()} onExpandedChange={applyExpanded}
+        value={selected()} onValueChange={chooseRows}
+      >
         <For each={sections}>{section => <Show when={sectionRows().find(each => each.id === section.id)}>
-          <TreeView.NodeProvider node={entryOf(`section:${section.id}`).node} indexPath={entryOf(`section:${section.id}`).indexPath}>
-          <TreeView.Branch class="rail-section" aria-label={section.label}>
-            <SectionHead icon={section.icon} label={section.label} disclosure={{ open: !rail.closedSections().has(section.id), setOpen: open => rail.setSectionOpen(section.id, open) }} trailing={section.id === "workstreams" && props.toggle ? <RailToggle collapsed={props.toggle.collapsed} onToggle={props.toggle.onToggle} /> : undefined} />
-            <TreeView.BranchContent>
+          <div class="rail-section" role="group" aria-label={section.label}>
+            <SectionHead icon={section.icon} label={section.label} disclosure={{ value: `section:${section.id}`, open: !rail.closedSections().has(section.id), setOpen: open => rail.setSectionOpen(section.id, open) }} />
         <For each={sectionRows().find(each => each.id === section.id)?.rows.map(row => row.key) ?? []}>
           {(key) => (
             <Show when={byKey().get(key)}>
@@ -714,29 +722,27 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
                       {(view) => {
                         // U3800d: a row reads its own subtree of the topology, so a move redraws only the rows whose subtree it changed.
                         const id = untrack(() => view().node.id);
-                        const below = createMemo(() => topology(), topology(), { equals: (a, b) => sameList(descendantsOf(a, id), descendantsOf(b, id)) });
+                        onCleanup(() => { if (document.activeElement?.closest<HTMLElement>(ROW)?.dataset.id === id) unmounted = id; });
+                        const below = createMemo(() => topology(), { equals: (a, b) => sameList(descendantsOf(a, id), descendantsOf(b, id)) });
 
                         return (
-                        <TreeView.NodeProvider node={entryOf(view().node.id).node} indexPath={entryOf(view().node.id).indexPath}>
-                        <Sortable.Item id={view().node.id} index={indexOf().get(view().node.id) ?? 0} disabled={daemonExit() !== null} fixed={isMode(view().node)}>{(parts) =>
-                        <RailRowView
+                        <Sortable.Item id={view().node.id} index={indexOf().get(view().node.id) ?? 0} disabled={daemonExit() !== null} fixed={isMode(view().node) || view().node.kind === "extension"}>{(parts) =>
+                        <Show when={view().node.kind === "extension"} fallback={<RailRowView
                           row={view()}
                           topology={below()}
-                          todoCount={todoCount(view().node.id)}
+                          todos={todoCount(view().node.id)} selected={isSelected(view().node.id)}
                           actions={actionsOf(view().node)}
-                          doorAction={<Show when={isWorkstream(view().node) && rail.exitOf(view().node) !== null && !connected.queue.entryOf(view().node.id)}><IconButton aria-label={rail.doorFailure(view().node.id) ? copy.retryDoor : copy.startDoor} aria-disabled={rail.launching(view().node.id)} onKeyDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); failure.clear(); rail.clearWorkstreamFailure(); void rail.startDoor(view().node.id); }}><Icon name="play" /></IconButton></Show>}
-                          rootDivider={entryOf(view().node.id).branch && view().key !== sectionRows().find(each => each.id === section.id)?.rows[0]?.key}
+                          doorAction={<Show when={isWorkstream(view().node) && rail.exitOf(view().node) !== null && !connected.queue.entryOf(view().node.id)}><IconButton aria-label={rail.doorRetryable(view().node.id) ? copy.retryDoor : copy.startDoor} aria-disabled={rail.launching(view().node.id) ? "true" : "false"} onKeyDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); failure.clear(); rail.clearWorkstreamFailure(); void rail.startDoor(view().node.id); }}><Icon name="play" /></IconButton></Show>}
+                          rootDivider={view().depth === 0 && branches().has(view().node.id) && view().key !== sectionRows().find(each => each.id === section.id)?.rows[0]?.key}
                           copyWith={feedback => {
-                            const id = view().node.id;
                             copied.set(id, feedback);
 
                             return () => { if (copied.get(id) === feedback) copied.delete(id); };
                           }}
                           editing={editingName() === view().node.id}
-                          selected={isSelected(view().node.id)}
                           multiple={selected().length > 1}
                           tabbable={tabbableId() === view().node.id}
-                          branch={entryOf(view().node.id).branch}
+                          branch={branches().has(view().node.id)}
                           onToggle={() => rail.toggleCollapsed(view().node.id)}
                           onOpen={id => openRow(id ?? view().node.id)}
                           onFailure={(message) => {
@@ -747,30 +753,26 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
                           onRename={(name) => {
                             const id = view().node.id;
 
-                            return rail.rename(id, name).then(() => failure.acknowledge(id));
+                            return rail.rename(id, name).then(() => { failure.acknowledge(id); });
                           }}
                           lifted={parts.isDragging()} folded={lifted() === view().node.id}
                           sortRef={parts.ref}
-                          handleRef={parts.handleRef}
-                          draggable={daemonExit() === null && !isMode(view().node)}
                           onOpenMenu={(x, y) => void openSelectionMenu(view().node, x, y)}
-                        />
+                        />}><ExtensionRow row={view()} tabbable={tabbableId() === view().node.id} onOpen={() => openRow(view().node.id)} sortRef={parts.ref} /></Show>
                         }</Sortable.Item>
-                        </TreeView.NodeProvider>
                         );
                       }}
                     </Show>
                     <Show when={fold()}>
                       {(view) => (
-                        <TreeView.NodeProvider node={entryOf(view().key).node} indexPath={entryOf(view().key).indexPath}>
-                          <TreeView.Branch data-id={view().key} aria-label={`${view().count}${view().group === "internal" ? copy.internalCount : copy.idleCount}`}>
-                            <TreeView.BranchControl class="rail-fold row-wash row-wash-inert" style={{ "--indent": `calc(${view().depth} * var(--rail-step) + var(--rail-inset))` }} onClick={() => setUnfolded(open => toggled(open, view().key.slice(5)))}>
-                              <Trunks depth={view().depth} trail={[...view().trail, false]} stem={view().open} />
-                              <span class="rail-fold-content"><KindGlyph kind={view().status} decorative /><span class="rail-fold-name">{view().count}{view().group === "internal" ? copy.internalCount : copy.idleCount}</span></span>
-                              <TreeView.BranchIndicator><Icon name="right" /></TreeView.BranchIndicator>
-                            </TreeView.BranchControl>
-                          </TreeView.Branch>
-                        </TreeView.NodeProvider>
+                        <TreeItem value={view().key} class="rail-fold row-wash row-wash-inert" data-id={view().key} aria-label={copy.foldLabel(view())}
+                          style={{ "--indent": `calc(${view().depth} * var(--rail-step) + var(--rail-inset))` }}
+                          onClick={click => { if (!click.defaultPrevented) setUnfolded(open => toggled(open, view().key.slice(5))); }}
+                          render={tabStop(() => false)}>
+                          <Trunks depth={view().depth} trail={[...view().trail, false]} stem={view().open} />
+                          <FoldContent label={copy.foldLabel(view())} glyph={<KindGlyph kind={view().status} decorative />} />
+                          <TreeItemIndicator><Icon name="right" /></TreeItemIndicator>
+                        </TreeItem>
                       )}
                     </Show>
                   </>
@@ -779,24 +781,16 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
             </Show>
           )}
         </For>
-            </TreeView.BranchContent>
-          </TreeView.Branch>
-          </TreeView.NodeProvider>
+          </div>
         </Show>}</For>
-      </TreeView.Tree>
+      </AppTree>
       </Sortable.Root>
-    </TreeView.RootProvider>
+    </div>
     </div>
 
-      <RailRecovery recovery={recovery} revisions={revisions} destinationName={destinationName} open={recovering.open} setOpen={recovering.set} discard={revision => {
-        const current = task()?.revision === revision;
-        retained.discard(revision);
-
-        if (current && !task()) setTaskDestination(parent());
-      }} />
       <RailDialogs dialog={dialog} close={() => setDialog(null)} menu={menu} rowElement={rowElement} />
       <RailConfirm menu={menu} rowElement={rowElement} />
-      <RailFooter retained={retained} asking={asking} canSpawn={canSpawn} createWorkstream={createWorkstream} openCreateMode={() => setDialog({ kind: "create-mode" })} />
+      <RailFooter retained={retained} asking={asking} canSpawn={canSpawn} createWorkstream={createWorkstream} openCreateMode={() => setDialog({ kind: "create-mode" })} openAdopt={() => setDialog({ kind: "adopt-worktree" })} />
     </>
   );
 };

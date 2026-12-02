@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it } from "vitest";
 import { RpcError } from "../app/seam";
+import { notice } from "../testing/notices";
 import { USER } from "../testing/nodes";
 import { mountTodos, todo, todoCallsTo as callsTo, todoEvent, todoRowOf as rowOf } from "./testHarness";
 
@@ -22,24 +23,26 @@ describe("u35 Todo triage without the Drawer", () => {
     expect([callsTo(app, "todo.get"), connected.drawer.content()]).toEqual([[], null]);
   });
 
-  it("u3807_each_site_shows_its_message_in_the_reserved_line: Todo row", async () => {
+  it("u7314f_an_open_row_failure_is_a_toast_and_the_row_keeps_its_nodes", async () => {
     const { app } = await mountTodos(shelf());
     await screen.findByRole("button", { name: /^(?:Idle|Blocked|Done) #5 session store/ });
-    const place = rowOf(5).querySelector(".reserved-line")!;
-    const siblings = [...place.parentElement!.children];
+    const before = [...rowOf(5).children];
+    const kept = () => before.length === rowOf(5).children.length && before.every((child, index) => child === rowOf(5).children[index]);
+    expect(rowOf(5).querySelector(".message-body")).toBeNull();
     const failure = new RpcError(-32003, "cannot complete");
     app.handlers["todo.complete"] = () => Promise.reject(failure);
 
     rowOf(5).querySelector<HTMLButtonElement>(".todo-row-button")!.focus();
     fireEvent.click(within(rowOf(5)).getByRole("checkbox"));
 
-    expect((await screen.findByRole("alert")).textContent).toContain(failure.message);
-    expect([...place.parentElement!.children]).toEqual(siblings);
+    expect((await waitFor(() => notice("alert"))).textContent).toContain(failure.message);
+    expect(rowOf(5).querySelector(".message-body")).toBeNull();
+    expect(kept()).toBe(true);
     app.handlers["todo.complete"] = () => new Promise(() => {});
     fireEvent.click(within(rowOf(5)).getByRole("checkbox"));
-    expect(screen.getByRole("alert").textContent).toContain(failure.message);
-    expect(rowOf(5).querySelector(".reserved-line")).toBe(place);
-    expect([...place.parentElement!.children]).toEqual(siblings);
+    expect(notice("alert").textContent).toContain(failure.message);
+    expect(rowOf(5).querySelector(".message-body")).toBeNull();
+    expect(kept()).toBe(true);
   });
 
   it("u35_a_failed_complete_still_calls_todo_complete_with_the_rows_id", async () => {
@@ -94,7 +97,7 @@ describe("u35 Todo triage without the Drawer", () => {
 
     fireEvent.click(rowOf(4));
 
-    expect(screen.getByRole("alert").textContent).toContain(failure.message);
+    expect(notice("alert").textContent).toContain(failure.message);
   });
 
   it("u35_moving_focus_from_the_row_to_complete_keeps_it_visible_and_clickable", async () => {
@@ -115,7 +118,7 @@ describe("u35 Todo triage without the Drawer", () => {
 
   it("u35_a_blocked_rows_depth_changes_only_once_todo_unblocked_refetches_the_list", async () => {
     const { app, store } = await mountTodos([todo(5, { title: "session store", blocked: true, blockers: [4] }), todo(4, { title: "migrate" })]);
-    await screen.findByRole("tree");
+    await screen.findByRole("tree", { name: "Todos" });
 
     fireEvent.contextMenu(rowOf(4));
     await app.pickMenu("Complete");

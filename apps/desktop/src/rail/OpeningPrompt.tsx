@@ -1,5 +1,6 @@
 import type { RailNode } from "@contracts/agent/RailNode";
-import { createMemo, createSignal, createEffect, onCleanup, Show } from "solid-js";
+import { BusyButton } from "../ui/BusyButton";
+import { createMemo, createSignal, createEffect } from "solid-js";
 import * as v from "valibot";
 import { applying } from "../app/pending";
 import { copy } from "./copy";
@@ -8,7 +9,7 @@ import { Dialog } from "../ui/Dialog";
 import { Field } from "../ui/Field";
 import { queueFocus } from "../keys/focus";
 import type { RailMenuModel } from "./menu/model";
-import { ReservedLine } from "../ink/ReservedLine";
+import { DialogFailure, StatusNote } from "../ink/MountedLine";
 import { createDraftField } from "../state/draftField";
 
 /** A4452c: the row menu captures the Mode Agent independently of the selected Todo scope. */
@@ -27,9 +28,8 @@ export const ModePrompt = (props: { restart: () => ReturnType<RailMenuModel["res
   const field = createDraftField(drafts, destination(), schema);
   const draft = field.draft;
   const text = () => String(draft()?.value.text ?? current()?.mode_prompt ?? "");
-  createEffect(() => {
-    if (current()) onCleanup(drafts.editor(destination()));
-  });
+  const exists = createMemo(() => current() !== undefined);
+  createEffect(exists, kept => { if (kept) return drafts.editor(destination()); });
 
   const persist = async () => {
     const id = props.id;
@@ -82,19 +82,19 @@ export const ModePrompt = (props: { restart: () => ReturnType<RailMenuModel["res
   };
 
   return <Dialog.Root open={open()} onOpenChange={({ open }) => { if (!open) { props.onClose(); queueFocus(() => props.finalFocus()?.focus({ preventScroll: true })); } }} finalFocusEl={props.finalFocus}>
-    <Dialog.Positioner><Dialog.Content class="app-dialog-form mode-prompt-dialog">
+    <Dialog.Content class="app-dialog-form mode-prompt-dialog">
       <Dialog.Title>{copy.modePromptFor(current()?.name ?? "")}</Dialog.Title>
       <Field.Root class="mode-prompt-field">
-        <Field.Textarea aria-label={copy.modePrompt} value={text()} placeholder={copy.modePromptPlaceholder} spellcheck={false} autocorrect="off" autocapitalize="off" onInput={event => {
+        <Field.Textarea aria-label={copy.modePrompt} value={text()} placeholder={copy.modePromptPlaceholder} spellcheck="false" autocorrect="off" autocapitalize="off" onInput={event => {
           field.keep({ text: event.currentTarget.value, base: String(draft()?.value.base ?? current()?.mode_prompt ?? "") }, null);
         }} onBlur={() => void save()} />
         <Field.HelperText>{copy.modePromptHint}</Field.HelperText>
       </Field.Root>
-      <Show when={draft() && draft()?.value.base !== (current()?.mode_prompt ?? "")}><ReservedLine status={copy.modePromptConflict} /></Show>
-      <ReservedLine message={failure()} dismiss={() => setFailure(null)} recover={{ run: () => void (restartFailed() ? restart() : save()) }} />
+      <StatusNote text={draft() && draft()?.value.base !== (current()?.mode_prompt ?? "") ? copy.modePromptConflict : null} />
+      <DialogFailure message={failure()} dismiss={() => setFailure(null)} recover={{ run: () => (restartFailed() ? restart() : save()) }} />
       <div class="app-dialog-actions">
-        <button data-button="quiet" class="word" type="button" disabled={restarting()} onClick={() => void restart()}>{copy.restart}</button>
+        <BusyButton kind="quiet" class="word" busyLabel={copy.restarting} busy={restarting()} onClick={restart}>{copy.restart}</BusyButton>
         <Dialog.CloseTrigger data-button="quiet" class="word">{copy.close}</Dialog.CloseTrigger>
       </div>
-  </Dialog.Content></Dialog.Positioner></Dialog.Root>;
+  </Dialog.Content></Dialog.Root>;
 };

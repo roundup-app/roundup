@@ -301,14 +301,14 @@ impl Terminals {
     /// MC33: each Machine herdr-core lists with whether it answers and how many Terminals live on
     /// it; this Mac is the entry named `None`. A Machine that does not answer in time is `live: None`.
     pub async fn machine_load(&self) -> Result<MachineLoad, RpcError> {
-        let names = self.machine_names().await?;
-        self.load_among(names).await
+        let hosts = self.machine_hosts().await?;
+        self.load_among(hosts).await
     }
 
     /// MC34: a Machine the user named for a start must answer; the start fails with `CONFLICT`
     /// and picks no other when it does not.
     pub async fn require_reachable(&self, machine: &str) -> Result<(), RpcError> {
-        match tokio::time::timeout(PICK_TIMEOUT, self.remotes.conn(machine)).await {
+        match tokio::time::timeout(PICK_TIMEOUT, self.remote(machine)).await {
             Ok(Ok(_)) => Ok(()),
             _ => Err(RpcError::new(
                 rpc::code::CONFLICT,
@@ -317,7 +317,10 @@ impl Terminals {
         }
     }
 
-    pub(super) async fn load_among(&self, names: Vec<String>) -> Result<MachineLoad, RpcError> {
+    pub(super) async fn load_among(
+        &self,
+        hosts: Vec<(String, String)>,
+    ) -> Result<MachineLoad, RpcError> {
         let (mut mac, mut live) = (0, BTreeMap::<String, usize>::new());
         for entry in self.shared.table()?.values() {
             if !entry.info.running {
@@ -328,13 +331,13 @@ impl Terminals {
                 None => mac += 1,
             }
         }
-        let probes: Vec<_> = names
+        let probes: Vec<_> = hosts
             .into_iter()
-            .map(|name| {
+            .map(|(name, host)| {
                 let remotes = Arc::clone(&self.remotes);
                 let count = live.get(&name).copied().unwrap_or(0);
                 tokio::spawn(async move {
-                    let reachable = tokio::time::timeout(PICK_TIMEOUT, remotes.conn(&name))
+                    let reachable = tokio::time::timeout(PICK_TIMEOUT, remotes.conn(&name, &host))
                         .await
                         .is_ok_and(|conn| conn.is_ok());
                     (name, reachable.then_some(count))
@@ -389,7 +392,18 @@ impl Terminals {
         };
         #[cfg(not(feature = "test-support"))]
         let (scratch, session) = (None, self.session.clone());
-        let argv = core_command(&core_bin.to_string_lossy(), &core_vars(scratch), &session);
+        let vars = core_vars(scratch);
+        // HM7589a: `env` would exit 127 for a core off `PATH`, which reads as a closed pipe.
+        if which::which_in(
+            core_bin,
+            vars.get("PATH"),
+            std::env::current_dir().unwrap_or_default(),
+        )
+        .is_err()
+        {
+            return Err(Error::core(&herdr::Error::Missing));
+        }
+        let argv = core_command(&core_bin.to_string_lossy(), &vars, &session);
         let mut command = tokio::process::Command::new("env");
         command.args(argv.iter().skip(1));
         let conn = herdr::Conn::spawn(command, CORE_TIMEOUT)

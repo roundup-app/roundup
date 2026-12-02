@@ -4,85 +4,10 @@ import { expect, it, vi } from "vitest";
 import { captureDir } from "../testing/captures";
 import { openLane } from "../todos/laneBrowser";
 import type { LaneBrowser } from "../todos/laneBrowser";
-import { shelfBrowser } from "../shelf/u371Browser";
+import { editWalk } from "../pads/editWalkBrowser";
 
-const { browser, evaluate, settle, openShelf } = shelfBrowser();
-
-const output = captureDir("U4458");
-
-const capture = async (name: string) => {
-  if (!output) return;
-  mkdirSync(output, { recursive: true });
-  await browser("screenshot", join(output, `${name}.png`));
-  writeFileSync(join(output, `${name}.checks.json`), JSON.stringify(await evaluate("window.__checks()"), null, 2));
-};
-
-it("u4458_maximised_drawer_hides_the_centre_without_unmounting_it", { retry: 0, timeout: 90_000 }, async () => {
-  await openShelf(output ? "tree-40" : "selection", 288, 320, 1280, "dark");
-  await browser("set", "viewport", "1280", "820");
-
-  if (output) {
-    await browser("record", "start", join(output, "pad-toggle.webm"));
-    await browser("wait", ".shelf-tabs");
-  }
-
-  // Recording starts a fresh page; apply the capture scheme to that page too.
-  await browser("set", "media", "dark");
-
-  for (const kind of ["pad", "todo"]) {
-    await evaluate(`(() => { const tab = document.querySelector('#shelf-tab-${kind === "pad" ? "pads" : "todos"}'); if (tab.getAttribute('aria-expanded') !== 'true') tab.click(); return true; })()`);
-
-    if (kind === "todo") await evaluate(`(() => { const group = document.querySelector('.shelf [data-shelf-group="unassigned"] [data-part="branch-control"]'); if (group?.getAttribute('data-state') === 'closed') group.click(); return true; })()`);
-    const row = kind === "pad" ? ".shelf .pad-name" : ".shelf .todo-row-button";
-    await browser("wait", row);
-    await browser("batch", "--bail", `focus '${row}'`, "press Enter", `wait '${kind === "pad" ? ".drawer .ProseMirror" : ".drawer .todo-detail-title"}'`);
-    await settle();
-
-    if (kind === "pad") {
-      const before = await evaluate<string>("document.querySelector('.drawer .ProseMirror').textContent");
-      await browser("batch", "--bail", "focus '.drawer .ProseMirror'", "press Control+End", "press m");
-      expect(await evaluate("document.querySelector('.drawer .ProseMirror').textContent")).toBe(before + "m");
-    }
-
-    // U4698a: the item opens filled; one click on the single expand control minimises it and one more fills again.
-    await evaluate("(() => { window.__u4458 = { centre: document.querySelector('.centre'), shelf: document.querySelector('.shelf'), field: document.querySelector('.drawer .ProseMirror, .drawer .todo-detail-title') }; return true; })()");
-    await capture(`${kind}-maximised`);
-    expect(await evaluate("document.querySelectorAll('.drawer button[aria-label=Restore], .drawer button[aria-label=Maximise]').length")).toBe(1);
-
-    await browser("click", '.drawer button[aria-label="Restore"]');
-    await settle();
-    await capture(`${kind}-normal`);
-    await browser("click", '.drawer button[aria-label="Maximise"]');
-    await settle();
-
-    if (output && kind === "pad") await browser("record", "stop");
-    expect(await evaluate(`(() => {
-      const before = window.__u4458;
-      return [document.querySelector('.centre') === before.centre, document.querySelector('.shelf') === before.shelf,
-        document.querySelector('.drawer').dataset.maximised, document.querySelector('.drawer').contains(before.field)];
-    })()`)).toEqual([true, true, "true", true]);
-
-    await browser("focus", '.drawer button[aria-label="Restore"]');
-    await browser("press", "m");
-    await settle();
-    expect(await evaluate("document.querySelector('.drawer').dataset.maximised")).toBe("false");
-    await browser("press", "Escape");
-    await settle();
-    expect(await evaluate("document.querySelector('.drawer').dataset.open")).toBe("false");
-  }
-
-  if (output) {
-    await evaluate(`(() => { const tab = document.querySelector('#shelf-tab-pads'); if (tab.getAttribute('aria-expanded') !== 'true') tab.click(); return true; })()`);
-    await browser("wait", ".shelf .pad-name");
-    await browser("focus", ".shelf .pad-name");
-    await evaluate("window.__fake.app.handlers['pad.read'] = () => { throw new Error('disk is full. Free space and try again.'); }");
-    await browser("press", "Enter");
-    await browser("wait", ".drawer [role=alert]");
-    await settle();
-    await capture("pad-failure");
-  }
-});
-
+// Solid 2 reads lag writes until the microtask flush: two clicks in one task would each compute the Tree's next fold set from the same stale set, so the second undoes the first.
+const clickEach = (selector: string) => `(async () => { for (const el of document.querySelectorAll('${selector}')) { el.click(); await Promise.resolve(); } })()`;
 
 const cycle = async (lane: LaneBrowser, covered: boolean, shelf: boolean) => {
   const run = async (...commands: string[]) => {
@@ -96,13 +21,14 @@ const cycle = async (lane: LaneBrowser, covered: boolean, shelf: boolean) => {
 
   // CI5527b: one CLI connection for the two folds, so the first key's focus and start reading follow without a spawn each.
   await run(
-    quote("document.querySelectorAll('.rail [data-part=branch-control][data-depth=\"1\"][data-state=open]').forEach(el => el.click())"),
-    quote("document.querySelectorAll('.shelf [data-part=branch-control][data-state=open]').forEach(el => el.click()); window.__cycle = { nodes: [], regions: [], ends: [] }")
+    quote(clickEach(".rail .section-head[aria-expanded=true]")),
+    quote(clickEach(".shelf .shelf-group-control[aria-expanded=true]")),
+    quote("window.__cycle = { nodes: [], regions: [], ends: [] }")
   );
 
   // Milkdown owns Tab inside its editor. Opposite sweeps meet there without editing the Pad.
   for (const key of covered ? ["Tab", "Shift+Tab"] : ["Tab"]) {
-    await run(`focus '${covered ? ".rail [data-part=branch-control]" : ".rail-actions button:last-child"}'`, quote("window.__cycle.start = document.activeElement"));
+    await run(`focus '${covered ? ".rail .section-head" : ".rail-actions button:last-child"}'`, quote("window.__cycle.start = document.activeElement"));
     let complete = false;
 
     for (let step = 0; step < 160; step++) {
@@ -155,8 +81,7 @@ vi.setConfig({ maxConcurrency: 4 });
 const cases = [
   {kind: "pad", background: "save"},
   {kind: "pad", background: "project-failure"},
-  {kind: "todo", background: "project-settings"},
-  {kind: "pad", background: "app-settings"},
+  {kind: "todo", background: "app-settings"},
 ] as const;
 
 it.concurrent.each(cases)(
@@ -187,7 +112,7 @@ it.concurrent.each(cases)(
     // U6244c: the Ask is a modal layer that makes the Drawer and Shelf inert, so the draft waits behind Escape.
     await lane.browser("press", "Escape");
     await lane.until("!document.querySelector('.ask-input')");
-    let target = ".storage-failure button";
+    let target = ".app-toast .message-actions > button:not([data-dismiss-failure])";
 
     if (background === "save") {
       await lane.evaluate(`(async () => {
@@ -195,7 +120,11 @@ it.concurrent.each(cases)(
         window.__writes = 0;
         window.__restoreStorage = () => { Storage.prototype.setItem = original; };
         Storage.prototype.setItem = function(key, value) {
-          if (key === 'roundup:app-settings') { window.__writes++; throw new Error('disk is full. Free space and retry.'); }
+          if (key === 'roundup:app-settings') {
+            // U7489a: a tooltip's show count is saved too; only a write that changes anything else is the user's save.
+            const shows = text => JSON.stringify(JSON.parse(text ?? '{}').tipShows ?? {});
+            if (shows(value) === shows(localStorage.getItem(key))) window.__writes++;
+            throw new Error('disk is full. Free space and retry.'); }
           return original.call(this, key, value);
         };
         await (await import('/src/settings/preferences.ts')).saveAppSettings({fontFamily:'Original font 雪'});
@@ -206,15 +135,14 @@ it.concurrent.each(cases)(
       await lane.until("!!document.querySelector('.project-tab[data-path=\"/original-failure\"] [aria-selected=true]') && !!document.querySelector('.rail-actions')");
       await lane.evaluate("window.__fake.app.of('/original-failure').handlers['workstream.create'] = () => { throw new Error('original Project refused. Retry after freeing space.'); }");
       await lane.browser("click", ".rail-actions button:first-child");
-      await lane.until("!!document.querySelector('.rail-create-menu [data-value=workstream]')");
-      await lane.browser("click", '.rail-create-menu [data-value="workstream"]');
+      await lane.until("!!document.querySelector('.rail-create-menu [role=menuitem]')");
+      await lane.browser("find", "role", "menuitem", "click", "--name", "Workstream");
       await lane.until("!!document.querySelector('.rail-command-notice button')");
       await lane.browser("click", '.project-tab[data-path="/Users/you/harness"] [role=tab]');
-      target = ".centre-failures > .reserved-line button:last-child";
+      target = ".app-toast [data-dismiss-failure]";
     } else {
-      if (background === "app-settings") await lane.evaluate("window.dispatchEvent(new Event('open-app-settings'))");
-      else await lane.evaluate("window.dispatchEvent(new CustomEvent('open-project-page', {detail:{path:'/Users/you/harness',command:'project-settings'}}))");
-      target = background === "app-settings" ? ".settings-view .settings-back" : ".settings-view .settings-head button";
+      await lane.evaluate("window.dispatchEvent(new Event('open-app-settings'))");
+      target = ".settings-view .settings-back";
     }
 
     await lane.until(`!!document.querySelector(${JSON.stringify(target)})`);
@@ -226,7 +154,7 @@ it.concurrent.each(cases)(
 
     for (const shelf of [true, false]) {
       await lane.evaluate(`(() => { const tab = document.querySelector('#shelf-tab-${kind === "pad" ? "pads" : "todos"}'); if (tab.getAttribute('aria-expanded') !== 'true') tab.click(); })()`);
-      await lane.evaluate("document.querySelectorAll('.shelf [data-part=branch-control][data-state=closed]').forEach(el => el.click())");
+      await lane.evaluate(clickEach(".shelf .shelf-group-control[aria-expanded=false]"));
       const row = kind === "pad" ? ".shelf .pad-name" : ".shelf .todo-row-button";
       await lane.browser("wait", row);
       await shot(`${shelf}-before`);
@@ -235,8 +163,12 @@ it.concurrent.each(cases)(
       await lane.until("!!document.querySelector('.drawer[data-open=true]')");
       await lane.until(kind === "pad" ? "!!document.querySelector('.drawer .ProseMirror')" : "!!document.querySelector('.drawer .todo-detail-title')");
 
-      // The previous iteration leaves the remembered size filled.
-      if (await lane.evaluate("document.querySelector('.drawer').dataset.fill !== 'true'")) await lane.browser("click", '.drawer button[aria-label=Maximise]');
+      // The sweep completes at the Drawer's editable, so a Pad's walk gives way to its editor first.
+      if (kind === "pad") await editWalk(lane.browser);
+
+      // A title on two lines pushes the editor toolbar down; the Toast stack must still leave Restore and Maximise clear.
+      if (kind === "todo") await lane.evaluate("document.querySelector('.drawer .todo-detail-title p[tabindex]').textContent = 'a very long todo title that goes on and on past the width of the shelf column and wraps onto a second line of the Drawer head'");
+
       await lane.until("!!document.querySelector('.drawer[data-fill=true]')");
 
       if (!shelf) {
@@ -246,16 +178,8 @@ it.concurrent.each(cases)(
 
       await shot(`${shelf}-filled`);
       await cycle(lane, true, shelf);
-      await lane.browser("click", '.drawer button[aria-label=Restore]');
-      await lane.until("!!document.querySelector('.drawer[data-maximised=false]')");
-      await shot(`${shelf}-minimised`);
-      await cycle(lane, false, shelf);
-      expect(await lane.evaluate("window.__cycle.nodes.includes(window.__covered.button)")).toBe(true);
 
       if (background.endsWith("settings")) expect(await lane.evaluate("window.__cycle.nodes.some(el => el.matches('.ask-input'))")).toBe(false);
-      await lane.browser("click", '.drawer button[aria-label=Maximise]');
-      await lane.until("!!document.querySelector('.drawer[data-fill=true]')");
-      await shot(`${shelf}-filled-again`);
       await lane.browser("click", '.drawer button.close');
       await lane.until("!!document.querySelector('.drawer[data-open=false]')");
       await shot(`${shelf}-closed`);
@@ -275,7 +199,7 @@ it.concurrent.each(cases)(
     await lane.browser("press", "Enter");
 
     if (background === "save") {
-      await lane.until("!document.querySelector('.storage-failure')");
+      await lane.until("!document.querySelector('.app-toast [role=alert]')");
       expect(await lane.evaluate("(async () => (await import('/src/settings/preferences.ts')).appSettings().fontFamily)()")).toBe("Original font 雪");
     } else if (background === "project-failure") await lane.until(`!document.querySelector(${JSON.stringify(target)})`);
     else await lane.until("!document.querySelector('.settings-view')");

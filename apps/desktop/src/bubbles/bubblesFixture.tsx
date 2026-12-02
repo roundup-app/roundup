@@ -2,7 +2,7 @@ import { captureFocus } from "../keys/focus";
 import { createNow, DisplayClockContext } from "../state/clock";
 import { render, waitFor } from "@solidjs/testing-library";
 import { vi } from "vitest";
-import { createSignal, onCleanup, Show } from "solid-js";
+import { createSignal, flush, onCleanup, Show } from "solid-js";
 import type { RailNode } from "@contracts/agent/RailNode";
 import type { TerminalInfo } from "@contracts/terminal/TerminalInfo";
 import { createFakeApp } from "../testing/fakeApp";
@@ -13,6 +13,7 @@ import { fakeEmulators } from "../terminal/paneHarness";
 import type { Screens } from "../terminal/screens";
 import { ResourceStrip } from "../resources/ResourceStrip";
 import { Bubbles } from "./Bubbles";
+import { ToastHost } from "../testing/toastHost";
 
 export const TREE: RailNode[] = [workstream("w"), agent("a", "working", "busy", { parent: "w" }), agent("b", "working", "busy", { parent: "w", order: 1 }), workstream("other", { order: 1 })];
 
@@ -49,7 +50,6 @@ export const mountBubbles = async (selected: string | null = "a", terminals: Ter
 
   arrange?.(app);
 
-  const [recovery, recover] = createSignal<{ project: string; revision: string }>();
   const [exit, setExit] = createSignal<{ code: number | null } | null>(null);
   const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0, exit);
   connected.showView("terminal-tabs");
@@ -85,14 +85,14 @@ export const mountBubbles = async (selected: string | null = "a", terminals: Ter
     const [screens, setScreens] = createSignal<Screens>();
 
     return (
-      <DisplayClockContext.Provider value={createNow(() => Date.now()).subscribe}><ConnectedProjectContext.Provider value={connected}>
+      <DisplayClockContext value={createNow(() => Date.now()).subscribe}><ToastHost><ConnectedProjectContext value={connected}>
         <div class="rail-row" tabindex="0">row</div>
         <div class="centre-stack">
           <Pane createEmulator={unfocused} screensRef={setScreens} />
-          <Show when={screens()}>{(shared) => <Bubbles screens={shared()} recovery={recovery()} />}</Show>
+          <Show when={screens()}>{(shared) => <Bubbles screens={shared()} />}</Show>
           <Show when={hasHost()}><ResourceStrip /></Show>
         </div>
-      </ConnectedProjectContext.Provider></DisplayClockContext.Provider>
+      </ConnectedProjectContext></ToastHost></DisplayClockContext>
     );
   });
 
@@ -104,7 +104,7 @@ export const mountBubbles = async (selected: string | null = "a", terminals: Ter
       && !app.outputSubscriptions.some(subscription => subscription.id === bubble.dataset.bubble))) throw new Error("Terminal output subscriptions not attached");
   });
 
-  return { app, connected, emulators, setExit, recover, setHostPresent, container: rendered.container, setListed: (next: TerminalInfo[]) => (listed = next) };
+  return { app, connected, emulators, setExit, setHostPresent, container: rendered.container, setListed: (next: TerminalInfo[]) => (listed = next) };
 };
 
 export const bubbleChord = (key: string, init: KeyboardEventInit = {}, target: Element | Window = window): KeyboardEvent => {
@@ -112,6 +112,7 @@ export const bubbleChord = (key: string, init: KeyboardEventInit = {}, target: E
   const press = new KeyboardEvent("keydown", { key, code, metaKey: true, bubbles: true, cancelable: true, ...init });
 
   target.dispatchEvent(press);
+  flush();
 
   return press;
 };

@@ -1,0 +1,6 @@
+{
+  "name": "ep18_second_fixture",
+  "module": "index.mjs",
+  "permissions": [],
+  "uses": ["panel"]
+}

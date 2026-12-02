@@ -10,11 +10,13 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+  schedule:
+    - cron: '17 3 * * *'
 
 # L82: a newer push cancels an older PR run. A push to `main` cancels no running `main` run: GitHub keeps that one running
 # and one waiting, and the newest push replaces the waiting one, so each started run ends (scenarios/ci-mac.md).
 concurrency:
-  group: check-${{ github.event_name == 'push' && 'push-main' || (github.event_name == 'pull_request' && github.event.pull_request.draft && format('draft-{0}', github.ref) || github.ref) }}
+  group: check-${{ github.event_name == 'push' && 'push-main' || github.event_name == 'schedule' && 'nightly' || (github.event_name == 'pull_request' && github.event.pull_request.draft && format('draft-{0}', github.ref) || github.ref) }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 # L24: on a PR, the lanes start with the push, alongside `pre`, the review run and the design critic run. Merge waits for
@@ -22,12 +24,17 @@ concurrency:
 # supersedes this run (L82).
 #
 # L89: a PR's lanes test only what its diff reaches (`loop/affected.py`): the merge ref's first parent is the `main` it
-# merges into. An empty base, on every other event, tests everything.
+# merges into; a push's is the newest green `main` commit (CI8179a). An empty base, the nightly's, tests everything.
 env:
   # A new experiment title starts an isolated cache; pushes with the same title restore it.
   CI3781_CACHE: >-
     ${{ github.event_name == 'pull_request' && startsWith(github.event.pull_request.title, 'CI3781 experiment: ') && format('pr{0}-{1}', github.event.pull_request.number, github.event.pull_request.title) || '' }}
   BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+  # T7295: what the `daemon` job caches and each web lane restores; the paths are part of the cache's version.
+  DAEMON_BINARIES: |
+    target/debug/rupd
+    target/debug/rup
+    target/debug/herdr-core-test
 
 # DF7078a: the workflow default is read-only; only `publish` widens it.
 permissions:
@@ -41,20 +48,34 @@ defaults:
 jobs:
   # L89: on a PR, what the diff reaches decides which lanes run; a lane the diff misses is skipped at job level and
   # holds no runner. `main` pushes have no base, so `affected.py` prints `all` and every lane runs. The runner's own
-  # cargo suffices: `affected.py` only reads the manifests, and `stable` keeps rustup from fetching the pinned toolchain.
+  # cargo suffices: `affected.py` only reads the manifests and the changed test sources, and `stable` keeps rustup from fetching the pinned toolchain.
   plan:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     outputs:
       rust: ${{ steps.plan.outputs.rust }}
+      ping: ${{ steps.plan.outputs.ping }}
       web: ${{ steps.plan.outputs.web }}
+      first: ${{ steps.plan.outputs.first }}
       web_shards: ${{ steps.shards.outputs.web_shards }}
+      base: ${{ steps.base.outputs.base }}
+      depth: ${{ steps.base.outputs.depth }}
+      reason: ${{ steps.base.outputs.reason }}
+      daemon_key: ${{ steps.daemon-key.outputs.key }}
+      daemon_hit: ${{ steps.daemon-cache.outputs.cache-hit }}
+    permissions: { contents: read, actions: read }
     steps:
       - uses: actions/checkout@v5
         with:
-          # Depth 2 holds HEAD and HEAD^1, all that BASE, affected.py and the migration guard read; a full fetch of
-          # every branch took 1 to 47 min on 2026-10-28.
+          # Depth 2 holds HEAD and HEAD^1, all a PR's BASE, affected.py and the migration guard read; the `base` step
+          # deepens a push run to its base. A full fetch of every branch took 1 to 47 min on 2026-10-28.
           fetch-depth: 2
+      # CI8179a: a push tests what changed since the newest green `main` commit; a replaced or red run leaves it behind.
+      - id: base
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/ci/base.sh
       # SZ5455h: a branch revived from a PR closed before the 2026-11-03 history rewrite holds the old history.
       - name: SZ5455h the PR builds on main's history
         if: github.event_name == 'pull_request'
@@ -89,7 +110,7 @@ jobs:
       # L82, L120: the merge of `main` and the merge-loss restore a fix run makes with no model; `loop.yml` runs the other loop tests.
       - name: L82 merge of main with no model
         run: python3 loop/app-data.py python3 loop/merge_main.test.py
-      # N7: every launch reference has an entry; the `mac` lane, which runs the rest of N7, skips App-only PRs.
+      # N7: every launch reference has an entry; `mac-clippy` runs the rest of N7 when the diff reaches it (CI7295h).
       - run: python3 loop/app-data.py python3 loop/launch-sites.test.py LaunchSites.test_n7_launch_sites_use_owned_data
       - id: plan
         env:
@@ -108,9 +129,12 @@ jobs:
           if [ -n "$BASE" ] && ! git diff --quiet "$BASE" -- apps/desktop/src/testing/captures.ts; then
             web=all
           fi
+          ping=$(python3 loop/affected.py ping "$rust_base")
           {
             echo "rust=${rust:+true}"
+            echo "ping=${ping:+true}"
             echo "web=${web:+true}"
+            echo "first=$(python3 loop/affected.py first "$BASE" | tr '\n' ' ')"
             # Only a PR whose diff selects some web tests, not all, counts the files that size the shards.
             echo "count=$([ -n "$web" ] && [ "$web" != all ] && echo true)"
           } >>"$GITHUB_OUTPUT"
@@ -118,55 +142,59 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: 'false'
+      # CI7295a: the fewest shards whose measured time, heavy files counted whole, stays within BUDGET. On the fresh durations of
+      # runs 46215196251 to 46234439377 a serial second cost 1.3 parallel ones (`SERIAL_WEIGHT`, CI8181a); BUDGET is the full run's 31 shards at that weight, 235 s modelled, 28 shards having left the slowest shard at 1.25 times the median in run 46242317766.
       - id: shards
         env:
           COUNT: ${{ steps.plan.outputs.count }}
+          BUDGET: '235'
         run: |
-          files=all
+          count=all
           if [ -n "$COUNT" ]; then
-            # Count the same related selection test-web-since runs, including affected.py's source-reading tests.
+            # Size the same related selection test-web-since runs, including affected.py's source-reading tests.
             # Run 40977204278 counted only --changed and timed out both undersized web shards after 15 minutes.
             sources=$(python3 loop/affected.py web "$BASE")
-            SOURCES="$sources" python3 loop/app-data.py pnpm --filter desktop exec node --input-type=module - >"$RUNNER_TEMP/web-files.txt" <<'JS'
-          import { createVitest } from 'vitest/node';
-          const ctx = await createVitest({ related: process.env.SOURCES.split('\n'), watch: false, run: true });
-          try {
-            for (const spec of await ctx.getRelevantTestSpecifications()) console.log(`[${spec.project.name}] ${spec.moduleId}`);
-          } finally {
-            await ctx.close();
-          }
-          JS
-            files=$(grep -c '\.test\.tsx\?$' "$RUNNER_TEMP/web-files.txt" || true)
-            # Capture metadata reached 70 serial heavy files on #4987: two file-count shards both exceeded
-            # 15 min (run 40970178062). Use the full matrix when Vitest selects its heavy project.
-            if grep -q '^\[heavy\] ' "$RUNNER_TEMP/web-files.txt"; then files=all; fi
+            max=$(python3 loop/affected.py shards all | jq length)
+            count=$(SOURCES="$sources" MAX="$max" python3 loop/app-data.py pnpm --filter desktop exec node ciShards.mjs | tail -n 1)
           fi
-          echo "web_shards=$(python3 loop/affected.py shards "$files")" >>"$GITHUB_OUTPUT"
+          echo "web_shards=$(python3 loop/affected.py shards "$count")" >>"$GITHUB_OUTPUT"
+      # CI8181b: `web` waits for the `daemon` build only on a cache miss; a skipped `daemon` is a hit.
+      - id: daemon-key
+        env:
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+        run: |
+          # CI7295a: the key holds what shapes the binaries, not the whole setup action, whose edits sent most PRs to a cold build.
+          tree=$({ git ls-tree -r HEAD -- crates Cargo.toml Cargo.lock rust-toolchain.toml | grep -v $'\tcrates/perf/evidence/'; grep -hE 'toolchain: |cargo build -p rupd' .github/actions/setup/action.yml; echo "$CARGO_PROFILE_DEV_DEBUG"; } | sha256sum)
+          echo "key=daemon-$RUNNER_OS-${tree%% *}" >>"$GITHUB_OUTPUT"
+      - id: daemon-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DAEMON_BINARIES }}
+          key: ${{ steps.daemon-key.outputs.key }}
+          lookup-only: true
 
-  # L89: the Rust suite in five lanes, one test thread per vCPU of the 4-vCPU runner: more threads than vCPUs starve
-  # the timed waits of daemons, fake Claude and sqlite. Each lane compiles the test binaries for about 90 s before its
-  # tests; a build job whose nextest archive the lanes download is no shorter: one compile stays on the path, with the
-  # archive's upload, download and unpacking after it. Lane N runs profile `ciN` of `.config/nextest.toml`, which names
-  # the test binaries packed to equal seconds; a test stays in its lane across commits, so a PR's lane and `main`'s hold
-  # the same tests (L82).
-  # L84: on `main`, `rust 1` builds every test target, so it saves the Linux cache.
+  # L89: the Rust suite in nine lanes, one test thread per vCPU of the 4-vCPU runner: more threads than vCPUs starve
+  # the timed waits of daemons, fake Claude and sqlite. Lane N runs profile `ciN` of `.config/nextest.toml`, which names
+  # the test binaries packed to equal seconds, and builds only those (`just test-rust-lane`): about a tenth of the test
+  # binaries, under `--workspace` so every lane restores the dependencies `cache` built. A test stays in its lane across
+  # commits, so a PR's lane and `main`'s hold the same tests (L82). The observers that build their own targets run
+  # beside the lanes in `contracts` and `observers`.
   rust:
     needs: plan
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.plan.outputs.rust == 'true')
+    if: ${{ !github.event.pull_request.draft && needs.plan.outputs.rust == 'true' }}
+    # CI7295b reads this run's step times.
+    permissions:
+      contents: read
+      actions: read
     env:
       CARGO_TARGET_DIR: target
-      # CI5330e/f: run 41421700034 grew target from 12 GB to 37 GB and filled rust 3's
-      # 72 GB disk compiling a32_removed. Omit debug symbols from both runtime and
-      # test builds; debug assertions, overflow checks and test selection stay enabled.
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      CARGO_PROFILE_TEST_DEBUG: '0'
       BASE: >-
-        ${{ github.event_name == 'pull_request' && !startsWith(github.event.pull_request.title, 'CI3781 experiment: ') && 'HEAD^1' || '' }}
+        ${{ github.event_name == 'pull_request' && !startsWith(github.event.pull_request.title, 'CI3781 experiment: ') && 'HEAD^1' || needs.plan.outputs.base }}
     name: rust ${{ matrix.partition }}
     strategy:
       fail-fast: false
       matrix:
-        partition: [1, 2, 3, 4, 5]
+        partition: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     runs-on: ${{ fromJSON((vars.BOXD_CHECK == '1' || contains(fromJSON(vars.BOXD_CHECK || '[]'), github.event.pull_request.number)) && format('["self-hosted","boxd","roundup-check-rust-{0}-{1}-{2}"]', github.run_id, github.run_attempt, matrix.partition) || '"ubuntu-24.04"') }}
     # A cold Rust cache restore under a full runner pool makes setup build `rupd` for up to 16 min (2026-10-22); the test step has its own 15 min limit for a hung test.
     timeout-minutes: 35
@@ -175,7 +203,7 @@ jobs:
         with:
           clean: ${{ runner.environment != 'self-hosted' }}
           # Empty BASE makes the unchanged R26 baseline guard read origin/main.
-          fetch-depth: ${{ env.CI3781_CACHE != '' && '0' || '2' }}
+          fetch-depth: ${{ env.CI3781_CACHE != '' && '0' || needs.plan.outputs.depth || '2' }}
           # Repeated experiment pushes retain their source tree despite unrelated main merges.
           ref: ${{ env.CI3781_CACHE != '' && github.event.pull_request.head.sha || '' }}
       # Hosted runners set SHELL; the boxd runner starts with a filtered environment without it, so rupd's Terminal
@@ -192,73 +220,34 @@ jobs:
           setsid python3 tools/e14/observe.py memory --output "$RUNNER_TEMP/e14-memory.jsonl" >"$RUNNER_TEMP/e14-memory.log" 2>&1 </dev/null &
       - uses: ./.github/actions/setup
         with:
-          save-cache: ${{ matrix.partition == 1 }}
+          machete: 'false'
           experiment-cache: ${{ env.CI3781_CACHE }}
-      - name: C9b native release size
-        if: matrix.partition == 1
+      # CI7297a: the apt install of strace, iproute2 and util-linux starts after setup's `Wait for Tauri packages` has released apt's locks (one apt process at a time) and a later step joins it.
+      - name: Start E12 network observer dependencies
         run: |
-          cargo build --locked --release -p rupd
-          mkdir -p target/release-evidence
-          git rev-parse HEAD > target/release-evidence/commit.txt
-          rustc -Vv > target/release-evidence/toolchain.txt
-          uname -a > target/release-evidence/host.txt
-          cp Cargo.toml target/release-evidence/Cargo.toml
-          python3 tools/release/check.py binary target/release/rupd | tee target/release-evidence/size.json
-      - name: C9 native evidence
-        if: ${{ always() && matrix.partition == 1 }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-${{ runner.os }}-${{ github.run_attempt }}
-          path: target/release-evidence/
-          if-no-files-found: error
-          retention-days: 30
+          setsid bash -c 'if command -v strace && command -v ip && command -v setpriv; then echo 0; else sudo apt-get update -qq && sudo apt-get install -y -o DPkg::Lock::Timeout=300 strace iproute2 util-linux; echo $?; fi >"$1.out" 2>&1; tail -n 1 "$1.out" >"$1.status"' _ "$RUNNER_TEMP/e12" </dev/null >/dev/null 2>&1 &
+      # A4691: the sidecar the agent tests start. The test build makes `rupd`, `rup` and the test core a lane's tests start.
       - name: A4691 debug runtime preparation
-        run: just build-debug
-      - name: C4 addition and freshness observers
-        if: matrix.partition == 1
-        run: just contracts-test
-      # CI5330e: run 41406327635 exhausted rust 1 during test compilation after C4 built two isolated
-      # target trees. Their observers have finished, and C9's release evidence is already uploaded.
-      - name: Reclaim completed observer builds
-        if: matrix.partition == 1
+        run: tools/sidecar/bundle.sh target/debug/sidecar --local-node
+      - name: Wait for E12 network observer dependencies
         run: |
-          du -sh target/release target/c4-addition target/c4-fresh
-          rm -rf target/release target/c4-addition target/c4-fresh
-          df -h /
-      - name: U4251 raw SDK storage capability
-        if: matrix.partition == 1
-        timeout-minutes: 1
-        run: node --test crates/agents/sidecar/storage.test.mjs
-      - name: CI4018 experiment cache regression
-        if: matrix.partition == 1
-        run: |
-          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            # Hosted setup downloads this action; prepared machines skip that cache step.
-            git clone --depth 1 --branch v2 https://github.com/Swatinem/rust-cache "$RUNNER_TEMP/rust-cache-action"
-            export RUST_CACHE_ACTION_PATH="$RUNNER_TEMP/rust-cache-action"
-          fi
-          node --test .github/actions/setup/cache.test.mjs
-      - name: E12 network observer dependencies
-        run: |
-          if ! command -v strace || ! command -v ip || ! command -v setpriv; then
-            sudo apt-get update -qq
-            sudo apt-get install -y strace iproute2 util-linux
-          fi
-      # B32 compares Rust with executable Bend; setup stays outside the network-free test.
-      - name: Pinned Bend for model correspondence
-        run: just proofs-setup
+          until [ -s "$RUNNER_TEMP/e12.status" ]; do sleep 1; done
+          cat "$RUNNER_TEMP/e12.out"
+          [ "$(cat "$RUNNER_TEMP/e12.status")" = 0 ]
       - name: CI5330f disk before tests
         run: bash .github/actions/setup/disk.sh report before
       - name: test-rust
         timeout-minutes: 15
         run: |
-          python3 -m pip install -r tools/e14/requirements.txt
           observation=()
           if [ -n "$CI3781_CACHE" ]; then observation+=(--build-observation); fi
           python3 tools/e14/observe.py run "${observation[@]}" --lane rust${{ matrix.partition }} --base "$BASE" --memory-log "$RUNNER_TEMP/e14-memory.jsonl" --output "$RUNNER_TEMP/e14/rust${{ matrix.partition }}" --cache-state "setup action; restore outcomes in the run's setup log"
-      - name: E14 observer regression
-        if: ${{ !cancelled() && matrix.partition == 1 }}
-        run: python3 tools/e14/observe.test.py
+      # CI7295b: on `main`, a setup or test step over its time budget warns, naming the lane (`lane-budget.py`).
+      - name: CI7295b lane time budget
+        if: github.event_name == 'push' && runner.environment != 'self-hosted'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/actions/setup/lane-budget.py "rust ${{ matrix.partition }}" test-rust
       - name: CI5330f disk after tests
         if: always()
         run: bash .github/actions/setup/disk.sh report after
@@ -273,28 +262,164 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # L89: clippy on macOS, whose `target_os = "macos"` code Linux never compiles. A lane of its own, in step with the
-  # tests of `mac`: clippy's 36 s of work and its setup run beside them, not before. `mac` saves the cache.
-  mac-clippy:
+  # C4: the contract observers build `rup` and the generator in a checkout of their own, under `target/c4-addition` and
+  # `target/c4-fresh`; they start from the dependencies setup restored, moved there, so only the workspace crates compile.
+  contracts:
     needs: plan
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.plan.outputs.rust == 'true')
-    runs-on: macos-latest
+    if: ${{ !github.event.pull_request.draft && needs.plan.outputs.rust == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 2
       - uses: ./.github/actions/setup
         with:
-          node: 'false'
-      - run: just clippy
-      - name: Z4280a fresh desktop build
+          machete: 'false'
+          nextest: 'false'
+          experiment-cache: ${{ env.CI3781_CACHE }}
+          node-cache: 'true'
+          save-node: 'true'
+      - name: C4 addition and freshness observers
+        # The observers rebuild the workspace after each contract edit; incremental builds reuse the first one's work.
+        env:
+          CARGO_INCREMENTAL: 1
+        run: |
+          # The two observers run one after the other, so they share the one target directory.
+          mkdir -p target/c4-addition
+          if [ -d target/debug ]; then mv target/debug target/c4-addition/debug; fi
+          ln -s c4-addition target/c4-fresh
+          just contracts-test
+
+  # The observers of the release build, the sidecar's storage, the Rust cache, E14 and the proof toolchains, beside the lanes.
+  observers:
+    needs: plan
+    if: ${{ !github.event.pull_request.draft && needs.plan.outputs.rust == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/setup
+        with:
+          machete: 'false'
+          experiment-cache: ${{ env.CI3781_CACHE }}
+      - name: C9b native release size
+        run: |
+          cargo build --locked --release -p rupd
+          mkdir -p target/release-evidence
+          git rev-parse HEAD > target/release-evidence/commit.txt
+          rustc -Vv > target/release-evidence/toolchain.txt
+          uname -a > target/release-evidence/host.txt
+          cp Cargo.toml target/release-evidence/Cargo.toml
+          python3 tools/release/check.py binary target/release/rupd | tee target/release-evidence/size.json
+      - name: C9 native evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ runner.os }}-${{ github.run_attempt }}
+          path: target/release-evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - name: U4251 raw SDK storage capability
         if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        run: node --test crates/agents/sidecar/storage.test.mjs
+      - name: CI4018 experiment cache regression
+        if: ${{ !cancelled() }}
+        run: node --test .github/actions/setup/cache.test.mjs
+      - name: CI7297e lane budget null start
+        if: ${{ !cancelled() }}
+        run: node --test .github/actions/setup/lane-budget.test.mjs
+      - name: E14 observer regression
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m pip install -r tools/e14/requirements.txt
+          python3 tools/e14/observe.test.py
+      # V1: no Rust test runs Bend since B32 retired (#3563); this job installs the pinned toolchains and checks them.
+      - name: V1 pinned proof toolchains
+        if: ${{ !cancelled() }}
+        run: just proofs-setup
+
+  # L84: on `main`, build every test target, the contract generator, clippy's checks and the release daemon, so the Linux
+  # cache this job saves holds every dependency the lanes, `contracts`, `observers` and `pre`'s `lint` build. A CI3781
+  # experiment PR saves its own namespace the same way.
+  cache:
+    needs: plan
+    if: >-
+      ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && startsWith(github.event.pull_request.title, 'CI3781 experiment: '))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/setup
+        with:
+          machete: 'false'
+          nextest: 'false'
+          save-cache: 'true'
+          experiment-cache: ${{ env.CI3781_CACHE }}
+          node: 'false'
+      - run: python3 loop/app-data.py cargo test --locked --workspace --no-run
+      - run: just contracts
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo build --locked --release -p rupd
+
+  # L89: clippy on macOS, whose `target_os = "macos"` code Linux never compiles, and the daemon smoke test, on the OS the
+  # App ships on. A lane of its own, in step with the tests of `mac`: it and its setup run beside them, not before.
+  # `mac` saves the cache, with clippy's checks and the smoke test's binaries.
+  mac-clippy:
+    needs: plan
+    if: ${{ !github.event.pull_request.draft && (needs.plan.outputs.rust == 'true' || needs.plan.outputs.ping == 'true') }}
+    # CI7297d: the lane ends within 300 s; CI7295b reads this run's step times.
+    permissions:
+      contents: read
+      actions: read
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: setup
+        uses: ./.github/actions/setup
+        with:
+          machete: 'false'
+          nextest: 'false'
+          node: 'false'
+          vendored-cache: debug
+      # CI7295h: clippy runs on a PR whose diff reaches Rust; the ping only when the diff reaches what it proves.
+      - if: needs.plan.outputs.rust == 'true'
+        run: just clippy
+      - name: CI7295b lane time budget
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/actions/setup/lane-budget.py "mac-clippy" "Run just clippy"
+      - name: hello-world round trip (rup ping through rupd)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.ping == 'true' }}
+        run: |
+          # `--workspace` keeps the feature set `mac` builds for the cache.
+          cargo build --locked --workspace --bin rupd --bin rup
+          python3 loop/app-data.py bash loop/ci-ping.sh
+      - name: N7 N8 real Daemon guard observers
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.ping == 'true' }}
+        run: |
+          python3 loop/app-data.py python3 loop/app-data.test.py
+          python3 loop/app-data.py python3 loop/launch-sites.test.py
+      # Z4280a: a cold desktop build takes 330 s on the 3-core runner, so it observes each `main` push; on a PR,
+      # `just clippy` above denies the deprecation warning it looks for.
+      - name: Z4280a fresh desktop build
+        if: ${{ !cancelled() && github.event_name == 'push' }}
         run: |
           fresh_target=$(mktemp -d "$RUNNER_TEMP/z4280a.XXXXXX")
           CARGO_TARGET_DIR="$fresh_target" cargo build --locked -p desktop 2>&1 | tee "$RUNNER_TEMP/z4280a-build.log"
           ! grep -F 'Modifiers::SUPER' "$RUNNER_TEMP/z4280a-build.log"
       - name: Z4280a build diagnostics
-        if: always()
+        if: ${{ always() && github.event_name == 'push' }}
         uses: actions/upload-artifact@v4
         with:
           name: z4280a-macos-build-${{ github.run_attempt }}
@@ -302,16 +427,22 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # L89: the tests that take a macOS path, and the daemon smoke test, on the OS the App ships on.
+  # L89: the tests that take a macOS path, on the OS the App ships on.
   mac:
     needs: plan
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.plan.outputs.rust == 'true')
+    if: ${{ !github.event.pull_request.draft && needs.plan.outputs.rust == 'true' }}
+    # CI7295b reads this run's step times.
+    permissions:
+      contents: read
+      actions: read
+    env:
+      BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || needs.plan.outputs.base }}
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ needs.plan.outputs.depth || '2' }}
           # CI5458c: run 41353339920 spent 108 s checking out 2.3 GB of historical perf evidence.
           # Keep every build/test input; these archives are not inputs to this lane's commands.
           sparse-checkout-cone-mode: false
@@ -321,27 +452,41 @@ jobs:
       - id: setup
         uses: ./.github/actions/setup
         with:
+          machete: 'false'
           save-cache: 'true'
+          vendored-cache: debug
+          save-vendored: 'true'
           # CI5458c: run 41349105933 spent 44 s installing Node packages and 50 s saving their cache.
           # S1 packaging installs them in mac-package instead.
           node: 'false'
       # L89: a failed check leaves later steps running, so one run reports every failure.
+      # L89: only the test binaries the `mac` profile names that the diff reaches (`just test-rust-lane`).
       - name: test-rust
-        run: python3 loop/app-data.py just test-rust-since "$BASE" --profile mac
-      # R24: compile the opt-in native producer as well as the normal-build exclusion tests above.
+        run: python3 loop/app-data.py just test-rust-lane mac "$BASE"
+      # CI7295b: on `main`, a setup or test step over its time budget warns, naming the lane (`lane-budget.py`).
+      - name: CI7295b lane time budget
+        if: github.event_name == 'push' && runner.environment != 'self-hosted'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/actions/setup/lane-budget.py "mac" test-rust
+      # R24: the opt-in native producer builds here, so the saved cache holds it; a PR's `mac-r24` job is gone, one setup
+      # fewer on a wide run (CI7297a).
       - name: R24 measurement feature
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: python3 loop/app-data.py cargo nextest run -p desktop --features idle-perf --profile mac -E 'test(/^idle::tests::r24_/)'
-      - name: hello-world round trip (rup ping through rupd)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: python3 loop/app-data.py just test-rust-lane mac "$BASE" --features desktop/idle-perf -E 'test(/^idle::tests::r24_/)'
+      # CI7297e: a PR's `mac` job past 300 s warns, naming the steps that made it long; it fails nothing.
+      - name: CI7297e mac job time
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && runner.environment != 'self-hosted' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/actions/setup/lane-budget.py --job mac 300 test-rust "R24 measurement feature"
+      # L84: the macOS cache this job saves on `main` holds clippy's checks and the smoke test's binaries too, so
+      # `mac-clippy` builds only the workspace.
+      - name: Clippy's checks and the smoke test's binaries for the cache
+        if: github.event_name == 'push'
         run: |
-          cargo build -p rupd -p rup
-          python3 loop/app-data.py bash loop/ci-ping.sh
-      - name: N7 N8 real Daemon guard observers
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: |
-          python3 loop/app-data.py python3 loop/app-data.test.py
-          python3 loop/app-data.py python3 loop/launch-sites.test.py
+          cargo clippy --all-targets -- -D warnings
+          cargo build --locked --workspace --bin rupd --bin rup
 
   # CI5458d: main-only release builds run beside the full-test lane to keep each macOS job below 25 min.
   mac-package:
@@ -360,6 +505,11 @@ jobs:
             !/crates/perf/evidence/
       - id: setup
         uses: ./.github/actions/setup
+        with:
+          vendored-cache: release
+          save-vendored: 'true'
+          node-cache: 'true'
+          save-node: 'true'
       - name: C9b native release size
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
@@ -411,15 +561,67 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # L89: the web tests in nine shards; `--shard` goes through the sequencer of `apps/desktop/src/testing/shardSequencer.ts`,
+  # T7295: the web lanes' `rupd`, `rup` and test core, built once per Rust source tree and cached under that tree's hash. A PR
+  # that changes no Rust restores the build `main` saved, so no web lane installs a toolchain or compiles (154 s of each
+  # lane's setup in run 43959571073); a PR that changes Rust builds once here, not once per lane.
+  daemon:
+    needs: plan
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.plan.outputs.daemon_hit != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_TARGET_DIR: target
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/crates/perf/evidence/
+      - uses: ./.github/actions/setup
+        with:
+          rust: 'build'
+          node: 'false'
+      - uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DAEMON_BINARIES }}
+          key: ${{ needs.plan.outputs.daemon_key }}
+
+  # CI7297b: a PR's changed web test files, and only those, at once after `plan`, so the author reads the failure of their
+  # own test before the full verdict. Only the `app` and `webkit-guards` projects run, which start no Chrome or daemon; the
+  # `web` shards run the rest. Its failure fails `check` at once (CI7295e); the other lanes run to their end.
+  first:
+    needs: plan
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.plan.outputs.first != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/setup
+        with:
+          rust: 'false'
+      - name: CI7297b changed tests
+        env:
+          FILES: ${{ needs.plan.outputs.first }}
+        run: python3 loop/app-data.py pnpm --filter desktop exec vitest run --project app --project webkit-guards --passWithNoTests ${FILES//apps\/desktop\//}
+
+  # L89: the web tests in up to 31 shards; `--shard` goes through the sequencer of `apps/desktop/src/testing/shardSequencer.ts`,
   # which gives each test file, longest first, to the shard it makes finish soonest by the durations measured on `main`
   # (`just web-durations`), a file with none weighing the median. A full run is about 24 runner-minutes of tests; a PR's
   # diff usually reaches far fewer.
   web:
-    needs: plan
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.plan.outputs.web == 'true')
+    needs: [plan, daemon]
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.plan.result == 'success' && needs.plan.outputs.web == 'true' && contains(fromJSON('["success","skipped"]'), needs.daemon.result) }}
+    # CI7295b reads this run's step times.
+    permissions:
+      contents: read
+      actions: read
     env:
       CARGO_TARGET_DIR: target
+      BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || needs.plan.outputs.base }}
     name: web ${{ matrix.partition }}
     strategy:
       fail-fast: false
@@ -432,7 +634,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           clean: ${{ runner.environment != 'self-hosted' }}
-          fetch-depth: 2
+          fetch-depth: ${{ needs.plan.outputs.depth || '2' }}
       # Hosted runners set SHELL; the boxd runner starts with a filtered environment without it, so rupd's Terminal
       # would start /bin/sh instead of the login shell a user's session names. Name it as a session does.
       - name: Name the login shell
@@ -445,10 +647,54 @@ jobs:
         run: |
           python3 -m pip install -r tools/e14/requirements.txt
           setsid python3 tools/e14/observe.py memory --output "$RUNNER_TEMP/e14-memory.jsonl" >"$RUNNER_TEMP/e14-memory.log" 2>&1 </dev/null &
+      - name: Daemon binaries
+        if: runner.environment != 'self-hosted'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DAEMON_BINARIES }}
+          key: ${{ needs.plan.outputs.daemon_key }}
+          fail-on-cache-miss: true
+      # `realDaemonFixture.ts` reads this receipt as a finished build and builds nothing itself.
+      - if: runner.environment != 'self-hosted'
+        run: echo 0 >"$RUNNER_TEMP/daemon.status"
+      # CI7297a: only shard 1 runs a WebKit test (`shardSequencer.ts` pins `*_webkit.test.*` there), so only it installs
+      # WebKit. It restores the browser and the .deb files of its system packages from the Actions cache, keyed by the
+      # Playwright version and the runner image; a miss installs from the apt mirror and saves them. The install runs in
+      # the background while setup restores Node, behind the tracer's apt run (one apt process at a time).
+      - name: WebKit cache key
+        id: webkit
+        if: matrix.partition == 1 && runner.environment != 'self-hosted'
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').devDependencies.playwright")
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "key=webkit-$version-${ImageOS:-$RUNNER_OS}-${ImageVersion:-none}" >>"$GITHUB_OUTPUT"
+      - name: WebKit cache
+        id: webkit-cache
+        if: matrix.partition == 1 && runner.environment != 'self-hosted'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/webkit-debs
+          key: ${{ steps.webkit.outputs.key }}
+      - name: Start WebKit install
+        if: matrix.partition == 1 && runner.environment != 'self-hosted'
+        env:
+          HIT: ${{ steps.webkit-cache.outputs.cache-hit }}
+          VERSION: ${{ steps.webkit.outputs.version }}
+        run: |
+          cat >"$RUNNER_TEMP/webkit-install.sh" <<'SH'
+          cd "$RUNNER_TEMP"; until [ -s "$1" ]; do sleep 1; done
+          if [ "$HIT" = true ] && sudo dpkg -i "$HOME"/webkit-debs/*.deb; then exit 0; fi
+          npx --yes "playwright@$VERSION" install --with-deps webkit || exit 1
+          mkdir -p "$HOME/webkit-debs" && cp /var/cache/apt/archives/*.deb "$HOME/webkit-debs/"
+          SH
+          setsid bash -c 'bash "$RUNNER_TEMP/webkit-install.sh" "$1"; echo $? >"$2"' _ "$RUNNER_TEMP/tracer.status" "$RUNNER_TEMP/webkit.status" >"$RUNNER_TEMP/webkit.log" 2>&1 </dev/null &
       - uses: ./.github/actions/setup
         with:
-          rust: 'build'
+          rust: 'false'
           browser: 'true'
+          tracer: 'true'
       - name: Refresh prepared runtime for this checkout
         if: runner.environment == 'self-hosted'
         run: just build-debug
@@ -463,6 +709,16 @@ jobs:
           chrome=("$HOME"/.agent-browser/browsers/chrome-*/chrome)
           [ "${#chrome[@]}" = 1 ] && [ -x "${chrome[0]}" ] || { echo "::error::expected one prepared Chrome, found: ${chrome[*]}"; exit 1; }
           sudo ln -s "${chrome[0]}" /usr/bin/google-chrome
+      # U4649b drives Playwright's WebKit, the Mac App's engine; Chrome alone cannot fail it.
+      - name: U4649b WebKit browser
+        if: matrix.partition == 1 && runner.environment == 'self-hosted'
+        run: pnpm --filter desktop exec playwright install --with-deps webkit
+      - name: Wait for WebKit
+        if: matrix.partition == 1 && runner.environment != 'self-hosted'
+        run: |
+          until [ -s "$RUNNER_TEMP/webkit.status" ]; do sleep 1; done
+          cat "$RUNNER_TEMP/webkit.log"
+          [ "$(cat "$RUNNER_TEMP/webkit.status")" = 0 ]
       - name: CI5330a disk before tests
         run: bash .github/actions/setup/disk.sh report before
       - name: C9c production desktop size
@@ -484,16 +740,17 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       # U26: the file-fault tracer needs kernel BTF, kprobes and tracepoints, which boxd's kernel lacks, so only a
-      # hosted shard runs its tests under it; U26's cold Chromium command runs on the hosted `chromium` runner.
-      - name: U26 Linux fault observer dependencies
-        if: runner.environment != 'self-hosted'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y bpftrace libfuse3-dev fuse3 pkg-config
+      # hosted shard runs its tests under it (setup's `tracer`); U26's cold Chromium command runs on the hosted `chromium` runner.
       - name: test-web
         timeout-minutes: 15
         run: |
           python3 tools/e14/observe.py run --install-dependencies --lane web${{ matrix.partition }} ${{ runner.environment != 'self-hosted' && format('--fault-log {0}/chromium-faults-{1}.jsonl', runner.temp, matrix.partition) || '' }} --shards ${{ strategy.job-total }} --base "$BASE" --memory-log "$RUNNER_TEMP/e14-memory.jsonl" --output "$RUNNER_TEMP/e14/web${{ matrix.partition }}" --cache-state "setup action; restore outcomes in the run's setup log"
+      # CI7295b: on `main`, a setup or test step over its time budget warns, naming the lane (`lane-budget.py`).
+      - name: CI7295b lane time budget
+        if: github.event_name == 'push' && runner.environment != 'self-hosted'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/actions/setup/lane-budget.py "web ${{ matrix.partition }}" test-web
       - name: CI5330a disk after tests
         if: always()
         run: bash .github/actions/setup/disk.sh report after
@@ -520,7 +777,7 @@ jobs:
   # shards, and not in every shard.
   chromium:
     needs: plan
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.plan.outputs.web == 'true')
+    if: ${{ !github.event.pull_request.draft && needs.plan.outputs.web == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -529,17 +786,16 @@ jobs:
         with:
           rust: 'false'
           browser: 'true'
+          tracer: 'true'
       - name: CI5330a disk before tests
         run: bash .github/actions/setup/disk.sh report before
-      - name: U26 Linux fault observer dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y bpftrace libfuse3-dev fuse3 pkg-config
       # This must be the runner's first browser command, before any warmup or regression fixture.
       - name: U26 concurrent cold Chromium
         run: python3 loop/app-data.py python3 tools/chromium-faults/observe.py --log "$RUNNER_TEMP/chromium-cold-faults.jsonl" -- node --experimental-strip-types tools/chromium-faults/cold.mts "$RUNNER_TEMP/chromium-cold.jsonl"
-      - name: R3800 startup artifact checker observers
-        run: node --test apps/desktop/budgets/*.test.mjs
+      # CI7295g: the support tests (copy guard, reporting, R3800 startup artifact checker observers) run once a run, here,
+      # not in each web shard, where they cost every shard about 10 s.
+      - name: Support tests
+        run: pnpm --filter desktop test:support
       # A failed build or checker fails this job, and `check` needs it to succeed.
       - name: R3800 production entry budget
         run: |
@@ -565,14 +821,79 @@ jobs:
             ${{ runner.temp }}/chromium-cold.jsonl
           retention-days: 7
 
-  # Keep the required check name. `plan` must succeed; only PRs accept planned lane skips (L89), plus dispatch accepts the
-  # push-only `mac-package` skip (CI5915a). Failed or cancelled lanes never pass. L82: when a newer push cancels
-  # this PR run, the gate ends `cancelled`: it blocks merge and starts no fix run.
+  # CI7295e: the required result, red as soon as one job fails. It starts beside the lanes and reads this run's jobs
+  # every 30 s: the first failed or timed-out job fails it at once, while the other lanes run to their end, so the run
+  # still reports every failure (L89); `fix.yml` starts on the run's `completed` event, so one fix run reads them all
+  # (L82). It passes when `lanes` passes. A newer push cancels the whole run, `check` with it: it blocks merge and starts
+  # no fix run (L82). Each read is one request of the repository's 1000 an hour for `GITHUB_TOKEN`.
   # L46: a draft run's skipped job takes another name. GitHub counts a skipped required check as passed, and the ready run
   # creates its own `check` only after its lanes end, so a skipped draft `check` on the same head let #5430 merge red.
   check:
     name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'check (draft)' || 'check' }}
-    needs: [plan, rust, mac-clippy, mac, mac-package, web, chromium]
+    needs: plan
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ needs.plan.result }}
+          EVENT: ${{ github.event_name }}
+          REASON: ${{ needs.plan.outputs.reason }}
+        run: |
+          [ "$PLAN" = success ] || { echo "::error::plan ended $PLAN"; exit 1; }
+          [ -z "$REASON" ] || echo "This run tested everything: $REASON." >>"$GITHUB_STEP_SUMMARY"
+          while sleep 30; do
+            # `filter=latest`: a re-run job counts by its newest attempt. A failed read is retried, never a verdict.
+            jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+              --jq '.jobs[] | {name, conclusion, started_at, completed_at}' | jq -s .) || continue
+            failed=$(jq -r '[.[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name] | join(", ")' <<<"$jobs")
+            [ -z "$failed" ] || { echo "::error::failed: $failed"; exit 1; }
+            lanes=$(jq -r '[.[] | select(.name == "lanes") | .conclusion // empty] | first // empty' <<<"$jobs")
+            [ -z "$lanes" ] || {
+              echo "lanes: $lanes"
+              # CI7297a: the run's seconds and its longest job, so a run over 300 s names the lane that made it long.
+              if [ "$EVENT" = push ]; then
+                RUN_START=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at) || RUN_START=
+                [ -z "$RUN_START" ] || jq -r --arg start "$RUN_START" '
+                  def secs: fromdateiso8601;
+                  [.[] | select(.started_at and .completed_at) | {name, s: ((.completed_at | secs) - (.started_at | secs)), end: (.completed_at | secs)}] as $j
+                  | ($j | max_by(.end)) as $last
+                  | "run \(($last.end) - ($start | secs)) s (limit 300 s); longest job \(($j | max_by(.s)).name) \(($j | max_by(.s)).s) s"' \
+                  <<<"$jobs" | tee -a "$GITHUB_STEP_SUMMARY" || true
+              fi
+              [ "$lanes" = success ]; exit
+            }
+          done
+
+  # CI7335: once every saving job has ended, `main` keeps the newest entry of each cache family and no entry of a closed PR
+  # stays; then the guard fails the run if the cache still holds over 9 GB. Only this job writes caches (`actions: write`)
+  # and reads PRs; a failed read of the open PRs deletes nothing and fails the job.
+  cache-sweep:
+    needs: [plan, first, rust, contracts, observers, cache, mac-clippy, mac, mac-package, daemon, web, chromium]
+    if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: loop/cache-sweep.py
+          sparse-checkout-cone-mode: false
+      - run: python3 loop/cache-sweep.py
+
+  # Every lane's result. `plan` must succeed; a PR, a push and the nightly accept planned lane skips (L89, CI8179d), plus
+  # dispatch accepts the push-only `mac-package` and `cache` skips (CI5915a). Failed or cancelled lanes never pass.
+  lanes:
+    needs: [plan, first, rust, contracts, observers, cache, cache-sweep, mac-clippy, mac, mac-package, daemon, web, chromium]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     steps:
@@ -580,12 +901,13 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
         run: |
-          jq -e --arg event "$EVENT" 'map_values(.result) | ., (.plan == "success" and all(to_entries[]; .value == "success" or (.value == "skipped" and ($event == "pull_request" or ($event == "workflow_dispatch" and .key == "mac-package")))))' <<<"$NEEDS"
+          jq -e --arg event "$EVENT" 'map_values(.result) | ., (.plan == "success" and all(to_entries[]; .value == "success" or (.value == "skipped" and (.key == "first" or .key == "daemon" or ($event | IN("pull_request", "push", "schedule")) or ($event == "workflow_dispatch" and (.key == "mac-package" or .key == "cache" or .key == "cache-sweep"))))))' <<<"$NEEDS"
 
   # DF7078a-c: a green push to `main` builds both flavours, one macOS job each (CI5458d), signed with the repo secrets.
   bundle:
-    needs: [plan, rust, mac-clippy, mac, mac-package, web, chromium, check]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lanes, check]
+    # `first` runs on pull requests only, so its skip reaches every descendant; a status function keeps this job running.
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.lanes.result == 'success' && needs.check.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: 35
     strategy:
@@ -605,6 +927,8 @@ jobs:
             /*
             !/crates/perf/evidence/
       - uses: ./.github/actions/setup
+        with:
+          node-cache: 'true'
       - name: Build and sign the bundle
         run: |
           just app-bundle "$CHANNEL" "$RUN_NUMBER"
@@ -624,7 +948,7 @@ jobs:
   # DF7078b/c: the Dev feed first, then the Stable artifact for promote. A failed publish leaves `check` as it was.
   publish:
     needs: [bundle]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.bundle.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -647,3 +971,30 @@ jobs:
           path: bundles/bundle-stable/
           if-no-files-found: error
           retention-days: 90
+
+  # DF7078h: a skipped main-only job on a push whose lanes succeeded fails the run, naming the job. Nothing needs this job.
+  main-guard:
+    needs: [lanes, cache, mac-package, cache-sweep, bundle, publish]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: tools/release
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 tools/release/main_jobs.py <<<"$NEEDS"
+
+  # CI8179f: `watch.yml` reads only `push` runs, so a red nightly is rerun here, as a dispatch (a run in progress cannot
+  # rerun itself; it needs `actions: write` and writes no cache, CI7335c), and filed once if red too.
+  nightly-red:
+    needs: [lanes]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.lanes.result != 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions: { actions: write, contents: read, issues: write }
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: .github/ci }
+      - run: bash .github/ci/nightly-red.sh

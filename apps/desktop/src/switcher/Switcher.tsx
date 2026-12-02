@@ -1,17 +1,20 @@
 import { isDoor } from "../state/doorNode";
 import type { KeyText } from "../keys/chords";
-import { useDialog } from "@ark-ui/solid/dialog";
+import { Dialog, DialogContent } from "@ui-sdk/solid/dialog";
 import { captureFocus, focusTarget, queueFocus } from "../keys/focus";
 import { writeText } from "../app/clipboard";
-import { dismissable, ReservedLine } from "../ink/ReservedLine";
-import { lazy, batch, createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { dismissable } from "../ink/recovery";
+import { DialogFailure, StatusNote } from "../ink/MountedLine";
+import { createEffect, createMemo, createSignal, flush, For, onCleanup, Show, untrack } from "solid-js";
 import { createCopyFeedback } from "../ui/CopyButton";
 import * as v from "valibot";
 import type { RpcError } from "../app/seam";
 import type { ActionRow } from "@contracts/action/ActionRow";
+import { createReply } from "../state/read";
 import { copy } from "./copy";
+import { BusyButton } from "../ui/BusyButton";
 import { KindGlyph } from "../ink/KindGlyph";
-import { errorCause, shownKind } from "../ink/FailureLine";
+import { errorCause, Line, shownKind } from "../ink/FailureLine";
 import { Combobox } from "../ui/Combobox";
 import { trackSurface } from "../ui/openSurfaces";
 import { useConnectedProject } from "../state/connectedProject";
@@ -23,17 +26,21 @@ import { saveAppSettings } from "../settings/preferences";
 import { useTodoList } from "../todos/todoList";
 import { Icon } from "../ink/Icon";
 import { PAD_ICON } from "../shelf/frame";
-import { openThroughRow } from "../shelf/openItem";
 import { usePadList } from "../pads/padList";
 import { KeyHint } from "../keys/KeyHint";
 import { revealTerminal } from "../bubbles/places";
 import { entriesOf, itemsMatching, matching, userActionsOf, USER_PREFIX, type Entry } from "./entries";
 import type { ToastQueue } from "../toasts/queue";
 import { strandedSwitcherKeys } from "./strandedKeys";
+import { createTextSearch } from "./textSearch";
+import { chooseHit, FoundRow, openItem, SearchStatus, untitledHits } from "./foundHits";
 import "./styles.css";
 
-/** How the Switcher closes decides where focus goes: Escape restores the opener; a chosen row, a dismissal, another modal or a made Workstream goes to the pane (a Terminal's bubble when one was chosen); a Todo or Pad opens its own item; an action keeps the focus its run took. */
+/** How the Switcher closes decides where focus goes: Escape restores the opener; a chosen row, a dismissal, another modal or a made Workstream goes to the pane (a Terminal's bubble when one was chosen); a Todo or Pad opens its own item; an action keeps the focus its run took, and one that took none leaves focus alone, since its reply may still take it and a return to the opener would end that request. */
 type Closing = { kind: "restore" } | { kind: "item" } | { kind: "action"; focus: HTMLElement | null } | { kind: "pane"; terminal: string | null };
+
+/** ui-sdk takes "none" as no focus move; a function that returns null falls back to the trigger, so an action that moved focus elsewhere says "none". */
+const finalFocusOption = (closing: Closing) => closing.kind === "action" && !closing.focus?.isConnected ? "none" as const : () => finalFocus(closing);
 
 const finalFocus = (closing: Closing): HTMLElement | null => {
   if (closing.kind === "action") return closing.focus?.isConnected ? closing.focus : null;
@@ -46,10 +53,6 @@ const finalFocus = (closing: Closing): HTMLElement | null => {
 };
 
 const ownerOf = (entry: Entry): string | undefined => "owner" in entry ? entry.owner : undefined;
-
-const TodoHost = lazy(() => import("../todos/TodoDrawer").then(module => ({ default: module.TodoHost })));
-
-const PadHost = lazy(() => import("../pads/PadDrawer").then(module => ({ default: module.PadHost })));
 
 /** U529, U530: leader `K` opens a filter field over the centre pane listing every row by name; `⏎` selects the highlighted one as a click does. `onFailure` gets a failed selection's message; `onOpen` runs as it opens, so an overlaid Shelf can close and leave no scrim over it. */
 export const Switcher = (props: { onFailure: (message: string | null) => void; onOpen: () => void; notify?: ToastQueue["notify"] | undefined }) => {
@@ -71,31 +74,22 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
     return problem && (problem.destination === null || problem.destination.surface === destination.surface) ? problem : null;
   });
 
-  const restored = v.safeParse(v.string(), current()?.value.query);
+  // The draft this mount starts from, read once.
+  const retained = untrack(current);
+  const restored = v.safeParse(v.string(), retained?.value.query);
   const [text, setText] = createSignal(restored.success ? restored.output : "");
   const feedback = createCopyFeedback();
   const copied = feedback.copied;
-  createEffect(on(() => [text(), current()?.revision], feedback.reset));
+  createEffect(createMemo(() => JSON.stringify([text(), current()?.revision])), feedback.reset);
   const [copyFailure, setCopyFailure] = createSignal<{ revision: string | null } | null>(null);
   const [highlighted, setHighlighted] = createSignal<string | null>(null);
   let restoring = false;
-  let savedSelection = current()?.selection ?? null;
+  let savedSelection = retained?.selection ?? null;
   let input: HTMLInputElement | undefined;
-  let panel: HTMLElement | undefined;
+  const [panel, setPanel] = createSignal<HTMLElement>();
 
-  // Where focus goes when the Switcher closes; only Escape leaves it to Ark's return to the opener.
+  // Where focus goes when the Switcher closes; only Escape leaves it to the Dialog's return to the opener.
   let closing: Closing = { kind: "restore" };
-
-  const dialog = useDialog(() => ({
-    open: open(), modal: false, trapFocus: true, preventScroll: false,
-    restoreFocus: true, closeOnInteractOutside: true,
-    "aria-label": copy.switcherLabel,
-    initialFocusEl: () => openingFocus.target(() => input),
-    finalFocusEl: () => finalFocus(closing),
-    // A background layer closing is not a parent dismissal of this independent dialog.
-    onRequestDismiss: event => event.preventDefault(),
-    onOpenChange: details => { if (!details.open) close({ kind: "restore" }); },
-  }));
 
   const [opening, setOpening] = createSignal<{ selected: string | null; actions: ReturnType<typeof captureActions> }>({ selected: null, actions: [] });
 
@@ -108,22 +102,23 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
 
   const items = createMemo(() => itemsMatching(rail.nodes, todos.all(), pads.pads(), text()));
 
-  const byValue = createMemo(() => new Map([...entries(), ...items()].map(entry => [entry.value, entry])));
+  const [asked, setAsked] = createSignal(false), [gone, setGone] = createSignal<string | null>(null); // U7707a, U7707c: the Daemon's text matches are asked per query while open; one restored on opening is not asked again (U2773a), one typed or given to the leader is.
+  const search = createTextSearch(app, () => open() && asked() ? text() : null);
+  const found = createMemo(() => untitledHits(search.hits(), items()));
+  const byValue = createMemo(() => new Map([...entries(), ...items(), ...found()].map(entry => [entry.value, entry])));
 
   // UA9: the Daemon's User actions, read when the Project connects and on each `action.userChanged`, so opening calls nothing; a failed read shows none and says nothing (UA12).
-  const [userRows, { refetch: readUserRows }] = createResource(
-    () => app.rpc("action.userList", null).catch((): ActionRow[] => []),
-    { initialValue: [] },
-  );
+  const answer = createReply(() => true, (): Promise<ActionRow[]> => app.rpc("action.userList", null).catch((): ActionRow[] => []));
 
-  // UA13: the resource ignores superseded replies; false also keeps same-turn events from being coalesced.
-  onCleanup(events.subscribe(event => { if (event.name === "action.userChanged") void readUserRows(false); }));
-  const userActions = createMemo(() => userActionsOf(userRows()));
+  // UA13: a superseded reply is ignored, so each event's read is the one that lands.
+  onCleanup(events.subscribe(event => { if (event.name === "action.userChanged") answer.refetch(); }));
+  const userActions = createMemo(() => userActionsOf(answer.reply() ?? []));
 
   const shown = createMemo(() => [
     ...matching(entries(), text()),
     ...items(),
     ...matching([...actions(), ...userActions()], text()),
+    ...found(),
   ]);
 
   /** U5240c: the highlighted row when it is a command that can take a new key (U5240d). */
@@ -147,10 +142,8 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
   /** The key a command shows: its live row, so a key just saved shows at once. */
   const keysOf = (action: { value: string; name: string; keys: KeyText }) => action.value.startsWith("action:leader") ? action.keys : CHORD_ROWS.find(row => row.name === action.name)?.keys ?? action.keys;
 
-  createEffect(() => {
-    const list = shown();
-
-    if (!list.some((entry) => entry.value === highlighted())) setHighlighted(list[0]?.value ?? null);
+  createEffect(() => [shown(), highlighted()] as const, ([list, value]) => {
+    if (!list.some((entry) => entry.value === value)) setHighlighted(list[0]?.value ?? null);
   });
 
   const retain = (): void => {
@@ -184,28 +177,31 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
 
   const retentionLine = dismissable(() => retentionProblem() ? copy.switcherRetentionFailure(retentionProblem()!.operation, project.name) : null);
 
-  const restoreFocusOnRemoval = (element: HTMLElement): void => {
+  const restoreFocusOnRemoval = () => {
+    let element: HTMLElement | undefined;
+
     onCleanup(() => {
       // Removing a focused recovery action must leave the query ready for typing.
-      if (element.contains(document.activeElement)) restoreQueryFocus();
+      if (element?.contains(document.activeElement)) restoreQueryFocus();
     });
+
+    return (node: HTMLElement): void => { element = node; };
   };
 
-  createEffect(on(retentionProblem, (problem, previous) => {
+  createEffect(retentionProblem, (problem, previous) => {
     if (!problem && previous) restoreQueryFocus();
-  }, { defer: true }));
+  }, { defer: true });
 
-  createEffect(() => {
-    const failure = copyFailure();
-
-    if (failure && failure.revision !== (current()?.revision ?? null)) setCopyFailure(null);
+  createEffect(() => [copyFailure(), current()?.revision ?? null] as const, ([failure, revision]) => {
+    if (failure && failure.revision !== revision) setCopyFailure(null);
   });
 
-  const copyQuery = (): void => {
+  const copyQuery = () => {
     const revision = current()?.revision ?? null;
 
     const query = text();
-    void feedback.run(() => writeText(app, query), () => {
+
+    return feedback.run(() => writeText(app, query), () => {
       if (revision === (current()?.revision ?? null)) setCopyFailure(null);
     }, () => {
       if (revision === (current()?.revision ?? null)) setCopyFailure({ revision });
@@ -218,43 +214,31 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
     setOpen(false);
   };
 
-  const choose = (entry: Entry): void => batch(() => {
+  const choose = (entry: Entry): void => {
+    if (entry.kind === "found") return chooseHit(entry.hit, { connected: { drawer, project, rail }, closeWith: close, onFailure: props.onFailure, gone: setGone });
+
+    // The chosen row's pane mounts before the Dialog asks `finalFocus` where focus goes.
+    if (entry.kind === "node") {
+      rail.select(entry.node.id);
+      flush();
+    }
+
     close(entry.kind === "todo" || entry.kind === "pad" ? { kind: "item" } : { kind: "pane", terminal: entry.kind === "terminal" ? entry.terminal.id : null });
     props.onFailure(null);
 
     // U5240b: the Switcher has closed; the item opens as a click on its row does.
-    if (entry.kind === "todo") {
-      const id = entry.todo.id;
+    if (entry.kind === "todo") return openItem({ drawer, project }, "todo", String(entry.todo.id));
 
-      // The Rail's own row opens it when the Shelf is mounted; otherwise the Drawer opens alone.
-      if (!openThroughRow("todo", id)) drawer.open(() => <TodoHost id={id} />, "key", { kind: "todo", project: project.path });
+    if (entry.kind === "pad") return openItem({ drawer, project }, "pad", entry.pad.name);
 
-      return;
-    }
+    if (entry.kind === "terminal") revealTerminal(rail, project.path, entry.terminal);
+  };
 
-    if (entry.kind === "pad") {
-      const name = entry.pad.name;
-
-      if (!openThroughRow("pad", name)) drawer.open(() => <PadHost name={name} />, "key", { kind: "pad", project: project.path });
-
-      return;
-    }
-
-    if (entry.kind === "terminal") {
-      revealTerminal(rail, project.path, entry.terminal);
-
-      return;
-    }
-
-    if (entry.kind === "node") rail.select(entry.node.id);
-  });
-
-  const [making, setMaking] = createSignal(false);
-  const [makeFailure, setMakeFailure] = createSignal<string | null>(null);
+  const [making, setMaking] = createSignal(false), [makeFailure, setMakeFailure] = createSignal<string | null>(null);
   // An invalidated captured action must never turn its query into a create request.
   const makeName = () => openingSurvives() && shown().length === 0 && matching(opening().actions, text()).length === 0 ? text().trim() : "";
 
-  createEffect(on(text, () => setMakeFailure(null), { defer: true }));
+  createEffect(text, () => { setMakeFailure(null); setGone(null); }, { defer: true });
 
   /** U5241a: a query nothing matches names a new Workstream; the Switcher closes once the Daemon made it. */
   const make = async (): Promise<void> => {
@@ -296,6 +280,8 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
       // originating surface and captured owner are still mounted.
       closing = { kind: "action", focus: null };
       setDispatching(true);
+      // The modal layer's `active` reads `dispatching`, so it must be released before the action asks whether a modal is open.
+      flush();
 
       try { action.run(); }
       finally {
@@ -309,12 +295,12 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
       return;
     }
 
-    const entry = [...matching(entries(), text()), ...items()].find((candidate) => candidate.value === value);
+    const entry = [...matching(entries(), text()), ...items(), ...found()].find((candidate) => candidate.value === value);
 
     if (entry) choose(entry);
   };
 
-  createEffect(() => { if (open() && !dispatching() && modalOutside(panel)) close({ kind: "pane", terminal: null }); });
+  createEffect(createMemo(() => open() && !dispatching() && panel() !== undefined && modalOutside(panel())), outside => { if (outside) untrack(() => close({ kind: "pane", terminal: null })); });
 
   let openingFocus = captureFocus();
 
@@ -329,6 +315,8 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
     savedSelection = query === undefined ? current()?.selection ?? null : null;
     restoring = true;
 
+    setAsked(query !== undefined);
+
     if (query !== undefined) setText(query);
     setOpen(true);
   };
@@ -337,17 +325,17 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
   // U5240a: the direct chord opens from anywhere, a focused Terminal included; the open Switcher's layer closes it again.
   registerKeys({ kind: "app" }, [{ action: CHORDS["switcher.open"], searchable: false, capture: () => ({ available: () => !open() && !modalOpen(), invoke: () => show() }) }]);
 
-  const switcherScope = { kind: "layer", element: () => panel, active: () => open() && !dispatching(), modal: true } as const;
+  const switcherScope = { kind: "layer", element: panel, active: () => open() && !dispatching(), modal: true } as const;
 
   registerKeys(switcherScope, [
     { chords: SWITCHER_CLOSE, run: () => close({ kind: "restore" }) },
     { chords: ["[Control]+[Alt]+[Meta]+[Shift]+(.+)"], when: event => pressOf(event) === CHORDS["switcher.open"]?.presses[0], run: event => { if (!event.repeat) close({ kind: "restore" }); } },
     { chords: SWITCHER_RECORD, when: canRecord, run: () => { setRefusal(null); setRecording(highlightedCommand()!.value); } },
-    ...strandedSwitcherKeys({ panel: () => panel, recording, values: () => shown().map(entry => entry.value), highlighted, highlight: setHighlighted, choose: chooseValue, focusInput: () => input?.focus() }),
+    ...strandedSwitcherKeys({ panel, recording, values: () => shown().map(entry => entry.value), highlighted, highlight: setHighlighted, choose: chooseValue, focusInput: () => input?.focus() }),
   ]);
 
   // U5240d: recording is a modal layer of its own, so no other chord runs and nothing reaches a Terminal; it ends with the layer.
-  registerKeys({ kind: "layer", element: () => panel, active: () => recording() !== null, modal: true, parent: switcherScope }, [
+  registerKeys({ kind: "layer", element: panel, active: () => recording() !== null, modal: true, parent: switcherScope }, [
     { chords: ["Escape"], run: () => { setRecording(null); setRefusal(null); } },
     { chords: ["[Control]+[Alt]+[Meta]+[Shift]+(.+)"], when: event => !isModifier(event), run: event => {
       const value = recording();
@@ -370,30 +358,38 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
     } },
   ]);
 
-  const entryRow = (entry: Entry) => <span class="switcher-row">
+  const entryRow = (entry: Entry) => entry.kind === "found" ? <FoundRow hit={entry.hit} nodes={rail.nodes} /> : <span class="switcher-row">
     <Show when={entry.kind === "node" && isDoor(entry.node) && entry.node.status} fallback={entry.kind === "todo" ? <KindGlyph kind={entry.todo.blocked ? "blocked" : "idle"} decorative /> : entry.kind === "pad" ? <Icon name={PAD_ICON} /> : <span class="switcher-mark" />}>{(status) => <KindGlyph kind={shownKind(status(), entry.kind === "node" && rail.dismissed(entry.node))} decorative />}</Show>
     <Show when={entry.kind === "todo" || entry.kind === "pad"}><span class="switcher-kind">{entry.kind === "todo" ? copy.kindTodo : copy.kindPad}</span></Show>
     <span class="switcher-name">{entry.label}</span>
     <Show when={ownerOf(entry)}><span class="switcher-owner">{ownerOf(entry)}</span></Show>
-    <Show when={entry.kind === "node" && !rail.dismissed(entry.node)}><Show when={errorCause(entry.kind === "node" && isDoor(entry.node) ? entry.node.status : undefined, false)}>{cause => <ReservedLine status={cause()} />}</Show></Show>
+    <Show when={entry.kind === "node" && !rail.dismissed(entry.node)}><Show when={errorCause(entry.kind === "node" && isDoor(entry.node) ? entry.node.status : undefined, false)}>{cause => <Line label={cause()} />}</Show></Show>
   </span>;
 
   return (
-    <Show when={open()}>
-      <section {...dialog().getContentProps()} aria-label={copy.switcherLabel} class="switcher" ref={element => { panel = element; }}>
-        <Combobox.Root autoFocus={false} focusScope={() => panel} onDismiss={() => close({ kind: "pane", terminal: null })} initialFocus={openingFocus} inputValue={text()} inputRef={(element) => {
+    <Dialog open={open()} modal="trap-focus" closeOnOutsidePress onOpenChange={isOpen => { if (!isOpen) close({ kind: "restore" }); }}>
+      <DialogContent class="switcher" aria-label={copy.switcherLabel} initialFocus={() => openingFocus.target(() => input)} finalFocus={finalFocusOption(closing)} ref={setPanel}>
+        <Combobox.Root autoFocus={false} focusScope={panel} onDismiss={() => close({ kind: "pane", terminal: null })} initialFocus={openingFocus} inputValue={text()} inputRef={(element) => {
           input = element;
-        }} inputEvents={{ // Ark also reports programmatic clears on Escape/selection; only native edits replace recovery text.
-          input: () => { restoring = false; setText(input?.value ?? text()); retain(); },
-          select: ({ target: element }) => {
-            // Native select follows Ark's focus selection and controlled-value caret update.
-            if (restoring && element instanceof HTMLInputElement && element.isConnected && document.activeElement === element) {
-              restoring = false;
-
-              if (savedSelection) element.setSelectionRange(savedSelection.start, savedSelection.end, savedSelection.direction);
-            } else retain();
+        }} inputEvents={{ // Only native edits replace recovery text.
+          input: () => {
+            restoring = false;
+            setAsked(true);
+            setText(input?.value ?? text());
+            // `retain` reads the query just typed.
+            flush();
+            retain();
           },
-          focus: () => setNameFocused(true),
+          select: retain,
+          focus: () => {
+            setNameFocused(true);
+
+            if (!restoring || !input) return;
+            restoring = false;
+
+            // The field takes the retained caret as it gains focus: ui-sdk's input fires no native select event to restore it.
+            if (savedSelection) input.setSelectionRange(savedSelection.start, savedSelection.end, savedSelection.direction);
+          },
           keydown: event => {
             if (event.key !== "Enter" || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || makeName() === "") return;
             event.preventDefault(); void make();
@@ -403,17 +399,17 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
           blur: (event) => {
             setNameFocused(false);
 
-            // Zag can retain its trap until the selecting Combobox batch ends.
+            // The focus trap can retain focus until the selecting Combobox batch ends.
             // Keep only the focus destination requested by this synchronous action.
-            if (dispatching() && event.relatedTarget instanceof HTMLElement && !panel?.contains(event.relatedTarget) && closing.kind === "action") closing = { kind: "action", focus: event.relatedTarget };
+            if (dispatching() && event.relatedTarget instanceof HTMLElement && !panel()?.contains(event.relatedTarget) && closing.kind === "action") closing = { kind: "action", focus: event.relatedTarget };
 
             // A recovery action must run before blur can retry storage and remove its target.
-            if (event.relatedTarget instanceof Element && event.relatedTarget.closest(".switcher .reserved-actions")) return;
+            if (event.relatedTarget instanceof Element && event.relatedTarget.closest(".switcher .mounted-line")) return;
             retain();
           },
-        }} items={shown()} contentRow={item => !item.value.startsWith("action:")} group={(item) => item.value.startsWith("action:") ? copy.switcherActions : undefined} highlightedValue={highlighted()} onHighlightChange={setHighlighted} onInput={() => {}}
+        }} items={shown()} contentRow={item => !item.value.startsWith("action:")} group={(item) => item.value.startsWith("action:") ? copy.switcherActions : item.value.startsWith("found:") ? copy.textMatches : undefined} highlightedValue={highlighted()} onHighlightChange={setHighlighted} onInput={() => {}}
           onSelect={(value) => chooseValue(value)}
-          label={copy.switcherLabel} placeholder={copy.switcherPlaceholder} empty={makeName() === "" ? copy.noMatch : <>{copy.makeWorkstream} {copy.workstreamName(makeName())} <KeyChip keys={SWITCHER_KEYS.choose} /></>}
+          label={copy.switcherLabel} placeholder={copy.switcherPlaceholder} empty={search.awaiting() ? null : makeName() === "" ? copy.noMatch : <>{copy.makeWorkstream} {copy.workstreamName(makeName())} <KeyChip keys={SWITCHER_KEYS.choose} /></>}
           row={(item) => {
             const action = actions().find((candidate) => candidate.value === item.value);
             const entry = byValue().get(item.value);
@@ -430,14 +426,16 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
 
             return entryRow(entry);
           }} />
-        <ReservedLine message={makeFailure()} dismiss={() => setMakeFailure(null)} />
+        <SearchStatus search={search} />
+        <StatusNote text={gone() !== null && copy.agentGone} live="polite" />
+        <DialogFailure message={makeFailure()} dismiss={() => setMakeFailure(null)} />
         <p class="switcher-footer"><For each={footer()}>{key => <span class="switcher-footer-key"><KeyChip keys={key.keys} /> {key.label}</span>}</For></p>
-        <ReservedLine message={retentionLine.message()} dismiss={() => { retentionLine.dismiss(); restoreQueryFocus(); }} recover={{ run: () => { drafts.retry(); }, label: copy.retryStorage }} action={<>
+        <DialogFailure message={retentionLine.message()} dismiss={() => { retentionLine.dismiss(); restoreQueryFocus(); }} recover={{ run: () => { drafts.retry(); }, label: copy.retryStorage }} action={<>
           <Show when={text() !== "" && !copyFailure()}>
-            <button data-button="quiet" ref={restoreFocusOnRemoval} onClick={copyQuery}>{copied() ? copy.queryCopied : copy.copyQuery}</button>
+            <BusyButton kind="quiet" ref={restoreFocusOnRemoval()} busyLabel={copy.copying} onClick={copyQuery}>{copied() ? copy.queryCopied : copy.copyQuery}</BusyButton>
           </Show>
           <Show when={text() !== ""}>
-            <button data-button="quiet" ref={restoreFocusOnRemoval} onClick={() => {
+            <button data-button="quiet" ref={restoreFocusOnRemoval()} onClick={() => {
               const draft = current();
 
               if (draft) drafts.discard(draft.revision);
@@ -445,11 +443,11 @@ export const Switcher = (props: { onFailure: (message: string | null) => void; o
             }}>{copy.discardQuery}</button>
           </Show>
         </>} />
-        <ReservedLine message={copyFailure() ? copy.switcherCopyFailure : null} dismiss={() => { setCopyFailure(null); restoreQueryFocus(); }} action={<>
-          <button data-button="quiet" ref={restoreFocusOnRemoval} onClick={copyQuery}>{copied() ? copy.queryCopied : copy.copyQuery}</button>
+        <DialogFailure message={copyFailure() ? copy.switcherCopyFailure : null} dismiss={() => { setCopyFailure(null); restoreQueryFocus(); }} action={<>
+          <BusyButton kind="quiet" ref={restoreFocusOnRemoval()} busyLabel={copy.copying} onClick={copyQuery}>{copied() ? copy.queryCopied : copy.copyQuery}</BusyButton>
         </>} />
-        <Show when={refusal()}>{shown => <ReservedLine message={shown().cause} dismiss={() => { setRefusal(null); restoreQueryFocus(); }} />}</Show>
-      </section>
-    </Show>
+        <Show when={refusal()}>{shown => <DialogFailure message={shown().cause} dismiss={() => { setRefusal(null); restoreQueryFocus(); }} />}</Show>
+      </DialogContent>
+    </Dialog>
   );
 };

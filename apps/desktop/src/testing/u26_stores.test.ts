@@ -21,10 +21,11 @@ const todo = (id: number, over: Partial<Todo> = {}): Todo => ({
   owner: null,
   refs: [],
   priority: null,
+  pr: null,
   ...over,
 });
 
-const pad = (name: string, text = ""): Pad => ({ incarnation: `fixture-${name}`, name, text, updated_at: 0, revision: 1, home: null });
+const pad = (name: string, text = ""): Pad => ({ incarnation: `fixture-${name}`, name, text, updated_at: 0, revision: 1, home: null, creator: { kind: "user" as const, id: "you", parent: null }, visibility: "shown" as const });
 
 const todos = (initial: Todo[]) => {
   const announced: EventData[] = [];

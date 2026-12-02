@@ -48,12 +48,12 @@ const find = (entries: MenuEntry[], id: string): MenuEntry | undefined => {
 
 // U4322a: stable action ids, shared by every producer; child order remains the producer's.
 const groups = [
-  ["open", "dismiss", "recover"],
+  ["open", "reply", "dismiss", "recover"],
   ["start-now", "dequeue", "move-up", "move-down"],
-  ["start", "restart", "normal", "yolo", "hand-off", "stop", "resume"],
+  ["start", "restart", "normal", "yolo", "hand-off", "stop", "disconnect-phone", "resume"],
   ["complete"],
   ["folder", "editor", "send", "copy-link", "copy"],
-  ["rename", "alerts", "clear", "mode-prompt", "assign", "make-yours", "move", "move-up", "move-down", "make-workstream", "save-as-mode"],
+  ["rename", "alerts", "no-phone-access", "clear", "mode-prompt", "assign", "make-yours", "move", "move-up", "move-down", "make-workstream", "save-as-mode"],
   ["add"],
   ["remove", "delete", "close"],
 ];

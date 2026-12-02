@@ -151,13 +151,25 @@ pub(super) fn merge_settings(base: &mut Value, next: Value) {
 
 /// A3507b/c: carry all settings, including unknown keys, from the user's config and Project.
 pub(super) fn user_settings(config: &Path, project: &Path) -> std::io::Result<Value> {
+    user_settings_read(&|file| std::fs::read(file), config, project)
+}
+
+/// How a file is read: here, or on a Machine (MC78).
+pub(super) type Read<'a> = &'a dyn Fn(&Path) -> std::io::Result<Vec<u8>>;
+
+/// [`user_settings`] with the files read by `read`.
+pub(super) fn user_settings_read(
+    read: Read<'_>,
+    config: &Path,
+    project: &Path,
+) -> std::io::Result<Value> {
     let mut settings = serde_json::json!({});
     for file in [
         config.join("settings.json"),
         project.join(".claude/settings.json"),
         project.join(".claude/settings.local.json"),
     ] {
-        let bytes = match std::fs::read(&file) {
+        let bytes = match read(&file) {
             Ok(bytes) => bytes,
             Err(err) if err.kind() == ErrorKind::NotFound => continue,
             Err(err) => return Err(err),

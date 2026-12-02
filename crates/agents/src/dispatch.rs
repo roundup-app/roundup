@@ -35,8 +35,8 @@ impl Agents {
         ctx: &Ctx,
         p: contracts::agent::SetAlertLevelParams,
     ) -> Result<(), RpcError> {
-        if ctx.actor.kind != ActorKind::User {
-            return Err(RpcError::forbidden("only the user sets alert levels"));
+        if ctx.actor.kind == ActorKind::Ext {
+            return Err(RpcError::forbidden("an Extension may not set alert levels"));
         }
         let choice: contracts::agent::SetAlertLevelParams = p;
         if Path::new(&choice.project) != self.project_dir() {
@@ -93,16 +93,15 @@ impl Agents {
             } else {
                 Steer::Instruction(&text)
             };
-            // A4452d: only the user's words are typed; an Agent's text goes to the inbox as its
-            // own Message, so U6260a's waiting reason is readable in the sender's Message list.
+            // AP3, AP6: an Agent's Steer is typed as the user's is; a finished target resumes
+            // first, and a target waiting on the user takes no byte.
             if ctx.actor.kind == ActorKind::Agent {
-                self.shared
-                    .coordinate(ctx.actor.clone(), &id, None, text)
-                    .await
-                    .map_err(PromptError::from)?;
-            } else {
-                self.prompt(&id, steer).await?;
+                self.shared.guard_not_waiting(&id)?;
+                if self.shared.runs().agent(&id).is_none() {
+                    self.resume(ctx, &id, None, None).await?;
+                }
             }
+            self.prompt(&id, steer).await?;
             Self::touch_rail(ctx, &id)?;
             Ok(())
         }
@@ -127,11 +126,26 @@ impl Agents {
         let shared = &self.shared;
         {
             let NodeId { id } = p;
+            let ci = shared.rail().ci_link(crate::rail::agent_id(&id)?)?;
+            if let Some(link) = ci {
+                return self.stop_ci(ctx, &id, &link).await;
+            }
             shared.guard_reach(&ctx.actor, &id, false)?;
             shared.stop(ctx.actor.clone(), &id).await?;
             Self::touch_rail(ctx, &id)?;
             Ok(())
         }
+    }
+
+    async fn agent_continue_here(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::NodeId,
+    ) -> Result<contracts::agent::RailNode, RpcError> {
+        let NodeId { id } = p;
+        let node = self.continue_ci(ctx, &id).await?;
+        Self::touch_rail(ctx, &id)?;
+        Ok(node)
     }
 
     async fn agent_worktree_state(
@@ -152,16 +166,146 @@ impl Agents {
         ctx: &Ctx,
         p: contracts::agent::ChangedFilesParams,
     ) -> Result<contracts::agent::ChangedFiles, RpcError> {
-        let contracts::agent::ChangedFilesParams { id, from, to } = p;
+        let contracts::agent::ChangedFilesParams { id, to, group } = p;
+        if group.is_some() {
+            return Err(RpcError::new(
+                code::INVALID_PARAMS,
+                "group_target: the file list is read through agent.ownedChanges",
+            ));
+        }
         self.shared.guard_reach(&ctx.actor, &id, true)?;
-        self.changed_files(&id, endpoints(from, to)?).await
+        self.changed_files(&id, to).await
     }
 
-    async fn project_compare_refs(
+    async fn agent_call_paths(
         &self,
-        _ctx: &Ctx,
-    ) -> Result<contracts::agent::CompareRefs, RpcError> {
-        self.compare_refs().await
+        ctx: &Ctx,
+        p: contracts::agent::CallPathsParams,
+    ) -> Result<contracts::agent::CallPaths, RpcError> {
+        if ctx.actor.kind == contracts::ActorKind::Agent {
+            return Err(RpcError::forbidden("only the user traces call paths"));
+        }
+        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
+        self.call_paths(&p.id, p.group, p.to, p.language).await
+    }
+
+    async fn agent_readback_start(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::ReadbackStartParams,
+    ) -> Result<contracts::agent::Readback, RpcError> {
+        if ctx.actor.kind == contracts::ActorKind::Agent {
+            return Err(RpcError::forbidden("only the user starts a readback"));
+        }
+        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
+        self.readback_start(&p.id, p.group, p.to, p.skill.as_deref())
+            .await
+    }
+
+    async fn agent_explain(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::ExplainParams,
+    ) -> Result<contracts::agent::Explanation, RpcError> {
+        if ctx.actor.kind == contracts::ActorKind::Agent {
+            return Err(RpcError::forbidden("only the user asks for an explanation"));
+        }
+        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
+        self.explain(p).await
+    }
+
+    async fn agent_find_defects(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::ChangedFilesParams,
+    ) -> Result<contracts::agent::DefectFindings, RpcError> {
+        if ctx.actor.kind == contracts::ActorKind::Agent {
+            return Err(RpcError::forbidden("only the user asks for defects"));
+        }
+        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
+        self.find_defects(p).await
+    }
+
+    async fn agent_printed_commands(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::NodeId,
+    ) -> Result<contracts::agent::PrintedCommands, RpcError> {
+        if ctx.actor.kind == contracts::ActorKind::Agent {
+            return Err(RpcError::forbidden("only the user reads printed commands"));
+        }
+        self.printed_commands(&p.id)
+            .map(|commands| contracts::agent::PrintedCommands { commands })
+    }
+
+    async fn agent_run_printed(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::RunPrintedParams,
+    ) -> Result<contracts::terminal::Opened, RpcError> {
+        if ctx.actor.kind == contracts::ActorKind::Agent {
+            return Err(RpcError::forbidden(
+                "only the user's click runs a printed command",
+            ));
+        }
+        self.run_printed(ctx, p).await
+    }
+
+    async fn agent_readback(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::ChangedFilesParams,
+    ) -> Result<contracts::agent::Readback, RpcError> {
+        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
+        self.readback(&p.id, p.group, p.to).await
+    }
+
+    async fn agent_repeat_scan(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::ChangedFilesParams,
+    ) -> Result<contracts::agent::ScanSpots, RpcError> {
+        if ctx.actor.kind == contracts::ActorKind::Agent {
+            return Err(RpcError::forbidden("only the user scans for repeats"));
+        }
+        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
+        self.repeat_scan(&p.id, p.group).await
+    }
+
+    async fn agent_post_spots(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::PostSpotsParams,
+    ) -> Result<(), RpcError> {
+        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
+        if ctx.actor.kind == contracts::ActorKind::Agent && ctx.actor.id != p.id {
+            return Err(RpcError::forbidden("an Agent posts only its own spots"));
+        }
+        self.post_spots(p).await
+    }
+
+    async fn agent_spots(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::SpotsParams,
+    ) -> Result<contracts::agent::Spots, RpcError> {
+        if ctx.actor.kind == contracts::ActorKind::Agent {
+            return Err(RpcError::forbidden("only the user reads the spots"));
+        }
+        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
+        self.spots(&p.id, p.group).await
+    }
+
+    async fn agent_dir(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::NodeId,
+    ) -> Result<contracts::agent::AgentDir, RpcError> {
+        let NodeId { id } = p;
+        self.shared.guard_reach(&ctx.actor, &id, true)?;
+        Ok(contracts::agent::AgentDir {
+            path: self.dir_of(&id).await?,
+        })
     }
 
     async fn agent_owned_changes(
@@ -181,10 +325,39 @@ impl Agents {
     ) -> Result<contracts::agent::FileComparison, RpcError> {
         let shared = &self.shared;
         {
-            let contracts::agent::CompareFileParams { id, path, from, to } = p;
+            let contracts::agent::CompareFileParams {
+                id,
+                path,
+                to,
+                group,
+            } = p;
             shared.guard_reach(&ctx.actor, &id, true)?;
-            self.compare_file(&id, &path, endpoints(from, to)?).await
+            self.compare_file(&id, &path, to, group).await
         }
+    }
+
+    async fn agent_remote_main(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::NodeId,
+    ) -> Result<contracts::agent::RemoteMain, RpcError> {
+        if ctx.actor.kind == contracts::ActorKind::Agent {
+            return Err(RpcError::forbidden("only the user asks the remote"));
+        }
+        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
+        self.remote_main(&p.id).await
+    }
+
+    async fn agent_fetch_remote_main(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::NodeId,
+    ) -> Result<contracts::agent::FetchedMain, RpcError> {
+        if ctx.actor.kind == contracts::ActorKind::Agent {
+            return Err(RpcError::forbidden("only the user fetches"));
+        }
+        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
+        self.fetch_remote_main(&p.id).await
     }
 
     async fn agent_land(
@@ -200,6 +373,30 @@ impl Agents {
             Self::touch_rail(ctx, &id)?;
             Ok(landed)
         }
+    }
+
+    async fn agent_adoptable(
+        &self,
+        ctx: &Ctx,
+        _p: (),
+    ) -> Result<Vec<contracts::agent::Adoptable>, RpcError> {
+        self.adoptable(ctx).await
+    }
+
+    async fn agent_offshoot(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::NodeId,
+    ) -> Result<contracts::agent::RailNode, RpcError> {
+        self.offshoot(ctx, &p.id).await
+    }
+
+    async fn agent_adopt(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::AdoptParams,
+    ) -> Result<contracts::agent::RailNode, RpcError> {
+        self.adopt(ctx, p).await
     }
 
     async fn agent_discard(&self, ctx: &Ctx, p: contracts::agent::NodeId) -> Result<(), RpcError> {
@@ -311,6 +508,7 @@ impl Agents {
                 report: _,
             } = p;
             shared.events.inbox.scan(&id, &payload);
+            shared.read_links(&id, &payload);
             shared.observe(
                 ctx.actor.clone(),
                 &id,
@@ -370,6 +568,56 @@ impl Agents {
                 &shared.project_dir.to_string_lossy(),
             )?)
         }
+    }
+
+    async fn agent_links(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::NodeId,
+    ) -> Result<contracts::links::LinkSet, RpcError> {
+        let shared = &self.shared;
+        shared.guard_reach(&ctx.actor, &p.id, true)?;
+        Ok(shared.events.links.get(&p.id))
+    }
+
+    async fn agent_commands(
+        &self,
+        ctx: &Ctx,
+        p: contracts::agent::NodeId,
+    ) -> Result<contracts::agent::SessionCommands, RpcError> {
+        let shared = &self.shared;
+        shared.guard_reach(&ctx.actor, &p.id, true)?;
+        let read = || match shared.runs().slot(&p.id) {
+            Some(Slot::Running(run)) => {
+                let view = run.view();
+                Some((
+                    run.attempt().to_owned(),
+                    view.commands.to_vec(),
+                    view.commands_asked,
+                ))
+            }
+            _ => None,
+        };
+        let Some((attempt, mut commands, asked)) = read() else {
+            let kept = shared
+                .ci_commands
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&p.id)
+                .cloned();
+            return Ok(contracts::agent::SessionCommands {
+                commands: kept.unwrap_or_default(),
+            });
+        };
+        if commands.is_empty() && !asked {
+            let saved = shared.rail().conversation(crate::rail::agent_id(&p.id)?);
+            if let Ok(Some((_, cwd))) = saved {
+                self.ask_commands(&p.id, &attempt, std::path::Path::new(&cwd))
+                    .await;
+                commands = read().map(|(_, list, _)| list).unwrap_or_default();
+            }
+        }
+        Ok(contracts::agent::SessionCommands { commands })
     }
 
     async fn agent_spawn_prompt(
@@ -605,12 +853,13 @@ impl Agents {
             let models = self.project_models()?;
             let mcp = shared.rail().get_mcp()?;
             let machine = shared.rail().get_machine()?;
+            let workstream_cap = shared.rail().get_workstream_cap()?;
             Ok(ProjectSettings {
                 machine,
                 worktrees,
                 models,
                 mcp,
-                workstream_cap: shared.rail().get_workstream_cap()?,
+                workstream_cap,
             })
         }
     }
@@ -666,26 +915,5 @@ impl Agents {
         Err(RpcError::forbidden(
             "selection removal requires the Project Daemon",
         ))
-    }
-}
-
-/// `from` and `to` together or neither (U7186b).
-fn endpoints(
-    from: Option<contracts::agent::CompareEndpoint>,
-    to: Option<contracts::agent::CompareEndpoint>,
-) -> Result<
-    Option<(
-        contracts::agent::CompareEndpoint,
-        contracts::agent::CompareEndpoint,
-    )>,
-    RpcError,
-> {
-    match (from, to) {
-        (Some(from), Some(to)) => Ok(Some((from, to))),
-        (None, None) => Ok(None),
-        _ => Err(RpcError::new(
-            rpc::code::INVALID_PARAMS,
-            "endpoints: give both from and to",
-        )),
     }
 }

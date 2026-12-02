@@ -9,11 +9,29 @@ import re
 import tempfile
 import time
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import Mock, patch
 
-spec = importlib.util.spec_from_file_location('orders', 'loop/orders.py')
+ORDERS = os.path.abspath('loop/orders.py')
+spec = importlib.util.spec_from_file_location('orders', ORDERS)
 orders = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(orders)
+
+# The scenarios `orders` reads from `scenarios/`, as file -> ids; a test that needs another id adds it here.
+SCENARIOS = {'ui.md': ['U83', 'U84'], 'proofs.md': ['V1', 'V4b'], 'lean-child-start.md': [f'LC{n}' for n in range(1, 15)]}
+
+
+def setUpModule():
+    """`orders` reads `scenarios/` from the working directory: run in a fixture one, so retiring a scenario from the repo's
+    never fails a test."""
+    fixture = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(fixture.cleanup)
+    unittest.addModuleCleanup(os.chdir, os.getcwd())
+    folder = Path(fixture.name) / 'scenarios'
+    folder.mkdir()
+    for name, ids in SCENARIOS.items():
+        (folder / name).write_text(''.join(f'**{id} fixture scenario.**\n\n' for id in ids))
+    os.chdir(fixture.name)
 
 
 def issue(number=1, key='U83', **changes):
@@ -69,7 +87,7 @@ class Call(unittest.TestCase):
 
 class Orders(unittest.TestCase):
     def check(self, body):
-        return subprocess.run(['python3', 'loop/orders.py', 'check', '-'], input=body, text=True, capture_output=True)
+        return subprocess.run(['python3', ORDERS, 'check', '-'], input=body, text=True, capture_output=True)
 
     def test_l34_an_empty_rest_issue_list_reads_issues_through_graphql(self):
         item = dict(number=7, url='https://github.com/a/b/issues/7', title='Explain missing prior output',
@@ -468,7 +486,30 @@ def added(path, *lines):
     return f'diff --git a/{path} b/{path}\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1 @@\n' + ''.join(f'+{line}\n' for line in lines)
 
 
+PARAGRAPHS = {
+    'ui.md': ('**U83 a.** text\n\n**U84 two tests.** names `u84_one`, `u84_two` and `o6_other`.\n\n**U85 python.** `u85_a`.\n\n'
+              '**LC11 a.** x\n**LC12 a.** x\n**LC13 a.** x\n'),
+    'proofs.md': '**V4b a.** text\n',
+}
+
+
 class Delivers(unittest.TestCase):
+    def setUp(self):
+        """A checkout of its own: a git repository whose tracked files are `scenarios/` (`PARAGRAPHS`) and `crates/x/src/old.rs`."""
+        here, folder = os.getcwd(), tempfile.TemporaryDirectory()
+        self.addCleanup(os.chdir, here)
+        self.addCleanup(folder.cleanup)
+        os.chdir(folder.name)
+        subprocess.run(['git', 'init', '--quiet'], check=True)
+        os.makedirs('scenarios')
+        os.makedirs('crates/x/src')
+        for name, text in PARAGRAPHS.items():
+            with open(f'scenarios/{name}', 'w') as out:
+                out.write(text)
+        with open('crates/x/src/old.rs', 'w') as out:
+            out.write('fn u84_two() {}\n')
+        subprocess.run(['git', 'add', '.'], check=True)
+
     def delivers(self, diff, scenarios='U83', file='ui.md', drop='', extra=''):
         """`orders.delivers` for PR 9 when `gh pr diff` answers `diff` (raises it, when an exception) and the Issue's body, with
         its `Scenarios:` and `Specification:` file changed, lacks the line `drop` and ends with `extra`."""
@@ -480,7 +521,8 @@ class Delivers(unittest.TestCase):
     def test_l82_a_pr_delivers_when_it_changes_code_and_adds_a_test_named_after_each_scenario(self):
         for scenarios, file, tests in [('U83', 'ui.md', ['fn u83_a() {}']), ('V4b', 'proofs.md', ['it("v4b_a")']),
                                        ('LC11-LC13', 'ui.md', ['fn lc11_a() {}', 'fn lc12_a() {}', 'fn lc13_a() {}']),
-                                       ('U83, V4b', 'ui.md', ['fn u83_a() {}', 'fn v4b_a() {}'])]:
+                                       ('U83, V4b', 'ui.md', ['fn u83_a() {}', 'fn v4b_a() {}']),
+                                       ('U83', 'ui.md', ['    def test_u83_a(self):'])]:
             with self.subTest(scenarios=scenarios):
                 self.assertTrue(self.delivers(added('crates/x/src/lib.rs', *tests), scenarios, file))
 
@@ -491,6 +533,7 @@ class Delivers(unittest.TestCase):
                 'spec-only': self.delivers(added('scenarios/ui.md', '- test `u83_a`')),
                 'a test for two of three scenarios': self.delivers(added('x.rs', 'fn lc11_a() {}', 'fn lc13_a() {}'), 'LC11-LC13'),
                 'a test whose name only starts like the id': self.delivers(added('x.rs', 'fn u831_a() {}')),
+                'a test whose name only ends like the id': self.delivers(added('x.py', 'def test_xu83_a(self):')),
                 'a test the diff does not add': self.delivers(old_test),
                 'Mode: specify': self.delivers(code, extra='Mode: specify\n'),
                 'a scenario main lacks': self.delivers(code, 'U9999'),
@@ -499,6 +542,29 @@ class Delivers(unittest.TestCase):
                 'a diff GitHub refuses': self.delivers(subprocess.CalledProcessError(1, ['gh']))}.items():
             with self.subTest(name=name):
                 self.assertFalse(answer)
+
+    def test_l82_a_scenario_naming_tests_needs_each_one_added_or_already_on_the_checkout(self):
+        one = added('crates/x/src/lib.rs', 'fn u84_one() {}')
+        other = added('crates/x/src/new.rs', 'fn u84_two() {}')
+        for name, diff, scenarios, expected in [
+                ('the other test already on the checkout', one, 'U84', True),
+                ('both added', one + added('crates/x/src/new.rs', 'fn u84_two() {}'), 'U84', True),
+                ('a Python test the paragraph names', added('loop/x.test.py', 'def test_u85_a(self):'), 'U85', True),
+                ('the diff adds only a test the paragraph does not name', added('crates/x/src/lib.rs', 'fn u84_three() {}'), 'U84', False),
+                ('a test named only in a scenario line', added('scenarios/ui.md', '- `u84_one`') + other, 'U84', False)]:
+            with self.subTest(name=name):
+                self.assertEqual(self.delivers(diff, scenarios), expected)
+        subprocess.run(['git', 'rm', '--quiet', '-f', 'crates/x/src/old.rs'], check=True)
+        with self.subTest(name='the other test nowhere'):
+            self.assertFalse(self.delivers(one, 'U84'))
+
+    def test_l82_an_issue_whose_done_when_needs_a_mac_observation_awaits_it(self):
+        for done, expected in [('Done when: tests pass, and in a Mac observation (`flag:needs-mac`) the user signs in.', True),
+                               ('Done when: the Mac observation passes.', True),
+                               ('Done when: the tests pass.', False),
+                               ('Scenarios: U83\nflag:needs-mac in a comment line', False)]:
+            with self.subTest(done=done):
+                self.assertEqual(orders.awaits_mac(issue(body=f'Key: U83\n{done}\n')), expected)
 
 
 if __name__ == '__main__':

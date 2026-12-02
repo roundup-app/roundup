@@ -54,7 +54,7 @@ if os.path.isfile(launches):
         try: os.kill(pid, 0); live.append(pid)
         except ProcessLookupError: pass
 with open(launches, 'a') as out:
-    out.write(json.dumps({'pid':os.getpid(), 'live':live}) + '\n')
+    out.write(json.dumps({'pid':os.getpid(), 'live':live, 'argv':sys.argv[1:]}) + '\n')
 if not os.path.isfile('missing-session-start'):
     hook('SessionStart', {'session_id':'00000000-0000-4000-8000-000000000006','source':'resume' if '--resume' in sys.argv else 'startup'})
 # B50: Claude Code listens on its messaging socket, lists its session with a token, records each
@@ -135,6 +135,17 @@ while True:
     if data != b'\x00': pending += data
     if data == b'\r' and (os.path.isfile('order-submit')):
         text = pending.decode().replace('\x1b[200~','').replace('\x1b[201~','').removeprefix('Follow this instruction: ').strip()
+        # Claude Code submits nothing when Enter reaches an empty input line.
+        if not text:
+            pending = b''
+            print('EMPTY-ENTER', flush=True)
+            continue
+        # A7498a: with `drop-first-enter`, the first Enter is dropped and the text stays held.
+        if os.path.isfile('drop-first-enter'):
+            os.remove('drop-first-enter')
+            pending = pending[:-1]
+            print('ENTER-DROPPED', flush=True)
+            continue
         pending = b''
         deadline = time.monotonic() + 10
         while 'occupying steer' in text and os.path.isfile('background-gate'):
@@ -263,7 +274,7 @@ while True:
         observer
             .request(
                 "daemon.identify",
-                json!({"actor":{"kind":"ext","id":"b6-observer"}}),
+                json!({"actor":{"kind":"agent","id":"b6-observer"}}),
             )
             .await
             .unwrap();

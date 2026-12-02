@@ -20,7 +20,7 @@ use unicode_normalization::UnicodeNormalization;
 use super::brief::Role;
 use super::extras;
 use super::launch_files::{
-    ConfigLock, is_symlink, landing, replace_file, replace_text, user_settings,
+    ConfigLock, is_symlink, landing, replace_file, replace_text, user_settings, user_settings_read,
 };
 use super::models::{LaunchFacts, Lean, Permission};
 use super::plugins;
@@ -57,6 +57,9 @@ static TRUSTING: Mutex<()> = Mutex::new(());
 
 #[cfg(any(test, feature = "test-support"))]
 pub type ImportObserver = Arc<dyn Fn(&Path, &'static str, u64) + Send + Sync>;
+
+/// CC3: the Subagent prompt cache lifetime a child starts with when no source sets it.
+pub(super) const SUBAGENT_CACHE_TTL: &str = "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL";
 
 #[derive(Clone)]
 pub struct Launcher {
@@ -96,7 +99,14 @@ pub struct Launcher {
     pub(super) modes: Arc<Mutex<std::collections::HashMap<String, super::models::LaunchMode>>>,
     /// RO1: what each saved conversation's overview was read to, shared by every clone.
     pub(super) overviews: Arc<super::overview_cache::OverviewCache>,
+    /// HU72: where the Daemon binds the skills of the Extensions that are on, shared by every clone.
+    extension_skills: Arc<Mutex<Option<ExtensionSkills>>>,
+    /// MC78: the Machine this Launcher launches on; `None` is this Mac.
+    remote: Option<remote::Remote>,
 }
+
+/// HU72: `(name, folder)` of each skill of an Extension that is on, named `<extension>:<skill>`.
+pub type ExtensionSkills = Arc<dyn Fn() -> Vec<(String, PathBuf)> + Send + Sync>;
 
 struct Delivery {
     data: PathBuf,
@@ -141,6 +151,8 @@ impl std::fmt::Debug for Launcher {
 pub struct Folders<'a> {
     pub project: &'a Path,
     pub data: &'a Path,
+    /// G10: the user's adopted worktree this launch runs in, which may sit outside `project`.
+    pub adopted: Option<&'a Path>,
 }
 
 /// One launch of an Agent: where it runs, which conversation it continues and how it is set.
@@ -157,6 +169,14 @@ pub struct Request<'a> {
 }
 
 impl Launcher {
+    /// U7191i: this Launcher for one launch that continues its conversation as a new session.
+    pub(crate) fn forking(&self) -> Self {
+        Self {
+            fork_session: true,
+            ..self.clone()
+        }
+    }
+
     /// A39 uses the same binary as every launch, through its own Placement seam.
     pub fn placement(&self) -> super::PlacementCall {
         super::PlacementCall {
@@ -173,8 +193,47 @@ impl Launcher {
         }
     }
 
+    /// LH2: the links side call, through the same one-shot seam.
+    pub fn links_call(&self) -> super::LinksCall {
+        super::LinksCall {
+            launcher: self.clone(),
+        }
+    }
+
+    /// RS2: the body of the user's Skill `name` for an Agent working in `cwd`, read inside the
+    /// Adapter. `None` when the Skill is not one `agent.skills` lists for that Agent.
+    pub fn skill_body(&self, cwd: &Path, root: &Path, name: &str) -> Option<String> {
+        super::skill_body(
+            self.home.as_deref().unwrap_or(Path::new("")),
+            cwd,
+            root,
+            name,
+        )
+    }
+
+    /// A7686: the Readback call, which runs on `model` and `effort` (`None` is the vendor's own).
+    pub fn readback_call(
+        &self,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> super::ReadbackCall {
+        super::ReadbackCall {
+            launcher: self.clone(),
+            model,
+            effort,
+        }
+    }
+
     pub(super) fn one_shot_settings(&self, project: &Path) -> Result<Value, String> {
         user_settings(&self.conversation_dir, project).map_err(|err| err.to_string())
+    }
+
+    /// A43: the directory of `rup`, when it is absolute.
+    pub fn rup_dir(&self) -> Option<PathBuf> {
+        self.rup
+            .parent()
+            .filter(|dir| dir.is_absolute())
+            .map(Path::to_path_buf)
     }
 
     pub fn new(
@@ -213,7 +272,42 @@ impl Launcher {
             retained_inboxes: Default::default(),
             modes: Arc::default(),
             overviews: Arc::default(),
+            extension_skills: Arc::default(),
+            remote: None,
         }
+    }
+
+    /// MC78: this Launcher for an Agent on `machine`, whose cwd, `claude`, settings and launch
+    /// files are all found and written there through `host`.
+    #[must_use]
+    pub fn on_machine(
+        &self,
+        machine: Option<&str>,
+        host: Arc<impl crate::worktree::Machines + 'static>,
+    ) -> Self {
+        Self {
+            remote: machine.map(|machine| remote::Remote::new(machine, host)),
+            ..self.clone()
+        }
+    }
+
+    /// HU72: the skills of the Extensions that are on join each lean start's extras plugin.
+    pub fn bind_extension_skills(&self, skills: ExtensionSkills) {
+        *self
+            .extension_skills
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(skills);
+    }
+
+    fn extension_skills(&self) -> Vec<(String, PathBuf)> {
+        let bound = self
+            .extension_skills
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let mut skills = bound.map_or_else(Vec::new, |skills| skills());
+        skills.retain(|(_, folder)| folder.join("SKILL.md").is_file());
+        skills
     }
 
     /// MC43: this Launcher reading the Door's extra instructions from `file`.
@@ -292,12 +386,34 @@ impl Launcher {
             "ENABLE_TOOL_SEARCH",
             "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS",
             "CLAUDE_CODE_PLUGIN_DIR_WATCH",
+            SUBAGENT_CACHE_TTL,
         ]
         .into_iter()
         .filter(|name| var(name).is_some())
         .collect();
         launcher.sidecar = Sidecar::beside(exe, var("ROUNDUP_SIDECAR_DIR"));
         Ok(launcher)
+    }
+
+    /// HU34: the `/` commands and skills of Agent `id`'s own session, asked in its folder with its
+    /// own settings file. No bundled runtime offers none.
+    pub async fn commands(
+        &self,
+        dir: &Path,
+        id: &str,
+        cwd: &Path,
+    ) -> Result<Vec<contracts::agent::SessionCommand>, RpcError> {
+        let (Some(sidecar), Some(id)) = (&self.sidecar, AgentId::parse(id)) else {
+            return Ok(Vec::new());
+        };
+        sidecar
+            .commands(
+                &self.conversation_dir,
+                cwd,
+                &settings_path(dir, id),
+                &self.bin,
+            )
+            .await
     }
 
     /// Delete what `prepare` wrote for Agent `id`, for an Agent that never started.
@@ -311,6 +427,7 @@ impl Launcher {
             mcp_config_path(dir, id),
             brief_path(dir, id),
             lean_path(dir, id),
+            start_settings_path(dir, id),
         ] {
             match std::fs::remove_file(file) {
                 Err(err) if err.kind() != ErrorKind::NotFound => return Err(err),
@@ -337,10 +454,11 @@ impl Launcher {
 mod parts;
 mod paths;
 mod plan;
+mod remote;
 mod seam;
 mod write;
 
 use self::paths::Paths;
-pub(in crate::claude_code) use paths::lean_path;
 pub use paths::settings_marker;
 use paths::*;
+pub(in crate::claude_code) use paths::{lean_path, start_settings_path};

@@ -1,0 +1,159 @@
+import { createEffect, createSignal, For, Show, onSettled, untrack } from "solid-js";
+import { Tabs } from "../ui/Tabs";
+import type { JSX } from "@solidjs/web";
+import type { SettingValue } from "@contracts/extension/SettingValue";
+import type { Capability } from "@contracts/extension/Capability";
+import { copy } from "./copy";
+import { BusyButton } from "../ui/BusyButton";
+import { SettingsGroup } from "./SettingsShell";
+import { Switch } from "../ui/Switch";
+import { Select } from "../ui/Select";
+import X from "@lucide/solid/icons/x";
+import { failureOf } from "../app/failureOf";
+import type { ConnectedProject } from "../state/connectedProject";
+
+type ExtensionEntry = { dir: string; name: string };
+
+/** HU10: each Extension in this Project that declares settings; one that declares none has no page. */
+export const createExtensionEntries = (connection: () => ConnectedProject | undefined) => {
+  const [entries, setEntries] = createSignal<ExtensionEntry[]>([]);
+
+  createEffect(connection, open => {
+    setEntries([]);
+
+    if (!open) return;
+
+    let stale = false;
+
+    void (async () => {
+      const found: ExtensionEntry[] = [];
+
+      try {
+        for (const { dir, name } of await open.app.rpc("extension.capabilities", null)) {
+          const read = await open.app.rpc("extension.settings", { dir }).catch(() => null);
+
+          if (read && read.settings.length > 0) found.push({ dir, name });
+        }
+      } catch {
+        return;
+      }
+
+      if (!stale) setEntries(found);
+    })();
+
+    return () => { stale = true; };
+  });
+
+  return entries;
+};
+
+const wholeNumber = (text: string): number | null => /^\d+$/.test(text.trim()) && Number(text) >= 1 ? Number(text) : null;
+
+const Row = (props: { refused?: string | null | undefined; children: JSX.Element }) => (
+  <div class="extension-row" data-invalid={props.refused ? "" : undefined}>
+    {props.children}
+    <Show when={props.refused}>{reason => <p class="extension-refusal" role="status"><X aria-hidden="true" size={12} />{reason()}</p>}</Show>
+  </div>
+);
+
+/** HU10: the page of one Extension, drawn from what it declares, for the Project it is about. Each change is one `extension.setSetting`, and a refusal shows on its row with the Daemon's reason. */
+export const ExtensionPage = (props: { connection: ConnectedProject; dir: string; name: string }) => {
+  // One page per Extension and Project: the Show and For that mount it key on both.
+  const { app } = untrack(() => props.connection);
+  const dir = untrack(() => props.dir);
+  const [on, setOn] = createSignal(false);
+  const [settings, setSettings] = createSignal<SettingValue[]>([]);
+  const [description, setDescription] = createSignal<string | null>(null);
+  const [waiting, setWaiting] = createSignal<Capability[]>([]);
+  const [refused, setRefused] = createSignal<Record<string, string | null>>({});
+  const refuse = (key: string, reason: string | null) => setRefused(all => ({ ...all, [key]: reason }));
+
+  const read = async () => {
+    const found = await app.rpc("extension.settings", { dir });
+
+    setOn(found.on);
+    setSettings(found.settings);
+    setDescription(found.description ?? null);
+    setWaiting(found.waiting);
+  };
+
+  onSettled(() => void failureOf(read));
+
+  const turn = async (next: boolean) => {
+    refuse("", await failureOf(async () => { await app.rpc("extension.setOn", { dir, on: next }); }));
+    await failureOf(read);
+  };
+
+  // EP5: a later version's added capabilities are approved here, once per Mac.
+  const allow = async () => {
+    const uses = waiting();
+    const name = untrack(() => props.name);
+
+    refuse("approve", await failureOf(async () => { await app.rpc("extension.approve", { dir, name, uses }); }));
+    await failureOf(read);
+  };
+
+  // HU9: a row that applies only while another setting has a value hides otherwise, its stored value kept.
+  const applies = (setting: SettingValue) => {
+    const { when } = setting;
+
+    return !when || settings().find(other => other.name === when.setting)?.value === when.equals;
+  };
+
+  const write = async (name: string, value: string | number | boolean) => {
+    refuse(name, await failureOf(async () => { await app.rpc("extension.setSetting", { dir, name, value }); }));
+    await failureOf(read);
+  };
+
+  const control = (setting: SettingValue) => {
+    if (setting.type === "bool") return <Switch checked={setting.value === true} onCheckedChange={checked => void write(setting.name, checked)}>{setting.label}</Switch>;
+
+    if (setting.type === "choice") return <Select label={setting.label} choices={(setting.choices ?? []).map(value => ({ value, label: value }))} value={String(setting.value)} onValueChange={value => void write(setting.name, value)} />;
+
+    const commit = (text: string) => {
+      const count = wholeNumber(text);
+
+      if (count === null) return refuse(setting.name, copy.capRefusal);
+
+      if (count !== setting.value) void write(setting.name, count);
+      else refuse(setting.name, null);
+    };
+
+    return <label class="extension-number"><span>{setting.label}</span>
+      <input class="field-frame" type="text" inputmode="numeric" aria-label={setting.label} value={String(setting.value)} onBlur={event => commit(event.currentTarget.value)}
+        onKeyDown={event => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); commit(event.currentTarget.value); } }} />
+    </label>;
+  };
+
+  return <SettingsGroup name={props.name}>
+    <Row refused={refused()[""] ?? refused()["approve"]}>
+      <div class="extension-head">
+        <Switch checked={on()} onCheckedChange={checked => void turn(checked)}>{props.name}</Switch>
+        <Show when={on() && waiting().length > 0}>
+          <BusyButton kind="quiet" busyLabel={copy.allowing} onClick={allow}>{copy.allow}</BusyButton>
+        </Show>
+      </div>
+      <Show when={description()}>{line => <p class="extension-description">{line()}</p>}</Show>
+      <Show when={on() && waiting().length > 0}>
+        <p class="extension-added">{copy.added} {copy.addedList(waiting())}</p>
+      </Show>
+    </Row>
+    <For each={settings()} keyed={false}>{setting => <Show when={applies(setting())}><Row refused={refused()[setting().name]}>{control(setting())}</Row></Show>}</For>
+  </SettingsGroup>;
+};
+
+const tabOf = (dir: string) => `extension:${dir}`;
+
+/** HU10: the Extensions category of the Settings list, after General: one item per Extension that declares settings. */
+export const ExtensionTabs = (props: { entries: ExtensionEntry[] }) => (
+  <Show when={props.entries.length > 0}>
+    <div class="settings-category" aria-hidden="true">{copy.settingsExtensions}</div>
+    <For each={props.entries}>{entry => <Tabs.Trigger value={tabOf(entry.dir)}>{entry.name}</Tabs.Trigger>}</For>
+  </Show>
+);
+
+export const ExtensionContents = (props: { entries: ExtensionEntry[]; connection: ConnectedProject | undefined }) => (
+  <For each={props.entries}>{entry => <Tabs.Content value={tabOf(entry.dir)}>
+    <Show when={props.connection} keyed>{open => <ExtensionPage connection={open} dir={entry.dir} name={entry.name} />}</Show>
+  </Tabs.Content>}</For>
+);

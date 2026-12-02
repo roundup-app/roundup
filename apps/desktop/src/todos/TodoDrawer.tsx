@@ -1,22 +1,23 @@
 import { applied, applying, type Applied } from "../app/pending";
 import { historyRegion } from "../keys/focus";
 import { captureFocus, keepRegionFocus } from "../keys/focus";
-import * as v from "valibot";
 import { TodoHeader } from "./TodoHeader";
 import { TodoMeta } from "./TodoMeta";
-import { ownersOnRail, sameOwner } from "../shelf/scope";
 import { copy } from "./copy";
-import { createEffect, createRoot, createSignal, on, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, onCleanup, Show } from "solid-js";
 import type { Change } from "@contracts/todo/Change";
 import type { Todo } from "@contracts/todo/Todo";
-import { ReservedLine } from "../ink/ReservedLine";
+import { MountedStatus, StatusNote } from "../ink/MountedLine";
+import { createMessageToast } from "../ink/messageToast";
 import { TodoComments } from "./TodoComments";
 import { TodoRefs } from "./TodoRefs";
+import { TodoPr } from "./TodoPr";
 import "./drawer.styles.css";
 import { useConnectedProject } from "../state/connectedProject";
 import { createDraftField } from "../state/draftField";
 import { useTodoList } from "./todoList";
-import { EditableText, TodoDraftRecovery, todoDraftSchema, formSchema, blockerSchema, sentFailure } from "./EditableText";
+import { createOwnerShown } from "./extensionOwners";
+import { EditableText, useTodoDraftFailure, todoDraftSchema, blockerSchema, sentFailure } from "./EditableText";
 import { doesClearTodoFailure, failureOf } from "../app/failureOf";
 import type { TodosState } from "./state";
 
@@ -28,8 +29,6 @@ type DrawerProps = {
   onNavigate?: (id: number) => void;
   onComment?: (focus: ReturnType<typeof captureFocus>) => void;
   todos: TodosState;
-  /** Recovery uses loaded original identities and never fetches or acknowledges History. */
-  recovery?: { project: string; revision: string };
 };
 
 /** The current Todo follows list Events; TodoHistory captures and acknowledges this opening's read. A body lives under one id: moving to another Todo remounts it, so nothing it holds outlives the Todo it was made for. */
@@ -40,36 +39,15 @@ export const TodoDrawer = (props: DrawerProps) => <Show when={props.id} keyed>{i
   return <TodoDrawerBody {...props} id={id} navigation={navigation} />;
 }}</Show>;
 
+/** U3787h: a delete refused while a restore runs is a polite status in place, repeated on each refused press; a toast holds failures only (U7310d). */
+const RestorePending = (props: { refusal: string | null; uncertain: boolean; press: number }) =>
+  <Show when={!props.uncertain && props.refusal}>{refusal => <StatusNote class="todo-delete-feedback" live="polite" text={refusal()} content={<Show when={props.press} keyed>{press => <span>{press > 0 && refusal()}</span>}</Show>} />}</Show>;
+
 /** `navigation` names the header button that had focus when the body was replaced, so the new body returns focus to it. */
 const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
   const connected = useConnectedProject();
-  const { app, drawer, drafts, project, events } = connected;
+  const { app, drawer, drafts, project, events } = connected, shownOwner = createOwnerShown(connected);
   drafts.validate("todos", todoDraftSchema);
-
-  // Read once as the body opens; the Drawer mounts a new body for another Todo.
-  const retained = untrack(() => props.recovery ? drafts.list().find(draft => draft.revision === props.recovery?.revision
-    && draft.destination.surface === "todos" && draft.destination.object === String(props.id)) : undefined);
-
-  const original = props.todos.byId().get(props.id);
-  const originalHome = original?.home;
-  const fieldForm = v.safeParse(formSchema, retained?.value);
-  const blockersForm = v.safeParse(blockerSchema, retained?.value);
-
-  if (props.recovery && (props.recovery.project !== project.path || props.todos.project !== project.path || !props.todos.isLoaded() || props.todos.failure() !== null
-    || !original || !retained || (retained.value.home !== undefined && retained.value.home !== originalHome) || !(fieldForm.success && (retained.destination.recipient === "title" || retained.destination.recipient === "body")
-      || blockersForm.success && retained.destination.recipient?.startsWith("blockers:")))) return null;
-
-  // A recovered blocker choice reopens its own revision; its Save is the only send.
-  const restored = blockersForm.success && retained ? createDraftField(drafts, retained.destination, blockerSchema, retained) : undefined;
-
-  const blockerForm = () => {
-    const parsed = restored?.value();
-
-    return parsed?.success ? parsed.output : undefined;
-  };
-
-  const titleRevision = () => retained?.destination.recipient === "title" ? retained.revision : undefined;
-  const bodyRevision = () => retained?.destination.recipient === "body" ? retained.revision : undefined;
 
   const [titleFailure, setTitleFailure] = createSignal<string | null>(null);
   let dismissTitle: (() => void) | undefined;
@@ -101,11 +79,8 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
   // U6249d F3: a Todo someone else deleted leaves nothing to show, so the Drawer closes; unsaved text kept for it keeps the line that says why.
   const keptText = () => drafts.list().some(draft => draft.destination.surface === "todos" && draft.destination.object === String(props.id));
 
-  createEffect(() => {
-    if (props.todos.isLoaded() && !todo() && !removedByMe() && !deleting() && !props.recovery && !keptText()) drawer.close("key");
-  });
-
   const [saved, setSaved] = createSignal(0);
+  useTodoDraftFailure(() => String(props.id), () => true, saved);
   const clearFailure = () => { setFailure(null); setTitleFailure(null); setSaved(value => value + 1); };
 
   onCleanup(events.subscribe(event => {
@@ -121,15 +96,11 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
     return message;
   };
 
-  const todo = () => {
-    const current = props.todos.byId().get(props.id);
+  const todo = () => props.todos.byId().get(props.id);
 
-    if (props.recovery && (current?.home !== originalHome)) return undefined;
-
-    const form = props.recovery ? blockerForm() : undefined;
-
-    return current && form ? { ...current, title: form.title, body: form.body, done: form.done, blockers: form.blockers.map(Number) } : current;
-  };
+  createEffect(createMemo(() => props.todos.isLoaded() && !todo() && !removedByMe() && !deleting() && !keptText()), gone => {
+    if (gone) drawer.close("key");
+  });
 
   let detail: HTMLDivElement | undefined;
   let titleRow: HTMLDivElement | undefined;
@@ -150,7 +121,7 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
   let picks: Promise<unknown> = Promise.resolve();
 
   // The list state does not refire when only this Todo's fields change, so the cache watches the blockers itself.
-  createEffect(on(() => todo()?.blockers.join(","), () => setAnswered(null), { defer: true }));
+  createEffect(createMemo(() => todo()?.blockers.join(",")), () => { setAnswered(null); }, { defer: true });
 
   const blockerBase = () => answered() ?? todo();
 
@@ -158,14 +129,6 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
     const base = target ?? blockerBase();
 
     if (!base) return;
-    const form = blockerForm();
-
-    if (props.recovery && restored && form) {
-      const blockers = action === "add" ? [...new Set([...form.blockers, String(blocker)])] : form.blockers.filter(id => id !== String(blocker));
-      restored.keep({ ...form, blockers }, restored.draft()?.selection ?? null);
-
-      return;
-    }
 
     const targetId = base.id;
     const capture = target ? undefined : captured();
@@ -185,55 +148,53 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
       blockers: next(original.blockers).map(String), baseBlockers: original.blockers.map(String), expected_change: expected };
 
     // Each pick owns its field for as long as it runs.
-    const pick = createRoot(dispose => {
-      const choice = createDraftField(drafts, destination, blockerSchema);
-      choice.keep(waiting, null);
+    const [choice, dispose] = createRoot(done => [createDraftField(drafts, destination, blockerSchema), done] as const);
+    choice.keep(waiting, null);
 
-      const choose = async () => {
-        // A queued add/remove composes with the preceding accepted pick, using one Values/sequence pair.
-        let change: Change | undefined;
-        const readFailure = await failureOf(async () => { change = (await app.rpc("todo.getHistory", { id: targetId })).changes.at(-1); });
+    const choose = async () => {
+      // A queued add/remove composes with the preceding accepted pick, using one Values/sequence pair.
+      let change: Change | undefined;
+      const readFailure = await failureOf(async () => { change = (await app.rpc("todo.getHistory", { id: targetId })).changes.at(-1); });
 
-        // Discarding a choice before its read returns never authorizes a later mutation.
-        if (!choice.draft()) return;
+      // Discarding a choice before its read returns never authorizes a later mutation.
+      if (!choice.draft()) return;
 
-        // A failed read leaves no change behind.
-        if (!change) {
-          const unread = new Error(readFailure ?? copy.originalUnverified);
-          await choice.send(() => Promise.resolve<Applied<Todo>>({ kind: "refused", error: unread, thrown: unread }));
+      // A failed read leaves no change behind.
+      if (!change) {
+        const unread = new Error(readFailure ?? copy.originalUnverified);
+        await choice.send(() => Promise.resolve<Applied<Todo>>({ kind: "refused", error: unread, thrown: unread }));
 
-          return setFailure(unread.message);
-        }
+        return setFailure(unread.message);
+      }
 
-        const blockers = next(change.after.blockers);
-        const seq = change.seq;
+      const blockers = next(change.after.blockers);
+      const seq = change.seq;
 
-        choice.keep({ ...origin, title: change.after.title, body: change.after.body,
-          done: change.after.done, blockers: blockers.map(String), baseBlockers: change.after.blockers.map(String), expected_change: seq }, null);
+      choice.keep({ ...origin, title: change.after.title, body: change.after.body,
+        done: change.after.done, blockers: blockers.map(String), baseBlockers: change.after.blockers.map(String), expected_change: seq }, null);
 
-        let bug: unknown;
+      let bug: unknown;
 
-        const sent = await choice.send(async () => {
-          const reply = await applying(() => app.rpc("todo.setBlockers", { id: targetId, blockers, expected_change: seq }));
+      const sent = await choice.send(async () => {
+        const reply = await applying(() => app.rpc("todo.setBlockers", { id: targetId, blockers, expected_change: seq }));
 
-          if (reply.kind !== "applied" && !(reply.thrown instanceof Error)) bug = reply.thrown;
+        if (reply.kind !== "applied" && !(reply.thrown instanceof Error)) bug = reply.thrown;
 
-          return reply;
-        });
+        return reply;
+      });
 
-        // A throw that is no Error is a bug: the queue reports it.
-        if (bug !== undefined) throw bug;
+      // A throw that is no Error is a bug: the queue reports it.
+      if (bug !== undefined) throw bug;
 
-        if (sent.kind === "skipped") return;
+      if (sent.kind === "skipped") return;
 
-        if (sent.kind !== "applied") return setFailure(sentFailure(sent));
+      if (sent.kind !== "applied") return setFailure(sentFailure(sent));
 
-        if (targetId === props.id) setAnswered(sent.result);
-        clearFailure();
-      };
+      if (targetId === props.id) setAnswered(sent.result);
+      clearFailure();
+    };
 
-      return () => choose().finally(dispose);
-    });
+    const pick = () => choose().finally(dispose);
 
     // A bug that rejects one pick is reported, and the picks behind it still run.
     picks = picks.then(pick, (bug) => {
@@ -241,28 +202,6 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
 
       return pick();
     });
-  };
-
-  const saveBlockers = async () => {
-    const form = blockerForm();
-    const status = restored?.draft()?.status;
-
-    if (!todo() || !restored || !form || !status) return;
-
-    if (form.expected_change === null) {
-      setFailure(copy.originalUnverified);
-
-      return;
-    }
-
-    const target = props.id;
-    const expected = form.expected_change;
-    restored.save();
-    const sent = await restored.send(() => applying(() => app.rpc("todo.setBlockers", { id: target, blockers: form.blockers.map(Number), expected_change: expected })));
-
-    if (sent.kind === "skipped") setFailure(copy.draftStatus[status]);
-    else if (sent.kind === "applied") { setAnswered(sent.result); clearFailure(); }
-    else setFailure(sentFailure(sent));
   };
 
   const remove = () => {
@@ -295,21 +234,21 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
     });
   };
 
+  // U7310d: a failed change, an unconfirmed delete and a failed title save show as toasts; each refused press repeats the refusal.
+  const refusalPress = <Show when={deleteRefused()} keyed>{press => <span>{press > 0 && deletionRefusal()}</span>}</Show>;
+  createMessageToast({ started: true, dismiss: () => { setDeleteRefused(0); setFailure(null); }, get message() { return deletionRefusal() && drafts.undo.uncertain() ? deletionRefusal() : failure(); },
+    get content() { return deletionRefusal() && drafts.undo.uncertain() ? refusalPress : undefined; }, get recover() { return deletionRefusal() && drafts.undo.uncertain() ? { run: () => drafts.undo.retryDelete(), label: copy.todoDeleteRetry } : undefined; } });
+  createMessageToast({ started: true, get message() { return titleFailure(); }, dismiss: () => dismissTitle?.() });
+
   return (
     <>
-      <div class="todo-detail" tabIndex={-1} ref={detail} data-history-region={`todo:${props.id}`}>
+      <div class="todo-detail" tabindex={-1} ref={detail} data-history-region={`todo:${props.id}`}>
         <Show when={todo()}>{current => <TodoHeader navigation={props.navigation} todo={current()} order={order()} navigate={navigate} remove={remove} deleting={deleting()} fail={setFailure} registerOwner={open => { openOwner = open; }} />}</Show>
-        <ReservedLine class="todo-delete-feedback"
-          aria-live={drafts.undo.uncertain() ? undefined : "polite"} aria-atomic="true"
-          message={deletionRefusal() && drafts.undo.uncertain() ? deletionRefusal() : failure()}
-          status={deletionRefusal() && !drafts.undo.uncertain() ? deletionRefusal() : null}
-          content={deletionRefusal() ? <Show when={deleteRefused()} keyed>{press => <span>{press > 0 && deletionRefusal()}</span>}</Show> : undefined}
-          dismiss={() => { setDeleteRefused(0); setFailure(null); }}
-          recover={deletionRefusal() && drafts.undo.uncertain() ? { run: () => void drafts.undo.retryDelete(), label: copy.todoDeleteRetry } : undefined} />
+        <RestorePending refusal={deletionRefusal()} uncertain={drafts.undo.uncertain()} press={deleteRefused()} />
           <Show
             when={todo()}
             fallback={
-              <ReservedLine status={!removedByMe() && !deleting() && !noticeDismissed() ? copy.todoDeleted(props.id) : null}><button data-dismiss-failure onMouseDown={event => event.preventDefault()} data-button="quiet" class="word" type="button" onClick={() => setNoticeDismissed(true)}>{copy.dismissFailure}</button></ReservedLine>
+              <MountedStatus when={!removedByMe() && !deleting() && !noticeDismissed()} class="todo-deleted-notice"><span class="ink">{copy.todoDeleted(props.id)}</span><button data-dismiss-failure onMouseDown={event => event.preventDefault()} data-button="quiet" class="word" type="button" onClick={() => setNoticeDismissed(true)}>{copy.dismissFailure}</button></MountedStatus>
             }
           >
             {(current) => (
@@ -320,16 +259,14 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
                     captured={captured}
                     saved={saved}
                     onSaved={clearFailure}
-                    revision={titleRevision()}
                     onFailure={(message, dismiss) => { setTitleFailure(message); dismissTitle = dismiss; }}
                     name="title"
                     multiline={false}
                     commit={async (title, expected_change) => { await applied(() => app.rpc("todo.update", { id: props.id, title, body: null, expected_change })); }}
                   />
                 </div>
-                <ReservedLine class="todo-title-feedback" message={titleFailure()} dismiss={() => dismissTitle?.()} />
                 <TodoMeta todo={{ ...(props.todos.byId().get(props.id) ?? current()), blockers: (answered() ?? current()).blockers }} graph={props.todos.blockerGraph()} toggle={toggle} change={changeBlockers}
-                  owner={ownersOnRail(connected).find(owner => sameOwner(owner.actor, current().owner))?.name ?? copy.unassigned}
+                  {...shownOwner(current().owner)}
                   assign={anchor => openOwner?.(anchor)} fail={setFailure} />
                 <div class="todo-detail-body">
                 <EditableText
@@ -337,19 +274,16 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
                   captured={captured}
                   saved={saved}
                   onSaved={clearFailure}
-                  revision={bodyRevision()}
-                  name="body"
-                  multiline
+                  name="body" multiline
                   commit={async (body, expected_change) => { await applied(() => app.rpc("todo.update", { id: props.id, title: null, body, expected_change })); }}
+                  latest={() => app.rpc("todo.getHistory", { id: props.id }).then(history => history.changes.at(-1)?.seq ?? null)}
                 />
                 </div>
-                <Show when={!props.recovery}><TodoRefs id={props.id} saved={saved} onSaved={clearFailure} /></Show>
-                <Show when={blockerForm()}><p><button data-button="quiet" class="word" type="button" onClick={() => void saveBlockers()}>{copy.save}</button></p></Show>
-                <Show when={!props.recovery}><TodoComments id={props.id} saved={saved} onSaved={clearFailure} onSent={props.onComment} onCapture={setCaptured} /></Show>
+                <TodoPr id={props.id} pr={(props.todos.byId().get(props.id) ?? current()).pr} done={(props.todos.byId().get(props.id) ?? current()).done} onSaved={clearFailure} /><TodoRefs id={props.id} saved={saved} onSaved={clearFailure} />
+                <TodoComments id={props.id} saved={saved} onSaved={clearFailure} onSent={props.onComment} onCapture={setCaptured} />
               </>
             )}
           </Show>
-      <TodoDraftRecovery object={String(props.id)} saved={saved} active inDrawer />
       </div>
 
 

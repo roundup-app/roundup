@@ -35,7 +35,7 @@ pub(super) fn rupd_turns(run: &Run) -> Vec<Vec<String>> {
 async fn dtc3_one_job_three_own_todos_and_a_wake_cost_one_turn() {
     let run = Run::start_live().await;
     run.let_settled_pass().await;
-    let before = rupd_turns(&run).len();
+    let before = super::dtc4_catch_up::started(&run).len();
     let door = Client::connect(&run.daemon.socket).await.unwrap();
     door.request(
         "daemon.identify",
@@ -56,18 +56,20 @@ async fn dtc3_one_job_three_own_todos_and_a_wake_cost_one_turn() {
         .as_str()
         .unwrap()
         .to_owned();
-    // The Job reads idle until its prompt is submitted, so the Wake request waits for it to work.
+    // The Job reads working while it starts (revision 1), idle from SessionStart (2) until its prompt is
+    // submitted (3), so the Wake request waits for the revision that prompt's turn gives it.
     tokio::time::timeout(BOUND, async {
         let mut poll = tokio::time::interval(Duration::from_millis(50));
         loop {
             poll.tick().await;
             let rail = door.request("rail.tree", json!({})).await.unwrap();
-            if rail
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|n| n["id"] == job && n["status"]["kind"] == "working")
-            {
+            if rail.as_array().unwrap().iter().any(|n| {
+                n["id"] == job
+                    && n["status"]["kind"] == "working"
+                    && n["status_revision"]
+                        .as_str()
+                        .is_some_and(|r| r.parse::<u32>().unwrap() >= 3)
+            }) {
                 break;
             }
         }
@@ -102,9 +104,9 @@ async fn dtc3_one_job_three_own_todos_and_a_wake_cost_one_turn() {
         run.compared().await;
     }
     // The slow turn ends: the Job reports, and its Wake request fires.
-    wait(|| rupd_turns(&run).len() > before).await;
+    wait(|| super::dtc4_catch_up::started(&run).len() > before).await;
     tokio::time::sleep(Duration::from_secs(5)).await;
-    let turns = rupd_turns(&run);
+    let turns = super::dtc4_catch_up::started(&run);
     assert_eq!(turns.len() - before, 1, "{:#?}", &turns[before..]);
     let notes = turns.last().unwrap().join("\n");
     assert!(notes.contains("[wake]"), "the report's note: {notes}");

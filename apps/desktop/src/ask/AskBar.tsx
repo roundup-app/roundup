@@ -2,22 +2,27 @@ import { doorStatus } from "../state/doorNode";
 import "../ui/Row.css";
 import { Inbox } from "../inbox/Inbox";
 import { AskRows } from "./AskRows";
-import { useDialog } from "@ark-ui/solid/dialog";
-import { Presence } from "@ark-ui/solid/presence";
+import { Dialog, DialogContent } from "@ui-sdk/solid/dialog";
 import { captureFocus, focusTarget, provideFocusTarget, queueFocus } from "../keys/focus";
-import type { JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, For, Show, untrack } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { createItemFailures } from "../ink/itemFailures";
 import { createWritableMemo } from "@solid-primitives/memo";
-import { batch, untrack, createEffect, createMemo, createSignal, For, Index, onCleanup, Show } from "solid-js";
 import * as v from "valibot";
 import type { AskSubmission } from "../state/asks";
 import { copy } from "./copy";
-import { dismissable, ReservedLine } from "../ink/ReservedLine";
+import { BusyButton } from "../ui/BusyButton";
+import { dismissable } from "../ink/recovery";
+import { DialogFailure, MountedStatus } from "../ink/MountedLine";
+import { Line } from "../ink/FailureLine";
 import { ASK_CLOSE, CHORDS, chordsOf } from "../keys/chords";
 import { modalOpen, modalOutside, registerKeys, type KeyScope } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
-import { Select } from "../ui/Select";
 import { createProjectPick } from "./projectPick";
+import { replaceToken } from "../state/askTokens";
+import { createAskSlash, isSlashRow, SlashRowView } from "./slashField";
+import { createTokenLists } from "./tokenLists";
+import { createModeList, watchAsks } from "./modeAsks";
 import { Mentions } from "../ui/Mentions";
 import { KindGlyph } from "../ink/KindGlyph";
 import { errorCause, shownKind } from "../ink/FailureLine";
@@ -28,20 +33,17 @@ import { createDeliverables, Deliverables } from "./Deliverables";
 import { createCut } from "../ink/Tip";
 import "./styles.css";
 
-/** The leading `@` and the letters after it, while the user has not yet typed the space that ends the name (U504). */
-const mentionOf = (text: string): string | null => /^@(\S*)$/.exec(text)?.[1] ?? null;
-
 const optionalViews = ["made"];
 
 /** U504, U6244c: the Ask bar and its rows. Only `⌘/` opens it, over whatever the centre shows; Escape closes it and returns focus. Requested lists show while nothing is selected. */
 
-export const AskBar = (props: {
-  /** Change on the mounted owner to open one retained revision without reloading its readers.
-   * Closing returns ordinary editing to the current work; selection never submits or reconciles.
-   */
-  recovery?: { project: string; revision: string } | undefined;
-  viewLabel?: ((id: string) => string | undefined) | undefined;
-}) => {
+const followScroll = (field: HTMLTextAreaElement) => {
+  const tint = field.previousElementSibling;
+
+  if (tint) tint.scrollTop = field.scrollTop;
+};
+
+export const AskBar = () => {
   const connected = useConnectedProject();
   const { asks, rail, daemonExit, drafts } = connected;
   const deliverables = createDeliverables();
@@ -121,6 +123,8 @@ export const AskBar = (props: {
   const retainSelection = () => {
     const draft = current();
 
+    if (field?.isConnected) setCaret(field.selectionStart);
+
     if (!draft || !field?.isConnected) return;
     const selection = { start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection };
 
@@ -129,9 +133,10 @@ export const AskBar = (props: {
 
   const restoreSelection = (element: HTMLTextAreaElement) => {
     field = element;
-    const caret = current()?.selection;
 
+    // Read once the writes that chose the current draft have settled.
     queueMicrotask(() => {
+      const caret = current()?.selection;
 
       if (element.isConnected && caret) element.setSelectionRange(caret.start, caret.end, caret.direction);
     });
@@ -161,50 +166,35 @@ export const AskBar = (props: {
     else sendLine.dismiss();
   };
 
-  let panel: HTMLElement | undefined;
+  const [panel, setPanel] = createSignal<HTMLElement>();
   let field: HTMLTextAreaElement | undefined;
 
   let openingFocus = captureFocus();
   let selectedPane = false;
 
-  const dialog = useDialog(() => ({
-    open: over(), modal: false, trapFocus: true, preventScroll: false,
-    restoreFocus: true, closeOnInteractOutside: true,
-    "aria-label": copy.askBarLabel,
-    initialFocusEl: () => openingFocus.target(() => {
-      if (field) restoreSelection(field);
+  provideFocusTarget("ask.input", () => field);
 
-      return field;
-    }),
-    finalFocusEl: () => selectedPane
-      ? focusTarget("thread.composer")
-        ?? focusTarget("pane.terminal")
-        ?? selectedRailRow()
-      : null,
-    // Background layers may close while Ask remains the newer focus owner.
-    onRequestDismiss: event => event.preventDefault(),
-    onOpenChange: details => { if (!details.open) close(true); },
-  }));
+  const initialFocus = () => openingFocus.target(() => {
+    if (field) restoreSelection(field);
+
+    return field;
+  });
+
+  const finalFocus = () => selectedPane
+    ? focusTarget("thread.composer")
+      ?? focusTarget("pane.terminal")
+      ?? selectedRailRow()
+    : null;
 
   // Requested lists show with nothing selected; the Made list shows over any selection.
   const listed = () => optionalViews.some(connected.hasView) || rail.selected() === null && (connected.hasView("attention") || connected.hasView("workstreams"));
-  const shown = () => over() || listed();
 
-  createEffect(() => {
-    if (over()) onCleanup(drafts.editor(destination));
-  });
+  createEffect(createMemo(over), open => open ? drafts.editor(destination) : undefined);
 
   asks.load();
-  const [treeReady, setTreeReady] = createSignal(false);
-  void rail.settled().then(() => setTreeReady(true));
-
+  const [treeReady, setTreeReady] = createSignal(false); void rail.settled().then(() => setTreeReady(true));
   const names = createMemo(() => rail.nodes.filter((node) => node.kind === "workstream").map((node) => ({ value: node.id, label: node.name })));
-
-  const matching = createMemo(() => {
-    const typed = mentionOf(text());
-
-    return dismissed() || typed === null ? [] : names().filter((item) => item.label.toLowerCase().includes(typed.toLowerCase()));
-  });
+  const { setCaret, workstreams, modeRows, typing, matching, tinted } = createTokenLists({ text, dismissed, names, projects: asks.projects, known: asks.workstreams, modes: createModeList(connected, over), slash: createAskSlash(connected, text, copy.askCommandSource) });
 
   const [highlighted, setHighlighted] = createWritableMemo<string | null>(previous => {
     const list = matching();
@@ -213,14 +203,15 @@ export const AskBar = (props: {
   }, null);
 
   const close = (restore: boolean): void => {
-    if (optionalViews.some(connected.hasView)) optionalViews.forEach(connected.hideView);
+    if (untrack(() => optionalViews.some(connected.hasView))) optionalViews.forEach(view => connected.hideView(view));
     selectedPane = !restore;
-    batch(() => { setOpening(null); setSelected(null); });
+    setOpening(null);
+    setSelected(null);
 
     if (field?.isConnected) restoreSelection(field);
   };
 
-  createEffect(() => { if (over() && modalOutside(panel)) close(false); });
+  createEffect(createMemo(() => over() && panel() !== undefined && modalOutside(panel())), outside => { if (outside) close(false); });
 
   const open = (): void => {
     if (modalOpen()) return;
@@ -229,17 +220,7 @@ export const AskBar = (props: {
     setOpening("over");
   };
 
-  createEffect(() => {
-    const recovery = props.recovery;
-
-    untrack(() => {
-      if (!recovery || recovery.project !== connected.project.path) return;
-      const draft = records().find(entry => entry.revision === recovery.revision);
-
-      if (!draft || draft.status === "pending" || drafts.availability(draft, connected) !== "available") return;
-      batch(() => { setSelected(draft.revision); open(); });
-    });
-  });
+  watchAsks(connected.panels.asking, { open, text, setText, current, drafts, field: () => field, setCaret });
 
   registerKeys({ kind: "app" }, [{
     action: CHORDS["ask.open"],
@@ -247,19 +228,17 @@ export const AskBar = (props: {
     capture: () => ({ available: () => daemonExit() === null && !over(),
     invoke: open }),
   }]);
-  const scope: KeyScope = { kind: "layer", element: () => panel, active: over, modal: true };
+  const scope: KeyScope = { kind: "layer", element: panel, active: over, modal: true };
 
   registerKeys(scope, [
-    { chords: chordsOf(CHORDS["ask.open"]), run: (press) => { if (!press.repeat) close(true); } },
+    { chords: untrack(() => chordsOf(CHORDS["ask.open"])), run: (press) => { if (!press.repeat) close(true); } },
     { chords: ASK_CLOSE, when: event => !(event.target instanceof Element && event.target.closest(".app-select-list, [aria-expanded=true]")), run: () => { if (matching().length > 0) setDismissed(true); else close(true); } },
   ]);
 
   const projectPick = createProjectPick({
-    place: value => asks.place(value),
-    projects: asks.projects,
-    active: connected.project.name,
-    text,
-    named: () => v.safeParse(v.string(), current()?.value.workstream).success,
+    place: value => asks.place(value), projects: asks.projects, text,
+    active: () => connected.project.name,
+    named: () => v.safeParse(v.string(), current()?.value.workstream).success || tinted().some(segment => segment.mark !== undefined),
   });
 
   const send = async (): Promise<void> => {
@@ -287,15 +266,19 @@ export const AskBar = (props: {
     });
   };
 
-  const complete = (id: string): void => {
-    const node = rail.nodes.find(node => node.kind === "workstream" && node.id === id);
+  const complete = (value: string): void => {
+    const token = typing();
+    const pick = token?.sigil === "#" || token?.sigil === "/" ? { name: value, id: undefined } : [...workstreams(), ...modeRows()].flatMap(found => found.value === value ? [{ name: found.label, id: workstreams().includes(found) ? value : undefined }] : [])[0];
 
-    if (!node) return;
-    const value = `@${node.name} `;
+    if (!token || !pick) return;
+    const written = replaceToken(text(), token, `${token.sigil}${pick.name} `);
 
-    setText(value, id);
+    setText(written.text, token.start === 0 && pick.id !== undefined && rail.nodes.some(node => node.id === pick.id) ? pick.id : undefined);
+    // The field and the stored selection below read the completed text.
+    flush();
     field?.focus({ preventScroll: true });
-    field?.setSelectionRange(value.length, value.length);
+    field?.setSelectionRange(written.caret, written.caret);
+    setCaret(written.caret);
     retainSelection();
   };
 
@@ -318,65 +301,70 @@ export const AskBar = (props: {
   };
 
   return (<>
-    <Show when={shown()}>
-      <section {...(over() ? dialog().getContentProps() : {})} role={over() ? "dialog" : "region"} class="ask-bar" data-mode={over() ? "over" : "home"} aria-label={copy.askBarLabel} ref={(element) => { panel = element; }}>
-        <Show when={over()}><div class="ask-compose">
+    <Dialog open={over()} modal="trap-focus" closeOnOutsidePress onOpenChange={isOpen => { if (!isOpen) close(true); }}>
+      <DialogContent class="ask-bar" data-mode="over" aria-label={copy.askBarLabel} initialFocus={initialFocus} finalFocus={finalFocus} ref={setPanel}>
+        <div class="ask-compose">
         <Mentions.Root inputValue={text()} onDismiss={() => setDismissed(true)} items={matching()} highlightedValue={highlighted()} onHighlightChange={setHighlighted} onSelect={complete}>
-          <Mentions.Field class="ask-input" ref={element => { provideFocusTarget("ask.input", element); restoreSelection(element); }}
+          <div class="ask-field"><div class="ask-body"><div class="ask-tint" role="presentation"><For each={tinted()} keyed={false}>{segment => <Show when={segment().mark} fallback={segment().text}>{mark => <mark class="ask-token" data-token={mark()} aria-label={mark() === "project" ? copy.askProjectToken(segment().text.slice(1)) : mark() === "mode" ? copy.askModeToken(segment().text.slice(1)) : mark() === "command" ? copy.askCommandToken(segment().text.slice(1)) : copy.askWorkstreamToken(segment().text.slice(1))}>{segment().text}</mark>}</Show>}</For></div>
+          <Mentions.Field class="ask-input" ref={restoreSelection}
             rows={1} aria-label={copy.askBarLabel} placeholder={copy.askBarPlaceholder} value={text()} open={matching().length > 0}
-            onInput={(event) => { setDismissed(false); setText(event.currentTarget.value); }} onSelect={retainSelection} onKeyUp={retainSelection} onClick={retainSelection} onKey={onKey} />
-          <Show when={matching().length > 0}><Mentions.List label={copy.askMentions} items={matching()} row={item => {
+            onInput={(event) => { setDismissed(false); setText(event.currentTarget.value); setCaret(event.currentTarget.selectionStart); followScroll(event.currentTarget); }} onScroll={(event) => followScroll(event.currentTarget)} onSelect={retainSelection} onKeyUp={retainSelection} onClick={retainSelection} onKey={onKey} /></div>
+          <Show when={projectPick.label()}>{label => <span class="ask-pick">{label()}</span>}</Show></div>
+          <Show when={matching().length > 0}><Mentions.List label={typing()?.sigil === "/" ? copy.askCommands : typing()?.sigil === "#" ? copy.askProjectMentions : copy.askMentions} items={matching()} wide={typing()?.sigil === "/"} row={item => {
+            if (isSlashRow(item)) return <SlashRowView row={item} word={typing()?.word ?? ""} />;
             const node = () => rail.nodes.find(node => node.id === item.value);
 
             const parent = () => names().filter(other => other.label === item.label).length > 1
               ? (rail.nodes.find(other => other.id === node()?.parent)?.name ?? connected.project.name) : undefined;
 
-            const start = () => item.label.toLowerCase().indexOf((mentionOf(text()) ?? "").toLowerCase());
-            const end = () => start() + (mentionOf(text())?.length ?? 0);
+            const start = () => item.label.toLowerCase().indexOf((typing()?.word ?? "").toLowerCase());
+            const end = () => start() + (typing()?.word.length ?? 0);
 
             const [cutRef, cut] = createCut();
 
             const dismissed = () => node() !== undefined && rail.dismissed(node()!);
 
-            return <><KindGlyph decorative kind={shownKind(doorStatus(node()), dismissed())} /><Tip text={item.label} cut={cut}>{trigger => <span {...trigger()} ref={cutRef} class="app-mention-name">{item.label.slice(0, start())}<mark>{item.label.slice(start(), end())}</mark>{item.label.slice(end())}</span>}</Tip><Show when={parent()}>{name => <span class="app-mention-parent">{name()}</span>}</Show><Show when={!dismissed()}><Show when={errorCause(doorStatus(node()), false)}>{cause => <ReservedLine status={cause()} />}</Show></Show></>;
+            if (typing()?.sigil === "#" || node()?.kind === "extension") return <span class="app-mention-name">{item.label.slice(0, start())}<mark>{item.label.slice(start(), end())}</mark>{item.label.slice(end())}</span>;
+
+            return <><KindGlyph decorative kind={shownKind(doorStatus(node()), dismissed())} /><Tip kind="changing" text={item.label} cut={cut}>{trigger => <span {...trigger({ ref: cutRef })} class="app-mention-name">{item.label.slice(0, start())}<mark>{item.label.slice(start(), end())}</mark>{item.label.slice(end())}</span>}</Tip><Show when={parent()}>{name => <span class="app-mention-parent">{name()}</span>}</Show><Show when={!dismissed()}><Show when={errorCause(doorStatus(node()), false)}>{cause => <Line label={cause()} />}</Show></Show></>;
           }} /></Show>
         </Mentions.Root>
-        <Show when={projectPick.chips().length > 0}><div class="ask-choices ask-chips">
-          <Index each={projectPick.chips()}>{(chip, index) => <span class="ask-chip">
-            <span class="ask-chip-lead">{projectPick.chips().length > 1 ? chip().text : copy.askProject}</span>
-            <Select label={projectPick.chips().length > 1 ? copy.askProjectOf(chip().text) : copy.askProject} value={chip().project}
-              choices={asks.projects().map(project => ({ value: project.name, label: project.name }))} onValueChange={value => projectPick.pick(index, value)} />
-          </span>}</Index>
-        </div></Show>
-        <ReservedLine overlay class="ask-send-status" message={sendLine.message()} status={records().some(draft => draft.status === "unknown") ? copy.askUnknownState : null} dismiss={dismissSendLine} recover={problem() ? { run: () => drafts.retry(), label: copy.storageRetry } : undefined} action={<>
-        <For each={records().filter(draft => draft.status === "unknown").map(draft => draft.revision)}>{revision => {
+        <DialogFailure message={sendLine.message()} dismiss={dismissSendLine} recover={problem() ? { run: () => drafts.retry(), label: copy.storageRetry } : undefined} />
+        <MountedStatus when={records().some(draft => draft.status === "unknown")} class="ask-send-status"><For each={records().filter(draft => draft.status === "unknown").map(draft => draft.revision)}>{revision => {
           const [cause, setCause] = createSignal<string | null>(null);
           const label = () => String(records().find(draft => draft.revision === revision)?.value.text ?? "");
 
-          return <div class="reserved-unknown">
+          return <div class="ask-unknown-line">
             <div class="ask-unknown-content">
               <span class="ask-unknown-text">{label()}</span>
               <span data-state="unknown">{cause() ? copy.askUnknown + cause() : copy.askUnknownState}</span>
             </div>
-            <button type="button" data-button="quiet" aria-label={copy.askCheckAcceptanceLabel(label())} onClick={() => {
-              void asks.reconcile(revision).then(outcome => {
+            <BusyButton kind="quiet" busyLabel={copy.checking} aria-label={copy.askCheckAcceptanceLabel(label())} onClick={() => asks.reconcile(revision).then(outcome => {
                 drafts.settle(revision, outcome.kind === "refused" ? "failed" : outcome.kind);
 
                 if (outcome.kind === "unknown") setCause(outcome.message);
                 else refusals.clear(revision);
-              });
-            }}>{copy.askCheckAcceptance}</button>
+              })}>{copy.askCheckAcceptance}</BusyButton>
           </div>;
         }}</For>
-        </>} />
+        </MountedStatus>
         </div>
-        <AskRows keys={scope} onOpened={() => close(false)} /></Show>
-        <Show when={!over()}>
-          <RequestedViews ready={treeReady()} deliverables={deliverables} />
-        </Show>
+        <AskRows keys={scope} onOpened={() => close(false)} />
+      </DialogContent>
+    </Dialog>
+    <Show when={!over() && listed()}>
+      <section class="ask-bar" data-mode="home" role="region" aria-label={copy.askBarLabel}>
+        <RequestedViews ready={treeReady()} deliverables={deliverables} />
       </section>
     </Show>
   </>);
+};
+
+/** A requested list keeps its selection while another is up: it mounts on the first request and then only hides. */
+const OnDemand = (props: { present: boolean; children: JSX.Element }) => {
+  const requested = createMemo<boolean>(was => was === true || props.present);
+
+  return <Show when={requested()}><div hidden={!props.present}>{props.children}</div></Show>;
 };
 
 /** On-demand lists: Made, the full attention inspection and the Workstreams view (U504). Each closes back to the Ask input. */
@@ -384,18 +372,17 @@ const RequestedViews = (props: { ready: boolean; deliverables: ReturnType<typeof
   const connected = useConnectedProject();
 
   // A request made from a Terminal brings the Overview forward first, as the Project menu's Made does.
-  createEffect(() => { if (connected.hasView("attention") || connected.hasView("made")) untrack(() => connected.rail.select(null)); });
+  createEffect(createMemo(() => connected.hasView("attention") || connected.hasView("made")), requested => { if (requested) connected.rail.select(null); });
 
-  // A requested list keeps its selection while another is up: Presence mounts it on the first request and then only hides it.
   const wanted = (id: string) => connected.hasView(id) && (id === "made" || !connected.hasView("made"));
 
-  const Requested = (own: { id: "attention" | "made"; label: string; children: JSX.Element }) => <Presence lazyMount present={wanted(own.id)}>
+  const Requested = (own: { id: "attention" | "made"; label: string; children: JSX.Element }) => <OnDemand present={wanted(own.id)}>
     <div class="made-heading"><h2 class="overview-heading">{own.label}</h2><button type="button" data-button="quiet" onClick={() => { connected.hideView(own.id); queueFocus(() => focusTarget("ask.input")?.focus()); }}>{copy.closeView(own.label)}</button></div>
     {own.children}
-  </Presence>;
+  </OnDemand>;
 
   return <>
-    <Presence lazyMount present={props.ready && wanted("workstreams")}><ProjectOverview /></Presence>
+    <OnDemand present={props.ready && wanted("workstreams")}><ProjectOverview /></OnDemand>
     <Requested id="attention" label={copy.needsYou}><Inbox /></Requested>
     <Requested id="made" label={copy.deliverables}><Deliverables state={props.deliverables} /></Requested>
   </>;

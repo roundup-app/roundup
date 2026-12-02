@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use contracts::{Actor, ActorKind, IdentifyParams};
+use contracts::{Actor, ActorKind};
 use rmcp::model::JsonObject;
 use rpc::RpcError;
 use serde_json::{Map, Value};
@@ -17,6 +17,7 @@ use crate::mcp::{self, Audience, CALL_TIMEOUT, Delivery, Offered};
 mod actions;
 mod data;
 mod describe;
+mod extension;
 mod help;
 mod schema;
 pub use help::help_text;
@@ -247,22 +248,21 @@ fn verb_command(spec: &Spec) -> Command {
 const WHO_MAY_RUN: &str = "\
 rup drives rupd, the roundup Daemon, from a shell or an MCP client.
 
-usage: rup [--as ext:<name>] [--json] <command>
+usage: rup [--json] <command>
 
-commands, and who may run each (User: a shell outside every Agent; Ext: --as ext:<name>):
+commands, and whether a shell outside every Agent (the User) may run each:
   ping        show which Daemon answered
-              User: yes   Ext: yes
+              User: yes
   mcp         serve the roundup tools over MCP on stdio (rup mcp <agent-id> for an Agent)
-              User: yes   Ext: yes
+              User: yes
   signal      an Agent's hook (rup signal <agent-id>)
-              User: no    Ext: no
+              User: no
   context     an Agent's hook (rup context <agent-id>)
-              User: no    Ext: no
+              User: no
   help        print this text
 
 options, before the command:
-  --as ext:<name>  act as the Ext Actor ext:<name> (1 to 64 of a-z 0-9 - _), so calls are Touches under that name
-  --json           with ping, print {actor, socket, result}, who rup acted as included
+  --json  with ping, print {actor, socket, result}, who rup acted as included
 
 RUPD_SOCKET names the Daemon's socket; unset, rup uses ~/.roundup/rupd.sock.
 `rup ping` shows which Daemon answered.
@@ -334,6 +334,12 @@ fn tree(specs: &[Spec]) -> Command {
     root
 }
 
+/// A noun of `rup`, or a mistyping of one, which then gets clap's suggestion rather than an Extension's lookup.
+fn near_noun(root: &clap::Command, word: &str) -> bool {
+    root.get_subcommands()
+        .any(|noun| strsim::levenshtein(word, noun.get_name()) <= 2)
+}
+
 /// Exit codes of I4.
 const DONE: u8 = 0;
 const FAILED: u8 = 1;
@@ -351,7 +357,25 @@ pub async fn run(args: Vec<String>) -> ExitCode {
     if let Some((first, rest)) = args.split_first()
         && first == "help"
     {
+        if rest.is_empty() {
+            let code = help(&mut root, rest);
+            print!("{}", extension::listing().await);
+            return code;
+        }
+        if let [word] = rest
+            && extension::is_extension(word, |w| near_noun(&root, w))
+            && let Some(code) = extension::help(word).await
+        {
+            return code;
+        }
         return help(&mut root, rest);
+    }
+    if let Some((first, rest)) = args.split_first()
+        && !rest.is_empty()
+        && extension::is_extension(first, |w| near_noun(&root, w))
+        && let Some(code) = extension::run(first, rest).await
+    {
+        return code;
     }
     let matches = match root
         .try_get_matches_from_mut(std::iter::once("rup".to_owned()).chain(args.clone()))
@@ -439,7 +463,15 @@ fn value_of(
         Kind::Number => matches.get_one::<f64>(name).map(|n| Value::from(*n)),
         Kind::Bool => matches.get_flag(name).then_some(Value::Bool(true)),
         Kind::Json => match matches.get_one::<String>(name) {
-            Some(raw) => Some(json(&input.text(raw)?)?),
+            // ST1: `@file` names a file that holds the JSON.
+            Some(raw) => match raw.strip_prefix('@') {
+                Some(file) => {
+                    Some(json(&std::fs::read_to_string(file).map_err(|err| {
+                        Usage(format!("--{name} cannot read {file}: {err}"))
+                    })?)?)
+                }
+                None => Some(json(&input.text(raw)?)?),
+            },
             None => None,
         },
         Kind::Array(item) => {
@@ -589,13 +621,7 @@ async fn connect(actor: &Actor) -> Result<rpc::Client, Failure> {
         let client = rpc::Client::connect(&socket)
             .await
             .map_err(|err| gone(&shown, err))?;
-        client
-            .request(
-                "daemon.identify",
-                IdentifyParams {
-                    actor: actor.clone(),
-                },
-            )
+        crate::machine::identify(&client, actor)
             .await
             .map_err(Failure::Rpc)?;
         Ok(client)

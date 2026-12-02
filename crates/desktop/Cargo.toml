@@ -41,6 +41,7 @@ time = "0.3.55"
 which = "8.0.6"
 tokio = { workspace = true, features = ["process", "io-util"] }
 icns = { version = "0.5.0", default-features = false, features = ["pngio"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [[test]]
 name = "s2297a"
@@ -52,6 +53,7 @@ tauri-build = { version = "2", features = [] }
 [dev-dependencies]
 json-patch = "4"
 tauri-plugin-global-shortcut = "=2.4.1"
+agents = { path = "../agents" }
 native = { path = "../native", features = ["idle-perf"] }
 rupd = { path = "../rupd", features = ["test-support"] }
 tauri = { version = "2", features = ["test"] }

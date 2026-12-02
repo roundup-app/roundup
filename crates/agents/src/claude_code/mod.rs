@@ -7,23 +7,29 @@ mod brief;
 mod conversation;
 mod discovery;
 pub mod extras;
+mod holders;
 mod hook;
 pub(crate) use hook::see;
 pub mod inbox;
 mod launch;
 mod launch_files;
 mod launch_lean;
+pub(crate) mod links;
 mod models;
 mod one_shot;
 mod overview_cache;
 mod placement;
+mod printed;
 mod profiles;
+mod readback;
 mod rewind;
+pub mod start_settings;
 pub mod toolcall;
+pub use links::Call as LinksCall;
 pub use placement::Call as PlacementCall;
+pub use readback::Call as ReadbackCall;
 pub use stop::Call as StopCall;
 pub mod plugins;
-pub mod skill_setup;
 mod skills;
 mod status_label;
 mod stop;
@@ -39,14 +45,17 @@ use crate::{AgentAdapter, Folded, Observation, View};
 
 pub use brief::{Role, WORKSTREAM_GUIDANCE};
 pub(crate) use discovery::ImportCandidate;
-pub use launch::{Folders, INTENT_MISSING, Launcher, Request, STATE_EVENTS, settings_marker};
+pub use launch::{
+    ExtensionSkills, Folders, INTENT_MISSING, Launcher, Request, STATE_EVENTS, settings_marker,
+};
 pub use models::{LaunchFacts, Lean, Permission, efforts, engines, models};
 pub use profiles::{
-    DOOR_TOOLS, DOOR_TOOLS_NO_MCP, PROFILES, Profile, SCOUT_TOOLS, SCOUT_TOOLS_NO_MCP, profile,
+    DOOR_TOOLS, DOOR_TOOLS_NO_MCP, PROFILES, Profile, SCOUT_TOOLS, SCOUT_TOOLS_NO_MCP,
+    WORKER_TOOLS, WORKER_TOOLS_NO_MCP, profile,
 };
-pub use skills::{BANNED, skills};
-use status_label::hook_status;
+pub use skills::{BANNED, skill_body, skills};
 pub use status_label::transient_cause;
+use status_label::{Wait, hook_status};
 pub use vendor_list::{Listed, Listing, Live};
 
 /// F4, F5: the program names this Adapter's vendor CLI is started by. The shim and the process
@@ -151,6 +160,12 @@ pub struct ClaudeCode {
     asking: Option<String>,
     /// A7180: the last Stop's turn, start and text while the model reads what the rules could not.
     unclear: Option<Arc<(String, i64, String)>>,
+    /// HU34: the session's own `/` commands and skills; an Observation, never a fourth seam (P4).
+    commands: Arc<Vec<contracts::agent::SessionCommand>>,
+    /// HU37: the handshake answered or failed, so an empty list is not asked for again.
+    commands_asked: bool,
+    /// U8030a: the dialog the vendor blocks on, from its opening Signal until its end.
+    waiting: Option<Wait>,
 }
 
 impl ClaudeCode {
@@ -180,6 +195,9 @@ impl ClaudeCode {
             last_compaction: None,
             asking: None,
             unclear: None,
+            commands: Arc::default(),
+            commands_asked: false,
+            waiting: None,
         }
     }
 
@@ -322,6 +340,9 @@ impl ClaudeCode {
     /// A parked star that no `PermissionRequest` followed was a plain idle, and so is a spinner
     /// title that nothing followed for `SPINNER_HOLD`.
     fn tick(&mut self) -> Option<Status> {
+        if self.waiting.is_some() {
+            return None;
+        }
         if self
             .spinner_at
             .is_some_and(|at| (self.clock)() - at >= SPINNER_HOLD)
@@ -357,6 +378,11 @@ impl ClaudeCode {
             return None;
         }
         self.background.hook(payload);
+        if let Some(wait) = &self.waiting
+            && !wait.ends_with(payload)
+        {
+            return None;
+        }
         if event == Some("SubagentStop") {
             return self.release_hold();
         }
@@ -427,6 +453,7 @@ impl ClaudeCode {
             self.compacting = false;
         }
         let (mut kind, mut label) = hook_status(payload)?;
+        self.waiting = Wait::opened_by(payload);
         if event == Some("Stop") {
             self.background.stopped = true;
         }
@@ -518,6 +545,9 @@ impl ClaudeCode {
             return None;
         }
         self.background.observe(root, snapshot);
+        if self.waiting.is_some() {
+            return None;
+        }
         if self.background.stopped && self.background.holds() {
             return self.settle(Kind::Working, self.background.label());
         }
@@ -619,13 +649,27 @@ impl ClaudeCode {
     fn fold(&mut self, observation: Observation) -> (Option<Status>, bool) {
         let mut completion_changed = false;
         let status = match observation {
-            Observation::Exit { code } => self.exit(code),
+            Observation::Exit { code } => {
+                self.waiting = None;
+                self.exit(code)
+            }
             Observation::Stopped if self.ending != Ending::Running => None,
             Observation::Stopped => {
+                self.waiting = None;
                 self.ending = Ending::Stopped;
                 self.star_parked_since = None;
                 self.spinner_at = None;
                 self.settle_counting(Kind::Done, "stopped".into(), false)
+            }
+            Observation::Commands(list) => {
+                self.commands = Arc::new(list);
+                self.commands_asked = true;
+                None
+            }
+            Observation::Signal(payload) if commands_changed(&payload).is_some() => {
+                self.commands = Arc::new(commands_changed(&payload).unwrap_or_default());
+                self.commands_asked = false;
+                None
             }
             Observation::Program(_) if self.hooked => None,
             Observation::Signal(_)
@@ -650,9 +694,11 @@ impl ClaudeCode {
                 self.active_at = (self.clock)();
                 self.retitle(&title)
             }
+            Observation::Program(_) if self.waiting.is_some() => None,
             Observation::Program(status) => self.settle(status.kind, status.label),
             Observation::Delivered => self.delivered(),
             Observation::Interrupted => {
+                self.waiting = None;
                 self.delivered = false;
                 self.compacting = false;
                 None
@@ -669,6 +715,13 @@ impl ClaudeCode {
             Observation::Failed(label) => self.fail(label),
             Observation::Resumed(kept) => {
                 self.resume_background(kept);
+                None
+            }
+            Observation::Restored(status) => {
+                self.status = Some(Status {
+                    finished: self.finished.to_string(),
+                    ..status
+                });
                 None
             }
         };
@@ -716,8 +769,18 @@ impl ClaudeCode {
             needs_snapshot: self.ending == Ending::Running && self.background.stopped,
             quiet_since: self.quiet_since(),
             unclear: self.unclear.clone(),
+            commands: Arc::clone(&self.commands),
+            commands_asked: self.commands_asked,
         }
     }
+}
+
+/// HU34: the list a `system`/`commands_changed` push carries, which replaces the stored one.
+fn commands_changed(payload: &Value) -> Option<Vec<contracts::agent::SessionCommand>> {
+    if payload["type"] != "system" || payload["subtype"] != "commands_changed" {
+        return None;
+    }
+    serde_json::from_value(payload["commands"].clone()).ok()
 }
 
 impl AgentAdapter for ClaudeCode {
@@ -865,40 +928,9 @@ pub(super) fn is_uuid(id: &str) -> bool {
             .all(|(i, b)| matches!(i, 8 | 13 | 18 | 23) || b.is_ascii_hexdigit())
 }
 
-/// LC13: the last recorded usage is the live context, including both cache token counts.
-/// An absent path or usage gives no measurement; an unreadable named file is an error.
-pub fn context_tokens(payload: &Value) -> Result<Option<u64>, rpc::RpcError> {
-    use std::io::BufRead;
-    let Some(path) = inbox::transcript_of(payload) else {
-        return Ok(None);
-    };
-    let file = std::fs::File::open(path).map_err(rpc::RpcError::internal)?;
-    let mut last = None;
-    for line in std::io::BufReader::new(file).lines() {
-        let line = line.map_err(rpc::RpcError::internal)?;
-        // A trailing record may still be being written when the hook runs.
-        let Ok(record) = serde_json::from_str::<Value>(&line) else {
-            continue;
-        };
-        let usage = record
-            .get("usage")
-            .or_else(|| record.get("message").and_then(|m| m.get("usage")));
-        if let Some(usage) = usage.filter(|u| u.is_object()) {
-            last = Some(
-                [
-                    "input_tokens",
-                    "cache_read_input_tokens",
-                    "cache_creation_input_tokens",
-                ]
-                .into_iter()
-                .fold(0u64, |sum, key| {
-                    sum.saturating_add(usage[key].as_u64().unwrap_or(0))
-                }),
-            );
-        }
-    }
-    Ok(last)
-}
-
+#[cfg(test)]
+mod commands_tests;
+#[cfg(test)]
+mod links_tests;
 #[cfg(test)]
 mod status_tests;

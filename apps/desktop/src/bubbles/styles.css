@@ -51,8 +51,6 @@
   display: none;
 }
 
-
-
 .bubble {
   position: absolute;
   box-sizing: border-box;
@@ -66,7 +64,6 @@
 }
 
 /* U3517c: the shell viewport shares the Terminal canvas ground. */
-.bubble-body,
 .bubble .xterm-viewport.xterm-viewport,
 .bubble .xterm-scrollable-element.xterm-scrollable-element {
   background-color: var(--terminal-background);
@@ -254,23 +251,22 @@
   background: none;
 }
 
-.terminal-tab-editor [data-part="input"] {
+.terminal-tab-editor [data-slot="editable-input"] {
   min-width: 0;
-  field-sizing: content;
   cursor: pointer;
 }
 
 /* The field is a click target to the checks: it keeps a hover and a pressed rule that paint nothing new (U2234). */
-.terminal-tab-editor [data-part="input"]:hover {
+.terminal-tab-editor [data-slot="editable-input"]:hover {
   color: inherit;
 }
 
-.terminal-tab-editor [data-part="input"]:active {
+.terminal-tab-editor [data-slot="editable-input"]:active {
   color: var(--ink-pressed);
   transition-duration: var(--duration-instant);
 }
 
-.terminal-tab-editor [data-part="preview"] {
+.terminal-tab-editor [data-slot="editable-preview"] {
   text-overflow: clip;
 }
 
@@ -278,54 +274,6 @@
   --button-inline: var(--space-2);
   flex: none;
   min-width: var(--space-5);
-}
-
-.bubble-failure {
-  position: absolute;
-  left: var(--space-2);
-  right: var(--space-2);
-  pointer-events: auto;
-  background: var(--ground);
-}
-
-/* U7192: a Bubble’s own failure takes a row under its header and the Terminal body shrinks by it, so it never covers the output. */
-.bubble .bubble-failure[data-overlay="true"] {
-  position: static;
-  flex: none;
-}
-
-.bubble .bubble-body {
-  order: 1;
-}
-
-/* U7192: the centre-wide failure takes the centre's top row and the Terminal area sits one line lower while it shows. */
-.bubbles .bubble-failure[data-overlay="true"] {
-  top: 0;
-  bottom: auto;
-  inset-inline: var(--space-2);
-  inline-size: auto;
-}
-
-.centre-stack:has(.bubble-failure) .project-center-area {
-  margin-block-start: var(--line);
-}
-
-.bubble-recovery {
-  width: calc(100% - var(--space-5) * 2);
-  max-width: calc(var(--space-5) * 20);
-  max-height: calc(100% - var(--space-5) * 2);
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  overflow: auto;
-  overscroll-behavior: contain;
-  height: fit-content;
-}
-
-.bubble-recovery.draft-recovery [data-part="title"] {
-  font-size: var(--text-title);
-  font-weight: 600;
 }
 
 @media (prefers-reduced-transparency: reduce) {

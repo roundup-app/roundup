@@ -1,34 +1,42 @@
 import { DrawerMaximisedContext } from "../drawer/DrawerHost";
 import { SegmentGroup } from "../ui/SegmentGroup";
 import { appSettings } from "../settings/preferences";
-import { applying } from "../app/pending";
+import { applying, SAVE_PAUSE_MS } from "../app/pending";
 import { historyRegion } from "../keys/focus";
 import { captureFocus, keepRegionFocus } from "../keys/focus";
 import { CopyButton } from "../ui/CopyButton";
 import * as v from "valibot";
-import { createCutTitle } from "../ui/cutTitle";
 import { IconButton } from "../ui/IconButton";
 import type { ActivationSource } from "../keys/registry";
 import { debounce } from "@solid-primitives/scheduled";
 import { copy } from "./copy";
+import { BusyButton } from "../ui/BusyButton";
 import { Icon } from "../ink/Icon";
-import { createEffect, createMemo, createSignal, lazy, on, onCleanup, Show, Suspense, useContext, untrack } from "solid-js";
-import type { Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, flush as commitWrites, lazy, Loading, onCleanup, Show, useContext, untrack, type Accessor } from "solid-js";
 import type { Actor } from "@contracts/Actor";
 import type { Pad } from "@contracts/pad/Pad";
 import { ItemDrawer } from "../drawer/ItemDrawer";
-import { dismissable, ReservedLine } from "../ink/ReservedLine";
+import { dismissable } from "../ink/recovery";
+import { createMessageToast } from "../ink/messageToast";
+import { exportPad } from "./padExport";
 import { useConnectedProject } from "../state/connectedProject";
 import { failureOf } from "../app/failureOf";
 import { createFailure } from "./failure";
 import { outcomeOf, RpcError } from "../app/seam";
 import { createDraftField } from "../state/draftField";
+import { Walk } from "./Walk";
+import { walkStorage } from "./walkStorage";
+import { createPadReading } from "./padReading";
+
 import { createSave, type Save } from "./padSave";
 import { usePadList } from "./padList";
-import type { PadList } from "./padList";
+import { PadTitle } from "./PadTitle";
+import { usePadRead } from "./padRead";
+import { PadChangesAction, PadChangesView, usePadChanges } from "./PadChanges";
 import { wholeWord } from "./nameLine";
 
 import type { PadEditorHandle } from "./PadRichEditor";
+import { PadNotes } from "./PadNotes";
 import "./styles.css";
 
 const PadRichEditor = lazy(() => import("./PadRichEditor"));
@@ -55,37 +63,72 @@ const conflictText = (actor: Actor | "unknown" | null, nameOf: (actor: Actor) =>
 const restoredSave = (changed: boolean, retained: boolean): Save =>
   changed ? { kind: "conflict", actor: "unknown", version: 0 } : retained ? { kind: "paused" } : { kind: "clean" };
 
+/** Markdown can normalize live spaces and empty paragraphs; the editor's exact native draft is retained until acknowledgement, whenever its text cannot be mapped to source or no longer equals the one loaded. */
+const nativeSnapshot = (editor: PadEditorHandle | undefined, text: string | null) =>
+  editor && (text === null || !editor.unchanged()) ? editor.snapshot() : null;
+
+/** The caret a Pad edit retains: the editor's, else the recovered draft's, else none. */
+const caretOf = (editor: PadEditorHandle | undefined, recovered: { selection: ReturnType<PadEditorHandle["selection"]> | null } | undefined) =>
+  editor?.selection() ?? recovered?.selection ?? null;
+
+/** What a Pad edit retains: its source over the base it began from, and the editor's native document when it has one. */
+const draftOf = (original: { name: string; base: string; revision: number }, source: string, snapshot: ReturnType<PadEditorHandle["snapshot"]> | null) => {
+  const value = { originalName: original.name, source, base: original.base, baseRevision: original.revision };
+
+  return snapshot ? { ...value, editorSource: snapshot.source, document: snapshot.document, editorCaret: snapshot.trailingCaret } : value;
+};
+
+const sameContent = (left: Pad, right: Pad) =>
+  left.revision === right.revision &&
+  left.text === right.text;
+
+/** PW11: only the editor mounted at open restores a draft, a selection or a heading; the editor loads lazily, so text adopted before it was ready must still reach it. */
+const adoptEditor = (
+  ready: PadEditorHandle,
+  from: { first: boolean; heading: string | undefined; editing: boolean; text: string; draft: { document?: string | undefined; editorCaret?: boolean | undefined } | undefined; recovered: { selection?: Parameters<PadEditorHandle["restoreSelection"]>[0] | null | undefined } | undefined | false },
+  invalid: () => void,
+) => {
+  queueMicrotask(() => { if (from.heading !== undefined) ready.scrollToHeading(from.heading); });
+
+  if (!from.editing) ready.setText(from.text);
+
+  if (from.first && from.draft?.document !== undefined && !ready.restoreDocument(from.draft.document, from.draft.editorCaret ?? false)) invalid();
+
+  if (from.first && from.recovered && from.recovered.selection) ready.restoreSelection(from.recovered.selection);
+};
+
 const PadBody = (props: {
   initialFocus: ReturnType<typeof captureFocus>;
   initial: Pad;
-  revision?: string;
-  list?: PadList;
   pads: Accessor<readonly Pad[]>;
   /** T27: a Todo's section link opens the Pad scrolled to this heading. */
   heading?: string | undefined;
   onLateFailure: (message: string) => void;
   onFailureCleared?: (() => void) | undefined;
   /** Successful pad.write reply for the captured original incarnation, even after closure; never an event echo or read recovery. */
-  onAcknowledged?: ((incarnation: Pad["incarnation"]) => void) | undefined;
+  onAcknowledged?: ((incarnation: Pad["incarnation"], saved: Pad) => void) | undefined;
+  /** The Pad took this name from its own title (U7641a); a Drawer keyed by name reopens on it. */
+  onRenamed?: ((name: string) => void) | undefined;
 }) => {
   const connected = useConnectedProject();
-  const list = props.list ?? usePadList();
-  const maximised = useContext(DrawerMaximisedContext);
+  const list = usePadList();
+  const maximised = useContext(DrawerMaximisedContext), changes = usePadChanges(list, props.initial, () => props.pads());
   const [width, setWidth] = createSignal(untrack(() => appSettings().padWidth));
-  const name = props.initial.name;
-  const destination = { surface: "pads", object: props.initial.incarnation, recipient: null };
+  // The body opens on the Pad as it is now, read once.
+  const { name, ...opened } = untrack(() => ({ name: props.initial.name, incarnation: props.initial.incarnation, text: props.initial.text, revision: props.initial.revision }));
+  const destination = { surface: "pads", object: opened.incarnation, recipient: null };
   const ownDrafts = () => connected.drafts.list().filter(draft => draft.destination.surface === destination.surface && draft.destination.object === destination.object);
   // The body reopens the draft it opened with, read once.
-  const retained = untrack(() => ownDrafts().filter(draft => props.revision === undefined || draft.revision === props.revision).at(-1));
+  const retained = untrack(() => ownDrafts().at(-1));
 
   const parsed = retained ? v.safeParse(padDraft, retained.value) : null;
   const field = createDraftField(connected.drafts, destination, stored, retained);
 
   const draft = parsed?.success ? parsed.output : undefined;
   const recovered = draft && retained;
-  const source = draft ? draft.editorSource ?? draft.source : props.initial.text;
-  const base = draft ? draft.base : props.initial.text;
-  let sourceRevision = draft ? draft.baseRevision : props.initial.revision;
+  const source = draft ? draft.editorSource ?? draft.source : opened.text;
+  const base = draft ? draft.base : opened.text;
+  let sourceRevision = draft ? draft.baseRevision : opened.revision;
   let originalBase = base;
   let originalRevision = sourceRevision;
   const [invalid, setInvalid] = createSignal(Boolean(parsed && !parsed.success));
@@ -99,12 +142,10 @@ const PadBody = (props: {
   const sourceLabel = copy.copyField(copy.draftField("source").toLowerCase());
 
   const statusLabel = () => {
-    const status = copy.draftStatus[ownDrafts().filter(draft => props.revision === undefined || draft.revision === props.revision).at(-1)?.status ?? "draft"];
-
-    return props.revision === undefined ? copy.draftIdentity(copy.currentDraft, status) : status;
+    return copy.draftIdentity(copy.currentDraft, copy.draftStatus[ownDrafts().at(-1)?.status ?? "draft"]);
   };
 
-  const changed = recovered && (base !== props.initial.text || sourceRevision !== props.initial.revision);
+  const changed = recovered && (base !== opened.text || sourceRevision !== opened.revision);
   const cycle = createSave(restoredSave(Boolean(changed), Boolean(retained)));
   const deleted = () => cycle.save().kind === "deleted";
   // A recovered draft awaits Resume even beside a conflict.
@@ -118,7 +159,7 @@ const PadBody = (props: {
   const [origin, setOrigin] = createSignal(base);
   const [editing, setEditing] = createSignal(Boolean(recovered));
 
-  createEffect(() => { if (editing()) onCleanup(connected.drafts.editor(destination)); });
+  createEffect(editing, (active) => active ? connected.drafts.editor(destination) : undefined);
 
   const conflictLabel = createMemo(() => conflictText(conflictActor(), connected.rail.nameOf));
 
@@ -136,33 +177,29 @@ const PadBody = (props: {
   });
 
   let editor: PadEditorHandle | undefined;
+  // U7705a: the selected text, as the editor gives it; a note reads it when asked for.
+  const [selected, setSelected] = createSignal("");
   let pendingActor: Actor | null = null;
   let closed = false;
   let finalDraft: string | null | undefined;
-  const [saved, setSaved] = createSignal(false);
-  const saveAfterPause = debounce(() => flush(), 500);
+  const saveAfterPause = debounce(() => void save(), SAVE_PAUSE_MS);
 
-  const capture = () => {
+  /** `typing`: the user is editing, which a change handler knows before `editing` shows it. */
+  const capture = (typing = editing()) => {
     if (closed || invalid() || (recovered && !editor)) return;
     const text = currentDraft();
-    // Markdown can normalize live spaces and empty paragraphs; retain the exact native draft until acknowledgement.
-    const snapshot = editor && (text === null || !editor.unchanged()) ? editor.snapshot() : null;
+    const snapshot = nativeSnapshot(editor, text);
 
     if (text === null) actionFailure.show(copy.padSourceMappingFailed, "source-mapping");
 
-    if ((text === null && !snapshot) || (!editing() && text === origin())) return;
-    const selection = editor?.selection() ?? recovered?.selection ?? null;
-    const source = text ?? snapshot!.text;
-    const value = { originalName: name, source, base: originalBase, baseRevision: originalRevision };
-    const complete = snapshot ? { ...value, editorSource: snapshot.source, document: snapshot.document, editorCaret: snapshot.trailingCaret } : value;
-    field.keep(complete, selection);
+    if ((text === null && !snapshot) || (!typing && text === origin())) return;
+    field.keep(draftOf({ name, base: originalBase, revision: originalRevision }, text ?? snapshot!.text, snapshot), caretOf(editor, recovered));
   };
 
   /** Moves the source and its dirty/clean baseline together so a resolved change cannot remain a conflict. */
   const settle = (next: Pad) => {
     saveAfterPause.clear();
     cycle.send({ kind: "settled" });
-    setSaved(false);
     setEditing(false);
     sourceRevision = next.revision;
     originalRevision = next.revision;
@@ -182,10 +219,6 @@ const PadBody = (props: {
     if (!closed && (!editing() || currentDraft() === next.text)) settle(next);
   };
 
-  const sameContent = (left: Pad, right: Pad) =>
-    left.revision === right.revision &&
-    left.text === right.text;
-
   const currentDraft = () => finalDraft !== undefined ? finalDraft : editor ? editor.getText() : shown();
 
   onCleanup(
@@ -195,47 +228,41 @@ const PadBody = (props: {
   );
 
   createEffect(
-    on(
-      props.pads,
-      (listed) => {
-        const current = listed.find((entry) => entry.name === name);
+    () => props.pads(),
+    (listed) => untrack(() => {
+      const current = listed.find((entry) => entry.name === name);
 
-        const actor = pendingActor;
-        pendingActor = null;
+      const actor = pendingActor;
+      pendingActor = null;
 
-        if (!current || current.incarnation !== destination.object) {
-          saveAfterPause.clear();
-          cycle.send({ kind: "gone", byMe: false });
-          setSaved(false);
-          actionFailure.clear();
-          props.onFailureCleared?.();
-
-          return;
-        }
-
-        cycle.send({ kind: "back" });
-
-        if (sameContent(current, pad())) return;
-
-        setPad({ ...current });
-
-        // Its RPC reply owns acknowledgement; an echo must not erase an undo back to the old baseline.
-        const sending = cycle.save();
-
-        if (sending.kind === "sending" && actor?.kind === "user" && current.text === sending.text) return;
-
-        if (currentDraft() === origin()) {
-          settle(current);
-
-          return;
-        }
-
+      if (!current || current.incarnation !== destination.object) {
         saveAfterPause.clear();
-        setSaved(false);
-        cycle.send({ kind: "external", actor: actor ?? conflictActor() ?? "unknown", version: cycle.next() });
-      },
-      { defer: true },
-    ),
+        cycle.send({ kind: "gone", byMe: false });
+        actionFailure.clear();
+        props.onFailureCleared?.();
+
+        return;
+      }
+
+      // Its RPC reply owns acknowledgement; an echo must not erase an undo back to the old baseline. An unseen outside edit stays a conflict.
+      const sending = cycle.send(deleted() && pad().text !== origin() ? { kind: "back", unseen: { actor: "unknown", version: cycle.next() } } : { kind: "back" });
+
+      if (sameContent(current, pad())) return;
+
+      setPad({ ...current });
+
+      if (sending.kind === "sending" && actor?.kind === "user" && current.text === sending.text) return;
+
+      if (currentDraft() === origin()) {
+        settle(current);
+
+        return;
+      }
+
+      saveAfterPause.clear();
+      cycle.send({ kind: "external", actor: actor ?? conflictActor() ?? "unknown", version: cycle.next() });
+    }),
+    { defer: true },
   );
 
   onCleanup(() => {
@@ -243,7 +270,7 @@ const PadBody = (props: {
     capture();
     finalDraft = currentDraft();
     closed = true;
-    flush();
+    void save();
     const message = actionFailure.message();
 
     if (!deleted() && message) props.onLateFailure(message);
@@ -274,10 +301,9 @@ const PadBody = (props: {
     if (failure) throw new Error(failure);
   };
 
-  /** `mine`: the user chose Keep mine, so the write replaces whatever the Pad now holds. */
-  const write = (mine = false) =>
+  /** `mine`: the user chose Keep mine, so the write replaces whatever the Pad now holds. `save`: the cycle the caller just moved, which `cycle.save` shows only once that settles. */
+  const write = (mine = false, save = cycle.save()) =>
     act(async () => {
-      const save = cycle.save();
       const resolveConflict = mine || (save.kind === "dirty" && save.due === "keep-mine");
 
       if (save.kind === "dirty" ? save.due === null : !(save.kind === "conflict" && mine)) return;
@@ -303,10 +329,8 @@ const PadBody = (props: {
       }
 
       capture();
-      cycle.send({ kind: "send", text, version, mine: resolveConflict });
 
-      if (cycle.save().kind !== "sending") return;
-      setSaved(false);
+      if (cycle.send({ kind: "send", text, version, mine: resolveConflict }).kind !== "sending") return;
       const sent = await field.send(() => applying(() => connected.app.rpc("pad.write", { name, text, expectedRevision, expectedIncarnation: destination.object })));
 
       if (sent.kind === "skipped") {
@@ -338,25 +362,26 @@ const PadBody = (props: {
         setOrigin(next.text);
       }
 
-      setSaved(!closed && cycle.save().kind === "clean");
-      props.onAcknowledged?.(destination.object);
+      // The cycle, the origin and the shown text the reply just moved are read below, by this and by the next `write`.
+      commitWrites();
+      props.onAcknowledged?.(destination.object, next);
 
       // A write asked for in flight goes out now; with none due, `write` sends nothing.
       void write();
     });
 
-  const flush = () => {
+  const save = async () => {
     saveAfterPause.clear();
-    cycle.send({ kind: "due", due: "autosave" });
-    void write();
+    await write(false, cycle.send({ kind: "due", due: "autosave" }));
   };
 
-  const exportToFile = () =>
-    act(async () => {
-      const path = await connected.app.chooseSavePath([name, ".md"].join(""));
+  // PW11, PW13: a Pad with text and no kept draft opens as its walk; a new, empty or kept-draft Pad opens in Edit. PW12: Done shows the walk only once the editor's text is saved.
+  const { reading, walkAt, edit, done, finish, editFocus, mount } = createPadReading({
+    kept: () => Boolean(recovered) || invalid(), text: opened.text, name, origin, initialFocus: props.initialFocus, editor: () => editor, act,
+    save, saved: () => cycle.save().kind === "clean" && actionFailure.message() === null, release: () => { editor = undefined; },
+  });
 
-      if (path !== null) await connected.app.rpc("pad.export", { name, path });
-    });
+  const exportToFile = () => act(() => exportPad(connected.app, name));
 
   const remove = (source: ActivationSource) =>
     act(async () => {
@@ -379,20 +404,20 @@ const PadBody = (props: {
     });
 
   const onChange = () => {
-    setSaved(false);
     setEditing(true);
-    cycle.send({ kind: "edited" });
+    setSelected(editor?.selectedText() ?? "");
+    const edited = cycle.send({ kind: "edited" });
 
-    if (cycle.save().kind !== "sending" && editor?.unchanged()) {
-      capture();
+    if (edited.kind !== "sending" && editor?.unchanged()) {
+      capture(true);
       settle(pad());
 
       return;
     }
 
-    capture();
+    capture(true);
 
-    if (["dirty", "sending"].includes(cycle.save().kind)) saveAfterPause();
+    if (["dirty", "sending"].includes(edited.kind)) saveAfterPause();
   };
 
   const onText = (text: string) => {
@@ -403,7 +428,7 @@ const PadBody = (props: {
   const onEditorBlur = (next: EventTarget | null) => {
     if (next instanceof Element && next.closest(".pad-rich-editor, [data-dismiss-failure]")) return;
 
-    flush();
+    void save();
   };
 
   const keepMine = () => {
@@ -415,8 +440,7 @@ const PadBody = (props: {
 
     field.save();
     saveAfterPause.clear();
-    cycle.send({ kind: "due", due: "keep-mine" });
-    void write(true);
+    void write(true, cycle.send({ kind: "due", due: "keep-mine" }));
   };
 
   const resume = () => act(async () => {
@@ -440,29 +464,43 @@ const PadBody = (props: {
 
     field.save();
     cycle.send({ kind: "resume" });
-    flush();
+    void save();
   });
 
   const useTheirs = () => {
-    void field.discard();
-    setInvalid(false);
-    settle(pad());
+    // The draft goes first: settling the editor must not keep a new one for discard to take.
+    const discarded = field.discard();
+    setInvalid(false); settle(pad());
+
+    return discarded;
   };
 
-  const nameCut = createCutTitle(() => name);
+  // U7310d: the Pad's failures and conflicts show as toasts.
+  createMessageToast({ started: true,
+    get message() { return actionFailure.message() ?? note.message(); }, dismiss: () => { if (actionFailure.message()) { actionFailure.clear(); props.onFailureCleared?.(); } else note.dismiss(); },
+    get recover() { return retentionProblem() ? { run: () => connected.drafts.retry(), label: copy.storageRetry } : undefined; },
+    get action() { return <>
+        <Show when={retentionProblem()}>
+          <CopyButton app={connected.app} text={invalid() ? JSON.stringify(retained?.value) : currentDraft() ?? shown()} onSuccess={() => actionFailure.clear()} onFailure={error => actionFailure.show(copy.copyDraftFailure(String(error)))}>{sourceLabel}</CopyButton>
+          <BusyButton kind="quiet" busyLabel={copy.discarding} onClick={useTheirs}>{copy.discardRevision}</BusyButton>
+        </Show>
+        <Show when={actionFailure.kind() === "source-mapping"}><CopyButton app={connected.app} text={editor?.snapshot().text ?? shown()} onSuccess={() => actionFailure.clear()} onFailure={error => actionFailure.show(copy.copyDraftFailure(String(error)))}>{copy.copyMyText}</CopyButton></Show>
+        <Show when={awaitingResume() && !retentionProblem()}><BusyButton kind="primary" disabled={resumeBlocked()} busyLabel={copy.resuming} onClick={() => resume()}>{copy.resume}</BusyButton></Show>
+        <Show when={conflictActor()}><button data-button="quiet" type="button" class="word" onClick={() => keepMine()}>{copy.keepMine}</button><BusyButton kind="quiet" class="word" busyLabel={copy.discarding} onClick={useTheirs}>{copy.useTheirs}</BusyButton></Show>
+      </>; } });
 
   return (
     <div class="pad-body" data-pad-width={maximised() ? width() : undefined} data-history-region={`pad:${destination.object}`}>
       <div class="pad-head">
         <span class="pad-head-title">
-          <span {...nameCut.attrs()} class="pad-head-name">{name}</span>
+          <Show when={reading()} fallback={<PadTitle name={name} incarnation={destination.object} onRenamed={props.onRenamed} locked={deleted()} reload={list.reload} returnFocus={() => editor?.focus()} fail={message => { if (message === null) actionFailure.clear(); else actionFailure.show(message); }} />}><span class="pad-head-name">{name}</span></Show>
         </span>
         <IconButton style={wholeWord} aria-label={copy.exportMd} onClick={() => void exportToFile()}>
           <Icon name="export" />
-        </IconButton>
+        </IconButton><PadChangesAction changes={changes} />
         <Show when={!deleted()}>
           <IconButton
-            style={wholeWord}
+            icon="delete" style={wholeWord}
             aria-label={copy.delete}
             disabled={connected.drafts.undo.pending() || connected.drafts.undo.uncertain()}
             onClick={() => {
@@ -473,49 +511,25 @@ const PadBody = (props: {
             <Icon name="trash" />
           </IconButton>
         </Show>
+        <Show when={reading()} fallback={<BusyButton kind="primary" busyLabel={copy.saving} onClick={() => done()}>{copy.done}</BusyButton>}><button type="button" data-button="primary" disabled={deleted()} onClick={edit}>{copy.edit}</button></Show>
       </div>
-      <ReservedLine data-state={saved() && cycle.save().kind === "clean" ? "saved" : undefined} message={actionFailure.message() ?? note.message()}
-        status={saved() && cycle.save().kind === "clean" ? copy.padSaved : null} dismiss={() => { if (actionFailure.message()) { actionFailure.clear(); props.onFailureCleared?.(); } else note.dismiss(); }} recover={retentionProblem() ? { run: () => connected.drafts.retry(), label: copy.storageRetry } : undefined} action={<>
-        <Show when={retentionProblem()}>
-          <CopyButton app={connected.app} text={invalid() ? JSON.stringify(retained?.value) : currentDraft() ?? shown()} onSuccess={() => actionFailure.clear()} onFailure={error => actionFailure.show(copy.copyDraftFailure(String(error)))}>{sourceLabel}</CopyButton>
-          <button data-button="quiet" type="button" onClick={useTheirs}>{copy.discardRevision}</button>
-        </Show>
-        <Show when={actionFailure.kind() === "source-mapping"}>
-          <CopyButton app={connected.app} text={editor?.snapshot().text ?? shown()} onSuccess={() => actionFailure.clear()} onFailure={error => actionFailure.show(copy.copyDraftFailure(String(error)))}>{copy.copyMyText}</CopyButton>
-        </Show>
-        <Show when={awaitingResume() && !retentionProblem()}><button data-button="primary" type="button" disabled={resumeBlocked()} onClick={() => void resume()}>{copy.resume}</button></Show>
-        <Show when={conflictActor()}>
-          <button data-button="quiet" type="button" class="word" onClick={() => keepMine()}>{copy.keepMine}</button>
-          <button data-button="quiet" type="button" class="word" onClick={useTheirs}>{copy.useTheirs}</button>
-        </Show>
-      </>} />
-      <Suspense>
+      <PadChangesView changes={changes}><Show when={!reading()} fallback={<Walk name={name} text={origin()} storage={walkStorage(connected.project.path)} reducedMotion={connected.reducedMotion} heading={props.heading} at={walkAt()} stays onEdit={edit} onFinish={finish} />}><Loading>
         <PadRichEditor
           toolbar={<Show when={maximised()}><SegmentGroup label={copy.padWidth} segments={copy.padWidths} value={width()} onValueChange={setWidth} /></Show>}
-          initialFocus={props.initialFocus}
+          initialFocus={editFocus()}
           text={source}
           readonly={invalid()}
           onChange={onChange}
           onText={onText}
           onBlur={onEditorBlur}
-          onSelection={capture}
+          onSelection={() => { capture(); setSelected(editor?.selectedText() ?? ""); }}
           onReady={(ready) => {
             editor = ready;
-            queueMicrotask(() => { if (props.heading !== undefined) ready.scrollToHeading(props.heading); });
-
-            // The editor loads lazily; text adopted before it was ready must still reach it.
-            if (!editing()) ready.setText(origin());
-
-            if (draft?.document !== undefined && !ready.restoreDocument(draft.document, draft.editorCaret ?? false)) {
-              setInvalid(true);
-              actionFailure.show(copy.draftRetention(connected.project.name, copy.pad, "invalid"));
-            }
-
-            if (recovered?.selection) ready.restoreSelection(recovered.selection);
+            adoptEditor(ready, { first: mount.first, heading: mount.first ? props.heading : undefined, editing: editing(), text: origin(), draft, recovered }, () => { setInvalid(true); actionFailure.show(copy.draftRetention(connected.project.name, copy.pad, "invalid")); });
           }}
         />
-      </Suspense>
-
+      </Loading></Show></PadChangesView>
+      <PadNotes name={name} revision={() => originalRevision} selection={selected} restoreFocus={() => editor?.focus()} />
     </div>
   );
 };
@@ -524,29 +538,35 @@ const PadBody = (props: {
 export const PadDrawer = (props: {
   name: string;
   heading?: string | undefined;
-  /** Select a retained revision in this Project, using pads' already-loaded identity facts.
-   * Missing revisions or originals render no editor; recovery never performs opening reads.
-   */
-  recovery?: { project: string; revision: string; list: PadList };
   pads: Accessor<readonly Pad[]>;
   onLateFailure: (message: string) => void;
   onFailureCleared?: (() => void) | undefined;
   /** Successful pad.write reply for the captured original incarnation, even after closure; never an event echo or read recovery. */
-  onAcknowledged?: ((incarnation: Pad["incarnation"]) => void) | undefined;
+  onAcknowledged?: ((incarnation: Pad["incarnation"], saved: Pad) => void) | undefined;
 }) => {
   const connected = useConnectedProject();
   const initialFocus = captureFocus();
 
-  if (props.recovery !== undefined) {
-    const recovery = props.recovery;
+  // U7499b: the Pad is read when the Drawer opens on it and when it leaves it, and it keeps its place on the Pads tab meanwhile.
+  const padRead = usePadRead();
+  const list = usePadList();
+  const seen = () => untrack(() => list.pads().find(pad => pad.name === props.name));
 
-    if (recovery.project !== connected.project.path) return null;
+  createEffect(() => props.name, name => {
+    padRead.setOpen(name);
 
-    const retained = connected.drafts.list().find(draft => draft.revision === recovery.revision && draft.destination.surface === "pads" && draft.destination.recipient === null);
-    const original = recovery.list.loaded() && recovery.list.failure() === null ? recovery.list.pads().find(pad => pad.name === props.name && pad.incarnation === retained?.destination.object && retained?.value.originalName === pad.name) : undefined;
+    const pad = seen();
 
-    return original ? <PadBody initialFocus={initialFocus} initial={original} revision={recovery.revision} list={recovery.list} pads={recovery.list.pads} onLateFailure={props.onLateFailure} onFailureCleared={props.onFailureCleared} onAcknowledged={props.onAcknowledged} /> : null;
-  }
+    if (pad) padRead.record(pad);
+
+    return () => {
+      const left = seen();
+
+      if (left) padRead.record(left);
+
+      if (untrack(padRead.open) === name) padRead.setOpen(null);
+    };
+  });
 
   return (
     <ItemDrawer
@@ -563,7 +583,12 @@ export const PadDrawer = (props: {
           heading={props.heading}
           onLateFailure={props.onLateFailure}
           onFailureCleared={props.onFailureCleared}
-          onAcknowledged={props.onAcknowledged}
+          onAcknowledged={(incarnation, saved) => {
+            // U7499b: a save is the user's own write, so it counts as read.
+            padRead.record(saved);
+            props.onAcknowledged?.(incarnation, saved);
+          }}
+          onRenamed={name => connected.drawer.open(() => <PadDrawer name={name} pads={props.pads} onLateFailure={props.onLateFailure} onFailureCleared={props.onFailureCleared} onAcknowledged={props.onAcknowledged} />, "key", { kind: "pad", project: connected.project.path })}
         />
       )}
     </ItemDrawer>
