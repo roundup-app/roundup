@@ -36,6 +36,7 @@ const doorFacts = (id: string): Omit<Of<"agent">, "kind" | "id" | "name" | "pare
   stray: [],
   model: null,
   effort: null,
+  engine: null,
   work: null,
 });
 

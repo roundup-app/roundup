@@ -44,6 +44,11 @@ export type DoorFacts = {
 	model: string | null,
 	/**  A36: the Effort the Agent runs on; `None` passes none. `None` for a Terminal. */
 	effort: string | null,
+	/**
+	 *  U3802: the Engine the Agent or Door runs on; `None` keeps the current Adapter. `None`
+	 *  for a Terminal.
+	 */
+	engine: string | null,
 	/**  B51: whether the Claude inbox a `note` is written to is usable, from the Agent's latest check; absent before the first check and on a Terminal. */
 	inbox?: agent$Inbox.Inbox,
 	/**  U3780a: the Agent's current or last tool call; absent until its first. */

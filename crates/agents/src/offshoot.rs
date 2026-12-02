@@ -36,6 +36,9 @@ impl Agents {
             let name = name::unique(&source.base.name, taken.iter().map(String::as_str));
             let model = source.model();
             let effort = source.effort();
+            // U3802: the offshoot resumes the source's conversation, so it runs on the
+            // source's Engine.
+            let engine = source.engine();
             let machine = source.machine();
             let new = rail.insert_agent(rail::NewAgent {
                 name: &name,
@@ -46,6 +49,7 @@ impl Agents {
                 spawn_prompt: None,
                 spawner: None,
                 role: None,
+                engine: engine.as_deref(),
                 model: model.as_deref(),
                 effort: effort.as_deref(),
                 mode_prompt: None,

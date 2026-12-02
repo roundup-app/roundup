@@ -136,7 +136,7 @@ async fn set_models(client: &Client, roles: Value) -> Result<Value, rpc::RpcErro
 }
 
 fn role(role: &str, model: Option<&str>, effort: Option<&str>) -> Value {
-    json!({ "role": role, "model": model, "effort": effort })
+    json!({ "role": role, "engine": null, "model": model, "effort": effort })
 }
 
 async fn project_models(client: &Client) -> Value {
@@ -172,14 +172,20 @@ async fn a36_models_list_comes_from_the_adapter() {
 
     let listed = client.request("models.list", Value::Null).await.unwrap();
 
-    for field in ["models", "efforts"] {
-        let choices = listed[field].as_array().unwrap();
-        assert!(!choices.is_empty(), "{listed}");
-        assert!(
-            choices
-                .iter()
-                .all(|c| c["id"].is_string() && c["label"].is_string())
-        );
+    // U3802: one Engine's offer carries the Engine's own Models and Efforts.
+    let engines = listed["engines"].as_array().unwrap();
+    assert!(!engines.is_empty(), "{listed}");
+    for offer in engines {
+        assert!(offer["id"].is_string() && offer["label"].is_string());
+        for field in ["models", "efforts"] {
+            let choices = offer[field].as_array().unwrap();
+            assert!(!choices.is_empty(), "{listed}");
+            assert!(
+                choices
+                    .iter()
+                    .all(|c| c["id"].is_string() && c["label"].is_string())
+            );
+        }
     }
 }
 

@@ -172,6 +172,8 @@ model: string | null,
 
 effort: string | null, 
 
+engine: string | null, 
+
 
 
 inbox?: agent_Inbox, 
@@ -455,6 +457,8 @@ disk_bytes: number | null, };
 
 export type project_Choice = { id: string, label: string, };
 
+export type project_EngineOffer = { id: string, label: string, models: Array<project_Choice>, efforts: Array<project_Choice>, };
+
 
 
 export type project_ImportCandidate = { source: string, title: string, 
@@ -507,7 +511,7 @@ export type project_Mcp = { on: boolean, };
 
 
 
-export type project_ModelList = { engines: Array<project_Choice>, models: Array<project_Choice>, efforts: Array<project_Choice>, };
+export type project_ModelList = { engines: Array<project_EngineOffer>, };
 
 
 export type project_OpenParams = { 
@@ -542,7 +546,7 @@ disk_bytes: number | null, };
 
 export type project_Resources = { agents: Array<project_AgentResources>, total: project_ResourceTotal, };
 
-export type project_RoleModels = { role: string, model: string | null, effort: string | null, };
+export type project_RoleModels = { role: string, engine: string | null, model: string | null, effort: string | null, };
 
 
 
@@ -917,6 +921,7 @@ export type Before = {
   "pad/WriteParams": pad_WriteParams;
   "project/AgentResources": project_AgentResources;
   "project/Choice": project_Choice;
+  "project/EngineOffer": project_EngineOffer;
   "project/ImportCandidate": project_ImportCandidate;
   "project/ImportCommitParams": project_ImportCommitParams;
   "project/ImportDiscoverParams": project_ImportDiscoverParams;

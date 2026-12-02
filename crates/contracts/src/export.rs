@@ -242,6 +242,7 @@ pub fn types() -> specta::Types {
         .register::<crate::project::Mcp>()
         .register::<crate::project::ProjectSettings>()
         .register::<crate::project::Choice>()
+        .register::<crate::project::EngineOffer>()
         .register::<crate::project::ModelList>()
         .register::<crate::project::RoleModels>()
         .register::<crate::project::ProjectModels>()
