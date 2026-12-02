@@ -190,7 +190,7 @@ export const withAppSettings = (app: AppSeam, resumesDoor: (id: string | number)
     const normal = !(params && "mode" in params && params.mode === "yolo");
     const permission = normal && settings.permissionMode ? { permissionMode: settings.permissionMode } : {};
 
-    if (method === "rail.startDoor" && params && "id" in params && resumesDoor(params.id)) {
+    if (method === "rail.startDoor" && params && "id" in params && params.id !== null && resumesDoor(params.id)) {
       return app.rpc(method, Object.assign({}, params, permission));
     }
 
