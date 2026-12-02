@@ -18,6 +18,7 @@ pub mod ci_notes;
 mod config;
 mod connection;
 mod context;
+mod context_handoff;
 mod contract_handlers;
 #[cfg(test)]
 mod contract_tests;
@@ -131,6 +132,8 @@ pub struct Daemon {
     attest_secret: std::sync::OnceLock<Vec<u8>>,
     /// H7200b: handoffs whose caller ends after its reply.
     handoffs: parking_lot::Mutex<Vec<handoff::Pending>>,
+    /// CC1: each Agent's latest context size, and the Agents mid hand-off.
+    context: Arc<context_handoff::ContextWatch>,
     /// MC20: one report is checked, applied and marked at a time, so a repeat never races its twin.
     reports: tokio::sync::Mutex<()>,
     /// A3196: what the Workstream Queue remembers between passes.
