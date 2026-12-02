@@ -529,6 +529,18 @@ impl Rail {
         )?)
     }
 
+    /// The Machine node `id` runs on, read from its row alone.
+    pub fn machine(&self, id: AgentId) -> Option<String> {
+        self.db
+            .query_row(
+                "SELECT machine FROM nodes WHERE id = ?",
+                [id.get()],
+                |row| row.get(0),
+            )
+            .ok()
+            .flatten()
+    }
+
     pub fn node(&self, id: AgentId) -> Result<RailNode, StoreError> {
         find(&load(&self.db)?, id).cloned()
     }
