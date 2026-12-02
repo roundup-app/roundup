@@ -67,3 +67,40 @@ async fn pu1_another_agent_cannot_write_the_note() {
         .unwrap();
     assert_eq!(read["text"], "three");
 }
+
+#[tokio::test]
+async fn pu9_an_agent_can_create_note_ideas() {
+    let dir = tempfile::tempdir().unwrap();
+    let pads = Pads::open(dir.path(), Bus::new()).unwrap();
+    pads.set_roster(|| vec!["a1".into()]);
+    pads.call(
+        &ctx(agent("a2")),
+        "pad.create",
+        json!({"name":"note-ideas","text":"x"}),
+    )
+    .await
+    .unwrap();
+    pads.call(
+        &ctx(agent("a1")),
+        "pad.write",
+        json!({"name":"note-ideas","text":"y"}),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn pu9_another_agent_still_cannot_write_a_rail_agents_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let pads = Pads::open(dir.path(), Bus::new()).unwrap();
+    pads.set_roster(|| vec!["a1".into()]);
+    let err = pads
+        .call(
+            &ctx(agent("a2")),
+            "pad.create",
+            json!({"name":"NOTE-A1","text":"x"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, rpc::code::FORBIDDEN);
+}
