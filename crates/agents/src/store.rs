@@ -290,7 +290,11 @@ impl Agents {
     fn inbox_launcher(&self, id: &str) -> std::borrow::Cow<'_, claude_code::Launcher> {
         let machine = crate::rail::agent_id(id)
             .ok()
-            .and_then(|node| self.shared.rail().machine(node));
+            .and_then(|node| {
+                let start = std::time::Instant::now();
+                let g = loop { if let Ok(g) = self.shared.rail.try_lock() { break g; } if start.elapsed().as_secs() > 5 { panic!("DEADLOCKDBG {}", crate::rail_view::LASTRAIL.lock().unwrap()); } std::thread::sleep(std::time::Duration::from_millis(10)); };
+                g.machine(node)
+            });
         match machine {
             Some(machine) => std::borrow::Cow::Owned(
                 self.launcher
@@ -354,8 +358,7 @@ impl Agents {
         note: &claude_code::inbox::Entry,
     ) -> Result<String, contracts::agent::Inbox> {
         let launcher = self.inbox_launcher(id);
-        let runs = self.shared.runs();
-        let yolo = matches!(runs.slot(id), Some(Slot::Running(run)) if run.yolo());
+        let yolo = matches!(self.shared.runs().slot(id), Some(Slot::Running(run)) if run.yolo());
         launcher.inbox_content(id, note, yolo)
     }
 
@@ -367,11 +370,11 @@ impl Agents {
         notes: &[claude_code::inbox::Entry],
     ) -> Result<(), contracts::agent::Inbox> {
         let launcher = self.inbox_launcher(id);
-        let runs = self.shared.runs();
-        let yolo = matches!(runs.slot(id), Some(Slot::Running(run)) if run.yolo());
+        let yolo = matches!(self.shared.runs().slot(id), Some(Slot::Running(run)) if run.yolo());
         launcher.inbox_write(id, notes, yolo).inspect_err(|state| {
             self.shared.events.inbox.set(id, *state);
         })?;
+        let runs = self.shared.runs();
         let attempt = matches!(runs.slot(id), Some(Slot::Running(_)))
             .then(|| runs.slot(id).map(|slot| slot.attempt().to_string()))
             .flatten();
