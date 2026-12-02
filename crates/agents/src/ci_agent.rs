@@ -97,7 +97,7 @@ impl Agents {
 }
 
 impl Shared {
-    fn show_ci_status(&self, id: &str, kind: Kind, label: &str) {
+    pub(crate) fn show_ci_status(&self, id: &str, kind: Kind, label: &str) {
         let status = Status {
             kind,
             label: label.to_owned(),

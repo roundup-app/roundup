@@ -15,7 +15,7 @@ Engineering calls, each made here so the implementation run asks nothing:
 
 ## App seam, several Projects (S8, S9, S10)
 
-The App seam table of `scenarios/app.md` is replaced by this one. Commands S6 added (`recent_projects`, `claude_binary`) and the permissions in S1 are unchanged.
+The App seam table of `scenarios/app.md` is replaced by this one. Commands S6 added (`recent_projects`, `claude_binary`; `opencode_binary` joins them by U8334) and the permissions in S1 are unchanged.
 
 | Webview calls | Arguments | Result |
 |---|---|---|
@@ -26,6 +26,7 @@ The App seam table of `scenarios/app.md` is replaced by this one. Commands S6 ad
 | `rpc` | `{path, method, params}` | the method's JSON result, unchanged |
 | `subscribe` | `{path, channel}` | `null`; then every Event of that Project's Daemon is sent on the channel |
 | `recent_projects`, `claude_binary` | none | as S6 |
+| `opencode_binary` | none | `{path, version}` of the `opencode` the App would run, or `null` (U8334) |
 
 `project` no longer exists. A call that names a path that is not open fails with `CONFLICT` saying so, and `rpc` and `subscribe` never wait (S2). `daemon-exited` carries `{path, code: number | null}`.
 
