@@ -42,16 +42,33 @@ pub(crate) type Feed = Arc<dyn Fn(Arc<Hub>) -> Aborting + Send + Sync>;
 
 /// PH1: the switch, and the server it keeps open while on.
 pub(crate) struct Phone {
+    parts: Parts,
+    flags: Arc<Flags>,
+    serving: Arc<parking_lot::Mutex<Option<Serving>>>,
+    watch: parking_lot::Mutex<Option<Aborting>>,
+}
+
+/// What a Daemon needs to serve the port, kept apart so the watcher can take the port over.
+#[derive(Clone)]
+struct Parts {
     dir: PathBuf,
     bind: SocketAddr,
     ranges: Ranges,
     access: Arc<Access>,
     hub: Arc<Hub>,
     desk: Arc<Desk>,
-    flags: Arc<Flags>,
     feed: Feed,
-    server: parking_lot::Mutex<Option<(serve::Server, Aborting)>>,
 }
+
+/// PH12: the port this Daemon serves, and the lock that keeps the other Daemons of the Mac from it.
+struct Serving {
+    _server: serve::Server,
+    _feed: Aborting,
+    _lock: std::fs::File,
+}
+
+/// PH12: how often a Daemon that does not serve the port looks again.
+const WATCH: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl Phone {
     /// Nothing is opened here: `start` does that when the switch is on.
@@ -67,15 +84,18 @@ impl Phone {
         feed: Feed,
     ) -> Self {
         Self {
-            dir: dir.to_owned(),
-            bind,
-            ranges,
-            access,
-            hub,
-            desk,
+            parts: Parts {
+                dir: dir.to_owned(),
+                bind,
+                ranges,
+                access,
+                hub,
+                desk,
+                feed,
+            },
             flags,
-            feed,
-            server: parking_lot::Mutex::new(None),
+            serving: Arc::new(parking_lot::Mutex::new(None)),
+            watch: parking_lot::Mutex::new(None),
         }
     }
 
@@ -129,7 +149,7 @@ impl Phone {
     }
 
     fn switch_file(&self) -> PathBuf {
-        self.dir.join("enabled")
+        self.parts.dir.join("enabled")
     }
 
     pub(crate) fn enabled(&self) -> bool {
@@ -144,9 +164,10 @@ impl Phone {
         Ok(())
     }
 
-    /// PH1: the switch on is kept in `dir`, so a restart listens again.
+    /// PH1, PH12: the switch on is kept in `dir`, which every Daemon of the Mac shares, so a
+    /// restart listens again and every Project reads it on.
     pub(crate) async fn turn_on(&self) -> io::Result<()> {
-        std::fs::create_dir_all(&self.dir)?;
+        std::fs::create_dir_all(&self.parts.dir)?;
         self.listen().await?;
         std::fs::write(self.switch_file(), b"")
     }
@@ -157,43 +178,60 @@ impl Phone {
             Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
             _ => {}
         }
-        self.server.lock().take();
-        self.access.sign_out_all();
+        self.watch.lock().take();
+        self.serving.lock().take();
+        self.parts.access.sign_out_all();
         Ok(())
     }
 
+    /// PH12: serves the port, or stands by for the Daemon that does, and takes it over when that
+    /// Daemon stops or the switch is turned off elsewhere.
     async fn listen(&self) -> io::Result<()> {
-        if self.server.lock().is_some() {
-            return Ok(());
+        if self.serving.lock().is_none() {
+            let serving = acquire(&self.parts).await?;
+            *self.serving.lock() = serving;
         }
-        let authority = Authority::open(&self.dir)?;
-        let server = serve::Server::start(
-            self.bind,
-            &authority,
-            serve::Shared {
-                access: Arc::clone(&self.access),
-                ranges: self.ranges.clone(),
-                hub: Arc::clone(&self.hub),
-                desk: Arc::clone(&self.desk),
-                certificate: authority.der().to_vec(),
-            },
-        )
-        .await?;
-        let feed = (self.feed)(Arc::clone(&self.hub));
-        *self.server.lock() = Some((server, feed));
+        let mut watch = self.watch.lock();
+        if watch.is_none() {
+            let (parts, serving) = (self.parts.clone(), Arc::downgrade(&self.serving));
+            *watch = Some(Aborting(tokio::spawn(async move {
+                let mut ticks = tokio::time::interval(WATCH);
+                loop {
+                    ticks.tick().await;
+                    let Some(serving) = serving.upgrade() else {
+                        return;
+                    };
+                    if !parts.dir.join("enabled").exists() {
+                        serving.lock().take();
+                        parts.access.sign_out_all();
+                    } else if serving.lock().is_none()
+                        && let Ok(Some(next)) = acquire(&parts).await
+                    {
+                        *serving.lock() = Some(next);
+                    }
+                }
+            })));
+        }
         Ok(())
     }
 
-    /// Where the server listens now, when the switch is on.
+    /// Where the server listens now, when the switch is on: this Daemon's, or the one that serves.
     pub(crate) fn address(&self) -> Option<SocketAddr> {
-        self.server
-            .lock()
-            .as_ref()
-            .map(|(server, _)| server.address())
+        if let Some(serving) = self.serving.lock().as_ref() {
+            return Some(serving._server.address());
+        }
+        if !self.enabled() {
+            return None;
+        }
+        std::fs::read_to_string(self.parts.dir.join("address"))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
     }
 
     pub(crate) fn access(&self) -> &Arc<Access> {
-        &self.access
+        &self.parts.access
     }
 
     /// PH2: Add a phone: opens the download window and issues a Sign in code.
@@ -210,8 +248,8 @@ impl Phone {
             },
         );
         let fingerprint = self.fingerprint()?;
-        self.access.open_download();
-        let sign_in_code = self.access.issue_code();
+        self.parts.access.open_download();
+        let sign_in_code = self.parts.access.issue_code();
         Ok(contracts::phone::PhoneAdd {
             certificate_url: format!("http://{host}:{port}/roundup.crt"),
             sign_in_url: format!("https://{host}:{port}/signin?code={sign_in_code}"),
@@ -222,17 +260,24 @@ impl Phone {
 
     /// PH2, PH8: Sign out and Disconnect phone name a phone that is signed in.
     pub(crate) async fn disconnect(&self, id: u32) -> bool {
-        if !self.access.phones().iter().any(|phone| phone.id == id) {
+        if !self
+            .parts
+            .access
+            .phones()
+            .iter()
+            .any(|phone| phone.id == id)
+        {
             return false;
         }
-        self.desk.end(id).await;
+        self.parts.desk.end(id).await;
         true
     }
 
     /// PH8: each phone with an Agent's Terminal open.
     pub(crate) fn looking(&self) -> Vec<contracts::phone::PhoneLook> {
-        let phones = self.access.phones();
-        self.desk
+        let phones = self.parts.access.phones();
+        self.parts
+            .desk
             .looking()
             .into_iter()
             .filter_map(|(id, agent)| {
@@ -254,15 +299,68 @@ impl Phone {
     /// disconnected at once.
     pub(crate) async fn set_hidden(&self, node: &str, on: bool) -> io::Result<()> {
         self.flags.set(node, on)?;
-        self.desk.end_hidden().await;
-        self.access.changed();
+        self.parts.desk.end_hidden().await;
+        self.parts.access.changed();
         Ok(())
     }
 
     /// PH2: the SHA-256 fingerprint Settings › Phone shows.
     pub(crate) fn fingerprint(&self) -> io::Result<String> {
-        Ok(Authority::open(&self.dir)?.fingerprint())
+        Ok(Authority::open(&self.parts.dir)?.fingerprint())
     }
+}
+
+/// PH12: takes the Mac's one phone port. `None` when another Daemon holds it; an error when
+/// another process does, naming that process (PH13).
+async fn acquire(parts: &Parts) -> io::Result<Option<Serving>> {
+    std::fs::create_dir_all(&parts.dir)?;
+    let lock = std::fs::File::create(parts.dir.join("server.lock"))?;
+    if lock.try_lock().is_err() {
+        return Ok(None);
+    }
+    let authority = Authority::open(&parts.dir)?;
+    let server = serve::Server::start(
+        parts.bind,
+        &authority,
+        serve::Shared {
+            access: Arc::clone(&parts.access),
+            ranges: parts.ranges.clone(),
+            hub: Arc::clone(&parts.hub),
+            desk: Arc::clone(&parts.desk),
+            certificate: authority.der().to_vec(),
+        },
+    )
+    .await
+    .map_err(|err| in_use(err, parts.bind.port()))?;
+    std::fs::write(parts.dir.join("address"), server.address().to_string())?;
+    let feed = (parts.feed)(Arc::clone(&parts.hub));
+    Ok(Some(Serving {
+        _server: server,
+        _feed: feed,
+        _lock: lock,
+    }))
+}
+
+/// PH13: a port another process holds is reported with that process's name.
+fn in_use(err: io::Error, port: u16) -> io::Error {
+    if err.kind() != io::ErrorKind::AddrInUse {
+        return err;
+    }
+    let holder = holder_of(port).unwrap_or_else(|| "another process".to_owned());
+    io::Error::new(
+        io::ErrorKind::AddrInUse,
+        format!("Port {port} is in use by {holder}. Quit it, then turn this on again."),
+    )
+}
+
+fn holder_of(port: u16) -> Option<String> {
+    let out = std::process::Command::new("lsof")
+        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fc"])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .find_map(|line| line.strip_prefix('c').map(str::to_owned))
 }
 
 /// A signed-in phone, as Settings › Phone lists it.

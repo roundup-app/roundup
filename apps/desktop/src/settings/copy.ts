@@ -35,7 +35,7 @@ export const copy = {
   phoneSignOut: "Sign out",
   phoneSignOutLabel: (name: string) => `Sign out ${name}`,
   phoneSigningOut: "Signing out…",
-  phoneFailure: "Couldn't reach phone access. Try again.",
+  phoneAway: "roundup's background service isn't running. Restart roundup.",
   thisComputer: "This computer",
   machinesIntro: "Reach your other computers over ssh. Their terminals keep running.",
   machineConnected: (version: string) => `Connected · hc ${version}`,

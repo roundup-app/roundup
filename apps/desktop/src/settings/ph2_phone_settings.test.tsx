@@ -5,6 +5,7 @@ import { AppSettings } from "./AppSettings";
 import { createFakeApp } from "../testing/fakeApp";
 import { connectEvents } from "../app/events";
 import { ToastHost } from "../testing/toastHost";
+import { RpcError } from "../app/seam";
 import type { ConnectedProject } from "../state/connectedProject";
 
 afterEach(cleanup);
@@ -86,4 +87,23 @@ it("ph2_add_a_phone_shows_the_certificate_code_then_the_sign_in_code", async () 
   fireEvent.click(within(section).getByRole("button", { name: "Certificate installed" }));
   expect(within(section).getAllByRole("img").map(code => code.getAttribute("aria-label"))).toEqual(["Sign in QR code"]);
   expect(app.calls.filter(call => call.method === "phone.add")).toHaveLength(1);
+});
+
+it("ph13_each_cause_has_its_own_sentence_and_action", async () => {
+  const { app } = await open(false);
+
+  const cases: [Error, string][] = [
+    [new RpcError(-32603, "Port 7443 is in use by Zoom. Quit it, then turn this on again."), "Port 7443 is in use by Zoom. Quit it, then turn this on again."],
+    [new RpcError(-32603, "Can't read /x/authority.key: bad. Delete it, then turn this on again."), "Can't read /x/authority.key: bad. Delete it, then turn this on again."],
+    [new Error("ipc closed"), "roundup's background service isn't running. Restart roundup."],
+  ];
+
+  for (const [error, sentence] of cases) {
+    app.handlers["phone.setOn"] = () => { throw error; };
+
+    fireEvent.click(await screen.findByRole("switch", { name: "Answer from your phone" }));
+    expect(await screen.findByText(sentence)).toBeTruthy();
+
+    expect(screen.getByRole("switch", { name: "Answer from your phone" }).getAttribute("aria-checked")).toBe("false");
+  }
 });

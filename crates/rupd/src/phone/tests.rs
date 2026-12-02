@@ -131,7 +131,7 @@ fn parse(raw: &[u8]) -> Reply {
 }
 
 fn connector(phone: &Phone) -> TlsConnector {
-    let authority = Authority::open(&phone.dir).unwrap();
+    let authority = Authority::open(&phone.parts.dir).unwrap();
     let mut roots = RootCertStore::empty();
     roots
         .add(CertificateDer::from(authority.der().to_vec()))
@@ -324,7 +324,7 @@ async fn ph2_the_cookie_is_http_only_secure_strict() {
 async fn ph2_no_session_or_foreign_origin_gets_401_and_no_agent_data() {
     let dir = tempfile::tempdir().unwrap();
     let (phone, addr) = on(dir.path()).await;
-    let _watching = phone.hub.connect();
+    let _watching = phone.parts.hub.connect();
     for path in ["/", "/api/events"] {
         let reply = https(&phone, addr, &format!("GET {path} HTTP/1.1\r\n"))
             .await
@@ -649,4 +649,41 @@ async fn ph11_a_closed_connection_frees_its_slot() {
     settle_in_real_time().await;
     phone.access().open_download();
     assert_eq!(plain(addr, "/roundup.crt").await.unwrap().status, 200);
+}
+
+#[tokio::test]
+async fn ph12_two_daemons_turning_phone_access_on_bind_one_port() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = (on(dir.path()).await.0, on(dir.path()).await.0);
+    assert!(first.serving.lock().is_some());
+    assert!(second.serving.lock().is_none());
+    assert_eq!(first.address(), second.address());
+    assert!(second.enabled());
+}
+
+#[tokio::test(start_paused = true)]
+async fn ph12_the_port_passes_to_another_daemon_when_its_holder_stops() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, _) = on(dir.path()).await;
+    let (second, _) = on(dir.path()).await;
+    drop(first);
+    tokio::time::sleep(WATCH * 2).await;
+    assert!(second.serving.lock().is_some());
+    assert!(second.enabled());
+}
+
+#[tokio::test]
+async fn ph13_listen_reports_who_holds_the_port() {
+    let dir = tempfile::tempdir().unwrap();
+    let serving = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let bind = serving.local_addr().unwrap();
+    let (phone, ..) = phone(dir.path(), bind, Ranges::private());
+    let err = phone.turn_on().await.unwrap_err();
+    let message = err.to_string();
+    assert!(
+        message.starts_with(&format!("Port {} is in use by ", bind.port())),
+        "{message}"
+    );
+    assert!(message.ends_with("Quit it, then turn this on again."));
+    assert!(!phone.enabled());
 }
