@@ -232,6 +232,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Code term | User label | Avoid |
 |---|---|---|
 | Adapter | same | — |
+| OpenCode Adapter (`opencode::OpenCode`, `opencode::launch`, `models::Adapter::OpenCode`: the vendor's own TUI run as a black-box PTY; the Engine `opencode`, its Kind from its Terminal's program status, its Models from `opencode models`, no Effort, no resume) | OpenCode | — |
 | Signal | same | notification |
 | Report id (`report`, `<agent>:<seq>`, `seq::next`) | same | — |
 | Outbox (`CiReport`, `CiKind`, `CiKind::TerminalGap`, `CiKind::Commands`, `ci::Outbox`) | same | — |

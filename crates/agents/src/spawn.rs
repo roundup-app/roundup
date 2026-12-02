@@ -535,6 +535,12 @@ impl Agents {
         })
     }
 
+    /// OA4: the Adapter node `id`'s Engine names.
+    fn adapter_of(&self, id: &str) -> Result<models::Adapter, RpcError> {
+        let node = self.shared.rail().node(crate::rail::agent_id(id)?)?;
+        models::adapter(node.engine().as_deref())
+    }
+
     /// Start Claude Code for node `id`, marked as starting, in a Terminal recorded in the Rail,
     /// then register and watch it; returns the Terminal's id. Failed cleanup keeps its Worktree
     /// ownership record so reopening can recover it without deleting unrelated work.
@@ -544,16 +550,8 @@ impl Agents {
         first: Option<String>,
         startup_context: bool,
     ) -> Result<String, RpcError> {
-        let Launch {
-            id, attempt, cwd, ..
-        } = launch;
-        let adapter = models::adapter(
-            self.shared
-                .rail()
-                .node(crate::rail::agent_id(id)?)?
-                .engine()
-                .as_deref(),
-        )?;
+        let (id, attempt, cwd) = (launch.id, launch.attempt, launch.cwd);
+        let adapter = self.adapter_of(id)?;
         let (node, prompt) = {
             let mut rail = self.shared.rail();
             let node = rail.node(crate::rail::agent_id(id)?)?;
