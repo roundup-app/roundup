@@ -10,6 +10,9 @@ use std::time::Duration;
 
 const DEFAULT_TOKENS: u64 = 110_000;
 const TUNE_TOKENS: std::ops::RangeInclusive<u64> = 100_000..=120_000;
+const START_RETRY_MS: i64 = 5_000;
+const START_WINDOW_MS: i64 = 60_000;
+const HANDOFF_FAILED: &str = "Hand-off did not start a fresh agent; its note is kept to pick up";
 const TAIL: u64 = 256 * 1024;
 
 /// What the Daemon keeps about each Agent's context, and which Agents are mid hand-off.
@@ -17,6 +20,12 @@ const TAIL: u64 = 256 * 1024;
 pub(crate) struct ContextWatch {
     used: parking_lot::Mutex<HashMap<String, u64>>,
     handing: parking_lot::Mutex<HashSet<String>>,
+}
+
+enum Handed {
+    Unchanged,
+    Started,
+    Failed,
 }
 
 /// The size at which an Agent is asked for its note: `RUPD_HANDOFF_TOKENS`, kept in 100k to 120k.
@@ -84,18 +93,25 @@ impl Daemon {
         };
         let (id, watch) = (id.to_owned(), Arc::clone(&self.context));
         tokio::spawn(async move {
-            if day.hand_off(&id).await {
-                watch.used.lock().remove(&id);
+            match day.hand_off(&id).await {
+                Handed::Started => {
+                    watch.used.lock().remove(&id);
+                    watch.handing.lock().remove(&id);
+                }
+                Handed::Unchanged => {
+                    watch.handing.lock().remove(&id);
+                }
+                Handed::Failed => {}
             }
-            watch.handing.lock().remove(&id);
         });
     }
 }
 
 impl Day {
     /// Asks `id` for its note, and once it is written stops `id` and starts its replacement.
-    /// `false` when no note came within `NOTE_WAIT_MS`: nothing changed.
-    async fn hand_off(mut self, id: &str) -> bool {
+    /// `Unchanged` when no note came within `NOTE_WAIT_MS`; `Failed` when no start succeeded within
+    /// `START_WINDOW_MS` of the stop.
+    async fn hand_off(mut self, id: &str) -> Handed {
         self.ask(id).await;
         let due = self.agents.now() + NOTE_WAIT_MS;
         let pad = format!("note-{id}");
@@ -105,42 +121,51 @@ impl Day {
                     data: EventData::PadChanged(changed),
                     ..
                 })) if changed.name == pad => break,
-                Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) => return false,
+                Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) => {
+                    return Handed::Unchanged;
+                }
                 _ => {}
             }
             if self.agents.now() >= due {
-                return false;
+                return Handed::Unchanged;
             }
         }
         if self.call("agent.stop", json!({"id": id})).await.is_err() {
-            return false;
+            return Handed::Unchanged;
         }
-        for _ in 0..200 {
-            if self.agents.pickable(id).is_ok() {
+        let end = self.agents.now() + START_WINDOW_MS;
+        loop {
+            let started = self.start_fresh(id, &pad).await;
+            let err = match started {
+                Ok(()) => return Handed::Started,
+                Err(err) => err,
+            };
+            eprintln!("rupd: hand off of {id}: {}", err.message);
+            let retry = self.agents.now() + START_RETRY_MS;
+            if retry > end {
                 break;
             }
-            let _ = tokio::time::timeout(Duration::from_millis(25), self.events.recv()).await;
+            while self.agents.now() < retry {
+                let _ = tokio::time::timeout(Duration::from_millis(25), self.events.recv()).await;
+            }
         }
-        let note: Result<contracts::pad::Pad, _> = self
+        self.agents.show_error(id, HANDOFF_FAILED);
+        Handed::Failed
+    }
+
+    async fn start_fresh(&self, id: &str, pad: &str) -> Result<(), RpcError> {
+        let note: contracts::pad::Pad = self
             .reader
             .call("pad", "pad.read", json!({"name": pad}), Actor::user())
-            .await;
-        let started = match note {
-            Ok(note) => {
-                let ctx = Ctx {
-                    actor: Actor::user(),
-                    bus: self.bus.clone(),
-                    touches: self.touches(),
-                };
-                self.agents
-                    .start_pickup(&ctx, id, &pad, &note.text, false)
-                    .await
-            }
-            Err(err) => Err(err),
+            .await?;
+        let ctx = Ctx {
+            actor: Actor::user(),
+            bus: self.bus.clone(),
+            touches: self.touches(),
         };
-        if let Err(err) = started {
-            eprintln!("rupd: hand off of {id}: {}", err.message);
-        }
-        true
+        self.agents
+            .start_pickup(&ctx, id, pad, &note.text, false)
+            .await
+            .map(drop)
     }
 }
