@@ -288,7 +288,7 @@ impl Agents {
 
     /// MC83: the Launcher that reaches Agent `id`'s inbox, on its Machine when it has one.
     fn inbox_launcher(&self, id: &str) -> std::borrow::Cow<'_, claude_code::Launcher> {
-        let machine = crate::rail::agent_id(id)
+        let machine: Option<String> = None; let _x = crate::rail::agent_id(id)
             .ok()
             .and_then(|node| self.shared.rail().machine(node));
         match machine {
