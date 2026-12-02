@@ -13,7 +13,7 @@ import type { QueueView } from "../../state/queue";
 import type { createPhoneView } from "../../state/phone";
 import { goesLine, staysLine } from "./removal";
 import { isMode } from "../layout";
-import { railOrder } from "../../state/railTopology";
+import { descendantsOf, railOrder } from "../../state/railTopology";
 import { judgeRemoval } from "./removal";
 import { isNotFound, railCommand } from "../railCommands";
 import type { Known, Removal } from "./removal";
@@ -313,11 +313,37 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     ];
   };
 
+  /** PU7: one call with the row's id or scope, typing nothing into any Agent; a failure shows as any row action's. */
+  const pickUp = (node: RailNode, params: { id: string } | { scope: string }) => async () => {
+    const failed = await failureOf(async () => { await app.rpc("agent.pickUp", { id: null, scope: null, ...params }); });
+
+    if (failed === null) acknowledge(node.id);
+    else onFailure(failed, node.id);
+  };
+
+  /** PU7: Call it a day while a live Agent is under the Workstream, Pick up while an exited one is. */
+  const dayEntries = (node: RailNode): Candidate[] => {
+    const agents = descendantsOf(rail.nodes, node.id).filter(each => each.kind === "agent");
+    const live = agents.some(each => isRunning(each, rail.exitOf(each)));
+    const exited = agents.some(each => !isRunning(each, rail.exitOf(each)));
+
+    return [
+      { when: live, id: "call-it-a-day", label: copy.callItADay, run: async () => {
+        const failed = await failureOf(async () => { await app.rpc("agent.callItADay", { scope: node.id }); });
+
+        if (failed === null) acknowledge(node.id);
+        else onFailure(failed, node.id);
+      } },
+      { when: exited, id: "pick-up", label: copy.pickUp, run: pickUp(node, { scope: node.id }) },
+    ];
+  };
+
   const lifecycleEntries = (node: RailNode, exit: ExitState | null): Candidate[] => {
     const running = isRunning(node, exit);
 
     return [
       renameEntry(node),
+      { when: node.kind === "agent" && !running, id: "pick-up", label: copy.pickUp, run: pickUp(node, { id: node.id }) },
       { when: hasConversation(node) || isMode(node), id: "restart", label: copy.restart, shortcut: isMode(node) ? "R" : undefined, run: () => { if (isMode(node)) restartRow(node.id); else requestRestart(node, exit); } },
       { when: isYolo(node) && !isMode(node) && running, id: "normal", label: copy.startNormal, run: () => restart(node, "normal") },
       // A5213: the Daemon takes `mode` for a live row, or an exited one holding a saved conversation.
@@ -333,7 +359,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     const remove: MenuEntry = { id: "remove", label: copy.remove, shortcut: "⇧⌘⌫", run: () => requestRemove(node, exit, removed) };
     const queued = node.kind === "workstream" ? queue.entryOf(node.id) : null;
 
-    if (queued || (node.kind === "workstream" && node.attempt === null)) return offered([...(queued ? queuedEntries(node, queued) : []), ...phoneEntries(phone, node), ...extra(node), alertsEntry(node), remove]);
+    if (queued || (node.kind === "workstream" && node.attempt === null)) return offered([...(queued ? queuedEntries(node, queued) : []), ...(node.kind === "workstream" ? dayEntries(node) : []), ...phoneEntries(phone, node), ...extra(node), alertsEntry(node), remove]);
 
     return offered([
       ...lifecycleEntries(node, exit),
