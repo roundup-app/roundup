@@ -271,8 +271,9 @@ async fn cc4_a_blocked_finished_or_asking_child_still_wakes_the_door() {
     run.signal(&run.child, json!({"hook_event_name":"StopFailure"}))
         .await;
     tokio::time::timeout(Duration::from_secs(40), async {
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
         while run.digests().await.len() == before {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tick.tick().await;
         }
     })
     .await
