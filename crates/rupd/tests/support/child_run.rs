@@ -25,6 +25,12 @@ pub struct Run {
 
 impl Run {
     pub async fn start() -> Self {
+        Self::start_with(|_| {}).await
+    }
+
+    /// `start`, with `prepare` run on the Project folder once the fake `claude` is in it and
+    /// before the Daemon starts. A `bin` folder in it leads the Daemon's `PATH`.
+    pub async fn start_with(prepare: impl FnOnce(&Path)) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let fake = dir.path().join("claude");
@@ -156,6 +162,7 @@ while True:
         print('SUBMITTED', flush=True)
 "#).unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        prepare(dir.path());
         let daemon = launch(dir.path(), data.path());
         let user = Arc::new(Client::connect(&daemon.socket).await.unwrap());
         let mut run = Self {
@@ -306,6 +313,7 @@ while True:
     }
 }
 
+#[allow(clippy::disallowed_methods)] // the harness extends its own PATH for the Daemon it starts
 pub fn launch(project: &Path, data: &Path) -> rupd_harness::Rupd {
     let rup = Path::new(env!("CARGO_BIN_EXE_rupd")).with_file_name("rup");
     assert!(rup.is_file(), "cargo build -p rup first");
@@ -316,6 +324,14 @@ pub fn launch(project: &Path, data: &Path) -> rupd_harness::Rupd {
         |command| {
             command
                 .env("TOKIO_WORKER_THREADS", "16")
+                .env(
+                    "PATH",
+                    format!(
+                        "{}:{}",
+                        project.join("bin").display(),
+                        std::env::var("PATH").unwrap_or_default()
+                    ),
+                )
                 .env("RUPD_PROMPT_EFFECT_GATE", project.join("effect-gate"))
                 .env("RUPD_MESSAGES_FAULT_FILE", project.join("messages-fault"))
                 .env("RUPD_ORDER_EFFECT_GATE", project.join("order-effect-gate"))

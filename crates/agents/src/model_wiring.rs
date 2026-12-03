@@ -97,6 +97,19 @@ impl Agents {
         if (&parked.model(), &parked.effort()) == (&pair.model, &pair.effort) {
             return Ok(parked);
         }
+        self.restart_on(ctx, &parked, pair).await?;
+        ctx.emit(EventData::RailChanged);
+        self.shared.node(id)
+    }
+
+    /// Store `pair` for `parked` and, when it is live, stop it and resume it once on the pair.
+    async fn restart_on(
+        &self,
+        ctx: &Ctx,
+        parked: &RailNode,
+        pair: models::Resolved,
+    ) -> Result<(), RpcError> {
+        let id = parked.id.as_str();
         let live = parked.channel().is_some();
         if live
             && !self
@@ -131,7 +144,54 @@ impl Agents {
             )
             .await?;
         }
-        ctx.emit(EventData::RailChanged);
-        self.shared.node(id)
+        Ok(())
+    }
+
+    /// CC2: a Builder on its default Model whose PR's checks failed moves to Opus on the same
+    /// Effort. Its Model is Opus afterwards, so this holds once.
+    pub(super) async fn raise_failed_builder(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        state: &contracts::agent::WorktreeState,
+    ) {
+        use contracts::agent::{WorktreeCheckConclusion, WorktreeCiState};
+        let ci_failed = state
+            .ci
+            .as_ref()
+            .is_some_and(|ci| !ci.stale && ci.state == WorktreeCiState::Failed);
+        let check_failed = state.evidence.as_ref().is_some_and(|evidence| {
+            !evidence.stale
+                && evidence
+                    .checks
+                    .iter()
+                    .any(|check| check.conclusion == WorktreeCheckConclusion::Failed)
+        });
+        if !(ci_failed || check_failed) {
+            return;
+        }
+        let Ok(parked) = self.shared.node(id) else {
+            return;
+        };
+        let (builder, _) = models::default_for(models::Work::Builder);
+        if parked.kind() != NodeKind::Agent
+            || parked.parent.is_none()
+            || parked.channel().is_none()
+            || parked.model().as_deref() != Some(builder)
+            || parked
+                .engine()
+                .as_deref()
+                .is_some_and(|e| e != models::current())
+        {
+            return;
+        }
+        let pair = models::Resolved {
+            engine: models::current(),
+            model: Some(models::default_for(models::Work::Review).0.to_owned()),
+            effort: parked.effort(),
+        };
+        if self.restart_on(ctx, &parked, pair).await.is_ok() {
+            ctx.emit(EventData::RailChanged);
+        }
     }
 }
