@@ -114,6 +114,8 @@ async fn signal(run: &Run, id: &str, event: &str) {
 #[tokio::test]
 async fn pu3_a_working_agent_is_asked_at_its_next_stop() {
     let run = Run::start().await;
+    // The fake's own startup hooks only spool (A8473a); one drained late would clear the Working mark.
+    rupd_harness::spool_drained(run.dir.path()).await;
     signal(&run, &run.child, "UserPromptSubmit").await;
     let out = run
         .user

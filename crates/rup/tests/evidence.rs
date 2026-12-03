@@ -401,12 +401,17 @@ async fn u3078b_public_reports_cannot_claim_an_earlier_attempt() {
     let mut e = Evidence::start().await;
     let original = e.progress().await["results"].clone();
     let script = r#"
-import json,os,socket,sys
+import json,os,socket,sys,time
 p=json.load(open(sys.argv[1]))['request'];s=socket.socket(socket.AF_UNIX);s.settimeout(10);s.connect(os.environ['RUPD_SOCKET']);f=s.makefile('rb')
 def call(id,method,p):
  s.sendall((json.dumps({'jsonrpc':'2.0','id':id,'method':method,'params':p})+'\n').encode());return json.loads(f.readline())
 call(1,'daemon.identify',{'actor':{'kind':'agent','id':os.environ['ROUNDUP_AGENT'],'parent':None}})
-r=call(2,'message.report',p);open(sys.argv[2],'w').write(json.dumps(r))
+# The Daemon knows this process as the Agent's once it drains the SessionStart hook (A8473b): retry until then.
+for n in range(200):
+ r=call(2,'message.report',p)
+ if r.get('error',{}).get('code')!=-32002:break
+ time.sleep(0.05)
+open(sys.argv[2],'w').write(json.dumps(r))
 call(3,'message.send',{'to':'you','kind':'note','body':'old-attempt-refused'})
 "#;
     let child = json!([
@@ -438,7 +443,7 @@ call(3,'message.send',{'to':'you','kind':'note','body':'old-attempt-refused'})
     .await;
     let reply: Value =
         serde_json::from_slice(&std::fs::read(e.logs.path().join("old-attempt")).unwrap()).unwrap();
-    assert_eq!(reply["error"]["code"], rpc::code::CONFLICT);
+    assert_eq!(reply["error"]["code"], rpc::code::CONFLICT, "{reply}");
     assert_eq!(e.progress().await["results"], original);
 }
 
