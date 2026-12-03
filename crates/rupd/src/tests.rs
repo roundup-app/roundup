@@ -815,6 +815,30 @@ async fn mc20_a_repeated_report_is_acked_and_applied_once() {
     assert_eq!(mark(&daemon, "a1"), 9);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a8473d_one_agents_write_does_not_block_the_other_agents_signal() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = std::sync::Arc::new(daemon_with_agent(dir.path()));
+    report(&daemon, "b2:7").await;
+    let holder = rusqlite::Connection::open(daemon.data_dir.join("project.db")).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let first = tokio::spawn({
+        let daemon = std::sync::Arc::clone(&daemon);
+        async move { report(&daemon, "a1:8").await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let started = std::time::Instant::now();
+    let reply = report(&daemon, "b2:7").await;
+    assert_eq!(reply["result"], json!({"ack": "b2:7"}));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "B waited {:?} behind A",
+        started.elapsed()
+    );
+    holder.execute_batch("COMMIT").unwrap();
+    first.await.unwrap();
+}
+
 #[tokio::test]
 async fn mc20_marks_are_per_agent() {
     let dir = tempfile::tempdir().unwrap();
