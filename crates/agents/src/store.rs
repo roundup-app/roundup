@@ -289,7 +289,16 @@ impl Agents {
     /// MC83: the Launcher that reaches Agent `id`'s inbox, on its Machine when it has one.
     fn inbox_launcher(&self, id: &str) -> std::borrow::Cow<'_, claude_code::Launcher> {
         let machine = crate::rail::agent_id(id).ok().and_then(|node| {
-            let g = match self.shared.rail.try_lock() { Ok(g) => g, Err(_) => { eprintln!("DBGM blocked\n{}", std::backtrace::Backtrace::force_capture()); self.shared.rail() } };
+            let g = match self.shared.rail.try_lock() {
+                Ok(g) => g,
+                Err(_) => {
+                    eprintln!(
+                        "DBGM blocked\n{}",
+                        std::backtrace::Backtrace::force_capture()
+                    );
+                    self.shared.rail()
+                }
+            };
             g.machine(node)
         });
         match machine {
