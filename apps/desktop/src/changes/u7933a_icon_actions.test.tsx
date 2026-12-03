@@ -9,7 +9,6 @@ import type { CallPathsState } from "./callPaths";
 import { NoteView } from "./NoteView";
 import type { RemoteChip as Chip } from "./remote";
 import { RemoteChip } from "./RemoteChip";
-import { RepeatStates } from "./RepeatStates";
 import { TraceLine } from "./FlowStates";
 import { openBatch, openDiff, saveNote } from "./noteHarness";
 import { drawn, file, multi, open } from "./viewHarness";
@@ -23,8 +22,6 @@ const line = (state: Line["state"], action: Line["action"]): Line => ({ language
 // SAFETY: a trace line calls only `trace`.
 const calls: CallPathsState = Object.assign(Object.create(null), { trace: () => {} });
 
-// SAFETY: the repeat states read only `scanning`, `failed`, `partial` and `again`.
-const scan: Parameters<typeof RepeatStates>[0]["scan"] = Object.assign(Object.create(null), { scanning: () => false, failed: () => "boom", partial: () => false, again: () => {} });
 
 const longNote: Note = { id: 1, revision: "r", item: { kind: "file", name: "a.ts", title: "a.ts", blobs: {} }, text: Array.from({ length: 8 }, (_, index) => `line ${index}`).join("\n") };
 
@@ -59,7 +56,6 @@ const states: State[] = [
   { make: () => { render(() => <RemoteChip chip={chip("failed")} fetch={() => {}} retry={() => {}} />); }, names: [copy.retry] },
   { make: () => { render(() => <TraceLine line={line("untraced", "trace")} calls={calls} />); }, names: [copy.trace] },
   { make: () => { render(() => <TraceLine line={line("failed", "retry")} calls={calls} />); }, names: [copy.retry] },
-  { make: () => { render(() => <RepeatStates scan={scan} />); }, names: [copy.retry] },
   { make: () => { render(() => <NoteView note={longNote} status="unsent" edit={() => {}} remove={() => {}} />); screen.getByRole("article").focus(); }, names: [copy.showAll] },
   { make: () => { render(() => <NoteView note={longNote} status="unsent" edit={() => {}} remove={() => {}} />); screen.getByRole("article").focus(); }, names: [copy.editTip] },
   { make: () => { render(() => <NoteView note={longNote} status="unsent" edit={() => {}} remove={() => {}} />); screen.getByRole("article").focus(); }, names: [copy.removeTip] },

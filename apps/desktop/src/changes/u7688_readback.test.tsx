@@ -46,6 +46,7 @@ const changesOpen = async (answer: Answering) => {
     };
   });
 
+  await drawn();
   await openOverview();
 
   return mounted;

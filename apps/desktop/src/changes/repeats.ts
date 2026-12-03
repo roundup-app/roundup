@@ -12,6 +12,7 @@ import type { Grouped, ModuleGroup, Takes } from "./modules";
 import { labelLine } from "./moves";
 import type { Moved } from "./moves";
 import { reachKey, watchTurns, type Reach } from "./owned";
+import { createRetries } from "./retries";
 
 const NONE: readonly Spot[] = [];
 
@@ -55,17 +56,17 @@ export const placeCounts = (grouped: Grouped, spans: readonly Span[]): ReadonlyM
 
 /**
  * U7685d, U7685e, U7685f: the repeat scan of the working tree: the Tree target or the open Changes group. `agent.repeatScan` is asked once `on` and `ready` hold and a frame has painted, again when `again` is called and when a turn that wrote ends, and one at a time: a call made while one runs waits for it.
- * The answer before stays until the next lands. Leaving `on` drops the answer and what is running.
+ * The answer before stays until the next lands. Leaving `on` drops the answer and what is running. A failed scan says nothing and is asked again twice (U8545a).
  */
 export const createRepeatScan = (input: { app: AppSeam; events: Events; id: string; on: () => Reach | null; ready: () => boolean }) => {
   const [answer, setAnswer] = createSignal<ScanSpots>();
-  const [failed, setFailed] = createSignal<string | null>(null);
   const [running, setRunning] = createSignal(false);
   const late = createLate(running);
   let generation = 0;
   let wrote = false;
   let begun = false;
   const queue = new PQueue({ concurrency: 1 });
+  const retries = createRetries(() => { if (begun) run(); });
 
   type Reply = { spots?: ScanSpots };
 
@@ -84,7 +85,8 @@ export const createRepeatScan = (input: { app: AppSeam; events: Events; id: stri
 
     if (mine === generation) {
       setAnswer(failure === null ? reply.spots : undefined);
-      setFailed(failure === null ? null : failure);
+
+      if (failure === null) retries.fresh(); else retries.failed();
     }
 
     setRunning(queue.size > 0);
@@ -99,26 +101,33 @@ export const createRepeatScan = (input: { app: AppSeam; events: Events; id: stri
       begun = false;
       queue.clear();
       setAnswer(undefined);
-      setFailed(null);
+      retries.fresh();
       setRunning(false);
     } else if (ready && !begun) {
       begun = true;
+      retries.fresh();
       run();
     }
   });
 
   onCleanup(watchTurns(input.events, input.id, {
     wrote: () => { wrote = true; },
-    ended: () => { if (wrote && begun) run(); wrote = false; },
+    ended: () => {
+      if (wrote && begun) {
+        retries.fresh();
+        run();
+      }
+
+      wrote = false;
+    },
   }));
 
   return {
     spots: (): readonly Spot[] => answer()?.spots ?? NONE,
     scanning: () => running() && late(),
     partial: () => answer()?.complete === false,
-    failed,
     /** The comparison changed under the marks: ask once more. */
-    again: () => { if (begun) run(); },
+    again: () => { if (begun) { retries.fresh(); run(); } },
   };
 };
 

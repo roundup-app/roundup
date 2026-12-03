@@ -49,24 +49,31 @@ pub(super) struct Shared {
 /// Dropping it closes the port and every connection.
 pub(super) struct Server {
     address: SocketAddr,
-    task: JoinHandle<()>,
+    plain: Option<u16>,
+    tasks: Vec<JoinHandle<()>>,
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
-        self.task.abort();
+        for task in &self.tasks {
+            task.abort();
+        }
     }
 }
+
+/// The port a phone is sent to without typing it: plain HTTP reaches the steps page there.
+const PLAIN_PORT: u16 = 80;
 
 impl Server {
     pub(super) async fn start(
         bind: SocketAddr,
         authority: &Authority,
+        names: &[String],
         shared: Shared,
     ) -> io::Result<Self> {
         let mut hosts: Vec<IpAddr> = vec![IpAddr::from([127, 0, 0, 1])];
         hosts.extend(local_address());
-        let (cert, key) = authority.serve_for(&hosts)?;
+        let (cert, key) = authority.serve_for(&hosts, names)?;
         let tls = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
             .with_safe_default_protocol_versions()
             .map_err(io::Error::other)?
@@ -80,35 +87,69 @@ impl Server {
         let listener = TcpListener::bind(bind).await?;
         let address = listener.local_addr()?;
         let shared = Arc::new(shared);
-        let task = tokio::spawn(async move {
-            // Ending the accept task drops the set, which ends every connection.
-            let mut connections = JoinSet::new();
-            let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
-            loop {
-                let Ok((stream, peer)) = listener.accept().await else {
-                    continue;
-                };
-                // PH2: a request from outside the private ranges is refused before anything else.
-                if !shared.ranges.admits(peer.ip()) {
-                    continue;
+        let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+        let mut tasks = vec![tokio::spawn(accepting(
+            listener,
+            acceptor.clone(),
+            Arc::clone(&shared),
+            Arc::clone(&slots),
+        ))];
+        // The production port is 443; the steps page then also answers on 80, so the code
+        // shows no port. A taken 80 leaves the page on the one port.
+        let plain = if address.port() == 443 {
+            match TcpListener::bind(SocketAddr::new(bind.ip(), PLAIN_PORT)).await {
+                Ok(listener) => {
+                    tasks.push(tokio::spawn(accepting(listener, acceptor, shared, slots)));
+                    Some(PLAIN_PORT)
                 }
-                let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
-                    continue;
-                };
-                connections.spawn(connection(
-                    stream,
-                    acceptor.clone(),
-                    Arc::clone(&shared),
-                    slot,
-                ));
-                while connections.try_join_next().is_some() {}
+                Err(_) => None,
             }
-        });
-        Ok(Self { address, task })
+        } else {
+            None
+        };
+        Ok(Self {
+            address,
+            plain,
+            tasks,
+        })
+    }
+
+    /// The port plain HTTP answers on besides the HTTPS one, when there is one.
+    pub(super) fn plain_port(&self) -> Option<u16> {
+        self.plain
     }
 
     pub(super) fn address(&self) -> SocketAddr {
         self.address
+    }
+}
+
+async fn accepting(
+    listener: TcpListener,
+    acceptor: TlsAcceptor,
+    shared: Arc<Shared>,
+    slots: Arc<Semaphore>,
+) {
+    // Ending the accept task drops the set, which ends every connection.
+    let mut connections = JoinSet::new();
+    loop {
+        let Ok((stream, peer)) = listener.accept().await else {
+            continue;
+        };
+        // PH2: a request from outside the private ranges is refused before anything else.
+        if !shared.ranges.admits(peer.ip()) {
+            continue;
+        }
+        let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
+            continue;
+        };
+        connections.spawn(connection(
+            stream,
+            acceptor.clone(),
+            Arc::clone(&shared),
+            slot,
+        ));
+        while connections.try_join_next().is_some() {}
     }
 }
 
@@ -156,26 +197,61 @@ async fn connection(
 fn reply(status: StatusCode, body: impl Into<Bytes>) -> Response<Body> {
     let mut response = Response::new(Full::new(body.into()).boxed());
     *response.status_mut() = status;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
     response
 }
 
-/// PH2: the one plain-HTTP response. Any other plain request ends the connection unanswered.
+fn html(status: StatusCode, body: &'static str) -> Response<Body> {
+    let mut response = reply(status, body);
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    response
+}
+
+/// The files a phone may read before it is signed in: they hold no secret and the Home Screen
+/// fetches them without the cookie.
+fn open_file(path: &str) -> Option<Response<Body>> {
+    let (kind, body): (&'static str, &'static [u8]) = match path {
+        "/manifest.webmanifest" => (
+            "application/manifest+json",
+            include_bytes!("../../page/manifest.webmanifest"),
+        ),
+        "/icon.png" => ("image/png", include_bytes!("../../page/icon.png")),
+        _ => return None,
+    };
+    let mut response = reply(StatusCode::OK, Bytes::from_static(body));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+    Some(response)
+}
+
+/// PH2: the plain-HTTP responses: the steps page and the certificate, while Add a phone is
+/// open. Any other plain request ends the connection unanswered.
 async fn download(
     req: Request<Incoming>,
     shared: Arc<Shared>,
 ) -> Result<Response<Body>, &'static str> {
-    if req.method() != Method::GET
-        || req.uri().path() != "/roundup.crt"
-        || !shared.access.download_open()
-    {
+    if req.method() != Method::GET || !shared.access.download_open() {
         return Err("plain HTTP is for the certificate only");
     }
-    let mut response = reply(StatusCode::OK, shared.certificate.clone());
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/x-x509-ca-cert"),
-    );
-    Ok(response)
+    match req.uri().path() {
+        "/join" => Ok(html(StatusCode::OK, include_str!("../../page/join.html"))),
+        "/roundup.crt" => {
+            let mut response = reply(StatusCode::OK, shared.certificate.clone());
+            response.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/x-x509-ca-cert"),
+            );
+            Ok(response)
+        }
+        path => open_file(path).ok_or("plain HTTP is for the certificate only"),
+    }
 }
 
 fn token(req: &Request<Incoming>) -> Option<&str> {
@@ -216,6 +292,15 @@ fn query(req: &Request<Incoming>, name: &str) -> Option<String> {
 async fn page(req: Request<Incoming>, shared: Arc<Shared>) -> Result<Response<Body>, Infallible> {
     if req.uri().path() == "/signin" && req.method() == Method::GET {
         return Ok(sign_in(&req, &shared));
+    }
+    if req.method() == Method::GET {
+        // The join page asks this to learn whether the phone trusts the certificate yet.
+        if req.uri().path() == "/ok" {
+            return Ok(reply(StatusCode::NO_CONTENT, ""));
+        }
+        if let Some(file) = open_file(req.uri().path()) {
+            return Ok(file);
+        }
     }
     let Some((phone, ended)) = token(&req).and_then(|t| shared.access.session(t)) else {
         return Ok(reply(StatusCode::UNAUTHORIZED, ""));
@@ -391,14 +476,20 @@ fn sign_in(req: &Request<Incoming>, shared: &Shared) -> Response<Body> {
                 .headers_mut()
                 .insert(header::LOCATION, HeaderValue::from_static("/"));
             if let Ok(cookie) = HeaderValue::from_str(&format!(
-                "{COOKIE}={token}; HttpOnly; Secure; SameSite=Strict; Path=/"
+                "{COOKIE}={token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=315360000"
             )) {
                 response.headers_mut().insert(header::SET_COOKIE, cookie);
             }
             response
         }
-        SignIn::Refused => reply(StatusCode::UNAUTHORIZED, ""),
-        SignIn::TooMany => reply(StatusCode::TOO_MANY_REQUESTS, ""),
+        SignIn::Refused => html(
+            StatusCode::UNAUTHORIZED,
+            include_str!("../../page/expired.html"),
+        ),
+        SignIn::TooMany => html(
+            StatusCode::TOO_MANY_REQUESTS,
+            include_str!("../../page/expired.html"),
+        ),
     }
 }
 

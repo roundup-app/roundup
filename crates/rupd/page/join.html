@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>roundup</title>
+<style>
+  :root { color-scheme: dark light; font: 16px/1.45 system-ui, sans-serif; --text: light-dark(#202020, #eeeeee); --ground: light-dark(#ffffff, #1a1b1d); --grey: light-dark(#646464, #b4b4b4); --hairline: light-dark(rgba(0,0,0,.1), rgba(255,255,255,.12)); }
+  body { margin: 0; background: var(--ground); color: var(--text); }
+  main { max-width: 32rem; margin: 0 auto; padding: 2rem 1.25rem; }
+  h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
+  p { margin: .25rem 0 1rem; color: var(--grey); }
+  ol { padding: 0; margin: 0 0 1.5rem; list-style: none; counter-reset: step; }
+  li { counter-increment: step; display: grid; grid-template-columns: 1.5rem 1fr; padding: .75rem 0; border-bottom: 1px solid var(--hairline); }
+  li::before { content: counter(step); color: var(--grey); }
+  a.button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 1rem; border-radius: 8px; background: #b23300; color: #fff; text-decoration: none; }
+  #status { color: var(--grey); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Add this phone to roundup</h1>
+  <p>Do this once. After it, scanning the code on your Mac signs you in.</p>
+  <ol>
+    <li><span>Tap Install the certificate, then Allow the download.</span></li>
+    <li><span>Open Settings › Profile Downloaded › Install.</span></li>
+    <li><span>Open Settings › General › About › Certificate Trust Settings and turn on roundup.</span></li>
+  </ol>
+  <a class="button" id="install" href="/roundup.crt">Install the certificate</a>
+  <p id="status">Waiting for this phone to trust it…</p>
+</main>
+<script>
+  // The sign-in code rides in the fragment, which the browser never sends over plain HTTP.
+  const code = decodeURIComponent(location.hash.slice(1));
+  const secure = new URLSearchParams(location.search).get("s");
+  const origin = `https://${location.hostname}${secure && secure !== "443" ? `:${secure}` : ""}`;
+  const probe = () => fetch(`${origin}/ok`, { mode: "no-cors", cache: "no-store" }).then(
+    () => location.replace(`${origin}/signin?code=${encodeURIComponent(code)}`),
+    () => setTimeout(probe, 2000),
+  );
+  probe();
+</script>
+</body>
+</html>

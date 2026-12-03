@@ -259,7 +259,7 @@ async fn ph2_only_https_is_served() {
 }
 
 #[tokio::test]
-async fn ph2_the_certificate_download_is_open_two_minutes_at_most() {
+async fn ph2_the_certificate_download_is_open_only_while_add_a_phone_is() {
     let dir = tempfile::tempdir().unwrap();
     let (phone, addr) = on(dir.path()).await;
     assert!(
@@ -270,12 +270,15 @@ async fn ph2_the_certificate_download_is_open_two_minutes_at_most() {
     let reply = plain(addr, "/roundup.crt").await.unwrap();
     assert_eq!(reply.status, 200);
     assert_eq!(reply.body, Authority::open(dir.path()).unwrap().der());
-    phone.access().clock().advance(within(119));
+    phone.access().clock().advance(within(1799));
     assert!(plain(addr, "/roundup.crt").await.is_some());
+    let join = plain(addr, "/join").await.unwrap();
+    assert_eq!(join.status, 200);
+    assert!(join.head.to_lowercase().contains("content-type: text/html"));
     phone.access().clock().advance(within(2));
     assert!(
         plain(addr, "/roundup.crt").await.is_none(),
-        "served past 2 minutes"
+        "served after Add a phone ended"
     );
 }
 
@@ -293,9 +296,51 @@ async fn ph2_a_sign_in_code_is_single_use_and_expires() {
     );
     assert_eq!(https(&phone, addr, &request).await.unwrap().status, 401);
     let late = phone.access().issue_code();
-    phone.access().clock().advance(within(121));
+    phone.access().clock().advance(within(1801));
     let request = format!("GET /signin?code={late} HTTP/1.1\r\n");
     assert_eq!(https(&phone, addr, &request).await.unwrap().status, 401);
+}
+
+#[tokio::test]
+async fn ph2_a_refused_code_shows_the_expired_view_with_a_content_type() {
+    let dir = tempfile::tempdir().unwrap();
+    let (phone, addr) = on(dir.path()).await;
+    let refused = https(&phone, addr, "GET /signin?code=nope HTTP/1.1\r\n")
+        .await
+        .unwrap();
+    assert_eq!(refused.status, 401);
+    assert!(
+        refused
+            .head
+            .to_lowercase()
+            .contains("content-type: text/html")
+    );
+    assert!(String::from_utf8_lossy(&refused.body).contains("Add a phone"));
+    let none = https(&phone, addr, "GET /api/list HTTP/1.1\r\n")
+        .await
+        .unwrap();
+    assert!(
+        none.head.to_lowercase().contains("content-type:"),
+        "{}",
+        none.head
+    );
+}
+
+#[tokio::test]
+async fn ph2_the_probe_and_the_manifest_need_no_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let (phone, addr) = on(dir.path()).await;
+    let probe = https(&phone, addr, "GET /ok HTTP/1.1\r\n").await.unwrap();
+    assert_eq!(probe.status, 204);
+    let manifest = https(&phone, addr, "GET /manifest.webmanifest HTTP/1.1\r\n")
+        .await
+        .unwrap();
+    assert_eq!(manifest.status, 200);
+    assert!(String::from_utf8_lossy(&manifest.body).contains("\"standalone\""));
+    let icon = https(&phone, addr, "GET /icon.png HTTP/1.1\r\n")
+        .await
+        .unwrap();
+    assert_eq!(icon.status, 200);
 }
 
 #[tokio::test]

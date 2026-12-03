@@ -200,22 +200,10 @@ it("u7685e_scanning_says_so_after_a_moment_and_done_with_none_says_nothing", asy
   expect(screen.queryByText(/repeat/i)).toBeNull();
 });
 
-it("u7685e_a_failed_scan_shows_its_cause_and_retry_asks_again_and_a_partial_one_keeps_its_marks", async () => {
-  let failing = true;
+it("u7685e_a_partial_scan_says_so_and_keeps_its_marks", async () => {
+  await treeOpen(() => ({ spots: [hit], complete: false }));
 
-  const { app } = await treeOpen(() => {
-    if (failing) throw new RpcError(-32603, "failed: the scan could not read the Worktree");
-
-    return { spots: [hit], complete: false };
-  });
-
-  await screen.findByText(copy.repeatsFailed);
-  await screen.findByText("failed: the scan could not read the Worktree", { exact: false });
-  failing = false;
-  fireEvent.click(screen.getByRole("button", { name: copy.retry }));
   await screen.findByText(copy.repeatsPartial);
-  expect(screen.queryByText(copy.repeatsFailed)).toBeNull();
-  expect(calls(app, "agent.repeatScan")).toBeGreaterThan(1);
   await openFile(NEW);
   await screen.findByRole("button", { name: markName });
 });
