@@ -513,9 +513,13 @@
   padding: var(--space-2) var(--space-4);
 }
 
-.settings-models-row .app-select {
+.settings-rows .settings-models-row .app-select:not(:first-child) {
   padding: 0;
   border-top: 0;
+}
+
+.settings-models-row .app-select {
+  padding: 0;
 }
 
 .settings-models-row:not(.settings-models-head) + .settings-models-row {
