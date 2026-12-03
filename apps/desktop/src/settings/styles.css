@@ -513,7 +513,7 @@
   padding: var(--space-2) var(--space-4);
 }
 
-.settings-models-row > .app-select {
+.settings-models-row .app-select {
   padding: 0;
   border-top: 0;
 }
