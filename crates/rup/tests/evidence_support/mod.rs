@@ -56,22 +56,23 @@ impl Evidence {
             _ => None,
         })
         .await;
-        tokio::time::timeout(std::time::Duration::from_secs(20), async {
-            loop {
-                let messages = client.request("message.list", json!({})).await.unwrap();
-                if messages
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .all(|m| m["status"] != "pending")
-                {
-                    return;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .expect("the order was delivered");
+        // An event after each list wakes the loop, so a delivery between the two is not missed.
+        while client
+            .request("message.list", json!({}))
+            .await
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["status"] == "pending")
+        {
+            daemon::next(&mut client, |event| match event {
+                contracts::EventData::MessageDelivered(_)
+                | contracts::EventData::MessageDropped(_) => Some(()),
+                _ => None,
+            })
+            .await;
+        }
         let data: Value =
             serde_json::from_slice(&std::fs::read(logs.path().join("report")).unwrap()).unwrap();
         assert_eq!(data["report"]["attempt"], node["attempt"]);
