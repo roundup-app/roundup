@@ -508,11 +508,24 @@
 .settings-models-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) repeat(3, minmax(0, 2fr));
-  align-items: end;
+  align-items: center;
   column-gap: var(--space-3);
+  padding-block: var(--space-1);
+}
+
+.settings-models-head {
+  font-size: var(--text-caption);
+  color: var(--grey);
+}
+
+.settings-models-row .app-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  white-space: nowrap;
 }
 
 .settings-models-role {
   color: var(--text);
-  padding-block: var(--space-2);
 }

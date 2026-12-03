@@ -133,9 +133,11 @@ export const RailFooter = (props: {
               }}</For>
               <Menu.Item value={adoptValue} disabled={!canSpawn()}><Icon name={KIND_ICON.agent} />{copy.adoptWord}</Menu.Item>
               <Show when={offers().length >= 2}>
+                <Menu.Separator />
                 <Menu.RadioGroup name="engine" aria-label={copy.engine} value={engine()} onValueChange={setEngine}>
+                  <Menu.GroupLabel>{copy.engine}</Menu.GroupLabel>
                   <For each={[{ id: "", label: copy.engineDefault }, ...offers()]}>{offer => <Menu.RadioItem value={offer.id}>
-                    <Menu.ItemIndicator><Check class="icon" aria-hidden="true" /></Menu.ItemIndicator>{offer.label}<Show when={missing().has(offer.id)}><span class="rail-engine-state">{copy.engineUnavailable}</span></Show>
+                    <Menu.ItemIndicator><Check class="icon" aria-hidden="true" /></Menu.ItemIndicator><span class="rail-engine-label">{offer.label}</span><Show when={missing().has(offer.id)}><span class="rail-engine-state">{copy.engineUnavailable}</span></Show>
                   </Menu.RadioItem>}</For>
                 </Menu.RadioGroup>
               </Show>

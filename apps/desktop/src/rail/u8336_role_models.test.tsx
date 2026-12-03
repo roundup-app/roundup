@@ -52,9 +52,9 @@ it("u8336_no_roles_shows_no_group", async () => {
 
 it("u8336_a_role_with_no_engine_offers_no_model_or_effort_and_the_pickers_cascade", async () => {
   const app = await mount();
-  fireEvent.click(await screen.findByRole("button", { name: /Agent Model/ }));
-  expect(within(await screen.findByRole("listbox", { name: "Agent Model" })).getAllByRole("option").map(option => option.textContent)).toEqual(["Use the default"]);
-  fireEvent.keyDown(document, { key: "Escape" });
+  await screen.findByRole("button", { name: /Agent Engine/ });
+  expect(screen.queryByRole("button", { name: /Agent Model/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Agent Effort/ })).toBeNull();
   await pick("Agent Engine", "OpenCode");
   await waitFor(() => expect(railCallsTo(app, "project.setModels")).toHaveLength(1));
   fireEvent.click(await screen.findByRole("button", { name: /Agent Model/ }));

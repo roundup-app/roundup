@@ -132,18 +132,22 @@ export const ProjectPage = () => {
 
   const roleLabel = (role: string) => roleLabels.get(role) ?? role;
 
+  const chosen = (role: string) => models().find(entry => entry.role === role);
+
+  const offerOf = (role: string) => engines().find(item => item.id === chosen(role)?.engine);
+
   const modelRow = (role: string) => (
     <div class="settings-models-row" role="group" aria-label={roleLabel(role)}>
       <span class="settings-models-role">{roleLabel(role)}</span>
-      <Field.Root class="settings-field"><Combobox.Picker label={`${roleLabel(role)} ${copy.engine}`} value={models().find(entry => entry.role === role)?.engine ?? ""}
+      <Combobox.Picker label={`${roleLabel(role)} ${copy.engine}`} value={chosen(role)?.engine ?? ""}
         items={[...defaults, ...engines().map(item => ({ value: item.id, label: item.label }))]}
-        onSelect={engine => chooseModels(role, { engine: engine || null, model: null, effort: null })} /></Field.Root>
-      <Field.Root class="settings-field"><Combobox.Picker label={`${roleLabel(role)} ${copy.model}`} value={models().find(entry => entry.role === role)?.model ?? ""}
-        items={[...defaults, ...(engines().find(item => item.id === models().find(entry => entry.role === role)?.engine)?.models ?? []).map(item => ({ value: item.id, label: item.label }))]}
-        onSelect={model => chooseModels(role, { model: model || null })} /></Field.Root>
-      <Field.Root class="settings-field"><Combobox.Picker label={`${roleLabel(role)} ${copy.effort}`} value={models().find(entry => entry.role === role)?.effort ?? ""}
-        items={[...defaults, ...(engines().find(item => item.id === models().find(entry => entry.role === role)?.engine)?.efforts ?? []).map(item => ({ value: item.id, label: item.label }))]}
-        onSelect={effort => chooseModels(role, { effort: effort || null })} /></Field.Root>
+        onSelect={engine => chooseModels(role, { engine: engine || null, model: null, effort: null })} />
+      <Show when={offerOf(role)?.models.length} fallback={<span />}><Combobox.Picker label={`${roleLabel(role)} ${copy.model}`} value={chosen(role)?.model ?? ""}
+        items={[...defaults, ...(offerOf(role)?.models ?? []).map(item => ({ value: item.id, label: item.label }))]}
+        onSelect={model => chooseModels(role, { model: model || null })} /></Show>
+      <Show when={offerOf(role)?.efforts.length} fallback={<span />}><Combobox.Picker label={`${roleLabel(role)} ${copy.effort}`} value={chosen(role)?.effort ?? ""}
+        items={[...defaults, ...(offerOf(role)?.efforts ?? []).map(item => ({ value: item.id, label: item.label }))]}
+        onSelect={effort => chooseModels(role, { effort: effort || null })} /></Show>
     </div>
   );
 
@@ -152,7 +156,7 @@ export const ProjectPage = () => {
       {capField()}
       <Checkbox class="app-dialog-checkbox" checked={saved() === null} onCheckedChange={checked => void save(checked ? null : (capOf(text()) ?? 1))}>{copy.noLimit}</Checkbox>
     </div></SettingsGroup>
-    <Show when={roles().length}><SettingsGroup name={copy.modelsGroup}><For each={roles()}>{modelRow}</For></SettingsGroup></Show>
+    <Show when={roles().length}><SettingsGroup name={copy.modelsGroup}><div class="settings-models-row settings-models-head" aria-hidden="true"><span /><span>{copy.engine}</span><span>{copy.model}</span><span>{copy.effort}</span></div><For each={roles()}>{modelRow}</For></SettingsGroup></Show>
   </>;
 };
 

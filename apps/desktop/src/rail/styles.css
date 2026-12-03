@@ -750,8 +750,28 @@
 /* U7915a: the amber dot marks the row done on a pointer click; it stays state, never a control. */
 .rail-row .row-mark { cursor: pointer; }
 
+.rail-create-menu [data-slot="menu-radio-item"] {
+  grid-template-columns: var(--space-4) 1fr auto;
+}
+
+.rail-engine-label {
+  grid-column: 2;
+}
+
 .rail-engine-state {
-  margin-inline-start: auto;
+  grid-column: 3;
   font-size: var(--text-caption);
   color: var(--disabled);
+}
+
+.rail-create-menu [data-slot="menu-separator"] {
+  block-size: var(--hairline-width);
+  margin-block: var(--space-1);
+  background: var(--hairline);
+}
+
+.rail-create-menu [data-slot="menu-group-label"] {
+  padding-inline: var(--space-2);
+  font-size: var(--text-caption);
+  color: var(--grey);
 }
