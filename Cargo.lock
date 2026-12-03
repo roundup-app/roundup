@@ -4395,6 +4395,7 @@ dependencies = [
  "insta",
  "proptest",
  "provenance",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

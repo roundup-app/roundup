@@ -29,6 +29,7 @@ mod deliverables;
 #[cfg(test)]
 mod describe_tests;
 mod digest;
+pub mod drain;
 mod event_log;
 mod evidence;
 mod extensions;

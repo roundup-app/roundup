@@ -68,6 +68,7 @@ pub fn spawn(
     command
         .arg(project)
         .env("RUPD_SOCKET", &socket)
+        .env("RUPQ_DIR", project.join("rupq"))
         .env_remove("ROUNDUP_DATA_DIR")
         .stderr(Stdio::piped());
     if attached {

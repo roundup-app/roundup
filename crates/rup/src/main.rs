@@ -2,18 +2,12 @@ use std::io::Read;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use contracts::agent::{Brief, NodeId, SignalOutcome, SignalParams};
+use contracts::agent::{Brief, NodeId, SignalParams};
 use contracts::{Actor, ActorKind};
 use serde_json::{Value, json};
 
-/// How long `rup signal` waits for the Daemon: well inside the 5 s Claude Code gives a hook.
-const SIGNAL_DEADLINE: Duration = Duration::from_secs(1);
-
 /// How long `rup context` waits for the Daemon: inside the 5 s Claude Code gives a hook.
 const CONTEXT_DEADLINE: Duration = Duration::from_secs(4);
-
-/// What `rup signal` says when it cannot know whether the Daemon took the Signal.
-const MAYBE_ARRIVED: &str = "the Signal may or may not have arrived";
 
 mod ci_setup;
 mod cli;
@@ -58,15 +52,7 @@ async fn main() -> ExitCode {
         ["relay"] => machine::relay().await,
         ["ping"] => ping(&options).await,
         ["busy"] => busy(&options).await,
-        ["signal", agent_id] if !agent_id.starts_with('-') => match signal(agent_id).await {
-            // B39: the one reason to exit 2, which blocks a prompt that repeats delivered Messages.
-            Ok(true) => {
-                eprintln!("rup: this prompt repeats Messages already delivered; dropped");
-                return ExitCode::from(2);
-            }
-            Ok(false) => Ok(()),
-            Err(err) => Err(err),
-        },
+        ["signal", agent_id] if !agent_id.starts_with('-') => signal(agent_id),
         // Exit 2 would tell Claude Code to block its tool call or prompt; `signal` fails only with 1.
         ["signal", ..] => Err("usage: rup signal <agent-id>".into()),
         ["context", agent_id] if !agent_id.starts_with('-') => return context(agent_id).await,
@@ -148,7 +134,7 @@ async fn busy(options: &Options) -> Result<(), String> {
 
 /// Claude Code runs this as the Agent's command hook: one payload on stdin is one Signal. `true`
 /// when the Daemon says the prompt repeats delivered Messages (B39).
-async fn signal(agent_id: &str) -> Result<bool, String> {
+fn signal(agent_id: &str) -> Result<(), String> {
     let attempt =
         std::env::var("ROUNDUP_ATTEMPT").map_err(|_| "ROUNDUP_ATTEMPT is required".to_owned())?;
     let attempt = contracts::agent::Ordinal::parse(&attempt).ok_or_else(|| {
@@ -160,27 +146,18 @@ async fn signal(agent_id: &str) -> Result<bool, String> {
         .map_err(|err| format!("cannot read the payload: {err}"))?;
     let payload: Value =
         serde_json::from_str(&input).map_err(|err| format!("the payload is not JSON: {err}"))?;
-    if machine::active() {
-        // MC21: the report waits in the Spool; a hook never waits for the Mac.
-        machine::spool(agent_id, "agent.signal", |report| {
-            json!(SignalParams {
-                id: agent_id.to_owned(),
-                attempt,
-                payload,
-                report: Some(report.to_owned()),
-            })
+    // A8473a: the report waits in the Spool and the Daemon drains it; a hook never waits for the
+    // Daemon, which may be slow, away or mid-update.
+    machine::spool(agent_id, "agent.signal", |report| {
+        json!(SignalParams {
+            id: agent_id.to_owned(),
+            attempt,
+            payload,
+            report: Some(report.to_owned()),
         })
-        .map_err(|err| format!("cannot spool the report: {err}"))?;
-        return Ok(false);
-    }
-    tokio::time::timeout(SIGNAL_DEADLINE, deliver(agent_id, attempt, payload))
-        .await
-        .map_err(|_| {
-            format!(
-                "rupd did not answer within {} s; {MAYBE_ARRIVED}",
-                SIGNAL_DEADLINE.as_secs()
-            )
-        })?
+    })
+    .map(drop)
+    .map_err(|err| format!("cannot spool the report: {err}"))
 }
 
 /// E3: Claude Code runs this as the Agent's second `SessionStart` hook. It prints what the Daemon's
@@ -248,34 +225,6 @@ async fn identified(agent_id: &str) -> Result<rpc::Client, String> {
 }
 
 /// Identify as Agent `agent_id` and hand the Daemon its Signal.
-async fn deliver(
-    agent_id: &str,
-    attempt: contracts::agent::Ordinal,
-    payload: Value,
-) -> Result<bool, String> {
-    let report = seq::next(agent_id).map_err(|err| format!("cannot number the report: {err}"))?;
-    let client = identified(agent_id).await?;
-    let signal = SignalParams {
-        id: agent_id.to_owned(),
-        attempt,
-        payload,
-        report: Some(report),
-    };
-    client
-        .request("agent.signal", signal)
-        .await
-        // A reply that cannot be read never drops a prompt.
-        .map(|reply| {
-            serde_json::from_value::<Option<SignalOutcome>>(reply)
-                .is_ok_and(|o| o.is_some_and(|o| o.drop))
-        })
-        .map_err(|err| match err.code {
-            // The connection closed mid-call: the Daemon may have taken the Signal already.
-            rpc::code::UNKNOWN_OUTCOME => format!("{err}; {MAYBE_ARRIVED}"),
-            _ => err.to_string(),
-        })
-}
-
 // N7: in-process MCP observers compose production stores only with owned test data here.
 #[cfg(test)]
 fn test_daemon(data: &std::path::Path) -> (std::sync::Arc<rupd::Daemon>, rupd::Watchers) {

@@ -4,19 +4,10 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::PathBuf;
 
 use rustix::fs::{FlockOperation, flock};
 
-/// `$RUPQ_DIR`, else `~/.rupq`.
-pub(crate) fn root() -> io::Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("RUPQ_DIR") {
-        return Ok(dir.into());
-    }
-    std::env::var_os("HOME")
-        .map(|home| PathBuf::from(home).join(".rupq"))
-        .ok_or_else(|| io::Error::other("neither RUPQ_DIR nor HOME is set"))
-}
+pub(crate) use rpc::spool::root;
 
 /// The next `seq` of `agent`, from 1, increasing by 1, and the report id `<agent>:<seq>`.
 pub fn next(agent: &str) -> io::Result<String> {

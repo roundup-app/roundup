@@ -20,6 +20,7 @@ async fn serve_for_the_parent() {
     let (daemon, watchers) = rupd::Daemon::open(&dir.join(".roundup")).unwrap();
     daemon.reattach_owners().await.unwrap();
     let listener = tokio::net::UnixListener::bind(dir.join("rupd.sock")).unwrap();
+    tokio::spawn(rupd::drain::run(dir.join("rupq"), dir.join("rupd.sock")));
     rupd::serve(listener, std::sync::Arc::new(daemon), watchers)
         .await
         .unwrap();
@@ -65,6 +66,7 @@ impl Served {
             .env("RUPD_SOCKET", dir.path().join("rupd.sock"))
             .env("ROUNDUP_CLAUDE_BIN", &fake)
             .env("ROUNDUP_RUP_BIN", env!("CARGO_BIN_EXE_rup"))
+            .env("RUPQ_DIR", dir.path().join("rupq"))
             .env("CLAUDE_CONFIG_DIR", dir.path())
             .envs(extra_env.iter().copied())
             .stdout(Stdio::null())

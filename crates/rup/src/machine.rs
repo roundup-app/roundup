@@ -7,11 +7,10 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rustix::fs::{FlockOperation, flock};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -86,30 +85,7 @@ pub fn live_socket() -> io::Result<PathBuf> {
     home_file("RUPQ_LIVE_SOCK", "rupq.sock")
 }
 
-/// One Spool line.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Entry {
-    pub id: String,
-    pub line: String,
-}
-
-impl Entry {
-    /// The Agent that sent it: `id` is `<agent>:<seq>`.
-    fn agent(&self) -> &str {
-        self.id.rsplit_once(':').map_or("", |(agent, _)| agent)
-    }
-}
-
-fn locked(root: &Path) -> io::Result<fs::File> {
-    fs::create_dir_all(root)?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(root.join("spool.lock"))?;
-    flock(&lock, FlockOperation::LockExclusive)?;
-    Ok(lock)
-}
+pub use rpc::spool::{locked, pending, remove};
 
 /// MC21: number the report, append `{id, method, params}` to the Spool and fsync. Returns the id.
 pub fn spool(agent: &str, method: &str, params: impl FnOnce(&str) -> Value) -> io::Result<String> {
@@ -126,45 +102,6 @@ pub fn spool(agent: &str, method: &str, params: impl FnOnce(&str) -> Value) -> i
     file.write_all(format!("{line}\n").as_bytes())?;
     file.sync_data()?;
     Ok(id)
-}
-
-/// The Spool, in order.
-pub fn pending(root: &Path) -> io::Result<Vec<Entry>> {
-    let text = match fs::read_to_string(root.join("spool")) {
-        Ok(text) => text,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(err),
-    };
-    Ok(text
-        .lines()
-        .filter_map(|line| {
-            let id = serde_json::from_str::<Value>(line)
-                .ok()?
-                .get("id")?
-                .as_str()?
-                .to_owned();
-            Some(Entry {
-                id,
-                line: line.to_owned(),
-            })
-        })
-        .collect())
-}
-
-/// MC23: delete the line of `id`, after the bridge's ack.
-pub fn remove(root: &Path, id: &str) -> io::Result<()> {
-    let _lock = locked(root)?;
-    let kept: String = pending(root)?
-        .into_iter()
-        .filter(|entry| entry.id != id)
-        .map(|entry| entry.line + "\n")
-        .collect();
-    let temp = root.join("spool.tmp");
-    let mut file = fs::File::create(&temp)?;
-    file.write_all(kept.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&temp, root.join("spool"))?;
-    fs::File::open(root)?.sync_all()
 }
 
 /// The bridge's side of the relay: lines out, and the live connections waiting for a reply.
