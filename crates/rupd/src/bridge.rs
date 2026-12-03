@@ -226,8 +226,8 @@ async fn session(link: Link, socket: &Path, away: &AtomicBool) -> bool {
 }
 
 /// Hand one Spool line to the Daemon as its Agent: `None` when no answer came, else whether the
-/// Daemon replied with a result (`Ok`) or an error (`Err`).
-pub(crate) async fn apply(line: &Value, socket: &Path) -> Option<Result<(), String>> {
+/// Daemon replied with a result (`Ok`) or an error (`Err`, with its code and text).
+pub(crate) async fn apply(line: &Value, socket: &Path) -> Option<Result<(), rpc::RpcError>> {
     let id = line.get("id").and_then(Value::as_str).unwrap_or_default();
     let agent = id.rsplit_once(':').map_or("", |(agent, _)| agent);
     let mut stream = UnixStream::connect(socket).await.ok()?;
@@ -247,7 +247,8 @@ pub(crate) async fn apply(line: &Value, socket: &Path) -> Option<Result<(), Stri
                 Some(_) => Ok(()),
                 None => Err(reply
                     .get("error")
-                    .map_or_else(String::new, Value::to_string)),
+                    .and_then(|e| serde_json::from_value(e.clone()).ok())
+                    .unwrap_or_else(|| rpc::RpcError::new(0, String::new()))),
             });
         }
     }

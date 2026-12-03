@@ -16,7 +16,7 @@ const RETRY: Duration = Duration::from_secs(2);
 
 /// Apply one Agent's pending lines in order: `Ok` removes a line, and an error reply or no answer
 /// leaves it and the Agent's later lines for a later pass, since another Project's Daemon may own
-/// the Agent. Returns how many lines left the Spool and whether the Agent is caught up.
+/// the Agent; a `not_found` for the Agent itself drops the line, since the Daemon removed it. Returns how many lines left the Spool and whether the Agent is caught up.
 async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
     let Ok(pending) = rpc::spool::pending(root) else {
         return (0, false);
@@ -26,8 +26,15 @@ async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
         let Ok(line) = serde_json::from_str::<Value>(&entry.line) else {
             continue;
         };
-        if !matches!(crate::bridge::apply(&line, socket).await, Some(Ok(()))) {
-            return (done, false);
+        match crate::bridge::apply(&line, socket).await {
+            Some(Ok(())) => {}
+            Some(Err(error)) if is_removed(&error, agent) => {
+                eprintln!(
+                    "spool: dropped {}, the Daemon has removed its Agent {agent}",
+                    entry.id
+                );
+            }
+            _ => return (done, false),
         }
         let (root, id) = (root.to_owned(), entry.id);
         if !tokio::task::spawn_blocking(move || rpc::spool::remove(&root, &id))
@@ -39,6 +46,11 @@ async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
         done += 1;
     }
     (done, true)
+}
+
+/// The Daemon answered `not_found` for this very Agent, so no later try can apply its lines.
+fn is_removed(error: &rpc::RpcError, agent: &str) -> bool {
+    error.code == rpc::code::NOT_FOUND && error.message == format!("not found: agent {agent}")
 }
 
 fn agents(root: &Path) -> BTreeSet<String> {
