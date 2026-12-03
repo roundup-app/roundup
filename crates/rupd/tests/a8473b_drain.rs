@@ -2,9 +2,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
+use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
@@ -41,7 +42,7 @@ fn daemon(socket: &Path, slow: Duration) -> Arc<Mutex<Vec<String>>> {
                 if report.starts_with("a1:") {
                     tokio::time::sleep(slow).await;
                 }
-                seen.lock().unwrap().push(report);
+                seen.lock().push(report);
                 let reply = json!({"jsonrpc": "2.0", "id": 2, "result": null});
                 lines
                     .get_mut()
@@ -65,7 +66,7 @@ async fn a8473b_a_drain_applies_each_line_once_in_seq_order() {
     assert_eq!(rupd::drain::drain_once(&root, &socket).await, 3);
     // B2 is not held behind A1's slow answers: both A1 lines wait 300 ms one after the other.
     assert!(started.elapsed() >= Duration::from_millis(600));
-    let applied = applied.lock().unwrap().clone();
+    let applied = applied.lock().clone();
     assert_eq!(applied[0], "b2:3");
     let a1: Vec<_> = applied.iter().filter(|r| r.starts_with("a1:")).collect();
     assert_eq!(a1, ["a1:7", "a1:8"]);
@@ -92,5 +93,5 @@ async fn a8473b_a_restart_mid_drain_repeats_no_line() {
     rpc::spool::remove(&root, "a1:1").unwrap();
     let applied = daemon(&socket, Duration::ZERO);
     assert_eq!(rupd::drain::drain_once(&root, &socket).await, 1);
-    assert_eq!(*applied.lock().unwrap(), ["a1:2"]);
+    assert_eq!(*applied.lock(), ["a1:2"]);
 }
