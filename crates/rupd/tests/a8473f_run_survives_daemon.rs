@@ -247,7 +247,12 @@ async fn survives(kill: Kill) {
         (node(&user, &id).await["status"]["kind"] == "idle").then_some(())
     })
     .await;
-    assert_eq!(mark(data.path(), path, &id), written(path, &id), "{kill:?}");
+    // The Mark is written after the report is applied, so it reaches the last report just behind
+    // the Status the report moved.
+    until("the Mark reached the last report", async || {
+        (mark(data.path(), path, &id) == written(path, &id)).then_some(())
+    })
+    .await;
 
     user.request("agent.stop", json!({"id": id})).await.unwrap();
     let end = tokio::time::timeout(BOUND, async {
