@@ -24,6 +24,10 @@ fn spool(root: &Path, ids: &[&str]) {
     std::fs::write(root.join("spool"), text).unwrap();
 }
 
+async fn hold(slow: Duration) {
+    tokio::time::sleep(slow).await;
+}
+
 /// A Daemon that records each `agent.signal` report and answers it after `slow` for Agent `a1`.
 fn daemon(socket: &Path, slow: Duration) -> Arc<Mutex<Vec<String>>> {
     let listener = UnixListener::bind(socket).unwrap();
@@ -40,7 +44,7 @@ fn daemon(socket: &Path, slow: Duration) -> Arc<Mutex<Vec<String>>> {
                     serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
                 let report = call["params"]["report"].as_str().unwrap().to_owned();
                 if report.starts_with("a1:") {
-                    tokio::time::sleep(slow).await;
+                    hold(slow).await;
                 }
                 seen.lock().push(report);
                 let reply = json!({"jsonrpc": "2.0", "id": 2, "result": null});

@@ -64,8 +64,10 @@ pub async fn drain_once(root: &Path, socket: &Path) -> usize {
 
 /// Drain the Spool for as long as the Daemon runs.
 pub async fn run(root: PathBuf, socket: PathBuf) {
+    let mut ticks = tokio::time::interval(POLL);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
+        ticks.tick().await;
         drain_once(&root, &socket).await;
-        tokio::time::sleep(POLL).await;
     }
 }
