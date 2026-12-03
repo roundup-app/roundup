@@ -135,12 +135,26 @@ fn ping(socket: &Path) -> bool {
 /// A hook only spools its report (A8473a): return once the Daemon has applied every line of the
 /// Project's Spool, so a test reads state the hook set.
 pub async fn spool_drained(project: &Path) {
+    spool_drained_where(project, |_| true).await;
+}
+
+/// Like `spool_drained`, for the lines of one Agent: a stopped Agent's lines stay in the Spool for
+/// good, so a Project that stopped one never drains whole.
+pub async fn agent_spool_drained(project: &Path, agent: &str) {
+    spool_drained_where(project, |line| line == agent).await;
+}
+
+async fn spool_drained_where(project: &Path, wanted: impl Fn(&str) -> bool) {
     let queue = project.join("rupq");
     let mut ticks = tokio::time::interval(Duration::from_millis(20));
     tokio::time::timeout(START_BOUND, async {
         loop {
             ticks.tick().await;
-            if rpc::spool::pending(&queue).unwrap().is_empty() {
+            if !rpc::spool::pending(&queue)
+                .unwrap()
+                .iter()
+                .any(|entry| wanted(entry.agent()))
+            {
                 return;
             }
         }
