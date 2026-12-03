@@ -286,6 +286,7 @@ async fn push_once(
     settlements: &crate::settlement::Settlements,
     facts: &mut Facts,
 ) -> Result<Option<std::time::Duration>, RpcError> {
+    let _busy = rpc::busy::pass("push_once");
     let world = reader.world().await?;
     messages.push_changes(seen, &world.sources()).await;
     // DTC2: a quiet note waits for the Message that settles the Workstream, so it is no wait.

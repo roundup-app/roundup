@@ -204,6 +204,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("ask.place", PLAIN),
     ("ask.send", PLAIN),
     ("config.read", Policy { actor: Actor::Caller, ..PLAIN }),
+    ("daemon.busy", PLAIN),
     ("daemon.getNaming", Policy { actor: Actor::Caller, ..PLAIN }),
     ("daemon.identify", Policy { settles: true, ..PLAIN }),
     ("daemon.methods", PLAIN),

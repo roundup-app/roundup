@@ -44,6 +44,7 @@ pub async fn serve(
     watchers: Watchers,
 ) -> io::Result<()> {
     let mut running = watchers.spawn(&daemon);
+    tokio::spawn(crate::hot::watch(daemon.data_dir.clone()));
     daemon.extensions.start(&daemon);
     daemon.config.start(&daemon);
     if let Ok(addr) = listener.local_addr()
