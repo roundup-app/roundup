@@ -72,6 +72,8 @@ struct Serving {
     _lock: std::fs::File,
 }
 
+/// PH15: how often a phone's view is checked against the flags of other Daemons.
+const RECHECK: std::time::Duration = std::time::Duration::from_millis(500);
 /// PH12: how often a Daemon that does not serve the port looks again.
 const WATCH: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -237,8 +239,15 @@ impl Phone {
             let (parts, serving) = (self.parts.clone(), Arc::downgrade(&self.serving));
             *watch = Some(Aborting(tokio::spawn(async move {
                 let mut ticks = tokio::time::interval(WATCH);
+                let mut recheck = tokio::time::interval(RECHECK);
                 loop {
-                    ticks.tick().await;
+                    tokio::select! {
+                        _ = ticks.tick() => {}
+                        _ = recheck.tick() => {
+                            parts.desk.end_hidden().await;
+                            continue;
+                        }
+                    }
                     let Some(serving) = serving.upgrade() else {
                         return;
                     };
