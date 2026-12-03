@@ -225,16 +225,12 @@ async fn session(link: Link, socket: &Path, away: &AtomicBool) -> bool {
     up || heard
 }
 
-/// Hand one Spool line to the Daemon as its Agent: `None` when no answer came, else whether the
-/// Daemon replied with a result (`Ok`) or an error (`Err`, with its code and text).
-pub(crate) async fn apply(line: &Value, socket: &Path) -> Option<Result<(), rpc::RpcError>> {
-    let id = line.get("id").and_then(Value::as_str).unwrap_or_default();
-    let agent = id.rsplit_once(':').map_or("", |(agent, _)| agent);
+/// Call `method` on the Daemon as `agent`: `None` when no answer came, else the reply to the call.
+async fn call_as(agent: &str, method: Value, params: Value, socket: &Path) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).await.ok()?;
     let identify = json!({"jsonrpc": "2.0", "id": 1, "method": "daemon.identify",
         "params": {"actor": {"kind": "agent", "id": agent}}});
-    let call = json!({"jsonrpc": "2.0", "id": 2, "method": line.get("method").cloned().unwrap_or_default(),
-        "params": line.get("params").cloned().unwrap_or_default()});
+    let call = json!({"jsonrpc": "2.0", "id": 2, "method": method, "params": params});
     stream
         .write_all(format!("{identify}\n{call}\n").as_bytes())
         .await
@@ -243,15 +239,47 @@ pub(crate) async fn apply(line: &Value, socket: &Path) -> Option<Result<(), rpc:
     loop {
         let reply: Value = serde_json::from_str(&lines.next_line().await.ok()??).ok()?;
         if reply.get("id") == Some(&json!(2)) {
-            break Some(match reply.get("result") {
-                Some(_) => Ok(()),
-                None => Err(reply
-                    .get("error")
-                    .and_then(|e| serde_json::from_value(e.clone()).ok())
-                    .unwrap_or_else(|| rpc::RpcError::new(0, String::new()))),
-            });
+            break Some(reply);
         }
     }
+}
+
+/// Hand one Spool line to the Daemon as its Agent: `None` when no answer came, else whether the
+/// Daemon replied with a result (`Ok`) or an error (`Err`, with its code and text).
+pub(crate) async fn apply(line: &Value, socket: &Path) -> Option<Result<(), rpc::RpcError>> {
+    let id = line.get("id").and_then(Value::as_str).unwrap_or_default();
+    let agent = id.rsplit_once(':').map_or("", |(agent, _)| agent);
+    let reply = call_as(
+        agent,
+        line.get("method").cloned().unwrap_or_default(),
+        line.get("params").cloned().unwrap_or_default(),
+        socket,
+    )
+    .await?;
+    Some(match reply.get("result") {
+        Some(_) => Ok(()),
+        None => Err(reply
+            .get("error")
+            .and_then(|e| serde_json::from_value(e.clone()).ok())
+            .unwrap_or_else(|| rpc::RpcError::new(0, String::new()))),
+    })
+}
+
+/// A8551: whether the Rail has listed nodes and none is `agent`; a Rail with no node yet, or no
+/// answer, is still starting, so it says nothing about the Agent.
+pub(crate) async fn rail_lacks(agent: &str, socket: &Path) -> bool {
+    let Some(reply) = call_as(agent, json!("rail.tree"), Value::Null, socket).await else {
+        return false;
+    };
+    reply
+        .get("result")
+        .and_then(Value::as_array)
+        .is_some_and(|nodes| {
+            !nodes.is_empty()
+                && nodes
+                    .iter()
+                    .all(|n| n.get("id").and_then(Value::as_str) != Some(agent))
+        })
 }
 
 /// MC23: hand one Spool line to the Daemon as its Agent and answer the machine: `ack` once the

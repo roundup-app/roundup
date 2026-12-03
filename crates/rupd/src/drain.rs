@@ -28,7 +28,7 @@ async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
         };
         match crate::bridge::apply(&line, socket).await {
             Some(Ok(())) => {}
-            Some(Err(error)) if is_removed(&error, agent) => {
+            Some(Err(error)) if removed(&error, agent, socket).await => {
                 eprintln!(
                     "spool: dropped {}, the Daemon has removed its Agent {agent}",
                     entry.id
@@ -48,9 +48,12 @@ async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
     (done, true)
 }
 
-/// The Daemon answered `not_found` for this very Agent, so no later try can apply its lines.
-fn is_removed(error: &rpc::RpcError, agent: &str) -> bool {
-    error.code == rpc::code::NOT_FOUND && error.message == format!("not found: agent {agent}")
+/// A8535, A8551: the Daemon answered `not_found` for this very Agent and its Rail, once it lists
+/// nodes, holds none for it, so no later try can apply its lines.
+async fn removed(error: &rpc::RpcError, agent: &str, socket: &Path) -> bool {
+    error.code == rpc::code::NOT_FOUND
+        && error.message == format!("not found: agent {agent}")
+        && crate::bridge::rail_lacks(agent, socket).await
 }
 
 fn agents(root: &Path) -> BTreeSet<String> {
