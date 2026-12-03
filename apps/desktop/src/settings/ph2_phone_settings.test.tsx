@@ -111,7 +111,7 @@ it("ph13_a_port_in_use_by_another_process_names_it_and_the_switch_stays_off", ()
   return failTurningOn(new RpcError(-32603, sentence), sentence);
 });
 
-it("ph13_the_away_message_names_the_service", () => failTurningOn(new Error("ipc closed"), "roundup's background service is not running. Restart roundup."));
+it("ph13_the_away_message_names_the_service", () => failTurningOn(new Error("ipc closed"), "roundup's background service isn't running. Restart roundup."));
 
 it("ph13_each_cause_has_its_own_sentence_and_action", () => {
   const sentence = "Can't read /x/authority.key: bad. Delete it, then turn this on again.";

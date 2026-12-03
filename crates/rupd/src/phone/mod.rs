@@ -7,6 +7,7 @@ mod desk;
 mod desk_tests;
 mod hidden;
 mod hub;
+mod peers;
 #[cfg(test)]
 mod seam_tests;
 mod serve;
@@ -19,6 +20,7 @@ pub(crate) use authority::Authority;
 pub(crate) use desk::Desk;
 pub(crate) use hidden::Flags;
 pub(crate) use hub::Hub;
+use peers::Peers;
 
 use std::io;
 use std::net::SocketAddr;
@@ -46,6 +48,8 @@ pub(crate) struct Phone {
     flags: Arc<Flags>,
     serving: Arc<parking_lot::Mutex<Option<Serving>>>,
     watch: parking_lot::Mutex<Option<Aborting>>,
+    /// PH12: lists this Daemon for the one that serves the port, until it drops.
+    peers: Option<Arc<Peers>>,
 }
 
 /// What a Daemon needs to serve the port, kept apart so the watcher can take the port over.
@@ -98,6 +102,7 @@ impl Phone {
             flags,
             serving: Arc::new(parking_lot::Mutex::new(None)),
             watch: parking_lot::Mutex::new(None),
+            peers: None,
         }
     }
 
@@ -109,9 +114,25 @@ impl Phone {
         project: &str,
         live: wire::Live,
     ) -> Self {
+        let socket = rpc::socket_path().ok();
+        let peers = Peers::new(
+            dir,
+            socket.clone().map(|socket| peers::Entry {
+                project: project.to_owned(),
+                cwd: live.project.clone(),
+                socket,
+                hidden: hidden_file.to_owned(),
+            }),
+        );
+        if let Err(err) = peers.register() {
+            eprintln!("phone access: this Project is not listed for phone access: {err}");
+        }
         let hub = Hub::new(
             Arc::new(wire::Frames),
-            Arc::new(wire::Output14(Arc::clone(&live.terminals))),
+            Arc::new(wire::Output14(
+                Arc::clone(&live.terminals),
+                Arc::clone(&peers),
+            )),
         );
         let access = Arc::new(Access::new(Clock::new()));
         let bus = live.bus.clone();
@@ -131,9 +152,10 @@ impl Phone {
                 !flags.is_empty() && rail.tree().map_or(true, |tree| flags.covers(&tree, id))
             })
         };
-        let desk = Desk::new(
+        let desk = Desk::among(
             project,
             Arc::new(live),
+            peers.clone(),
             Arc::clone(&hub),
             Arc::clone(&access),
             Arc::clone(&hidden),
@@ -148,7 +170,8 @@ impl Phone {
             flags,
             wire::status_feed(bus, hidden),
         );
-        phone.parts.socket = rpc::socket_path().ok();
+        phone.parts.socket = socket;
+        phone.peers = Some(peers);
         phone
     }
 
