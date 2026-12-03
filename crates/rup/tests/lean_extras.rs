@@ -304,12 +304,23 @@ async fn lc8_a_missing_extra_relaunches_with_resume_and_snapshot_off() {
     assert_eq!(run.launches().len(), 2, "the child keeps running");
     run.idle(&user, &child.id).await;
 
-    door.request(
-        "agent.extras_add",
-        json!({ "id": child.id, "extras": { "plugins": ["zzplug"] } }),
-    )
-    .await
-    .unwrap();
+    // The session id reaches the Daemon through the Spool's drain, so it may land after idle.
+    let deadline = Instant::now() + BOUND;
+    loop {
+        match door
+            .request(
+                "agent.extras_add",
+                json!({ "id": child.id, "extras": { "plugins": ["zzplug"] } }),
+            )
+            .await
+        {
+            Ok(_) => break,
+            Err(err) if err.code == code::CONFLICT && Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(err) => panic!("{err}"),
+        }
+    }
     let launches = run.launches_after(3).await;
     let args = argv(&launches[2]);
     assert!(after(&args, "--resume").is_some());

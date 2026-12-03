@@ -221,6 +221,7 @@ async fn u4547e_reparenting_survives_reopen() {
                     .unwrap(),
             ])
             .env("RUPD_SOCKET", &old_socket)
+            .env("RUPQ_DIR", project.dir.path().join("rupq"))
             .envs(
                 settings["env"]
                     .as_object()

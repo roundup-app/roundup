@@ -32,7 +32,7 @@ impl Entry {
     }
 }
 
-/// The Spool's lock, held until the returned file drops.
+/// The Spool's lock, kept until the returned file drops.
 pub fn locked(root: &Path) -> io::Result<fs::File> {
     fs::create_dir_all(root)?;
     let lock = OpenOptions::new()

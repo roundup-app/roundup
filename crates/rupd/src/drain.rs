@@ -11,7 +11,7 @@ use serde_json::Value;
 /// How long the Daemon waits before it looks at the Spool again.
 const POLL: Duration = Duration::from_millis(100);
 
-/// Apply every pending line once: `Ok` removes it, an error reply is reported on stderr and removes
+/// Apply every pending line once: `Ok` removes it, an error reply is logged and removes
 /// it too (a gone Agent never blocks the lines behind it), and no answer leaves it and the Agent's
 /// later lines for the next pass. Returns how many lines left the Spool.
 pub async fn drain_once(root: &Path, socket: &Path) -> usize {
@@ -40,7 +40,7 @@ pub async fn drain_once(root: &Path, socket: &Path) -> usize {
                     Some(Err(why)) => {
                         let _ = std::io::Write::write_fmt(
                             &mut std::io::stderr(),
-                            format_args!("rupd: spooled report {} refused: {why}\n", entry.id),
+                            format_args!("rupd: spooled report {} not applied: {why}\n", entry.id),
                         );
                     }
                 }

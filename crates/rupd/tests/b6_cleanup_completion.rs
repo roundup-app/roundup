@@ -105,6 +105,15 @@ while True:
             })
             .await
             .unwrap();
+            // The hook only spools its report; the Daemon has saved the conversation once it drains.
+            let spool = dir.path().join("rupq/spool");
+            tokio::time::timeout(BOUND, async {
+                while std::fs::metadata(&spool).is_ok_and(|spool| spool.len() > 0) {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .unwrap();
             user.request("agent.stop", json!({"id":node["id"]}))
                 .await
                 .unwrap();
