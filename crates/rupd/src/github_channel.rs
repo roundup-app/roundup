@@ -157,6 +157,7 @@ impl Channel {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         while self.unfinished() {
             ticks.tick().await;
+            let _busy = rpc::busy::pass("github_poll");
             if let Err(err) = self.poll(apply).await {
                 failed.get_or_insert(err);
             }

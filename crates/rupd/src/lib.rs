@@ -44,6 +44,9 @@ pub mod github_send;
 #[cfg(test)]
 mod group_tests;
 mod handoff;
+#[cfg(test)]
+mod hd8493_tests;
+mod hot;
 mod link;
 mod machine_install;
 mod machines;

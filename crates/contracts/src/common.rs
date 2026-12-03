@@ -148,6 +148,24 @@ pub struct Ping {
     pub contract: ContractFingerprint,
 }
 
+/// Whether a `daemon.busy` row counts an RPC method or a periodic pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum BusyKind {
+    Method,
+    Pass,
+}
+
+/// One row of `daemon.busy`: what a method or pass did since the Daemon started.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct BusyRow {
+    pub name: String,
+    pub kind: BusyKind,
+    #[specta(type = specta_typescript::Number)]
+    pub calls: u64,
+    pub busy_ms: f64,
+}
+
 #[derive(Serialize, Deserialize, Type, JsonSchema)]
 pub struct ContractFingerprint {
     pub fingerprint: String,

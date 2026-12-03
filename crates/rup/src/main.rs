@@ -57,6 +57,7 @@ async fn main() -> ExitCode {
         ["ci", "setup", ref flags @ ..] => ci_setup::run(flags),
         ["relay"] => machine::relay().await,
         ["ping"] => ping(&options).await,
+        ["busy"] => busy(&options).await,
         ["signal", agent_id] if !agent_id.starts_with('-') => match signal(agent_id).await {
             // B39: the one reason to exit 2, which blocks a prompt that repeats delivered Messages.
             Ok(true) => {
@@ -128,6 +129,20 @@ async fn ping(options: &Options) -> Result<(), String> {
         socket.display(),
         word("project").unwrap_or_default()
     );
+    Ok(())
+}
+
+/// HD8493c: what the Daemon did since it started, busiest first.
+async fn busy(options: &Options) -> Result<(), String> {
+    let socket = rpc::socket_path().map_err(|err| err.to_string())?;
+    let client = rpc::Client::connect(&socket)
+        .await
+        .map_err(|err| format!("no Daemon at {}: {err}", socket.display()))?;
+    let reply = client
+        .request("daemon.busy", Value::Null)
+        .await
+        .map_err(|err| err.to_string())?;
+    cli::print_busy(&reply, options.json);
     Ok(())
 }
 

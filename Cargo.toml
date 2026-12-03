@@ -44,6 +44,7 @@ tauri-plugin-global-shortcut = { path = "vendor/tauri-plugin-global-shortcut-2.4
 rusqlite = { path = "vendor/rusqlite-0.40.2" }
 rmcp = { path = "vendor/rmcp-3.9.0" }
 vt100 = { path = "vendor/vt100-0.16.2" }
+pprof = { path = "vendor/pprof-0.15.0" }
 vte = { path = "vendor/vte-0.15.0" }
 
 # C9 native size measurements and the retained unwind exception: docs/release-size.md.
@@ -52,6 +53,9 @@ lto = "fat"
 # C9: fat LTO with size optimization reduces the 22,462,584-byte stripped baseline to 13,449,240 bytes.
 opt-level = "z"
 strip = "symbols"
+# HD8493e: rustc runs dsymutil before it strips, so `rupd.dSYM` keeps the names of the shipped, stripped rupd.
+debug = "line-tables-only"
+split-debuginfo = "packed"
 codegen-units = 1
 
 # The Output log feeds every byte a Terminal prints through the parser; tests run unoptimised.

@@ -186,6 +186,7 @@
     Method { name: "config.read", params: "null", result: "config_ConfigState" },
     Method { name: "action.run", params: "action_RunParams", result: "action_RunResult" },
     Method { name: "daemon.ping", params: "null", result: "common_Ping" },
+    Method { name: "daemon.busy", params: "null", result: "common_BusyRow[]" },
     Method { name: "daemon.methods", params: "null", result: "string[]" },
     Method { name: "api.list", params: "null", result: "describe_MethodList" },
     Method { name: "api.describe", params: "describe_DescribeParams", result: "describe_MethodDescription" },

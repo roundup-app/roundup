@@ -197,6 +197,7 @@ pub(crate) async fn tell_changes(
                 Err(RecvError::Closed) => return,
             },
         }
+        let _busy = rpc::busy::pass("tell_changes");
         let Some(now) = derived_now(&reader, &messages, &agents).await else {
             continue;
         };
