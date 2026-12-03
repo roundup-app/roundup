@@ -5,15 +5,63 @@ use contracts::project::{Choice, EngineOffer, ModelList, ProjectModels};
 use rpc::{RpcError, code};
 
 use crate::claude_code::{self, Role};
+use crate::opencode;
 
-fn choices(table: &[(&str, &str)]) -> Vec<Choice> {
+fn choices(table: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> Vec<Choice> {
     table
-        .iter()
-        .map(|&(id, label)| Choice {
-            id: id.to_owned(),
-            label: label.to_owned(),
+        .into_iter()
+        .map(|(id, label)| Choice {
+            id: id.into(),
+            label: label.into(),
         })
         .collect()
+}
+
+/// OA4: the Adapter a node's Engine names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Adapter {
+    ClaudeCode,
+    OpenCode,
+}
+
+impl Adapter {
+    /// A fresh fold for a program of this Adapter that has just started.
+    pub(crate) fn starting(
+        self,
+        clock: impl Fn() -> i64 + Send + 'static,
+    ) -> (Box<dyn crate::AgentAdapter + Send>, crate::View) {
+        match self {
+            Self::ClaudeCode => claude_code::starting(clock),
+            Self::OpenCode => opencode::starting(clock),
+        }
+    }
+
+    /// OA4: whether the launch carries the opening prompt, so no first Steer is owed.
+    pub(crate) fn delivers_prompt(self) -> bool {
+        self == Self::OpenCode
+    }
+}
+
+/// Delete what every Adapter's launch wrote for Agent `id`, for an Agent that never started or is
+/// gone. Each Adapter removes only its own files, so the Engine need not be known.
+pub(crate) fn discard_launch(dir: &std::path::Path, id: &str) -> std::io::Result<()> {
+    claude_code::Launcher::discard(dir, id)?;
+    opencode::discard(dir, id)
+}
+
+/// OA4: the Adapter Engine `engine` names; `None` is the Daemon's current Adapter, and an id no
+/// Adapter offers is `INVALID_PARAMS`, never launched as one that does not exist.
+pub(crate) fn adapter(engine: Option<&str>) -> Result<Adapter, RpcError> {
+    match engine {
+        None => Ok(Adapter::ClaudeCode),
+        Some(id) if claude_code::engines().iter().any(|(own, _)| *own == id) => {
+            Ok(Adapter::ClaudeCode)
+        }
+        Some(id) if id == opencode::engine().0 => Ok(Adapter::OpenCode),
+        Some(id) => Err(invalid(format!(
+            "engine {id:?} is not one the Daemon lists"
+        ))),
+    }
 }
 
 /// U3802: the Engine, Model and Effort one start uses. The Engine is always named: a call that
@@ -38,16 +86,24 @@ pub fn current() -> String {
 /// `models.list`: what each Engine's Adapter offers. The first Engine is the Daemon's current
 /// Adapter, the one a start naming no Engine runs.
 pub fn list() -> ModelList {
-    let engines: Vec<EngineOffer> = claude_code::engines()
+    let claude_code = claude_code::engines()
         .iter()
-        .map(|(id, label)| EngineOffer {
-            id: (*id).to_owned(),
-            label: (*label).to_owned(),
-            models: choices(claude_code::models()),
-            efforts: choices(claude_code::efforts()),
-        })
-        .collect();
-    ModelList { engines }
+        .map(|&(id, label)| EngineOffer {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            models: choices(claude_code::models().iter().copied()),
+            efforts: choices(claude_code::efforts().iter().copied()),
+        });
+    let (id, label) = opencode::engine();
+    let opencode = EngineOffer {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        models: choices(opencode::models()),
+        efforts: Vec::new(),
+    };
+    ModelList {
+        engines: claude_code.chain([opencode]).collect(),
+    }
 }
 
 fn invalid(message: String) -> RpcError {
@@ -311,5 +367,53 @@ mod tests {
         assert_eq!(pair.engine.as_str(), "claude-code");
         assert_eq!(pair.model, None);
         assert_eq!(pair.effort, None);
+    }
+
+    #[test]
+    fn oa1_models_list_offers_each_adapters_engine() {
+        let engines = list().engines;
+        let offered: Vec<_> = engines
+            .iter()
+            .map(|e| (e.id.as_str(), e.label.as_str()))
+            .collect();
+        assert_eq!(
+            offered,
+            [("claude-code", "Claude Code"), ("opencode", "OpenCode")]
+        );
+        assert_eq!(current(), "claude-code");
+        assert!(check_engine(&contracts::Actor::user(), Some("opencode")).is_ok());
+    }
+
+    #[test]
+    fn oa1_the_offer_lists_no_efforts_and_keeps_the_builtin_models() {
+        let engines = list().engines;
+        let offer = &engines[1];
+        assert!(offer.efforts.is_empty());
+        assert_eq!(offer.models.len(), 1);
+        let model = offer.models[0].id.as_str();
+        assert!(check_listed(Some("opencode"), Some(model), None).is_ok());
+        let err = check_listed(Some("opencode"), None, Some("high")).unwrap_err();
+        assert_eq!(err.code, code::INVALID_PARAMS);
+    }
+
+    #[test]
+    fn oa4_the_fold_sites_dispatch_by_engine() {
+        assert_eq!(adapter(None).unwrap(), Adapter::ClaudeCode);
+        assert_eq!(adapter(Some("claude-code")).unwrap(), Adapter::ClaudeCode);
+        assert_eq!(adapter(Some("opencode")).unwrap(), Adapter::OpenCode);
+        assert_eq!(
+            adapter(Some("codex")).unwrap_err().code,
+            code::INVALID_PARAMS
+        );
+        let hooked = |adapter: Adapter| adapter.starting(|| 0).1.hooked;
+        assert!(hooked(Adapter::ClaudeCode));
+        assert!(!hooked(Adapter::OpenCode));
+    }
+
+    #[test]
+    fn u3802_a_node_naming_an_unlisted_engine_is_refused_not_launched() {
+        let err = adapter(Some("pi")).unwrap_err();
+        assert_eq!(err.code, code::INVALID_PARAMS);
+        assert!(err.message.contains("pi"));
     }
 }

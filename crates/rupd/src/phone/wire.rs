@@ -11,6 +11,7 @@ use terminal::{Output, Terminals};
 
 use super::desk::{Hidden, Seam};
 use super::hub::{Encode, Hub, Out, Source};
+use super::peers::Peers;
 use super::{Aborting, Feed};
 
 /// Server-sent events, which a phone's page reads with the platform's `EventSource`.
@@ -27,11 +28,14 @@ impl Encode for Frames {
     }
 }
 
-pub(super) struct Output14(pub(super) Arc<Terminals>);
+/// The Terminals of this Daemon, then those of the other Daemons of the Mac.
+pub(super) struct Output14(pub(super) Arc<Terminals>, pub(super) Arc<Peers>);
 
 impl Source for Output14 {
     fn open(&self, terminal: &str, out: Out) -> Option<Box<dyn Send>> {
-        let mut stream = self.0.subscribe_output(terminal).ok()?;
+        let Ok(mut stream) = self.0.subscribe_output(terminal) else {
+            return Some(Box::new(self.1.stream(terminal, out)));
+        };
         Some(Box::new(Aborting(tokio::spawn(async move {
             while let Some(output) = stream.next().await {
                 if let Output::Bytes { bytes, .. } = output {

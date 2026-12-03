@@ -341,7 +341,7 @@ pub(super) fn reconcile_closed(
                 .ok_or_else(|| RpcError::internal(UNPROVEN))?;
             git.recover(project, &plan)?;
         }
-        Launcher::discard(dir, &agent).map_err(RpcError::internal)?;
+        crate::models::discard_launch(dir, &agent).map_err(RpcError::internal)?;
         Ok(())
     };
     match recover() {

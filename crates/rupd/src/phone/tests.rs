@@ -131,7 +131,7 @@ fn parse(raw: &[u8]) -> Reply {
 }
 
 fn connector(phone: &Phone) -> TlsConnector {
-    let authority = Authority::open(&phone.dir).unwrap();
+    let authority = Authority::open(&phone.parts.dir).unwrap();
     let mut roots = RootCertStore::empty();
     roots
         .add(CertificateDer::from(authority.der().to_vec()))
@@ -324,7 +324,7 @@ async fn ph2_the_cookie_is_http_only_secure_strict() {
 async fn ph2_no_session_or_foreign_origin_gets_401_and_no_agent_data() {
     let dir = tempfile::tempdir().unwrap();
     let (phone, addr) = on(dir.path()).await;
-    let _watching = phone.hub.connect();
+    let _watching = phone.parts.hub.connect();
     for path in ["/", "/api/events"] {
         let reply = https(&phone, addr, &format!("GET {path} HTTP/1.1\r\n"))
             .await
@@ -649,4 +649,210 @@ async fn ph11_a_closed_connection_frees_its_slot() {
     settle_in_real_time().await;
     phone.access().open_download();
     assert_eq!(plain(addr, "/roundup.crt").await.unwrap().status, 200);
+}
+
+#[tokio::test]
+async fn ph12_two_daemons_turning_phone_access_on_bind_one_port() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = (on(dir.path()).await.0, on(dir.path()).await.0);
+    assert!(first.serving.lock().is_some());
+    assert!(second.serving.lock().is_none());
+    assert_eq!(first.address(), second.address());
+    assert!(second.enabled());
+}
+
+#[tokio::test(start_paused = true)]
+async fn ph12_the_port_passes_to_another_daemon_when_its_holder_stops() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, _) = on(dir.path()).await;
+    let (second, _) = on(dir.path()).await;
+    drop(first);
+    tokio::time::sleep(WATCH * 2).await;
+    assert!(second.serving.lock().is_some());
+    assert!(second.enabled());
+}
+
+#[tokio::test]
+async fn ph13_listen_reports_who_holds_the_port() {
+    let dir = tempfile::tempdir().unwrap();
+    let serving = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let bind = serving.local_addr().unwrap();
+    let (phone, ..) = phone(dir.path(), bind, Ranges::private());
+    let err = phone.turn_on().await.unwrap_err();
+    let message = err.to_string();
+    assert!(
+        message.starts_with(&format!("Port {} is in use by ", bind.port())),
+        "{message}"
+    );
+    assert!(message.ends_with("Quit it, then turn this on again."));
+    assert!(!phone.enabled());
+}
+
+#[tokio::test]
+async fn ph12_the_switch_reads_the_same_in_every_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, _) = on(dir.path()).await;
+    let (second, ..) = phone(dir.path(), loopback(), Ranges::private());
+    assert!(second.enabled());
+    assert_eq!(first.address(), second.address());
+    first.turn_off().unwrap();
+    assert!(!second.enabled());
+    assert_eq!(second.address(), None);
+}
+
+#[tokio::test]
+async fn ph14_each_mac_wide_resource_is_shared_or_per_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, _) = on(dir.path()).await;
+    let (second, _) = on(dir.path()).await;
+    for shared in ["enabled", "address", "server.lock"] {
+        assert!(first.parts.dir.join(shared).exists(), "{shared}");
+        assert_eq!(first.parts.dir, second.parts.dir);
+    }
+    assert!(second.serving.lock().is_none());
+}
+
+#[tokio::test]
+async fn ph12_a_daemon_that_does_not_serve_asks_the_one_that_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, _) = phone_at(dir.path(), "/tmp/a.sock").await;
+    let (second, _) = phone_at(dir.path(), "/tmp/b.sock").await;
+    assert_eq!(first.elsewhere(), None);
+    assert_eq!(second.elsewhere(), Some("/tmp/a.sock".into()));
+    first.turn_off().unwrap();
+    assert_eq!(second.elsewhere(), None);
+}
+
+async fn phone_at(dir: &Path, socket: &str) -> (Phone, SocketAddr) {
+    let (mut phone, ..) = phone(dir, loopback(), Ranges::private());
+    phone.parts.socket = Some(socket.into());
+    phone.turn_on().await.unwrap();
+    let addr = phone.address().unwrap();
+    (phone, addr)
+}
+
+/// Another Project's Daemon: a socket that answers what the desk asks of it, line by line.
+struct Other {
+    resized: Mutex<Vec<(String, u16, u16)>>,
+}
+
+impl Other {
+    fn answer(&self, method: &str, params: &serde_json::Value) -> serde_json::Value {
+        match method {
+            "rail.tree" => serde_json::json!([super::desk_tests::node("b1", "needs-you", 5, "1")]),
+            "terminal.snapshot" => {
+                serde_json::json!({"cols": 90, "rows": 30, "after": 0, "data": ""})
+            }
+            _ => {
+                let size = |key: &str| u16::try_from(params[key].as_u64().unwrap()).unwrap();
+                let id = params["id"].as_str().unwrap().to_owned();
+                self.resized.lock().push((id, size("cols"), size("rows")));
+                serde_json::Value::Null
+            }
+        }
+    }
+
+    fn serve(self: &Arc<Self>, listener: tokio::net::UnixListener) {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        let other = Arc::clone(self);
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let other = Arc::clone(&other);
+                tokio::spawn(async move {
+                    let (read, mut write) = stream.into_split();
+                    let mut lines = BufReader::new(read).lines();
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        let call: serde_json::Value = serde_json::from_str(&line).unwrap();
+                        let result =
+                            other.answer(call["method"].as_str().unwrap(), &call["params"]);
+                        let reply = serde_json::json!({"jsonrpc": "2.0", "id": call["id"], "result": result});
+                        write
+                            .write_all(format!("{reply}\n").as_bytes())
+                            .await
+                            .unwrap();
+                    }
+                });
+            }
+        });
+    }
+}
+
+#[tokio::test]
+async fn ph12_a_phone_signed_in_through_one_daemon_sees_the_other_projects_agents() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let other = Arc::new(Other {
+        resized: Mutex::default(),
+    });
+    let socket = home.path().join("b.sock");
+    other.serve(tokio::net::UnixListener::bind(&socket).unwrap());
+    let entry = |project: &str, socket: &Path| peers::Entry {
+        project: project.to_owned(),
+        cwd: home.path().to_owned(),
+        socket: socket.to_owned(),
+        hidden: home.path().join("none"),
+    };
+    let _b = Peers::new(dir.path(), Some(entry("Other", &socket)));
+    _b.register().unwrap();
+    let a = Peers::new(dir.path(), Some(entry("Home", &home.path().join("a.sock"))));
+    a.register().unwrap();
+
+    let (spy, hub) = hub();
+    let access = Arc::new(Access::new(Clock::new()));
+    let desk = Desk::among(
+        "Home",
+        Arc::new(super::desk_tests::Fake::default()),
+        a,
+        Arc::clone(&hub),
+        Arc::clone(&access),
+        Arc::new(|_| false),
+    );
+    let (_, feed) = feeds();
+    let phone = Phone::with_access(
+        dir.path(),
+        loopback(),
+        Ranges::private().with_loopback(),
+        access,
+        hub,
+        desk,
+        Arc::new(Flags::open(&dir.path().join("hidden"))),
+        feed,
+    );
+    phone.turn_on().await.unwrap();
+    let addr = phone.address().unwrap();
+    let cookie = signed_in(&phone, addr).await;
+
+    let list = https(
+        &phone,
+        addr,
+        &format!("GET /api/list HTTP/1.1\r\nCookie: {cookie}\r\n"),
+    )
+    .await
+    .unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&list.body).unwrap();
+    assert_eq!(body["projects"][1]["project"], "Other");
+    assert_eq!(body["projects"][1]["waiting"][0]["id"], "b1");
+
+    let _watching = phone.parts.hub.connect_as(phone.access().phones()[0].id);
+    let json = r#"{"id":"b1","cols":50,"rows":20}"#;
+    let tcp = TcpStream::connect(addr).await.unwrap();
+    let mut tls = connector(&phone)
+        .connect(ServerName::try_from("localhost").unwrap(), tcp)
+        .await
+        .unwrap();
+    let request = format!(
+        "POST /api/open HTTP/1.1\r\nHost: localhost:{port}\r\nCookie: {cookie}\r\nOrigin: https://localhost:{port}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{json}",
+        json.len(),
+        port = addr.port()
+    );
+    tls.write_all(request.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    let _ = tls.read_to_end(&mut raw).await;
+    let open = parse(&raw);
+    assert_eq!(open.status, 200, "{}", String::from_utf8_lossy(&open.body));
+    assert_eq!(spy.opened.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        other.resized.lock().as_slice(),
+        [("t-b1".to_owned(), 50, 20)]
+    );
 }

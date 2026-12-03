@@ -1,0 +1,178 @@
+//! OA2: what an Agent's OpenCode is started with: its project as the TUI's positional, the
+//! opening prompt as `--prompt`, and a per-Agent config dir the vendor takes in place of the
+//! user's own (no Effort, permission mode or Brief seam exists, P4).
+
+use crate::id::AgentId;
+use crate::launch_files::{is_symlink, replace_file};
+use rpc::{RpcError, code};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+const BIN_VARIABLE: &str = "ROUNDUP_OPENCODE_BIN";
+
+/// One launch of an Agent's OpenCode.
+#[derive(Clone, Copy)]
+pub(crate) struct Request<'a> {
+    /// The Project's data folder (N1), where the config dir goes.
+    pub data: &'a Path,
+    pub id: &'a str,
+    pub cwd: &'a Path,
+    /// The opening prompt, when one is owed.
+    pub prompt: Option<&'a str>,
+    pub model: Option<&'a str>,
+    /// M2219: whether the `roundup` MCP server is configured.
+    pub mcp: bool,
+    pub rup: &'a Path,
+    /// This launch would continue a saved conversation.
+    pub resume: bool,
+    pub machine: Option<&'a str>,
+}
+
+/// `ROUNDUP_OPENCODE_BIN`, else `opencode`; a variable set to nothing counts as unset.
+pub(super) fn bin(var: impl Fn(&str) -> Option<OsString>) -> OsString {
+    var(BIN_VARIABLE)
+        .filter(|bin| !bin.is_empty())
+        .unwrap_or_else(|| "opencode".into())
+}
+
+fn agents_dir(data: &Path) -> PathBuf {
+    data.join("agents")
+}
+
+fn config_dir(data: &Path, id: AgentId) -> PathBuf {
+    agents_dir(data).join(format!("{id}.opencode"))
+}
+
+/// The executable `bin` names, on `path` when it has no folder part.
+fn resolve(bin: &OsString, path: Option<&OsString>) -> Result<PathBuf, RpcError> {
+    let named = Path::new(bin);
+    let runnable = |file: &Path| {
+        std::fs::metadata(file)
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    };
+    let found = if named.components().count() > 1 || named.is_absolute() {
+        runnable(named).then(|| named.to_owned())
+    } else {
+        path.and_then(|paths| {
+            std::env::split_paths(paths)
+                .map(|dir| dir.join(named))
+                .find(|file| runnable(file))
+        })
+    };
+    found.ok_or_else(|| {
+        RpcError::internal(format!(
+            "OpenCode executable {} not found; install it or set {BIN_VARIABLE}",
+            named.display()
+        ))
+    })
+}
+
+/// OA2: the argv and environment of one launch, after its config dir is written.
+pub(crate) fn launch(
+    request: &Request<'_>,
+) -> Result<(Vec<String>, BTreeMap<String, String>), RpcError> {
+    launch_with(|name| std::env::var_os(name), request)
+}
+
+pub(super) fn launch_with(
+    var: impl Fn(&str) -> Option<OsString>,
+    request: &Request<'_>,
+) -> Result<(Vec<String>, BTreeMap<String, String>), RpcError> {
+    let invalid = |message: String| RpcError::new(code::INVALID_PARAMS, message);
+    if let Some(machine) = request.machine {
+        return Err(RpcError::conflict(format!(
+            "the OpenCode Adapter cannot start on machine {machine}: its config dir and rup are this Mac's own"
+        )));
+    }
+    if request.resume {
+        return Err(RpcError::conflict(
+            "the OpenCode Adapter has no saved-conversation resume yet",
+        ));
+    }
+    let id = AgentId::parse(request.id)
+        .ok_or_else(|| invalid(format!("{:?} is not a node id", request.id)))?;
+    let program = resolve(&bin(&var), var("PATH").as_ref())?;
+    let cwd = request
+        .cwd
+        .canonicalize()
+        .map_err(|err| invalid(format!("cwd {} is unusable: {err}", request.cwd.display())))?;
+    if !cwd.is_dir() {
+        return Err(invalid(format!("cwd {} is not a folder", cwd.display())));
+    }
+    let rup_dir = request
+        .rup
+        .parent()
+        .filter(|dir| request.rup.is_absolute() && dir.is_absolute())
+        .ok_or_else(|| {
+            RpcError::internal(format!(
+                "rup is not at an absolute path: {}",
+                request.rup.display()
+            ))
+        })?;
+    // A13: a symlinked agents folder, or one where the config dir goes, could land a write
+    // anywhere, so refuse before anything is written.
+    let agents = agents_dir(request.data);
+    let dir = config_dir(request.data, id);
+    for path in [&agents, &dir] {
+        if is_symlink(path) {
+            return Err(invalid(format!("{} is a symlink", path.display())));
+        }
+    }
+    let mut config = serde_json::Map::new();
+    if let Some(model) = request.model {
+        config.insert("model".into(), json!(model));
+    }
+    if request.mcp {
+        config.insert(
+            "mcp".into(),
+            json!({"servers": {"roundup": {
+                "type": "local",
+                "command": [request.rup.to_string_lossy(), "mcp", id.to_string()],
+                "enabled": true,
+            }}}),
+        );
+    }
+    std::fs::create_dir_all(&dir).map_err(RpcError::internal)?;
+    replace_file(&dir.join("opencode.json"), &Value::Object(config)).map_err(RpcError::internal)?;
+    let mut argv = vec![
+        program.to_string_lossy().into_owned(),
+        cwd.to_string_lossy().into_owned(),
+    ];
+    if let Some(prompt) = request.prompt {
+        argv.extend(["--prompt".to_owned(), prompt.to_owned()]);
+    }
+    // A43: the folder of `rup`, then the `PATH` this process has.
+    let mut path = rup_dir.as_os_str().to_owned();
+    if let Some(next) = var("PATH").filter(|next| !next.is_empty()) {
+        path.push(":");
+        path.push(next);
+    }
+    let env = BTreeMap::from([
+        (
+            "OPENCODE_CONFIG_DIR".to_owned(),
+            dir.to_string_lossy().into_owned(),
+        ),
+        ("ROUNDUP_AGENT_ID".to_owned(), id.to_string()),
+        ("ROUNDUP_AGENT".to_owned(), id.to_string()),
+        ("PATH".to_owned(), path.to_string_lossy().into_owned()),
+    ]);
+    Ok((argv, env))
+}
+
+/// Delete what `launch` wrote for Agent `id`, and nothing beside it.
+pub(crate) fn discard(data: &Path, id: &str) -> std::io::Result<()> {
+    let Some(id) = AgentId::parse(id) else {
+        return Ok(());
+    };
+    let dir = config_dir(data, id);
+    if is_symlink(&dir) {
+        return std::fs::remove_file(&dir);
+    }
+    match std::fs::remove_dir_all(&dir) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
+}
