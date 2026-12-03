@@ -138,6 +138,7 @@ impl Host {
             tick.tick().await;
             loop {
                 tick.tick().await;
+                let _busy = rpc::busy::pass("lease_tick");
                 let now = Instant::now();
                 let elapsed = now.duration_since(last).min(MAX_TICK);
                 last = now;

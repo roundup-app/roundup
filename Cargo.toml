@@ -52,6 +52,9 @@ lto = "fat"
 # C9: fat LTO with size optimization reduces the 22,462,584-byte stripped baseline to 13,449,240 bytes.
 opt-level = "z"
 strip = "symbols"
+# HD8493e: rustc runs dsymutil before it strips, so `rupd.dSYM` keeps the names of the shipped, stripped rupd.
+debug = "line-tables-only"
+split-debuginfo = "packed"
 codegen-units = 1
 
 # The Output log feeds every byte a Terminal prints through the parser; tests run unoptimised.

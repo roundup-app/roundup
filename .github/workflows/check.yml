@@ -935,7 +935,7 @@ jobs:
           triple=$(rustc -vV | sed -n 's/^host: //p')
           version=$([ "$CHANNEL" = dev ] && echo "0.1.0-dev.$RUN_NUMBER" || echo "0.1.0-alpha.$RUN_NUMBER")
           name="roundup-${CHANNEL}_${version}_aarch64.app.tar.gz"
-          mkdir -p bundle-out
+          mkdir -p bundle-out && python3 tools/release/symbolize.py pack target/"$triple"/release bundle-out
           cp target/"$triple"/release/bundle/macos/*.app.tar.gz bundle-out/"$name"
           cp target/"$triple"/release/bundle/macos/*.app.tar.gz.sig bundle-out/"$name.sig"
       - uses: actions/upload-artifact@v4

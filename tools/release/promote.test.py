@@ -1,5 +1,7 @@
 """DF7078b, d-f: feed.py and promote.py run against a fake `gh` on PATH; no network, no real gh."""
 import base64
+import io
+import tarfile
 import json
 import os
 import pathlib
@@ -69,6 +71,10 @@ def b64(raw):
     return base64.b64encode(raw).decode()
 
 
+UUID = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+FAKE_ATOS = '#!/bin/sh\nwhile [ "$1" != "" ]; do case "$1" in -o|-l|-arch) shift 2;; *) echo "fn_$1 (in rupd)"; shift;; esac; done\n'
+
+
 class Harness(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -93,15 +99,17 @@ class Harness(unittest.TestCase):
         log = self.state / "calls.log"
         return log.read_text().splitlines() if log.exists() else []
 
-    def artifact(self, n, body=b"stable-bytes"):
+    def artifact(self, n, body=b"stable-bytes", symbols=None):
         name = f"stable-0.1.0-dev.{n}"
         self.db["artifacts"].append({"name": name, "workflow_run": {"id": 100 + n}})
         archive = f"roundup_0.1.0-alpha.{n}_aarch64.app.tar.gz"
         self.db["files"][name] = {archive: b64(body), archive + ".sig": b64(b"SIG" + str(n).encode() + b"\n")}
+        for uuid, raw in (symbols or {}).items():
+            self.db["files"][name][f"rupd-{uuid}.dSYM.tar.gz"] = b64(raw)
         self.save()
 
     def run_script(self, script, *args, **env):
-        environ = {**os.environ, "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "FAKE_STATE": str(self.state), **env}
+        environ = {**os.environ, "ROUNDUP_SYMBOLS": str(self.root / "symbols"), "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "FAKE_STATE": str(self.state), **env}
         return subprocess.run([sys.executable, str(HERE / script), *args], env=environ, capture_output=True, text=True)
 
     def promote(self, version, **env):
@@ -172,6 +180,21 @@ class Promote(Harness):
         uploaded = next(i for i, c in enumerate(calls) if c.startswith("release upload alpha"))
         self.assertLess(created, uploaded)
 
+    def test_hd8493e_promote_keeps_a_symbol_file_by_uuid(self):
+        uuid = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+        self.artifact(7, symbols={uuid: b"dsym-bytes"})
+        result = self.promote("0.1.0-dev.7")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "symbols" / f"{uuid}.dSYM.tar.gz").read_bytes(), b"dsym-bytes")
+        released = self.load()["releases"]["v0.1.0-alpha.7"]
+        self.assertEqual([n for n in released if "dSYM" in n], [], "the symbols stay out of the release bundle")
+
+    def test_hd8493e_an_artifact_with_no_symbol_file_still_promotes_and_says_so(self):
+        self.artifact(7)
+        result = self.promote("0.1.0-dev.7")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("no rupd symbol file", result.stderr)
+
     def test_df7078e_hash_mismatch_exits_4_deletes_release_and_leaves_feed(self):
         self.artifact(7)
         result = self.promote("0.1.0-dev.7", FAKE_CORRUPT="1")
@@ -218,6 +241,57 @@ class Promote(Harness):
         self.db["artifacts"][0]["expired"] = True
         self.save()
         self.assertEqual(self.promote("0.1.0-dev.7").returncode, 0)
+
+
+class Symbolize(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        (self.root / "symbols").mkdir()
+        atos = self.root / "atos"
+        atos.write_text(FAKE_ATOS)
+        atos.chmod(0o755)
+
+    def sample(self, uuid):
+        path = self.root / "hot-sample-1.txt"
+        path.write_text(f"uuid {uuid}\nload 0x100000000\nthread tokio-rt 3 0x100001010 0x100001020\n")
+        return path
+
+    def run_helper(self, sample):
+        env = {**os.environ, "ROUNDUP_SYMBOLS": str(self.root / "symbols"), "ATOS": str(self.root / "atos")}
+        return subprocess.run([sys.executable, str(HERE / "symbolize.py"), str(sample)], env=env, capture_output=True, text=True)
+
+    def test_hd8493e_symbolize_fails_on_an_unknown_uuid(self):
+        result = self.run_helper(self.sample(UUID))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(UUID, result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_hd8493e_symbolize_names_the_functions_of_a_known_uuid(self):
+        body = b"dwarf"
+        with tarfile.open(self.root / "symbols" / f"{UUID}.dSYM.tar.gz", "w:gz") as tar:
+            info = tarfile.TarInfo("rupd.dSYM/Contents/Resources/DWARF/rupd")
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+        result = self.run_helper(self.sample(UUID))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["thread tokio-rt 3", "  fn_0x100001010 (in rupd)", "  fn_0x100001020 (in rupd)"])
+
+    def test_hd8493e_pack_names_the_archive_by_the_build_uuid(self):
+        release = self.root / "release"
+        (release / "rupd.dSYM").mkdir(parents=True)
+        (release / "rupd.dSYM" / "d").write_text("x")
+        (release / "rupd").write_text("")
+        dump = self.root / "dwarfdump"
+        dump.write_text(f"#!/bin/sh\necho 'UUID: {UUID} (arm64) rupd'\n")
+        dump.chmod(0o755)
+        out = self.root / "out"
+        out.mkdir()
+        env = {**os.environ, "DWARFDUMP": str(dump)}
+        done = subprocess.run([sys.executable, str(HERE / "symbolize.py"), "pack", str(release), str(out)], env=env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([p.name for p in out.iterdir()], [f"rupd-{UUID}.dSYM.tar.gz"])
 
 
 if __name__ == "__main__":
