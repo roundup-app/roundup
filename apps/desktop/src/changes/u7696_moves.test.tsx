@@ -104,10 +104,11 @@ it("u7696e_a_repeat_whose_lines_moved_is_not_also_a_repeat", async () => {
     app.handlers["agent.repeatScan"] = () => ({ spots: [{ source: { kind: "repeats" }, path: RUN_PATH, start: 19, end: 21, other: { path: "pkg/a.ts", start: 1, end: 3 }, stale: false }, { source: { kind: "repeats" }, path: LOAD_PATH, start: 4, end: 5, other: { path: "pkg/b.ts", start: 1, end: 2 }, stale: false }], complete: true });
   });
 
+  // Moves stamped: the Logic pane has drawn, not the pane of the lens before it, which draws repeats on moved lines.
+  await waitFor(() => expect(stamped(RUN_PATH)).toEqual([19, 20, 21]));
   await waitFor(() => expect(stamped(LOAD_PATH, "spot")).toEqual([4, 5]));
   await waitFor(() => expect(said("apps/a")).toContain(copy.repeatsCount(1)));
-  await waitFor(() => expect(stamped(RUN_PATH)).toEqual([19, 20, 21]));
-  await waitFor(() => expect(stamped(RUN_PATH, "spot")).toEqual([]));
+  expect(stamped(RUN_PATH, "spot")).toEqual([]);
   expect(screen.queryByRole("button", { name: copy.repeatsAt(copy.repeatPlace("pkg/a.ts", 1, 3)) })).toBeNull();
 });
 
