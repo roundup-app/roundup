@@ -3,12 +3,11 @@
 //! user's own (no Effort, permission mode or Brief seam exists, P4).
 
 use crate::id::AgentId;
-use crate::launch_files::{is_symlink, replace_file};
+use crate::launch_files::{is_symlink, path_with, replace_file, resolve};
 use rpc::{RpcError, code};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 const BIN_VARIABLE: &str = "ROUNDUP_OPENCODE_BIN";
@@ -46,30 +45,6 @@ fn config_dir(data: &Path, id: AgentId) -> PathBuf {
     agents_dir(data).join(format!("{id}.opencode"))
 }
 
-/// The executable `bin` names, on `path` when it has no folder part.
-fn resolve(bin: &OsString, path: Option<&OsString>) -> Result<PathBuf, RpcError> {
-    let named = Path::new(bin);
-    let runnable = |file: &Path| {
-        std::fs::metadata(file)
-            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-    };
-    let found = if named.components().count() > 1 || named.is_absolute() {
-        runnable(named).then(|| named.to_owned())
-    } else {
-        path.and_then(|paths| {
-            std::env::split_paths(paths)
-                .map(|dir| dir.join(named))
-                .find(|file| runnable(file))
-        })
-    };
-    found.ok_or_else(|| {
-        RpcError::internal(format!(
-            "OpenCode executable {} not found; install it or set {BIN_VARIABLE}",
-            named.display()
-        ))
-    })
-}
-
 /// OA2: the argv and environment of one launch, after its config dir is written.
 pub(crate) fn launch(
     request: &Request<'_>,
@@ -94,7 +69,7 @@ pub(super) fn launch_with(
     }
     let id = AgentId::parse(request.id)
         .ok_or_else(|| invalid(format!("{:?} is not a node id", request.id)))?;
-    let program = resolve(&bin(&var), var("PATH").as_ref())?;
+    let program = resolve(&bin(&var), var("PATH").as_ref(), "OpenCode", BIN_VARIABLE)?;
     let cwd = request
         .cwd
         .canonicalize()
@@ -145,11 +120,7 @@ pub(super) fn launch_with(
         argv.extend(["--prompt".to_owned(), prompt.to_owned()]);
     }
     // A43: the folder of `rup`, then the `PATH` this process has.
-    let mut path = rup_dir.as_os_str().to_owned();
-    if let Some(next) = var("PATH").filter(|next| !next.is_empty()) {
-        path.push(":");
-        path.push(next);
-    }
+    let path = path_with(rup_dir, var("PATH"));
     let env = BTreeMap::from([
         (
             "OPENCODE_CONFIG_DIR".to_owned(),
@@ -157,7 +128,7 @@ pub(super) fn launch_with(
         ),
         ("ROUNDUP_AGENT_ID".to_owned(), id.to_string()),
         ("ROUNDUP_AGENT".to_owned(), id.to_string()),
-        ("PATH".to_owned(), path.to_string_lossy().into_owned()),
+        ("PATH".to_owned(), path),
     ]);
     Ok((argv, env))
 }

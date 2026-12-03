@@ -1,0 +1,343 @@
+use super::*;
+use crate::codex::launch::{Request, launch_with};
+use crate::{AgentAdapter, Folded, Observation};
+use contracts::{Kind, Status};
+use rpc::code;
+use std::ffi::OsString;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+fn status(kind: Kind) -> Status {
+    Status {
+        kind,
+        label: format!("{kind:?}"),
+        since: 0,
+        finished: "0".into(),
+    }
+}
+
+fn kind(folded: &Folded) -> Option<Kind> {
+    folded.changed.as_ref().map(|status| status.kind)
+}
+
+fn fold() -> (Box<dyn AgentAdapter + Send>, Arc<AtomicI64>) {
+    let now = Arc::new(AtomicI64::new(1));
+    let clock = Arc::clone(&now);
+    (starting(move || clock.load(Ordering::SeqCst)).0, now)
+}
+
+#[test]
+fn ca3_the_program_status_gives_the_kind() {
+    let (mut adapter, _) = fold();
+    let (adapter, view) = {
+        let folded = adapter.observe(Observation::Program(status(Kind::Idle)));
+        assert_eq!(kind(&folded), Some(Kind::Idle));
+        (adapter, folded.view)
+    };
+    assert!(!view.hooked);
+    drop(adapter);
+}
+
+#[test]
+fn ca3_exit_and_stop_fold_as_every_engine_does() {
+    let (mut exited, _) = fold();
+    assert_eq!(
+        kind(&exited.observe(Observation::Exit { code: Some(0) })),
+        Some(Kind::Done)
+    );
+    let (mut failed, _) = fold();
+    let folded = failed.observe(Observation::Exit { code: Some(3) });
+    assert_eq!(folded.changed.map(|s| s.label), Some("exited 3".into()));
+    let (mut stopped, _) = fold();
+    assert_eq!(
+        kind(&stopped.observe(Observation::Stopped)),
+        Some(Kind::Done)
+    );
+    assert!(
+        stopped
+            .observe(Observation::Exit { code: Some(1) })
+            .changed
+            .is_none()
+    );
+    assert!(
+        stopped
+            .observe(Observation::Program(status(Kind::Idle)))
+            .changed
+            .is_none()
+    );
+}
+
+#[test]
+fn ca3_a_delivery_starts_a_turn_only_from_idle() {
+    let (mut adapter, _) = fold();
+    assert!(adapter.observe(Observation::Delivered).changed.is_none());
+    adapter.observe(Observation::Program(status(Kind::Idle)));
+    assert_eq!(
+        kind(&adapter.observe(Observation::Delivered)),
+        Some(Kind::Working)
+    );
+    assert!(adapter.observe(Observation::Delivered).changed.is_none());
+}
+
+#[test]
+fn ca3_signals_titles_ticks_and_snapshots_fold_nothing() {
+    let (mut adapter, _) = fold();
+    adapter.observe(Observation::Program(status(Kind::Idle)));
+    for observation in [
+        Observation::Signal(serde_json::json!({"hook_event_name": "UserPromptSubmit"})),
+        Observation::Title("◐ working".into()),
+        Observation::Tick,
+        Observation::Processes {
+            root: 1,
+            table: Ok(Vec::new()),
+        },
+        Observation::Interrupted,
+        Observation::Judged {
+            turn: "t".into(),
+            started: 0,
+            question: "q".into(),
+        },
+    ] {
+        assert!(adapter.observe(observation).changed.is_none());
+    }
+    let view = adapter.observe(Observation::Tick).view;
+    assert!(view.next_due.is_none() && !view.needs_snapshot && view.commands_asked);
+}
+
+#[test]
+fn ca3_a_reopen_restores_the_saved_status_and_keeps_the_finish_count() {
+    let (mut adapter, _) = fold();
+    adapter.observe(Observation::Finished(4));
+    let folded = adapter.observe(Observation::Restored(status(Kind::Idle)));
+    assert!(folded.changed.is_none());
+    assert_eq!(
+        folded.view.status.as_ref().map(|s| s.kind),
+        Some(Kind::Idle)
+    );
+    assert_eq!(folded.view.finished, 4);
+    assert_eq!(folded.view.status.map(|s| s.finished), Some("4".into()));
+}
+
+#[test]
+fn ca3_the_finish_count_survives_and_a_working_turn_counts_once() {
+    let (mut adapter, _) = fold();
+    adapter.observe(Observation::Finished(2));
+    adapter.observe(Observation::Program(status(Kind::Working)));
+    adapter.observe(Observation::Program(status(Kind::Working)));
+    let folded = adapter.observe(Observation::Program(status(Kind::Idle)));
+    assert_eq!(folded.view.finished, 3);
+    let folded = adapter.observe(Observation::Program(status(Kind::Idle)));
+    assert_eq!(folded.view.finished, 3);
+}
+
+#[test]
+fn ca3_a_failed_save_is_final() {
+    let (mut adapter, _) = fold();
+    let folded = adapter.observe(Observation::Failed("cannot save".into()));
+    assert_eq!(kind(&folded), Some(Kind::Error));
+    assert!(folded.view.ended);
+    for observation in [
+        Observation::Exit { code: Some(0) },
+        Observation::Stopped,
+        Observation::Program(status(Kind::Idle)),
+    ] {
+        assert!(adapter.observe(observation).changed.is_none());
+    }
+}
+
+struct Fixture {
+    _tmp: tempfile::TempDir,
+    cwd: PathBuf,
+    rup: PathBuf,
+    bin: PathBuf,
+}
+
+fn fixture() -> Fixture {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let (rup, bin) = (root.join("rup"), root.join("codex"));
+    for file in [&rup, &bin] {
+        std::fs::write(file, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    Fixture {
+        _tmp: tmp,
+        cwd,
+        rup,
+        bin,
+    }
+}
+
+impl Fixture {
+    fn request(&self) -> Request<'_> {
+        Request {
+            id: "7",
+            cwd: &self.cwd,
+            prompt: None,
+            model: None,
+            effort: None,
+            mcp: false,
+            rup: &self.rup,
+            resume: false,
+            machine: None,
+        }
+    }
+
+    fn var(&self) -> impl Fn(&str) -> Option<OsString> + use<> {
+        let bin = self.bin.clone();
+        move |name| match name {
+            "ROUNDUP_CODEX_BIN" => Some(bin.clone().into()),
+            "PATH" => Some("/usr/bin".into()),
+            "CODEX_HOME" => Some("/home/user/.codex".into()),
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn ca2_a_start_carries_its_cwd_agent_id_and_path() {
+    let fx = fixture();
+    let (argv, env) = launch_with(fx.var(), &fx.request()).unwrap();
+    assert_eq!(
+        argv,
+        [
+            fx.bin.to_string_lossy(),
+            "--cd".into(),
+            fx.cwd.to_string_lossy()
+        ]
+    );
+    assert_eq!(env["ROUNDUP_AGENT_ID"], "7");
+    assert_eq!(
+        env["PATH"],
+        format!("{}:/usr/bin", fx.rup.parent().unwrap().display())
+    );
+}
+
+#[test]
+fn ca2_the_model_and_effort_ride_the_argv() {
+    let fx = fixture();
+    let request = Request {
+        model: Some("gpt-5"),
+        effort: Some("high"),
+        ..fx.request()
+    };
+    let (argv, _) = launch_with(fx.var(), &request).unwrap();
+    assert_eq!(
+        argv[3..],
+        ["-c", "model=gpt-5", "-c", "model_reasoning_effort=high"]
+    );
+    let (bare, _) = launch_with(fx.var(), &fx.request()).unwrap();
+    assert!(!bare.iter().any(|arg| arg == "-c"));
+}
+
+#[test]
+fn ca2_the_opening_prompt_is_the_final_positional() {
+    let fx = fixture();
+    let request = Request {
+        prompt: Some("-fix the bug"),
+        model: Some("gpt-5"),
+        ..fx.request()
+    };
+    let (argv, _) = launch_with(fx.var(), &request).unwrap();
+    assert_eq!(argv[argv.len() - 2..], ["--", "-fix the bug"]);
+}
+
+#[test]
+fn ca2_mcp_on_adds_the_roundup_overrides_and_off_adds_none() {
+    let fx = fixture();
+    let on = Request {
+        mcp: true,
+        ..fx.request()
+    };
+    let (argv, _) = launch_with(fx.var(), &on).unwrap();
+    assert_eq!(
+        argv[3..],
+        [
+            "-c".to_owned(),
+            format!("mcp_servers.roundup.command={:?}", fx.rup.to_string_lossy()),
+            "-c".to_owned(),
+            "mcp_servers.roundup.args=[\"mcp\", \"7\"]".to_owned(),
+        ]
+    );
+    let (off, _) = launch_with(fx.var(), &fx.request()).unwrap();
+    assert!(!off.iter().any(|arg| arg.contains("mcp_servers")));
+}
+
+#[test]
+fn ca2_codex_home_is_never_set() {
+    let fx = fixture();
+    let (_, env) = launch_with(fx.var(), &fx.request()).unwrap();
+    assert!(!env.contains_key("CODEX_HOME"));
+}
+
+#[test]
+fn ca2_a_saved_conversation_resume_is_refused_loudly() {
+    let fx = fixture();
+    for request in [
+        Request {
+            resume: true,
+            ..fx.request()
+        },
+        Request {
+            machine: Some("box"),
+            ..fx.request()
+        },
+    ] {
+        let err = launch_with(fx.var(), &request).unwrap_err();
+        assert_eq!(err.code, code::CONFLICT);
+        assert!(
+            err.message.contains("no saved-conversation resume") || err.message.contains("box"),
+            "{}",
+            err.message
+        );
+    }
+}
+
+#[test]
+fn ca2_the_bin_comes_from_the_roundup_override() {
+    let fx = fixture();
+    let (argv, _) = launch_with(fx.var(), &fx.request()).unwrap();
+    assert_eq!(argv[0], fx.bin.to_string_lossy());
+    assert_eq!(super::launch::bin(|_| None), "codex");
+    assert_eq!(super::launch::bin(|_| Some(OsString::new())), "codex");
+}
+
+#[test]
+fn ca2_a_missing_binary_is_refused_before_a_terminal_starts() {
+    let fx = fixture();
+    let missing = |name: &str| match name {
+        "ROUNDUP_CODEX_BIN" => Some("/nowhere/codex".into()),
+        _ => None,
+    };
+    let err = launch_with(missing, &fx.request()).unwrap_err();
+    assert!(err.message.contains("/nowhere/codex"), "{}", err.message);
+    let on_path = |name: &str| (name == "PATH").then(|| "/nowhere".into());
+    let err = launch_with(on_path, &fx.request()).unwrap_err();
+    assert!(err.message.contains("ROUNDUP_CODEX_BIN"), "{}", err.message);
+}
+
+#[test]
+fn ca4_a_prompt_the_launch_carries_is_owed_no_steer() {
+    use crate::agent::Run;
+    use crate::models::Adapter;
+    let run = |adapter| {
+        Run::starting(
+            adapter,
+            Arc::new(|| 0),
+            contracts::agent::Ordinal::parse("1").unwrap(),
+            "t".into(),
+            "/".into(),
+            Some("do it".into()),
+            true,
+            false,
+        )
+    };
+    let carried = run(Adapter::Codex);
+    assert!(!carried.first().pending());
+    assert!(carried.first().subscribe().is_none());
+    assert!(carried.input_started());
+}

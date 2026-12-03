@@ -87,6 +87,10 @@ async fn u3802_models_list_returns_the_offered_engines() {
             "id":"opencode", "label":"OpenCode",
             "models": listed["engines"][1]["models"],
             "efforts": []
+        }, {
+            "id":"codex", "label":"Codex",
+            "models": listed["engines"][2]["models"],
+            "efforts": listed["engines"][2]["efforts"]
         }])
     );
     run.user

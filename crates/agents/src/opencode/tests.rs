@@ -1,9 +1,12 @@
 use super::*;
 use crate::opencode::launch::{Request, launch_with};
+use crate::{AgentAdapter, Folded, Observation};
+use contracts::{Kind, Status};
 use rpc::code;
 use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 fn status(kind: Kind) -> Status {

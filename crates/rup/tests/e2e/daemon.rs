@@ -128,6 +128,11 @@ fn launch(
                 "ROUNDUP_OPENCODE_BIN",
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/e2e/fake_opencode.py"),
             )
+            .env(
+                "ROUNDUP_CODEX_BIN",
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/e2e/fake_codex.py"),
+            )
+            .env_remove("CODEX_HOME")
             .envs(fake.iter().copied())
             .env("ROUNDUP_DATA_DIR", data.path());
         if persist {

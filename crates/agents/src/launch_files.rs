@@ -1,8 +1,11 @@
 //! Atomic launch-file writes shared by every Adapter.
 
+use rpc::RpcError;
 use serde_json::Value;
+use std::ffi::OsString;
 use std::io::Write;
-use std::path::Path;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 
 /// Write to a fresh file beside `path`, then rename it over `path` itself, so a reader never sees
 /// half a file and two writers never share a temp file. A symlink at `path` is replaced, never
@@ -34,4 +37,44 @@ fn replace_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 pub(crate) fn is_symlink(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
+}
+
+/// The executable `bin` names, on `path` when it has no folder part; a miss names `product` and
+/// the `variable` that overrides it.
+pub(crate) fn resolve(
+    bin: &OsString,
+    path: Option<&OsString>,
+    product: &str,
+    variable: &str,
+) -> Result<PathBuf, RpcError> {
+    let named = Path::new(bin);
+    let runnable = |file: &Path| {
+        std::fs::metadata(file)
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    };
+    let found = if named.components().count() > 1 || named.is_absolute() {
+        runnable(named).then(|| named.to_owned())
+    } else {
+        path.and_then(|paths| {
+            std::env::split_paths(paths)
+                .map(|dir| dir.join(named))
+                .find(|file| runnable(file))
+        })
+    };
+    found.ok_or_else(|| {
+        RpcError::internal(format!(
+            "{product} executable {} not found; install it or set {variable}",
+            named.display()
+        ))
+    })
+}
+
+/// A43: `rup`'s folder first, then the `PATH` the Daemon has.
+pub(crate) fn path_with(rup_dir: &Path, current: Option<OsString>) -> String {
+    let mut path = rup_dir.as_os_str().to_owned();
+    if let Some(next) = current.filter(|next| !next.is_empty()) {
+        path.push(":");
+        path.push(next);
+    }
+    path.to_string_lossy().into_owned()
 }
