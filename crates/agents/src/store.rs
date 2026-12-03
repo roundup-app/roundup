@@ -161,6 +161,7 @@ impl Agents {
                 events: events::State {
                     observed: Default::default(),
                     foreign_starts: Default::default(),
+                    retry_ends: Default::default(),
                     channel_deadline: channel_deadline_from_env(),
                     inbox: Default::default(),
                     stop_model: Arc::new(launcher.stop_judge()),
@@ -657,6 +658,7 @@ pub(super) mod tests {
             events: events::State {
                 observed: Default::default(),
                 foreign_starts: Default::default(),
+                retry_ends: Default::default(),
                 channel_deadline: crate::CHANNEL_DEADLINE,
                 inbox: Default::default(),
                 stop_model: Arc::new(crate::stop_judge::Absent),
@@ -765,6 +767,7 @@ pub(super) mod tests {
             events: events::State {
                 observed: Default::default(),
                 foreign_starts: Default::default(),
+                retry_ends: Default::default(),
                 channel_deadline: crate::CHANNEL_DEADLINE,
                 inbox: Default::default(),
                 stop_model: Arc::new(crate::stop_judge::Absent),
@@ -865,6 +868,7 @@ pub(super) mod tests {
             events: events::State {
                 observed: Default::default(),
                 foreign_starts: Default::default(),
+                retry_ends: Default::default(),
                 channel_deadline: crate::CHANNEL_DEADLINE,
                 inbox: Default::default(),
                 stop_model: Arc::new(crate::stop_judge::Absent),

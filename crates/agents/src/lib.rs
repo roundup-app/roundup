@@ -422,6 +422,7 @@ mod branch_worktree;
 mod printed_run;
 mod remote_wiring;
 mod resume;
+mod retry_stop;
 mod session_commands;
 mod spawn;
 mod spots;
