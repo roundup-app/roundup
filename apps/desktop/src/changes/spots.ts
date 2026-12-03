@@ -11,6 +11,7 @@ import type { Grouped, Takes } from "./modules";
 import type { Moved } from "./moves";
 import { apart } from "./moves";
 import { watchTurns } from "./owned";
+import { createRetries } from "./retries";
 import { placeCounts, shownSpan } from "./repeats";
 
 const NONE: readonly Spot[] = [];
@@ -57,9 +58,9 @@ export const sourceCounts = (grouped: Grouped, spots: readonly Spot[]): Readonly
  */
 export const createSpots = (input: { app: AppSeam; events: Events; id: string; on: () => boolean; ready: () => boolean; group: () => OwnedGroupKey | undefined }) => {
   const [answer, setAnswer] = createSignal<readonly Spot[]>();
-  const [failed, setFailed] = createSignal<string | null>(null);
   let generation = 0;
   let begun = false;
+  const retries = createRetries(() => { if (begun) void ask(); });
 
   const ask = async () => {
     const mine = ++generation;
@@ -69,28 +70,28 @@ export const createSpots = (input: { app: AppSeam; events: Events; id: string; o
 
     if (mine !== generation) return;
     setAnswer(failure === null ? spots : undefined);
-    setFailed(failure);
+
+    if (failure === null) retries.fresh(); else retries.failed();
   };
+
+  const begin = () => { retries.fresh(); void ask(); };
 
   createEffect(() => ({ on: input.on(), ready: input.ready(), group: input.group() }), ({ on, ready }) => {
     if (!on) {
       generation += 1;
       begun = false;
       setAnswer(undefined);
-      setFailed(null);
+      retries.fresh();
     } else if (ready) {
       begun = true;
-      void ask();
+      begin();
     }
   });
 
-  onCleanup(watchTurns(input.events, input.id, { wrote: () => undefined, ended: () => { if (begun) void ask(); } }));
+  onCleanup(watchTurns(input.events, input.id, { wrote: () => undefined, ended: () => { if (begun) begin(); } }));
 
   return {
     list: (): readonly Spot[] => answer() ?? NONE,
-    failed,
-    again: () => { if (begun) void ask(); },
+    again: () => { if (begun) begin(); },
   };
 };
-
-export type SpotsRead = ReturnType<typeof createSpots>;

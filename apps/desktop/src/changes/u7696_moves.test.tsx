@@ -87,21 +87,6 @@ it("u7696b_the_row_counts_its_moves_and_none_says_nothing", async () => {
   expect(stamped(RUN_PATH)).toEqual([]);
 });
 
-it("u7696c_a_failed_read_says_its_cause_and_retry_asks_again_and_a_slow_one_says_so", async () => {
-  reads.answer = () => { throw new Error("grammar rust: 404"); };
-
-  await logicOpen();
-
-  const states = within(await screen.findByRole("region", { name: copy.movedCode }));
-
-  states.getByText(copy.movesFailed);
-  states.getByText("grammar rust: 404");
-  reads.answer = ({ path }) => MARKS.get(path) ?? [];
-  fireEvent.click(states.getByRole("button", { name: copy.retry }));
-  await waitFor(() => expect(stamped(RUN_PATH)).toEqual([19, 20, 21]));
-  expect(screen.queryByRole("region", { name: copy.movedCode })).toBeNull();
-});
-
 it("u7696c_a_slow_read_says_so_after_a_pause_and_none_before", async () => {
   let release: (moved: Moved[]) => void = () => undefined;
 

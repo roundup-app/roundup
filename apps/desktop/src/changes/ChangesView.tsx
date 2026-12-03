@@ -46,7 +46,7 @@ import { SymbolStates } from "./ChangedSymbols";
 import { aimAt, unfoldedRows } from "./unfold";
 import { createRepeatScan, placeCounts, type Span } from "./repeats";
 import { createSpots, sourceCounts } from "./spots";
-import { RepeatStates, SpotStates } from "./RepeatStates";
+import { RepeatStates } from "./RepeatStates";
 import type { OwnedGroupKey } from "@contracts/agent/OwnedGroupKey";
 import { createChangedLines } from "./looseStore";
 import { createMoves } from "./moveStore";
@@ -228,7 +228,7 @@ const createOwnedGroup = (id: () => string) => {
   return { groups, active, setActive, group, groupKey };
 };
 
-type Analyses = { app: AppSeam; events: Events; id: string; agent: () => string; files: () => readonly ChangedFile[]; ready: () => boolean; lens: () => Lens; group: () => OwnedGroupKey | undefined; kept: Parameters<typeof createFindings>[0]["kept"]; notes: Notes };
+type Analyses = { painted: () => boolean; app: AppSeam; events: Events; id: string; agent: () => string; files: () => readonly ChangedFile[]; ready: () => boolean; lens: () => Lens; group: () => OwnedGroupKey | undefined; kept: Parameters<typeof createFindings>[0]["kept"]; notes: Notes };
 
 /** U7683b, U7685c, U7685d: what the Daemon reads out of the listing once it is ready: the call paths and the repeat scan. Each item's repeats come from the lens's own listing, never as a find narrows it. */
 const createAnalyses = (input: Analyses) => {
@@ -248,7 +248,7 @@ const createAnalyses = (input: Analyses) => {
   const spotted = createMemo(() => [...repeats.spots(), ...spots.list()]);
   const gapTotals = createMemo(() => placeCounts(lensed()(input.lens()), readback.placed().map(spanOf)));
   // U7696a: the Logic lens's moves; a repeat whose lines moved is not also counted a repeat (U7696e).
-  const moves = createMoves({ app: input.app, id: input.id, to: () => "tree", group: input.group, on: () => input.lens() === "logic" && input.files().length > 0, symbols: () => calls.done().flatMap(answer => answer.symbols) });
+  const moves = createMoves({ app: input.app, id: input.id, to: () => "tree", group: input.group, on: () => input.painted() && input.lens() === "logic" && input.files().length > 0, symbols: () => calls.done().flatMap(answer => answer.symbols) });
   const repeatTotals = createMemo(() => placeCounts(lensed()(input.lens()), repeats.spots().filter(spot => !moves.covers(spot))));
   const spotTotals = createMemo(() => sourceCounts(lensed()(input.lens()), spots.list()));
   const moveTotals = createMemo(() => placeCounts(lensed()(input.lens()), moves.placed()));
@@ -399,7 +399,10 @@ const Surface = (props: { id: string; name: string }) => {
 
   const { files, pending, failure, late, missing, checked, retry, reload } = createComparison(() => props.id, () => group()?.files);
 
-  const { at, calls, lensed, repeats, repeatTotals, spots, spotted, spotTotals, moves, moveTotals, readback, pad, gapTotals, findings, again } = createAnalyses({ app, events, id: untrack(() => props.id), agent: () => props.name, files, ready: () => !pending() && failure() === null && files().length > 0, lens, group: groupKey, kept: memory.found, notes });
+  // U8545b: no check starts before the first diff has painted.
+  const [painted, setPainted] = createSignal(false);
+
+  const { at, calls, lensed, repeats, repeatTotals, spots, spotted, spotTotals, moves, moveTotals, readback, pad, gapTotals, findings, again } = createAnalyses({ painted, app, events, id: untrack(() => props.id), agent: () => props.name, files, ready: () => painted() && !pending() && failure() === null && files().length > 0, lens, group: groupKey, kept: memory.found, notes });
 
   const explain = createExplanations({ app, id: untrack(() => props.id), at, kept: memory.explained, read: () => readback.account()?.explanations ?? [] });
 
@@ -417,7 +420,9 @@ const Surface = (props: { id: string; name: string }) => {
 
   const opened = createLanding({ signature: () => `${active()}|${comparisonOf("changes", groupKey())}|${lens()}|${rows().join("\0")}`, rows, modules: () => listing().modules, viewedKeys: () => viewed.viewedKeys(), picked, setPicked });
 
-  const { panes, ready } = createPanes(opened, lens, () => `${active()}`);
+  const { panes, ready: paneReady } = createPanes(opened, lens, () => `${active()}`);
+
+  const ready = (pane: Pane) => { paneReady(pane); setPainted(true); };
 
   const itemOf = (key: string, each: Lens) => lensed()(each).modules.find(module => moduleKey(module.name) === key);
 
@@ -573,7 +578,7 @@ const Surface = (props: { id: string; name: string }) => {
         <Show when={files().length > 0}>
           <LensTabs countOf={each => lensed()(each).modules.length} lens={lens()} onSwitch={switchLens} trailing={<Show when={viewed.viewedKeys().size > 0}><IconButton aria-label={copy.showViewed} tooltip={copy.showViewed} aria-pressed={list.shown() ? "true" : "false"} class="changes-viewed-toggle" onClick={list.toggle}><Icon name="check" /></IconButton></Show>} />
           <Show when={lens() === "flows"}><FlowStates calls={calls} readback={readback} /></Show>
-          <RepeatStates scan={repeats} /><SpotStates spots={spots} />
+          <RepeatStates scan={repeats} />
           <Show when={lens() === "logic"}><MoveStates moves={moves} /></Show>
           <FindField find={find} />
           <ChangeMap items={find.grouped().modules} viewed={viewed.viewedKeys()} open={opened()} onOpen={key => { choosePath(key); flush(); focusTree(key); }}><Show when={treeDrawn()}><ChangedTree grouped={list.grouped()} lens={lens()} finding={find.letters() !== ""} itemNotes={itemNotes(notes.all(props.id))} viewed={viewed.viewedKeys()} changed={viewed.changedKeys()} dimmed={lens() === "flows" ? dimmed() : undefined} repeats={repeatTotals()} sources={spotTotals()} gaps={gapTotals()} findings={findings.totals()} moved={lens() === "logic" ? moveTotals() : undefined} readHint={readback.offered()} selected={opened()} unfolded={item => unfoldedRows(lens(), item, calls.done(), moves)} states={item => lens() === "logic" ? <SymbolStates item={item} calls={calls} /> : undefined} onAim={aim => aimAt(aim, openSection, jump.aimAt)} controls={controls => { focusTree = controls.focus; treeFocus = controls.focused; }} onChoose={choosePath} onEdit={openAt} onDot={dots.open} /></Show></ChangeMap>

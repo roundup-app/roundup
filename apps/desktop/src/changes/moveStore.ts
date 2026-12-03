@@ -11,6 +11,7 @@ import { readMoves } from "./moveReader";
 import { arrived, holds, leftFiles, names, sameBody } from "./moves";
 import type { Left, Moved } from "./moves";
 import { reply } from "./notes";
+import { createRetries } from "./retries";
 import type { Entry } from "./symbols";
 import type { Span } from "./repeats";
 
@@ -34,14 +35,33 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
   const marks = new Map<Left, Moved>();
   let generation = 0;
 
+  const redo = () => {
+    for (const [path, read] of reads()) {
+      const asked = read.state === "failed" ? requests.get(path) : undefined;
+
+      if (asked) start(path, asked.revision, asked.text);
+    }
+
+    if (crossFailure() !== null) void check(leftFiles(input.symbols()));
+  };
+
+  const retries = createRetries(redo);
+
   const pending = () => [...reads().values()].some(read => read.state === "reading");
   const late = createLate(pending);
 
   const put = (path: string, read: Read) => setReads(old => new Map(old).set(path, read));
 
   const start = (path: string, revision: string, text: { path: string; old: string; new: string }) => {
+
     const mine = generation;
-    const settle = (read: Read) => { if (mine === generation && requests.get(path)?.revision === revision) put(path, read); };
+    const land = (read: Read) => {
+      put(path, read);
+
+      if (read.state === "failed") retries.failed();
+    };
+
+    const settle = (read: Read) => { if (mine === generation && requests.get(path)?.revision === revision) land(read); };
 
     put(path, { revision, state: "reading" });
     requests.set(path, { revision, text });
@@ -88,13 +108,16 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
       setCrossFailure(null);
       setCrossed(found);
     } catch (error) {
-      if (mine === generation) setCrossFailure(error instanceof Error ? error.message : String(error));
+      if (mine !== generation) return;
+      setCrossFailure(error instanceof Error ? error.message : String(error));
+      retries.failed();
     }
   };
 
   // A new comparison target starts over; leaving the Logic lens keeps what was read.
   createEffect(() => [input.to(), input.group() ?? ""].join("|"), () => {
     generation += 1;
+    retries.fresh();
     requests.clear();
     seen.clear();
     setReads(new Map());
@@ -115,8 +138,6 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
 
   const all = () => [...new Set([...reads().keys(), ...crossed().map(pair => pair.to.path)])].flatMap(path => of(path).map(moved => ({ path, moved })));
 
-  const failures = () => [...reads().values()].flatMap(read => read.state === "failed" ? [read.cause] : []).concat(crossFailure() ?? []);
-
   return {
     request,
     of,
@@ -131,17 +152,6 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
       return left ? "moved" : entry.side === "new" ? of(entry.path).find(moved => names(moved, entry.span))?.kind : undefined;
     },
     scanning: () => pending() && late(),
-    failed: (): string | null => failures()[0] ?? null,
-    /** The failed reads asked again. */
-    again: () => {
-      for (const [path, read] of reads()) {
-        const asked = read.state === "failed" ? requests.get(path) : undefined;
-
-        if (asked) start(path, asked.revision, asked.text);
-      }
-
-      if (crossFailure() !== null) void check(leftFiles(input.symbols()));
-    },
   };
 };
 
