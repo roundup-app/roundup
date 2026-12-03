@@ -1,4 +1,5 @@
 import type { AppSeam } from "../app/seam";
+import { logFailure } from "../app/log";
 import { CHORD_ROWS, recordable } from "../keys/chords";
 import { setFileKeys, setFileLook } from "./configFile";
 import { copy } from "./copy";
@@ -24,7 +25,11 @@ export const refuseKeys = (keys: Readonly<Record<string, string>>): string | nul
 
 /** MC40, MC41: read the Daemon's Config and apply it at once; keys the App refuses leave the last good keys, which the caller shows. */
 export const applyConfig = async (app: AppSeam, refused: (file: string, cause: string) => void): Promise<void> => {
-  const state = await app.rpc("config.read", null).catch(() => null);
+  const state = await app.rpc("config.read", null).catch((error: Error) => {
+    logFailure("config.read", error);
+
+    return null;
+  });
 
   if (!state) return;
 

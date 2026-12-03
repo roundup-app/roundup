@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, onCleanup, refresh, Show, untrack } fr
 import { encode } from "uqr";
 import type { PhoneAdd } from "@contracts/phone/PhoneAdd";
 import type { PhoneSession } from "@contracts/phone/PhoneSession";
-import type { App } from "../app/seam";
+import { RpcError, type App } from "../app/seam";
 import type { ConnectedProject } from "../state/connectedProject";
 import { createMessageToast } from "../ink/messageToast";
 import { BusyButton } from "../ui/BusyButton";
@@ -36,7 +36,7 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
   const focusTarget = (name: string) => page?.querySelector<HTMLElement>(`[data-phone-focus="${name}"]`)?.focus();
   const focusAfter = (name: string) => queueMicrotask(() => focusTarget(name));
 
-  const fail = (_error: Error) => setFailure(copy.phoneFailure);
+  const fail = (error: Error) => setFailure(!(error instanceof RpcError) ? copy.phoneAway : error.message.endsWith(copy.phoneCauseEnding) ? error.message : copy.phoneFailed);
 
   const [state, setState] = createSignal(async () => {
     try { return await calls().rpc("phone.state", null); }

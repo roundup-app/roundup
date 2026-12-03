@@ -10,6 +10,8 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Handler (`rpc::Handler`, the typed function `dispatch_methods!` calls) | none | — |
 | With params (`rpc::WithParams`, marks a Handler that takes the decoded params) | none | — |
 | Context only (`rpc::CtxOnly`, marks a Handler of a method with no params) | none | — |
+| Busy counters (`daemon.busy`, `daemon_busy`, `rpc::busy`, `BusyRow`, `BusyKind`, `rup busy`: each method's and each periodic pass's calls and busy ms since the Daemon started) | none | — |
+| Hot sample (`hot::Heat`, `hot::tick`: the stack sample file a Daemon writes when its CPU stays above 30% for 60 s, `hot-sample-<unix s>.txt` in the Project data folder) | none | — |
 | Declared result (`rpc::Declared`, a type a Handler may return for a declared result, so the wire bytes stay as the answerer sent them) | none | — |
 | Code term | same | — |
 | User label | same | — |
@@ -232,6 +234,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Code term | User label | Avoid |
 |---|---|---|
 | Adapter | same | — |
+| OpenCode Adapter (`opencode::OpenCode`, `opencode::launch`, `models::Adapter::OpenCode`: the vendor's own TUI run as a black-box PTY; the Engine `opencode`, its Kind from its Terminal's program status, its Models from `opencode models`, no Effort, no resume) | OpenCode | — |
 | Signal | same | notification |
 | Report id (`report`, `<agent>:<seq>`, `seq::next`) | same | — |
 | Outbox (`CiReport`, `CiKind`, `CiKind::TerminalGap`, `CiKind::Commands`, `ci::Outbox`) | same | — |

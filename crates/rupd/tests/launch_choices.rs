@@ -83,6 +83,10 @@ async fn u3802_models_list_returns_the_offered_engines() {
                 {"id":"xhigh", "label":"Extra high"},
                 {"id":"max", "label":"Max"}
             ]
+        }, {
+            "id":"opencode", "label":"OpenCode",
+            "models": listed["engines"][1]["models"],
+            "efforts": []
         }])
     );
     run.user

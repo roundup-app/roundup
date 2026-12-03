@@ -236,6 +236,11 @@ impl Launcher {
     }
 
     /// A43: the directory of `rup`, when it is absolute.
+    /// The `rup` this Launcher's Agents run, by the path it was made with.
+    pub(crate) fn rup(&self) -> &Path {
+        &self.rup
+    }
+
     pub fn rup_dir(&self) -> Option<PathBuf> {
         self.rup
             .parent()

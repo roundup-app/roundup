@@ -178,6 +178,7 @@ pub(crate) fn settle(inner: &Inner, agent: &str) -> Result<(), Error> {
 /// the schedule of its last write gets its cause shown and its original batch written again.
 /// Returns whether a Message is still `pending`, so the clock keeps coming back.
 pub(super) async fn sweep(inner: &Arc<Inner>) -> bool {
+    let _busy = rpc::busy::pass("sweep");
     match try_sweep(inner).await {
         Ok(pending) => pending,
         Err(err) => {

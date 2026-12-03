@@ -28,6 +28,9 @@ impl Agents {
             self.launcher.clone()
         };
         let node = self.shared.rail().node(crate::rail::agent_id(id)?)?;
+        if models::adapter(node.engine().as_deref())? == models::Adapter::OpenCode {
+            return self.start_opencode(&node, launch, resume.is_some()).await;
+        }
         let launcher = launcher.on_machine(
             node.machine().as_deref(),
             Arc::clone(&self.shared.terminals),
@@ -91,6 +94,65 @@ impl Agents {
             self.shared
                 .scan_door(id, marker.to_string_lossy().into_owned())?;
         }
+        Ok(spawned)
+    }
+
+    /// OA2: start OpenCode as `launch` says. Its launch carries the opening prompt, and the
+    /// vendor offers no resume, Effort, permission mode or Machine seam to pass on.
+    async fn start_opencode(
+        &self,
+        node: &RailNode,
+        launch: Launch<'_>,
+        resume: bool,
+    ) -> Result<terminal::Spawned, RpcError> {
+        let Launch {
+            id,
+            attempt,
+            cwd,
+            attach,
+            size,
+            prompt,
+            ..
+        } = launch;
+        let mcp = models::mcp_on(
+            self.shared.mcp_env.as_deref(),
+            self.shared.rail().get_mcp()?.on,
+        );
+        let (data, id_text, cwd_path) = (self.dir.clone(), id.to_owned(), cwd.to_owned());
+        let (prompt, model, machine) = (prompt.map(str::to_owned), node.model(), node.machine());
+        let rup = self.launcher.rup().to_owned();
+        let (argv, env) = tokio::task::spawn_blocking(move || {
+            opencode::launch(&opencode::Request {
+                data: &data,
+                id: &id_text,
+                cwd: &cwd_path,
+                prompt: prompt.as_deref(),
+                model: model.as_deref(),
+                mcp,
+                rup: &rup,
+                resume,
+                machine: machine.as_deref(),
+            })
+        })
+        .await
+        .map_err(RpcError::internal)??;
+        self.retain_worktree(id).await?;
+        let spawned = self
+            .spawn_behind(
+                id,
+                TerminalSpawn {
+                    cwd: cwd.to_string_lossy().into_owned(),
+                    command: Some(argv),
+                    env,
+                    unset: Vec::new(),
+                    cols: size.0,
+                    rows: size.1,
+                    machine: None,
+                },
+                attach,
+            )
+            .await?;
+        self.shared.watch_channel(id, attempt.as_str());
         Ok(spawned)
     }
 }

@@ -133,3 +133,19 @@ async fn i11_describe_without_a_method_exits_2() {
     assert_eq!(daemon.run(&["api", "describe"]).await.0, 2);
     assert_eq!(daemon.run(&["api", "describe", "a.b", "c.d"]).await.0, 2);
 }
+
+#[tokio::test]
+async fn hd8493c_api_list_lists_daemon_busy_and_rup_busy_reads_it() {
+    let daemon = Daemon::start();
+    let (_, names, _) = daemon.run(&["api", "list", "-q"]).await;
+    assert!(names.lines().any(|l| l == "daemon.busy"));
+    let (code, out, err) = daemon.run(&["--json", "busy"]).await;
+    assert_eq!(code, 0, "{err}");
+    let rows: Vec<Value> = serde_json::from_str(&out).unwrap();
+    let busy: Vec<f64> = rows
+        .iter()
+        .map(|row| row["busy_ms"].as_f64().unwrap())
+        .collect();
+    assert!(busy.windows(2).all(|pair| pair[0] >= pair[1]));
+    assert!(rows.iter().any(|row| row["name"] == "api.list"));
+}

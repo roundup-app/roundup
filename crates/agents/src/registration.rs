@@ -303,7 +303,14 @@ impl Shared {
         // admitted; a retained order alone is not input (A5556a).
         let continued =
             old.as_ref().is_some_and(|old| old.input_started()) || self.owner_input_started(id);
+        // `start` refused an Engine no Adapter offers before this launch was acknowledged.
+        let adapter = crate::rail::agent_id(id)
+            .and_then(|agent| rail.node(agent))
+            .ok()
+            .and_then(|node| crate::models::adapter(node.engine().as_deref()).ok())
+            .unwrap_or(crate::models::Adapter::ClaudeCode);
         let mut run = Run::resumed(
+            adapter,
             clock,
             mode == contracts::agent::ResumeMode::Yolo,
             attempt.clone(),
