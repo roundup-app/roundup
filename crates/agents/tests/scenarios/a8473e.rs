@@ -7,7 +7,7 @@ use contracts::EventData;
 use contracts::agent::{EndedBy, RunEnd};
 use serde_json::json;
 
-use crate::common::Fixture;
+use crate::common::{Fixture, until_file};
 
 const CONVERSATION: &str = "11111111-1111-1111-1111-111111111111";
 
@@ -55,20 +55,14 @@ async fn a8473e_every_run_end_holds_a_named_cause() {
 
 #[tokio::test]
 async fn a8473e_a_memory_guard_kill_names_the_guard() {
-    let mut f = Fixture::running("sleep 30");
+    let pid_file = tempfile::tempdir().unwrap();
+    let pid_path = pid_file.path().join("pid");
+    let mut f = Fixture::running(&format!("echo $$ > {}; sleep 30", pid_path.display()));
     let node = f.spawn(None, None).await.unwrap();
-    let mut program = None;
-    for _ in 0..500 {
-        program = f.agents.running_programs().into_iter().next();
-        if program.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let (_, pid) = program.expect("the agent's program is running");
+    let pid = until_file(&pid_path).await.trim().to_string();
     f.agents.note_guard_end(&node.id);
     std::process::Command::new("kill")
-        .args(["-9", &pid.to_string()])
+        .args(["-9", &pid])
         .status()
         .unwrap();
     let (end, label) = end_of(&mut f, &node.id).await;
