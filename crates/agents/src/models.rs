@@ -203,10 +203,9 @@ pub fn resolve(
 
 /// CC2: the one list of what a Role starts on when neither the call nor the Project sets it, the
 /// current Adapter's own (U3802). A Builder (a Subagent a Door or an Agent starts that is not a
-/// scout), a Door's wake turn, Rail housekeeping and the Readback have a row; the rest keep none.
-pub const DEFAULTS: [(Work, &str, &str); 4] = [
+/// scout), Rail housekeeping and the Readback have a row; the rest keep none.
+pub const DEFAULTS: [(Work, &str, &str); 3] = [
     (Work::Builder, "sonnet", "medium"),
-    (Work::Wake, "sonnet", "low"),
     (Work::Housekeeping, "haiku", "low"),
     (Work::Review, "sonnet", "high"),
 ];
@@ -215,8 +214,6 @@ pub const DEFAULTS: [(Work, &str, &str); 4] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Work {
     Builder,
-    /// A Door's CI or PR wake turn.
-    Wake,
     /// Rail housekeeping, such as the pickup note (PU6).
     Housekeeping,
     Review,
@@ -224,10 +221,9 @@ pub enum Work {
 
 /// CC2: the Model and Effort `DEFAULTS` holds for `work`.
 pub fn default_for(work: Work) -> (&'static str, &'static str) {
-    let [builder, wake, housekeeping, review] = DEFAULTS;
+    let [builder, housekeeping, review] = DEFAULTS;
     let (_, model, effort) = match work {
         Work::Builder => builder,
-        Work::Wake => wake,
         Work::Housekeeping => housekeeping,
         Work::Review => review,
     };
@@ -372,7 +368,6 @@ mod tests {
             with_defaults(none.clone(), Role::Agent, true, true),
             none.clone()
         );
-        assert_eq!(default_for(Work::Wake).0, "sonnet");
         assert_eq!(default_for(Work::Housekeeping).0, "haiku");
         assert_eq!(default_for(Work::Review).0, "sonnet");
         let offered = list();
