@@ -52,7 +52,8 @@ export function languageProblems(text, kind, banned) {
 
       if (tokens.length > 12) problems.push('sentence-length');
 
-      if (!tokens.length || !tags(tokens).some(({ tag }) => /^(VB|VBD|VBP|VBZ)$/.test(tag))) problems.push('fragment');
+      // The lexicon does not know a negated verb (isn't, doesn't), so one counts as the sentence's verb.
+      if (!tokens.length || !(tokens.some(token => /n['’]t$/i.test(token)) || tags(tokens).some(({ tag }) => /^(VB|VBD|VBP|VBZ)$/.test(tag)))) problems.push('fragment');
     }
   }
 
