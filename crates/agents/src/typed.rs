@@ -20,9 +20,8 @@ impl RailRead for Agents {
     }
 
     fn tree_from(&self, path: &std::path::Path) -> Result<Vec<RailNode>, RpcError> {
-        let reader = crate::rail::Rail::reader(path).map_err(|err| RpcError::internal(err))?;
-        let r = self.shared.presented_tree(&reader);
-        r
+        let reader = crate::rail::Rail::reader(path).map_err(RpcError::internal)?;
+        self.shared.presented_tree(&reader)
     }
 }
 
