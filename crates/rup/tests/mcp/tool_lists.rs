@@ -31,6 +31,7 @@ pub const NO_TOOL: &[&str] = &[
     // S6, U52: first-run facts belong to the App; Agents reach only their own Project's Daemon.
     "recent_projects",
     "claude_binary",
+    "opencode_binary",
     "open_target",
     "open_in_editor",
     "list_editors",

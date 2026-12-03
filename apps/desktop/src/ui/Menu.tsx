@@ -1,6 +1,6 @@
 import { captureFocus } from "../keys/focus";
 import type { ComponentProps } from "@solidjs/web";
-import { Menu as UiMenu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger, type MenuOpenChangeReason, type MenuProps } from "@ui-sdk/solid/menu";
+import { Menu as UiMenu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, type MenuOpenChangeReason, type MenuProps } from "@ui-sdk/solid/menu";
 import { createContext, createEffect, createSignal, omit, untrack, useContext } from "solid-js";
 import { createFloatingControl } from "./Dialog";
 import { trackSurface } from "./openSurfaces";
@@ -60,4 +60,4 @@ const Content = (props: Omit<ComponentProps<typeof MenuContent>, "class"> & { cl
 /** ui-sdk gives an item a generated id and keeps its value off the DOM; the App names each item by its value. */
 const Item = (props: ComponentProps<typeof MenuItem>) => <MenuItem data-value={props.value} {...props} />;
 
-export const Menu = { Root, Trigger, Content, Item, Group: MenuGroup, GroupLabel: MenuGroupLabel, RadioGroup: MenuRadioGroup, RadioItem: MenuRadioItem, ItemIndicator: MenuItemIndicator };
+export const Menu = { Root, Trigger, Content, Item, Group: MenuGroup, GroupLabel: MenuGroupLabel, RadioGroup: MenuRadioGroup, RadioItem: MenuRadioItem, Separator: MenuSeparator, ItemIndicator: MenuItemIndicator };

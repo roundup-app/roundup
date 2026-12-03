@@ -67,7 +67,7 @@ const emptyReads: Handlers = {
   "terminal.list": () => [],
   "workstream.queue": () => ({ entries: [], running: 0, cap: 1 }),
   "project.resources": () => ({ agents: [], total: { memory_bytes: 0, cpu_percent: 0, disk_bytes: null } }),
-  "models.list": () => ({ engines: [{ id: "test-engine", label: "Claude Code" }], models: [{ id: "test-model", label: "Offered model" }], efforts: [] }),
+  "models.list": () => ({ engines: [{ id: "test-engine", label: "Claude Code", models: [{ id: "test-model", label: "Offered model" }], efforts: [] }] }),
   "terminal.scheme": () => null,
   "todo.list": () => [],
   "search.find": () => ({ hits: [], more: false }),
@@ -245,6 +245,7 @@ export const createFakeApp = (): FakeApp => {
     menuBarAction: action => menuBarListeners.forEach(listener => listener(action)),
     recentProjects: async () => [],
     claudeBinary: async () => ({ path: "/fake/claude", version: "1.0.0" }),
+    opencodeBinary: async () => ({ path: "/fake/opencode", version: "1.0.0" }),
     onNativeOpen: listener => {
       nativeListeners.add(listener);
 

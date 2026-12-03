@@ -66,7 +66,10 @@ impl Daemon {
             .map(Value::take)
             .unwrap_or(Value::Null);
         let method = request.field("method").as_str().unwrap_or_default();
-        let outcome = match policy(method) {
+        let row = policy(method);
+        // Only a method the table knows is counted, so a stream of made-up names grows nothing.
+        let busy = row.is_some().then(|| rpc::busy::method(method));
+        let outcome = match row {
             None => Err(RpcError::method_not_found(method)),
             Some(row) => {
                 match row.actor {
@@ -90,6 +93,9 @@ impl Daemon {
                         Ok(rpc::Reply::Json(builtin::ping_json(self)))
                     }
                     Entry::Routed => {
+                        if row.after == After::AgentSignal {
+                            self.watch_context(&params);
+                        }
                         let routed = match self.report_once(conn, method, params).await {
                             Ok(Report::Ack(ack)) => Ok(ack),
                             Ok(Report::Applied(routed)) => routed,
@@ -103,6 +109,7 @@ impl Daemon {
                 }
             }
         };
+        drop(busy);
         let id = id?;
         Some(match outcome {
             Ok(rpc::Reply::Value(result)) => {
@@ -146,20 +153,22 @@ impl Daemon {
                     "report must be <agent>:<seq>, seq from 1",
                 )
             })?;
-        let _one_at_a_time = self.reports.lock().await;
-        let db = rusqlite::Connection::open(self.data_dir.join("project.db"))
-            .and_then(|db| {
-                db.busy_timeout(std::time::Duration::from_secs(5))
-                    .map(|()| db)
-            })
+        let gate = Arc::clone(self.reports.lock().entry(agent.to_owned()).or_default());
+        let _one_at_a_time = gate.lock().await;
+        let path = self.data_dir.join("project.db");
+        let who = agent.to_owned();
+        let mark = crate::data::blocking(path.clone(), move |db| crate::data::read_mark(db, &who))
+            .await
             .map_err(RpcError::internal)?;
-        let mark = crate::data::read_mark(&db, agent).map_err(RpcError::internal)?;
         if seq <= mark {
             return Ok(Report::Ack(serde_json::json!({ "ack": report })));
         }
         let routed = self.route(conn, method, params).await;
         if routed.is_ok() {
-            crate::data::write_mark(&db, agent, seq).map_err(RpcError::internal)?;
+            let who = agent.to_owned();
+            crate::data::blocking(path, move |db| crate::data::write_mark(db, &who, seq))
+                .await
+                .map_err(RpcError::internal)?;
         }
         Ok(Report::Applied(routed))
     }

@@ -200,6 +200,11 @@ impl Waker {
                 return None;
             }
         };
+        // DTC3: the change that finished these Agents is a digest the waiter gets in the Message
+        // this request fires, not in a second turn after it, so it is stored before the request is.
+        self.messages
+            .push_changes(&self.digests, &world.sources())
+            .await;
         let body = messages::wake::note_body(&entries);
         match self
             .messages

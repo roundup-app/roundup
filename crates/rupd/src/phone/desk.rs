@@ -26,6 +26,27 @@ pub(crate) trait Seam: Send + Sync {
     async fn start(&self, prompt: &str) -> Result<RailNode, RpcError>;
 }
 
+/// PH12: a Project of another Daemon of the Mac, read and acted on through that Daemon.
+pub(crate) struct Project {
+    pub(crate) name: String,
+    pub(crate) seam: Arc<dyn Seam>,
+}
+
+/// PH12: the other Projects of the Mac, whose Agents the phone lists and opens as it does this one's.
+pub(crate) trait Others: Send + Sync {
+    fn projects(&self) -> Vec<Project>;
+}
+
+#[cfg(test)]
+struct Alone;
+
+#[cfg(test)]
+impl Others for Alone {
+    fn projects(&self) -> Vec<Project> {
+        Vec::new()
+    }
+}
+
 /// PH9 decides which nodes a phone may not see; true for such a node.
 pub(crate) type Hidden = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
@@ -78,6 +99,7 @@ struct Sizing {
 }
 
 struct View {
+    seam: Arc<dyn Seam>,
     terminal: String,
     agent: String,
     name: String,
@@ -100,6 +122,7 @@ struct State {
 pub(crate) struct Desk {
     project: String,
     seam: Arc<dyn Seam>,
+    others: Arc<dyn Others>,
     hub: Arc<Hub>,
     access: Arc<Access>,
     hidden: Hidden,
@@ -135,6 +158,7 @@ fn revision(node: &RailNode) -> (String, String) {
 }
 
 impl Desk {
+    #[cfg(test)]
     pub(crate) fn new(
         project: &str,
         seam: Arc<dyn Seam>,
@@ -142,9 +166,22 @@ impl Desk {
         access: Arc<Access>,
         hidden: Hidden,
     ) -> Arc<Self> {
+        Self::among(project, seam, Arc::new(Alone), hub, access, hidden)
+    }
+
+    /// PH12: the desk of the Daemon that serves the port, which sees every Project of the Mac.
+    pub(crate) fn among(
+        project: &str,
+        seam: Arc<dyn Seam>,
+        others: Arc<dyn Others>,
+        hub: Arc<Hub>,
+        access: Arc<Access>,
+        hidden: Hidden,
+    ) -> Arc<Self> {
         Arc::new(Self {
             project: project.to_owned(),
             seam,
+            others,
             hub,
             access,
             hidden,
@@ -162,42 +199,77 @@ impl Desk {
                 .is_some_and(|d| *d == revision(node))
     }
 
-    async fn agent(&self, id: &str) -> Result<RailNode, Refusal> {
-        self.seam
-            .tree()
-            .await?
-            .into_iter()
-            .find(|node| node.id == id && (node.kind() == contracts::agent::NodeKind::Agent))
-            .filter(|node| !(self.hidden)(&node.id))
-            .ok_or(Refusal::Gone)
+    /// This Daemon's Project first, then the others of the Mac; one that cannot be reached has no
+    /// Agents.
+    fn projects(&self) -> Vec<Project> {
+        let mut all = vec![Project {
+            name: self.project.clone(),
+            seam: Arc::clone(&self.seam),
+        }];
+        all.extend(self.others.projects());
+        all
+    }
+
+    async fn agent(&self, id: &str) -> Result<(RailNode, Arc<dyn Seam>), Refusal> {
+        for (at, project) in self.projects().into_iter().enumerate() {
+            let tree = match project.seam.tree().await {
+                Ok(tree) => tree,
+                Err(err) if at == 0 => return Err(err.into()),
+                Err(_) => continue,
+            };
+            let found = tree.into_iter().find(|node| {
+                node.id == id
+                    && node.kind() == contracts::agent::NodeKind::Agent
+                    && (at > 0 || !(self.hidden)(&node.id))
+            });
+            if let Some(node) = found {
+                return Ok((node, project.seam));
+            }
+        }
+        Err(Refusal::Gone)
     }
 
     /// PH3: every Agent that needs the user, longest wait first, and the Agents still working.
     pub(crate) async fn list(&self, now_ms: i64) -> Result<Listing, RpcError> {
-        let mut waiting = Vec::new();
-        let mut working = 0;
-        for node in self.seam.tree().await? {
-            if node.kind() != contracts::agent::NodeKind::Agent || (self.hidden)(&node.id) {
-                continue;
-            }
-            let Some(status) = node.status() else {
-                continue;
+        let mut projects = Vec::new();
+        for (at, project) in self.projects().into_iter().enumerate() {
+            let tree = match project.seam.tree().await {
+                Ok(tree) => tree,
+                Err(err) if at == 0 => return Err(err),
+                Err(_) => continue,
             };
-            if status.kind == Kind::Working {
-                working += 1;
-            } else if self.waiting(&node) {
-                waiting.push((
-                    status.since,
-                    Row {
-                        id: node.id.clone(),
-                        name: node.name.clone(),
-                        label: status.label.clone(),
-                        waited_ms: now_ms.saturating_sub(status.since),
-                    },
-                ));
+            let mut waiting = Vec::new();
+            let mut working = 0;
+            for node in tree {
+                if node.kind() != contracts::agent::NodeKind::Agent
+                    || (at == 0 && (self.hidden)(&node.id))
+                {
+                    continue;
+                }
+                let Some(status) = node.status() else {
+                    continue;
+                };
+                if status.kind == Kind::Working {
+                    working += 1;
+                } else if self.waiting(&node) {
+                    waiting.push((
+                        status.since,
+                        Row {
+                            id: node.id.clone(),
+                            name: node.name.clone(),
+                            label: status.label.clone(),
+                            waited_ms: now_ms.saturating_sub(status.since),
+                        },
+                    ));
+                }
             }
+            waiting.sort_by_key(|(since, _)| *since);
+            projects.push(Group {
+                project: project.name,
+                waiting: waiting.into_iter().map(|(_, row)| row).collect(),
+                working,
+            });
         }
-        waiting.sort_by_key(|(since, _)| *since);
         let last_answer = self
             .state
             .lock()
@@ -205,11 +277,7 @@ impl Desk {
             .clone()
             .map(|(name, at)| Answer { name, at });
         Ok(Listing {
-            projects: vec![Group {
-                project: self.project.clone(),
-                waiting: waiting.into_iter().map(|(_, row)| row).collect(),
-                working,
-            }],
+            projects,
             last_answer,
         })
     }
@@ -222,7 +290,7 @@ impl Desk {
         cols: u16,
         rows: u16,
     ) -> Result<String, Refusal> {
-        let node = self.agent(agent).await?;
+        let (node, seam) = self.agent(agent).await?;
         let mine = self
             .state
             .lock()
@@ -242,12 +310,12 @@ impl Desk {
             .map(|sizing| sizing.app);
         let app = match kept {
             Some(app) => app,
-            None => self.seam.size(&terminal).await?,
+            None => seam.size(&terminal).await?,
         };
         if !self.hub.open(phone, &terminal) {
             return Err(Refusal::Gone);
         }
-        if let Err(err) = self.seam.resize(&terminal, cols, rows).await {
+        if let Err(err) = seam.resize(&terminal, cols, rows).await {
             self.hub.close(phone, &terminal);
             return Err(err.into());
         }
@@ -265,6 +333,7 @@ impl Desk {
             state.views.insert(
                 phone,
                 View {
+                    seam,
                     terminal: terminal.clone(),
                     agent: node.id.clone(),
                     name: node.name.clone(),
@@ -304,7 +373,7 @@ impl Desk {
         self.access.set_open(phone, None);
         if let Some((cols, rows)) = restore {
             // A Terminal that has since exited has no size to give back.
-            let _ = self.seam.resize(&view.terminal, cols, rows).await;
+            let _ = view.seam.resize(&view.terminal, cols, rows).await;
         }
     }
 
@@ -318,18 +387,25 @@ impl Desk {
         true
     }
 
-    /// PH9: ends the view of every phone looking at a node that is now hidden.
+    /// PH9, PH15: ends the view of every phone looking at a node that is now hidden, here or by
+    /// the Daemon of its Project, whose seam no longer lists it.
     pub(crate) async fn end_hidden(&self) {
-        let seeing: Vec<u32> = self
+        let views: Vec<(u32, String, Arc<dyn Seam>)> = self
             .state
             .lock()
             .views
             .iter()
-            .filter(|(_, view)| (self.hidden)(&view.agent))
-            .map(|(phone, _)| *phone)
+            .map(|(phone, view)| (*phone, view.agent.clone(), Arc::clone(&view.seam)))
             .collect();
-        for phone in seeing {
-            self.end(phone).await;
+        for (phone, agent, seam) in views {
+            let gone = (self.hidden)(&agent)
+                || seam
+                    .tree()
+                    .await
+                    .is_ok_and(|tree| !tree.iter().any(|node| node.id == agent));
+            if gone {
+                self.end(phone).await;
+            }
         }
     }
 
@@ -348,19 +424,23 @@ impl Desk {
 
     /// PH5: typed text, or a key of the key row, goes to the Terminal the phone has open.
     pub(crate) async fn write(&self, phone: u32, bytes: &[u8]) -> Result<(), Refusal> {
-        let (terminal, name) = {
+        let (seam, terminal, name) = {
             let state = self.state.lock();
             let view = state.views.get(&phone).ok_or(Refusal::Gone)?;
-            (view.terminal.clone(), view.name.clone())
+            (
+                Arc::clone(&view.seam),
+                view.terminal.clone(),
+                view.name.clone(),
+            )
         };
-        self.seam.write(&terminal, bytes).await?;
+        seam.write(&terminal, bytes).await?;
         self.state.lock().last_answer = Some((name, now_ms()));
         Ok(())
     }
 
     /// PH6: clears the Agent's `needs-you` as the App's Mark done does, and sends it nothing.
     pub(crate) async fn mark_done(&self, agent: &str) -> Result<(), Refusal> {
-        let node = self.agent(agent).await?;
+        let (node, _) = self.agent(agent).await?;
         if !node.status().is_some_and(|s| s.kind == Kind::NeedsYou) {
             return Err(Refusal::NotAllowed);
         }
@@ -385,13 +465,16 @@ impl Desk {
         cols: u16,
         rows: u16,
     ) -> Result<(String, String), Refusal> {
-        if project != self.project {
-            return Err(Refusal::Gone);
-        }
+        let seam = self
+            .projects()
+            .into_iter()
+            .find(|candidate| candidate.name == project)
+            .map(|found| found.seam)
+            .ok_or(Refusal::Gone)?;
         if prompt.trim().is_empty() {
             return Err(Refusal::NotAllowed);
         }
-        let node = self.seam.start(prompt).await?;
+        let node = seam.start(prompt).await?;
         self.state
             .lock()
             .started

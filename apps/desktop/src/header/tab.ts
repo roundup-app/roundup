@@ -18,6 +18,9 @@ export type StripTab = {
   busy: boolean;
   /** The names of the Agents running (Kind `working`, `needs-you` or `blocked`), in Rail order (U184). */
   running: string[];
+  /** PU10: the Agents, Doors apart, whose Terminals run and the ones that stopped. */
+  live?: number;
+  exited?: number;
 };
 
 export type Cause = { kind: "exit" | "agent" | "terminal"; id: string; text: string };

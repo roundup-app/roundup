@@ -11,16 +11,20 @@ import { createMessageToast } from "../ink/messageToast";
 export const ChooseProject = (props: { app: App; failure: string | null; onOpen: (path: string) => void; onChoose: () => void; onRetry?: (() => void) | undefined }) => {
   const readRecent = () => props.app.recentProjects().then(paths => ({ paths, failure: null })).catch((error: Error) => ({ paths: [], failure: error.message }));
   const readBinary = () => props.app.claudeBinary().then(value => ({ value, failure: null })).catch((error: Error) => ({ value: null, failure: error.message }));
+  const readOpencode = () => props.app.opencodeBinary().then(value => ({ value, failure: null })).catch((error: Error) => ({ value: null, failure: error.message }));
   const recent = createMemo<Awaited<ReturnType<typeof readRecent>> | undefined>(readRecent, { loadingValue: undefined });
   const binary = createMemo<Awaited<ReturnType<typeof readBinary>> | undefined>(readBinary, { loadingValue: undefined });
+  const opencode = createMemo<Awaited<ReturnType<typeof readOpencode>> | undefined>(readOpencode, { loadingValue: undefined });
 
   const failureLine = dismissable(() => props.failure);
   const recentLine = dismissable(() => recent()?.failure);
   const binaryLine = dismissable(() => binary() && !binary()!.value ? binary()!.failure ?? copy.claudeNotFound : null);
+  const opencodeLine = dismissable(() => opencode() && !opencode()!.value ? opencode()!.failure ?? copy.opencodeNotFound : null);
 
   createMessageToast({ started: true, get message() { return failureLine.message(); }, dismiss: failureLine.dismiss, get recover() { return props.onRetry ? { run: props.onRetry } : undefined; } });
   createMessageToast({ started: true, get message() { return recentLine.message(); }, dismiss: recentLine.dismiss, recover: { run: () => refresh(recent) } });
   createMessageToast({ started: true, get message() { return binaryLine.message(); }, dismiss: binaryLine.dismiss, recover: { run: () => refresh(binary) } });
+  createMessageToast({ started: true, get message() { return opencodeLine.message(); }, dismiss: opencodeLine.dismiss, recover: { run: () => refresh(opencode) } });
 
   registerKeys({ kind: "app" }, [{ action: CHORDS["project.choose-folder"], capture: () => ({ available: () => true, invoke: () => props.onChoose() }) }]);
 
@@ -34,6 +38,7 @@ export const ChooseProject = (props: { app: App; failure: string | null; onOpen:
         </ul>
       </Show>
       <Show when={binary()?.value}>{value => <p>{copy.claudeBinary(value().version, value().path)}</p>}</Show>
+      <Show when={opencode()?.value}>{value => <p>{copy.opencodeBinary(value().version, value().path)}</p>}</Show>
     </div>
   );
 };

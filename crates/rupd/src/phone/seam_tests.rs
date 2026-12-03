@@ -2,12 +2,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use async_trait::async_trait;
 use contracts::{Actor, EventData};
 use rpc::Bus;
+use rpc::RpcError;
 use serde_json::json;
 
 use super::access::{Access, Clock, Ranges, SignIn};
-use super::desk::{Desk, Hidden};
+use super::desk::{Desk, Hidden, Others, Project, Seam as DeskSeam};
 use super::desk_tests::{Fake, Quiet, node};
 use super::hub::Hub;
 use super::{Flags, Phone, wire};
@@ -65,7 +67,11 @@ fn seam(dir: &std::path::Path) -> Seam {
 }
 
 fn signed_in(seam: &Seam) -> u32 {
-    let access = seam.phone.access();
+    signed_in_to(&seam.phone)
+}
+
+fn signed_in_to(phone: &Phone) -> u32 {
+    let access = phone.access();
     let SignIn::Granted(token) = access.sign_in(&access.issue_code(), "iPhone") else {
         panic!("a fresh code signs in");
     };
@@ -89,7 +95,7 @@ async fn ph8_disconnect_phone_closes_the_view_within_a_second() {
     s.fake.put(node("a", "needs-you", 1, "1"));
     let id = signed_in(&s);
     let mut link = s.hub.connect_as(id);
-    s.phone.desk.open(id, "a", 50, 30).await.unwrap();
+    s.phone.parts.desk.open(id, "a", 50, 30).await.unwrap();
     assert_eq!(s.phone.looking()[0].agent, "a");
     assert_eq!(s.phone.looking()[0].name, "iPhone");
 
@@ -111,11 +117,11 @@ async fn ph8_the_mark_goes_when_the_phone_leaves() {
     let id = signed_in(&s);
     let _link = s.hub.connect_as(id);
     let before = s.changes.load(Ordering::SeqCst);
-    s.phone.desk.open(id, "a", 50, 30).await.unwrap();
+    s.phone.parts.desk.open(id, "a", 50, 30).await.unwrap();
     assert_eq!(s.phone.looking().len(), 1);
     assert!(s.changes.load(Ordering::SeqCst) > before, "the App is told");
     let before = s.changes.load(Ordering::SeqCst);
-    s.phone.desk.close(id).await;
+    s.phone.parts.desk.close(id).await;
     assert!(s.phone.looking().is_empty());
     assert!(s.changes.load(Ordering::SeqCst) > before, "the App is told");
 }
@@ -131,7 +137,7 @@ async fn ph9_a_hidden_node_and_its_children_send_nothing() {
 
     let id = signed_in(&s);
     let mut link = s.hub.connect_as(id);
-    let listing = s.phone.desk.list(5).await.unwrap();
+    let listing = s.phone.parts.desk.list(5).await.unwrap();
     let ids: Vec<&str> = listing.projects[0]
         .waiting
         .iter()
@@ -139,7 +145,7 @@ async fn ph9_a_hidden_node_and_its_children_send_nothing() {
         .collect();
     assert_eq!(ids, ["open"]);
     assert_eq!(listing.projects[0].working, 0);
-    assert!(s.phone.desk.open(id, "c", 50, 30).await.is_err());
+    assert!(s.phone.parts.desk.open(id, "c", 50, 30).await.is_err());
     assert!(s.quiet.outs.lock().is_empty(), "no Terminal was subscribed");
 
     let bus = Bus::new();
@@ -173,7 +179,7 @@ async fn ph9_a_phone_viewing_it_is_disconnected_at_once() {
     s.fake.put(under("c", "w"));
     let id = signed_in(&s);
     let mut link = s.hub.connect_as(id);
-    s.phone.desk.open(id, "c", 50, 30).await.unwrap();
+    s.phone.parts.desk.open(id, "c", 50, 30).await.unwrap();
 
     s.phone.set_hidden("w", true).await.unwrap();
 
@@ -220,4 +226,108 @@ async fn ph9_the_flag_is_set_and_kept_through_the_rpc_methods() {
     assert_eq!(hidden["result"], json!(["w"]));
     let state = ask(&again, &line("phone.state", json!(null))).await;
     assert_eq!(state["result"], json!({"on": false}));
+}
+
+/// Another Daemon's Project as the serving Daemon sees it: its Rail without its flagged nodes.
+struct Peer {
+    fake: Arc<Fake>,
+    flags: Flags,
+}
+
+#[async_trait]
+impl DeskSeam for Peer {
+    async fn tree(&self) -> Result<Vec<contracts::agent::RailNode>, RpcError> {
+        let tree = self.fake.tree().await?;
+        Ok(tree
+            .iter()
+            .filter(|n| !self.flags.covers(&tree, &n.id))
+            .cloned()
+            .collect())
+    }
+    async fn write(&self, t: &str, b: &[u8]) -> Result<(), RpcError> {
+        self.fake.write(t, b).await
+    }
+    async fn size(&self, t: &str) -> Result<(u16, u16), RpcError> {
+        self.fake.size(t).await
+    }
+    async fn resize(&self, t: &str, c: u16, r: u16) -> Result<(), RpcError> {
+        self.fake.resize(t, c, r).await
+    }
+    async fn start(&self, p: &str) -> Result<contracts::agent::RailNode, RpcError> {
+        self.fake.start(p).await
+    }
+}
+
+struct Elsewhere(Arc<Peer>);
+
+impl Others for Elsewhere {
+    fn projects(&self) -> Vec<Project> {
+        vec![Project {
+            name: "A".into(),
+            seam: self.0.clone(),
+        }]
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn ph15_flagging_an_agent_of_another_daemon_ends_the_phones_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = seam(dir.path());
+    let peer = Arc::new(Peer {
+        fake: Arc::new(Fake::default()),
+        flags: Flags::open(&dir.path().join("peer-hidden")),
+    });
+    peer.fake.put(node("w", "needs-you", 1, "1"));
+    let desk = Desk::among(
+        "B",
+        s.fake.clone(),
+        Arc::new(Elsewhere(peer.clone())),
+        Arc::clone(&s.hub),
+        Arc::clone(s.phone.access()),
+        Arc::new(|_| false),
+    );
+    let mut phone = s.phone;
+    phone.parts.desk = desk;
+    phone.turn_on().await.unwrap();
+
+    let id = signed_in_to(&phone);
+    let mut link = s.hub.connect_as(id);
+    phone.parts.desk.open(id, "w", 50, 30).await.unwrap();
+    peer.flags.set("w", true).unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    assert!(frame(&mut link).contains("The Mac ended this session"));
+    assert!(phone.looking().is_empty());
+}
+
+#[tokio::test]
+async fn ph15_a_flagged_node_of_another_daemon_leaves_the_list_and_sends_no_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = seam(dir.path());
+    let peer = Arc::new(Peer {
+        fake: Arc::new(Fake::default()),
+        flags: Flags::open(&dir.path().join("peer-hidden")),
+    });
+    peer.fake.put(node("w", "needs-you", 1, "1"));
+    peer.fake.put(under("c", "w"));
+    let desk = Desk::among(
+        "B",
+        s.fake.clone(),
+        Arc::new(Elsewhere(peer.clone())),
+        Arc::clone(&s.hub),
+        Arc::clone(s.phone.access()),
+        Arc::new(|_| false),
+    );
+    let id = signed_in(&s);
+    let mut link = s.hub.connect_as(id);
+    desk.open(id, "c", 50, 30).await.unwrap();
+    peer.flags.set("w", true).unwrap();
+    desk.end_hidden().await;
+
+    let listing = desk.list(5).await.unwrap();
+    assert!(listing.projects[1].waiting.is_empty());
+    assert!(desk.open(id, "c", 50, 30).await.is_err());
+    let _ended = frame(&mut link);
+    s.quiet.outs.lock().iter().for_each(|out| out(b"late"));
+    assert!(link.frames.try_recv().is_err(), "no byte after the flag");
 }

@@ -161,6 +161,10 @@ impl AppState {
         crate::facts::claude_binary(&self.shared.config).await
     }
 
+    pub async fn opencode_binary(&self) -> Option<crate::facts::OpencodeBinary> {
+        crate::facts::opencode_binary(&self.shared.config).await
+    }
+
     pub fn projects(&self) -> Result<Vec<Listed>, RpcError> {
         self.shared.store.load()?;
         self.projects

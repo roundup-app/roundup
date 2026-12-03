@@ -1,21 +1,23 @@
 use super::*;
 
 impl Agents {
-    /// A36, M12: check a call's Model and Effort and settle the pair `role` starts on: the call's
-    /// own, else the Project's. An Agent's call may not set an Effort.
+    /// A36, M12, U3802: check a call's Engine, Model and Effort and settle the choice `role`
+    /// starts on: the call's own, else the Project's. An Agent's call may set neither an Effort
+    /// nor an Engine.
     pub(super) fn choose(
         &self,
         actor: &Actor,
         role: Role,
+        engine: Option<String>,
         model: Option<String>,
         effort: Option<String>,
-    ) -> Result<LaunchFacts, RpcError> {
-        models::check_listed(model.as_deref(), effort.as_deref())?;
-        let project = self.project_models()?;
+    ) -> Result<models::Resolved, RpcError> {
         if actor.kind == ActorKind::Agent {
             models::check_agents_choice(effort.as_deref())?;
         }
-        Ok(models::resolve(&project, role, model, effort))
+        models::check_listed(engine.as_deref(), model.as_deref(), effort.as_deref())?;
+        let project = self.project_models()?;
+        Ok(models::resolve(&project, role, engine, model, effort))
     }
 
     /// CC2: `choose` for an `agent.spawn`, then the default pair for a Builder child (`lean`).
@@ -24,10 +26,12 @@ impl Agents {
         actor: &Actor,
         launch: &mut contracts::agent::LaunchParams,
         lean: Option<&claude_code::Lean>,
-    ) -> Result<LaunchFacts, RpcError> {
+        engine: Option<String>,
+    ) -> Result<models::Resolved, RpcError> {
         let pair = self.choose(
             actor,
             Role::Agent,
+            engine,
             launch.model.take(),
             launch.effort.take(),
         )?;
@@ -69,16 +73,27 @@ impl Agents {
             ));
         }
         let id = id.as_str();
-        models::check_listed(model.as_deref(), effort.as_deref())?;
-        let kind = self.shared.rail().node(crate::rail::agent_id(id)?)?.kind();
-        let role = match kind {
+        let parked = self.shared.node(id)?;
+        let role = match parked.kind() {
             NodeKind::Workstream => Role::Door,
             NodeKind::Agent => Role::Agent,
             NodeKind::Group => return Err(RpcError::conflict("a Group has no model")),
             NodeKind::Extension => return Err(RpcError::conflict("an Extension has no model")),
         };
-        let pair = models::resolve(&self.project_models()?, role, model, effort);
-        let parked = self.shared.node(id)?;
+        // U3802: the Engine the node runs on owns the list its Model and Effort come from. The
+        // Engine itself never changes here: a saved conversation is its Engine's.
+        models::check_listed(
+            parked.engine().as_deref(),
+            model.as_deref(),
+            effort.as_deref(),
+        )?;
+        let pair = models::resolve(
+            &self.project_models()?,
+            role,
+            parked.engine(),
+            model,
+            effort,
+        );
         if (&parked.model(), &parked.effort()) == (&pair.model, &pair.effort) {
             return Ok(parked);
         }
@@ -98,11 +113,12 @@ impl Agents {
         }
         self.shared.rail().set_pair(
             crate::rail::agent_id(id)?,
+            parked.engine().as_deref(),
             pair.model.as_deref(),
             pair.effort.as_deref(),
         )?;
         if live {
-            let bound = match kind {
+            let bound = match parked.kind() {
                 NodeKind::Workstream => START_DOOR_ACK_BOUND,
                 _ => RESUME_ACK_BOUND,
             };

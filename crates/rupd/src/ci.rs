@@ -411,6 +411,7 @@ async fn wait_for_end(
         let event = tokio::select! {
             event = events.recv() => event,
             _ = tapping.tick() => {
+                let _busy = rpc::busy::pass("ci_tap");
                 tap(daemon, outbox, read).await;
                 commands(daemon, outbox, &agents, &mut listed).await;
                 continue;

@@ -1,5 +1,5 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { feedbackReportSchema, menuBarActionSchema, claudeBinarySchema, nativeOpenSchema, captureActionSchema, captureStateSchema, projectPageSchema } from "./seam";
+import { feedbackReportSchema, menuBarActionSchema, claudeBinarySchema, opencodeBinarySchema, nativeOpenSchema, captureActionSchema, captureStateSchema, projectPageSchema } from "./seam";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { InvokeArgs, InvokeOptions } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -122,6 +122,11 @@ export const tauriFileDrop = (
     }),
   );
 
+const binaryFacts = {
+  claudeBinary: () => parsedCommand(v.nullable(claudeBinarySchema), "claude_binary", {}),
+  opencodeBinary: () => parsedCommand(v.nullable(opencodeBinarySchema), "opencode_binary", {}),
+};
+
 export const createTauriApp = (): App => {
   const answerers = new Map<string, { token: string; invalidate: () => void }>();
   // A replaced Terminal subscription cannot deliver bytes or stop its replacement.
@@ -157,7 +162,7 @@ export const createTauriApp = (): App => {
     askRemoval: question => parsedCommand(v.picklist(["this", "all", "cancel"]), "ask_removal", { question }),
     ask: question => parsedCommand(v.object({ accepted: v.boolean(), suppressed: v.boolean() }), "ask_question", { question }),
     recentProjects: () => parsedCommand(v.array(v.string()), "recent_projects", {}),
-    claudeBinary: () => parsedCommand(v.nullable(claudeBinarySchema), "claude_binary", {}),
+    ...binaryFacts,
     projects: () => parsedCommand(v.array(listedProjectSchema), "projects", {}),
     openProject: (path) => parsedCommand(projectSchema, "open_project", { path }),
     linkRead: (path, url) => parsedCommand(v.looseObject({}), "link_read", { path, url }),

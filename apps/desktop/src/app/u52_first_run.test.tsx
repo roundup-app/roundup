@@ -44,3 +44,17 @@ it("u52_empty_recents_omit_the_list_and_show_the_returned_binary", async () => {
   // ui-sdk's Toaster keeps an empty list on the page for the toasts it will show; only a list of recent folders counts here.
   expect(screen.queryAllByRole("list").filter(list => !list.matches('[data-slot="toast-list"]'))).toEqual([]);
 });
+
+it("u8334_the_opencode_fact_line_shows_when_it_is_found", async () => {
+  const { app } = seedApp("first-run", 0);
+  app.opencodeBinary = async () => ({ path: "/fake/opencode", version: "1.2.3" });
+  render(() => <RequestedApp app={app} reducedMotion={() => true} clock={() => 0} />);
+  expect(await screen.findByText(/opencode 1.2.3 \/fake\/opencode/)).toBeTruthy();
+});
+
+it("u8334_an_absent_opencode_names_what_to_install", async () => {
+  const { app } = seedApp("first-run", 0);
+  app.opencodeBinary = async () => null;
+  render(() => <RequestedApp app={app} reducedMotion={() => true} clock={() => 0} />);
+  expect(await screen.findByText(windowCopy.opencodeNotFound, { selector: ".ink" })).toBeTruthy();
+});

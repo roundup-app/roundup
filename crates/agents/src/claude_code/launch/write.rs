@@ -186,15 +186,14 @@ impl Launcher {
             Some(ground) => self.write_remote(ground, plan, checked)?,
             None => self.write_local(plan, checked)?,
         }
-        let mut retained = self
-            .retained_inboxes
+        self.retained_inboxes
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        match &checked.ground {
-            Some(_) => retained.insert(id.to_string(), plan.socket.clone()),
-            None => retained.remove(&id.to_string()),
-        };
-        drop(retained);
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id.to_string());
+        if checked.ground.is_some() {
+            // MC83: notes for this Agent go to the socket on its Machine.
+            self.reattach_inbox(&id.to_string(), &plan.socket);
+        }
         let mut modes = self.modes.lock().unwrap_or_else(PoisonError::into_inner);
         match &plan.mode {
             Some(mode) => modes.insert(id.to_string(), mode.clone()),

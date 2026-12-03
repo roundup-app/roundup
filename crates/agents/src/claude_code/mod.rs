@@ -16,6 +16,7 @@ mod launch_files;
 mod launch_lean;
 pub(crate) mod links;
 mod models;
+mod note;
 mod one_shot;
 mod overview_cache;
 mod placement;
@@ -26,6 +27,7 @@ mod rewind;
 pub mod start_settings;
 pub mod toolcall;
 pub use links::Call as LinksCall;
+pub use note::{Call as NoteCall, Parts as NoteParts};
 pub use placement::Call as PlacementCall;
 pub use readback::Call as ReadbackCall;
 pub use stop::Call as StopCall;
@@ -50,7 +52,8 @@ pub use launch::{
 };
 pub use models::{LaunchFacts, Lean, Permission, efforts, engines, models};
 pub use profiles::{
-    DOOR_TOOLS, DOOR_TOOLS_NO_MCP, PROFILES, Profile, SCOUT_TOOLS, SCOUT_TOOLS_NO_MCP, profile,
+    DOOR_TOOLS, DOOR_TOOLS_NO_MCP, PROFILES, Profile, SCOUT_TOOLS, SCOUT_TOOLS_NO_MCP,
+    WORKER_TOOLS, WORKER_TOOLS_NO_MCP, profile,
 };
 pub use skills::{BANNED, skill_body, skills};
 pub use status_label::transient_cause;

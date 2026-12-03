@@ -113,20 +113,20 @@ async fn r16_rail_reply_preserves_every_field_and_row_order_on_the_socket() {
          "visibility":"shown", "alert_level":"default", "kind":"workstream",
          "status":null, "attempt":null, "status_revision":null, "terminal_id":null, "worktree":null,
          "can_resume":false, "has_conversation":false, "yolo":false, "channel":null, "work":null, "stray":[],
-         "model":null, "effort":null, "workstream_state":"needs-you", "auto":false},
+         "model":null, "effort":null, "engine":null, "workstream_state":"needs-you", "auto":false},
         {"id":"child", "name":"Child", "parent":"door", "order":0,
          "visibility":"shown", "alert_level":"default", "kind":"agent",
          "status":{"kind":"needs-you", "label":"Waiting for approval", "since":123456789, "finished":"0"},
          "attempt":"9223372036854775807", "status_revision":"3",
          "terminal_id":"terminal-1", "worktree":{"path":"/tmp/p", "branch":"b", "base":"main", "adopted":false},
          "can_resume":false, "has_conversation":false, "yolo":false, "channel":"missing", "work":{"kind":"work", "ask":"Continue", "limits":["Preserve files"]},
-         "stray":[{"pid":123,"command":"claude \t--resume"}], "model":"model", "effort":"high",
+         "stray":[{"pid":123,"command":"claude \t--resume"}], "model":"model", "effort":"high", "engine":null,
          "can_make_workstream":false, "can_save_as_mode":false, "can_continue_here":false},
         {"id":"sibling", "name":"Exited", "parent":"door", "order":1,
          "visibility":"shown", "alert_level":"default", "kind":"agent",
          "status":null, "attempt":"2", "status_revision":null,
          "terminal_id":null, "worktree":null, "can_resume":true, "has_conversation":false, "yolo":false, "channel":null,
-         "work":null, "stray":[], "model":null, "effort":null,
+         "work":null, "stray":[], "model":null, "effort":null, "engine":null,
          "can_make_workstream":false, "can_save_as_mode":false, "can_continue_here":false}
     ]);
 
@@ -813,6 +813,30 @@ async fn mc20_a_repeated_report_is_acked_and_applied_once() {
         json!({"ack": "a1:8"})
     );
     assert_eq!(mark(&daemon, "a1"), 9);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a8473d_one_agents_write_does_not_block_the_other_agents_signal() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = std::sync::Arc::new(daemon_with_agent(dir.path()));
+    report(&daemon, "b2:7").await;
+    let holder = rusqlite::Connection::open(daemon.data_dir.join("project.db")).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let first = tokio::spawn({
+        let daemon = std::sync::Arc::clone(&daemon);
+        async move { report(&daemon, "a1:8").await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let started = std::time::Instant::now();
+    let reply = report(&daemon, "b2:7").await;
+    assert_eq!(reply["result"], json!({"ack": "b2:7"}));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "B waited {:?} behind A",
+        started.elapsed()
+    );
+    holder.execute_batch("COMMIT").unwrap();
+    first.await.unwrap();
 }
 
 #[tokio::test]

@@ -12,11 +12,13 @@ mod auto;
 mod auto_tests;
 pub mod bridge;
 mod builtin;
+mod call_it_a_day;
 pub mod ci;
 pub mod ci_notes;
 mod config;
 mod connection;
 mod context;
+mod context_handoff;
 mod contract_handlers;
 #[cfg(test)]
 mod contract_tests;
@@ -42,6 +44,9 @@ pub mod github_send;
 #[cfg(test)]
 mod group_tests;
 mod handoff;
+#[cfg(test)]
+mod hd8493_tests;
+mod hot;
 mod link;
 mod machine_install;
 mod machines;
@@ -130,8 +135,11 @@ pub struct Daemon {
     attest_secret: std::sync::OnceLock<Vec<u8>>,
     /// H7200b: handoffs whose caller ends after its reply.
     handoffs: parking_lot::Mutex<Vec<handoff::Pending>>,
-    /// MC20: one report is checked, applied and marked at a time, so a repeat never races its twin.
-    reports: tokio::sync::Mutex<()>,
+    /// CC1: each Agent's latest context size, and the Agents mid hand-off.
+    context: Arc<context_handoff::ContextWatch>,
+    /// MC20: one report of an Agent is checked, applied and marked at a time, so a repeat never races
+    /// its twin; another Agent's report never waits for it.
+    reports: parking_lot::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// A3196: what the Workstream Queue remembers between passes.
     queue: Arc<queue::Memory>,
     auto: auto::Auto,
