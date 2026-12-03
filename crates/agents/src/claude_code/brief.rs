@@ -632,6 +632,29 @@ pub(super) fn door_tools() -> impl Iterator<Item = &'static str> {
         .filter(|name| !matches!(*name, "agent_run" | "terminal_spawn" | "terminal_open"))
 }
 
+/// CC3: the tools whose rule a Door must hold; tool search lists the rest.
+const DOOR_RULE_TOOLS: [&str; 19] = [
+    "agent_wake",
+    "agent_spawn",
+    "agent_context",
+    "agent_digest",
+    "agent_set_order",
+    "message_send",
+    "message_report",
+    "terminal_show",
+    "terminal_read",
+    "todo_comment",
+    "todo_addRef",
+    "pad_create",
+    "pad_setVisibility",
+    "github_pr_get",
+    "github_issue_get",
+    "github_pr_set_body",
+    "github_pr_ready",
+    "github_pr_auto_merge",
+    "rail_startDoor",
+];
+
 fn with_tools(role: Role, mcp: bool) -> String {
     // M11: the tools to load together on the first turn.
     let first_turn = match (mcp, role) {
@@ -674,7 +697,13 @@ fn with_tools(role: Role, mcp: bool) -> String {
     } else {
         &[]
     };
+    // CC3: tool search already defers an MCP Door's tools, so its Brief lists none; only the rules
+    // some tools carry stay, as prose.
+    let prose = mcp && role == Role::Door;
     for &(name, when) in TOOLS.iter().chain(door) {
+        if prose && !DOOR_RULE_TOOLS.contains(&name) {
+            continue;
+        }
         // M16: a Door is offered no tool that starts a Terminal.
         if role == Role::Door && !door_tools().any(|allowed| allowed == name) {
             continue;
@@ -733,7 +762,8 @@ fn with_tools(role: Role, mcp: bool) -> String {
         } else {
             ""
         };
-        text.push_str(&format!("- `{name}`: {when}{bubble}.\n"));
+        let bullet = if prose { "" } else { "- " };
+        text.push_str(&format!("{bullet}`{name}`: {when}{bubble}.\n"));
     }
     text.push('\n');
     text.push_str(TERMINAL_HABIT);
