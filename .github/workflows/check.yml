@@ -658,20 +658,15 @@ jobs:
       - if: runner.environment != 'self-hosted'
         run: echo 0 >"$RUNNER_TEMP/daemon.status"
       # CI7297a: only shard 1 runs a WebKit test (`shardSequencer.ts` pins `*_webkit.test.*` there), so only it installs
-      # WebKit. It restores the browser and the .deb files of its system packages from the Actions cache, keyed by the
-      # Playwright version and the runner image; a miss installs from the apt mirror and saves them. The install runs in
-      # the background while setup restores Node, behind the tracer's apt run (one apt process at a time).
+      # WebKit, from the Actions cache keyed by Playwright version, runner image and ICU versions (a miss installs from
+      # the apt mirror and saves). It runs in the background while setup restores Node, behind the tracer's apt run.
       - name: WebKit cache key
         id: webkit
         if: matrix.partition == 1 && runner.environment != 'self-hosted'
         run: |
           version=$(node -p "require('./apps/desktop/package.json').devDependencies.playwright")
           echo "version=$version" >>"$GITHUB_OUTPUT"
-          # actions/cache never overwrites a key, so the key must change when the cached .deb files go stale: fold in the
-          # candidate versions of the ICU packages they pin (the mirror moves faster than the runner image). This runs
-          # before the tracer's apt run, so it is the only apt process.
-          sudo apt-get update -qq
-          apt=$(apt-cache policy libicu-dev icu-devtools | sed -n 's/^  Candidate: //p' | sha256sum | cut -c1-12)
+          sudo apt-get update -qq; apt=$(apt-cache policy libicu-dev icu-devtools | sha256sum | cut -c1-12)
           echo "key=webkit-$version-${ImageOS:-$RUNNER_OS}-${ImageVersion:-none}-$apt" >>"$GITHUB_OUTPUT"
       - name: WebKit cache
         id: webkit-cache
@@ -690,11 +685,7 @@ jobs:
         run: |
           cat >"$RUNNER_TEMP/webkit-install.sh" <<'SH'
           cd "$RUNNER_TEMP"; until [ -s "$1" ]; do sleep 1; done
-          # apt resolves versions where dpkg -i fails on a newer ICU; after a failure, repair apt before the fallback.
-          if [ "$HIT" = true ]; then
-            sudo apt-get install -y "$HOME"/webkit-debs/*.deb && exit 0
-            sudo apt-get -f install -y || true
-          fi
+          if [ "$HIT" = true ]; then sudo apt-get install -y "$HOME"/webkit-debs/*.deb && exit 0; sudo apt-get -f install -y || true; fi
           npx --yes "playwright@$VERSION" install --with-deps webkit || exit 1
           mkdir -p "$HOME/webkit-debs" && cp /var/cache/apt/archives/*.deb "$HOME/webkit-debs/"
           SH
