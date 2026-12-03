@@ -342,8 +342,8 @@ pub fn spawn(
                     .sum::<u64>()
                     > budget;
                 for pid in decide(&sample.readings, budget, sample.level) {
-                    source.end(pid);
                     if let Some(r) = sample.readings.iter().find(|r| r.pid == pid) {
+                        // Told first, so the run names the guard before its program exits.
                         told(End {
                             agent: r.agent.clone().unwrap_or_default(),
                             name: r.name.clone(),
@@ -355,6 +355,7 @@ pub fn spawn(
                             },
                         });
                     }
+                    source.end(pid);
                 }
             }
         })

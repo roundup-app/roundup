@@ -518,7 +518,8 @@ impl Run {
             // The Rail names who sent the signal, never a bare exit.
             let by = match end.ended_by {
                 EndedBy::UserStop => "stopped by you",
-                EndedBy::Guard => "ended by the memory guard",
+                EndedBy::Guard if end.cause.is_none() => "ended by the memory guard",
+                EndedBy::Guard => "ended by roundup",
                 EndedBy::AgentExit | EndedBy::HostDied => "host died",
             };
             let label = format!("exited by signal: {by}");

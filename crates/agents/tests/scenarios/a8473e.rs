@@ -53,6 +53,26 @@ async fn a8473e_every_run_end_holds_a_named_cause() {
     );
 }
 
+#[tokio::test]
+async fn a8473e_a_memory_guard_kill_names_the_guard() {
+    let mut f = Fixture::running("sleep 30");
+    let node = f.spawn(None, None).await.unwrap();
+    let pid = loop {
+        if let Some((_, pid)) = f.agents.running_programs().into_iter().next() {
+            break pid;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    f.agents.note_guard_end(&node.id);
+    std::process::Command::new("kill")
+        .args(["-9", &pid.to_string()])
+        .status()
+        .unwrap();
+    let (end, label) = end_of(&mut f, &node.id).await;
+    assert_eq!(end.ended_by, EndedBy::Guard);
+    assert!(label.contains("memory guard"), "{label}");
+}
+
 async fn timed_out_resume(f: Fixture, signal_attempt: Option<&str>) -> (RunEnd, String) {
     let node = f.spawn(None, None).await.unwrap();
     f.session_start(&node.id, CONVERSATION, "startup")
