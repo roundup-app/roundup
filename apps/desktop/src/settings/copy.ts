@@ -198,7 +198,7 @@ export const copy = {
   engine: sharedCopy.engine,
   effort: "Effort",
   modelsGroup: "Models",
-  roleDoor: sharedCopy.agent,
+  roleDoor: "Agent",
   roleSubagent: "Subagent",
   roleReadback: sharedCopy.readback,
   modelDefault: sharedCopy.useDefault,
