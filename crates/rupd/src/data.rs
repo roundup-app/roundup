@@ -167,6 +167,21 @@ pub(crate) fn write_naming(
     Ok(())
 }
 
+/// Run `work` on the blocking pool with its own connection to `path`, so a database that is busy
+/// stalls neither the async runtime nor a report of another Agent.
+pub(crate) async fn blocking<T: Send + 'static>(
+    path: PathBuf,
+    work: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T> + Send + 'static,
+) -> rusqlite::Result<T> {
+    tokio::task::spawn_blocking(move || {
+        let db = rusqlite::Connection::open(path)?;
+        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        work(&db)
+    })
+    .await
+    .unwrap_or_else(|err| Err(rusqlite::Error::ToSqlConversionFailure(Box::new(err))))
+}
+
 /// MC20: the Mark of `agent`, 0 when it has reported nothing.
 pub(crate) fn read_mark(db: &rusqlite::Connection, agent: &str) -> rusqlite::Result<u64> {
     use rusqlite::OptionalExtension;
