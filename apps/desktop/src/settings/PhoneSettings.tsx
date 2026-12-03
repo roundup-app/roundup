@@ -36,7 +36,7 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
   const focusTarget = (name: string) => page?.querySelector<HTMLElement>(`[data-phone-focus="${name}"]`)?.focus();
   const focusAfter = (name: string) => queueMicrotask(() => focusTarget(name));
 
-  const fail = (error: Error) => setFailure(error instanceof RpcError && error.message !== "" ? error.message : copy.phoneAway);
+  const fail = (error: Error) => setFailure(!(error instanceof RpcError) ? copy.phoneAway : error.message.endsWith(copy.phoneCauseEnding) ? error.message : copy.phoneFailed);
 
   const [state, setState] = createSignal(async () => {
     try { return await calls().rpc("phone.state", null); }

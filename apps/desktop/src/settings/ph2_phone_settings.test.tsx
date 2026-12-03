@@ -118,3 +118,5 @@ it("ph13_each_cause_has_its_own_sentence_and_action", () => {
 
   return failTurningOn(new RpcError(-32603, sentence), sentence);
 });
+
+it("ph13_an_uncurated_rupd_error_shows_a_sentence_with_an_action", () => failTurningOn(new RpcError(-32601, "no handler for phone.list"), "roundup couldn't finish that. Close Settings, open it again, then retry."));
