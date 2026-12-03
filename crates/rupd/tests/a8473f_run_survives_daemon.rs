@@ -84,12 +84,13 @@ fn launch(dir: &Path, data: &Path) -> rupd_harness::Rupd {
 }
 
 async fn until<T>(what: &str, mut probe: impl AsyncFnMut() -> Option<T>) -> T {
+    let mut tick = tokio::time::interval(Duration::from_millis(20));
     tokio::time::timeout(BOUND, async {
         loop {
+            tick.tick().await;
             if let Some(found) = probe().await {
                 return found;
             }
-            tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
