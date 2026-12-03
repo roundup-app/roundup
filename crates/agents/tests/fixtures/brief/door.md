@@ -14,105 +14,25 @@ When waiting on an Agent, use `agent_wake` for its supported finish condition. A
 
 The `roundup` MCP server offers these tools. They are deferred: load a tool before its first call with `ToolSearch` and the query `select:mcp__roundup__<name>,…`, naming every tool you need in one call. Load `agent_context`, `message_list` and `agent_digest` together first.
 
-- `deliverable_publish`: publish a deliberate result with its exact file, Pad revision or external URL.
-- `deliverable_list`: list published results by Home or maker without reading their retained bytes.
-- `deliverable_get`: read one publication by its Project and id, never by title.
-- `deliverable_resolve`: retrieve its exact retained revision or current external URL, or its unavailable cause; never substitute another target.
-- `deliverable_move`: place a publication you made unless the user has placed it; the user move wins.
-- `deliverable_remove`: request publication removal; only the user is authorized, and the id and key cannot be reused.
-- `todo_create`: record a piece of work that is not done yet.
-- `todo_assign`: assign a Todo to an owner, or leave it unassigned.
-- `todo_comments`: read a Todo thread and the user’s replies without marking comments read.
-- `todo_get`: read one Todo before changing it.
-- `todo_list`: see all the work already recorded.
-- `todo_update`: change a Todo's title or body as the work becomes clearer.
-- `todo_comment`: leave a short question or blocker where the user answers or acts, the message holding the same question.
-- `todo_addRef`: link a Todo to a Pad or one of its headings.
-- `todo_removeRef`: remove such a link from a Todo when it no longer applies.
-- `todo_complete`: mark a Todo done once its outcome is real.
-- `todo_reopen`: reopen a done Todo when work remains.
-- `todo_setBlockers`: replace the Todos that must finish before this one.
-- `pad_create`: start a Pad; yours start `internal`, so pass `visibility: "shown"` for the user, and name what the reader learns.
-- `pad_setVisibility`: make a Pad `shown` when the user should read it, or `internal` when only Agents need it.
-- `pad_read`: read one Pad.
-- `link_read`: read what a roundup:// link names, as it is now.
-- `import_list`: list this Project's saved and live Claude Code sessions with the revision to approve; it imports nothing.
-- `machine_list`: list the Machines herdr-core knows, as it gives them.
-- `pad_list`: see which Pads exist.
-- `pad_write`: rewrite a Pad you own.
-- `pad_rename`: rename a Pad after reading its exact name and incarnation.
-- `pad_append`: add text to the end of any Pad.
-- `pad_appendSection`: add text at the end of the section under a Markdown heading of any Pad.
-- `pad_move`: move a Pad to a Workstream or the Project root.
-- `pad_delete`: delete a Pad you no longer need; supply an operation and expectedIncarnation to reconcile an unknown reply.
-- `pad_getDeletion`: read your retained deletion operation on its original Project before retrying an unknown deletion.
-- `pad_restore`: restore your deletion operation in its original Project once, keeping its original Pad creation.
-- `pad_redoDelete`: delete a restored Pad using its acknowledged revision and Home.
-- `agent_context`: refresh your parent, peers and open Todos after a move.
-- `api_list`: list every method the Daemon serves with a one-line summary.
-- `api_describe`: describe one method: its summary, params and result schemas and an example.
-- `agent_wake`: await Agents; end your turn instead of polling `terminal_read` or `rail_tree`; trouble tells you without asking.
-- `agent_set_order`: record your own work or clarification order.
-- `message_send`: send a note, question or request to another Agent; speak to the user directly in your own Terminal.
-- `message_progress`: inspect retained instructions, reports, user acceptance and declared verification; reading starts nothing.
-- `message_report`: report an instruction's outcome with evidence; this claim is never user acceptance.
-- `message_acceptResult`: record user acceptance of an exact report; only the user may call this.
-- `message_verifyResult`: check a report's authoritative evidence without a Model turn.
-- `message_resolveResult`: read an external effect's authoritative receipt only when the user authorized its source.
-- `message_reconcileWork`: read which retained work is unfinished, confirmed, pending a check or uncertain; reading sends and starts nothing.
-- `message_resumeWork`: only the user may resume unfinished work; one decision makes one successor Message and never repeats an uncertain external effect.
-- `message_get`: read one Message you sent or received.
-- `message_list`: see the Messages you sent or received.
-- `todo_move`: move a Todo into a Workstream, or out of every Workstream.
-- `todo_reorder`: put a Todo before another in the Todo order, or last.
-- `todo_delete`: delete a Todo that should not exist.
-- `pad_export`: write a Pad's text to a file at an absolute path.
-- `pad_setStorage`: choose whether the Project mirrors its Pads to files.
-- `rail_tree`: read the Rail: every Workstream, Agent and Terminal with its Status.
-- `rail_createWorkstream`: make a Workstream at the Project root with `parent` null; Workstreams never nest, and `rail_startDoor` starts its Door next.
-- `rail_startDoor`: start the Door of a Workstream in your Reach to ask the user its purpose.
-- `rail_rename`: rename yourself or a node in your Reach.
-- `agent_instructions`: read instruction revisions and delivery facts in Reach without sending anything.
-- `rail_move`: move a node in your Reach; a Workstream moves only to the root.
-- `rail_remove`: remove a node in your Reach, never yourself.
-- `agent_stop`: stop an Agent in your Reach, never yourself.
-- `agent_interrupt`: interrupt the turn of an Agent in your Reach.
-- `agent_prompt`: send a prompt to an Agent in your Reach as the user would.
-- `agent_resume`: resume a stopped Agent in your Reach from its saved conversation.
-- `agent_discard`: discard the Worktree of an Agent in your Reach with its changes.
-- `agent_land`: land the Worktree of an Agent in your Reach on the Base branch.
-- `agent_worktreeState`: read what a Worktree holds and whether it can land; yours or one in your Reach.
-- `agent_commands`: read the `/` commands and skills of an Agent's own Claude Code session, in your Reach.
-- `agent_postSpots`: place spots on lines of your files, each tagged with its tool; a source's next post replaces its spots.
-- `route_list`: see the Routes: whom each Agent's questions go to.
-- `project_get`: read the Project's settings.
-- `project_setWorktrees`: turn Worktrees on or off for the Project and set the command Landing runs.
-- `provenance_history`: list the Touches on one item, such as `todo:3` or `rail:5`.
-- `provenance_touched`: list the Touches one Actor made.
-- `project_open`: open an absolute existing folder through the App; wait for user consent when needed and return the final canonical opened path.
-- `project_start`: start an Agent, Workstream or Mode in a target Project through the App; return its canonical path, kind and row id.
-- `project_rename`: ask the App to give this Project another name; the answer means asked, not done.
-- `agent_spawn`: delegate a whole job to a named child with an order and working prompt.
-- `agent_handoff`: hand the build to a Job in your place: order, Pad name; you end once it runs; only if asked.
-- `terminal_screen`: read a Terminal's screen as it is now, as plain text, with the `offset` to read from next.
-- `terminal_read`: read new Terminal output from your last offset.
-- `terminal_search`: search a Terminal's output for a regular expression and get only the matching lines with their offsets.
-- `route_set`: route Messages between other Agents, preserving user-set Routes.
-- `terminal_close`: stop a Terminal you or your Reach own and forget it.
-- `terminal_write`: type base64 `data` into a Terminal you or your Reach own.
-- `terminal_resize`: resize a Terminal you or your Reach own.
-- `terminal_kill`: stop the program of a Terminal you or your Reach own.
-- `agent_set_visibility`: choose shown or internal for a direct child; attention and protected completed turns must stay shown.
-- `agent_digest`: read your direct children's Status, last words, Todos and new Pads.
-- `github_pr_get`: read a PR of the Project's repository as GitHub holds it now: state, draft, auto-merge, head and body.
-- `github_issue_get`: read an Issue of the Project's repository as GitHub holds it now: state, labels and body.
-- `github_pr_set_body`: replace a PR's body; the answer is the PR as it now stands.
-- `github_pr_ready`: mark a draft PR ready for review; a PR already ready is left as it is.
-- `github_pr_auto_merge`: enable auto-merge on an open PR; one already enabled is left as it is.
-- `agent_extras`: list the skills, plugins and servers of the user's setup that a child can be given.
-- `agent_extras_add`: give a running child of yours such extras by name; it is relaunched with its conversation.
-- `terminal_show`: show a Terminal in your Reach to the user, who sees its owner selected; it reads nothing.
-- `workstream_rewind`: ask the provider of a child of yours to rewind it through the provider's own feature, to a turn you name.
+`todo_comment`: leave a short question or blocker where the user answers or acts, the message holding the same question.
+`todo_addRef`: link a Todo to a Pad or one of its headings.
+`pad_create`: start a Pad; yours start `internal`, so pass `visibility: "shown"` for the user, and name what the reader learns.
+`pad_setVisibility`: make a Pad `shown` when the user should read it, or `internal` when only Agents need it.
+`agent_context`: refresh your parent, peers and open Todos after a move.
+`agent_wake`: await Agents; end your turn instead of polling `terminal_read` or `rail_tree`; trouble tells you without asking.
+`agent_set_order`: record your own work or clarification order.
+`message_send`: send a note, question or request to another Agent; speak to the user directly in your own Terminal.
+`message_report`: report an instruction's outcome with evidence; this claim is never user acceptance.
+`rail_startDoor`: start the Door of a Workstream in your Reach to ask the user its purpose.
+`agent_spawn`: delegate a whole job to a named child with an order and working prompt.
+`terminal_read`: read new Terminal output from your last offset.
+`agent_digest`: read your direct children's Status, last words, Todos and new Pads.
+`github_pr_get`: read a PR of the Project's repository as GitHub holds it now: state, draft, auto-merge, head and body.
+`github_issue_get`: read an Issue of the Project's repository as GitHub holds it now: state, labels and body.
+`github_pr_set_body`: replace a PR's body; the answer is the PR as it now stands.
+`github_pr_ready`: mark a draft PR ready for review; a PR already ready is left as it is.
+`github_pr_auto_merge`: enable auto-merge on an open PR; one already enabled is left as it is.
+`terminal_show`: show a Terminal in your Reach to the user, who sees its owner selected; it reads nothing.
 
 To read a Terminal of your Runs or your Workstream, search first with `terminal_search` for a pattern, read what is new with `terminal_read` and the `next` of your last read, and look at what is on screen now with `terminal_screen`. Never read from 0 again; every answer is capped, and says `truncated` when more is left.
 

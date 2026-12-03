@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { logFailure } from "../app/log";
 import type { Machine } from "@contracts/machine/Machine";
 import { queueFocus } from "../keys/focus";
 import { answerOf, type App } from "../app/seam";
@@ -42,7 +43,11 @@ export const MachinesSettings = (props: { app: App; project: () => string | null
   const hosts = createMemo<string[]>(async () => {
     const project = calls();
 
-    return project === null ? [] : await project.rpc("machine.sshHosts", null).catch((): string[] => []);
+    return project === null ? [] : await project.rpc("machine.sshHosts", null).catch((error: Error): string[] => {
+      logFailure("machine.sshHosts", error);
+
+      return [];
+    });
   }, { loadingValue: [] });
 
   const [adding, setAdding] = createSignal(false);

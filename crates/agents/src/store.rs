@@ -106,7 +106,7 @@ impl Agents {
                 })
             } else {
                 recovery.recover(project, &plan).and_then(|()| {
-                    Launcher::discard(dir, &node.id).map_err(RpcError::internal)?;
+                    crate::models::discard_launch(dir, &node.id).map_err(RpcError::internal)?;
                     if node.kind() == NodeKind::Agent {
                         Ok(rail.remove(crate::rail::agent_id(&node.id)?)?)
                     } else {

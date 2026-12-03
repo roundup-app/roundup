@@ -189,6 +189,7 @@ impl Statuses {
                     Err(RecvError::Closed) => return,
                 },
                 () = async { tokio::time::sleep(wait.unwrap_or_default()).await }, if wait.is_some() => {
+                    let _busy = rpc::busy::pass("program_status_due");
                     send(self.due(now_ms().max(0)));
                 }
             }

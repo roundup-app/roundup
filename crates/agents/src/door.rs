@@ -426,6 +426,7 @@ impl Agents {
                     permission: permission_mode.into(),
                     size: (size.cols, size.rows),
                     branch: None,
+                    prompt: None,
                 },
                 first,
                 startup_context,

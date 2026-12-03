@@ -1,0 +1,371 @@
+use super::*;
+use crate::opencode::launch::{Request, launch_with};
+use rpc::code;
+use std::ffi::OsString;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
+
+fn status(kind: Kind) -> Status {
+    Status {
+        kind,
+        label: format!("{kind:?}"),
+        since: 0,
+        finished: "0".into(),
+    }
+}
+
+fn kind(folded: &Folded) -> Option<Kind> {
+    folded.changed.as_ref().map(|status| status.kind)
+}
+
+fn fold() -> (Box<dyn AgentAdapter + Send>, Arc<AtomicI64>) {
+    let now = Arc::new(AtomicI64::new(1));
+    let clock = Arc::clone(&now);
+    (starting(move || clock.load(Ordering::SeqCst)).0, now)
+}
+
+#[test]
+fn oa3_the_program_status_gives_the_kind() {
+    let (mut adapter, _) = fold();
+    let (adapter, view) = {
+        let folded = adapter.observe(Observation::Program(status(Kind::Idle)));
+        assert_eq!(kind(&folded), Some(Kind::Idle));
+        (adapter, folded.view)
+    };
+    assert!(!view.hooked);
+    drop(adapter);
+}
+
+#[test]
+fn oa3_exit_and_stop_fold_as_every_engine_does() {
+    let (mut exited, _) = fold();
+    assert_eq!(
+        kind(&exited.observe(Observation::Exit { code: Some(0) })),
+        Some(Kind::Done)
+    );
+    let (mut failed, _) = fold();
+    let folded = failed.observe(Observation::Exit { code: Some(3) });
+    assert_eq!(folded.changed.map(|s| s.label), Some("exited 3".into()));
+    let (mut stopped, _) = fold();
+    assert_eq!(
+        kind(&stopped.observe(Observation::Stopped)),
+        Some(Kind::Done)
+    );
+    assert!(
+        stopped
+            .observe(Observation::Exit { code: Some(1) })
+            .changed
+            .is_none()
+    );
+    assert!(
+        stopped
+            .observe(Observation::Program(status(Kind::Idle)))
+            .changed
+            .is_none()
+    );
+}
+
+#[test]
+fn oa3_a_delivery_starts_a_turn_only_from_idle() {
+    let (mut adapter, _) = fold();
+    assert!(adapter.observe(Observation::Delivered).changed.is_none());
+    adapter.observe(Observation::Program(status(Kind::Idle)));
+    assert_eq!(
+        kind(&adapter.observe(Observation::Delivered)),
+        Some(Kind::Working)
+    );
+    assert!(adapter.observe(Observation::Delivered).changed.is_none());
+}
+
+#[test]
+fn oa3_signals_titles_ticks_and_snapshots_fold_nothing() {
+    let (mut adapter, _) = fold();
+    adapter.observe(Observation::Program(status(Kind::Idle)));
+    for observation in [
+        Observation::Signal(serde_json::json!({"hook_event_name": "UserPromptSubmit"})),
+        Observation::Title("◐ working".into()),
+        Observation::Tick,
+        Observation::Processes {
+            root: 1,
+            table: Ok(Vec::new()),
+        },
+        Observation::Interrupted,
+        Observation::Judged {
+            turn: "t".into(),
+            started: 0,
+            question: "q".into(),
+        },
+    ] {
+        assert!(adapter.observe(observation).changed.is_none());
+    }
+    let view = adapter.observe(Observation::Tick).view;
+    assert!(view.next_due.is_none() && !view.needs_snapshot && view.commands_asked);
+}
+
+#[test]
+fn oa3_a_reopen_restores_the_saved_status_and_keeps_the_finish_count() {
+    let (mut adapter, _) = fold();
+    adapter.observe(Observation::Finished(4));
+    let folded = adapter.observe(Observation::Restored(status(Kind::Idle)));
+    assert!(folded.changed.is_none());
+    assert_eq!(
+        folded.view.status.as_ref().map(|s| s.kind),
+        Some(Kind::Idle)
+    );
+    assert_eq!(folded.view.finished, 4);
+    assert_eq!(folded.view.status.map(|s| s.finished), Some("4".into()));
+}
+
+#[test]
+fn oa3_the_finish_count_survives_and_a_working_turn_counts_once() {
+    let (mut adapter, _) = fold();
+    adapter.observe(Observation::Finished(2));
+    adapter.observe(Observation::Program(status(Kind::Working)));
+    adapter.observe(Observation::Program(status(Kind::Working)));
+    let folded = adapter.observe(Observation::Program(status(Kind::Idle)));
+    assert_eq!(folded.view.finished, 3);
+    let folded = adapter.observe(Observation::Program(status(Kind::Idle)));
+    assert_eq!(folded.view.finished, 3);
+}
+
+#[test]
+fn oa3_a_failed_save_is_final() {
+    let (mut adapter, _) = fold();
+    let folded = adapter.observe(Observation::Failed("cannot save".into()));
+    assert_eq!(kind(&folded), Some(Kind::Error));
+    assert!(folded.view.ended);
+    for observation in [
+        Observation::Exit { code: Some(0) },
+        Observation::Stopped,
+        Observation::Program(status(Kind::Idle)),
+    ] {
+        assert!(adapter.observe(observation).changed.is_none());
+    }
+}
+
+struct Fixture {
+    _tmp: tempfile::TempDir,
+    data: PathBuf,
+    cwd: PathBuf,
+    rup: PathBuf,
+    bin: PathBuf,
+}
+
+fn fixture() -> Fixture {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let (data, cwd) = (root.join("data"), root.join("work"));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&cwd).unwrap();
+    let (rup, bin) = (root.join("rup"), root.join("opencode"));
+    for file in [&rup, &bin] {
+        std::fs::write(file, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    Fixture {
+        _tmp: tmp,
+        data,
+        cwd,
+        rup,
+        bin,
+    }
+}
+
+impl Fixture {
+    fn request(&self) -> Request<'_> {
+        Request {
+            data: &self.data,
+            id: "7",
+            cwd: &self.cwd,
+            prompt: None,
+            model: None,
+            mcp: true,
+            rup: &self.rup,
+            resume: false,
+            machine: None,
+        }
+    }
+
+    fn var(&self) -> impl Fn(&str) -> Option<OsString> + use<> {
+        let bin = self.bin.clone();
+        move |name| match name {
+            "ROUNDUP_OPENCODE_BIN" => Some(bin.clone().into()),
+            "PATH" => Some("/usr/bin".into()),
+            _ => None,
+        }
+    }
+
+    fn config(&self) -> serde_json::Value {
+        let file = self.data.join("agents/7.opencode/opencode.json");
+        serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+    }
+}
+
+#[test]
+fn oa2_a_start_carries_its_config_dir_agent_id_and_path() {
+    let fx = fixture();
+    let (argv, env) = launch_with(fx.var(), &fx.request()).unwrap();
+    assert_eq!(argv, [fx.bin.to_string_lossy(), fx.cwd.to_string_lossy()]);
+    assert_eq!(
+        env["OPENCODE_CONFIG_DIR"],
+        fx.data.join("agents/7.opencode").to_string_lossy()
+    );
+    assert_eq!(env["ROUNDUP_AGENT_ID"], "7");
+    assert_eq!(
+        env["PATH"],
+        format!("{}:/usr/bin", fx.rup.parent().unwrap().display())
+    );
+}
+
+#[test]
+fn oa2_the_opening_prompt_rides_the_argv() {
+    let fx = fixture();
+    let request = Request {
+        prompt: Some("fix the bug"),
+        ..fx.request()
+    };
+    let (argv, _) = launch_with(fx.var(), &request).unwrap();
+    assert_eq!(argv[2..], ["--prompt", "fix the bug"]);
+}
+
+#[test]
+fn oa2_a_saved_conversation_resume_is_refused_loudly() {
+    let fx = fixture();
+    for request in [
+        Request {
+            resume: true,
+            ..fx.request()
+        },
+        Request {
+            machine: Some("box"),
+            ..fx.request()
+        },
+    ] {
+        let err = launch_with(fx.var(), &request).unwrap_err();
+        assert_eq!(err.code, code::CONFLICT);
+        assert!(
+            err.message.contains("no saved-conversation resume") || err.message.contains("box"),
+            "{}",
+            err.message
+        );
+        assert!(!fx.data.join("agents").exists());
+    }
+}
+
+#[test]
+fn oa2_the_model_reaches_the_config_and_mcp_off_leaves_no_mcp() {
+    let fx = fixture();
+    let request = Request {
+        model: Some("anthropic/claude-sonnet-4"),
+        ..fx.request()
+    };
+    launch_with(fx.var(), &request).unwrap();
+    let config = fx.config();
+    assert_eq!(config["model"], "anthropic/claude-sonnet-4");
+    let server = &config["mcp"]["servers"]["roundup"];
+    assert_eq!(server["type"], "local");
+    assert_eq!(server["enabled"], true);
+    assert_eq!(
+        server["command"],
+        serde_json::json!([fx.rup.to_string_lossy(), "mcp", "7"])
+    );
+    let off = Request {
+        mcp: false,
+        ..request
+    };
+    launch_with(fx.var(), &off).unwrap();
+    assert!(fx.config().get("mcp").is_none());
+}
+
+#[test]
+fn oa2_a_symlinked_agents_folder_or_config_dir_is_refused() {
+    let fx = fixture();
+    let elsewhere = fx.data.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, fx.data.join("agents")).unwrap();
+    let err = launch_with(fx.var(), &fx.request()).unwrap_err();
+    assert_eq!(err.code, code::INVALID_PARAMS);
+    assert!(std::fs::read_dir(&elsewhere).unwrap().next().is_none());
+    std::fs::remove_file(fx.data.join("agents")).unwrap();
+    std::fs::create_dir_all(fx.data.join("agents")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, fx.data.join("agents/7.opencode")).unwrap();
+    let err = launch_with(fx.var(), &fx.request()).unwrap_err();
+    assert_eq!(err.code, code::INVALID_PARAMS);
+    assert!(std::fs::read_dir(&elsewhere).unwrap().next().is_none());
+}
+
+#[test]
+fn oa2_an_id_that_is_not_a_node_and_a_missing_binary_are_refused() {
+    let fx = fixture();
+    for id in ["../7", "07", "x"] {
+        let err = launch_with(fx.var(), &Request { id, ..fx.request() }).unwrap_err();
+        assert_eq!(err.code, code::INVALID_PARAMS);
+    }
+    let missing = |name: &str| match name {
+        "ROUNDUP_OPENCODE_BIN" => Some("/nowhere/opencode".into()),
+        _ => None,
+    };
+    let err = launch_with(missing, &fx.request()).unwrap_err();
+    assert!(err.message.contains("/nowhere/opencode"), "{}", err.message);
+    assert!(!fx.data.join("agents").exists());
+}
+
+#[test]
+fn oa2_discard_removes_the_config_dir_and_nothing_beside_it() {
+    let fx = fixture();
+    launch_with(fx.var(), &fx.request()).unwrap();
+    let beside = fx.data.join("agents/70.opencode");
+    std::fs::create_dir_all(&beside).unwrap();
+    discard(&fx.data, "7").unwrap();
+    assert!(!fx.data.join("agents/7.opencode").exists());
+    assert!(beside.exists());
+    discard(&fx.data, "7").unwrap();
+}
+
+#[test]
+fn oa2_the_bin_comes_from_the_roundup_override() {
+    let set = |name: &str| (name == "ROUNDUP_OPENCODE_BIN").then(|| "/opt/oc".into());
+    assert_eq!(launch::bin(set), Path::new("/opt/oc"));
+    assert_eq!(launch::bin(|_| None), Path::new("opencode"));
+    assert_eq!(launch::bin(|_| Some("".into())), Path::new("opencode"));
+}
+
+#[test]
+fn oa1_discovery_parsers_model_lines_and_drops_the_rest() {
+    let listed = models::parse("anthropic/claude-sonnet-4\n  openai/gpt-5  \nbanner line\n\n/x\ny/\nanthropic/claude-sonnet-4\n").unwrap();
+    let ids: Vec<_> = listed.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["anthropic/claude-sonnet-4", "openai/gpt-5"]);
+}
+
+#[test]
+fn oa1_a_list_the_parser_refuses_leaves_the_builtin_list_in_force() {
+    assert!(models::parse("").is_none());
+    assert!(models::parse("error: not logged in\n").is_none());
+    assert_eq!(models().len(), 1);
+}
+
+#[test]
+fn oa4_a_prompt_the_launch_carries_is_owed_no_steer() {
+    use crate::agent::Run;
+    use crate::models::Adapter;
+    let run = |adapter| {
+        Run::starting(
+            adapter,
+            Arc::new(|| 0),
+            contracts::agent::Ordinal::parse("1").unwrap(),
+            "t".into(),
+            "/".into(),
+            Some("do it".into()),
+            true,
+            false,
+        )
+    };
+    let carried = run(Adapter::OpenCode);
+    assert!(!carried.first().pending());
+    assert!(carried.first().subscribe().is_none());
+    assert!(carried.input_started());
+    let owed = run(Adapter::ClaudeCode);
+    assert!(owed.first().pending());
+    assert!(owed.input_started());
+}
