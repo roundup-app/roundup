@@ -107,6 +107,7 @@ impl Agents {
                         permission: request.permission,
                         size: request.size,
                         branch: None,
+                        prompt: None,
                     },
                     None,
                     true,
