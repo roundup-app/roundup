@@ -130,8 +130,13 @@ fn capture_stacks() -> io::Result<String> {
         .data
         .iter()
         .map(|(frames, count)| {
-            let name = String::from_utf8_lossy(&frames.thread_name[..frames.thread_name_length])
-                .replace(' ', "_");
+            let name = String::from_utf8_lossy(
+                frames
+                    .thread_name
+                    .get(..frames.thread_name_length)
+                    .unwrap_or_default(),
+            )
+            .replace(' ', "_");
             (
                 name,
                 *count,
@@ -168,9 +173,7 @@ pub(crate) async fn watch(dir: PathBuf) {
             heat.observe(now, percent);
             continue;
         }
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
+        let stamp = u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp()).unwrap_or(0);
         let owned = std::mem::take(&mut heat);
         let dir = dir.clone();
         // The capture waits out its sampling window, so it leaves the runtime's threads alone.
