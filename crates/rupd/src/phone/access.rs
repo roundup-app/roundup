@@ -14,8 +14,10 @@ use contracts::phone::PhoneOpen;
 
 use super::SignedIn;
 
-/// How long a sign-in code, and the certificate download, stay open.
-pub(crate) const OPEN_FOR: Duration = Duration::from_secs(120);
+/// How long a sign-in code, and the certificate download, stay open: installing a profile
+/// takes longer than 2 minutes, so the code lives until it is used or Add a phone has been
+/// open this long.
+pub(crate) const OPEN_FOR: Duration = Duration::from_secs(1800);
 const FAILURES: usize = 5;
 const FAILURE_WINDOW: Duration = Duration::from_secs(60);
 

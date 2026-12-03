@@ -35,7 +35,7 @@ const open = async (on: boolean) => {
     return null;
   };
 
-  app.handlers["phone.add"] = () => ({ certificate_url: "http://192.168.1.2:8080/ca.pem", sign_in_code: "c0de", sign_in_url: "https://192.168.1.2:8443/in#c0de", fingerprint: "AA:BB" });
+  app.handlers["phone.add"] = () => ({ sign_in_code: "c0de", sign_in_url: "http://roundup.ana.local/join#c0de", fingerprint: "AA:BB" });
   const events = await connectEvents(app);
 
   // SAFETY: the pane reads only `events` of the connection.
@@ -76,16 +76,13 @@ it("ph2_settings_lists_phones_with_sign_out", async () => {
   expect(app.calls.filter(call => call.method === "phone.signOut").map(call => call.params)).toEqual([{ id: 1 }]);
 });
 
-it("ph2_add_a_phone_shows_the_certificate_code_then_the_sign_in_code", async () => {
+it("ph2_add_a_phone_shows_one_code", async () => {
   const { app } = await open(true);
 
   fireEvent.click(await screen.findByRole("button", { name: "Add a phone" }));
   const section = await screen.findByRole("region", { name: "Add a phone" });
 
-  expect(within(section).getAllByRole("img")).toHaveLength(1);
-  expect(within(section).getAllByRole("img").map(code => code.getAttribute("aria-label"))).toEqual(["Certificate QR code"]);
-  fireEvent.click(within(section).getByRole("button", { name: "Certificate installed" }));
-  expect(within(section).getAllByRole("img").map(code => code.getAttribute("aria-label"))).toEqual(["Sign in QR code"]);
+  expect(within(section).getAllByRole("img").map(code => code.getAttribute("aria-label"))).toEqual(["Phone QR code"]);
   expect(app.calls.filter(call => call.method === "phone.add")).toHaveLength(1);
 });
 

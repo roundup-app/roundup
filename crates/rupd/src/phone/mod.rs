@@ -7,6 +7,7 @@ mod desk;
 mod desk_tests;
 mod hidden;
 mod hub;
+mod name;
 mod peers;
 #[cfg(test)]
 mod seam_tests;
@@ -27,8 +28,10 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// The port a phone is pointed at.
-const PORT: u16 = 7443;
+/// The port a phone is pointed at: none shows in the address.
+const PORT: u16 = 443;
+/// The port used, and shown, when 443 is taken.
+const FALLBACK_PORT: u16 = 7443;
 
 /// Ends its task when dropped.
 pub(crate) struct Aborting(pub(crate) tokio::task::JoinHandle<()>);
@@ -63,11 +66,14 @@ struct Parts {
     desk: Arc<Desk>,
     feed: Feed,
     socket: Option<PathBuf>,
+    /// Whether the server answers to its name over Bonjour: only the Daemon's does.
+    publish: bool,
 }
 
 /// PH12: the port this Daemon serves, and the lock that keeps the other Daemons of the Mac from it.
 struct Serving {
     _server: serve::Server,
+    _bonjour: Option<name::Bonjour>,
     _feed: Aborting,
     _lock: std::fs::File,
 }
@@ -100,6 +106,7 @@ impl Phone {
                 desk,
                 feed,
                 socket: None,
+                publish: false,
             },
             flags,
             serving: Arc::new(parking_lot::Mutex::new(None)),
@@ -173,6 +180,7 @@ impl Phone {
             wire::status_feed(bus, hidden),
         );
         phone.parts.socket = socket;
+        phone.parts.publish = true;
         phone.peers = Some(peers);
         phone
     }
@@ -284,28 +292,57 @@ impl Phone {
         &self.parts.access
     }
 
-    /// PH2: Add a phone: opens the download window and issues a Sign in code.
+    /// PH2: Add a phone: opens the download window and issues the one code. Its address is
+    /// the steps page; a phone that trusts the certificate goes on to sign in by itself.
     pub(crate) fn add(&self) -> io::Result<contracts::phone::PhoneAdd> {
         let port = self
             .address()
             .ok_or_else(|| io::Error::other("Answer from your phone is off"))?
             .port();
-        let host = serve::local_address().map_or_else(
-            || "localhost".to_owned(),
-            |ip| match ip {
-                std::net::IpAddr::V4(v4) => v4.to_string(),
-                std::net::IpAddr::V6(v6) => format!("[{v6}]"),
-            },
-        );
+        let plain = self.plain_port().unwrap_or(port);
+        let host = name::host_of(&self.parts.dir)
+            .or_else(|| {
+                serve::local_address().map(|ip| match ip {
+                    std::net::IpAddr::V4(v4) => v4.to_string(),
+                    std::net::IpAddr::V6(v6) => format!("[{v6}]"),
+                })
+            })
+            .unwrap_or_else(|| "localhost".to_owned());
         let fingerprint = self.fingerprint()?;
         self.parts.access.open_download();
         let sign_in_code = self.parts.access.issue_code();
+        let shown = |port: u16, standard: u16| {
+            if port == standard {
+                String::new()
+            } else {
+                format!(":{port}")
+            }
+        };
+        let secure = if port == 443 {
+            String::new()
+        } else {
+            format!("?s={port}")
+        };
         Ok(contracts::phone::PhoneAdd {
-            certificate_url: format!("http://{host}:{port}/roundup.crt"),
-            sign_in_url: format!("https://{host}:{port}/signin?code={sign_in_code}"),
+            sign_in_url: format!(
+                "http://{host}{}/join{secure}#{sign_in_code}",
+                shown(plain, 80)
+            ),
             sign_in_code,
             fingerprint,
         })
+    }
+
+    /// The port plain HTTP answers on besides the HTTPS one.
+    fn plain_port(&self) -> Option<u16> {
+        if let Some(serving) = self.serving.lock().as_ref() {
+            return serving._server.plain_port();
+        }
+        std::fs::read_to_string(self.parts.dir.join("plain"))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
     }
 
     /// PH2, PH8: Sign out and Disconnect phone name a phone that is signed in.
@@ -369,20 +406,50 @@ async fn acquire(parts: &Parts) -> io::Result<Option<Serving>> {
         return Ok(None);
     }
     let authority = Authority::open(&parts.dir)?;
-    let server = serve::Server::start(
-        parts.bind,
-        &authority,
-        serve::Shared {
-            access: Arc::clone(&parts.access),
-            ranges: parts.ranges.clone(),
-            hub: Arc::clone(&parts.hub),
-            desk: Arc::clone(&parts.desk),
-            certificate: authority.der().to_vec(),
-        },
-    )
-    .await
-    .map_err(|err| in_use(err, parts.bind.port()))?;
+    let names: Vec<String> = parts
+        .publish
+        .then(|| name::host_of(&parts.dir))
+        .flatten()
+        .into_iter()
+        .collect();
+    let start = |bind: SocketAddr| {
+        serve::Server::start(
+            bind,
+            &authority,
+            &names,
+            serve::Shared {
+                access: Arc::clone(&parts.access),
+                ranges: parts.ranges.clone(),
+                hub: Arc::clone(&parts.hub),
+                desk: Arc::clone(&parts.desk),
+                certificate: authority.der().to_vec(),
+            },
+        )
+    };
+    let mut bound = parts.bind;
+    let server = match start(bound).await {
+        Err(err)
+            if bound.port() == PORT
+                && matches!(
+                    err.kind(),
+                    io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied
+                ) =>
+        {
+            bound.set_port(FALLBACK_PORT);
+            start(bound).await
+        }
+        other => other,
+    }
+    .map_err(|err| in_use(err, bound.port()))?;
     std::fs::write(parts.dir.join("address"), server.address().to_string())?;
+    let plain_file = parts.dir.join("plain");
+    match server.plain_port() {
+        Some(port) => std::fs::write(&plain_file, port.to_string())?,
+        None => drop(std::fs::remove_file(&plain_file)),
+    }
+    let bonjour = names.first().and_then(|host| {
+        name::Bonjour::publish(host, serve::local_address()?, server.address().port()).ok()
+    });
     if let Some(socket) = &parts.socket {
         std::fs::write(
             parts.dir.join("socket"),
@@ -392,6 +459,7 @@ async fn acquire(parts: &Parts) -> io::Result<Option<Serving>> {
     let feed = (parts.feed)(Arc::clone(&parts.hub));
     Ok(Some(Serving {
         _server: server,
+        _bonjour: bonjour,
         _feed: feed,
         _lock: lock,
     }))

@@ -79,13 +79,19 @@ impl Authority {
             .join(":")
     }
 
-    /// A server certificate for `hosts`, signed by this authority.
-    pub(crate) fn serve_for(&self, hosts: &[IpAddr]) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    /// A server certificate for `hosts` and `names`, signed by this authority.
+    pub(crate) fn serve_for(
+        &self,
+        hosts: &[IpAddr],
+        names: &[String],
+    ) -> io::Result<(Vec<u8>, Vec<u8>)> {
         let mut params = CertificateParams::default();
         params.subject_alt_names = hosts.iter().map(|ip| SanType::IpAddress(*ip)).collect();
-        params
-            .subject_alt_names
-            .push(SanType::DnsName("localhost".try_into().map_err(failed)?));
+        for name in std::iter::once("localhost").chain(names.iter().map(String::as_str)) {
+            params
+                .subject_alt_names
+                .push(SanType::DnsName(name.try_into().map_err(failed)?));
+        }
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
         params.not_before = time::OffsetDateTime::now_utc() - time::Duration::days(1);
         // iOS refuses a server certificate valid for more than 825 days.
