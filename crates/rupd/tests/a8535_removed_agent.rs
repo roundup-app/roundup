@@ -121,3 +121,18 @@ async fn a8551a_a_line_for_an_unlisted_live_agent_stays() {
     assert_eq!(rupd::drain::drain_once(&root, &socket).await, 0);
     assert_eq!(rpc::spool::pending(&root).unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn a8551b_a_line_is_dropped_only_after_the_rail_has_listed() {
+    for (nodes, left) in [(vec!["b2"], 0), (vec![], 1)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, socket) = (dir.path().join("rupq"), dir.path().join("rupd.sock"));
+        spool(&root, &["a1:7"]);
+        daemon(&socket, nodes, |_| {
+            Some(json!({"code": rpc::code::NOT_FOUND, "message": "not found: agent a1"}))
+        });
+
+        rupd::drain::drain_once(&root, &socket).await;
+        assert_eq!(rpc::spool::pending(&root).unwrap().len(), left);
+    }
+}
