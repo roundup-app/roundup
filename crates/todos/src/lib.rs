@@ -66,6 +66,12 @@ impl Todos {
         Ok(self.store()?.list()?)
     }
 
+    /// [`Todos::list_all`] through `db`, a connection of the caller's own, so the Todos' own
+    /// connection is not waited on.
+    pub fn list_through(db: &rusqlite::Connection) -> Result<Vec<contracts::todo::Todo>, RpcError> {
+        Ok(store::list_in(db)?)
+    }
+
     /// HU69: a Todo's comment thread oldest first, as `todo.comments` replies. It logs no Touch.
     pub fn thread(&self, id: u32) -> Result<Vec<contracts::todo::Comment>, RpcError> {
         Ok(self.store()?.comments(id)?)

@@ -70,6 +70,20 @@ impl Rail {
         })
     }
 
+    /// A Rail over its own connection to the database at `path`, for a read that must not wait on
+    /// the Daemon's Rail while it is written. It creates and migrates nothing.
+    pub(crate) fn reader(path: &Path) -> rusqlite::Result<Self> {
+        let db = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        Ok(Self {
+            db,
+            tree_capacity: Default::default(),
+        })
+    }
+
     /// Resource holders may address reserved nodes; user-facing Rail callers cannot.
     pub(super) fn resource_node(&self, id: AgentId) -> Result<RailNode, StoreError> {
         find(&load_nodes(&self.db, true)?, id).cloned()
