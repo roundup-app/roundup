@@ -106,7 +106,7 @@ it("u7696e_a_repeat_whose_lines_moved_is_not_also_a_repeat", async () => {
 
   await waitFor(() => expect(stamped(LOAD_PATH, "spot")).toEqual([4, 5]));
   await waitFor(() => expect(said("apps/a")).toContain(copy.repeatsCount(1)));
-  expect(stamped(RUN_PATH, "spot")).toEqual([]);
+  await waitFor(() => expect(stamped(RUN_PATH, "spot")).toEqual([]));
   expect(screen.queryByRole("button", { name: copy.repeatsAt(copy.repeatPlace("pkg/a.ts", 1, 3)) })).toBeNull();
 });
 
