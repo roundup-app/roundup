@@ -663,7 +663,7 @@ fn b53_the_door_brief_says_to_show_not_read() {
     let s = setup();
     let text = brief(&s, "7", Role::Door);
     assert!(
-        text.contains("- `terminal_show`:"),
+        text.contains("`terminal_show`:"),
         "the Door is offered terminal_show"
     );
     let rule = text
@@ -690,7 +690,7 @@ fn b45_the_brief_says_to_wake_not_poll() {
         ] {
             let line = text
                 .lines()
-                .find(|line| line.starts_with(&format!("- {ask}")))
+                .find(|line| line.trim_start_matches("- ").starts_with(ask))
                 .unwrap_or_else(|| panic!("{role:?} brief names no {ask}"));
             assert!(
                 line.contains("end your turn instead of polling `terminal_read` or `rail_tree`")
