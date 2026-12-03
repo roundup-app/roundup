@@ -53,8 +53,8 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
   const put = (path: string, read: Read) => setReads(old => new Map(old).set(path, read));
 
   const start = (path: string, revision: string, text: { path: string; old: string; new: string }) => {
-
     const mine = generation;
+
     const land = (read: Read) => {
       put(path, read);
 
@@ -70,11 +70,11 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
 
   /** A file the diff has drawn: asked once for each revision. */
   const request = (value: FileComparison) => {
+    seen.set(value.newPath, value);
+
     if (!input.on()) return;
     const revision = revisionOf(value);
     const [old, next] = [textOf(value.old), textOf(value.new)];
-
-    seen.set(value.newPath, value);
 
     if (old === undefined || next === undefined || requests.get(value.newPath)?.revision === revision) return;
     start(value.newPath, revision, { path: value.newPath, old, new: next });
@@ -126,6 +126,9 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
   });
 
   createEffect(() => ({ on: input.on(), pairs: input.on() ? leftFiles(input.symbols()) : [] }), ({ on, pairs }) => { if (on && pairs.length > 0) void check(pairs); });
+
+  // Files drawn before the first diff painted were only noted; they are read once the check may start.
+  createEffect(() => input.on(), on => { if (on) for (const value of seen.values()) request(value); });
 
   /** The mark of a confirmed pair stays the same object while the pair does, so the diff does not draw it again. */
   const markOf = (pair: Left) => marks.get(pair) ?? marks.set(pair, arrived(pair)).get(pair) ?? arrived(pair);

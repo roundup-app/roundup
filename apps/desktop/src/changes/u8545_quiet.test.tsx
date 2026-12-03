@@ -34,23 +34,23 @@ const treeOpen = async (prepare: (app: Awaited<ReturnType<typeof mountControl>>[
   return mounted;
 };
 
-/** Holds the view's retry timers instead of waiting 5 s and 30 s: `fire` runs the next one held. */
-const heldRetries = () => {
+/** Keeps the view's retry timers instead of waiting 5 s and 30 s: `fire` runs the next one queued. */
+const queuedRetries = () => {
   const real = globalThis.setTimeout;
-  const held: (() => void)[] = [];
+  const queued: (() => void)[] = [];
 
   vi.spyOn(globalThis, "setTimeout").mockImplementation((run, ms, ...rest) => {
     if (RETRY_AFTER_MS.some(each => each === ms)) {
-      held.push(() => run(...rest));
+      queued.push(() => run(...rest));
 
-      // SAFETY: the view never reads a held timer's handle; it only clears one it kept.
+      // SAFETY: the view never reads a queued timer's handle; it only clears one it kept.
       return 0 as never;
     }
 
     return real(run, ms, ...rest);
   });
 
-  return { held, fire: () => held.shift()?.() };
+  return { queued, fire: () => queued.shift()?.() };
 };
 
 it("u8545a_a_failed_repeat_move_or_spot_check_draws_nothing", async () => {
@@ -68,19 +68,19 @@ it("u8545a_a_failed_repeat_move_or_spot_check_draws_nothing", async () => {
 });
 
 it("u8545a_a_failed_check_is_asked_again_twice_then_waits", async () => {
-  const timers = heldRetries();
+  const timers = queuedRetries();
 
   const { app } = await treeOpen(mounted => { mounted.handlers["agent.repeatScan"] = failing("the scan failed"); });
 
   await waitFor(() => expect(calls(app, "agent.repeatScan")).toBe(1));
-  await waitFor(() => expect(timers.held).toHaveLength(1));
+  await waitFor(() => expect(timers.queued).toHaveLength(1));
   timers.fire();
   await waitFor(() => expect(calls(app, "agent.repeatScan")).toBe(2));
-  await waitFor(() => expect(timers.held).toHaveLength(1));
+  await waitFor(() => expect(timers.queued).toHaveLength(1));
   timers.fire();
   await waitFor(() => expect(calls(app, "agent.repeatScan")).toBe(3));
   await tick(200);
-  expect(timers.held).toHaveLength(0);
+  expect(timers.queued).toHaveLength(0);
   expect(calls(app, "agent.repeatScan")).toBe(3);
 });
 
