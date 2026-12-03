@@ -225,6 +225,34 @@ async fn session(link: Link, socket: &Path, away: &AtomicBool) -> bool {
     up || heard
 }
 
+/// Hand one Spool line to the Daemon as its Agent: `None` when no answer came, else whether the
+/// Daemon replied with a result (`Ok`) or an error (`Err`).
+pub(crate) async fn apply(line: &Value, socket: &Path) -> Option<Result<(), String>> {
+    let id = line.get("id").and_then(Value::as_str).unwrap_or_default();
+    let agent = id.rsplit_once(':').map_or("", |(agent, _)| agent);
+    let mut stream = UnixStream::connect(socket).await.ok()?;
+    let identify = json!({"jsonrpc": "2.0", "id": 1, "method": "daemon.identify",
+        "params": {"actor": {"kind": "agent", "id": agent}}});
+    let call = json!({"jsonrpc": "2.0", "id": 2, "method": line.get("method").cloned().unwrap_or_default(),
+        "params": line.get("params").cloned().unwrap_or_default()});
+    stream
+        .write_all(format!("{identify}\n{call}\n").as_bytes())
+        .await
+        .ok()?;
+    let mut lines = BufReader::new(stream).lines();
+    loop {
+        let reply: Value = serde_json::from_str(&lines.next_line().await.ok()??).ok()?;
+        if reply.get("id") == Some(&json!(2)) {
+            break Some(match reply.get("result") {
+                Some(_) => Ok(()),
+                None => Err(reply
+                    .get("error")
+                    .map_or_else(String::new, Value::to_string)),
+            });
+        }
+    }
+}
+
 /// MC23: hand one Spool line to the Daemon as its Agent and answer the machine: `ack` once the
 /// Daemon replied with a result, `nack` for an error or no answer, so the line stays in the Spool.
 async fn report(line: Value, socket: PathBuf, out: mpsc::UnboundedSender<Value>) {
@@ -233,27 +261,7 @@ async fn report(line: Value, socket: PathBuf, out: mpsc::UnboundedSender<Value>)
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    let agent = id.rsplit_once(':').map_or("", |(agent, _)| agent);
-    let answered = async {
-        let mut stream = UnixStream::connect(&socket).await.ok()?;
-        let identify = json!({"jsonrpc": "2.0", "id": 1, "method": "daemon.identify",
-            "params": {"actor": {"kind": "agent", "id": agent}}});
-        let call = json!({"jsonrpc": "2.0", "id": 2, "method": line.get("method").cloned().unwrap_or_default(),
-            "params": line.get("params").cloned().unwrap_or_default()});
-        stream
-            .write_all(format!("{identify}\n{call}\n").as_bytes())
-            .await
-            .ok()?;
-        let mut lines = BufReader::new(stream).lines();
-        loop {
-            let reply: Value = serde_json::from_str(&lines.next_line().await.ok()??).ok()?;
-            if reply.get("id") == Some(&json!(2)) {
-                break Some(reply.get("result").is_some());
-            }
-        }
-    }
-    .await;
-    let key = if answered == Some(true) {
+    let key = if matches!(apply(&line, &socket).await, Some(Ok(()))) {
         "ack"
     } else {
         "nack"

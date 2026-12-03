@@ -4,6 +4,7 @@ pub mod busy;
 mod client;
 mod error;
 mod module;
+pub mod spool;
 
 use std::io;
 use std::path::PathBuf;

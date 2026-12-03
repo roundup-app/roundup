@@ -169,6 +169,11 @@ fn launch(
 }
 
 impl Project {
+    /// A hook only spools its report: wait until the Daemon has applied every line.
+    pub async fn spool_drained(&self) {
+        rupd_harness::spool_drained(self.dir.path()).await;
+    }
+
     /// A connection that has attested as the App (EP1); only a Daemon from `start_for_app` has a secret.
     pub async fn app(&self) -> Client {
         let client = self.client().await;

@@ -33,7 +33,7 @@ while True:
     if not data or data == b'\x03': break
 "#;
 
-async fn saved(user: &Client, node: &serde_json::Value) {
+async fn saved(user: &Client, node: &serde_json::Value, project: &Path) {
     tokio::time::timeout(Duration::from_secs(15), async {
         loop {
             let screen = user
@@ -48,6 +48,8 @@ async fn saved(user: &Client, node: &serde_json::Value) {
     })
     .await
     .expect("the fake Agent saved its conversation");
+    // Its hook only spooled the session id: the Daemon holds it once it drains.
+    rupd_harness::spool_drained(project).await;
 }
 
 #[tokio::test]
@@ -78,7 +80,7 @@ async fn ro3_pad_list_and_rename_answer_while_rail_tree_is_slow() {
         .request("agent.spawn", json!({"name":"closed","cwd":dir.path()}))
         .await
         .unwrap();
-    saved(&user, &closed).await;
+    saved(&user, &closed, dir.path()).await;
     user.request("agent.stop", json!({"id":closed["id"]}))
         .await
         .unwrap();

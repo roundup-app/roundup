@@ -306,6 +306,7 @@ pub async fn hook_calls(
             .args(["signal", id])
             .env("ROUNDUP_ATTEMPT", attempt)
             .env("RUPD_SOCKET", socket)
+            .env("RUPQ_DIR", socket.with_file_name("rupq"))
             .stdin(std::fs::File::open(payload)?)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

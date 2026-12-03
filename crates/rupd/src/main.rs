@@ -93,6 +93,8 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
             tokio::spawn(rupd::accept(extra, Arc::clone(&daemon)));
         }
     }
+    // A8473b: hooks only write the Spool; this applies it, in order, once.
+    tokio::spawn(rupd::drain::run(rpc::spool::root()?, path.clone()));
     if !attached {
         return rupd::serve(listener, daemon, watchers).await;
     }

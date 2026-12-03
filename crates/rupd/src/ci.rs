@@ -663,6 +663,8 @@ pub async fn run(run_key: &str, out: &Path) -> io::Result<()> {
     let daemon = Arc::new(daemon);
     let events = daemon.subscribe().0;
     let serving = tokio::spawn(crate::serve(listener, Arc::clone(&daemon), watchers));
+    // A8473b: the step's hooks only write the Spool; this applies it.
+    tokio::spawn(crate::drain::run(rpc::spool::root()?, socket.clone()));
 
     let mut outbox = Outbox::new(&payload, run_id, std::env::current_dir()?);
     let mut read = BTreeMap::new();

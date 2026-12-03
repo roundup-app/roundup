@@ -121,7 +121,7 @@ async fn u3802_models_list_returns_the_offered_engines() {
 
 impl Run {
     async fn node(&self, id: &Value) -> Value {
-        tokio::time::timeout(Duration::from_secs(5), async {
+        let node = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let tree = self.user.request("rail.tree", json!({})).await.unwrap();
                 if let Some(node) = tree.as_array().unwrap().iter().find(|n| n["id"] == *id)
@@ -133,7 +133,10 @@ impl Run {
             }
         })
         .await
-        .unwrap()
+        .unwrap();
+        // The session id reaches the Daemon through the Spool, which a resume needs.
+        rupd_harness::spool_drained(self.dir.path()).await;
+        node
     }
 }
 

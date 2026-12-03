@@ -119,14 +119,6 @@ async fn mc20_each_signal_carries_the_next_seq_and_the_counter_is_on_disk() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a4_signal_for_an_unknown_agent_fails_loudly() {
-    let served = Served::start("#!/bin/sh\nsleep 30\n", &[]).await;
-    let out = served.signal("999", "1", r#"{"hook_event_name":"Stop"}"#);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("not found: an Agent that is gone"));
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a4_signal_rejects_a_payload_that_is_not_json() {
     let served = Served::start("#!/bin/sh\nsleep 30\n", &[]).await;
     let out = served.signal("1", "1", "not json");
@@ -134,109 +126,90 @@ async fn a4_signal_rejects_a_payload_that_is_not_json() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("payload"));
 }
 
-#[test]
-fn a4_signal_with_no_daemon_exits_1_with_a_message() {
-    let nowhere = tempfile::tempdir().unwrap().path().join("missing.sock");
-    let out = rup(
-        &nowhere,
-        &["signal", "1"],
-        r#"{"hook_event_name":"Stop"}"#,
-        Some("1"),
-    );
-    assert_eq!(out.status.code(), Some(1));
-    assert!(!out.stderr.is_empty());
+/// The Spool lines `rup signal` left under `rupq`.
+fn spooled(socket: &Path) -> Vec<serde_json::Value> {
+    let text = std::fs::read_to_string(socket.with_file_name("rupq").join("spool")).unwrap();
+    text.lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
 }
 
 #[test]
-fn a4_signal_to_a_daemon_that_never_answers_exits_1_in_time() {
-    let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("silent.sock");
-    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-    std::thread::spawn(move || {
-        // Accepted and kept open, never answered.
-        let mut held = vec![];
-        for stream in listener.incoming() {
-            held.push(stream);
-        }
-    });
-
+fn a8473a_signal_spools_and_exits_0_with_no_daemon() {
+    let nowhere = tempfile::tempdir().unwrap();
+    let socket = nowhere.path().join("missing.sock");
     let started = Instant::now();
     let out = rup(
         &socket,
         &["signal", "1"],
-        r#"{"hook_event_name":"Stop"}"#,
+        r#"{"hook_event_name":"SessionStart"}"#,
         Some("1"),
     );
-
-    assert_eq!(out.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("may or may not"), "{stderr}");
-    // Well inside the hook timeout, so a slow Daemon never costs Claude Code its hook.
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stdout.is_empty() && out.stderr.is_empty());
     assert!(
-        started.elapsed() < HOOK_TIMEOUT / 2,
+        started.elapsed() < Duration::from_secs(1),
         "{:?}",
         started.elapsed()
     );
+    let lines = spooled(&socket);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["id"], "1:1");
+    assert_eq!(lines[0]["method"], "agent.signal");
 }
 
-/// H15: a lost Signal costs the hook exactly one line on stderr, never a retry and never a second
-/// write; Claude Code's own hook output is a line Claude Code shows the user, not several.
 #[test]
-fn h15_a_lost_signal_exits_1_with_exactly_one_stderr_line() {
+fn a8473a_signal_spools_and_exits_0_with_a_slow_daemon() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("silent.sock");
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let connected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = std::sync::Arc::clone(&connected);
     std::thread::spawn(move || {
         // Accepted and kept open, never answered.
         let mut held = vec![];
         for stream in listener.incoming() {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst);
             held.push(stream);
         }
     });
-
-    let out = rup(
-        &socket,
-        &["signal", "1"],
-        r#"{"hook_event_name":"Stop"}"#,
-        Some("1"),
+    let started = Instant::now();
+    for _ in 0..2 {
+        let out = rup(
+            &socket,
+            &["signal", "1"],
+            r#"{"hook_event_name":"Stop"}"#,
+            Some("1"),
+        );
+        assert_eq!(out.status.code(), Some(0));
+    }
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
     );
-
-    assert_eq!(out.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    let lines: Vec<&str> = stderr.lines().collect();
-    assert_eq!(lines.len(), 1, "{stderr}");
-    assert!(lines[0].contains("may or may not"), "{stderr}");
+    assert!(
+        !connected.load(std::sync::atomic::Ordering::SeqCst),
+        "rup connected to the Daemon"
+    );
+    let ids: Vec<_> = spooled(&socket).iter().map(|l| l["id"].clone()).collect();
+    assert_eq!(ids, ["1:1", "1:2"]);
 }
 
 #[test]
-fn a4_signal_to_a_daemon_that_closes_mid_call_says_the_signal_may_not_have_arrived() {
-    use std::io::{BufRead, BufReader};
+fn a8473a_a_spool_it_cannot_write_exits_1_with_the_cause() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("closing.sock");
-    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-    std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        let mut lines = BufReader::new(&stream).lines();
-        let identify: serde_json::Value =
-            serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-        let reply = json!({"jsonrpc": "2.0", "id": identify["id"], "result": null});
-        (&stream)
-            .write_all(format!("{reply}\n").as_bytes())
-            .unwrap();
-        // The agent.signal request is read, then the connection drops unanswered.
-        lines.next().unwrap().unwrap();
-    });
-
+    let socket = dir.path().join("rupd.sock");
+    // `rupq` is a file, so the Spool directory cannot be made.
+    std::fs::write(dir.path().join("rupq"), "").unwrap();
     let out = rup(
         &socket,
         &["signal", "1"],
         r#"{"hook_event_name":"Stop"}"#,
         Some("1"),
     );
-
     assert_eq!(out.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("may or may not have arrived"), "{stderr}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot spool the report"));
 }
 
 /// The OS threads of a live process: `/proc/<pid>/task` on Linux, one `ps -M` row per thread on

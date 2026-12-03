@@ -20,6 +20,7 @@ async fn serve_for_the_parent() {
     let (daemon, watchers) = rupd::Daemon::open(&dir.join(".roundup")).unwrap();
     daemon.reattach_owners().await.unwrap();
     let listener = tokio::net::UnixListener::bind(dir.join("rupd.sock")).unwrap();
+    tokio::spawn(rupd::drain::run(dir.join("rupq"), dir.join("rupd.sock")));
     rupd::serve(listener, std::sync::Arc::new(daemon), watchers)
         .await
         .unwrap();
@@ -65,6 +66,7 @@ impl Served {
             .env("RUPD_SOCKET", dir.path().join("rupd.sock"))
             .env("ROUNDUP_CLAUDE_BIN", &fake)
             .env("ROUNDUP_RUP_BIN", env!("CARGO_BIN_EXE_rup"))
+            .env("RUPQ_DIR", dir.path().join("rupq"))
             .env("CLAUDE_CONFIG_DIR", dir.path())
             .envs(extra_env.iter().copied())
             .stdout(Stdio::null())
@@ -240,7 +242,29 @@ impl NamedRail {
             .unwrap()
             .to_owned();
         Self::idle(&mut events, &id).await;
+        self.saved(&id).await;
         id
+    }
+
+    /// A hook only spools its report, so the Agent's conversation is saved once the Daemon drains it.
+    async fn saved(&self, id: &str) {
+        let mut ticks = tokio::time::interval(Duration::from_millis(20));
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                ticks.tick().await;
+                let tree = self.user.request("rail.tree", ()).await.unwrap();
+                let node = tree
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|node| node["id"] == id);
+                if node.is_some_and(|node| node["has_conversation"] == true) {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("the Daemon saved the Agent's conversation");
     }
 
     pub async fn rename(&self) {

@@ -72,6 +72,7 @@ async fn ready_peer(run: &Run, node: Value) -> Peer {
             .then_some(())
     })
     .await;
+    rupd_harness::spool_drained(run.dir.path()).await;
     for event in ["UserPromptSubmit", "Stop"] {
         run.user.request("agent.signal", json!({"id":id,"attempt":node["attempt"],"payload":{"hook_event_name":event,"prompt":"Wait for questions"}})).await.unwrap();
     }

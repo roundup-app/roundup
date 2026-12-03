@@ -107,6 +107,9 @@ async fn stopped_without_note() -> (Run, String) {
     })
     .await
     .unwrap();
+    // The fake's hooks only spool (A8473a): stop it once the Daemon applied them, since a line for a
+    // stopped Agent stays in the Spool.
+    rupd_harness::spool_drained(run.dir.path()).await;
     run.user
         .request("agent.stop", json!({"id": a}))
         .await

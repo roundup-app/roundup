@@ -209,6 +209,7 @@ impl Run {
             self.screen().await.contains("READY").then_some(())
         })
         .await;
+        rupd_harness::spool_drained(self.dir.path()).await;
         // A5556 leaves startup input empty; no asynchronous Terminal write needs sampling.
         self.started_with
             .store(self.screen_bytes().await, Ordering::SeqCst);

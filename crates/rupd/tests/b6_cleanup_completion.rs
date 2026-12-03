@@ -105,6 +105,8 @@ while True:
             })
             .await
             .unwrap();
+            // The hook only spools its report; the Daemon has saved the conversation once it drains.
+            rupd_harness::spool_drained(dir.path()).await;
             user.request("agent.stop", json!({"id":node["id"]}))
                 .await
                 .unwrap();

@@ -547,6 +547,7 @@ async fn d8_sampling_sends_the_agent_nothing_and_changes_nothing() {
             .find(|node| node.id == agent.id && node.status().is_some_and(|s| s.kind == Kind::Idle))
     })
     .await;
+    project.spool_drained().await;
     let typed_before = std::fs::read_to_string(&input).unwrap_or_default();
     let tree_before = format!("{:?}", rail_tree(&client).await);
     let files_before = d8_listing(project.dir.path());

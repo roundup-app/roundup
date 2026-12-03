@@ -317,10 +317,19 @@ def brief_report(report, source="startup", exercise=False):
         seen.update({"context": context, "reply": "I am " + context["self"]["name"] + "."})
     if exercise:
         seen["statuses"] = []
-        for index, event in enumerate(("UserPromptSubmit", "Stop")):
+        call = 4
+        for event, kind in (("UserPromptSubmit", "working"), ("Stop", "idle")):
             hook(event, {"prompt": "check identity", "last_assistant_message": "checked"})
-            result = request(4 + index, "tools/call", {"name": "agent_context", "arguments": {}})
-            seen["statuses"].append(json.loads(result["content"][0]["text"])["self"])
+            # A hook only spools its report: the Status follows once the Daemon drains it.
+            deadline = time.monotonic() + 10
+            while True:
+                result = request(call, "tools/call", {"name": "agent_context", "arguments": {}})
+                call += 1
+                me = json.loads(result["content"][0]["text"])["self"]
+                if me["status"]["kind"] == kind or time.monotonic() > deadline:
+                    break
+                time.sleep(0.05)
+            seen["statuses"].append(me)
     server.stdin.close()
     server.wait(timeout=5)
     if report:
