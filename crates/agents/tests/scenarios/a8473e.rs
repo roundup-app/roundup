@@ -57,12 +57,15 @@ async fn a8473e_every_run_end_holds_a_named_cause() {
 async fn a8473e_a_memory_guard_kill_names_the_guard() {
     let mut f = Fixture::running("sleep 30");
     let node = f.spawn(None, None).await.unwrap();
-    let pid = loop {
-        if let Some((_, pid)) = f.agents.running_programs().into_iter().next() {
-            break pid;
+    let mut program = None;
+    for _ in 0..500 {
+        program = f.agents.running_programs().into_iter().next();
+        if program.is_some() {
+            break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
-    };
+    }
+    let (_, pid) = program.expect("the agent's program is running");
     f.agents.note_guard_end(&node.id);
     std::process::Command::new("kill")
         .args(["-9", &pid.to_string()])
