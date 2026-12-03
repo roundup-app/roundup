@@ -3,6 +3,7 @@
 //! Daemon replied with a result, so a Daemon that does not know the Agent leaves it for its owner; the Mark (MC20) makes a line applied before a crash a no-op when it replays.
 
 use std::collections::{BTreeSet, HashMap};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -26,8 +27,16 @@ async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
         let Ok(line) = serde_json::from_str::<Value>(&entry.line) else {
             continue;
         };
-        if !matches!(crate::bridge::apply(&line, socket).await, Some(Ok(()))) {
-            return (done, false);
+        match crate::bridge::apply(&line, socket).await {
+            Some(Ok(())) => {}
+            Some(Err(refused)) if removed(&refused, agent, socket).await => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "rupd: spool line {} dropped: Agent {agent} was removed",
+                    entry.id
+                );
+            }
+            _ => return (done, false),
         }
         let (root, id) = (root.to_owned(), entry.id);
         if !tokio::task::spawn_blocking(move || rpc::spool::remove(&root, &id))
@@ -39,6 +48,14 @@ async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
         done += 1;
     }
     (done, true)
+}
+
+/// A8535, A8551: the Daemon answered `not_found` for this Agent and its Rail, once it lists nodes,
+/// holds none for it. Any other refusal leaves the line for the Daemon that owns the Agent.
+async fn removed(refused: &crate::bridge::Refused, agent: &str, socket: &Path) -> bool {
+    refused.code == Some(rpc::code::NOT_FOUND)
+        && refused.text.contains(&format!("agent {agent}"))
+        && crate::bridge::rail_lacks(agent, socket).await
 }
 
 fn agents(root: &Path) -> BTreeSet<String> {
