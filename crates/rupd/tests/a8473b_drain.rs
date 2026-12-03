@@ -99,3 +99,36 @@ async fn a8473b_a_restart_mid_drain_repeats_no_line() {
     assert_eq!(rupd::drain::drain_once(&root, &socket).await, 1);
     assert_eq!(*applied.lock(), ["a1:2"]);
 }
+
+#[tokio::test]
+async fn a8473b_a_daemon_that_does_not_know_the_agent_leaves_its_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, other, mine) = (
+        dir.path().join("rupq"),
+        dir.path().join("other.sock"),
+        dir.path().join("mine.sock"),
+    );
+    spool(&root, &["a1:1", "b2:1"]);
+    let refuse = UnixListener::bind(&other).unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = refuse.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stream).lines();
+                let _identify = lines.next_line().await.unwrap();
+                let _call = lines.next_line().await.unwrap();
+                let reply = json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32004, "message": "not found"}});
+                let _ = lines
+                    .get_mut()
+                    .write_all(format!("{reply}\n").as_bytes())
+                    .await;
+            });
+        }
+    });
+    assert_eq!(rupd::drain::drain_once(&root, &other).await, 0);
+    assert_eq!(rpc::spool::pending(&root).unwrap().len(), 2);
+
+    let applied = daemon(&mine, Duration::ZERO);
+    assert_eq!(rupd::drain::drain_once(&root, &mine).await, 2);
+    assert_eq!(applied.lock().len(), 2);
+}

@@ -132,8 +132,7 @@ async fn busy(options: &Options) -> Result<(), String> {
     Ok(())
 }
 
-/// Claude Code runs this as the Agent's command hook: one payload on stdin is one Signal. `true`
-/// when the Daemon says the prompt repeats delivered Messages (B39).
+/// Claude Code runs this as the Agent's command hook: one payload on stdin is one Signal.
 fn signal(agent_id: &str) -> Result<(), String> {
     let attempt =
         std::env::var("ROUNDUP_ATTEMPT").map_err(|_| "ROUNDUP_ATTEMPT is required".to_owned())?;

@@ -1,8 +1,8 @@
 //! A8473b: the Daemon drains the Spool its hooks wrote. Each Agent's lines apply in `seq` order, one
 //! at a time, and an Agent's slow report never holds another's. A line leaves the Spool once the
-//! Daemon answered it; the Mark (MC20) makes a line applied before a crash a no-op when it replays.
+//! Daemon replied with a result, so a Daemon that does not know the Agent leaves it for its owner; the Mark (MC20) makes a line applied before a crash a no-op when it replays.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -11,63 +11,81 @@ use serde_json::Value;
 /// How long the Daemon waits before it looks at the Spool again.
 const POLL: Duration = Duration::from_millis(100);
 
-/// Apply every pending line once: `Ok` removes it, an error reply is logged and removes
-/// it too (a gone Agent never blocks the lines behind it), and no answer leaves it and the Agent's
-/// later lines for the next pass. Returns how many lines left the Spool.
-pub async fn drain_once(root: &Path, socket: &Path) -> usize {
+/// How long an Agent whose line the Daemon did not accept waits before its next try.
+const RETRY: Duration = Duration::from_secs(2);
+
+/// Apply one Agent's pending lines in order: `Ok` removes a line, and an error reply or no answer
+/// leaves it and the Agent's later lines for a later pass, since another Project's Daemon may own
+/// the Agent. Returns how many lines left the Spool and whether the Agent is caught up.
+async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
     let Ok(pending) = rpc::spool::pending(root) else {
-        return 0;
+        return (0, false);
     };
-    let mut by_agent: BTreeMap<String, Vec<rpc::spool::Entry>> = BTreeMap::new();
-    for entry in pending {
-        by_agent
-            .entry(entry.agent().to_owned())
-            .or_default()
-            .push(entry);
+    let mut done = 0;
+    for entry in pending.into_iter().filter(|e| e.agent() == agent) {
+        let Ok(line) = serde_json::from_str::<Value>(&entry.line) else {
+            continue;
+        };
+        if !matches!(crate::bridge::apply(&line, socket).await, Some(Ok(()))) {
+            return (done, false);
+        }
+        let (root, id) = (root.to_owned(), entry.id);
+        if !tokio::task::spawn_blocking(move || rpc::spool::remove(&root, &id))
+            .await
+            .is_ok_and(|removed| removed.is_ok())
+        {
+            return (done, false);
+        }
+        done += 1;
     }
-    let mut agents = tokio::task::JoinSet::new();
-    for lines in by_agent.into_values() {
+    (done, true)
+}
+
+fn agents(root: &Path) -> BTreeSet<String> {
+    rpc::spool::pending(root)
+        .unwrap_or_default()
+        .iter()
+        .map(|entry| entry.agent().to_owned())
+        .collect()
+}
+
+/// Apply every pending line once, the Agents side by side. Returns how many lines left the Spool.
+pub async fn drain_once(root: &Path, socket: &Path) -> usize {
+    let mut workers = tokio::task::JoinSet::new();
+    for agent in agents(root) {
         let (root, socket) = (root.to_owned(), socket.to_owned());
-        agents.spawn(async move {
-            let mut done = 0;
-            for entry in lines {
-                let Ok(line) = serde_json::from_str::<Value>(&entry.line) else {
-                    continue;
-                };
-                match crate::bridge::apply(&line, &socket).await {
-                    None => break,
-                    Some(Ok(())) => {}
-                    Some(Err(why)) => {
-                        let _ = std::io::Write::write_fmt(
-                            &mut std::io::stderr(),
-                            format_args!("rupd: spooled report {} not applied: {why}\n", entry.id),
-                        );
-                    }
-                }
-                let (root, id) = (root.clone(), entry.id);
-                if tokio::task::spawn_blocking(move || rpc::spool::remove(&root, &id))
-                    .await
-                    .is_ok_and(|removed| removed.is_ok())
-                {
-                    done += 1;
-                }
-            }
-            done
-        });
+        workers.spawn(async move { drain_agent(&root, &socket, &agent).await.0 });
     }
     let mut total = 0;
-    while let Some(done) = agents.join_next().await {
+    while let Some(done) = workers.join_next().await {
         total += done.unwrap_or(0);
     }
     total
 }
 
-/// Drain the Spool for as long as the Daemon runs.
+/// Drain the Spool for as long as the Daemon runs. Each Agent has its own worker, started when its
+/// first line appears and never joined with another's, so one Agent's slow answer holds only its
+/// own lines. A worker that could not finish waits `RETRY` before the Agent is tried again.
 pub async fn run(root: PathBuf, socket: PathBuf) {
     let mut ticks = tokio::time::interval(POLL);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut workers: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
     loop {
         ticks.tick().await;
-        drain_once(&root, &socket).await;
+        workers.retain(|_, worker| !worker.is_finished());
+        for agent in agents(&root) {
+            if workers.contains_key(&agent) {
+                continue;
+            }
+            let (root, socket, name) = (root.clone(), socket.clone(), agent.clone());
+            workers.insert(
+                agent,
+                tokio::spawn(async move {
+                    if !drain_agent(&root, &socket, &name).await.1 {
+                        tokio::time::sleep(RETRY).await;
+                    }
+                }),
+            );
+        }
     }
 }
