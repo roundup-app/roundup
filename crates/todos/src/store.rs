@@ -641,7 +641,7 @@ impl Store {
 
 /// Relations are filled by the caller, so base payloads move directly into the returned array.
 /// Every Todo through `db`, which may be the coordinator's transaction (N22).
-fn list_in(db: &Connection) -> Result<Vec<Todo>, Error> {
+pub(crate) fn list_in(db: &Connection) -> Result<Vec<Todo>, Error> {
     // T5642a: three executions replace 1 + 3N reads; only ids/indices accompany final Todos.
     let mut stmt = db.prepare(
         "SELECT id, title, body, done, created_at, updated_at, creator, home, owner, priority, pr,

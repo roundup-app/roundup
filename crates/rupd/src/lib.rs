@@ -295,8 +295,15 @@ impl Daemon {
         conn: &Conn,
         NodeId { id }: NodeId,
     ) -> Result<(contracts::agent::Context, Vec<contracts::agent::RailNode>), RpcError> {
-        let nodes = self.rail().await?;
-        let todos = self.todos.list_all()?;
+        // A8473j: a write on `project.db` delays only this call's database work, never the runtime.
+        let rail = Arc::clone(&self.rail);
+        let (nodes, todos) = data::blocking(self.data_dir.join("project.db"), move |db| {
+            Ok(rail
+                .tree()
+                .and_then(|nodes| Ok((nodes, todos::Todos::list_through(db)?))))
+        })
+        .await
+        .map_err(RpcError::internal)??;
         let context = context::compose(&nodes, &todos, &id)?;
         let allowed = match conn.actor.kind {
             ActorKind::User => true,
