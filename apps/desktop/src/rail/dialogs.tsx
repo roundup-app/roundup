@@ -3,6 +3,7 @@ import { useConnectedProject } from "../state/connectedProject";
 import type { RailMenuModel } from "./menu/model";
 import { ModePrompt } from "./OpeningPrompt";
 import { SaveAsMode } from "./SaveAsMode";
+import { armStartEngine } from "../settings/startEngine";
 
 const AdoptWorktree = lazy(() => import("./AdoptWorktree").then(module => ({ default: module.AdoptWorktree })));
 
@@ -21,7 +22,7 @@ export const RailDialogs = (props: { dialog: () => RailDialog | null; close: () 
 
   const view = (dialog: RailDialog) => {
     switch (dialog.kind) {
-      case "create-mode": return <CreateMode finalFocus={rowOf} onClose={props.close} onCreated={(id, request) => {
+      case "create-mode": return <CreateMode finalFocus={rowOf} onClose={() => { armStartEngine(null, ""); props.close(); }} onCreated={(id, request) => {
         props.close();
         // The arriving Mode Agent must not reuse the selection permission to take focus from this row.
         const focus = rail.terminalFocus();

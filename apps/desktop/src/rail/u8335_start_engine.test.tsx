@@ -3,7 +3,7 @@ import type { RailNode } from "@contracts/agent/RailNode";
 import { afterEach, expect, it } from "vitest";
 import { agent, door, event, mode, workstream } from "../testing/nodes";
 import { saveAppSettings } from "../settings/preferences";
-import { armStartEngine } from "../settings/startEngine";
+import { armStartEngine, takeStartEngine } from "../settings/startEngine";
 import { chord, mountRail, railCallsTo, settled } from "./railFixture";
 
 afterEach(() => { cleanup(); localStorage.clear(); armStartEngine(null, ""); });
@@ -146,4 +146,56 @@ it("u8335_an_engine_the_app_cannot_check_shows_no_state", async () => {
   await within(menu).findByRole("menuitemradio", { name: "Other" });
   await settled();
   expect(within(menu).getAllByRole("menuitemradio").map(radio => radio.textContent)).toEqual(["Use the default", "Other", "Another"]);
+});
+
+const modeMount = async () => {
+  const tree: RailNode[] = [workstream("w")];
+
+  const m = await mountRail(tree, [], undefined, undefined, {}, [], undefined, app => {
+    app.handlers["models.list"] = () => ({ engines });
+    app.handlers["agent.createMode"] = ({ prompt }) => {
+      const made = mode("made", prompt);
+
+      tree.push(made);
+
+      return made;
+    };
+
+    app.handlers["agent.restartMode"] = () => tree.find(node => node.id === "made") ?? mode("made", "go");
+  });
+
+  return m;
+};
+
+const createMode = async (pick: string | null) => {
+  const menu = await openMenu();
+
+  if (pick) fireEvent.click(await within(menu).findByRole("menuitemradio", { name: pick }));
+
+  fireEvent.click(within(menu).getByRole("menuitem", { name: /^Mode/ }));
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+};
+
+it("u8337_a_cancelled_dialog_drops_the_picked_engine", async () => {
+  const m = await modeMount();
+  await createMode("OpenCode");
+  fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await createMode(null);
+  fireEvent.input(await screen.findByRole("textbox", { name: "Name" }), { target: { value: "Review" } });
+  fireEvent.input(screen.getByRole("textbox", { name: "First prompt" }), { target: { value: "go" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create Mode" }));
+  await waitFor(() => expect(railCallsTo(m.app, "agent.restartMode")).toHaveLength(1));
+  expect(railCallsTo(m.app, "agent.restartMode")[0]).not.toHaveProperty("engine");
+});
+
+it("u8337_a_confirmed_dialog_starts_on_the_picked_engine_once", async () => {
+  const m = await modeMount();
+  await createMode("OpenCode");
+  fireEvent.input(await screen.findByRole("textbox", { name: "Name" }), { target: { value: "Review" } });
+  fireEvent.input(screen.getByRole("textbox", { name: "First prompt" }), { target: { value: "go" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create Mode" }));
+  await waitFor(() => expect(railCallsTo(m.app, "agent.restartMode")).toHaveLength(1));
+  expect(railCallsTo(m.app, "agent.restartMode")[0]).toMatchObject({ engine: "second" });
+  expect(takeStartEngine("agent.restartMode")).toBeUndefined();
 });
