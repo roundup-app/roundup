@@ -289,12 +289,13 @@ impl Agents {
     /// A caller of the inbox may hold a lock the Rail's holder waits on, so the Rail is only
     /// tried for a bounded while; an Agent whose Machine could not be read is reached here.
     fn rail_for_inbox(&self) -> Option<std::sync::MutexGuard<'_, crate::rail::Rail>> {
-        for _ in 0..50 {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(100);
+        while std::time::Instant::now() < deadline {
             match self.shared.rail.try_lock() {
                 Ok(guard) => return Some(guard),
                 Err(std::sync::TryLockError::Poisoned(err)) => return Some(err.into_inner()),
                 Err(std::sync::TryLockError::WouldBlock) => {
-                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    std::thread::yield_now();
                 }
             }
         }
