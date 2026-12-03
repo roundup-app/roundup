@@ -510,7 +510,16 @@
   grid-template-columns: minmax(0, 1fr) repeat(3, minmax(0, 2fr));
   align-items: center;
   column-gap: var(--space-3);
-  padding-block: var(--space-1);
+  padding: var(--space-2) var(--space-4);
+}
+
+.settings-models-row > .app-select {
+  padding: 0;
+  border-top: 0;
+}
+
+.settings-models-row:not(.settings-models-head) + .settings-models-row {
+  border-top: var(--hairline-width) solid var(--hairline);
 }
 
 .settings-models-head {
