@@ -361,6 +361,8 @@ fn q12_door_brief_says_a_message_stands_on_its_own() {
         assert!(door.contains(part), "{part}");
         assert!(!brief(&s, "7", Role::Agent).contains(part), "{part}");
     }
+    assert!(door.contains("where the user answers or acts, the message holding the same question"));
+    assert!(door.contains("link a Todo to a Pad"));
 }
 
 #[test]

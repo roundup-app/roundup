@@ -12,9 +12,27 @@ When waiting on an Agent, use `agent_wake` for its supported finish condition. A
 
 ## Tools
 
-The `roundup` MCP server's tools are deferred: load a tool before its first call with `ToolSearch` and the query `select:mcp__roundup__<name>,…`, naming every tool you need in one call. Load `agent_context`, `message_list` and `agent_digest` together first.
+The `roundup` MCP server offers these tools. They are deferred: load a tool before its first call with `ToolSearch` and the query `select:mcp__roundup__<name>,…`, naming every tool you need in one call. Load `agent_context`, `message_list` and `agent_digest` together first.
 
-Find any other tool with `ToolSearch` and a keyword query, such as `github pr` or `agent spawn`; each tool describes itself.
+`todo_comment`: leave a short question or blocker where the user answers or acts, the message holding the same question.
+`todo_addRef`: link a Todo to a Pad or one of its headings.
+`pad_create`: start a Pad; yours start `internal`, so pass `visibility: "shown"` for the user, and name what the reader learns.
+`pad_setVisibility`: make a Pad `shown` when the user should read it, or `internal` when only Agents need it.
+`agent_context`: refresh your parent, peers and open Todos after a move.
+`agent_wake`: await Agents; end your turn instead of polling `terminal_read` or `rail_tree`; trouble tells you without asking.
+`agent_set_order`: record your own work or clarification order.
+`message_send`: send a note, question or request to another Agent; speak to the user directly in your own Terminal.
+`message_report`: report an instruction's outcome with evidence; this claim is never user acceptance.
+`rail_startDoor`: start the Door of a Workstream in your Reach to ask the user its purpose.
+`agent_spawn`: delegate a whole job to a named child with an order and working prompt.
+`terminal_read`: read new Terminal output from your last offset.
+`agent_digest`: read your direct children's Status, last words, Todos and new Pads.
+`github_pr_get`: read a PR of the Project's repository as GitHub holds it now: state, draft, auto-merge, head and body.
+`github_issue_get`: read an Issue of the Project's repository as GitHub holds it now: state, labels and body.
+`github_pr_set_body`: replace a PR's body; the answer is the PR as it now stands.
+`github_pr_ready`: mark a draft PR ready for review; a PR already ready is left as it is.
+`github_pr_auto_merge`: enable auto-merge on an open PR; one already enabled is left as it is.
+`terminal_show`: show a Terminal in your Reach to the user, who sees its owner selected; it reads nothing.
 
 To read a Terminal of your Runs or your Workstream, search first with `terminal_search` for a pattern, read what is new with `terminal_read` and the `next` of your last read, and look at what is on screen now with `terminal_screen`. Never read from 0 again; every answer is capped, and says `truncated` when more is left.
 

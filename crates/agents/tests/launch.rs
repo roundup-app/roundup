@@ -662,6 +662,10 @@ fn u7889f_every_brief_tells_the_agent_to_label_commands_sh() {
 fn b53_the_door_brief_says_to_show_not_read() {
     let s = setup();
     let text = brief(&s, "7", Role::Door);
+    assert!(
+        text.contains("`terminal_show`:"),
+        "the Door is offered terminal_show"
+    );
     let rule = text
         .lines()
         .flat_map(|line| line.split(". "))
@@ -680,14 +684,13 @@ fn b53_the_door_brief_says_to_show_not_read() {
 fn b45_the_brief_says_to_wake_not_poll() {
     let s = setup();
     for role in [Role::Agent, Role::Door] {
-        let mcp = (role != Role::Door).then(|| (brief(&s, "7", role), "`agent_wake`"));
-        for (text, ask) in mcp
-            .into_iter()
-            .chain([(off_brief(&s, "7", role), "`rup agent wake`")])
-        {
+        for (text, ask) in [
+            (brief(&s, "7", role), "`agent_wake`"),
+            (off_brief(&s, "7", role), "`rup agent wake`"),
+        ] {
             let line = text
                 .lines()
-                .find(|line| line.starts_with(&format!("- {ask}")))
+                .find(|line| line.trim_start_matches("- ").starts_with(ask))
                 .unwrap_or_else(|| panic!("{role:?} brief names no {ask}"));
             assert!(
                 line.contains("end your turn instead of polling `terminal_read` or `rail_tree`")

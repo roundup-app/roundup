@@ -15,6 +15,13 @@ fn failed(err: impl std::fmt::Display) -> io::Error {
     io::Error::other(err.to_string())
 }
 
+fn named(file: &Path, err: impl std::fmt::Display) -> io::Error {
+    io::Error::other(format!(
+        "Can't read {}: {err}. Delete it, then turn this on again.",
+        file.display()
+    ))
+}
+
 pub(crate) struct Authority {
     der: Vec<u8>,
     issuer: Issuer<'static, KeyPair>,
@@ -36,8 +43,8 @@ impl Authority {
             std::fs::read_to_string(&cert_file),
             std::fs::read_to_string(&key_file),
         ) {
-            let der = pem_der(&pem)?;
-            let key = KeyPair::from_pem(&key).map_err(failed)?;
+            let der = pem_der(&pem).map_err(|err| named(&cert_file, err))?;
+            let key = KeyPair::from_pem(&key).map_err(|err| named(&key_file, err))?;
             // The stored certificate is the one phones trust; the same name and key sign leaves
             // that chain to it.
             return Ok(Self {

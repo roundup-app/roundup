@@ -96,6 +96,12 @@ fn f8_the_door_brief_delegates_and_uses_its_terminal() {
     assert!(!text.contains("Thread"));
     assert!(!text.contains("`message_send` to `you`"));
     assert!(!role.contains("only through `terminal_spawn`"));
+    let messaging = text
+        .lines()
+        .find(|line| line.starts_with("`message_send`:"))
+        .unwrap();
+    assert!(!messaging.contains("another Agent or the user"));
+    assert!(messaging.contains("speak to the user directly in your own Terminal"));
 }
 
 #[test]
@@ -137,7 +143,7 @@ fn f3_every_brief_names_agent_spawn_and_only_a_doors_says_it_opens_no_terminal()
     let door = brief(&s, "7", Role::Door);
     let agent = brief(&s, "8", Role::Agent);
 
-    assert!(door.contains("`agent_spawn`"));
+    assert!(door.contains("`agent_spawn`:"));
     assert!(door.contains("`message_send`"));
     assert!(door.contains("You open and write to no Terminal"));
     assert!(agent.contains("- `agent_spawn`:"));
@@ -206,9 +212,9 @@ fn e3_workstream_guidance_precedes_tools() {
             }
             let entries = text[catalogue..].split("\n\n").nth(2).unwrap();
             assert!(!entries.is_empty());
-            for entry in entries.lines().filter(|_| !(mcp && role == Role::Door)) {
+            for entry in entries.lines() {
                 assert!(
-                    entry.starts_with("- `"),
+                    entry.starts_with("- `") || entry.starts_with("`"),
                     "one physical line per tool: {entry}"
                 );
                 assert!(
@@ -234,6 +240,15 @@ fn e3_workstream_guidance_precedes_tools() {
 #[test]
 fn b5168e_the_door_brief_names_the_tools_and_the_ask_once_rule() {
     let text = brief(&setup(), "7", Role::Door);
+    for tool in [
+        "github_pr_get",
+        "github_issue_get",
+        "github_pr_set_body",
+        "github_pr_ready",
+        "github_pr_auto_merge",
+    ] {
+        assert!(text.contains(&format!("`{tool}`: ")), "{tool}");
+    }
     assert!(text.contains("never ask the user to run `gh` for it"));
     assert!(text.contains("you do not restate it unless something changed since you made it"));
 }
@@ -331,18 +346,11 @@ fn dcl7_the_door_brief_names_roles_and_reconciliation() {
 fn cc3_the_brief_lists_no_deferred_tools() {
     let s = setup();
     let door = brief(&s, "7", Role::Door);
-    for tool in [
-        "agent_spawn",
-        "message_send",
-        "github_pr_get",
-        "todo_create",
-        "pad_read",
-    ] {
-        assert!(
-            !door.contains(&format!("- `{tool}`:")),
-            "the Door's Brief lists {tool}, which tool search defers"
-        );
-    }
-    assert!(door.contains("`ToolSearch`"));
-    assert!(brief(&s, "8", Role::Agent).contains("- `agent_spawn`:"));
+    assert!(!door.lines().any(|line| line.starts_with("- `")), "{door}");
+    assert!(
+        !door.contains("`deliverable_list`"),
+        "a tool with no rule is tool search's to list"
+    );
+    assert!(door.contains("`agent_wake`:"), "a rule stays in prose");
+    assert!(brief(&s, "7", Role::Agent).contains("- `deliverable_list`:"));
 }

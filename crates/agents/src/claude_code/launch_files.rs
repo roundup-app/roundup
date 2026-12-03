@@ -1,10 +1,12 @@
 //! Atomic launch-file writes and the vendor config lock.
 
 use serde_json::Value;
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+pub(super) use crate::launch_files::{is_symlink, replace_file, replace_text};
 
 /// A config lock this old was left by a holder that died: Claude Code keeps `proper-lockfile`'s
 /// 10 s default, and a live holder refreshes the lock's mtime every 5 s.
@@ -73,34 +75,6 @@ fn is_stale(lock: &Path) -> bool {
         .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > STALE))
 }
 
-/// Write to a fresh file beside `path`, then rename it over `path` itself, so a reader never sees
-/// half a file and two writers never share a temp file. A symlink at `path` is replaced, never
-/// written through: the files in the Project are not ours to trust. The old permissions are kept
-/// (the config holds credentials).
-pub(super) fn replace_file(path: &Path, value: &Value) -> std::io::Result<()> {
-    replace_bytes(path, &serde_json::to_vec_pretty(value)?)
-}
-
-/// [`replace_file`] for text.
-pub(super) fn replace_text(path: &Path, text: &str) -> std::io::Result<()> {
-    replace_bytes(path, text.as_bytes())
-}
-
-fn replace_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let parent = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(parent)?;
-    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
-    staged.write_all(bytes)?;
-    staged.as_file().sync_all()?;
-    if let Ok(existing) = std::fs::symlink_metadata(path)
-        && existing.is_file()
-    {
-        staged.as_file().set_permissions(existing.permissions())?;
-    }
-    staged.persist(path).map_err(|err| err.error)?;
-    Ok(())
-}
-
 /// The file Claude's config at `path` really is: through any symlinks (a dotfiles manager's), to
 /// a target that may not exist yet, so a dangling link stays a link.
 pub(super) fn landing(path: &Path) -> std::io::Result<PathBuf> {
@@ -123,10 +97,6 @@ pub(super) fn socket_folder() -> std::io::Result<tempfile::TempDir> {
     let folder = tempfile::Builder::new().prefix("rup-").tempdir()?;
     std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o700))?;
     Ok(folder)
-}
-
-pub(super) fn is_symlink(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
 /// Vendor settings precedence: objects extend, lists concatenate once, scalars override.

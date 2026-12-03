@@ -89,7 +89,7 @@ async fn ph8_disconnect_phone_closes_the_view_within_a_second() {
     s.fake.put(node("a", "needs-you", 1, "1"));
     let id = signed_in(&s);
     let mut link = s.hub.connect_as(id);
-    s.phone.desk.open(id, "a", 50, 30).await.unwrap();
+    s.phone.parts.desk.open(id, "a", 50, 30).await.unwrap();
     assert_eq!(s.phone.looking()[0].agent, "a");
     assert_eq!(s.phone.looking()[0].name, "iPhone");
 
@@ -111,11 +111,11 @@ async fn ph8_the_mark_goes_when_the_phone_leaves() {
     let id = signed_in(&s);
     let _link = s.hub.connect_as(id);
     let before = s.changes.load(Ordering::SeqCst);
-    s.phone.desk.open(id, "a", 50, 30).await.unwrap();
+    s.phone.parts.desk.open(id, "a", 50, 30).await.unwrap();
     assert_eq!(s.phone.looking().len(), 1);
     assert!(s.changes.load(Ordering::SeqCst) > before, "the App is told");
     let before = s.changes.load(Ordering::SeqCst);
-    s.phone.desk.close(id).await;
+    s.phone.parts.desk.close(id).await;
     assert!(s.phone.looking().is_empty());
     assert!(s.changes.load(Ordering::SeqCst) > before, "the App is told");
 }
@@ -131,7 +131,7 @@ async fn ph9_a_hidden_node_and_its_children_send_nothing() {
 
     let id = signed_in(&s);
     let mut link = s.hub.connect_as(id);
-    let listing = s.phone.desk.list(5).await.unwrap();
+    let listing = s.phone.parts.desk.list(5).await.unwrap();
     let ids: Vec<&str> = listing.projects[0]
         .waiting
         .iter()
@@ -139,7 +139,7 @@ async fn ph9_a_hidden_node_and_its_children_send_nothing() {
         .collect();
     assert_eq!(ids, ["open"]);
     assert_eq!(listing.projects[0].working, 0);
-    assert!(s.phone.desk.open(id, "c", 50, 30).await.is_err());
+    assert!(s.phone.parts.desk.open(id, "c", 50, 30).await.is_err());
     assert!(s.quiet.outs.lock().is_empty(), "no Terminal was subscribed");
 
     let bus = Bus::new();
@@ -173,7 +173,7 @@ async fn ph9_a_phone_viewing_it_is_disconnected_at_once() {
     s.fake.put(under("c", "w"));
     let id = signed_in(&s);
     let mut link = s.hub.connect_as(id);
-    s.phone.desk.open(id, "c", 50, 30).await.unwrap();
+    s.phone.parts.desk.open(id, "c", 50, 30).await.unwrap();
 
     s.phone.set_hidden("w", true).await.unwrap();
 
