@@ -10,7 +10,7 @@ use serde_json::json;
 use crate::a8473e::end_of;
 use crate::common::Fixture;
 use crate::resume::door::{exited_door, start_door};
-use crate::resume::holder::{job_naming, outside_process, settings_of};
+use crate::resume::holder::{job_naming, outside_holder, settings_of};
 use crate::resume::{CONVERSATION, exited_with_conversation};
 
 #[tokio::test]
@@ -43,7 +43,7 @@ async fn a8473g_an_outside_holder_is_named_with_its_pid() {
     let node = exited_with_conversation(&f, CONVERSATION).await;
     let settings = settings_of(&f, &node.id);
     job_naming(&f, &settings);
-    let mut holder = outside_process(&settings, "trap '' TERM");
+    let mut holder = outside_holder(&settings, "trap '' TERM");
     let pid = holder.id().unwrap();
     let mut events = f.bus.subscribe();
     tokio::time::pause();
@@ -76,7 +76,7 @@ async fn timed_out_retry(f: Fixture, id: &str) -> (Fixture, String) {
     f.until_attempt_changed(id, &old).await;
     // The ack bound starts once the new Terminal is claimed; advance past it only then.
     while f.terminals.list().await.is_empty() {
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        tokio::task::yield_now().await;
     }
     tokio::time::sleep(Duration::from_millis(200)).await;
     tokio::time::pause();
