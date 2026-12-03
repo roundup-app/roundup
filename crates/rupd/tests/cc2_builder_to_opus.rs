@@ -154,7 +154,7 @@ async fn cc2_a_failed_check_moves_a_builder_to_opus_once() {
                 .request("agent.worktreeState", json!({"id":id}))
                 .await
                 .unwrap();
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            tokio::task::yield_now().await;
         }
     })
     .await
