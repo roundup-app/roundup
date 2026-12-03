@@ -53,6 +53,9 @@ impl Daemon {
         &self,
         _conn: &mut Conn,
     ) -> Result<contracts::phone::PhoneAdd, RpcError> {
+        if let Some(reply) = self.relay("phone.add", ()).await {
+            return reply;
+        }
         self.phone().add().map_err(RpcError::internal)
     }
 
@@ -60,6 +63,9 @@ impl Daemon {
         &self,
         _conn: &mut Conn,
     ) -> Result<Vec<contracts::phone::PhoneSession>, RpcError> {
+        if let Some(reply) = self.relay("phone.list", ()).await {
+            return reply;
+        }
         Ok(self
             .signed_in_phones()
             .into_iter()
@@ -77,6 +83,9 @@ impl Daemon {
         _conn: &mut Conn,
         phone: contracts::phone::PhoneId,
     ) -> Result<(), RpcError> {
+        if let Some(reply) = self.relay("phone.signOut", &phone).await {
+            return reply;
+        }
         if self.sign_out_phone(phone.id) {
             Ok(())
         } else {
@@ -88,6 +97,9 @@ impl Daemon {
         &self,
         _conn: &mut Conn,
     ) -> Result<Vec<contracts::phone::PhoneLook>, RpcError> {
+        if let Some(reply) = self.relay("phone.looking", ()).await {
+            return reply;
+        }
         Ok(self.phone().looking())
     }
 
@@ -96,6 +108,9 @@ impl Daemon {
         _conn: &mut Conn,
         phone: contracts::phone::PhoneId,
     ) -> Result<(), RpcError> {
+        if let Some(reply) = self.relay("phone.disconnect", &phone).await {
+            return reply;
+        }
         if self.phone().disconnect(phone.id).await {
             Ok(())
         } else {

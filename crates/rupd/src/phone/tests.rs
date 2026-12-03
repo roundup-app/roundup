@@ -711,3 +711,22 @@ async fn ph14_each_mac_wide_resource_is_shared_or_per_project() {
     }
     assert!(second.serving.lock().is_none());
 }
+
+#[tokio::test]
+async fn ph12_a_daemon_that_does_not_serve_asks_the_one_that_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, _) = phone_at(dir.path(), "/tmp/a.sock").await;
+    let (second, _) = phone_at(dir.path(), "/tmp/b.sock").await;
+    assert_eq!(first.elsewhere(), None);
+    assert_eq!(second.elsewhere(), Some("/tmp/a.sock".into()));
+    first.turn_off().unwrap();
+    assert_eq!(second.elsewhere(), None);
+}
+
+async fn phone_at(dir: &Path, socket: &str) -> (Phone, SocketAddr) {
+    let (mut phone, ..) = phone(dir, loopback(), Ranges::private());
+    phone.parts.socket = Some(socket.into());
+    phone.turn_on().await.unwrap();
+    let addr = phone.address().unwrap();
+    (phone, addr)
+}

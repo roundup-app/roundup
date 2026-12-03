@@ -58,6 +58,7 @@ struct Parts {
     hub: Arc<Hub>,
     desk: Arc<Desk>,
     feed: Feed,
+    socket: Option<PathBuf>,
 }
 
 /// PH12: the port this Daemon serves, and the lock that keeps the other Daemons of the Mac from it.
@@ -92,6 +93,7 @@ impl Phone {
                 hub,
                 desk,
                 feed,
+                socket: None,
             },
             flags,
             serving: Arc::new(parking_lot::Mutex::new(None)),
@@ -136,7 +138,7 @@ impl Phone {
             Arc::clone(&access),
             Arc::clone(&hidden),
         );
-        Self::with_access(
+        let mut phone = Self::with_access(
             dir,
             SocketAddr::from(([0, 0, 0, 0], PORT)),
             Ranges::private(),
@@ -145,7 +147,23 @@ impl Phone {
             desk,
             flags,
             wire::status_feed(bus, hidden),
-        )
+        );
+        phone.parts.socket = rpc::socket_path().ok();
+        phone
+    }
+
+    /// PH12: the socket of the Daemon that serves the port, when it is another Daemon: the
+    /// sessions and Sign in codes are its, so Settings › Phone of every Project asks it.
+    pub(crate) fn elsewhere(&self) -> Option<PathBuf> {
+        if self.serving.lock().is_some() || !self.enabled() {
+            return None;
+        }
+        let path = PathBuf::from(
+            std::fs::read_to_string(self.parts.dir.join("socket"))
+                .ok()?
+                .trim(),
+        );
+        (Some(&path) != self.parts.socket.as_ref()).then_some(path)
     }
 
     fn switch_file(&self) -> PathBuf {
@@ -333,6 +351,12 @@ async fn acquire(parts: &Parts) -> io::Result<Option<Serving>> {
     .await
     .map_err(|err| in_use(err, parts.bind.port()))?;
     std::fs::write(parts.dir.join("address"), server.address().to_string())?;
+    if let Some(socket) = &parts.socket {
+        std::fs::write(
+            parts.dir.join("socket"),
+            socket.as_os_str().as_encoded_bytes(),
+        )?;
+    }
     let feed = (parts.feed)(Arc::clone(&parts.hub));
     Ok(Some(Serving {
         _server: server,
@@ -393,6 +417,19 @@ impl crate::Daemon {
             let hidden_file = self.data_dir.join("phone-hidden");
             Arc::new(Phone::of_daemon(&dir, &hidden_file, &name, live))
         })
+    }
+
+    /// PH12: the call, made on the Daemon that serves the port when this one does not; `None`
+    /// when this Daemon answers it, or the serving one cannot be reached.
+    pub(crate) async fn relay<T: serde::de::DeserializeOwned>(
+        &self,
+        method: &str,
+        params: impl serde::Serialize,
+    ) -> Option<Result<T, rpc::RpcError>> {
+        let socket = self.phone().elsewhere()?;
+        let client = rpc::Client::connect(&socket).await.ok()?;
+        let reply = client.request(method, params).await;
+        Some(reply.and_then(|value| serde_json::from_value(value).map_err(rpc::RpcError::internal)))
     }
 
     /// PH1: listens when the owner kept the switch on; with it off, opens no port and starts no task.
