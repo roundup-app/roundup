@@ -187,7 +187,7 @@ impl Agents {
         }
         let pair = models::Resolved {
             engine: models::current(),
-            model: Some(models::default_for(models::Work::Review).0.to_owned()),
+            model: Some("opus".to_owned()),
             effort: parked.effort(),
         };
         if self.restart_on(ctx, &parked, pair).await.is_ok() {
