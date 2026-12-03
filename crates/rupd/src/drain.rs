@@ -79,10 +79,10 @@ pub async fn run(root: PathBuf, socket: PathBuf) {
             .map(|(agent, _)| agent.clone())
             .collect();
         for agent in finished {
-            if let Some(worker) = workers.remove(&agent) {
-                if !worker.await.unwrap_or(false) {
-                    retry_at.insert(agent, Instant::now() + RETRY);
-                }
+            if let Some(worker) = workers.remove(&agent)
+                && !worker.await.unwrap_or(false)
+            {
+                retry_at.insert(agent, Instant::now() + RETRY);
             }
         }
         for agent in agents(&root) {

@@ -242,7 +242,29 @@ impl NamedRail {
             .unwrap()
             .to_owned();
         Self::idle(&mut events, &id).await;
+        self.saved(&id).await;
         id
+    }
+
+    /// A hook only spools its report, so the Agent's conversation is saved once the Daemon drains it.
+    async fn saved(&self, id: &str) {
+        let mut ticks = tokio::time::interval(Duration::from_millis(20));
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                ticks.tick().await;
+                let tree = self.user.request("rail.tree", ()).await.unwrap();
+                let node = tree
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|node| node["id"] == id);
+                if node.is_some_and(|node| node["has_conversation"] == true) {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("the Daemon saved the Agent's conversation");
     }
 
     pub async fn rename(&self) {

@@ -100,24 +100,36 @@ async fn a8473b_a_restart_mid_drain_repeats_no_line() {
     assert_eq!(*applied.lock(), ["a1:2"]);
 }
 
-#[tokio::test]
-async fn a8473b_a_daemon_that_does_not_know_the_agent_leaves_its_line() {
-    let dir = tempfile::tempdir().unwrap();
-    let (root, other, mine) = (
-        dir.path().join("rupq"),
-        dir.path().join("other.sock"),
-        dir.path().join("mine.sock"),
-    );
-    spool(&root, &["a1:1", "b2:1"]);
-    let refuse = UnixListener::bind(&other).unwrap();
+/// A Daemon that owns only the Agents named in `owns`: it answers their lines and refuses the rest
+/// as `not found`. Each owned report is sent on the returned channel as it arrives, and `held`
+/// keeps Agent `a1`'s answer until it is notified.
+fn owner(
+    socket: &Path,
+    owns: &'static [&'static str],
+    held: Option<Arc<tokio::sync::Notify>>,
+) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+    let listener = UnixListener::bind(socket).unwrap();
+    let (arrived, seen) = tokio::sync::mpsc::unbounded_channel();
     tokio::spawn(async move {
         loop {
-            let (stream, _) = refuse.accept().await.unwrap();
+            let (stream, _) = listener.accept().await.unwrap();
+            let (arrived, held) = (arrived.clone(), held.clone());
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stream).lines();
-                let _identify = lines.next_line().await.unwrap();
-                let _call = lines.next_line().await.unwrap();
-                let reply = json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32004, "message": "not found"}});
+                let _identify = lines.next_line().await.unwrap().unwrap();
+                let call: Value =
+                    serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+                let report = call["params"]["report"].as_str().unwrap().to_owned();
+                let reply = if owns.iter().any(|agent| report.starts_with(agent)) {
+                    let slow = report.starts_with("a1:");
+                    arrived.send(report).unwrap();
+                    if let (Some(held), true) = (&held, slow) {
+                        held.notified().await;
+                    }
+                    json!({"jsonrpc": "2.0", "id": 2, "result": null})
+                } else {
+                    json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32004, "message": "not found"}})
+                };
                 let _ = lines
                     .get_mut()
                     .write_all(format!("{reply}\n").as_bytes())
@@ -125,10 +137,72 @@ async fn a8473b_a_daemon_that_does_not_know_the_agent_leaves_its_line() {
             });
         }
     });
-    assert_eq!(rupd::drain::drain_once(&root, &other).await, 0);
-    assert_eq!(rpc::spool::pending(&root).unwrap().len(), 2);
+    seen
+}
 
-    let applied = daemon(&mine, Duration::ZERO);
-    assert_eq!(rupd::drain::drain_once(&root, &mine).await, 2);
-    assert_eq!(applied.lock().len(), 2);
+#[tokio::test]
+async fn a8473b_two_daemons_on_one_spool_lose_no_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, first, second) = (
+        dir.path().join("rupq"),
+        dir.path().join("first.sock"),
+        dir.path().join("second.sock"),
+    );
+    spool(&root, &["a1:1", "b2:1", "a1:2", "b2:2"]);
+    let mut mine = owner(&first, &["a1:"], None);
+    let mut theirs = owner(&second, &["b2:"], None);
+
+    let (one, two) = tokio::join!(
+        rupd::drain::drain_once(&root, &first),
+        rupd::drain::drain_once(&root, &second)
+    );
+
+    // Each Daemon applied its own Agent's lines once, in order, and kept the other's for its owner.
+    assert_eq!((one, two), (2, 2));
+    assert_eq!(
+        [mine.recv().await.unwrap(), mine.recv().await.unwrap()],
+        ["a1:1", "a1:2"]
+    );
+    assert_eq!(
+        [theirs.recv().await.unwrap(), theirs.recv().await.unwrap()],
+        ["b2:1", "b2:2"]
+    );
+    assert!(mine.try_recv().is_err() && theirs.try_recv().is_err());
+    assert!(rpc::spool::pending(&root).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a8473b_a_slow_agent_holds_only_its_own_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, socket) = (dir.path().join("rupq"), dir.path().join("rupd.sock"));
+    spool(&root, &["a1:1", "a1:2"]);
+    let held = Arc::new(tokio::sync::Notify::new());
+    let mut arrived = owner(&socket, &["a1:", "b2:"], Some(Arc::clone(&held)));
+    tokio::spawn(rupd::drain::run(root.clone(), socket.clone()));
+    let next = async |arrived: &mut tokio::sync::mpsc::UnboundedReceiver<String>| {
+        tokio::time::timeout(Duration::from_secs(3), arrived.recv())
+            .await
+            .expect("the line reaches the Daemon")
+            .unwrap()
+    };
+
+    // A1's first line is with the Daemon, which holds its answer: B2's later lines still apply.
+    assert_eq!(next(&mut arrived).await, "a1:1");
+    let lock = rpc::spool::locked(&root).unwrap();
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(root.join("spool"))
+        .unwrap();
+    for id in ["b2:1", "b2:2"] {
+        let line = json!({"id": id, "method": "agent.signal", "params": {"report": id}});
+        std::io::Write::write_all(&mut file, format!("{line}\n").as_bytes()).unwrap();
+    }
+    drop(lock);
+    assert_eq!(next(&mut arrived).await, "b2:1");
+    assert_eq!(next(&mut arrived).await, "b2:2");
+
+    // Released, A1 goes on in `seq` order.
+    held.notify_one();
+    assert_eq!(next(&mut arrived).await, "a1:2");
+    held.notify_one();
 }

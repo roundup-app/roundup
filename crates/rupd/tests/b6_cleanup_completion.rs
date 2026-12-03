@@ -8,24 +8,7 @@
 #[path = "support/rupd_harness.rs"]
 mod rupd_harness;
 
-/// Block until the Daemon has drained the Spool under `queue`.
-fn spool_drained(queue: &std::path::Path, bound: std::time::Duration) {
-    use notify::Watcher as _;
-    let (tx, rx) = std::sync::mpsc::channel();
-    let mut watcher = notify::recommended_watcher(tx).unwrap();
-    std::fs::create_dir_all(queue).unwrap();
-    watcher
-        .watch(queue, notify::RecursiveMode::NonRecursive)
-        .unwrap();
-    let started = std::time::Instant::now();
-    while !rpc::spool::pending(queue).unwrap().is_empty() {
-        let left = bound.saturating_sub(started.elapsed());
-        assert!(rx.recv_timeout(left).is_ok(), "the Spool never drained");
-    }
-}
-
 mod cleanup_completion {
-    use super::spool_drained;
     // Resume completion includes the failed Attempt's physical Terminal cleanup.
     use super::rupd_harness;
 
@@ -123,10 +106,7 @@ while True:
             .await
             .unwrap();
             // The hook only spools its report; the Daemon has saved the conversation once it drains.
-            let queue = dir.path().join("rupq");
-            tokio::task::spawn_blocking(move || spool_drained(&queue, BOUND))
-                .await
-                .unwrap();
+            rupd_harness::spool_drained(dir.path()).await;
             user.request("agent.stop", json!({"id":node["id"]}))
                 .await
                 .unwrap();

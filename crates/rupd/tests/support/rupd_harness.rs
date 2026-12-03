@@ -132,6 +132,23 @@ fn ping(socket: &Path) -> bool {
     })
 }
 
+/// A hook only spools its report (A8473a): return once the Daemon has applied every line of the
+/// Project's Spool, so a test reads state the hook set.
+pub async fn spool_drained(project: &Path) {
+    let queue = project.join("rupq");
+    let mut ticks = tokio::time::interval(Duration::from_millis(20));
+    tokio::time::timeout(START_BOUND, async {
+        loop {
+            ticks.tick().await;
+            if rpc::spool::pending(&queue).unwrap().is_empty() {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("the Daemon drained the Spool");
+}
+
 impl Drop for Rupd {
     fn drop(&mut self) {
         let _ = self.child.kill();
