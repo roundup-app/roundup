@@ -650,7 +650,12 @@ impl Agents {
 
     /// P8: the call of the `readback` Role's Model and Effort.
     pub(super) fn readback_reader(&self) -> Result<claude_code::ReadbackCall, RpcError> {
-        let pair = models::resolve(&self.project_models()?, Role::Readback, None, None, None);
+        let pair = models::with_defaults(
+            models::resolve(&self.project_models()?, Role::Readback, None, None, None),
+            Role::Readback,
+            false,
+            false,
+        );
         Ok(self
             .shared
             .rail_view

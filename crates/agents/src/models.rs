@@ -146,15 +146,18 @@ pub fn resolve(
 }
 
 /// CC2: the one list of what a Role starts on when neither the call nor the Project sets it, the
-/// current Adapter's own (U3802). Only a Builder (a Subagent a Door or an Agent starts that is not
-/// a scout) has a row; the rest keep none.
-pub const DEFAULTS: [(Role, &str, &str); 1] = [(Role::Agent, "sonnet", "medium")];
+/// current Adapter's own (U3802). A Builder (a Subagent a Door or an Agent starts that is not a
+/// scout) runs on Sonnet; a Readback, the review, never runs below Opus; the rest keep none.
+pub const DEFAULTS: [(Role, &str, &str); 2] = [
+    (Role::Agent, "sonnet", "medium"),
+    (Role::Readback, "opus", "high"),
+];
 
 /// CC2: fill each half of `pair` the call and the Project left unset with the Role's default for
-/// the current Adapter's Engine. A Builder only: a scout, a user-started Agent, a Door and a
-/// Readback keep none.
+/// the current Adapter's Engine. An Agent row applies to a Builder only: a scout and a
+/// user-started Agent keep none.
 pub fn with_defaults(mut pair: Resolved, role: Role, child: bool, scout: bool) -> Resolved {
-    if !child || scout {
+    if role == Role::Agent && (!child || scout) {
         return pair;
     }
     if pair.engine != current() {
@@ -285,6 +288,17 @@ mod tests {
             assert!(offer.models.iter().any(|c| c.id == model));
             assert!(offer.efforts.iter().any(|c| c.id == effort));
         }
+    }
+
+    #[test]
+    fn cc2_a_review_never_runs_below_opus() {
+        let none = Resolved {
+            engine: current(),
+            model: None,
+            effort: None,
+        };
+        let review = with_defaults(none, Role::Readback, false, false);
+        assert_eq!(review.model.as_deref(), Some("opus"));
     }
 
     #[test]
