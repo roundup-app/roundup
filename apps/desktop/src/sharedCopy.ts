@@ -38,6 +38,7 @@ export const copy = {
   ageSeconds: (value: number) => `${value}s`,
   surfaceLoading: (label: string) => `Loading ${label}…`,
   workstream: word.workstream,
+  agent: word.agent,
   githubCi: word.githubCi,
   defaultChoice: "Default",
   engine: "Engine",
