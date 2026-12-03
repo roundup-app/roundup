@@ -1,0 +1,17 @@
+# A removed Agent's Spool lines leave the Spool (A8535)
+
+Module: `crates/rupd` (drain). Ids: A8535a–A8535b. Work order: #8535; extends A8473b, which keeps a line the Daemon refuses; refs #8533, whose review found the case.
+
+## Checks on main
+
+1. `crates/rupd/src/drain.rs`, `drain_agent`: an error reply or no answer leaves the line and every later line of its Agent.
+2. `crates/rupd/src/bridge.rs`, `apply`: returns `Some(Err(..))` with the reply's error text, with no code a caller can match.
+3. `crates/rupd/src/route/gates.rs`: answers `not_found("agent <id>")` for an Agent that is not in the Project.
+
+**A8535a a removed Agent's lines leave the Spool.** Given Spool lines `a1:7`, `a1:8` for an Agent the Daemon has removed (it answers each with `not_found` for that Agent) and `b2:3` for a live Agent, when the Daemon drains, then the two `a1` lines are deleted without being applied, `b2:3` is applied and acked, and the Spool holds no line for `a1`; a later pass sends nothing for `a1`. Tests: `a8535a_a_removed_agents_lines_are_dropped` (`crates/rupd/tests`).
+
+**A8535b any other refusal still keeps the line.** Given a line answered with an error other than `not_found` for its Agent (another Project's Daemon owns it, or the method fails), or not answered, when the Daemon drains, then the line and its Agent's later lines stay and are tried again after `RETRY` (A8473b). Tests: `a8535b_a_refused_line_other_than_a_removed_agent_stays` (`crates/rupd/tests`).
+
+## Gates
+
+Applies P4 (a lost signal is never silent: each dropped line is logged once with its Agent and `seq`) and P9. No App surface changes; `bridge::apply` returns the error code beside its text, and its one caller `drain_agent` changes in the same PR (Contract recipe of `.agents/builder.md`).
