@@ -753,7 +753,7 @@ fn busy_rows(result: &Value) -> Vec<&Value> {
     }
     rows.sort_by(|a, b| {
         let (a, b) = (key(a), key(b));
-        b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1))
+        b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1))
     });
     rows
 }
