@@ -3,7 +3,6 @@
 //! Daemon replied with a result, so a Daemon that does not know the Agent leaves it for its owner; the Mark (MC20) makes a line applied before a crash a no-op when it replays.
 
 use std::collections::{BTreeSet, HashMap};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -17,7 +16,7 @@ const RETRY: Duration = Duration::from_secs(2);
 
 /// Apply one Agent's pending lines in order: `Ok` removes a line, and an error reply or no answer
 /// leaves it and the Agent's later lines for a later pass, since another Project's Daemon may own
-/// the Agent. Returns how many lines left the Spool and whether the Agent is caught up.
+/// the Agent; a `not_found` for the Agent itself drops the line, since the Daemon removed it. Returns how many lines left the Spool and whether the Agent is caught up.
 async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
     let Ok(pending) = rpc::spool::pending(root) else {
         return (0, false);
@@ -29,10 +28,9 @@ async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
         };
         match crate::bridge::apply(&line, socket).await {
             Some(Ok(())) => {}
-            Some(Err(refused)) if removed(&refused, agent, socket).await => {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "rupd: spool line {} dropped: Agent {agent} was removed",
+            Some(Err(error)) if removed(&error, agent, socket).await => {
+                eprintln!(
+                    "spool: dropped {}, the Daemon has removed its Agent {agent}",
                     entry.id
                 );
             }
@@ -50,11 +48,11 @@ async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
     (done, true)
 }
 
-/// A8535, A8551: the Daemon answered `not_found` for this Agent and its Rail, once it lists nodes,
-/// holds none for it. Any other refusal leaves the line for the Daemon that owns the Agent.
-async fn removed(refused: &crate::bridge::Refused, agent: &str, socket: &Path) -> bool {
-    refused.code == Some(rpc::code::NOT_FOUND)
-        && refused.text.contains(&format!("agent {agent}"))
+/// A8535, A8551: the Daemon answered `not_found` for this very Agent and its Rail, once it lists
+/// nodes, holds none for it, so no later try can apply its lines.
+async fn removed(error: &rpc::RpcError, agent: &str, socket: &Path) -> bool {
+    error.code == rpc::code::NOT_FOUND
+        && error.message == format!("not found: agent {agent}")
         && crate::bridge::rail_lacks(agent, socket).await
 }
 

@@ -225,13 +225,6 @@ async fn session(link: Link, socket: &Path, away: &AtomicBool) -> bool {
     up || heard
 }
 
-/// A Daemon's error reply to a Spool line: its code and the text it carries.
-#[derive(Debug)]
-pub(crate) struct Refused {
-    pub code: Option<i64>,
-    pub text: String,
-}
-
 /// Call `method` on the Daemon as `agent`: `None` when no answer came, else the reply to the call.
 async fn call_as(agent: &str, method: Value, params: Value, socket: &Path) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).await.ok()?;
@@ -253,7 +246,7 @@ async fn call_as(agent: &str, method: Value, params: Value, socket: &Path) -> Op
 
 /// Hand one Spool line to the Daemon as its Agent: `None` when no answer came, else whether the
 /// Daemon replied with a result (`Ok`) or an error (`Err`, with its code and text).
-pub(crate) async fn apply(line: &Value, socket: &Path) -> Option<Result<(), Refused>> {
+pub(crate) async fn apply(line: &Value, socket: &Path) -> Option<Result<(), rpc::RpcError>> {
     let id = line.get("id").and_then(Value::as_str).unwrap_or_default();
     let agent = id.rsplit_once(':').map_or("", |(agent, _)| agent);
     let reply = call_as(
@@ -265,13 +258,10 @@ pub(crate) async fn apply(line: &Value, socket: &Path) -> Option<Result<(), Refu
     .await?;
     Some(match reply.get("result") {
         Some(_) => Ok(()),
-        None => {
-            let error = reply.get("error");
-            Err(Refused {
-                code: error.and_then(|e| e.get("code")).and_then(Value::as_i64),
-                text: error.map_or_else(String::new, Value::to_string),
-            })
-        }
+        None => Err(reply
+            .get("error")
+            .and_then(|e| serde_json::from_value(e.clone()).ok())
+            .unwrap_or_else(|| rpc::RpcError::new(0, String::new()))),
     })
 }
 
