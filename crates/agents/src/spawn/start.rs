@@ -28,8 +28,11 @@ impl Agents {
             self.launcher.clone()
         };
         let node = self.shared.rail().node(crate::rail::agent_id(id)?)?;
-        if models::adapter(node.engine().as_deref())? == models::Adapter::OpenCode {
-            return self.start_opencode(&node, launch, resume.is_some()).await;
+        let adapter = models::adapter(node.engine().as_deref())?;
+        if adapter != models::Adapter::ClaudeCode {
+            return self
+                .start_tui(adapter, &node, launch, resume.is_some())
+                .await;
         }
         let launcher = launcher.on_machine(
             node.machine().as_deref(),
@@ -97,10 +100,11 @@ impl Agents {
         Ok(spawned)
     }
 
-    /// OA2: start OpenCode as `launch` says. Its launch carries the opening prompt, and the
-    /// vendor offers no resume, Effort, permission mode or Machine seam to pass on.
-    async fn start_opencode(
+    /// OA2, CA2: start a TUI Adapter's program as `launch` says. Its launch carries the opening
+    /// prompt, and the vendor offers no resume, permission mode or Machine seam to pass on.
+    async fn start_tui(
         &self,
+        adapter: models::Adapter,
         node: &RailNode,
         launch: Launch<'_>,
         resume: bool,
@@ -119,9 +123,23 @@ impl Agents {
             self.shared.rail().get_mcp()?.on,
         );
         let (data, id_text, cwd_path) = (self.dir.clone(), id.to_owned(), cwd.to_owned());
-        let (prompt, model, machine) = (prompt.map(str::to_owned), node.model(), node.machine());
+        let (prompt, machine) = (prompt.map(str::to_owned), node.machine());
+        let (model, effort) = (node.model(), node.effort());
         let rup = self.launcher.rup().to_owned();
         let (argv, env) = tokio::task::spawn_blocking(move || {
+            if adapter == models::Adapter::Codex {
+                return codex::launch(&codex::Request {
+                    id: &id_text,
+                    cwd: &cwd_path,
+                    prompt: prompt.as_deref(),
+                    model: model.as_deref(),
+                    effort: effort.as_deref(),
+                    mcp,
+                    rup: &rup,
+                    resume,
+                    machine: machine.as_deref(),
+                });
+            }
             opencode::launch(&opencode::Request {
                 data: &data,
                 id: &id_text,

@@ -5,7 +5,7 @@ use contracts::project::{Choice, EngineOffer, ModelList, ProjectModels};
 use rpc::{RpcError, code};
 
 use crate::claude_code::{self, Role};
-use crate::opencode;
+use crate::{codex, opencode};
 
 fn choices(table: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> Vec<Choice> {
     table
@@ -22,6 +22,7 @@ fn choices(table: impl IntoIterator<Item = (impl Into<String>, impl Into<String>
 pub(crate) enum Adapter {
     ClaudeCode,
     OpenCode,
+    Codex,
 }
 
 impl Adapter {
@@ -33,12 +34,13 @@ impl Adapter {
         match self {
             Self::ClaudeCode => claude_code::starting(clock),
             Self::OpenCode => opencode::starting(clock),
+            Self::Codex => codex::starting(clock),
         }
     }
 
     /// OA4: whether the launch carries the opening prompt, so no first Steer is owed.
     pub(crate) fn delivers_prompt(self) -> bool {
-        self == Self::OpenCode
+        self != Self::ClaudeCode
     }
 }
 
@@ -58,6 +60,7 @@ pub(crate) fn adapter(engine: Option<&str>) -> Result<Adapter, RpcError> {
             Ok(Adapter::ClaudeCode)
         }
         Some(id) if id == opencode::engine().0 => Ok(Adapter::OpenCode),
+        Some(id) if id == codex::engine().0 => Ok(Adapter::Codex),
         Some(id) => Err(invalid(format!(
             "engine {id:?} is not one the Daemon lists"
         ))),
@@ -101,8 +104,15 @@ pub fn list() -> ModelList {
         models: choices(opencode::models()),
         efforts: Vec::new(),
     };
+    let (id, label) = codex::engine();
+    let codex = EngineOffer {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        models: choices(codex::models().iter().copied()),
+        efforts: choices(codex::efforts().iter().copied()),
+    };
     ModelList {
-        engines: claude_code.chain([opencode]).collect(),
+        engines: claude_code.chain([opencode, codex]).collect(),
     }
 }
 
@@ -312,7 +322,7 @@ mod tests {
     fn lc18_codex_and_pi_do_not_offer_computer_use() {
         // Only Claude Code is an Adapter engine, so a start naming another engine fails before
         // any extras resolve.
-        for engine in ["codex", "pi"] {
+        for engine in ["pi", "amp"] {
             let err = check_engine(&contracts::Actor::user(), Some(engine)).unwrap_err();
             assert_eq!(err.code, code::INVALID_PARAMS);
         }
@@ -437,7 +447,7 @@ mod tests {
     fn u3802_a_roles_default_does_not_transfer_across_engines() {
         let mut other = project();
         let role = other.roles.first_mut().expect("the fixture sets one Role");
-        role.engine = Some("codex".into());
+        role.engine = Some("pi".into());
         let pair = resolve(&other, Role::Agent, None, None, None);
         assert_eq!(pair.engine.as_str(), "claude-code");
         assert_eq!(pair.model, None);
@@ -453,7 +463,11 @@ mod tests {
             .collect();
         assert_eq!(
             offered,
-            [("claude-code", "Claude Code"), ("opencode", "OpenCode")]
+            [
+                ("claude-code", "Claude Code"),
+                ("opencode", "OpenCode"),
+                ("codex", "Codex")
+            ]
         );
         assert_eq!(current(), "claude-code");
         assert!(check_engine(&contracts::Actor::user(), Some("opencode")).is_ok());
@@ -476,13 +490,47 @@ mod tests {
         assert_eq!(adapter(None).unwrap(), Adapter::ClaudeCode);
         assert_eq!(adapter(Some("claude-code")).unwrap(), Adapter::ClaudeCode);
         assert_eq!(adapter(Some("opencode")).unwrap(), Adapter::OpenCode);
-        assert_eq!(
-            adapter(Some("codex")).unwrap_err().code,
-            code::INVALID_PARAMS
-        );
+        assert_eq!(adapter(Some("codex")).unwrap(), Adapter::Codex);
+        assert_eq!(adapter(Some("pi")).unwrap_err().code, code::INVALID_PARAMS);
         let hooked = |adapter: Adapter| adapter.starting(|| 0).1.hooked;
         assert!(hooked(Adapter::ClaudeCode));
         assert!(!hooked(Adapter::OpenCode));
+    }
+
+    #[test]
+    fn ca1_models_list_offers_codex_third() {
+        let engines = list().engines;
+        assert_eq!(engines[2].id, "codex");
+        assert_eq!(engines[2].label, "Codex");
+        assert!(check_engine(&contracts::Actor::user(), Some("codex")).is_ok());
+    }
+
+    #[test]
+    fn ca1_the_offer_lists_efforts_and_builtin_models() {
+        let offer = list().engines.remove(2);
+        assert!(!offer.models.is_empty());
+        assert!(!offer.efforts.is_empty());
+        let model = offer.models[0].id.as_str();
+        let effort = offer.efforts[0].id.as_str();
+        assert!(check_listed(Some("codex"), Some(model), Some(effort)).is_ok());
+    }
+
+    #[test]
+    fn ca1_an_effort_the_offer_does_not_list_is_refused() {
+        let err = check_listed(Some("codex"), None, Some("max")).unwrap_err();
+        assert_eq!(err.code, code::INVALID_PARAMS);
+    }
+
+    #[test]
+    fn ca4_the_fold_sites_dispatch_to_codex() {
+        assert_eq!(adapter(Some("codex")).unwrap(), Adapter::Codex);
+        assert!(!Adapter::Codex.starting(|| 0).1.hooked);
+    }
+
+    #[test]
+    fn ca4_a_codex_node_is_launched_as_codex_not_another_adapter() {
+        assert_ne!(adapter(Some("codex")).unwrap(), Adapter::OpenCode);
+        assert_ne!(adapter(Some("opencode")).unwrap(), Adapter::Codex);
     }
 
     #[test]
