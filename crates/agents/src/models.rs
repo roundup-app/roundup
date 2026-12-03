@@ -202,9 +202,34 @@ pub fn resolve(
 }
 
 /// CC2: the one list of what a Role starts on when neither the call nor the Project sets it, the
-/// current Adapter's own (U3802). Only a Builder (a Subagent a Door or an Agent starts that is not
-/// a scout) has a row; the rest keep none.
-pub const DEFAULTS: [(Role, &str, &str); 1] = [(Role::Agent, "sonnet", "medium")];
+/// current Adapter's own (U3802). A Builder (a Subagent a Door or an Agent starts that is not a
+/// scout) and a review (the Readback) have a row; the rest keep none.
+pub const DEFAULTS: [(Role, &str, &str); 2] = [
+    (Role::Agent, "sonnet", "medium"),
+    (Role::Readback, "opus", "high"),
+];
+
+/// CC2: the Models below Opus, which a review never runs on.
+const BELOW_OPUS: [&str; 2] = ["haiku", "sonnet"];
+
+/// CC2: a review's pair with the Readback default filled in and any Model below Opus raised to it.
+pub fn for_review(mut pair: Resolved) -> Resolved {
+    if pair.engine != current() {
+        return pair;
+    }
+    let Some(&(_, model, effort)) = DEFAULTS.iter().find(|row| row.0 == Role::Readback) else {
+        return pair;
+    };
+    if pair
+        .model
+        .as_deref()
+        .is_none_or(|m| BELOW_OPUS.contains(&m))
+    {
+        pair.model = Some(model.to_owned());
+    }
+    pair.effort.get_or_insert_with(|| effort.to_owned());
+    pair
+}
 
 /// CC2: fill each half of `pair` the call and the Project left unset with the Role's default for
 /// the current Adapter's Engine. A Builder only: a scout, a user-started Agent, a Door and a
@@ -341,6 +366,29 @@ mod tests {
             assert!(offer.models.iter().any(|c| c.id == model));
             assert!(offer.efforts.iter().any(|c| c.id == effort));
         }
+    }
+
+    #[test]
+    fn cc2_a_review_never_runs_below_opus() {
+        let call = |model: Option<&str>| Resolved {
+            engine: current(),
+            model: model.map(str::to_owned),
+            effort: Some("low".into()),
+        };
+        for below in [None, Some("haiku"), Some("sonnet")] {
+            let pair = for_review(call(below));
+            assert_eq!(pair.model.as_deref(), Some("opus"), "{below:?}");
+            assert_eq!(pair.effort.as_deref(), Some("low"));
+        }
+        for kept in ["opus", "fable"] {
+            assert_eq!(for_review(call(Some(kept))).model.as_deref(), Some(kept));
+        }
+        assert_eq!(for_review(call(None)).effort.as_deref(), Some("low"));
+        let bare = for_review(Resolved {
+            effort: None,
+            ..call(None)
+        });
+        assert_eq!(bare.effort.as_deref(), Some("high"));
     }
 
     #[test]
