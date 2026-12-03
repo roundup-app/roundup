@@ -667,7 +667,12 @@ jobs:
         run: |
           version=$(node -p "require('./apps/desktop/package.json').devDependencies.playwright")
           echo "version=$version" >>"$GITHUB_OUTPUT"
-          echo "key=webkit-$version-${ImageOS:-$RUNNER_OS}-${ImageVersion:-none}" >>"$GITHUB_OUTPUT"
+          # actions/cache never overwrites a key, so the key must change when the cached .deb files go stale: fold in the
+          # candidate versions of the ICU packages they pin (the mirror moves faster than the runner image). This runs
+          # before the tracer's apt run, so it is the only apt process.
+          sudo apt-get update -qq
+          apt=$(apt-cache policy libicu-dev icu-devtools | sed -n 's/^  Candidate: //p' | sha256sum | cut -c1-12)
+          echo "key=webkit-$version-${ImageOS:-$RUNNER_OS}-${ImageVersion:-none}-$apt" >>"$GITHUB_OUTPUT"
       - name: WebKit cache
         id: webkit-cache
         if: matrix.partition == 1 && runner.environment != 'self-hosted'
@@ -685,7 +690,11 @@ jobs:
         run: |
           cat >"$RUNNER_TEMP/webkit-install.sh" <<'SH'
           cd "$RUNNER_TEMP"; until [ -s "$1" ]; do sleep 1; done
-          if [ "$HIT" = true ] && sudo dpkg -i "$HOME"/webkit-debs/*.deb; then exit 0; fi
+          # apt resolves versions where dpkg -i fails on a newer ICU; after a failure, repair apt before the fallback.
+          if [ "$HIT" = true ]; then
+            sudo apt-get install -y "$HOME"/webkit-debs/*.deb && exit 0
+            sudo apt-get -f install -y || true
+          fi
           npx --yes "playwright@$VERSION" install --with-deps webkit || exit 1
           mkdir -p "$HOME/webkit-debs" && cp /var/cache/apt/archives/*.deb "$HOME/webkit-debs/"
           SH
