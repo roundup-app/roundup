@@ -313,6 +313,7 @@ while True:
     }
 }
 
+#[allow(clippy::disallowed_methods)] // the harness extends its own PATH for the Daemon it starts
 pub fn launch(project: &Path, data: &Path) -> rupd_harness::Rupd {
     let rup = Path::new(env!("CARGO_BIN_EXE_rupd")).with_file_name("rup");
     assert!(rup.is_file(), "cargo build -p rup first");
