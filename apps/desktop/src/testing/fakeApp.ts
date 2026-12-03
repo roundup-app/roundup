@@ -245,6 +245,7 @@ export const createFakeApp = (): FakeApp => {
     menuBarAction: action => menuBarListeners.forEach(listener => listener(action)),
     recentProjects: async () => [],
     claudeBinary: async () => ({ path: "/fake/claude", version: "1.0.0" }),
+    opencodeBinary: async () => ({ path: "/fake/opencode", version: "1.0.0" }),
     onNativeOpen: listener => {
       nativeListeners.add(listener);
 

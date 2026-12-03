@@ -23,6 +23,7 @@ pub const RESTART_MODE_BOUND: Duration = Duration::from_secs(160);
 pub struct Config {
     pub rupd_bin: PathBuf,
     pub claude_bin: Option<OsString>,
+    pub opencode_bin: Option<OsString>,
     pub search_path: OsString,
     pub socket: PathBuf,
     pub ready_bound: Duration,
@@ -60,6 +61,7 @@ impl Config {
         Ok(Self {
             rupd_bin,
             claude_bin: None,
+            opencode_bin: None,
             search_path: OsString::new(),
             socket,
             ready_bound: READY_BOUND,
@@ -156,6 +158,7 @@ impl Config {
         let mut config = Self::locate(checkout("ROUNDUP_RUPD_BIN"), exe, socket_dir, pid)?;
         config.channel = channel;
         config.claude_bin = var("ROUNDUP_CLAUDE_BIN");
+        config.opencode_bin = var("ROUNDUP_OPENCODE_BIN");
         config.search_path = var("PATH").unwrap_or_default();
         config.core_feed = Some(crate::core_update::feed(
             var("HERDR_RELEASES_URL")

@@ -6,6 +6,7 @@ import { storageOpened, storageSchema, storedValue } from "../state/storage";
 import { DEFAULT_FONT_SIZE, MIN_FONT_SIZE, MAX_FONT_SIZE } from "../terminal/fontSize";
 import { fileKeys, lookColours, lookSettings } from "./configFile";
 import type { CapturePort, AppSeam } from "../app/seam";
+import { takeStartEngine } from "./startEngine";
 
 const tokenNumber = (name: string) => Number.parseFloat(new RegExp(`--${name}:\\s*([^;]+);`).exec(tokens)![1]!);
 
@@ -182,6 +183,16 @@ export const applyAppAppearance = () => {
 /** The user launch calls that receive the App's engine, Model and permission defaults. */
 const LAUNCHES: ReadonlySet<string> = new Set(["agent.spawn", "rail.startDoor", "agent.restartMode"]);
 
+const launchDefaults = (method: string, params: Parameters<AppSeam["rpc"]>[1], settings: { engine: string; model: string }) => {
+  const named = params && "engine" in params && params.engine ? params.engine : takeStartEngine(method);
+  const own = named ?? settings.engine;
+  // The saved Model is its saved Engine's; another Engine's start does not carry it.
+  const savedModel = named === undefined || named === settings.engine ? settings.model : "";
+  const keepsModel = savedModel && !(params && "model" in params && params.model);
+
+  return Object.assign({}, own ? { engine: own } : undefined, keepsModel ? { model: savedModel } : undefined);
+};
+
 /** Only user launch calls receive App defaults. A saved Door resumes its own engine/model; only its permission default changes. */
 export const withAppSettings = (app: AppSeam, resumesDoor: (id: string | number | null) => boolean): AppSeam => {
   const rpc: AppSeam["rpc"] = (method, params) => {
@@ -195,11 +206,7 @@ export const withAppSettings = (app: AppSeam, resumesDoor: (id: string | number 
     }
 
     if (LAUNCHES.has(method)) {
-      return app.rpc(method, Object.assign({}, params,
-        settings.engine ? { engine: settings.engine } : {},
-        settings.model && !(params && "model" in params && params.model) ? { model: settings.model } : {},
-        permission,
-      ));
+      return app.rpc(method, Object.assign({}, params, launchDefaults(method, params, settings), permission));
     }
 
     if (method === "agent.resume") {

@@ -15,11 +15,12 @@ const reservedLines = () => [...document.querySelectorAll(".message-body")].filt
 
 const elements = (root: Element) => [...root.querySelectorAll("*")];
 
-/** The first-run screen reading its recent folders; the Claude binary read stays pending, so it shows nothing. */
+/** The first-run screen reading its recent folders; the Claude and opencode binary reads stay pending, so it shows nothing. */
 const mountFirstRun = (recentProjects: () => Promise<string[]>) => {
   const app = createFakeApp();
   app.recentProjects = recentProjects;
   app.claudeBinary = () => new Promise(() => {});
+  app.opencodeBinary = () => new Promise(() => {});
   render(() => <ToastHost><ChooseProject app={app} failure={null} onOpen={() => {}} onChoose={() => {}} /></ToastHost>);
 
   const screenRoot = document.querySelector(".choose-project");

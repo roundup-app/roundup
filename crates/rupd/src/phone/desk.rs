@@ -387,18 +387,25 @@ impl Desk {
         true
     }
 
-    /// PH9: ends the view of every phone looking at a node that is now hidden.
+    /// PH9, PH15: ends the view of every phone looking at a node that is now hidden, here or by
+    /// the Daemon of its Project, whose seam no longer lists it.
     pub(crate) async fn end_hidden(&self) {
-        let seeing: Vec<u32> = self
+        let views: Vec<(u32, String, Arc<dyn Seam>)> = self
             .state
             .lock()
             .views
             .iter()
-            .filter(|(_, view)| (self.hidden)(&view.agent))
-            .map(|(phone, _)| *phone)
+            .map(|(phone, view)| (*phone, view.agent.clone(), Arc::clone(&view.seam)))
             .collect();
-        for phone in seeing {
-            self.end(phone).await;
+        for (phone, agent, seam) in views {
+            let gone = (self.hidden)(&agent)
+                || seam
+                    .tree()
+                    .await
+                    .is_ok_and(|tree| !tree.iter().any(|node| node.id == agent));
+            if gone {
+                self.end(phone).await;
+            }
         }
     }
 

@@ -286,12 +286,43 @@ impl Agents {
         let _ = self.shared.events.inbox.observer.set(observer);
     }
 
+    /// A caller of the inbox may hold a lock the Rail's holder waits on, so the Rail is only
+    /// tried for a bounded while; an Agent whose Machine could not be read is reached here.
+    fn rail_for_inbox(&self) -> Option<std::sync::MutexGuard<'_, crate::rail::Rail>> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(100);
+        while std::time::Instant::now() < deadline {
+            match self.shared.rail.try_lock() {
+                Ok(guard) => return Some(guard),
+                Err(std::sync::TryLockError::Poisoned(err)) => return Some(err.into_inner()),
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    std::thread::yield_now();
+                }
+            }
+        }
+        None
+    }
+
+    /// MC83: the Launcher that reaches Agent `id`'s inbox, on its Machine when it has one.
+    fn inbox_launcher(&self, id: &str) -> std::borrow::Cow<'_, claude_code::Launcher> {
+        let machine = crate::rail::agent_id(id).ok().and_then(|node| {
+            let g = self.rail_for_inbox()?;
+            g.machine(node)
+        });
+        match machine {
+            Some(machine) => std::borrow::Cow::Owned(
+                self.launcher
+                    .on_machine(Some(&machine), Arc::clone(&self.shared.terminals)),
+            ),
+            None => std::borrow::Cow::Borrowed(&self.launcher),
+        }
+    }
+
     /// B51: check Agent `id`'s Claude inbox and keep the outcome as its Rail fact `inbox`.
     pub fn inbox_check(&self, id: &str) -> contracts::agent::Inbox {
         let state = if self.awaiting_channel(id) {
             contracts::agent::Inbox::Missing
         } else {
-            self.launcher.inbox_check(id)
+            self.inbox_launcher(id).inbox_check(id)
         };
         self.shared.events.inbox.set(id, state);
         state
@@ -313,7 +344,7 @@ impl Agents {
 
     /// B5763b: the receiving peer session used for durable inbox comparison.
     pub fn inbox_session(&self, id: &str) -> Option<String> {
-        self.launcher.inbox_session(id)
+        self.inbox_launcher(id).inbox_session(id)
     }
 
     /// B5763c: recover the current peer's last admitted entry when durable history is absent.
@@ -328,7 +359,7 @@ impl Agents {
             .get(id)
             .map(|(path, _)| path.clone());
         match path {
-            Some(path) => self.launcher.inbox_previous(id, &path),
+            Some(path) => self.inbox_launcher(id).inbox_previous(id, &path),
             None => Ok(None),
         }
     }
@@ -339,9 +370,9 @@ impl Agents {
         id: &str,
         note: &claude_code::inbox::Entry,
     ) -> Result<String, contracts::agent::Inbox> {
-        let runs = self.shared.runs();
-        let yolo = matches!(runs.slot(id), Some(Slot::Running(run)) if run.yolo());
-        self.launcher.inbox_content(id, note, yolo)
+        let launcher = self.inbox_launcher(id);
+        let yolo = matches!(self.shared.runs().slot(id), Some(Slot::Running(run)) if run.yolo());
+        launcher.inbox_content(id, note, yolo)
     }
 
     /// B50: write notes to Agent `id`'s Claude inbox; a failure is the state they stay pending under,
@@ -351,13 +382,12 @@ impl Agents {
         id: &str,
         notes: &[claude_code::inbox::Entry],
     ) -> Result<(), contracts::agent::Inbox> {
+        let launcher = self.inbox_launcher(id);
         let runs = self.shared.runs();
         let yolo = matches!(runs.slot(id), Some(Slot::Running(run)) if run.yolo());
-        self.launcher
-            .inbox_write(id, notes, yolo)
-            .inspect_err(|state| {
-                self.shared.events.inbox.set(id, *state);
-            })?;
+        launcher.inbox_write(id, notes, yolo).inspect_err(|state| {
+            self.shared.events.inbox.set(id, *state);
+        })?;
         let attempt = matches!(runs.slot(id), Some(Slot::Running(_)))
             .then(|| runs.slot(id).map(|slot| slot.attempt().to_string()))
             .flatten();
@@ -635,6 +665,48 @@ pub(super) mod tests {
             wiring: crate::Quiet::default().shared(),
         });
         (dir, bus, shared)
+    }
+
+    /// MC83: Agents routes an Agent's inbox to its Machine, and a local Agent's to this Mac.
+    #[test]
+    fn mc83_agents_reaches_a_machine_agents_inbox_on_its_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let bus = Bus::new();
+        let terminals = Arc::new(Terminals::open(dir.path(), bus.clone()).unwrap());
+        let launcher = crate::Launcher::new(
+            "claude",
+            dir.path().join("claude.json"),
+            dir.path().join("rup"),
+            None,
+        );
+        let agents = crate::Agents::open_with(
+            dir.path(),
+            bus,
+            terminals,
+            launcher,
+            worktree::Git::from_env(),
+            crate::Quiet::default().shared(),
+        )
+        .unwrap();
+        let db = rusqlite::Connection::open(dir.path().join("agents.db")).unwrap();
+        db.execute(
+            "INSERT INTO nodes (id,kind,name,ord,machine) VALUES (31,'agent','far',0,'m')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO nodes (id,kind,name,ord) VALUES (32,'agent','near',1)",
+            [],
+        )
+        .unwrap();
+        assert!(matches!(
+            agents.inbox_launcher("31"),
+            std::borrow::Cow::Owned(_)
+        ));
+        assert!(matches!(
+            agents.inbox_launcher("32"),
+            std::borrow::Cow::Borrowed(_)
+        ));
     }
 
     /// Fail real Rail writes immediately; SQLite lock waiting is not the behavior under test.
