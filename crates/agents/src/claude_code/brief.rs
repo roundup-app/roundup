@@ -632,6 +632,8 @@ pub(super) fn door_tools() -> impl Iterator<Item = &'static str> {
         .filter(|name| !matches!(*name, "agent_run" | "terminal_spawn" | "terminal_open"))
 }
 
+const DOOR_TOOL_SEARCH: &str = "Find any other tool with `ToolSearch` and a keyword query, such as `github pr` or `agent spawn`; each tool describes itself.\n";
+
 fn with_tools(role: Role, mcp: bool) -> String {
     // M11: the tools to load together on the first turn.
     let first_turn = match (mcp, role) {
@@ -646,7 +648,11 @@ fn with_tools(role: Role, mcp: bool) -> String {
         (
             "Tools",
             "which does everything the tools below do",
-            "The `roundup` MCP server offers these tools. They are deferred: load a tool before its first call with `ToolSearch` and the query `select:mcp__roundup__<name>,…`, naming every tool you need in one call. ",
+            if role == Role::Door {
+                "The `roundup` MCP server's tools are deferred: load a tool before its first call with `ToolSearch` and the query `select:mcp__roundup__<name>,…`, naming every tool you need in one call. "
+            } else {
+                "The `roundup` MCP server offers these tools. They are deferred: load a tool before its first call with `ToolSearch` and the query `select:mcp__roundup__<name>,…`, naming every tool you need in one call. "
+            },
         )
     } else {
         (
@@ -669,71 +675,78 @@ fn with_tools(role: Role, mcp: bool) -> String {
             ""
         },
     );
-    let door: &[(&str, &str)] = if role == Role::Door {
-        &DOOR_TOOLS_EXTRA
+    // CC3: ToolSearch defers the Door's roundup tools, so its Brief lists none of them.
+    if role == Role::Door && mcp {
+        text.push_str(DOOR_TOOL_SEARCH);
     } else {
-        &[]
-    };
-    for &(name, when) in TOOLS.iter().chain(door) {
-        // M16: a Door is offered no tool that starts a Terminal.
-        if role == Role::Door && !door_tools().any(|allowed| allowed == name) {
-            continue;
-        }
-        let when = if role == Role::Door {
-            match name {
-                "deliverable_publish" => {
-                    "publish a deliberate result with its exact file, Pad revision or external URL"
-                }
-                "todo_comment" => {
-                    "leave a short question or blocker where the user answers or acts, the message holding the same question"
-                }
-                "todo_addRef" => "link a Todo to a Pad or one of its headings",
-                "pad_rename" => "rename a Pad after reading its exact name and incarnation",
-                "pad_redoDelete" => {
-                    "delete a restored Pad using its acknowledged revision and Home"
-                }
-                "agent_context" => "refresh your parent, peers and open Todos after a move",
-                "agent_wake" => {
-                    "await Agents; end your turn instead of polling `terminal_read` or `rail_tree`; trouble tells you without asking"
-                }
-                "agent_set_order" => "record your own work or clarification order",
-                "message_send" => {
-                    "send a note, question or request to another Agent; speak to the user directly in your own Terminal"
-                }
-                "message_report" => {
-                    "report an instruction's outcome with evidence; this claim is never user acceptance"
-                }
-                "message_verifyResult" => {
-                    "check a report's authoritative evidence without a Model turn"
-                }
-                "message_resolveResult" => {
-                    "read an external effect's authoritative receipt only when the user authorized its source"
-                }
-                "rail_startDoor" => {
-                    "start the Door of a Workstream in your Reach to ask the user its purpose"
-                }
-                "agent_instructions" => {
-                    "read instruction revisions and delivery facts in Reach without sending anything"
-                }
-                "agent_spawn" => {
-                    "delegate a whole job to a named child with an order and working prompt"
-                }
-                "terminal_read" => "read new Terminal output from your last offset",
-                "route_set" => "route Messages between other Agents, preserving user-set Routes",
-                "agent_digest" => {
-                    "read your direct children's Status, last words, Todos and new Pads"
-                }
-                _ => when,
+        let door: &[(&str, &str)] = if role == Role::Door {
+            &DOOR_TOOLS_EXTRA
+        } else {
+            &[]
+        };
+        for &(name, when) in TOOLS.iter().chain(door) {
+            // M16: a Door is offered no tool that starts a Terminal.
+            if role == Role::Door && !door_tools().any(|allowed| allowed == name) {
+                continue;
             }
-        } else {
-            when
-        };
-        let bubble = if matches!(name, "agent_run" | "terminal_spawn" | "terminal_open") {
-            BUBBLE_RULE
-        } else {
-            ""
-        };
-        text.push_str(&format!("- `{name}`: {when}{bubble}.\n"));
+            let when = if role == Role::Door {
+                match name {
+                    "deliverable_publish" => {
+                        "publish a deliberate result with its exact file, Pad revision or external URL"
+                    }
+                    "todo_comment" => {
+                        "leave a short question or blocker where the user answers or acts, the message holding the same question"
+                    }
+                    "todo_addRef" => "link a Todo to a Pad or one of its headings",
+                    "pad_rename" => "rename a Pad after reading its exact name and incarnation",
+                    "pad_redoDelete" => {
+                        "delete a restored Pad using its acknowledged revision and Home"
+                    }
+                    "agent_context" => "refresh your parent, peers and open Todos after a move",
+                    "agent_wake" => {
+                        "await Agents; end your turn instead of polling `terminal_read` or `rail_tree`; trouble tells you without asking"
+                    }
+                    "agent_set_order" => "record your own work or clarification order",
+                    "message_send" => {
+                        "send a note, question or request to another Agent; speak to the user directly in your own Terminal"
+                    }
+                    "message_report" => {
+                        "report an instruction's outcome with evidence; this claim is never user acceptance"
+                    }
+                    "message_verifyResult" => {
+                        "check a report's authoritative evidence without a Model turn"
+                    }
+                    "message_resolveResult" => {
+                        "read an external effect's authoritative receipt only when the user authorized its source"
+                    }
+                    "rail_startDoor" => {
+                        "start the Door of a Workstream in your Reach to ask the user its purpose"
+                    }
+                    "agent_instructions" => {
+                        "read instruction revisions and delivery facts in Reach without sending anything"
+                    }
+                    "agent_spawn" => {
+                        "delegate a whole job to a named child with an order and working prompt"
+                    }
+                    "terminal_read" => "read new Terminal output from your last offset",
+                    "route_set" => {
+                        "route Messages between other Agents, preserving user-set Routes"
+                    }
+                    "agent_digest" => {
+                        "read your direct children's Status, last words, Todos and new Pads"
+                    }
+                    _ => when,
+                }
+            } else {
+                when
+            };
+            let bubble = if matches!(name, "agent_run" | "terminal_spawn" | "terminal_open") {
+                BUBBLE_RULE
+            } else {
+                ""
+            };
+            text.push_str(&format!("- `{name}`: {when}{bubble}.\n"));
+        }
     }
     text.push('\n');
     text.push_str(TERMINAL_HABIT);
@@ -803,7 +816,7 @@ mod tests {
 
     #[test]
     fn p7499a_the_brief_names_the_default_and_how_to_show_a_pad() {
-        let brief = text(Role::Door, true);
+        let brief = text(Role::Agent, true);
         for phrase in [
             "yours start `internal`",
             "pad_setVisibility",
