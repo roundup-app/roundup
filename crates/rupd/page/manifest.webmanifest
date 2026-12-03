@@ -1,0 +1,10 @@
+{
+  "name": "roundup",
+  "short_name": "roundup",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1a1b1d",
+  "theme_color": "#1a1b1d",
+  "icons": [{ "src": "/icon.png", "sizes": "180x180", "type": "image/png" }]
+}

@@ -9,8 +9,8 @@ import { BusyButton } from "../ui/BusyButton";
 import { Switch } from "../ui/Switch";
 import { copy } from "./copy";
 
-/** PH2: both codes live 2 minutes. */
-const CODE_LIFETIME_MS = 120_000;
+/** PH2: the code lives until used or this long; the Mac drops it then. */
+const CODE_LIFETIME_MS = 1_800_000;
 
 const QrCode = (props: { text: string; label: string }) => {
   const modules = () => encode(props.text, { border: 1 }).data;
@@ -21,13 +21,13 @@ const QrCode = (props: { text: string; label: string }) => {
   </svg>;
 };
 
-/** PH1, PH2: the switch, Add a phone (certificate code, then Sign in code) and the signed-in phones with Sign out. */
+/** PH1, PH2: the switch, Add a phone (one code) and the signed-in phones with Sign out. */
 export const PhoneSettings = (props: { app: App; project: () => string | null; connectionOf?: ((path: string) => ConnectedProject | undefined) | undefined }) => {
   const calls = () => props.app.forProject(props.project() ?? "");
   const [failure, setFailure] = createSignal<string | null>(null);
   const [changing, setChanging] = createSignal(false);
   const [signingOut, setSigningOut] = createSignal<number | null>(null);
-  const [adding, setAdding] = createSignal<{ add: PhoneAdd; step: "certificate" | "sign-in" | "expired" } | null>(null);
+  const [adding, setAdding] = createSignal<{ add: PhoneAdd; step: "scan" | "expired" } | null>(null);
   const [making, setMaking] = createSignal(false);
   let page: HTMLDivElement | undefined;
   let afterSignOut: number | null = null;
@@ -89,9 +89,9 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
     setMaking(true);
 
     try {
-      setAdding({ add: await calls().rpc("phone.add", null), step: "certificate" });
+      setAdding({ add: await calls().rpc("phone.add", null), step: "scan" });
       arm();
-      focusAfter("certificate-done");
+      focusAfter("done");
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
@@ -145,15 +145,10 @@ export const PhoneSettings = (props: { app: App; project: () => string | null; c
             <p class="settings-hint">{copy.phoneExpired}</p>
             <BusyButton kind="quiet" class="word" data-phone-focus="new-code" busy={making()} busyLabel={copy.adding} onClick={() => begin()}>{copy.phoneNewCode}</BusyButton>
           </>}>
-            <Show when={current().step === "certificate"} fallback={<>
-              <p class="settings-hint">{copy.phoneSignInStep}</p>
-              <QrCode text={current().add.sign_in_url} label={copy.phoneSignInCode} />
-            </>}>
-              <p class="settings-hint">{copy.phoneCertificateStep}</p>
-              <QrCode text={current().add.certificate_url} label={copy.phoneCertificateCode} />
-              <p class="settings-phone-fingerprint">{copy.phoneFingerprint(current().add.fingerprint)}</p>
-              <button data-button="quiet" class="word" type="button" data-phone-focus="certificate-done" onClick={() => { setAdding({ add: current().add, step: "sign-in" }); focusAfter("done"); }}>{copy.phoneCertificateDone}</button>
-            </Show>
+            <p class="settings-hint">{copy.phoneScanStep}</p>
+            <QrCode text={current().add.sign_in_url} label={copy.phoneCode} />
+            <p class="settings-hint">{copy.phoneFirstPhone}</p>
+            <p class="settings-phone-fingerprint">{copy.phoneFingerprint(current().add.fingerprint)}</p>
           </Show>
           <button data-button="quiet" class="word" type="button" data-phone-focus="done" onClick={close}>{copy.phoneDone}</button>
         </section>}</Show>

@@ -14,11 +14,9 @@ pub struct PhoneSwitch {
 /// PH2: what Add a phone shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PhoneAdd {
-    /// The plain-HTTP address of the certificate, open for 2 minutes.
-    pub certificate_url: String,
-    /// The one-time Sign in code, good for 2 minutes.
+    /// The one-time Sign in code, good until used or Add a phone closes.
     pub sign_in_code: String,
-    /// The address the Sign in QR code holds: the page's HTTPS address and the code.
+    /// The address the one QR code holds: the steps page, with the code in its fragment.
     pub sign_in_url: String,
     /// The certificate's SHA-256 fingerprint.
     pub fingerprint: String,
