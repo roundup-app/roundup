@@ -75,6 +75,7 @@ import type { PlaceParams as ask_PlaceParams } from "./ask/PlaceParams";
 import type { PlacedPart as ask_PlacedPart } from "./ask/PlacedPart";
 import type { SendParams as ask_SendParams } from "./ask/SendParams";
 import type { AttestParams as common_AttestParams } from "./AttestParams";
+import type { BusyRow as common_BusyRow } from "./BusyRow";
 import type { HistoryParams as common_HistoryParams } from "./HistoryParams";
 import type { IdentifyParams as common_IdentifyParams } from "./IdentifyParams";
 import type { Ping as common_Ping } from "./Ping";
@@ -428,6 +429,7 @@ export type RpcMethods = {
   "config.read": { params: null; result: config_ConfigState };
   "action.run": { params: action_RunParams; result: action_RunResult };
   "daemon.ping": { params: null; result: common_Ping };
+  "daemon.busy": { params: null; result: common_BusyRow[] };
   "daemon.methods": { params: null; result: string[] };
   "api.list": { params: null; result: describe_MethodList };
   "api.describe": { params: describe_DescribeParams; result: describe_MethodDescription };

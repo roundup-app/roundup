@@ -180,6 +180,7 @@ impl Daemon {
             let mut every_minute = tokio::time::interval(Duration::from_secs(60));
             loop {
                 every_minute.tick().await;
+                let _busy = rpc::busy::pass("machines_list");
                 if !daemon.machine_core.2.armed.load(Ordering::SeqCst) {
                     continue;
                 }

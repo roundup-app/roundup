@@ -253,6 +253,8 @@ usage: rup [--json] <command>
 commands, and whether a shell outside every Agent (the User) may run each:
   ping        show which Daemon answered
               User: yes
+  busy        show what the Daemon did since it started, busiest first
+              User: yes
   mcp         serve the roundup tools over MCP on stdio (rup mcp <agent-id> for an Agent)
               User: yes
   signal      an Agent's hook (rup signal <agent-id>)
@@ -740,6 +742,43 @@ fn line(item: &Value) -> String {
     }
 }
 
+/// HD8493c: the rows of `daemon.busy`, busiest first, ties by name.
+fn busy_rows(result: &Value) -> Vec<&Value> {
+    let mut rows: Vec<&Value> = result.as_array().into_iter().flatten().collect();
+    fn key(row: &Value) -> (f64, &str) {
+        (
+            row["busy_ms"].as_f64().unwrap_or_default(),
+            row["name"].as_str().unwrap_or_default(),
+        )
+    }
+    rows.sort_by(|a, b| {
+        let (a, b) = (key(a), key(b));
+        b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1))
+    });
+    rows
+}
+
+/// HD8493c: `rup busy`: one row per method or pass, busiest first, or the same rows as JSON.
+pub fn print_busy(result: &Value, json: bool) {
+    if json {
+        println!(
+            "{}",
+            Value::from_iter(busy_rows(result).into_iter().cloned())
+        );
+        return;
+    }
+    println!("{:>12}  {:>8}  {:6}  name", "busy ms", "calls", "kind");
+    for row in busy_rows(result) {
+        println!(
+            "{:>12.3}  {:>8}  {:6}  {}",
+            row["busy_ms"].as_f64().unwrap_or_default(),
+            row["calls"],
+            row["kind"].as_str().unwrap_or_default(),
+            row["name"].as_str().unwrap_or_default()
+        );
+    }
+}
+
 /// I3, I7: the text the MCP tool returns, or the plain forms of reading a Terminal.
 fn print_result(method: &str, params: &Value, result: &Value, json: bool) {
     if json {
@@ -881,4 +920,24 @@ async fn events(spec: &Spec, leaf: &ArgMatches) -> ExitCode {
     let at = last.unwrap_or(head);
     eprintln!("rup: connection lost after event {at}; resume with --after {at}");
     ExitCode::from(FAILED)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::busy_rows;
+    use serde_json::json;
+
+    #[test]
+    fn hd8493c_rup_busy_sorts_by_busy_ms() {
+        let reply = json!([
+            {"name": "b", "kind": "method", "calls": 1, "busy_ms": 2.0},
+            {"name": "push_once", "kind": "pass", "calls": 9, "busy_ms": 40.5},
+            {"name": "a", "kind": "method", "calls": 4, "busy_ms": 2.0},
+        ]);
+        let names: Vec<_> = busy_rows(&reply)
+            .iter()
+            .map(|row| row["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["push_once", "a", "b"]);
+    }
 }

@@ -66,7 +66,10 @@ impl Daemon {
             .map(Value::take)
             .unwrap_or(Value::Null);
         let method = request.field("method").as_str().unwrap_or_default();
-        let outcome = match policy(method) {
+        let row = policy(method);
+        // Only a method the table knows is counted, so a stream of made-up names grows nothing.
+        let busy = row.is_some().then(|| rpc::busy::method(method));
+        let outcome = match row {
             None => Err(RpcError::method_not_found(method)),
             Some(row) => {
                 match row.actor {
@@ -106,6 +109,7 @@ impl Daemon {
                 }
             }
         };
+        drop(busy);
         let id = id?;
         Some(match outcome {
             Ok(rpc::Reply::Value(result)) => {
