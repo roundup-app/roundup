@@ -1,5 +1,6 @@
 //! A8473i: a test never touches the owner's herdr-core session `roundup`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::disallowed_methods)] // reads the real HOME to prove the owner's state is untouched
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
