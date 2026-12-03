@@ -1,6 +1,6 @@
 # A hook never waits on the Daemon, and a run ends only for a named cause (A8473)
 
-Module: `crates/rup` (signal, spool), `crates/rupd` (route, drain), `crates/agents` (run end, resume). Ids: A8473a–A8473i. Work order: #8473. Extends MC20 and MC21 from a Machine to every Agent; refs #7717, #7055, #7722 and #5180, earlier causes of the same `acknowledge failed` text. Contract: a run-end cause is a new field on an existing record and each caller changes in the same PR (Contract recipe of `.agents/builder.md`).
+Module: `crates/rup` (signal, spool), `crates/rupd` (route, drain), `crates/agents` (run end, resume). Ids: A8473a–A8473j. Work order: #8473. Extends MC20 and MC21 from a Machine to every Agent; refs #7717, #7055, #7722 and #5180, earlier causes of the same `acknowledge failed` text. Contract: a run-end cause is a new field on an existing record and each caller changes in the same PR (Contract recipe of `.agents/builder.md`).
 
 ## Checks on main
 
@@ -27,6 +27,8 @@ Module: `crates/rup` (signal, spool), `crates/rupd` (route, drain), `crates/agen
 **A8473h no other call a hook makes waits on the Daemon once.** Given `rup context` (4 s deadline, `no Context` on a miss), and every `Connection::open` or `.lock().await` on a route path a hook reaches, when the Daemon is slow, then the audit's finding for each is fixed in this work or named in the PR with the Brief a resumed Agent loses on a miss. Policy: reviewed from the PR; the observer is the A8473d test.
 
 **A8473i a test never touches the owner's session.** Given any test run, when it starts, then no test process connects to herdr-core session `roundup` or writes under `~/.local/state/herdr-core/roundup`. Tests: `a8473i_no_test_reaches_the_owners_session` (`crates/rupd/tests`; a fake `HOME` and a refusal of the real session name).
+
+**A8473j `rup context` is answered while `project.db` is written.** Given a second connection holding a write lock on `project.db` for 2 s, when an Agent calls `agent.context` or `agent.brief` for itself, then the reply holds the Rail and the open Todos within 1 s: `awareness` reads the Rail and the Todos through `data::blocking`, off the async runtime, so the lock delays only that call's database work and `rup context` keeps its 4 s deadline. The observer is one rupd test with no process and no clock over 3 s; it fails on `main` at the synchronous reads in `awareness`. Tests: `a8473j_context_is_answered_while_the_database_is_write_locked` (`crates/rupd/tests`).
 
 ## Gates
 
