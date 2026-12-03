@@ -158,6 +158,7 @@ type After = {
   "pad/WriteParams": import("./generated/pad/WriteParams").WriteParams;
   "project/AgentResources": import("./generated/project/AgentResources").AgentResources;
   "project/Choice": import("./generated/project/Choice").Choice;
+  "project/EngineOffer": import("./generated/project/EngineOffer").EngineOffer;
   "project/ImportCandidate": import("./generated/project/ImportCandidate").ImportCandidate;
   "project/ImportCommitParams": import("./generated/project/ImportCommitParams").ImportCommitParams;
   "project/ImportDiscoverParams": import("./generated/project/ImportDiscoverParams").ImportDiscoverParams;
@@ -258,6 +259,8 @@ type AutomaticChanges = { name: "deliverable.changed" }
   // MC40, MC41 add the Config's two Events.
   // LH4 adds the links event; LH28 adds the `file` kind and its optional `path` and `line`.
   | { name: "agent.links"; data: { id: string; set: { entries: { kind: "pr" | "tracker" | "dev-server" | "asked" | "file"; url: string; tooltip: string; path?: string | null; line?: number | null }[] } } }
+  // PU3 adds the call-it-a-day event.
+  | { name: "agent.callItADay"; data: import("./generated/agent/DayEnded").DayEnded }
   // LH20 adds the made-items event.
   | { name: "agent.made"; data: import("./generated/agent/NodeId").NodeId }
   // T7708b adds the pull request read.

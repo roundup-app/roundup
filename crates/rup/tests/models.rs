@@ -136,7 +136,7 @@ async fn set_models(client: &Client, roles: Value) -> Result<Value, rpc::RpcErro
 }
 
 fn role(role: &str, model: Option<&str>, effort: Option<&str>) -> Value {
-    json!({ "role": role, "model": model, "effort": effort })
+    json!({ "role": role, "engine": null, "model": model, "effort": effort })
 }
 
 async fn project_models(client: &Client) -> Value {
@@ -172,8 +172,14 @@ async fn a36_models_list_comes_from_the_adapter() {
 
     let listed = client.request("models.list", Value::Null).await.unwrap();
 
+    // U3802: the first Engine's offer carries its own Models and Efforts; later Engines offer
+    // what their Adapters can pass (OpenCode offers no Effort).
+    let engines = listed["engines"].as_array().unwrap();
+    assert!(!engines.is_empty(), "{listed}");
+    let offer = &engines[0];
+    assert!(offer["id"].is_string() && offer["label"].is_string());
     for field in ["models", "efforts"] {
-        let choices = listed[field].as_array().unwrap();
+        let choices = offer[field].as_array().unwrap();
         assert!(!choices.is_empty(), "{listed}");
         assert!(
             choices

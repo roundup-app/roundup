@@ -174,8 +174,11 @@ impl Agents {
             || self.project_dir().to_string_lossy().into_owned(),
             |(_, cwd)| cwd,
         );
+        let Ok(adapter) = crate::models::adapter(node.engine().as_deref()) else {
+            return false;
+        };
         let clock = Arc::clone(&self.shared.clock);
-        let mut fold = Fold::new(claude_code::starting(move || clock()));
+        let mut fold = Fold::new(adapter.starting(move || clock()));
         fold.observe(Observation::Finished(
             crate::rail_view::finished_of(&self.shared.rail(), id).unwrap_or_default(),
         ));

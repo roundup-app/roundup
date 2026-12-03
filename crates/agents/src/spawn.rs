@@ -5,6 +5,8 @@ use claude_code::Permission;
 use handoff::Takes;
 use rail::NewAgent;
 
+mod start;
+
 /// Where a launch's conversation comes from.
 #[derive(Clone, Copy)]
 pub(super) enum Origin<'a> {
@@ -35,6 +37,8 @@ pub(super) struct Launch<'a> {
     pub size: (u16, u16),
     /// HU8: the branch of the Worktree the Agent starts in.
     pub branch: Option<&'a str>,
+    /// OA2: the opening prompt, for an Adapter whose launch carries it.
+    pub prompt: Option<&'a str>,
 }
 
 /// A spawn after parsing: every value the new Agent starts with.
@@ -46,7 +50,8 @@ pub(super) struct SpawnRequest {
     order: Option<Order>,
     spawn_prompt: Option<String>,
     spawner: Option<String>,
-    pair: LaunchFacts,
+    /// U3802: the Engine, Model and Effort the new Agent starts on.
+    pair: models::Resolved,
     lean: Option<claude_code::Lean>,
     /// ST1: the settings the starter sent, kept with the Agent.
     start_settings: Option<serde_json::Value>,
@@ -120,6 +125,7 @@ impl Agents {
                     permission: request.permission,
                     size: request.size,
                     branch: request.branch.as_deref(),
+                    prompt: None,
                 },
                 None,
                 true,
@@ -184,7 +190,8 @@ impl Agents {
         if mode {
             self.mode_of(ctx, &params)?;
         }
-        let pair = self.choose_child(&ctx.actor, &mut params.launch, lean.as_ref())?;
+        let engine = params.engine.take();
+        let pair = self.choose_child(&ctx.actor, &mut params.launch, lean.as_ref(), engine)?;
         let (mode_prompt, (order, spawn_prompt)) = if mode {
             (params.prompt.take(), (None, None))
         } else {
@@ -294,7 +301,7 @@ impl Agents {
             }
         }
         let size = terminal::window(params.cols.unwrap_or(80), params.rows.unwrap_or(24))?;
-        models::check_engine(params.engine.as_deref())?;
+        models::check_engine(&ctx.actor, params.engine.as_deref())?;
         models::check_permissions(&ctx.actor, params.permission_mode)?;
         if let Some(settings) = &params.launch.settings {
             // ST4: the Daemon refuses any caller but the user and the program before this; an
@@ -390,6 +397,7 @@ impl Agents {
             role: request
                 .role
                 .filter(|role| *role != contracts::agent::SpawnRole::Mode),
+            engine: Some(request.pair.engine.as_str()),
             model: request.pair.model.as_deref(),
             effort: request.pair.effort.as_deref(),
             mode_prompt: request.mode_prompt.as_deref(),
@@ -527,6 +535,12 @@ impl Agents {
         })
     }
 
+    /// OA4: the Adapter node `id`'s Engine names.
+    fn adapter_of(&self, id: &str) -> Result<models::Adapter, RpcError> {
+        let node = self.shared.rail().node(crate::rail::agent_id(id)?)?;
+        models::adapter(node.engine().as_deref())
+    }
+
     /// Start Claude Code for node `id`, marked as starting, in a Terminal recorded in the Rail,
     /// then register and watch it; returns the Terminal's id. Failed cleanup keeps its Worktree
     /// ownership record so reopening can recover it without deleting unrelated work.
@@ -536,9 +550,8 @@ impl Agents {
         first: Option<String>,
         startup_context: bool,
     ) -> Result<String, RpcError> {
-        let Launch {
-            id, attempt, cwd, ..
-        } = launch;
+        let (id, attempt, cwd) = (launch.id, launch.attempt, launch.cwd);
+        let adapter = self.adapter_of(id)?;
         let (node, prompt) = {
             let mut rail = self.shared.rail();
             let node = rail.node(crate::rail::agent_id(id)?)?;
@@ -586,6 +599,7 @@ impl Agents {
         let spawned = match self
             .start(Launch {
                 cwd: &effective_cwd,
+                prompt: prompt.as_deref(),
                 ..launch
             })
             .await
@@ -594,7 +608,7 @@ impl Agents {
             Err(err) => {
                 report_undo(
                     "delete the Agent's settings file",
-                    Launcher::discard(&self.dir, id),
+                    crate::models::discard_launch(&self.dir, id),
                 );
                 if let Some((_, worktree)) = provisioned {
                     self.discard_worktree(id, worktree).await;
@@ -604,6 +618,7 @@ impl Agents {
         };
         let prompts = self.shared.finish_starting(id, attempt, |named| {
             Run::starting(
+                adapter,
                 Arc::clone(&self.shared.clock),
                 attempt.clone(),
                 spawned.id.clone(),
@@ -635,96 +650,6 @@ impl Agents {
             spawned.events,
         ));
         Ok(spawned.id)
-    }
-
-    /// Start Claude Code as `launch` says: its Origin, when its Terminal is recorded and how it asks
-    /// for permission.
-    pub(super) async fn start(&self, launch: Launch<'_>) -> Result<terminal::Spawned, RpcError> {
-        let Launch {
-            id,
-            attempt,
-            cwd,
-            origin,
-            attach,
-            permission,
-            size,
-            ..
-        } = launch;
-        let (resume, forking) = match origin {
-            Origin::Fresh => (None, false),
-            Origin::Resume(conversation) => (Some(conversation), false),
-            Origin::Offshoot(conversation) => (Some(conversation), true),
-        };
-        let launcher = if forking {
-            self.launcher.forking()
-        } else {
-            self.launcher.clone()
-        };
-        let node = self.shared.rail().node(crate::rail::agent_id(id)?)?;
-        let launcher = launcher.on_machine(
-            node.machine().as_deref(),
-            Arc::clone(&self.shared.terminals),
-        );
-        let role = match node.kind() {
-            NodeKind::Workstream => Role::Door,
-            _ => Role::Agent,
-        };
-        let pair = LaunchFacts {
-            naming_guide: self.shared.wiring.naming()?.guide,
-            permission,
-            model: node.model(),
-            effort: node.effort(),
-            mcp_off: !models::mcp_on(
-                self.shared.mcp_env.as_deref(),
-                self.shared.rail().get_mcp()?.on,
-            ),
-            lean: Launcher::load_lean(&self.dir, id)?,
-            start_settings: Launcher::load_start_settings(&self.dir, id)?,
-        };
-        let started = attempt.to_owned();
-        let adopted = node
-            .worktree()
-            .filter(|worktree| worktree.adopted)
-            .map(|worktree| PathBuf::from(worktree.path));
-        let (argv, env, unset) = launcher
-            .launch_on(&claude_code::Request {
-                folders: claude_code::Folders {
-                    project: self.project_dir(),
-                    data: &self.dir,
-                    adopted: adopted.as_deref(),
-                },
-                id,
-                attempt,
-                cwd,
-                resume,
-                role,
-                facts: &pair,
-            })
-            .await?;
-        self.retain_worktree(id).await?;
-        let spawned = self
-            .spawn_behind(
-                id,
-                TerminalSpawn {
-                    cwd: cwd.to_string_lossy().into_owned(),
-                    command: Some(argv),
-                    env,
-                    unset,
-                    cols: size.0,
-                    rows: size.1,
-                    machine: node.machine(),
-                },
-                attach,
-            )
-            .await?;
-        self.shared.watch_channel(id, &started);
-        if role == Role::Door
-            && let Some(marker) = claude_code::settings_marker(&self.dir, id)
-        {
-            self.shared
-                .scan_door(id, marker.to_string_lossy().into_owned())?;
-        }
-        Ok(spawned)
     }
 
     /// Start `command` (the login shell when `None`) in a Terminal and, when `attach` is `Now`,
@@ -800,6 +725,7 @@ impl Agents {
         self.shared.mark_starting(id, attempt.clone());
         let prompts = self.shared.finish_starting(id, &attempt, |named| {
             Run::starting(
+                models::Adapter::ClaudeCode,
                 Arc::clone(&self.shared.clock),
                 attempt.clone(),
                 "fixture".into(),
@@ -853,6 +779,7 @@ mod idle_tests {
                 .unwrap();
             if restart {
                 let mut earlier = Run::starting(
+                    models::Adapter::ClaudeCode,
                     Arc::new(|| 0),
                     contracts::agent::Ordinal::parse("1").unwrap(),
                     "old".into(),
@@ -876,6 +803,7 @@ mod idle_tests {
                 if restart { "2" } else { "1" },
             );
             let mut run = Run::starting(
+                models::Adapter::ClaudeCode,
                 Arc::new(|| 0),
                 contracts::agent::Ordinal::parse("1").unwrap(),
                 "none".into(),
@@ -924,6 +852,7 @@ mod idle_tests {
             )
             .unwrap();
         let mut earlier = Run::starting(
+            models::Adapter::ClaudeCode,
             Arc::new(|| 0),
             contracts::agent::Ordinal::parse("1").unwrap(),
             "old".into(),

@@ -58,6 +58,9 @@ static TRUSTING: Mutex<()> = Mutex::new(());
 #[cfg(any(test, feature = "test-support"))]
 pub type ImportObserver = Arc<dyn Fn(&Path, &'static str, u64) + Send + Sync>;
 
+/// CC3: the Subagent prompt cache lifetime a child starts with when no source sets it.
+pub(super) const SUBAGENT_CACHE_TTL: &str = "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL";
+
 #[derive(Clone)]
 pub struct Launcher {
     pub(super) bin: String,
@@ -197,6 +200,13 @@ impl Launcher {
         }
     }
 
+    /// PU6: the call that writes a pickup note from a saved conversation.
+    pub fn note_call(&self) -> super::NoteCall {
+        super::NoteCall {
+            launcher: self.clone(),
+        }
+    }
+
     /// RS2: the body of the user's Skill `name` for an Agent working in `cwd`, read inside the
     /// Adapter. `None` when the Skill is not one `agent.skills` lists for that Agent.
     pub fn skill_body(&self, cwd: &Path, root: &Path, name: &str) -> Option<String> {
@@ -226,6 +236,11 @@ impl Launcher {
     }
 
     /// A43: the directory of `rup`, when it is absolute.
+    /// The `rup` this Launcher's Agents run, by the path it was made with.
+    pub(crate) fn rup(&self) -> &Path {
+        &self.rup
+    }
+
     pub fn rup_dir(&self) -> Option<PathBuf> {
         self.rup
             .parent()
@@ -383,6 +398,7 @@ impl Launcher {
             "ENABLE_TOOL_SEARCH",
             "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS",
             "CLAUDE_CODE_PLUGIN_DIR_WATCH",
+            SUBAGENT_CACHE_TTL,
         ]
         .into_iter()
         .filter(|name| var(name).is_some())

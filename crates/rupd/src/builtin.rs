@@ -15,6 +15,13 @@ impl Daemon {
         serde_json::from_str(&ping_json(self)).map_err(RpcError::internal)
     }
 
+    pub(crate) async fn daemon_busy(
+        &self,
+        _conn: &mut Conn,
+    ) -> Result<Vec<contracts::BusyRow>, RpcError> {
+        Ok(rpc::busy::snapshot())
+    }
+
     pub(crate) async fn daemon_methods(&self, _conn: &mut Conn) -> Result<Vec<String>, RpcError> {
         Ok(methods::method_names()
             .into_iter()

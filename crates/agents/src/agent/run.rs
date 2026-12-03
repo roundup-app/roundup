@@ -8,7 +8,7 @@ use rpc::{Bus, RpcError};
 use serde_json::Value;
 use tokio::sync::{oneshot, watch};
 
-use crate::claude_code;
+use crate::models::Adapter;
 use crate::{AgentAdapter, Observation, View};
 use crate::{Clock, FirstSteerCompletion, SteerWait};
 
@@ -170,6 +170,11 @@ impl FirstSteer {
             progress: prompt.as_ref().map(|_| Progress::Reserved),
             ..Self::spawned(prompt)
         }
+    }
+
+    /// OA4: the launch carried the opening prompt, so no Steer is owed and none holds a Message.
+    fn delivered_at_launch() -> Self {
+        Self::reattached()
     }
 
     /// An Agent reattached after a Daemon restart: nothing is owed.
@@ -344,8 +349,11 @@ impl Run {
         }
     }
 
-    /// A fresh start of `terminal_id`; a `prompt` is owed as the first Steer.
+    /// A fresh start of `terminal_id`; a `prompt` is owed as the first Steer, unless `adapter`'s
+    /// launch carried it.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn starting(
+        adapter: Adapter,
         clock: Clock,
         attempt: Ordinal,
         terminal_id: String,
@@ -355,12 +363,17 @@ impl Run {
         named: bool,
     ) -> Self {
         let input_started = prompt.is_some();
+        let first = if adapter.delivers_prompt() {
+            FirstSteer::delivered_at_launch()
+        } else {
+            FirstSteer::spawned(prompt)
+        };
         Self::new(
-            Fold::new(claude_code::starting(move || clock())),
+            Fold::new(adapter.starting(move || clock())),
             attempt,
             terminal_id,
             cwd,
-            FirstSteer::spawned(prompt),
+            first,
             input_started,
             startup_context,
             named,
@@ -370,6 +383,7 @@ impl Run {
     /// A resume's acknowledged launch. `continued` says input already reached the conversation.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn resumed(
+        adapter: Adapter,
         clock: Clock,
         yolo: bool,
         attempt: Ordinal,
@@ -379,12 +393,17 @@ impl Run {
         continued: bool,
     ) -> Self {
         let input_started = prompt.is_some() || continued;
+        let first = if adapter.delivers_prompt() {
+            FirstSteer::delivered_at_launch()
+        } else {
+            FirstSteer::resumed(prompt)
+        };
         let mut run = Self::new(
-            Fold::new(claude_code::starting(move || clock())),
+            Fold::new(adapter.starting(move || clock())),
             attempt,
             terminal_id,
             cwd,
-            FirstSteer::resumed(prompt),
+            first,
             input_started,
             true,
             true,
@@ -417,7 +436,7 @@ impl Run {
     #[cfg(test)]
     pub(crate) fn fixture(clock: Clock, named: bool) -> Self {
         Self::new(
-            Fold::new(claude_code::starting(move || clock())),
+            Fold::new(crate::claude_code::starting(move || clock())),
             Ordinal::parse("1").unwrap(),
             "1".into(),
             "/".into(),
