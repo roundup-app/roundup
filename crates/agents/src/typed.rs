@@ -6,22 +6,11 @@ use super::*;
 /// stands in for the Agents there).
 pub trait RailRead: Send + Sync {
     fn tree(&self) -> Result<Vec<RailNode>, RpcError>;
-
-    /// `tree` read through a connection of its own to the database at `path`, so a writer holding
-    /// the Rail's connection is not waited on.
-    fn tree_from(&self, _path: &std::path::Path) -> Result<Vec<RailNode>, RpcError> {
-        self.tree()
-    }
 }
 
 impl RailRead for Agents {
     fn tree(&self) -> Result<Vec<RailNode>, RpcError> {
         Agents::tree(self)
-    }
-
-    fn tree_from(&self, path: &std::path::Path) -> Result<Vec<RailNode>, RpcError> {
-        let reader = crate::rail::Rail::reader(path).map_err(RpcError::internal)?;
-        self.shared.presented_tree(&reader)
     }
 }
 
