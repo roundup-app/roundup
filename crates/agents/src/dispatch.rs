@@ -157,7 +157,9 @@ impl Agents {
         {
             let NodeId { id } = p;
             shared.guard_reach(&ctx.actor, &id, true)?;
-            self.worktree_state(&id).await
+            let state = self.worktree_state(&id).await?;
+            self.raise_failed_builder(ctx, &id, &state).await;
+            Ok(state)
         }
     }
 
