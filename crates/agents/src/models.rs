@@ -203,12 +203,12 @@ pub fn resolve(
 
 /// CC2: the one list of what a Role starts on when neither the call nor the Project sets it, the
 /// current Adapter's own (U3802). A Builder (a Subagent a Door or an Agent starts that is not a
-/// scout) and a review (the Readback) have a row; the rest keep none.
+/// scout), a Door's wake turn, Rail housekeeping and the Readback have a row; the rest keep none.
 pub const DEFAULTS: [(Work, &str, &str); 4] = [
     (Work::Builder, "sonnet", "medium"),
     (Work::Wake, "sonnet", "low"),
     (Work::Housekeeping, "haiku", "low"),
-    (Work::Review, "opus", "high"),
+    (Work::Review, "sonnet", "high"),
 ];
 
 /// CC2: the kinds of work `DEFAULTS` has a row for.
@@ -234,22 +234,13 @@ pub fn default_for(work: Work) -> (&'static str, &'static str) {
     (model, effort)
 }
 
-/// CC2: the Models below Opus, which a review never runs on.
-const BELOW_OPUS: [&str; 2] = ["haiku", "sonnet"];
-
-/// CC2: a review's pair with the Readback default filled in and any Model below Opus raised to it.
+/// CC2: a review's pair with the Readback default filled in where the call and the Project left it unset.
 pub fn for_review(mut pair: Resolved) -> Resolved {
     if pair.engine != current() {
         return pair;
     }
     let (model, effort) = default_for(Work::Review);
-    if pair
-        .model
-        .as_deref()
-        .is_none_or(|m| BELOW_OPUS.contains(&m))
-    {
-        pair.model = Some(model.to_owned());
-    }
+    pair.model.get_or_insert_with(|| model.to_owned());
     pair.effort.get_or_insert_with(|| effort.to_owned());
     pair
 }
@@ -383,7 +374,7 @@ mod tests {
         );
         assert_eq!(default_for(Work::Wake).0, "sonnet");
         assert_eq!(default_for(Work::Housekeeping).0, "haiku");
-        assert_eq!(default_for(Work::Review).0, "opus");
+        assert_eq!(default_for(Work::Review).0, "sonnet");
         let offered = list();
         let offer = offered
             .engines
@@ -402,15 +393,12 @@ mod tests {
             model: model.map(str::to_owned),
             effort: Some("low".into()),
         };
-        for below in [None, Some("haiku"), Some("sonnet")] {
-            let pair = for_review(call(below));
-            assert_eq!(pair.model.as_deref(), Some("opus"), "{below:?}");
-            assert_eq!(pair.effort.as_deref(), Some("low"));
-        }
-        for kept in ["opus", "fable"] {
+        let unset = for_review(call(None));
+        assert_eq!(unset.model.as_deref(), Some("sonnet"));
+        assert_eq!(unset.effort.as_deref(), Some("low"));
+        for kept in ["haiku", "sonnet", "opus", "fable"] {
             assert_eq!(for_review(call(Some(kept))).model.as_deref(), Some(kept));
         }
-        assert_eq!(for_review(call(None)).effort.as_deref(), Some("low"));
         let bare = for_review(Resolved {
             effort: None,
             ..call(None)
