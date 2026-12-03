@@ -48,6 +48,8 @@ export const copy = {
   openRefused: (path: string) => `The user refused to open ${path}. Ask the user before trying again.`,
   openConnectionLost: (path: string) => `The App connection was lost while opening ${path}. Check open Projects before retrying.`,
   claudeBinary: (version: string, path: string) => `claude ${version}  ${path}`,
+  opencodeBinary: (version: string, path: string) => `opencode ${version}  ${path}`,
+  opencodeNotFound: "OpenCode is unavailable. Install OpenCode and try again.",
   recentFolders: "Recent Projects",
   claudeNotFound: "Claude Code is unavailable. Install Claude Code and try again.",
   todoUndo: sharedCopy.todoUndo,

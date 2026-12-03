@@ -18,8 +18,28 @@ pub struct ClaudeBinary {
     version: String,
 }
 
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct OpencodeBinary {
+    path: PathBuf,
+    version: String,
+}
+
 pub async fn claude_binary(config: &Config) -> Option<ClaudeBinary> {
     let name = config.claude_bin.clone().unwrap_or_else(|| "claude".into());
+    let (path, version) = lookup(config, name).await?;
+    Some(ClaudeBinary { path, version })
+}
+
+pub async fn opencode_binary(config: &Config) -> Option<OpencodeBinary> {
+    let name = config
+        .opencode_bin
+        .clone()
+        .unwrap_or_else(|| "opencode".into());
+    let (path, version) = lookup(config, name).await?;
+    Some(OpencodeBinary { path, version })
+}
+
+async fn lookup(config: &Config, name: std::ffi::OsString) -> Option<(PathBuf, String)> {
     let search_path = config.search_path.clone();
     tokio::time::timeout(BINARY_BOUND, async {
         let path = tokio::task::spawn_blocking(move || {
@@ -54,7 +74,7 @@ pub async fn claude_binary(config: &Config) -> Option<ClaudeBinary> {
         if version.is_empty() {
             return None;
         }
-        Some(ClaudeBinary { path, version })
+        Some((path, version))
     })
     .await
     .ok()
@@ -115,6 +135,48 @@ mod tests {
             config.claude_bin = binary;
             config.search_path = paths;
             assert_eq!(claude_binary(&config).await, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn u8334_opencode_uses_configured_override_then_first_executable_on_fake_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("first");
+        let second = dir.path().join("second");
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir(&second).unwrap();
+        executable(&first.join("opencode"), "printf '1.2.3'");
+        executable(&second.join("opencode"), "printf '4.5.6'");
+        let search_path = std::env::join_paths([&first, &second]).unwrap();
+        let cases = [
+            (
+                None,
+                search_path.clone(),
+                Some(OpencodeBinary {
+                    path: first.join("opencode"),
+                    version: "1.2.3".into(),
+                }),
+            ),
+            (
+                Some(second.join("opencode").into_os_string()),
+                search_path.clone(),
+                Some(OpencodeBinary {
+                    path: second.join("opencode"),
+                    version: "4.5.6".into(),
+                }),
+            ),
+            (
+                Some(dir.path().join("absent").into_os_string()),
+                search_path,
+                None,
+            ),
+            (None, std::ffi::OsString::new(), None),
+        ];
+        for (binary, paths, expected) in cases {
+            let mut config = config(dir.path());
+            config.opencode_bin = binary;
+            config.search_path = paths;
+            assert_eq!(opencode_binary(&config).await, expected);
         }
     }
 

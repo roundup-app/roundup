@@ -1,0 +1,149 @@
+import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import type { RailNode } from "@contracts/agent/RailNode";
+import { afterEach, expect, it } from "vitest";
+import { agent, door, event, mode, workstream } from "../testing/nodes";
+import { saveAppSettings } from "../settings/preferences";
+import { armStartEngine } from "../settings/startEngine";
+import { chord, mountRail, railCallsTo, settled } from "./railFixture";
+
+afterEach(() => { cleanup(); localStorage.clear(); armStartEngine(null, ""); });
+
+const engines = [
+  { id: "first", label: "Claude Code", models: [], efforts: [] },
+  { id: "second", label: "OpenCode", models: [], efforts: [] },
+];
+
+const mount = async (offered = engines, setup?: Parameters<typeof mountRail>[7]) => {
+  const m = await mountRail([workstream("w")], [], undefined, undefined, {}, [], undefined, app => {
+    setup?.(app);
+    app.handlers["models.list"] = () => ({ engines: offered });
+    app.handlers["agent.spawn"] = () => agent("fresh", "idle", "starting");
+  });
+
+  return m;
+};
+
+const spawn = { cwd: "/p", prompt: null, parent: null, model: null, effort: null };
+
+const openMenu = async () => {
+  fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+
+  return screen.findByRole("menu");
+};
+
+it("u8335_the_menu_holds_an_engine_group_only_when_two_are_offered", async () => {
+  await mount();
+  const menu = await openMenu();
+  const group = await within(menu).findByRole("group", { name: "Engine" });
+  expect(within(group).getAllByRole("menuitemradio").map(item => item.textContent)).toEqual(["Use the default", "Claude Code", "OpenCode"]);
+  cleanup();
+  await mount(engines.slice(0, 1));
+  const single = await openMenu();
+  await waitFor(() => expect(within(single).getAllByRole("menuitem").length).toBeGreaterThan(0));
+  expect(within(single).queryAllByRole("menuitemradio")).toHaveLength(0);
+});
+
+it("u8335_picking_an_engine_keeps_the_menu_open_and_the_next_agent_starts_on_it", async () => {
+  const m = await mount();
+  const menu = await openMenu();
+  fireEvent.click(await within(menu).findByRole("menuitemradio", { name: "OpenCode" }));
+  expect(screen.queryByRole("menu")).not.toBeNull();
+  expect(within(menu).getByRole("menuitemradio", { name: "OpenCode" }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(within(menu).getByRole("menuitem", { name: /^Agent/ }));
+  await waitFor(() => expect(railCallsTo(m.app, "agent.spawn")).toHaveLength(1));
+  expect(railCallsTo(m.app, "agent.spawn")).toEqual([{ ...spawn, engine: "second" }]);
+});
+
+it("u8335_the_chords_and_the_default_choice_name_no_engine", async () => {
+  const m = await mount();
+  const menu = await openMenu();
+  fireEvent.click(await within(menu).findByRole("menuitemradio", { name: "OpenCode" }));
+  fireEvent.click(await within(menu).findByRole("menuitemradio", { name: "Use the default" }));
+  fireEvent.click(within(menu).getByRole("menuitem", { name: /^Agent/ }));
+  await waitFor(() => expect(railCallsTo(m.app, "agent.spawn")).toHaveLength(1));
+  chord("n");
+  await waitFor(() => expect(railCallsTo(m.app, "agent.spawn")).toHaveLength(2));
+  expect(railCallsTo(m.app, "agent.spawn")).toEqual([spawn, spawn]);
+});
+
+it("u8335_a_picked_engine_does_not_outlive_its_start", async () => {
+  const m = await mount();
+  const menu = await openMenu();
+  fireEvent.click(await within(menu).findByRole("menuitemradio", { name: "OpenCode" }));
+  fireEvent.click(within(menu).getByRole("menuitem", { name: /^Agent/ }));
+  await waitFor(() => expect(railCallsTo(m.app, "agent.spawn")).toHaveLength(1));
+  chord("n");
+  await waitFor(() => expect(railCallsTo(m.app, "agent.spawn")).toHaveLength(2));
+  expect(railCallsTo(m.app, "agent.spawn")).toEqual([{ ...spawn, engine: "second" }, spawn]);
+});
+
+it("u8335_each_open_starts_from_the_saved_engine", async () => {
+  await saveAppSettings({ engine: "second" });
+  await mount();
+  const menu = await openMenu();
+  await waitFor(() => expect(within(menu).getByRole("menuitemradio", { name: "OpenCode" }).getAttribute("aria-checked")).toBe("true"));
+});
+
+it("u8335_the_created_workstream_starts_its_door_on_the_picked_engine", async () => {
+  const tree: RailNode[] = [];
+
+  const m = await mountRail(tree, [], undefined, undefined, {}, [], undefined, app => {
+    app.handlers["models.list"] = () => ({ engines });
+    app.handlers["rail.createWorkstream"] = () => door("made", "idle", "idle");
+    app.handlers["rail.startDoor"] = () => door("made", "working", "starting");
+  });
+
+  const menu = await openMenu();
+  fireEvent.click(await within(menu).findByRole("menuitemradio", { name: "OpenCode" }));
+  fireEvent.click(within(menu).getByRole("menuitem", { name: /^Workstream/ }));
+  await waitFor(() => expect(railCallsTo(m.app, "rail.createWorkstream")).toHaveLength(1));
+  tree.push(workstream("made"));
+  m.app.emit(event({ name: "rail.changed" }));
+  await waitFor(() => expect(railCallsTo(m.app, "rail.startDoor")).toEqual([{ id: "made", engine: "second" }]));
+});
+
+it("u8335_the_created_mode_restarts_on_the_picked_engine", async () => {
+  const tree: RailNode[] = [workstream("w")];
+
+  const m = await mountRail(tree, [], undefined, undefined, {}, [], undefined, app => {
+    app.handlers["models.list"] = () => ({ engines });
+    app.handlers["agent.createMode"] = ({ prompt }) => {
+      const made = mode("made", prompt);
+
+      tree.push(made);
+
+      return made;
+    };
+
+    app.handlers["agent.restartMode"] = () => tree.find(node => node.id === "made") ?? mode("made", "go");
+  });
+
+  const menu = await openMenu();
+  fireEvent.click(await within(menu).findByRole("menuitemradio", { name: "OpenCode" }));
+  fireEvent.click(within(menu).getByRole("menuitem", { name: /^Mode/ }));
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  fireEvent.input(await screen.findByRole("textbox", { name: "Name" }), { target: { value: "Review" } });
+  fireEvent.input(screen.getByRole("textbox", { name: "First prompt" }), { target: { value: "go" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create Mode" }));
+  await waitFor(() => expect(railCallsTo(m.app, "agent.createMode")).toHaveLength(1));
+  await waitFor(() => expect(railCallsTo(m.app, "agent.restartMode")).toHaveLength(1));
+  expect(railCallsTo(m.app, "agent.restartMode")[0]).toMatchObject({ engine: "second" });
+});
+
+it("u8335_an_engine_whose_binary_is_missing_shows_it_and_stays_choosable", async () => {
+  await mount(engines, app => { app.opencodeBinary = async () => null; });
+  const menu = await openMenu();
+  const item = await within(menu).findByRole("menuitemradio", { name: /OpenCode/ });
+  await waitFor(() => expect(within(menu).getAllByRole("menuitemradio").map(radio => radio.textContent)).toEqual(["Use the default", "Claude Code", "OpenCodeUnavailable"]));
+  expect(item.hasAttribute("data-disabled")).toBe(false);
+  fireEvent.click(item);
+  expect(item.getAttribute("aria-checked")).toBe("true");
+});
+
+it("u8335_an_engine_the_app_cannot_check_shows_no_state", async () => {
+  await mount([{ id: "third", label: "Other", models: [], efforts: [] }, { id: "fourth", label: "Another", models: [], efforts: [] }]);
+  const menu = await openMenu();
+  await within(menu).findByRole("menuitemradio", { name: "Other" });
+  await settled();
+  expect(within(menu).getAllByRole("menuitemradio").map(radio => radio.textContent)).toEqual(["Use the default", "Other", "Another"]);
+});

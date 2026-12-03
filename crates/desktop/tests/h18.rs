@@ -808,6 +808,10 @@ mod s6 {
         let mut config = Config::locate(None, Path::new("/unused/roundup"), dir.path(), 1).unwrap();
         config.data_dir = Some(dir.path().join("data"));
         config.claude_bin = Some(binary.clone().into_os_string());
+        let opencode = dir.path().join("opencode");
+        std::fs::write(&opencode, "#!/bin/sh\nprintf '1.2.3\\n'\n").unwrap();
+        std::fs::set_permissions(&opencode, std::fs::Permissions::from_mode(0o755)).unwrap();
+        config.opencode_bin = Some(opencode.clone().into_os_string());
         let app = build(mock_builder(), config, None, |_, _| panic!("no launch"))
             .build(mock_context(noop_assets()))
             .unwrap();
@@ -835,6 +839,10 @@ mod s6 {
         assert_eq!(
             invoke("claude_binary"),
             json!({"path": binary, "version": "9.8.7 (Claude Code)"})
+        );
+        assert_eq!(
+            invoke("opencode_binary"),
+            json!({"path": opencode, "version": "1.2.3"})
         );
         assert!(app.state::<AppState>().projects().unwrap().is_empty());
     }

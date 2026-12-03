@@ -13,6 +13,9 @@ import { activationSource, captureActions } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
 import { copy } from "./copy";
 import { Menu } from "../ui/Menu";
+import Check from "@lucide/solid/icons/check";
+import { appSettings } from "../settings/preferences";
+import { armStartEngine } from "../settings/startEngine";
 import type { draftsOf } from "../state/railStorage";
 
 export const RailFooter = (props: {
@@ -23,7 +26,7 @@ export const RailFooter = (props: {
   openCreateMode: () => void;
   openAdopt: () => void;
 }) => {
-  const { project, rail, held } = useConnectedProject();
+  const { app, project, rail, held } = useConnectedProject();
   const failure = rail.commandFailure;
   const { retained, asking, canSpawn, createWorkstream } = props;
   const storageLine = dismissable(() => rail.storageFailure());
@@ -68,6 +71,28 @@ export const RailFooter = (props: {
     { kind: "mode", name: "mode.new" as const, label: copy.modeWord, run: props.openCreateMode },
   ] as const;
 
+  // U8335: the Engines the Daemon offers, and those whose binary the App names and cannot find.
+  const [offers, setOffers] = createSignal<readonly { id: string; label: string }[]>([]);
+  const [missing, setMissing] = createSignal<ReadonlySet<string>>(new Set());
+  const [engine, setEngine] = createSignal("");
+  const binaries = [{ label: /^claude/i, read: () => app.claudeBinary() }, { label: /^opencode/i, read: () => app.opencodeBinary() }];
+  const startMethod = { agent: "agent.spawn", workstream: "rail.startDoor", mode: "agent.restartMode" } as const;
+
+  const readOffers = async () => {
+    const list = await app.rpc("models.list", null).catch(() => null);
+    const engines = list?.engines ?? [];
+
+    setOffers(engines);
+
+    const absent = await Promise.all(engines.map(async ({ id, label }) => {
+      const found = await binaries.find(binary => binary.label.test(label))?.read().catch(() => true);
+
+      return found === null ? id : null;
+    }));
+
+    setMissing(new Set(absent.filter(id => id !== null)));
+  };
+
   // G10: adoption is the user's pick from a list, so it has no chord.
   const adoptValue = "adopt-worktree";
 
@@ -83,9 +108,22 @@ export const RailFooter = (props: {
           }}><KindGlyph kind={row.kind} /><span class="held-content"><span>{row.name}</span><span class="held-line">{row.line}</span></span><time datetime={new Date(row.at).toISOString()}>{copy.time(row.at)}</time></button>}</For>
         </Disclosure></Show>
         <div class="rail-actions">
-          <Menu.Root open={open()} onOpenChange={details => { if (!details.open || canSpawn()) setOpen(details.open); }} onAction={value => { if (!canSpawn()) return;
+          <Menu.Root open={open()} onOpenChange={details => {
+            if (details.open && !canSpawn()) return;
 
- if (value === adoptValue) props.openAdopt(); else choices.find(choice => choice.kind === value)?.run(); }}>
+            if (details.open) { setEngine(appSettings().engine); void readOffers(); }
+
+            setOpen(details.open);
+          }} onAction={value => {
+            if (!canSpawn()) return;
+
+            if (value === adoptValue) return props.openAdopt();
+
+            const choice = choices.find(each => each.kind === value);
+
+            armStartEngine(choice ? startMethod[choice.kind] : null, engine());
+            choice?.run();
+          }}>
             <Menu.Trigger onPointerDown={() => setPointer(true)} onKeyDown={() => setPointer(false)} onClick={event => setPointer(activationSource(event) === "pointer")} data-button="add" aria-label={copy.create} aria-disabled={canSpawn() ? undefined : "true"}><Icon name="plus" /></Menu.Trigger>
             <Menu.Content side="top" align="start" anchor={failure.surface() === "rail" && failure.retry() && footer ? footer : null} aria-label={copy.create} class="rail-create-menu" data-pointer={pointer() ? "true" : undefined}>
               <For each={choices}>{choice => {
@@ -94,6 +132,15 @@ export const RailFooter = (props: {
                 return <Menu.Item value={choice.kind} disabled={!canSpawn()} aria-keyshortcuts={ariaChord(chord())}><Icon name={KIND_ICON[choice.kind]} />{choice.label}<KeyChip keys={chord().keys} /></Menu.Item>;
               }}</For>
               <Menu.Item value={adoptValue} disabled={!canSpawn()}><Icon name={KIND_ICON.agent} />{copy.adoptWord}</Menu.Item>
+              <Show when={offers().length >= 2}>
+                <Menu.Separator />
+                <Menu.RadioGroup name="engine" aria-label={copy.engine} value={engine()} onValueChange={setEngine}>
+                  <Menu.GroupLabel>{copy.engine}</Menu.GroupLabel>
+                  <For each={[{ id: "", label: copy.engineDefault }, ...offers()]}>{offer => <Menu.RadioItem value={offer.id}>
+                    <Menu.ItemIndicator><Check class="icon" aria-hidden="true" /></Menu.ItemIndicator><span class="rail-engine-label">{offer.label}</span><Show when={missing().has(offer.id)}><span class="rail-engine-state">{copy.engineUnavailable}</span></Show>
+                  </Menu.RadioItem>}</For>
+                </Menu.RadioGroup>
+              </Show>
             </Menu.Content>
           </Menu.Root>
         </div>
