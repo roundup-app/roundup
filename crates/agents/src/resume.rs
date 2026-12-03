@@ -187,6 +187,8 @@ impl Agents {
             // The one rollback. If a promotion won, its completion channel owns cleanup, so the
             // caller waits for it even after the acknowledgement timer.
             Ended::Failed(err) => {
+                let cause = self.shared.start_end_cause(id, &err);
+                self.shared.publish_start_end(id, &reserved.attempt, cause);
                 self.shared.rollback_resume(id, &reserved.attempt, err);
                 reserved.done_rx.await.unwrap_or_else(|_| Err(lost()))
             }
@@ -474,8 +476,9 @@ impl Agents {
             })),
             () = tokio::time::sleep(ack_bound) => Ended::Failed(RpcError::conflict(format!(
                 "{id}: acknowledge failed: no acknowledgement within {}s; the new run sent no start \
-                 signal (another live copy of the conversation may hold it)",
-                ack_bound.as_secs()
+                 signal: {} (another live copy of the conversation may hold it)",
+                ack_bound.as_secs(),
+                self.shared.ack_timeout_cause(id),
             ))),
         }
     }
@@ -553,6 +556,9 @@ impl Agents {
     }
 }
 
+const START_NEVER_ARRIVED: &str = "its SessionStart signal never arrived";
+const START_FOR_OTHER_ATTEMPT: &str = "its SessionStart signal arrived for another Attempt";
+
 /// How long a stopped outside holder gets to exit, in milliseconds.
 const HOLDER_STOP_BOUND_MS: u64 = 3000;
 
@@ -584,6 +590,58 @@ enum Ended {
 }
 
 impl Shared {
+    /// A8473e: why the start ack timed out: its `SessionStart` signal never arrived, or arrived
+    /// for another Attempt.
+    fn ack_timeout_cause(&self, id: &str) -> &'static str {
+        let foreign = self
+            .events
+            .foreign_starts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id);
+        if foreign {
+            START_FOR_OTHER_ATTEMPT
+        } else {
+            START_NEVER_ARRIVED
+        }
+    }
+
+    /// A8473e: the cause a failed resume's end record names: the ack timeout's, else the step's.
+    fn start_end_cause(&self, id: &str, err: &RpcError) -> String {
+        [START_FOR_OTHER_ATTEMPT, START_NEVER_ARRIVED]
+            .into_iter()
+            .find(|cause| err.message.contains(cause))
+            .map_or_else(
+                || format!("{id}: resume rolled back: {}", err.message),
+                str::to_owned,
+            )
+    }
+
+    /// A8473e: the new Attempt of a resume that did not start ends with a record of its own;
+    /// roundup ended it, so it is a `guard` end.
+    fn publish_start_end(&self, id: &str, attempt: &Ordinal, cause: String) {
+        self.bus.emit(
+            Actor::daemon(),
+            EventData::AgentStatus(Box::new(contracts::agent::StatusEvent {
+                ended: true,
+                end: Some(contracts::agent::RunEnd {
+                    ended_by: contracts::agent::EndedBy::Guard,
+                    exit_code: None,
+                    cause: Some(cause.clone()),
+                }),
+                id: id.to_owned(),
+                attempt: attempt.clone(),
+                status_revision: Ordinal::first(),
+                status: Status {
+                    kind: Kind::Error,
+                    label: cause,
+                    since: (self.clock)(),
+                    finished: "0".into(),
+                },
+            })),
+        );
+    }
+
     pub(super) async fn resume_effect(
         &self,
         phase: &'static str,

@@ -609,6 +609,7 @@ pub mod test_support {
                 door.status_revision = revision;
             }
             let event = contracts::agent::StatusEvent {
+                end: None,
                 ended: false,
                 id: id.into(),
                 attempt: node.attempt().unwrap(),

@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use contracts::agent::{Ordinal, StatusEvent};
+use contracts::agent::{EndedBy, Ordinal, RunEnd, StatusEvent};
 use contracts::{Actor, EventData, Status};
 use rpc::{Bus, RpcError};
 use serde_json::Value;
@@ -310,6 +310,10 @@ pub(crate) struct Run {
     /// is settled and no prompt renames the node.
     named: Naming,
     terminal_id: String,
+    /// A8473e: who is ending this run, known before its program's exit says so.
+    end_hint: Option<(EndedBy, Option<String>)>,
+    /// A8473e: the cause of the end this run folded; every end publishes one.
+    end: Option<RunEnd>,
     /// A21: the effective working directory this launch runs in, after Worktree mapping; saved
     /// to `agents.db` alongside the conversation id the first Signal to name one carries.
     cwd: String,
@@ -345,6 +349,8 @@ impl Run {
             interrupt: None,
             named: if named { Naming::Settled } else { Naming::Open },
             terminal_id,
+            end_hint: None,
+            end: None,
             cwd,
         }
     }
@@ -494,7 +500,61 @@ impl Run {
         if matches!(observation, Observation::Signal(_)) {
             self.signals += 1;
         }
-        self.fold.observe(observation)
+        let signalled = matches!(observation, Observation::Exit { code: None });
+        match &observation {
+            Observation::Stopped => self.note_end(EndedBy::UserStop, None),
+            Observation::Failed(label) => self.note_end(EndedBy::Guard, Some(label.clone())),
+            _ => {}
+        }
+        if self.end.is_none() {
+            self.end = match &observation {
+                Observation::Exit { code } => Some(self.exit_end(*code)),
+                Observation::Stopped | Observation::Failed(_) => self.hinted_end(None),
+                _ => None,
+            };
+        }
+        let (mut status, completion) = self.fold.observe(observation);
+        if signalled && let Some(end) = &self.end {
+            // The Rail names who sent the signal, never a bare exit.
+            let by = match end.ended_by {
+                EndedBy::UserStop => "stopped by you",
+                EndedBy::Guard => "ended by the memory guard",
+                EndedBy::AgentExit | EndedBy::HostDied => "host died",
+            };
+            let label = format!("exited by signal: {by}");
+            for shown in status.iter_mut().chain(self.fold.view.status.as_mut()) {
+                shown.label.clone_from(&label);
+            }
+        }
+        (status, completion)
+    }
+
+    /// A8473e: `by` is ending this run; the first cause named stands.
+    pub(crate) fn note_end(&mut self, by: EndedBy, cause: Option<String>) {
+        self.end_hint.get_or_insert((by, cause));
+    }
+
+    fn hinted_end(&self, code: Option<i32>) -> Option<RunEnd> {
+        let (ended_by, cause) = self.end_hint.clone()?;
+        Some(RunEnd {
+            ended_by,
+            exit_code: code,
+            cause,
+        })
+    }
+
+    /// The end an exit with `code` is: a hinted sender's, else Claude Code's own exit, else a
+    /// signal nobody here sent, which the host did.
+    fn exit_end(&self, code: Option<i32>) -> RunEnd {
+        self.hinted_end(code).unwrap_or(RunEnd {
+            ended_by: if code.is_some() {
+                EndedBy::AgentExit
+            } else {
+                EndedBy::HostDied
+            },
+            exit_code: code,
+            cause: None,
+        })
     }
 
     /// The Agent's program was replaced by one the spawn seam made.
@@ -670,6 +730,7 @@ impl Run {
             actor,
             EventData::AgentStatus(Box::new(StatusEvent {
                 ended: self.ended(),
+                end: self.end.clone(),
                 id: id.to_owned(),
                 attempt: self.attempt.clone(),
                 status_revision: self.status_revision.clone(),

@@ -534,6 +534,7 @@ impl Agents {
         self.shared.bus.emit(
             Actor::daemon(),
             EventData::AgentStatus(Box::new(contracts::agent::StatusEvent {
+                end: None,
                 ended: false,
                 id: id.to_owned(),
                 attempt: Ordinal::first(),

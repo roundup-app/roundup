@@ -29,6 +29,8 @@ impl Observation {
 pub(super) struct State {
     /// Wake lifecycle observers even when an acknowledgement leaves Status unchanged.
     pub(super) observed: Arc<tokio::sync::Notify>,
+    /// A8473e: Agents whose `SessionStart` arrived for an Attempt other than the one waiting.
+    pub(super) foreign_starts: Mutex<std::collections::HashSet<String>>,
     /// E6: how long after a start `agent.channelUp` may take before the Channel is `missing`.
     pub(super) channel_deadline: Duration,
     /// B39: told each submitted prompt; its answer says whether the hook must drop the prompt.
@@ -304,6 +306,13 @@ impl Shared {
             let mut runs = self.runs();
             // A20: an Observation from an earlier Attempt is ignored, never an error to its sender.
             if runs.slot(id).is_some_and(|slot| slot.attempt() != attempt) {
+                if fold::Facts::of(&observation).session_start {
+                    self.events
+                        .foreign_starts
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(id.to_owned());
+                }
                 eprintln!(
                     "agents: {id}: ignored {} from earlier Attempt {attempt}",
                     observation.name()

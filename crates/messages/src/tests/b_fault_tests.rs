@@ -109,6 +109,7 @@ impl Faulty {
         self.bus.emit(
             Actor::daemon(),
             EventData::AgentStatus(Box::new(StatusEvent {
+                end: None,
                 ended: false,
                 id: "a".into(),
                 attempt: contracts::agent::Ordinal::parse("1").unwrap(),
@@ -232,6 +233,7 @@ async fn b28_status_acknowledgement_waits_for_delivery_to_finish() {
         bus.emit(
             Actor::daemon(),
             EventData::AgentStatus(Box::new(StatusEvent {
+                end: None,
                 ended: false,
                 id: "a".into(),
                 attempt: contracts::agent::Ordinal::parse("1").unwrap(),
