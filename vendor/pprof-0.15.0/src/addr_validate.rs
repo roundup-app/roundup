@@ -35,9 +35,10 @@ fn create_pipe() -> nix::Result<(i32, i32)> {
 fn create_pipe() -> nix::Result<(i32, i32)> {
     use nix::fcntl::{fcntl, FcntlArg, FdFlag, OFlag};
     use nix::unistd::pipe;
-    use std::os::unix::io::RawFd;
+    use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd};
 
-    fn set_flags(fd: RawFd) -> nix::Result<()> {
+    fn set_flags(fd: &OwnedFd) -> nix::Result<()> {
+        let fd = fd.as_raw_fd();
         let mut flags = FdFlag::from_bits(fcntl(fd, FcntlArg::F_GETFD)?).unwrap();
         flags |= FdFlag::FD_CLOEXEC;
         fcntl(fd, FcntlArg::F_SETFD(flags))?;
@@ -48,9 +49,9 @@ fn create_pipe() -> nix::Result<(i32, i32)> {
     }
 
     let (read_fd, write_fd) = pipe()?;
-    set_flags(read_fd)?;
-    set_flags(write_fd)?;
-    Ok((read_fd, write_fd))
+    set_flags(&read_fd)?;
+    set_flags(&write_fd)?;
+    Ok((read_fd.into_raw_fd(), write_fd.into_raw_fd()))
 }
 
 fn open_pipe() -> nix::Result<()> {
