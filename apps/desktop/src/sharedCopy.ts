@@ -42,7 +42,6 @@ export const copy = {
   defaultChoice: "Default",
   engine: "Engine",
   useDefault: "Use the default",
-  agent: word.agent,
   readback: "Readback",
   newWord: "New",
   padWidths: [{ value: "narrow", label: "Narrow" }, { value: "wide", label: "Wide" }, { value: "full", label: "Full" }] as const,
