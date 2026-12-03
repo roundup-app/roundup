@@ -69,7 +69,10 @@ pub(super) fn command_on(
 ) -> Result<(Command, tempfile::NamedTempFile), String> {
     let mut settings = launcher.one_shot_settings(project.unwrap_or(cwd))?;
     let (model, effort, pinned) = match on {
-        Pair::Pinned => (Some("haiku"), Some("low"), true),
+        Pair::Pinned => {
+            let (model, effort) = crate::models::default_for(crate::models::Work::Housekeeping);
+            (Some(model), Some(effort), true)
+        }
         Pair::Chosen { model, effort } => (*model, *effort, false),
     };
     let pair = super::LaunchFacts {

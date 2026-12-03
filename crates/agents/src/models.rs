@@ -204,10 +204,35 @@ pub fn resolve(
 /// CC2: the one list of what a Role starts on when neither the call nor the Project sets it, the
 /// current Adapter's own (U3802). A Builder (a Subagent a Door or an Agent starts that is not a
 /// scout) and a review (the Readback) have a row; the rest keep none.
-pub const DEFAULTS: [(Role, &str, &str); 2] = [
-    (Role::Agent, "sonnet", "medium"),
-    (Role::Readback, "opus", "high"),
+pub const DEFAULTS: [(Work, &str, &str); 4] = [
+    (Work::Builder, "sonnet", "medium"),
+    (Work::Wake, "sonnet", "low"),
+    (Work::Housekeeping, "haiku", "low"),
+    (Work::Review, "opus", "high"),
 ];
+
+/// CC2: the kinds of work `DEFAULTS` has a row for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Work {
+    Builder,
+    /// A Door's CI or PR wake turn.
+    Wake,
+    /// Rail housekeeping, such as the pickup note (PU6).
+    Housekeeping,
+    Review,
+}
+
+/// CC2: the Model and Effort `DEFAULTS` holds for `work`.
+pub fn default_for(work: Work) -> (&'static str, &'static str) {
+    let [builder, wake, housekeeping, review] = DEFAULTS;
+    let (_, model, effort) = match work {
+        Work::Builder => builder,
+        Work::Wake => wake,
+        Work::Housekeeping => housekeeping,
+        Work::Review => review,
+    };
+    (model, effort)
+}
 
 /// CC2: the Models below Opus, which a review never runs on.
 const BELOW_OPUS: [&str; 2] = ["haiku", "sonnet"];
@@ -217,9 +242,7 @@ pub fn for_review(mut pair: Resolved) -> Resolved {
     if pair.engine != current() {
         return pair;
     }
-    let Some(&(_, model, effort)) = DEFAULTS.iter().find(|row| row.0 == Role::Readback) else {
-        return pair;
-    };
+    let (model, effort) = default_for(Work::Review);
     if pair
         .model
         .as_deref()
@@ -241,7 +264,8 @@ pub fn with_defaults(mut pair: Resolved, role: Role, child: bool, scout: bool) -
     if pair.engine != current() {
         return pair;
     }
-    if let Some(&(_, model, effort)) = DEFAULTS.iter().find(|row| row.0 == role) {
+    if role == Role::Agent {
+        let (model, effort) = default_for(Work::Builder);
         pair.model.get_or_insert_with(|| model.to_owned());
         pair.effort.get_or_insert_with(|| effort.to_owned());
     }
@@ -357,6 +381,9 @@ mod tests {
             with_defaults(none.clone(), Role::Agent, true, true),
             none.clone()
         );
+        assert_eq!(default_for(Work::Wake).0, "sonnet");
+        assert_eq!(default_for(Work::Housekeeping).0, "haiku");
+        assert_eq!(default_for(Work::Review).0, "opus");
         let offered = list();
         let offer = offered
             .engines
