@@ -110,7 +110,6 @@ it("u7704h_the_spots_are_captured_for_the_critic", async () => {
     { name: "marks", mode: "done", run: async () => { await open(); await shot("marks", said("2 from oxlint")); } },
     { name: "outdated", mode: "done", run: async () => { await open(); await shot("outdated", "!!document.querySelector('.spot-mark[data-stale]')"); } },
     { name: "unshown", mode: "done", run: async () => { await open(); await shot("unshown", "!!document.querySelector('.diff-reader .note-group')"); } },
-    { name: "failed", mode: "failed", run: () => shot("failed", said("Couldn't read spots")) },
   ];
 
   try {

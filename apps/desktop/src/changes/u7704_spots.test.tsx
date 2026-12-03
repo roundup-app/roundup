@@ -5,7 +5,6 @@ import type { Kind } from "@contracts/Kind";
 import type { ScanSpots } from "@contracts/agent/ScanSpots";
 import type { Spot } from "@contracts/agent/Spot";
 import type { Spots } from "@contracts/agent/Spots";
-import { RpcError } from "../app/seam";
 import { mountRail, rowOf } from "../rail/railFixture";
 import { agent, event } from "../testing/nodes";
 import { copy } from "./copy";
@@ -34,8 +33,6 @@ const LINT = tool("oxlint", 8, 9, "unused variable");
 const OUTDATED = tool("tests", 12, 13, "fails here", true);
 
 const REPEAT: Spot = { source: { kind: "repeats" }, path: NEW, start: 16, end: 18, other: { path: "pkg/src/owned.ts", start: 1, end: 3 }, stale: false };
-
-const tick = (ms = 80) => new Promise(resolve => setTimeout(resolve, ms));
 
 const deferred = <T,>() => {
   let resolve: (value: T) => void = () => undefined;
@@ -158,23 +155,3 @@ it("u7704e_a_spot_no_line_shows_is_listed_under_other_spots", async () => {
   expect(stamped(NEW)).toEqual([]);
 });
 
-it("u7704f_a_failed_read_says_its_cause_and_retry_asks_again", async () => {
-  let failing = true;
-
-  const { app } = await treeOpen(() => {
-    if (failing) throw new RpcError(-32603, "failed: the spots could not be read");
-
-    return { spots: [LINT] };
-  });
-
-  await screen.findByText(copy.spotsFailed);
-  await screen.findByText("failed: the spots could not be read", { exact: false });
-  await tick();
-  failing = false;
-
-  const before = calls(app, "agent.spots");
-
-  fireEvent.click(screen.getByRole("button", { name: copy.retry }));
-  await waitFor(() => expect(screen.queryByText(copy.spotsFailed)).toBeNull());
-  expect(calls(app, "agent.spots")).toBe(before + 1);
-});

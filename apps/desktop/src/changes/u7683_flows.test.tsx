@@ -9,7 +9,7 @@ import { keepHunks } from "./diffDraw";
 import { answers, FLOW_FILES, flowComparison, LOAD, LOOKUP, OTHER, RUN, RUST, SHOUT, ALIAS, TYPES_ONLY, TYPESCRIPT } from "./flowFixture";
 import { flowName, groupFlows } from "./flows";
 import { openOverview, saveNote, take, treeRow } from "./noteHarness";
-import { calls, chooseLens, drawnIn, edited, landed, moduleKeys, moduleRow, openPaths, pane, press, region, section, setUpView, showViewedRows, showing, slot } from "./viewHarness";
+import { calls, chooseLens, drawn, drawnIn, edited, landed, moduleKeys, moduleRow, openPaths, pane, press, region, section, setUpView, showViewedRows, showing, slot } from "./viewHarness";
 
 setUpView();
 
@@ -70,6 +70,7 @@ it("u7683a_the_flows_overview_lists_the_flows_in_list_order", async () => {
   const keys = [flowKey(RUN), flowKey(OTHER), "m:~unplaced", "m:~untraced"];
 
   await waitFor(() => expect(moduleKeys()).toEqual(keys));
+  await drawn();
   await openOverview();
   expect([...pane().querySelectorAll<HTMLElement>("[data-entry]")].map(row => row.dataset.entry)).toEqual(keys);
   expect(within(pane()).getAllByText(copy.filesCount(2))).toHaveLength(3);
@@ -225,6 +226,7 @@ it("u7683e_the_call_tree_marks_added_removed_and_changed_calls_folds_the_rest_an
   const rows = () => [...region().querySelectorAll<HTMLElement>('[data-row="call"]')];
 
   await traced();
+  await drawn();
   await openOverview();
 
   take(moduleRow(flowName(RUN.key)));
@@ -236,6 +238,7 @@ it("u8032a_the_open_flows_row_unfolds_into_its_calls_and_a_closed_flow_holds_non
   const rows = () => [...region().querySelectorAll<HTMLElement>('[data-row="call"]')];
 
   await traced();
+  await drawn();
   await openOverview();
   expect(rows()).toEqual([]);
 

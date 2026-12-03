@@ -11,6 +11,7 @@ import { readMoves } from "./moveReader";
 import { arrived, holds, leftFiles, names, sameBody } from "./moves";
 import type { Left, Moved } from "./moves";
 import { reply } from "./notes";
+import { createRetries } from "./retries";
 import type { Entry } from "./symbols";
 import type { Span } from "./repeats";
 
@@ -34,6 +35,18 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
   const marks = new Map<Left, Moved>();
   let generation = 0;
 
+  const redo = () => {
+    for (const [path, read] of reads()) {
+      const asked = read.state === "failed" ? requests.get(path) : undefined;
+
+      if (asked) start(path, asked.revision, asked.text);
+    }
+
+    if (crossFailure() !== null) void check(leftFiles(input.symbols()));
+  };
+
+  const retries = createRetries(redo);
+
   const pending = () => [...reads().values()].some(read => read.state === "reading");
   const late = createLate(pending);
 
@@ -41,7 +54,14 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
 
   const start = (path: string, revision: string, text: { path: string; old: string; new: string }) => {
     const mine = generation;
-    const settle = (read: Read) => { if (mine === generation && requests.get(path)?.revision === revision) put(path, read); };
+
+    const land = (read: Read) => {
+      put(path, read);
+
+      if (read.state === "failed") retries.failed();
+    };
+
+    const settle = (read: Read) => { if (mine === generation && requests.get(path)?.revision === revision) land(read); };
 
     put(path, { revision, state: "reading" });
     requests.set(path, { revision, text });
@@ -50,11 +70,11 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
 
   /** A file the diff has drawn: asked once for each revision. */
   const request = (value: FileComparison) => {
+    seen.set(value.newPath, value);
+
     if (!input.on()) return;
     const revision = revisionOf(value);
     const [old, next] = [textOf(value.old), textOf(value.new)];
-
-    seen.set(value.newPath, value);
 
     if (old === undefined || next === undefined || requests.get(value.newPath)?.revision === revision) return;
     start(value.newPath, revision, { path: value.newPath, old, new: next });
@@ -88,13 +108,16 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
       setCrossFailure(null);
       setCrossed(found);
     } catch (error) {
-      if (mine === generation) setCrossFailure(error instanceof Error ? error.message : String(error));
+      if (mine !== generation) return;
+      setCrossFailure(error instanceof Error ? error.message : String(error));
+      retries.failed();
     }
   };
 
   // A new comparison target starts over; leaving the Logic lens keeps what was read.
   createEffect(() => [input.to(), input.group() ?? ""].join("|"), () => {
     generation += 1;
+    retries.fresh();
     requests.clear();
     seen.clear();
     setReads(new Map());
@@ -103,6 +126,9 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
   });
 
   createEffect(() => ({ on: input.on(), pairs: input.on() ? leftFiles(input.symbols()) : [] }), ({ on, pairs }) => { if (on && pairs.length > 0) void check(pairs); });
+
+  // Files drawn before the first diff painted were only noted; they are read once the check may start.
+  createEffect(() => input.on(), on => { if (on) for (const value of seen.values()) request(value); });
 
   /** The mark of a confirmed pair stays the same object while the pair does, so the diff does not draw it again. */
   const markOf = (pair: Left) => marks.get(pair) ?? marks.set(pair, arrived(pair)).get(pair) ?? arrived(pair);
@@ -114,8 +140,6 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
   const of = (path: string): readonly Moved[] => [...readOf(path), ...crossed().filter(pair => pair.to.path === path).map(markOf)];
 
   const all = () => [...new Set([...reads().keys(), ...crossed().map(pair => pair.to.path)])].flatMap(path => of(path).map(moved => ({ path, moved })));
-
-  const failures = () => [...reads().values()].flatMap(read => read.state === "failed" ? [read.cause] : []).concat(crossFailure() ?? []);
 
   return {
     request,
@@ -131,17 +155,6 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
       return left ? "moved" : entry.side === "new" ? of(entry.path).find(moved => names(moved, entry.span))?.kind : undefined;
     },
     scanning: () => pending() && late(),
-    failed: (): string | null => failures()[0] ?? null,
-    /** The failed reads asked again. */
-    again: () => {
-      for (const [path, read] of reads()) {
-        const asked = read.state === "failed" ? requests.get(path) : undefined;
-
-        if (asked) start(path, asked.revision, asked.text);
-      }
-
-      if (crossFailure() !== null) void check(leftFiles(input.symbols()));
-    },
   };
 };
 
