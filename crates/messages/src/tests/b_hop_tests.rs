@@ -165,6 +165,7 @@ impl Hops {
         self.bus.emit(
             Actor::daemon(),
             EventData::AgentStatus(Box::new(StatusEvent {
+                end: None,
                 ended: false,
                 id: id.into(),
                 attempt: contracts::agent::Ordinal::parse("1").unwrap(),

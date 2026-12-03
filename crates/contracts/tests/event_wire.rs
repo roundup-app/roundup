@@ -48,6 +48,7 @@ fn r16_large_event_payloads_keep_the_exact_wire_envelope() {
     };
     let message_wire = json!({"id":9,"from":{"kind":"agent","id":"a1","parent":"door"},"to":"a1","kind":"question","body":"question","replyTo":4,"status":"dropped","reason":"not accepted","at":456});
     let status = contracts::agent::StatusEvent {
+        end: None,
         ended: true,
         id: "a1".into(),
         attempt: contracts::agent::Ordinal::parse("2").unwrap(),

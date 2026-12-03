@@ -826,12 +826,38 @@ pub struct RenameParams {
     pub name: String,
 }
 
-/// `ended` records an Attempt ending even when its final Kind is error.
+/// A8473e: who ended a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EndedBy {
+    UserStop,
+    AgentExit,
+    Guard,
+    HostDied,
+}
+
+/// A8473e: the cause an Attempt's end record names. `exit_code` is Claude Code's, for
+/// `agent_exit`; `cause` says why a start that never completed was ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct RunEnd {
+    pub ended_by: EndedBy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Option<i32>)]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Option<String>)]
+    pub cause: Option<String>,
+}
+
+/// `ended` records an Attempt ending even when its final Kind is error; `end` names its cause.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct StatusEvent {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[specta(optional, type = bool)]
     pub ended: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Option<RunEnd>)]
+    pub end: Option<RunEnd>,
     pub id: String,
     #[specta(type = String)]
     pub attempt: Ordinal,

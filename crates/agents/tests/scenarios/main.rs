@@ -8,6 +8,7 @@ mod a24;
 mod a26;
 mod a33;
 mod a34;
+mod a8473e;
 mod c7684_repeat_scan;
 mod c7704_spots;
 mod common;

@@ -194,6 +194,7 @@ for line in sys.stdin:
     bus.emit(
         Actor::daemon(),
         EventData::AgentStatus(Box::new(StatusEvent {
+            end: None,
             ended: false,
             id: id.into(),
             attempt: contracts::agent::Ordinal::first(),

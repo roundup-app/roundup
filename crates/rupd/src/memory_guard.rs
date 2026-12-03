@@ -16,6 +16,7 @@ impl Daemon {
     pub fn start_memory_guard(&self) -> std::io::Result<()> {
         let (ends, mut ended) = tokio::sync::mpsc::unbounded_channel::<End>();
         let agents = std::sync::Arc::clone(&self.agents);
+        let named = std::sync::Arc::clone(&self.agents);
         let source = Live::new(move || {
             agents
                 .running_programs()
@@ -29,6 +30,7 @@ impl Daemon {
             true,
             guard::every_second(),
             move |end| {
+                named.note_guard_end(&end.agent);
                 let _ = ends.send(end);
             },
         )?;

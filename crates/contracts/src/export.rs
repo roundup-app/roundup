@@ -55,6 +55,8 @@ pub fn types() -> specta::Types {
         .register::<crate::agent::NodeKind>()
         .register::<crate::agent::Worktree>()
         .register::<crate::agent::RemovalKind>()
+        .register::<crate::agent::EndedBy>()
+        .register::<crate::agent::RunEnd>()
         .register::<crate::agent::KeptReason>()
         .register::<crate::agent::RemovedItem>()
         .register::<crate::agent::KeptItem>()

@@ -126,6 +126,7 @@ impl RestartHarness {
         self.ctx.bus.emit(
             Actor::daemon(),
             EventData::AgentStatus(Box::new(contracts::agent::StatusEvent {
+                end: None,
                 ended: false,
                 id: "door".into(),
                 attempt: contracts::agent::Ordinal::parse(attempt).unwrap(),
@@ -523,6 +524,7 @@ async fn reservation_waits_for_prompt(retiring: bool) {
     bus.emit(
         Actor::daemon(),
         EventData::AgentStatus(Box::new(contracts::agent::StatusEvent {
+            end: None,
             ended: false,
             id: "door".into(),
             attempt: contracts::agent::Ordinal::parse("1").unwrap(),

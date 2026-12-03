@@ -340,6 +340,20 @@ impl Agents {
             .collect()
     }
 
+    /// A8473e: the memory guard is about to kill Agent `id`'s program; its run end names the guard.
+    pub fn note_guard_end(&self, id: &str) {
+        let Some(id) = AgentId::parse(id) else {
+            return;
+        };
+        if let Some(Agent {
+            slot: Slot::Running(run),
+            ..
+        }) = self.shared.runs().get_mut(&id)
+        {
+            run.note_end(contracts::agent::EndedBy::Guard, None);
+        }
+    }
+
     /// A33: `waits` maps each Agent to the lowest open blocker of its blocked Todos.
     pub fn set_waits(&self, waits: HashMap<String, u32>) {
         self.shared.set_waits(waits);
