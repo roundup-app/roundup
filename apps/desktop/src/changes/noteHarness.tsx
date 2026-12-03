@@ -28,7 +28,10 @@ export const openChanges = async () => {
 
 /** U8010: the view lands on the first item, so a test that reads the Overview chooses it by the key `h`, as a user does. */
 export const openOverview = async () => {
-  fireEvent.keyDown(await screen.findByRole("region", { name: copy.changes }), { key: "h" });
+  const view = await screen.findByRole("region", { name: copy.changes });
+
+  if (!view.contains(document.activeElement)) view.focus();
+  fireEvent.keyDown(view, { key: "h" });
   await screen.findByRole("region", { name: copy.overview });
 };
 

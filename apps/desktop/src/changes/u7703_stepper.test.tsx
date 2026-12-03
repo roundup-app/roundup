@@ -10,6 +10,7 @@ import {
   calls,
   comparison,
   counted,
+  drawn,
   fresh,
   moduleRow,
   pane,
@@ -67,6 +68,7 @@ const treeOpen = async (answer: Answering) => {
 
   await openChanges();
   await screen.findByRole("region", { name: copy.changes });
+  await drawn();
   await openOverview();
 
   return mounted;

@@ -402,6 +402,9 @@ const Surface = (props: { id: string; name: string }) => {
   // U8545b: no check starts before the first diff has painted.
   const [painted, setPainted] = createSignal(false);
 
+  // The Flows lens lists no file to paint until its calls are traced, so it cannot wait on a diff.
+  createEffect(() => lens() === "flows", flows => { if (flows) setPainted(true); });
+
   const { at, calls, lensed, repeats, repeatTotals, spots, spotted, spotTotals, moves, moveTotals, readback, pad, gapTotals, findings, again } = createAnalyses({ painted, app, events, id: untrack(() => props.id), agent: () => props.name, files, ready: () => painted() && !pending() && failure() === null && files().length > 0, lens, group: groupKey, kept: memory.found, notes });
 
   const explain = createExplanations({ app, id: untrack(() => props.id), at, kept: memory.explained, read: () => readback.account()?.explanations ?? [] });
