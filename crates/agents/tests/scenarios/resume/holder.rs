@@ -9,7 +9,7 @@ use crate::common::Fixture;
 
 /// A live process outside the Daemon's Terminals that names `settings`, as a Claude Code
 /// background session's host does. `trap` is the shell's reaction to the stop signal.
-fn outside_process(settings: &std::path::Path, trap: &str) -> tokio::process::Child {
+pub(crate) fn outside_holder(settings: &std::path::Path, trap: &str) -> tokio::process::Child {
     tokio::process::Command::new("sh")
         .arg("-c")
         .arg(format!("{trap}; while :; do sleep 1; done"))
@@ -21,7 +21,7 @@ fn outside_process(settings: &std::path::Path, trap: &str) -> tokio::process::Ch
 }
 
 /// A background-session job of Claude Code whose state names `settings`.
-fn job_naming(f: &Fixture, settings: &std::path::Path) {
+pub(crate) fn job_naming(f: &Fixture, settings: &std::path::Path) {
     let job = f.dir.path().join("jobs/d1459939aa");
     std::fs::create_dir_all(&job).unwrap();
     std::fs::write(
@@ -32,7 +32,7 @@ fn job_naming(f: &Fixture, settings: &std::path::Path) {
     .unwrap();
 }
 
-fn settings_of(f: &Fixture, id: &str) -> std::path::PathBuf {
+pub(crate) fn settings_of(f: &Fixture, id: &str) -> std::path::PathBuf {
     agents::claude_code::settings_marker(f.dir.path(), id).unwrap()
 }
 
@@ -42,10 +42,10 @@ async fn rlh1_resume_stops_an_outside_holder_then_starts() {
     let node = exited_with_conversation(&f, CONVERSATION).await;
     let settings = settings_of(&f, &node.id);
     job_naming(&f, &settings);
-    let mut holder = outside_process(&settings, ":");
+    let mut holder = outside_holder(&settings, ":");
     // Reaped as it exits, as a process that is no child of the Daemon is.
     let exited = tokio::spawn(async move { holder.wait().await });
-    let mut other = outside_process(&settings.with_file_name("99.settings.json"), ":");
+    let mut other = outside_holder(&settings.with_file_name("99.settings.json"), ":");
     let f = Arc::new(f);
     let old_attempt = node.attempt().unwrap();
 
@@ -87,7 +87,7 @@ async fn rlh3_resume_failure_names_the_step_and_cause() {
     let node = exited_with_conversation(&f, CONVERSATION).await;
     let settings = settings_of(&f, &node.id);
     job_naming(&f, &settings);
-    let mut holder = outside_process(&settings, "trap '' TERM");
+    let mut holder = outside_holder(&settings, "trap '' TERM");
     // The bounds run on the paused clock; the process work around them needs the real one.
     tokio::time::pause();
     let err = f.resume(&node.id).await.unwrap_err();

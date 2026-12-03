@@ -5,10 +5,17 @@ use std::path::Path;
 
 use super::Launcher;
 
+/// A process outside the Daemon's Terminals that holds an Agent's conversation.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Holder {
+    pub pid: u32,
+    pub name: String,
+}
+
 impl Launcher {
-    /// The pids of processes outside `own` that belong to a background session whose job names
+    /// The processes outside `own` that belong to a background session whose job names
     /// `marker`, the Agent's settings file. `table` is `ps -o pid=,ppid=,comm=,args=` output.
-    pub fn outside_holders(&self, marker: &Path, table: &str, own: &[u32]) -> Vec<u32> {
+    pub fn outside_holders(&self, marker: &Path, table: &str, own: &[u32]) -> Vec<Holder> {
         let marker = marker.to_string_lossy();
         let jobs = jobs_naming(&self.conversation_dir.join("jobs"), &marker);
         if jobs.is_empty() {
@@ -22,7 +29,8 @@ impl Launcher {
                 let (pid, args) = line.split_once(char::is_whitespace)?;
                 let pid: u32 = pid.parse().ok()?;
                 let holds = args.contains(&*marker) || jobs.iter().any(|job| args.contains(job));
-                (holds && pid != me && !own.contains(&pid)).then_some(pid)
+                let name = args.split_whitespace().nth(1)?.to_owned();
+                (holds && pid != me && !own.contains(&pid)).then_some(Holder { pid, name })
             })
             .collect()
     }

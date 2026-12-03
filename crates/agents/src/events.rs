@@ -31,6 +31,8 @@ pub(super) struct State {
     pub(super) observed: Arc<tokio::sync::Notify>,
     /// A8473e: Agents whose `SessionStart` arrived for an Attempt other than the one waiting.
     pub(super) foreign_starts: Mutex<std::collections::HashSet<String>>,
+    /// A8473g: the end cause of each Agent's last failed Retry, until a Retry starts.
+    pub(super) retry_ends: Mutex<HashMap<String, String>>,
     /// E6: how long after a start `agent.channelUp` may take before the Channel is `missing`.
     pub(super) channel_deadline: Duration,
     /// B39: told each submitted prompt; its answer says whether the hook must drop the prompt.

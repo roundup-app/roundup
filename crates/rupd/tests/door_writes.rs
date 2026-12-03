@@ -235,6 +235,8 @@ async fn door_write_lost_input_thread_result_stays_unknown() {
 async fn door_interrupt_completion_accounts_for_a_blocked_escape() {
     let (run, caller) = order_child().await;
     idle(&run).await;
+    // A hook only spools its report: the Agent's startup Stop must apply before the signal, not after.
+    rupd_harness::agent_spool_drained(run.dir.path(), &run.child).await;
     let gate = run.dir.path().join("order-effect-gate");
     std::fs::write(&gate, "pause").unwrap();
     let order = user_steer(&run).await;
@@ -276,6 +278,8 @@ async fn door_interrupt_completion_accounts_for_a_blocked_escape() {
 async fn door_a_full_terminal_refuses_interrupt_before_bytes() {
     let (run, caller) = order_child().await;
     idle(&run).await;
+    // A hook only spools its report: the Agent's startup Stop must apply before the signal, not after.
+    rupd_harness::agent_spool_drained(run.dir.path(), &run.child).await;
     let gate = run.dir.path().join("order-effect-gate");
     std::fs::write(&gate, "pause").unwrap();
     let order = user_steer(&run).await;

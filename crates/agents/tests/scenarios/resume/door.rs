@@ -1,7 +1,7 @@
 use super::*;
 
 /// A23: a Workstream whose Door started, saved `CONVERSATION` and was stopped.
-pub(super) async fn exited_door(f: &Fixture) -> RailNode {
+pub(crate) async fn exited_door(f: &Fixture) -> RailNode {
     let workstream = f.workstream("team", None).await;
     f.call("rail.startDoor", json!({"id": workstream}))
         .await
@@ -19,7 +19,7 @@ pub(super) async fn exited_door(f: &Fixture) -> RailNode {
         .unwrap()
 }
 
-pub(super) async fn start_door(f: &Fixture, id: &str) -> Result<RailNode, rpc::RpcError> {
+pub(crate) async fn start_door(f: &Fixture, id: &str) -> Result<RailNode, rpc::RpcError> {
     let node = f.call("rail.startDoor", json!({"id": id})).await?;
     Ok(serde_json::from_value(node).unwrap())
 }

@@ -1,7 +1,7 @@
 #![deny(clippy::too_many_lines)]
 
 use super::*;
-use crate::claude_code::Permission;
+use crate::claude_code::{Holder, Permission};
 use crate::id::AgentId;
 
 /// How one A22 resume runs: how long it waits for the ack and what it continues.
@@ -151,6 +151,11 @@ impl Agents {
         permission_mode: Option<contracts::agent::PermissionMode>,
         size: (u16, u16),
     ) -> Result<RailNode, RpcError> {
+        // A8473g: a live run of the conversation is reattached, never doubled.
+        if matches!(self.shared.runs().slot(id), Some(Slot::Running(run)) if !run.ended() && !run.closing())
+        {
+            return self.shared.node(id);
+        }
         self.resume_conversation(
             ctx,
             id,
@@ -188,6 +193,7 @@ impl Agents {
             // caller waits for it even after the acknowledgement timer.
             Ended::Failed(err) => {
                 let cause = self.shared.start_end_cause(id, &err);
+                let cause = self.shared.stop_a_repeat(id, cause);
                 self.shared.publish_start_end(id, &reserved.attempt, cause);
                 self.shared.rollback_resume(id, &reserved.attempt, err);
                 reserved.done_rx.await.unwrap_or_else(|_| Err(lost()))
@@ -197,6 +203,7 @@ impl Agents {
             ctx.emit(EventData::RailChanged);
         }
         outcome?;
+        self.shared.retry_ends().remove(id);
         self.save_resumed_owner(id);
         self.shared.node(id)
     }
@@ -381,7 +388,7 @@ impl Agents {
         .await
         .map_err(RpcError::internal)?
         .map_err(|err| RpcError::conflict(format!("cannot read the process table: {err}")))?;
-        for pid in &holders {
+        for Holder { pid, .. } in &holders {
             let target =
                 nix::unistd::Pid::from_raw(i32::try_from(*pid).map_err(RpcError::internal)?);
             if let Err(err) = nix::sys::signal::kill(target, nix::sys::signal::Signal::SIGTERM)
@@ -392,7 +399,7 @@ impl Agents {
                 )));
             }
         }
-        for pid in holders {
+        for Holder { pid, name } in holders {
             let target =
                 nix::unistd::Pid::from_raw(i32::try_from(pid).map_err(RpcError::internal)?);
             let mut waited = 0;
@@ -400,7 +407,7 @@ impl Agents {
             while nix::sys::signal::kill(target, None).is_ok() {
                 if waited >= HOLDER_STOP_BOUND_MS {
                     return Err(RpcError::conflict(format!(
-                        "process {pid} still runs {}s after the stop signal",
+                        "process {pid} ({name}) outside roundup still runs {}s after the stop signal",
                         HOLDER_STOP_BOUND_MS / 1000
                     )));
                 }

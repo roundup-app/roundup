@@ -8,6 +8,7 @@ mod conversation;
 mod discovery;
 pub mod extras;
 mod holders;
+pub use holders::Holder;
 mod hook;
 pub(crate) use hook::see;
 pub mod inbox;
