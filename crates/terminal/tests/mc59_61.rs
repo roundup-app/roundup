@@ -194,12 +194,15 @@ async fn ch7077c_a_named_core_session_reaches_the_core() {
     )
     .unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let terminals = Terminals::open(dir.path(), Bus::new())
-        .unwrap()
-        .with_core(&wrapper)
-        .with_session("roundup-dev");
-    let _ = terminals.spawn(params(dir.path(), &["cat"], &[])).await;
-    let argv = std::fs::read_to_string(dir.path().join("argv")).unwrap();
-    let session = argv.split("--session").nth(1).unwrap().trim();
-    assert!(session.starts_with("roundup-dev-test-"), "{argv}");
+    // "roundup" is the owner's own session: a test never reaches it either.
+    for name in ["roundup-dev", "roundup"] {
+        let terminals = Terminals::open(dir.path(), Bus::new())
+            .unwrap()
+            .with_core(&wrapper)
+            .with_session(name);
+        let _ = terminals.spawn(params(dir.path(), &["cat"], &[])).await;
+        let argv = std::fs::read_to_string(dir.path().join("argv")).unwrap();
+        let session = argv.split("--session").nth(1).unwrap().trim();
+        assert!(session.starts_with(&format!("{name}-test-")), "{argv}");
+    }
 }
