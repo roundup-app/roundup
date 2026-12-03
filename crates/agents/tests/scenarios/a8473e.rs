@@ -12,7 +12,7 @@ use crate::common::{Fixture, until_file};
 const CONVERSATION: &str = "11111111-1111-1111-1111-111111111111";
 
 /// The end record the next Status of `id` carries, with its label.
-async fn end_of(f: &mut Fixture, id: &str) -> (RunEnd, String) {
+pub(crate) async fn end_of(f: &mut Fixture, id: &str) -> (RunEnd, String) {
     loop {
         let event = tokio::time::timeout(Duration::from_secs(20), f.events.recv())
             .await

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::common::Fixture;
 
-const CONVERSATION: &str = "11111111-1111-1111-1111-111111111111";
+pub(crate) const CONVERSATION: &str = "11111111-1111-1111-1111-111111111111";
 const OTHER_CONVERSATION: &str = "22222222-2222-2222-2222-222222222222";
 
 impl Fixture {
@@ -44,7 +44,7 @@ impl Fixture {
         .await
     }
 
-    async fn resume(&self, id: &str) -> Result<RailNode, rpc::RpcError> {
+    pub(crate) async fn resume(&self, id: &str) -> Result<RailNode, rpc::RpcError> {
         let node = self.call("agent.resume", json!({"id": id})).await?;
         Ok(serde_json::from_value(node).unwrap())
     }
@@ -65,7 +65,7 @@ impl Fixture {
     }
 }
 
-async fn exited_with_conversation(f: &Fixture, conversation: &str) -> RailNode {
+pub(crate) async fn exited_with_conversation(f: &Fixture, conversation: &str) -> RailNode {
     let node = f.spawn(None, None).await.unwrap();
     f.session_start(&node.id, conversation, "startup")
         .await
@@ -665,7 +665,7 @@ async fn resume_in_mode(f: &Arc<Fixture>, node: &RailNode, mode: Option<&str>) -
 mod modes;
 
 #[path = "resume/door.rs"]
-mod door;
+pub(crate) mod door;
 use door::{exited_door, start_door};
 
 #[path = "resume/history.rs"]
@@ -674,7 +674,7 @@ mod history;
 #[path = "resume/conversion.rs"]
 mod conversion;
 
-mod holder;
+pub(crate) mod holder;
 mod start_settings;
 
 #[tokio::test]

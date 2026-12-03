@@ -9,7 +9,7 @@ use crate::common::Fixture;
 
 /// A live process outside the Daemon's Terminals that names `settings`, as a Claude Code
 /// background session's host does. `trap` is the shell's reaction to the stop signal.
-fn outside_process(settings: &std::path::Path, trap: &str) -> tokio::process::Child {
+pub(crate) fn outside_process(settings: &std::path::Path, trap: &str) -> tokio::process::Child {
     tokio::process::Command::new("sh")
         .arg("-c")
         .arg(format!("{trap}; while :; do sleep 1; done"))
@@ -21,7 +21,7 @@ fn outside_process(settings: &std::path::Path, trap: &str) -> tokio::process::Ch
 }
 
 /// A background-session job of Claude Code whose state names `settings`.
-fn job_naming(f: &Fixture, settings: &std::path::Path) {
+pub(crate) fn job_naming(f: &Fixture, settings: &std::path::Path) {
     let job = f.dir.path().join("jobs/d1459939aa");
     std::fs::create_dir_all(&job).unwrap();
     std::fs::write(
@@ -32,7 +32,7 @@ fn job_naming(f: &Fixture, settings: &std::path::Path) {
     .unwrap();
 }
 
-fn settings_of(f: &Fixture, id: &str) -> std::path::PathBuf {
+pub(crate) fn settings_of(f: &Fixture, id: &str) -> std::path::PathBuf {
     agents::claude_code::settings_marker(f.dir.path(), id).unwrap()
 }
 
