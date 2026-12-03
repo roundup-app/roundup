@@ -580,6 +580,7 @@ async fn fold_pending(inner: &Arc<Inner>, door: &str) {
 
 /// B22(a): at the window's end, the changes kept back go out as one Message.
 pub(crate) async fn flush(inner: &Arc<Inner>) -> bool {
+    let _busy = rpc::busy::pass("push_flush");
     IN_LEDGER.scope((), flush_locked(inner)).await
 }
 

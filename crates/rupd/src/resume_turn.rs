@@ -17,6 +17,7 @@ pub async fn resume_turns(
     mut events: Receiver<Event>,
 ) {
     loop {
+        let busy = rpc::busy::pass("resume_turn");
         for id in agents.take_due_resumes() {
             let sent = reader
                 .call::<contracts::message::Message>(
@@ -30,6 +31,7 @@ pub async fn resume_turns(
                 eprintln!("resume of {id} not sent: {err}");
             }
         }
+        drop(busy);
         let wait = agents
             .until_next_resume()
             .unwrap_or(Duration::from_secs(3600));

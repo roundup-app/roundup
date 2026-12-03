@@ -1,5 +1,6 @@
 //! Shared by the Daemon, its modules and its clients: errors, the module contract, and the client.
 
+pub mod busy;
 mod client;
 mod error;
 mod module;
