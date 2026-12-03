@@ -512,12 +512,13 @@ impl Agents {
             },
             size,
             branch: None,
+            prompt: None,
         };
         let spawned = self.start(launch).await;
         if spawned.is_err() {
             report_undo(
                 "delete the Agent's settings file",
-                Launcher::discard(&self.dir, id),
+                crate::models::discard_launch(&self.dir, id),
             );
         }
         spawned

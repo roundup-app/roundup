@@ -172,20 +172,20 @@ async fn a36_models_list_comes_from_the_adapter() {
 
     let listed = client.request("models.list", Value::Null).await.unwrap();
 
-    // U3802: one Engine's offer carries the Engine's own Models and Efforts.
+    // U3802: the first Engine's offer carries its own Models and Efforts; later Engines offer
+    // what their Adapters can pass (OpenCode offers no Effort).
     let engines = listed["engines"].as_array().unwrap();
     assert!(!engines.is_empty(), "{listed}");
-    for offer in engines {
-        assert!(offer["id"].is_string() && offer["label"].is_string());
-        for field in ["models", "efforts"] {
-            let choices = offer[field].as_array().unwrap();
-            assert!(!choices.is_empty(), "{listed}");
-            assert!(
-                choices
-                    .iter()
-                    .all(|c| c["id"].is_string() && c["label"].is_string())
-            );
-        }
+    let offer = &engines[0];
+    assert!(offer["id"].is_string() && offer["label"].is_string());
+    for field in ["models", "efforts"] {
+        let choices = offer[field].as_array().unwrap();
+        assert!(!choices.is_empty(), "{listed}");
+        assert!(
+            choices
+                .iter()
+                .all(|c| c["id"].is_string() && c["label"].is_string())
+        );
     }
 }
 

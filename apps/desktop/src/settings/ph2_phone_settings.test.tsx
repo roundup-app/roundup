@@ -5,6 +5,7 @@ import { AppSettings } from "./AppSettings";
 import { createFakeApp } from "../testing/fakeApp";
 import { connectEvents } from "../app/events";
 import { ToastHost } from "../testing/toastHost";
+import { RpcError } from "../app/seam";
 import type { ConnectedProject } from "../state/connectedProject";
 
 afterEach(cleanup);
@@ -87,3 +88,35 @@ it("ph2_add_a_phone_shows_the_certificate_code_then_the_sign_in_code", async () 
   expect(within(section).getAllByRole("img").map(code => code.getAttribute("aria-label"))).toEqual(["Sign in QR code"]);
   expect(app.calls.filter(call => call.method === "phone.add")).toHaveLength(1);
 });
+
+const failTurningOn = async (error: Error, sentence: string) => {
+  const { app } = await open(false);
+
+  app.handlers["phone.setOn"] = () => { throw error; };
+
+  fireEvent.click(await screen.findByRole("switch", { name: "Answer from your phone" }));
+  expect(await screen.findByText(sentence)).toBeTruthy();
+  expect(screen.getByRole("switch", { name: "Answer from your phone" }).getAttribute("aria-checked")).toBe("false");
+};
+
+it("ph12_settings_shows_on_in_a_second_project", async () => {
+  await open(true);
+
+  expect((await screen.findByRole("switch", { name: "Answer from your phone" })).getAttribute("aria-checked")).toBe("true");
+});
+
+it("ph13_a_port_in_use_by_another_process_names_it_and_the_switch_stays_off", () => {
+  const sentence = "Port 7443 is in use by Zoom. Quit it, then turn this on again.";
+
+  return failTurningOn(new RpcError(-32603, sentence), sentence);
+});
+
+it("ph13_the_away_message_names_the_service", () => failTurningOn(new Error("ipc closed"), "roundup's background service isn't running. Restart roundup."));
+
+it("ph13_each_cause_has_its_own_sentence_and_action", () => {
+  const sentence = "Can't read /x/authority.key: bad. Delete it, then turn this on again.";
+
+  return failTurningOn(new RpcError(-32603, sentence), sentence);
+});
+
+it("ph13_an_uncurated_service_error_shows_a_sentence_with_an_action", () => failTurningOn(new RpcError(-32601, "no handler for phone.list"), "roundup couldn't finish that. Close Settings, open it again, then retry."));

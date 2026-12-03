@@ -13,3 +13,9 @@ export const appLog = {
 export const logFailure = (what: string, cause: unknown): void => {
   appLog.write(`${what}: ${cause instanceof Error ? cause.message : String(cause)}`);
 };
+
+export const logFailureAs = <T>(what: string, fallback: T) => (cause: unknown): T => {
+  logFailure(what, cause);
+
+  return fallback;
+};
