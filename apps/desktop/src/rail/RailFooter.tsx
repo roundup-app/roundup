@@ -66,7 +66,7 @@ export const RailFooter = (props: {
   const [pointer, setPointer] = createSignal(false);
 
   const choices = [
-    { kind: "agent", name: "agent.new" as const, label: copy.addAgentWord.trim(), run: () => captureActions(document.activeElement).find(action => action.name === "agent.new")?.run() },
+    { kind: "agent", name: "agent.new" as const, label: copy.addAgentWord, run: () => captureActions(document.activeElement).find(action => action.name === "agent.new")?.run() },
     { kind: "workstream", name: "workstream.new" as const, label: copy.addWorkstreamWord.trim(), run: createWorkstream },
     { kind: "mode", name: "mode.new" as const, label: copy.modeWord, run: props.openCreateMode },
   ] as const;

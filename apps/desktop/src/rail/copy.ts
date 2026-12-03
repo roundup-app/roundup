@@ -46,7 +46,7 @@ export const copy = {
   alertLevels: { all: sharedCopy.allAlerts, default: sharedCopy.defaultChoice, quiet: "Quiet" },
   held: (count: number) => `${count} held`,
   time: (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-  addAgentWord: " Agent",
+  addAgentWord: sharedCopy.agent,
   railDraftTaskTarget: (name: string) => `Work for ${name}`,
   railDraftUnknown: (project: string) => `A submission in ${project} may have completed. Your text stays in its field; reopening does not retry it. Review the target before creating another request.`,
   railDraftConflict: sharedCopy.railDraftConflict,
