@@ -18,6 +18,7 @@ pub(super) struct Fake {
     sizes: Mutex<HashMap<String, (u16, u16)>>,
     pub(super) writes: Mutex<Vec<(String, Vec<u8>)>>,
     pub(super) started: Mutex<Vec<String>>,
+    resizes: Mutex<Vec<(u16, u16)>>,
 }
 
 pub(super) fn node(id: &str, kind: &str, since: i64, revision: &str) -> RailNode {
@@ -70,6 +71,7 @@ impl Seam for Fake {
 
     async fn resize(&self, terminal: &str, cols: u16, rows: u16) -> Result<(), RpcError> {
         self.sizes.lock().insert(terminal.to_owned(), (cols, rows));
+        self.resizes.lock().push((cols, rows));
         Ok(())
     }
 
@@ -272,6 +274,31 @@ async fn ph4_the_terminal_has_the_size_of_the_latest_viewer() {
         w.fake.size_of("t-a"),
         (100, 40),
         "the last size the App wanted"
+    );
+}
+
+#[tokio::test]
+async fn ph4_a_phone_and_the_app_together_cause_no_resize_loop() {
+    let w = world(&[]);
+    w.fake.put(node("a", "needs-you", 1, "1"));
+    let _link = connected(&w, 1).await;
+    w.desk.open(1, "a", 50, 30).await.unwrap();
+    assert_eq!(*w.fake.resizes.lock(), [(50, 30)], "the phone's one resize");
+    w.fake.resizes.lock().clear();
+    // The App answers the phone's resize with its own, again and again.
+    for _ in 0..3 {
+        w.desk.app_resized("t-a", 158, 46).await.unwrap();
+    }
+    assert!(
+        w.fake.resizes.lock().is_empty(),
+        "no PTY resize from the App"
+    );
+    w.desk.app_typed("t-a").await;
+    w.desk.app_typed("t-a").await;
+    assert_eq!(
+        *w.fake.resizes.lock(),
+        [(158, 46)],
+        "one resize for the Mac"
     );
 }
 
