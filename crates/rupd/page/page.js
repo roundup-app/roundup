@@ -87,7 +87,8 @@ async function resume() {
 
   try {
     output.attach((await call("/api/open", { id, cols: term.cols, rows: term.rows })).terminal);
-  } catch {
+  } catch (error) {
+    fail(error);
     await back();
   }
 }

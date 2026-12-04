@@ -68,7 +68,7 @@ export function createApi({ fetch, model, show, hide, signedOut, sent }) {
     fail,
     send: (path, body) =>
       call(path, body)
-        .then(() => sent())
+        .then(() => sent(path, body))
         .catch(fail),
   };
 }
