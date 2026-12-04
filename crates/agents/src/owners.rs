@@ -45,6 +45,22 @@ impl Agents {
         else {
             return Ok(());
         };
+        let (status, channel, background) = {
+            let runs = self.shared.runs();
+            let live = match runs.slot(id) {
+                Some(Slot::Running(run)) if run.attempt() == attempt.as_str() => {
+                    Some((run.view().status.clone(), run.view().retained.clone()))
+                }
+                _ => None,
+            };
+            let channel = runs
+                .agent(id)
+                .and_then(|agent| agent.facts.channel.clone())
+                .filter(|(of, _)| of == attempt.as_str())
+                .map(|(_, channel)| channel);
+            let (status, background) = live.unwrap_or_default();
+            (status, channel, background)
+        };
         let file = self.shared.owner_file(id);
         let body = serde_json::to_vec(&Stored {
             attempt,
@@ -57,9 +73,9 @@ impl Agents {
             input_started: self.input_started(id),
             inbox: Some(self.launcher.socket_path(id).map_err(RpcError::internal)?),
             socket: rpc::socket_path().ok(),
-            background: None,
-            status: None,
-            channel: None,
+            background,
+            status,
+            channel,
         })
         .map_err(RpcError::internal)?;
         let dir = file
@@ -185,6 +201,7 @@ impl Agents {
         if let Some(kept) = stored.background {
             fold.observe(Observation::Resumed(kept));
         }
+        let saved_status = stored.status.is_some();
         if let Some(status) = stored.status {
             fold.observe(Observation::Restored(status));
         }
@@ -220,6 +237,10 @@ impl Agents {
         if let Some(inbox) = &stored.inbox {
             self.launcher.reattach_inbox(id, inbox);
         }
+        if !saved_status {
+            self.shared
+                .settle_quiet_reattach(id, stored.attempt.as_str());
+        }
         tokio::spawn(watch(
             Arc::clone(&self.shared),
             id.to_owned(),
@@ -231,6 +252,44 @@ impl Agents {
 }
 
 impl Shared {
+    /// A8473k: a reattached run with no saved Status has no start ack to wait for, so after
+    /// `channel_deadline` a Status still `starting` is `idle` and a `pending` Channel is `missing`.
+    fn settle_quiet_reattach(self: &Arc<Self>, id: &str, attempt: &str) {
+        let (shared, id, attempt) = (Arc::clone(self), id.to_owned(), attempt.to_owned());
+        tokio::spawn(async move {
+            tokio::time::sleep(shared.events.channel_deadline).await;
+            shared.set_channel(Actor::daemon(), &id, &attempt, Channel::Missing);
+            let mut runs = shared.runs();
+            let Some(agent) = runs.agent_mut(&id) else {
+                return;
+            };
+            let Slot::Running(run) = &mut agent.slot else {
+                return;
+            };
+            let starting = run.attempt() == attempt
+                && run
+                    .view()
+                    .status
+                    .as_ref()
+                    .is_some_and(|s| s.kind == Kind::Working && s.label == "starting");
+            if !starting {
+                return;
+            }
+            let idle = Status {
+                kind: Kind::Idle,
+                label: "idle".into(),
+                since: (shared.clock)(),
+                finished: run.view().finished.to_string(),
+            };
+            run.observe(Observation::Restored(idle.clone()));
+            if let Err(error) =
+                shared.publish_status(run, &mut agent.facts, &id, &Actor::daemon(), idle)
+            {
+                eprintln!("agents: could not announce {id}'s Status: {error}");
+            }
+        });
+    }
+
     fn owner_file(&self, id: &str) -> PathBuf {
         self.rail_view
             .data_dir

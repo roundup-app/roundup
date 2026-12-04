@@ -542,7 +542,7 @@ impl Shared {
 
     /// Announced while `runs` is parked, so announcements leave in the order the Status
     /// changed; `emit` never blocks.
-    fn publish_status(
+    pub(super) fn publish_status(
         &self,
         run: &mut Run,
         agent_facts: &mut agent::Facts,
