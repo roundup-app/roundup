@@ -1,0 +1,60 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "systemMessage": "You explain selected lines of a code change to"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_readback_shared",
+            "name": "StructuredOutput",
+            "arguments": "{\"text\": \"Shared fixture explanation.\"}"
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "systemMessage": "You read a code change and write a readback of it."
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_readback_shared",
+            "name": "StructuredOutput",
+            "arguments": "{\"text\": \"{\\\"overview\\\": \\\"o\\\", \\\"diagram\\\": \\\"d\\\", \\\"modules\\\": [], \\\"flows\\\": [], \\\"ranks\\\": [], \\\"risks\\\": []}\"}"
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "systemMessage": "You compare a readback of a code change with"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_readback_shared",
+            "name": "StructuredOutput",
+            "arguments": "{\"text\": \"{\\\"gaps\\\": []}\"}"
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "systemMessage": "You review a code change for defects."
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_readback_shared",
+            "name": "StructuredOutput",
+            "arguments": "{\"text\": \"{\\\"findings\\\": []}\"}"
+          }
+        ]
+      }
+    }
+  ]
+}
