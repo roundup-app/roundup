@@ -82,6 +82,13 @@ pub struct Git {
     bases: Arc<Mutex<HashMap<(PathBuf, String), String>>>,
 }
 
+/// One worktree as git lists it: its folder, its branch's short name, and its HEAD commit.
+pub(super) struct Listed {
+    pub(super) path: PathBuf,
+    pub(super) branch: Option<String>,
+    pub(super) head: Option<String>,
+}
+
 impl Git {
     pub fn from_env() -> Self {
         Self::with_path(std::env::var_os("PATH").unwrap_or_default())
@@ -425,20 +432,13 @@ impl Git {
         }
     }
 
-    /// G3: `ahead` and `behind` between the branch and its Base, and whether the Worktree has
+    /// G3: `ahead` and `behind` between the Worktree's work and its Base, and whether the Worktree has
     /// changes outside `.roundup/`. Runs no command that writes.
     pub fn state(&self, project: &Path, worktree: &Worktree) -> Result<WorktreeState, RpcError> {
         if !self.is_dir(&worktree.path) {
             return Err(WorktreeError::Missing(worktree.path.display().to_string()).into());
         }
-        let range = format!("{}...refs/heads/{}", worktree.base, worktree.branch);
-        let counts = self
-            .run(project, &["rev-list", "--left-right", "--count", &range])
-            .map_err(failed)?;
-        let mut counts = counts.split_whitespace().map(|n| n.parse::<u32>());
-        let (Some(Ok(behind)), Some(Ok(ahead))) = (counts.next(), counts.next()) else {
-            return Err(failed("unreadable commit counts"));
-        };
+        let (behind, ahead) = self.commits(project, worktree)?;
         Ok(WorktreeState {
             ci: None,
             pr: None,
@@ -448,6 +448,69 @@ impl Git {
             behind,
             dirty: self.dirty(worktree)?,
         })
+    }
+
+    /// G3, G5: the commits the Base lacks and the commits the work lacks, counted from what git holds
+    /// now. The work ends at the branch and at the folder's HEAD, so a deleted branch or a detached
+    /// HEAD still counts its commits; a Base that is gone leaves every other branch, tag and remote
+    /// as what the work is measured against. Nothing left to count is none.
+    fn commits(&self, project: &Path, worktree: &Worktree) -> Result<(u32, u32), RpcError> {
+        let branch = self.reference(project, &format!("refs/heads/{}", worktree.branch))?;
+        let folder = self.listed_path(&worktree.path);
+        let head = self
+            .listed(project)?
+            .into_iter()
+            .find_map(|entry| (entry.path == folder).then_some(entry.head).flatten());
+        let mut tips: Vec<String> = branch.into_iter().chain(head).collect();
+        tips.dedup();
+        if tips.is_empty() {
+            return Ok((0, 0));
+        }
+        let count = |args: Vec<&str>| -> Result<u32, RpcError> {
+            let mut command = vec!["rev-list", "--count"];
+            command.extend(args);
+            self.run(project, &command)
+                .map_err(failed)?
+                .trim()
+                .parse()
+                .map_err(failed)
+        };
+        let tips: Vec<&str> = tips.iter().map(String::as_str).collect();
+        match self.commit(project, &worktree.base)? {
+            Some(base) => {
+                let mut ahead = tips.clone();
+                ahead.extend(["--not", base.as_str()]);
+                let mut behind = vec![base.as_str(), "--not"];
+                behind.extend(&tips);
+                Ok((count(behind)?, count(ahead)?))
+            }
+            None => {
+                let exclude = format!("--exclude={}", worktree.branch);
+                let mut ahead = tips.clone();
+                ahead.extend(["--not", &exclude, "--branches", "--remotes", "--tags"]);
+                Ok((0, count(ahead)?))
+            }
+        }
+    }
+
+    /// The commit `name` names, or nothing when git cannot resolve it.
+    fn commit(&self, project: &Path, name: &str) -> Result<Option<String>, RpcError> {
+        let output = self
+            .output(
+                project,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{name}^{{commit}}"),
+                ],
+                None,
+            )
+            .map_err(failed)?;
+        Ok(output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned()))
     }
 
     /// Whether the Worktree has a staged, unstaged or untracked change outside `.roundup/`.
@@ -470,8 +533,8 @@ impl Git {
             .any(|entry| !is_roundup_entry(entry)))
     }
 
-    /// The entries the Worktree's directory changed, and the commits its branch holds that the
-    /// Base lacks. A directory or branch already gone counts for none.
+    /// The entries the Worktree's directory changed, and the commits its work holds that the Base
+    /// lacks. A directory already gone has no entries.
     pub fn unlanded(&self, project: &Path, worktree: &Worktree) -> Result<(usize, u64), RpcError> {
         let dirty = if self.exists(&worktree.path) {
             self.run(
@@ -485,18 +548,8 @@ impl Git {
         } else {
             0
         };
-        let ahead = match self.reference(project, &format!("refs/heads/{}", worktree.branch))? {
-            Some(head) => self
-                .run(
-                    project,
-                    &["rev-list", "--count", &format!("{}..{head}", worktree.base)],
-                )
-                .map_err(failed)?,
-            None if !self.exists(&worktree.path) => "0".into(),
-            None => return Err(failed("recorded Worktree branch is missing")),
-        };
-        let ahead = ahead.trim().parse().map_err(failed)?;
-        Ok((dirty, ahead))
+        let (_, ahead) = self.commits(project, worktree)?;
+        Ok((dirty, u64::from(ahead)))
     }
 
     pub fn require_landed(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
@@ -556,20 +609,32 @@ impl Git {
         &self,
         project: &Path,
     ) -> Result<Vec<(PathBuf, Option<String>)>, RpcError> {
+        Ok(self
+            .listed(project)?
+            .into_iter()
+            .map(|entry| (entry.path, entry.branch.map(|b| format!("refs/heads/{b}"))))
+            .collect())
+    }
+
+    /// Every worktree git lists for the Project's repository, the primary checkout first.
+    pub(super) fn listed(&self, project: &Path) -> Result<Vec<Listed>, RpcError> {
         let listing = self
             .run(project, &["worktree", "list", "--porcelain", "-z"])
             .map_err(failed)?;
         Ok(listing
             .split("\0\0")
             .filter_map(|record| {
-                let path = record
-                    .split('\0')
-                    .find_map(|value| value.strip_prefix("worktree "))?;
-                let branch = record
-                    .split('\0')
-                    .find_map(|value| value.strip_prefix("branch "))
-                    .map(str::to_owned);
-                Some((self.listed_path(Path::new(path)), branch))
+                let field = |name: &str| {
+                    record
+                        .split('\0')
+                        .find_map(|value| value.strip_prefix(name))
+                        .map(str::to_owned)
+                };
+                Some(Listed {
+                    path: self.listed_path(Path::new(&field("worktree ")?)),
+                    branch: field("branch refs/heads/"),
+                    head: field("HEAD "),
+                })
             })
             .collect())
     }

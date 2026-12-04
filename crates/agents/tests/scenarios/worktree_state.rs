@@ -72,6 +72,37 @@ async fn g3_counts_commits_both_ways_and_untracked_files() {
     assert_ne!(git(project, &["rev-parse", "main"]), before);
 }
 
+/// A branch deleted under a detached HEAD is a fact, not a git error: the folder's commits still
+/// count, and removal judges them the same way.
+#[tokio::test]
+async fn g3_a_deleted_branch_counts_what_the_detached_folder_holds() {
+    let f = Fixture::in_git_project("sleep 30", Git::from_env());
+    let (id, path) = on(&f).await;
+    let branch = git(&path, &["branch", "--show-current"]);
+    commit_file(&path, "agent.txt");
+    git(&path, &["checkout", "-q", "--detach"]);
+    git(f.dir.path(), &["branch", "-D", branch.trim()]);
+
+    assert_eq!(
+        state(&f, &id).await.unwrap(),
+        json!({"ahead": 1, "behind": 0, "dirty": false})
+    );
+    let err = f.call("rail.remove", json!({"id": id})).await.unwrap_err();
+    assert!(
+        err.message
+            .starts_with("worktree_unlanded: dirty 0, ahead 1"),
+        "{}",
+        err.message
+    );
+
+    let landed = git(&path, &["rev-parse", "HEAD"]);
+    git(f.dir.path(), &["merge", "-q", "--ff-only", landed.trim()]);
+    assert_eq!(
+        state(&f, &id).await.unwrap(),
+        json!({"ahead": 0, "behind": 0, "dirty": false})
+    );
+}
+
 #[tokio::test]
 async fn g3_without_a_worktree_or_directory_it_fails_by_name() {
     let f = Fixture::in_git_project("sleep 30", Git::from_env());

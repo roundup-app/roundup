@@ -587,14 +587,8 @@ export function createTodoUndo() {
       setHistory(draft => { draft.stack.find(item => item.id === operation.id)?.regions.push(to); });
     },
     failure: () => failure()?.message ?? null,
-    blocked: () => failure()?.kind === "blocked",
-    /** The Daemon refused a removal that asked nothing: the caller asks the user, then removes outright. Reading clears it. */
-    takeChoice: () => {
-      if (failure()?.kind !== "choice") return false;
-      setFailure(null);
-
-      return true;
-    },
+    // `choice`: the Daemon refused a removal that asked nothing, so the caller asks the user instead.
+    blocked: () => failure()?.kind === "blocked", choice: () => failure()?.kind === "choice",
     // U5170b: Dismiss drops an unconfirmed state from the blocking set and says the Daemon may still hold it.
     dismiss: () => {
       const now = work();
@@ -614,7 +608,7 @@ export function createTodoUndo() {
     feedbackFailure: () => {
       const problem = failure();
 
-      return problem && (problem.kind !== "delete" || unsettled()) ? problem.message : null;
+      return problem && problem.kind !== "choice" && (problem.kind !== "delete" || unsettled()) ? problem.message : null;
     },
     undoLabel: (region?: string) => {
       const action = !pending() && available(region) ? stack().findLast(item => region === undefined || item.regions.includes(region)) : undefined;
