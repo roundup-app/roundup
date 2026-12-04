@@ -73,7 +73,7 @@ struct Parts {
 /// PH12: the port this Daemon serves, and the lock that keeps the other Daemons of the Mac from it.
 struct Serving {
     _server: serve::Server,
-    _bonjour: Option<name::Bonjour>,
+    _bonjour: Option<Aborting>,
     _feed: Aborting,
     _lock: std::fs::File,
 }
@@ -447,9 +447,12 @@ async fn acquire(parts: &Parts) -> io::Result<Option<Serving>> {
         Some(port) => std::fs::write(&plain_file, port.to_string())?,
         None => drop(std::fs::remove_file(&plain_file)),
     }
-    let bonjour = names.first().and_then(|host| {
-        name::Bonjour::publish(host, serve::local_address()?, server.address().port()).ok()
-    });
+    let port = server.address().port();
+    let bonjour = name::follow(
+        names.first().map(String::as_str),
+        serve::local_address,
+        move |host, ip| name::Bonjour::publish(host, ip, port).ok(),
+    );
     if let Some(socket) = &parts.socket {
         std::fs::write(
             parts.dir.join("socket"),
