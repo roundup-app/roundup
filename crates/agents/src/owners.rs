@@ -201,7 +201,10 @@ impl Agents {
         if let Some(kept) = stored.background {
             fold.observe(Observation::Resumed(kept));
         }
-        let saved_status = stored.status.is_some();
+        let saved_status = stored
+            .status
+            .as_ref()
+            .is_some_and(|s| !(s.kind == Kind::Working && s.label == "starting"));
         if let Some(status) = stored.status {
             fold.observe(Observation::Restored(status));
         }
@@ -252,7 +255,7 @@ impl Agents {
 }
 
 impl Shared {
-    /// A8473k: a reattached run with no saved Status has no start ack to wait for, so after
+    /// A8473k, A8473l: a reattached run with no saved or a saved `starting` Status has no start ack to wait for, so after
     /// `channel_deadline` a Status still `starting` is `idle` and a `pending` Channel is `missing`.
     fn settle_quiet_reattach(self: &Arc<Self>, id: &str, attempt: &str) {
         let (shared, id, attempt) = (Arc::clone(self), id.to_owned(), attempt.to_owned());
