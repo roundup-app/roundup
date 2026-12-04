@@ -505,4 +505,53 @@ mod update_keeps_runs {
         let node = f.tree().await.into_iter().find(|n| n.id == id).unwrap();
         assert_eq!(node.channel(), Some(contracts::agent::Channel::Up));
     }
+
+    #[tokio::test]
+    async fn a8473k_a_signal_before_the_owner_record_survives_a_reopen() {
+        let (f, _ws, agent) = running_pair().await;
+        let tree = f.tree().await;
+        assert_eq!(
+            status_of(&tree, &agent).kind,
+            Kind::Idle,
+            "the resumed Agent is quiet"
+        );
+        assert_eq!(
+            record(&f, &agent)["status"]["kind"],
+            "idle",
+            "the record starts from the live run's Status"
+        );
+
+        let f = f.reopen_over_core();
+        assert_eq!(f.agents.reattach_owners().await.len(), 2);
+
+        let tree = f.tree().await;
+        assert_eq!(status_of(&tree, &agent).kind, Kind::Idle);
+    }
+
+    #[tokio::test]
+    async fn a8473k_a_reattached_quiet_run_resolves_to_idle() {
+        let f = Fixture::running(LAUNCHES);
+        let id = f.spawn(None, None).await.unwrap().base.id;
+        ack(&f, &id, "startup").await;
+        let path = f.dir.path().join("owners").join(format!("{id}.json"));
+        let mut stored: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        stored["status"] = serde_json::Value::Null;
+        stored["channel"] = serde_json::Value::Null;
+        std::fs::write(&path, stored.to_string()).unwrap();
+
+        let f = f.reopen_over_core();
+        assert_eq!(f.agents.reattach_owners().await, vec![id.clone()]);
+        let node = f.tree().await.into_iter().find(|n| n.id == id).unwrap();
+        assert_eq!(node.channel(), Some(contracts::agent::Channel::Pending));
+
+        tokio::time::pause();
+        tokio::time::advance(agents::CHANNEL_DEADLINE + std::time::Duration::from_secs(1)).await;
+        tokio::task::yield_now().await;
+
+        let tree = f.tree().await;
+        assert_eq!(status_of(&tree, &id).kind, Kind::Idle);
+        let node = tree.iter().find(|n| n.id == id).unwrap();
+        assert_eq!(node.channel(), Some(contracts::agent::Channel::Missing));
+    }
 }
