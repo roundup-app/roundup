@@ -108,7 +108,7 @@ pub(crate) struct Started {
 struct Sizing {
     app: (u16, u16),
     phones: HashSet<u32>,
-    /// The phone whose size the Terminal has, while the user's latest act was on that phone.
+    /// The phone whose size the Terminal has: the latest viewer, until the Mac types or it leaves.
     latest: Option<u32>,
 }
 
