@@ -57,7 +57,7 @@ impl Model {
         for shared in SHARED {
             command.arg("--fixtures").arg(
                 Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("tests/e2e/fixtures/shared")
+                    .join("../rup/tests/e2e/fixtures/shared")
                     .join(format!("{shared}.json")),
             );
         }
