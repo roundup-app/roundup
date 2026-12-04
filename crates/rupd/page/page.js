@@ -1,7 +1,7 @@
 // The Phone page: the list, the live Terminal with its key row, and Start.
 import { Terminal } from "./vendor/xterm.mjs";
 import { FitAddon } from "./vendor/addon-fit.mjs";
-import { createState } from "./state.js";
+import { createOutput, createState } from "./state.js";
 import { createInput, keyRow } from "./input.js";
 import { createDraft } from "./draft.js";
 
@@ -15,7 +15,7 @@ let events;
 
 let term;
 
-let terminalId = "";
+const output = createOutput(bytes => term?.write(bytes));
 
 let sheet = false;
 
@@ -81,7 +81,7 @@ function connect() {
   events.addEventListener("output", event => {
     const { id, data } = JSON.parse(event.data);
 
-    if (term && id === terminalId) term.write(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
+    output.feed(id, Uint8Array.from(atob(data), c => c.charCodeAt(0)));
   });
   events.addEventListener("ended", event => {
     leaveTerminal();
@@ -93,7 +93,7 @@ function connect() {
 function leaveTerminal() {
   term?.dispose();
   term = undefined;
-  terminalId = "";
+  output.leave();
 }
 
 async function back() {
@@ -120,9 +120,10 @@ async function openAgent(id) {
   model.open(id);
   render();
   const size = mount(document.getElementById("term"));
+  output.begin();
 
   try {
-    terminalId = (await call("/api/open", { id, ...size })).terminal;
+    output.attach((await call("/api/open", { id, ...size })).terminal);
   } catch {
     await back();
   }
@@ -234,11 +235,12 @@ function sheetView() {
     model.open("");
     render();
     const size = mount(document.getElementById("term"));
+    output.begin();
 
     try {
       await draft.send(async (project, prompt) => {
         const started = await call("/api/start", { project, prompt, ...size });
-        terminalId = started.terminal;
+        output.attach(started.terminal);
         model.state.open = started.id;
       });
     } catch {
