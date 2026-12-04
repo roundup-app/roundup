@@ -66,15 +66,15 @@ pub(super) fn follow<G: Send + 'static>(
     publish: impl Fn(&str, IpAddr) -> Option<G> + Send + 'static,
 ) -> Option<super::Aborting> {
     let host = host?.to_owned();
-    let mut held: Option<(IpAddr, G)> = None;
+    let mut published: Option<(IpAddr, G)> = None;
     Some(super::Aborting(tokio::spawn(async move {
         let mut tick = tokio::time::interval(LOOK);
         loop {
             tick.tick().await;
             let now = address();
-            if held.as_ref().map(|(ip, _)| *ip) != now {
-                drop(held.take());
-                held = now.and_then(|ip| publish(&host, ip).map(|guard| (ip, guard)));
+            if published.as_ref().map(|(ip, _)| *ip) != now {
+                drop(published.take());
+                published = now.and_then(|ip| publish(&host, ip).map(|guard| (ip, guard)));
             }
         }
     })))
