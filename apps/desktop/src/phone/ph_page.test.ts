@@ -18,6 +18,7 @@ type Model = {
   markLabel(): string;
   connection(up: boolean): void;
   signedOut(): void;
+  close(): void;
 };
 
 type Input = { key(name: string): boolean; text(text: string): boolean };
