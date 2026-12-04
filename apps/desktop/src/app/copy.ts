@@ -61,3 +61,25 @@ export const copy = {
   },
   clipboardLog: (verb: string) => `${verb} failed`,
 } as const;
+
+const inWords = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** G16: what a coded Daemon refusal says, and the action that resolves it. */
+export const refusalWords = {
+  generic: "That did not work. Retry it.",
+  /** @prose */
+  unlanded: (dirty: number, ahead: number) => {
+    const parts = [dirty > 0 ? inWords(dirty, "unsaved change") : null, ahead > 0 ? `${inWords(ahead, "commit")} not landed` : null].filter(part => part !== null);
+
+    return `This Agent has ${parts.length === 0 ? "unlanded changes or commits" : parts.join(" and ")}. Land it to keep the work, or Discard it.`;
+  },
+  dirty: "This Agent's worktree has unsaved changes. Land them or Discard them first.",
+  missing: "This Agent's worktree folder is gone. Remove the Agent to clear it.",
+  branchMissing: "This Agent's branch is gone, so its work cannot be landed. Remove it by hand.",
+  mismatched: "This Agent's worktree is on a different branch than it started on. Check it out again or remove it by hand.",
+  detached: "This Agent's worktree is not on a branch. Put it on a branch or remove it by hand.",
+  unregistered: "Git no longer lists this Agent's worktree. Remove its folder by hand.",
+  failed: "Preparing this Agent's worktree failed. Retry it.",
+  noWorktree: "This Agent has no worktree to land. Nothing was changed.",
+  unreachable: "The remote did not answer. Retry when it does.",
+} as const;

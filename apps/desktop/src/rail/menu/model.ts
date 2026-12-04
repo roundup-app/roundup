@@ -1,4 +1,4 @@
-import { plainFailure } from "../../app/refusalCopy";
+import { failureDetails, plainFailure } from "../../app/refusalCopy";
 import { hasConversation, isDoor, isYolo } from "../../state/doorNode";
 import { alertLevel } from "../alertLevel";
 import type { createCopyFeedback } from "../../ui/CopyButton";
@@ -42,7 +42,7 @@ type Selecting = Extract<Confirming, { kind: "remove-selection" }>;
 type RailMenuDeps = {
   app: AppSeam;
   rail: RailState;
-  onFailure: (message: string, item?: string) => void;
+  onFailure: (message: string, item?: string, details?: string | null) => void;
   acknowledge: (item: string) => void;
   storage: ConnectedProject["drafts"];
   rename: (id: string) => void;
@@ -147,7 +147,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
     if (result.kind === "refused") {
       if (isNotFound(result.error)) await rail.refresh();
-      else onFailure(plainFailure(result.error), id);
+      else onFailure(plainFailure(result.error), id, failureDetails(result.error));
 
       return;
     }
