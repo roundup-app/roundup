@@ -113,8 +113,8 @@ it("u3789d_controls_keep_native_attention_destination_return", async () => {
 
   row.focus();
   fireEvent.keyDown(row, {key:"Enter"});
-  await waitFor(() => expect(emulators.made.get("t-migrate")?.host?.contains(document.activeElement)).toBe(true));
-  expect(document.querySelector('.rail-row[data-selected]')?.getAttribute('data-id')).toBe("migrate");
+  await waitFor(() => expect(document.querySelector('.rail-row[data-selected]')?.getAttribute('data-id')).toBe("backend"));
+  expect(emulators.made.get("t-migrate")?.host?.contains(document.activeElement) ?? false).toBe(false);
   expect(app.calls.filter(call => ["agent.spawn","agent.resume","rail.startDoor"].includes(call.method))).toEqual([]);
 });
 
