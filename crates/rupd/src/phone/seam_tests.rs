@@ -385,3 +385,60 @@ async fn ph4_a_reconnect_keeps_the_open_terminal_and_draws_its_screen() {
     s.phone.parts.desk.open(id, "a", 50, 30).await.unwrap();
     assert_eq!(streamed(&mut second).await, "SCREEN");
 }
+
+async fn dropped_phone(s: &Seam) -> (super::serve::Shared, u32) {
+    s.fake.put(node("a", "needs-you", 1, "1"));
+    let id = signed_in(s);
+    let shared = super::serve::Shared {
+        access: Arc::clone(s.phone.access()),
+        ranges: Ranges::private(),
+        hub: Arc::clone(&s.hub),
+        desk: Arc::clone(&s.phone.parts.desk),
+        certificate: Vec::new(),
+    };
+    let (_end, ended) = tokio::sync::watch::channel(());
+    let first = super::serve::events(&shared, id, ended).into_body();
+    s.phone.parts.desk.open(id, "a", 50, 30).await.unwrap();
+    s.fake.put(node("a", "working", 2, "2"));
+    drop(first);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    (shared, id)
+}
+
+#[tokio::test(start_paused = true)]
+async fn ph17_a_reconnect_within_the_grace_reopens_the_stopped_agents_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = seam(dir.path());
+    s.fake
+        .screens
+        .lock()
+        .insert("t-a".into(), (0, b"SCREEN".to_vec()));
+    let (shared, id) = dropped_phone(&s).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let (_end, ended) = tokio::sync::watch::channel(());
+    let mut second = super::serve::events(&shared, id, ended).into_body();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(s.phone.looking().len(), 1, "the view stayed open");
+    s.phone.parts.desk.open(id, "a", 50, 30).await.unwrap();
+    assert_eq!(streamed(&mut second).await, "SCREEN");
+}
+
+#[tokio::test(start_paused = true)]
+async fn ph17_no_reconnect_closes_the_view_and_restores_the_size_within_five_seconds() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = seam(dir.path());
+    let (_shared, _id) = dropped_phone(&s).await;
+    assert_eq!(s.phone.looking().len(), 1, "inside the grace");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(s.phone.looking().is_empty());
+    assert_eq!(s.fake.size_of("t-a"), (120, 40));
+}
+
+#[tokio::test(start_paused = true)]
+async fn ph17_a_close_by_the_phone_has_no_grace() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = seam(dir.path());
+    let (_shared, id) = dropped_phone(&s).await;
+    s.phone.parts.desk.close(id).await;
+    assert!(s.phone.looking().is_empty());
+}
