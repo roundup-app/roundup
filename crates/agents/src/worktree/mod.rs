@@ -468,7 +468,7 @@ impl Git {
         Ok(status
             .split('\0')
             .filter(|entry| !entry.is_empty())
-            .any(|entry| !entry.get(3..).is_some_and(|p| p.starts_with(".roundup/"))))
+            .any(|entry| !is_roundup_entry(entry)))
     }
 
     /// The entries the Worktree's directory changed, and the commits its branch holds that the
@@ -481,7 +481,7 @@ impl Git {
             )
             .map_err(failed)?
             .split('\0')
-            .filter(|entry| !entry.is_empty())
+            .filter(|entry| !entry.is_empty() && !is_roundup_entry(entry))
             .count()
         } else {
             0
@@ -976,3 +976,10 @@ mod remote_main;
 mod repeat;
 mod spots;
 pub use spots::{MAX_SPOTS, PlacedSpot};
+
+/// A `git status --porcelain` entry under `.roundup/`, which roundup writes and the user does not own.
+fn is_roundup_entry(entry: &str) -> bool {
+    entry
+        .get(3..)
+        .is_some_and(|path| path.starts_with(".roundup/"))
+}

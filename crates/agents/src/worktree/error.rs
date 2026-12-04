@@ -18,7 +18,9 @@ pub(crate) enum WorktreeError {
     Detached,
     #[error("worktree_unregistered")]
     Unregistered,
-    #[error("worktree_unlanded: dirty {dirty}, ahead {ahead}")]
+    #[error(
+        "worktree_unlanded: dirty {dirty}, ahead {ahead}; remove again with worktree discard or keep"
+    )]
     Unlanded { dirty: usize, ahead: u64 },
     #[error("worktree_dirty: the Worktree has changes")]
     Dirty,

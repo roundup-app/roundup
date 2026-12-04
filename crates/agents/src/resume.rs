@@ -949,7 +949,7 @@ mod tests {
             let shared = agents.shared.clone();
             let ending = async {
                 if remove {
-                    shared.remove(Actor::user(), &id).await
+                    shared.remove(Actor::user(), &id, None).await
                 } else {
                     shared.stop(Actor::user(), &id).await
                 }

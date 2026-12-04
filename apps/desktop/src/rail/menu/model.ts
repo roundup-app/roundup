@@ -11,10 +11,9 @@ import type { AppSeam } from "../../app/seam";
 import type { ExitState, RailState } from "../../state/rail";
 import type { QueueView } from "../../state/queue";
 import type { createPhoneView } from "../../state/phone";
-import { goesLine, staysLine } from "./removal";
+import { goesLine, staysLine, readRemoval, readSelection, judgeRemoval } from "./removal";
 import { isMode } from "../layout";
 import { descendantsOf, railOrder } from "../../state/railTopology";
-import { judgeRemoval } from "./removal";
 import { isNotFound, railCommand } from "../railCommands";
 import type { Known, Removal } from "./removal";
 import { contextMenu, linkEntries } from "../../ui/contextMenu";
@@ -30,9 +29,9 @@ export type Confirming =
   /** U7191b: Restart of a Door that is mid-turn asks as Stop does. */
   | { kind: "restart"; node: RailNode; exit: ExitState | null }
   /** U367: `removal` is what removing a Workstream goes and stays, `"reading"` while it is read; an Agent has none. */
-  | { kind: "remove"; node: RailNode; exit: ExitState | null; removal: Removal | "reading" | null; losses: string[]; removed?: (() => void) | undefined }
+  | { kind: "remove"; node: RailNode; exit: ExitState | null; removal: Removal | "reading" | null; losses: string[]; unlanded?: string[] | undefined; removed?: (() => void) | undefined }
   | { kind: "reading-selection" }
-  | { kind: "remove-selection"; nodes: [RailNode, ...RailNode[]]; summary: string; reversible: boolean; removed: () => void };
+  | { kind: "remove-selection"; nodes: [RailNode, ...RailNode[]]; summary: string; reversible: boolean; unlanded?: boolean | undefined; removed: () => void };
 
 type Removing = Extract<Confirming, { kind: "remove" }>;
 
@@ -50,6 +49,16 @@ type RailMenuDeps = {
   extra: (node: RailNode) => MenuEntry[];
   feedback: (id: string) => ReturnType<typeof createCopyFeedback> | undefined;
   known: () => Known | null;
+};
+
+/** The `rail.remove` call a confirmed removal makes: an Agent's unlanded work was asked about, so "this" keeps its branch and "all" discards the work. */
+const removeParams = ({ node: { id, kind }, unlanded }: Removing, scope: "this" | "all") => {
+  if (!unlanded?.length) return scope === "all" ? { id, scope } : { id };
+
+  // A Workstream's "all" already discards every Worktree; its "this" keeps the Door's branch.
+  if (kind === "workstream") return scope === "all" ? { id, scope } : { id, worktree: "keep" as const };
+
+  return { id, worktree: scope === "all" ? "discard" as const : "keep" as const };
 };
 
 const needsConfirmation = (node: RailNode, exit: ExitState | null) =>
@@ -142,7 +151,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     const id = current.node.id;
 
     close();
-    const result = await applying(() => app.rpc("rail.remove", scope === "all" ? { id, scope } : { id }));
+    const result = await applying(() => app.rpc("rail.remove", removeParams(current, scope)));
 
     if (result.kind === "refused") {
       if (isNotFound(result.error)) await rail.refresh();
@@ -180,12 +189,11 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
   const judge = async (current: Removing) => {
     setState(current);
-    // An Agent has no read to await: the check below must see the confirm just opened.
+    // The confirm opens now: the reads below end it with a question or a clean removal.
     flush();
 
-    const tree = rail.nodes;
-    const lists = known();
-    const read = current.node.kind === "workstream" ? await applying(() => judgeRemoval(app, tree, current.node.id, new Set(), lists)) : null;
+    const reads = current.node.kind === "workstream" || (current.node.kind === "agent" && current.node.worktree !== null);
+    const read = reads ? await readRemoval(app, rail.nodes, current.node, known()) : null;
 
     if (read !== null && read.kind !== "applied") {
       close();
@@ -194,15 +202,13 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
       return;
     }
 
-    const removal = read?.value ?? null;
-    const chosen = [current.node, ...rail.nodes.filter(node => removal?.removedIds.includes(node.id))];
-
-    const losses = lossesOf(chosen);
+    const { removal, unlanded } = read?.value ?? { removal: null, unlanded: [] };
+    const losses = lossesOf([current.node, ...rail.nodes.filter(node => removal?.removedIds.includes(node.id))]);
 
     if (state() !== current) return;
 
-    if (losses.length || removal?.unread.length) {
-      setState({ ...current, removal, losses });
+    if (losses.length || removal?.unread.length || unlanded.length) {
+      setState({ ...current, removal, losses, unlanded });
 
       return;
     }
@@ -217,7 +223,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     void judge({ kind: "remove", node: { ...node }, exit, removal: "reading", losses: [], removed });
   };
 
-  const removeSelection = async (current: Selecting) => {
+  const removeSelection = async (current: Selecting, scope: "this" | "all") => {
     if (removingSelection) return;
     removingSelection = true;
     const row = current.nodes[0].id;
@@ -231,7 +237,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
         return;
       }
 
-      const result = await applying(() => app.rpc("rail.removeSelection", { ids }));
+      const result = await applying(() => app.rpc("rail.removeSelection", current.unlanded ? { ids, worktree: scope === "all" ? "discard" : "keep" } : { ids }));
 
       if (result.kind === "refused") {
         onFailure(result.error.message, row);
@@ -259,7 +265,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
     const tree = rail.nodes;
     const lists = known();
-    const read = await applying(() => Promise.all(chosen.flatMap(node => node.kind === "workstream" ? [judgeRemoval(app, tree, node.id, ids, lists).then(removal => ({ node, removal }))] : [])));
+    const read = await readSelection(app, tree, chosen, ids, lists);
 
     if (read.kind !== "applied") {
       close();
@@ -268,15 +274,15 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
       return;
     }
 
-    const judgments = read.value;
+    const { judgments, unlanded } = read.value;
     const affected = new Set([...chosen.map(node => node.id), ...judgments.flatMap(({ removal }) => removal.removedIds)]);
 
     const losses = lossesOf(railOrder(rail.nodes).filter(node => affected.has(node.id)));
 
-    const summary = [chosen.map(node => node.name).join("\n"), ...judgments.flatMap(({ node, removal }) => [goesLine(removal, node.name), staysLine(removal), ...removal.unread.map(list => copy.listUnread(list))]), ...losses].filter(Boolean).join("\n");
+    const summary = [chosen.map(node => node.name).join("\n"), ...judgments.flatMap(({ node, removal }) => [goesLine(removal, node.name), staysLine(removal), ...removal.unread.map(list => copy.listUnread(list))]), ...unlanded, ...losses].filter(Boolean).join("\n");
     const stillUnread = judgments.flatMap(({ removal }) => removal.unread);
 
-    if (state() === reading) setState({ kind: "remove-selection", nodes: chosen, removed, summary, reversible: losses.length === 0 && stillUnread.length === 0 });
+    if (state() === reading) setState({ kind: "remove-selection", nodes: chosen, removed, summary, reversible: losses.length === 0 && stillUnread.length === 0 && unlanded.length === 0, unlanded: unlanded.length > 0 });
   };
 
   /** The answer to the open confirm: each kind of question has its own call. */
@@ -289,7 +295,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
       case "stop": return stopNow(current.node);
       case "restart": return restartNow(current.node);
       case "remove": return remove(current, scope);
-      case "remove-selection": return removeSelection(current);
+      case "remove-selection": return removeSelection(current, scope);
       case "reading-selection": return;
     }
   };
