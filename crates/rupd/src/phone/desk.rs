@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use contracts::agent::RailNode;
 use contracts::common::Kind;
 use contracts::phone::PhoneOpen;
@@ -22,6 +24,8 @@ pub(crate) trait Seam: Send + Sync {
     async fn write(&self, terminal: &str, bytes: &[u8]) -> Result<(), RpcError>;
     async fn size(&self, terminal: &str) -> Result<(u16, u16), RpcError>;
     async fn resize(&self, terminal: &str, cols: u16, rows: u16) -> Result<(), RpcError>;
+    /// PH4: the Terminal's screen as it is now, and the output offset it covers.
+    async fn snapshot(&self, terminal: &str) -> Result<contracts::terminal::Snapshot, RpcError>;
     /// A root Agent with `prompt`, with the Project's Model and Effort.
     async fn start(&self, prompt: &str) -> Result<RailNode, RpcError>;
 }
@@ -319,6 +323,20 @@ impl Desk {
             self.hub.close(phone, &terminal);
             return Err(err.into());
         }
+        // The screen is cut after the resize, which reflows it; the output held since the
+        // subscription covers whatever the program draws from then on.
+        let screen = seam
+            .snapshot(&terminal)
+            .await
+            .ok()
+            .and_then(|snap| Some((snap.after, STANDARD.decode(snap.data).ok()?)));
+        self.hub.draw(
+            phone,
+            &terminal,
+            screen
+                .as_ref()
+                .map(|(after, data)| (*after, data.as_slice())),
+        );
         {
             let mut state = self.state.lock();
             state

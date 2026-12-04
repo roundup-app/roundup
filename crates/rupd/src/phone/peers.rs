@@ -93,7 +93,7 @@ impl Peers {
                     if let OutputFrame::Bytes(event) = frame
                         && let Ok(bytes) = STANDARD.decode(event.data)
                     {
-                        out(&bytes);
+                        out(event.offset, &bytes);
                     }
                 }
                 return;
@@ -174,6 +174,11 @@ impl Seam for Elsewhere {
             .call("terminal.snapshot", json!({"id": terminal}))
             .await?;
         Ok((snapshot.cols, snapshot.rows))
+    }
+
+    async fn snapshot(&self, terminal: &str) -> Result<contracts::terminal::Snapshot, RpcError> {
+        self.call("terminal.snapshot", json!({"id": terminal}))
+            .await
     }
 
     async fn resize(&self, terminal: &str, cols: u16, rows: u16) -> Result<(), RpcError> {

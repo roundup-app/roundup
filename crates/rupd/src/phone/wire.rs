@@ -38,8 +38,8 @@ impl Source for Output14 {
         };
         Some(Box::new(Aborting(tokio::spawn(async move {
             while let Some(output) = stream.next().await {
-                if let Output::Bytes { bytes, .. } = output {
-                    out(&bytes);
+                if let Output::Bytes { offset, bytes } = output {
+                    out(offset, &bytes);
                 }
             }
         }))))
@@ -88,6 +88,13 @@ impl Seam for Live {
     async fn size(&self, terminal: &str) -> Result<(u16, u16), rpc::RpcError> {
         let snapshot = self.terminals.snapshot(terminal)?;
         Ok((snapshot.cols, snapshot.rows))
+    }
+
+    async fn snapshot(
+        &self,
+        terminal: &str,
+    ) -> Result<contracts::terminal::Snapshot, rpc::RpcError> {
+        self.terminals.snapshot(terminal)
     }
 
     async fn resize(&self, terminal: &str, cols: u16, rows: u16) -> Result<(), rpc::RpcError> {

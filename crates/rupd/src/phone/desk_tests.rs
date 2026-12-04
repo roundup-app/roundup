@@ -16,6 +16,8 @@ use super::hub::{Encode, Hub, Out, Source};
 pub(super) struct Fake {
     pub(super) nodes: Mutex<Vec<RailNode>>,
     sizes: Mutex<HashMap<String, (u16, u16)>>,
+    /// What a Terminal's screen holds and the output offset it covers.
+    pub(super) screens: Mutex<HashMap<String, (u64, Vec<u8>)>>,
     pub(super) writes: Mutex<Vec<(String, Vec<u8>)>>,
     pub(super) started: Mutex<Vec<String>>,
 }
@@ -71,6 +73,22 @@ impl Seam for Fake {
     async fn resize(&self, terminal: &str, cols: u16, rows: u16) -> Result<(), RpcError> {
         self.sizes.lock().insert(terminal.to_owned(), (cols, rows));
         Ok(())
+    }
+
+    async fn snapshot(&self, terminal: &str) -> Result<contracts::terminal::Snapshot, RpcError> {
+        let (cols, rows) = self.size_of(terminal);
+        let (after, data) = self
+            .screens
+            .lock()
+            .get(terminal)
+            .cloned()
+            .unwrap_or_default();
+        Ok(contracts::terminal::Snapshot {
+            cols,
+            rows,
+            after,
+            data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, data),
+        })
     }
 
     async fn start(&self, prompt: &str) -> Result<RailNode, RpcError> {
@@ -193,8 +211,41 @@ async fn ph4_a_tap_streams_the_terminal_bytes() {
     let mut link = connected(&w, 1).await;
     assert_eq!(w.desk.open(1, "a", 50, 30).await.unwrap(), "t-a");
     let out = Arc::clone(&w.quiet.outs.lock()[0]);
-    out(b"hello");
+    out(0, b"hello");
     assert_eq!(link.frames.try_recv().unwrap().as_ref(), b"hello");
+}
+
+#[tokio::test]
+async fn ph4_a_terminal_with_no_new_output_opens_on_its_current_screen() {
+    let w = world(&[]);
+    w.fake.put(node("a", "needs-you", 1, "1"));
+    w.fake
+        .screens
+        .lock()
+        .insert("t-a".into(), (10, b"prompt> ".to_vec()));
+    let mut link = connected(&w, 1).await;
+    w.desk.open(1, "a", 50, 30).await.unwrap();
+    assert_eq!(link.frames.try_recv().unwrap().as_ref(), b"prompt> ");
+    let out = Arc::clone(&w.quiet.outs.lock()[0]);
+    out(10, b"next");
+    assert_eq!(link.frames.try_recv().unwrap().as_ref(), b"next");
+}
+
+#[tokio::test]
+async fn ph4_output_the_screen_already_covers_is_not_sent_again() {
+    let w = world(&[]);
+    let mut link = connected(&w, 1).await;
+    assert!(w.hub.open(1, "t"));
+    let out = Arc::clone(&w.quiet.outs.lock()[0]);
+    out(0, b"old");
+    out(8, b"xxyy");
+    out(12, b"zz");
+    w.hub.draw(1, "t", Some((10, b"SCREEN")));
+    let mut frames = Vec::new();
+    while let Ok(frame) = link.frames.try_recv() {
+        frames.push(frame.to_vec());
+    }
+    assert_eq!(frames, [b"SCREEN".to_vec(), b"yy".to_vec(), b"zz".to_vec()]);
 }
 
 #[tokio::test]
