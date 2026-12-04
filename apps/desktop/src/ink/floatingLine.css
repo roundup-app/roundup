@@ -59,10 +59,11 @@
 }
 
 /* The unlanded toast's Land and Discard work would squeeze the message into a sliver: the message keeps the full width and the actions wrap beneath it, end-aligned. */
-.message-body.rail-command-notice .ink {
+.message-body.rail-command-notice:has([data-land-failure]) .ink {
   flex: 1 1 100%;
 }
 
-.message-body.rail-command-notice .message-actions {
-  margin-inline-start: auto;
+.message-body.rail-command-notice:has([data-land-failure]) .message-actions {
+  flex: 1 1 100%;
+  justify-content: flex-end;
 }
