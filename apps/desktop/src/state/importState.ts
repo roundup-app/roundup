@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { outcomeOf } from "../app/seam";
 import { createSignal, flush } from "solid-js";
 import { copy } from "./copy";
@@ -262,7 +263,7 @@ export const createImport = (app: AppSeam, path: string, onOpened: (workstream: 
 
       if (!hasConflict()) persist();
     } catch (error) {
-      if (mine === latest) setFailure(error instanceof Error ? error.message : String(error));
+      if (mine === latest) setFailure(plainFailure(error instanceof Error ? error : new Error(String(error))));
     } finally {
       if (mine === latest) { clearTimeout(deadline); setLoading(false); }
     }
@@ -298,7 +299,7 @@ export const createImport = (app: AppSeam, path: string, onOpened: (workstream: 
         await persist();
       } catch (error) {
         if (submittedRevision) drafts?.settle(submittedRevision, outcomeOf(error));
-        setStartFailure(error instanceof Error ? error.message : String(error));
+        setStartFailure(plainFailure(error instanceof Error ? error : new Error(String(error))));
       } finally { setStarting(false); }
     },
     open, period, selected, discovery, verified, stale, loading, pending, failure, failed, retentionFailure, restoreFailure, choices, hasConflict,
@@ -415,7 +416,7 @@ export const createImport = (app: AppSeam, path: string, onOpened: (workstream: 
         if (created[0] !== undefined) onOpened(created[0].workstream, created[0].agent);
       } catch (error) {
         if (submittedRevision) drafts?.settle(submittedRevision, outcomeOf(error));
-        setFailure(error instanceof Error ? error.message : String(error));
+        setFailure(plainFailure(error instanceof Error ? error : new Error(String(error))));
       } finally {
         setPending(false);
       }

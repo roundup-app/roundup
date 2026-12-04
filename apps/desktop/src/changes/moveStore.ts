@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createEffect, createSignal } from "solid-js";
 import type { ChangedSymbol } from "@contracts/agent/ChangedSymbol";
 import type { CompareTarget } from "@contracts/agent/CompareTarget";
@@ -65,7 +66,7 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
 
     put(path, { revision, state: "reading" });
     requests.set(path, { revision, text });
-    readMoves(text).then(moved => settle({ revision, state: "done", moved }), (error: Error) => settle({ revision, state: "failed", cause: error.message }));
+    readMoves(text).then(moved => settle({ revision, state: "done", moved }), (error: Error) => settle({ revision, state: "failed", cause: plainFailure(error) }));
   };
 
   /** A file the diff has drawn: asked once for each revision. */
@@ -109,7 +110,7 @@ export const createMoves = (input: { app: AppSeam; id: string; to: () => Compare
       setCrossed(found);
     } catch (error) {
       if (mine !== generation) return;
-      setCrossFailure(error instanceof Error ? error.message : String(error));
+      setCrossFailure(plainFailure(error instanceof Error ? error : new Error(String(error))));
       retries.failed();
     }
   };

@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createEffect, createMemo, onCleanup, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { App } from "../app/seam";
@@ -48,7 +49,7 @@ export const WindowBar = (props: {
       } catch (error) {
         if (!(error instanceof Error)) throw error;
 
-        if (!disposed) props.onFailure(error.message);
+        if (!disposed) props.onFailure(plainFailure(error));
       }
     }
 
@@ -65,7 +66,7 @@ export const WindowBar = (props: {
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
-      if (!disposed) props.onFailure(error.message);
+      if (!disposed) props.onFailure(plainFailure(error));
     }
   };
 

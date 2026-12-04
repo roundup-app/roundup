@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { anchorBox } from "../ui/anchorBox";
 import { movedTo } from "../state/rail";
 import { applying } from "../app/pending";
@@ -83,7 +84,7 @@ export const createMove = ({ app, rail, daemonExit }: Pick<ConnectedProject, "ap
       focus?.(() => rowElement(params.id)?.focus({ preventScroll: true }));
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      rail.commandFailure.show(error.message, params.id, "rail", () => { void move(params); });
+      rail.commandFailure.show(plainFailure(error), params.id, "rail", () => { void move(params); });
       // U5991a: the drawn move remounted the Row; the refusal returns focus to the Row that stays in its Home.
       focus?.(() => rowElement(params.id)?.focus({ preventScroll: true }));
     }

@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { doorStatus } from "../state/doorNode";
 import "../ui/Row.css";
 import { Inbox } from "../inbox/Inbox";
@@ -262,7 +263,7 @@ export const AskBar = () => {
     void asks.send(request).then((outcome) => {
       drafts.settle(draft.revision, outcome.kind === "refused" ? "failed" : outcome.kind);
 
-      if (outcome.kind === "refused") refusals.fail(draft.revision, copy.askNotSent + outcome.error.message);
+      if (outcome.kind === "refused") refusals.fail(draft.revision, copy.askNotSent + plainFailure(outcome.error));
     });
   };
 

@@ -108,6 +108,18 @@ it("u4461_a_failed_removal_shows_the_message", async () => {
   expect(rowOf("chosen")).toBeTruthy();
 });
 
+it("g16_remove_refused_unlanded_toast_has_no_code", async () => {
+  const { app } = await mountRail([workstream("chosen"), agent("running", "working", "busy", { parent: "chosen" })], [info("live-shell", { owner: "chosen" })]);
+  app.handlers["rail.remove"] = () => { throw new RpcError(-32003, "worktree_unlanded: dirty 1, ahead 0"); };
+
+  fireEvent.contextMenu(rowOf("chosen"));
+  await app.pickMenu("Remove");
+  await waitFor(() => expect(app.answerRemoval).toBeTypeOf("function"));
+  app.answerRemoval!("all");
+  await screen.findByText(/Land it to keep the work, or Discard it/);
+  expect(screen.queryByText(/worktree_unlanded|dirty 1/)).toBeNull();
+});
+
 it("u4461_a_failed_native_question_authorizes_nothing_and_asks_in_the_app", async () => {
   const { app } = await mountRail([workstream("chosen"), agent("running", "working", "busy", { parent: "chosen" })], [info("live-shell", { owner: "chosen" })]);
   app.questionFailure = new RpcError(-32603, "Alert unavailable; retry");

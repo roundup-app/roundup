@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import type { Reach } from "./owned";
 import { createEffect, createSignal, untrack } from "solid-js";
 import type { Account } from "@contracts/agent/Account";
@@ -113,14 +114,14 @@ export const createReadbackPad = (input: { id: string; agent: () => string; read
 
       const made = await create(app, nameOf(agent, day), readbackText({ agent, day, from: copy.remoteMain, to: copy.changes, account: read.account, stale: read.stale }));
 
-      if (made.kind !== "applied") return settle(made.kind === "refused" ? { kind: "failed", cause: made.error.message } : { kind: "unknown", cause: unknownOutcomeLine(made.error) });
+      if (made.kind !== "applied") return settle(made.kind === "refused" ? { kind: "failed", cause: plainFailure(made.error) } : { kind: "unknown", cause: unknownOutcomeLine(made.error) });
 
       const name = made.value;
       const moved = home === null ? null : await applying(() => app.rpc("pad.move", { name, home }));
 
       if (moved === null || moved.kind === "applied") return settle({ kind: "saved", name });
 
-      settle(moved.kind === "refused" ? { kind: "notMoved", name, cause: moved.error.message } : { kind: "unknown", cause: unknownOutcomeLine(moved.error) });
+      settle(moved.kind === "refused" ? { kind: "notMoved", name, cause: plainFailure(moved.error) } : { kind: "unknown", cause: unknownOutcomeLine(moved.error) });
     },
   };
 };

@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { Ask } from "@contracts/ask/Ask";
 import type { AskPart } from "@contracts/ask/AskPart";
@@ -222,7 +223,7 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
-      return { ok: false, message: error.message };
+      return { ok: false, message: plainFailure(error) };
     }
   };
 
@@ -270,7 +271,7 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
 
         return { kind: "acknowledged", submission, ask };
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = plainFailure(error instanceof Error ? error : new Error(String(error)));
         // INTERNAL and UNKNOWN_OUTCOME can follow committed intake; neither proves refusal.
         const refused = outcomeOf(error) === "failed";
         setIntakeFailure({ ...fail(message), kind: refused ? "refused" : "unknown", submission, destination: captured.workstream ?? null });
@@ -300,7 +301,7 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
 
         return { kind: "unknown", submission, message: copy.askNoAcknowledgement };
       } catch (error) {
-        return { kind: "unknown", submission, message: error instanceof Error ? error.message : String(error) };
+        return { kind: "unknown", submission, message: plainFailure(error instanceof Error ? error : new Error(String(error))) };
       }
     },
 

@@ -19,13 +19,13 @@ export const projectMessageQueue = (queue: MessageQueue, name: string, shown: ()
 export const ToastQueueContext = createContext<MessageQueue | null>(null);
 
 /** A failure line: its message, Dismiss, recover action and extra controls. A status or notice is no toast (U7310d). */
-type FailureLine = Dismissible & { message: string | null | false | undefined; content?: JSX.Element; action?: JSX.Element; class?: string; notice?: boolean | undefined };
+type FailureLine = Dismissible & { message: string | null | false | undefined; content?: JSX.Element; details?: string | null | undefined; action?: JSX.Element; class?: string; notice?: boolean | undefined };
 
 /** U7314h: a card's body: the whole message as its title, the line's text and its Retry and Dismiss. */
 export const MessageBody = (props: FailureLine) => (
   // U8004c: the card wraps the message whole, so no title repeats it.
   <div class={`message-body${props.class ? ` ${props.class}` : ""}`}>
-    <Show when={props.message}>{message => <ErrorLine message={message()} content={props.content} notice={props.notice} />}</Show>
+    <Show when={props.message}>{message => <ErrorLine message={message()} content={props.content} notice={props.notice} details={props.details} />}</Show>
     <div class="message-actions">{props.action}<RecoveryButtons recover={props.recover} dismiss={props.dismiss} dismissIn={props.dismissIn} /></div>
   </div>
 );
