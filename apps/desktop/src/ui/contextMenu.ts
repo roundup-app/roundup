@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import type { createCopyFeedback } from "./CopyButton";
 import { makeEventListener } from "@solid-primitives/event-listener";
 import { writeText } from "../app/clipboard";
@@ -126,7 +127,7 @@ export const linkEntries = (
 
       if (verb === "copy") copied();
     } catch (error) {
-      if (error instanceof Error) fail(verb === "copy" ? copy.copyDraftFailure(error.message) : error.message);
+      if (error instanceof Error) fail(verb === "copy" ? copy.copyDraftFailure(plainFailure(error)) : plainFailure(error));
       else throw error;
     }
   };
@@ -149,14 +150,14 @@ export const linkEntries = (
     children.length ? { id: "send", label: copy.sendToAgentMenu, children } : { id: "send", label: copy.sendToAgentMenu, enabled: false },
     { id: "copy-link", label: copy.copyLink, run: () => {
       const write = async () => {
-        const link = await linkOf(app, target).catch(error => { throw new Error(copy.copyDraftFailure(error instanceof Error ? error.message : String(error))); });
+        const link = await linkOf(app, target).catch(error => { throw new Error(copy.copyDraftFailure(error instanceof Error ? plainFailure(error) : String(error))); });
 
         if (link.kind === "unavailable") throw new Error(link.cause);
 
-        await writeText(app, target.kind === "deliverable" ? copy.linkNote(link.url) : link.url).catch(error => { throw new Error(copy.copyDraftFailure(error instanceof Error ? error.message : String(error))); });
+        await writeText(app, target.kind === "deliverable" ? copy.linkNote(link.url) : link.url).catch(error => { throw new Error(copy.copyDraftFailure(error instanceof Error ? plainFailure(error) : String(error))); });
       };
 
-      return feedback ? feedback.run(write, copied, error => fail(error.message))
+      return feedback ? feedback.run(write, copied, error => fail(plainFailure(error)))
         : attempt(async link => { await writeText(app, target.kind === "deliverable" ? copy.linkNote(link) : link); }, "copy");
     } },
   ];

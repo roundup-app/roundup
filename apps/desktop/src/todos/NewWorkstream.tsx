@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { captureFocus } from "../keys/focus";
 import { createEffect, createMemo, createSignal, Show, untrack, type Accessor } from "solid-js";
 import type { RailNode } from "@contracts/agent/RailNode";
@@ -103,7 +104,7 @@ export const NewWorkstream = (props: { target: Accessor<number | null>; done: (i
       // An unknown outcome disables Create without busy: a second submit could start a second Workstream.
       if (outcome.kind === "pending") return setUnconfirmed(unknownOutcomeLine(outcome.error));
 
-      if (outcome.kind === "refused") return setFailure(outcome.error.message);
+      if (outcome.kind === "refused") return setFailure(plainFailure(outcome.error));
 
       added(outcome.value.id);
       props.done(id(), outcome.value, focus);
