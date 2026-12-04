@@ -17,6 +17,10 @@ pub(crate) type Out = Arc<dyn Fn(u64, &[u8]) + Send + Sync>;
 pub(crate) trait Encode: Send + Sync {
     fn list(&self, change: &serde_json::Value) -> Vec<u8>;
     fn output(&self, terminal: &str, bytes: &[u8]) -> Vec<u8>;
+    /// PH4: what a phone is sent when its Agent's Terminal is a new one, for it to open again.
+    fn moved(&self) -> Vec<u8> {
+        b"event: moved\ndata: {}\n\n".to_vec()
+    }
     /// PH8: what a phone is sent when the Mac ends its view.
     fn ended(&self, message: &str) -> Vec<u8> {
         format!(
@@ -67,22 +71,34 @@ pub(crate) struct Link {
     pub(crate) frames: mpsc::Receiver<Arc<[u8]>>,
 }
 
-impl Drop for Link {
-    fn drop(&mut self) {
+impl Link {
+    /// The phone's connection ends. True when it was the phone's latest: a phone that connected
+    /// again took the id over, and what it has open is not this link's to end.
+    pub(crate) fn leave(self) -> bool {
+        self.release()
+    }
+
+    fn release(&self) -> bool {
         let mut state = self.hub.state.lock();
-        // A phone that connected again took this id over; its view is not this link's to end.
         if !state
             .connected
             .get(&self.id)
             .is_some_and(|tx| tx.same_channel(&self.sender))
         {
-            return;
+            return false;
         }
         state.connected.remove(&self.id);
         state.watched.retain(|_, watched| {
             watched.phones.remove(&self.id);
             !watched.phones.is_empty()
         });
+        true
+    }
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.release();
     }
 }
 
@@ -182,9 +198,18 @@ impl Hub {
 
     /// PH8: tells one phone that the Mac ended its view, when it is connected.
     pub(crate) fn tell_ended(&self, phone: u32, message: &str) {
+        self.tell(phone, self.encoder.ended(message));
+    }
+
+    /// PH4: tells one phone that its Agent has a new Terminal, when it is connected.
+    pub(crate) fn tell_moved(&self, phone: u32) {
+        self.tell(phone, self.encoder.moved());
+    }
+
+    fn tell(&self, phone: u32, frame: Vec<u8>) {
         let state = self.state.lock();
         if let Some(tx) = state.connected.get(&phone) {
-            let _ = tx.try_send(self.encoder.ended(message).into());
+            let _ = tx.try_send(frame.into());
         }
     }
 

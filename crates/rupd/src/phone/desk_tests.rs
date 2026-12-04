@@ -248,6 +248,35 @@ async fn ph4_output_the_screen_already_covers_is_not_sent_again() {
     assert_eq!(frames, [b"SCREEN".to_vec(), b"yy".to_vec(), b"zz".to_vec()]);
 }
 
+/// The Agent `id` as it is after a restart: the same node, on another Terminal.
+fn restarted(id: &str, terminal: &str) -> RailNode {
+    let mut value = serde_json::to_value(node(id, "working", 2, "2")).unwrap();
+    value["terminal_id"] = json!(terminal);
+    serde_json::from_value(value).unwrap()
+}
+
+#[tokio::test]
+async fn ph4_the_view_follows_an_agent_to_its_new_terminal() {
+    let w = world(&[]);
+    w.fake.put(node("a", "needs-you", 1, "1"));
+    let mut link = connected(&w, 1).await;
+    w.desk.open(1, "a", 50, 30).await.unwrap();
+    w.desk.follow_restarts().await;
+    assert!(link.frames.try_recv().is_err(), "the Terminal is the same");
+
+    w.fake.put(restarted("a", "t-a2"));
+    w.desk.follow_restarts().await;
+    let told = String::from_utf8(link.frames.try_recv().unwrap().to_vec()).unwrap();
+    assert!(told.starts_with("event: moved"), "{told}");
+
+    // The page opens it again; the Agent no longer waits, but the phone is looking at it.
+    assert_eq!(w.desk.open(1, "a", 50, 30).await.unwrap(), "t-a2");
+    w.desk.write(1, b"y").await.unwrap();
+    assert_eq!(w.fake.writes.lock().last().unwrap().0, "t-a2");
+    w.desk.follow_restarts().await;
+    assert!(link.frames.try_recv().is_err(), "told once, not again");
+}
+
 #[tokio::test]
 async fn ph4_the_terminal_takes_the_phones_size_while_open() {
     let w = world(&[]);
@@ -429,8 +458,16 @@ async fn ph7_start_makes_a_root_agent_with_the_projects_model_and_effort() {
 async fn ph7_the_new_agent_opens_live_and_shows_on_the_rail() {
     let w = world(&[]);
     let _link = connected(&w, 1).await;
-    let (id, terminal) = w.desk.start(1, "Home", "go", 50, 30).await.unwrap();
-    assert_eq!((id.as_str(), terminal.as_str()), ("new", "t-new"));
+    let started = w.desk.start(1, "Home", "go", 50, 30).await.unwrap();
+    assert_eq!(
+        (
+            started.id.as_str(),
+            started.name.as_str(),
+            started.terminal.as_str()
+        ),
+        ("new", "Name new", "t-new"),
+        "the page titles the Terminal with the name it is sent"
+    );
     assert_eq!(w.fake.size_of("t-new"), (50, 30));
     assert!(w.fake.nodes.lock().iter().any(|n| n.id == "new"));
     w.desk.close(1).await;

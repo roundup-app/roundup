@@ -10,7 +10,7 @@ type Model = {
   state: { view: string; ended: string; answered: boolean };
   listing(next: Listing): void;
   open(id: string): void;
-  answer(): void;
+  sent(path: string, body: { name: string } | { text: string }): void;
   ended(message: string): void;
   groups(): { project: string; rows: Row[] }[];
   empty(): boolean;
@@ -75,7 +75,13 @@ describe("the Phone page", () => {
     const model = createState();
     model.open("a");
     expect(model.markLabel()).toBe("Mark done");
-    model.answer();
+    model.sent("/api/key", { name: "Down" });
+    model.sent("/api/key", { name: "Tab" });
+    expect(model.markLabel()).toBe("Mark done");
+    model.sent("/api/key", { name: "Enter" });
+    expect(model.markLabel()).toBe("Next");
+    model.open("b");
+    model.sent("/api/write", { text: "1" });
     expect(model.markLabel()).toBe("Next");
   });
 

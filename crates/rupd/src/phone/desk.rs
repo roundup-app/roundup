@@ -96,6 +96,14 @@ pub(crate) struct Listing {
     pub(crate) last_answer: Option<Answer>,
 }
 
+/// The Agent a phone started and the Terminal it opened on.
+#[derive(Serialize)]
+pub(crate) struct Started {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) terminal: String,
+}
+
 /// A Terminal's size as the App last set it, and the phones that have it open at theirs.
 struct Sizing {
     app: (u16, u16),
@@ -295,12 +303,16 @@ impl Desk {
         rows: u16,
     ) -> Result<String, Refusal> {
         let (node, seam) = self.agent(agent).await?;
-        let mine = self
-            .state
-            .lock()
-            .started
-            .get(&phone)
-            .is_some_and(|started| started.contains(agent));
+        let mine = {
+            let state = self.state.lock();
+            state
+                .started
+                .get(&phone)
+                .is_some_and(|started| started.contains(agent))
+                // The phone looks at it now: it opens the Terminal again when its connection or
+                // the Agent's Terminal changed, whatever the Agent's Status is by then.
+                || state.views.get(&phone).is_some_and(|view| view.agent == agent)
+        };
         if !mine && !self.waiting(&node) {
             return Err(Refusal::NotAllowed);
         }
@@ -427,6 +439,36 @@ impl Desk {
         }
     }
 
+    /// PH4: tells each phone whose Agent now has another Terminal (it restarted) to open it.
+    pub(crate) async fn follow_restarts(&self) {
+        let views: Vec<(u32, String, String, Arc<dyn Seam>)> = self
+            .state
+            .lock()
+            .views
+            .iter()
+            .map(|(phone, view)| {
+                (
+                    *phone,
+                    view.agent.clone(),
+                    view.terminal.clone(),
+                    Arc::clone(&view.seam),
+                )
+            })
+            .collect();
+        for (phone, agent, terminal, seam) in views {
+            let Ok(tree) = seam.tree().await else {
+                continue;
+            };
+            let current = tree
+                .iter()
+                .find(|node| node.id == agent)
+                .and_then(RailNode::terminal_id);
+            if current.is_some_and(|current| current != terminal) {
+                self.hub.tell_moved(phone);
+            }
+        }
+    }
+
     /// PH8: each phone with an Agent's Terminal open, and that Agent.
     pub(crate) fn looking(&self) -> Vec<(u32, String)> {
         let mut looking: Vec<_> = self
@@ -482,7 +524,7 @@ impl Desk {
         prompt: &str,
         cols: u16,
         rows: u16,
-    ) -> Result<(String, String), Refusal> {
+    ) -> Result<Started, Refusal> {
         let seam = self
             .projects()
             .into_iter()
@@ -500,6 +542,10 @@ impl Desk {
             .or_default()
             .insert(node.id.clone());
         let terminal = self.open(phone, &node.id, cols, rows).await?;
-        Ok((node.id.clone(), terminal))
+        Ok(Started {
+            id: node.id.clone(),
+            name: node.name.clone(),
+            terminal,
+        })
     }
 }
