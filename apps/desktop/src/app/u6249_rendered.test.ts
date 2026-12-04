@@ -51,7 +51,7 @@ for (const scheme of ["dark", "light"] as const) {
       await until("document.querySelectorAll('.rail-row').length > 10");
       await evaluate(`(() => {
         window.__fake.app.handlers['terminal.snapshot'] = () => { throw new Error('Terminal output is unavailable.'); };
-        document.querySelector('.rail-row[data-id]').click();
+        document.querySelector('.rail-row[data-kind="needs-you"]').click();
         return true;
       })()`);
       await until("document.querySelector('.app-toast [role=alert]')");
