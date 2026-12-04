@@ -4,7 +4,24 @@ const SLOW_MS = 5000;
 
 const START_MS = 30000;
 
-const SIGNED_OUT = "This phone is signed out. On your Mac, open roundup › Settings › Phone, choose Add a phone, then scan the new code.";
+const SIGNED_OUT = "On your Mac, open roundup › Settings › Phone, choose Add a phone, then scan the new code.";
+
+/** What the user was doing, in words, for the banner that says why it failed. */
+function action(path, body) {
+  if (path === "/api/key") return `${body.name} didn't reach the Agent`;
+
+  return (
+    {
+      "/api/write": "Typing didn't reach the Agent",
+      "/api/open": "The Terminal didn't open",
+      "/api/close": "The Terminal didn't close",
+      "/api/start": "The Agent didn't start",
+      "/api/done": "Mark done didn't go through",
+      "/api/undo": "Undo didn't go through",
+      "/api/list": "The list didn't refresh",
+    }[path] ?? "That didn't go through"
+  );
+}
 
 export function createApi({ fetch, model, show, hide, signedOut, sent }) {
   async function call(path, body) {
@@ -21,15 +38,15 @@ export function createApi({ fetch, model, show, hide, signedOut, sent }) {
         signal: abort.signal,
       });
 
-      if (!response.ok) throw Object.assign(new Error(`${path} failed with ${response.status}`), { status: response.status });
+      if (!response.ok) throw Object.assign(new Error(`${path} failed with ${response.status}`), { status: response.status, because: "the Mac answered with an error" });
 
       hide();
 
       return response.status === 204 ? null : response.json();
     } catch (error) {
-      if (abort.signal.aborted) throw new Error(`${path} took over ${limit / 1000} s`);
+      if (abort.signal.aborted) throw Object.assign(new Error(`${path} took over ${limit / 1000} s`), { action: action(path, body), because: `the Mac took over ${limit / 1000} s to answer` });
 
-      throw error.status ? error : new Error(`${path} failed: ${error.message}`);
+      throw Object.assign(error.status ? error : new Error(`${path} failed: ${error.message}`), { action: action(path, body), because: error.because ?? "the Mac didn't answer" });
     } finally {
       clearTimeout(timer);
     }
@@ -41,7 +58,8 @@ export function createApi({ fetch, model, show, hide, signedOut, sent }) {
       model.signedOut();
       signedOut();
     } else {
-      show(`Not done: ${error.message}`);
+      console.error(error.message);
+      show(`${error.action}: ${error.because}.`);
     }
   }
 

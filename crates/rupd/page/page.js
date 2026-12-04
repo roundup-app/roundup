@@ -22,22 +22,17 @@ let sheet = false;
 
 let undo = null;
 
-const fault = document.createElement("div");
-
-fault.className = "banner";
-
-fault.role = "alert";
-
-fault.hidden = true;
-
-app.before(fault);
+const fault = el("div", { className: "banner fault", role: "alert", hidden: true });
 
 const api = createApi({
   fetch: (...args) => fetch(...args),
   model,
   show(message) {
-    fault.textContent = message;
+    const close = el("button", { type: "button" }, "Dismiss");
+    close.onclick = () => (fault.hidden = true);
+    fault.replaceChildren(el("span", {}, `⚠ ${message}`), close);
     fault.hidden = false;
+    app.prepend(fault);
   },
   hide() {
     fault.hidden = true;
@@ -331,6 +326,8 @@ function render() {
   }
 
   app.replaceChildren(...(model.state.view === "terminal" ? terminalView() : sheet ? sheetView() : listView()));
+
+  if (!fault.hidden) app.prepend(fault);
 }
 
 connect();

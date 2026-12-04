@@ -158,7 +158,7 @@ describe("the Phone page", () => {
     it("ph5_a_failed_or_slow_key_shows_its_cause", async () => {
       const failing = rig(async () => ({ ok: false, status: 502, json: async () => null }));
       failing.key();
-      await vi.waitFor(() => expect(failing.show).toHaveBeenCalledWith("Not done: /api/key failed with 502"));
+      await vi.waitFor(() => expect(failing.show).toHaveBeenCalledWith("Enter didn't reach the Agent: the Mac answered with an error."));
 
       vi.useFakeTimers();
       // listener-owner: the fake fetch rejects when the page aborts it; the signal dies with the call.
@@ -166,7 +166,7 @@ describe("the Phone page", () => {
       slow.key();
       await vi.advanceTimersByTimeAsync(5000);
       vi.useRealTimers();
-      await vi.waitFor(() => expect(slow.show).toHaveBeenCalledWith("Not done: /api/key took over 5 s"));
+      await vi.waitFor(() => expect(slow.show).toHaveBeenCalledWith("Enter didn't reach the Agent: the Mac took over 5 s to answer."));
     });
   });
 });
