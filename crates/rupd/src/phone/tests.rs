@@ -11,6 +11,7 @@ use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 use tokio_rustls::rustls::{ClientConfig, RootCertStore, crypto::ring};
 
+use super::desk::Others as _;
 use super::hub::{Encode, Out, Source};
 use super::*;
 
@@ -822,6 +823,31 @@ impl Other {
     }
 }
 
+#[test]
+fn ph12_a_daemon_listed_under_two_sockets_is_one_project_and_never_the_servers_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let on = |project: &str, cwd: &str, socket: &str| {
+        let entry = peers::Entry {
+            project: project.to_owned(),
+            cwd: cwd.into(),
+            socket: socket.into(),
+            hidden: "none".into(),
+        };
+        let peers = Peers::new(dir.path(), Some(entry));
+        peers.register().unwrap();
+        peers
+    };
+    let server = on("Home", "/home", "/tmp/3-new.sock");
+    let _listed = [
+        on("Other", "/other", "/tmp/2-old.sock"),
+        on("Other", "/other", "/tmp/3-new.sock-other"),
+        on("Home", "/home", "/tmp/2-old-home.sock"),
+    ];
+
+    let names: Vec<String> = server.projects().into_iter().map(|p| p.name).collect();
+    assert_eq!(names, ["Other"]);
+}
+
 #[tokio::test]
 async fn ph12_a_phone_signed_in_through_one_daemon_sees_the_other_projects_agents() {
     let dir = tempfile::tempdir().unwrap();
@@ -833,7 +859,7 @@ async fn ph12_a_phone_signed_in_through_one_daemon_sees_the_other_projects_agent
     other.serve(tokio::net::UnixListener::bind(&socket).unwrap());
     let entry = |project: &str, socket: &Path| peers::Entry {
         project: project.to_owned(),
-        cwd: home.path().to_owned(),
+        cwd: home.path().join(project),
         socket: socket.to_owned(),
         hidden: home.path().join("none"),
     };
