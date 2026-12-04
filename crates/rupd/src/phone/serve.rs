@@ -35,7 +35,7 @@ const OPENING: Duration = Duration::from_secs(10);
 /// PH11: open connections past this are closed unread.
 const MAX_CONNECTIONS: usize = 64;
 
-type Body = BoxBody<Bytes, Infallible>;
+pub(super) type Body = BoxBody<Bytes, Infallible>;
 
 pub(super) struct Shared {
     pub(super) access: Arc<Access>,
@@ -454,7 +454,7 @@ async fn act(shared: &Shared, phone: u32, path: &str, body: &serde_json::Value) 
             )
             .await
         {
-            Ok((id, terminal)) => json(&serde_json::json!({"id": id, "terminal": terminal})),
+            Ok(started) => json(&started),
             Err(refusal) => refused(refusal),
         },
     }
@@ -518,7 +518,7 @@ impl hyper::body::Body for Frames {
     }
 }
 
-fn events(
+pub(super) fn events(
     shared: &Shared,
     phone: u32,
     mut ended: tokio::sync::watch::Receiver<()>,
@@ -539,9 +539,11 @@ fn events(
                 }
             }
         }
-        // PH4: a phone that closes, locks or drops gives the Terminal back its size.
-        drop(link);
-        desk.close(phone).await;
+        // PH4: a phone that closes, locks or drops gives the Terminal back its size; one that has
+        // connected again keeps its view, which its page opens again.
+        if link.leave() {
+            desk.close(phone).await;
+        }
     });
     let mut response = Response::new(Frames(body).boxed());
     response.headers_mut().insert(

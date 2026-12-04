@@ -37,6 +37,7 @@ h2 { font-size: 0.8rem; margin: 1rem 1rem 0.25rem; color: var(--grey); font-weig
 .sheet { display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem; }
 .sheet select, .sheet textarea { font: inherit; color: inherit; background: color-mix(in srgb, var(--text) 8%, transparent); border: 0; border-radius: 8px; padding: 0.6rem; }
 .sheet textarea { min-height: 8rem; }
+.banner:empty { display: none; }
 .banner { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; background: color-mix(in srgb, var(--text) 10%, transparent); }
 .banner[hidden] { display: none; }
 .banner.fault { position: fixed; inset: 0 0 auto; z-index: 1; color: var(--amber); background: var(--ground); border-bottom: 1px solid var(--hairline); }

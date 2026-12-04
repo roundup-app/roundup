@@ -253,6 +253,7 @@ impl Phone {
                         _ = ticks.tick() => {}
                         _ = recheck.tick() => {
                             parts.desk.end_hidden().await;
+                            parts.desk.follow_restarts().await;
                             continue;
                         }
                     }
