@@ -64,16 +64,16 @@ const provesChoice = async (m: Awaited<ReturnType<typeof mount>>, id: string) =>
   await waitFor(() => expect(m.app.calls.filter(call => call.method === "terminal.write").map(call => call.params)).toEqual([{ id: `t-${id}`, data: "bWFya2Vy" }]));
 };
 
-it.each(["agent", "workstream", "door", "mode", "redirect", "self-needs-you"])("u5742a_plain_rail_choice_focuses_terminal_%s", async kind => {
+it.each(["agent", "workstream", "door", "mode", "needs-you-child", "self-needs-you"])("u5742a_plain_rail_choice_focuses_terminal_%s", async kind => {
   const target = kind === "agent" ? agent("target", "idle", "ready")
     : kind === "mode" ? mode("target", "review this", { status: { kind: "idle", label: "ready", since: NOW, finished: "0" } })
     : kind === "workstream" ? workstream("target", { terminal_id: "t-target" })
     : door("target", kind === "self-needs-you" ? "needs-you" : "idle", "ready");
 
-  const m = await mount([agent("origin", "idle", "ready"), target, ...(kind === "redirect" || kind === "self-needs-you" ? [agent("child", "needs-you", "question", { parent: "target" })] : [])]);
+  const m = await mount([agent("origin", "idle", "ready"), target, ...(kind === "needs-you-child" || kind === "self-needs-you" ? [agent("child", "needs-you", "question", { parent: "target" })] : [])]);
   row("origin").focus();
   fireEvent.click(row("target").querySelector(".name")!);
-  await provesChoice(m, kind === "redirect" ? "child" : "target");
+  await provesChoice(m, "target");
 });
 
 it("u5742c_rail_enter_focuses_terminal", async () => {

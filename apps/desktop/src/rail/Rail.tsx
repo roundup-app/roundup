@@ -45,7 +45,7 @@ import { createRailTree, sameList, sections } from "./railTree";
 import { RailFooter } from "./RailFooter";
 import { StartMachine } from "./StartMachine";
 import { createLaunch, railCommand } from "./railCommands";
-import { markedBy, statusOf } from "./attention";
+import { markedBy } from "./attention";
 import { hasConversation, isDoor } from "../state/doorNode";
 import { createDraftField } from "../state/draftField";
 import "./styles.css";
@@ -299,15 +299,10 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
     requestAnimationFrame(() => rowElement(target)?.focus());
   }));
 
+  // A click or Enter opens the row chosen; attention never moves it to another node.
   const openRow = (id: string) => {
-    const node = rail.nodes.find(each => each.id === id);
-
-    const attention = node?.kind === "workstream" && node.status?.kind !== "needs-you"
-      ? rail.nodes.find(each => statusOf(each)?.kind === "needs-you" && ancestorsOf(topology(), each.id).includes(id)) : undefined;
-
-    const destination = attention?.id ?? id;
-    setSelected([destination]);
-    rail.select(destination);
+    setSelected([id]);
+    rail.select(id);
   };
 
   // The rows chosen: the tree owns range, toggle and select-all; a plain press and opening a row replace them. A letter never finds a row here: keys/stray.ts takes it (U7158).
