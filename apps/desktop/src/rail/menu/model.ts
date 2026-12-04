@@ -1,4 +1,5 @@
-import { failureDetails, plainFailure } from "../../app/refusalCopy";
+import { refusalWords } from "../../app/copy";
+import { asksChoice, failureDetails, plainFailure } from "../../app/refusalCopy";
 import { hasConversation, isDoor, isYolo } from "../../state/doorNode";
 import { alertLevel } from "../alertLevel";
 import type { createCopyFeedback } from "../../ui/CopyButton";
@@ -156,6 +157,8 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
     if (result.kind === "refused") {
       if (isNotFound(result.error)) await rail.refresh();
+      // The read called the Worktree clean and the Daemon did not: ask what becomes of the work, once.
+      else if (!current.unlanded?.length && asksChoice(result.error)) setState({ ...current, unlanded: [plainFailure(result.error)] });
       else onFailure(plainFailure(result.error), id, failureDetails(result.error));
 
       return;
@@ -167,7 +170,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
   };
 
   /** U5991a: the rows leave at once; the call, its receipt and a failure's return of the rows follow in the queue. */
-  const removeAtOnce = (ids: string[], name: string, row: string, removed: (() => void) | undefined, leaving: string[] = ids) => {
+  const removeAtOnce = (ids: string[], name: string, row: string, removed: (() => void) | undefined, ask: () => void, leaving: string[] = ids) => {
     removed?.();
     const lift = rail.hide(leaving);
     close();
@@ -181,6 +184,14 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
       } else {
         // The row returns first: a failure line about a row the Rail does not show would clear itself.
         lift();
+
+        // The Daemon found a process or Worktree the read missed: the user chooses, never reads a refusal.
+        if (storage.undo.takeChoice()) {
+          ask();
+
+          return;
+        }
+
         const failure = storage.undo.failure();
 
         if (failure) onFailure(failure, row);
@@ -215,7 +226,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     }
 
     // Clean: the Workstream and what goes with it leave now; Agents that stay keep their rows.
-    removeAtOnce([current.node.id], current.node.name, current.node.id, current.removed, [current.node.id, ...(removal?.removedIds ?? [])]);
+    removeAtOnce([current.node.id], current.node.name, current.node.id, current.removed, () => setState({ ...current, removal, losses: [refusalWords.needsChoice], unlanded: [] }), [current.node.id, ...(removal?.removedIds ?? [])]);
   };
 
   /** Menu and key capture the same row before consequence judgement. */
@@ -229,11 +240,13 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     removingSelection = true;
     const row = current.nodes[0].id;
 
+    let asking = false;
+
     try {
       const ids = current.nodes.map(node => node.id);
 
       if (current.reversible) {
-        removeAtOnce(ids, current.nodes.map(node => node.name).join(", "), row, current.removed);
+        removeAtOnce(ids, current.nodes.map(node => node.name).join(", "), row, current.removed, () => setState({ ...current, reversible: false, summary: [current.summary, refusalWords.needsChoice].join("\n") }));
 
         return;
       }
@@ -241,7 +254,10 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
       const result = await applying(() => app.rpc("rail.removeSelection", current.unlanded ? { ids, worktree: scope === "all" ? "discard" : "keep" } : { ids }));
 
       if (result.kind === "refused") {
-        onFailure(result.error.message, row);
+        if (!current.unlanded && asksChoice(result.error)) {
+          setState({ ...current, unlanded: true, summary: [current.summary, plainFailure(result.error)].join("\n") });
+          asking = true;
+        } else onFailure(result.error.message, row);
 
         return;
       }
@@ -251,7 +267,9 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
       } else current.removed();
 
       acknowledge(row);
-    } finally { close(); removingSelection = false; }
+    } finally { removingSelection = false;
+
+ if (!asking) close(); }
   };
 
   const requestRemoveSelection = async (nodes: RailNode[], removed: () => void) => {

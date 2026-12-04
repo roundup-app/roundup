@@ -412,7 +412,7 @@ impl Agents {
                 if node.worktree().is_some()
                     || runs.slot(&node.id).is_some_and(|slot| !matches!(slot, Slot::Running(run) if run.ended() && !run.closing()))
                     || listed.iter().any(|t| t.running && (t.owner.as_deref()==Some(&node.id) || node.terminal_id().as_ref()==Some(&t.id))) {
-                    return Err(RpcError::conflict("Removing this item would stop a running process or discard its Worktree. Confirm removal to continue."));
+                    return Err(RpcError::conflict("removal_needs_choice: removing this item would stop a running process or discard its Worktree"));
                 }
             }
             drop(runs);

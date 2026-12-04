@@ -1,10 +1,10 @@
 import { refusalWords } from "./copy";
 
-export type RefusalAction = "land-or-discard" | "discard" | "remove-by-hand" | "retry" | "retry-when-remote-answers";
+export type RefusalAction = "choose" | "land-or-discard" | "discard" | "remove-by-hand" | "retry" | "retry-when-remote-answers";
 
 export type RefusalCopy = { text: string; action: RefusalAction; details: string | null };
 
-const CODE = /^(worktree_missing|worktree_branch_missing|worktree_mismatched|worktree_detached|worktree_unregistered|worktree_unlanded|worktree_dirty|worktree_failed|no_worktree|remote_unreachable)\b[:\s]*(.*)$/s;
+const CODE = /^(worktree_missing|worktree_branch_missing|worktree_mismatched|worktree_detached|worktree_unregistered|worktree_unlanded|worktree_dirty|worktree_failed|no_worktree|remote_unreachable|removal_needs_choice)\b[:\s]*(.*)$/s;
 
 const CODED = /^[a-z]+(_[a-z]+)+(:|\s|$)/;
 
@@ -16,6 +16,7 @@ const count = (rest: string, word: string): number => Number(new RegExp(`\\b${wo
 
 const RULES = new Map<string, Rule>(Object.entries({
   worktree_unlanded: { text: rest => refusalWords.unlanded(count(rest, "dirty"), count(rest, "ahead")), action: "land-or-discard" },
+  removal_needs_choice: { text: () => refusalWords.needsChoice, action: "choose" },
   worktree_dirty: { text: () => refusalWords.dirty, action: "land-or-discard" },
   worktree_missing: { text: () => refusalWords.missing, action: "discard" },
   worktree_branch_missing: { text: () => refusalWords.branchMissing, action: "remove-by-hand" },
@@ -43,3 +44,10 @@ export const plainFailure = (error: Error): string => CODED.test(error.message) 
 
 /** G16: git's cause for a coded refusal that keeps one, for a surface that draws it as a closed Details disclosure. */
 export const failureDetails = (error: Error): string | null => CODED.test(error.message) ? refusalCopy(error.message).details : null;
+
+/** G5: a refusal whose answer is a choice the user has not been asked yet: land or discard the work, or confirm what the removal stops. */
+export const asksChoice = (error: Error): boolean => {
+  const { action } = refusalCopy(error.message);
+
+  return CODED.test(error.message) && (action === "choose" || action === "land-or-discard");
+};

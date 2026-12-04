@@ -73,6 +73,7 @@ export const refusalWords = {
 
     return `This Agent has ${parts.length === 0 ? "unlanded changes or commits" : parts.join(" and ")}. Land it to keep the work, or Discard it.`;
   },
+  needsChoice: "Removing this stops a running process or deletes a worktree.",
   dirty: "This Agent's worktree has unsaved changes. Land them or Discard them first.",
   missing: "This Agent's worktree folder is gone. Remove the Agent to clear it.",
   branchMissing: "This Agent's branch is gone, so its work cannot be landed. Remove it by hand.",
