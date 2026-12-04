@@ -57,3 +57,12 @@
 .message-body .glyph {
   margin-inline-end: var(--space-1);
 }
+
+/* The unlanded toast's Land and Discard work would squeeze the message into a sliver: the message keeps the full width and the actions wrap beneath it, end-aligned. */
+.message-body.rail-command-notice .ink {
+  flex: 1 1 100%;
+}
+
+.message-body.rail-command-notice .message-actions {
+  margin-inline-start: auto;
+}
