@@ -25,6 +25,10 @@ pub(crate) trait Encode: Send + Sync {
         )
         .into_bytes()
     }
+    /// The Agent's Terminal is another one now; the phone opens it again.
+    fn moved(&self) -> Vec<u8> {
+        b"event: moved\ndata: {}\n\n".to_vec()
+    }
 }
 
 /// Where a Terminal's output comes from. The returned guard releases the subscription on drop.
@@ -65,6 +69,19 @@ pub(crate) struct Link {
     id: u32,
     sender: mpsc::Sender<Arc<[u8]>>,
     pub(crate) frames: mpsc::Receiver<Arc<[u8]>>,
+}
+
+impl Link {
+    /// A phone that connected again took this id over; the view it holds is not this link's.
+    pub(crate) fn superseded(&self) -> bool {
+        !self
+            .hub
+            .state
+            .lock()
+            .connected
+            .get(&self.id)
+            .is_some_and(|tx| tx.same_channel(&self.sender))
+    }
 }
 
 impl Drop for Link {
@@ -185,6 +202,14 @@ impl Hub {
         let state = self.state.lock();
         if let Some(tx) = state.connected.get(&phone) {
             let _ = tx.try_send(self.encoder.ended(message).into());
+        }
+    }
+
+    /// The Agent of the phone's view restarted: tells it to open the new Terminal.
+    pub(crate) fn tell_moved(&self, phone: u32) {
+        let state = self.state.lock();
+        if let Some(tx) = state.connected.get(&phone) {
+            let _ = tx.try_send(self.encoder.moved().into());
         }
     }
 

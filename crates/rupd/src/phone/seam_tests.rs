@@ -334,3 +334,22 @@ async fn ph15_a_flagged_node_of_another_daemon_leaves_the_list_and_sends_no_byte
     s.quiet.outs.lock().iter().for_each(|out| out(0, b"late"));
     assert!(link.frames.try_recv().is_err(), "no byte after the flag");
 }
+
+#[tokio::test]
+async fn ph4_an_agent_that_restarts_tells_the_phone_to_open_its_new_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = seam(dir.path());
+    s.fake.put(node("a", "needs-you", 1, "1"));
+    let id = signed_in(&s);
+    let mut link = s.hub.connect_as(id);
+    s.phone.parts.desk.open(id, "a", 50, 30).await.unwrap();
+    let json = serde_json::to_string(&node("a", "needs-you", 1, "1")).unwrap();
+    s.fake
+        .put(serde_json::from_str(&json.replace("t-a", "t-a2")).unwrap());
+
+    s.phone.parts.desk.end_hidden().await;
+
+    assert!(frame(&mut link).contains("event: moved"));
+    assert!(s.phone.looking().is_empty());
+    assert_eq!(s.fake.sizes_of("t-a"), (120, 40));
+}

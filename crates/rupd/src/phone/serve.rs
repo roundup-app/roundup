@@ -539,8 +539,11 @@ fn events(
             }
         }
         // PH4: a phone that closes, locks or drops gives the Terminal back its size.
+        let superseded = link.superseded();
         drop(link);
-        desk.close(phone).await;
+        if !superseded {
+            desk.close(phone).await;
+        }
     });
     let mut response = Response::new(Frames(body).boxed());
     response.headers_mut().insert(

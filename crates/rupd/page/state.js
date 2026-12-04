@@ -1,7 +1,7 @@
 // PH3, PH6: what the Phone page shows, from the server's listing and its list events.
 
 export function createState() {
-  const state = { listing: { projects: [], last_answer: null }, connected: true, view: "list", ended: "", answered: false, open: "" };
+  const state = { listing: { projects: [], last_answer: null }, connected: true, view: "list", ended: "", answered: false, open: "", title: { name: "", sub: "" } };
 
   return {
     state,
@@ -11,9 +11,10 @@ export function createState() {
     connection(up) {
       state.connected = up;
     },
-    open(id) {
+    open(id, title = { name: "", sub: "" }) {
       state.view = "terminal";
       state.open = id;
+      state.title = title;
       state.answered = false;
     },
     answer() {

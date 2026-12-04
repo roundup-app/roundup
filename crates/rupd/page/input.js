@@ -21,6 +21,11 @@ export function createInput(send, connected) {
   };
 }
 
+/** Typed text and Enter answer the Agent; the arrows, Tab, Esc and Ctrl-C only move or stop. */
+export function isAnswer(path, body) {
+  return path === "/api/key" ? body.name === "Enter" : path === "/api/write" && !body.text.startsWith("\x1b");
+}
+
 /** The key row: its buttons never take focus, so the keyboard stays up. */
 export function keyRow(document, input) {
   const row = document.createElement("div");

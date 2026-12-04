@@ -2,7 +2,7 @@
 import { Terminal } from "./vendor/xterm.mjs";
 import { FitAddon } from "./vendor/addon-fit.mjs";
 import { createOutput, createState } from "./state.js";
-import { createInput, keyRow } from "./input.js";
+import { createInput, isAnswer, keyRow } from "./input.js";
 import { createDraft } from "./draft.js";
 
 const app = document.getElementById("app");
@@ -16,6 +16,10 @@ let events;
 let term;
 
 const output = createOutput(bytes => term?.write(bytes));
+
+let size = { cols: 40, rows: 20 };
+
+let down = false;
 
 let sheet = false;
 
@@ -38,6 +42,7 @@ const input = createInput(
   (path, body) =>
     call(path, body)
       .then(() => {
+        if (!isAnswer(path, body)) return;
         model.answer();
         const done = document.getElementById("done");
 
@@ -69,11 +74,17 @@ function connect() {
   events = new EventSource("/api/events");
   events.onopen = () => {
     model.connection(true);
+    banner();
     refresh().catch(() => {});
+
+    if (down) reopen();
+    down = false;
   };
 
   events.onerror = () => {
+    down = true;
     model.connection(false);
+    banner();
     render();
   };
 
@@ -83,11 +94,39 @@ function connect() {
 
     output.feed(id, Uint8Array.from(atob(data), c => c.charCodeAt(0)));
   });
+  events.addEventListener("moved", () => reopen());
   events.addEventListener("ended", event => {
     leaveTerminal();
     model.ended(JSON.parse(event.data).message);
     render();
   });
+}
+
+/** The Terminal view is never redrawn while it is up, so its Reconnecting banner is kept by hand. */
+function banner() {
+  const shown = document.getElementById("reconnecting");
+  const target = document.getElementById("term");
+
+  if (!target) return;
+
+  if (model.state.connected) shown?.remove();
+  else if (!shown) target.before(el("div", { className: "banner", role: "status", id: "reconnecting" }, "Reconnecting…"));
+}
+
+/** The server forgot the phone's view (the stream dropped) or the Agent's Terminal changed: open it again. */
+async function reopen() {
+  const id = model.state.open;
+
+  if (!id || !term) return;
+
+  output.begin();
+  term.reset();
+
+  try {
+    output.attach((await call("/api/open", { id, ...size })).terminal);
+  } catch {
+    await back();
+  }
 }
 
 function leaveTerminal() {
@@ -110,16 +149,19 @@ function mount(container) {
   term.loadAddon(fit);
   term.open(container);
   term.onData(data => input.text(data));
-  const size = fit.proposeDimensions() ?? { cols: 40, rows: 20 };
+  size = fit.proposeDimensions() ?? { cols: 40, rows: 20 };
   term.resize(size.cols, size.rows);
+  container.addEventListener("click", () => term?.focus());
+  term.focus();
 
   return size;
 }
 
 async function openAgent(id) {
-  model.open(id);
+  const info = model.find(id);
+  model.open(id, info ? { name: info.name, sub: info.project } : { name: "", sub: "" });
   render();
-  const size = mount(document.getElementById("term"));
+  mount(document.getElementById("term"));
   output.begin();
 
   try {
@@ -232,9 +274,9 @@ function sheetView() {
   send.onclick = async () => {
     if (!draft.project() || !draft.prompt().trim()) return;
     sheet = false;
-    model.open("");
+    model.open("", { name: draft.prompt().trim().split("\n")[0], sub: draft.project() });
     render();
-    const size = mount(document.getElementById("term"));
+    mount(document.getElementById("term"));
     output.begin();
 
     try {
@@ -278,7 +320,8 @@ function terminalView() {
   };
 
   const info = model.find(model.state.open);
-  const title = el("div", { className: "title" }, el("div", {}, info?.name ?? ""), el("div", { className: "sub" }, info ? `${info.project} · ${info.label} · ${minutes(info.waited_ms)}` : ""));
+  const kept = model.state.title;
+  const title = el("div", { className: "title" }, el("div", {}, info?.name ?? kept.name), el("div", { className: "sub" }, info ? `${info.project} · ${info.label} · ${minutes(info.waited_ms)}` : kept.sub));
   backButton.className = "action";
   bar.append(backButton, title, done);
   const nodes = [bar];

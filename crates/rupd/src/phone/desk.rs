@@ -408,21 +408,39 @@ impl Desk {
     /// PH9, PH15: ends the view of every phone looking at a node that is now hidden, here or by
     /// the Daemon of its Project, whose seam no longer lists it.
     pub(crate) async fn end_hidden(&self) {
-        let views: Vec<(u32, String, Arc<dyn Seam>)> = self
+        let views: Vec<(u32, String, String, Arc<dyn Seam>)> = self
             .state
             .lock()
             .views
             .iter()
-            .map(|(phone, view)| (*phone, view.agent.clone(), Arc::clone(&view.seam)))
+            .map(|(phone, view)| {
+                (
+                    *phone,
+                    view.agent.clone(),
+                    view.terminal.clone(),
+                    Arc::clone(&view.seam),
+                )
+            })
             .collect();
-        for (phone, agent, seam) in views {
+        for (phone, agent, terminal, seam) in views {
+            let tree = seam.tree().await.ok();
             let gone = (self.hidden)(&agent)
-                || seam
-                    .tree()
-                    .await
-                    .is_ok_and(|tree| !tree.iter().any(|node| node.id == agent));
+                || tree
+                    .as_ref()
+                    .is_some_and(|tree| !tree.iter().any(|node| node.id == agent));
             if gone {
                 self.end(phone).await;
+                continue;
+            }
+            // The Agent restarted: its Terminal is another one, so the phone opens it again.
+            let restarted = tree.is_some_and(|tree| {
+                tree.iter().any(|node| {
+                    node.id == agent && node.terminal_id().is_some_and(|t| t != terminal)
+                })
+            });
+            if restarted {
+                self.hub.tell_moved(phone);
+                self.close(phone).await;
             }
         }
     }

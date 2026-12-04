@@ -30,7 +30,8 @@ const { createState, createOutput } = (await import(/* @vite-ignore */ `${page}/
 };
 
 // SAFETY: input.js exports createInput and keyRow with these shapes; ph5 below calls them.
-const { createInput, keyRow } = (await import(/* @vite-ignore */ `${page}/input.js`)) as {
+const { createInput, isAnswer, keyRow } = (await import(/* @vite-ignore */ `${page}/input.js`)) as {
+  isAnswer(path: string, body: { name?: string; text?: string }): boolean;
   createInput(send: (path: string, body: { name: string } | { text: string }) => void, connected: () => boolean): Input;
   keyRow(document: Document, input: Input): HTMLElement;
 };
@@ -77,6 +78,13 @@ describe("the Phone page", () => {
     expect(model.markLabel()).toBe("Mark done");
     model.answer();
     expect(model.markLabel()).toBe("Next");
+  });
+
+  it("ph6_only_typed_text_and_enter_answer", () => {
+    expect(isAnswer("/api/key", { name: "Down" })).toBe(false);
+    expect(isAnswer("/api/write", { text: "\x1b[B" })).toBe(false);
+    expect(isAnswer("/api/key", { name: "Enter" })).toBe(true);
+    expect(isAnswer("/api/write", { text: "y" })).toBe(true);
   });
 
   it("ph5_keys_take_no_focus_and_nothing_queues_while_reconnecting", () => {
