@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 
 type Row = { id: string; name: string; label: string; waited_ms: number };
 
-type Listing = { projects: { project: string; waiting: Row[]; working: number }[]; last_answer: null | { name: string; at: number } };
+type Listing = {
+  projects: { project: string; waiting: Row[]; working: number }[];
+  last_answer: null | { name: string; at: number };
+};
 
 type Model = {
   state: { view: string; ended: string; answered: boolean };
@@ -21,34 +24,78 @@ type Model = {
 
 type Input = { key(name: string): boolean; text(text: string): boolean };
 
-const page = resolve(process.cwd(), "../../crates", ["ru", "pd"].join(""), "page");
+const page = resolve(
+  process.cwd(),
+  "../../crates",
+  ["ru", "pd"].join(""),
+  "page",
+);
 
 // SAFETY: state.js exports createState with this shape; ph3 and ph6 below call it.
-const { createState } = (await import(/* @vite-ignore */ `${page}/state.js`)) as { createState(): Model };
+const { createState } = (await import(
+  /* @vite-ignore */ `${page}/state.js`
+)) as { createState(): Model };
 
 // SAFETY: input.js exports createInput and keyRow with these shapes; ph5 below calls them.
-const { createInput, keyRow } = (await import(/* @vite-ignore */ `${page}/input.js`)) as {
-  createInput(send: (path: string, body: { name: string } | { text: string }) => void, connected: () => boolean): Input;
+const { createInput, keyRow } = (await import(
+  /* @vite-ignore */ `${page}/input.js`
+)) as {
+  createInput(
+    send: (path: string, body: { name: string } | { text: string }) => void,
+    connected: () => boolean,
+  ): Input;
   keyRow(document: Document, input: Input): HTMLElement;
 };
 
 // SAFETY: draft.js exports createDraft with this shape; ph7 below calls it.
-const { createDraft } = (await import(/* @vite-ignore */ `${page}/draft.js`)) as {
-  createDraft(): { set(p: string): void; pick(p: string): void; prompt(): string; send(start: (project: string, prompt: string) => Promise<void>): Promise<boolean> };
+const { createDraft } = (await import(
+  /* @vite-ignore */ `${page}/draft.js`
+)) as {
+  createDraft(): {
+    set(p: string): void;
+    pick(p: string): void;
+    prompt(): string;
+    send(
+      start: (project: string, prompt: string) => Promise<void>,
+    ): Promise<boolean>;
+  };
 };
 
-const row = (id: string, waited_ms: number): Row => ({ id, name: id, label: "Needs you", waited_ms });
+const row = (id: string, waited_ms: number): Row => ({
+  id,
+  name: id,
+  label: "Needs you",
+  waited_ms,
+});
 
 describe("the Phone page", () => {
   it("ph3_lists_needs_you_by_project_longest_wait_first", () => {
     const model = createState();
-    model.listing({ projects: [{ project: "Home", waiting: [row("a", 1000), row("b", 9000)], working: 0 }], last_answer: null });
-    expect(model.groups().flatMap(g => g.rows.map(r => r.id))).toEqual(["b", "a"]);
+    model.listing({
+      projects: [
+        {
+          project: "Home",
+          waiting: [row("a", 1000), row("b", 9000)],
+          working: 0,
+        },
+      ],
+      last_answer: null,
+    });
+    expect(model.groups().flatMap((g) => g.rows.map((r) => r.id))).toEqual([
+      "b",
+      "a",
+    ]);
   });
 
   it("ph3_the_empty_view_counts_working_agents_without_hidden_nodes", () => {
     const model = createState();
-    model.listing({ projects: [{ project: "Home", waiting: [], working: 2 }, { project: "Idle", waiting: [], working: 0 }], last_answer: null });
+    model.listing({
+      projects: [
+        { project: "Home", waiting: [], working: 2 },
+        { project: "Idle", waiting: [], working: 0 },
+      ],
+      last_answer: null,
+    });
     expect(model.empty()).toBe(true);
     expect(model.working()).toEqual([{ project: "Home", count: 2 }]);
   });
@@ -71,7 +118,11 @@ describe("the Phone page", () => {
     expect(buttons.length).toBe(8);
 
     for (const button of buttons) {
-      const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+      const down = new MouseEvent("mousedown", {
+        bubbles: true,
+        cancelable: true,
+      });
+
       button.dispatchEvent(down);
       expect(down.defaultPrevented).toBe(true);
       expect(button.tabIndex).toBe(-1);
@@ -87,6 +138,35 @@ describe("the Phone page", () => {
     input.text("again");
     expect(send).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenLastCalledWith("/api/write", { text: "again" });
+  });
+
+  it("ph5_each_key_sends_its_bytes_on_a_touch_tap_and_a_click_once", () => {
+    const send = vi.fn();
+
+    const row = keyRow(
+      document,
+      createInput(send, () => true),
+    );
+
+    document.body.append(row);
+
+    const enter = row.querySelector<HTMLButtonElement>(
+      'button[aria-label="Enter"]',
+    );
+
+    // iOS Safari: a prevented touchstart cancels the click, so only touchend arrives.
+    const start = new Event("touchstart", { bubbles: true, cancelable: true });
+    enter?.dispatchEvent(start);
+    expect(start.defaultPrevented).toBe(true);
+    enter?.dispatchEvent(
+      new Event("touchend", { bubbles: true, cancelable: true }),
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("/api/key", { name: "Enter" });
+
+    send.mockClear();
+    enter?.click();
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("ph7_a_draft_survives_closing_the_sheet", async () => {
