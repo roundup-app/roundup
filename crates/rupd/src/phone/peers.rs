@@ -4,6 +4,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use async_trait::async_trait;
 use base64::Engine as _;
@@ -46,28 +47,47 @@ impl Peers {
         self.dir.join(format!("{name}.json"))
     }
 
-    /// Lists this Daemon for the one that serves the port, until `self` drops.
+    /// Lists this Daemon for the one that serves the port, until `self` drops. A Daemon lists once:
+    /// the listings other sockets of its Project left behind are replaced.
     pub(crate) fn register(&self) -> io::Result<()> {
         let Some(own) = &self.own else { return Ok(()) };
         std::fs::create_dir_all(&self.dir)?;
+        for (file, entry, _) in self.listed() {
+            if entry.cwd == own.cwd && entry.socket != own.socket {
+                let _ = std::fs::remove_file(file);
+            }
+        }
         std::fs::write(self.file(&own.socket), serde_json::to_vec(own)?)
     }
 
-    fn others(&self) -> Vec<Entry> {
+    /// Every listing with its file and age.
+    fn listed(&self) -> Vec<(PathBuf, Entry, SystemTime)> {
         let Ok(files) = std::fs::read_dir(&self.dir) else {
             return Vec::new();
         };
-        let mut found: Vec<Entry> = files
+        files
             .flatten()
-            .filter_map(|file| std::fs::read(file.path()).ok())
-            .filter_map(|bytes| serde_json::from_slice(&bytes).ok())
-            .filter(|entry: &Entry| {
-                self.own
-                    .as_ref()
-                    .is_none_or(|own| own.socket != entry.socket)
+            .filter_map(|file| {
+                let path = file.path();
+                let entry = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+                let written = file.metadata().ok()?.modified().ok()?;
+                Some((path, entry, written))
             })
-            .collect();
-        found.sort_by(|a, b| a.project.cmp(&b.project));
+            .collect()
+    }
+
+    /// One listing per Daemon (its newest), never this Daemon's own Project.
+    fn others(&self) -> Vec<(PathBuf, Entry)> {
+        let mut listed = self.listed();
+        listed.sort_by_key(|(_, _, written)| std::cmp::Reverse(*written));
+        let mut found: Vec<(PathBuf, Entry)> = Vec::new();
+        for (file, entry, _) in listed {
+            let own = self.own.as_ref().is_some_and(|own| own.cwd == entry.cwd);
+            if !own && found.iter().all(|(_, seen)| seen.cwd != entry.cwd) {
+                found.push((file, entry));
+            }
+        }
+        found.sort_by(|a, b| a.1.project.cmp(&b.1.project));
         found
     }
 
@@ -75,7 +95,7 @@ impl Peers {
     pub(crate) fn stream(&self, terminal: &str, out: Out) -> Aborting {
         let (terminal, others) = (terminal.to_owned(), self.others());
         Aborting(tokio::spawn(async move {
-            for entry in others {
+            for (_, entry) in others {
                 let Ok(mut client) = rpc::Client::connect(&entry.socket).await else {
                     continue;
                 };
@@ -114,12 +134,9 @@ impl Others for Peers {
     fn projects(&self) -> Vec<Project> {
         self.others()
             .into_iter()
-            .map(|entry| Project {
+            .map(|(file, entry)| Project {
                 name: entry.project.clone(),
-                seam: Arc::new(Elsewhere {
-                    file: self.file(&entry.socket),
-                    entry,
-                }),
+                seam: Arc::new(Elsewhere { file, entry }),
             })
             .collect()
     }
