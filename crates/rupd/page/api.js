@@ -1,4 +1,4 @@
-// PH5: every call the page makes to rupd; a failure is shown, never swallowed.
+// PH5: every call the page makes to the Mac; a failure is shown, never swallowed.
 
 const SLOW_MS = 5000;
 
