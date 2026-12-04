@@ -27,8 +27,12 @@ export function createState() {
       if (path === "/api/write" || body.name === "Enter") state.answered = true;
     },
     close() {
+      if (state.view === "signedout") return;
       state.view = "list";
       state.open = "";
+    },
+    signedOut() {
+      state.view = "signedout";
     },
     ended(message) {
       state.view = "ended";

@@ -376,6 +376,7 @@ fn asset(path: &str) -> Option<Response<Body>> {
         "/page.css" => ("text/css", include_str!("../../page/page.css")),
         "/page.js" => ("text/javascript", include_str!("../../page/page.js")),
         "/state.js" => ("text/javascript", include_str!("../../page/state.js")),
+        "/api.js" => ("text/javascript", include_str!("../../page/api.js")),
         "/input.js" => ("text/javascript", include_str!("../../page/input.js")),
         "/draft.js" => ("text/javascript", include_str!("../../page/draft.js")),
         "/vendor/xterm.css" => ("text/css", include_str!("../../page/vendor/xterm.css")),
