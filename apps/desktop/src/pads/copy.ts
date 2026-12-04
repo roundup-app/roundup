@@ -105,7 +105,7 @@ export const copy = {
   statechartMoves: "Moves",
   statechartStartOver: "Start over",
   statechartWalk: "Walk to the break",
-  statechartDetails: "Details",
+  statechartDetails: sharedCopy.details,
   statechartControlMissing: "The control did not draw.",
   statechartBreaks: (rules: string) => `You are on a state that breaks ${rules}.`,
   statechartAlreadyBroken: "You are on a state that breaks a rule.",

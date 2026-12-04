@@ -1,7 +1,7 @@
 import { copy as sharedCopy } from "../sharedCopy";
 
 export const copy = {
-  details: "Details",
+  details: sharedCopy.details,
   retrying: sharedCopy.retrying,
   failed: sharedCopy.failed,
   statusAge: {

@@ -156,6 +156,7 @@ export const copy = {
   padName: "Pad name",
   retry: word.retry,
   /** U170: busy labels, the verb in -ing form and an ellipsis, shown while a button's work runs. */
+  details: "Details",
   retrying: "Retrying…",
   saving: "Saving…",
   sending: "Sending…",
