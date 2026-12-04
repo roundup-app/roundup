@@ -24,6 +24,8 @@ let undo = null;
 
 const fault = el("div", { className: "banner fault", role: "alert", hidden: true });
 
+document.body.append(fault);
+
 const api = createApi({
   fetch: (...args) => fetch(...args),
   model,
@@ -32,7 +34,6 @@ const api = createApi({
     close.onclick = () => (fault.hidden = true);
     fault.replaceChildren(el("span", {}, `⚠ ${message}`), close);
     fault.hidden = false;
-    app.prepend(fault);
   },
   hide() {
     fault.hidden = true;
@@ -326,8 +327,6 @@ function render() {
   }
 
   app.replaceChildren(...(model.state.view === "terminal" ? terminalView() : sheet ? sheetView() : listView()));
-
-  if (!fault.hidden) app.prepend(fault);
 }
 
 connect();
