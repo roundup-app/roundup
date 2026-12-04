@@ -192,11 +192,8 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     // The confirm opens now: the reads below end it with a question or a clean removal.
     flush();
 
-    const tree = rail.nodes;
-    const lists = known();
-
     const reads = current.node.kind === "workstream" || (current.node.kind === "agent" && current.node.worktree !== null);
-    const read = reads ? await readRemoval(app, tree, current.node, lists) : null;
+    const read = reads ? await readRemoval(app, rail.nodes, current.node, known()) : null;
 
     if (read !== null && read.kind !== "applied") {
       close();
