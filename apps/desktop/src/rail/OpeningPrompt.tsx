@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import type { RailNode } from "@contracts/agent/RailNode";
 import { BusyButton } from "../ui/BusyButton";
 import { createMemo, createSignal, createEffect } from "solid-js";
@@ -44,7 +45,7 @@ export const ModePrompt = (props: { restart: () => ReturnType<RailMenuModel["res
       await connected.rail.refresh();
     }));
 
-    if (current()?.id === id && sent.kind !== "skipped") setFailure(sent.kind === "refused" ? sent.error.message : sent.kind === "unknown" ? copy.railDraftUnknown(connected.project.name) : null);
+    if (current()?.id === id && sent.kind !== "skipped") setFailure(sent.kind === "refused" ? plainFailure(sent.error) : sent.kind === "unknown" ? copy.railDraftUnknown(connected.project.name) : null);
 
     return sent.kind === "applied";
   };
@@ -75,7 +76,7 @@ export const ModePrompt = (props: { restart: () => ReturnType<RailMenuModel["res
       }
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      setFailure(error.message);
+      setFailure(plainFailure(error));
     } finally {
       setRestarting(false);
     }

@@ -1,4 +1,4 @@
-import { failureDetails, plainFailure } from "../../app/refusalCopy";
+import { failureDetails, isUnlanded, plainFailure } from "../../app/refusalCopy";
 import { hasConversation, isDoor, isYolo } from "../../state/doorNode";
 import { alertLevel } from "../alertLevel";
 import type { createCopyFeedback } from "../../ui/CopyButton";
@@ -41,7 +41,7 @@ type Selecting = Extract<Confirming, { kind: "remove-selection" }>;
 type RailMenuDeps = {
   app: AppSeam;
   rail: RailState;
-  onFailure: (message: string, item?: string, details?: string | null) => void;
+  onFailure: (message: string, item?: string, details?: string | null, unlanded?: string | null) => void;
   acknowledge: (item: string) => void;
   storage: ConnectedProject["drafts"];
   rename: (id: string) => void;
@@ -110,6 +110,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
   const [state, setState] = createSignal<Confirming | null>(null);
   let removingSelection = false;
   const { restart } = createAgentRestart(app, rail, onFailure);
+  const refused = (error: Error, id: string) => onFailure(plainFailure(error), id, failureDetails(error), isUnlanded(error) ? id : null);
   const { restartMode, restartRow, playRow, restartPending } = createModeRestart(app, rail, (node, exit) => requestRestart(node, exit));
 
   const lossesOf = (chosen: readonly RailNode[]) => chosen.flatMap(node => [
@@ -156,7 +157,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
     if (result.kind === "refused") {
       if (isNotFound(result.error)) await rail.refresh();
-      else onFailure(plainFailure(result.error), id, failureDetails(result.error));
+      else refused(result.error, id);
 
       return;
     }
@@ -193,12 +194,11 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     // The confirm opens now: the reads below end it with a question or a clean removal.
     flush();
 
-    const reads = current.node.kind === "workstream" || (current.node.kind === "agent" && current.node.worktree !== null);
-    const read = reads ? await readRemoval(app, rail.nodes, current.node, known()) : null;
+    const read = current.node.kind === "workstream" || (current.node.kind === "agent" && current.node.worktree !== null) ? await readRemoval(app, rail.nodes, current.node, known()) : null;
 
     if (read !== null && read.kind !== "applied") {
       close();
-      onFailure(read.error.message, current.node.id);
+      refused(read.error, current.node.id);
 
       return;
     }
@@ -241,7 +241,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
       const result = await applying(() => app.rpc("rail.removeSelection", current.unlanded ? { ids, worktree: scope === "all" ? "discard" : "keep" } : { ids }));
 
       if (result.kind === "refused") {
-        onFailure(result.error.message, row);
+        refused(result.error, row);
 
         return;
       }
@@ -270,7 +270,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
     if (read.kind !== "applied") {
       close();
-      onFailure(read.error.message, first.id);
+      refused(read.error, first.id);
 
       return;
     }

@@ -656,7 +656,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
       } catch (error) {
         if (!(error instanceof Error)) throw error;
 
-        workstreamUnknown = outcomeOf(error) === "unknown" ? error.message : null;
+        workstreamUnknown = outcomeOf(error) === "unknown" ? plainFailure(error) : null;
 
         if (named !== null) return plainFailure(error);
         commandFailure.show(`${copy.newWorkstreamTitle}: ${workstreamUnknown !== null ? copy.terminalOutcomeUnknown : ""}${plainFailure(error)}`, null, "rail", () => { void create(); });

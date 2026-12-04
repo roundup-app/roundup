@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { isDoor } from "../state/doorNode";
 import { applying } from "../app/pending";
 import { captureFocus } from "../keys/focus";
@@ -206,7 +207,7 @@ export const TodoComments = (props: { id: number; onSent?: ((focus: ReturnType<t
 
   const renderPlain = (comment: Comment) => <div class="todo-comment" data-comment={comment.id}>
       <p class="todo-comment-head"><Show when={glyphOf(comment)} fallback={<Show when={comment.author.kind === "agent"}><span class="todo-comment-glyph-gap" aria-hidden="true" /></Show>}>{(node) => <KindGlyph kind={shownKind(node().status, rail.dismissed(node()))} />}</Show><span class="todo-comment-author">{author(comment)}</span> <time datetime={new Date(comment.created_at).toISOString()}>{copy.commentTime(comment.created_at, now())}</time>
-        <span class="todo-comment-actions"><CopyButton data-button="icon" class="word" app={app} text={comment.body} aria-label={copy.copy} onSuccess={() => failCopy(null)} onFailure={error => failCopy(error.message)}><Icon name="copy" /></CopyButton>
+        <span class="todo-comment-actions"><CopyButton data-button="icon" class="word" app={app} text={comment.body} aria-label={copy.copy} onSuccess={() => failCopy(null)} onFailure={error => failCopy(plainFailure(error))}><Icon name="copy" /></CopyButton>
           <Show when={comment.author.kind === "agent"}><IconButton aria-label={copy.reply} onClick={() => field?.focus()}><Icon name="reply" /></IconButton></Show></span></p>
       <Show when={glyphOf(comment)}>{(node) => <Show when={!rail.dismissed(node())}><FailureLine status={node().status} dismiss={() => rail.dismiss(node())} /></Show>}</Show>
       {/* U7312a: an Agent's comment is Markdown with a closed fold; the user's stays as typed. */}

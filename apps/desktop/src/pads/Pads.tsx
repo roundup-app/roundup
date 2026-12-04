@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { makeEventListener } from "@solid-primitives/event-listener";
 import { applied, applying } from "../app/pending";
 import { Age } from "../shelf/Age";
@@ -151,7 +152,7 @@ export const Pads = () => {
         if (sent.kind === "unknown") failure.show(copy.draftStatus.unknown);
         // Only the submitted revision is consumed; text typed since stays.
         else if (sent.kind === "applied" && name().trim() === target) setName("");
-        else if (sent.kind === "refused") throw new Error(copy.failed(action, sent.error.message));
+        else if (sent.kind === "refused") throw new Error(copy.failed(action, plainFailure(sent.error)));
       } finally {
         await list.reload();
       }

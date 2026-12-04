@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { anchorBox } from "../ui/anchorBox";
 import Highlighter from "@lucide/solid/icons/highlighter";
 import Check from "@lucide/solid/icons/check";
@@ -637,7 +638,7 @@ function MountedEditor(props: EditorProps & { remount: (() => void) | undefined 
       if (closed) return;
 
       if (props.remount) props.remount();
-      else setFailure(error instanceof Error ? error.message : String(error));
+      else setFailure(error instanceof Error ? plainFailure(error) : String(error));
     });
   });
 

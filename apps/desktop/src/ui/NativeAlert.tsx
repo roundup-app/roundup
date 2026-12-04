@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { captureFocus } from "../keys/focus";
 import { questionAsked } from "../keys/registry";
 import { createEffect, createMemo, createSignal, Show, onCleanup, untrack } from "solid-js";
@@ -90,7 +91,7 @@ export const NativeAlert = (props: {
 
       if (mine === generation && props.open) {
         console.error(error.message);
-        setFailure(error.message);
+        setFailure(plainFailure(error));
         queueMicrotask(() => focus(() => line?.querySelector("button")?.focus()));
       }
     } finally {

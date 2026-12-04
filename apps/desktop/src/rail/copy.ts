@@ -88,6 +88,7 @@ export const copy = {
   unlandedRow: (name: string, lines: string[]) => `${name}: ${lines.join(", ")}`,
   keepBranch: "Keep branch",
   discardWork: "Discard work",
+  land: "Land",
   removeAll: "Remove all",
   copied: sharedCopy.copied,
   task: work,

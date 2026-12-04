@@ -1,3 +1,5 @@
+import PQueue from "p-queue";
+import { plainFailure } from "../app/refusalCopy";
 import type { JSX } from "@solidjs/web";
 import type * as Solid from "solid-js";
 import type { LinkContent } from "@contracts/link/LinkContent";
@@ -60,7 +62,7 @@ export const watchNativeOpen = ({ solid: { createEffect, createSignal, onCleanup
     }
 
     project.rail.select(sender, "open", captureFocus(true));
-    await project.app.rpc("message.send", { to: sender, kind: "note", body: linkCopy.walkFinished(name, await inProject(project.app, url)), replyTo: null }).catch(error => fail(error instanceof Error ? error.message : String(error)));
+    await project.app.rpc("message.send", { to: sender, kind: "note", body: linkCopy.walkFinished(name, await inProject(project.app, url)), replyTo: null }).catch(error => fail(error instanceof Error ? plainFailure(error) : String(error)));
   };
 
   const bodyOf = (target: { path: string; focus: object }, content: Exclude<LinkContent, { kind: "agent" | "workstream" | "terminal" | "deliverable" }>) => {
@@ -110,7 +112,7 @@ export const watchNativeOpen = ({ solid: { createEffect, createSignal, onCleanup
   }));
 
   let stopped = false;
-  let pending = Promise.resolve();
+  const queue = new PQueue({ concurrency: 1 });
   onCleanup(() => { stopped = true; });
 
   /** U6249c3: the recent Project, not open, whose key the link names. */
@@ -132,6 +134,68 @@ export const watchNativeOpen = ({ solid: { createEffect, createSignal, onCleanup
   // The place route loads with the first place link, so this module's own load stays what it was.
   const route = async (surface: string | undefined, url: string) => (await import("./place")).createPlaceRoute({ app, projects, connectionOf, openShelf, fail })(surface, url);
 
+  /** The failures of every running Project that answered the link; `null` when one opened it or the cause belongs in the log. */
+  const readFrom = async (running: readonly { path: string }[], url: string, focus: ReturnType<typeof captureFocus>) => {
+    const failures: string[] = [];
+
+    for (const project of running) {
+      try {
+        const content = await app.forProject(project.path).rpc("link.read", { url });
+
+        setLinked({ path: project.path, content, focus });
+        fail(null);
+
+        return null;
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+
+        // Only the link's own Project names its cause; every other Project answers that it is not theirs.
+        if (error instanceof RpcError && error.data?.kind === "other-project") continue;
+
+        // U6249c3: the user cannot fix a link no Project can parse; the App log holds the cause.
+        if (error instanceof RpcError && error.code === INVALID_PARAMS) {
+          console.warn(linkCopy.notOpened(url, plainFailure(error)));
+
+          return null;
+        }
+
+        failures.push(plainFailure(error));
+      }
+    }
+
+    return failures;
+  };
+
+  const read = async (request: OpenRequest, focus: ReturnType<typeof captureFocus>, offer: boolean) => {
+    if (stopped) return;
+
+    if (request.kind === "project") {
+      await projects.open(request.path);
+
+      return;
+    }
+    // Only link.read parses and authorizes the URL. A foreign Project cannot resolve
+    // a same-named object; unopened Projects are never discovered from filesystem names.
+
+    const surface = request.surface;
+    const url = surface === undefined ? request.url : await inProject(app.forProject(surface), request.url);
+
+    // The surface's own Project answers first, so a project-less link is read once, by its owner.
+    const running = (await app.projects()).filter(project => project.running)
+      .sort((a, b) => Number(b.path === surface) - Number(a.path === surface));
+
+    const failures = await readFrom(running, url, focus);
+
+    if (failures === null) return;
+
+    if (failures.length === 0) {
+      const closed = offer ? await closedProject(url) : undefined;
+
+      if (!closed) console.warn(linkCopy.notOpened(url, linkCopy.noOwner));
+      else fail(linkCopy.closed(closed.name), { label: linkCopy.openProject(closed.name), run: () => void projects.open(closed.path).then(() => { fail(null); open(request, false); }) });
+    } else fail([...new Set(failures)].join("; "));
+  };
+
   const open = (request: OpenRequest, offer = true) => {
     // PL1, PL2: a place is no object, so no Daemon reads it.
     if (request.kind === "link" && isPlaceLink(request.url)) return void route(request.surface, request.url).catch(error => fail(String(error)));
@@ -140,58 +204,7 @@ export const watchNativeOpen = ({ solid: { createEffect, createSignal, onCleanup
 
     if (request.kind === "link") origins.set(focus, { url: request.url, before: document.activeElement });
 
-    pending = pending.then(async () => {
-      if (stopped) return;
-
-      if (request.kind === "project") {
-        await projects.open(request.path);
-
-        return;
-      }
-      // Only link.read parses and authorizes the URL. A foreign Project cannot resolve
-      // a same-named object; unopened Projects are never discovered from filesystem names.
-
-      const surface = request.surface;
-      const url = surface === undefined ? request.url : await inProject(app.forProject(surface), request.url);
-
-      // The surface's own Project answers first, so a project-less link is read once, by its owner.
-      const running = (await app.projects()).filter(project => project.running)
-        .sort((a, b) => Number(b.path === surface) - Number(a.path === surface));
-
-      const failures: string[] = [];
-
-      for (const project of running) {
-        try {
-          const content = await app.forProject(project.path).rpc("link.read", { url });
-
-          setLinked({ path: project.path, content, focus });
-          fail(null);
-
-          return;
-        } catch (error) {
-          if (!(error instanceof Error)) throw error;
-
-          // Only the link's own Project names its cause; every other Project answers that it is not theirs.
-          if (error instanceof RpcError && error.data?.kind === "other-project") continue;
-
-          // U6249c3: the user cannot fix a link no Project can parse; the App log holds the cause.
-          if (error instanceof RpcError && error.code === INVALID_PARAMS) {
-            console.warn(linkCopy.notOpened(url, error.message));
-
-            return;
-          }
-
-          failures.push(error.message);
-        }
-      }
-
-      if (failures.length === 0) {
-        const closed = offer ? await closedProject(url) : undefined;
-
-        if (!closed) console.warn(linkCopy.notOpened(url, linkCopy.noOwner));
-        else fail(linkCopy.closed(closed.name), { label: linkCopy.openProject(closed.name), run: () => void projects.open(closed.path).then(() => { fail(null); open(request, false); }) });
-      } else fail([...new Set(failures)].join("; "));
-    }).catch(error => { if (!(error instanceof Error)) throw error; fail(error.message); });
+    void queue.add(() => read(request, focus, offer)).catch(error => { if (!(error instanceof Error)) throw error; fail(plainFailure(error)); });
   };
 
   // Native anchors use the same authorization and destination route as an OS link.

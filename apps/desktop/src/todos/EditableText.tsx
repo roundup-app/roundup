@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { makeEventListener } from "@solid-primitives/event-listener";
 import { bindLayer } from "@ui-sdk/core";
 import { outcomeOf } from "../app/seam";
@@ -71,7 +72,7 @@ export const createSavedFailure = (count: () => number): [() => string | null, (
 export type Unapplied = Extract<Sent<unknown>, { kind: "refused" | "unknown" }>;
 
 /** What the user reads when a send ends without its change applied. */
-export const sentFailure = (sent: Unapplied) => sent.kind === "refused" ? sent.error.message : copy.draftStatus.unknown;
+export const sentFailure = (sent: Unapplied) => sent.kind === "refused" ? plainFailure(sent.error) : copy.draftStatus.unknown;
 
 /** A failed save, or a draft the Project could not keep for a reload, says so in a toast; the text itself stays in its field. */
 export const useTodoDraftFailure = (object: () => string, active: () => boolean, saved?: () => number): void => {

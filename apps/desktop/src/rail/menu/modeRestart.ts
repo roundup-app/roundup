@@ -1,3 +1,4 @@
+import { plainFailure } from "../../app/refusalCopy";
 import { createStore } from "solid-js";
 import type { RailNode } from "@contracts/agent/RailNode";
 import { hasConversation } from "../../state/doorNode";
@@ -32,7 +33,7 @@ export const createModeRestart = (app: AppSeam, rail: RailState, resume: (node: 
         return { kind: "acknowledged" };
       }
 
-      return { kind: outcome.kind === "refused" ? "failed" : "unknown", message: outcome.error.message };
+      return { kind: outcome.kind === "refused" ? "failed" : "unknown", message: plainFailure(outcome.error) };
     } finally {
       setRestarts(entries => { if (entries[id]) entries[id] = { request, pending: false }; });
     }

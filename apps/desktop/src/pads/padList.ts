@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createEffect, createMemo, createRoot, createSignal, createStore, flush, onCleanup, reconcile, refresh, runWithOwner, untrack, type Accessor } from "solid-js";
 import type { Pad } from "@contracts/pad/Pad";
 import { useConnectedProject } from "../state/connectedProject";
@@ -81,7 +82,7 @@ const open = (connected: ConnectedProject): Shared =>
       error: (thrown) => {
         if (!(thrown instanceof Error)) throw thrown;
 
-        setFailure(thrown.message);
+        setFailure(plainFailure(thrown));
         answered();
       },
     });

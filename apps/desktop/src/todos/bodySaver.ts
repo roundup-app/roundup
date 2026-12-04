@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { debounce } from "@solid-primitives/scheduled";
 import { runWithOwner } from "solid-js";
 import { applying, SAVE_PAUSE_MS, type Applied } from "../app/pending";
@@ -72,7 +73,7 @@ export const createBodySaver = (config: {
         saved = value;
         landed();
         expected = (await props.latest?.().catch(() => null)) ?? expected;
-      } else if (sent.kind === "refused" || sent.kind === "unknown") report(sent.kind === "refused" ? sent.error.message : copy.draftStatus.unknown);
+      } else if (sent.kind === "refused" || sent.kind === "unknown") report(sent.kind === "refused" ? plainFailure(sent.error) : copy.draftStatus.unknown);
     })();
 
     await inflight;
@@ -109,7 +110,7 @@ export const createBodySaver = (config: {
     if (!alive()) return;
 
     if (sent.kind === "applied") landed();
-    else report(sent.kind === "refused" ? sent.error.message : copy.draftStatus.unknown);
+    else report(sent.kind === "refused" ? plainFailure(sent.error) : copy.draftStatus.unknown);
   };
 
   return {

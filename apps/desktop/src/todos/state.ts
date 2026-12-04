@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createEffect, createMemo, createSignal, createStore, onCleanup, reconcile, untrack, type Accessor } from "solid-js";
 import { blockerGraph } from "./todoView";
 import { copy } from "./copy";
@@ -253,7 +254,7 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
     } catch (thrown) {
       if (!(thrown instanceof Error)) throw thrown;
 
-      if (outcomeOf(thrown) === "failed") return thrown.message;
+      if (outcomeOf(thrown) === "failed") return plainFailure(thrown);
       setAsked(each => ({ ...each, [id]: change }));
     }
 

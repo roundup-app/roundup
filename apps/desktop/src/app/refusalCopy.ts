@@ -43,3 +43,6 @@ export const plainFailure = (error: Error): string => CODED.test(error.message) 
 
 /** G16: git's cause for a coded refusal that keeps one, for a surface that draws it as a closed Details disclosure. */
 export const failureDetails = (error: Error): string | null => CODED.test(error.message) ? refusalCopy(error.message).details : null;
+
+/** G17: whether `error` is a refusal whose resolution is to Land or Discard the Agent's work. */
+export const isUnlanded = (error: Error): boolean => CODED.test(error.message) && refusalCopy(error.message).action === "land-or-discard";
