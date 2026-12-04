@@ -1,6 +1,6 @@
 # A hook never waits on the Daemon, and a run ends only for a named cause (A8473)
 
-Module: `crates/rup` (signal, spool), `crates/rupd` (route, drain), `crates/agents` (run end, resume). Ids: A8473a–A8473k. Work order: #8473. Extends MC20 and MC21 from a Machine to every Agent; refs #7717, #7055, #7722 and #5180, earlier causes of the same `acknowledge failed` text. Contract: a run-end cause is a new field on an existing record and each caller changes in the same PR (Contract recipe of `.agents/builder.md`).
+Module: `crates/rup` (signal, spool), `crates/rupd` (route, drain), `crates/agents` (run end, resume). Ids: A8473a–A8473l. Work order: #8473. Extends MC20 and MC21 from a Machine to every Agent; refs #7717, #7055, #7722 and #5180, earlier causes of the same `acknowledge failed` text. Contract: a run-end cause is a new field on an existing record and each caller changes in the same PR (Contract recipe of `.agents/builder.md`).
 
 ## Checks on main
 
@@ -31,6 +31,8 @@ Module: `crates/rup` (signal, spool), `crates/rupd` (route, drain), `crates/agen
 **A8473j `rup context` is answered while `project.db` is written.** Given a second connection holding a write lock on `project.db` for 2 s, when an Agent calls `agent.context` or `agent.brief` for itself, then the reply holds the Rail and the open Todos within 1 s: `awareness` reads the Rail and the Todos through `data::blocking`, off the async runtime, so the lock delays only that call's database work and `rup context` keeps its 4 s deadline. The observer is one rupd test with no process and no clock over 3 s; it fails on `main` at the synchronous reads in `awareness`. Tests: `a8473j_context_is_answered_while_the_database_is_write_locked` (`crates/rupd/tests`).
 
 **A8473k a restart keeps the Status of a finished Agent.** Given a resumed run that reported its start ack and then went quiet (idle at an empty prompt, last turn done), when the Daemon restarts and reopens it, then the Rail shows `idle`, never `working` or `starting`, and its Channel is not `pending`: `save_owner` starts the record from the live run's Status, Channel and background work, so a Signal that arrived before the record was saved survives the reopen. A reattached run with no saved Status resolves `starting` to `idle` and a `pending` Channel to `missing` after `channel_deadline`; after a reopen `working`, `starting` and `needs-you` come only from a saved Status or a Signal. Tests: `a8473k_a_signal_before_the_owner_record_survives_a_reopen`, `a8473k_a_reattached_quiet_run_resolves_to_idle` (`crates/agents/tests/scenarios/fork_open.rs`; the first fails on `main`).
+
+**A8473l a restart settles a saved `starting` Status.** Given a resume whose record was saved while the live run still read `starting`, and the Agent then sent nothing, when the Daemon restarts and reopens it, then the Rail shows `idle` and its Channel is not `pending`: the reattach settles a saved `starting` as it settles a missing Status, so only a saved `working` or `needs-you` or a later Signal survives the reopen. Tests: `a8473l_a_saved_starting_status_resolves_to_idle_on_reattach` (`crates/agents/tests/scenarios/fork_open.rs`; fails on `main` at the `saved_status` check of `settle_quiet_reattach`).
 
 ## Gates
 
