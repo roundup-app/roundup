@@ -252,6 +252,38 @@ async fn ph4_no_phone_leaves_app_sizes_unchanged() {
 }
 
 #[tokio::test]
+async fn ph4_the_terminal_has_the_size_of_the_latest_viewer() {
+    let w = world(&[]);
+    w.fake.put(node("a", "needs-you", 1, "1"));
+    let _link = connected(&w, 1).await;
+    w.desk.open(1, "a", 50, 30).await.unwrap();
+    w.desk.app_resized("t-a", 158, 46).await.unwrap();
+    assert_eq!(w.fake.size_of("t-a"), (50, 30), "the phone keeps its size");
+    w.desk.app_typed("t-a").await;
+    assert_eq!(w.fake.size_of("t-a"), (158, 46), "the Mac typed");
+    w.desk.open(1, "a", 50, 30).await.unwrap();
+    assert_eq!(w.fake.size_of("t-a"), (50, 30), "the phone opened again");
+    w.desk.app_typed("t-a").await;
+    w.desk.write(1, b"y").await.unwrap();
+    assert_eq!(w.fake.size_of("t-a"), (50, 30), "the phone typed");
+    w.desk.app_resized("t-a", 100, 40).await.unwrap();
+    w.desk.close(1).await;
+    assert_eq!(
+        w.fake.size_of("t-a"),
+        (100, 40),
+        "the last size the App wanted"
+    );
+}
+
+#[tokio::test]
+async fn ph4_a_resize_with_no_phone_open_applies() {
+    let w = world(&[]);
+    w.fake.put(node("a", "needs-you", 1, "1"));
+    w.desk.app_resized("t-a", 90, 33).await.unwrap();
+    assert_eq!(w.fake.size_of("t-a"), (90, 33));
+}
+
+#[tokio::test]
 async fn ph4_a_terminal_that_does_not_need_you_is_refused() {
     let w = world(&["hid"]);
     w.fake.put(node("busy", "working", 1, "1"));

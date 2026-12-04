@@ -92,14 +92,18 @@ pub(crate) struct Listing {
     pub(crate) last_answer: Option<Answer>,
 }
 
-/// A Terminal's size as the App last set it, and the phones that have it open at theirs.
+/// A Terminal's size as the App last wanted it, and the phones that have it open at theirs.
 struct Sizing {
     app: (u16, u16),
     phones: HashSet<u32>,
+    /// The phone whose size the Terminal has, while the user's latest act was on that phone.
+    latest: Option<u32>,
 }
 
 struct View {
     seam: Arc<dyn Seam>,
+    /// The phone's own columns and rows.
+    size: (u16, u16),
     terminal: String,
     agent: String,
     name: String,
@@ -321,19 +325,18 @@ impl Desk {
         }
         {
             let mut state = self.state.lock();
-            state
-                .sizes
-                .entry(terminal.clone())
-                .or_insert(Sizing {
-                    app,
-                    phones: HashSet::new(),
-                })
-                .phones
-                .insert(phone);
+            let sizing = state.sizes.entry(terminal.clone()).or_insert(Sizing {
+                app,
+                phones: HashSet::new(),
+                latest: None,
+            });
+            sizing.phones.insert(phone);
+            sizing.latest = Some(phone);
             state.views.insert(
                 phone,
                 View {
                     seam,
+                    size: (cols, rows),
                     terminal: terminal.clone(),
                     agent: node.id.clone(),
                     name: node.name.clone(),
@@ -352,28 +355,86 @@ impl Desk {
 
     /// PH4: the phone closes, locks or drops; the App's size returns once no phone has it open.
     pub(crate) async fn close(&self, phone: u32) {
-        let (view, restore) = {
+        let (view, resize) = {
             let mut state = self.state.lock();
             let Some(view) = state.views.remove(&phone) else {
                 return;
             };
-            let restore = match state.sizes.get_mut(&view.terminal) {
-                Some(sizing) => {
-                    sizing.phones.remove(&phone);
-                    sizing.phones.is_empty()
+            let State { views, sizes, .. } = &mut *state;
+            let mut resize = None;
+            if let Some(sizing) = sizes.get_mut(&view.terminal) {
+                sizing.phones.remove(&phone);
+                if sizing.phones.is_empty() {
+                    resize = Some(sizing.app);
+                } else if sizing.latest == Some(phone) {
+                    // The latest viewer left; the Terminal takes the size of one still looking.
+                    let next = sizing.phones.iter().min().copied();
+                    sizing.latest = next;
+                    resize = next.and_then(|next| views.get(&next)).map(|next| next.size);
                 }
-                None => false,
-            };
-            let app = restore
-                .then(|| state.sizes.remove(&view.terminal).map(|sizing| sizing.app))
-                .flatten();
-            (view, app)
+            }
+            if resize.is_some()
+                && sizes
+                    .get(&view.terminal)
+                    .is_some_and(|s| s.phones.is_empty())
+            {
+                sizes.remove(&view.terminal);
+            }
+            (view, resize)
         };
         self.hub.close(phone, &view.terminal);
         self.access.set_open(phone, None);
-        if let Some((cols, rows)) = restore {
+        if let Some((cols, rows)) = resize {
             // A Terminal that has since exited has no size to give back.
             let _ = view.seam.resize(&view.terminal, cols, rows).await;
+        }
+    }
+
+    /// PH4: the App resizes `terminal`. While a phone is the latest viewer the Terminal keeps the
+    /// phone's size and the App's wish waits for the phone to leave or the Mac to type.
+    pub(crate) async fn app_resized(
+        &self,
+        terminal: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), RpcError> {
+        let kept = {
+            let mut state = self.state.lock();
+            let sizing = self.here(&mut state, terminal);
+            sizing.map(|sizing| {
+                sizing.app = (cols, rows);
+                sizing.latest.is_some()
+            })
+        };
+        if kept == Some(true) {
+            return Ok(());
+        }
+        self.seam.resize(terminal, cols, rows).await
+    }
+
+    /// PH4: the Mac sends input to `terminal`; the App's latest wanted size applies at once.
+    pub(crate) async fn app_typed(&self, terminal: &str) {
+        let wanted = {
+            let mut state = self.state.lock();
+            self.here(&mut state, terminal)
+                .and_then(|sizing| sizing.latest.take().map(|_| sizing.app))
+        };
+        if let Some((cols, rows)) = wanted {
+            let _ = self.seam.resize(terminal, cols, rows).await;
+        }
+    }
+
+    /// The sizing of a Terminal of this Daemon that a phone has open; another Daemon's Terminal of
+    /// the same number is not it.
+    fn here<'a>(&self, state: &'a mut State, terminal: &str) -> Option<&'a mut Sizing> {
+        let ours = state.views.values().any(|view| {
+            view.terminal == terminal
+                && std::ptr::addr_eq(Arc::as_ptr(&view.seam), Arc::as_ptr(&self.seam))
+        });
+        if ours {
+            state.sizes.get_mut(terminal)
+        } else {
+            None
         }
     }
 
@@ -433,9 +494,28 @@ impl Desk {
                 view.name.clone(),
             )
         };
+        self.retake(phone).await;
         seam.write(&terminal, bytes).await?;
         self.state.lock().last_answer = Some((name, now_ms()));
         Ok(())
+    }
+
+    /// PH4: input from a phone makes it the latest viewer, so the Terminal takes its size.
+    async fn retake(&self, phone: u32) {
+        let retake = {
+            let mut state = self.state.lock();
+            let State { views, sizes, .. } = &mut *state;
+            views.get(&phone).and_then(|view| {
+                let sizing = sizes.get_mut(&view.terminal)?;
+                (sizing.latest != Some(phone)).then(|| {
+                    sizing.latest = Some(phone);
+                    (Arc::clone(&view.seam), view.terminal.clone(), view.size)
+                })
+            })
+        };
+        if let Some((seam, terminal, (cols, rows))) = retake {
+            let _ = seam.resize(&terminal, cols, rows).await;
+        }
     }
 
     /// PH6: clears the Agent's `needs-you` as the App's Mark done does, and sends it nothing.
