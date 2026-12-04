@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createEffect, createMemo, type Accessor } from "solid-js";
 import type { Holder as RailNode } from "./attention";
 import type { App } from "../app/seam";
@@ -18,7 +19,7 @@ export const createDockBadge = (props: { app: Pick<App, "setDockBadge">; rails: 
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
-      props.onFailure(error.message);
+      props.onFailure(plainFailure(error));
     }
   };
 

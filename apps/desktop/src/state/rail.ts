@@ -19,11 +19,12 @@ import { defaultWorkstreamName } from "./defaultName";
 import { ancestorsOf, isFoldable, isWorkstream, railTopology, type RailTopology } from "./railTopology";
 import type { RailSection, RailStorage, ResumptionStorage } from "./railStorage";
 import { handleEvent, type EventHandlers, type Events } from "../app/events";
+import { plainFailure } from "../app/refusalCopy";
 import { unknownOutcomeLine } from "../app/failureOf";
 import { outcomeOf, type AppSeam } from "../app/seam";
 
 /** U7498c: no answer is an unknown outcome, told as unconfirmed with no Retry; any other failure keeps its message. */
-const doorFailureLine = (error: Error): string => outcomeOf(error) === "unknown" ? unknownOutcomeLine(error) : error.message;
+const doorFailureLine = (error: Error): string => outcomeOf(error) === "unknown" ? unknownOutcomeLine(error) : plainFailure(error);
 
 const doorFailureOf = (error: Error, attempt: string | null) => ({ message: doorFailureLine(error), attempt, ...outcomeOf(error) === "unknown" && { unknown: true as const } });
 
@@ -337,7 +338,7 @@ const settleAsked = (tree: readonly RailNode[], unconfirmed: Readonly<Record<str
   }
 };
 
-const failureOf = (call: Promise<unknown>) => call.then(() => null, (error: Error) => error.message);
+const failureOf = (call: Promise<unknown>) => call.then(() => null, (error: Error) => plainFailure(error));
 
 /** U6248c: `resumeTurn` sends the resume Message to an Agent whose resumes ran out; HU33: `continueHere` cancels a CI Agent's run and resumes its conversation on this Mac. Each resolves `null` once the Daemon did, else the failure message. */
 const deliveryActions = (app: AppSeam) => ({
@@ -552,7 +553,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
-      setFailure(error.message);
+      setFailure(plainFailure(error));
     }
   });
 
@@ -657,8 +658,8 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
 
         workstreamUnknown = outcomeOf(error) === "unknown" ? error.message : null;
 
-        if (named !== null) return error.message;
-        commandFailure.show(`${copy.newWorkstreamTitle}: ${workstreamUnknown !== null ? copy.terminalOutcomeUnknown : ""}${error.message}`, null, "rail", () => { void create(); });
+        if (named !== null) return plainFailure(error);
+        commandFailure.show(`${copy.newWorkstreamTitle}: ${workstreamUnknown !== null ? copy.terminalOutcomeUnknown : ""}${plainFailure(error)}`, null, "rail", () => { void create(); });
 
         return error.message;
       } finally {

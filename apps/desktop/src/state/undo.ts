@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { confirmed } from "../app/receipt";
 import type { Deletion as RailDeletion } from "@contracts/agent/Deletion";
 import PQueue from "p-queue";
@@ -254,7 +255,7 @@ export function createTodoUndo() {
       return true;
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      setFailure({ kind: "delete", message: error.message });
+      setFailure({ kind: "delete", message: plainFailure(error) });
 
       return false;
     } finally { setWork(after); }
@@ -298,7 +299,7 @@ export function createTodoUndo() {
       if (!(error instanceof Error)) throw error;
 
       if (!calls.get(app)?.has(JSON.stringify([...new Set(asked.ids)].toSorted((a, b) => a - b)))) after = idle;
-      setFailure({ kind: "delete", message: error.message });
+      setFailure({ kind: "delete", message: plainFailure(error) });
 
       return [];
     } finally { setWork(after); }

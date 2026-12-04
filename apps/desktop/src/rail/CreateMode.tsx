@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createSignal, onSettled } from "solid-js";
 import * as v from "valibot";
 import { applying } from "../app/pending";
@@ -38,7 +39,7 @@ export const CreateMode = (props: { onClose: () => void; onCreated: (id: string,
 
   /** A send that did not apply shows why; true when it applied. */
   const shown = <R,>(sent: Sent<R>): sent is Extract<Sent<R>, { kind: "applied" }> => {
-    if (sent.kind === "refused") setFailure(sent.error.message);
+    if (sent.kind === "refused") setFailure(plainFailure(sent.error));
     else if (sent.kind === "unknown") setFailure(copy.railDraftUnknown(project.name));
 
     return sent.kind === "applied";

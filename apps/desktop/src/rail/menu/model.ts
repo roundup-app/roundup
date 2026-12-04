@@ -1,3 +1,4 @@
+import { plainFailure } from "../../app/refusalCopy";
 import { hasConversation, isDoor, isYolo } from "../../state/doorNode";
 import { alertLevel } from "../alertLevel";
 import type { createCopyFeedback } from "../../ui/CopyButton";
@@ -146,7 +147,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
     if (result.kind === "refused") {
       if (isNotFound(result.error)) await rail.refresh();
-      else onFailure(result.error.message, id);
+      else onFailure(plainFailure(result.error), id);
 
       return;
     }

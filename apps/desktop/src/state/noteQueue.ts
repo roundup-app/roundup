@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createSignal, type Accessor } from "solid-js";
 import type { Message } from "@contracts/message/Message";
 import { handleEvent, type EventHandlers, type Events } from "../app/events";
@@ -90,7 +91,7 @@ export const createNoteQueue = (app: AppSeam, events: Events, daemonExit: Access
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
-      fail(message.to, message.id, error.message);
+      fail(message.to, message.id, plainFailure(error));
     }
   };
 
@@ -116,7 +117,7 @@ export const createNoteQueue = (app: AppSeam, events: Events, daemonExit: Access
 
         if (!(error instanceof Error)) throw error;
 
-        fail(agent, null, error.message);
+        fail(agent, null, plainFailure(error));
       });
     },
     failure: (agent) => selected(agent)?.cause ?? null,
