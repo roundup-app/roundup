@@ -823,8 +823,8 @@ impl Other {
     }
 }
 
-#[test]
-fn ph12_a_daemon_listed_under_two_sockets_is_one_project_and_never_the_servers_own() {
+#[tokio::test]
+async fn ph12_a_daemon_listed_under_two_sockets_is_one_project_and_never_the_servers_own() {
     let dir = tempfile::tempdir().unwrap();
     let on = |project: &str, cwd: &str, socket: &str| {
         let entry = peers::Entry {
@@ -837,15 +837,42 @@ fn ph12_a_daemon_listed_under_two_sockets_is_one_project_and_never_the_servers_o
         peers.register().unwrap();
         peers
     };
+    let sockets = tempfile::tempdir().unwrap();
+    let other = Arc::new(Other {
+        resized: Mutex::default(),
+    });
+    let [old, new] = ["2-old.sock", "3-new.sock"].map(|name| {
+        let socket = sockets.path().join(name);
+        other.serve(tokio::net::UnixListener::bind(&socket).unwrap());
+        socket.display().to_string()
+    });
     let server = on("Home", "/home", "/tmp/3-new.sock");
     let _listed = [
-        on("Other", "/other", "/tmp/2-old.sock"),
-        on("Other", "/other", "/tmp/3-new.sock-other"),
+        on("Other", "/other", &old),
+        on("Other", "/other", &new),
         on("Home", "/home", "/tmp/2-old-home.sock"),
     ];
 
     let names: Vec<String> = server.projects().into_iter().map(|p| p.name).collect();
     assert_eq!(names, ["Other"]);
+
+    // PH7: the Start sheet picks from the page's list, one row per Project.
+    let (_, hub) = hub();
+    let desk = Desk::among(
+        "Home",
+        Arc::new(super::desk_tests::Fake::default()),
+        server,
+        hub,
+        Arc::new(Access::new(Clock::new())),
+        Arc::new(|_| false),
+    );
+    let listing = desk.list(0).await.unwrap();
+    let rows: Vec<&str> = listing
+        .projects
+        .iter()
+        .map(|p| p.project.as_str())
+        .collect();
+    assert_eq!(rows, ["Home", "Other"]);
 }
 
 #[tokio::test]
