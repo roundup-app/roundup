@@ -268,6 +268,44 @@ impl Shared {
         });
     }
 
+    /// A8473k: a reattached Run whose record has no Status has told nothing since the reopen. After
+    /// `channel_deadline` its Channel is `missing`, and a Status still `starting` is `idle`: the
+    /// program sits at its prompt, and its next Signal moves the Status again.
+    pub(super) fn watch_unreported(self: &Arc<Self>, id: &str, attempt: &str) {
+        let (shared, id, attempt) = (Arc::clone(self), id.to_owned(), attempt.to_owned());
+        tokio::spawn(async move {
+            tokio::time::sleep(shared.events.channel_deadline).await;
+            shared.set_channel(Actor::daemon(), &id, &attempt, Channel::Missing);
+            let mut runs = shared.runs();
+            let Some(Agent {
+                slot: Slot::Running(run),
+                facts,
+            }) = runs.agent_mut(&id)
+            else {
+                return;
+            };
+            let starting = run.attempt() == attempt
+                && run.view().status.as_ref().is_some_and(|status| {
+                    status.kind == Kind::Working && status.label == "starting"
+                });
+            if !starting {
+                return;
+            }
+            let idle = Status {
+                kind: Kind::Idle,
+                label: "idle".into(),
+                since: (shared.clock)(),
+                finished: String::new(),
+            };
+            run.observe(Observation::Restored(idle));
+            if let Some(status) = run.view().status.clone()
+                && let Err(error) = shared.publish_status(run, facts, &id, &Actor::daemon(), status)
+            {
+                eprintln!("agents: could not announce {id}'s Status: {error}");
+            }
+        });
+    }
+
     /// A21: a failed save fails the call, settles the Status to `error` and stops the Terminal,
     /// since `agent.spawn` has already returned by the time a Running Agent can reach here (the
     /// parked window's own save is `finish_starting`'s; A22's resuming is `finish_resuming`'s).

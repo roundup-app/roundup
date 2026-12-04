@@ -45,6 +45,24 @@ impl Agents {
         else {
             return Ok(());
         };
+        // A8473k: the run may have reported before this record exists, and `save_status`,
+        // `save_channel` and `save_background` skip a record of another Attempt, so the record starts
+        // from what the live run holds.
+        let (status, channel, background) = match self.shared.runs().agent(id) {
+            Some(Agent {
+                slot: Slot::Running(run),
+                facts,
+            }) if run.attempt() == attempt.as_str() => (
+                run.view().status.clone(),
+                facts
+                    .channel
+                    .as_ref()
+                    .filter(|(named, _)| named == attempt.as_str())
+                    .map(|(_, channel)| *channel),
+                run.view().retained.clone(),
+            ),
+            _ => (None, None, None),
+        };
         let file = self.shared.owner_file(id);
         let body = serde_json::to_vec(&Stored {
             attempt,
@@ -57,9 +75,9 @@ impl Agents {
             input_started: self.input_started(id),
             inbox: Some(self.launcher.socket_path(id).map_err(RpcError::internal)?),
             socket: rpc::socket_path().ok(),
-            background: None,
-            status: None,
-            channel: None,
+            background,
+            status,
+            channel,
         })
         .map_err(RpcError::internal)?;
         let dir = file
@@ -185,6 +203,7 @@ impl Agents {
         if let Some(kept) = stored.background {
             fold.observe(Observation::Resumed(kept));
         }
+        let reported = stored.status.is_some();
         if let Some(status) = stored.status {
             fold.observe(Observation::Restored(status));
         }
@@ -219,6 +238,9 @@ impl Agents {
         }
         if let Some(inbox) = &stored.inbox {
             self.launcher.reattach_inbox(id, inbox);
+        }
+        if !reported {
+            self.shared.watch_unreported(id, stored.attempt.as_str());
         }
         tokio::spawn(watch(
             Arc::clone(&self.shared),
