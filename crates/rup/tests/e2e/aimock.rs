@@ -10,9 +10,9 @@ pub const REAL_BOUND: Duration = Duration::from_secs(120);
 
 pub const KEY: &str = "sk-mock-key-000000000000000000000001";
 
-/// Fixtures every Model loads before its own, for requests no test scripts: A7180's stop judge, which Claude Code answers for each Stop the rules cannot read, and LH1's links
-/// call, now that its schema reaches the model (LH16).
-const SHARED: [&str; 2] = ["stop_judge", "links_call"];
+/// E8570: fixtures every Model loads after its own, one for each one-shot call of roundup's own
+/// (`shared/README.md`); a test's own fixture for the same call wins, as aimock takes the first match.
+pub const SHARED: [&str; 5] = ["stop_judge", "links_call", "placement", "readback", "note"];
 
 pub struct Model {
     child: Child,
@@ -53,16 +53,15 @@ impl Model {
                 "--log-level",
                 "warn",
             ]);
+        command.arg("--fixtures").arg(fixture);
         for shared in SHARED {
             command.arg("--fixtures").arg(
                 Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../rup/tests/e2e/fixtures")
+                    .join("../rup/tests/e2e/fixtures/shared")
                     .join(format!("{shared}.json")),
             );
         }
         let child = command
-            .arg("--fixtures")
-            .arg(fixture)
             .stdout(Stdio::null())
             .spawn()
             .expect("pinned aimock starts after pnpm install");
@@ -113,25 +112,14 @@ impl Model {
     pub fn assert_matched(&self) {
         let journal = self.journal();
         assert!(!journal.is_empty(), "real Claude made no model request");
-        assert!(
-            journal
-                .iter()
-                .all(|e| !e["response"]["fixture"].is_null() && e["response"]["status"] == 200),
-            "unmatched or failed aimock request: {journal:#?}"
-        );
+        assert_served(&journal);
     }
 
     pub async fn tool_result(&self, id: &str) -> Value {
         tokio::time::timeout(REAL_BOUND, async {
             loop {
                 let journal = self.journal();
-                assert!(
-                    journal
-                        .iter()
-                        .all(|e| !e["response"]["fixture"].is_null()
-                            && e["response"]["status"] == 200),
-                    "unmatched or failed aimock request: {journal:#?}"
-                );
+                assert_served(&journal);
                 if let Some(result) = journal.iter().find_map(|e| {
                     e["body"]["messages"]
                         .as_array()?
@@ -145,8 +133,80 @@ impl Model {
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("missing tool result {id}: {:#?}", self.journal()))
+        .unwrap_or_else(|_| {
+            let journal = self.journal();
+            panic!(
+                "missing tool result {id}; last request aimock saw: {}",
+                journal.last().map_or("none".to_owned(), request_kind)
+            )
+        })
     }
+}
+
+fn text_of(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter_map(|block| block["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// E8570: what one aimock request was, by its system prompt's first line and its last message, so
+/// an unmatched one-shot (or the `[structured-output-enforce]` retry that follows it) names itself.
+pub fn request_kind(entry: &Value) -> String {
+    let messages = entry["body"]["messages"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let clip = |text: String, line: bool| {
+        let text = if line {
+            text.lines().next().unwrap_or("").to_owned()
+        } else {
+            text
+        };
+        text.chars().take(120).collect::<String>()
+    };
+    let system = messages
+        .iter()
+        .find(|m| m["role"] == "system")
+        .map(|m| clip(text_of(&m["content"]), true))
+        .unwrap_or_default();
+    let last = messages
+        .last()
+        .map(|m| clip(text_of(&m["content"]), true))
+        .unwrap_or_default();
+    let retry = if last.starts_with("[structured-output-enforce]") {
+        ", the retry of a one-shot that ended without StructuredOutput"
+    } else {
+        ""
+    };
+    format!(
+        "{} {} (system \"{system}\", last message \"{last}\"{retry})",
+        entry["response"]["status"],
+        if entry["response"]["fixture"].is_null() {
+            "unmatched"
+        } else {
+            "matched"
+        },
+    )
+}
+
+/// Fails on the first request aimock did not serve from a fixture, naming it.
+pub fn assert_served(journal: &[Value]) {
+    let bad: Vec<String> = journal
+        .iter()
+        .filter(|e| e["response"]["fixture"].is_null() || e["response"]["status"] != 200)
+        .map(request_kind)
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "unmatched or failed aimock request: {}",
+        bad.join("; ")
+    );
 }
 
 /// The pinned Claude behind the model route: `ANTHROPIC_BASE_URL` and no outside traffic. The Launcher
