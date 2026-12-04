@@ -57,3 +57,34 @@ export function createState() {
     },
   };
 }
+
+/**
+ * PH4: output of the Terminal being opened. Its first bytes (the redraw the resize makes) can reach
+ * the page before the open reply names the Terminal, so they wait here until `attach` names it.
+ */
+export function createOutput(write) {
+  let current = "";
+  let pending = null;
+
+  return {
+    begin() {
+      current = "";
+      pending = [];
+    },
+    attach(id) {
+      current = id;
+      const early = pending ?? [];
+      pending = null;
+
+      for (const chunk of early) if (chunk.id === id) write(chunk.bytes);
+    },
+    leave() {
+      current = "";
+      pending = null;
+    },
+    feed(id, bytes) {
+      if (current && id === current) write(bytes);
+      else if (pending) pending.push({ id, bytes });
+    },
+  };
+}

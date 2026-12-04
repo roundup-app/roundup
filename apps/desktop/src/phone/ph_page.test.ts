@@ -24,7 +24,10 @@ type Input = { key(name: string): boolean; text(text: string): boolean };
 const page = resolve(process.cwd(), "../../crates", ["ru", "pd"].join(""), "page");
 
 // SAFETY: state.js exports createState with this shape; ph3 and ph6 below call it.
-const { createState } = (await import(/* @vite-ignore */ `${page}/state.js`)) as { createState(): Model };
+const { createState, createOutput } = (await import(/* @vite-ignore */ `${page}/state.js`)) as {
+  createState(): Model;
+  createOutput(write: (bytes: Uint8Array) => void): { begin(): void; attach(id: string): void; leave(): void; feed(id: string, bytes: Uint8Array): void };
+};
 
 // SAFETY: input.js exports createInput and keyRow with these shapes; ph5 below calls them.
 const { createInput, keyRow } = (await import(/* @vite-ignore */ `${page}/input.js`)) as {
@@ -40,6 +43,21 @@ const { createDraft } = (await import(/* @vite-ignore */ `${page}/draft.js`)) as
 const row = (id: string, waited_ms: number): Row => ({ id, name: id, label: "Needs you", waited_ms });
 
 describe("the Phone page", () => {
+  it("ph4_output_that_arrives_before_the_open_reply_is_drawn", () => {
+    const drawn: number[][] = [];
+    const output = createOutput(bytes => drawn.push([...bytes]));
+    output.begin();
+    output.feed("t1", Uint8Array.of(1));
+    output.feed("other", Uint8Array.of(9));
+    output.attach("t1");
+    output.feed("t1", Uint8Array.of(2));
+    output.feed("other", Uint8Array.of(9));
+    expect(drawn).toEqual([[1], [2]]);
+    output.leave();
+    output.feed("t1", Uint8Array.of(3));
+    expect(drawn).toEqual([[1], [2]]);
+  });
+
   it("ph3_lists_needs_you_by_project_longest_wait_first", () => {
     const model = createState();
     model.listing({ projects: [{ project: "Home", waiting: [row("a", 1000), row("b", 9000)], working: 0 }], last_answer: null });

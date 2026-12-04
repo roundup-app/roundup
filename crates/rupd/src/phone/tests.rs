@@ -541,7 +541,7 @@ fn ph10_output_is_subscribed_only_while_a_phone_has_the_terminal_open() {
     assert_eq!(spy.opened.load(Ordering::SeqCst), 1);
     assert_eq!(spy.live.load(Ordering::SeqCst), 1);
     let out = Arc::clone(&spy.outs.lock()[0]);
-    out(b"hello");
+    out(0, b"hello");
     assert_eq!(first.frames.try_recv().unwrap().as_ref(), b"hello");
     first.close("t1");
     assert_eq!(
@@ -555,7 +555,7 @@ fn ph10_output_is_subscribed_only_while_a_phone_has_the_terminal_open() {
         0,
         "subscribed with nobody watching"
     );
-    out(b"late");
+    out(5, b"late");
     assert_eq!(
         spy.output.load(Ordering::SeqCst),
         1,
