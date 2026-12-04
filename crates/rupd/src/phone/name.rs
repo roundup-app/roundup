@@ -68,13 +68,14 @@ pub(super) fn follow<G: Send + 'static>(
     let host = host?.to_owned();
     let mut held: Option<(IpAddr, G)> = None;
     Some(super::Aborting(tokio::spawn(async move {
+        let mut tick = tokio::time::interval(LOOK);
         loop {
+            tick.tick().await;
             let now = address();
             if held.as_ref().map(|(ip, _)| *ip) != now {
                 drop(held.take());
                 held = now.and_then(|ip| publish(&host, ip).map(|guard| (ip, guard)));
             }
-            tokio::time::sleep(LOOK).await;
         }
     })))
 }
