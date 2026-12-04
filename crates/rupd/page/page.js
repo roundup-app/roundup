@@ -4,6 +4,7 @@ import { FitAddon } from "./vendor/addon-fit.mjs";
 import { createOutput, createState } from "./state.js";
 import { createInput, keyRow } from "./input.js";
 import { createDraft } from "./draft.js";
+import { createApi, SIGNED_OUT } from "./api.js";
 
 const app = document.getElementById("app");
 
@@ -21,31 +22,43 @@ let sheet = false;
 
 let undo = null;
 
-async function call(path, body) {
-  const response = await fetch(path, {
-    method: body === undefined ? "GET" : "POST",
-    credentials: "same-origin",
-    headers: body === undefined ? {} : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+const fault = document.createElement("div");
 
-  if (!response.ok) throw new Error(String(response.status));
+fault.className = "banner";
 
-  return response.status === 204 ? null : response.json();
-}
+fault.role = "alert";
 
-const input = createInput(
-  (path, body) =>
-    call(path, body)
-      .then(() => {
-        model.answer();
-        const done = document.getElementById("done");
+fault.hidden = true;
 
-        if (done) done.textContent = model.markLabel();
-      })
-      .catch(() => {}),
-  () => model.state.connected,
-);
+app.before(fault);
+
+const api = createApi({
+  fetch: (...args) => fetch(...args),
+  model,
+  show(message) {
+    fault.textContent = message;
+    fault.hidden = false;
+  },
+  hide() {
+    fault.hidden = true;
+  },
+  signedOut() {
+    events?.close();
+    leaveTerminal();
+    fault.hidden = true;
+    render();
+  },
+  sent() {
+    model.answer();
+    const done = document.getElementById("done");
+
+    if (done) done.textContent = model.markLabel();
+  },
+});
+
+const { call, fail } = api;
+
+const input = createInput(api.send, () => model.state.connected);
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -69,15 +82,17 @@ function connect() {
   events = new EventSource("/api/events");
   events.onopen = () => {
     model.connection(true);
-    refresh().catch(() => {});
+    refresh().catch(fail);
   };
 
+  // The stream gives no status: a 401 shows on the next call, and then the page is signed out.
   events.onerror = () => {
     model.connection(false);
     render();
+    call("/api/list").catch(error => error.status === 401 && fail(error));
   };
 
-  events.addEventListener("list", () => refresh().catch(() => {}));
+  events.addEventListener("list", () => refresh().catch(fail));
   events.addEventListener("output", event => {
     const { id, data } = JSON.parse(event.data);
 
@@ -97,10 +112,10 @@ function leaveTerminal() {
 }
 
 async function back() {
-  await call("/api/close", {}).catch(() => {});
+  await call("/api/close", {}).catch(fail);
   leaveTerminal();
   model.close();
-  await refresh().catch(() => {});
+  await refresh().catch(fail);
 }
 
 /** The Terminal takes the phone's columns once; the keyboard never resizes it. */
@@ -124,7 +139,8 @@ async function openAgent(id) {
 
   try {
     output.attach((await call("/api/open", { id, ...size })).terminal);
-  } catch {
+  } catch (error) {
+    fail(error);
     await back();
   }
 }
@@ -157,7 +173,7 @@ function swipeable(row, id) {
     row.classList.add("snap");
     row.style.transform = "";
 
-    if (dx < -80) markDone(id).catch(() => {});
+    if (dx < -80) markDone(id).catch(fail);
   };
 
   row.addEventListener("pointerup", end);
@@ -191,7 +207,7 @@ function listView() {
 
     for (const row of group.rows) {
       const button = el("button", { className: "row", type: "button" }, el("span", { className: "name" }, row.name), el("span", { className: "wait" }, minutes(row.waited_ms)), el("span", { className: "status" }, row.label));
-      button.onclick = () => openAgent(row.id);
+      button.onclick = () => openAgent(row.id).catch(fail);
       swipeable(button, row.id);
       nodes.push(button);
     }
@@ -199,11 +215,14 @@ function listView() {
 
   if (undo) {
     const undoButton = el("button", { type: "button" }, "Undo");
-    undoButton.onclick = async () => {
-      await call("/api/undo", { id: undo });
-      undo = null;
-      await refresh();
-    };
+    undoButton.onclick = () =>
+      call("/api/undo", { id: undo })
+        .then(() => {
+          undo = null;
+
+          return refresh();
+        })
+        .catch(fail);
 
     nodes.push(el("div", { className: "banner", role: "status" }, el("span", {}, "Marked done"), undoButton));
   }
@@ -243,7 +262,8 @@ function sheetView() {
         output.attach(started.terminal);
         model.state.open = started.id;
       });
-    } catch {
+    } catch (error) {
+      fail(error);
       sheet = true;
       leaveTerminal();
       model.close();
@@ -263,7 +283,7 @@ function sheetView() {
 function terminalView() {
   const bar = el("div", { className: "bar" });
   const backButton = el("button", { type: "button" }, "Back");
-  backButton.onclick = back;
+  backButton.onclick = () => back().catch(fail);
   const done = el("button", { type: "button", className: "action", id: "done" }, model.markLabel());
   done.onclick = async () => {
     if (model.state.answered) {
@@ -272,7 +292,7 @@ function terminalView() {
 
       if (next) openAgent(next);
     } else {
-      await markDone(model.state.open).catch(() => {});
+      await markDone(model.state.open).catch(fail);
       await back();
     }
   };
@@ -290,6 +310,12 @@ function terminalView() {
 }
 
 function render() {
+  if (model.state.view === "signedout") {
+    app.replaceChildren(el("div", { className: "empty" }, el("h1", {}, "Signed out"), el("p", {}, SIGNED_OUT)));
+
+    return;
+  }
+
   if (model.state.view === "terminal" && term) return;
 
   if (model.state.view === "ended") {
