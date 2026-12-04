@@ -370,12 +370,10 @@ async fn ph2_no_session_or_foreign_origin_gets_401_and_no_agent_data() {
     let dir = tempfile::tempdir().unwrap();
     let (phone, addr) = on(dir.path()).await;
     let _watching = phone.parts.hub.connect();
-    for path in ["/", "/api/events"] {
-        let reply = https(&phone, addr, &format!("GET {path} HTTP/1.1\r\n"))
-            .await
-            .unwrap();
-        assert_eq!((reply.status, reply.body.len()), (401, 0), "{path}");
-    }
+    let reply = https(&phone, addr, "GET /api/events HTTP/1.1\r\n")
+        .await
+        .unwrap();
+    assert_eq!((reply.status, reply.body.len()), (401, 0));
     let bad = https(
         &phone,
         addr,
@@ -414,6 +412,68 @@ async fn ph2_no_session_or_foreign_origin_gets_401_and_no_agent_data() {
         "GET /api/events HTTP/1.1\r\nCookie: {cookie}\r\nUpgrade: websocket\r\nOrigin: https://evil.example\r\n"
     );
     assert_eq!(https(&phone, addr, &socket).await.unwrap().status, 401);
+}
+
+#[tokio::test]
+async fn ph2_a_signed_out_browser_page_is_html_never_an_empty_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let (phone, addr) = on(dir.path()).await;
+    for path in ["/", "/join", "/anything"] {
+        let reply = https(&phone, addr, &format!("GET {path} HTTP/1.1\r\n"))
+            .await
+            .unwrap();
+        assert_eq!(reply.status, 401, "{path}");
+        assert!(
+            reply
+                .head
+                .to_lowercase()
+                .contains("content-type: text/html"),
+            "{path}: {}",
+            reply.head
+        );
+        assert!(
+            String::from_utf8_lossy(&reply.body).contains("Add a phone"),
+            "{path}"
+        );
+    }
+    let cookie = signed_in(&phone, addr).await;
+    let lost = https(
+        &phone,
+        addr,
+        &format!("GET /nowhere HTTP/1.1\r\nCookie: {cookie}\r\n"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(lost.status, 303, "a signed-in browser is sent to the page");
+}
+
+#[tokio::test]
+async fn ph2_a_session_survives_the_daemon_that_serves_stopping() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, addr) = on(dir.path()).await;
+    let cookie = signed_in(&first, addr).await;
+    drop(first);
+    let (second, addr) = on(dir.path()).await;
+    let ok = https(
+        &second,
+        addr,
+        &format!("GET / HTTP/1.1\r\nCookie: {cookie}\r\n"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ok.status, 200, "the phone stays signed in");
+    assert_eq!(second.access().phones().len(), 1);
+    second.access().sign_out(second.access().phones()[0].id);
+    drop(second);
+    let (third, addr) = on(dir.path()).await;
+    let gone = https(
+        &third,
+        addr,
+        &format!("GET / HTTP/1.1\r\nCookie: {cookie}\r\n"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(gone.status, 401, "a signed-out phone stays out");
 }
 
 #[tokio::test]
@@ -598,7 +658,8 @@ async fn ph3_the_page_is_served_to_a_signed_in_phone_only() {
     let none = https(&phone, addr, "GET /page.js HTTP/1.1\r\n")
         .await
         .unwrap();
-    assert_eq!((none.status, none.body.len()), (401, 0));
+    assert_eq!(none.status, 401);
+    assert!(!String::from_utf8_lossy(&none.body).contains("Terminal"));
     let cookie = signed_in(&phone, addr).await;
     for path in [
         "/",

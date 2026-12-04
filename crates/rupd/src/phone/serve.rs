@@ -303,10 +303,10 @@ async fn page(req: Request<Incoming>, shared: Arc<Shared>) -> Result<Response<Bo
         }
     }
     let Some((phone, ended)) = token(&req).and_then(|t| shared.access.session(t)) else {
-        return Ok(reply(StatusCode::UNAUTHORIZED, ""));
+        return Ok(unauthorized(req.uri().path()));
     };
     if !from_the_page(&req) {
-        return Ok(reply(StatusCode::UNAUTHORIZED, ""));
+        return Ok(unauthorized(req.uri().path()));
     }
     let method = req.method().clone();
     let path = req.uri().path().to_owned();
@@ -335,8 +335,30 @@ async fn page(req: Request<Incoming>, shared: Arc<Shared>) -> Result<Response<Bo
                 None => reply(StatusCode::BAD_REQUEST, ""),
             }
         }
+        // A browser typing an unknown address is sent to the page, never handed an empty body.
+        (&Method::GET, _) if !path.starts_with("/api/") => {
+            let mut response = reply(StatusCode::SEE_OTHER, "");
+            response
+                .headers_mut()
+                .insert(header::LOCATION, HeaderValue::from_static("/"));
+            response
+        }
         _ => reply(StatusCode::NOT_FOUND, ""),
     })
+}
+
+/// PH2: 401 for a request without a session. The page code reads `/api/*` as an error status;
+/// any other path is a browser opening a page, which gets a page saying how to sign in: an
+/// empty `text/plain` reply is saved by iOS Safari as `document.txt`.
+fn unauthorized(path: &str) -> Response<Body> {
+    if path.starts_with("/api/") {
+        reply(StatusCode::UNAUTHORIZED, "")
+    } else {
+        html(
+            StatusCode::UNAUTHORIZED,
+            include_str!("../../page/signed-out.html"),
+        )
+    }
 }
 
 /// The Phone page's own files, served to a signed-in phone.

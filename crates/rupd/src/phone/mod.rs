@@ -406,6 +406,7 @@ async fn acquire(parts: &Parts) -> io::Result<Option<Serving>> {
         return Ok(None);
     }
     let authority = Authority::open(&parts.dir)?;
+    parts.access.restore(&parts.dir);
     let names: Vec<String> = parts
         .publish
         .then(|| name::host_of(&parts.dir))
