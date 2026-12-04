@@ -143,6 +143,10 @@ impl Hub {
         }
     }
 
+    pub(crate) fn is_connected(&self, id: u32) -> bool {
+        self.state.lock().connected.contains_key(&id)
+    }
+
     #[cfg(test)]
     pub(crate) fn connect(self: &Arc<Self>) -> Link {
         let id = {

@@ -548,6 +548,9 @@ impl hyper::body::Body for Frames {
     }
 }
 
+/// PH17: how long a phone's view outlives its event stream.
+const RECONNECT_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
 pub(super) fn events(
     shared: &Shared,
     phone: u32,
@@ -555,6 +558,7 @@ pub(super) fn events(
 ) -> Response<Body> {
     let mut link = shared.hub.connect_as(phone);
     let desk = Arc::clone(&shared.desk);
+    let hub = Arc::clone(&shared.hub);
     let (out, body) = mpsc::channel(1);
     tokio::spawn(async move {
         loop {
@@ -572,7 +576,11 @@ pub(super) fn events(
         // PH4: a phone that closes, locks or drops gives the Terminal back its size; one that has
         // connected again keeps its view, which its page opens again.
         if link.leave() {
-            desk.close(phone).await;
+            // PH17: an iPhone's dropped stream is often gone before its new one opens.
+            tokio::time::sleep(RECONNECT_GRACE).await;
+            if !hub.is_connected(phone) {
+                desk.close(phone).await;
+            }
         }
     });
     let mut response = Response::new(Frames(body).boxed());
