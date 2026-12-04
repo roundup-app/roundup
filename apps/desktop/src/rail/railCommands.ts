@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import PQueue from "p-queue";
 import { applying } from "../app/pending";
 import type { Applied } from "../app/pending";
@@ -73,7 +74,7 @@ export const railCommand = async <R>(
   else if (outcome.kind === "pending")
     rail.commandFailure.show(unknownOutcomeLine(outcome.error), command.item ?? null, "rail", command.retryUnknown ?? null, true);
   else {
-    const text = coreFailureText(outcome.error.message);
+    const text = coreFailureText(plainFailure(outcome.error));
     const message = command.label === undefined ? text : `${command.label}: ${text}`;
 
     rail.commandFailure.show(

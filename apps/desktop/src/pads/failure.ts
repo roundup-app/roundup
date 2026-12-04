@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createSignal, type Accessor } from "solid-js";
 
 /** A failure whose recovery differs from the generic one carries its kind; the kind, never the message text, picks the action. */
@@ -28,7 +29,7 @@ export const createFailure = (): Failure => {
       } catch (thrown) {
         if (!(thrown instanceof Error)) throw thrown;
 
-        setShown({ message: thrown.message });
+        setShown({ message: plainFailure(thrown) });
       }
     },
   };

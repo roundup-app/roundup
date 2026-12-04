@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { CopyButton } from "../ui/CopyButton";
 import { Icon } from "../ink/Icon";
 import { createMessageToast } from "../ink/messageToast";
@@ -77,7 +78,7 @@ export const createTodoHistory = (props: { id: number; saved?: (() => number) | 
   const failure = () => {
     const error = problem();
 
-    return error && error !== dismissed() ? error.message : null;
+    return error && error !== dismissed() ? plainFailure(error) : null;
   };
 
   createEffect(loaded, latest => {
@@ -98,7 +99,7 @@ export const createTodoHistory = (props: { id: number; saved?: (() => number) | 
     copy: <Show when={loaded()}>{record => <CopyButton data-button="icon" class="word" aria-label={copy.copy} app={app} text={JSON.stringify({
       lines: record().changes.flatMap(change => lines(change, id => rail.nodes.find(node => node.id === id)?.name ?? copy.missingAgent, now())),
       history: record(), failure: failure(),
-    }, null, 2)} onSuccess={() => failCopy(null)} onFailure={error => failCopy(copy.copyDraftFailure(error instanceof Error ? error.message : String(error)))}><Icon name="copy" /></CopyButton>}</Show>,
+    }, null, 2)} onSuccess={() => failCopy(null)} onFailure={error => failCopy(copy.copyDraftFailure(error instanceof Error ? plainFailure(error) : String(error)))}><Icon name="copy" /></CopyButton>}</Show>,
     entry: (change: Change) => <div class="todo-change" data-change={change.seq}>
       <span class="todo-activity-dot" aria-hidden="true" />
       <div><For each={lines(change, id => rail.nodes.find(node => node.id === id)?.name ?? copy.missingAgent, now())}>{line => <p>{line}</p>}</For></div>

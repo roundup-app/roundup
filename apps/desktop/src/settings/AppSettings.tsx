@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createEffect, createSignal, createMemo, For, onCleanup, refresh, Show, untrack } from "solid-js";
 import { logFailureAs } from "../app/log";
 import type { JSX } from "@solidjs/web";
@@ -142,7 +143,7 @@ export const AppSettings = (props: { app: App; project: () => string | null; con
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
-      return { list: null, failure: error.message };
+      return { list: null, failure: plainFailure(error) };
     }
   };
 

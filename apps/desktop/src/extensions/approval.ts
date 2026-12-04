@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import type { Capability } from "@contracts/extension/Capability";
 import type { Events } from "../app/events";
 import type { AppSeam, Unsubscribe } from "../app/seam";
@@ -35,7 +36,7 @@ export const watchApprovals = (connected: Door, fail: (extension: string, line: 
 
       await app.rpc("extension.approve", { dir, name, uses: waiting });
     } catch (error) {
-      if (error instanceof Error) fail(name, copy.refused(error.message));
+      if (error instanceof Error) fail(name, copy.refused(plainFailure(error)));
     }
   };
 

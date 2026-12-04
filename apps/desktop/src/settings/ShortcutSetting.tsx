@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import type { App, CapturePort } from "../app/seam";
 import { createSignal, createUniqueId, For, Show } from "solid-js";
 import { copy } from "./copy";
@@ -102,7 +103,7 @@ export const ShortcutSettings = (props: { capture?: CapturePort | undefined; app
 
       if (path !== null) await props.app.forProject(project).rpc("shortcuts.export", { path, keys: overrides() });
     } catch (error) {
-      props.onFailure(error instanceof Error ? error.message : String(error));
+      props.onFailure(error instanceof Error ? plainFailure(error) : String(error));
     }
   };
 

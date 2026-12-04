@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { copy, menuBarCopy } from "./copy";
 import type * as Solid from "solid-js";
 import type { ConnectedProject, createProjectDrafts } from "../state/connectedProject";
@@ -260,7 +261,7 @@ export const createMenuWriter = (app: Pick<App, "selectProjectMenu">, fail: (mes
         written = next;
         await app.selectProjectMenu(next.path, next.items);
       }
-    } catch (error) { fail(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { fail(error instanceof Error ? plainFailure(error) : String(error)); }
     finally { writing = false; }
   };
 };
