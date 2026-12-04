@@ -13,6 +13,8 @@ const draft = createDraft();
 
 let events;
 
+let reconnected = false;
+
 let term;
 
 const output = createOutput(bytes => term?.write(bytes));
@@ -38,7 +40,7 @@ const input = createInput(
   (path, body) =>
     call(path, body)
       .then(() => {
-        model.answer();
+        model.sent(path, body);
         const done = document.getElementById("done");
 
         if (done) done.textContent = model.markLabel();
@@ -63,18 +65,44 @@ function minutes(ms) {
 async function refresh() {
   model.listing(await call("/api/list"));
   render();
+  drawTitle();
+}
+
+/** PH4: the Terminal comes again, with its screen, for the Agent the phone has open. */
+async function resume() {
+  const id = model.state.open;
+
+  if (!term || !id) return;
+  term.reset();
+  output.begin();
+
+  try {
+    output.attach((await call("/api/open", { id, cols: term.cols, rows: term.rows })).terminal);
+  } catch {
+    await back();
+  }
+}
+
+function drawLink() {
+  document.getElementById("link")?.replaceChildren(...(model.state.connected ? [] : ["Reconnecting…"]));
 }
 
 function connect() {
   events = new EventSource("/api/events");
   events.onopen = () => {
     model.connection(true);
+    drawLink();
     refresh().catch(() => {});
+
+    // PH4: a dropped connection took the phone's output with it.
+    if (reconnected) resume();
+    reconnected = true;
   };
 
   events.onerror = () => {
     model.connection(false);
     render();
+    drawLink();
   };
 
   events.addEventListener("list", () => refresh().catch(() => {}));
@@ -83,6 +111,7 @@ function connect() {
 
     output.feed(id, Uint8Array.from(atob(data), c => c.charCodeAt(0)));
   });
+  events.addEventListener("moved", () => resume());
   events.addEventListener("ended", event => {
     leaveTerminal();
     model.ended(JSON.parse(event.data).message);
@@ -109,6 +138,11 @@ function mount(container) {
   term = new Terminal({ fontSize: 13, scrollback: 0, disableStdin: false });
   term.loadAddon(fit);
   term.open(container);
+  // xterm blocks a touch on its screen, so no mousedown follows a tap and nothing would focus it.
+  container.addEventListener("pointerup", event => {
+    if (event.pointerType === "touch") term.focus();
+  });
+
   term.onData(data => input.text(data));
   const size = fit.proposeDimensions() ?? { cols: 40, rows: 20 };
   term.resize(size.cols, size.rows);
@@ -241,7 +275,8 @@ function sheetView() {
       await draft.send(async (project, prompt) => {
         const started = await call("/api/start", { project, prompt, ...size });
         output.attach(started.terminal);
-        model.state.open = started.id;
+        model.started(started.id, started.name);
+        drawTitle();
       });
     } catch {
       sheet = true;
@@ -277,16 +312,19 @@ function terminalView() {
     }
   };
 
-  const info = model.find(model.state.open);
-  const title = el("div", { className: "title" }, el("div", {}, info?.name ?? ""), el("div", { className: "sub" }, info ? `${info.project} · ${info.label} · ${minutes(info.waited_ms)}` : ""));
+  const title = el("div", { className: "title", id: "title" });
   backButton.className = "action";
   bar.append(backButton, title, done);
-  const nodes = [bar];
-
-  if (!model.state.connected) nodes.push(el("div", { className: "banner", role: "status" }, "Reconnecting…"));
-  nodes.push(el("div", { className: "term", id: "term" }), keyRow(document, input));
+  const nodes = [bar, el("div", { className: "banner", role: "status", id: "link" }), el("div", { className: "term", id: "term" }), keyRow(document, input)];
 
   return nodes;
+}
+
+function drawTitle() {
+  const slot = document.getElementById("title");
+  const info = model.find(model.state.open);
+
+  slot?.replaceChildren(el("div", {}, info?.name ?? model.state.name), el("div", { className: "sub" }, info ? `${info.project} · ${info.label} · ${minutes(info.waited_ms)}` : ""));
 }
 
 function render() {
@@ -305,6 +343,8 @@ function render() {
   }
 
   app.replaceChildren(...(model.state.view === "terminal" ? terminalView() : sheet ? sheetView() : listView()));
+  drawTitle();
+  drawLink();
 }
 
 connect();
