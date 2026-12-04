@@ -443,8 +443,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: ${{ needs.plan.outputs.depth || '2' }}
-          # CI5458c: run 41353339920 spent 108 s checking out 2.3 GB of historical perf evidence.
-          # Keep every build/test input; these archives are not inputs to this lane's commands.
+          # CI5458c: run 41353339920 spent 108 s checking out 2.3 GB of perf evidence that no command here reads.
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
@@ -497,8 +496,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 2
-          # CI5458c: run 41353339920 spent 108 s checking out 2.3 GB of historical perf evidence.
-          # Keep every build/test input; these archives are not inputs to this lane's commands.
+          # CI5458c: run 41353339920 spent 108 s checking out 2.3 GB of perf evidence that no command here reads.
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
@@ -513,13 +511,14 @@ jobs:
       - name: C9b native release size
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          cargo build --locked --release -p rupd
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          cargo build --locked --release --target "$triple" -p rupd # same target as the App bundle: it reuses this build
           mkdir -p target/release-evidence
           git rev-parse HEAD > target/release-evidence/commit.txt
           rustc -Vv > target/release-evidence/toolchain.txt
           uname -a > target/release-evidence/host.txt
           cp Cargo.toml target/release-evidence/Cargo.toml
-          python3 tools/release/check.py binary target/release/rupd | tee target/release-evidence/size.json
+          python3 tools/release/check.py binary "target/$triple/release/rupd" | tee target/release-evidence/size.json
       - name: C9 native evidence
         if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4

@@ -347,12 +347,20 @@ async fn page(req: Request<Incoming>, shared: Arc<Shared>) -> Result<Response<Bo
     })
 }
 
-/// PH2: 401 for a request without a session. The page code reads `/api/*` as an error status;
-/// any other path is a browser opening a page, which gets a page saying how to sign in: an
-/// empty `text/plain` reply is saved by iOS Safari as `document.txt`.
+/// PH2: 401 for a request without a session: JSON for the page's own `/api/*` calls, and for
+/// any other path, a browser opening a page, a page saying how to sign in. An empty
+/// `text/plain` reply is saved by iOS Safari as `document.txt`.
 fn unauthorized(path: &str) -> Response<Body> {
     if path.starts_with("/api/") {
-        reply(StatusCode::UNAUTHORIZED, "")
+        let mut response = reply(
+            StatusCode::UNAUTHORIZED,
+            r#"{"error":"signed out","action":"Open Settings › Phone › Add a phone on your Mac and scan the code"}"#,
+        );
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        response
     } else {
         html(
             StatusCode::UNAUTHORIZED,

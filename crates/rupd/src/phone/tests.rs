@@ -11,8 +11,12 @@ use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 use tokio_rustls::rustls::{ClientConfig, RootCertStore, crypto::ring};
 
+use super::desk::Others as _;
 use super::hub::{Encode, Out, Source};
 use super::*;
+
+#[path = "session_tests.rs"]
+mod session;
 
 #[derive(Default)]
 struct Spy {
@@ -373,7 +377,7 @@ async fn ph2_no_session_or_foreign_origin_gets_401_and_no_agent_data() {
     let reply = https(&phone, addr, "GET /api/events HTTP/1.1\r\n")
         .await
         .unwrap();
-    assert_eq!((reply.status, reply.body.len()), (401, 0));
+    assert_eq!(reply.status, 401);
     let bad = https(
         &phone,
         addr,
@@ -412,68 +416,6 @@ async fn ph2_no_session_or_foreign_origin_gets_401_and_no_agent_data() {
         "GET /api/events HTTP/1.1\r\nCookie: {cookie}\r\nUpgrade: websocket\r\nOrigin: https://evil.example\r\n"
     );
     assert_eq!(https(&phone, addr, &socket).await.unwrap().status, 401);
-}
-
-#[tokio::test]
-async fn ph2_a_signed_out_browser_page_is_html_never_an_empty_download() {
-    let dir = tempfile::tempdir().unwrap();
-    let (phone, addr) = on(dir.path()).await;
-    for path in ["/", "/join", "/anything"] {
-        let reply = https(&phone, addr, &format!("GET {path} HTTP/1.1\r\n"))
-            .await
-            .unwrap();
-        assert_eq!(reply.status, 401, "{path}");
-        assert!(
-            reply
-                .head
-                .to_lowercase()
-                .contains("content-type: text/html"),
-            "{path}: {}",
-            reply.head
-        );
-        assert!(
-            String::from_utf8_lossy(&reply.body).contains("Add a phone"),
-            "{path}"
-        );
-    }
-    let cookie = signed_in(&phone, addr).await;
-    let lost = https(
-        &phone,
-        addr,
-        &format!("GET /nowhere HTTP/1.1\r\nCookie: {cookie}\r\n"),
-    )
-    .await
-    .unwrap();
-    assert_eq!(lost.status, 303, "a signed-in browser is sent to the page");
-}
-
-#[tokio::test]
-async fn ph2_a_session_survives_the_daemon_that_serves_stopping() {
-    let dir = tempfile::tempdir().unwrap();
-    let (first, addr) = on(dir.path()).await;
-    let cookie = signed_in(&first, addr).await;
-    drop(first);
-    let (second, addr) = on(dir.path()).await;
-    let ok = https(
-        &second,
-        addr,
-        &format!("GET / HTTP/1.1\r\nCookie: {cookie}\r\n"),
-    )
-    .await
-    .unwrap();
-    assert_eq!(ok.status, 200, "the phone stays signed in");
-    assert_eq!(second.access().phones().len(), 1);
-    second.access().sign_out(second.access().phones()[0].id);
-    drop(second);
-    let (third, addr) = on(dir.path()).await;
-    let gone = https(
-        &third,
-        addr,
-        &format!("GET / HTTP/1.1\r\nCookie: {cookie}\r\n"),
-    )
-    .await
-    .unwrap();
-    assert_eq!(gone.status, 401, "a signed-out phone stays out");
 }
 
 #[tokio::test]
@@ -601,7 +543,7 @@ fn ph10_output_is_subscribed_only_while_a_phone_has_the_terminal_open() {
     assert_eq!(spy.opened.load(Ordering::SeqCst), 1);
     assert_eq!(spy.live.load(Ordering::SeqCst), 1);
     let out = Arc::clone(&spy.outs.lock()[0]);
-    out(b"hello");
+    out(0, b"hello");
     assert_eq!(first.frames.try_recv().unwrap().as_ref(), b"hello");
     first.close("t1");
     assert_eq!(
@@ -615,7 +557,7 @@ fn ph10_output_is_subscribed_only_while_a_phone_has_the_terminal_open() {
         0,
         "subscribed with nobody watching"
     );
-    out(b"late");
+    out(5, b"late");
     assert_eq!(
         spy.output.load(Ordering::SeqCst),
         1,
@@ -637,7 +579,7 @@ async fn ph3_the_list_is_served_to_a_signed_in_phone_only() {
     let none = https(&phone, addr, "GET /api/list HTTP/1.1\r\n")
         .await
         .unwrap();
-    assert_eq!((none.status, none.body.len()), (401, 0));
+    assert_eq!(none.status, 401);
     let cookie = signed_in(&phone, addr).await;
     let list = https(
         &phone,
@@ -884,6 +826,58 @@ impl Other {
 }
 
 #[tokio::test]
+async fn ph12_a_daemon_listed_under_two_sockets_is_one_project_and_never_the_servers_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let on = |project: &str, cwd: &str, socket: &str| {
+        let entry = peers::Entry {
+            project: project.to_owned(),
+            cwd: cwd.into(),
+            socket: socket.into(),
+            hidden: "none".into(),
+        };
+        let peers = Peers::new(dir.path(), Some(entry));
+        peers.register().unwrap();
+        peers
+    };
+    let sockets = tempfile::tempdir().unwrap();
+    let other = Arc::new(Other {
+        resized: Mutex::default(),
+    });
+    let [old, new] = ["2-old.sock", "3-new.sock"].map(|name| {
+        let socket = sockets.path().join(name);
+        other.serve(tokio::net::UnixListener::bind(&socket).unwrap());
+        socket.display().to_string()
+    });
+    let server = on("Home", "/home", "/tmp/3-new.sock");
+    let _listed = [
+        on("Other", "/other", &old),
+        on("Other", "/other", &new),
+        on("Home", "/home", "/tmp/2-old-home.sock"),
+    ];
+
+    let names: Vec<String> = server.projects().into_iter().map(|p| p.name).collect();
+    assert_eq!(names, ["Other"]);
+
+    // PH7: the Start sheet picks from the page's list, one row per Project.
+    let (_, hub) = hub();
+    let desk = Desk::among(
+        "Home",
+        Arc::new(super::desk_tests::Fake::default()),
+        server,
+        hub,
+        Arc::new(Access::new(Clock::new())),
+        Arc::new(|_| false),
+    );
+    let listing = desk.list(0).await.unwrap();
+    let rows: Vec<&str> = listing
+        .projects
+        .iter()
+        .map(|p| p.project.as_str())
+        .collect();
+    assert_eq!(rows, ["Home", "Other"]);
+}
+
+#[tokio::test]
 async fn ph12_a_phone_signed_in_through_one_daemon_sees_the_other_projects_agents() {
     let dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -894,7 +888,7 @@ async fn ph12_a_phone_signed_in_through_one_daemon_sees_the_other_projects_agent
     other.serve(tokio::net::UnixListener::bind(&socket).unwrap());
     let entry = |project: &str, socket: &Path| peers::Entry {
         project: project.to_owned(),
-        cwd: home.path().to_owned(),
+        cwd: home.path().join(project),
         socket: socket.to_owned(),
         hidden: home.path().join("none"),
     };
