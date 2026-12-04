@@ -253,6 +253,9 @@ impl DeskSeam for Peer {
     async fn resize(&self, t: &str, c: u16, r: u16) -> Result<(), RpcError> {
         self.fake.resize(t, c, r).await
     }
+    async fn snapshot(&self, t: &str) -> Result<contracts::terminal::Snapshot, RpcError> {
+        self.fake.snapshot(t).await
+    }
     async fn start(&self, p: &str) -> Result<contracts::agent::RailNode, RpcError> {
         self.fake.start(p).await
     }
@@ -328,6 +331,6 @@ async fn ph15_a_flagged_node_of_another_daemon_leaves_the_list_and_sends_no_byte
     assert!(listing.projects[1].waiting.is_empty());
     assert!(desk.open(id, "c", 50, 30).await.is_err());
     let _ended = frame(&mut link);
-    s.quiet.outs.lock().iter().for_each(|out| out(b"late"));
+    s.quiet.outs.lock().iter().for_each(|out| out(0, b"late"));
     assert!(link.frames.try_recv().is_err(), "no byte after the flag");
 }
