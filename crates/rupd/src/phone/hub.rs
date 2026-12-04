@@ -35,7 +35,7 @@ pub(crate) trait Source: Send + Sync {
 /// What a phone that has a Terminal open is sent of its output.
 enum Gate {
     /// The phone's first screen is not drawn yet: output waits, with the offset of its first byte.
-    Held(Vec<(u64, Arc<[u8]>)>),
+    Waiting(Vec<(u64, Arc<[u8]>)>),
     Live,
 }
 
@@ -146,7 +146,7 @@ impl Hub {
             return false;
         }
         if let Some(watched) = state.watched.get_mut(terminal) {
-            watched.phones.insert(phone, Gate::Held(Vec::new()));
+            watched.phones.insert(phone, Gate::Waiting(Vec::new()));
             return true;
         }
         let hub = self.me.clone();
@@ -163,7 +163,7 @@ impl Hub {
             terminal.to_owned(),
             Watched {
                 _subscription: subscription,
-                phones: HashMap::from([(phone, Gate::Held(Vec::new()))]),
+                phones: HashMap::from([(phone, Gate::Waiting(Vec::new()))]),
             },
         );
         true
@@ -205,8 +205,8 @@ impl Hub {
     }
 
     /// PH4: the phone's first screen. Sends `screen` (the bytes of the Terminal's screen and the
-    /// output offset they cover), then the output held since the phone opened the Terminal, from
-    /// that offset on: no byte of it is lost or sent twice. `None` sends all of the held output.
+    /// output offset they cover), then the output kept since the phone opened the Terminal, from
+    /// that offset on: no byte of it is lost or sent twice. `None` sends all of the kept output.
     pub(crate) fn draw(&self, phone: u32, terminal: &str, screen: Option<(u64, &[u8])>) {
         let mut state = self.state.lock();
         let state = &mut *state;
@@ -217,7 +217,7 @@ impl Hub {
         else {
             return;
         };
-        let Gate::Held(held) = std::mem::replace(gate, Gate::Live) else {
+        let Gate::Waiting(waiting) = std::mem::replace(gate, Gate::Live) else {
             return;
         };
         let Some(tx) = state.connected.get(&phone) else {
@@ -228,7 +228,7 @@ impl Hub {
             .map(|(_, bytes)| bytes)
             .filter(|bytes| !bytes.is_empty())
             .into_iter()
-            .chain(held.iter().filter_map(|(offset, bytes)| {
+            .chain(waiting.iter().filter_map(|(offset, bytes)| {
                 let skip = usize::try_from(floor.saturating_sub(*offset)).unwrap_or(usize::MAX);
                 bytes.get(skip..).filter(|rest| !rest.is_empty())
             }));
@@ -246,7 +246,7 @@ impl Hub {
         let mut frame: Option<Arc<[u8]>> = None;
         for (id, gate) in &mut watched.phones {
             match gate {
-                Gate::Held(held) => held.push((offset, bytes.into())),
+                Gate::Waiting(waiting) => waiting.push((offset, bytes.into())),
                 Gate::Live => {
                     let frame =
                         frame.get_or_insert_with(|| self.encoder.output(terminal, bytes).into());

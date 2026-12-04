@@ -323,7 +323,7 @@ impl Desk {
             self.hub.close(phone, &terminal);
             return Err(err.into());
         }
-        // The screen is cut after the resize, which reflows it; the output held since the
+        // The screen is cut after the resize, which reflows it; the output kept since the
         // subscription covers whatever the program draws from then on.
         let screen = seam
             .snapshot(&terminal)
