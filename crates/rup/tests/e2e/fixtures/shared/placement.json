@@ -1,0 +1,18 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "systemMessage": "You place the user's Ask into Workstreams."
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_placement_shared",
+            "name": "StructuredOutput",
+            "arguments": "{\"parts\": []}"
+          }
+        ]
+      }
+    }
+  ]
+}
