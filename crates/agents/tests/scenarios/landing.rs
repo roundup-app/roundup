@@ -302,6 +302,22 @@ async fn g5_remove_an_unlanded_running_agent_finishes_through_a_choice() {
     }
 }
 
+/// Work the Base already holds, and files only roundup wrote, are not unlanded: removal asks nothing.
+#[tokio::test]
+async fn g5_remove_succeeds_when_the_base_moved_over_the_work_and_roundup_files_do_not_count() {
+    let f = Fixture::in_git_project("sleep 30", Git::from_env());
+    let (id, path, branch) = on(&f, None).await;
+    commit_file(&path, "agent.txt", "a");
+    git(f.dir.path(), &["merge", "--ff-only", &branch]);
+    std::fs::create_dir_all(path.join(".roundup")).unwrap();
+    std::fs::write(path.join(".roundup/note"), "x").unwrap();
+
+    f.call("rail.remove", json!({"id": id})).await.unwrap();
+
+    assert!(!f.tree().await.iter().any(|n| n.id == id));
+    assert!(!path.exists());
+}
+
 #[tokio::test]
 async fn g5_a_write_while_stopping_keeps_the_stopped_agent_and_its_files() {
     // portable-pty allows 200 ms before SIGKILL. A builtin read lets HUP run
