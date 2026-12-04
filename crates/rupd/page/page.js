@@ -34,7 +34,7 @@ const api = createApi({
   show(message) {
     const close = el("button", { type: "button" }, "Dismiss");
     close.onclick = () => (fault.hidden = true);
-    fault.replaceChildren(el("span", {}, `⚠ ${message}`), close);
+    fault.replaceChildren(el("span", {}, message), close);
     fault.hidden = false;
   },
   hide() {

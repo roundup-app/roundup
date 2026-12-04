@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, Ipv6Addr};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -94,6 +95,13 @@ pub(crate) enum SignIn {
     TooMany,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Saved {
+    key: String,
+    id: u32,
+    label: String,
+}
+
 struct Session {
     phone: SignedIn,
     ended: watch::Sender<()>,
@@ -112,6 +120,9 @@ struct State {
 pub(crate) struct Access {
     clock: Clock,
     state: Mutex<State>,
+    /// Where signed-in phones are kept, so a restart or another Daemon taking over the port
+    /// leaves them signed in.
+    kept: OnceLock<PathBuf>,
     changed: OnceLock<Arc<dyn Fn() + Send + Sync>>,
 }
 
@@ -133,6 +144,7 @@ impl Access {
         Self {
             clock,
             state: Mutex::default(),
+            kept: OnceLock::new(),
             changed: OnceLock::new(),
         }
     }
@@ -152,6 +164,55 @@ impl Access {
     #[cfg(test)]
     pub(crate) fn clock(&self) -> &Clock {
         &self.clock
+    }
+
+    /// PH2: a session lasts until its phone is signed out, so the Daemon that serves the port
+    /// keeps them in `dir` (only the hashes of the cookies) and reads them back when it begins
+    /// to serve.
+    pub(crate) fn restore(&self, dir: &Path) {
+        let file = dir.join("sessions.json");
+        let kept = self.kept.get_or_init(|| file.clone()).clone();
+        let saved: Vec<Saved> = std::fs::read(&kept)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        let now = self.clock.now();
+        let mut state = self.state.lock();
+        for saved in saved {
+            if state.sessions.values().any(|s| s.phone.id == saved.id) {
+                continue;
+            }
+            state.next = state.next.max(saved.id);
+            let (ended, _) = watch::channel(());
+            let phone = SignedIn {
+                id: saved.id,
+                label: saved.label,
+                open: None,
+                last_seen: now,
+            };
+            state.sessions.insert(saved.key, Session { phone, ended });
+        }
+    }
+
+    fn keep(&self, state: &State) {
+        let Some(file) = self.kept.get() else { return };
+        let saved: Vec<Saved> = state
+            .sessions
+            .iter()
+            .map(|(key, session)| Saved {
+                key: key.clone(),
+                id: session.phone.id,
+                label: session.phone.label.clone(),
+            })
+            .collect();
+        match serde_json::to_vec(&saved) {
+            Ok(bytes) => {
+                if let Err(err) = std::fs::write(file, bytes) {
+                    eprintln!("phone access: sessions not kept: {err}");
+                }
+            }
+            Err(err) => eprintln!("phone access: sessions not kept: {err}"),
+        }
     }
 
     /// A one-time code for the Sign in QR code.
@@ -186,6 +247,7 @@ impl Access {
                 };
                 let (ended, _) = watch::channel(());
                 state.sessions.insert(key(&token), Session { phone, ended });
+                self.keep(&state);
                 drop(state);
                 self.changed();
                 SignIn::Granted(token)
@@ -239,6 +301,7 @@ impl Access {
             .find(|(_, session)| session.phone.id == id)
             .map(|(key, _)| key.clone());
         let ended = key.is_some_and(|key| state.sessions.remove(&key).is_some());
+        self.keep(&state);
         drop(state);
         if ended {
             self.changed();
@@ -251,6 +314,7 @@ impl Access {
         state.sessions.clear();
         state.codes.clear();
         state.download_until = None;
+        self.keep(&state);
         drop(state);
         self.changed();
     }

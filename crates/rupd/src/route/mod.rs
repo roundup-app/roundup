@@ -288,10 +288,26 @@ impl Daemon {
             }
             Gate::Open => self.guard_terminal_open(&conn.actor, &params)?,
             Gate::RouteSet => self.guard_route_set(&conn.actor, &params)?,
+            Gate::TerminalResize => {
+                self.guard_terminal_read(&conn.actor, false, &params)
+                    .await?;
+                if conn.actor.kind == ActorKind::User
+                    && let Some(phone) = self.phone.get()
+                {
+                    let size: contracts::terminal::ResizeParams = rpc::params(params)?;
+                    phone.app_resized(&size.id, size.cols, size.rows).await?;
+                    return rpc::reply(&());
+                }
+            }
             Gate::TerminalWrite => {
                 self.guard_terminal_read(&conn.actor, false, &params)
                     .await?;
                 let write: contracts::terminal::WriteParams = rpc::params(params)?;
+                if conn.actor.kind == ActorKind::User
+                    && let Some(phone) = self.phone.get()
+                {
+                    phone.app_typed(&write.id).await;
+                }
                 use base64::Engine;
                 let bytes = base64::engine::general_purpose::STANDARD
                     .decode(&write.data)
@@ -321,7 +337,12 @@ impl Daemon {
                     .any(|n| n.id == id && n.kind() == contracts::agent::NodeKind::Workstream)
                 {
                     return self
-                        .remove_workstream(&conn.actor, &id, removal.scope.unwrap_or_default())
+                        .remove_workstream(
+                            &conn.actor,
+                            &id,
+                            removal.scope.unwrap_or_default(),
+                            removal.worktree,
+                        )
                         .await;
                 }
             }

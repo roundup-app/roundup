@@ -361,6 +361,21 @@ impl Phone {
         true
     }
 
+    /// PH4: the App resizes a Terminal; a phone that is its latest viewer keeps its size.
+    pub(crate) async fn app_resized(
+        &self,
+        terminal: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), rpc::RpcError> {
+        self.parts.desk.app_resized(terminal, cols, rows).await
+    }
+
+    /// PH4: the Mac types into a Terminal; the App's size returns at once.
+    pub(crate) async fn app_typed(&self, terminal: &str) {
+        self.parts.desk.app_typed(terminal).await;
+    }
+
     /// PH8: each phone with an Agent's Terminal open.
     pub(crate) fn looking(&self) -> Vec<contracts::phone::PhoneLook> {
         let phones = self.parts.access.phones();
@@ -407,6 +422,7 @@ async fn acquire(parts: &Parts) -> io::Result<Option<Serving>> {
         return Ok(None);
     }
     let authority = Authority::open(&parts.dir)?;
+    parts.access.restore(&parts.dir);
     let names: Vec<String> = parts
         .publish
         .then(|| name::host_of(&parts.dir))

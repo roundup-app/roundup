@@ -127,6 +127,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Spawn Worktree (`SpawnParams.worktree {branch}`) | same | — |
 | Prepared directory | same | — |
 | Worktree state | same | — |
+| Worktree fate (`RemoveParams.worktree`, `WorktreeFate`: `discard` or `keep` for an Agent's unlanded Worktree) | Discard work / Keep branch | — |
 | Changed file (`ChangedFile`, `ChangedFile.counts`, `ChangedFile.blob`, `LineCounts`) | same | — |
 | Owned changes (`agent.ownedChanges`, `OwnedGroup.checkout`) | same | — |
 | Owned group key (`OwnedGroupKey`, the `group` of `agent.compareFile`) | same | — |

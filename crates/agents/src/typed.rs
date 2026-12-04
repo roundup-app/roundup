@@ -89,6 +89,7 @@ impl Agents {
             id,
             operation,
             scope,
+            worktree,
         } = request;
         if operation.is_some() {
             return Err(RpcError::forbidden(
@@ -107,7 +108,7 @@ impl Agents {
         }
         if shared.rail().node(crate::rail::agent_id(&id)?)?.kind() == NodeKind::Workstream {
             let removal = shared
-                .remove_workstream(ctx.actor.clone(), &id, scope)
+                .remove_workstream(ctx.actor.clone(), &id, scope, worktree)
                 .await?;
             for item in &removal.removed {
                 Self::touch_rail(ctx, &item.id)?;
@@ -118,7 +119,7 @@ impl Agents {
             Self::touch_rail(ctx, &id)?;
             return Ok(Some(removal));
         }
-        shared.remove(ctx.actor.clone(), &id).await?;
+        shared.remove(ctx.actor.clone(), &id, worktree).await?;
         Self::touch_rail(ctx, &id)?;
         Ok(None)
     }
