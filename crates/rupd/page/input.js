@@ -34,6 +34,12 @@ export function keyRow(document, input) {
     button.setAttribute("aria-label", name);
 
     for (const type of ["mousedown", "pointerdown", "touchstart"]) button.addEventListener(type, event => event.preventDefault());
+    // iOS Safari drops the click after a prevented touchstart, so a touch sends on touchend;
+    // preventing touchend stops any click that follows, so each tap sends once.
+    button.addEventListener("touchend", event => {
+      event.preventDefault();
+      input.key(name);
+    });
     button.addEventListener("click", () => input.key(name));
     row.append(button);
   }

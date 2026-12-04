@@ -39,6 +39,8 @@ pub(crate) enum Gate {
     Open,
     RouteSet,
     TerminalWrite,
+    /// PH4: the App's size for a Terminal a phone may have open.
+    TerminalResize,
     RemoveSelection,
     RailRemove,
     SetVisibility,
@@ -323,7 +325,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("terminal.output", Policy { settles: true, ..PLAIN }),
     ("terminal.outputStop", Policy { settles: true, ..PLAIN }),
     ("terminal.read", Policy { gate: Gate::ChildRead, inputs: Inputs::Reader, ..PLAIN }),
-    ("terminal.resize", Policy { observed: true, gate: Gate::Terminal, ..PLAIN }),
+    ("terminal.resize", Policy { observed: true, gate: Gate::TerminalResize, ..PLAIN }),
     ("terminal.scheme", PLAIN),
     ("terminal.screen", Policy { gate: Gate::ChildRead, ..PLAIN }),
     ("terminal.search", Policy { gate: Gate::ChildRead, ..PLAIN }),
