@@ -54,9 +54,84 @@ impl Drop for Bonjour {
     }
 }
 
+/// PH16: how often the Mac's address is looked at.
+pub(super) const LOOK: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// PH16: keeps `publish` answering with the address `address` reports now, publishing again
+/// when it changes and withdrawing the name while there is none. `None` when `host` is `None`:
+/// with the switch off nothing is published or watched.
+pub(super) fn follow<G: Send + 'static>(
+    host: Option<&str>,
+    address: impl Fn() -> Option<IpAddr> + Send + 'static,
+    publish: impl Fn(&str, IpAddr) -> Option<G> + Send + 'static,
+) -> Option<super::Aborting> {
+    let host = host?.to_owned();
+    let mut published: Option<(IpAddr, G)> = None;
+    Some(super::Aborting(tokio::spawn(async move {
+        let mut tick = tokio::time::interval(LOOK);
+        loop {
+            tick.tick().await;
+            let now = address();
+            if published.as_ref().map(|(ip, _)| *ip) != now {
+                drop(published.take());
+                published = now.and_then(|ip| publish(&host, ip).map(|guard| (ip, guard)));
+            }
+        }
+    })))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{host_name, host_of};
+    use super::{follow, host_name, host_of};
+    use std::net::IpAddr;
+    use std::sync::{Arc, Mutex};
+
+    type Seen = Arc<Mutex<Vec<IpAddr>>>;
+
+    fn watch(host: Option<&str>) -> (Option<crate::phone::Aborting>, Arc<Mutex<IpAddr>>, Seen) {
+        let ip = Arc::new(Mutex::new("192.168.1.5".parse().unwrap()));
+        let seen = Seen::default();
+        let (now, log) = (Arc::clone(&ip), Arc::clone(&seen));
+        let task = follow(
+            host,
+            move || Some(*now.lock().unwrap()),
+            move |_, ip| {
+                log.lock().unwrap().push(ip);
+                Some(())
+            },
+        );
+        (task, ip, seen)
+    }
+
+    async fn pass(seconds: u64) {
+        tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ph16_an_address_change_republishes_the_name_within_five_seconds() {
+        let (_task, ip, seen) = watch(Some("roundup.a.local"));
+        pass(1).await;
+        let new: IpAddr = "10.0.0.7".parse().unwrap();
+        *ip.lock().unwrap() = new;
+        pass(5).await;
+        assert_eq!(seen.lock().unwrap().last(), Some(&new));
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ph16_an_unchanged_address_republishes_nothing() {
+        let (_task, _ip, seen) = watch(Some("roundup.a.local"));
+        pass(30).await;
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ph16_off_publishes_and_watches_nothing() {
+        let (task, _ip, seen) = watch(None);
+        pass(30).await;
+        assert!(task.is_none());
+        assert!(seen.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn ph2_the_name_is_the_account_made_url_safe() {
