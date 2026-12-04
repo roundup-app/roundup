@@ -20,6 +20,8 @@ type Model = {
   working(): { project: string; count: number }[];
   markLabel(): string;
   connection(up: boolean): void;
+  signedOut(): void;
+  close(): void;
 };
 
 type Input = { key(name: string): boolean; text(text: string): boolean };
@@ -46,6 +48,18 @@ const { createInput, keyRow } = (await import(
     connected: () => boolean,
   ): Input;
   keyRow(document: Document, input: Input): HTMLElement;
+};
+
+// SAFETY: api.js exports createApi with this shape; ph5 below calls it.
+const { createApi } = (await import(/* @vite-ignore */ `${page}/api.js`)) as {
+  createApi(deps: {
+    fetch: (path: string, init: { signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<null> }>;
+    model: Model;
+    show(message: string): void;
+    hide(): void;
+    signedOut(): void;
+    sent(): void;
+  }): { send(path: string, body: { name: string } | { text: string }): Promise<void> };
 };
 
 // SAFETY: draft.js exports createDraft with this shape; ph7 below calls it.
@@ -203,5 +217,40 @@ describe("the Phone page", () => {
     await draft.send(start);
     expect(start).toHaveBeenCalledWith("Home", "fix the build");
     expect(draft.prompt()).toBe("");
+  });
+
+  describe("ph5 a failed tap", () => {
+    const rig = (fetch: Parameters<typeof createApi>[0]["fetch"]) => {
+      const model = createState();
+      const show = vi.fn();
+      const signedOut = vi.fn();
+      const api = createApi({ fetch, model, show, hide: vi.fn(), signedOut, sent: vi.fn() });
+
+      return { model, show, signedOut, key: () => createInput(api.send, () => true).key("Enter") };
+    };
+
+    it("ph5_a_401_on_a_key_shows_the_signed_out_state", async () => {
+      const { model, signedOut, show, key } = rig(async () => ({ ok: false, status: 401, json: async () => null }));
+      key();
+      await vi.waitFor(() => expect(signedOut).toHaveBeenCalled());
+      expect(model.state.view).toBe("signedout");
+      expect(show).not.toHaveBeenCalled();
+      model.close();
+      expect(model.state.view).toBe("signedout");
+    });
+
+    it("ph5_a_failed_or_slow_key_shows_its_cause", async () => {
+      const failing = rig(async () => ({ ok: false, status: 502, json: async () => null }));
+      failing.key();
+      await vi.waitFor(() => expect(failing.show).toHaveBeenCalledWith("Enter didn't reach the Agent: the Mac answered with an error."));
+
+      vi.useFakeTimers();
+      // listener-owner: the fake fetch rejects when the page aborts it; the signal dies with the call.
+      const slow = rig((_path, { signal }) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))));
+      slow.key();
+      await vi.advanceTimersByTimeAsync(5000);
+      vi.useRealTimers();
+      await vi.waitFor(() => expect(slow.show).toHaveBeenCalledWith("Enter didn't reach the Agent: the Mac took over 5 s to answer."));
+    });
   });
 });

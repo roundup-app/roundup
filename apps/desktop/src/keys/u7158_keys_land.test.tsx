@@ -219,6 +219,19 @@ describe("u7158 a stray key goes to the centre", () => {
     expect(rpcCalls(app, "terminal.write")).toEqual([]);
   });
 
+  it("u7915f_a_marked_done_agent_no_longer_swallows_a_stray_key", async () => {
+    await mount();
+    const dot = row("b").querySelector(".row-mark");
+
+    if (dot === null) throw new Error("no dot on beta");
+
+    fireEvent.click(dot);
+    await choose("b", "t-b");
+    row("a").focus();
+
+    expect(await typed("x")).toEqual(["t-b"]);
+  });
+
   it("u7158f_a_key_typed_inside_the_waiting_terminal_is_left_alone", async () => {
     await mount();
     await choose("b", "t-b");

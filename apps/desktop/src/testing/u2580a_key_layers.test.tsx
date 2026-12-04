@@ -107,7 +107,7 @@ it("u2580a_key_layers_open_and_focus_in_the_next_frame", async () => {
     await settle();
 
     // Select the row itself: its centre can contain a quick action on hover.
-    await browser("focus", '.rail-row[data-id="backend"]');
+    await browser("focus", '.rail-row[data-id="migrate"]');
     await browser("press", "Enter");
     await browser("wait", "--fn", `!!document.querySelector('.rail-row[data-selected]') && !!document.activeElement.closest('.pane-screen')`);
     await settle();

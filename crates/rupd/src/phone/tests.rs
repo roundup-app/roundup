@@ -15,6 +15,9 @@ use super::desk::Others as _;
 use super::hub::{Encode, Out, Source};
 use super::*;
 
+#[path = "session_tests.rs"]
+mod session;
+
 #[derive(Default)]
 struct Spy {
     listed: AtomicUsize,
@@ -371,12 +374,10 @@ async fn ph2_no_session_or_foreign_origin_gets_401_and_no_agent_data() {
     let dir = tempfile::tempdir().unwrap();
     let (phone, addr) = on(dir.path()).await;
     let _watching = phone.parts.hub.connect();
-    for path in ["/", "/api/events"] {
-        let reply = https(&phone, addr, &format!("GET {path} HTTP/1.1\r\n"))
-            .await
-            .unwrap();
-        assert_eq!((reply.status, reply.body.len()), (401, 0), "{path}");
-    }
+    let reply = https(&phone, addr, "GET /api/events HTTP/1.1\r\n")
+        .await
+        .unwrap();
+    assert_eq!(reply.status, 401);
     let bad = https(
         &phone,
         addr,
@@ -578,7 +579,7 @@ async fn ph3_the_list_is_served_to_a_signed_in_phone_only() {
     let none = https(&phone, addr, "GET /api/list HTTP/1.1\r\n")
         .await
         .unwrap();
-    assert_eq!((none.status, none.body.len()), (401, 0));
+    assert_eq!(none.status, 401);
     let cookie = signed_in(&phone, addr).await;
     let list = https(
         &phone,
@@ -599,7 +600,8 @@ async fn ph3_the_page_is_served_to_a_signed_in_phone_only() {
     let none = https(&phone, addr, "GET /page.js HTTP/1.1\r\n")
         .await
         .unwrap();
-    assert_eq!((none.status, none.body.len()), (401, 0));
+    assert_eq!(none.status, 401);
+    assert!(!String::from_utf8_lossy(&none.body).contains("Terminal"));
     let cookie = signed_in(&phone, addr).await;
     for path in [
         "/",
