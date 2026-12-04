@@ -1,7 +1,7 @@
 //! PH10: what is encoded and sent to phones, and what is subscribed for them, only while a phone
 //! is connected or has that Terminal open.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
@@ -10,13 +10,17 @@ use tokio::sync::mpsc;
 /// Frames waiting for one phone; a phone that reads slower than this drops frames.
 const PENDING: usize = 64;
 
-/// Where a Terminal's output goes as it arrives.
-pub(crate) type Out = Arc<dyn Fn(&[u8]) + Send + Sync>;
+/// Where a Terminal's output goes as it arrives: the offset of its first byte, then the bytes.
+pub(crate) type Out = Arc<dyn Fn(u64, &[u8]) + Send + Sync>;
 
 /// Makes the bytes a phone is sent.
 pub(crate) trait Encode: Send + Sync {
     fn list(&self, change: &serde_json::Value) -> Vec<u8>;
     fn output(&self, terminal: &str, bytes: &[u8]) -> Vec<u8>;
+    /// PH4: what a phone is sent when its Agent's Terminal is a new one, for it to open again.
+    fn moved(&self) -> Vec<u8> {
+        b"event: moved\ndata: {}\n\n".to_vec()
+    }
     /// PH8: what a phone is sent when the Mac ends its view.
     fn ended(&self, message: &str) -> Vec<u8> {
         format!(
@@ -32,9 +36,16 @@ pub(crate) trait Source: Send + Sync {
     fn open(&self, terminal: &str, out: Out) -> Option<Box<dyn Send>>;
 }
 
+/// What a phone that has a Terminal open is sent of its output.
+enum Gate {
+    /// The phone's first screen is not drawn yet: output waits, with the offset of its first byte.
+    Waiting(Vec<(u64, Arc<[u8]>)>),
+    Live,
+}
+
 struct Watched {
     _subscription: Box<dyn Send>,
-    phones: HashSet<u32>,
+    phones: HashMap<u32, Gate>,
 }
 
 #[derive(Default)]
@@ -60,22 +71,34 @@ pub(crate) struct Link {
     pub(crate) frames: mpsc::Receiver<Arc<[u8]>>,
 }
 
-impl Drop for Link {
-    fn drop(&mut self) {
+impl Link {
+    /// The phone's connection ends. True when it was the phone's latest: a phone that connected
+    /// again took the id over, and what it has open is not this link's to end.
+    pub(crate) fn leave(self) -> bool {
+        self.release()
+    }
+
+    fn release(&self) -> bool {
         let mut state = self.hub.state.lock();
-        // A phone that connected again took this id over; its view is not this link's to end.
         if !state
             .connected
             .get(&self.id)
             .is_some_and(|tx| tx.same_channel(&self.sender))
         {
-            return;
+            return false;
         }
         state.connected.remove(&self.id);
         state.watched.retain(|_, watched| {
             watched.phones.remove(&self.id);
             !watched.phones.is_empty()
         });
+        true
+    }
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.release();
     }
 }
 
@@ -84,6 +107,7 @@ impl Link {
     /// The phone opens `terminal`.
     pub(crate) fn open(&self, terminal: &str) {
         self.hub.open(self.id, terminal);
+        self.hub.draw(self.id, terminal, None);
     }
 
     /// The phone closes `terminal`.
@@ -130,21 +154,22 @@ impl Hub {
     }
 
     /// The phone opens `terminal`; the first phone to do so subscribes to its output. False when
-    /// the phone is not connected or the Terminal has no output to give.
+    /// the phone is not connected or the Terminal has no output to give. The phone is sent none of
+    /// it until [`Hub::draw`].
     pub(crate) fn open(&self, phone: u32, terminal: &str) -> bool {
         let mut state = self.state.lock();
         if !state.connected.contains_key(&phone) {
             return false;
         }
         if let Some(watched) = state.watched.get_mut(terminal) {
-            watched.phones.insert(phone);
+            watched.phones.insert(phone, Gate::Waiting(Vec::new()));
             return true;
         }
         let hub = self.me.clone();
         let name = terminal.to_owned();
-        let out: Out = Arc::new(move |bytes| {
+        let out: Out = Arc::new(move |offset, bytes| {
             if let Some(hub) = hub.upgrade() {
-                hub.output(&name, bytes);
+                hub.output(&name, offset, bytes);
             }
         });
         let Some(subscription) = self.source.open(terminal, out) else {
@@ -154,7 +179,7 @@ impl Hub {
             terminal.to_owned(),
             Watched {
                 _subscription: subscription,
-                phones: HashSet::from([phone]),
+                phones: HashMap::from([(phone, Gate::Waiting(Vec::new()))]),
             },
         );
         true
@@ -173,9 +198,18 @@ impl Hub {
 
     /// PH8: tells one phone that the Mac ended its view, when it is connected.
     pub(crate) fn tell_ended(&self, phone: u32, message: &str) {
+        self.tell(phone, self.encoder.ended(message));
+    }
+
+    /// PH4: tells one phone that its Agent has a new Terminal, when it is connected.
+    pub(crate) fn tell_moved(&self, phone: u32) {
+        self.tell(phone, self.encoder.moved());
+    }
+
+    fn tell(&self, phone: u32, frame: Vec<u8>) {
         let state = self.state.lock();
         if let Some(tx) = state.connected.get(&phone) {
-            let _ = tx.try_send(self.encoder.ended(message).into());
+            let _ = tx.try_send(frame.into());
         }
     }
 
@@ -195,15 +229,56 @@ impl Hub {
         }
     }
 
-    fn output(&self, terminal: &str, bytes: &[u8]) {
-        let state = self.state.lock();
-        let Some(watched) = state.watched.get(terminal) else {
+    /// PH4: the phone's first screen. Sends `screen` (the bytes of the Terminal's screen and the
+    /// output offset they cover), then the output kept since the phone opened the Terminal, from
+    /// that offset on: no byte of it is lost or sent twice. `None` sends all of the kept output.
+    pub(crate) fn draw(&self, phone: u32, terminal: &str, screen: Option<(u64, &[u8])>) {
+        let mut state = self.state.lock();
+        let state = &mut *state;
+        let Some(gate) = state
+            .watched
+            .get_mut(terminal)
+            .and_then(|watched| watched.phones.get_mut(&phone))
+        else {
             return;
         };
-        let frame: Arc<[u8]> = self.encoder.output(terminal, bytes).into();
-        for id in &watched.phones {
-            if let Some(tx) = state.connected.get(id) {
-                let _ = tx.try_send(Arc::clone(&frame));
+        let Gate::Waiting(waiting) = std::mem::replace(gate, Gate::Live) else {
+            return;
+        };
+        let Some(tx) = state.connected.get(&phone) else {
+            return;
+        };
+        let floor = screen.map_or(0, |(after, _)| after);
+        let frames = screen
+            .map(|(_, bytes)| bytes)
+            .filter(|bytes| !bytes.is_empty())
+            .into_iter()
+            .chain(waiting.iter().filter_map(|(offset, bytes)| {
+                let skip = usize::try_from(floor.saturating_sub(*offset)).unwrap_or(usize::MAX);
+                bytes.get(skip..).filter(|rest| !rest.is_empty())
+            }));
+        for bytes in frames {
+            let _ = tx.try_send(self.encoder.output(terminal, bytes).into());
+        }
+    }
+
+    fn output(&self, terminal: &str, offset: u64, bytes: &[u8]) {
+        let mut state = self.state.lock();
+        let state = &mut *state;
+        let Some(watched) = state.watched.get_mut(terminal) else {
+            return;
+        };
+        let mut frame: Option<Arc<[u8]>> = None;
+        for (id, gate) in &mut watched.phones {
+            match gate {
+                Gate::Waiting(waiting) => waiting.push((offset, bytes.into())),
+                Gate::Live => {
+                    let frame =
+                        frame.get_or_insert_with(|| self.encoder.output(terminal, bytes).into());
+                    if let Some(tx) = state.connected.get(id) {
+                        let _ = tx.try_send(Arc::clone(frame));
+                    }
+                }
             }
         }
     }
