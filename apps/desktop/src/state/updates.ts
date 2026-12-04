@@ -1,4 +1,3 @@
-import { plainFailure } from "../app/refusalCopy";
 import { createContext, createSignal, onCleanup, untrack, useContext } from "solid-js";
 import type { Accessor } from "solid-js";
 import type { App, AppSettingsPage, UpdateFacts, UpdateProgress } from "../app/seam";
@@ -106,7 +105,7 @@ export const createUpdates = (app: App): Updates => {
       } catch (cause) {
         if (!(cause instanceof Error)) throw cause;
 
-        setFailures((previous) => ({ ...previous, [program]: plainFailure(cause) }));
+        setFailures((previous) => ({ ...previous, [program]: cause.message }));
       } finally {
         setProgress(null);
         setRunning(

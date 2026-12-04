@@ -20,7 +20,7 @@ const PRINT = /\b(error|thrown|cause)\.message\b|\.error\.message\b/;
 const NOT_A_PRINT = new Set([
   "app/refusalCopy.ts", "app/clipboard.ts", "app/failureOf.ts", "app/log.ts", "app/seam.ts", "app/tauri.ts",
   "changes/moveHarness.ts", "changes/moveWorker.ts", "pads/mermaidBlock.ts", "rail/u5555Browser.ts",
-  "settings/PhoneSettings.tsx", "settings/machineFailure.ts", "state/storage.ts", "state/undo.ts", "switcher/textSearch.ts",
+  "settings/PhoneSettings.tsx", "settings/machineFailure.ts", "state/storage.ts", "state/undo.ts", "state/updates.ts", "switcher/textSearch.ts",
   "terminal/failures.ts", "terminal/links.ts", "terminal/scheme.ts", "terminal/screens.ts", "terminal/stream.ts", "terminal/watch.ts",
   "testing/chromePage.ts", "testing/realDaemonPlugin.ts", "testing/realSeam.ts",
   "inbox/Inbox.tsx", "ui/NativeAlert.tsx", "todos/state.ts", "window/ProjectOpening.tsx", "state/connections.ts", "keys/actions.ts",
