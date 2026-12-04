@@ -10,6 +10,17 @@ const CODED = /^[a-z]+(_[a-z]+)+(:|\s|$)/;
 
 const GENERIC: RefusalCopy = { text: refusalWords.generic, action: "retry", details: null };
 
+const PLAIN = new Map<string, readonly [string, RefusalAction]>(Object.entries({
+  worktree_dirty: [refusalWords.dirty, "land-or-discard"],
+  worktree_missing: [refusalWords.missing, "discard"],
+  worktree_branch_missing: [refusalWords.branchMissing, "remove-by-hand"],
+  worktree_mismatched: [refusalWords.mismatched, "remove-by-hand"],
+  worktree_detached: [refusalWords.detached, "remove-by-hand"],
+  worktree_unregistered: [refusalWords.unregistered, "remove-by-hand"],
+  worktree_failed: [refusalWords.failed, "retry"],
+  no_worktree: [refusalWords.noWorktree, "retry"],
+}));
+
 /** G16: the one function from a Daemon refusal to App copy; a code or field list never shows, and an unknown code reads as the generic line. */
 export const refusalCopy = (message: string): RefusalCopy => {
   const found = CODE.exec(message);
@@ -18,18 +29,17 @@ export const refusalCopy = (message: string): RefusalCopy => {
   const code: string = found[1] ?? "";
   const rest = found[2] ?? "";
 
-  switch (code) {
-    case "worktree_unlanded": return { text: refusalWords.unlanded(Number(/\bdirty (\d+)/.exec(rest)?.[1] ?? 0), Number(/\bahead (\d+)/.exec(rest)?.[1] ?? 0)), action: "land-or-discard", details: null };
-    case "worktree_dirty": return { text: refusalWords.dirty, action: "land-or-discard", details: null };
-    case "worktree_missing": return { text: refusalWords.missing, action: "discard", details: null };
-    case "worktree_branch_missing": return { text: refusalWords.branchMissing, action: "remove-by-hand", details: null };
-    case "worktree_mismatched": return { text: refusalWords.mismatched, action: "remove-by-hand", details: null };
-    case "worktree_detached": return { text: refusalWords.detached, action: "remove-by-hand", details: null };
-    case "worktree_unregistered": return { text: refusalWords.unregistered, action: "remove-by-hand", details: null };
-    case "worktree_failed": return { text: refusalWords.failed, action: "retry", details: rest === "" ? null : rest };
-    case "no_worktree": return { text: refusalWords.noWorktree, action: "retry", details: null };
-    default: return { text: refusalWords.unreachable, action: "retry-when-remote-answers", details: rest === "" ? null : rest };
+  if (code === "worktree_unlanded") {
+    return { text: refusalWords.unlanded(Number(/\bdirty (\d+)/.exec(rest)?.[1] ?? 0), Number(/\bahead (\d+)/.exec(rest)?.[1] ?? 0)), action: "land-or-discard", details: null };
   }
+
+  const plain = PLAIN.get(code);
+
+  const details = rest === "" ? null : rest;
+
+  if (plain !== undefined) return { text: plain[0], action: plain[1], details: code === "worktree_failed" ? details : null };
+
+  return { text: refusalWords.unreachable, action: "retry-when-remote-answers", details };
 };
 
 /** G16: the headline of `error`: plain words for a coded refusal, the message otherwise; git's cause stays in `failureDetails`. */
