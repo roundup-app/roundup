@@ -84,6 +84,8 @@ export const copy = {
   removeThis: "Remove this",
   removeUnlandedQuestion: (name: string) => `Remove “${name}” with work that has not landed?`,
   unlandedChanged: (names: string) => `Changed: ${names}`,
+  removeKeepsBranch: "Remove this keeps its branch; Remove all discards the work.",
+  unlandedRow: (name: string, lines: string[]) => `${name}: ${lines.join(", ")}`,
   keepBranch: "Keep branch",
   discardWork: "Discard work",
   removeAll: "Remove all",

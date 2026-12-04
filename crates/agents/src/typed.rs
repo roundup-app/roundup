@@ -108,7 +108,7 @@ impl Agents {
         }
         if shared.rail().node(crate::rail::agent_id(&id)?)?.kind() == NodeKind::Workstream {
             let removal = shared
-                .remove_workstream(ctx.actor.clone(), &id, scope)
+                .remove_workstream(ctx.actor.clone(), &id, scope, worktree)
                 .await?;
             for item in &removal.removed {
                 Self::touch_rail(ctx, &item.id)?;

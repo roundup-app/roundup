@@ -302,6 +302,41 @@ async fn g5_remove_an_unlanded_running_agent_finishes_through_a_choice() {
     }
 }
 
+/// A Workstream's own Door holds unlanded work: "this" refuses until `worktree` says what happens to it.
+#[tokio::test]
+async fn g5_remove_a_workstream_with_an_unlanded_door_finishes_through_a_choice() {
+    for fate in ["keep", "discard"] {
+        let f = Fixture::in_git_project("sleep 30", Git::from_env());
+        f.call("project.setWorktrees", json!({"on": true, "check": null}))
+            .await
+            .unwrap();
+        let ws = f.workstream("w", None).await;
+        let door: contracts::agent::RailNode =
+            serde_json::from_value(f.call("rail.startDoor", json!({"id": ws})).await.unwrap())
+                .unwrap();
+        let worktree = door.worktree().expect("the Door has a Worktree");
+        let path = std::path::PathBuf::from(worktree.path);
+        commit_file(&path, "door.txt", "d");
+        let err = f.call("rail.remove", json!({"id": ws})).await.unwrap_err();
+        assert!(
+            err.message.contains("worktree discard or keep"),
+            "{}",
+            err.message
+        );
+
+        f.call("rail.remove", json!({"id": ws, "worktree": fate}))
+            .await
+            .unwrap();
+
+        assert!(!f.tree().await.iter().any(|n| n.id == ws));
+        assert_eq!(path.exists(), fate == "keep");
+        assert_eq!(
+            git(f.dir.path(), &["branch", "--list"]).contains(&worktree.branch),
+            fate == "keep"
+        );
+    }
+}
+
 /// Work the Base already holds, and files only roundup wrote, are not unlanded: removal asks nothing.
 #[tokio::test]
 async fn g5_remove_succeeds_when_the_base_moved_over_the_work_and_roundup_files_do_not_count() {

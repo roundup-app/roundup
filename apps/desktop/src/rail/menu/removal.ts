@@ -105,7 +105,7 @@ const SHOWN_FILES = 5;
 
 /** What a Worktree holds that is not on the Base branch, one line each: its changed files and how far its branch is ahead. Empty when it holds nothing. */
 export const unlandedOf = async (app: AppSeam, node: RailNode): Promise<string[]> => {
-  if (node.kind !== "agent" || node.worktree === null) return [];
+  if ((node.kind !== "agent" && node.kind !== "workstream") || node.worktree === null) return [];
 
   const id = node.id;
   const state = await app.rpc("agent.worktreeState", { id });
@@ -126,4 +126,11 @@ export const readRemoval = (app: AppSeam, tree: readonly RailNode[], node: RailN
   applying(async () => ({
     removal: node.kind === "workstream" ? await judgeRemoval(app, tree, node.id, new Set(), lists) : null,
     unlanded: await unlandedOf(app, node),
+  }));
+
+/** What confirming the removal of a selection must show: each Workstream's judged plan, and each row's unlanded work as one line. */
+export const readSelection = (app: AppSeam, tree: readonly RailNode[], chosen: readonly RailNode[], ids: ReadonlySet<string>, lists: Known | null) =>
+  applying(async () => ({
+    judgments: await Promise.all(chosen.flatMap(node => node.kind === "workstream" ? [judgeRemoval(app, tree, node.id, ids, lists).then(removal => ({ node, removal }))] : [])),
+    unlanded: (await Promise.all(chosen.map(async node => ({ node, lines: await unlandedOf(app, node) })))).filter(({ lines }) => lines.length).map(({ node, lines }) => copy.unlandedRow(node.name, lines)),
   }));
