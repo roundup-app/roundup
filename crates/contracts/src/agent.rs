@@ -162,6 +162,7 @@ pub struct RemoveParams {
     #[specta(optional)]
     pub operation: Option<OperationKey>,
     /// An Agent's unlanded Worktree: omitted, removal refuses; `discard` or `keep` removes the Agent.
+    #[schemars(skip)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub worktree: Option<WorktreeFate>,

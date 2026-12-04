@@ -195,16 +195,17 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     const tree = rail.nodes;
     const lists = known();
 
-    const read = await readRemoval(app, tree, current.node, lists);
+    const reads = current.node.kind === "workstream" || (current.node.kind === "agent" && current.node.worktree !== null);
+    const read = reads ? await readRemoval(app, tree, current.node, lists) : null;
 
-    if (read.kind !== "applied") {
+    if (read !== null && read.kind !== "applied") {
       close();
       onFailure(read.error.message, current.node.id);
 
       return;
     }
 
-    const { removal, unlanded } = read.value;
+    const { removal, unlanded } = read?.value ?? { removal: null, unlanded: [] };
     const losses = lossesOf([current.node, ...rail.nodes.filter(node => removal?.removedIds.includes(node.id))]);
 
     if (state() !== current) return;
