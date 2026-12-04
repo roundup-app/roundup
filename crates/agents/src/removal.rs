@@ -1,8 +1,20 @@
 use super::*;
 
 impl Shared {
-    pub(super) async fn remove(&self, actor: Actor, id: &str) -> Result<(), RpcError> {
-        self.end_with(actor, id, Ending::Remove, RailPublication::Immediate)
+    /// A16, A32: stop the Agent and delete its node. Unlanded work in its Worktree refuses the
+    /// removal unless `unlanded` says what becomes of it: discarded, or kept with its branch.
+    pub(super) async fn remove(
+        &self,
+        actor: Actor,
+        id: &str,
+        unlanded: Option<WorktreeFate>,
+    ) -> Result<(), RpcError> {
+        let ending = match unlanded {
+            None => Ending::Remove,
+            Some(WorktreeFate::Discard) => Ending::Discard,
+            Some(WorktreeFate::Keep) => Ending::Retire,
+        };
+        self.end_with(actor, id, ending, RailPublication::Immediate)
             .await
     }
 
@@ -526,11 +538,11 @@ mod tests {
                     serde_json::json!({"hook_event_name": "PostToolUse", "tool_use_id": "call", "tool_response": "ok"})
                 )).unwrap();
             }
-            shared.remove(Actor::user(), &id).await.unwrap();
+            shared.remove(Actor::user(), &id, None).await.unwrap();
             assert_eq!(tool_calls(&shared), expected);
         }
         let silent = running_agent(&shared, None);
-        shared.remove(Actor::user(), &silent).await.unwrap();
+        shared.remove(Actor::user(), &silent, None).await.unwrap();
         assert_eq!(tool_calls(&shared), expected);
     }
 
@@ -539,7 +551,7 @@ mod tests {
         let (_dir, _, shared) = shared_over_temp_dir(Arc::new(|| 0));
         let id = running_agent(&shared, None);
         record_call(&shared, &id);
-        shared.remove(Actor::user(), &id).await.unwrap();
+        shared.remove(Actor::user(), &id, None).await.unwrap();
         assert!(tool_calls(&shared).is_empty());
 
         let error = shared
@@ -662,7 +674,10 @@ mod tests {
             .base
             .id;
 
-        shared.remove(Actor::daemon(), &group).await.unwrap_err();
+        shared
+            .remove(Actor::daemon(), &group, None)
+            .await
+            .unwrap_err();
 
         let tree = shared.rail().tree().unwrap();
         let child_node = tree.iter().find(|n| n.id == child).unwrap();
@@ -673,7 +688,7 @@ mod tests {
         let shared = shared_with_a_failing_kill();
         let id = terminal_node(&shared, None);
 
-        let err = shared.remove(Actor::daemon(), &id).await.unwrap_err();
+        let err = shared.remove(Actor::daemon(), &id, None).await.unwrap_err();
 
         assert_eq!(err.code, rpc::code::INTERNAL);
         assert_eq!(shared.rail().tree().unwrap().len(), 1);
@@ -832,14 +847,14 @@ mod tests {
         record_call(&shared, &id);
         let before = tool_calls(&shared).clone();
 
-        let err = shared.remove(Actor::daemon(), &id).await.unwrap_err();
+        let err = shared.remove(Actor::daemon(), &id, None).await.unwrap_err();
 
         assert_eq!(err.code, rpc::code::INTERNAL);
         let node = shared.node(&id).unwrap();
         assert_eq!(node.status().unwrap().kind, Kind::Done);
         assert_eq!(tool_calls(&shared), before);
 
-        shared.remove(Actor::daemon(), &id).await.unwrap();
+        shared.remove(Actor::daemon(), &id, None).await.unwrap();
 
         assert!(shared.rail().tree().unwrap().is_empty());
         assert!(tool_calls(&shared).is_empty());
@@ -895,7 +910,7 @@ mod tests {
                     .await
                     .unwrap_err()
             } else {
-                shared.remove(Actor::user(), &id).await.unwrap_err()
+                shared.remove(Actor::user(), &id, None).await.unwrap_err()
             };
             assert_eq!(error.code, rpc::code::INTERNAL);
             assert_eq!(shared.tree().unwrap().len(), if workstream { 2 } else { 1 });
@@ -908,7 +923,7 @@ mod tests {
                     .await
                     .unwrap();
             } else {
-                shared.remove(Actor::user(), &id).await.unwrap();
+                shared.remove(Actor::user(), &id, None).await.unwrap();
             }
             assert!(shared.tree().unwrap().is_empty());
             assert!(tool_calls(&shared).is_empty());
@@ -927,14 +942,17 @@ mod tests {
         let child = running_agent(&shared, Some(&group));
         let db = rusqlite::Connection::open(dir.path().join("agents.db")).unwrap();
         db.execute_batch("CREATE TRIGGER fail_delete BEFORE DELETE ON nodes BEGIN SELECT RAISE(ABORT,'delete refused'); END;").unwrap();
-        let error = shared.remove(Actor::user(), &group).await.unwrap_err();
+        let error = shared
+            .remove(Actor::user(), &group, None)
+            .await
+            .unwrap_err();
         assert_eq!(error.code, rpc::code::INTERNAL);
         assert_eq!(
             shared.node(&child).unwrap().parent.as_deref(),
             Some(group.as_str())
         );
         db.execute_batch("DROP TRIGGER fail_delete").unwrap();
-        shared.remove(Actor::user(), &group).await.unwrap();
+        shared.remove(Actor::user(), &group, None).await.unwrap();
         let tree = shared.tree().unwrap();
         assert_eq!(tree.len(), 1);
         assert_eq!(tree[0].id, child);

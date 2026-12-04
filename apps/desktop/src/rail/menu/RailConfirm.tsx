@@ -18,6 +18,8 @@ const questionOf = (confirming: Confirming | null) => {
     case "remove":
       if (confirming.removal === "reading") return null;
 
+      if (confirming.unlanded?.length) return { title: copy.removeUnlandedQuestion(confirming.node.name), message: confirming.unlanded.join("\n"), thisLabel: copy.keepBranch, allLabel: copy.discardWork, cancelLabel: copy.keep };
+
       if (confirming.removal !== null) return removalQuestion(confirming.removal, confirming.node.name);
 
       return {

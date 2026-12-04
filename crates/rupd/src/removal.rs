@@ -132,6 +132,7 @@ impl Daemon {
                     id: id.clone(),
                     scope: None,
                     operation: None,
+                    worktree: p.worktree,
                 };
                 self.agents
                     .remove_node(&self.ctx(actor.clone()), remove)
@@ -232,6 +233,7 @@ impl Daemon {
             contracts::agent::RemoveSelectionParams {
                 ids: vec![p.id],
                 operation: p.operation,
+                worktree: p.worktree,
             },
         )
         .await

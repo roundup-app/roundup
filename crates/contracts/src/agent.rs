@@ -137,6 +137,16 @@ pub enum RemoveScope {
     All,
 }
 
+/// What removing an Agent does with a Worktree that holds work not landed on the Base.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum WorktreeFate {
+    /// Delete the Worktree directory and its branch with the work in them.
+    Discard,
+    /// Leave the Worktree directory and its branch as they are.
+    Keep,
+}
+
 /// A client's retry key for the deletion ledger (R30, P9a, T6a): 1 to 256 bytes, refused at parse.
 /// Rail removal still checks 96 bytes of it until the agents slice.
 pub type OperationKey = crate::Text<256, { crate::text::NONEMPTY }>;
@@ -151,6 +161,10 @@ pub struct RemoveParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub operation: Option<OperationKey>,
+    /// An Agent's unlanded Worktree: omitted, removal refuses; `discard` or `keep` removes the Agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub worktree: Option<WorktreeFate>,
 }
 
 /// Captured selection; every target uses its default removal scope. A key requests data-only retention.
@@ -160,6 +174,10 @@ pub struct RemoveSelectionParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub operation: Option<OperationKey>,
+    /// What to do with each selected Agent's unlanded Worktree, as in `RemoveParams`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub worktree: Option<WorktreeFate>,
 }
 
 /// Authority is retained by the Project, never supplied as a replacement graph.

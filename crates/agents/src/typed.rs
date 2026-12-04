@@ -89,6 +89,7 @@ impl Agents {
             id,
             operation,
             scope,
+            worktree,
         } = request;
         if operation.is_some() {
             return Err(RpcError::forbidden(
@@ -118,7 +119,7 @@ impl Agents {
             Self::touch_rail(ctx, &id)?;
             return Ok(Some(removal));
         }
-        shared.remove(ctx.actor.clone(), &id).await?;
+        shared.remove(ctx.actor.clone(), &id, worktree).await?;
         Self::touch_rail(ctx, &id)?;
         Ok(None)
     }
