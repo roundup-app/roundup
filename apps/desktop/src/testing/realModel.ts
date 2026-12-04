@@ -11,6 +11,9 @@ const REPO = resolve(process.cwd(), "../..");
 
 const KEY = "sk-mock-key-000000000000000000000001";
 
+/** E8570: one fixture for each one-shot call of roundup's own, loaded after the test's own (`crates/rup/tests/e2e/fixtures/shared/README.md`). */
+const SHARED = ["stop_judge", "links_call", "placement", "readback", "note"];
+
 /** The pinned Claude behind the model route. The Launcher strips `ANTHROPIC_BASE_URL` from a child's environment (A30) and a lean child (LC2) reads none of the user's `env` setting, so only a program in front of Claude can carry the route. */
 export const routedClaude = async (dir: string, url: string) => {
   const path = join(dir, "claude-routed");
@@ -22,7 +25,23 @@ export const routedClaude = async (dir: string, url: string) => {
 
 export type Model = { url: string; journal: () => Promise<Journal[]>; assertMatched: (failed?: number) => Promise<void>; stop: () => Promise<void> };
 
-type Journal = { body: { messages?: { role: string; tool_call_id?: string; content?: unknown }[] }; response: { fixture: unknown; status: number } };
+type Content = string | { text?: string }[] | undefined;
+
+type Journal = { body: { messages?: { role: string; tool_call_id?: string; content?: Content }[] }; response: { fixture: unknown; status: number } };
+
+// SAFETY: a journal message holds a string or text blocks; String() reads a string as itself.
+const textOf = (content: Content) => [content ?? []].flat().map((block) => (block as { text?: string }).text ?? String(block)).join("\n");
+
+/** E8570: an unserved request named by its system prompt's first line and its last message, so a one-shot and its `[structured-output-enforce]` retry name themselves. */
+export const requestKind = (entry: Journal) => {
+  const messages = entry.body.messages ?? [];
+  const line = (content: Content) => (textOf(content).split("\n")[0] ?? "").slice(0, 120);
+  const system = line(messages.find((message) => message.role === "system")?.content);
+  const last = line(messages.at(-1)?.content);
+  const retry = last.startsWith("[structured-output-enforce]") ? ", the retry of a one-shot that ended without StructuredOutput" : "";
+
+  return `${entry.response.status} ${entry.response.fixture ? "matched" : "unmatched"} (system "${system}", last message "${last}"${retry})`;
+};
 
 const freePort = () =>
   new Promise<number>((found, fail) => {
@@ -49,7 +68,7 @@ export const startModel = async (fixture: string): Promise<Model> => {
 
   const child: ChildProcess = spawn(
     join(REPO, "node_modules/.bin/llmock"),
-    ["--port", String(port), "--host", "127.0.0.1", "--strict", "--validate-on-load", "--strict-tool-arguments", "--journal-max", "0", "--log-level", "warn", "--fixtures", fixture],
+    ["--port", String(port), "--host", "127.0.0.1", "--strict", "--validate-on-load", "--strict-tool-arguments", "--journal-max", "0", "--log-level", "warn", "--fixtures", fixture, ...SHARED.flatMap((name) => ["--fixtures", join(REPO, "crates/rup/tests/e2e/fixtures/shared", `${name}.json`)])],
     { env: { ...process.env, AIMOCK_API_KEYS: KEY }, stdio: ["ignore", "ignore", "inherit"] },
   );
 
@@ -99,7 +118,7 @@ export const startModel = async (fixture: string): Promise<Model> => {
       const bad = entries.filter((entry) => !entry.response.fixture);
       const errors = entries.filter((entry) => entry.response.status !== 200);
 
-      if (bad.length || errors.length !== failed) throw new Error(`unmatched or failed aimock request (${failed} scripted errors expected): ${[...bad, ...errors].map((entry) => `${entry.response.status} ${entry.response.fixture ? "matched" : "unmatched"} ${JSON.stringify(entry.body.messages?.at(-1)?.content).slice(0, 160)}`).join("; ")}`);
+      if (bad.length || errors.length !== failed) throw new Error(`unmatched or failed aimock request (${failed} scripted errors expected): ${[...bad, ...errors].map(requestKind).join("; ")}`);
     },
   };
 };

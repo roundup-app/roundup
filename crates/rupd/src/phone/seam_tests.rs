@@ -253,6 +253,9 @@ impl DeskSeam for Peer {
     async fn resize(&self, t: &str, c: u16, r: u16) -> Result<(), RpcError> {
         self.fake.resize(t, c, r).await
     }
+    async fn snapshot(&self, t: &str) -> Result<contracts::terminal::Snapshot, RpcError> {
+        self.fake.snapshot(t).await
+    }
     async fn start(&self, p: &str) -> Result<contracts::agent::RailNode, RpcError> {
         self.fake.start(p).await
     }
@@ -328,6 +331,57 @@ async fn ph15_a_flagged_node_of_another_daemon_leaves_the_list_and_sends_no_byte
     assert!(listing.projects[1].waiting.is_empty());
     assert!(desk.open(id, "c", 50, 30).await.is_err());
     let _ended = frame(&mut link);
-    s.quiet.outs.lock().iter().for_each(|out| out(b"late"));
+    s.quiet.outs.lock().iter().for_each(|out| out(0, b"late"));
     assert!(link.frames.try_recv().is_err(), "no byte after the flag");
+}
+
+/// The frames a phone's event stream sends, as text, until it has none ready.
+async fn streamed(body: &mut super::serve::Body) -> String {
+    use http_body_util::BodyExt;
+    let mut text = String::new();
+    while let Ok(Some(Ok(frame))) =
+        tokio::time::timeout(Duration::from_millis(200), body.frame()).await
+    {
+        text.push_str(&String::from_utf8_lossy(
+            &frame.into_data().unwrap_or_default(),
+        ));
+    }
+    text
+}
+
+#[tokio::test]
+async fn ph4_a_reconnect_keeps_the_open_terminal_and_draws_its_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = seam(dir.path());
+    s.fake.put(node("a", "needs-you", 1, "1"));
+    s.fake
+        .screens
+        .lock()
+        .insert("t-a".into(), (0, b"SCREEN".to_vec()));
+    let id = signed_in(&s);
+    let shared = super::serve::Shared {
+        access: Arc::clone(s.phone.access()),
+        ranges: Ranges::private(),
+        hub: Arc::clone(&s.hub),
+        desk: Arc::clone(&s.phone.parts.desk),
+        certificate: Vec::new(),
+    };
+    let (_end, ended) = tokio::sync::watch::channel(());
+    let first = super::serve::events(&shared, id, ended.clone()).into_body();
+    s.phone.parts.desk.open(id, "a", 50, 30).await.unwrap();
+
+    // The connection drops and comes back: the new stream opens before the old one is gone.
+    let mut second = super::serve::events(&shared, id, ended).into_body();
+    drop(first);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(s.phone.looking().len(), 1, "the old stream closed the view");
+
+    // The page opens the Agent again, which no longer needs the user.
+    s.fake.put(node("a", "working", 2, "2"));
+    s.fake
+        .screens
+        .lock()
+        .insert("t-a".into(), (0, b"SCREEN".to_vec()));
+    s.phone.parts.desk.open(id, "a", 50, 30).await.unwrap();
+    assert_eq!(streamed(&mut second).await, "SCREEN");
 }

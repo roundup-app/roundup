@@ -62,6 +62,8 @@ const webkitGuards = [
 const heavy = ["src/**/*_browser.test.{ts,tsx}", "src/**/*_rendered.test.{ts,tsx}", "src/**/*real*.test.{ts,tsx}", "src/todos/u3718_owner_drag.test.ts",
   // U7610b times the page's main thread, so other browser files running beside it fail it.
   "src/changes/u7610b_responsive_webkit.test.ts",
+  // PH4 to PH7 drive the Phone page in WebKit, which only the first shard installs.
+  "src/phone/ph_iphone_webkit.test.ts",
   // U144: the file runs a whole production build, then imports the App's module graph cold; beside other files on a slow runner the import outlasts the 15 s test limit.
   "src/testing/u144_harness_route.test.tsx"];
 

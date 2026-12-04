@@ -11,6 +11,7 @@ use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 use tokio_rustls::rustls::{ClientConfig, RootCertStore, crypto::ring};
 
+use super::desk::Others as _;
 use super::hub::{Encode, Out, Source};
 use super::*;
 
@@ -541,7 +542,7 @@ fn ph10_output_is_subscribed_only_while_a_phone_has_the_terminal_open() {
     assert_eq!(spy.opened.load(Ordering::SeqCst), 1);
     assert_eq!(spy.live.load(Ordering::SeqCst), 1);
     let out = Arc::clone(&spy.outs.lock()[0]);
-    out(b"hello");
+    out(0, b"hello");
     assert_eq!(first.frames.try_recv().unwrap().as_ref(), b"hello");
     first.close("t1");
     assert_eq!(
@@ -555,7 +556,7 @@ fn ph10_output_is_subscribed_only_while_a_phone_has_the_terminal_open() {
         0,
         "subscribed with nobody watching"
     );
-    out(b"late");
+    out(5, b"late");
     assert_eq!(
         spy.output.load(Ordering::SeqCst),
         1,
@@ -823,6 +824,58 @@ impl Other {
 }
 
 #[tokio::test]
+async fn ph12_a_daemon_listed_under_two_sockets_is_one_project_and_never_the_servers_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let on = |project: &str, cwd: &str, socket: &str| {
+        let entry = peers::Entry {
+            project: project.to_owned(),
+            cwd: cwd.into(),
+            socket: socket.into(),
+            hidden: "none".into(),
+        };
+        let peers = Peers::new(dir.path(), Some(entry));
+        peers.register().unwrap();
+        peers
+    };
+    let sockets = tempfile::tempdir().unwrap();
+    let other = Arc::new(Other {
+        resized: Mutex::default(),
+    });
+    let [old, new] = ["2-old.sock", "3-new.sock"].map(|name| {
+        let socket = sockets.path().join(name);
+        other.serve(tokio::net::UnixListener::bind(&socket).unwrap());
+        socket.display().to_string()
+    });
+    let server = on("Home", "/home", "/tmp/3-new.sock");
+    let _listed = [
+        on("Other", "/other", &old),
+        on("Other", "/other", &new),
+        on("Home", "/home", "/tmp/2-old-home.sock"),
+    ];
+
+    let names: Vec<String> = server.projects().into_iter().map(|p| p.name).collect();
+    assert_eq!(names, ["Other"]);
+
+    // PH7: the Start sheet picks from the page's list, one row per Project.
+    let (_, hub) = hub();
+    let desk = Desk::among(
+        "Home",
+        Arc::new(super::desk_tests::Fake::default()),
+        server,
+        hub,
+        Arc::new(Access::new(Clock::new())),
+        Arc::new(|_| false),
+    );
+    let listing = desk.list(0).await.unwrap();
+    let rows: Vec<&str> = listing
+        .projects
+        .iter()
+        .map(|p| p.project.as_str())
+        .collect();
+    assert_eq!(rows, ["Home", "Other"]);
+}
+
+#[tokio::test]
 async fn ph12_a_phone_signed_in_through_one_daemon_sees_the_other_projects_agents() {
     let dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -833,7 +886,7 @@ async fn ph12_a_phone_signed_in_through_one_daemon_sees_the_other_projects_agent
     other.serve(tokio::net::UnixListener::bind(&socket).unwrap());
     let entry = |project: &str, socket: &Path| peers::Entry {
         project: project.to_owned(),
-        cwd: home.path().to_owned(),
+        cwd: home.path().join(project),
         socket: socket.to_owned(),
         hidden: home.path().join("none"),
     };
