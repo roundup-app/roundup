@@ -76,6 +76,18 @@ it.each(["agent", "workstream", "door", "mode", "needs-you-child", "self-needs-y
   await provesChoice(m, "target");
 });
 
+it("u7915f_a_door_click_opens_the_door_after_mark_done", async () => {
+  const m = await mount([agent("origin", "idle", "ready"), door("target", "idle", "ready"), agent("child", "needs-you", "question", { parent: "target" })]);
+  const dot = row("child").querySelector(".row-mark");
+
+  if (dot === null) throw new Error("no dot on the child");
+
+  fireEvent.click(dot);
+  row("origin").focus();
+  fireEvent.click(row("target").querySelector(".name")!);
+  await provesChoice(m, "target");
+});
+
 it("u5742c_rail_enter_focuses_terminal", async () => {
   const m = await mount();
   row("ann").focus();
