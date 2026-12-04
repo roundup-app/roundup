@@ -1,3 +1,4 @@
+import { plainFailure } from "./refusalCopy";
 import { createSignal, type Accessor } from "solid-js";
 import { applying } from "./pending";
 
@@ -46,8 +47,8 @@ export const command = <A extends unknown[], T>(run: (...args: A) => Promise<T>,
         return { kind: "aborted", error: result.error };
       }
 
-      setState({ kind: "failed", message: result.error.message });
-      fail?.(result.error.message, result.error);
+      setState({ kind: "failed", message: plainFailure(result.error) });
+      fail?.(plainFailure(result.error), result.error);
 
       if (rethrow) throw result.thrown;
 

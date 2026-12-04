@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { makeEventListener } from "@solid-primitives/event-listener";
 import { createEffect, createMemo, createProjection, createSignal, For, onCleanup, Show } from "solid-js";
 import { createRowCollection, rowKey } from "../ui/RowCollection";
@@ -72,7 +73,7 @@ export const Deliverables = (props: { state: ReturnType<typeof createDeliverable
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
-      if (!disposed) fail(record.id, error.message);
+      if (!disposed) fail(record.id, plainFailure(error));
     } finally {
       if (!disposed) setPending(null);
     }
@@ -123,7 +124,7 @@ export const Deliverables = (props: { state: ReturnType<typeof createDeliverable
 
           const url = copy.linkUrl("deliverable", encodeURIComponent(record.id), encodeURIComponent(record.project));
           await writeText(connected.app, `${copy.linkNote(url)}\n${JSON.stringify({ home: home(record), publication: status(record), record }, null, 2)}`).catch(error => { throw new Error(copy.copyDraftFailure(error instanceof Error ? error.message : String(error))); });
-        }, () => clear(record.id), error => fail(record.id, error.message)),
+        }, () => clear(record.id), error => fail(record.id, plainFailure(error))),
       }), x, y);
   };
 

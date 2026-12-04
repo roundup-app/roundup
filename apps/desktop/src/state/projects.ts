@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createSignal, onCleanup, untrack, type Accessor } from "solid-js";
 import * as v from "valibot";
 import { command } from "../app/command";
@@ -210,7 +211,7 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
     const listed = await reading();
 
     if (listed.kind === "failed") {
-      setFailure(`${error.message}; ${listed.error.message}`);
+      setFailure(`${plainFailure(error)}; ${plainFailure(listed.error)}`);
 
       return;
     }
@@ -354,12 +355,12 @@ export const createProjectsState = (app: App, saved = openTabStorage(), order = 
 
         // INTERNAL also covers a lost or malformed answer: only a domain refusal establishes rejection.
         if (renamed.kind === "failed" && error instanceof RpcError && error.code === -32602) {
-          return { ...submission, status: "failed", error: error.message };
+          return { ...submission, status: "failed", error: plainFailure(error) };
         }
 
         await reconcile(path, submission.revision, holder, error, showName);
 
-        return { ...submission, status: renamed.kind === "failed" ? renamed.outcome : "unknown", error: error.message };
+        return { ...submission, status: renamed.kind === "failed" ? renamed.outcome : "unknown", error: plainFailure(error) };
       } finally {
         holder.remaining--;
 

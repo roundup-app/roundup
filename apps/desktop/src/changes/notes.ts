@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { outcomeOf } from "../app/seam";
 import { copy } from "./copy";
 import { createNoteMemory, noteStateOf } from "./noteMemory";
@@ -156,7 +157,7 @@ export const reply = async <T>(call: () => Promise<T>): Promise<{ kind: "ok"; va
   } catch (error) {
     if (!(error instanceof Error)) throw error;
 
-    return { kind: outcomeOf(error), text: error.message };
+    return { kind: outcomeOf(error), text: plainFailure(error) };
   } finally { clearTimeout(timer); }
 };
 

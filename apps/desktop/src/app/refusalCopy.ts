@@ -41,5 +41,10 @@ export const refusalCopy = (message: string): RefusalCopy => {
   }
 };
 
-/** G16: the headline text of `error`, for a path that shows one line. */
-export const plainFailure = (error: Error): string => CODED.test(error.message) ? refusalCopy(error.message).text : error.message;
+/** G16: the text of `error` for a path that shows one line: the plain headline, then git's cause on its own line when the refusal keeps one. */
+export const plainFailure = (error: Error): string => {
+  if (!CODED.test(error.message)) return error.message;
+  const { text, details } = refusalCopy(error.message);
+
+  return details === null ? text : `${text}\n${details}`;
+};

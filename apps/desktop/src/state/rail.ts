@@ -661,7 +661,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
         if (named !== null) return plainFailure(error);
         commandFailure.show(`${copy.newWorkstreamTitle}: ${workstreamUnknown !== null ? copy.terminalOutcomeUnknown : ""}${plainFailure(error)}`, null, "rail", () => { void create(); });
 
-        return error.message;
+        return plainFailure(error);
       } finally {
         lift();
 

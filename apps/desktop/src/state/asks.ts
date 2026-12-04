@@ -223,7 +223,7 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
-      return { ok: false, message: plainFailure(error instanceof Error ? error : new Error(String(error))) };
+      return { ok: false, message: plainFailure(error) };
     }
   };
 

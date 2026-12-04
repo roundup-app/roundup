@@ -347,7 +347,7 @@ export function createTodoUndo() {
           if (!refused || kept) unknown.push(pad);
 
           if (!(error instanceof Error)) throw error;
-          failed.push({ id: pad.incarnation, message: error.message });
+          failed.push({ id: pad.incarnation, message: plainFailure(error) });
         }
       }
 
@@ -413,7 +413,7 @@ export function createTodoUndo() {
           } catch (error) {
             if (!(error instanceof Error)) throw error;
             failed.push(snapshot(receipt));
-            causes.push(`${receipt.pad.name}: ${error.message}`);
+            causes.push(`${receipt.pad.name}: ${plainFailure(error)}`);
           }
         }
 
@@ -448,7 +448,7 @@ export function createTodoUndo() {
       drop(operation.id);
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      setFailure({ kind: "restore", message: error.message });
+      setFailure({ kind: "restore", message: plainFailure(error) });
     } finally { setWork(idle); }
   };
 
@@ -526,7 +526,7 @@ export function createTodoUndo() {
 
             if (error === applyError && outcomeOf(error) === "failed") member.request = null;
             failed.push(member);
-            causes.push({ error, message: `${member.receipt.pad.name}: ${error.message}` });
+            causes.push({ error, message: `${member.receipt.pad.name}: ${plainFailure(error)}` });
           }
         }
 
@@ -554,7 +554,7 @@ export function createTodoUndo() {
       if (!(error instanceof Error)) throw error;
 
       if (outcomeOf(error) !== "failed") after = { kind: "unconfirmed", asked: wanted };
-      setFailure({ kind: "restore", message: error.message });
+      setFailure({ kind: "restore", message: plainFailure(error) });
     } finally { setWork(after); }
   };
 

@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { isDoor } from "./doorNode";
 import { createEffect, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
 import * as v from "valibot";
@@ -155,7 +156,7 @@ export const createUnseen = (
       return records;
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      setPublicationFailure(error.message);
+      setPublicationFailure(plainFailure(error));
 
       return null;
     }
