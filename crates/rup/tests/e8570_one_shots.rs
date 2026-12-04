@@ -55,11 +55,35 @@ fn e8570_both_harnesses_load_one_shared_set_for_every_one_shot() {
         for f in matches {
             let call = &f["response"]["toolCalls"][0];
             assert_eq!(call["name"], "StructuredOutput");
-            assert!(
-                serde_json::from_str::<Value>(call["arguments"].as_str().unwrap())
-                    .unwrap()
-                    .is_object()
-            );
+            let args: Value = serde_json::from_str(call["arguments"].as_str().unwrap()).unwrap();
+            assert!(args.is_object());
+            match name {
+                "placement" => {
+                    let part = &args["parts"][0];
+                    assert_eq!(part["kind"], "new", "placement.rs needs minItems 1");
+                    assert!(!part["text"].as_str().unwrap().is_empty());
+                    assert!(!part["title"].as_str().unwrap().is_empty());
+                }
+                "readback" => {
+                    let text = args["text"].as_str().unwrap();
+                    let system = f["match"]["systemMessage"].as_str().unwrap();
+                    let body: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+                    let keys: &[&str] = if system.starts_with("You read a code change") {
+                        &["overview", "diagram", "flows", "modules", "ranks", "risks"]
+                    } else if system.starts_with("You compare") {
+                        &["gaps"]
+                    } else if system.starts_with("You review") {
+                        &["findings"]
+                    } else {
+                        &[]
+                    };
+                    assert!(!text.trim().is_empty());
+                    for key in keys {
+                        assert!(body.get(key).is_some(), "{system} needs `{key}`");
+                    }
+                }
+                _ => {}
+            }
         }
     }
     assert_eq!(aimock::SHARED.len(), 5);

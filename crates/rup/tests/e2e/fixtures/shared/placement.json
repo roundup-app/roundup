@@ -9,7 +9,7 @@
           {
             "id": "toolu_placement_shared",
             "name": "StructuredOutput",
-            "arguments": "{\"parts\": []}"
+            "arguments": "{\"parts\": [{\"kind\": \"new\", \"text\": \"x\", \"title\": \"Shared fixture\"}]}"
           }
         ]
       }
