@@ -13,7 +13,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::process::Command;
 
-const PIN: &str = "595eda0e3b477d1af1daad82f395073d4f912c8d";
+const PIN: &str = "d0c2fd37c7a2ecca8256fc8cfb2c1e37fcb9815b";
 const PACKED: &[u8] = include_bytes!("../../assets/plugins/moo.json.gz");
 const CHECKSUM: &str = include_str!("../../assets/plugins/moo.sha256");
 const PROBE: &str = include_str!("../../assets/plugins/runtime.test.ts.in");
@@ -28,7 +28,7 @@ const OWN: [(&str, &str); 2] = [
         include_str!("../../assets/plugins/roundup/handoff.md"),
     ),
 ];
-const PLUGINS: [(&str, &str); 3] = [("hope", "13.1.0"), ("hunch", "0.9.4"), ("hold", "0.0.9")];
+const PLUGINS: [(&str, &str); 3] = [("hope", "14.0.0"), ("hunch", "0.33.0"), ("hold", "2.0.0")];
 
 #[derive(Debug)]
 pub enum Error {
@@ -303,7 +303,7 @@ fn source() -> Result<Source, Error> {
         serde_json::from_slice(&bytes).map_err(|e| Error::Integrity(e.to_string()))?;
     if source.commit != PIN
         || source.repository != "https://github.com/saadshahd/moo.md"
-        || source.assets.len() != 158
+        || source.assets.len() != 192
     {
         return Err(Error::Integrity("pinned source provenance".into()));
     }

@@ -1,9 +1,9 @@
 # Pinned Claude plugins (Q11)
 
-Source: https://github.com/saadshahd/moo.md/tree/595eda0e3b477d1af1daad82f395073d4f912c8d
+Source: https://github.com/saadshahd/moo.md/tree/d0c2fd37c7a2ecca8256fc8cfb2c1e37fcb9815b
 
-hope 13.1.0, hunch 0.9.4, hold 0.0.9. `moo.json.gz` contains every tracked file
-under those three directories (157), plus the upstream MIT LICENSE. Tests are
+hope 14.0.0, hunch 0.33.0, hold 2.0.0. `moo.json.gz` contains every tracked file
+under those three directories (191), plus the upstream MIT LICENSE. Tests are
 retained too. Every entry preserves its source UTF-8 bytes and Git executable
 mode, and records its Git blob and SHA-256. `inventory.tsv` exposes those records
 without decompressing the archive. `moo.sha256` pins the complete archive.
