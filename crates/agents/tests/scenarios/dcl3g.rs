@@ -77,23 +77,23 @@ async fn dcl3g_live_process_lookup_holds_a_versioned_binary_working() {
         .terminals
         .program_pid(&terminal.expect("a Terminal"))
         .expect("(a) the program has a pid while it lives");
-    let mut tries = 0;
-    let shell = loop {
+    let found = std::cell::Cell::new(None);
+    f.until(|_| {
         let rows = ps_rows();
-        tries += 1;
-        assert!(tries < 500, "(a) a tool shell shows in ps under {root}");
-        if let Some(row) = rows
+        let row = rows
             .iter()
-            .find(|row| row.2.contains("shell-snapshots/") && row.2.contains("eval 'sleep 30'"))
-        {
+            .find(|row| row.2.contains("shell-snapshots/") && row.2.contains("eval 'sleep 30'"));
+        if let Some(row) = row {
             assert!(
                 descends(&rows, row.0, root),
                 "(a) the shell is under {root}"
             );
-            break row.0;
+            found.set(Some(row.0));
         }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    };
+        row.is_some()
+    })
+    .await;
+    let shell = found.get().expect("(a) a tool shell shows in ps");
 
     signal("Stop").await.unwrap();
     let tree = f
