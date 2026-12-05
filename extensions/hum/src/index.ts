@@ -41,6 +41,7 @@ type Dollar = {
 		create(p: { title: string; body: string; blockers: number[] }): Promise<{ id: number }>;
 		update(p: { id: number; title: null; body: null; pr: number }): Promise<object>;
 	};
+	readonly daemon: { ping(): Promise<{ project: string }> };
 	readonly project: { get(): Promise<{ worktrees: { on: boolean; check: string | null } }> };
 	readonly messages: { send(p: { to: string; kind: "note"; body: string }): Promise<object> };
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
@@ -144,7 +145,7 @@ const hostOf = (on: On, $: Dollar): Host => ({
 	},
 	changes: async (branch) => readChange(worktreeOf(branch), shipped),
 	blobs: async (branch, paths) => contentIds(worktreeOf(branch), paths),
-	spawn: (params) => $.agents.spawn({ cwd: process.cwd(), ...params }),
+	spawn: async (params) => $.agents.spawn({ cwd: (await $.daemon.ping()).project, ...params }),
 	show: async (panel) => {
 		await on.show(panel);
 	},
@@ -222,7 +223,7 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 	const setup = createSetup({
 		recorded: async () => (await $.store.get({ key: RECORD })) != null,
 		record: async () => void (await $.store.set({ key: RECORD, value: true })),
-		spawn: ({ prompt, name }) => $.agents.spawn({ cwd: process.cwd(), prompt, name, visibility: "shown" }),
+		spawn: async ({ prompt, name }) => $.agents.spawn({ cwd: (await $.daemon.ping()).project, prompt, name, visibility: "shown" }),
 	});
 
 	on("action", { name: "hum.setup", label: "Set hum up" }, async () => {

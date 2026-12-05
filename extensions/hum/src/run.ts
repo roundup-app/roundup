@@ -742,9 +742,9 @@ export const createRuns = (host: Host, library: Library) => {
 				if (!(await take(id, await host.load?.(id)))) fresh.push(id);
 			}
 
-			await redraw();
-
 			for (const id of fresh) await own(id);
+
+			await redraw();
 		},
 
 		/** HU25, on the runner: runs the step the payload names, and `ended` then runs the steps after it in this job until one needs the user or the change is ready to land. */

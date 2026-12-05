@@ -545,6 +545,10 @@ impl Host {
         if matches!(permission, "github" | "ci") {
             return self.github_call(daemon, manifest, path, params).await;
         }
+        // HU79: the Project's folder, which an Agent an Extension starts must sit in; it holds no secret and needs no grant.
+        if path == "daemon.ping" {
+            return Self::dispatch_as(daemon, manifest, path, params).await;
+        }
         // MC45, MC46: no permission reaches an alert, a Message topic or a way to interrupt.
         let topic = params
             .as_str()
