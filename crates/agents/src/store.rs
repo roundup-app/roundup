@@ -140,7 +140,7 @@ impl Agents {
                     .filter(|shell| !shell.is_empty())
                     .unwrap_or_else(|| "/bin/sh".into()),
                 mcp_env: std::env::var_os("ROUNDUP_MCP"),
-                channel_wait: true,
+                channel_wait: std::env::var_os("ROUNDUP_CHANNEL_WAIT").is_none_or(|v| v != "off"),
                 readbacks: Default::default(),
                 posted: Default::default(),
                 rail_view: rail_view::State {
