@@ -202,4 +202,18 @@ describe("HU90", () => {
 		expect(kinds).toEqual(["heading", "heading", "wait-row", "row"]);
 		expect(textsOf(panels.at(-1))).toContain("NEEDS YOU");
 	});
+
+	it("hu90_prose_is_short_and_nothing_leaves_the_panel", async () => {
+		const { panels, runs } = setup({ next: "merging", refused: "some_code: The base moved." });
+
+		await runs.owned(1);
+		await runs.ended("agent-1", "done");
+
+		const panel = panels.at(-1);
+		const kinds = new Set(Object.values(panel?.elements ?? {}).map((element) => element.kind));
+
+		for (const text of textsOf(panel)) expect(text.split(/\s+/).length).toBeLessThanOrEqual(25);
+
+		expect([...kinds].filter((kind) => /toast|alert|badge|count/i.test(kind))).toEqual([]);
+	});
 });
