@@ -493,6 +493,27 @@ pub struct ConversationCard {
     pub outcome: Option<String>,
 }
 
+/// A8645: what a child inherits, one part per ancestor card, the root's first and the nearest
+/// last. A newer fact sits beside an older one it contradicts and never replaces it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct Pin {
+    pub parts: Vec<PinPart>,
+}
+
+/// A8645a: one card's facts and draft, with the words the user typed in the turns that changed
+/// the facts, exactly as typed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PinPart {
+    pub facts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub draft: Option<String>,
+    pub words: Vec<String>,
+    /// How many characters of older words were cut to keep `words` within its cap.
+    #[specta(type = specta_typescript::Number)]
+    pub cut: u64,
+}
+
 /// B51: the outcome of checking an Agent's Claude inbox: `ok`, `missing` (absent or not writable)
 /// or `mismatch` (present, listing a messaging protocol the adapter does not speak).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -569,6 +590,10 @@ pub struct ContextSelf {
     pub status: Status,
     /// O4: the Agent's own order; `None` for a Terminal.
     pub order: Option<Order>,
+    /// A8645c: what the Agent inherited from its ancestors; absent for an Agent the user started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Pin)]
+    pub pin: Option<Pin>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

@@ -167,6 +167,17 @@ impl Rail {
         )?)
     }
 
+    /// A8645b: what `id` inherited, `None` when it inherited nothing; `NOT_FOUND` for an unknown id.
+    pub fn pin(&self, id: AgentId) -> Result<Option<contracts::agent::Pin>, StoreError> {
+        self.node(id)?;
+        let json: Option<String> = self.db.query_row(
+            "SELECT pin FROM nodes WHERE id = ?",
+            params![id.get()],
+            |row| row.get(0),
+        )?;
+        Ok(json.map(|json| serde_json::from_str(&json)).transpose()?)
+    }
+
     /// O4, U2773c: compare the captured base and replace the Order in one immediate
     /// transaction. Refusal precedes every Touch, Event and Steer.
     pub fn set_order(

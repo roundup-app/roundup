@@ -220,6 +220,8 @@ pub struct NewAgent<'a> {
     pub mode_prompt: Option<&'a str>,
     /// MC13: the Machine it runs on; `None` is this Mac.
     pub machine: Option<&'a str>,
+    /// A8645b: what the Agent inherits; `None` for an Agent the user started.
+    pub pin: Option<&'a contracts::agent::Pin>,
 }
 
 impl Rail {
@@ -232,6 +234,7 @@ impl Rail {
             .map(serde_json::to_string)
             .transpose()?;
         let role = new.role.map(|role| role.as_str());
+        let pin = new.pin.map(serde_json::to_string).transpose()?;
         let visibility = word(&new.visibility)?;
         let tx = self.db.transaction()?;
         let nodes = load(&tx)?;
@@ -239,8 +242,8 @@ impl Rail {
         let order = siblings(&nodes, new.parent).len() as i64;
         tx.execute(
             "INSERT INTO nodes (kind, name, parent, ord, work, start_attribution, visibility,
-                    spawn_prompt, spawner, role, engine, model, effort, opening_prompt, machine)
-                VALUES ('agent', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    spawn_prompt, spawner, role, engine, model, effort, opening_prompt, machine, pin)
+                VALUES ('agent', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 new.name,
                 new.parent,
@@ -256,6 +259,7 @@ impl Rail {
                 new.effort,
                 new.mode_prompt,
                 new.machine,
+                pin,
             ],
         )?;
         let id = tx.last_insert_rowid().to_string();

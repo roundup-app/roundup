@@ -384,6 +384,7 @@ fn mc13_an_agent_records_its_machine_across_a_reopen() {
         effort: None,
         mode_prompt: None,
         machine,
+        pin: None,
     };
     let remote = rail.insert_agent(new("remote", Some("build-box"))).unwrap();
     let local = rail.insert_agent(new("local", None)).unwrap();

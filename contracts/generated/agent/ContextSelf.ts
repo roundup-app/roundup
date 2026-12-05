@@ -2,10 +2,13 @@
 
 import type * as Status from "../Status";
 import type * as agent$Order from "./Order";
+import type * as agent$Pin from "./Pin";
 export type ContextSelf = {
 	id: string,
 	name: string,
 	status: Status.Status,
 	/**  O4: the Agent's own order; `None` for a Terminal. */
 	order: agent$Order.Order | null,
+	/**  A8645c: what the Agent inherited from its ancestors; absent for an Agent the user started. */
+	pin?: agent$Pin.Pin,
 };

@@ -413,7 +413,7 @@ impl agents::Wiring for DaemonWiring {
         id: String,
     ) -> Result<Option<String>, RpcError> {
         let todos = self.todos.list_all()?;
-        let context = context::compose(&nodes, &todos, &id)?;
+        let context = context::compose(&nodes, &todos, None, &id)?;
         Ok(Some(context::text(&nodes, &context)))
     }
 

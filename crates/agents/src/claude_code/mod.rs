@@ -20,6 +20,7 @@ mod models;
 mod note;
 mod one_shot;
 mod overview_cache;
+mod pin;
 mod placement;
 mod printed;
 mod profiles;

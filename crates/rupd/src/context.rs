@@ -3,7 +3,7 @@
 
 use contracts::agent::{
     Context, ContextAsk, ContextParent, ContextPeer, ContextSelf, ContextTodo, NodeKind,
-    ParentNode, RailNode,
+    ParentNode, Pin, RailNode,
 };
 use contracts::todo::Todo;
 use contracts::{Actor, ActorKind, Kind};
@@ -19,7 +19,12 @@ fn is_agent(node: &RailNode) -> bool {
 }
 
 /// E2: the Context of Agent `id`. `nodes` is `rail.tree`, in Rail order.
-pub(crate) fn compose(nodes: &[RailNode], todos: &[Todo], id: &str) -> Result<Context, RpcError> {
+pub(crate) fn compose(
+    nodes: &[RailNode],
+    todos: &[Todo],
+    pin: Option<Pin>,
+    id: &str,
+) -> Result<Context, RpcError> {
     let node = nodes
         .iter()
         .find(|node| node.id == id && is_agent(node))
@@ -84,6 +89,7 @@ pub(crate) fn compose(nodes: &[RailNode], todos: &[Todo], id: &str) -> Result<Co
             name: node.name.clone(),
             status: status(node)?,
             order: node.work(),
+            pin,
         },
         parent: parent.map(|parent| ContextParent {
             id: parent.id.clone(),
@@ -323,7 +329,7 @@ mod tests {
 
     #[test]
     fn a26_parent_node_names_no_meta_agent() {
-        let context = compose(&rail(), &[], "2").unwrap();
+        let context = compose(&rail(), &[], None, "2").unwrap();
 
         assert_eq!(
             serde_json::to_value(&context).unwrap(),
@@ -339,7 +345,7 @@ mod tests {
 
     #[test]
     fn e2_an_agent_in_a_plain_group_asks_the_user_and_has_no_peers() {
-        let context = compose(&rail(), &[], "6").unwrap();
+        let context = compose(&rail(), &[], None, "6").unwrap();
 
         assert_eq!(context.ask.to, "you");
         assert!(context.peers.is_empty());
@@ -352,7 +358,7 @@ mod tests {
         let mut nodes = rail();
         nodes.push(node("8", NodeKind::Agent, "r", None, false));
 
-        let context = compose(&nodes, &[], "8").unwrap();
+        let context = compose(&nodes, &[], None, "8").unwrap();
 
         assert_eq!(context.parent, None);
         assert_eq!(context.ask.to, "you");
@@ -370,7 +376,7 @@ mod tests {
             todo(4, "2", false, vec![1], true),
         ];
 
-        let context = compose(&rail(), &todos, "2").unwrap();
+        let context = compose(&rail(), &todos, None, "2").unwrap();
 
         let seen: Vec<_> = context
             .todos
@@ -398,7 +404,7 @@ mod tests {
         todos[2].owner = Some(agent("3"));
         todos[3].owner = Some(agent("2"));
 
-        let context = compose(&rail(), &todos, "2").unwrap();
+        let context = compose(&rail(), &todos, None, "2").unwrap();
 
         let seen: Vec<_> = context.todos.iter().map(|todo| todo.id).collect();
         assert_eq!(seen, [1]);
@@ -412,7 +418,7 @@ mod tests {
         ];
         todos[1].owner = Some(Actor::user());
 
-        let context = compose(&rail(), &todos, "2").unwrap();
+        let context = compose(&rail(), &todos, None, "2").unwrap();
 
         let seen: Vec<_> = context.todos.iter().map(|todo| todo.id).collect();
         assert_eq!(seen, [1]);
@@ -422,7 +428,7 @@ mod tests {
     fn e3_a_subagent_is_told_to_ask_its_parent_not_a_door() {
         let mut nodes = rail();
         nodes.push(node("8", NodeKind::Agent, "s", Some("2"), false));
-        let context = compose(&nodes, &[], "8").unwrap();
+        let context = compose(&nodes, &[], None, "8").unwrap();
 
         let text = words(&context, false);
 
@@ -441,7 +447,7 @@ mod tests {
     #[test]
     fn e2_a_terminal_a_plain_group_and_a_missing_id_are_not_found() {
         for id in ["4", "5", "99"] {
-            let err = compose(&rail(), &[], id).unwrap_err();
+            let err = compose(&rail(), &[], None, id).unwrap_err();
             assert_eq!(err.code, rpc::code::NOT_FOUND, "{id}");
         }
     }
@@ -460,7 +466,7 @@ mod tests {
             ("10", false),
             ("1", false),
         ] {
-            let context = compose(&nodes, &[], id).unwrap();
+            let context = compose(&nodes, &[], None, id).unwrap();
             let text = text(&nodes, &context);
             assert_eq!(text.contains("two or more steps"), member, "{id}: {text}");
         }
@@ -472,7 +478,7 @@ mod tests {
             todo(1, "2", false, vec![], false),
             todo(4, "2", false, vec![1], true),
         ];
-        let context = compose(&rail(), &todos, "2").unwrap();
+        let context = compose(&rail(), &todos, None, "2").unwrap();
 
         let stdout = brief(&rail(), &context).stdout;
 
@@ -492,7 +498,7 @@ mod tests {
     fn e9_the_context_text_starts_with_the_name_line() {
         for kind in [NodeKind::Agent, NodeKind::Workstream] {
             let nodes = [node("7013", kind, "sad", None, true)];
-            let context = compose(&nodes, &[], "7013").unwrap();
+            let context = compose(&nodes, &[], None, "7013").unwrap();
             let text = words(&context, false);
             assert!(text.starts_with("Your Rail name is sad. Say it, never an id, when you speak of yourself or another Agent.\n"));
             assert!(!text.contains("7013") && !text.contains("Agent id"));
@@ -501,7 +507,7 @@ mod tests {
 
     #[test]
     fn e3_the_brief_of_a_lone_agent_says_so_in_words() {
-        let context = compose(&rail(), &[], "6").unwrap();
+        let context = compose(&rail(), &[], None, "6").unwrap();
 
         let text = words(&context, false);
 
@@ -525,7 +531,7 @@ mod tests {
                 node("7014", kind, "parent", None, true),
                 node("7015", NodeKind::Agent, "peer", Some("7014"), false),
             ];
-            let words = text(&nodes, &compose(&nodes, &[], "7013").unwrap());
+            let words = text(&nodes, &compose(&nodes, &[], None, "7013").unwrap());
             assert!(!words.contains("7013"), "{words}");
             for (name, id) in [("parent", "7014"), ("peer", "7015")] {
                 assert_eq!(words.matches(id).count(), 1, "{words}");
@@ -543,7 +549,7 @@ mod tests {
     #[test]
     fn e2704a_root_asks_the_user() {
         let nodes = [node("7013", NodeKind::Agent, "sad", None, false)];
-        let text = words(&compose(&nodes, &[], "7013").unwrap(), false);
+        let text = words(&compose(&nodes, &[], None, "7013").unwrap(), false);
         assert!(text.contains("Parent: none, you are at the Project root."));
         assert!(text.contains("Ask: the user, with AskUserQuestion in your own Terminal."));
         assert!(!text.contains("7013"));
@@ -551,13 +557,13 @@ mod tests {
     #[test]
     fn e2704a_context_digest_and_wake_errors_use_names() {
         let mut nodes = [node("7013", NodeKind::Agent, "sad", None, false)];
-        let gone = compose(&nodes, &[], "7014").unwrap_err();
+        let gone = compose(&nodes, &[], None, "7014").unwrap_err();
         assert_eq!(gone.code, rpc::code::NOT_FOUND);
         assert_eq!(gone.message, "not found: an Agent that is gone");
         if let Some(door) = nodes[0].door_mut() {
             door.status = None;
         }
-        let missing_status = compose(&nodes, &[], "7013").unwrap_err();
+        let missing_status = compose(&nodes, &[], None, "7013").unwrap_err();
         assert_eq!(missing_status.code, rpc::code::INTERNAL);
         assert_eq!(missing_status.message, "sad has no Status");
     }

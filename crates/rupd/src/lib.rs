@@ -304,7 +304,7 @@ impl Daemon {
         })
         .await
         .map_err(RpcError::internal)??;
-        let context = context::compose(&nodes, &todos, &id)?;
+        let context = context::compose(&nodes, &todos, self.agents.pin(&id)?, &id)?;
         let allowed = match conn.actor.kind {
             ActorKind::User => true,
             ActorKind::Agent => conn.actor.id == id,

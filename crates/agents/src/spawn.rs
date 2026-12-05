@@ -67,6 +67,8 @@ pub(super) struct SpawnRequest {
     before: Option<String>,
     /// A7494a: a `mode` spawn's saved first prompt.
     mode_prompt: Option<String>,
+    /// A8645b: what an Agent's spawn inherits from its spawner; none for the user's.
+    pin: Option<contracts::agent::Pin>,
 }
 
 impl Agents {
@@ -93,6 +95,7 @@ impl Agents {
         if let Some(takes) = takes {
             request.parent.clone_from(&takes.parent);
             request.spawner = None;
+            request.pin = None;
             request.before.clone_from(&takes.before);
             if let Some(fresh) = &takes.fresh {
                 request.spawn_prompt = Some(fresh.details.clone());
@@ -233,7 +236,27 @@ impl Agents {
             permission: params.permission_mode.into(),
             before: None,
             mode_prompt,
+            pin: if by_agent && !mode {
+                self.inherited_pin(&ctx.actor.id)?
+            } else {
+                None
+            },
         })
+    }
+
+    /// A8645b, A8645d: what `parent` inherited, then the pin of its newest complete card; none
+    /// when it has neither.
+    fn inherited_pin(&self, parent: &str) -> Result<Option<contracts::agent::Pin>, RpcError> {
+        let id = crate::rail::agent_id(parent)?;
+        let (inherited, saved) = {
+            let rail = self.shared.rail();
+            (rail.pin(id)?, rail.conversation(id)?)
+        };
+        let mut pin = inherited.unwrap_or_default();
+        pin.parts.extend(
+            saved.and_then(|(session, cwd)| self.launcher.read_pin(Path::new(&cwd), &session)),
+        );
+        Ok((!pin.parts.is_empty()).then_some(pin))
     }
 
     /// A7494a: a `mode` spawn is the root Agent's own, outside any Workstream, and gives a name and
@@ -402,6 +425,7 @@ impl Agents {
             effort: request.pair.effort.as_deref(),
             mode_prompt: request.mode_prompt.as_deref(),
             machine: request.machine.as_deref(),
+            pin: request.pin.as_ref(),
         })?;
         if let Some(lean) = &request.lean {
             Launcher::save_lean(&self.dir, &node.id, lean)?;
@@ -563,6 +587,7 @@ impl Agents {
                 spawn_prompt.as_deref(),
                 rail.order_revision(crate::rail::agent_id(id)?)?.is_some(),
                 attempt,
+                rail.pin(crate::rail::agent_id(id)?)?.as_ref(),
             );
 
             if let (Some(text), Some(revision)) =
@@ -718,6 +743,7 @@ impl Agents {
                 rail.spawn_prompt(agent)?.as_deref(),
                 rail.order_revision(agent)?.is_some(),
                 &attempt,
+                rail.pin(agent)?.as_ref(),
             );
             rail.attach_terminal(agent, "fixture")?;
             (attempt, prompt)
@@ -801,6 +827,7 @@ mod idle_tests {
                     .unwrap()
                     .is_some(),
                 if restart { "2" } else { "1" },
+                None,
             );
             let mut run = Run::starting(
                 models::Adapter::ClaudeCode,
@@ -914,12 +941,12 @@ mod idle_tests {
         assert!(run.input_started());
         let work = Order::work("build");
         assert_eq!(
-            order::first_input(None, Some(&work), Some("details"), true, "1"),
+            order::first_input(None, Some(&work), Some("details"), true, "1", None),
             Some("build\n\nDetails:\ndetails".into())
         );
         for words in ["saved opening", "new Ask", "creation prompt"] {
             assert_eq!(
-                order::first_input(Some(words.into()), None, None, false, "1"),
+                order::first_input(Some(words.into()), None, None, false, "1", None),
                 Some(words.into())
             );
         }

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use contracts::agent::{ContextPart, ContextPartKind, ConversationCard, ConversationOverview};
 use regex::Regex;
 use rpc::RpcError;
+use serde_json::Map;
 use serde_json::Value;
 use std::sync::LazyLock;
 
@@ -423,17 +424,38 @@ pub(super) fn at<'a>(value: &'a Value, key: &str) -> &'a Value {
     value.get(key).unwrap_or(&NULL)
 }
 
-pub(super) fn merge_cards(card: &mut ConversationCard, text: &str) -> Result<(), regex::Error> {
+/// The text of an assistant record's message: a string as it is, or its text blocks joined.
+pub(super) fn assistant_text(message: &Value) -> String {
+    let content = at(message, "content");
+    if let Some(text) = content.as_str() {
+        return text.to_owned();
+    }
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|block| *at(block, "type") == "text")
+        .filter_map(|block| at(block, "text").as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The complete `card` fences of `text` that hold a JSON object, oldest first.
+pub(super) fn card_objects(text: &str) -> Result<Vec<Map<String, Value>>, regex::Error> {
     let card_re = CARD_RE.as_ref().map_err(Clone::clone)?;
+    Ok(card_re
+        .captures_iter(text)
+        .filter_map(|block| match serde_json::from_str(block.get(1)?.as_str()) {
+            Ok(Value::Object(fields)) => Some(fields),
+            _ => None,
+        })
+        .collect())
+}
+
+pub(super) fn merge_cards(card: &mut ConversationCard, text: &str) -> Result<(), regex::Error> {
     // Forward overwrite is equivalent to latestCard's reverse first-write: absent/invalid
     // keys do nothing, and a present [] replaces the old facts before omission on the wire.
-    for block in card_re.captures_iter(text) {
-        let Some(body) = block.get(1) else {
-            continue;
-        };
-        let Ok(Value::Object(fields)) = serde_json::from_str::<Value>(body.as_str()) else {
-            continue;
-        };
+    for fields in card_objects(text)? {
         for (key, target) in [
             ("intent", &mut card.intent),
             ("shape", &mut card.shape),

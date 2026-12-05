@@ -303,6 +303,11 @@ impl Agents {
             .unwrap_or(false)
     }
 
+    /// A8645c: what Agent `wire` inherited; none for one the user started.
+    pub fn pin(&self, wire: &str) -> Result<Option<contracts::agent::Pin>, RpcError> {
+        Ok(self.shared.rail().pin(crate::rail::agent_id(wire)?)?)
+    }
+
     /// Resolve an Agent's current Rail name for prose, preserving storage failures.
     pub fn rail_name(&self, wire: &str) -> Result<String, RpcError> {
         Ok(self.shared.rail().name_or_gone(wire)?)

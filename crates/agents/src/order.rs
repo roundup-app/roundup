@@ -1,7 +1,7 @@
 //! O2: the Steer an Agent's order becomes at its first `SessionStart`.
 
 use crate::rail_view::{valid_explicit_order, valid_order};
-use contracts::agent::Order;
+use contracts::agent::{Order, Pin};
 use rpc::{RpcError, code};
 
 /// What a Clarification order's Steer tells the Agent after the question.
@@ -19,7 +19,12 @@ pub(crate) fn is_clarification_steer(prompt: &str) -> bool {
 /// under `Details:` (left out when there is none, O9). For a Clarification order, the question
 /// and what to do about it.
 pub(crate) fn steer(order: &Order, prompt: Option<&str>) -> String {
-    match order {
+    steer_pinned(order, prompt, None)
+}
+
+/// A8645c: `steer`, then the pin under `Pinned:` when the Agent inherited one.
+pub(crate) fn steer_pinned(order: &Order, prompt: Option<&str>, pin: Option<&Pin>) -> String {
+    let mut text = match order {
         Order::Work {
             ask, done, limits, ..
         } => {
@@ -37,7 +42,38 @@ pub(crate) fn steer(order: &Order, prompt: Option<&str>) -> String {
             text
         }
         Order::Clarification { question } => format!("{question}\n\n{CLARIFY}"),
+    };
+    if let Some(pin) = pin {
+        text.push_str(&format!("\n\nPinned:\n{}", pinned(pin)));
     }
+    text
+}
+
+/// A8645c: each part's facts and draft, then the user's words, then the cut count when above zero.
+fn pinned(pin: &Pin) -> String {
+    let parts: Vec<String> = pin
+        .parts
+        .iter()
+        .map(|part| {
+            let mut lines: Vec<String> = Vec::new();
+            if !part.facts.is_empty() {
+                lines.push("Facts:".into());
+                lines.extend(part.facts.iter().map(|fact| format!("- {fact}")));
+            }
+            if let Some(draft) = &part.draft {
+                lines.push(format!("Draft:\n{draft}"));
+            }
+            if !part.words.is_empty() {
+                lines.push("The user's words:".into());
+                lines.extend(part.words.iter().map(|word| format!("- {word}")));
+            }
+            if part.cut > 0 {
+                lines.push(format!("Cut: {} characters of older words", part.cut));
+            }
+            lines.join("\n")
+        })
+        .collect();
+    parts.join("\n\n")
 }
 
 /// Supplied words, or an explicit order on its first Attempt; retained orders stay passive.
@@ -47,12 +83,13 @@ pub(crate) fn first_input(
     details: Option<&str>,
     has_order_revision: bool,
     attempt: &str,
+    pin: Option<&Pin>,
 ) -> Option<String> {
     match first {
         Some(text) => (!text.is_empty()).then_some(text),
         None => work
             .filter(|_| has_order_revision && attempt == "1")
-            .map(|work| steer(work, details)),
+            .map(|work| steer_pinned(work, details, pin)),
     }
 }
 

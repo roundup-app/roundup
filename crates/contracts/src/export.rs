@@ -119,6 +119,8 @@ pub fn types() -> specta::Types {
         .register::<crate::agent::Skills>()
         .register::<crate::agent::ParentNode>()
         .register::<crate::agent::ContextSelf>()
+        .register::<crate::agent::Pin>()
+        .register::<crate::agent::PinPart>()
         .register::<crate::agent::ContextParent>()
         .register::<crate::agent::ContextAsk>()
         .register::<crate::agent::ContextPeer>()

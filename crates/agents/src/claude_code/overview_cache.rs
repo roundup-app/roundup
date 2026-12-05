@@ -14,7 +14,9 @@ use std::sync::Arc;
 
 use super::Launcher;
 use super::conversation::at;
-use super::conversation::{context_limit, context_parts, measured_parts, merge_cards};
+use super::conversation::{
+    assistant_text, context_limit, context_parts, measured_parts, merge_cards,
+};
 
 /// How often the background path looks at the transcripts it was asked to keep current.
 const POLL: Duration = Duration::from_millis(500);
@@ -42,19 +44,7 @@ impl Fold {
     fn push(&mut self, record: &Value) -> Result<(), regex::Error> {
         if *at(record, "type") == "assistant" {
             let message = at(record, "message");
-            let content = at(message, "content");
-            let text = if let Some(text) = content.as_str() {
-                text.to_owned()
-            } else {
-                content
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|block| *at(block, "type") == "text")
-                    .filter_map(|block| at(block, "text").as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            };
+            let text = assistant_text(message);
             merge_cards(&mut self.card, &text)?;
             self.limit = at(message, "model").as_str().and_then(context_limit);
             let usage = at(message, "usage");

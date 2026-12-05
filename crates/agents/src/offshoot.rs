@@ -54,6 +54,7 @@ impl Agents {
                 effort: effort.as_deref(),
                 mode_prompt: None,
                 machine: machine.as_deref(),
+                pin: None,
             })?;
             rail.place_after(crate::rail::agent_id(&new.id)?, crate::rail::agent_id(id)?)?;
             (conversation, cwd, new)
