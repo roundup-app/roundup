@@ -126,6 +126,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Adopted Worktree (`agent.adopt`, `agent.adoptable`, `Worktree.adopted`) | same | — |
 | Spawn Worktree (`SpawnParams.worktree {branch}`) | same | — |
 | Prepared directory | same | — |
+| Spare Worktree (a roundup Worktree on no Agent's branch, made ready by the Project's `.roundup/spare.json` `prepare`; `agent.spawn {worktree: {branch}}` takes one) | same | — |
 | Worktree state | same | — |
 | Worktree fate (`RemoveParams.worktree`, `WorktreeFate`: `discard` or `keep` for an Agent's unlanded Worktree) | Discard work / Keep branch | — |
 | Changed file (`ChangedFile`, `ChangedFile.counts`, `ChangedFile.blob`, `LineCounts`) | same | — |
