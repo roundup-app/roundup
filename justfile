@@ -247,12 +247,14 @@ app-release project:
     cargo build --release -p desktop --features custom-protocol
     cargo run --release -p desktop --features custom-protocol -- "$path"
 
-# CI: the one cargo build of the App sidecar binaries, run by C9b and `app-bundle` alike; a different `-p` list changes cargo feature unification and rebuilds rupd.
+# CI: the one cargo build of everything the App bundle compiles, run by C9b and `app-bundle` alike (tauri's runner too): a different `-p` list changes cargo feature unification, so every dependency rebuilds.
 app-bundle-binaries:
     #!/usr/bin/env bash
     set -euo pipefail
     triple=$(rustc -vV | sed -n 's/^host: //p')
-    cargo build --locked --release --target "$triple" -p rupd -p rup -p terminal
+    # tauri exports its default minimumSystemVersion to cargo; a build without it recompiles every crate with a C build script.
+    export MACOSX_DEPLOYMENT_TARGET=10.13
+    cargo build --locked --release --target "$triple" -p rupd -p rup -p terminal -p desktop --bins --features desktop/custom-protocol,tauri/custom-protocol
 
 # S1/A12a: assemble a host-architecture macOS App with Tauri. Ordinary Cargo builds use no bundle inputs.
 # CH7077f: `just app-bundle stable <n>` builds Stable 0.1.0-alpha.<n>, `just app-bundle dev <n>` Dev 0.1.0-dev.<n>; with TAURI_SIGNING_PRIVATE_KEY set it also signs the update archive.
@@ -287,7 +289,7 @@ app-bundle channel="source" n="":
     mkdir -p target/app-bundle-inputs/extensions/hum
     cp -R extensions/hum/dist extensions/hum/defaults extensions/hum/rup-extension.json extensions/hum/package.json target/app-bundle-inputs/extensions/hum/
     cd crates/desktop
-    npm exec --yes --package=@tauri-apps/cli@2.12.4 -- tauri build --ci --target "$triple" --features custom-protocol --bundles app --no-sign --config tauri.bundle.conf.json ${overlay[@]+"${overlay[@]}"}
+    npm exec --yes --package=@tauri-apps/cli@2.12.4 -- tauri build --ci --target "$triple" --features custom-protocol --bundles app --no-sign --runner ../../tools/sidecar/cargo-runner.sh --config tauri.bundle.conf.json ${overlay[@]+"${overlay[@]}"}
     # `--no-sign` skips the update archive's signature too, so the archive is signed on its own.
     if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
         for archive in ../../target/"$triple"/release/bundle/macos/*.app.tar.gz; do
