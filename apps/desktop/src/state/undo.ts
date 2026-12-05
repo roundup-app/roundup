@@ -1,4 +1,4 @@
-import { plainFailure } from "../app/refusalCopy";
+import { plainFailure, refusalCopy } from "../app/refusalCopy";
 import { confirmed } from "../app/receipt";
 import type { Deletion as RailDeletion } from "@contracts/agent/Deletion";
 import PQueue from "p-queue";
@@ -131,7 +131,7 @@ export function createTodoUndo() {
 
   const [redoes, setRedoes] = createSignal<Redo[]>([]);
   const [work, setWork] = createSignal<Work>(idle);
-  const [failure, setFailure] = createSignal<{ kind: "delete" | "restore" | "blocked"; message: string } | null>(null);
+  const [failure, setFailure] = createSignal<{ kind: "delete" | "restore" | "blocked" | "choice"; message: string } | null>(null);
   let connection: AppSeam | undefined;
   let forwarding: AppSeam | undefined;
 
@@ -255,7 +255,7 @@ export function createTodoUndo() {
       return true;
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      setFailure({ kind: "delete", message: plainFailure(error) });
+      setFailure({ kind: refusalCopy(error.message).action === "choose" ? "choice" : "delete", message: plainFailure(error) });
 
       return false;
     } finally { setWork(after); }
@@ -587,7 +587,8 @@ export function createTodoUndo() {
       setHistory(draft => { draft.stack.find(item => item.id === operation.id)?.regions.push(to); });
     },
     failure: () => failure()?.message ?? null,
-    blocked: () => failure()?.kind === "blocked",
+    // `choice`: the Daemon refused a removal that asked nothing, so the caller asks the user instead.
+    blocked: () => failure()?.kind === "blocked", choice: () => failure()?.kind === "choice",
     // U5170b: Dismiss drops an unconfirmed state from the blocking set and says the Daemon may still hold it.
     dismiss: () => {
       const now = work();
@@ -607,7 +608,7 @@ export function createTodoUndo() {
     feedbackFailure: () => {
       const problem = failure();
 
-      return problem && (problem.kind !== "delete" || unsettled()) ? problem.message : null;
+      return problem && problem.kind !== "choice" && (problem.kind !== "delete" || unsettled()) ? problem.message : null;
     },
     undoLabel: (region?: string) => {
       const action = !pending() && available(region) ? stack().findLast(item => region === undefined || item.regions.includes(region)) : undefined;

@@ -116,6 +116,9 @@ it("g16_remove_refused_unlanded_toast_has_no_code", async () => {
   await app.pickMenu("Remove");
   await waitFor(() => expect(app.answerRemoval).toBeTypeOf("function"));
   app.answerRemoval!("all");
+  // A refusal for unlanded work asks once more; a refusal after that answer shows in words.
+  await waitFor(() => expect(app.removalQuestions).toHaveLength(2));
+  app.answerRemoval!("all");
   await screen.findByText(/Land it to keep the work, or Discard it/);
   expect(screen.queryByText(/worktree_unlanded|dirty 1/)).toBeNull();
 });

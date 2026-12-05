@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use contracts::agent::Adoptable;
 use rpc::RpcError;
 
-use super::{Git, MISSING_REFUSAL, Worktree, WorktreeError, canonical_path, failed, invalid};
+use super::{
+    Git, Listed, MISSING_REFUSAL, Worktree, WorktreeError, canonical_path, failed, invalid,
+};
 
 /// A directory (or git's own state in it) that means a merge, rebase, cherry-pick, revert or bisect
 /// is running.
@@ -20,35 +22,7 @@ const OPERATION_STATE: [&str; 7] = [
     "index.lock",
 ];
 
-struct Listed {
-    path: PathBuf,
-    branch: Option<String>,
-}
-
 impl Git {
-    /// Every worktree git lists for the Project's repository, the primary checkout first.
-    fn listed(&self, project: &Path) -> Result<Vec<Listed>, RpcError> {
-        let listing = self
-            .run(project, &["worktree", "list", "--porcelain", "-z"])
-            .map_err(failed)?;
-        Ok(listing
-            .split("\0\0")
-            .filter_map(|record| {
-                let path = record
-                    .split('\0')
-                    .find_map(|value| value.strip_prefix("worktree "))?;
-                let branch = record
-                    .split('\0')
-                    .find_map(|value| value.strip_prefix("branch refs/heads/"))
-                    .map(str::to_owned);
-                Some(Listed {
-                    path: self.listed_path(Path::new(path)),
-                    branch,
-                })
-            })
-            .collect())
-    }
-
     /// G10: a row for each listed worktree but the primary checkout. `busy` holds the directories
     /// an Agent or Terminal of this Rail works in; `recorded` those any Agent's node records.
     pub fn adoptable(

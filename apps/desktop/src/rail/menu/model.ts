@@ -1,4 +1,4 @@
-import { failureDetails, isUnlanded, plainFailure } from "../../app/refusalCopy";
+import { asksChoice, failureDetails, isUnlanded, plainFailure, unreadRemoval, worktreeFact } from "../../app/refusalCopy";
 import { hasConversation, isDoor, isYolo } from "../../state/doorNode";
 import { alertLevel } from "../alertLevel";
 import type { createCopyFeedback } from "../../ui/CopyButton";
@@ -106,6 +106,11 @@ const dayEntries = (deps: DayDeps, node: RailNode): Candidate[] => {
   ];
 };
 
+/** G5: the question a removal reopens as when a read failed or the Daemon found what the read missed: keep or discard the work when `unlanded`, else remove outright. Never a refusal. */
+const askAgain = (current: Removing | Selecting, why: string, unlanded = false): Confirming => current.kind === "remove"
+  ? { ...current, removal: current.removal === "reading" ? null : current.removal, losses: unlanded ? current.losses : [why], unlanded: unlanded ? [why] : [] }
+  : { ...current, reversible: false, unlanded, summary: [current.summary, why].join("\n") };
+
 export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, rename, queue, phone, extra, feedback, known }: RailMenuDeps) => {
   const [state, setState] = createSignal<Confirming | null>(null);
   let removingSelection = false;
@@ -157,6 +162,8 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
     if (result.kind === "refused") {
       if (isNotFound(result.error)) await rail.refresh();
+      // The read called the Worktree clean and the Daemon did not: ask what becomes of the work, once.
+      else if (!current.unlanded?.length && asksChoice(result.error)) setState(askAgain(current, worktreeFact(result.error), true));
       else refused(result.error, id);
 
       return;
@@ -168,14 +175,17 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
   };
 
   /** U5991a: the rows leave at once; the call, its receipt and a failure's return of the rows follow in the queue. */
-  const removeAtOnce = (ids: string[], name: string, row: string, removed: (() => void) | undefined, leaving: string[] = ids) => {
-    removed?.();
-    const lift = rail.hide(leaving);
+  const removeAtOnce = (current: Removing | Selecting, leaving?: string[]) => {
+    const nodes: [RailNode, ...RailNode[]] = current.kind === "remove" ? [current.node] : current.nodes;
+    const ids = nodes.map(node => node.id);
+    const row = nodes[0].id;
+    current.removed?.();
+    const lift = rail.hide(leaving ?? ids);
     close();
 
-    void storage.undo.removeRailSelection(ids, name, "rail").then(async done => {
+    void storage.undo.removeRailSelection(ids, nodes.map(node => node.name).join(", "), "rail").then(async done => {
       if (done) {
-        rail.keepRemoved(leaving);
+        rail.keepRemoved(leaving ?? ids);
         await rail.refresh();
         lift();
         acknowledge(row);
@@ -184,7 +194,9 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
         lift();
         const failure = storage.undo.failure();
 
-        if (failure) onFailure(failure, row);
+        // The Daemon found a process or Worktree the read missed: the user chooses, never reads a refusal.
+        if (failure && storage.undo.choice()) setState(askAgain(current, failure));
+        else if (failure) onFailure(failure, row);
       }
     });
   };
@@ -196,17 +208,13 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
     const read = current.node.kind === "workstream" || (current.node.kind === "agent" && current.node.worktree !== null) ? await readRemoval(app, rail.nodes, current.node, known()) : null;
 
-    if (read !== null && read.kind !== "applied") {
-      close();
-      refused(read.error, current.node.id);
+    if (state() !== current) return;
 
-      return;
-    }
+    // A read that fails still asks: the Daemon judges the removal the user confirms.
+    if (read !== null && read.kind !== "applied") return void setState(askAgain(current, unreadRemoval(read.error)));
 
     const { removal, unlanded } = read?.value ?? { removal: null, unlanded: [] };
     const losses = lossesOf([current.node, ...rail.nodes.filter(node => removal?.removedIds.includes(node.id))]);
-
-    if (state() !== current) return;
 
     if (losses.length || removal?.unread.length || unlanded.length) {
       setState({ ...current, removal, losses, unlanded });
@@ -215,7 +223,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     }
 
     // Clean: the Workstream and what goes with it leave now; Agents that stay keep their rows.
-    removeAtOnce([current.node.id], current.node.name, current.node.id, current.removed, [current.node.id, ...(removal?.removedIds ?? [])]);
+    removeAtOnce({ ...current, removal }, [current.node.id, ...(removal?.removedIds ?? [])]);
   };
 
   /** Menu and key capture the same row before consequence judgement. */
@@ -226,22 +234,19 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
   const removeSelection = async (current: Selecting, scope: "this" | "all") => {
     if (removingSelection) return;
+
+    if (current.reversible) return removeAtOnce(current);
     removingSelection = true;
+    const ids = current.nodes.map(node => node.id);
     const row = current.nodes[0].id;
+    close();
 
     try {
-      const ids = current.nodes.map(node => node.id);
-
-      if (current.reversible) {
-        removeAtOnce(ids, current.nodes.map(node => node.name).join(", "), row, current.removed);
-
-        return;
-      }
-
       const result = await applying(() => app.rpc("rail.removeSelection", current.unlanded ? { ids, worktree: scope === "all" ? "discard" : "keep" } : { ids }));
 
       if (result.kind === "refused") {
-        refused(result.error, row);
+        if (!current.unlanded && asksChoice(result.error)) setState(askAgain(current, worktreeFact(result.error), true));
+        else refused(result.error, row);
 
         return;
       }
@@ -251,7 +256,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
       } else current.removed();
 
       acknowledge(row);
-    } finally { close(); removingSelection = false; }
+    } finally { removingSelection = false; }
   };
 
   const requestRemoveSelection = async (nodes: RailNode[], removed: () => void) => {
@@ -268,12 +273,8 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     const lists = known();
     const read = await readSelection(app, tree, chosen, ids, lists);
 
-    if (read.kind !== "applied") {
-      close();
-      refused(read.error, first.id);
-
-      return;
-    }
+    // A read that fails still asks: the Daemon judges the removal the user confirms.
+    if (read.kind !== "applied") return void (state() === reading && setState({ kind: "remove-selection", nodes: chosen, removed, summary: [chosen.map(node => node.name).join("\n"), unreadRemoval(read.error)].join("\n"), reversible: false }));
 
     const { judgments, unlanded } = read.value;
     const affected = new Set([...chosen.map(node => node.id), ...judgments.flatMap(({ removal }) => removal.removedIds)]);
