@@ -6,12 +6,14 @@ import { alwaysStep, eventsOf, nextStep } from "./machine.ts";
 import { type CapEntry, runCapAsk, runCapReached, runsSinceAnswer } from "./run-cap.ts";
 import { partsOf } from "./split.ts";
 import { panelOf, type Wait } from "./panel.ts";
+import { EVENT_MEANINGS } from "./events.ts";
+import { brief, rowOf } from "./rows.ts";
 import { type Change, type Moment, placeChange } from "./decide/risk.ts";
 import { HumConfig as Config, type Kind, type Level } from "./schema.ts";
 import picomatch from "picomatch";
 
 /** A Todo as hum reads it: its text and the Pads it links. */
-export type TodoText = { readonly id: number; readonly title: string; readonly body: string; readonly refs: readonly string[]; readonly blocked?: boolean };
+export type TodoText = { readonly id: number; readonly title: string; readonly body: string; readonly refs: readonly string[]; readonly blocked?: boolean; readonly blockers?: readonly number[] };
 
 /** What a step Agent starts with: the Todo it works for places it under hum's Mode (EP13), and the branch gives it a Worktree (HU8). */
 export type StepSpawn = {
@@ -152,22 +154,12 @@ type Run = {
 	readonly fixRuns: number[];
 	/** The last of the failing check's output, for the fix run that follows (HU64). */
 	failure?: string;
+	/** HU89: why the run is held `stuck`, in a few plain words. */
+	why?: string;
 };
 
 /** What an Agent's `step-ended` report is answered with: the cause when hum refuses it. */
 export type Report = { readonly deny: string } | { readonly done: true };
-
-/** What each event a step reports means, as its prompt tells the Agent. */
-const EVENT_MEANINGS = new Map(Object.entries({
-	"plan-ready": "the plan is complete and the work can be built from it",
-	"needs-split": "the work is too big for one change and should be split into smaller Todos: first write a Pad linked to this Todo holding JSON `{\"parts\": [{\"title\": \"…\", \"body\": \"…\", \"waitsOn\": [1]}]}`, at least two parts, each waitsOn naming parts listed before it by their place from 1",
-	"plan-blocked": "the plan cannot go on without an answer from the owner",
-	approve: "the change is right as it stands and can land",
-	"request-changes": "the change needs fixes, each citing a changed line",
-	"needs-owner": "you are unsure, and the owner should judge the change",
-	done: "the repro is written and its check fails; give the command that runs the check with --check",
-	"run-cap": "the run reached its cap before the step was done",
-}));
 
 const KIND_LINE = /^Kind:\s*(\S+)\s*$/m;
 
@@ -198,10 +190,15 @@ export const createRuns = (host: Host, library: Library) => {
 	const waiting = new Set<number>();
 	const chosen = new Map<number, Kind>();
 	const onCi = new Map<number, { step: string; branch: string }>();
+	const landed = new Set<number>(), unmoved = new Map<number, Run>();
 	let starting = 0;
 
 	const redraw = async (): Promise<void> => {
-		await host.show?.(panelOf([...open.values()]));
+		if (host.show === undefined) return;
+
+		const ids = new Set([...landed, ...runs.keys(), ...parked.keys(), ...unmoved.keys(), ...onCi.keys(), ...kindAsked, ...waiting, ...queue]);
+		const rows = await Promise.all([...ids].map((id) => rowOf(id, { landed, runs, parked, unmoved, waiting, onCi }, host.todo)));
+		await host.show(panelOf([...open.values()], rows));
 	};
 
 	const nameOf = (kind: Kind): string => Object.entries(library.kinds).find(([, known]) => known === kind)?.[0] ?? "";
@@ -219,6 +216,8 @@ export const createRuns = (host: Host, library: Library) => {
 		else if (ci !== undefined) await host.save?.(id, { ci });
 		else if (kindAsked.has(id)) await host.save?.(id, { kindAsked: true, ask });
 		else await host.save?.(id, undefined);
+
+		await redraw();
 	};
 
 	const show = async (id: number, run: Run | undefined, text: string, choices: readonly string[], cap?: Wait["cap"]): Promise<void> => {
@@ -300,10 +299,10 @@ export const createRuns = (host: Host, library: Library) => {
 
 	/** HU64: a state that invokes `checks` runs the Project's check, never an Agent; a pass is `done`, a failure `error`. */
 	const runChecks = async (id: number, run: Run): Promise<void> => {
-		const stuck = (why: string) => park(id, run, "stuck", `${why} Run again, or stop?`, ["Run again", "Stop"]);
+		const stuck = (why: string, brief: string) => park(id, run, "stuck", `${why} Run again, or stop?`, ["Run again", "Stop"], undefined, brief);
 		const command = await host.checkCommand?.();
 
-		if (command === undefined || host.runCheck === undefined) return stuck("check_missing: the Project has no check command; set one with project.setWorktrees.");
+		if (command === undefined || host.runCheck === undefined) return stuck("check_missing: the Project has no check command; set one with project.setWorktrees.", "the Project has no check command");
 
 		const branch = run.branch ?? branchOf(id);
 		let ran = await host.runCheck({ command, branch, onBase: false });
@@ -334,7 +333,7 @@ export const createRuns = (host: Host, library: Library) => {
 			return advance(id, run, nextStep(run.kind, run.state, "done", reads(run)));
 		}
 
-		if (!(await host.runCheck({ command, branch, onBase: true })).ok) return stuck(`The check \`${command}\` also fails on the base.`);
+		if (!(await host.runCheck({ command, branch, onBase: true })).ok) return stuck(`The check \`${command}\` also fails on the base.`, "the check fails on the base too");
 
 		run.failure = tailOf(ran.out, shipped.failureTail);
 
@@ -346,7 +345,7 @@ export const createRuns = (host: Host, library: Library) => {
 		run.state = state;
 		await persist(id);
 
-		const stuck = (why: string) => park(id, run, "stuck", `${why} Run again, or stop?`, ["Run again", "Stop"]);
+		const stuck = (why: string, brief: string) => park(id, run, "stuck", `${why} Run again, or stop?`, ["Run again", "Stop"], undefined, brief);
 		const branch = run.branch ?? branchOf(id);
 
 		if (run.approved !== undefined && (await host.patchId?.(branch)) !== run.approved) {
@@ -357,12 +356,12 @@ export const createRuns = (host: Host, library: Library) => {
 			if (review !== undefined) return advance(id, run, review);
 		}
 
-		if (run.last === undefined || host.land === undefined || host.base === undefined) return stuck("The step left no Worktree to land.");
+		if (run.last === undefined || host.land === undefined || host.base === undefined) return stuck("The step left no Worktree to land.", "landing refused: the step left no Worktree");
 
 		const base = await host.base();
 
 		if (host.requiresPr !== undefined && (await host.requiresPr(base))) {
-			if (host.push === undefined || host.linkPr === undefined) return stuck(`${base} needs a pull request, and this Mac cannot open one.`);
+			if (host.push === undefined || host.linkPr === undefined) return stuck(`${base} needs a pull request, and this Mac cannot open one.`, `landing refused: ${base} needs a pull request`);
 
 			const todo = await host.todo(id);
 
@@ -373,17 +372,17 @@ export const createRuns = (host: Host, library: Library) => {
 			await host.armAutoMerge(number);
 			await host.linkPr(id, number);
 
-			return park(id, run, "stuck", `Pull request #${number} is open and merges itself once ${base}'s checks pass; roundup completes the Todo then. Run again, or stop?`, ["Run again", "Stop"]);
+			return park(id, run, "stuck", `Pull request #${number} is open and merges itself once ${base}'s checks pass; roundup completes the Todo then. Run again, or stop?`, ["Run again", "Stop"], undefined, `pull request #${number} is open, waiting for its checks`);
 		}
 
-		const landed = await host.land(run.last);
+		const landing = await host.land(run.last);
 
-		if ("merged" in landed) return advance(id, run, nextStep(run.kind, state, "merged", reads(run)));
+		if ("merged" in landing) return advance(id, run, nextStep(run.kind, state, "merged", reads(run)));
 
-		const [code = "", ...detail] = landed.refused.split(": ");
+		const [code = "", ...detail] = landing.refused.split(": ");
 		const said = detail.join(": ");
 
-		if (code === "landing_conflict") return stuck(`The change no longer rebases on ${base}; these files conflict: ${said}.`);
+		if (code === "landing_conflict") return stuck(`The change no longer rebases on ${base}; these files conflict: ${said}.`, `landing refused: the change no longer rebases on ${base}`);
 
 		const fixing = Object.entries(run.kind.machine.states).find(([, node]) => node.invoke?.src === "fix")?.[0];
 
@@ -393,7 +392,7 @@ export const createRuns = (host: Host, library: Library) => {
 			return advance(id, run, fixing);
 		}
 
-		return stuck(landed.refused);
+		return stuck(landing.refused, `landing refused: ${brief(said || landing.refused)}`);
 	};
 
 	/** HU75: the latest proof the Todo's repro step kept as a comment, which outlives a restart. */
@@ -416,7 +415,7 @@ export const createRuns = (host: Host, library: Library) => {
 		const proof = run.proof ?? (await recalled(id));
 		const branch = run.branch ?? branchOf(id);
 
-		if (proof === undefined || host.runCheck === undefined) return park(id, run, "stuck", "The repro step reported no check command. Run again, or stop?", ["Run again", "Stop"]);
+		if (proof === undefined || host.runCheck === undefined) return park(id, run, "stuck", "The repro step reported no check command. Run again, or stop?", ["Run again", "Stop"], undefined, "the repro step reported no check command");
 
 		const reasons: string[] = [];
 
@@ -465,6 +464,7 @@ export const createRuns = (host: Host, library: Library) => {
 	};
 
 	const startStep = async (id: number, run: Run, answer?: string): Promise<void> => {
+		unmoved.delete(id);
 		const node = run.kind.machine.states[run.state];
 
 		if (node?.invoke?.src === "checks") return runChecks(id, run);
@@ -579,8 +579,9 @@ export const createRuns = (host: Host, library: Library) => {
 	};
 
 	/** A Todo whose question the user answers next keeps its run but not its place (HU24c), so a waiting Todo starts. */
-	const park = async (id: number, run: Run, held: "stuck" | "cap", text: string, choices: readonly string[], cap?: Wait["cap"]): Promise<void> => {
+	const park = async (id: number, run: Run, held: "stuck" | "cap", text: string, choices: readonly string[], cap?: Wait["cap"], why?: string): Promise<void> => {
 		run.held = held;
+		run.why = why;
 		parked.set(id, run);
 		await ask(id, run, text, choices, cap);
 
@@ -598,10 +599,13 @@ export const createRuns = (host: Host, library: Library) => {
 		const node = state === undefined ? undefined : run.kind.machine.states[state];
 
 		if (node?.tags?.includes("stuck")) {
-			return park(id, run, "stuck", `The step ${run.state} ended stuck. Run again, or stop?`, ["Run again", "Stop"]);
+			return park(id, run, "stuck", `The step ${run.state} ended stuck. Run again, or stop?`, ["Run again", "Stop"], undefined, `${run.state} ended stuck`);
 		}
 
+		if (node?.type !== "final") unmoved.set(id, run);
+
 		if (node?.type === "final" && run.talks) {
+			landed.add(id);
 			await host.complete(id);
 
 			if (waiting.size > 0) await release();
@@ -616,7 +620,7 @@ export const createRuns = (host: Host, library: Library) => {
 		const listed = partsOf(await Promise.all(todo.refs.map((ref) => host.pad(ref))));
 
 		if ("refused" in listed || host.parts === undefined) {
-			return park(id, run, "stuck", `The plan's parts cannot be filed: ${"refused" in listed ? listed.refused : "this host files no Todos"}. Run again to plan anew, or stop?`, ["Run again", "Stop"]);
+			return park(id, run, "stuck", `The plan's parts cannot be filed: ${"refused" in listed ? listed.refused : "this host files no Todos"}. Run again to plan anew, or stop?`, ["Run again", "Stop"], undefined, "the plan's parts cannot be filed");
 		}
 
 		const kind = declaredKind(`${todo.title}\n${todo.body}`);
@@ -659,7 +663,7 @@ export const createRuns = (host: Host, library: Library) => {
 		if (run.kind.machine.states[next]?.invoke?.src === "split") return split(id, run);
 
 		if (run.kind.machine.states[next]?.invoke?.src === "fix" && fixesSinceAnswer(run) >= shipped.maxFixRuns) {
-			return park(id, run, "stuck", `The change still fails after ${shipped.maxFixRuns} fix runs since your last answer. Run again, or stop?`, ["Run again", "Stop"]);
+			return park(id, run, "stuck", `The change still fails after ${shipped.maxFixRuns} fix runs since your last answer. Run again, or stop?`, ["Run again", "Stop"], undefined, `check failed after ${shipped.maxFixRuns} tries`);
 		}
 
 		const { runCap } = await host.settings();
@@ -673,7 +677,7 @@ export const createRuns = (host: Host, library: Library) => {
 		await startStep(id, run, answer);
 	};
 
-	const tracked = (id: number): boolean => runs.has(id) || parked.has(id) || onCi.has(id) || kindAsked.has(id) || waiting.has(id) || queue.includes(id);
+	const tracked = (id: number): boolean => runs.has(id) || parked.has(id) || onCi.has(id) || kindAsked.has(id) || waiting.has(id) || queue.includes(id) || unmoved.has(id);
 
 	/** hum became the Todo's owner (HU4): it starts the kind's first step, or waits its turn. A Todo `restore` took back is no new one, and a record left from an earlier hold is dropped. */
 	const own = async (id: number): Promise<void> => {
@@ -683,12 +687,14 @@ export const createRuns = (host: Host, library: Library) => {
 
 		if ((await host.todo(id)).blocked === true) {
 			waiting.add(id);
+			await redraw();
 
 			return;
 		}
 
 		queue.push(id);
 		await settle();
+		await redraw();
 	};
 
 	/** HU70: takes a Todo back at its saved state, or says it holds none. A step Agent that ended while hum was down is told by the `ended` frame roundup held. */
@@ -822,6 +828,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 			queue.push(id);
 			await settle();
+			await redraw();
 		},
 
 		ended,
@@ -982,6 +989,7 @@ export const createRuns = (host: Host, library: Library) => {
 			kindAsked.delete(id);
 			chosen.delete(id);
 			parked.delete(id);
+			unmoved.delete(id);
 
 			await close(id);
 

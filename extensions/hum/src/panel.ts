@@ -52,11 +52,30 @@ const addWait = (elements: Panel["elements"], each: Wait): void => {
 	for (const [key, button] of buttons) elements[key] = button;
 };
 
-/** HU28: each open question is a wait; its choices answer it, and a note goes through the Ask bar. */
-export const panelOf = (waits: readonly Wait[]): Panel => {
-	const elements: Panel["elements"] = { root: { kind: "stack", children: waits.map((each) => `wait-${each.todo}`) } };
+/** HU88: a Todo hum owns, its state and the word that tells it. */
+export type Row = {
+	readonly todo: number;
+	readonly title: string;
+	readonly state: "stuck" | "running" | "queued" | "waiting" | "landed";
+	readonly chip: string;
+};
+
+const ORDER: readonly Row["state"][] = ["stuck", "running", "queued", "waiting", "landed"];
+
+/** HU88–HU90: the head, each open question above the rows (HU28), and one row for each Todo hum owns. */
+export const panelOf = (waits: readonly Wait[], rows: readonly Row[]): Panel => {
+	if (rows.length === 0 && waits.length === 0) return { root: "root", elements: { root: { kind: "stack", children: ["empty"] }, empty: { kind: "text", text: "hum builds the Todos you give it, one step at a time." } } };
+
+	const sorted = rows.toSorted((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.todo - b.todo);
+	const landed = rows.filter((row) => row.state === "landed").length;
+	const children = ["head", ...(waits.length === 0 ? [] : ["needs", ...waits.map((each) => `wait-${each.todo}`)]), ...sorted.map((row) => `row-${row.todo}`)];
+	const elements: Panel["elements"] = { root: { kind: "stack", children }, head: { kind: "heading", text: `hum · ${landed} of ${rows.length} landed` } };
+
+	if (waits.length > 0) elements.needs = { kind: "heading", text: "NEEDS YOU" };
 
 	for (const each of waits) addWait(elements, each);
+
+	for (const row of sorted) elements[`row-${row.todo}`] = { kind: "row", title: `#${row.todo} ${row.title}`, chip: row.chip, children: [] };
 
 	return { root: "root", elements };
 };
