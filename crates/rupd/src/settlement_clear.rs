@@ -179,9 +179,8 @@ impl Daemon {
                 Some(ClearRefusal::NotInWorkstream)
             } else if all_todos.iter().filter(open).any(|t| {
                 t.refs.iter().any(|r| {
-                    pads::reference::parse(r).is_ok_and(|r| {
-                        r.project == self.project_key && r.name == pad.name
-                    })
+                    pads::reference::parse(r)
+                        .is_ok_and(|r| r.project == self.project_key && r.name == pad.name)
                 })
             }) {
                 Some(ClearRefusal::LinkedByOpenTodo)
@@ -245,10 +244,13 @@ impl Daemon {
                             &retention,
                             &selected,
                         )?;
+                        let first = selected
+                            .first()
+                            .ok_or_else(|| RpcError::internal("clear without an Agent"))?;
                         crate::removal::removal_touch(
                             db,
                             &caller,
-                            &selected[0],
+                            first,
                             Some(&retention),
                             removal,
                         )?;

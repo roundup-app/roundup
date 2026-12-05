@@ -58,12 +58,8 @@ impl Run {
             rup,
             None,
         );
-        let (daemon, watchers) = rupd::test_support::daemon_with_clock(
-            project,
-            &project.join("data"),
-            launcher,
-            || 1,
-        );
+        let (daemon, watchers) =
+            rupd::test_support::daemon_with_clock(project, &project.join("data"), launcher, || 1);
         let daemon = Arc::new(daemon);
         let socket = project.join("rupd.sock");
         let server = tokio::spawn(rupd::serve(
@@ -252,7 +248,9 @@ impl Run {
 
     /// The Project ids the Rail and the shelf stamp on a removal, read off a removal of the user's own.
     async fn removal_projects(&self) -> (String, String) {
-        let shelf = self.call("rail.createWorkstream", json!({"name": "Probe"})).await;
+        let shelf = self
+            .call("rail.createWorkstream", json!({"name": "Probe"}))
+            .await;
         let rail = self
             .call(
                 "rail.remove",
@@ -262,7 +260,10 @@ impl Run {
         self.call("pad.create", json!({"name": "probe", "text": "x"}))
             .await;
         let pad = self
-            .call("pad.delete", json!({"name": "probe", "operation": "probe-pad"}))
+            .call(
+                "pad.delete",
+                json!({"name": "probe", "operation": "probe-pad"}),
+            )
             .await;
         (
             rail["deletion"]["project"].as_str().unwrap().to_owned(),
@@ -336,11 +337,8 @@ async fn scene(run: &Run) -> Scene {
     let open = run.todo("open", false).await;
     let linked = "linked";
     run.pad(linked).await;
-    run.call(
-        "todo.addRef",
-        json!({"id": open, "url": run.link(linked)}),
-    )
-    .await;
+    run.call("todo.addRef", json!({"id": open, "url": run.link(linked)}))
+        .await;
     run.pad("free").await;
     run.settle().await;
     run.asks(&asking).await;
@@ -437,8 +435,11 @@ async fn scl8673a_each_refusal_names_its_reason() {
     // A done Todo an open Todo lists as a blocker.
     let blocker = run.todo("blocker", true).await;
     let open = run.todo("open", false).await;
-    run.call("todo.setBlockers", json!({"id": open, "blockers": [blocker]}))
-        .await;
+    run.call(
+        "todo.setBlockers",
+        json!({"id": open, "blockers": [blocker]}),
+    )
+    .await;
     // A Pad a Message shown since the settlement links to.
     run.pad("shown").await;
     run.call(
