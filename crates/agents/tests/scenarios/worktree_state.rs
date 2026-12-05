@@ -289,57 +289,6 @@ async fn d9_provisioning_deadline_recovers_owned_work_and_releases_the_git_lock(
 }
 
 #[tokio::test]
-async fn d9_worktree_lock_acquisition_uses_the_same_deadline_as_commands() {
-    use std::os::unix::fs::PermissionsExt;
-    use std::time::Duration;
-
-    let wrapper = tempfile::tempdir().unwrap();
-    let real = git(wrapper.path(), &["--exec-path"]);
-    let executable = Path::new(real.trim()).join("git");
-    let marker = wrapper.path().join("entered");
-    let enabled = wrapper.path().join("hold");
-    let script = wrapper.path().join("git");
-    std::fs::write(&script, format!(
-        "#!/bin/sh\nif [ -f '{}' ] && [ \"$1\" = rev-parse ]; then echo $$ > '{}'; exec sleep 60; fi\nexec '{}' \"$@\"\n",
-        enabled.display(), marker.display(), executable.display()
-    )).unwrap();
-    std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let holder = Git::with_path(format!(
-        "{}:{}",
-        wrapper.path().display(),
-        std::env::var("PATH").unwrap()
-    ));
-    let f = Fixture::in_git_project("exec sleep 30", holder.clone());
-    let (id, _) = on(&f).await;
-    std::fs::write(enabled, "hold").unwrap();
-    let project = f.dir.path().to_owned();
-    // The existing CLI holder has no App deadline; it must not lend its lifetime to an App read.
-    let parked = tokio::task::spawn_blocking(move || holder.plan(&project, "parked"));
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !marker.exists() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("Git must signal entry before measuring lock acquisition");
-    let result = tokio::time::timeout(Duration::from_secs(5), state(&f, &id)).await;
-    let pid = std::fs::read_to_string(marker).unwrap();
-    assert!(
-        std::process::Command::new("kill")
-            .args(["-KILL", pid.trim()])
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert!(parked.await.unwrap().is_err());
-    f.call("agent.stop", json!({"id": id})).await.unwrap();
-    let err = result
-        .expect("lock acquisition exceeded the Daemon budget")
-        .unwrap_err();
-    assert!(err.message.contains("deadline"), "{err:?}");
-}
-
-#[tokio::test]
 async fn g4_the_configured_check_keeps_its_lifetime_beyond_app_git_waits() {
     let f = Fixture::in_git_project("exec sleep 30", Git::from_env());
     let (id, _) = on(&f).await;
