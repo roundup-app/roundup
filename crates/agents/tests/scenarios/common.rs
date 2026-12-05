@@ -170,7 +170,7 @@ impl Fixture {
         }
     }
 
-    fn over(dir: tempfile::TempDir, bus: Bus, bin: &str) -> Self {
+    pub fn over(dir: tempfile::TempDir, bus: Bus, bin: &str) -> Self {
         let events = bus.subscribe();
         let (agents, terminals) = open_in(dir.path(), &bus, bin);
         Self {
