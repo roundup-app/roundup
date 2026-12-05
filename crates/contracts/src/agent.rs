@@ -217,6 +217,10 @@ pub struct WorktreeState {
     pub ahead: u32,
     pub behind: u32,
     pub dirty: bool,
+    /// LR8672b: the changed files the Base's remote already holds; `dirty` leaves them out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional, type = Vec<String>)]
+    pub landed: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = WorktreeCi)]
     pub ci: Option<WorktreeCi>,

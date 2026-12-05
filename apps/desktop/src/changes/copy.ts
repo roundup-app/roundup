@@ -71,6 +71,7 @@ export const copy = {
   changeGroups: "Repositories and branches",
   compareFrom: "From",
   compareTo: "To",
+  alreadyOnMain: "already on main",
   changedFiles: (count: number) => `${count} changed ${fileNoun(count)}`,
   reviewChanges: sharedCopy.reviewChanges,
   dismissFailure: sharedCopy.dismissFailure,

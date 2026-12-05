@@ -463,6 +463,7 @@ impl Git {
             return Err(WorktreeError::Missing(worktree.path.display().to_string()).into());
         }
         let (behind, ahead) = self.commits(project, worktree)?;
+        let (held, landed) = self.leftovers(project, worktree)?;
         Ok(WorktreeState {
             ci: None,
             pr: None,
@@ -470,8 +471,33 @@ impl Git {
             evidence: None,
             ahead,
             behind,
-            dirty: self.dirty(worktree)?,
+            dirty: held != 0,
+            landed,
         })
+    }
+
+    /// LR8672b: the changed entries outside `.roundup/` the Base's upstream does not hold, and the
+    /// paths it does.
+    pub(super) fn leftovers(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+    ) -> Result<(usize, Vec<String>), RpcError> {
+        let entries = self.dirty_entries(worktree)?;
+        let judged = match (
+            self.upstream(project, &worktree.base),
+            self.commit(project, &worktree.base)?,
+        ) {
+            (Some(upstream), Some(base)) if !entries.is_empty() => {
+                self.landed_paths(&worktree.path, &base, &upstream, &entries)
+            }
+            _ => Default::default(),
+        };
+        let held = entries
+            .iter()
+            .filter(|(path, _)| !judged.contains(path))
+            .count();
+        Ok((held, judged.into_iter().collect()))
     }
 
     /// G3, G5: the commits the Base lacks and the commits the work lacks, counted from what git holds
@@ -500,6 +526,22 @@ impl Git {
                 .map_err(failed)
         };
         let tips: Vec<&str> = tips.iter().map(String::as_str).collect();
+        // LR8672a: a commit the Base's upstream holds by patch is not ahead.
+        if let Some(upstream) = self.upstream(project, &worktree.base) {
+            let mut unlanded = std::collections::BTreeSet::new();
+            for tip in &tips {
+                unlanded.extend(self.unlanded_commits(project, &upstream, tip)?);
+            }
+            let behind = match self.commit(project, &worktree.base)? {
+                Some(base) => {
+                    let mut behind = vec![base.as_str(), "--not"];
+                    behind.extend(&tips);
+                    count(behind)?
+                }
+                None => 0,
+            };
+            return Ok((behind, unlanded.len().try_into().unwrap_or(u32::MAX)));
+        }
         match self.commit(project, &worktree.base)? {
             Some(base) => {
                 let mut ahead = tips.clone();
@@ -539,8 +581,18 @@ impl Git {
 
     /// Whether the Worktree has a staged, unstaged or untracked change outside `.roundup/`.
     fn dirty(&self, worktree: &Worktree) -> Result<bool, RpcError> {
+        Ok(!self.dirty_entries(worktree)?.is_empty())
+    }
+
+    /// The paths of the staged, unstaged and untracked changes outside `.roundup/`, with how each
+    /// reads in the working copy.
+    fn dirty_entries(
+        &self,
+        worktree: &Worktree,
+    ) -> Result<Vec<(String, contracts::agent::ChangedStatus)>, RpcError> {
+        use contracts::agent::ChangedStatus;
         let status = self
-            .run(
+            .run_raw(
                 &worktree.path,
                 &[
                     "--no-optional-locks",
@@ -551,24 +603,35 @@ impl Git {
                 ],
             )
             .map_err(failed)?;
-        Ok(status
-            .split('\0')
-            .filter(|entry| !entry.is_empty())
-            .any(|entry| !is_roundup_entry(entry)))
+        let mut fields = status.split('\0').filter(|entry| !entry.is_empty());
+        let mut entries = Vec::new();
+        while let Some(entry) = fields.next() {
+            if matches!(entry.as_bytes().first(), Some(b'R' | b'C'))
+                || matches!(entry.as_bytes().get(1), Some(b'R' | b'C'))
+            {
+                fields.next();
+            }
+            if is_roundup_entry(entry) {
+                continue;
+            }
+            let path = entry.get(3..).unwrap_or_default().to_owned();
+            let kind = if entry.starts_with("??") {
+                ChangedStatus::Untracked
+            } else if entry.contains('D') && !worktree.path.join(&path).exists() {
+                ChangedStatus::Deleted
+            } else {
+                ChangedStatus::Modified
+            };
+            entries.push((path, kind));
+        }
+        Ok(entries)
     }
 
     /// The entries the Worktree's directory changed, and the commits its work holds that the Base
     /// lacks. A directory already gone has no entries.
     pub fn unlanded(&self, project: &Path, worktree: &Worktree) -> Result<(usize, u64), RpcError> {
         let dirty = if self.exists(&worktree.path) {
-            self.run(
-                &worktree.path,
-                &["status", "--porcelain", "-z", "--untracked-files=all"],
-            )
-            .map_err(failed)?
-            .split('\0')
-            .filter(|entry| !entry.is_empty() && !is_roundup_entry(entry))
-            .count()
+            self.leftovers(project, worktree)?.0
         } else {
             0
         };
@@ -707,6 +770,7 @@ mod adopt;
 mod command;
 mod remote;
 pub use remote::Machines;
+mod landed;
 mod landing;
 
 mod prepared;

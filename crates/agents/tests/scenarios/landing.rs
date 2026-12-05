@@ -561,3 +561,75 @@ fn rb3798c_a_resume_of_a_missing_worktree_is_not_found() {
 
     assert_refused(&err, code::NOT_FOUND, "worktree_missing");
 }
+
+/// `main` tracks a bare `origin`; returns the folder of a second clone of it.
+fn track_origin(f: &Fixture) -> PathBuf {
+    let remote = f.dir.path().join("remote.git");
+    let second = f.dir.path().join("second");
+    git(
+        f.dir.path(),
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            remote.to_str().unwrap(),
+        ],
+    );
+    git(
+        f.dir.path(),
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    git(f.dir.path(), &["push", "-q", "-u", "origin", "main"]);
+    git(
+        f.dir.path(),
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            second.to_str().unwrap(),
+        ],
+    );
+    second
+}
+
+#[tokio::test]
+async fn lr8672e_remove_drops_landed_leftovers_without_a_prompt() {
+    let f = Fixture::in_git_project("sleep 30", Git::from_env());
+    let second = track_origin(&f);
+    let (id, path, _) = on(&f, None).await;
+    commit_file(&path, "agent.txt", "a");
+    std::fs::write(path.join("loose.txt"), "x").unwrap();
+    git(&second, &["fetch", "-q", path.to_str().unwrap(), "HEAD"]);
+    git(&second, &["cherry-pick", "FETCH_HEAD"]);
+    std::fs::write(second.join("loose.txt"), "x").unwrap();
+    git(&second, &["add", "."]);
+    git(&second, &["commit", "-qm", "loose"]);
+    git(&second, &["push", "-q"]);
+    git(f.dir.path(), &["fetch", "-q"]);
+    f.call("rail.remove", json!({"id": id})).await.unwrap();
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn lr8672e_remove_with_an_unlanded_file_refuses_with_keep_or_discard() {
+    let f = Fixture::in_git_project("sleep 30", Git::from_env());
+    let second = track_origin(&f);
+    let (id, path, _) = on(&f, None).await;
+    std::fs::write(path.join("held.txt"), "x").unwrap();
+    std::fs::write(path.join("mine.txt"), "y").unwrap();
+    std::fs::write(second.join("held.txt"), "x").unwrap();
+    git(&second, &["add", "."]);
+    git(&second, &["commit", "-qm", "held"]);
+    git(&second, &["push", "-q"]);
+    git(f.dir.path(), &["fetch", "-q"]);
+    let err = f.call("rail.remove", json!({"id": id})).await.unwrap_err();
+    assert_refused(&err, code::CONFLICT, "worktree_unlanded");
+    assert!(err.message.contains("dirty 1"), "{}", err.message);
+    assert!(path.join("mine.txt").exists());
+    f.call("rail.remove", json!({"id": id, "worktree": "discard"}))
+        .await
+        .unwrap();
+    assert!(!path.exists());
+}
