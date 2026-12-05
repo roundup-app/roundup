@@ -80,6 +80,8 @@ pub(crate) struct Host {
     todo_agents: Mutex<Vec<(u32, String, String)>>,
     /// HU4b: the Agents an Extension granted `todos.own` started and that have not ended, by id, to its folder.
     heard_agents: Mutex<HashMap<String, String>>,
+    /// HU86: the Agents already told `idle` for the turn they are in.
+    idled: Mutex<std::collections::HashSet<String>>,
     /// HU4: `todo` frames for an Extension that was not running, by Actor id, sent once it runs.
     unheard: Mutex<Vec<(String, contracts::extension::ToExtension)>>,
     daemon: Mutex<Weak<Daemon>>,
@@ -142,6 +144,7 @@ impl Host {
             placements: Mutex::default(),
             todo_agents: Mutex::default(),
             heard_agents: Mutex::default(),
+            idled: Mutex::default(),
             unheard: Mutex::default(),
             daemon: Mutex::new(Weak::new()),
             scanning: tokio::sync::Mutex::new(()),

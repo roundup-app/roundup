@@ -296,7 +296,7 @@ async fn hu4b_only_the_starting_extension_hears_its_agents_end() {
 fn hu4b_the_generated_schema_equals_the_newest_snapshot() {
     let (_, to) = contracts::extension::schemas();
     let newest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../contracts/extension/history/0009/toExtension.schema.json");
+        .join("../../contracts/extension/history/0010/toExtension.schema.json");
     let snapshot: Value = serde_json::from_str(&std::fs::read_to_string(newest).unwrap()).unwrap();
     assert_eq!(to, snapshot);
     assert!(to.to_string().contains("\"agent\""));
@@ -333,4 +333,155 @@ async fn hu68_the_unblocked_frame_reaches_the_owning_extension() {
     let frames = fx.frames(3).await;
     assert_eq!(frames[2]["event"], "unblocked");
     assert_eq!(frames[2]["id"], part);
+}
+
+fn status(agent: &str, kind: &str) -> contracts::EventData {
+    let status = serde_json::from_value(json!({"id": agent, "attempt": "1", "status_revision": "1", "status": {"kind": kind, "label": "", "since": 0, "finished": "0"}})).unwrap();
+    contracts::EventData::AgentStatus(Box::new(status))
+}
+
+impl Fx {
+    /// Records the owner's approval of `uses` for `hum`, then waits until it is loaded and listed.
+    async fn hum_approved(
+        &self,
+        uses: &[Capability],
+    ) -> contracts::extension::ExtensionCapabilities {
+        self.daemon
+            .extensions
+            .approvals
+            .record("hum", "hum", uses)
+            .unwrap();
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        for _ in 0..200 {
+            let listed = self.daemon.extensions.capabilities();
+            if let Some(row) = listed.into_iter().find(|row| row.dir == "hum")
+                && row.granted.contains(&Capability::TodosOwn)
+                && self.daemon.extensions.is_live("ext:hum")
+            {
+                return row;
+            }
+            tick.tick().await;
+        }
+        panic!("hum never ran with its approved grants");
+    }
+}
+
+#[tokio::test]
+async fn hu85_an_added_capability_keeps_the_approved_ones() {
+    let fx = with(|root| hum(root, &["service", "todos.own", "panel", "agents.place"])).await;
+    let row = fx
+        .hum_approved(&[Capability::Service, Capability::TodosOwn])
+        .await;
+    assert_eq!(row.granted, [Capability::Service, Capability::TodosOwn]);
+    assert_eq!(row.waiting, [Capability::Panel, Capability::AgentsPlace]);
+}
+
+#[tokio::test]
+async fn hu85_the_kept_todos_own_grant_still_sends_frames() {
+    let fx = with(|root| hum(root, &["service", "todos.own", "panel"])).await;
+    fx.hum_approved(&[Capability::Service, Capability::TodosOwn])
+        .await;
+    fx.daemon
+        .extensions
+        .heard_agents
+        .lock()
+        .insert("a".into(), "hum".into());
+    fx.daemon.bus.emit(Actor::daemon(), ended("a", "done"));
+    assert_eq!(fx.frames(1).await[0]["event"], "ended");
+}
+
+#[tokio::test]
+async fn hu85_allowing_the_added_set_grants_the_panel() {
+    let fx = with(|root| hum(root, &["service", "todos.own", "panel"])).await;
+    fx.hum_approved(&[Capability::Service, Capability::TodosOwn])
+        .await;
+    fx.daemon
+        .extensions
+        .approve(ApproveParams {
+            dir: "hum".into(),
+            name: "hum".into(),
+            uses: vec![Capability::Panel],
+        })
+        .unwrap();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    for _ in 0..200 {
+        let listed = fx.daemon.extensions.capabilities();
+        if listed[0].granted.contains(&Capability::Panel) {
+            assert!(listed[0].waiting.is_empty());
+            return;
+        }
+        tick.tick().await;
+    }
+    panic!("panel never granted");
+}
+
+#[tokio::test]
+async fn hu85_a_changed_name_keeps_no_grant() {
+    let fx = with(|root| hum(root, &["service", "todos.own", "panel"])).await;
+    fx.daemon
+        .extensions
+        .approvals
+        .record("hum", "other", &[Capability::TodosOwn])
+        .unwrap();
+    fx.daemon
+        .extensions
+        .approvals
+        .record("elsewhere", "hum", &[Capability::TodosOwn])
+        .unwrap();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    for _ in 0..200 {
+        if let Some(row) = fx.daemon.extensions.capabilities().first() {
+            assert_eq!(row.granted, [Capability::Service]);
+            return;
+        }
+        tick.tick().await;
+    }
+    panic!("hum never loaded");
+}
+
+#[tokio::test]
+async fn hu85_a_dropped_capability_is_not_granted() {
+    let fx = with(|root| hum(root, &["service", "todos.own"])).await;
+    let row = fx
+        .hum_approved(&[Capability::Service, Capability::TodosOwn, Capability::Panel])
+        .await;
+    assert_eq!(row.granted, [Capability::Service, Capability::TodosOwn]);
+}
+
+#[tokio::test]
+async fn hu86_an_idle_step_agent_sends_one_idle_frame() {
+    let fx = with(|root| hum(root, &["service", "todos.own"])).await;
+    fx.hum_owns_todos().await;
+    fx.daemon
+        .extensions
+        .heard_agents
+        .lock()
+        .insert("a".into(), "hum".into());
+    fx.daemon.bus.emit(Actor::daemon(), status("a", "idle"));
+    fx.daemon.bus.emit(Actor::daemon(), status("a", "idle"));
+    assert_eq!(
+        fx.frames(1).await,
+        [json!({"t": "agent", "event": "idle", "agent": "a", "result": "done"})]
+    );
+    fx.daemon.bus.emit(Actor::daemon(), status("a", "working"));
+    fx.daemon.bus.emit(Actor::daemon(), status("a", "idle"));
+    assert_eq!(
+        fx.frames(2).await.len(),
+        2,
+        "a new turn end says idle again"
+    );
+    assert!(fx.frames(3).await.is_empty(), "no third frame");
+
+    let without = with(|root| hum(root, &[])).await;
+    without
+        .daemon
+        .extensions
+        .heard_agents
+        .lock()
+        .insert("a".into(), "hum".into());
+    without
+        .daemon
+        .bus
+        .emit(Actor::daemon(), status("a", "idle"));
+    assert!(without.frames(1).await.is_empty());
 }

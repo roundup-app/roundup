@@ -30,21 +30,7 @@ impl Approvals {
         }
     }
 
-    /// EP5: an approval holds while folder, name and the set asked all match, in what the record
-    /// holds now, whichever Project's Daemon wrote it.
-    pub(super) fn holds(&self, folder: &str, name: &str, uses: &[Capability]) -> bool {
-        let matches = |approved: &BTreeMap<String, Approved>| {
-            approved
-                .get(folder)
-                .is_some_and(|approved| approved.name == name && approved.uses == uses)
-        };
-        match &self.path {
-            Some(path) => matches(&record::read(path)),
-            None => matches(&self.kept.lock()),
-        }
-    }
-
-    /// The set approved for `folder` under `name`, whatever it asked since.
+    /// HU85: the set approved for `folder` under `name`, whatever it asks now.
     pub(super) fn approved_uses(&self, folder: &str, name: &str) -> Vec<Capability> {
         let uses = |approved: &BTreeMap<String, Approved>| {
             approved
@@ -116,7 +102,7 @@ mod tests {
             }
         });
         for index in 0..8 {
-            assert!(early.holds(&format!("ext{index}"), "x", &uses));
+            assert_eq!(early.approved_uses(&format!("ext{index}"), "x"), uses);
         }
         let kept: BTreeMap<String, Approved> = record::read(&path);
         assert_eq!(kept.len(), 8);
@@ -129,6 +115,6 @@ mod tests {
         let approvals = Approvals::load(Some(path));
         let uses = [Capability::Panel];
         assert!(approvals.record("x", "x", &uses).is_err());
-        assert!(!approvals.holds("x", "x", &uses));
+        assert!(approvals.approved_uses("x", "x").is_empty());
     }
 }

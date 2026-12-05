@@ -2,4 +2,6 @@
 /**  What an `agent` frame says (HU4b). */
 export type AgentEvent = 
 /**  The Agent the Extension started ended. */
-"ended";
+"ended" | 
+/**  HU86: the Agent the Extension started finished its turn and waits; sent once per turn end. */
+"idle";

@@ -98,12 +98,18 @@ pub(super) async fn hear_agents_end(mut events: Receiver<contracts::Event>, daem
                 let EventData::AgentStatus(status) = event.data else {
                     continue;
                 };
-                if !status.ended {
-                    continue;
-                }
                 let Some(daemon) = daemon.upgrade() else {
                     return;
                 };
+                if !status.ended {
+                    if status.status.kind == Kind::Idle {
+                        daemon.extensions.tell_idle(&status.id).await;
+                    } else {
+                        daemon.extensions.idled.lock().remove(&status.id);
+                    }
+                    continue;
+                }
+                daemon.extensions.idled.lock().remove(&status.id);
                 let result = if status.status.kind == Kind::Error {
                     AgentResult::Error
                 } else {
@@ -135,9 +141,35 @@ impl Host {
         let Some(dir) = self.heard_agents.lock().remove(agent) else {
             return;
         };
+        let frame = ToExtension::Agent {
+            event: AgentEvent::Ended,
+            agent: agent.to_owned(),
+            result,
+        };
+        self.send_agent_frame(&dir, agent, frame).await;
+    }
+
+    /// HU86: writes `idle` to the Extension that started `agent` once per turn end, and keeps the
+    /// Agent remembered for its end.
+    async fn tell_idle(&self, agent: &str) {
+        let Some(dir) = self.heard_agents.lock().get(agent).cloned() else {
+            return;
+        };
+        if !self.idled.lock().insert(agent.to_owned()) {
+            return;
+        }
+        let frame = ToExtension::Agent {
+            event: AgentEvent::Idle,
+            agent: agent.to_owned(),
+            result: AgentResult::Done,
+        };
+        self.send_agent_frame(&dir, agent, frame).await;
+    }
+
+    async fn send_agent_frame(&self, dir: &str, agent: &str, frame: ToExtension) {
         let child = {
             let state = self.state.lock();
-            match state.loaded.get(&dir) {
+            match state.loaded.get(dir) {
                 None => Some(None),
                 Some(loaded) => loaded
                     .granted
@@ -145,19 +177,14 @@ impl Host {
                     .then(|| loaded.live.clone()),
             }
         };
-        let frame = ToExtension::Agent {
-            event: AgentEvent::Ended,
-            agent: agent.to_owned(),
-            result,
-        };
         match child {
             Some(Some(child)) => {
                 if let Err(err) = child.send(&frame).await {
-                    eprintln!("extension {dir} did not hear {agent} end: {err}");
-                    self.unheard.lock().push((node_id(&dir), frame));
+                    eprintln!("extension {dir} did not hear {agent}: {err}");
+                    self.unheard.lock().push((node_id(dir), frame));
                 }
             }
-            Some(None) => self.unheard.lock().push((node_id(&dir), frame)),
+            Some(None) => self.unheard.lock().push((node_id(dir), frame)),
             None => {}
         }
     }

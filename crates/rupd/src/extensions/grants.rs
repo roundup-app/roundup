@@ -6,13 +6,15 @@ use rpc::RpcError;
 use super::{Host, approvals};
 
 impl Host {
-    /// EP5: `service` on declaration; the rest only while the owner's approval of this folder,
-    /// name and set still holds.
+    /// EP5: `service` on declaration; the rest only when the owner approved that capability for
+    /// this folder under this name (HU85).
     pub(super) fn granted(&self, folder: &str, name: &str, uses: &[Capability]) -> Vec<Capability> {
-        let approved = self.approvals.holds(folder, name, uses);
+        let approved = self.approvals.approved_uses(folder, name);
         uses.iter()
             .copied()
-            .filter(|capability| approved || *capability == Capability::Service)
+            .filter(|capability| {
+                *capability == Capability::Service || approved.contains(capability)
+            })
             .collect()
     }
 

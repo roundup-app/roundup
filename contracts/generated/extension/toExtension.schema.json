@@ -408,6 +408,10 @@
         {
           "type": "string",
           "const": "ended"
+        },
+        {
+          "type": "string",
+          "const": "idle"
         }
       ]
     },
