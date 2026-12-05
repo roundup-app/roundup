@@ -19,6 +19,7 @@ mod panels;
 mod record;
 mod settings;
 mod skills;
+mod store;
 mod supervise;
 #[cfg(test)]
 mod tests;
@@ -68,8 +69,8 @@ pub(crate) struct Host {
     holds: Holds,
     /// HU29: the folder of the Extensions that come with roundup, loaded beside the owner's own.
     bundled: Option<PathBuf>,
-    /// `$.store`: kept across a reload, per Extension folder (EP6).
-    store: Mutex<HashMap<String, Map<String, Value>>>,
+    /// `$.store`: per Extension folder (EP6); the Project database keeps it across a restart (EP23).
+    store: Mutex<Option<store::Store>>,
     /// EP8: the render counter, open once the Daemon has its Project database.
     renders: Mutex<Option<Renders>>,
     /// EP9: makes each click's id unique within this start.
@@ -138,7 +139,7 @@ impl Host {
             timeout: CALL_TIMEOUT,
             started: AtomicBool::new(false),
             state: Mutex::default(),
-            store: Mutex::default(),
+            store: Mutex::new(None),
             renders: Mutex::new(None),
             clicks: AtomicU64::new(0),
             placements: Mutex::default(),
@@ -177,6 +178,10 @@ impl Host {
         match Renders::open(&daemon.data_dir.join("project.db")) {
             Ok(renders) => *self.renders.lock() = Some(renders),
             Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),
+        }
+        match store::Store::open(&daemon.data_dir.join("project.db")) {
+            Ok(opened) => *self.store.lock() = Some(opened),
+            Err(err) => eprintln!("extension store not opened, $.store.set refused: {err}"),
         }
         Self::run_leases(Arc::clone(daemon));
         Self::run_owed_ci(Arc::clone(daemon));
@@ -242,6 +247,11 @@ impl Host {
                     .lock()
                     .reported
                     .retain(|(name, ..)| *name != old.name);
+                if let Some(kept) = &*self.store.lock()
+                    && let Err(err) = kept.forget(&folder)
+                {
+                    eprintln!("extension store of {folder} not deleted: {err}");
+                }
                 removed = true;
             }
         }
@@ -630,8 +640,6 @@ impl Host {
         function: &str,
         params: Value,
     ) -> Result<Value, RpcError> {
-        let mut store = self.store.lock();
-        let values = store.entry(extension.into()).or_default();
         let key = |params: &Value| {
             params["key"]
                 .as_str()
@@ -639,13 +647,27 @@ impl Host {
                 .map(str::to_owned)
                 .ok_or_else(|| RpcError::new(code::INVALID_PARAMS, "$.store needs a key"))
         };
+        let kept = self.store.lock();
+        let Some(db) = kept.as_ref() else {
+            return Err(RpcError::new(
+                code::INTERNAL,
+                "the Project database is not open, so $.store cannot keep a key",
+            ));
+        };
+        let failed = |err: rusqlite::Error| {
+            RpcError::new(
+                code::INTERNAL,
+                format!("$.store could not {function}: {err}"),
+            )
+        };
         match function {
-            "get" => Ok(values.get(&key(&params)?).cloned().unwrap_or(Value::Null)),
+            "get" => Ok(db.read(extension, &key(&params)?).map_err(failed)?),
             "set" => {
-                values.insert(key(&params)?, params.field("value").clone());
+                db.write(extension, &key(&params)?, params.field("value"))
+                    .map_err(failed)?;
                 Ok(Value::Null)
             }
-            "delete" => Ok(values.remove(&key(&params)?).unwrap_or(Value::Null)),
+            "delete" => Ok(db.take(extension, &key(&params)?).map_err(failed)?),
             _ => Err(RpcError::method_not_found(&format!("store.{function}"))),
         }
     }
