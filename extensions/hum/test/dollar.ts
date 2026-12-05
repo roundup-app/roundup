@@ -1,4 +1,4 @@
-import type { register } from "../src/index.ts";
+import { hostOf, type register } from "../src/index.ts";
 
 /** hum's handle, the `$` an Extension is given. */
 export type Dollar = Parameters<typeof register>[2];
@@ -21,3 +21,8 @@ export const fakeDollar = (over: Partial<Dollar> = {}): Dollar => ({
 	github: { prCreate: async () => ({ number: 0 }), branchRules: async () => ({ requiresPr: false }), prAutoMerge: async () => ({}) },
 	...over,
 });
+
+/** hum's `Host` over a `$` whose `daemon.ping` names `project`, as `register` builds it. */
+export const hostIn = (project: string) =>
+	// SAFETY: hostOf reads only `show` from `on`, which these tests never call.
+	hostOf(Object.assign(() => ({}), { show: async () => undefined }) as never, fakeDollar({ daemon: { ping: async () => ({ project }) } }));

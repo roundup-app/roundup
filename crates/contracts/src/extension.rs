@@ -609,6 +609,8 @@ pub struct ReadyChange {
 pub enum AgentEvent {
     /// The Agent the Extension started ended.
     Ended,
+    /// HU86: the Agent the Extension started finished its turn and waits; sent once per turn end.
+    Idle,
 }
 
 /// How an Agent ended, in an `agent` frame (HU4b).

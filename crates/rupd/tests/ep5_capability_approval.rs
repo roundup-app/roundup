@@ -290,7 +290,7 @@ async fn ep5_the_approval_call_on_an_unattested_connection_is_forbidden() {
 }
 
 #[tokio::test]
-async fn ep5_adding_a_capability_asks_again_for_all_three() {
+async fn ep5_adding_a_capability_asks_again_for_only_the_added() {
     let all = ["panel", "agents.settings"];
     let fx = Fx::start(&[("hum", "hum", &all)]).await;
     fx.hello_granted("hum", &[]).await;
@@ -298,17 +298,23 @@ async fn ep5_adding_a_capability_asks_again_for_all_three() {
     fx.hello_granted("hum", &["panel", "agents.settings"]).await;
 
     fx.write("hum", "hum", &["panel", "agents.place", "agents.settings"]);
-    fx.hello_granted("hum", &[]).await;
-    let listed = fx
-        .user()
-        .await
-        .request("extension.capabilities", Value::Null)
-        .await
-        .unwrap();
-    assert_eq!(
-        listed[0]["waiting"],
-        json!(["panel", "agents.place", "agents.settings"])
-    );
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    let mut listed = Value::Null;
+    for _ in 0..400 {
+        listed = fx
+            .user()
+            .await
+            .request("extension.capabilities", Value::Null)
+            .await
+            .unwrap();
+        if listed[0]["waiting"] == json!(["agents.place"]) {
+            break;
+        }
+        tick.tick().await;
+    }
+    assert_eq!(listed[0]["waiting"], json!(["agents.place"]));
+    assert_eq!(listed[0]["granted"], json!(["panel", "agents.settings"]));
+    fx.hello_granted("hum", &["panel", "agents.settings"]).await;
 
     let three = ["panel", "agents.place", "agents.settings"];
     fx.approve("hum", "hum", &three).await.unwrap();

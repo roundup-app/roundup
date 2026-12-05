@@ -84,9 +84,9 @@ type On = {
 /** hum's own Actor id: roundup names an Extension `ext:` and its folder. */
 const SELF = "ext:hum";
 
-/** The path of the Worktree on `branch`, read from git's own list. */
-const worktreeOf = (branch: string): string => {
-	const listed = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: process.cwd(), encoding: "utf8" });
+/** The path of the Worktree on `branch`, read from git's own list in the Project folder (HU87). */
+const worktreeOf = (project: string, branch: string): string => {
+	const listed = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: project, encoding: "utf8" });
 	const block = listed.split("\n\n").find((entry) => entry.split("\n").includes(`branch refs/heads/${branch}`));
 	const path = block?.split("\n")[0]?.replace(/^worktree /, "");
 
@@ -97,7 +97,26 @@ const worktreeOf = (branch: string): string => {
 
 const git = (args: readonly string[], cwd: string): string => execFileSync("git", [...args], { cwd, encoding: "utf8" }).trim();
 
-const baseBranch = (): string => git(["rev-parse", "--abbrev-ref", "HEAD"], process.cwd());
+const baseBranch = (project: string): string => git(["rev-parse", "--abbrev-ref", "HEAD"], project);
+
+const named = (cwd: string): boolean => {
+	try {
+		return git(["config", "user.email"], cwd).length > 0;
+	} catch {
+		return false;
+	}
+};
+
+/** HU86: commits whatever the step left in the Worktree, as one commit; a clean Worktree makes none. */
+const commitAll = (cwd: string, message: string): void => {
+	git(["add", "-A"], cwd);
+
+	if (git(["status", "--porcelain"], cwd) === "") return;
+
+	const unnamed = !named(cwd);
+
+	git([...(unnamed ? ["-c", "user.name=hum", "-c", "user.email=hum@roundup.invalid"] : []), "commit", "-m", message], cwd);
+};
 
 /** The content id of each path in `cwd` as it is now; a deleted file has none. */
 const contentIds = (cwd: string, paths: readonly string[]): Record<string, string> =>
@@ -119,7 +138,10 @@ const runAt = async (command: string, cwd: string, commit: string) => {
 /** HU70: where hum keeps the run of Todo `id` in `$.store`. */
 const runKey = (id: number): string => `run:${id}`;
 
-const hostOf = (on: On, $: Dollar): Host => ({
+export const hostOf = (on: On, $: Dollar): Host => {
+	const project = async (): Promise<string> => (await $.daemon.ping()).project;
+
+	return {
 	todo: (id) => $.todos.get({ id }),
 	owned: async () => (await $.todos.list()).filter((todo) => todo.owner?.id === SELF && !todo.done).map((todo) => todo.id),
 	load: async (id) => {
@@ -134,18 +156,23 @@ const hostOf = (on: On, $: Dollar): Host => ({
 	comments: async (id) => (await $.todos.comments({ id })).map((comment) => ({ author: comment.author.id, body: comment.body })),
 	settings: () => $.settings.get(),
 	checkCommand: async () => (await $.project.get()).worktrees.check ?? undefined,
-	runCheck: ({ command, branch, onBase, at }) => (at === undefined ? runCheck(command, onBase ? process.cwd() : worktreeOf(branch)) : runAt(command, worktreeOf(branch), at)),
+	runCheck: async ({ command, branch, onBase, at }) => {
+		const folder = await project();
+
+		return at === undefined ? runCheck(command, onBase ? folder : worktreeOf(folder, branch)) : runAt(command, worktreeOf(folder, branch), at);
+	},
 	repro: async (branch) => {
-		const cwd = worktreeOf(branch);
+		const cwd = worktreeOf(await project(), branch);
 		const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 		const base = git("merge-base", "HEAD", "origin/HEAD");
 		const paths = git("diff", "--name-only", base, "HEAD").split("\n").filter((path) => path !== "");
 
 		return { commit: git("rev-parse", "HEAD"), files: contentIds(cwd, paths) };
 	},
-	changes: async (branch) => readChange(worktreeOf(branch), shipped),
-	blobs: async (branch, paths) => contentIds(worktreeOf(branch), paths),
-	spawn: async (params) => $.agents.spawn({ cwd: (await $.daemon.ping()).project, ...params }),
+	changes: async (branch) => readChange(worktreeOf(await project(), branch), shipped),
+	blobs: async (branch, paths) => contentIds(worktreeOf(await project(), branch), paths),
+	commit: async (branch, message) => commitAll(worktreeOf(await project(), branch), message),
+	spawn: async (params) => $.agents.spawn({ cwd: await project(), ...params }),
 	show: async (panel) => {
 		await on.show(panel);
 	},
@@ -182,16 +209,17 @@ const hostOf = (on: On, $: Dollar): Host => ({
 			return { refused: error instanceof Error ? error.message : "landing failed" };
 		}
 	},
-	base: async () => baseBranch(),
+	base: async () => baseBranch(await project()),
 	requiresPr: async (base) => (await $.github.branchRules({ branch: base })).requiresPr,
 	push: async (branch) => {
-		git(["push", "--force-with-lease", "origin", `${branch}:refs/heads/${branch}`], worktreeOf(branch));
+		git(["push", "--force-with-lease", "origin", `${branch}:refs/heads/${branch}`], worktreeOf(await project(), branch));
 	},
 	linkPr: async (id, number) => {
 		await $.todos.update({ id, title: null, body: null, pr: number });
 	},
 	patchId: async (branch) => {
-		const diff = execFileSync("git", ["diff", `${baseBranch()}...${branch}`], { cwd: process.cwd(), encoding: "utf8" });
+		const folder = await project();
+		const diff = execFileSync("git", ["diff", `${baseBranch(folder)}...${branch}`], { cwd: folder, encoding: "utf8" });
 
 		return execFileSync("git", ["patch-id", "--stable"], { input: diff, encoding: "utf8" }).split(" ")[0] || undefined;
 	},
@@ -212,7 +240,8 @@ const hostOf = (on: On, $: Dollar): Host => ({
 	agents: async () => (await $.rail.tree()).filter((node) => node.kind === "agent").map((node) => node.id),
 	started: async (name) => (await $.rail.tree()).findLast((node) => node.kind === "agent" && node.name === name)?.id,
 	has: async (agent) => (await $.rail.tree()).some((node) => node.kind === "agent" && node.id === agent),
-});
+	};
+};
 
 export function register(on: On, _hello: Hello | null, $: Dollar): void {
 	const runs = createRuns(hostOf(on, $), loadLibrary());
@@ -267,5 +296,6 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 		await restored;
 
 		if (frame.event === "ended") await runs.ended(frame.agent, frame.result);
+		else if (frame.event === "idle") await runs.idle(frame.agent);
 	});
 }

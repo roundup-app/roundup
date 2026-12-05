@@ -391,7 +391,7 @@ async fn ep21_asks_is_offered_and_granted_by_approval() {
     );
     assert_eq!(hellos.first().unwrap()["granted"], json!([]));
     assert_eq!(hellos.last().unwrap()["granted"], json!(["panel", "asks"]));
-    // Adding `asks` to the approved manifest grants none of the approved set until approved again.
+    // Adding `asks` to the approved manifest keeps the approved `panel` and waits for approval of only `asks`.
     let narrow = Fx::start(&["panel"]).await;
     std::fs::write(
         narrow.ext.join("rup-extension.json"),
@@ -407,8 +407,8 @@ async fn ep21_asks_is_offered_and_granted_by_approval() {
             .await
             .unwrap();
         if listed[0]["asked"] == json!(["panel", "asks"]) {
-            assert_eq!(listed[0]["granted"], json!([]), "{listed}");
-            assert_eq!(listed[0]["waiting"], json!(["panel", "asks"]));
+            assert_eq!(listed[0]["granted"], json!(["panel"]), "{listed}");
+            assert_eq!(listed[0]["waiting"], json!(["asks"]));
             return;
         }
         tick.tick().await;
