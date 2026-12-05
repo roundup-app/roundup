@@ -870,3 +870,84 @@ async fn o9_a_steer_without_a_prompt_is_o2s() {
     let text = "port the parser\n\nDone when: the parser tests pass\n\nLimits:\n- touch no CI file\n- do not push";
     assert!(f.until_inbox(1).await[0].1.contains(text));
 }
+
+const PARENT: &str = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+
+/// An Agent whose saved conversation holds a card with `facts` and `draft`, after `words`.
+async fn settled_parent(f: &Fixture, words: &str, card: Value) -> String {
+    let root = f.spawn(None, None).await.unwrap().base.id;
+    let records = [
+        json!({"type":"user", "message":{"content":words}}),
+        json!({"type":"assistant", "message":{"content":[{"type":"text", "text":format!("```card\n{card}\n```")}]}}),
+    ];
+    let lines: String = records.iter().map(|r| format!("{r}\n")).collect();
+    f.agents
+        .place_conversation(f.dir.path(), PARENT, lines.as_bytes())
+        .unwrap();
+    f.session_start(&root, PARENT, "startup").await.unwrap();
+    root
+}
+
+async fn first_steer(f: &Fixture, id: &str) -> String {
+    until_file(&f.dir.path().join("ready")).await;
+    star(f.dir.path());
+    signal(f, id, "SessionStart").await;
+    f.until_inbox(1).await.remove(0).1
+}
+
+const ORDER_STEER: &str = "port the parser\n\nDone when: the parser tests pass\n\nLimits:\n- touch no CI file\n- do not push\n\nDetails:\n1. read the file\n2. port it";
+
+#[tokio::test]
+async fn a8645c_the_first_steer_carries_pinned_after_the_order() {
+    let f = recording();
+    let root = settled_parent(
+        &f,
+        "use SQLite",
+        json!({"facts":["SQLite; Postgres lost"], "draft":"the approved plan"}),
+    )
+    .await;
+    let child = spawn_by(
+        &f,
+        &root,
+        json!({"order": full_order(), "prompt": "1. read the file\n2. port it"}),
+    )
+    .await
+    .unwrap();
+
+    let steer = first_steer(&f, &child.id).await;
+    let pinned = "\n\nPinned:\nFacts:\n- SQLite; Postgres lost\nDraft:\nthe approved plan\nThe user's words:\n- use SQLite";
+    assert!(steer.contains(&format!("{ORDER_STEER}{pinned}")), "{steer}");
+}
+
+#[tokio::test]
+async fn a8645c_a_child_without_a_pin_gets_o9s_steer() {
+    let f = recording();
+    let root = f.spawn(None, None).await.unwrap().base.id;
+    let child = spawn_by(
+        &f,
+        &root,
+        json!({"order": full_order(), "prompt": "1. read the file\n2. port it"}),
+    )
+    .await
+    .unwrap();
+
+    let steer = first_steer(&f, &child.id).await;
+    assert!(
+        steer.contains(ORDER_STEER) && !steer.contains("Pinned:"),
+        "{steer}"
+    );
+}
+
+#[tokio::test]
+async fn a8645c_a_pin_over_200_characters_is_not_an_order_error() {
+    let f = recording();
+    let words = "w".repeat(4000);
+    let root = settled_parent(&f, &words, json!({"facts":["f"]})).await;
+    let child = spawn_by(&f, &root, json!({"order": full_order()}))
+        .await
+        .unwrap();
+
+    let pin = f.agents.pin(&child.id).unwrap().unwrap();
+    assert_eq!(pin.parts[0].words, [words.clone()]);
+    assert!(first_steer(&f, &child.id).await.contains(&words));
+}
