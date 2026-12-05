@@ -268,6 +268,14 @@ impl Agents {
         self.configure(|shared| shared.first_prompt_bound = bound)
     }
 
+    /// A26b: read `ROUNDUP_MCP` as `value` instead of from the environment. A fake `claude` starts
+    /// no `rup mcp`, so a test that takes no Channel from it turns the server off. Call it before
+    /// the first call is made.
+    #[must_use]
+    pub fn with_mcp_env(self, value: &str) -> Self {
+        self.configure(|shared| shared.mcp_env = Some(value.into()))
+    }
+
     /// A7498a: wait `bound` instead of `RECEIPT_BOUND` for a first prompt's receipt after its Enter.
     /// Call it before the first call is made.
     #[must_use]
