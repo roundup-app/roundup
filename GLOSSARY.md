@@ -260,7 +260,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Done condition | same | — |
 | Captured Order (`CapturedOrder`, `SetOrderParams.captured`) | same | — |
 | Order title | same | — |
-| Pin (`Pin`, `Agent.pin`), user label Pinned | Pinned | — |
+| Pin (`Pin`, `Agent.pin`: the `facts` a parent copied word for word from its moo card and an optional `draft` link, passed at spawn and kept on the child's row; read with `agent_context`'s `self.pin`; user label Pinned) | Pinned | — |
 | Spawn prompt | same | — |
 | Clarification order | same | — |
 | Skill | same | — |
