@@ -512,7 +512,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           triple=$(rustc -vV | sed -n 's/^host: //p')
-          cargo build --locked --release --target "$triple" -p rupd # same target as the App bundle: it reuses this build
+          just app-bundle-binaries # the App bundle runs this same build and reuses it
           mkdir -p target/release-evidence
           git rev-parse HEAD > target/release-evidence/commit.txt
           rustc -Vv > target/release-evidence/toolchain.txt

@@ -247,6 +247,13 @@ app-release project:
     cargo build --release -p desktop --features custom-protocol
     cargo run --release -p desktop --features custom-protocol -- "$path"
 
+# CI: the one cargo build of the App sidecar binaries, run by C9b and `app-bundle` alike; a different `-p` list changes cargo feature unification and rebuilds rupd.
+app-bundle-binaries:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    triple=$(rustc -vV | sed -n 's/^host: //p')
+    cargo build --locked --release --target "$triple" -p rupd -p rup -p terminal
+
 # S1/A12a: assemble a host-architecture macOS App with Tauri. Ordinary Cargo builds use no bundle inputs.
 # CH7077f: `just app-bundle stable <n>` builds Stable 0.1.0-alpha.<n>, `just app-bundle dev <n>` Dev 0.1.0-dev.<n>; with TAURI_SIGNING_PRIVATE_KEY set it also signs the update archive.
 app-bundle channel="source" n="":
@@ -269,7 +276,7 @@ app-bundle channel="source" n="":
     triple=$(rustc -vV | sed -n 's/^host: //p')
     CI=true pnpm install --frozen-lockfile
     pnpm -r --if-present build
-    cargo build --release --target "$triple" -p rupd -p rup -p terminal
+    just app-bundle-binaries
     mkdir -p target/app-bundle-inputs
     for bin in rupd rup; do
         cp "target/$triple/release/$bin" "target/app-bundle-inputs/$bin-$triple"
