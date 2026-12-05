@@ -37,9 +37,16 @@ fn descends(rows: &[(u32, u32, String)], mut pid: u32, root: u32) -> bool {
 #[tokio::test]
 async fn dcl3g_live_process_lookup_holds_a_versioned_binary_working() {
     let dir = tempfile::tempdir().unwrap();
+    let snapshots = dir.path().join("shell-snapshots");
+    std::fs::create_dir(&snapshots).unwrap();
+    let snapshot = snapshots.join("snapshot-bash-1.sh");
+    std::fs::write(&snapshot, "").unwrap();
     let staged = fake_claude(
         dir.path(),
-        "/bin/bash -c \"source /dev/null && eval 'sleep 30'\" < /dev/null\nexit 0",
+        &format!(
+            "/bin/bash -c \"source {} && eval 'sleep 30'\" < /dev/null\nsleep 120",
+            snapshot.display()
+        ),
     );
     let versions = dir.path().join("versions");
     std::fs::create_dir(&versions).unwrap();
@@ -59,7 +66,13 @@ async fn dcl3g_live_process_lookup_holds_a_versioned_binary_working() {
     };
     signal("UserPromptSubmit").await.unwrap();
 
-    let terminal = f.tree().await.iter().find(|n| n.id == id).unwrap().terminal_id();
+    let terminal = f
+        .tree()
+        .await
+        .iter()
+        .find(|n| n.id == id)
+        .unwrap()
+        .terminal_id();
     let root = f
         .terminals
         .program_pid(&terminal.expect("a Terminal"))
@@ -68,21 +81,21 @@ async fn dcl3g_live_process_lookup_holds_a_versioned_binary_working() {
     let shell = loop {
         let rows = ps_rows();
         tries += 1;
-        assert!(tries < 500, "(a) a tool shell shows in ps (root {root}): {:#?}", rows.iter().filter(|r| r.0 == root || r.1 == root || r.2.contains("versions")).collect::<Vec<_>>());
+        assert!(tries < 500, "(a) a tool shell shows in ps under {root}");
         if let Some(row) = rows
             .iter()
-            .find(|row| row.2.contains("source /dev/null && eval 'sleep 30'"))
+            .find(|row| row.2.contains("shell-snapshots/") && row.2.contains("eval 'sleep 30'"))
         {
-            assert!(descends(&rows, row.0, root), "(a) the shell is under {root}");
+            assert!(
+                descends(&rows, row.0, root),
+                "(a) the shell is under {root}"
+            );
             break row.0;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     };
 
     signal("Stop").await.unwrap();
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
-    eprintln!("DBG {:?}", status_of(&f.tree().await, &id));
-    for r in ps_rows().iter().filter(|r| r.0 == root || r.1 == root || r.1 == shell || r.0 == shell) { eprintln!("DBG {r:?}"); }
     let tree = f
         .until(|tree| {
             let status = status_of(tree, &id);
@@ -97,7 +110,12 @@ async fn dcl3g_live_process_lookup_holds_a_versioned_binary_working() {
             Command::new("kill").arg(pid.to_string()).status().unwrap();
         }
     }
-    Command::new("kill").arg(shell.to_string()).status().unwrap();
-    let tree = f.until(|tree| status_of(tree, &id).kind == Kind::Idle).await;
+    Command::new("kill")
+        .arg(shell.to_string())
+        .status()
+        .unwrap();
+    let tree = f
+        .until(|tree| status_of(tree, &id).kind == Kind::Idle)
+        .await;
     assert_eq!(status_of(&tree, &id).kind, Kind::Idle);
 }
