@@ -567,4 +567,22 @@ mod tests {
         assert_eq!(missing_status.code, rpc::code::INTERNAL);
         assert_eq!(missing_status.message, "sad has no Status");
     }
+
+    #[test]
+    fn a8645c_agent_context_carries_the_pin() {
+        use contracts::agent::{Pin, PinPart};
+        let part = |fact: &str, words: &[&str]| PinPart {
+            facts: vec![fact.into()],
+            draft: None,
+            words: words.iter().map(|word| (*word).into()).collect(),
+            cut: 0,
+        };
+        let pin = Pin {
+            parts: vec![part("older", &["a"]), part("newer", &["b"])],
+        };
+        let nodes = [node("7013", NodeKind::Agent, "sad", None, false)];
+        let context = compose(&nodes, &[], Some(pin.clone()), "7013").unwrap();
+        assert_eq!(context.this.pin, Some(pin));
+        assert_eq!(compose(&nodes, &[], None, "7013").unwrap().this.pin, None);
+    }
 }
