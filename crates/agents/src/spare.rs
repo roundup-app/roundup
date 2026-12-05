@@ -1,0 +1,337 @@
+//! HU83: Spare Worktrees, kept ready by the Project's `.roundup/spare.json` and taken by a spawn.
+//! A Spare Worktree is `.roundup/spares/<name>`; `<name>.ready` holds the commit it was made
+//! ready at, and exists only while it is idle and every command succeeded. A taker removes the
+//! file's claim in `busy` first, so a spawn, a refresh and a fill never touch one together.
+
+use super::*;
+use std::collections::HashSet;
+
+#[derive(Default, serde::Deserialize)]
+struct Settings {
+    #[serde(default)]
+    count: usize,
+    #[serde(default)]
+    prepare: Vec<String>,
+    #[serde(default)]
+    refresh: Vec<Refresh>,
+}
+
+#[derive(serde::Deserialize)]
+struct Refresh {
+    run: String,
+    when: String,
+}
+
+impl Refresh {
+    fn names(&self, changed: Option<&[String]>) -> bool {
+        match (self.when.strip_suffix("-changed"), changed) {
+            (Some(file), Some(changed)) => changed.iter().any(|name| name == file),
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    }
+}
+
+/// Runs one command of `prepare` or `refresh` in a Spare Worktree and answers its exit code.
+#[async_trait]
+pub trait RunsSetup: Send + Sync {
+    async fn run(&self, dir: &Path, command: &str) -> i32;
+}
+
+struct Shell;
+
+#[async_trait]
+impl RunsSetup for Shell {
+    async fn run(&self, dir: &Path, command: &str) -> i32 {
+        tokio::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(command)
+            .current_dir(dir)
+            .stdin(std::process::Stdio::null())
+            .status()
+            .await
+            .ok()
+            .and_then(|status| status.code())
+            .unwrap_or(-1)
+    }
+}
+
+pub(crate) struct Spares {
+    runner: Arc<dyn RunsSetup>,
+    /// One fill or refresh at a time.
+    gate: tokio::sync::Mutex<()>,
+    busy: Mutex<HashSet<PathBuf>>,
+    failure: Mutex<Option<String>>,
+    watch: Mutex<Option<notify::RecommendedWatcher>>,
+}
+
+impl Default for Spares {
+    fn default() -> Self {
+        Self {
+            runner: Arc::new(Shell),
+            gate: Default::default(),
+            busy: Default::default(),
+            failure: Default::default(),
+            watch: Default::default(),
+        }
+    }
+}
+
+impl Spares {
+    pub(crate) fn with_runner(runner: Arc<dyn RunsSetup>) -> Self {
+        Self {
+            runner,
+            ..Self::default()
+        }
+    }
+
+    fn busy(&self) -> std::sync::MutexGuard<'_, HashSet<PathBuf>> {
+        self.busy.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn fail(&self, line: String) {
+        eprintln!("agents: {line}");
+        *self.failure.lock().unwrap_or_else(|e| e.into_inner()) = Some(line);
+    }
+}
+
+fn settings(project: &Path) -> Settings {
+    std::fs::read(project.join(".roundup").join("spare.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn folder(project: &Path) -> PathBuf {
+    project.join(".roundup").join("spares")
+}
+
+fn marker(path: &Path) -> PathBuf {
+    path.with_extension("ready")
+}
+
+impl Shared {
+    fn idle_spares(&self) -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = std::fs::read_dir(folder(&self.project_dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// An idle, ready Spare Worktree, now claimed by the caller until `release_spare`.
+    pub(crate) fn claim_spare(&self) -> Option<PathBuf> {
+        if settings(&self.project_dir).count == 0 || !self.git.keeps_spares() {
+            return None;
+        }
+        let mut busy = self.spares.busy();
+        let spare = self
+            .idle_spares()
+            .into_iter()
+            .find(|path| marker(path).is_file() && !busy.contains(path))?;
+        busy.insert(spare.clone());
+        Some(spare)
+    }
+
+    /// The claim ends: the Worktree was moved to an Agent, or stays idle where it was.
+    pub(crate) fn release_spare(&self, spare: &Path) {
+        self.spares.busy().remove(spare);
+    }
+
+    /// Prepare the next Spare Worktrees on a task of its own.
+    pub(crate) fn keep_spares_later(&self) {
+        if let Some(shared) = self.me.upgrade() {
+            tokio::spawn(async move { shared.keep_spares().await });
+        }
+    }
+
+    /// Refresh the idle Spare Worktrees, then make ready ones until `count` idle exist.
+    pub(crate) async fn keep_spares(&self) {
+        if !self.git.keeps_spares() {
+            return;
+        }
+        let _one = self.spares.gate.lock().await;
+        let settings = settings(&self.project_dir);
+        self.refresh_spares(&settings).await;
+        self.fill_spares(&settings).await;
+    }
+
+    async fn refresh_spares(&self, settings: &Settings) {
+        let Ok(head) = self.git.head(&self.project_dir) else {
+            return;
+        };
+        for spare in self.idle_spares() {
+            let ready = marker(&spare);
+            let Ok(made_at) = std::fs::read_to_string(&ready) else {
+                continue;
+            };
+            let made_at = made_at.trim().to_owned();
+            if made_at == head || !self.spares.busy().insert(spare.clone()) {
+                continue;
+            }
+            let kept = self.refresh_one(settings, &spare, &made_at, &head).await;
+            if !kept {
+                self.drop_spare(&spare);
+            }
+            self.release_spare(&spare);
+        }
+    }
+
+    async fn refresh_one(&self, settings: &Settings, spare: &Path, from: &str, head: &str) -> bool {
+        let changed = self.git.spare_changes(&self.project_dir, from, head);
+        if self.git.sync_spare(spare, head).is_err() {
+            return false;
+        }
+        for entry in settings
+            .refresh
+            .iter()
+            .filter(|e| e.names(changed.as_deref()))
+        {
+            let code = self.spares.runner.run(spare, &entry.run).await;
+            if code != 0 {
+                self.spares
+                    .fail(format!("spare refresh `{}` exited {code}", entry.run));
+                return false;
+            }
+        }
+        std::fs::write(marker(spare), head).is_ok()
+    }
+
+    fn drop_spare(&self, spare: &Path) {
+        let _ = std::fs::remove_file(marker(spare));
+        if let Err(err) = self.git.remove_spare(&self.project_dir, spare) {
+            eprintln!("agents: spare {}: {}", spare.display(), err.message);
+        }
+    }
+
+    async fn fill_spares(&self, settings: &Settings) {
+        if settings.count == 0 {
+            return;
+        }
+        // A folder with no ready file is a preparation a crash cut short.
+        for spare in self.idle_spares() {
+            if !marker(&spare).is_file() && !self.spares.busy().contains(&spare) {
+                self.drop_spare(&spare);
+            }
+        }
+        let mut idle = self
+            .idle_spares()
+            .into_iter()
+            .filter(|path| marker(path).is_file())
+            .count();
+        let mut n = 0;
+        while idle < settings.count {
+            n += 1;
+            let path = folder(&self.project_dir).join(format!("spare-{n}"));
+            if path.exists() {
+                continue;
+            }
+            if !self.prepare_one(settings, &path).await {
+                return;
+            }
+            idle += 1;
+        }
+    }
+
+    async fn prepare_one(&self, settings: &Settings, path: &Path) -> bool {
+        self.spares.busy().insert(path.to_owned());
+        let made = self.prepare_spare(settings, path).await;
+        self.release_spare(path);
+        match made {
+            Ok(commit) => {
+                *self
+                    .spares
+                    .failure
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = None;
+                std::fs::write(marker(path), commit).is_ok()
+            }
+            Err(line) => {
+                self.spares.fail(line);
+                false
+            }
+        }
+    }
+
+    async fn prepare_spare(&self, settings: &Settings, path: &Path) -> Result<String, String> {
+        let git = self.git.clone();
+        let (project, at) = (self.project_dir.clone(), path.to_owned());
+        let commit = tokio::task::spawn_blocking(move || git.add_spare(&project, &at))
+            .await
+            .map_err(|err| err.to_string())?
+            .map_err(|err| format!("spare worktree: {}", err.message))?;
+        for command in &settings.prepare {
+            let code = self.spares.runner.run(path, command).await;
+            if code != 0 {
+                self.drop_spare(path);
+                return Err(format!("spare prepare `{command}` exited {code}"));
+            }
+        }
+        Ok(commit)
+    }
+
+    /// Run the idle Spare Worktrees' refresh whenever the Project's `HEAD` moves.
+    fn watch_head(&self) {
+        let Ok(logs) = self
+            .git
+            .git_path(&self.project_dir, "logs")
+            .map(|logs| self.project_dir.join(logs))
+        else {
+            return;
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let Ok(mut watcher) = notify::recommended_watcher(move |_| {
+            let _ = tx.send(());
+        }) else {
+            return;
+        };
+        use notify::Watcher;
+        if watcher
+            .watch(&logs, notify::RecursiveMode::NonRecursive)
+            .is_err()
+        {
+            return;
+        }
+        *self.spares.watch.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher);
+        let shared = self.me.clone();
+        tokio::spawn(async move {
+            while rx.recv().await.is_some() {
+                while rx.try_recv().is_ok() {}
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                shared.keep_spares().await;
+            }
+        });
+    }
+}
+
+impl Agents {
+    /// HU83: make `count` Spare Worktrees ready for the Project and keep them so. Call once after
+    /// `Agents::open`; it returns when the first fill ends.
+    pub async fn keep_spares(&self) {
+        self.shared.watch_head();
+        self.shared.keep_spares().await;
+    }
+
+    /// The command and exit code the last failed `prepare` or `refresh` named.
+    pub fn spare_failure(&self) -> Option<String> {
+        self.shared
+            .spares
+            .failure
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Run `prepare` and `refresh` through `runner`, not `/bin/sh`: a test fakes the package
+    /// manager. Call it before the first call is made.
+    #[must_use]
+    pub fn with_spare_runner(self, runner: impl RunsSetup + 'static) -> Self {
+        self.configure(|shared| shared.spares = Spares::with_runner(Arc::new(runner)))
+    }
+}

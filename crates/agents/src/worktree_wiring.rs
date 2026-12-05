@@ -209,32 +209,45 @@ impl Agents {
             .rail()
             .mark_worktree_provisioning(crate::rail::agent_id(id)?, &plan)?;
         let (git, provisioning_plan) = (self.shared.git.bounded(), plan.clone());
-        let made =
-            match tokio::task::spawn_blocking(move || git.provision(&project, &provisioning_plan))
+        let spare = self.shared.claim_spare();
+        let taken = spare.clone();
+        let made = match tokio::task::spawn_blocking(move || match &taken {
+            Some(spare) => git.provision_from(&project, &provisioning_plan, spare),
+            None => git.provision(&project, &provisioning_plan),
+        })
+        .await
+        .map_err(RpcError::internal)?
+        {
+            Ok(made) => {
+                if let Some(spare) = &spare {
+                    self.shared.release_spare(spare);
+                    self.shared.keep_spares_later();
+                }
+                made
+            }
+            Err(err) => {
+                if let Some(spare) = &spare {
+                    self.shared.release_spare(spare);
+                }
+                let (git, recovery_project, recovery_plan) = (
+                    self.shared.git.bounded(),
+                    self.project_dir().to_owned(),
+                    plan.clone(),
+                );
+                if tokio::task::spawn_blocking(move || {
+                    git.recover(&recovery_project, &recovery_plan)
+                })
                 .await
                 .map_err(RpcError::internal)?
-            {
-                Ok(made) => made,
-                Err(err) => {
-                    let (git, recovery_project, recovery_plan) = (
-                        self.shared.git.bounded(),
-                        self.project_dir().to_owned(),
-                        plan.clone(),
-                    );
-                    if tokio::task::spawn_blocking(move || {
-                        git.recover(&recovery_project, &recovery_plan)
-                    })
-                    .await
-                    .map_err(RpcError::internal)?
-                    .is_ok()
-                    {
-                        self.shared
-                            .rail()
-                            .clear_worktree(crate::rail::agent_id(id)?)?;
-                    }
-                    return Err(err);
+                .is_ok()
+                {
+                    self.shared
+                        .rail()
+                        .clear_worktree(crate::rail::agent_id(id)?)?;
                 }
-            };
+                return Err(err);
+            }
+        };
         let mapped = match worktree::map_cwd(&real_project, &real_cwd, &made.path) {
             Some(mapped) if self.shared.git.is_dir(&mapped) => mapped,
             _ => {
