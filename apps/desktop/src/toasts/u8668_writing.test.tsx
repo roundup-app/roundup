@@ -8,13 +8,23 @@ import { createWriting, type Writing } from "../state/writing";
 import { mountToasts, status } from "./toastFixture";
 
 const key = (...values: number[]) => Uint8Array.from(values);
+
 const A = 65;
 
 const write = (writing: Writing, ...bytes: number[]) => {
   writing.typed(key(...bytes));
   flush();
 };
+
 const ENTER = 13;
+
+const typing = (emulators: Map<string, { type(bytes: Uint8Array): void }>) => {
+  const emulator = emulators.get("t-a");
+
+  if (!emulator) throw new Error("no emulator t-a");
+
+  return emulator;
+};
 
 const tree = () => [agent("a", "idle", "x", { name: "scout" }), agent("b", "idle", "x", { name: "mason" })];
 
@@ -42,7 +52,7 @@ describe("u8668a the user is writing from the first key to Enter, a switch or le
     connected.rail.select("a");
     flush();
     expect(writing.active()).toBe(false);
-    emulators.get("t-a")!.type(key(A));
+    typing(emulators).type(key(A));
     flush();
     expect(writing.active()).toBe(true);
   });
@@ -62,19 +72,19 @@ describe("u8668a the user is writing from the first key to Enter, a switch or le
 
     connected.rail.select("a");
     flush();
-    emulators.get("t-a")!.type(key(A));
+    typing(emulators).type(key(A));
     flush();
-    emulators.get("t-a")!.type(key(ENTER));
+    typing(emulators).type(key(ENTER));
     flush();
     expect(writing.active()).toBe(false);
 
-    emulators.get("t-a")!.type(key(A));
+    typing(emulators).type(key(A));
     flush();
     writing.switched();
     flush();
     expect(writing.active()).toBe(false);
 
-    emulators.get("t-a")!.type(key(A));
+    typing(emulators).type(key(A));
     flush();
     front = false;
     fireEvent(window, new Event("blur"));
@@ -177,7 +187,7 @@ describe("u8668c held alerts come at once when writing ends", () => {
     await settle();
     write(writing, ENTER);
     await settle();
-    fireEvent.click(toasts()[0]!);
+    fireEvent.click(toasts().at(0) ?? document.body);
     await settle();
 
     expect(connected.rail.selected()).toBe("a");
