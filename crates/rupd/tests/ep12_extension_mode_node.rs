@@ -353,3 +353,28 @@ async fn hu4_taken_and_lapsed_stop_the_extensions_agents() {
     }
     assert_eq!(state, json!([false, true]));
 }
+
+/// The `uses` of hum's shipped manifest.
+fn hum_uses() -> Vec<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/hum/rup-extension.json");
+    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    serde_json::from_value(manifest["uses"].clone()).unwrap()
+}
+
+#[tokio::test]
+async fn hu82_a_step_agent_sits_under_hums_mode() {
+    let uses = hum_uses();
+    let uses: Vec<&str> = uses.iter().map(String::as_str).collect();
+    let fx = Fx::start(&[("hum", &uses)]).await;
+    fx.granted("hum", &uses).await;
+    let started = fx.spawn_as("hum", &json!({"name": "#243 Fix · building"})).await;
+    assert!(started["error"].is_null(), "{started}");
+    let tree = fx.tree().await;
+    let placed = tree.iter().find(|n| n["id"] == started["id"]).unwrap();
+    assert_eq!(placed["parent"], "ext:hum");
+}
+
+#[test]
+fn hu82_the_manifest_grants_agents_place() {
+    assert!(hum_uses().iter().any(|used| used == "agents.place"));
+}
