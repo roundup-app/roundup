@@ -304,7 +304,7 @@ impl Daemon {
         })
         .await
         .map_err(RpcError::internal)??;
-        let context = context::compose(&nodes, &todos, &id)?;
+        let mut context = context::compose(&nodes, &todos, &id)?;
         let allowed = match conn.actor.kind {
             ActorKind::User => true,
             ActorKind::Agent => conn.actor.id == id,
@@ -321,6 +321,8 @@ impl Daemon {
                 self.agents.rail_name(&id)?
             )));
         }
+        // A8645g: the pin is on the row alone, which no Terminal event writes.
+        context.this.pin = self.agents.pin(&id)?;
         Ok((context, nodes))
     }
 

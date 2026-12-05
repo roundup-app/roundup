@@ -308,3 +308,165 @@ async fn lc1_a_corrupt_lean_file_fails_the_start() {
     assert!(err.message.contains("1.lean.json"), "{}", err.message);
     assert!(f.terminals.list().await.is_empty());
 }
+
+mod pin {
+    use contracts::agent::{Order, Pin};
+    use serde_json::json;
+
+    use crate::common::{Fixture, star, until_file};
+    use crate::orders::{full_order, recording, signal, spawn_by};
+
+    const ORDER: &str = "port the parser\n\nDone when: the parser tests pass\n\nLimits:\n- touch no CI file\n- do not push";
+
+    fn pin(facts: &[&str], draft: Option<&str>) -> Pin {
+        Pin {
+            facts: facts.iter().map(|fact| (*fact).to_owned()).collect(),
+            draft: draft.map(str::to_owned),
+        }
+    }
+
+    async fn child_with(f: &Fixture, pin: Option<&Pin>) -> String {
+        let parent = f.workstream("team", None).await;
+        let mut params = json!({"order": full_order()});
+        if let Some(pin) = pin {
+            params["pin"] = serde_json::to_value(pin).unwrap();
+        }
+        spawn_by(f, &parent, params).await.unwrap().base.id
+    }
+
+    /// The text of the one Steer the child gets at its first `SessionStart`.
+    async fn first_steer(f: &Fixture, child: &str) -> String {
+        until_file(&f.dir.path().join("ready")).await;
+        star(f.dir.path());
+        signal(f, child, "SessionStart").await;
+        f.until_inbox(1).await.remove(0).1
+    }
+
+    #[tokio::test]
+    async fn a8645e_a_spawned_child_holds_the_pin_byte_for_byte() {
+        let f = Fixture::running("sleep 30");
+        let given = pin(
+            &["  fact one\n", "факт два \u{1f600}", ""],
+            Some("https://x/y z"),
+        );
+        let child = child_with(&f, Some(&given)).await;
+        assert_eq!(f.agents.pin(&child).unwrap(), Some(given));
+
+        let empty = pin(&[], None);
+        let other = child_with(&f, Some(&empty)).await;
+        assert_eq!(f.agents.pin(&other).unwrap(), Some(empty));
+    }
+
+    #[tokio::test]
+    async fn a8645e_the_pin_survives_reopen() {
+        let f = Fixture::running("sleep 30");
+        let given = pin(&["a", "b"], Some("link"));
+        let child = child_with(&f, Some(&given)).await;
+        let f = f.reopen();
+        assert_eq!(f.agents.pin(&child).unwrap(), Some(given));
+    }
+
+    #[tokio::test]
+    async fn a8645e_a_user_started_agent_has_no_pin() {
+        let f = Fixture::running("sleep 30");
+        let user = f.spawn(None, Some("do it")).await.unwrap();
+        assert_eq!(f.agents.pin(&user.id).unwrap(), None);
+        let child = child_with(&f, None).await;
+        assert_eq!(f.agents.pin(&child).unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a8645f_the_steer_ends_with_the_pin_line() {
+        let f = recording();
+        let child = child_with(&f, Some(&pin(&["a", "b", "c"], Some("link")))).await;
+        assert_eq!(
+            first_steer(&f, &child).await,
+            format!(
+                "{ORDER}\n\nPinned: 3 facts and a draft. Read them with agent_context before you start."
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a8645f_the_line_counts_one_fact_and_leaves_out_an_absent_draft() {
+        let f = recording();
+        let child = child_with(&f, Some(&pin(&["a"], None))).await;
+        assert_eq!(
+            first_steer(&f, &child).await,
+            format!("{ORDER}\n\nPinned: 1 fact. Read them with agent_context before you start.")
+        );
+        let g = recording();
+        let child = child_with(&g, Some(&pin(&[], Some("link")))).await;
+        assert_eq!(
+            first_steer(&g, &child).await,
+            format!("{ORDER}\n\nPinned: a draft. Read it with agent_context before you start.")
+        );
+    }
+
+    #[tokio::test]
+    async fn a8645f_a_child_without_a_pin_gets_o9s_steer() {
+        let f = recording();
+        let child = child_with(&f, None).await;
+        assert_eq!(first_steer(&f, &child).await, ORDER);
+    }
+
+    #[tokio::test]
+    async fn a8645g_the_pin_stays_after_set_order_and_resume() {
+        let f = Fixture::running("sleep 30");
+        let given = pin(&["a"], Some("link"));
+        let child = child_with(&f, Some(&given)).await;
+        f.call(
+            "agent.setOrder",
+            json!({"id": child, "order": Order::work("something else")}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(f.agents.pin(&child).unwrap(), Some(given.clone()));
+        let f = f.reopen();
+        assert_eq!(f.agents.pin(&child).unwrap(), Some(given));
+    }
+
+    async fn spawn_with_chars(
+        f: &Fixture,
+        facts: &[usize],
+        draft: Option<usize>,
+    ) -> Result<String, rpc::RpcError> {
+        let parent = f.workstream("team", None).await;
+        let given = Pin {
+            facts: facts.iter().map(|n| "é".repeat(*n)).collect(),
+            draft: draft.map(|n| "x".repeat(n)),
+        };
+        let before = f.tree().await;
+        let result = spawn_by(f, &parent, json!({"order": full_order(), "pin": given})).await;
+        if result.is_err() {
+            assert_eq!(f.tree().await, before);
+        }
+        result.map(|node| node.base.id)
+    }
+
+    #[tokio::test]
+    async fn a8645h_8000_characters_pass() {
+        let f = Fixture::running("sleep 30");
+        let child = spawn_with_chars(&f, &[4000, 3000], Some(1000))
+            .await
+            .unwrap();
+        assert_eq!(f.agents.pin(&child).unwrap().unwrap().chars(), 8000);
+    }
+
+    #[tokio::test]
+    async fn a8645h_8001_characters_fail_naming_the_size() {
+        let f = Fixture::running("sleep 30");
+        let err = spawn_with_chars(&f, &[4000, 3000], Some(1001))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, rpc::code::INVALID_PARAMS);
+        assert!(err.message.contains("8001"), "{}", err.message);
+    }
+
+    #[tokio::test]
+    async fn a8645h_a_long_pin_is_no_order_error() {
+        let f = Fixture::running("sleep 30");
+        let child = spawn_with_chars(&f, &[8000], None).await.unwrap();
+        assert!(f.agents.pin(&child).unwrap().is_some());
+    }
+}

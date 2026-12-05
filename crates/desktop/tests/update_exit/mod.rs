@@ -137,6 +137,7 @@ impl Real {
             role: None,
             scout: None,
             extras: None,
+            pin: None,
             machine: None,
             worktree: None,
         };

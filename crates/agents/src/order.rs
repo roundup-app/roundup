@@ -1,7 +1,7 @@
 //! O2: the Steer an Agent's order becomes at its first `SessionStart`.
 
 use crate::rail_view::{valid_explicit_order, valid_order};
-use contracts::agent::Order;
+use contracts::agent::{Order, Pin};
 use rpc::{RpcError, code};
 
 /// What a Clarification order's Steer tells the Agent after the question.
@@ -40,11 +40,31 @@ pub(crate) fn steer(order: &Order, prompt: Option<&str>) -> String {
     }
 }
 
+/// A8645f: the line that ends the first Steer of a child that has a pin, with its size and no text.
+/// A pin with no fact and no draft names nothing, so it has no line.
+pub(crate) fn pin_line(pin: &Pin) -> Option<String> {
+    let facts = match pin.facts.len() {
+        0 => None,
+        1 => Some("1 fact".to_owned()),
+        n => Some(format!("{n} facts")),
+    };
+    let (size, them) = match (facts, pin.draft.is_some()) {
+        (Some(facts), true) => (format!("{facts} and a draft"), "them"),
+        (Some(facts), false) => (facts, "them"),
+        (None, true) => ("a draft".to_owned(), "it"),
+        (None, false) => return None,
+    };
+    Some(format!(
+        "Pinned: {size}. Read {them} with agent_context before you start."
+    ))
+}
+
 /// Supplied words, or an explicit order on its first Attempt; retained orders stay passive.
 pub(crate) fn first_input(
     first: Option<String>,
     work: Option<&Order>,
     details: Option<&str>,
+    pin: Option<&Pin>,
     has_order_revision: bool,
     attempt: &str,
 ) -> Option<String> {
@@ -52,7 +72,13 @@ pub(crate) fn first_input(
         Some(text) => (!text.is_empty()).then_some(text),
         None => work
             .filter(|_| has_order_revision && attempt == "1")
-            .map(|work| steer(work, details)),
+            .map(|work| {
+                let mut text = steer(work, details);
+                if let Some(line) = pin.and_then(pin_line) {
+                    text.push_str(&format!("\n\n{line}"));
+                }
+                text
+            }),
     }
 }
 
