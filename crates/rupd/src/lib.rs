@@ -71,6 +71,7 @@ mod resume;
 mod route;
 mod selectors;
 mod settlement;
+mod settlement_clear;
 mod ssh_hosts;
 #[cfg(test)]
 mod storage_tests;
