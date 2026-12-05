@@ -80,13 +80,8 @@ fn ready(f: &Fixture) -> Vec<PathBuf> {
 }
 
 async fn until_ready(f: &Fixture, count: usize) {
-    for _ in 0..250 {
-        if ready(f).len() == count {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    panic!("never {count} ready spares: {:?}", ready(f));
+    f.agents.keep_spares().await;
+    assert_eq!(ready(f).len(), count, "ready spares: {:?}", ready(f));
 }
 
 fn commit_file(f: &Fixture, name: &str, text: &str) {
