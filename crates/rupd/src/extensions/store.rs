@@ -1,0 +1,59 @@
+//! EP23: an Extension's `$.store`, kept per Extension folder in `project.db`.
+
+use std::path::Path;
+
+use parking_lot::Mutex;
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::Value;
+
+pub(super) struct Store(Mutex<Connection>);
+
+impl Store {
+    pub(super) fn open(path: &Path) -> rusqlite::Result<Self> {
+        let db = Connection::open(path)?;
+        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        Ok(Self(Mutex::new(db)))
+    }
+
+    pub(super) fn read(&self, dir: &str, key: &str) -> rusqlite::Result<Value> {
+        let text: Option<String> = self
+            .0
+            .lock()
+            .query_row(
+                "SELECT value FROM extension_store WHERE dir = ?1 AND key = ?2",
+                [dir, key],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(text
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or(Value::Null))
+    }
+
+    /// Committed before it returns, so a write that answered survives a kill.
+    pub(super) fn write(&self, dir: &str, key: &str, value: &Value) -> rusqlite::Result<()> {
+        self.0.lock().execute(
+            "INSERT INTO extension_store(dir, key, value) VALUES (?1, ?2, ?3)
+             ON CONFLICT(dir, key) DO UPDATE SET value = excluded.value",
+            [dir, key, &value.to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// Removes the key and returns its value.
+    pub(super) fn take(&self, dir: &str, key: &str) -> rusqlite::Result<Value> {
+        let old = self.read(dir, key)?;
+        self.0.lock().execute(
+            "DELETE FROM extension_store WHERE dir = ?1 AND key = ?2",
+            [dir, key],
+        )?;
+        Ok(old)
+    }
+
+    pub(super) fn forget(&self, dir: &str) -> rusqlite::Result<()> {
+        self.0
+            .lock()
+            .execute("DELETE FROM extension_store WHERE dir = ?1", [dir])?;
+        Ok(())
+    }
+}
