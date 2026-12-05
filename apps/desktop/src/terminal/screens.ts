@@ -1,7 +1,8 @@
 import { throttle } from "@solid-primitives/scheduled";
 import { forgetScrollback, retainScrollback } from "./scrollback";
 import { copy as appCopy } from "./copy";
-import { createSignal, getOwner, runWithOwner, type Accessor } from "solid-js";
+import { createSignal, getOwner, runWithOwner, useContext, type Accessor } from "solid-js";
+import { WritingContext } from "../state/writing";
 import type { ConnectedProject } from "../state/connectedProject";
 import { createClipboard } from "./clipboard";
 import { createFailures } from "./failures";
@@ -82,7 +83,7 @@ type Holder = {
  */
 export const createScreens = (connected: ConnectedProject, createEmulator: EmulatorFactory, openObject?: (url: string, surface: string) => void): Screens => {
   const { app, rail, daemonExit, project } = connected;
-  const emulatorOwner = getOwner();
+  const emulatorOwner = getOwner(), writing = useContext(WritingContext);
   const holders = new Map<string, Holder>();
   /** The offset up to which a Terminal's output was shown, kept when its stream is released. */
   const shownTo = new Map<string, number>();
@@ -202,7 +203,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     emulator.onInput((bytes, userInput = true) => {
       if ((userInput && !isFocused(id)) || exited(id) || daemonExit() !== null || readOnlyIn(rail.nodes, id)) return;
 
-      if (userInput) returnToBottom();
+      if (userInput) { returnToBottom(); writing?.typed(bytes); }
 
       type(bytes);
     });
