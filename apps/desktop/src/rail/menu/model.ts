@@ -144,7 +144,11 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
   };
 
   /** U7191a: Restart resumes the same conversation in the mode it ran in, through the one `agent.resume` path. */
-  const restartNow = (node: RailNode) => { close(); return restart(node, isYolo(node) ? "yolo" : "normal"); };
+  const restartNow = (node: RailNode) => {
+    close();
+
+    return restart(node, isYolo(node) ? "yolo" : "normal");
+  };
 
   /** U428: the Rail's stop icon. */
   const requestStop = askFirst("stop", stopNow);
@@ -152,11 +156,15 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
   const remove = async (current: Removing, scope: "this" | "all") => {
     const id = current.node.id;
+
+    // IA8643d: the row and its children leave now, whatever the Daemon runs before it answers.
     const lift = rail.hide([id, ...(current.removal && current.removal !== "reading" ? current.removal.removedIds : [])]);
     close();
     const result = await applying(() => app.rpc("rail.remove", removeParams(current, scope)));
+
     if (result.kind === "refused") {
       lift();
+
       if (isNotFound(result.error)) await rail.refresh();
       // The read called the Worktree clean and the Daemon did not: ask what becomes of the work, once.
       else if (!current.unlanded?.length && asksChoice(result.error)) setState(askAgain(current, worktreeFact(result.error), true));
