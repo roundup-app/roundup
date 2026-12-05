@@ -51,8 +51,8 @@ launch would add lifetime/storage handling and conceal changes to prior copies.
 `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1` is mandatory. The vendor runtime supplies
 `claude-code` and `claude-code/testing`; these must not be replaced by an npm stub.
 hope's slop.tsx imports update and its judge.sh executes sh/git/claude (the
-judgement itself uses the user's logged-in Claude). hunch's tend.tsx imports
-band.tsx, gate.tsx and memory.tsx; memory.tsx references band.tsx. All are pinned.
+judgement itself uses the user's logged-in Claude). hunch's hooks/index.tsx
+registers each hunch hook module on its event. All are pinned.
 The `runtime.test.ts.in` template runs only inside Claude's loader; its built-in
 imports are not workspace packages. No npm install or startup dependency fetch is required. Future runtime versions
 must pass the loader probe; a zero exit without the named passing test is rejected.
@@ -72,8 +72,8 @@ ROUNDUP_CLAUDE=/home/runner/.local/bin/claude \
   cargo test -p agents --test plugins q11_real -- --ignored --nocapture
 ```
 
-Pass: actual vendor TypeScript loader imported pinned hope/slop.tsx (including
-`update`), pinned hunch/tend.tsx and its three local modules, and registered the
+Pass: actual vendor TypeScript loader imported pinned hope/hooks/index.tsx (including
+`update`) and hunch/hooks/index.tsx with its local modules, and registered the
 required events. The returned command has exactly three plugin-directory pairs
 and function hooks enabled. Unsupported/no-op runtime tests fail actionably.
 

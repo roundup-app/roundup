@@ -192,7 +192,7 @@ impl Plugins {
         )?;
         std::fs::write(
             probe.path().join("hooks/q11.ts"),
-            "import {register as hope} from '../hope/hooks/slop.tsx';\nimport {register as hunch} from '../hunch/hooks/tend.tsx';\nexport const register = (on) => { hope(on); hunch(on); };\n",
+            "import {register as hope} from '../hope/hooks/index.tsx';\nimport {register as hunch} from '../hunch/hooks/index.tsx';\nexport const register = (on) => { hope(on); hunch(on); };\n",
         )?;
         std::fs::write(probe.path().join("hooks/q11.test.ts"), PROBE)?;
         let executable = executable
