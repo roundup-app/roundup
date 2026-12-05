@@ -260,6 +260,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Done condition | same | — |
 | Captured Order (`CapturedOrder`, `SetOrderParams.captured`) | same | — |
 | Order title | same | — |
+| Pin (`Pin`, `Agent.pin`), user label Pinned | Pinned | — |
 | Spawn prompt | same | — |
 | Clarification order | same | — |
 | Skill | same | — |
