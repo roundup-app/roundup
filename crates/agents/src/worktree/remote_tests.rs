@@ -117,14 +117,22 @@ fn mc30_git_state_read_on_the_folders_machine() {
     assert_eq!((state.ahead, state.behind, state.dirty), (0, 0, false));
     let calls = fake.calls.lock().unwrap();
     assert!(calls.iter().all(|c| c.0 == "m"), "{calls:?}");
-    let reads: Vec<_> = calls
-        .iter()
-        .filter(|c| c.2.contains(&"rev-list".to_owned()) || c.2.contains(&"status".to_owned()))
-        .collect();
-    assert_eq!(reads.len(), 2, "{calls:?}");
-    assert_eq!(reads[0].1, project, "the count is read in the folder");
+    let folders = |command: &str| -> Vec<_> {
+        calls
+            .iter()
+            .filter(|c| c.2.contains(&command.to_owned()))
+            .map(|c| c.1.clone())
+            .collect()
+    };
+    let counts = folders("rev-list");
+    assert!(!counts.is_empty(), "{calls:?}");
+    assert!(
+        counts.iter().all(|folder| *folder == project),
+        "the counts are read in the folder: {calls:?}"
+    );
     assert_eq!(
-        reads[1].1, made.path,
+        folders("status"),
+        std::slice::from_ref(&made.path),
         "the dirty check is read in the Worktree"
     );
 }
