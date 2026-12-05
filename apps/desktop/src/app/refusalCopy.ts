@@ -1,4 +1,4 @@
-import { refusalWords } from "./copy";
+import { refusalWords, worktreeFacts } from "./copy";
 
 export type RefusalAction = "choose" | "land-or-discard" | "discard" | "remove-by-hand" | "retry" | "retry-when-remote-answers";
 
@@ -10,19 +10,19 @@ const CODED = /^[a-z]+(_[a-z]+)+(:|\s|$)/;
 
 const GENERIC: RefusalCopy = { text: refusalWords.generic, action: "retry", details: null };
 
-type Rule = { text: (rest: string) => string; action: RefusalAction; keepsDetails?: true };
+type Rule = { text: (rest: string) => string; action: RefusalAction; keepsDetails?: true; fact?: (rest: string) => string };
 
 const count = (rest: string, word: string): number => Number(new RegExp(`\\b${word} (\\d+)`).exec(rest)?.[1] ?? 0);
 
 const RULES = new Map<string, Rule>(Object.entries({
-  worktree_unlanded: { text: rest => refusalWords.unlanded(count(rest, "dirty"), count(rest, "ahead")), action: "land-or-discard" },
-  removal_needs_choice: { text: () => refusalWords.needsChoice, action: "choose" },
-  worktree_dirty: { text: () => refusalWords.dirty, action: "land-or-discard" },
-  worktree_missing: { text: () => refusalWords.missing, action: "discard" },
-  worktree_branch_missing: { text: () => refusalWords.branchMissing, action: "remove-by-hand" },
-  worktree_mismatched: { text: () => refusalWords.mismatched, action: "remove-by-hand" },
-  worktree_detached: { text: () => refusalWords.detached, action: "remove-by-hand" },
-  worktree_unregistered: { text: () => refusalWords.unregistered, action: "remove-by-hand" },
+  worktree_unlanded: { text: rest => refusalWords.unlanded(count(rest, "dirty"), count(rest, "ahead")), fact: rest => worktreeFacts.unlanded(count(rest, "dirty"), count(rest, "ahead")), action: "land-or-discard" },
+  removal_needs_choice: { text: () => refusalWords.needsChoice, fact: () => refusalWords.needsChoice, action: "choose" },
+  worktree_dirty: { text: () => refusalWords.dirty, fact: () => worktreeFacts.dirty, action: "land-or-discard" },
+  worktree_missing: { text: () => refusalWords.missing, fact: () => worktreeFacts.missing, action: "discard" },
+  worktree_branch_missing: { text: () => refusalWords.branchMissing, fact: () => worktreeFacts.branchMissing, action: "remove-by-hand" },
+  worktree_mismatched: { text: () => refusalWords.mismatched, fact: () => worktreeFacts.mismatched, action: "remove-by-hand" },
+  worktree_detached: { text: () => refusalWords.detached, fact: () => worktreeFacts.detached, action: "remove-by-hand" },
+  worktree_unregistered: { text: () => refusalWords.unregistered, fact: () => worktreeFacts.unregistered, action: "remove-by-hand" },
   worktree_failed: { text: () => refusalWords.failed, action: "retry", keepsDetails: true },
   no_worktree: { text: () => refusalWords.noWorktree, action: "retry" },
   remote_unreachable: { text: () => refusalWords.unreachable, action: "retry-when-remote-answers", keepsDetails: true },
@@ -50,3 +50,13 @@ export const isUnlanded = (error: Error): boolean => CODED.test(error.message) &
 
 /** G5: a refusal whose answer is a choice the user has not been asked yet: land or discard the work, or confirm what the removal stops. */
 export const asksChoice = (error: Error): boolean => isUnlanded(error) || (CODED.test(error.message) && refusalCopy(error.message).action === "choose");
+
+/** G5: what `error` found in the Worktree, with no fix in it, for a question whose buttons carry the choice. */
+export const worktreeFact = (error: Error): string => {
+  const found = CODE.exec(error.message);
+
+  return RULES.get(found?.[1] ?? "")?.fact?.(found?.[2] ?? "") ?? worktreeFacts.unread;
+};
+
+/** G5: the body of a removal question after its read failed: what the read found, then what Remove does. */
+export const unreadRemoval = (error: Error): string => `${worktreeFact(error)} ${worktreeFacts.removeStill}`;

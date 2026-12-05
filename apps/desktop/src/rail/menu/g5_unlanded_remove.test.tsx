@@ -112,9 +112,27 @@ it.each([
 
   await waitFor(() => expect(mounted.app.removalQuestions).toHaveLength(1));
   expect(mounted.app.removalQuestions[0]).toMatchObject({ thisLabel: "Keep branch", allLabel: "Discard work" });
+  // The body says what the Worktree holds; it names no fix the buttons do not offer.
+  expect(mounted.app.removalQuestions[0]?.message).not.toMatch(/\bLand\b/);
   mounted.app.answerRemoval?.(answer);
 
   await waitFor(() => expect(railCallsTo(mounted.app, "rail.remove").at(-1)).toEqual({ id: "probe", worktree: fate }));
+});
+
+/** A Worktree read that fails still asks; its body never tells the user to remove by hand above a Remove button. */
+it("g5 a failed Worktree read asks Remove without a by-hand fix", async () => {
+  const mounted = await mountRail([agent("probe", "done", "finished", { terminal_id: null, worktree })], []);
+  mounted.app.handlers["agent.worktreeState"] = () => { throw new RpcError(-32003, "worktree_branch_missing: agent/probe"); };
+
+  mounted.app.handlers["rail.remove"] = () => null;
+
+  fireEvent.contextMenu(rowOf("probe"));
+  await mounted.app.pickMenu("Remove");
+  await waitFor(() => expect(mounted.app.questions.length + mounted.app.removalQuestions.length).toBe(1));
+
+  const asked = [...mounted.app.questions, ...mounted.app.removalQuestions].map(question => question.message).join("\n");
+  expect(asked).not.toMatch(/by hand/);
+  expect(railCallsTo(mounted.app, "rail.remove")).toEqual([]);
 });
 
 /** The Rail removes a clean row at once; a Daemon that finds a Worktree or process there asks the user instead of refusing. */
