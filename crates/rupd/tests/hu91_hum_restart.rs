@@ -182,6 +182,11 @@ impl Fx {
             .collect()
     }
 
+    /// hum checks its record as it registers; a second setup Agent would follow at once.
+    async fn settle(&self) {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+
     /// Until the Rail holds an Agent named `name`.
     async fn until_agent(&mut self, name: &str) {
         let mut tick = tokio::time::interval(Duration::from_millis(100));
@@ -231,8 +236,7 @@ async fn hu91_a_daemon_restart_starts_no_second_setup_agent() {
     for _ in 0..2 {
         fx.restart();
         fx.until_hum_runs().await;
-        // hum checks its record as it registers; a second setup Agent would follow at once.
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        fx.settle().await;
         let setups = fx.agents().await;
         assert_eq!(
             setups.iter().filter(|name| *name == "hum setup").count(),
@@ -280,7 +284,7 @@ async fn hu91_a_daemon_restart_restores_every_run_and_loses_no_step() {
     tokio::time::sleep(Duration::from_secs(3)).await;
     fx.restart();
     fx.until_hum_runs().await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    fx.settle().await;
     let mut after = fx.agents().await;
     before.sort();
     after.sort();

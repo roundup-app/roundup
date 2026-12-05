@@ -861,9 +861,14 @@
     "data": "Uses audited desktop fixture or a fake/client reference; no separate built-Daemon launch.",
     "kind": "reference"
   },
-  "crates/rupd/tests/a8535_removed_agent.rs": {
-    "cleanup": "Launch owner above supplies cleanup; this caller launches no executable itself.",
-    "data": "Uses audited desktop fixture or a fake/client reference; no separate built-Daemon launch.",
-    "kind": "reference"
+  "crates/rupd/tests/ep23_extension_store.rs": {
+    "cleanup": "Each Daemon child is killed and reaped when the test ends or restarts it; the TempDir is removed with the test.",
+    "data": "Daemons open on a TempDir Project directory with their own data directory; no fallback data resolver.",
+    "kind": "fake"
+  },
+  "crates/rupd/tests/hu91_hum_restart.rs": {
+    "cleanup": "Each Daemon child is killed and reaped when the test ends or restarts it; the TempDir is removed with the test.",
+    "data": "ROUNDUP_DATA_DIR, RUPD_SOCKET and HOME all point into the test's TempDir, with a fake claude; no fallback data resolver.",
+    "kind": "fake"
   }
 }

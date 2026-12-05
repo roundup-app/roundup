@@ -40,7 +40,7 @@ impl Store {
         Ok(())
     }
 
-    /// Removes the key and returns what it held.
+    /// Removes the key and returns its value.
     pub(super) fn take(&self, dir: &str, key: &str) -> rusqlite::Result<Value> {
         let old = self.read(dir, key)?;
         self.0.lock().execute(

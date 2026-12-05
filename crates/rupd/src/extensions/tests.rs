@@ -484,10 +484,7 @@ async fn ua5_only_the_user_runs_a_user_action() {
         .await;
     assert_eq!(reply["error"]["code"], code::FORBIDDEN);
     let kept = fx.daemon.extensions.store.lock();
-    assert_eq!(
-        kept.as_ref().unwrap().read("d", "ran").unwrap(),
-        Value::Null
-    );
+    assert!(kept.as_ref().unwrap().read("d", "ran").unwrap().is_null());
 }
 
 #[tokio::test]
