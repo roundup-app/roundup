@@ -525,7 +525,7 @@ async fn g2_spawn_at_the_project_root_runs_in_the_worktree_root() {
     );
 }
 
-async fn spawn_on(f: &Fixture, branch: &str) -> RailNode {
+pub(super) async fn spawn_on(f: &Fixture, branch: &str) -> RailNode {
     let cwd = f.dir.path().to_string_lossy().into_owned();
     let params = json!({"cwd": cwd, "worktree": {"branch": branch}});
     serde_json::from_value(f.call("agent.spawn", params).await.unwrap()).unwrap()

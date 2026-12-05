@@ -252,6 +252,8 @@ struct Shared {
     posted: spots::Posted,
     ending: ending::State,
     resume_effect: Option<ResumeEffect>,
+    /// HU83: the Spare Worktrees a spawn takes.
+    spares: spare::Spares,
 }
 
 /// What kills a Terminal's program; real `Terminals` in production, a fake where a test needs a
@@ -430,12 +432,14 @@ mod remote_wiring;
 mod resume;
 mod retry_stop;
 mod session_commands;
+mod spare;
 mod spawn;
 mod spots;
 mod steer;
 mod store;
 mod wiring;
 mod worktree_wiring;
+pub use spare::RunsSetup;
 #[cfg(any(test, feature = "test-support"))]
 pub use wiring::Quiet;
 pub use wiring::{Delivery, Naming, Wiring};

@@ -261,6 +261,25 @@ impl Git {
     }
 
     pub fn provision(&self, project: &Path, plan: &Provision) -> Result<Worktree, RpcError> {
+        self.provision_with(project, plan, None)
+    }
+
+    /// `provision`, taking the Spare Worktree at `spare` (HU83) in place of a new checkout.
+    pub(crate) fn provision_from(
+        &self,
+        project: &Path,
+        plan: &Provision,
+        spare: &Path,
+    ) -> Result<Worktree, RpcError> {
+        self.provision_with(project, plan, Some(spare))
+    }
+
+    fn provision_with(
+        &self,
+        project: &Path,
+        plan: &Provision,
+        spare: Option<&Path>,
+    ) -> Result<Worktree, RpcError> {
         self.refuse_in_fork()?;
         let create_branch = if plan.keeps_branch() {
             format!(
@@ -279,15 +298,20 @@ impl Git {
         );
         self.update_refs(project, &input)?;
         let result = (|| {
-            self.run(
-                project,
-                &[
-                    "worktree",
-                    "add",
-                    &plan.worktree.path.to_string_lossy(),
-                    &plan.worktree.branch,
-                ],
-            )
+            match spare {
+                None => self
+                    .run(
+                        project,
+                        &[
+                            "worktree",
+                            "add",
+                            &plan.worktree.path.to_string_lossy(),
+                            &plan.worktree.branch,
+                        ],
+                    )
+                    .map(drop),
+                Some(spare) => self.take_spare(project, plan, spare),
+            }
             .map_err(failed)?;
             let exclude = self
                 .run(project, &["rev-parse", "--git-path", "info/exclude"])
@@ -687,6 +711,7 @@ mod landing;
 
 mod prepared;
 mod removal;
+mod spare;
 
 mod call_paths;
 mod ci_branch;

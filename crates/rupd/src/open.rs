@@ -259,6 +259,12 @@ impl Daemon {
 }
 
 impl Daemon {
+    /// HU83: make the Project's Spare Worktrees ready without holding up the Daemon's start.
+    pub fn keep_spares(&self) {
+        let agents = Arc::clone(&self.agents);
+        tokio::spawn(async move { agents.keep_spares().await });
+    }
+
     /// Attach the Terminal owners that outlived the previous Daemon (A12a) and return the
     /// sockets their programs still call, for the caller to serve beside its own.
     pub async fn reattach_owners(&self) -> Result<Vec<std::path::PathBuf>, RpcError> {
