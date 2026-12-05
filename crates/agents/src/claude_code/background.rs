@@ -401,7 +401,8 @@ mod tests {
             .expect("working");
         assert_eq!(working.kind, Kind::Working);
         assert!(
-            working.label
+            working
+                .label
                 .starts_with("waiting on `bun skills/tend/eval.ts run --concurrency 6`"),
             "{}",
             working.label
