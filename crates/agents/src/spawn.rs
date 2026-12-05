@@ -573,12 +573,11 @@ impl Agents {
             let node = rail.node(crate::rail::agent_id(id)?)?;
             // O2, O3: the first Steer is the node's order, whichever way it was set.
             let spawn_prompt = rail.spawn_prompt(crate::rail::agent_id(id)?)?;
-            let pin = rail.pin(crate::rail::agent_id(id)?)?;
             let prompt = order::first_input(
                 first,
                 node.work().as_ref(),
                 spawn_prompt.as_deref(),
-                pin.as_ref(),
+                rail.pin(crate::rail::agent_id(id)?)?.as_ref(),
                 rail.order_revision(crate::rail::agent_id(id)?)?.is_some(),
                 attempt,
             );
