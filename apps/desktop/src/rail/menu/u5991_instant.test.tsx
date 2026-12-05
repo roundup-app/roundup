@@ -143,6 +143,20 @@ it("u5991d_a_clean_workstream_leaves_in_the_next_frame_while_its_call_is_pending
   await waitFor(() => expect(railCallsTo(app, "rail.remove")).toHaveLength(1));
 });
 
+it("ia8643d_a_worktree_agent_row_leaves_before_its_call_answers", async () => {
+  const worktree = { path: "/p/probe", branch: "probe", adopted: false, base: "main" };
+  const { app } = await mountRail([agent("probe", "done", "finished", { worktree })], []);
+  app.handlers["agent.worktreeState"] = () => ({ dirty: false, ahead: 0, behind: 0 });
+  app.handlers["rail.remove"] = () => new Promise<never>(() => undefined);
+  fireEvent.contextMenu(rowOf("probe"));
+  await app.pickMenu("Remove");
+  await waitFor(() => expect(app.questions).toHaveLength(1));
+  app.answerQuestion?.(true);
+  await waitFor(() => expect(railCallsTo(app, "rail.remove")).toEqual([{ id: "probe" }]));
+  await nextFrame();
+  expect(gone("probe")).toBe(true);
+});
+
 /** The Daemon's rows once each creating action has landed: the original tree plus the row the action made. */
 const landed = {
   "new Agent": base => [...base, agent("made", "working", "starting", { order: 1 })],
