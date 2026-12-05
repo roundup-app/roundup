@@ -21,8 +21,8 @@ impl Git {
             ["config", flag, ..] => flag.starts_with("--get"),
             [
                 "status" | "rev-list" | "rev-parse" | "for-each-ref" | "diff" | "log" | "show"
-                | "merge-base" | "cat-file" | "ls-files" | "ls-tree" | "symbolic-ref"
-                | "diff-tree" | "name-rev" | "describe" | "show-ref",
+                | "merge-base" | "cat-file" | "ls-files" | "ls-tree" | "symbolic-ref" | "diff-tree"
+                | "name-rev" | "describe" | "show-ref",
                 ..,
             ] => true,
             _ => false,

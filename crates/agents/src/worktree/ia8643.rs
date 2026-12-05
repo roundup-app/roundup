@@ -15,7 +15,11 @@ struct Fixture {
 fn fixture(pause: &str) -> Fixture {
     let tools = tempfile::tempdir().unwrap();
     let real = String::from_utf8(
-        std::process::Command::new("which").arg("git").output().unwrap().stdout,
+        std::process::Command::new("which")
+            .arg("git")
+            .output()
+            .unwrap()
+            .stdout,
     )
     .unwrap();
     let wrapper = tools.path().join("git");
@@ -25,9 +29,10 @@ fn fixture(pause: &str) -> Fixture {
         &wrapper,
         format!(
             "#!/bin/sh\ncase \"$1 $2\" in\n\"worktree remove\"|\"branch \"*)\n\
-             echo start >> {log}\nwhile [ -e {hold} ]; do sleep 0.05; done\nsleep {pause}\n\
+             echo start >> {log}\n[ -p {started} ] && echo > {started}\nwhile [ -e {hold} ]; do sleep 0.05; done\nsleep {pause}\n\
              {real} \"$@\"; code=$?\necho end >> {log}\nexit $code;;\nesac\nexec {real} \"$@\"\n",
             log = log.display(),
+            started = tools.path().join("started").display(),
             hold = hold.display(),
             real = real.trim(),
         ),
@@ -62,13 +67,19 @@ fn ia8643a_a_status_read_answers_while_a_removal_holds() {
     let idle = f.git.bounded().state(f.dir.path(), &other).unwrap();
     let hold = f.tools.path().join("hold");
     std::fs::write(&hold, "").unwrap();
+    let started = f.tools.path().join("started");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&started)
+            .status()
+            .unwrap()
+            .success()
+    );
     let removing = {
         let (git, project) = (f.git.bounded(), f.dir.path().to_owned());
         std::thread::spawn(move || git.remove_landed(&project, &gone))
     };
-    while !f.tools.path().join("log").exists() {
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    std::fs::read_to_string(&started).unwrap();
     let started = Instant::now();
     let state = f.git.bounded().state(f.dir.path(), &other).unwrap();
     assert!(started.elapsed() < Duration::from_millis(500));
@@ -94,7 +105,10 @@ fn ia8643a_two_writes_still_run_in_turn() {
         writer.join().unwrap();
     }
     let log = std::fs::read_to_string(f.tools.path().join("log")).unwrap();
-    assert_eq!(log.lines().collect::<Vec<_>>(), ["start", "end", "start", "end"]);
+    assert_eq!(
+        log.lines().collect::<Vec<_>>(),
+        ["start", "end", "start", "end"]
+    );
 }
 
 #[test]
