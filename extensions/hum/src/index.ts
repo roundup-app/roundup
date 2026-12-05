@@ -174,7 +174,11 @@ export const hostOf = (on: On, $: Dollar): Host => {
 	commit: async (branch, message) => commitAll(worktreeOf(await project(), branch), message),
 	spawn: async (params) => $.agents.spawn({ cwd: await project(), ...params }),
 	show: async (panel) => {
-		await on.show(panel);
+		try {
+			await on.show(panel);
+		} catch (error) {
+			console.error("hum could not draw its panel", error);
+		}
 	},
 	ask: async (params) => {
 		await $.todos.ask(params);

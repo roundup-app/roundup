@@ -46,7 +46,7 @@ const last = (panels: Panel[]): Panel => {
 const waitsOf = (panel: Panel) => {
 	const root = panel.elements.root;
 
-	return root?.kind === "stack" ? root.children.map((id) => panel.elements[id]) : [];
+	return root?.kind === "stack" ? root.children.map((id) => panel.elements[id]).filter((element) => element?.kind === "wait-row") : [];
 };
 
 describe("HU28", () => {
