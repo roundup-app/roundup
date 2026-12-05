@@ -82,6 +82,7 @@ export type Host = {
 	readonly patchId?: (branch: string) => Promise<string | undefined>;
 	/** HU70: the Todos hum owns that are open, read from roundup. */
 	readonly owned?: () => Promise<readonly number[]>;
+	readonly landed?: () => Promise<readonly number[]>;
 	/** HU70: the run record of a Todo, or none. */
 	readonly load?: (id: number) => Promise<Saved | undefined>;
 	/** HU70: keeps a Todo's run record, or drops it with `undefined`. */
@@ -96,6 +97,7 @@ export type Saved = {
 	readonly ci?: { readonly step: string; readonly branch: string };
 	/** The Todo has no run yet, and the kind question is open. */
 	readonly kindAsked?: true;
+	readonly landed?: true;
 };
 
 /** The repro's commit and the files it wrote, by path to content id (HU65). */
@@ -215,7 +217,7 @@ export const createRuns = (host: Host, library: Library) => {
 		if (run !== undefined) await host.save?.(id, { run: { ...run, kind: nameOf(run.kind) }, ask });
 		else if (ci !== undefined) await host.save?.(id, { ci });
 		else if (kindAsked.has(id)) await host.save?.(id, { kindAsked: true, ask });
-		else await host.save?.(id, undefined);
+		else await host.save?.(id, landed.has(id) ? { landed: true } : undefined);
 
 		await redraw();
 	};
@@ -772,11 +774,9 @@ export const createRuns = (host: Host, library: Library) => {
 			const ids = (await host.owned?.()) ?? [];
 			const fresh: number[] = [];
 
-			for (const id of ids) {
-				if (tracked(id)) continue;
+			for (const id of (await host.landed?.()) ?? []) landed.add(id);
 
-				if (!(await take(id, await host.load?.(id)))) fresh.push(id);
-			}
+			for (const id of ids) if (!tracked(id) && !(await take(id, await host.load?.(id)))) fresh.push(id);
 
 			for (const id of fresh) await own(id);
 
