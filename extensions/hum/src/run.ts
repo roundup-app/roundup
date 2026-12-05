@@ -454,8 +454,13 @@ export const createRuns = (host: Host, library: Library) => {
 
 	const continuing = new Map<number, Run>();
 
-	/** HU78: one name per attempt, so a restarted hum finds the Agent it started and no earlier one. */
-	const stepName = (todo: TodoText, run: Run): string => `${todo.title.slice(0, 30)} · ${run.state} ${run.log.length + 1}`.slice(0, 42);
+	/** HU78: one name per attempt, so a restarted hum finds the Agent it started and no earlier one. HU82: the Todo's number leads, and the cut falls on the title. */
+	const stepName = (todo: TodoText, run: Run): string => {
+		const tail = ` · ${run.state} ${run.log.length + 1}`;
+		const head = `#${todo.id} ${todo.title}`;
+
+		return head.length + tail.length <= 42 ? head + tail : head.slice(0, 42 - tail.length) + tail;
+	};
 
 	const startStep = async (id: number, run: Run, answer?: string): Promise<void> => {
 		const node = run.kind.machine.states[run.state];
