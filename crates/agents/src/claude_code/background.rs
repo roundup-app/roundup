@@ -396,15 +396,15 @@ mod tests {
         let mut a = ClaudeCode::new(|| 590_000);
         hook(&mut a, json!({"hook_event_name":"UserPromptSubmit"}));
         hook(&mut a, json!({"hook_event_name":"Stop"}));
-        let held = a
+        let working = a
             .observe_processes(6624, Ok(&snapshot(table, 600_000)))
-            .expect("held");
-        assert_eq!(held.kind, Kind::Working);
+            .expect("working");
+        assert_eq!(working.kind, Kind::Working);
         assert!(
-            held.label
+            working.label
                 .starts_with("waiting on `bun skills/tend/eval.ts run --concurrency 6`"),
             "{}",
-            held.label
+            working.label
         );
         let done = a.observe_processes(6624, Ok(&[])).expect("released");
         assert_eq!(done.kind, Kind::Idle);
