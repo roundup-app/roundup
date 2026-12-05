@@ -948,6 +948,6 @@ async fn a8645c_a_pin_over_200_characters_is_not_an_order_error() {
         .unwrap();
 
     let pin = f.agents.pin(&child.id).unwrap().unwrap();
-    assert_eq!(pin.parts[0].words, [words.clone()]);
+    assert_eq!(pin.parts[0].words, std::slice::from_ref(&words));
     assert!(first_steer(&f, &child.id).await.contains(&words));
 }
