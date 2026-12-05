@@ -111,17 +111,20 @@ const askAgain = (current: Removing | Selecting, why: string, unlanded = false):
   ? { ...current, removal: current.removal === "reading" ? null : current.removal, losses: unlanded ? current.losses : [why], unlanded: unlanded ? [why] : [] }
   : { ...current, reversible: false, unlanded, summary: [current.summary, why].join("\n") };
 
+/** IA8643d: the row and its children leave now, whatever the Daemon runs before it answers. */
+const hiddenBy = (current: Removing) => [current.node.id, ...(current.removal && current.removal !== "reading" ? current.removal.removedIds : [])];
+
+const lossesOf = (rail: RailMenuDeps["rail"], chosen: readonly RailNode[]) => chosen.flatMap(node => [
+  ...(isDoor(node) && node.worktree ? [copy.removeWorktreeLoss(node.name)] : []),
+  ...((isDoor(node) && node.terminal_id !== null && rail.exitOf(node) === null) || rail.terminals().some(t => t.running && t.owner === node.id) ? [copy.removeProcessLoss(node.name)] : []),
+]);
+
 export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, rename, queue, phone, extra, feedback, known }: RailMenuDeps) => {
   const [state, setState] = createSignal<Confirming | null>(null);
   let removingSelection = false;
   const { restart } = createAgentRestart(app, rail, onFailure);
   const refused = (error: Error, id: string) => onFailure(plainFailure(error), id, failureDetails(error), isUnlanded(error) ? id : null);
   const { restartMode, restartRow, playRow, restartPending } = createModeRestart(app, rail, (node, exit) => requestRestart(node, exit));
-
-  const lossesOf = (chosen: readonly RailNode[]) => chosen.flatMap(node => [
-    ...(isDoor(node) && node.worktree ? [copy.removeWorktreeLoss(node.name)] : []),
-    ...((isDoor(node) && node.terminal_id !== null && rail.exitOf(node) === null) || rail.terminals().some(t => t.running && t.owner === node.id) ? [copy.removeProcessLoss(node.name)] : []),
-  ]);
 
   const close = () => setState(null);
 
@@ -157,8 +160,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
   const remove = async (current: Removing, scope: "this" | "all") => {
     const id = current.node.id;
 
-    // IA8643d: the row and its children leave now, whatever the Daemon runs before it answers.
-    const lift = rail.hide([id, ...(current.removal && current.removal !== "reading" ? current.removal.removedIds : [])]);
+    const lift = rail.hide(hiddenBy(current));
     close();
     const result = await applying(() => app.rpc("rail.remove", removeParams(current, scope)));
 
@@ -219,7 +221,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     if (read !== null && read.kind !== "applied") return void setState(askAgain(current, unreadRemoval(read.error)));
 
     const { removal, unlanded } = read?.value ?? { removal: null, unlanded: [] };
-    const losses = lossesOf([current.node, ...rail.nodes.filter(node => removal?.removedIds.includes(node.id))]);
+    const losses = lossesOf(rail, [current.node, ...rail.nodes.filter(node => removal?.removedIds.includes(node.id))]);
 
     if (losses.length || removal?.unread.length || unlanded.length) {
       setState({ ...current, removal, losses, unlanded });
@@ -284,7 +286,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     const { judgments, unlanded } = read.value;
     const affected = new Set([...chosen.map(node => node.id), ...judgments.flatMap(({ removal }) => removal.removedIds)]);
 
-    const losses = lossesOf(railOrder(rail.nodes).filter(node => affected.has(node.id)));
+    const losses = lossesOf(rail, railOrder(rail.nodes).filter(node => affected.has(node.id)));
 
     const summary = [chosen.map(node => node.name).join("\n"), ...judgments.flatMap(({ node, removal }) => [goesLine(removal, node.name), staysLine(removal), ...removal.unread.map(list => copy.listUnread(list))]), ...unlanded, ...losses].filter(Boolean).join("\n");
     const stillUnread = judgments.flatMap(({ removal }) => removal.unread);
