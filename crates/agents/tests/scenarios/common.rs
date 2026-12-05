@@ -90,7 +90,7 @@ fn open_over(
         wiring.shared(),
     )
     .unwrap()
-    .with_mcp_env("off");
+    .with_channel_wait(false);
     (agents, terminals)
 }
 

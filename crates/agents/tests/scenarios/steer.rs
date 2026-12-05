@@ -944,7 +944,10 @@ async fn u7951b_agent_prompt_after_the_bound_leaves_the_first_text_in_the_inbox_
 /// for `agent.channelUp`; `bound` is the first-prompt bound.
 fn awaiting_channel(bound: Duration) -> Fixture {
     let mut f = frozen(Fixture::running(RECORD), Duration::from_secs(30));
-    f.agents = f.agents.with_mcp_env("on").with_first_prompt_bound(bound);
+    f.agents = f
+        .agents
+        .with_channel_wait(true)
+        .with_first_prompt_bound(bound);
     f
 }
 

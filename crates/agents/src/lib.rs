@@ -231,6 +231,9 @@ struct Shared {
     shell: String,
     /// The Daemon's `ROUNDUP_MCP` (M2219), read once when the store opens.
     mcp_env: Option<std::ffi::OsString>,
+    /// A26b: whether a spawned Agent's first prompt waits for its `roundup` server; a test whose fake
+    /// `claude` starts none turns it off.
+    channel_wait: bool,
     /// Itself, so a Signal's fold can start H12's first Steer on a task of its own.
     me: Weak<Shared>,
     /// F5: the scan of the Doors' process trees.

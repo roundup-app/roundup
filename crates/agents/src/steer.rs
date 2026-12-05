@@ -181,7 +181,7 @@ impl Shared {
                 && models::adapter(node.engine().as_deref()).ok()
                     == Some(models::Adapter::ClaudeCode)
         });
-        if !mcp || !waits {
+        if !self.channel_wait || !mcp || !waits {
             return;
         }
         let ready = async {
