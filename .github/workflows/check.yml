@@ -491,7 +491,8 @@ jobs:
   mac-package:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-latest
-    timeout-minutes: 35
+    # Main run 47465823926 measured C9b 15 min plus S1 16 min of real work; this lane runs only on main, so the shared build's reuse is unproven in CI until it merges.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
         with:
