@@ -9,15 +9,34 @@ use wait_timeout::ChildExt;
 
 use super::Git;
 
+/// The longest a write waits for its turn behind other writes.
+const QUEUE: Duration = Duration::from_secs(120);
+
 impl Git {
-    fn hold(&self) -> Result<Guard<'_>, String> {
-        self.check_deadline()?;
+    /// IA8643a: only a command that takes the repository's locks runs in turn; a read never waits.
+    fn is_read(args: &[&str]) -> bool {
+        let args = args.strip_prefix(&["--no-optional-locks"]).unwrap_or(args);
+        match args {
+            ["worktree", sub, ..] => *sub == "list",
+            ["config", flag, ..] => flag.starts_with("--get"),
+            [
+                "status" | "rev-list" | "rev-parse" | "for-each-ref" | "diff" | "log" | "show"
+                | "merge-base" | "cat-file" | "ls-files" | "ls-tree" | "symbolic-ref"
+                | "diff-tree" | "name-rev" | "describe" | "show-ref",
+                ..,
+            ] => true,
+            _ => false,
+        }
+    }
+
+    /// IA8643b: a write's wait in the queue is not part of the bound its command has.
+    fn hold(&self, queue: Option<Instant>) -> Result<Guard<'_>, String> {
         let (lock, released) = &*self.lock;
         let busy = lock.lock().unwrap_or_else(|err| {
             lock.clear_poison();
             err.into_inner()
         });
-        let mut busy = match self.deadline {
+        let mut busy = match queue {
             Some(deadline) => {
                 let (busy, _) = released
                     .wait_timeout_while(
@@ -26,7 +45,9 @@ impl Git {
                         |busy| *busy,
                     )
                     .unwrap_or_else(|err| err.into_inner());
-                self.check_deadline()?;
+                if *busy {
+                    return Err("Git deadline exceeded".into());
+                }
                 busy
             }
             None => released
@@ -51,7 +72,25 @@ impl Git {
         args: &[&str],
         input: Option<&str>,
     ) -> Result<Output, String> {
-        let _hold = self.hold()?;
+        let read = Self::is_read(args);
+        // A write's turn may wait up to `QUEUE`, however short the operation's bound is.
+        let _hold = if read {
+            self.check_deadline()?;
+            None
+        } else {
+            Some(self.hold(self.deadline.map(|end| end.max(Instant::now() + QUEUE)))?)
+        };
+        let deadline = self.deadline.map(|end| {
+            if read {
+                end
+            } else {
+                end.max(Instant::now() + self.bound)
+            }
+        });
+        let check_deadline = || match deadline {
+            Some(end) if Instant::now() >= end => Err("Git deadline exceeded".to_owned()),
+            _ => Ok(()),
+        };
         if let Some(machine) = self.remote()? {
             return self.output_remote(&machine, project, args, input);
         }
@@ -72,7 +111,7 @@ impl Git {
             .args(args)
             .stdin(stdin);
         // Landing retains its configured check and Git/hook lifetime, including rollback.
-        let Some(deadline) = self.deadline else {
+        let Some(deadline) = deadline else {
             return command.output().map_err(|err| err.to_string());
         };
         // Files avoid pipe backpressure and inherited hook pipes keeping collection alive.
@@ -82,7 +121,7 @@ impl Git {
             .stdout(stdout.try_clone().map_err(|err| err.to_string())?)
             .stderr(stderr.try_clone().map_err(|err| err.to_string())?)
             .process_group(0);
-        self.check_deadline()?;
+        check_deadline()?;
         let mut child = command.spawn().map_err(|err| err.to_string())?;
         let status = loop {
             // Retain output-limit checks without waiting past the operation's shared budget.
@@ -96,7 +135,7 @@ impl Git {
             if let Err(err) = check_output_size(&stdout, &stderr) {
                 break Err(err);
             }
-            if let Err(err) = self.check_deadline() {
+            if let Err(err) = check_deadline() {
                 break Err(err);
             }
         };
