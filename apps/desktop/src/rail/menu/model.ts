@@ -157,10 +157,14 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
   const remove = async (current: Removing, scope: "this" | "all") => {
     const id = current.node.id;
 
+    // IA8643d: the row and its children leave now, whatever the Daemon runs before it answers.
+    const lift = rail.hide([id, ...(current.removal && current.removal !== "reading" ? current.removal.removedIds : [])]);
     close();
     const result = await applying(() => app.rpc("rail.remove", removeParams(current, scope)));
 
     if (result.kind === "refused") {
+      lift();
+
       if (isNotFound(result.error)) await rail.refresh();
       // The read called the Worktree clean and the Daemon did not: ask what becomes of the work, once.
       else if (!current.unlanded?.length && asksChoice(result.error)) setState(askAgain(current, worktreeFact(result.error), true));
@@ -171,6 +175,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
     if (result.kind === "pending") rail.keepAsked(id, { kind: "remove" });
     else current.removed?.();
+    await rail.refresh().finally(lift);
     acknowledge(id);
   };
 
