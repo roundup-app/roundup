@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createMemo, createSignal, Errored, Loading, onCleanup, refresh, Show, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { Event } from "@contracts/Event";
@@ -53,7 +54,7 @@ const ItemDrawerBody = <Value,>(props: Props<Value>) => {
 
       if (mine === latest) { setNewer(lineOf(history)); setFailure(null); }
     } catch (error) {
-      if (mine === latest) setFailure(error instanceof Error ? error.message : String(error));
+      if (mine === latest) setFailure(error instanceof Error ? plainFailure(error) : String(error));
     }
   };
 

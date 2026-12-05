@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createSignal } from "solid-js";
 import { queueFocus } from "../keys/focus";
 import { copy } from "./copy";
@@ -56,7 +57,7 @@ export const SaveAsMode = (props: { id: string; onClose: () => void; finalFocus:
       return;
     }
 
-    setFailure(outcome.error.message);
+    setFailure(plainFailure(outcome.error));
     setBusy(false);
   };
 

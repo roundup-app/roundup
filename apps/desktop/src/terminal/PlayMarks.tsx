@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { makeEventListener } from "@solid-primitives/event-listener";
 import { createMessageToast } from "../ink/messageToast";
@@ -85,7 +86,7 @@ export const PlayMarks = (props: { connected: ConnectedProject; agent: string; e
       setFailure(null);
       rail.revealTerminal?.(opened.terminal_id);
     } catch (thrown) {
-      setFailure(thrown instanceof Error ? thrown.message : String(thrown));
+      setFailure(thrown instanceof Error ? plainFailure(thrown) : String(thrown));
     }
   };
 

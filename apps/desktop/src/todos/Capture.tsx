@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { applied, applying } from "../app/pending";
 import { currentOwner } from "../state/rail";
 import { appDark } from "../settings/preferences";
@@ -356,7 +357,7 @@ export const Capture = (props: { onFile: (() => void) | undefined; onNativeOpen?
             <span class="ink" data-state={each.status}>{copy.draftStatus[each.status]}</span>
             <textarea class="capture-field field-frame" aria-label={copy.recoveredCaptureDraft} rows={1} readonly value={String(each.value.text)} />
             <div class="capture-actions">
-            <CopyButton app={connected.app} identity={each.revision} text={String(each.value.text)} onSuccess={() => setFailure(null)} onFailure={error => setFailure(copy.copyDraftFailure(error.message))}>{copy.copy}</CopyButton>
+            <CopyButton app={connected.app} identity={each.revision} text={String(each.value.text)} onSuccess={() => setFailure(null)} onFailure={error => setFailure(copy.copyDraftFailure(plainFailure(error)))}>{copy.copy}</CopyButton>
             <button data-button="quiet" type="button" onClick={() => drafts.discard(each.revision)}>{copy.discardRevision}</button>
             </div>
           </div>}</For>

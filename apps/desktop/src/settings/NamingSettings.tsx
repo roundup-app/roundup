@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createSignal, refresh, Show } from "solid-js";
 import { BusyButton } from "../ui/BusyButton";
 import * as v from "valibot";
@@ -22,7 +23,7 @@ export const NamingSettings = (props: { app: App }) => {
 
   const [settings, setSettings] = createSignal(async () => {
     try { return await calls.rpc("daemon.getNaming", null); }
-    catch (error) { if (!(error instanceof Error)) throw error; setFailure(error.message);
+    catch (error) { if (!(error instanceof Error)) throw error; setFailure(plainFailure(error));
 
  return null; }
   }, { loadingValue: null });
@@ -59,7 +60,7 @@ export const NamingSettings = (props: { app: App }) => {
       setFailure(null);
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      setFailure(error.message);
+      setFailure(plainFailure(error));
     } finally { setSaving(false); }
   };
 

@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { makeEventListener } from "@solid-primitives/event-listener";
 import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
 import * as v from "valibot";
@@ -41,7 +42,7 @@ export const NameField = (props: {
 
   const loading = read === undefined || untrack(ready) ? Promise.resolve() : read().then(value => { setVersion(value); setReady(true); }).catch(error => {
     if (!(error instanceof Error)) throw error;
-    props.fail(error.message);
+    props.fail(plainFailure(error));
   });
 
   const text = () => {
@@ -76,7 +77,7 @@ export const NameField = (props: {
     const expected = version();
     const sent = await draft.send(() => applying(() => commit(value, base, expected)));
 
-    if (sent.kind === "refused") props.fail(sent.error.message);
+    if (sent.kind === "refused") props.fail(plainFailure(sent.error));
     else if (sent.kind === "applied" && draft.draft()?.status !== "draft") {
       // The name is acknowledged: a surface that follows the rename may already have drawn another field in its place.
       markRenamed(object);

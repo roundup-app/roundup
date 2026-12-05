@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { applied } from "../app/pending";
 import { createSignal } from "solid-js";
 import { captureFocus, returnFocus } from "../keys/focus";
@@ -47,7 +48,7 @@ export const TodoHeader = (props: {
 
   const attempt = async (call: () => Promise<Todo>) => {
     try { await call(); props.fail(null); }
-    catch (error) { if (!(error instanceof Error)) throw error; props.fail(error.message); }
+    catch (error) { if (!(error instanceof Error)) throw error; props.fail(plainFailure(error)); }
   };
 
   const closePicker = () => { const anchor = picking()?.anchor; setPicking(null); anchor?.focus(); };
@@ -60,7 +61,7 @@ export const TodoHeader = (props: {
       <div class="todo-header-actions">
         <IconButton data-todo-navigation ref={button => { if (props.navigation === copy.previousTodo) returnFocus(button); }} aria-label={copy.previousTodo} disabled={at() <= 0} onClick={() => go(-1)}><Icon name="left" /></IconButton>
         <IconButton data-todo-navigation ref={button => { if (props.navigation === copy.nextTodo) returnFocus(button); }} aria-label={copy.nextTodo} disabled={at() < 0 || at() >= props.order.length - 1} onClick={() => go(1)}><Icon name="right" /></IconButton>
-        <CopyButton class="word mono" app={connected.app} text={`#${props.todo.id}`} aria-label={copy.copyTodoId} onFailure={error => props.fail(error.message)}>#{props.todo.id}</CopyButton>
+        <CopyButton class="word mono" app={connected.app} text={`#${props.todo.id}`} aria-label={copy.copyTodoId} onFailure={error => props.fail(plainFailure(error))}>#{props.todo.id}</CopyButton>
         <Menu.Root open={actions()} onOpenChange={({ open }) => setActions(open)} onAction={value => {
           if (value === "delete") props.remove();
 

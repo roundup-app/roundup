@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createSignal, For, Show } from "solid-js";
 import type { ForkColour } from "@contracts/data/ForkColour";
 import type { App, ForkListed } from "../app/seam";
@@ -35,7 +36,7 @@ const ForkRow = (props: { app: App; fork: ForkListed; colours: readonly ForkColo
       if (renamed !== undefined) markRenamed(`fork:${renamed}`);
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      setRefusal(error.message);
+      setRefusal(plainFailure(error));
     }
   };
 

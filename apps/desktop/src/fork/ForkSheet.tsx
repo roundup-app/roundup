@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import "./fork.css";
 import Check from "@lucide/solid/icons/check";
 import Minus from "@lucide/solid/icons/minus";
@@ -129,7 +130,7 @@ const Form = (props: { app: App; rows: ForkRow[]; onClose: () => void; inputRef:
       await props.app.forkMake({ name: name(), colour: colour(), projects: ticks.picks() });
       props.onClose();
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(error instanceof Error ? plainFailure(error) : String(error));
     } finally { setBusy(false); }
   };
 

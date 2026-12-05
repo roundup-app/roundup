@@ -49,7 +49,7 @@ impl Fake {
         self.size_of(terminal)
     }
 
-    fn size_of(&self, terminal: &str) -> (u16, u16) {
+    pub(super) fn size_of(&self, terminal: &str) -> (u16, u16) {
         self.sizes.lock()[terminal]
     }
 }

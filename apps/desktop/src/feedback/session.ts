@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { createSignal, onCleanup, untrack } from "solid-js";
 import type { Check } from "@contracts/feedback/Check";
 import type { Filed } from "@contracts/feedback/Filed";
@@ -25,7 +26,7 @@ const takeShot = async (app: Pick<App, "feedbackCapture">): Promise<Opened> => {
   } catch (error) {
     if (!(error instanceof Error)) throw error;
 
-    cause = error.message;
+    cause = plainFailure(error);
   }
 
   return {
@@ -109,7 +110,7 @@ export const createFeedbackSession = (props: {
         } catch (error) {
           if (!(error instanceof Error)) throw error;
 
-          return error.message;
+          return plainFailure(error);
         }
       },
     });
@@ -123,7 +124,7 @@ export const createFeedbackSession = (props: {
     // `gh` is asked while the window is captured, so the dialog opens knowing what it can send.
     void app
       .rpc("feedback.check", null)
-      .then(setCheck, (error: Error) => setCheckFailure(error.message));
+      .then(setCheck, (error: Error) => setCheckFailure(plainFailure(error)));
     const taken = await takeShot(app);
 
     setCapturing(false);
@@ -195,8 +196,8 @@ export const createFeedbackSession = (props: {
       return setUnconfirmed(line);
     }
 
-    if (opened() !== current) return notify({ kind: "error", name: outcome.error.message, line: copy.notSent, open: () => null });
-    setFailure(outcome.error.message);
+    if (opened() !== current) return notify({ kind: "error", name: plainFailure(outcome.error), line: copy.notSent, open: () => null });
+    setFailure(plainFailure(outcome.error));
   };
 
   return {

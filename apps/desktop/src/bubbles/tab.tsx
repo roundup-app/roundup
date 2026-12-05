@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { makeEventListener } from "@solid-primitives/event-listener";
 import * as v from "valibot";
 import { createEffect, createMemo, createSignal, onCleanup, onSettled, Show, untrack } from "solid-js";
@@ -163,7 +164,7 @@ export const Tab = (tabProps: { id: string; ctx: TabContext }) => {
       return;
     }
 
-    if (sent.kind === "refused") setFailure({ message: sent.error.message, terminal: live });
+    if (sent.kind === "refused") setFailure({ message: plainFailure(sent.error), terminal: live });
   };
 
   // The check shows exactly when Enter would send a new name (U8132a).

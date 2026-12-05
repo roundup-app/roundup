@@ -45,9 +45,8 @@ export const plainFailure = (error: Error): string => CODED.test(error.message) 
 /** G16: git's cause for a coded refusal that keeps one, for a surface that draws it as a closed Details disclosure. */
 export const failureDetails = (error: Error): string | null => CODED.test(error.message) ? refusalCopy(error.message).details : null;
 
-/** G5: a refusal whose answer is a choice the user has not been asked yet: land or discard the work, or confirm what the removal stops. */
-export const asksChoice = (error: Error): boolean => {
-  const { action } = refusalCopy(error.message);
+/** G17: whether `error` is a refusal whose resolution is to Land or Discard the Agent's work. */
+export const isUnlanded = (error: Error): boolean => CODED.test(error.message) && refusalCopy(error.message).action === "land-or-discard";
 
-  return CODED.test(error.message) && (action === "choose" || action === "land-or-discard");
-};
+/** G5: a refusal whose answer is a choice the user has not been asked yet: land or discard the work, or confirm what the removal stops. */
+export const asksChoice = (error: Error): boolean => isUnlanded(error) || (CODED.test(error.message) && refusalCopy(error.message).action === "choose");

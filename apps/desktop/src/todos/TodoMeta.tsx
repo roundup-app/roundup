@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { applied } from "../app/pending";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Todo } from "@contracts/todo/Todo";
@@ -42,7 +43,7 @@ export const TodoMeta = (props: {
 
       if (!choice || choice.value === props.todo.priority) return;
       void applied(() => app.rpc("todo.update", { id: props.todo.id, title: null, body: null, priority: choice.value }))
-        .then(() => props.fail(null), error => { if (!(error instanceof Error)) throw error; props.fail(error.message); });
+        .then(() => props.fail(null), error => { if (!(error instanceof Error)) throw error; props.fail(plainFailure(error)); });
     }}>
       <Menu.Trigger data-button="quiet" class="word todo-meta-chip" aria-label={copy.todoPriority}><PriorityIcon priority={props.todo.priority} />{priorities.find(priority => priority.value === props.todo.priority)?.label}</Menu.Trigger>
       <Menu.Content aria-label={copy.todoPriority}><For each={priorities}>{priority => <Menu.Item value={priority.value ?? "unset"}><PriorityIcon priority={priority.value} />{priority.label}</Menu.Item>}</For></Menu.Content>

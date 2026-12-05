@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { isDoor } from "../state/doorNode";
 import * as v from "valibot";
 import { flush } from "solid-js";
@@ -123,7 +124,7 @@ export const placesStorage = (path: string) => {
 
         return null;
       } catch (error) {
-        return error instanceof Error ? error.message : String(error);
+        return error instanceof Error ? plainFailure(error) : String(error);
       }
     },
     clear: (): void => {

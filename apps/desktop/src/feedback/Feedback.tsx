@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { Show } from "solid-js";
 import { queueFocus } from "../keys/focus";
 import { DialogFailure, StatusNote } from "../ink/MountedLine";
@@ -80,7 +81,7 @@ export const Feedback = (props: { notify: ToastQueue["notify"] }) => {
                       data-button="primary"
                       app={app}
                       text={`${session.text().trimEnd()}\n\n${session.versions()}\n`}
-                      onFailure={(error) => session.setFailure(error.message)}
+                      onFailure={(error) => session.setFailure(plainFailure(error))}
                     >
                       {copy.copy}
                     </CopyButton>

@@ -1,3 +1,4 @@
+import { plainFailure } from "../app/refusalCopy";
 import { captureFocus, focusTarget } from "../keys/focus";
 import { flush, onCleanup, createSignal, type Accessor } from "solid-js";
 import { createMessageToast } from "../ink/messageToast";
@@ -19,7 +20,7 @@ export const createTerminalClose = (connected: ConnectedProject, shown: Accessor
 
   // The connection already owns App/Rail recovery; removed Bubble owners hand their failure to it.
   const reportFailure = (error: Error, action: string, terminal: TerminalInfo | undefined, recover: () => void) => {
-    const message = `${action}: ${outcomeOf(error) === "unknown" ? copy.terminalOutcomeUnknown : ""}${error.message}`;
+    const message = `${action}: ${outcomeOf(error) === "unknown" ? copy.terminalOutcomeUnknown : ""}${plainFailure(error)}`;
 
     const publish = () => {
       if (terminal) rail.commandFailure.showTerminal(message, terminal, "rail", recover);
@@ -28,7 +29,7 @@ export const createTerminalClose = (connected: ConnectedProject, shown: Accessor
 
     if (!mounted) publish();
     else {
-      setFailure(error.message, terminal);
+      setFailure(plainFailure(error), terminal);
       flush();
       const original = failureRecord();
       transfer = () => { if (failureRecord() === original) publish(); };
@@ -72,7 +73,7 @@ export const createTerminalClose = (connected: ConnectedProject, shown: Accessor
     } catch (thrown) {
       if (!(thrown instanceof Error)) throw thrown;
 
-      setRetry({ id, message: thrown.message });
+      setRetry({ id, message: plainFailure(thrown) });
       reportFailure(thrown, `${copy.close} ${terminal ? nameFor(terminal) : id}`, terminal, () => { void close(id, terminal); });
     } finally {
       setClosing((ids) => new Set([...ids].filter((prior) => prior !== id)));
