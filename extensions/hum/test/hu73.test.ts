@@ -40,7 +40,7 @@ describe("HU73", () => {
 		const { kept, spawned } = await start(false);
 
 		expect(spawned).toHaveLength(1);
-		expect(spawned[0]).toMatchObject({ prompt: SETUP_STEPS, visibility: "shown", cwd: process.cwd() });
+		expect(spawned[0]).toMatchObject({ prompt: SETUP_STEPS, visibility: "shown", cwd: "/project" });
 		expect(kept.get("setup")).toBe(true);
 	});
 
