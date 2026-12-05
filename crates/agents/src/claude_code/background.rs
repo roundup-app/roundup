@@ -214,10 +214,23 @@ fn tool_command(process: &Process) -> Option<String> {
     }
     let at = args.iter().position(|a| a == "eval")?;
     let rest = args.get(at + 1..)?.join(" ");
-    Some(match rest.strip_prefix('\'') {
+    let command = match rest.strip_prefix('\'') {
         Some(quoted) => quoted.split('\'').next().unwrap_or(quoted).to_owned(),
         None => rest,
-    })
+    };
+    Some(without_cd(&command).to_owned())
+}
+
+/// The command after the `cd <dir>;` or `cd <dir> &&` Claude Code puts before it.
+fn without_cd(command: &str) -> &str {
+    let Some(after) = command.strip_prefix("cd ") else {
+        return command;
+    };
+    let Some(at) = after.find([';', '&']) else {
+        return command;
+    };
+    let rest = after[at..].trim_start_matches([';', '&']).trim_start();
+    if rest.is_empty() { command } else { rest }
 }
 
 fn service(process: &Process) -> bool {
@@ -370,6 +383,31 @@ mod tests {
  107 100 00:02 rup mcp 10
 ";
         snapshot(table, 2_000)
+    }
+
+    #[test]
+    fn dcl3f_a_versioned_claude_code_binary_with_tool_shells_holds_working() {
+        let table = "\
+ 6624 1 10:00 /home/u/.local/share/claude/versions/2.1.323 --settings /s/dev.roundup.app/x.json
+ 51828 6624 05:00 /bin/zsh -c source /home/u/.claude/shell-snapshots/snapshot-zsh-1.sh && eval 'cd /w/hunch; bun skills/tend/eval.ts run --concurrency 6'
+ 51830 51828 05:00 bun skills/tend/eval.ts run
+ 20017 6624 09:00 /bin/zsh -c source /home/u/.claude/shell-snapshots/snapshot-zsh-1.sh && eval 'until ! pgrep -f \"tend/eval.ts run\"; do sleep 10; done'
+";
+        let mut a = ClaudeCode::new(|| 590_000);
+        hook(&mut a, json!({"hook_event_name":"UserPromptSubmit"}));
+        hook(&mut a, json!({"hook_event_name":"Stop"}));
+        let held = a
+            .observe_processes(6624, Ok(&snapshot(table, 600_000)))
+            .expect("held");
+        assert_eq!(held.kind, Kind::Working);
+        assert!(
+            held.label
+                .starts_with("waiting on `bun skills/tend/eval.ts run --concurrency 6`"),
+            "{}",
+            held.label
+        );
+        let done = a.observe_processes(6624, Ok(&[])).expect("released");
+        assert_eq!(done.kind, Kind::Idle);
     }
 
     #[test]
