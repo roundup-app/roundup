@@ -29,6 +29,7 @@ impl Shared {
                     Err(_) => eprintln!("agents: startup Context for {id} timed out"),
                 }
             }
+            shared.wait_for_channel(&id, &attempt).await;
             // U7946c: this task is the spawn's only write of its first prompt, so it lands once,
             // however late `SessionStart` arrives.
             let delivery = crate::rail::agent_id(&id)
@@ -164,6 +165,44 @@ impl Shared {
 }
 
 impl Shared {
+    /// A26b: a Claude Code Agent whose `roundup` MCP server is on takes its first prompt once that
+    /// server has reported its Channel, so a first turn never finds a `roundup` tool missing. The
+    /// wait ends at the connection, or at `first_prompt_bound`, or when the Channel is `missing`;
+    /// an Attempt that already reported adds no wait.
+    async fn wait_for_channel(&self, id: &str, attempt: &str) {
+        let mcp = self
+            .rail()
+            .get_mcp()
+            .is_ok_and(|mcp| models::mcp_on(self.mcp_env.as_deref(), mcp.on));
+        // A Door's Messages already wait for its Channel (B51), so only an Agent's first prompt
+        // waits here.
+        let waits = self.node(id).is_ok_and(|node| {
+            node.kind() != NodeKind::Workstream
+                && models::adapter(node.engine().as_deref()).ok()
+                    == Some(models::Adapter::ClaudeCode)
+        });
+        if !self.channel_wait || !mcp || !waits {
+            return;
+        }
+        let ready = async {
+            loop {
+                let observed = self.events.observed.notified();
+                let pending = {
+                    let runs = self.runs();
+                    runs.agent(id).is_some_and(|agent| {
+                        agent.slot.attempt() == attempt
+                            && channel_in(Some(agent)) == Some(Channel::Pending)
+                    })
+                };
+                if !pending {
+                    return;
+                }
+                observed.await;
+            }
+        };
+        let _ = tokio::time::timeout(self.first_prompt_bound, ready).await;
+    }
+
     /// A5765g: once the Attempt's session has started and is idle, type `text` as its first prompt
     /// and submit it, as a Mode's is typed; the wait is bounded and nothing is typed if it ends.
     async fn type_first_prompt(

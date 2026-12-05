@@ -246,6 +246,7 @@ impl Shared {
             moves
         };
         if changed {
+            self.events.observed.notify_waiters();
             if let Err(error) = self.save_channel(id, attempt, channel) {
                 eprintln!("agents: could not save {id}'s Channel: {error}");
             }

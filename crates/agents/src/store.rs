@@ -140,6 +140,7 @@ impl Agents {
                     .filter(|shell| !shell.is_empty())
                     .unwrap_or_else(|| "/bin/sh".into()),
                 mcp_env: std::env::var_os("ROUNDUP_MCP"),
+                channel_wait: std::env::var_os("ROUNDUP_CHANNEL_WAIT").is_none_or(|v| v != "off"),
                 readbacks: Default::default(),
                 posted: Default::default(),
                 rail_view: rail_view::State {
@@ -266,6 +267,14 @@ impl Agents {
     #[must_use]
     pub fn with_first_prompt_bound(self, bound: Duration) -> Self {
         self.configure(|shared| shared.first_prompt_bound = bound)
+    }
+
+    /// A26b: whether a spawned Agent's first prompt waits for its `roundup` server's Channel. A fake
+    /// `claude` starts no `rup mcp`, so a test that takes no Channel from it turns the wait off. Call
+    /// it before the first call is made.
+    #[must_use]
+    pub fn with_channel_wait(self, wait: bool) -> Self {
+        self.configure(|shared| shared.channel_wait = wait)
     }
 
     /// A7498a: wait `bound` instead of `RECEIPT_BOUND` for a first prompt's receipt after its Enter.
@@ -632,6 +641,7 @@ pub(super) mod tests {
             clock,
             shell: "/bin/sh".into(),
             mcp_env: None,
+            channel_wait: true,
             readbacks: Default::default(),
             posted: Default::default(),
             rail_view: rail_view::State {
@@ -741,6 +751,7 @@ pub(super) mod tests {
             clock: Arc::new(|| 0),
             shell: "/bin/sh".into(),
             mcp_env: None,
+            channel_wait: true,
             readbacks: Default::default(),
             posted: Default::default(),
             rail_view: rail_view::State {
@@ -842,6 +853,7 @@ pub(super) mod tests {
             clock: Arc::new(|| 0),
             shell: "/bin/sh".into(),
             mcp_env: None,
+            channel_wait: true,
             readbacks: Default::default(),
             posted: Default::default(),
             rail_view: rail_view::State {

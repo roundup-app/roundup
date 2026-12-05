@@ -89,7 +89,8 @@ fn open_over(
         git,
         wiring.shared(),
     )
-    .unwrap();
+    .unwrap()
+    .with_channel_wait(false);
     (agents, terminals)
 }
 

@@ -133,6 +133,9 @@ fn launch(
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/e2e/fake_codex.py"),
             )
             .env_remove("CODEX_HOME")
+            // A fake `claude` starts no `rup mcp`, so no first prompt may wait for its Channel (A26b);
+            // `start_real` turns the wait back on.
+            .env("ROUNDUP_CHANNEL_WAIT", "off")
             .envs(fake.iter().copied())
             .env("ROUNDUP_DATA_DIR", data.path());
         if persist {
@@ -491,6 +494,7 @@ pub fn start_real(fixture: &str, env: &[(&str, &str)]) -> Project {
         ("HOME", home.to_str().unwrap()),
         ("CLAUDE_CODE_OAUTH_TOKEN", ""),
         ("AIMOCK_URL", model.url.as_str()),
+        ("ROUNDUP_CHANNEL_WAIT", "on"),
     ];
     launch.extend_from_slice(env);
     let mut project = start_in(dir, tempfile::tempdir().unwrap(), &launch);

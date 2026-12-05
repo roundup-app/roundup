@@ -939,3 +939,62 @@ async fn u7951b_agent_prompt_after_the_bound_leaves_the_first_text_in_the_inbox_
         .count();
     assert_eq!(copies, 1);
 }
+
+/// A26b: a spawned Agent on a fake `claude` that has `roundup` MCP on, so its first prompt waits
+/// for `agent.channelUp`; `bound` is the first-prompt bound.
+fn awaiting_channel(bound: Duration) -> Fixture {
+    let mut f = frozen(Fixture::running(RECORD), Duration::from_secs(30));
+    f.agents = f
+        .agents
+        .with_channel_wait(true)
+        .with_first_prompt_bound(bound);
+    f
+}
+
+async fn connect(f: &Fixture, id: &str) {
+    let mut ctx = f.ctx();
+    ctx.actor = Actor {
+        kind: ActorKind::Agent,
+        id: id.to_owned(),
+        parent: None,
+    };
+    f.agents
+        .call(&ctx, "agent.channelUp", json!({"id": id}))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a26b_the_first_prompt_waits_for_the_mcp_connection() {
+    let f = awaiting_channel(Duration::from_secs(60));
+    let id = f.spawn(None, Some("build it")).await.unwrap().id.clone();
+    until_file(&f.dir.path().join("ready")).await;
+    signal(&f, &id, "SessionStart").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(f.inbox().is_empty(), "the prompt went before the server");
+    connect(&f, &id).await;
+    let inbox = f.until_inbox(1).await;
+    assert!(inbox[0].1.contains("build it"), "{:?}", inbox[0].1);
+}
+
+#[tokio::test]
+async fn a26b_a_connected_server_adds_no_wait() {
+    let f = awaiting_channel(Duration::from_secs(60));
+    let id = f.spawn(None, Some("build it")).await.unwrap().id.clone();
+    until_file(&f.dir.path().join("ready")).await;
+    connect(&f, &id).await;
+    signal(&f, &id, "SessionStart").await;
+    let inbox = f.until_inbox(1).await;
+    assert!(inbox[0].1.contains("build it"), "{:?}", inbox[0].1);
+}
+
+#[tokio::test]
+async fn a26b_no_connection_types_the_prompt_at_the_bound() {
+    let f = awaiting_channel(Duration::from_millis(300));
+    let id = f.spawn(None, Some("build it")).await.unwrap().id.clone();
+    until_file(&f.dir.path().join("ready")).await;
+    signal(&f, &id, "SessionStart").await;
+    let inbox = f.until_inbox(1).await;
+    assert!(inbox[0].1.contains("build it"), "{:?}", inbox[0].1);
+    assert_ne!(first_delivery(&f, &id).await.0, "refused");
+}
