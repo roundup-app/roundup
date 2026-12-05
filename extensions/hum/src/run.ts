@@ -64,6 +64,8 @@ export type Host = {
 		readonly create: (part: { readonly title: string; readonly body: string; readonly blockers: readonly number[] }) => Promise<number>;
 		readonly own: (id: number) => Promise<void>;
 	};
+	/** HU86: commits the change a step left in the Worktree on `branch`; a clean Worktree makes no commit. */
+	readonly commit?: (branch: string, message: string) => Promise<void>;
 	/** HU66: `agent.land` for a step Agent's Worktree, roundup's one Landing; a refusal answers its code and message. */
 	readonly land?: (agent: string) => Promise<{ readonly merged: true } | { readonly refused: string }>;
 	/** HU66: the branch the Project has checked out, which Landing lands on. */
@@ -735,6 +737,29 @@ export const createRuns = (host: Host, library: Library) => {
 		return true;
 	};
 
+	/** A step's Agent ended with `result`: hum gives it to the kind's machine and starts the next step. */
+	const ended = async (agent: string, result: "done" | "error"): Promise<void> => {
+		const found = [...runs].find(([, run]) => run.agent === agent);
+
+		if (found === undefined) return;
+
+		const [id, run] = found;
+		const next = nextStep(run.kind, run.state, result, reads(run));
+		const waiting = run.agent;
+		const events = eventsOf(run.kind, run.state);
+
+		run.agent = undefined;
+
+		if (result === "done" && next === undefined && events.length > 0) {
+			run.unreported = events;
+			await ask(id, run, "Which way did the step go?", events);
+
+			return;
+		}
+
+		return advance(id, run, next, waiting);
+	};
+
 	return {
 		/** HU70: at `register`, hum takes back each open Todo it owns: the runs it saved first, so a run's place counts before a Todo with none starts. */
 		restore: async (): Promise<void> => {
@@ -799,27 +824,20 @@ export const createRuns = (host: Host, library: Library) => {
 			await settle();
 		},
 
-		/** A step's Agent ended with `result`: hum gives it to the kind's machine and starts the next step. */
-		ended: async (agent: string, result: "done" | "error"): Promise<void> => {
+		ended,
+
+		/** HU86: a step's Agent finished its turn: hum commits the change it left, then moves the Todo on as for `done`. */
+		idle: async (agent: string): Promise<void> => {
 			const found = [...runs].find(([, run]) => run.agent === agent);
 
 			if (found === undefined) return;
 
 			const [id, run] = found;
-			const next = nextStep(run.kind, run.state, result, reads(run));
-			const waiting = run.agent;
-			const events = eventsOf(run.kind, run.state);
+			const { title } = await host.todo(id);
 
-			run.agent = undefined;
+			await host.commit?.(run.branch ?? branchOf(id), `#${id} ${title}`);
 
-			if (result === "done" && next === undefined && events.length > 0) {
-				run.unreported = events;
-				await ask(id, run, "Which way did the step go?", events);
-
-				return;
-			}
-
-			return advance(id, run, next, waiting);
+			return ended(agent, "done");
 		},
 
 		/** A step's Agent reported `event` (HU62): hum moves the Todo's machine on it and starts what comes next. Only the Todo's current step Agent is heard. */
