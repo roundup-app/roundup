@@ -141,13 +141,21 @@ const runKey = (id: number): string => `run:${id}`;
 export const hostOf = (on: On, $: Dollar): Host => {
 	const project = async (): Promise<string> => (await $.daemon.ping()).project;
 
-	return {
-	todo: (id) => $.todos.get({ id }),
-	owned: async () => (await $.todos.list()).filter((todo) => todo.owner?.id === SELF && !todo.done).map((todo) => todo.id),
-	load: async (id) => {
+	const load = async (id: number): Promise<Saved | undefined> => {
 		const kept = await $.store.get({ key: runKey(id) });
 
 		return kept === true || kept === null ? undefined : kept;
+	};
+
+	return {
+	todo: (id) => $.todos.get({ id }),
+	owned: async () => (await $.todos.list()).filter((todo) => todo.owner?.id === SELF && !todo.done).map((todo) => todo.id),
+	load,
+	landed: async () => {
+		const done = (await $.todos.list()).filter((todo) => todo.owner?.id === SELF && todo.done);
+		const kept = await Promise.all(done.map(async (todo) => ({ id: todo.id, saved: await load(todo.id) })));
+
+		return kept.filter(({ saved }) => saved?.landed === true).map(({ id }) => id);
 	},
 	save: async (id, record) => {
 		await $.store.set({ key: runKey(id), value: record ?? null });
