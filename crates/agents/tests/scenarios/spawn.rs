@@ -308,3 +308,161 @@ async fn lc1_a_corrupt_lean_file_fails_the_start() {
     assert!(err.message.contains("1.lean.json"), "{}", err.message);
     assert!(f.terminals.list().await.is_empty());
 }
+
+fn pin_card(facts: &[&str], prompt: &str) -> Vec<Value> {
+    let card = format!("```card\n{}\n```", json!({"facts": facts}));
+    vec![
+        json!({"type":"user", "message":{"content":prompt}}),
+        json!({"type":"assistant", "message":{"content":[{"type":"text", "text":card}]}}),
+    ]
+}
+
+/// Agent `id` has saved a conversation (A21) holding `records`.
+async fn saved(f: &Fixture, id: &str, conversation: &str, records: &[Value]) {
+    let lines: String = records.iter().map(|r| format!("{r}\n")).collect();
+    f.agents
+        .place_conversation(f.dir.path(), conversation, lines.as_bytes())
+        .unwrap();
+    f.session_start(id, conversation, "startup").await.unwrap();
+}
+
+fn pin_facts(f: &Fixture, id: &str) -> Vec<Vec<String>> {
+    f.agents
+        .pin(id)
+        .unwrap()
+        .map(|pin| pin.parts.into_iter().map(|part| part.facts).collect())
+        .unwrap_or_default()
+}
+
+const ROOT: &str = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+const MIDDLE: &str = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+
+#[tokio::test]
+async fn a8645b_the_child_inherits_the_parents_pin_then_the_parents_card() {
+    let f = Fixture::running("sleep 30");
+    let root = f.spawn(None, None).await.unwrap().base.id;
+    saved(&f, &root, ROOT, &pin_card(&["root fact"], "root words")).await;
+    let child = f.spawn_as_agent(&root).await;
+    saved(
+        &f,
+        &child,
+        MIDDLE,
+        &pin_card(&["child fact"], "child words"),
+    )
+    .await;
+    let grandchild = f.spawn_as_agent(&child).await;
+
+    assert_eq!(pin_facts(&f, &child), [["root fact"]]);
+    assert_eq!(pin_facts(&f, &grandchild), [["root fact"], ["child fact"]]);
+    let parts = f.agents.pin(&grandchild).unwrap().unwrap().parts;
+    assert_eq!(parts[0].words, ["root words"]);
+    assert_eq!(parts[1].words, ["child words"]);
+}
+
+#[tokio::test]
+async fn a8645b_a_contradicting_fact_sits_beside_the_older_one() {
+    let f = Fixture::running("sleep 30");
+    let root = f.spawn(None, None).await.unwrap().base.id;
+    saved(&f, &root, ROOT, &pin_card(&["use A"], "a")).await;
+    let child = f.spawn_as_agent(&root).await;
+    saved(&f, &child, MIDDLE, &pin_card(&["use B, not A"], "b")).await;
+    let grandchild = f.spawn_as_agent(&child).await;
+
+    assert_eq!(
+        pin_facts(&f, &grandchild),
+        [vec!["use A"], vec!["use B, not A"]]
+    );
+}
+
+#[tokio::test]
+async fn a8645b_a_child_pin_survives_reopen_and_never_changes() {
+    let f = Fixture::running("sleep 30");
+    let root = f.spawn(None, None).await.unwrap().base.id;
+    saved(&f, &root, ROOT, &pin_card(&["root fact"], "root words")).await;
+    let child = f.spawn_as_agent(&root).await;
+    let before = f.agents.pin(&child).unwrap();
+    assert!(before.is_some());
+
+    f.call(
+        "agent.setOrder",
+        json!({"id": child, "order": {"kind":"work","title":"t","ask":"a","limits":[]}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(f.agents.pin(&child).unwrap(), before);
+
+    let f = f.reopen();
+    assert_eq!(f.agents.pin(&child).unwrap(), before);
+}
+
+#[tokio::test]
+async fn a8645b_nothing_flows_up() {
+    let f = Fixture::running("sleep 30");
+    let root = f.spawn(None, None).await.unwrap().base.id;
+    saved(&f, &root, ROOT, &pin_card(&["root fact"], "root words")).await;
+    let child = f.spawn_as_agent(&root).await;
+    let row = |tree: Vec<contracts::agent::RailNode>| {
+        serde_json::to_value(tree.into_iter().find(|n| n.id == root).unwrap()).unwrap()
+    };
+    let before = row(f.tree().await);
+
+    saved(
+        &f,
+        &child,
+        MIDDLE,
+        &pin_card(&["child fact"], "child words"),
+    )
+    .await;
+    f.spawn_as_agent(&child).await;
+
+    assert_eq!(f.agents.pin(&root).unwrap(), None);
+    assert_eq!(row(f.tree().await), before);
+}
+
+#[tokio::test]
+async fn a8645d_a_user_spawned_agent_has_no_pin() {
+    let f = Fixture::running("sleep 30");
+    let node = f.spawn(None, None).await.unwrap();
+    assert_eq!(f.agents.pin(&node.id).unwrap(), None);
+}
+
+#[tokio::test]
+async fn a8645d_a_parent_with_no_card_passes_its_inherited_pin_down() {
+    let f = Fixture::running("sleep 30");
+    let root = f.spawn(None, None).await.unwrap().base.id;
+    saved(&f, &root, ROOT, &pin_card(&["root fact"], "root words")).await;
+    let child = f.spawn_as_agent(&root).await;
+    let plain = [json!({"type":"user", "message":{"content":"just chatting"}})];
+    saved(&f, &child, MIDDLE, &plain).await;
+    let grandchild = f.spawn_as_agent(&child).await;
+
+    assert_eq!(pin_facts(&f, &grandchild), [["root fact"]]);
+}
+
+#[tokio::test]
+async fn a8645d_a_parent_with_no_saved_conversation_still_spawns() {
+    let f = Fixture::running("sleep 30");
+    let root = f.spawn(None, None).await.unwrap().base.id;
+    let child = f.spawn_as_agent(&root).await;
+    assert_eq!(f.agents.pin(&child).unwrap(), None);
+}
+
+#[tokio::test]
+async fn a8645d_a_resumed_agent_keeps_its_pin() {
+    let f = Fixture::running("sleep 30");
+    let root = f.spawn(None, None).await.unwrap().base.id;
+    saved(&f, &root, ROOT, &pin_card(&["root fact"], "root words")).await;
+    let child = f.spawn_as_agent(&root).await;
+    let before = f.agents.pin(&child).unwrap();
+    saved(&f, &child, MIDDLE, &pin_card(&["child fact"], "more")).await;
+    f.call("agent.stop", json!({"id": child})).await.unwrap();
+    let old = f.attempt(&child).await;
+    let (resumed, _) = tokio::join!(f.resume(&child), async {
+        f.until_attempt_changed(&child, &old).await;
+        f.session_start(&child, MIDDLE, "resume").await.unwrap();
+    });
+    resumed.unwrap();
+
+    assert!(before.is_some());
+    assert_eq!(f.agents.pin(&child).unwrap(), before);
+}
