@@ -247,14 +247,22 @@ app-release project:
     cargo build --release -p desktop --features custom-protocol
     cargo run --release -p desktop --features custom-protocol -- "$path"
 
-# CI: the one cargo build of everything the App bundle compiles, run by C9b and `app-bundle` alike (tauri's runner too): a different `-p` list changes cargo feature unification, so every dependency rebuilds.
-app-bundle-binaries:
+# CI: the web dist that `tauri::generate_context!` embeds, so every cargo build of `desktop` finds it.
+app-bundle-web:
+    CI=true pnpm install --frozen-lockfile
+    pnpm -r --if-present build
+
+# CI: the one cargo build of everything the App bundle compiles, run by C9b, `app-bundle` and tauri's runner: a different `-p` list changes cargo feature unification, so every dependency rebuilds.
+app-bundle-cargo:
     #!/usr/bin/env bash
     set -euo pipefail
     triple=$(rustc -vV | sed -n 's/^host: //p')
     # tauri exports its default minimumSystemVersion to cargo; a build without it recompiles every crate with a C build script.
     export MACOSX_DEPLOYMENT_TARGET=10.13
     cargo build --locked --release --target "$triple" -p rupd -p rup -p terminal -p desktop --bins --features desktop/custom-protocol,tauri/custom-protocol
+
+# CI: the web dist, then the App's cargo build; C9b runs this and `app-bundle` reuses it.
+app-bundle-binaries: app-bundle-web app-bundle-cargo
 
 # S1/A12a: assemble a host-architecture macOS App with Tauri. Ordinary Cargo builds use no bundle inputs.
 # CH7077f: `just app-bundle stable <n>` builds Stable 0.1.0-alpha.<n>, `just app-bundle dev <n>` Dev 0.1.0-dev.<n>; with TAURI_SIGNING_PRIVATE_KEY set it also signs the update archive.
@@ -276,8 +284,6 @@ app-bundle channel="source" n="":
     fi
     [ "$(uname -s)" = Darwin ] || { echo "app-bundle requires macOS" >&2; exit 2; }
     triple=$(rustc -vV | sed -n 's/^host: //p')
-    CI=true pnpm install --frozen-lockfile
-    pnpm -r --if-present build
     just app-bundle-binaries
     mkdir -p target/app-bundle-inputs
     for bin in rupd rup; do
