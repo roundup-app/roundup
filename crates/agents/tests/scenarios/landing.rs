@@ -280,7 +280,8 @@ async fn g5_remove_an_unlanded_running_agent_finishes_through_a_choice() {
         std::fs::write(path.join("loose.txt"), "x").unwrap();
         let err = f.call("rail.remove", json!({"id": id})).await.unwrap_err();
         assert!(
-            err.message.contains("worktree discard or keep"),
+            err.message
+                .contains("\"worktree\": \"discard\" or \"keep\""),
             "{}",
             err.message
         );
@@ -319,7 +320,8 @@ async fn g5_remove_a_workstream_with_an_unlanded_door_finishes_through_a_choice(
         commit_file(&path, "door.txt", "d");
         let err = f.call("rail.remove", json!({"id": ws})).await.unwrap_err();
         assert!(
-            err.message.contains("worktree discard or keep"),
+            err.message
+                .contains("\"worktree\": \"discard\" or \"keep\""),
             "{}",
             err.message
         );

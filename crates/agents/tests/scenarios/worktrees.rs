@@ -105,7 +105,7 @@ fn exclusive_git(dir: &Path) -> Git {
     wrapped_git(
         dir,
         &format!(
-            "mkdir '{busy}' 2>/dev/null || {{ echo concurrent git >&2; exit 1; }}\nsleep 0.05\n\"$REAL\" \"$@\"\ncode=$?\nrmdir '{busy}'\nexit $code",
+            "case \"$1\" in rev-parse|status|rev-list|config|symbolic-ref|for-each-ref|show-ref|merge-base|log|diff|cat-file|ls-files) exec \"$REAL\" \"$@\";; esac\nmkdir '{busy}' 2>/dev/null || {{ echo concurrent git >&2; exit 1; }}\nsleep 0.05\n\"$REAL\" \"$@\"\ncode=$?\nrmdir '{busy}'\nexit $code",
             busy = busy.display()
         ),
     )
