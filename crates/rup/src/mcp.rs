@@ -603,6 +603,43 @@ struct Shim {
     socket: PathBuf,
     actor: Actor,
     tools: Vec<Offered>,
+    channel: Option<std::sync::Arc<Channel>>,
+}
+
+/// The start connection, kept open until the first `tools/list` has been answered (A26c).
+struct Channel {
+    id: String,
+    start: rpc::Client,
+    reported: tokio::sync::OnceCell<()>,
+    listed: std::sync::atomic::AtomicBool,
+}
+
+impl Channel {
+    /// E6, A26c: tell the Daemon this Agent's `rup mcp` is up, once, on the start connection (after its
+    /// `daemon.identify`), after the first `tools/list` and before any tool call. A refusal or silence is
+    /// one line on stderr: the tools still work, and the Daemon's Channel says `missing` on its own.
+    async fn report(&self) {
+        self.reported
+            .get_or_init(|| async {
+                let up = self.start.request(
+                    "agent.channelUp",
+                    contracts::agent::NodeId {
+                        id: self.id.clone(),
+                    },
+                );
+                match tokio::time::timeout(CALL_TIMEOUT, up).await {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(err)) => {
+                        eprintln!("rup: the Daemon did not take the Channel report: {err}");
+                    }
+                    Err(_) => eprintln!(
+                        "rup: no answer to the Channel report within {}s",
+                        CALL_TIMEOUT.as_secs()
+                    ),
+                }
+            })
+            .await;
+    }
 }
 
 impl Shim {
@@ -640,30 +677,6 @@ impl Shim {
                 eprintln!("rup: {why}, so no digest tool");
                 false
             }
-        }
-    }
-
-    /// E6: tell the Daemon this Agent's `rup mcp` is up, once, on the start connection (after its
-    /// `daemon.identify`) and before any tool call. A refusal or silence is one line on stderr:
-    /// the tools still work, and the Daemon's Channel says `missing` on its own.
-    async fn report_channel(&self, start: &rpc::Client) {
-        // CL2: an Ext Actor has no Channel to report.
-        if self.actor.kind != ActorKind::Agent {
-            return;
-        }
-        let up = start.request(
-            "agent.channelUp",
-            contracts::agent::NodeId {
-                id: self.actor.id.clone(),
-            },
-        );
-        match tokio::time::timeout(CALL_TIMEOUT, up).await {
-            Ok(Ok(_)) => {}
-            Ok(Err(err)) => eprintln!("rup: the Daemon did not take the Channel report: {err}"),
-            Err(_) => eprintln!(
-                "rup: no answer to the Channel report within {}s",
-                CALL_TIMEOUT.as_secs()
-            ),
         }
     }
 
@@ -732,6 +745,15 @@ impl ServerHandler for Shim {
         request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
+        if let Some(channel) = &self.channel
+            && !channel
+                .listed
+                .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            // Spawned, so the reply below is written while the report goes out.
+            let channel = channel.clone();
+            tokio::spawn(async move { channel.report().await });
+        }
         // Every tool is always in the one page handed out with no cursor; a cursor asks for
         // whatever comes after that page, which is nothing.
         let tools = match request.and_then(|r| r.cursor) {
@@ -748,6 +770,11 @@ impl ServerHandler for Shim {
         request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        if let Some(channel) = &self.channel
+            && channel.listed.load(std::sync::atomic::Ordering::SeqCst)
+        {
+            channel.report().await;
+        }
         if matches!(request.name.as_ref(), "ask_send" | "ask_list" | "ask_pick") {
             return Err(ErrorData::new(
                 rmcp::model::ErrorCode(
@@ -808,6 +835,7 @@ async fn serve(actor: Actor) -> Result<(), String> {
         socket,
         actor,
         tools: tools(false),
+        channel: None,
     };
     if machine::active() {
         // MC22: the Mac may be away at start; the Channel report waits and only the machine's tools are offered.
@@ -821,8 +849,7 @@ async fn serve(actor: Actor) -> Result<(), String> {
         return shim.run().await;
     }
     let start = shim.connect().await.map_err(|gone| gone.to_string())?;
-    // Both wait on the same Daemon, so a mute one costs one `CALL_TIMEOUT`, not two.
-    let (meta, ()) = tokio::join!(shim.is_door(&start), shim.report_channel(&start));
+    let meta = shim.is_door(&start).await;
     if meta {
         shim.tools = door_tools();
     }
@@ -840,7 +867,15 @@ async fn serve(actor: Actor) -> Result<(), String> {
             }
         }
     }
-    drop(start);
+    // CL2: an Ext Actor has no Channel to report.
+    if shim.actor.kind == ActorKind::Agent {
+        shim.channel = Some(std::sync::Arc::new(Channel {
+            id: shim.actor.id.clone(),
+            start,
+            reported: tokio::sync::OnceCell::new(),
+            listed: std::sync::atomic::AtomicBool::new(false),
+        }));
+    }
     shim.run().await
 }
 

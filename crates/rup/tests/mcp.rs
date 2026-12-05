@@ -20,9 +20,9 @@ use rmcp::service::{RoleClient, RunningService};
 use rpc::Client;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::net::UnixListener;
-use tokio::process::Child;
-use tokio::sync::mpsc;
+use tokio::{net::UnixListener, process::Child, sync::mpsc};
+#[path = "mcp/channel_up.rs"]
+mod channel_up;
 #[path = "mcp/project_open.rs"]
 mod project_open;
 #[path = "mcp/reconnect.rs"]
