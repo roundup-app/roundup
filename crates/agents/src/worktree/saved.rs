@@ -63,6 +63,51 @@ impl Git {
             .map_err(failed)?;
         Ok(true)
     }
+
+    /// AF8717c: make the folder again at the recorded path and branch from the saved work: the
+    /// commits, then every saved file as an unstaged change. `false` when no work was saved.
+    pub fn restore_saved(&self, project: &Path, worktree: &Worktree) -> Result<bool, RpcError> {
+        let id = worktree
+            .branch
+            .strip_prefix("roundup/agent-")
+            .unwrap_or(&worktree.branch);
+        let saved = saved_ref(id);
+        if self.reference(project, &saved)?.is_none() {
+            return Ok(false);
+        }
+        if worktree.path.try_exists().map_err(failed)? {
+            return Ok(true);
+        }
+        let head = format!("{saved}^");
+        self.run(
+            project,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                &worktree.branch,
+                &worktree.path.to_string_lossy(),
+                &head,
+            ],
+        )
+        .map_err(failed)?;
+        self.run(
+            &worktree.path,
+            &[
+                "restore",
+                &format!("--source={saved}"),
+                "--worktree",
+                "--staged",
+                "--",
+                ".",
+            ],
+        )
+        .map_err(failed)?;
+        inside
+            .run(&worktree.path, &["reset", "-q"])
+            .map_err(failed)?;
+        Ok(true)
+    }
 }
 
 #[cfg(test)]
@@ -139,6 +184,34 @@ mod tests {
             "unstaged"
         );
         assert_eq!(git(&w.path, &["status", "--porcelain"]).lines().count(), 3);
+    }
+
+    #[test]
+    fn af8717c_restore_returns_the_same_files_after_the_delete() {
+        let (dir, git_, w) = fixture();
+        std::fs::write(w.path.join("one"), "one").unwrap();
+        git(&w.path, &["add", "one"]);
+        git(&w.path, &["commit", "-qm", "one"]);
+        std::fs::write(w.path.join("a"), "edit\n").unwrap();
+        std::fs::write(w.path.join("new"), "new\n").unwrap();
+        std::fs::remove_file(w.path.join("b")).unwrap();
+        std::fs::create_dir(w.path.join("target")).unwrap();
+        std::fs::write(w.path.join("target/big"), "x").unwrap();
+        let log = git(&w.path, &["log", "--format=%H", "main..HEAD"]);
+        let status = git(&w.path, &["status", "--porcelain"]);
+        let main = git(dir.path(), &["rev-parse", "main"]);
+        let aside = git_.remove_aside(dir.path(), &w, false).unwrap().unwrap();
+        super::super::delete_aside(&aside).unwrap();
+        assert!(git_.restore_saved(dir.path(), &w).unwrap());
+        assert_eq!(git(&w.path, &["log", "--format=%H", "main..HEAD"]), log);
+        assert_eq!(git(&w.path, &["status", "--porcelain"]), status);
+        assert_eq!(std::fs::read_to_string(w.path.join("a")).unwrap(), "edit\n");
+        assert_eq!(
+            std::fs::read_to_string(w.path.join("new")).unwrap(),
+            "new\n"
+        );
+        assert!(!w.path.join("target").exists());
+        assert_eq!(git(dir.path(), &["rev-parse", "main"]), main);
     }
 
     #[test]
