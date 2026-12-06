@@ -15,6 +15,20 @@ def symbols_dir():
     )
 
 
+def demangle(text):
+    """`atos` leaves Rust v0 names mangled; `rustfilt` rewrites each one in place. Without it, or when it fails, the lines stay as `atos` gave them."""
+    try:
+        done = subprocess.run(
+            [os.environ.get("RUSTFILT", "rustfilt")],
+            input=text,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return text
+    return done.stdout if done.returncode == 0 else text
+
+
 def pack(release, out):
     """The shipped rupd's symbols, named by its build UUID, travel beside the bundle and never inside it."""
     shown = subprocess.run(
@@ -98,7 +112,7 @@ def main(argv):
             if done.returncode != 0:
                 print(f"{atos} failed: {done.stderr.strip()}", file=sys.stderr)
                 return 1
-            for name in done.stdout.splitlines():
+            for name in demangle(done.stdout).splitlines():
                 print(f"  {name}")
     return 0
 

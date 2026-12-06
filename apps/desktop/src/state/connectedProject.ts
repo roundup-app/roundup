@@ -31,6 +31,7 @@ import type { Continuation } from "./continuation";
 import type { AsksState, AskRouting } from "./asks";
 import { syncTerminalScheme } from "../terminal/scheme";
 import { createRailState } from "./rail";
+import { createRemovalFailures } from "./removalFailures";
 import { createPanels, type Panels } from "./panels";
 import { dismissalStorage, resumptionStorage } from "./railStorage";
 import type { UnseenState } from "./unseen";
@@ -125,6 +126,8 @@ export type ConnectedProject = ProjectView & {
   app: AppSeam;
   events: Events;
   rail: RailState;
+  /** RF8741a: the failure line of each Row whose removal failed in the background. */
+  removalFailures: ReturnType<typeof createRemovalFailures>;
   /** EP8: each Extension's current panel. */
   panels: Panels;
   held: ReturnType<typeof createHeld>;
@@ -316,7 +319,7 @@ export const connectProject = async (
     select(id, intent, focus);
   };
 
-  return { ...projectView, project, drafts, app, events, rail, panels: inChildren(() => createPanels(app, events)), held, terminalScheme, unseen, queue, continuation, importing, worktrees: createWorktreeState(app, rail, now, daemonExit), links: inChildren(() => createLinkSets(app, events, daemonExit)), made: inChildren(() => createMadeItems(app, events, daemonExit)), owned: inChildren(() => createOwnedChanges(app, events, daemonExit)), changePlaces: createChangePlaces(), machines: createMachines(app, now, daemonExit), phone: inChildren(() => createPhoneView(app, events, daemonExit)), drawer: createDrawer(), asks, settingsView: drafts.settingsView, notes: createNoteQueue(app, events, daemonExit), reducedMotion, now, contractNotice, daemonExit, stopTerminalScheme: () => { stopChildren(); terminalScheme.stop(); } };
+  return { ...projectView, project, drafts, app, events, rail, removalFailures: inChildren(() => createRemovalFailures(events)), panels: inChildren(() => createPanels(app, events)), held, terminalScheme, unseen, queue, continuation, importing, worktrees: createWorktreeState(app, rail, now, daemonExit), links: inChildren(() => createLinkSets(app, events, daemonExit)), made: inChildren(() => createMadeItems(app, events, daemonExit)), owned: inChildren(() => createOwnedChanges(app, events, daemonExit)), changePlaces: createChangePlaces(), machines: createMachines(app, now, daemonExit), phone: inChildren(() => createPhoneView(app, events, daemonExit)), drawer: createDrawer(), asks, settingsView: drafts.settingsView, notes: createNoteQueue(app, events, daemonExit), reducedMotion, now, contractNotice, daemonExit, stopTerminalScheme: () => { stopChildren(); terminalScheme.stop(); } };
 };
 
 /** App-run authority for owners outside a connection, including Project tabs.

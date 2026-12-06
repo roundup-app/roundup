@@ -18,6 +18,14 @@ pub struct Tracked {
     pub call: ToolCall,
 }
 
+/// Whether a call of `tool` can change the files of the checkout it runs in.
+pub fn changes_checkout(tool: &str) -> bool {
+    matches!(
+        tool,
+        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "Bash"
+    )
+}
+
 /// Fold `payload`, which arrived at `now` (milliseconds), into `current`. `root` is the directory
 /// that paths are shown relative to. Returns whether `current` changed; a `PreToolUse` of the call
 /// `current` already holds changes nothing.
