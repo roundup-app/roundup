@@ -157,7 +157,8 @@ pub enum BusyKind {
 }
 
 /// One row of `daemon.busy`: what a method or pass did since the Daemon started. `wall_ms` is wall-clock
-/// time from entry to return, waits included, never CPU time.
+/// time from entry to return, waits included; `cpu_ms` is the CPU the call used, the CPU of the threads
+/// that ran it plus that of the children it waited for.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct BusyRow {
     pub name: String,
@@ -165,6 +166,7 @@ pub struct BusyRow {
     #[specta(type = specta_typescript::Number)]
     pub calls: u64,
     pub wall_ms: f64,
+    pub cpu_ms: f64,
 }
 
 #[derive(Serialize, Deserialize, Type, JsonSchema)]

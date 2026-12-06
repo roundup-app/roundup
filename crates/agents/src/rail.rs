@@ -688,6 +688,15 @@ impl Rail {
         Ok(())
     }
 
+    /// RB8811: the Agent's own folder is on `branch` now; the record follows it.
+    pub fn follow_worktree_branch(&mut self, id: AgentId, branch: &str) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE nodes SET worktree_branch = ? WHERE id = ?",
+            params![branch, id.get()],
+        )?;
+        Ok(())
+    }
+
     /// Undo `mark_worktree_provisioning`/`set_worktree` for a node that keeps its place on the
     /// Rail (`rail.startDoor`'s own failure path; a failed `agent.spawn` deletes the node outright).
     pub fn clear_worktree(&mut self, id: AgentId) -> Result<(), StoreError> {
