@@ -32,7 +32,7 @@ export const RestoreHost = (props: { content: Restore }) => {
       for (const { kind, operation } of offered()) {
         if (done.has(operation)) continue;
 
-        const sent = await applying(() => kind === "agent" ? app.rpc("rail.restore", { project, operation }) : kind === "todo" ? app.rpc("todo.restore", { operation }) : app.rpc("pad.restore", { project, operation }));
+        const sent = await applying<unknown>(() => kind === "agent" ? app.rpc("rail.restore", { project, operation }) : kind === "todo" ? app.rpc("todo.restore", { operation }) : app.rpc("pad.restore", { project, operation }));
 
         if (sent.kind !== "applied") throw sent.error;
         done.add(operation);
