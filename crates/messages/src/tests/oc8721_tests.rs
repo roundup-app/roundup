@@ -5,8 +5,19 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use super::*;
 use crate::failure;
 use crate::inbox::tests::{BatchInbox, BatchRail, live, pending};
+use agents::claude_code::inbox::Entry;
+use contracts::agent::Inbox;
 
 fn open(dir: &std::path::Path) -> (Messages, Arc<BatchRail>, Arc<BatchInbox>, Arc<AtomicI64>) {
+    let inbox = Arc::new(BatchInbox::default());
+    let (messages, rail, now) = open_with_inbox(dir, inbox.clone());
+    (messages, rail, inbox, now)
+}
+
+fn open_with_inbox(
+    dir: &std::path::Path,
+    inbox: Arc<dyn NoteInbox>,
+) -> (Messages, Arc<BatchRail>, Arc<AtomicI64>) {
     let rail = Arc::new(BatchRail::default());
     let mut busy = live("m");
     busy.door_mut().unwrap().status = Some(Status {
@@ -24,9 +35,8 @@ fn open(dir: &std::path::Path) -> (Messages, Arc<BatchRail>, Arc<BatchInbox>, Ar
         clock: Arc::new(move || clock.load(Ordering::SeqCst)),
         fault: Arc::new(|_| Ok(())),
     };
-    let inbox = Arc::new(BatchInbox::default());
     let messages = Messages::open_with(dir, Bus::new(), rail.clone(), env).unwrap();
-    messages.set_inbox(inbox.clone());
+    messages.set_inbox(inbox);
     lock(&messages.inner.store)
         .set_generation(
             "m",
@@ -38,7 +48,7 @@ fn open(dir: &std::path::Path) -> (Messages, Arc<BatchRail>, Arc<BatchInbox>, Ar
             },
         )
         .unwrap();
-    (messages, rail, inbox, now)
+    (messages, rail, now)
 }
 
 #[tokio::test]
@@ -86,4 +96,59 @@ async fn oc8721b_a_changed_receiver_is_read_and_delivered() {
         .map(|batch| batch.iter().map(|w| w.0).collect())
         .collect();
     assert_eq!(written, vec![vec![note.id]]);
+}
+
+struct GatedInbox {
+    inner: Arc<BatchInbox>,
+    started: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait]
+impl NoteInbox for GatedInbox {
+    async fn check(&self, agent: &str) -> Inbox {
+        self.inner.check(agent).await
+    }
+    fn admits(&self, _: &str, from: &Actor) -> bool {
+        from.kind == ActorKind::User || self.started.load(Ordering::SeqCst)
+    }
+    fn submitted(&self, _: &str, from: &Actor) {
+        if from.kind == ActorKind::User {
+            self.started.store(true, Ordering::SeqCst);
+        }
+    }
+    fn write(&self, agent: &str, notes: &[Entry]) -> Result<(), Inbox> {
+        self.inner.write(agent, notes)
+    }
+}
+
+#[tokio::test]
+async fn oc8721c_a_first_input_wakes_the_sweep_for_a_held_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let batch = Arc::new(BatchInbox::default());
+    let gated = Arc::new(GatedInbox {
+        inner: batch.clone(),
+        started: Default::default(),
+    });
+    let (messages, rail, now) = open_with_inbox(dir.path(), gated);
+    let mut idle = lock(&rail.nodes)[0].clone();
+    idle.door_mut().unwrap().status.as_mut().unwrap().kind = Kind::Idle;
+    lock(&rail.nodes)[0] = idle;
+    let held = pending(&messages, &Actor::daemon(), "held");
+    let inner = &messages.inner;
+    failure::sweep(inner).await;
+    now.fetch_add(30_000, Ordering::SeqCst);
+    failure::sweep(inner).await;
+    assert!(lock(&batch.batches).is_empty(), "held before first input");
+    // the input is delivered and receipted outside the sweep and sends no Rail event
+    let sent = pending(&messages, &Actor::user(), "hi");
+    messages.retry_delivery("m").await;
+    crate::flight::confirm_ids(inner, "m", &[sent.id]);
+    failure::sweep(inner).await;
+    now.fetch_add(30_000, Ordering::SeqCst);
+    failure::sweep(inner).await;
+    let written: Vec<Vec<u32>> = lock(&batch.batches)
+        .iter()
+        .map(|b| b.iter().map(|w| w.0).collect())
+        .collect();
+    assert_eq!(written, vec![vec![sent.id], vec![held.id]]);
 }

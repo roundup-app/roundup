@@ -354,6 +354,8 @@ fn commit(
         for note in &notes {
             if said.iter().any(|entry| entry.id == note.id) {
                 inbox.submitted(agent, &note.from);
+                // OC8721c: the first-input gate `admits` reads may have opened.
+                failure::rail_changed(inner);
             }
         }
     }
