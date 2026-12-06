@@ -5,10 +5,7 @@ const CODE_LEAK = /worktree_|no_worktree|remote_unreachable|\bdirty \d|\bahead \
 
 it.each([
   ["worktree_missing: /tmp/w", "retry"],
-  ["worktree_branch_missing: roundup/agent-1", "retry"],
-  ["worktree_mismatched: expected a, found b", "retry"],
-  ["worktree_detached: /tmp/w", "retry"],
-  ["worktree_unregistered: /tmp/w", "retry"],
+  ["worktree_gone: /tmp/w", "remove"],
   ["worktree_failed: git exploded", "retry"],
   ["no_worktree", "retry"],
   ["remote_unreachable: fatal: could not resolve host", "retry-when-remote-answers"],
@@ -34,4 +31,12 @@ it("g16_the_headline_is_one_line_and_git_cause_is_its_own_field", () => {
 it("g16_unknown_code_falls_back_to_retry", () => {
   expect(plainFailure(new Error("worktree_exotic: x"))).toBe("That did not work. Retry it.");
   expect(plainFailure(new Error("Cannot remove: stop the process and retry"))).toBe("Cannot remove: stop the process and retry");
+});
+
+it("af8717k_resume_of_a_gone_adopted_folder_names_remove", () => {
+  const found = refusalCopy("worktree_gone: /Users/me/mine");
+
+  expect(found.text).toMatch(/\bRemove\b/);
+  expect(found.text).not.toMatch(/worktree|folder|branch|\bgit\b|\/Users/i);
+  expect(found.action).toBe("remove");
 });

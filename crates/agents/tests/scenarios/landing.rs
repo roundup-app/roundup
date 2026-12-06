@@ -479,7 +479,7 @@ async fn g6_worktrees_are_found_by_stored_path_after_a_restart() {
 }
 
 #[test]
-fn rb3798c_a_resume_of_a_missing_worktree_is_not_found() {
+fn af8717k_a_resume_check_of_a_gone_folder_is_not_found() {
     let dir = tempfile::tempdir().unwrap();
     let worktree = agents::worktree::Worktree {
         path: dir.path().join("gone"),
@@ -492,7 +492,7 @@ fn rb3798c_a_resume_of_a_missing_worktree_is_not_found() {
         .verify_resumable(dir.path(), &worktree)
         .unwrap_err();
 
-    assert_refused(&err, code::NOT_FOUND, "worktree_missing");
+    assert_refused(&err, code::NOT_FOUND, "worktree_gone");
 }
 
 /// `main` tracks a bare `origin`; returns the folder of a second clone of it.

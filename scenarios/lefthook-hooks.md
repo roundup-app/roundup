@@ -1,6 +1,6 @@
 # Pre-commit hooks by lefthook
 
-Module: root `package.json`, `lefthook.yml`. Source: #3210. Ids: T3210, T3211, T3212, T5456a, T5456b, T5456c, T5456d, T5496a, T6011a, T6011b, T6011c, T7331a, T7331b, T7331c, T7331d, T7331e, T7357a. Rule: `.claude/sound/placement/file-stays-under-a-size-cap.md`.
+Module: root `package.json`, `lefthook.yml`. Source: #3210. Ids: T3210, T3211, T3212, T5456a, T5456b, T5456c, T5456d, T5496a, T6011a, T6011b, T6011c, T7331a, T7331b, T7331c, T7331d, T7331e, T7357a, T8871a. Rule: `.claude/sound/placement/file-stays-under-a-size-cap.md`.
 
 **T3210 a plain install turns the pre-commit hook on.** Given a clean clone, when `pnpm install` runs, then:
 
@@ -130,5 +130,19 @@ Source: #7357, found in review of #7356. Build tooling only: no product path or 
 **T7357a the push judges the pushed commit, not the working tree.** Given the T7331 hook, when a push carries a commit that adds an Oxlint error to a web file, or a type error to a file of a TypeScript project, and the checkout holds an uncommitted edit that removes the error, then the push exits 1 and stderr names the file and the line. When the pushed branch is not the checked-out one, then the push is judged by the pushed commit's bytes the same way. When the commit is clean and the checkout holds an uncommitted edit that adds an error, then the push exits 0. In each case the working tree and index hold the bytes they held before the push. Tests: `t7357a_push_judges_the_commit_not_the_working_tree` and `t7357a_push_of_an_unchecked_out_branch_is_judged_by_its_commit` in `tools/oxlint/pre-push.test.mjs`.
 
 Policy — the hook reads the pushed commit's files and diff (`git diff <base> <sha>`), from a temporary worktree or an archive of that commit that it removes afterwards, and never stashes or checks out in the user's tree.
+
+Implementation scope: `tools/oxlint/pre-push.mjs`, `tools/oxlint/pre-push.test.mjs`. Verification: `node --test tools/oxlint/pre-push.test.mjs`.
+
+## A push that merges main judges only what main does not hold
+
+Source: #8871. Build tooling only: no product path or Principles gate changes. Gate: does a push that merges `origin/main` stay quiet about lines main holds, and loud about lines it adds? Observer: a real `git push` to a bare remote in an isolated repository.
+
+**T8871a a push does not fail on a line `origin/main` holds.** Given the T7331 hook and a branch that merged `origin/main`, when main added a line with an Oxlint error to a web file since the branch began, then the push exits 0. When the same push also adds an Oxlint error on a line of the branch's own, then it exits 1 and stderr names the file, the line and the rule. A new branch judges against `origin/main` alone as T7331a states. Tests: `t8871a_push_that_merges_main_ignores_an_error_on_a_line_main_holds` and `t8871a_push_that_merges_main_fails_on_an_error_on_its_own_line` in `tools/oxlint/pre-push.test.mjs`.
+
+Policy — a finding counts only when its line is added against the remote tip and against the merge-base of the pushed commit with `origin/main`; with no remote tip the second base alone judges. One function takes both diffs, and `tools/oxlint/staged.mjs`'s added-line rule stays the one copy.
+
+Checks already on main:
+
+13. `tools/oxlint/pre-push.test.mjs`, `t7331c_push_ignores_a_lint_error_on_a_line_it_does_not_add`: the single-base regression this keeps.
 
 Implementation scope: `tools/oxlint/pre-push.mjs`, `tools/oxlint/pre-push.test.mjs`. Verification: `node --test tools/oxlint/pre-push.test.mjs`.
