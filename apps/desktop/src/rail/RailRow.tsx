@@ -23,7 +23,7 @@ import { railAge } from "../shelf/Age";
 import { useDisplayNow } from "../state/clock";
 import { Tip, type TriggerProps } from "../ui/Tip";
 import { KindGlyph, LABELS } from "../ink/KindGlyph";
-import { errorCause } from "../ink/FailureLine";
+import { Line, errorCause } from "../ink/FailureLine";
 import { isMode } from "./layout";
 import { descendantsOf, isWorkstream } from "../state/railTopology";
 import { rowKind, rowUnread } from "./rollup";
@@ -139,10 +139,17 @@ const ContinueButton = (props: { node: RailNode; onFailure: (message: string) =>
 const RemovalFailure = (props: { node: RailNode; onRetry: () => void }) => {
   const connected = useConnectedProject();
 
-  return <Show when={connected.removalFailures.of(props.node.id)}>{line => <>
-    <span class="rail-removal-failure" role="status">{line()}</span>
-    <BusyButton kind="quiet" class="rail-retry-removal" busyLabel={copy.retrying} aria-label={copy.retryRemoval(props.node.name)} onClick={event => { event.stopPropagation(); connected.removalFailures.clear(props.node.id); props.onRetry(); }}>{copy.retry}</BusyButton>
-  </>}</Show>;
+  const retry = (event: MouseEvent) => { event.stopPropagation(); connected.removalFailures.clear(props.node.id); props.onRetry(); };
+
+  const dismiss = (event: MouseEvent) => { event.stopPropagation(); connected.removalFailures.clear(props.node.id); };
+
+  return <span class="rail-removal" role="status"><Show when={connected.removalFailures.of(props.node.id)}>{line => <>
+    <Line label={line()} class="rail-removal-failure" />
+    <span class="failure-actions">
+      <BusyButton kind="quiet" class="rail-retry-removal" busyLabel={copy.retrying} aria-label={copy.retryRemoval(props.node.name)} onClick={retry}>{copy.retry}</BusyButton>
+      <button type="button" data-button="quiet" data-dismiss-failure onClick={dismiss}>{copy.dismissFailure}</button>
+    </span>
+  </>}</Show></span>;
 };
 
 /** A8654a: 📌 and the pin's fact count on an Agent's row; a click opens the pin panel in the Drawer, a second click closes it. */
@@ -354,7 +361,7 @@ export const RailRowView = (props: {
       <Show when={props.row.node.kind === "agent"}><PhoneMark id={props.row.node.id} /></Show>
       <Show when={unreachable()}>{reached => <BusyButton kind="quiet" class="rail-unreachable" busyLabel={retry() ? copy.retrying : copy.opening} aria-label={`${reachLabel()} ${reached().name}`} onClick={reachAct}>{reachLabel()}</BusyButton>}</Show>
       <Show when={!workstream() && resumeWait() && !resumeWait()?.at && doorStatus()?.kind === "error"}><BusyButton kind="quiet" class="rail-resume" busyLabel={copy.resuming} aria-label={copy.resumeAgent(props.row.node.name)} onClick={resumeAct}>{copy.resume}</BusyButton></Show>
-      <RemovalFailure node={props.row.node} onRetry={props.onRetryRemoval} /><ContinueButton node={props.row.node} onFailure={props.onFailure} />
+      <ContinueButton node={props.row.node} onFailure={props.onFailure} />
       <span class="row-tail">
         <Show when={!isGroup()}>
           <span class="action-slot" data-slot="todos"><Show when={!isContainer()}><PadsControl todos={props.todos} agent={props.row.node.id} /></Show></span>
@@ -365,6 +372,7 @@ export const RailRowView = (props: {
       </span>
       <RowAge since={doorStatus()?.since} />
     </p>
+    <RemovalFailure node={props.row.node} onRetry={props.onRetryRemoval} />
     <RenameMark object={props.row.node.id} />
   </TreeItem>;
 };
