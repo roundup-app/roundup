@@ -61,9 +61,10 @@ async fn ip7168b_a_pending_message_wakes_the_parked_clock_and_the_clock_parks_ag
     assert_eq!(passes(&mut completed), 1, "a send did not wake the clock");
 
     tokio::time::sleep(4 * TICK).await;
-    assert!(
-        passes(&mut completed) >= 3,
-        "the clock stopped while a Message was pending"
+    assert_eq!(
+        passes(&mut completed),
+        0,
+        "a Message with nothing due kept the clock ticking"
     );
 
     assert!(lock(&messages.inner.store).drop_merged(note.id).unwrap());

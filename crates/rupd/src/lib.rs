@@ -50,6 +50,7 @@ mod handoff;
 #[cfg(test)]
 mod hd8493_tests;
 mod hot;
+mod idle_end;
 mod link;
 mod machine_install;
 mod machines;
@@ -59,7 +60,7 @@ mod memory_guard;
 mod naming_tests;
 mod observers;
 #[cfg(test)]
-mod oc8734_tests;
+pub(crate) mod oc8734_tests;
 mod open;
 mod output;
 mod owner_told;

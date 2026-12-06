@@ -257,6 +257,10 @@ impl ClaudeCode {
                 self.prompt_id = None;
             }
         }
+        // NY4: every `needs-you` carries a question the user can read, or the Status stays.
+        if kind == Kind::NeedsYou && !stop_judge::readable_label(&label) {
+            return None;
+        }
         let since = match &self.status {
             Some(current) if current.kind == kind => current.since,
             _ => (self.clock)(),
@@ -396,6 +400,7 @@ impl ClaudeCode {
         if event == Some("UserPromptSubmit") {
             self.background.stopped = false;
             self.turn_started = (self.clock)();
+            self.interrupted = false;
             self.final_text = FinalTextKind::Unknown;
             self.asking = None;
             self.unclear = None;
@@ -608,7 +613,7 @@ impl ClaudeCode {
     fn judged(&mut self, turn: &str, started: i64, question: &str) -> Option<Status> {
         self.unclear
             .take_if(|stop| stop.0 == turn && stop.1 == started)?;
-        let label = stop_judge::label(&stop_judge::label_of(question)?);
+        let label = stop_judge::label(&stop_judge::readable(question)?);
         self.asking = Some(label.clone());
         let idle = self.status.as_ref().is_some_and(|s| s.kind == Kind::Idle);
         idle.then(|| self.settle(Kind::NeedsYou, label)).flatten()

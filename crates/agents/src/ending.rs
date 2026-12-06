@@ -188,7 +188,7 @@ impl Shared {
         ending: Ending,
         publication: RailPublication,
     ) -> Result<(), RpcError> {
-        let remove = !matches!(ending, Ending::Stop | Ending::StopForRemoval);
+        let remove = !matches!(ending, Ending::Stop | Ending::Idle | Ending::StopForRemoval);
         let (terminal_id, worktree) = {
             let rail = self.rail();
             let mut node = rail.node(crate::rail::agent_id(id)?)?;
@@ -250,6 +250,9 @@ impl Shared {
             facts,
         }) = self.runs().agent_mut(id)
         {
+            if ending == Ending::Idle {
+                run.note_end(contracts::agent::EndedBy::Idle, None);
+            }
             self.apply(None, run, facts, id, &actor, Observation::Stopped, None)?;
         }
         let killed = match terminal_id {
@@ -343,12 +346,35 @@ impl Shared {
                 "close the node's Terminals",
                 self.terminals.close_owned_by(id).await,
             );
+        } else {
+            self.close_owned_unless_typed(id).await;
         }
         Ok(())
     }
 }
 
 impl Shared {
+    /// ISE8838e: an Agent's Attempt ended, so each Terminal it owns closes with it, unless the
+    /// user typed into that one within `IDLE_END_AFTER`.
+    async fn close_owned_unless_typed(&self, id: &str) {
+        let now = tokio::time::Instant::now();
+        for terminal in self.terminals.list().await {
+            if terminal.owner.as_deref() != Some(id) || !terminal.running {
+                continue;
+            }
+            let typed = self
+                .terminals
+                .last_user_input(&terminal.id)
+                .is_some_and(|at| now.duration_since(at) < crate::jobs::IDLE_END_AFTER);
+            if !typed {
+                report_undo(
+                    "close a Terminal the ended Agent owned",
+                    self.terminals.close(&terminal.id).await,
+                );
+            }
+        }
+    }
+
     /// Kill `terminal` and confirm it no longer runs.
     pub(super) async fn stop_and_confirm(&self, terminal: &str) -> Result<(), RpcError> {
         kill_or_already_gone(&*self.ending.kill, &self.terminals, terminal).await?;
@@ -467,6 +493,8 @@ pub(super) enum RailPublication {
 pub(super) enum Ending {
     /// Stop the program; the node stays on the Rail.
     Stop,
+    /// ISE8838a: stop a reported idle Job's program; its End cause is `idle`.
+    Idle,
     /// A34: stop without publishing a Rail change before coordinated removal commits.
     StopForRemoval,
     /// A16: delete the node and its Worktree when landed.

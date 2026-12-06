@@ -519,6 +519,7 @@ impl Run {
                 EndedBy::UserStop => "stopped by you",
                 EndedBy::Guard if end.cause.is_none() => "ended by the memory guard",
                 EndedBy::Guard => "ended by roundup",
+                EndedBy::Idle => "ended by idleness",
                 EndedBy::AgentExit | EndedBy::HostDied => "not sent by roundup",
             };
             let label = format!("exited by signal: {by}");

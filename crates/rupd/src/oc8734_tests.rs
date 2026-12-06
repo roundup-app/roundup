@@ -63,7 +63,7 @@ impl Module for Store {
     }
 }
 
-struct Fixture {
+pub(crate) struct Fixture {
     daemon: Daemon,
     reader: Reader,
     rail: Arc<Store>,
@@ -104,13 +104,18 @@ fn pad(name: &str) -> Value {
 
 /// A store 100x the owner's: 1,000 Agents, 5,000 Todos and 1,000 Pads.
 fn fixture() -> Fixture {
+    fixture_of(1_000, 5_000, 1_000)
+}
+
+/// A store of `agents` Rail rows, `todos` Todos and `pads` Pads.
+pub(crate) fn fixture_of(agents: usize, todos: usize, pads: usize) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let daemon = crate::auto_tests::running_daemon(dir.path());
-    let rail = Store::new(&["rail"], (0..1_000).map(node).collect());
-    let todos = Store::new(&["todo"], (0..5_000).map(todo).collect());
+    let rail = Store::new(&["rail"], (0..agents).map(node).collect());
+    let todos = Store::new(&["todo"], (0..todos as u32).map(todo).collect());
     let pads = Store::new(
         &["pad"],
-        (0..1_000).map(|i| pad(&format!("pad-{i}"))).collect(),
+        (0..pads).map(|i| pad(&format!("pad-{i}"))).collect(),
     );
     let messages = Store::new(&["message"], Vec::new());
     let mut modules = daemon.modules.clone();
@@ -144,7 +149,11 @@ impl Fixture {
             .sum()
     }
 
-    async fn digest(&self, facts: &mut Facts, last: &mut Option<Arc<digest::World>>) {
+    pub(crate) fn read_count(&self) -> usize {
+        self.reads()
+    }
+
+    pub(crate) async fn digest(&self, facts: &mut Facts, last: &mut Option<Arc<digest::World>>) {
         let messages = self.daemon.sender.get().unwrap();
         let settlements = settlement::Settlements::in_memory().unwrap();
         let seen = messages::digest::Seen::default();
@@ -161,7 +170,12 @@ impl Fixture {
         .unwrap();
     }
 
-    async fn state(&self, tell: &Tell, last: &mut Option<workstream_state::Inputs>) {
+    /// The Rail store, for a Messages runtime that reads it.
+    pub(crate) fn rail_module(&self) -> Arc<dyn Module> {
+        self.rail.clone()
+    }
+
+    pub(crate) async fn state(&self, tell: &Tell, last: &mut Option<workstream_state::Inputs>) {
         tell_once(
             &self.reader,
             &self.daemon.sender,
@@ -174,7 +188,7 @@ impl Fixture {
     }
 }
 
-fn allocated(run: impl Future<Output = ()>) -> u64 {
+pub(crate) fn allocated(run: impl Future<Output = ()>) -> u64 {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

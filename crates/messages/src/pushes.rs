@@ -19,6 +19,8 @@ use crate::{Inner, Messages, lock, pushes};
 pub(crate) const PREFIX: &str = "[digest]";
 const WINDOW_MS: i64 = 60_000;
 const PUSHES: usize = 8;
+/// How long a waiting entry the window has room for, but no send took, waits for the next pass.
+const RETRY_MS: i64 = 500;
 const OPEN_DIGESTS: usize = 20;
 const ROLLUP_CHILDREN: usize = 8;
 const ROLLUP_BYTES: usize = 4096;
@@ -119,6 +121,15 @@ impl Ledger {
 }
 
 impl Slot {
+    fn due(&self, now: i64) -> Option<i64> {
+        let window_end = self.sent.front().map(|at| at + WINDOW_MS);
+        if self.waiting.is_empty() || self.all_quiet || self.sent.len() >= PUSHES {
+            window_end
+        } else {
+            Some(now + RETRY_MS)
+        }
+    }
+
     fn expire(&mut self, now: i64) {
         while self.sent.front().is_some_and(|at| *at <= now - WINDOW_MS) {
             self.sent.pop_front();
@@ -579,13 +590,14 @@ async fn fold_pending(inner: &Arc<Inner>, door: &str) {
 }
 
 /// B22(a): at the window's end, the changes kept back go out as one Message.
-pub(crate) async fn flush(inner: &Arc<Inner>) -> bool {
+pub(crate) async fn flush(inner: &Arc<Inner>) -> Option<i64> {
     let _busy = rpc::busy::pass("push_flush");
     IN_LEDGER.scope((), flush_locked(inner)).await
 }
 
-/// Whether the ledger still holds a slot, which only a later pass can send or let go.
-async fn flush_locked(inner: &Arc<Inner>) -> bool {
+/// When the next pass is due: the end of a window a slot waits on or lets a send out of, or
+/// half a second on when a waiting entry could not go; `None` when only an event can move a slot.
+async fn flush_locked(inner: &Arc<Inner>) -> Option<i64> {
     let mut ledger = inner.pushes.lock().await;
     let now = (inner.clock)();
     for slot in ledger.metas.values_mut() {
@@ -611,7 +623,7 @@ async fn flush_locked(inner: &Arc<Inner>) -> bool {
         .metas
         .retain(|_, slot| !slot.sent.is_empty() || !slot.waiting.is_empty());
     ledger.persist(&inner.store, None);
-    !ledger.metas.is_empty()
+    ledger.metas.values().filter_map(|slot| slot.due(now)).min()
 }
 
 async fn roll_up(

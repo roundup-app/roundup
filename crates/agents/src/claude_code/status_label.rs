@@ -128,7 +128,9 @@ fn permission_label(payload: &Value) -> String {
     let tool = text("/tool_name").unwrap_or("tool");
     let question = text("/tool_input/questions/0/question");
     match (question, text("/tool_input/command")) {
-        (Some(question), _) => question.to_owned(),
+        (Some(question), _) if !question.trim().is_empty() => question.to_owned(),
+        (Some(_), Some(command)) => format!("{tool}: {command}"),
+        (Some(_), None) => tool.to_owned(),
         (None, Some(command)) => format!("{tool}: {command}"),
         (None, None) => tool.to_owned(),
     }
@@ -161,6 +163,8 @@ fn unanswered_repl_question(payload: &Value) -> bool {
 pub(super) struct Wait {
     /// The tool the dialog is for; `None` for an MCP elicitation, answered through an MCP tool.
     tool: Option<String>,
+    /// The subagent that asked; `None` for the main thread.
+    agent_id: Option<String>,
 }
 
 impl Wait {
@@ -169,8 +173,12 @@ impl Wait {
         match payload["hook_event_name"].as_str()? {
             "PermissionRequest" => Some(Self {
                 tool: payload["tool_name"].as_str().map(str::to_owned),
+                agent_id: payload["agent_id"].as_str().map(str::to_owned),
             }),
-            "Elicitation" => Some(Self { tool: None }),
+            "Elicitation" => Some(Self {
+                tool: None,
+                agent_id: None,
+            }),
             _ => None,
         }
     }
@@ -185,7 +193,9 @@ impl Wait {
             ) => true,
             Some("PostToolUse") if unanswered_repl_question(payload) => false,
             Some("PostToolUse" | "PostToolUseFailure") => match (&self.tool, tool) {
-                (Some(waiting), Some(done)) => waiting == done,
+                (Some(waiting), Some(done)) => {
+                    waiting == done && self.agent_id.as_deref() == payload["agent_id"].as_str()
+                }
                 (None, Some(done)) => done.starts_with("mcp__"),
                 (_, None) => true,
             },

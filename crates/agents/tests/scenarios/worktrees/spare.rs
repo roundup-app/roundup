@@ -3,7 +3,12 @@
 use std::sync::{Arc, Mutex};
 
 use super::provisioning::spawn_on;
+use crate::common::{fake_claude, init_repo};
+use agents::Agents;
 use agents::RunsSetup;
+use agents::claude_code::Launcher;
+use rpc::Bus;
+use terminal::Terminals;
 
 use super::*;
 
@@ -236,4 +241,195 @@ async fn hu83_a_taken_worktree_is_not_refreshed() {
             .filter(|(_, command)| command == "reinstall")
             .all(|(dir, _)| !dir.starts_with(&path))
     );
+}
+
+/// A git Project whose data folder and Worktree root are in a data folder of their own, as the
+/// Daemon opens one (WL8772a, WL8847b).
+fn rooted(spare_json: Option<&str>) -> (Fixture, tempfile::TempDir) {
+    let project = tempfile::tempdir().unwrap();
+    init_repo(project.path());
+    let data = tempfile::tempdir().unwrap();
+    let dir = data.path().join("projects").join("p");
+    std::fs::create_dir_all(&dir).unwrap();
+    if let Some(json) = spare_json {
+        std::fs::write(dir.join("spare.json"), json).unwrap();
+    }
+    let bin = fake_claude(project.path(), "sleep 30");
+    let bus = Bus::new();
+    let events = bus.subscribe();
+    std::fs::write(dir.join("rup"), "").unwrap();
+    let terminals = Arc::new(Terminals::open(&dir, bus.clone()).unwrap());
+    let launcher = Launcher::new(&bin, dir.join("claude.json"), dir.join("rup"), None);
+    let agents = Agents::open_in(
+        project.path(),
+        &dir,
+        bus.clone(),
+        Arc::clone(&terminals),
+        launcher,
+        Git::from_env(),
+        agents::Quiet::default().shared(),
+    )
+    .unwrap()
+    .with_channel_wait(false);
+    let agents = agents
+        .with_worktree_root(data.path().join("worktrees"))
+        .with_spare_runner(Setup {
+            log: Log::default(),
+            fails: None,
+        });
+    (
+        Fixture {
+            dir: project,
+            bus,
+            events,
+            agents,
+            terminals,
+        },
+        data,
+    )
+}
+
+fn spare_folders(data: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(data.join("worktrees"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flat_map(|parent| std::fs::read_dir(parent.path()).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect();
+    found.sort();
+    found
+}
+
+#[tokio::test]
+async fn wl8847a_spares_fill_in_the_data_folder_beside_agent_folders() {
+    let (f, data) = rooted(Some(r#"{"count": 2}"#));
+
+    f.agents.keep_spares().await;
+
+    let spares = spare_folders(data.path());
+    assert_eq!(spares.len(), 2, "{spares:?}");
+    let parent = spares[0].parent().unwrap().to_owned();
+    for spare in &spares {
+        assert_eq!(spare.parent().unwrap(), parent);
+        assert!(
+            spare
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("spare-")
+        );
+        assert!(!spare.starts_with(f.dir.path()));
+        assert!(spare.with_extension("ready").is_file());
+    }
+    let node = spawn_on(&f, "step-1").await;
+    assert_eq!(
+        PathBuf::from(node.worktree().unwrap().path)
+            .parent()
+            .unwrap(),
+        parent,
+        "an Agent folder is in the same folder"
+    );
+}
+
+#[tokio::test]
+async fn wl8847a_a_spawn_keeps_the_spare_where_it_is() {
+    let (f, data) = rooted(Some(r#"{"count": 1}"#));
+    f.agents.keep_spares().await;
+    let spares = spare_folders(data.path());
+    assert_eq!(spares.len(), 1);
+    let spare = spares[0].clone();
+
+    let node = spawn_on(&f, "step-1").await;
+
+    assert_eq!(PathBuf::from(node.worktree().unwrap().path), spare);
+    let listed = git_output(f.dir.path(), &["worktree", "list"]);
+    assert!(!listed.contains("agent-"), "nothing was moved: {listed}");
+    assert_eq!(
+        git_output(&spare, &["symbolic-ref", "--short", "HEAD"]).trim(),
+        "step-1"
+    );
+    assert!(!spare.with_extension("ready").exists());
+    until_ready_in(&f, &data, 1).await;
+    let after = spare_folders(data.path());
+    assert_eq!(after.len(), 2, "the pool filled again beside it: {after:?}");
+    assert_eq!(after[0].parent(), after[1].parent());
+    assert!(
+        after.contains(&spare),
+        "the Agent's folder is not removed by the fill"
+    );
+}
+
+async fn until_ready_in(f: &Fixture, data: &tempfile::TempDir, count: usize) {
+    f.agents.keep_spares().await;
+    let ready = spare_folders(data.path())
+        .iter()
+        .filter(|path| path.with_extension("ready").is_file())
+        .count();
+    assert_eq!(ready, count, "{count} ready spares expected");
+}
+
+#[tokio::test]
+async fn wl8847b_spare_settings_come_from_the_data_folder_not_the_project() {
+    let (f, data) = rooted(None);
+    let roundup = f.dir.path().join(".roundup");
+    std::fs::create_dir_all(&roundup).unwrap();
+    std::fs::write(roundup.join("spare.json"), r#"{"count": 2}"#).unwrap();
+    f.agents.keep_spares().await;
+    assert!(
+        spare_folders(data.path()).is_empty(),
+        "the Project's file is ignored"
+    );
+
+    std::fs::write(
+        data.path().join("projects/p/spare.json"),
+        r#"{"count": 2, "prepare": ["install"]}"#,
+    )
+    .unwrap();
+    f.agents.keep_spares().await;
+
+    let spares = spare_folders(data.path());
+    assert_eq!(spares.len(), 2);
+    assert!(spares.iter().all(|spare| spare.join("installed").is_file()));
+    assert_eq!(
+        std::fs::read_to_string(roundup.join("spare.json")).unwrap(),
+        r#"{"count": 2}"#
+    );
+}
+
+#[tokio::test]
+async fn wl8847d_old_clean_spares_go_and_a_dirty_one_stays() {
+    let (f, _data) = rooted(None);
+    let project = f.dir.path();
+    let old = project.join(".roundup/spares");
+    std::fs::create_dir_all(&old).unwrap();
+    for name in ["clean", "dirty"] {
+        git_output(
+            project,
+            &[
+                "worktree",
+                "add",
+                "--detach",
+                old.join(name).to_str().unwrap(),
+            ],
+        );
+        std::fs::write(old.join(format!("{name}.ready")), "x").unwrap();
+    }
+    std::fs::write(old.join("dirty/work.txt"), "mine").unwrap();
+
+    f.agents.keep_spares().await;
+
+    assert!(!old.join("clean").exists());
+    assert!(!old.join("clean.ready").exists());
+    assert_eq!(
+        std::fs::read_to_string(old.join("dirty/work.txt")).unwrap(),
+        "mine"
+    );
+    assert!(old.join("dirty.ready").exists());
+
+    std::fs::remove_file(old.join("dirty/work.txt")).unwrap();
+    f.agents.keep_spares().await;
+    assert!(!old.join("dirty").exists());
+    assert!(!project.join(".roundup").exists(), "emptied folders go");
 }

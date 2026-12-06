@@ -216,6 +216,13 @@ pub struct WorktreeState {
     pub evidence: Option<WorktreeEvidence>,
 }
 
+/// OC8788a: the Worktree state of one Agent, sent when it changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct WorktreeStateEvent {
+    pub id: String,
+    pub state: WorktreeState,
+}
+
 /// NR10: only `Complete` carries a concluded required-check set; every other state keeps
 /// `checks` empty so it never reads as passing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -654,6 +661,13 @@ pub struct PrintedCommands {
     pub commands: Vec<String>,
 }
 
+/// OC8788e: the printed commands of one Agent, sent when the list changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PrintedCommandsEvent {
+    pub id: String,
+    pub commands: Vec<String>,
+}
+
 /// U7889c: run one of `id`'s printed commands in a shell the Agent owns.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct RunPrintedParams {
@@ -851,6 +865,8 @@ pub enum EndedBy {
     AgentExit,
     Guard,
     HostDied,
+    /// ISE8838a: the Daemon ended a reported Job's session after ten idle minutes.
+    Idle,
 }
 
 /// A8473e: the cause an Attempt's end record names. `exit_code` is Claude Code's, for

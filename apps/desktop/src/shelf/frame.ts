@@ -171,7 +171,7 @@ export const createShelfFrame = (path: Accessor<string | null>, reducedMotion: A
 
   const unfold = (source: ActivationSource = "pointer") => {
     if (peeking()) promote();
-    else if (phase() === "closed") move("open", !reducedMotion(), true, source, true);
+    else if (phase() === "closed") move("open", !reducedMotion() && source !== "key", true, source, true);
   };
 
   const promote = () => {

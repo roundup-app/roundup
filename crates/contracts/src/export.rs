@@ -149,6 +149,8 @@ pub fn types() -> specta::Types {
         .register::<crate::agent::MoveParams>()
         .register::<crate::agent::RenameParams>()
         .register::<crate::agent::StatusEvent>()
+        .register::<crate::agent::WorktreeStateEvent>()
+        .register::<crate::agent::PrintedCommandsEvent>()
         .register::<crate::agent::ToolCallState>()
         .register::<crate::agent::ToolCall>()
         .register::<crate::agent::ToolCallEvent>()

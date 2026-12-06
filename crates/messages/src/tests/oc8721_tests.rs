@@ -47,22 +47,19 @@ async fn oc8721a_an_unchanged_sweep_pass_allocates_under_1mb() {
     let (messages, _, _, _) = open(dir.path());
     pending(&messages, &Actor::daemon(), "first");
     let inner = &messages.inner;
-    assert!(failure::sweep(inner).await);
-    let mut still_pending = false;
+    failure::sweep(inner).await;
+    let mut due = Some(0);
     let counted = {
         let mut pass = std::pin::pin!(failure::sweep(inner));
         let waker = std::task::Waker::noop();
         let mut cx = std::task::Context::from_waker(waker);
         allocation_counter::measure(|| {
             if let std::task::Poll::Ready(p) = pass.as_mut().poll(&mut cx) {
-                still_pending = p;
+                due = p;
             }
         })
     };
-    assert!(
-        still_pending,
-        "an unchanged pass still reports a pending Message"
-    );
+    assert_eq!(due, None, "an unchanged pass has nothing due");
     assert!(
         counted.bytes_total < 1_000_000,
         "{} bytes",

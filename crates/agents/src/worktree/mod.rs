@@ -93,6 +93,8 @@ pub(super) struct Listed {
     pub(super) path: PathBuf,
     pub(super) branch: Option<String>,
     pub(super) head: Option<String>,
+    /// The lock's reason, empty when it has none; `None` when the folder is not locked.
+    pub(super) locked: Option<String>,
 }
 
 impl Git {
@@ -195,6 +197,15 @@ impl Git {
         Self {
             deadline: Some(Instant::now() + self.bound),
             ..self.clone()
+        }
+    }
+
+    /// G2a: a bounded operation's fresh budget for the steps after a command that ran past it.
+    fn renewed(&self) -> Self {
+        if self.deadline.is_some() {
+            self.bounded()
+        } else {
+            self.clone()
         }
     }
 
@@ -317,7 +328,7 @@ impl Git {
         let result = (|| {
             match spare {
                 None => self
-                    .run(
+                    .run_while_changing(
                         project,
                         &[
                             "worktree",
@@ -325,25 +336,23 @@ impl Git {
                             &plan.worktree.path.to_string_lossy(),
                             &plan.worktree.branch,
                         ],
+                        &plan.worktree.path,
                     )
                     .map(drop),
-                Some(spare) => self.take_spare(project, plan, spare),
+                Some(_) => self.take_spare(plan),
             }
             .map_err(failed)?;
-            let exclude = self
+            let after = self.renewed();
+            let exclude = after
                 .run(project, &["rev-parse", "--git-path", "info/exclude"])
                 .map_err(failed)?;
             if plan.worktree.path.starts_with(project) {
-                exclude_worktrees(self, &project.join(exclude)).map_err(failed)?;
+                exclude_worktrees(&after, &project.join(exclude)).map_err(failed)?;
             }
             Ok(plan.worktree.clone())
         })();
         if result.is_err() {
-            if self.deadline.is_some() {
-                self.bounded().recover(project, plan)?;
-            } else {
-                self.recover(project, plan)?;
-            }
+            self.renewed().recover(project, plan)?;
         }
         result
     }
@@ -414,41 +423,71 @@ impl Git {
             ));
         }
         let expected_path = self.listed_path(&plan.worktree.path);
-        let mut registered = false;
-        for (path, reference) in self.registered_worktrees(project)? {
-            if path == expected_path {
+        let mut registered = None;
+        for entry in self.listed(project)? {
+            let reference = entry.branch.map(|b| format!("refs/heads/{b}"));
+            if entry.path == expected_path {
                 if reference.as_deref() != Some(&branch_ref) {
                     return Err(failed("provisioning path belongs to another branch"));
                 }
-                registered = true;
+                registered = Some(entry.locked);
             } else if reference.as_deref() == Some(&branch_ref) {
                 return Err(failed("provisioning branch belongs to another path"));
             }
         }
+        let path = plan.worktree.path.to_string_lossy();
+        let mut cut_short = false;
         if self.exists(&plan.worktree.path) {
-            if !registered {
+            if registered.is_none() {
                 return Err(failed("provisioning path is not its registered Worktree"));
             }
-            if !self
-                .run(&plan.worktree.path, &["status", "--porcelain"])
-                .map_err(failed)?
-                .is_empty()
-            {
-                return Err(failed("unfinished Worktree has edits; preserving it"));
+            cut_short = self.unfinished_checkout(plan)?;
+        }
+        if let Some(locked) = registered {
+            // G2b: git locks a folder `initializing` until its checkout ends.
+            if locked.as_deref() == Some("initializing") {
+                self.run(project, &["worktree", "unlock", &path])
+                    .map_err(failed)?;
             }
-        }
-        if registered {
-            self.run(
-                project,
-                &["worktree", "remove", &plan.worktree.path.to_string_lossy()],
-            )
-            .map_err(failed)?;
-        }
-        if branch.is_some() && !plan.keeps_branch() {
-            self.run(project, &["update-ref", "-d", &branch_ref, &plan.commit])
+            let mut remove = vec!["worktree", "remove"];
+            if cut_short {
+                remove.push("--force");
+            }
+            remove.push(&path);
+            self.run_while_changing(project, &remove, &plan.worktree.path)
                 .map_err(failed)?;
         }
-        self.finish(project, plan)
+        let after = self.renewed();
+        if branch.is_some() && !plan.keeps_branch() {
+            after
+                .run(project, &["update-ref", "-d", &branch_ref, &plan.commit])
+                .map_err(failed)?;
+        }
+        after.finish(project, plan)
+    }
+
+    /// G2b: whether the plan's folder is a checkout cut short, holding only files of the plan's
+    /// commit with some missing; a complete clean checkout is not. Any other change refuses.
+    fn unfinished_checkout(&self, plan: &Provision) -> Result<bool, RpcError> {
+        let folder = &plan.worktree.path;
+        let status = || {
+            self.run_raw(folder, &["status", "--porcelain"])
+                .map_err(failed)
+        };
+        if status()?.is_empty() {
+            return Ok(false);
+        }
+        // git writes the index last; with none, nobody staged anything there to lose.
+        if !self.run(folder, &["ls-files"]).map_err(failed)?.is_empty() {
+            return Err(failed("unfinished Worktree has edits; preserving it"));
+        }
+        self.run(folder, &["read-tree", &plan.commit])
+            .map_err(failed)?;
+        if status()?.lines().all(|line| line.starts_with(" D ")) {
+            Ok(true)
+        } else {
+            Err(failed("unfinished Worktree has edits; preserving it"))
+        }
     }
 
     /// A22: the saved Worktree still names a real directory on its saved branch, checked against
@@ -732,6 +771,11 @@ impl Git {
                     path: self.listed_path(Path::new(&field("worktree ")?)),
                     branch: field("branch refs/heads/"),
                     head: field("HEAD "),
+                    locked: record.split('\0').find_map(|value| {
+                        (value == "locked")
+                            .then(String::new)
+                            .or_else(|| value.strip_prefix("locked ").map(str::to_owned))
+                    }),
                 })
             })
             .collect())
@@ -751,24 +795,28 @@ pub(crate) fn canonical_path(path: &Path) -> PathBuf {
 }
 
 impl Git {
-    fn worktree_path(&self, project: &Path, id: &str) -> PathBuf {
+    /// WL8772a: `<root>/<project name>-<short hash>`, the folder of a local Project's new
+    /// Worktrees and Spare Worktrees (WL8847a); `None` with no root or for a Project on a Machine.
+    pub(crate) fn worktree_parent(&self, project: &Path) -> Option<PathBuf> {
         let local = self
             .machine
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .is_none();
-        match &self.worktree_root {
-            Some(root) if local => {
-                let canonical = canonical_path(project);
-                let digest = sha2::Sha256::digest(canonical.as_os_str().as_encoded_bytes());
-                let hash: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
-                let name = canonical
-                    .file_name()
-                    .map_or_else(|| "root".into(), |name| name.to_string_lossy());
-                root.join(format!("{name}-{hash}"))
-                    .join(format!("agent-{id}"))
-            }
-            _ => project
+        let root = self.worktree_root.as_ref().filter(|_| local)?;
+        let canonical = canonical_path(project);
+        let digest = sha2::Sha256::digest(canonical.as_os_str().as_encoded_bytes());
+        let hash: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+        let name = canonical
+            .file_name()
+            .map_or_else(|| "root".into(), |name| name.to_string_lossy());
+        Some(root.join(format!("{name}-{hash}")))
+    }
+
+    fn worktree_path(&self, project: &Path, id: &str) -> PathBuf {
+        match self.worktree_parent(project) {
+            Some(parent) => parent.join(format!("agent-{id}")),
+            None => project
                 .join(".roundup")
                 .join("worktrees")
                 .join(format!("agent-{id}")),
