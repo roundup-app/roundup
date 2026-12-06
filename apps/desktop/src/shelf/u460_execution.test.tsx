@@ -45,7 +45,7 @@ it("u460_partial_failure_names_and_selects_only_failed_rows", async () => {
 
   await pickTwo();
   await askToDelete(2);
-  await screen.findByText("Could not delete same #2: The chosen Todo is no longer available. Retry to check again.");
+  await screen.findByText("Couldn't delete 1 Todo");
   expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(1);
   expect(screen.queryByRole("button", { name: /^(?:Idle|Blocked|Done) #1 / })).toBeNull();
   expect(screen.getByRole("button", { name: /^(?:Idle|Blocked|Done) #2 / }).getAttribute("aria-pressed")).toBe("true");
@@ -101,7 +101,7 @@ it("u460_retry_confirms_only_the_remaining_set", async () => {
 
   await pickTwo();
   await askToDelete(2);
-  await screen.findByText("Could not delete todo 2 #2: The chosen Todo is no longer available. Retry to check again.");
+  await screen.findByText("Couldn't delete 1 Todo");
   failed = false;
   await askToDelete(1);
   await questionClosed();
@@ -158,7 +158,7 @@ it("u460_plain_click_after_failure_clears_the_bar_before_opening_the_drawer", as
 
   await pickTwo();
   await askToDelete(2);
-  await screen.findByText("Could not delete todo 1 #1: denied");
+  await screen.findByText("Couldn't delete 2 Todos");
   const focusedRow = screen.getByRole("button", { name: /^(?:Idle|Blocked|Done) #1 / });
   focusedRow.focus();
   fireEvent.keyDown(focusedRow, { key: "Enter", code: "Enter" });
@@ -193,8 +193,9 @@ it("u460_refresh_shows_only_after_a_failed_readback", async () => {
   await askToDelete(2);
   expect([screen.queryByRole("button", { name: "Retry" })]).toEqual([null]);
   kept.resolve(null);
-  await screen.findAllByText(/denied/);
-  expect([screen.queryByRole("button", { name: "Retry" })]).toEqual([null]);
+  await screen.findByText("Couldn't delete 2 Todos");
+  // getByRole throws unless exactly one Retry shows.
+  screen.getByRole("button", { name: "Retry" });
 });
 
 // BulkDelete owns deletion only; save acknowledgements belong to the item editors.
@@ -207,7 +208,7 @@ for (const owner of ["todos", "pads"] as const) {
     const { app, connected } = fixture;
     const first = owner === "todos" ? 1 : "first";
     const row = (which: "first" | "second" | "other") => screen.getByRole("button", { name: owner === "todos" ? new RegExp(`^(Idle|Blocked|Done) #${{ first: 1, second: 2, other: 3 }[which]} `) : which });
-    const message = (which: "first" | "second") => owner === "todos" ? `Could not delete same #${which === "first" ? 1 : 2}: denied` : `Could not delete ${which}: denied`;
+    const message = (count: number) => `Couldn't delete ${count} ${owner === "todos" ? "Todo" : "Pad"}${count === 1 ? "" : "s"}`;
     const remove = owner === "todos" ? "todo.delete" : "pad.delete";
     const deleteTodo = app.handlers["todo.delete"];
     const deletePad = app.handlers["pad.delete"];
@@ -228,8 +229,7 @@ for (const owner of ["todos", "pads"] as const) {
     fireEvent.click(row("second"), { metaKey: true });
     flush();
     await askToDelete(2);
-      await screen.findByText(message("first"));
-    await screen.findByText(message("second"));
+    await screen.findByText(message(2));
     const calls = app.calls.filter(call => call.method === remove).length;
 
     if (action === "readback-unrelated") {
@@ -262,13 +262,13 @@ for (const owner of ["todos", "pads"] as const) {
       expect(connected.drafts.list()).toEqual(retained);
       fireEvent.click(readbackActions()[0]!);
       await questionClosed();
-      expect(screen.getByText(message("second"))).toBeTruthy();
+      expect(screen.getByText(message(2))).toBeTruthy();
 
       return;
     }
 
     if (action === "dismissed") {
-            const card = document.querySelector<HTMLElement>(`.app-toast [role=alert][aria-label="${message("first")}"]`)!.closest<HTMLElement>(".message-body")!;
+      const card = document.querySelector<HTMLElement>(`.app-toast [role=alert][aria-label="${message(2)}"]`)!.closest<HTMLElement>(".message-body")!;
       fireEvent.click(card.querySelector("[data-dismiss-failure]")!);
     } else if (action === "removed-event") {
       if ("store" in fixture) {
@@ -287,8 +287,9 @@ for (const owner of ["todos", "pads"] as const) {
       await questionClosed();
     }
 
-    await waitFor(() => expect(screen.queryByText(message("first")) !== null).toBe(action === "refused"));
-    expect(screen.getByText(message("second"))).toBeTruthy();
+    // Dismiss clears the whole failure; a deleted or removed row leaves the count; a refused row stays in it.
+    await waitFor(() => expect(screen.queryByText(message(action === "refused" ? 2 : 1)) !== null).toBe(action !== "dismissed"));
+    expect(row("second")).toBeTruthy();
     expect(row("second")).toBeTruthy();
     expect(row("other")).toBeTruthy();
     expect(app.calls.filter(call => call.method === remove).slice(calls).map(call => call.params)).toEqual(action === "deleted" || action === "refused" ? [owner === "todos" ? { operation: expect.any(String), ids: [1] } : { name: "first", expectedIncarnation: "fixture-first", operation: expect.any(String) }] : []);

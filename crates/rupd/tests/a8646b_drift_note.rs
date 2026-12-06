@@ -31,6 +31,10 @@ async fn connect(socket: &std::path::Path, actor: Value) -> Client {
 }
 
 async fn start() -> Run {
+    start_with(json!({"facts":["no sidebar","keep 54ch","use the draft"],"draft":"d"})).await
+}
+
+async fn start_with(pin: Value) -> Run {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rupd.sock");
     let (daemon, watchers) = rupd::Daemon::open(dir.path()).unwrap();
@@ -50,7 +54,7 @@ async fn start() -> Run {
     .unwrap();
     db.execute(
         "INSERT INTO nodes(id,kind,name,parent,ord,attempt,terminal_id,pin) VALUES (2,'agent','Child','1',0,1,'t2',?)",
-        [r#"{"facts":["no sidebar","keep 54ch","use the draft"],"draft":"d"}"#],
+        [pin.to_string()],
     )
     .unwrap();
     let socket = dir.path().join("rupd.sock");
@@ -208,4 +212,42 @@ async fn a8654a_the_pin_reaches_the_rail_node_over_a_real_daemon() {
     assert_eq!(node("2")["pin"], json!({"facts": ["b", "a"], "draft": "d"}));
     assert!(node("1").get("pin").is_none());
     server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a8646b_a_long_fact_is_cut_to_fit_the_body_cap() {
+    let note = format!("{}\n{}", "n".repeat(1000), "m".repeat(1000));
+    for fact in ["a".repeat(8000), "é".repeat(8000)] {
+        let run = start_with(json!({"facts": [fact], "draft": "d"})).await;
+        run.check(json!([{"fact": 1, "kind": "drifted", "note": note}]))
+            .await;
+        let notes = run.inbox(&run.child).await;
+        assert_eq!(notes.len(), 1);
+        let body = &notes[0];
+        assert!(body.len() <= 8192);
+        assert!(body.ends_with(&format!("”\n{note}\nFix that, then report again.")));
+        let quote = body
+            .strip_prefix("Your report breaks pin fact 1: “")
+            .and_then(|rest| rest.split_once("…”"))
+            .unwrap()
+            .0;
+        assert!(fact.starts_with(quote));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a8646b_a_note_over_2048_bytes_fails_and_records_nothing() {
+    let run = start().await;
+    let before = run.tree().await;
+    let error = run
+        .parent
+        .request(
+            "agent.checkReport",
+            json!({"agent": "2", "verdicts": [{"fact": 1, "kind": "drifted", "note": "x".repeat(2049)}]}),
+        )
+        .await
+        .unwrap_err();
+    assert!(format!("{error:?}").contains("INVALID_PARAMS") || format!("{error}").contains("2048"));
+    assert_eq!(run.tree().await, before);
+    assert!(run.inbox(&run.child).await.is_empty());
 }

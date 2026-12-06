@@ -1,6 +1,6 @@
 # The rest of the owed-cost class (OC8711)
 
-Module: `crates/rupd` (`src/digest.rs`, `src/workstream_state.rs`, `src/machines.rs`, `src/github_channel.rs`, `src/extensions/mod.rs`, `src/resources.rs`), `crates/rup` (`src/mcp.rs`, `src/main.rs`), `crates/agents` (`src/claude_code/toolcall.rs`) and `crates/rpc` (`src/spool.rs`). Ids: OC8711a–OC8711i. Work order: [#8711](https://github.com/roundup-app/roundup/issues/8711) (follows #8684, #8705; extends SP8684h's audit). Terms: Spool, Daemon, Rail, Todo, Pad, Message, Machine, Extension, Worktree (`GLOSSARY.md`). Principles: P10 (one idle batch). Rule 7 holds.
+Module: `crates/rupd` (`src/digest.rs`, `src/workstream_state.rs`, `src/machines.rs`, `src/github_channel.rs`, `src/extensions/mod.rs`, `src/resources.rs`), `crates/rup` (`src/mcp.rs`, `src/main.rs`), `crates/agents` (`src/claude_code/toolcall.rs`) and `crates/rpc` (`src/spool.rs`). Ids: OC8711a–OC8711j. Work orders: [#8711](https://github.com/roundup-app/roundup/issues/8711), [#8745](https://github.com/roundup-app/roundup/issues/8745) (follows #8684, #8705; extends SP8684h's audit). Terms: Spool, Daemon, Rail, Todo, Pad, Message, Machine, Extension, Worktree (`GLOSSARY.md`). Principles: P10 (one idle batch). Rule 7 holds.
 
 The owner: "prevent it from happening again or any kind of that cluster of issues". The class is SP8684's: a Daemon's queue, watcher or periodic pass costs, per tick, what this Daemon owes now, never what the store holds in total or what other Daemons own; every item held for delivery, cache or temp file has a size cap where it enters and a way out; records the user owns are kept and read per tick only as far as they changed. A site whose pass costs under 1 ms on the owner's real store (`rup busy`, on the Mac) may be named in its PR body as within budget instead of changed; its guard test then stays as the proof. Three PRs: 1 `crates/rupd` (OC8711a–f), 2 the cut payloads (OC8711g–h, `crates/rup`, `crates/agents`), 3 the Spool expiry (OC8711i, `crates/rpc`). Fixtures are generated at 100x the owner's store, never committed.
 
@@ -22,10 +22,12 @@ The owner: "prevent it from happening again or any kind of that cluster of issue
 
 **OC8711i a Spool folder of a Daemon that never comes back expires.** Given Spool folders of a Daemon unseen for the expiry window and of one seen inside it, when a Daemon runs its expiry pass, then it removes the first and leaves the second and its own; the pass lists the Spool root's folders once and opens no item. Policy for the window: 30 days since the folder's last write, one constant. Test: `oc8711i_a_spool_folder_unseen_for_the_window_is_removed` (`crates/rpc/tests`).
 
+**OC8711j a hold watched again is polled under its new run keys.** Given a hold `h1` that has reported and finished, when `github_channel.rs` is told to watch `h1` again and a run under a new key exists, then the next poll lists the whole `RUNS` to find it, requests the new run, applies its report, and returns to requesting only unfinished runs once `h1` has reported again. Test: `oc8711j_a_hold_watched_again_is_polled_under_its_new_run_key` (`crates/rupd/tests`), counting requests through the channel's injected client.
+
 ## Verification
 
 | Command | Pass | Failure row, one per failure |
 |---|---|---|
-| `cargo nextest run -p rpc -p rupd -p rup -p agents -E 'test(oc8711)'` | exit 0, OC8711a–i selected | command, exit code, failed test or missing selection |
+| `cargo nextest run -p rpc -p rupd -p rup -p agents -E 'test(oc8711)'` | exit 0, OC8711a–j selected | command, exit code, failed test or missing selection |
 | `loop/rules.sh scenario-ids` | exit 0 | command, exit code, duplicate heading |
 | `loop/rules.sh vocab` | exit 0 | command, exit code, offending name |
