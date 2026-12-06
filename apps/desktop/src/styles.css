@@ -150,6 +150,9 @@ p {
 
 .rail[data-slide="fade"] { --rail-slide-duration: var(--duration-reduced); }
 
+/* CF1c: a key fold settles in the cut frame; without this the strip would fall back to the drawer duration. */
+.rail[data-slide="none"] .rail-body { transition: none; }
+
 .rail[data-slide="fade"][data-collapsed] .rail-body {
   opacity: 0;
   transform: none;

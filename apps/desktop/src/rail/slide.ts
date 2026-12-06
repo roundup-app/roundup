@@ -14,10 +14,20 @@ export const railView = (widths: Widths | undefined, peeking: boolean | undefine
   return { strip: collapsed || laidOut, peek: peeking === true || (laidOut && !collapsed) };
 };
 
+const slideOf = (animated: boolean, keyFold: boolean, reduced: boolean, atStart: boolean, source: "click" | "key") => {
+  if (keyFold) return "none";
+
+  if (!animated) return undefined;
+
+  if (reduced) return "fade";
+
+  return atStart && source === "click" ? "fold" : source;
+};
+
 /** U6228g: folds and opens the Rail by sliding it over the centre, which keeps its width until the slide ends (a Changes fold takes it at the click); a key slides in the key duration, and reduced motion fades. */
 export const createRailSlide = (widths: Widths, reducedMotion: Accessor<boolean>) => {
   const lifetime = createSlideLifetime(() => [document.querySelector<HTMLElement>(".rail-body") ?? undefined]);
-  const [motion, setMotion] = createSignal<"click" | "key" | "fold" | "fade">();
+  const [motion, setMotion] = createSignal<"click" | "key" | "fold" | "fade" | "none">();
 
   createEffect(lifetime.sliding, sliding => { setRailSliding(sliding); });
   createEffect(lifetime.sliding, sliding => {
@@ -33,9 +43,10 @@ export const createRailSlide = (widths: Widths, reducedMotion: Accessor<boolean>
     /** `atStart` (U8075, a Changes fold) gives the column its final width at once and slides only the body over the centre. */
     set: (collapsed: boolean, source: "click" | "key", remember = true, atStart = false) => {
       // Without animations (a test DOM) the change is instant and settles at once; a key fold (CF1c) slides nothing.
-      const animated = lifetime.animatable() && !(atStart && source === "key");
+      const keyFold = atStart && source === "key";
+      const animated = lifetime.animatable() && !keyFold;
 
-      setMotion(!animated ? undefined : reducedMotion() ? "fade" : atStart && source === "click" ? "fold" : source);
+      setMotion(slideOf(animated, keyFold, reducedMotion(), atStart, source));
       setRailAtStart(animated && atStart);
       widths.setCollapsed(collapsed, animated && !atStart, remember);
 
