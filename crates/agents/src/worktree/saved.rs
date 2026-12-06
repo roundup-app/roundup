@@ -70,6 +70,47 @@ impl Git {
         Ok(true)
     }
 
+    /// AF8717e: an ended Agent's folder and branch go, its work saved first when the Base lacks
+    /// any of it. The deleting of the set-aside directory is the caller's, after the reply.
+    /// `None` when there was no folder to release (adopted, prepared or already gone).
+    pub fn release_ended(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+    ) -> Result<Option<std::path::PathBuf>, RpcError> {
+        if worktree.adopted
+            || self.is_enrolled(&worktree.path)
+            || !worktree.path.try_exists().map_err(failed)?
+        {
+            return Ok(None);
+        }
+        self.remove_aside(project, worktree, false)
+    }
+
+    /// AF8717e: an Agent resumed without a folder gets one at its recorded path: from its saved
+    /// work, or fresh from the Base when none was saved.
+    pub fn make_again(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
+        if worktree.adopted || worktree.path.try_exists().map_err(failed)? {
+            return Ok(());
+        }
+        if self.restore_saved(project, worktree)? {
+            return Ok(());
+        }
+        let branch = format!("refs/heads/{}", worktree.branch);
+        let start = if self.reference(project, &branch)?.is_some() {
+            None
+        } else {
+            Some(worktree.base.as_str())
+        };
+        let path = worktree.path.to_string_lossy();
+        let args: Vec<&str> = match start {
+            Some(base) => vec!["worktree", "add", "-b", &worktree.branch, &path, base],
+            None => vec!["worktree", "add", &path, &worktree.branch],
+        };
+        self.run(project, &args).map_err(failed)?;
+        Ok(())
+    }
+
     /// AF8717c: make the folder again at the recorded path and branch from the saved work: the
     /// commits, then every saved file as an unstaged change. `false` when no work was saved.
     pub fn restore_saved(&self, project: &Path, worktree: &Worktree) -> Result<bool, RpcError> {
@@ -254,5 +295,43 @@ mod tests {
         assert_eq!(git(dir.path(), &["branch", "--list", "roundup/*"]), "");
         assert_eq!(heads(dir.path()), heads_before);
         super::super::delete_aside(&aside).unwrap();
+    }
+
+    #[test]
+    fn af8717e_an_ended_agent_on_its_base_loses_its_folder() {
+        let (dir, git_, w) = fixture();
+        let aside = git_.release_ended(dir.path(), &w).unwrap().unwrap();
+        super::super::delete_aside(&aside).unwrap();
+        assert!(!w.path.exists());
+        assert_eq!(git(dir.path(), &["branch", "--list", "roundup/*"]), "");
+        assert_eq!(
+            git(dir.path(), &["for-each-ref", "refs/roundup/saved"]),
+            "",
+            "nothing is saved"
+        );
+    }
+
+    #[test]
+    fn af8717e_resume_makes_the_folder_again_from_saved_work() {
+        let (dir, git_, w) = fixture();
+        std::fs::write(w.path.join("new"), "new\n").unwrap();
+        let aside = git_.release_ended(dir.path(), &w).unwrap().unwrap();
+        super::super::delete_aside(&aside).unwrap();
+        git_.make_again(dir.path(), &w).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(w.path.join("new")).unwrap(),
+            "new\n"
+        );
+        git_.verify_resumable(dir.path(), &w).unwrap();
+    }
+
+    #[test]
+    fn af8717e_resume_without_saved_work_makes_a_fresh_folder() {
+        let (dir, git_, w) = fixture();
+        let aside = git_.release_ended(dir.path(), &w).unwrap().unwrap();
+        super::super::delete_aside(&aside).unwrap();
+        git_.make_again(dir.path(), &w).unwrap();
+        assert_eq!(git(&w.path, &["status", "--porcelain"]), "");
+        git_.verify_resumable(dir.path(), &w).unwrap();
     }
 }
