@@ -340,7 +340,7 @@ impl Removal {
         for (worktree, tip, backup) in self.entries.iter_mut().rev() {
             let mut moved_back = false;
             let result = (|| {
-                // The record outlives the branch's deletion, so the name it held is known.
+                // The record outlives the branch's deletion, so the branch's name is still known.
                 if let (Some(tip), Some(reference)) =
                     (tip.as_ref(), git.made_branch(project, worktree)?)
                 {
