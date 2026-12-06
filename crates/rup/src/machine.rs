@@ -5,8 +5,8 @@
 //! bridge it fails at once as `away`. Nothing here opens a network port.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -87,20 +87,24 @@ pub fn live_socket() -> io::Result<PathBuf> {
 
 pub use rpc::spool::{locked, pending, remove};
 
+/// SP8684c: where this `rup` queues: the machine's one queue, else its Daemon's own.
+pub fn queue() -> io::Result<PathBuf> {
+    let root = crate::seq::root()?;
+    if active() {
+        return Ok(rpc::spool::machine_queue(&root));
+    }
+    Ok(rpc::spool::queue(&root, &rpc::socket_path()?))
+}
+
 /// MC21: number the report, append `{id, method, params}` to the Spool and fsync. Returns the id.
 pub fn spool(agent: &str, method: &str, params: impl FnOnce(&str) -> Value) -> io::Result<String> {
-    let root = crate::seq::root()?;
-    // Numbering and appending under one lock keep the Spool in seq order: the Daemon's Mark drops
+    let queue = queue()?;
+    // Numbering and queueing under one lock keep the Spool in seq order: the Daemon's Mark drops
     // a report numbered below one it already applied.
-    let _lock = locked(&root)?;
+    let _lock = locked(&queue)?;
     let id = crate::seq::next(agent)?;
     let line = json!({ "id": id, "method": method, "params": params(&id) });
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(root.join("spool"))?;
-    file.write_all(format!("{line}\n").as_bytes())?;
-    file.sync_data()?;
+    rpc::spool::append(&queue, &id, &line.to_string())?;
     Ok(id)
 }
 
@@ -121,7 +125,7 @@ fn lock(link: &Shared) -> std::sync::MutexGuard<'_, Link> {
 
 /// `rup relay`: serve the bridge and the live calls until killed.
 pub async fn relay() -> Result<(), String> {
-    let root = crate::seq::root().map_err(|e| e.to_string())?;
+    let root = queue().map_err(|e| e.to_string())?;
     let bind = |path: PathBuf| -> Result<UnixListener, String> {
         let _ = fs::remove_file(&path);
         UnixListener::bind(&path).map_err(|e| format!("cannot listen at {}: {e}", path.display()))
@@ -177,7 +181,8 @@ async fn serve_bridge(stream: UnixStream, root: PathBuf, link: Shared) {
                 // MC23: Spool order, and an unacked report holds back its Agent's later ones.
                 let next = pending(&root).ok().and_then(|all| all.into_iter().find(|e| !blocked.contains(e.agent())));
                 if let Some(entry) = next {
-                    if write.write_all(format!("{}\n", entry.line).as_bytes()).await.is_err() { break }
+                    let Ok(line) = entry.line() else { continue };
+                    if write.write_all(format!("{}\n", line.trim_end()).as_bytes()).await.is_err() { break }
                     inflight = Some(entry.id);
                 }
             }
@@ -287,11 +292,8 @@ mod tests {
     #[test]
     fn mc23_a_line_stays_until_removed() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(
-            dir.path().join("spool"),
-            "{\"id\":\"a1:1\"}\n{\"id\":\"b2:1\"}\n",
-        )
-        .unwrap();
+        rpc::spool::append(dir.path(), "a1:1", "{\"id\":\"a1:1\"}").unwrap();
+        rpc::spool::append(dir.path(), "b2:1", "{\"id\":\"b2:1\"}").unwrap();
         assert_eq!(pending(dir.path()).unwrap().len(), 2);
         remove(dir.path(), "a1:1").unwrap();
         let left = pending(dir.path()).unwrap();

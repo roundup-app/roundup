@@ -220,8 +220,10 @@ async fn run(marks: bool, fault: impl AsyncFnOnce(&Net)) -> Vec<String> {
         assert!(child.wait().unwrap().success());
     }
     let deadline = Instant::now() + Duration::from_secs(30);
-    let drained =
-        || std::fs::read_to_string(dir.path().join("rupq/spool")).is_ok_and(|text| text.is_empty());
+    let drained = || {
+        rpc::spool::pending(&rpc::spool::machine_queue(&dir.path().join("rupq")))
+            .is_ok_and(|items| items.is_empty())
+    };
     let mut poll = interval(Duration::from_millis(50));
     while !(net.applied.lock().unwrap().len() >= REPORTS && drained()) && Instant::now() < deadline
     {
