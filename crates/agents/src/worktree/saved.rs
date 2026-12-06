@@ -108,6 +108,9 @@ impl Git {
     /// AF8798: a save the folder was made from, or one the Base has caught up with, holds nothing.
     fn delete_saved_refs(&self, project: &Path, id: &str) -> Result<(), RpcError> {
         for reference in [saved_ref(id), staged_ref(id)] {
+            if self.reference(project, &reference)?.is_none() {
+                continue;
+            }
             self.run(project, &["update-ref", "-d", &reference])
                 .map_err(failed)?;
         }
