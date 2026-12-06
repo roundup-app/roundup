@@ -184,6 +184,7 @@ async fn ended_agent(run: &Run, caller: &Client) -> Agent {
     let folder = PathBuf::from(node["worktree"]["path"].as_str().unwrap());
     // The fake prints READY once its SessionStart is sent (A21).
     let started = Instant::now();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
     loop {
         let screen = run
             .user
@@ -203,7 +204,7 @@ async fn ended_agent(run: &Run, caller: &Client) -> Agent {
             started.elapsed() < child_run::BOUND,
             "{id} never started: {screen}"
         );
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tick.tick().await;
     }
     until(run, &id, |n| n["has_conversation"] == json!(true)).await;
     run.user
@@ -228,6 +229,7 @@ async fn node(run: &Run, id: &str) -> Option<Value> {
 
 async fn until(run: &Run, id: &str, done: impl Fn(&Value) -> bool) {
     let started = Instant::now();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
     loop {
         let found = node(run, id).await;
         if found.as_ref().is_some_and(&done) {
@@ -237,7 +239,7 @@ async fn until(run: &Run, id: &str, done: impl Fn(&Value) -> bool) {
             started.elapsed() < child_run::BOUND,
             "{id} never settled: {found:?}"
         );
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tick.tick().await;
     }
 }
 
@@ -397,6 +399,7 @@ async fn af8717j_remove_and_undo_in_every_folder_state() {
         );
         // The save, the folder and roundup's branch go after the reply (IA8643d), the branch last.
         let started = Instant::now();
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
         let own_ref = format!("refs/heads/{own}");
         while agent.folder.exists()
             || git_in(project, &["rev-parse", "--verify", "-q", &own_ref])
@@ -407,7 +410,7 @@ async fn af8717j_remove_and_undo_in_every_folder_state() {
                 started.elapsed() < Duration::from_secs(10),
                 "{state:?}: folder or branch stays"
             );
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tick.tick().await;
         }
         let saved = format!("refs/roundup/saved/{}", agent.id);
         if before.head != main {
