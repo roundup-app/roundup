@@ -5,8 +5,8 @@ import { refusalCopy } from "../app/refusalCopy";
 
 const FOLDER_WORDS = /worktree|dirty|\bahead\b|unlanded|\bbranch|prune|\bgit\b|missing|mismatched|detached|unregistered/i;
 
-const strings = (source: Record<string, unknown>): [string, string][] =>
-  Object.entries(source).filter((entry): entry is [string, string] => typeof entry[1] === "string");
+const strings = <V>(source: Readonly<Record<string, V>>): [string, string][] =>
+  Object.entries(source).filter(([, value]) => String(value) === value).map(([key, value]) => [key, String(value)]);
 
 const ADOPT = /^adopt/;
 

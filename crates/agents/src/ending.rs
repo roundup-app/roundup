@@ -122,8 +122,12 @@ impl Shared {
         };
         let me = self.me.clone();
         runtime.spawn(async move {
+            let mut every = tokio::time::interval_at(
+                tokio::time::Instant::now() + Duration::from_secs(600),
+                Duration::from_secs(600),
+            );
             loop {
-                tokio::time::sleep(Duration::from_secs(600)).await;
+                every.tick().await;
                 let Some(shared) = me.upgrade() else { break };
                 shared.spawn_sweep();
             }

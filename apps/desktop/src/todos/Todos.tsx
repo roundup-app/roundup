@@ -187,14 +187,14 @@ export const Todos = () => {
 
   const progressCount = createCountMotion(() => `${done().length}/${inScope().length}`, finishing.bar);
 
-  const target = (todo: Todo) => ({ id: todo.id, label: todo.title, owner: todo.owner });
+  const target = (todo: Todo) => ({ id: todo.id, label: todo.title });
 
   const bulk = createBulkDelete({
     app: connected.app,
-    rail: connected.rail,
     selected: selection.selected,
     afterRemoval: selection.afterRemoval,
     focused: selection.focused,
+    hide: todos.hide, unhide: todos.unhide,
     targets: () => [...open(), ...(unfolded() ? done() : [])].map(target),
     done: () => done().map(target),
     context: () => connected.rail.selected() ?? "overview",

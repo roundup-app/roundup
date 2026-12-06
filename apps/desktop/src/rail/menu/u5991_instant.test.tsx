@@ -82,7 +82,7 @@ const removeWorkstream = async (app: Awaited<ReturnType<typeof mountRail>>["app"
 };
 
 it("u5991c_a_failed_workstream_call_returns_it_with_its_children_and_queued_actions_run_after", async () => {
-  const { app } = await mountRail([workstream("chosen"), agent("child", "done", "finished", { parent: "chosen", terminal_id: null, worktree: null }), agent("other", "done", "finished", { terminal_id: null })]);
+  const { app } = await mountRail([workstream("chosen"), agent("child", "idle", "idle", { parent: "chosen", terminal_id: null, worktree: null }), agent("other", "done", "finished", { terminal_id: null })]);
   const { promise: queued, resolve: release } = Promise.withResolvers<void>();
 
   app.handlers["rail.remove"] = async ({ id }) => {
@@ -174,7 +174,9 @@ it("af8717a_removing_an_agent_with_unsaved_work_asks_nothing", async () => {
   };
 
   app.handlers["rail.removeSelection"] = () => new Promise<never>(() => undefined);
+
   app.handlers["agent.worktreeState"] = () => { throw new Error("the removal reads no folder"); };
+
   await settled();
 
   removeByKey("running");

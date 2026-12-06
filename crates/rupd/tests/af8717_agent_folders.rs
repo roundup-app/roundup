@@ -65,7 +65,16 @@ fn unsaved_work(folder: &Path) {
     git(folder, &["add", "kept.txt"]);
     git(
         folder,
-        &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "ahead"],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "-m",
+            "ahead",
+        ],
     );
     std::fs::write(folder.join("kept.txt"), "unstaged edit").unwrap();
     std::fs::write(folder.join("staged.txt"), "staged").unwrap();
@@ -289,10 +298,7 @@ async fn ia8643d_removal_answers_before_the_stop_and_the_delete() {
 
     let asked = Instant::now();
     run.user
-        .request(
-            "rail.remove",
-            json!({"id": id, "operation": "ia8643d-1"}),
-        )
+        .request("rail.remove", json!({"id": id, "operation": "ia8643d-1"}))
         .await
         .unwrap();
     assert!(asked.elapsed() < Duration::from_millis(500));

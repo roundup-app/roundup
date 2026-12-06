@@ -124,7 +124,7 @@ describe("u2694 the Rail's menu actions", () => {
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
     await settled();
 
-    expect(document.activeElement).toBe(rowOf("b"));
+    expect(document.activeElement).toBe(rowOf("run"));
     expect(removals(app)).toEqual([]);
   });
 
