@@ -88,7 +88,8 @@ const boxAt = (event: MouseEvent) => {
 
 /** DB2: a click on a box with a line or link shows them under the drawing; any other click in the drawing clears them (DB3). */
 const pick = (host: HTMLElement, text: string) => {
-  const place = boxPlace(host, boxesOf(text));
+  const boxes = boxesOf(text);
+  const place = boxPlace(host, boxes);
 
   if (!place) return;
 
@@ -127,10 +128,27 @@ const pick = (host: HTMLElement, text: string) => {
         mark.setAttribute("height", String(box.height));
       }
 
-      node.append(mark);
+      node.insertBefore(mark, node.querySelector(":scope > .label"));
     },
     true,
   );
+
+  // Keyboard path: each box with a line or link is a button in reading order; Enter or Space clicks it.
+  host.querySelectorAll<SVGGElement>("g.node").forEach((node) => {
+    const id = /flowchart-(.+)-\d+$/.exec(node.id)?.[1];
+
+    if (!id || !boxes.has(id)) return;
+    node.setAttribute("role", "button");
+    node.setAttribute("tabindex", "0");
+    node.setAttribute("aria-label", node.textContent?.trim() || id);
+    node.classList.add("box-target");
+    // listener-owner: the node goes with the host's innerHTML.
+    node.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+  });
 };
 
 /** U148: the block as SVG, or its text and one error line. */

@@ -6,7 +6,7 @@ import { AGENT, openPad, openShelf, openWalk, padOf, waitForReload } from "./pad
 import PadRichEditor from "./PadRichEditor";
 import { padReadTextStorage } from "./padRead";
 import { ToastHost } from "../testing/toastHost";
-import { useLinkOpener } from "./boxLines";
+import { setLinkOpener } from "./boxLines";
 import { boxLinkOpener } from "../terminal/boxLink";
 import type { CanvasApi } from "./drawingBlock";
 import type { MermaidApi } from "./mermaidBlock";
@@ -75,7 +75,7 @@ window.matchMedia ??= (query) => ({ matches: false, media: query, onchange: null
 
 beforeEach(() => {
   useRenderers({ ...bundledRenderers, mermaid: async () => mermaid, canvas: async () => canvas });
-  useLinkOpener(boxLinkOpener(async (target) => {
+  setLinkOpener(boxLinkOpener(async (target) => {
     opened.push(target);
   }));
 });

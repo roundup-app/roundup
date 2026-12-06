@@ -26,7 +26,7 @@ export type LinkOpener = (link: string) => (() => Promise<string | null>) | null
 let opener: LinkOpener = () => null;
 
 /** Where a box's link opens: the App's `openTarget`, as a link in a Terminal does (U6249c1), set by the App where both are in reach. */
-export const useLinkOpener = (next: LinkOpener) => {
+export const setLinkOpener = (next: LinkOpener) => {
   opener = next;
 };
 
@@ -53,6 +53,8 @@ export const boxPlace = (host: HTMLElement, boxes: ReadonlyMap<string, Box>) => 
       place.hidden = box === undefined;
 
       if (!box) return false;
+
+      place.scrollIntoView?.({ block: "nearest" });
 
       if (box.line) {
         const line = document.createElement("p");
