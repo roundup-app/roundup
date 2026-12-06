@@ -38,7 +38,9 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
         .map_or_else(std::env::current_dir, |dir| Ok(PathBuf::from(dir)))?;
     // N1: the Project's data lives in the App's data dir, never in the Project dir.
     let data = rupd::data::data_dir()?;
-    let opened = rupd::Daemon::open_observed(&project, &data, rupd::Observers::from_env());
+    let observers = rupd::Observers::from_env();
+    let idle_end = observers.idle_end;
+    let opened = rupd::Daemon::open_observed(&project, &data, observers);
     let opened_at = begun.elapsed();
     let (daemon, watchers) = match opened {
         Ok(opened) => opened,
@@ -80,7 +82,7 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
     daemon.start_memory_guard()?;
     // Off until a message to an ended Job resumes it first (ISE8838d) and unsent prompt text
     // keeps a session (ISE8838b(d)); until then ending sessions would lose both.
-    if std::env::var_os("ROUNDUP_IDLE_END").is_some() {
+    if idle_end {
         daemon.start_idle_end();
     }
     if let Err(err) = daemon.start_phone().await {
