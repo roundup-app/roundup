@@ -119,7 +119,7 @@ impl Agents {
                 eprintln!("agents: {}: {}; kept", node.id, error.message);
             }
         }
-        Ok(Self {
+        let agents = Self {
             shared: Arc::new_cyclic(|me| Shared {
                 worktrunk: crate::worktrunk::Collector::default(),
                 git,
@@ -177,7 +177,9 @@ impl Agents {
             launcher,
             forked,
             misconfigured: false,
-        })
+        };
+        agents.shared.start_sweeping();
+        Ok(agents)
     }
 
     /// Supply the Terminal shutdown dependency before any Agents are shared.

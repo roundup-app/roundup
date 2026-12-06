@@ -95,19 +95,10 @@ it("u5690_rendered_selection_actions_on_dense_tree", async () => {
     await browser("press", "Escape");
     expect(await read("window.__fake.app.calls.filter(call => ['agent.spawn','agent.resume','agent.stop','rail.startDoor'].includes(call.method))")).toEqual([]);
     await read(`(async () => { for (const id of ${JSON.stringify(chosen)}) { document.querySelector('.rail-row[data-id="'+id+'"]').dispatchEvent(new MouseEvent('click',{bubbles:true,metaKey:true})); await Promise.resolve(); } document.querySelector('.rail-row[data-id="${chosen[0]}"]').focus(); return true; })()`);
+    // AF8717a: the selection holds a row with unsaved work in its folder, and its removal asks nothing.
     await browser("press", "Meta+Shift+Backspace");
-    await wait("window.__question.shown !== null");
-
-    if (root) await writeFile(join(root, "head", "native-question.json"), JSON.stringify(await read("window.__question.shown"), null, 2));
-    await capture("removal-question");
-    await read("window.__question.answer(false); true");
-    await wait("window.__question.shown === null");
-    await capture("kept-selection");
-    await read(`document.querySelector('.rail-row[data-id="${chosen[0]}"]').focus(); true`);
-    await browser("press", "Meta+Shift+Backspace");
-    await wait("window.__question.shown !== null");
-    await read("window.__question.answer(true); true");
     await wait(`!document.querySelector('.rail-row[data-id="${chosen[0]}"]')`);
+    expect(await read("window.__question.shown")).toBeNull();
     await capture("removed-selection");
   } finally { if (root) await browser("record", "stop"); }
 }, 120_000);

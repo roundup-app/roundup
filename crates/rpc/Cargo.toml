@@ -8,11 +8,12 @@ version.workspace = true
 async-trait.workspace = true
 contracts = { path = "../contracts" }
 provenance = { path = "../provenance" }
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "time"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+wait4 = "0.2"
 
 [dev-dependencies]
 insta = { version = "1.49.0", default-features = false }

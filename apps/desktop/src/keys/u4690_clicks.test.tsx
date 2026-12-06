@@ -210,9 +210,10 @@ it.each(["key", "pointer"] as const)("u4690b_leader_clicks_and_keys_share_one_wa
 
 it.each([true, false].flatMap(accepted => (["key", "pointer"] as const).map(source => ({ accepted, source }))))(
   "u4690_each_hint_runs_its_key_action_once: Remove $source accepted=$accepted", async ({ accepted, source }) => {
-    const { app, connected } = await mountSwitcher("ann");
+    // AF8717a: an Agent's removal asks nothing; a Workstream with a running Terminal still asks.
+    const { app, connected } = await mountSwitcher("ops");
     renderLeaderHints(connected);
-    const row = document.querySelector<HTMLElement>('.rail-row[data-id="ann"]')!;
+    const row = document.querySelector<HTMLElement>('.rail-row[data-id="ops"]')!;
     row.focus();
     await activate("⇧⌘⌫", source);
     await questionDialog();

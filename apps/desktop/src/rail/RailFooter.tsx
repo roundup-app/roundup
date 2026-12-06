@@ -58,20 +58,9 @@ export const RailFooter = (props: {
 
   const newAgentFailure = () => failure.message()?.startsWith(`${copy.newAgent}: `) ? <span>{failure.message()!.slice(0, copy.newAgent.length + 2)}<span>{failure.message()!.slice(copy.newAgent.length + 2)}</span></span> : undefined;
 
-  const settle = (method: "agent.land" | "agent.discard", id: string) => {
-    failure.clear();
-    void app.rpc(method, { id }).then(() => rail.refresh(), (error: Error) => failure.show(plainFailure(error), id));
-  };
-
   createMessageToast({
     started: true,
     class: "rail-command-notice",
-    get action() {
-      return <Show when={failure.surface() === "rail" ? failure.unlanded() : null}>{id => <>
-        <button type="button" data-button="quiet" data-land-failure onMouseDown={event => event.preventDefault()} onClick={() => settle("agent.land", id())}>{copy.land}</button>
-        <button type="button" data-button="quiet" data-discard-failure onMouseDown={event => event.preventDefault()} onClick={() => settle("agent.discard", id())}>{copy.discardWork}</button>
-      </>}</Show>;
-    },
     get message() { return line().message; },
     get content() { return newAgentFailure() ?? missingCoreContent(failure.message()); },
     get notice() { return line().notice; },

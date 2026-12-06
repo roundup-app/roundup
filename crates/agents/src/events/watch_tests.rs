@@ -83,9 +83,9 @@ async fn a8686d_a_removed_agent_keeps_no_transcript_watch() {
     }
     assert_eq!(inbox.watches.lock().unwrap().len(), 3);
 
-    shared.remove(Actor::user(), &lone, None).await.unwrap();
+    shared.remove(Actor::user(), &lone).await.unwrap();
     let removal = shared
-        .remove_workstream(Actor::user(), &ws, RemoveScope::This, None)
+        .remove_workstream(Actor::user(), &ws, RemoveScope::This)
         .await
         .unwrap();
 

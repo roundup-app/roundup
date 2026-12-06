@@ -95,7 +95,6 @@ export const railCommand = async <R>(
       command.retry ?? null,
       false,
       null,
-      null,
       unsaved,
     );
   }
