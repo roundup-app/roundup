@@ -34,8 +34,11 @@ export type RailCommand<R> = {
 };
 
 /** CR8718c: the Daemon's internal-error answer that names an unsaved registry; it refuses the call, though its code is no typed refusal. */
-export const isRegistryUnsaved = (error: Error): boolean =>
-  error instanceof RpcError && error.message.startsWith("registry_unsaved:");
+export const isRegistryUnsaved = (error: Error): boolean => {
+  const { message } = error;
+
+  return error instanceof RpcError && message.startsWith("registry_unsaved:");
+};
 
 /** Whether a refusal earns a failure line: an `AbortError` is a launch the user dropped, and a `NOT_FOUND` is answered by the tree read back. */
 export const showsFailure = (error: Error): boolean =>
@@ -80,7 +83,8 @@ export const railCommand = async <R>(
   else if (outcome.kind === "pending" && !unsaved)
     rail.commandFailure.show(unknownOutcomeLine(outcome.error), command.item ?? null, "rail", command.retryUnknown ?? null, true);
   else {
-    const text = unsaved ? coreFailureText(outcome.error.message) : coreFailureText(plainFailure(outcome.error));
+    const { message: raw } = outcome.error;
+    const text = unsaved ? coreFailureText(raw) : coreFailureText(plainFailure(outcome.error));
     const message = command.label === undefined ? text : `${command.label}: ${text}`;
 
     rail.commandFailure.show(
