@@ -455,19 +455,46 @@ mod tests {
         assert_eq!(reply["result"]["machines"][0]["name"], "outside");
     }
 
+    #[test]
+    fn oc8734b_an_unchanged_machine_pass_reads_nothing() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let names: Vec<String> = (0..300).map(|i| format!("machine-{i}")).collect();
+        let (core, _, _, _) = counted_core(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        let mut daemon = daemon_in(dir.path());
+        daemon.machine_core = core;
+        let add = r#"{"jsonrpc":"2.0","id":1,"method":"machine.add","params":{"name":"box"}}"#;
+        let mut seen = None;
+        runtime.block_on(async {
+            ask(&daemon, add).await;
+            daemon.follow_machines(&mut seen).await;
+        });
+        let before = seen.unwrap();
+        let pass = allocation_counter::measure(|| {
+            runtime.block_on(daemon.follow_machines(&mut seen));
+        });
+        assert_eq!(seen, Some(before), "an unchanged list is the revision seen");
+        assert!(
+            pass.bytes_total < 1_000_000,
+            "an unchanged pass allocated {} bytes",
+            pass.bytes_total
+        );
+    }
+
     #[tokio::test(start_paused = true)]
-    async fn oc8734b_an_unchanged_machine_pass_reads_nothing() {
+    async fn oc8734c_a_machine_added_elsewhere_is_found_at_the_next_pass() {
         let dir = tempfile::tempdir().unwrap();
         let (core, _, _, list) = counted_core(&["a"]);
-        let daemon = served(dir.path(), core);
+        let mut daemon = daemon_in(dir.path());
+        daemon.machine_core = core;
         let add = r#"{"jsonrpc":"2.0","id":1,"method":"machine.add","params":{"name":"box"}}"#;
         ask(&daemon, add).await;
         let mut seen = None;
         daemon.follow_machines(&mut seen).await;
         let before = seen.unwrap();
-        daemon.follow_machines(&mut seen).await;
-        assert_eq!(seen, Some(before), "an unchanged list is the revision seen");
-        // OC8734c: a Machine added elsewhere sends no event and is found at the next pass.
         list.lock().push("elsewhere".to_owned());
         daemon.follow_machines(&mut seen).await;
         assert_ne!(seen, Some(before));
