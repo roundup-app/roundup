@@ -241,6 +241,28 @@ fn a11_the_daemons_socket_is_in_neither_file() {
 }
 
 #[test]
+fn amg7_a_launch_sets_the_daemons_socket() {
+    let s = setup();
+    let command = s
+        .launcher()
+        .command_on(&agents::claude_code::Request {
+            folders: folders(&s.dir),
+            id: "7",
+            attempt: "1",
+            cwd: &s.cwd,
+            resume: None,
+            role: Role::Agent,
+            facts: &Default::default(),
+        })
+        .unwrap();
+    let socket = command
+        .get_envs()
+        .find(|(key, _)| *key == "RUPD_SOCKET")
+        .and_then(|(_, value)| value);
+    assert_eq!(socket, Some(rpc::socket_path().unwrap().as_os_str()));
+}
+
+#[test]
 fn a11_discarding_an_agent_deletes_both_of_its_files() {
     let s = setup();
     let argv = s.prepare("7").unwrap();
