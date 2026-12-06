@@ -11,7 +11,7 @@ use rpc::RpcError;
 use serde_json::json;
 use tokio::time::Instant;
 
-use crate::common::{Fixture, until_file};
+use crate::common::{Fixture, until_file, until_holds};
 use crate::resume::CONVERSATION;
 
 fn reported(attempt: String) -> impl Fn(&str) -> Result<Vec<String>, RpcError> {
@@ -76,15 +76,9 @@ async fn ise8838a_a_reported_idle_job_ends_after_ten_minutes() {
 
     assert_eq!(
         pass(&f, &mut watch, &id, t0 + IDLE_END_AFTER).await,
-        [id.clone()]
+        std::slice::from_ref(&id)
     );
-    for _ in 0..100 {
-        if !alive(&pid) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(!alive(&pid));
+    until_holds("the session process ends", || !alive(&pid)).await;
     let end = loop {
         let event = f.events.recv().await.unwrap();
         if let EventData::AgentStatus(status) = event.data
@@ -139,7 +133,7 @@ async fn ise8838b_a_session_in_use_is_kept() {
     let later = Instant::now() + IDLE_END_AFTER + Duration::from_secs(1);
     assert_eq!(
         pass(&f, &mut watch, &job, later).await,
-        [job.clone()],
+        std::slice::from_ref(&job),
         "typing only defers"
     );
 
@@ -186,13 +180,11 @@ async fn ise8838c_an_idle_ended_job_resumes_the_same_conversation() {
     let argv = until_file(&f.dir.path().join("argv.txt")).await;
     let launches: Vec<_> = argv.lines().collect();
     let cwd = |line: &str| line.split_whitespace().next().unwrap().to_owned();
-    for _ in 0..500 {
+    until_holds("the Job's second launch", || {
         let text = std::fs::read_to_string(f.dir.path().join("argv.txt")).unwrap_or_default();
-        if text.lines().count() == 3 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+        text.lines().count() == 3
+    })
+    .await;
     let argv = std::fs::read_to_string(f.dir.path().join("argv.txt")).unwrap();
     let second = argv.lines().nth(2).expect("the Job's second launch");
     assert!(
