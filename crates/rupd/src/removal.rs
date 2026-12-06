@@ -26,7 +26,17 @@ impl Daemon {
     pub(crate) async fn remove_selection(
         &self,
         actor: &Actor,
+        p: contracts::agent::RemoveSelectionParams,
+    ) -> Result<Value, RpcError> {
+        self.remove_selection_ending(actor, p, true).await
+    }
+
+    /// `ends` false retains Agents whose stop and delete already ran, and runs neither again.
+    pub(super) async fn remove_selection_ending(
+        &self,
+        actor: &Actor,
         mut p: contracts::agent::RemoveSelectionParams,
+        ends: bool,
     ) -> Result<Value, RpcError> {
         use contracts::agent::{NodeKind, Removal, RemovalKind, RemovedItem};
         if actor.kind != contracts::ActorKind::User {
@@ -135,7 +145,7 @@ impl Daemon {
                 file.commit();
             }
             self.publish_removal(events, owners)?;
-            if let Some(deferred) = deferred {
+            if let Some(deferred) = deferred.filter(|_| ends) {
                 self.finish_deferred(actor, &operation, deferred).await;
             }
             return rpc::reply(&removal);
