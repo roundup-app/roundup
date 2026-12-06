@@ -170,6 +170,11 @@ impl Fixture {
         .unwrap();
     }
 
+    /// The Rail store, for a Messages runtime that reads it.
+    pub(crate) fn rail_module(&self) -> Arc<dyn Module> {
+        self.rail.clone()
+    }
+
     pub(crate) async fn state(&self, tell: &Tell, last: &mut Option<workstream_state::Inputs>) {
         tell_once(
             &self.reader,

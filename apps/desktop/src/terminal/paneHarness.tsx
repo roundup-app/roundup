@@ -244,5 +244,5 @@ export const mountRailAndPane = async (tree: RailNode[]): Promise<Mounted> => {
   return { app, connected, emulators: made, container, screens: () => { throw new Error("mountRailAndPane holds no shared screens"); } };
 };
 
-export const callsTo = (app: FakeApp, method: "terminal.write" | "terminal.resize") =>
+export const callsTo = (app: FakeApp, method: string) =>
   app.calls.filter((call) => call.method === method).map((call) => call.params);

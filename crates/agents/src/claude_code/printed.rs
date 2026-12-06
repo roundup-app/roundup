@@ -89,18 +89,22 @@ struct Seen {
     len: u64,
     offset: u64,
     commands: Vec<String>,
+    /// The list the last Event carried, so an Event goes out only when the list differs.
+    told: Vec<String>,
 }
 
 #[derive(Default)]
 pub(super) struct PrintedCache {
     records: Mutex<HashMap<PathBuf, Seen>>,
+    /// Where each saved conversation lives; resolving one starts the SDK's sidecar.
+    paths: Mutex<HashMap<String, PathBuf>>,
     parsed: AtomicUsize,
 }
 
 impl PrintedCache {
-    /// Every shell command the record at `path` printed, in order, each once. A record that grew
-    /// is parsed from where the last read ended; one that shrank or was replaced, whole.
-    fn read(&self, path: &Path) -> Result<Vec<String>, RpcError> {
+    /// Bring the record at `path` up to date and hand its state to `take`. A record that grew is
+    /// parsed from where the last read ended; one that shrank or was replaced, whole.
+    fn advance<T>(&self, path: &Path, take: impl FnOnce(&mut Seen) -> T) -> Result<T, RpcError> {
         let fail = |err: std::io::Error| RpcError::internal(format!("{}: {err}", path.display()));
         let meta = std::fs::metadata(path).map_err(fail)?;
         let mut records = self.records.lock().unwrap_or_else(|e| e.into_inner());
@@ -109,6 +113,7 @@ impl PrintedCache {
             len: 0,
             offset: 0,
             commands: Vec::new(),
+            told: Vec::new(),
         });
         if seen.inode != meta.ino() || meta.len() < seen.offset {
             *seen = Seen {
@@ -116,10 +121,11 @@ impl PrintedCache {
                 len: 0,
                 offset: 0,
                 commands: Vec::new(),
+                told: std::mem::take(&mut seen.told),
             };
         }
         if meta.len() == seen.len && seen.offset > 0 {
-            return Ok(seen.commands.clone());
+            return Ok(take(seen));
         }
         let mut file = std::fs::File::open(path).map_err(fail)?;
         file.seek(SeekFrom::Start(seen.offset)).map_err(fail)?;
@@ -139,7 +145,32 @@ impl PrintedCache {
         self.parsed.fetch_add(parsed, Ordering::Relaxed);
         seen.offset += end as u64;
         seen.len = meta.len();
-        Ok(seen.commands.clone())
+        Ok(take(seen))
+    }
+
+    /// Every shell command the record at `path` printed, in order, each once.
+    fn read(&self, path: &Path) -> Result<Vec<String>, RpcError> {
+        self.advance(path, |seen| seen.commands.clone())
+    }
+
+    /// OC8788d: the list when it differs from the last one this returned, else none.
+    fn changed(&self, path: &Path) -> Result<Option<Vec<String>>, RpcError> {
+        self.advance(path, |seen| {
+            (seen.told != seen.commands).then(|| {
+                seen.told = seen.commands.clone();
+                seen.commands.clone()
+            })
+        })
+    }
+
+    fn path_of(&self, launcher: &Launcher, cwd: &Path, id: &str) -> Result<PathBuf, RpcError> {
+        let mut paths = self.paths.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(path) = paths.get(id) {
+            return Ok(path.clone());
+        }
+        let path = launcher.conversation_path(cwd, id)?;
+        paths.insert(id.to_owned(), path.clone());
+        Ok(path)
     }
 }
 
@@ -147,7 +178,18 @@ impl Launcher {
     /// The shell commands the conversation `id` printed; a missing record is an error, as for
     /// every read of a saved conversation.
     pub fn printed_commands(&self, cwd: &Path, id: &str) -> Result<Vec<String>, RpcError> {
-        self.printed.read(&self.conversation_path(cwd, id)?)
+        self.printed.read(&self.printed.path_of(self, cwd, id)?)
+    }
+
+    /// The commands of the record at `path`, read on from where the last read of it ended.
+    pub fn printed_commands_at(&self, path: &Path) -> Result<Vec<String>, RpcError> {
+        self.printed.read(path)
+    }
+
+    /// OC8788d: the commands of the record at `path` when they differ from the last list this
+    /// returned for it, else none.
+    pub fn printed_changed_at(&self, path: &Path) -> Result<Option<Vec<String>>, RpcError> {
+        self.printed.changed(path)
     }
 }
 
@@ -211,6 +253,28 @@ mod tests {
             cache.parsed.load(Ordering::Relaxed),
             3,
             "a shorter record parses whole"
+        );
+    }
+
+    #[test]
+    fn oc8788e_a_list_is_told_once_and_again_only_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("record.jsonl");
+        let cache = PrintedCache::default();
+        std::fs::write(&path, record("```sh\none\n```")).unwrap();
+        assert_eq!(cache.changed(&path).unwrap(), Some(vec!["one".to_owned()]));
+        assert_eq!(cache.changed(&path).unwrap(), None);
+
+        let mut grown = std::fs::read(&path).unwrap();
+        grown.extend(record("prose only"));
+        std::fs::write(&path, &grown).unwrap();
+        assert_eq!(cache.changed(&path).unwrap(), None, "no new command");
+
+        grown.extend(record("```sh\ntwo\n```"));
+        std::fs::write(&path, grown).unwrap();
+        assert_eq!(
+            cache.changed(&path).unwrap(),
+            Some(vec!["one".to_owned(), "two".to_owned()])
         );
     }
 }
