@@ -173,3 +173,21 @@ async fn a8646b_a_drift_raises_no_attention_and_changes_no_status() {
     run.check(json!([{"fact": 1, "kind": "held"}])).await;
     assert_eq!(without_checks(run.tree().await), without_checks(before));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a8646d_a_repeated_fact_sends_no_note() {
+    let run = start().await;
+    let err = run
+        .parent
+        .request(
+            "agent.checkReport",
+            json!({"agent": "2", "verdicts": [
+                {"fact": 2, "kind": "drifted", "note": "x"},
+                {"fact": 2, "kind": "held"},
+            ]}),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("more than once"), "{err}");
+    assert!(run.inbox(&run.user).await.is_empty());
+}
