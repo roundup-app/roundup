@@ -250,6 +250,8 @@ struct Shared {
     resume_effect: Option<ResumeEffect>,
     /// HU83: the Spare Worktrees a spawn takes.
     spares: spare::Spares,
+    /// OC8788a: each Agent's Worktree state, recomputed only when its Worktree changes.
+    worktree_holds: worktree_hold::Holds,
 }
 
 /// What kills a Terminal's program; real `Terminals` in production, a fake where a test needs a
@@ -436,6 +438,7 @@ mod spots;
 mod steer;
 mod store;
 mod wiring;
+mod worktree_hold;
 mod worktree_wiring;
 pub use spare::RunsSetup;
 #[cfg(any(test, feature = "test-support"))]

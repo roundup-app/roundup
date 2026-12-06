@@ -20,24 +20,16 @@ it("u2556d_both_views_share_facts_and_identity", async () => {
   app.handlers["rail.tree"] = () => [agent("a", "working", "busy", { worktree: { ...worktree } })];
   let finish!: (state: WorktreeState) => void;
   app.handlers["agent.worktreeState"] = () => new Promise((resolve) => { finish = resolve; });
-  const [now, tick] = createSignal(0);
-  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, now);
+  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0);
   createRoot((dispose) => { disposals.push(dispose); connected.worktrees.watch(() => true); });
   flush();
   const first = connected.worktrees.refresh("a");
   const second = connected.worktrees.refresh("a");
-  tick(4_000);
   flush();
   expect(app.calls.filter((call) => call.method === "agent.worktreeState")).toHaveLength(1);
   finish(facts);
   expect(await Promise.all([first, second])).toEqual([{ failure: null, state: facts }, { failure: null, state: facts }]);
   await waitFor(() => expect(connected.worktrees.read("a")).toEqual({ failure: null, state: facts }));
-  tick(15_000);
-  flush();
-  expect(app.calls.filter((call) => call.method === "agent.worktreeState")).toHaveLength(1);
-  tick(30_000);
-  flush();
-  expect(app.calls.filter((call) => call.method === "agent.worktreeState")).toHaveLength(2);
 });
 
 it.each(["path", "branch", "base", "remove", "switch", "close", "exit"].flatMap((change) =>
@@ -50,10 +42,9 @@ it.each(["path", "branch", "base", "remove", "switch", "close", "exit"].flatMap(
   app.handlers["agent.worktreeState"] = () => new Promise((resolve, reject) => { replies.push({ resolve, reject }); });
   const [visible, show] = createSignal(true);
   const [exit, end] = createSignal<{ code: number } | null>(null);
-  const [now, tick] = createSignal(0);
-  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, now, exit);
+  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0, exit);
   // Exercise this state seam directly: connectProject separately owns a retry of rejected reads.
-  const worktrees = createWorktreeState(app, connected.rail, now, exit);
+  const worktrees = createWorktreeState(app, connected.rail, connected.events, exit);
 
   const stop = createRoot((dispose) => {
     worktrees.watch(visible);
@@ -93,7 +84,6 @@ it.each(["path", "branch", "base", "remove", "switch", "close", "exit"].flatMap(
   expect(worktrees.read("a")).toBeUndefined();
 
   if (["close", "exit", "switch", "remove"].includes(change)) {
-    tick(30_000);
     flush();
     expect(replies).toHaveLength(count);
   } else {
@@ -110,7 +100,7 @@ it.each(["success", "failure"])("u2556b_reopening_does_not_reuse_the_previous_ow
   const replies: { resolve: (state: WorktreeState) => void; reject: (error: Error) => void }[] = [];
   app.handlers["agent.worktreeState"] = () => new Promise((resolve, reject) => { replies.push({ resolve, reject }); });
   const connection = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0);
-  const first = createWorktreeState(app, connection.rail, () => 0, () => null);
+  const first = createWorktreeState(app, connection.rail, connection.events, () => null);
 
   const stop = createRoot((dispose) => {
     first.watch(() => true);
@@ -122,7 +112,7 @@ it.each(["success", "failure"])("u2556b_reopening_does_not_reuse_the_previous_ow
   const pending = first.refresh("a");
   stop();
   const replacement = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0);
-  const second = createWorktreeState(app, replacement.rail, () => 0, () => null);
+  const second = createWorktreeState(app, replacement.rail, replacement.events, () => null);
   createRoot((dispose) => { disposals.push(dispose); second.watch(() => true); });
   flush();
 
@@ -135,7 +125,7 @@ it.each(["success", "failure"])("u2556b_reopening_does_not_reuse_the_previous_ow
   await waitFor(() => expect(second.read("a")).toEqual({ failure: null, state: { ahead: 3, behind: 0, dirty: false } }));
 });
 
-it("u2556b_failure_is_contained_and_the_next_tick_recovers", async () => {
+it("u2556b_failure_is_contained_and_the_next_refresh_recovers", async () => {
   const app = createFakeApp();
   app.handlers["rail.tree"] = () => [agent("a", "working", "busy", { worktree: { ...worktree } }), agent("b", "done", "finished", { worktree: { ...worktree, path: "/p/b" } }), agent("plain", "idle", "ready")];
   let failed = true;
@@ -153,27 +143,8 @@ it("u2556b_failure_is_contained_and_the_next_tick_recovers", async () => {
   expect(connected.worktrees.read("b")).toEqual({ failure: null, state: facts });
   expect(app.calls.filter((call) => call.method === "agent.worktreeState").map((call) => call.params)).toEqual([{ id: "a" }, { id: "b" }, ...Array.from({ length: 4 }, () => ({ id: "a" }))]);
   failed = false;
-  tick(30_000);
-  flush();
-  await waitFor(() => expect(connected.worktrees.read("a")).toEqual({ failure: null, state: facts }));
-});
-
-it("u2556b_opening_near_a_tick_does_not_add_a_poll", async () => {
-  const app = createFakeApp();
-  app.handlers["rail.tree"] = () => [agent("a", "working", "busy", { worktree: { ...worktree } })];
-  app.handlers["agent.worktreeState"] = () => facts;
-  const [now, tick] = createSignal(0);
-  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, now);
-  createRoot((dispose) => { disposals.push(dispose); connected.worktrees.watch(() => true); });
-  flush();
-  await waitFor(() => expect(connected.worktrees.read("a")?.failure).toBeNull());
   await connected.worktrees.refresh("a");
-  tick(15_000);
-  flush();
-  expect(app.calls.filter((call) => call.method === "agent.worktreeState")).toHaveLength(2);
-  tick(30_000);
-  flush();
-  expect(app.calls.filter((call) => call.method === "agent.worktreeState")).toHaveLength(3);
+  await waitFor(() => expect(connected.worktrees.read("a")).toEqual({ failure: null, state: facts }));
 });
 
 it.each(["unwatched", "plain", "missing", "hidden", "closed", "exited"])("s3806b_refresh_refuses_an_unavailable_entry: %s", async (cause) => {
@@ -203,7 +174,7 @@ it.each(["unwatched", "plain", "missing", "hidden", "closed", "exited"])("s3806b
   expect(app.calls).toHaveLength(before);
 });
 
-it("u5643c_unchanged_ticks_do_not_reconcile_rail", async () => {
+it("u5643c_unchanged_refreshes_do_not_reconcile_rail", async () => {
   const app = createFakeApp();
   app.handlers["rail.tree"] = () => [agent("a", "working", "busy", { worktree: { ...worktree } }), agent("plain", "idle", "ready")];
   app.handlers["agent.worktreeState"] = () => facts;
@@ -248,7 +219,7 @@ it("u5643c_unchanged_ticks_do_not_reconcile_rail", async () => {
     }));
   } };
 
-  const state = createWorktreeState(app, rail, now, () => null);
+  const state = createWorktreeState(app, rail, connected.events, () => null);
   const before = app.calls.length;
   createRoot(dispose => { disposals.push(dispose); state.watch(() => true); });
   flush();
@@ -257,8 +228,7 @@ it("u5643c_unchanged_ticks_do_not_reconcile_rail", async () => {
   identityReads = 0;
   const stringify = vi.spyOn(JSON, "stringify");
 
-  for (const time of [30_000, 45_000, 60_000]) {
-    tick(time);
+  for (let round = 0; round < 3; round++) {
     flush();
     await state.refresh("a");
     state.read("a");
@@ -286,7 +256,7 @@ it.each(["id", "presence", "path", "branch", "base", "name", "status"] as const)
     return connected.rail.nodes;
   } };
 
-  const state = createWorktreeState(app, rail, () => 0, () => null);
+  const state = createWorktreeState(app, rail, connected.events, () => null);
   const before = app.calls.length;
   createRoot(dispose => { disposals.push(dispose); state.watch(() => true); });
   flush();

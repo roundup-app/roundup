@@ -88,6 +88,9 @@ pub enum EventData {
     /// LH4: the Agent's link set changed; read `agent.links`.
     #[serde(rename = "agent.links")]
     AgentLinks(Box<crate::links::LinksEvent>),
+    /// OC8788a: the Agent's Worktree state changed; the Daemon holds it, so the App never asks on a timer.
+    #[serde(rename = "agent.worktreeState")]
+    AgentWorktreeState(Box<agent::WorktreeStateEvent>),
     /// LH20: what the Agent made for the user changed; read `agent.made`.
     #[serde(rename = "agent.made")]
     AgentMade(agent::NodeId),

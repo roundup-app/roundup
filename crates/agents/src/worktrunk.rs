@@ -186,6 +186,8 @@ fn lock(state: &Mutex<State>) -> Option<std::sync::MutexGuard<'_, State>> {
 pub(super) struct Collector {
     state: Arc<Mutex<State>>,
     cancelled: Arc<AtomicBool>,
+    /// A collection finished and its facts are held.
+    published: Arc<tokio::sync::Notify>,
     executable: PathBuf,
     gh: PathBuf,
 }
@@ -194,6 +196,7 @@ impl Default for Collector {
         Self {
             state: Arc::new(Mutex::new(State::default())),
             cancelled: Arc::new(AtomicBool::new(false)),
+            published: Arc::default(),
             executable: PathBuf::from("wt"),
             gh: PathBuf::from("gh"),
         }
@@ -206,6 +209,38 @@ impl Drop for Collector {
 }
 
 impl Collector {
+    pub(super) fn published(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.published)
+    }
+
+    /// OC8788c: collection starts on a signal (a Worktree held, its refs moved), never from a read.
+    /// A signal clears the cooldown, which only spaces process starts against a stalled tool.
+    pub(super) fn signal(&self, shared: &Arc<super::Shared>) {
+        if let Some(mut state) = lock(&self.state) {
+            for lane in &mut state.lanes {
+                if !lane.running {
+                    lane.since = None;
+                }
+            }
+        }
+        self.refresh(shared);
+    }
+
+    pub(super) fn facts_of(
+        &self,
+        id: &str,
+        record: &contracts::agent::Worktree,
+        head: Option<&str>,
+    ) -> Option<Facts> {
+        let identity = Identity {
+            agent: id.to_owned(),
+            path: PathBuf::from(&record.path),
+            branch: record.branch.clone(),
+            base: record.base.clone(),
+        };
+        self.read(&identity, Instant::now(), head)
+    }
+
     /// Admission is memory-only. Neither git ownership reads nor wt execution can
     /// hold this lock or the git execution lock across collection.
     pub(super) fn refresh(&self, shared: &Arc<super::Shared>) {
@@ -217,6 +252,7 @@ impl Collector {
             let weak = Arc::downgrade(shared);
             let state = Arc::clone(&self.state);
             let cancelled = Arc::clone(&self.cancelled);
+            let published = Arc::clone(&self.published);
             let executable = self.executable.clone();
             let gh = self.gh.clone();
             let project = shared.project_dir.clone();
@@ -241,6 +277,7 @@ impl Collector {
                     &cancelled,
                     Instant::now(),
                 );
+                published.notify_one();
             });
         }
     }
@@ -714,22 +751,13 @@ impl super::Agents {
 mod tests;
 
 impl super::Agents {
+    #[cfg(test)]
     pub(crate) fn worktree_facts(
         &self,
         id: &str,
         expected: &contracts::agent::Worktree,
         head: Option<&str>,
     ) -> Option<Facts> {
-        let record = self.shared.node(id).ok()?.worktree()?;
-        if &record != expected {
-            return None;
-        }
-        let identity = Identity {
-            agent: id.to_owned(),
-            path: PathBuf::from(record.path),
-            branch: record.branch,
-            base: record.base,
-        };
-        self.shared.worktrunk.read(&identity, Instant::now(), head)
+        self.shared.worktree_facts(id, expected, head)
     }
 }
