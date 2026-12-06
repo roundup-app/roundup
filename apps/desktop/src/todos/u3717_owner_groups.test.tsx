@@ -153,3 +153,13 @@ it("u3720_assigning_into_a_folded_group_unfolds_it_and_focuses_the_row", async (
   await waitFor(() => expect(document.activeElement?.closest("[data-todo]")?.getAttribute("data-todo")).toBe("1"));
   expect(content("unassigned").hasAttribute("hidden")).toBe(false);
 });
+
+it("a8829b_the_todo_group_count_equals_the_items_its_view_lists", async () => {
+  await mountTodos([todo(1, { owner: by("a") }), todo(2, { owner: by("a"), done: true, blockers: [1] })], true, [agent("a", "idle", "A", { name: "alpha" })]);
+  await waitFor(() => expect(groups()).toEqual(["a"]));
+
+  const listed = document.querySelectorAll('[data-shelf-group="a"] [data-todo]').length;
+
+  expect(listed).toBe(2);
+  expect(document.querySelector('[data-shelf-group="a"] .shelf-group-count')?.textContent).toBe(String(listed));
+});

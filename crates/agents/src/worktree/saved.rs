@@ -26,13 +26,18 @@ impl Git {
             return Ok(false);
         }
         let (dirty, ahead) = self.unlanded(project, worktree)?;
-        if dirty == 0 && ahead == 0 {
-            return Ok(false);
-        }
         let id = worktree
             .branch
             .strip_prefix("roundup/agent-")
             .unwrap_or(&worktree.branch);
+        if dirty == 0 && ahead == 0 {
+            // With the folder gone, `unlanded` cannot see its work: only a folder that is there
+            // and clean makes an earlier save stale.
+            if self.exists(&worktree.path) {
+                self.delete_saved_refs(project, id)?;
+            }
+            return Ok(false);
+        }
         if !self.exists(&worktree.path) {
             let branch = format!("refs/heads/{}", worktree.branch);
             // A save made while the folder was there holds the branch and its files: keep it.
@@ -98,6 +103,18 @@ impl Git {
         self.run(project, &["update-ref", &saved_ref(id), &commit])
             .map_err(failed)?;
         Ok(true)
+    }
+
+    /// AF8798: a save the folder was made from, or one the Base has caught up with, holds nothing.
+    fn delete_saved_refs(&self, project: &Path, id: &str) -> Result<(), RpcError> {
+        for reference in [saved_ref(id), staged_ref(id)] {
+            if self.reference(project, &reference)?.is_none() {
+                continue;
+            }
+            self.run(project, &["update-ref", "-d", &reference])
+                .map_err(failed)?;
+        }
+        Ok(())
     }
 
     /// AF8717e: an ended Agent's folder and branch go, its work saved first when the Base lacks
@@ -203,6 +220,7 @@ impl Git {
                 .map_err(failed)?,
             None => self.run(&worktree.path, &["reset", "-q"]).map_err(failed)?,
         };
+        self.delete_saved_refs(project, id)?;
         Ok(true)
     }
 }
@@ -385,5 +403,56 @@ mod tests {
         git_.make_again(dir.path(), &w).unwrap();
         assert_eq!(git(&w.path, &["status", "--porcelain"]), "");
         git_.verify_resumable(dir.path(), &w).unwrap();
+    }
+
+    fn ref_exists(dir: &Path, reference: &str) -> bool {
+        !git(dir, &["for-each-ref", reference]).is_empty()
+    }
+
+    #[test]
+    fn af8798_resume_deletes_the_saved_refs() {
+        let (dir, git_, w) = fixture();
+        std::fs::write(w.path.join("a"), "staged\n").unwrap();
+        git(&w.path, &["add", "a"]);
+        let aside = git_.release_ended(dir.path(), &w).unwrap().unwrap();
+        super::super::delete_aside(&aside).unwrap();
+        assert!(ref_exists(dir.path(), &saved_ref("af8717")));
+        assert!(ref_exists(dir.path(), &staged_ref("af8717")));
+        git_.make_again(dir.path(), &w).unwrap();
+        assert_eq!(git(&w.path, &["status", "--porcelain"]), "M  a");
+        assert!(!ref_exists(dir.path(), &saved_ref("af8717")));
+        assert!(!ref_exists(dir.path(), &staged_ref("af8717")));
+    }
+
+    #[test]
+    fn af8798_a_second_resume_makes_a_fresh_folder() {
+        let (dir, git_, w) = fixture();
+        std::fs::write(w.path.join("new"), "new\n").unwrap();
+        let aside = git_.release_ended(dir.path(), &w).unwrap().unwrap();
+        super::super::delete_aside(&aside).unwrap();
+        git_.make_again(dir.path(), &w).unwrap();
+        git(&w.path, &["add", "new"]);
+        git(&w.path, &["commit", "-qm", "new"]);
+        git(dir.path(), &["merge", "-q", "--ff-only", &w.branch]);
+        let aside = git_.release_ended(dir.path(), &w).unwrap().unwrap();
+        super::super::delete_aside(&aside).unwrap();
+        git_.make_again(dir.path(), &w).unwrap();
+        assert_eq!(git(&w.path, &["status", "--porcelain"]), "");
+        assert_eq!(
+            git(&w.path, &["rev-parse", "HEAD"]),
+            git(dir.path(), &["rev-parse", "main"])
+        );
+    }
+
+    #[test]
+    fn af8798_an_empty_save_deletes_stale_refs() {
+        let (dir, git_, w) = fixture();
+        let head = git(dir.path(), &["rev-parse", "HEAD"]);
+        for reference in [saved_ref("af8717"), staged_ref("af8717")] {
+            git(dir.path(), &["update-ref", &reference, &head]);
+        }
+        assert!(!git_.save_work(dir.path(), &w).unwrap());
+        assert!(!ref_exists(dir.path(), &saved_ref("af8717")));
+        assert!(!ref_exists(dir.path(), &staged_ref("af8717")));
     }
 }

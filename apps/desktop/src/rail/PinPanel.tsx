@@ -55,6 +55,11 @@ export const PinPanel = (props: { id: string }) => {
         <tbody><For each={read().rows}>{row => <Row row={row} />}</For></tbody>
       </table>
     </Show>
+    <Show when={read().waiting.length > 0}>
+      <Disclosure class="pin-waiting" label={copy.waiting(read().waiting.length)}>
+        <For each={read().waiting}>{pick => <p class="pin-held">{pick}</p>}</For>
+      </Disclosure>
+    </Show>
     <Show when={read().rest.length > 0}>
       <Disclosure class="pin-rest" label={copy.held(read().rest.length)}>
         <For each={read().rest}>{pick => <p class="pin-held">{pick}</p>}</For>
