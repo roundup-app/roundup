@@ -906,6 +906,9 @@ mod tests {
                     cwd.to_str().unwrap(),
                 )
                 .unwrap();
+            let saved = dir.path().join("projects").join("-wiring");
+            std::fs::create_dir_all(&saved).unwrap();
+            std::fs::write(saved.join(format!("{conversation}.jsonl")), "{}\n").unwrap();
             let agents = Arc::new(reopen(agents));
             assert!(agents.shared.terminals.list().await.is_empty());
             assert!(agents.shared.node(&id).unwrap().attempt().is_none());

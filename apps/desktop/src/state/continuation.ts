@@ -17,7 +17,7 @@ export type Tally = { resumed: number; failed: number };
 
 const none: Tally = { resumed: 0, failed: 0 };
 
-const sum = (tallies: readonly Tally[]): Tally => tallies.reduce((total, each) => ({ resumed: total.resumed + each.resumed, failed: total.failed + each.failed }), none);
+export const sum = (tallies: readonly Tally[]): Tally => tallies.reduce((total, each) => ({ resumed: total.resumed + each.resumed, failed: total.failed + each.failed }), none);
 
 const unread: Seen = { keys: new Map(), open: new Map(), failure: null };
 

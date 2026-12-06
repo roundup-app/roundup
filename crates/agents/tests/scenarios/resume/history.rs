@@ -56,11 +56,17 @@ async fn a2681a_missing_or_unreadable_transcript_has_no_parts() {
     for unreadable in [false, true] {
         let f = Fixture::running("sleep 30");
         let path = overview_transcript(&f, "{}\n");
+        let node = exited_with_conversation(&f, CONVERSATION).await;
         std::fs::remove_file(&path).unwrap();
         if unreadable {
             std::fs::create_dir(path).unwrap();
         }
-        let node = exited_with_conversation(&f, CONVERSATION).await;
+        let node = f
+            .tree()
+            .await
+            .into_iter()
+            .find(|n| n.id == node.id)
+            .unwrap();
         assert!(node.overview().is_none());
     }
 }

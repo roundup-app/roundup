@@ -171,6 +171,7 @@ impl NodeRow {
             resume: None,
             overview: None,
             start_attribution: self.start_attribution,
+            ended_by: None,
         };
         let role = match self.kind {
             // An Extension's node is built by the Daemon, never stored.

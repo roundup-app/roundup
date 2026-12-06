@@ -444,7 +444,7 @@ export const App = (props: {
 
   const panes = createProjectPanes({
     toasts, active: projects.active, connectionOf, createEmulator: () => props.createEmulator ?? lazyXtermEmulators(), observeTerminal: (path, id) => props.observeTerminal?.(path, id),
-    arrival: projects.arrival, focusPane, notice: jumpFailure, openObject: (url, surface) => routeNativeOpen({ kind: "link", url, surface }), over: active => <ResumeBar notify={toasts.notify} active={active} />, header: active => <LinksHeader active={active} />,
+    arrival: projects.arrival, focusPane, notice: jumpFailure, openObject: (url, surface) => routeNativeOpen({ kind: "link", url, surface }), over: active => <ResumeBar notify={toasts.notify} active={active} projects={() => connectedEntries(connections()).map(([, connection]) => connection)} />, header: active => <LinksHeader active={active} />,
   });
 
   // U7314g: the window's failures show in the Toast queue this component provides, so the queue is passed, not read from context.

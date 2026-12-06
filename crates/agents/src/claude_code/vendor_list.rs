@@ -198,6 +198,17 @@ impl Sidecar {
         })
     }
 
+    /// U8825b: whether the SDK finds a saved transcript for session `id`; one that Claude Code
+    /// never wrote is `false`, any other failure of the lookup is an error.
+    pub(super) async fn saved(&self, config: &Path, id: &str) -> Result<bool, RpcError> {
+        let mut running = self.start(config, Instant::now() + BUDGET).await?;
+        let found = running
+            .ask(&json!({"op": "resolve", "sessionId": id, "missingOk": true}))
+            .await;
+        running.finish().await;
+        Ok(found?.path.is_some())
+    }
+
     /// HU34: the `/` commands and skills of the session `cwd` and `settings` start, from the SDK's
     /// initialize handshake alone, which sends the Model no turn.
     pub(super) async fn commands(
