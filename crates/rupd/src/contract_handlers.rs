@@ -188,6 +188,36 @@ impl Daemon {
         waker.ask(&conn.actor, params).await
     }
 
+    /// A8646a, A8646b: the parent's verdicts on a child's report against its pin, then one note
+    /// to the child on the Message route for each `drifted` fact.
+    pub(super) async fn agent_check_report(
+        &self,
+        conn: &mut Conn,
+        params: contracts::agent::CheckReportParams,
+    ) -> Result<(), RpcError> {
+        let to = params.agent.clone();
+        let notes = self
+            .agents
+            .check_report(&self.ctx(conn.actor.clone()), params)?;
+        for body in notes {
+            self.reader()
+                .call::<contracts::message::Message>(
+                    "message",
+                    "message.send",
+                    serde_json::json!({"to": to, "kind": "note", "body": body}),
+                    conn.actor.clone(),
+                )
+                .await
+                .map_err(|err| {
+                    RpcError::new(
+                        err.code,
+                        format!("Check recorded; note not sent: {}", err.message),
+                    )
+                })?;
+        }
+        Ok(())
+    }
+
     /// DCL1a: one delivery pass for the Agent, now; the user only.
     pub(super) async fn message_retry_delivery(
         &self,

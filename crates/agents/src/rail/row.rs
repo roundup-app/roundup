@@ -46,7 +46,7 @@ fn word(value: &impl serde::Serialize) -> Result<String, StoreError> {
 /// Mode's `mode_prompt`: Project migrations only add (MG1), so the column keeps its first name.
 pub(super) const COLUMNS: &str = "SELECT id, kind, name, parent, ord, attempt, terminal_id,
                 worktree_path, worktree_branch, worktree_base, work, model, effort, engine,
-                conversation_id, conversation_cwd, auto, finished, opening_prompt, alert_level, start_attribution, visibility, machine, worktree_adopted, ci FROM nodes";
+                conversation_id, conversation_cwd, auto, finished, opening_prompt, alert_level, start_attribution, visibility, machine, worktree_adopted, ci, pin_checks FROM nodes";
 
 /// One stored node, before live Agent facts are applied.
 pub(super) struct NodeRow {
@@ -71,6 +71,7 @@ pub(super) struct NodeRow {
     visibility: RailVisibility,
     machine: Option<String>,
     ci: Option<CiLink>,
+    pin_checks: Option<Vec<contracts::agent::PinCheck>>,
 }
 
 impl NodeRow {
@@ -126,6 +127,10 @@ impl NodeRow {
                 .get_ref(24)?
                 .as_str_or_null()?
                 .and_then(|json| serde_json::from_str(json).ok()),
+            pin_checks: row
+                .get_ref(25)?
+                .as_str_or_null()?
+                .and_then(|json| serde_json::from_str(json).ok()),
         })
     }
 
@@ -179,6 +184,7 @@ impl NodeRow {
                 can_make_workstream: false,
                 can_save_as_mode: false,
                 can_continue_here: false,
+                pin_checks: self.pin_checks,
                 door: door(self.work),
             }),
         };

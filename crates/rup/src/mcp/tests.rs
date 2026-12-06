@@ -265,6 +265,41 @@ async fn o4_agent_set_order_fills_its_own_id_and_retains_the_captured_order() {
 }
 
 #[tokio::test]
+async fn a8646a_the_tool_reaches_agent_check_report() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("fake.sock");
+    let mut requests = fake_daemon(
+        &socket,
+        &["daemon.identify", "agent.channelUp", "agent.checkReport"],
+    );
+    let shim = spawn_shim(&socket).await;
+
+    let tools = shim.client.list_all_tools().await.unwrap();
+    let tool = tools
+        .iter()
+        .find(|t| t.name == "agent_check_report")
+        .unwrap();
+    let description = tool.description.clone().unwrap_or_default();
+    assert!(description.contains("once on each report"), "{description}");
+
+    let verdicts = json!([{"fact": 1, "kind": "drifted", "note": "built it"}]);
+    shim.call(
+        "agent_check_report",
+        json!({"agent": "c2", "verdicts": verdicts}),
+    )
+    .await;
+
+    while let Some(request) = requests.recv().await {
+        if request["method"] == "agent.checkReport" {
+            assert_eq!(request["params"]["agent"], "c2");
+            assert_eq!(request["params"]["verdicts"], verdicts);
+            return;
+        }
+    }
+    panic!("agent.checkReport was never sent");
+}
+
+#[tokio::test]
 async fn x11_agent_run_over_mcp_runs_under_the_caller() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("fake.sock");

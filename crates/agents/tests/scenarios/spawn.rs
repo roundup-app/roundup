@@ -311,7 +311,8 @@ async fn lc1_a_corrupt_lean_file_fails_the_start() {
 
 mod pin {
     use contracts::agent::{Order, Pin};
-    use serde_json::json;
+    use rpc::code;
+    use serde_json::{Value, json};
 
     use crate::common::{Fixture, star, until_file};
     use crate::orders::{full_order, recording, signal, spawn_by};
@@ -468,5 +469,145 @@ mod pin {
         let f = Fixture::running("sleep 30");
         let child = spawn_with_chars(&f, &[8000], None).await.unwrap();
         assert!(f.agents.pin(&child).unwrap().is_some());
+    }
+
+    async fn check(
+        f: &Fixture,
+        caller: &str,
+        child: &str,
+        verdicts: Value,
+    ) -> Result<Value, rpc::RpcError> {
+        let ctx = rpc::Ctx {
+            actor: contracts::Actor {
+                kind: contracts::ActorKind::Agent,
+                id: caller.into(),
+                parent: None,
+            },
+            ..f.ctx()
+        };
+        let params = serde_json::from_value(json!({"agent": child, "verdicts": verdicts}))
+            .map_err(|err| rpc::RpcError::new(rpc::code::INVALID_PARAMS, err.to_string()))?;
+        f.agents
+            .check_report(&ctx, params)
+            .map(|notes| json!(notes))
+    }
+
+    async fn checks(f: &Fixture, child: &str) -> Value {
+        let tree = f.tree().await;
+        let node = tree.iter().find(|node| node.id == child).unwrap();
+        serde_json::to_value(node).unwrap()["pin_checks"].clone()
+    }
+
+    async fn pinned_child(f: &Fixture) -> (String, String) {
+        let parent = f.workstream("team", None).await;
+        let params = json!({"order": full_order(), "pin": pin(&["a", "b", "c"], None)});
+        let child = spawn_by(f, &parent, params).await.unwrap().base.id;
+        (parent, child)
+    }
+
+    #[tokio::test]
+    async fn a8646a_a_check_is_recorded_on_the_child_node_per_fact() {
+        let f = Fixture::running("sleep 30");
+        let (parent, child) = pinned_child(&f).await;
+        assert_eq!(checks(&f, &child).await, Value::Null);
+        check(
+            &f,
+            &parent,
+            &child,
+            json!([
+                {"fact": 3, "kind": "clashed", "note": "test vs pick"},
+                {"fact": 1, "kind": "held"},
+            ]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            checks(&f, &child).await,
+            json!([
+                {"fact": 1, "kind": "held"},
+                {"fact": 3, "kind": "clashed", "note": "test vs pick"},
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn a8646a_a_later_held_marks_a_drift_fixed() {
+        let f = Fixture::running("sleep 30");
+        let (parent, child) = pinned_child(&f).await;
+        let drifted = json!([{"fact": 2, "kind": "drifted", "note": "built it"}]);
+        check(&f, &parent, &child, drifted).await.unwrap();
+        check(&f, &parent, &child, json!([{"fact": 2, "kind": "held"}]))
+            .await
+            .unwrap();
+        assert_eq!(
+            checks(&f, &child).await,
+            json!([{"fact": 2, "kind": "held"}])
+        );
+    }
+
+    #[tokio::test]
+    async fn a8646a_a_bad_check_changes_nothing() {
+        let f = Fixture::running("sleep 30");
+        let (parent, child) = pinned_child(&f).await;
+        let unpinned = f.spawn(Some(&parent), Some("x")).await.unwrap().id.clone();
+        let held = json!([{"fact": 1, "kind": "held"}]);
+        let cases = [
+            (
+                &parent,
+                &child,
+                json!([{"fact": 4, "kind": "held"}]),
+                code::INVALID_PARAMS,
+            ),
+            (
+                &parent,
+                &child,
+                json!([{"fact": 0, "kind": "held"}]),
+                code::INVALID_PARAMS,
+            ),
+            (
+                &parent,
+                &child,
+                json!([{"fact": 1, "kind": "drifted"}]),
+                code::INVALID_PARAMS,
+            ),
+            (
+                &parent,
+                &child,
+                json!([{"fact": 1, "kind": "clashed", "note": " "}]),
+                code::INVALID_PARAMS,
+            ),
+            (
+                &parent,
+                &child,
+                json!([{"fact": 1, "kind": "drifted", "note": "a\nb\nc"}]),
+                code::INVALID_PARAMS,
+            ),
+            (
+                &parent,
+                &child,
+                json!([held[0], {"fact": 9, "kind": "held"}]),
+                code::INVALID_PARAMS,
+            ),
+            (&parent, &unpinned, held.clone(), code::INVALID_PARAMS),
+            (&parent, &"999".to_owned(), held.clone(), code::NOT_FOUND),
+            (&"someone".to_owned(), &child, held.clone(), code::FORBIDDEN),
+        ];
+        for (caller, agent, verdicts, expected) in cases {
+            let err = check(&f, caller, agent, verdicts.clone())
+                .await
+                .unwrap_err();
+            assert_eq!(err.code, expected, "{verdicts}: {}", err.message);
+        }
+        assert_eq!(checks(&f, &child).await, Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a8646a_the_record_survives_reopen() {
+        let f = Fixture::running("sleep 30");
+        let (parent, child) = pinned_child(&f).await;
+        let drifted = json!([{"fact": 2, "kind": "drifted", "note": "built it"}]);
+        check(&f, &parent, &child, drifted.clone()).await.unwrap();
+        let f = f.reopen();
+        assert_eq!(checks(&f, &child).await, drifted);
     }
 }

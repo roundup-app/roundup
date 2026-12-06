@@ -183,6 +183,37 @@ impl Rail {
         Ok(json.as_deref().map(serde_json::from_str).transpose()?)
     }
 
+    /// A8646a: keep each verdict as the latest for its fact number, replacing an earlier one, in
+    /// fact order; one transaction.
+    pub fn record_pin_checks(
+        &mut self,
+        id: AgentId,
+        verdicts: &[contracts::agent::PinCheck],
+    ) -> Result<(), StoreError> {
+        let tx = self.db.transaction()?;
+        let stored: Option<String> = tx.query_row(
+            "SELECT pin_checks FROM nodes WHERE id = ?",
+            params![id.get()],
+            |row| row.get(0),
+        )?;
+        let mut checks: Vec<contracts::agent::PinCheck> = stored
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()?
+            .unwrap_or_default();
+        for verdict in verdicts {
+            checks.retain(|check| check.fact != verdict.fact);
+            checks.push(verdict.clone());
+        }
+        checks.sort_by_key(|check| check.fact);
+        tx.execute(
+            "UPDATE nodes SET pin_checks = ? WHERE id = ?",
+            params![serde_json::to_string(&checks)?, id.get()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// O4, U2773c: compare the captured base and replace the Order in one immediate
     /// transaction. Refusal precedes every Touch, Event and Steer.
     pub fn set_order(

@@ -12,6 +12,7 @@ export const CONTRACT = {
     "agent.callPaths": "16c5ff0dafbde73a",
     "agent.changedFiles": "fe8a92641bddec69",
     "agent.channelUp": "f25fe63dfa04b01a",
+    "agent.checkReport": "a83df4127a6aabf3",
     "agent.commands": "1ae5f83122fed49f",
     "agent.compareFile": "0fa0a30f9a7d6897",
     "agent.context": "5afea722eb616445",

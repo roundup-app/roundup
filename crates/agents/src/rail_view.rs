@@ -401,6 +401,82 @@ impl Agents {
         self.shared.set_waits(waits);
     }
 
+    /// A8646a, A8646b: record a parent's verdicts on the pin facts of its child's report and
+    /// return the notes the `drifted` ones owe the child, in fact order. A refusal records nothing.
+    pub fn check_report(
+        &self,
+        ctx: &Ctx,
+        params: contracts::agent::CheckReportParams,
+    ) -> Result<Vec<String>, RpcError> {
+        use contracts::agent::PinCheckKind;
+        let contracts::agent::CheckReportParams {
+            agent,
+            mut verdicts,
+        } = params;
+        let id = crate::rail::agent_id(&agent)?;
+        let node = self.shared.rail().node(id)?;
+        if ctx.actor.kind != ActorKind::Agent
+            || node.parent.as_deref() != Some(ctx.actor.id.as_str())
+        {
+            return Err(RpcError::forbidden(format!(
+                "only the Agent that spawned {} checks its report",
+                node.name
+            )));
+        }
+        let invalid = |message: String| RpcError::new(code::INVALID_PARAMS, message);
+        let pin = self
+            .shared
+            .rail()
+            .pin(id)?
+            .ok_or_else(|| invalid(format!("{} has no pin", node.name)))?;
+        for verdict in &verdicts {
+            if verdict.fact == 0 || verdict.fact as usize > pin.facts.len() {
+                return Err(invalid(format!(
+                    "pin fact {} is outside 1 to {}",
+                    verdict.fact,
+                    pin.facts.len()
+                )));
+            }
+            if verdict.kind != PinCheckKind::Held
+                && verdict
+                    .note
+                    .as_deref()
+                    .is_none_or(|note| note.trim().is_empty())
+            {
+                return Err(invalid(format!(
+                    "a verdict on pin fact {} that is not held needs a note",
+                    verdict.fact
+                )));
+            }
+            if verdict
+                .note
+                .as_deref()
+                .is_some_and(|note| note.lines().count() > 2)
+            {
+                return Err(invalid(format!(
+                    "the note on pin fact {} is over two lines",
+                    verdict.fact
+                )));
+            }
+        }
+        verdicts.sort_by_key(|verdict| verdict.fact);
+        self.shared.rail().record_pin_checks(id, &verdicts)?;
+        ctx.touch(contracts::Verb::Wrote, &format!("agent:{agent}"))?;
+        ctx.emit(EventData::RailChanged);
+        Ok(verdicts
+            .iter()
+            .filter(|verdict| verdict.kind == PinCheckKind::Drifted)
+            .filter_map(|verdict| {
+                let fact = pin.facts.get(verdict.fact as usize - 1)?;
+                Some(format!(
+                    "Your report breaks pin fact {}: “{fact}”\n{}\nFix that, then report again.",
+                    verdict.fact,
+                    verdict.note.as_deref().unwrap_or_default().trim()
+                ))
+            })
+            .collect())
+    }
+
     /// O4, O13: replace the order of an Agent or a Door, and Steer it the new one unless the caller is
     /// the Agent itself. A child change by an Agent waits for
     /// the physical Steer and submit. Post-storage errors name the stored Order:
