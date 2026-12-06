@@ -151,3 +151,14 @@ fn ts4_no_wake_fires_while_a_compacting_turn_runs() {
     turn.event(60_000, "Stop");
     assert_eq!(turn.woke(), 1, "the wake fires once, at the Stop");
 }
+
+#[test]
+fn ts6_an_unacknowledged_interrupt_does_not_skip_the_star_hold() {
+    let mut turn = Turn::idle();
+    turn.at(1_000, Observation::Delivered);
+    turn.at(2_000, Observation::Interrupted);
+    turn.event(3_000, "UserPromptSubmit");
+    turn.event(3_500, "PreToolUse");
+    assert_eq!(turn.title(4_000, "✳ Claude Code"), Kind::Working);
+    assert_eq!(turn.tick(4_000 + STAR_HOLD), Kind::Idle);
+}

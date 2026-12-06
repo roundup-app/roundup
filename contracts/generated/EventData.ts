@@ -13,6 +13,7 @@ import type { Message } from "./message/Message";
 import type { NodeId } from "./agent/NodeId";
 import type { PadName } from "./pad/PadName";
 import type { PrCheck } from "./todo/PrCheck";
+import type { PrintedCommandsEvent } from "./agent/PrintedCommandsEvent";
 import type { Requested } from "./project/Requested";
 import type { Route } from "./message/Route";
 import type { StatusEvent } from "./agent/StatusEvent";
@@ -62,6 +63,8 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 { "name": "agent.links", "data": LinksEvent } | 
 /**  OC8788a: the Agent's Worktree state changed; the Daemon holds it, so the App never asks on a timer. */
 { "name": "agent.worktreeState", "data": WorktreeStateEvent } | 
+/**  OC8788e: the Agent's printed commands changed; the Daemon reads the record on from its last byte, so the App never asks per frame. */
+{ "name": "agent.printedCommands", "data": PrintedCommandsEvent } | 
 /**  LH20: what the Agent made for the user changed; read `agent.made`. */
 { "name": "agent.made", "data": NodeId } | 
 /**  U504: a matched completed turn, independent of Kind or final text contents. */

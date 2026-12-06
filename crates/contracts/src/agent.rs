@@ -661,6 +661,13 @@ pub struct PrintedCommands {
     pub commands: Vec<String>,
 }
 
+/// OC8788e: the printed commands of one Agent, sent when the list changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PrintedCommandsEvent {
+    pub id: String,
+    pub commands: Vec<String>,
+}
+
 /// U7889c: run one of `id`'s printed commands in a shell the Agent owns.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct RunPrintedParams {
