@@ -98,13 +98,14 @@ impl Git {
             if discard {
                 self.discard(project, worktree)?;
             } else {
+                self.save_work(project, worktree)?;
                 self.remove_landed(project, worktree)?;
             }
             return Ok(None);
         }
         self.refuse_in_fork()?;
         if !discard {
-            self.require_landed(project, worktree)?;
+            self.save_work(project, worktree)?;
         }
         let reference = format!("refs/heads/{}", worktree.branch);
         let tip = self.reference(project, &reference)?;
