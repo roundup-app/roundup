@@ -394,6 +394,12 @@ impl Launcher {
         Ok(launcher)
     }
 
+    /// AMG6: the program a launch runs as Claude Code, found as the shell finds it and followed
+    /// through links (`claude` links to `versions/<version>`); `None` when it is not found.
+    pub fn program(&self) -> Option<PathBuf> {
+        std::fs::canonicalize(which::which(&self.bin).ok()?).ok()
+    }
+
     /// HU34: the `/` commands and skills of Agent `id`'s own session, asked in its folder with its
     /// own settings file. No bundled runtime offers none.
     pub async fn commands(
