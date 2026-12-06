@@ -10,6 +10,17 @@ use receiver_view::send_status;
 
 const OPEN_BOUND: u32 = 32;
 
+/// ISE8838d: a Job the Daemon ended for idleness, which a Message resumes.
+fn ended_by_idleness(node: &RailNode) -> bool {
+    node.role.door().is_some_and(|door| {
+        door.can_resume
+            && door
+                .status
+                .as_ref()
+                .is_some_and(|s| s.label == contracts::agent::IDLE_END_LABEL)
+    })
+}
+
 impl Messages {
     pub(super) async fn send(&self, ctx: &Ctx, p: SendParams) -> Result<Message, Error> {
         // B51(f): the authenticated sender hears when the inbox format is unavailable.
@@ -205,6 +216,18 @@ impl Messages {
         // and the insert found nothing pending and no other will follow. Read it again now that
         // the Message is stored; an `idle` after this read finds the Message itself.
         if message.status == MessageStatus::Pending && receiver_status.is_some() {
+            if let Some(node) = receiver_status.as_ref().filter(|n| ended_by_idleness(n)) {
+                // ISE8838d: the Job's session ended idle; resume it, then `idle` delivers.
+                let ctx = Ctx {
+                    actor: Actor::user(),
+                    bus: self.inner.bus.clone(),
+                    touches: Arc::clone(&self.inner.touches),
+                };
+                let id = serde_json::json!({"id": node.id});
+                if let Err(err) = self.inner.agents.call(&ctx, "agent.resume", id).await {
+                    eprintln!("resume of {} for a Message failed: {err}", node.id);
+                }
+            }
             nudge(&self.inner, &p.to).await;
         }
         Ok(failure::with_waiting(&self.inner, message))
