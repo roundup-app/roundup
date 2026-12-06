@@ -283,7 +283,7 @@ fn lr8672f_state_answers_within_500ms_while_a_removal_holds() {
         .unwrap();
     assert!(began.elapsed() < std::time::Duration::from_millis(500));
     assert_eq!(state.ahead, 0);
-    assert!(!removing.is_finished(), "the removal is still held");
+    assert!(!removing.is_finished(), "the removal is still running");
     std::fs::remove_file(&hold).unwrap();
     removing.join().unwrap().unwrap();
 }
