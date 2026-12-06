@@ -17,7 +17,9 @@ impl Daemon {
         let (ends, mut ended) = tokio::sync::mpsc::unbounded_channel::<End>();
         let agents = std::sync::Arc::clone(&self.agents);
         let named = std::sync::Arc::clone(&self.agents);
-        let source = Live::new(move || {
+        // AMG6: Agents inherit the Daemon's `RUPD_SOCKET`; no other Daemon's Agent is this guard's.
+        let socket = rpc::socket_path()?;
+        let source = Live::new(socket, self.agents.claude_program(), move || {
             agents
                 .running_programs()
                 .into_iter()

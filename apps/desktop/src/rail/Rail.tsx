@@ -166,7 +166,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
   const knownPads = usePadList();
 
   const menu = createRailMenu({
-    app, rail, onFailure: (message, item, details, unlanded) => failure.show(message, item, "rail", null, false, details ?? null, unlanded ?? null), acknowledge: failure.acknowledge, storage: connected.drafts, queue: connected.queue, phone: connected.phone,
+    app, rail, onFailure: (message, item, details) => failure.show(message, item, "rail", null, false, details ?? null), acknowledge: failure.acknowledge, storage: connected.drafts, queue: connected.queue, phone: connected.phone,
     rename: id => { setEditingName(id); },
     extra: node => {
       const actions = actionsOf(node);
@@ -406,12 +406,15 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
 
     const ids = nodeIds();
     const next = afterElseBefore(ids, node.id, each => each !== node.id);
+    const go = (id: string) => { setSelected([id]); rail.select(id); focusRow(id); };
+
     menu.requestRemove(node, rail.exitOf(node), () => untrack(() => {
       if (next === undefined || rail.selected() !== node.id && !isSelected(node.id)) return;
 
-      setSelected([next]);
-      rail.select(next);
-      focusRow(next);
+      go(next);
+
+      // U358: a failed removal returns its row, and the selection with it unless the user moved on.
+      return () => untrack(() => { if (rail.selected() === next) go(node.id); });
     }));
   };
 

@@ -318,10 +318,13 @@ impl Agents {
                     self.project_dir().to_owned(),
                     worktree::Worktree::from(worktree),
                 );
-                let followed =
-                    tokio::task::spawn_blocking(move || git.verify_resumable(&project, &own))
-                        .await
-                        .unwrap_or_else(|err| Err(RpcError::internal(err)))?;
+                let followed = tokio::task::spawn_blocking(move || {
+                    // AF8717e: an ended Agent's folder was released; resume makes it again.
+                    git.make_again(&project, &own)?;
+                    git.verify_resumable(&project, &own)
+                })
+                .await
+                .unwrap_or_else(|err| Err(RpcError::internal(err)))?;
                 if let Some(branch) = followed {
                     let node = crate::rail::agent_id(id)?;
                     let mut rail = self.shared.rail();
@@ -953,7 +956,7 @@ mod tests {
             let shared = agents.shared.clone();
             let ending = async {
                 if remove {
-                    shared.remove(Actor::user(), &id, None).await
+                    shared.remove(Actor::user(), &id).await
                 } else {
                     shared.stop(Actor::user(), &id).await
                 }

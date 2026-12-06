@@ -64,11 +64,20 @@ describe("u2694 the Rail's menu actions", () => {
   });
 
   it.each([
-    [agent("chosen", "working", "busy"), []],
-    [agent("chosen", "idle", "idle"), []],
-    [terminal("chosen"), []],
-  ])("u3787a_live_rail_removal_waits_for_native_consent_%j", async (node, terminals) => {
-    const { app } = await mountRail([node], terminals);
+    agent("chosen", "working", "busy"),
+    agent("chosen", "idle", "idle"),
+    agent("chosen", "done", "finished"),
+  ])("af8717a_an_agents_removal_asks_nothing_%j", async node => {
+    const { app } = await mountRail([node]);
+    app.handlers["rail.remove"] = () => null;
+    open("chosen");
+    await app.pickMenu("Remove");
+    await waitFor(() => expect(railCallsTo(app, "rail.remove")).toEqual([{ id: "chosen", operation: expect.any(String) }]));
+    expect(app.questions).toEqual([]);
+  });
+
+  it("u3787a_live_rail_removal_waits_for_native_consent_terminal", async () => {
+    const { app } = await mountRail([terminal("chosen")], [info("live-shell", { owner: "chosen" })]);
     app.handlers["rail.remove"] = () => null;
     open("chosen");
     await app.pickMenu("Remove");
@@ -103,39 +112,19 @@ describe("u2694 the Rail's menu actions", () => {
     await waitFor(() => expect(railCallsTo(app, "agent.stop")).toEqual([{ id: "a" }]));
   });
 
-  it("u2694b_a_workstream_worktree_remove_asks_what_goes_and_esc_keeps", async () => {
-    const { app } = await mountRail([workstream("g", { worktree: { path: "/p/tree", branch: "work", adopted: false, base: "main" } })]);
-    app.handlers["rail.remove"] = () => ({ removed: [], kept: [] });
-
-    open("g");
-    await app.pickMenu("Remove");
-    expect(await questionDialog()).toMatchObject({ okLabel: "Remove", cancelLabel: "Keep" });
-    await questionDialog();
-    await answerQuestion(false);
-    await waitFor(() => expect(questionProbe.shown).toBeNull());
-    expect(railCallsTo(app, "rail.remove")).toEqual([]);
-
-    open("g");
-    await app.pickMenu("Remove");
-    await questionDialog();
-    await answerQuestion(true);
-
-    await waitFor(() => expect(railCallsTo(app, "rail.remove")).toEqual([{ id: "g" }]));
-  });
-
   it("u2694b_escape_returns_focus_to_the_invoking_row_for_keyboard_navigation", async () => {
-    const { app } = await mountCentre([agent("a", "working", "busy"), agent("b", "idle", "idle")], { select: "b" });
+    const { app } = await mountCentre([workstream("a"), agent("run", "working", "busy", { parent: "a" }), agent("b", "idle", "idle")], { select: "b" });
     rowOf("a").focus();
     fireEvent.keyDown(rowOf("a"), { key: "ContextMenu" });
     await app.pickMenu("Remove");
-    await questionDialog();
+    await waitFor(() => expect(app.answerRemoval).toBeTypeOf("function"));
 
-    await answerQuestion(false);
+    app.answerRemoval!("cancel");
     await waitFor(() => expect(document.activeElement).toBe(rowOf("a")));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
     await settled();
 
-    expect(document.activeElement).toBe(rowOf("b"));
+    expect(document.activeElement).toBe(rowOf("run"));
     expect(removals(app)).toEqual([]);
   });
 
@@ -146,7 +135,6 @@ describe("u2694 the Rail's menu actions", () => {
 
     open("a");
     await app.pickMenu("Remove");
-    await answerQuestion(true);
 
     await waitFor(() => expect(rail.nodes).toEqual([]));
     expect(screen.queryByText("gone")).toBeNull();
@@ -158,7 +146,6 @@ describe("u2694 the Rail's menu actions", () => {
 
     open("a");
     await app.pickMenu("Remove");
-    await answerQuestion(true);
 
     expect(await waitFor(() => notice("alert"))).toBeDefined();
   });
@@ -209,7 +196,7 @@ it("u4368_nested_agents_keep_a34_classification", async () => {
 
   expect(result.goes).toEqual({ agents: ["finished"], todos: 1, pads: 2 });
   expect(result.stays).toEqual({ agents: [{ name: "running", reason: "Running" }], todos: 1, pads: 0 });
-  expect(railCallsTo(app, "agent.worktreeState")).toEqual([{ id: "finished", fresh: true }]);
+  expect(railCallsTo(app, "agent.worktreeState")).toEqual([]);
   expect([goesLine(result, "chosen"), staysLine(result)]).toEqual([
     "Goes: chosen, finished, 1 done Todo, 2 Pads",
     "Stays: running, 1 open Todo",

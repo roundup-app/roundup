@@ -269,22 +269,21 @@ async fn a34_the_result_lists_removed_and_kept_with_reasons() {
 }
 
 #[tokio::test]
-async fn a34_a_failed_removal_changes_nothing() {
+async fn a34_a_workstream_holding_unsaved_work_is_removed_and_the_work_saved() {
     let f = project(AGENT).await;
     let ws = f.workstream("w", None).await;
     let door = f.call("rail.startDoor", json!({"id": ws})).await.unwrap();
     let door: RailNode = serde_json::from_value(door).unwrap();
-    let gone = finished(&f, Some(&ws)).await;
-    std::fs::write(path_of(&door).join("scratch"), "keep").unwrap();
-    let tree = f.tree().await;
-    let state = git_state(f.dir.path());
+    let kept = path_of(&door);
+    std::fs::write(kept.join("scratch"), "keep").unwrap();
+    let branch = door.worktree().unwrap().branch.clone();
 
-    let err = f.call("rail.remove", json!({"id": ws})).await.unwrap_err();
+    f.call("rail.remove", json!({"id": ws})).await.unwrap();
 
-    assert!(err.message.starts_with("worktree_unlanded"));
-    assert_eq!(f.tree().await.len(), tree.len());
-    assert!(path_of(&gone).exists());
-    assert_eq!(git_state(f.dir.path()), state);
+    assert!(f.tree().await.is_empty());
+    let id = branch.strip_prefix("roundup/agent-").unwrap_or(&branch);
+    let saved = format!("refs/roundup/saved/{id}:scratch");
+    assert_eq!(git(f.dir.path(), &["show", &saved]), "keep");
 }
 
 #[tokio::test]
