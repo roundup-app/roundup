@@ -100,12 +100,17 @@ impl Shared {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return;
         };
-        let entries = self.sweep_entries();
-        if entries.iter().all(|entry| !entry.ended) {
-            return;
-        }
-        let (git, project) = (self.git.bounded(), self.project_dir.clone());
+        let me = self.me.clone();
+        // The entries are read on the blocking thread: an Agent's end calls this with the Rail
+        // and run locks held, and reading them here would wait on itself.
         runtime.spawn_blocking(move || {
+            let Some(shared) = me.upgrade() else { return };
+            let entries = shared.sweep_entries();
+            if entries.iter().all(|entry| !entry.ended) {
+                return;
+            }
+            let (git, project) = (shared.git.bounded(), shared.project_dir.clone());
+            drop(shared);
             let _turn = FOLDER_TURN.lock().unwrap_or_else(|e| e.into_inner());
             let volume = worktree::PathVolume(project.clone());
             let (_, failed) = git.sweep_low_disk(&project, &volume, worktree::DISK_FLOOR, entries);
