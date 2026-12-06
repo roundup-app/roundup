@@ -1,6 +1,6 @@
 # A removed Agent's Spool lines leave the Spool (A8535)
 
-Module: `crates/rupd` (drain). Ids: A8535a–A8535b, A8551a–A8551b. Work order: #8535; extends A8473b, which keeps a line the Daemon refuses; refs #8533, whose review found the case; A8551 narrows A8535a (work order #8551, found by the review of #8549).
+Module: `crates/rupd` (drain), and `crates/agents` (`src/events.rs`, `src/removal.rs`, `src/ending.rs`) for A8686d. Ids: A8535a–A8535b, A8551a–A8551b, A8686a–A8686d. Work order: #8535; extends A8473b, which keeps a line the Daemon refuses; refs #8533, whose review found the case; A8551 narrows A8535a (work order #8551, found by the review of #8549). A8686 (work order #8686) holds the Spool to what its own Daemon owes; SP8684 (`scenarios/daemon-owed-cost.md`, #8705) built A8686a–c, and their tests are SP8684's.
 
 ## Checks on main
 
@@ -15,6 +15,14 @@ Module: `crates/rupd` (drain). Ids: A8535a–A8535b, A8551a–A8551b. Work order
 **A8551a a line is not dropped before the Rail lists its Agent.** Given a Spool line `c3:4` for a live Agent and a Daemon whose Rail has not yet listed any node (start-up), so the line's reply is `not_found` for `c3`, when the Daemon drains, then `c3:4` and its Agent's later lines stay in the Spool, nothing is logged as dropped, and the line is tried again after `RETRY`. Tests: `a8551a_a_line_for_an_unlisted_live_agent_stays` (`crates/rupd/tests`).
 
 **A8551b a line is dropped once the Rail has listed and lacks its Agent.** Given the Rail has finished its first listing, which holds no node for `a1`, and `a1:7` answered `not_found` for `a1`, when the Daemon drains, then `a1:7` is dropped as A8535a says; and when the same reply comes with the Rail's first listing unfinished, the line stays (A8551a). Tests: `a8551b_a_line_is_dropped_only_after_the_rail_has_listed` (`crates/rupd/tests`).
+
+**A8686a a drain tick reads only its own Daemon's Spool.** Given a Spool root holding 50 MB of lines other Daemons' Agents wrote and one line of this Daemon's own Agent, when one drain tick runs, then it applies the own line, opens none of the others and allocates under 1 MB. Each Daemon drains its own queue (SP8684c), so a line never applies to another Project's Agent of the same id; `seq/<agent>` stays one counter for every queue, so no two reports share an id and an Agent whose Daemon moved to a new socket keeps numbering above its Mark (MC20). Tests: `sp8684b_a_tick_reads_none_of_another_projects_items` and `sp8684b_a_tick_allocates_under_1mb` (`crates/rupd/tests`, 10,000 items and 300 MB), `sp8684c_a_daemon_sees_only_its_own_spool` (`crates/rpc/tests`).
+
+**A8686b removing an applied line costs the same whatever the Spool holds.** Given a Spool that holds other lines, when an applied line is removed, then no other line is read or written. Tests: `sp8684c_removing_an_item_writes_no_other_item` (`crates/rpc/tests`).
+
+**A8686c a line the Rail never issued leaves after one pass.** Given a line for Agent `356`, above the last id this Daemon's Rail issued, and the selector's answer `not found: Agent "356"; available …`, when the drain applies it once the Rail has listed, then the line leaves the Spool with one log line, decided by the error code and the Rail, never the text (A8551). Tests: `sp8684d_a_line_the_real_daemon_refuses_for_a_gone_agent_leaves_the_spool`, `sp8684d_a_dropped_line_is_logged_once` (`crates/rupd/tests`).
+
+**A8686d a removed Agent keeps no transcript watch.** Given a lone Agent and a Workstream with a finished child, each with a transcript watch, when the lone Agent is removed and the Workstream is removed, then the Daemon holds no watch, transcript cursor or inbox fact for any of them. SP8684e starts none for an Agent the Daemon never accepted; this clause closes the way out for one it did. Tests: `a8686d_a_removed_agent_keeps_no_transcript_watch` (`crates/agents`, `src/events/watch_tests.rs`).
 
 ## Gates
 
