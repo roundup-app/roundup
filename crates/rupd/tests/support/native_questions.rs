@@ -821,3 +821,70 @@ async fn u8030c_every_wait_kind_survives_every_event_kind() {
         );
     }
 }
+
+// RQ5: the recorded REPL question (RQ1's fixture) through the real Daemon: the Rail and the
+// Door's Digest read `needs-you` with the question's text from the dialog's opening until the
+// answer, while the Agent's tool Signals keep arriving, then `working`.
+#[tokio::test]
+async fn rq5_the_daemon_shows_the_repl_question() {
+    let (run, lead, child) = family().await;
+    let readers = async || {
+        let tree = run.user.request("rail.tree", json!({})).await.unwrap();
+        let status = tree
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == child.id.as_str())
+            .unwrap()["status"]
+            .clone();
+        let digest = lead
+            .client
+            .request("agent.digest", json!({"id":lead.id}))
+            .await
+            .unwrap();
+        let entry = digest["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "builder")
+            .unwrap()["kind"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        (
+            status["kind"].as_str().unwrap().to_owned(),
+            status["label"].as_str().unwrap().to_owned(),
+            entry,
+        )
+    };
+    let hooks = include_str!("../../../agents/tests/fixtures/repl_question/hooks.jsonl");
+    let mut open = false;
+    let mut answered = false;
+    for line in hooks.lines() {
+        let payload = serde_json::from_str::<Value>(line).unwrap()["payload"].clone();
+        let event = payload["hook_event_name"].as_str().unwrap().to_owned();
+        let tool = payload["tool_name"].as_str().unwrap_or("").to_owned();
+        if event == "Stop" {
+            break;
+        }
+        child.signal(&run, payload).await;
+        if event == "PermissionRequest" && tool == "AskUserQuestion" {
+            open = true;
+        }
+        if event == "PostToolUse" && tool == "AskUserQuestion" {
+            open = false;
+            answered = true;
+        }
+        let (kind, label, digest) = readers().await;
+        if open {
+            assert_eq!(
+                (kind.as_str(), label.as_str(), digest.as_str()),
+                ("needs-you", "file it as drafted?", "needs-you"),
+                "after {event} {tool}"
+            );
+        } else if answered {
+            assert_eq!((kind.as_str(), digest.as_str()), ("working", "working"));
+        }
+    }
+    assert!(answered);
+}

@@ -143,6 +143,19 @@ fn elicitation_label(payload: &Value) -> String {
         .to_owned()
 }
 
+/// RQ4: a REPL script's `AskUserQuestion` returns at once with no answer while its dialog still
+/// waits; the answer then arrives as the `UserPromptSubmit` of the REPL's own event.
+fn unanswered_repl_question(payload: &Value) -> bool {
+    payload["tool_name"] == "AskUserQuestion"
+        && payload["tool_use_id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("repl_"))
+        && payload
+            .pointer("/tool_response/answers")
+            .and_then(Value::as_object)
+            .is_none_or(|answers| answers.is_empty())
+}
+
 /// U8030a: a dialog the vendor blocks on. Only its own answer, an Esc, a stop or a session
 /// boundary ends it; every other Signal leaves the Agent `needs-you`.
 pub(super) struct Wait {
@@ -170,6 +183,7 @@ impl Wait {
                 "UserPromptSubmit" | "Stop" | "StopFailure" | "SessionStart" | "SessionEnd"
                 | "PermissionRequest" | "Elicitation" | "ElicitationResult",
             ) => true,
+            Some("PostToolUse") if unanswered_repl_question(payload) => false,
             Some("PostToolUse" | "PostToolUseFailure") => match (&self.tool, tool) {
                 (Some(waiting), Some(done)) => waiting == done,
                 (None, Some(done)) => done.starts_with("mcp__"),

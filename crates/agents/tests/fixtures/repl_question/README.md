@@ -40,3 +40,12 @@ redacted (`<SESSION>`, `<TRANSCRIPT>`, `<WORKTREE>`).
   shell runs.
 
 The incident's REPL case (an empty `AskUserQuestion` result at once) is not recorded: here `PostToolUse` came at the answer.
+
+## Hand-built sequences (RQ4)
+
+No recording exists for these, so `rq4_*` in `crates/agents/tests/scenarios/rq2.rs` builds the Signals by hand:
+
+- the incident's empty immediate `PostToolUse` of a REPL `AskUserQuestion` (`tool_use_id` `repl_…`, no
+  answers) does not end the wait; the answer's `UserPromptSubmit` does;
+- a permission prompt from a background subagent while the main thread works tools;
+- a dialog raised while a background shell runs.
