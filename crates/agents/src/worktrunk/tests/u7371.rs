@@ -57,7 +57,7 @@ async fn published(extra: Value, gh_view: &str) -> (crate::Agents, String, [temp
 }
 
 async fn wire(agents: &crate::Agents, id: &str) -> Value {
-    serde_json::to_value(agents.worktree_state(id).await.unwrap()).unwrap()
+    serde_json::to_value(agents.worktree_state(id, true).await.unwrap()).unwrap()
 }
 
 #[tokio::test]

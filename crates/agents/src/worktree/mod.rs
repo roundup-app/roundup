@@ -84,6 +84,8 @@ pub struct Git {
     /// WL8772a: where a new Worktree on this Mac goes, `<data>/worktrees`; `None` keeps it inside
     /// the Project folder.
     worktree_root: Option<PathBuf>,
+    /// RWM1a: what each checkout's last `state_of` read answered.
+    reads: Arc<reads::Reads>,
 }
 
 /// One worktree as git lists it: its folder, its branch's short name, and its HEAD commit.
@@ -115,6 +117,7 @@ impl Git {
             network_limit: None,
             bases: Arc::default(),
             worktree_root: None,
+            reads: Arc::default(),
         }
     }
 
@@ -182,6 +185,7 @@ impl Git {
             scan_reads: self.scan_reads.clone(),
             bases: self.bases.clone(),
             worktree_root: self.worktree_root.clone(),
+            reads: self.reads.clone(),
             ..Self::with_path(self.path.clone())
         }
     }
@@ -649,17 +653,6 @@ impl Git {
         Ok((dirty, u64::from(ahead)))
     }
 
-    pub fn require_landed(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
-        if worktree.adopted {
-            return Ok(());
-        }
-        let (dirty, ahead) = self.unlanded(project, worktree)?;
-        if dirty != 0 || ahead != 0 {
-            return Err(WorktreeError::Unlanded { dirty, ahead }.into());
-        }
-        Ok(())
-    }
-
     /// G5: delete the Worktree's directory and branch whatever their state; a directory already
     /// gone is not an error, and only git's record of it is removed.
     pub fn discard(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
@@ -805,8 +798,13 @@ mod landed;
 mod landing;
 
 mod prepared;
+mod reads;
 mod removal;
+mod saved;
+mod sweep;
 pub use removal::delete_aside;
+pub use saved::saved_ref;
+pub(crate) use sweep::{DISK_FLOOR, Entry, PathVolume};
 mod spare;
 
 mod call_paths;

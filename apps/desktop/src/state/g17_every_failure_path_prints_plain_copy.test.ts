@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { isUnlanded, plainFailure } from "../app/refusalCopy";
+import { plainFailure } from "../app/refusalCopy";
 import { sentFailure } from "../todos/EditableText";
 
 const CODE_LEAK = /worktree_|no_worktree|remote_unreachable|\bdirty \d|\bahead \d/;
@@ -10,8 +10,6 @@ const refusal = new Error("worktree_unlanded: dirty 1, ahead 0");
 it("g17_every_failure_path_prints_plain_copy: a refused send shows G16's copy", () => {
   expect(sentFailure({ kind: "refused", error: refusal })).not.toMatch(CODE_LEAK);
   expect(plainFailure(refusal)).not.toMatch(CODE_LEAK);
-  expect(isUnlanded(refusal)).toBe(true);
-  expect(isUnlanded(new Error("boom"))).toBe(false);
 });
 
 const PRINT = /\b(error|thrown|cause)\.message\b|\.error\.message\b/;

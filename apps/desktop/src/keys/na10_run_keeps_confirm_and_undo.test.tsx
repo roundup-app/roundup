@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
 import { answerQuestion, questionDialog } from "../shelf/bulkQuestionHarness";
-import { agent } from "../testing/nodes";
+import { agent, workstream } from "../testing/nodes";
 import { mountRail, railCallsTo, rowOf } from "../rail/railFixture";
 import type { ProjectCalls } from "../app/seam";
 import { serveActions } from "./actions";
@@ -20,8 +20,9 @@ afterEach(cleanup);
 
 const CMD_BACKSPACE = { key: "Backspace", code: "Backspace", metaKey: true, shiftKey: true };
 
+/** AF8717a: an Agent's removal asks nothing, so the row that confirms is a Workstream whose running child stays. */
 const mount = async () => {
-  const mounted = await mountRail([agent("a", "working", "busy"), agent("b", "idle", "x")]);
+  const mounted = await mountRail([workstream("a"), agent("child", "working", "busy", { parent: "a" }), agent("b", "idle", "x", { order: 1 })]);
   mounted.app.handlers["rail.remove"] = () => null;
   mounted.rail.select("a");
   rowOf("a").focus();

@@ -21,8 +21,7 @@ use contracts::agent::{
     ChangedFiles, Channel, ChannelEvent, CreateWorkstreamParams, ExtrasAddParams, KeptItem,
     KeptReason, Landed, MoveParams, NodeId, NodeKind, Order, PromptParams, RailNode, Removal,
     RemovalKind, RemoveScope, RemovedItem, RenameParams, RunParams, SetModelParams, SetOrderParams,
-    SignalOutcome, SignalParams, SpawnParams, StartDoorParams, Stray, StrayEvent, WorktreeFate,
-    WorktreeState,
+    SignalOutcome, SignalParams, SpawnParams, StartDoorParams, Stray, StrayEvent, WorktreeState,
 };
 use contracts::project::{Mcp, PrepareParams, ProjectModels, ProjectSettings, Worktrees};
 use contracts::terminal::{OpenParams, Opened, SpawnParams as TerminalSpawn};
@@ -483,6 +482,11 @@ struct SteerSettings {
 use store::tests;
 
 impl Agents {
+    /// AMG6: the program the Daemon launches as Claude Code, which the memory guard never ends.
+    pub fn claude_program(&self) -> Option<PathBuf> {
+        self.launcher.program()
+    }
+
     /// HU20a: Agent `id`'s saved conversation: its session id and the complete records of the file
     /// the Adapter resumes from; `None` before the Agent's session started.
     pub fn saved_conversation(&self, id: &str) -> Result<Option<(String, Vec<u8>)>, RpcError> {
@@ -525,6 +529,24 @@ impl Agents {
             let clock = Arc::clone(&self.shared.clock);
             run.replace_fold(claude_code::hookless(move || clock()));
         }
+    }
+
+    /// H8790: a Message reached Agent `id`'s inbox, as `inbox_write` reads it, with no socket.
+    pub fn deliver_for_test(&self, id: &str) -> Result<(), RpcError> {
+        let attempt = self
+            .shared
+            .runs()
+            .slot(id)
+            .map(|slot| slot.attempt().to_string())
+            .ok_or_else(|| RpcError::internal("no running Agent"))?;
+        self.shared
+            .observe(
+                contracts::Actor::daemon(),
+                id,
+                &attempt,
+                Observation::Delivered,
+            )
+            .map(drop)
     }
 
     /// X6570b: run `save_owner` for Agent `id`'s Terminal `terminal_id`.

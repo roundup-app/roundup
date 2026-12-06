@@ -2,10 +2,7 @@
 
 use std::sync::Arc;
 
-use contracts::{
-    Actor,
-    agent::{RemoveScope, WorktreeFate},
-};
+use contracts::{Actor, agent::RemoveScope};
 use rpc::RpcError;
 use rusqlite::params;
 use serde_json::Value;
@@ -125,22 +122,11 @@ impl Daemon {
                 removal_touch(db, &caller, first, Some(&retention), removal)?;
                 Ok((files, events, owners))
             };
-            let (removal, (files, events, owners), deferred) = match p.worktree {
-                Some(fate) => {
-                    let (removal, out, deferred) = self
-                        .agents
-                        .remove_deferred_with(actor.clone(), ids, &operation, fate, apply)
-                        .await?;
-                    (removal, out, Some(deferred))
-                }
-                None => {
-                    let (removal, out) = self
-                        .agents
-                        .remove_reversible_with(actor.clone(), ids, &operation, apply)
-                        .await?;
-                    (removal, out, None)
-                }
-            };
+            let (removal, (files, events, owners), deferred) = self
+                .agents
+                .remove_deferred_with(actor.clone(), ids, &operation, apply)
+                .await
+                .map(|(removal, out, deferred)| (removal, out, Some(deferred)))?;
             for file in files {
                 file.commit();
             }
@@ -173,8 +159,7 @@ impl Daemon {
                 .ok_or_else(|| RpcError::not_found("Rail selection"))?;
             if node.kind() == NodeKind::Workstream {
                 let removal: Removal = serde_json::from_value(
-                    self.remove_workstream(actor, id, RemoveScope::This, p.worktree)
-                        .await?,
+                    self.remove_workstream(actor, id, RemoveScope::This).await?,
                 )
                 .map_err(RpcError::internal)?;
                 result.removed.extend(removal.removed);
@@ -184,7 +169,6 @@ impl Daemon {
                     id: id.clone(),
                     scope: None,
                     operation: None,
-                    worktree: p.worktree,
                 };
                 self.agents
                     .remove_node(&self.ctx(actor.clone()), remove)
@@ -215,9 +199,8 @@ impl Daemon {
         actor: &Actor,
         id: &str,
         scope: RemoveScope,
-        door: Option<WorktreeFate>,
     ) -> Result<Value, RpcError> {
-        self.remove_workstream_observed(actor, id, scope, door, |_| {})
+        self.remove_workstream_observed(actor, id, scope, |_| {})
             .await
     }
 
@@ -226,7 +209,6 @@ impl Daemon {
         actor: &Actor,
         id: &str,
         scope: RemoveScope,
-        door: Option<WorktreeFate>,
         observe: impl Fn(&str) + Send + Sync + 'static,
     ) -> Result<Value, RpcError> {
         let observe = Arc::new(observe);
@@ -261,7 +243,7 @@ impl Daemon {
         };
         let (removal, (files, events)) = self
             .agents
-            .remove_workstream_with(actor.clone(), id, scope, door, apply)
+            .remove_workstream_with(actor.clone(), id, scope, apply)
             .await?;
         observe("after_commit");
         files.commit();
@@ -287,7 +269,6 @@ impl Daemon {
             contracts::agent::RemoveSelectionParams {
                 ids: vec![p.id],
                 operation: p.operation,
-                worktree: p.worktree,
             },
         )
         .await
@@ -395,6 +376,7 @@ impl Daemon {
         for file in files {
             file.keep().map_err(RpcError::internal)?;
         }
+        self.agents.remake_worktrees(&retained(&result)?.id).await?;
         self.publish_removal(events, moved)?;
         Ok(Some(result))
     }
@@ -835,20 +817,14 @@ mod tests {
             let stage = std::env::var("ROUNDUP_REMOVAL_STAGE").unwrap();
             let id = std::env::var("ROUNDUP_REMOVAL_ID").unwrap();
             daemon
-                .remove_workstream_observed(
-                    &Actor::user(),
-                    &id,
-                    RemoveScope::This,
-                    None,
-                    move |phase| {
-                        if phase == stage {
-                            println!("REMOVAL_GATE");
-                            std::io::stdout().flush().unwrap();
-                            let mut release = String::new();
-                            std::io::stdin().read_line(&mut release).unwrap();
-                        }
-                    },
-                )
+                .remove_workstream_observed(&Actor::user(), &id, RemoveScope::This, move |phase| {
+                    if phase == stage {
+                        println!("REMOVAL_GATE");
+                        std::io::stdout().flush().unwrap();
+                        let mut release = String::new();
+                        std::io::stdin().read_line(&mut release).unwrap();
+                    }
+                })
                 .await
                 .unwrap();
             panic!("parent must kill at the acknowledged commit gate");

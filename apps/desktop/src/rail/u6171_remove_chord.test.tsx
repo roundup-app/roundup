@@ -41,7 +41,7 @@ it("u6171a_remove_chord_removes_the_selected_item_from_a_focused_terminal", asyn
   fireEvent.keyDown(input, REMOVE);
   await answerQuestion(true);
 
-  await waitFor(() => expect(railCallsTo(app, "rail.remove")).toEqual([{ id: "a" }]));
+  await waitFor(() => expect(railCallsTo(app, "rail.remove")).toEqual([{ id: "a", operation: expect.any(String) }]));
   expect(app.calls.some(call => call.method === "terminal.write")).toBe(false);
   input.remove();
 });
@@ -55,7 +55,7 @@ it.each(["a row", "elsewhere"])("u6171a_remove_chord_runs_from_a_row_and_from_el
 
   fireEvent.keyDown(place === "a row" ? rowOf("a") : document.body, REMOVE);
   await answerQuestion(true);
-  await waitFor(() => expect(railCallsTo(app, "rail.remove")).toEqual([{ id: "a" }]));
+  await waitFor(() => expect(railCallsTo(app, "rail.remove")).toEqual([{ id: "a", operation: expect.any(String) }]));
 });
 
 it("u6171b_cmd_backspace_removes_nothing_and_reaches_the_terminal_as_ctrl_u", async () => {

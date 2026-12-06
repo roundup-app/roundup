@@ -482,6 +482,9 @@ impl Shared {
         if claude_code::toolcall::fold(&mut agent_facts.tool_call, payload, cwd, (self.clock)())
             && let Some(tracked) = &agent_facts.tool_call
         {
+            if claude_code::toolcall::changes_checkout(&tracked.call.tool) {
+                self.git.note_tool_call(id);
+            }
             self.bus.emit(
                 actor.clone(),
                 EventData::AgentToolCall(Box::new(contracts::agent::ToolCallEvent {
@@ -546,7 +549,15 @@ impl Shared {
             Effect::Exit => {
                 run.exit();
                 if let Some(rail) = rail {
-                    rail.detach_terminal(crate::rail::agent_id(id)?)?;
+                    let agent = crate::rail::agent_id(id)?;
+                    rail.detach_terminal(agent)?;
+                    // A removal in flight owns the folder; AF8717e releases only an ended Agent's.
+                    if !run.closing()
+                        && let Some(worktree) = rail.node(agent)?.worktree()
+                    {
+                        self.spawn_release_ended(id, worktree::Worktree::from(&worktree));
+                    }
+                    self.spawn_sweep();
                 }
             }
             Effect::SaveBackground(background) => {

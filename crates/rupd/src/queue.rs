@@ -199,7 +199,6 @@ impl Queuer {
                 id: node.id.clone(),
                 scope: None,
                 operation: None,
-                worktree: None,
             };
             let _ = self.agents.remove_node(&ctx, remove).await;
             return Err(err);

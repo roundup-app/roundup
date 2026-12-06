@@ -62,19 +62,17 @@ it("u5690b_selection_menu_has_group_then_remove_all", async () => {
   await app.closeMenu();
 });
 
-it.each(["menu", "key"])("u5690d_remove_menu_and_chord_share_one_selection_question_%s", async entry => {
+it.each(["menu", "key"])("u5690d_remove_menu_and_chord_remove_the_selection_without_a_question_%s", async entry => {
   const { app, rail } = await mountRail(nodes());
+  app.handlers["rail.removeSelection"] = () => new Promise<never>(() => undefined);
   await select("e", "c", "a");
   expect(rail.selected()).toBeNull();
 
   if (entry === "menu") { fireEvent.contextMenu(rowOf("c")); await app.pickMenu("Remove all"); }
   else fireEvent.keyDown(rowOf("a"), { key: "Backspace", code: "Backspace", metaKey: true, shiftKey: true });
-  await waitFor(() => expect(questionProbe.shown).not.toBeNull());
-  expect(questionProbe.shown?.message).toContain("a\nc\ne");
-  expect(railCallsTo(app, "rail.removeSelection")).toEqual([]);
-  questionProbe.answer?.(false);
-  await waitFor(() => expect(questionProbe.shown).toBeNull());
-  expect(selected()).toEqual(["a", "c", "e"]);
+  await waitFor(() => expect(railCallsTo(app, "rail.removeSelection")).toEqual([{ ids: ["a", "c", "e"], operation: expect.any(String) }]));
+  expect(questionProbe.shown).toBeNull();
+  expect(app.questions).toEqual([]);
 });
 
 it.each([
@@ -92,11 +90,9 @@ it.each([
   target.focus();
   const key = { key: "Backspace", code: "Backspace", metaKey: true, shiftKey: true };
   fireEvent.keyDown(target, key);
-  await waitFor(() => expect(questionProbe.shown).not.toBeNull());
   fireEvent.keyDown(target, { ...key, repeat: true });
   fireEvent.keyDown(target, key);
-  expect(app.questions).toHaveLength(1);
-  questionProbe.answer?.(true);
+  expect(app.questions).toHaveLength(0);
   await waitFor(() => expect(finish).toBeTypeOf("function"));
   fireEvent.keyDown(target, key);
   expect(railCallsTo(app, "rail.removeSelection")).toEqual([{ ids: [...ids].sort(), operation: expect.any(String) }]);
@@ -109,25 +105,6 @@ it.each([
   else await waitFor(() => expect(document.activeElement).toBe(document.querySelector(".rail-tree")));
   await waitFor(() => expect(connected.drafts.undo.available("rail")).toBe(true));
   expect(railCallsTo(app, "rail.remove")).toEqual([]);
-});
-
-it("u5690d_mixed_losses_are_named_once_and_consent_uses_default_scopes", async () => {
-  const tree = nodes();
-  tree[0]!.worktree = { path: "/p/a", branch: "a", adopted: false, base: "main" };
-  tree[2]!.terminal_id = "t-c";
-  const { app, connected } = await mountRail(tree);
-  await select("e", "c", "a");
-  app.handlers["rail.removeSelection"] = () => ({ removed: [], kept: [] });
-  fireEvent.contextMenu(rowOf("c"));
-  await app.pickMenu("Remove all");
-  await waitFor(() => expect(questionProbe.shown).not.toBeNull());
-  expect(questionProbe.shown?.message).toContain("a\nc\ne");
-  expect(questionProbe.shown?.message).toMatch(/Worktree for a/);
-  expect(questionProbe.shown?.message).toMatch(/program for c/);
-  expect(railCallsTo(app, "rail.removeSelection")).toEqual([]);
-  questionProbe.answer?.(true);
-  await waitFor(() => expect(railCallsTo(app, "rail.removeSelection")).toEqual([{ ids: ["a", "c", "e"] }]));
-  expect(connected.drafts.undo.available("rail")).toBe(false);
 });
 
 it.each(["Enter", "Escape"])("u5690c_group_collects_in_rail_order_and_focuses_rename_%s", async key => {
@@ -193,11 +170,8 @@ it("u5690d_overlapping_selection_removes_each_identity_once", async () => {
   await select("child", "w");
   fireEvent.contextMenu(rowOf("w"));
   await app.pickMenu("Remove all");
-  await waitFor(() => expect(questionProbe.shown).not.toBeNull());
-  expect(questionProbe.shown?.message?.match(/program for child/g)).toHaveLength(1);
-  expect(questionProbe.shown?.message).not.toMatch(/Stays:.*child/);
-  questionProbe.answer?.(true);
-  await waitFor(() => expect(railCallsTo(app, "rail.removeSelection")).toEqual([{ ids: ["w", "child"] }]));
+  await waitFor(() => expect(railCallsTo(app, "rail.removeSelection")).toEqual([{ ids: ["child", "w"], operation: expect.any(String) }]));
+  expect(questionProbe.shown).toBeNull();
   expect(railCallsTo(app, "rail.remove")).toEqual([]);
 });
 
