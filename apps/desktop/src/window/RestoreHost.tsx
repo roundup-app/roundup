@@ -5,6 +5,7 @@ import { plainFailure } from "../app/refusalCopy";
 import { useConnectedProject } from "../state/connectedProject";
 import { BusyButton } from "../ui/BusyButton";
 import { applying } from "../app/pending";
+import { createMessageToast } from "../ink/messageToast";
 import { Icon } from "../ink/Icon";
 import { KIND_ICON } from "../ink/kindIcon";
 import { PAD_ICON } from "../shelf/frame";
@@ -21,6 +22,8 @@ export const RestoreHost = (props: { content: Restore }) => {
   const [failure, setFailure] = createSignal<string | null>(null);
   const items = () => props.content.items.map((item): RestoreItem => restored().has(item.operation) ? { ...item, restorable: false } : item);
   const offered = () => items().filter(item => item.restorable);
+
+  createMessageToast({ started: true, get message() { return failure(); }, dismiss: () => setFailure(null) });
 
   const restore = async () => {
     const { project } = props.content;
@@ -53,7 +56,6 @@ export const RestoreHost = (props: { content: Restore }) => {
         <Show when={!item.restorable}><span class="restore-gone">{linkCopy.restoreGone}</span></Show>
       </li>}</For>
     </ul>
-    <Show when={failure()}>{message => <p class="restore-failure">{message()}</p>}</Show>
     <Show when={offered().length > 0}>
       <BusyButton kind="primary" busyLabel={linkCopy.restoringBusy} onClick={restore}>{linkCopy.restoreAction(offered().length)}</BusyButton>
     </Show>
