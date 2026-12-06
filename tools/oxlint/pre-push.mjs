@@ -29,7 +29,7 @@ const git = async args => {
   return result.status === 0 ? result.text : null;
 };
 
-// Each pushed ref pairs its commit with a base: it compares against the remote's ref, or against origin/main for a new branch or a remote sha this clone lacks.
+// Each pushed ref pairs its commit with bases: the merge-base with the remote's ref, then with origin/main, which a push that merges main needs so lines main holds stay unjudged (T8871a). A new branch or a remote sha this clone lacks has origin/main alone.
 async function bases() {
   const found = [];
 
@@ -38,14 +38,15 @@ async function bases() {
 
     if (zeros.test(local)) continue;
 
+    const merged = [];
+
     for (const against of [zeros.test(remote) ? null : remote, "origin/main"]) {
       const base = against && (await git(["merge-base", against, local]))?.trim();
 
-      if (base) {
-        found.push({ base, local });
-        break;
-      }
+      if (base && !merged.includes(base)) merged.push(base);
     }
+
+    if (merged.length) found.push({ bases: merged, local });
   }
 
   return found;
@@ -85,7 +86,7 @@ const typed = /\.(?:[cm]?ts|tsx)$/;
 
 const failed = [];
 
-for (const { base, local } of await bases()) {
+for (const { bases: [base, ...others], local } of await bases()) {
   const dir = await snapshot(local);
   const names = (await git(["diff", "--name-only", "--diff-filter=d", "--relative", base, local, "--"])) ?? "";
   const files = names.split("\n").filter(file => file && existsSync(resolve(dir, file)));
@@ -94,13 +95,13 @@ for (const { base, local } of await bases()) {
 
   const [linted, diff, ...checks] = await Promise.all([
     web.length ? capture(bin("oxlint"), dir, ["--no-error-on-unmatched-pattern", "-f", "json", "--", ...web]) : null,
-    git(["diff", base, local, "-U0", "--no-color", "--no-ext-diff", "--relative", "--"]),
+    Promise.all([base, ...others].map(each => git(["diff", each, local, "-U0", "--no-color", "--no-ext-diff", "--relative", "--"]))),
     ...projects.map(project => capture(bin("tsc"), dir, ["-p", project, "--pretty", "false"])),
   ]);
 
   if (linted) {
     process.chdir(dir);
-    const errors = errorsOnAddedLines(JSON.parse(linted.text).diagnostics, diff ?? "");
+    const errors = errorsOnAddedLines(JSON.parse(linted.text).diagnostics, diff.map(text => text ?? ""));
     process.chdir(root);
 
     reportErrors(errors);
