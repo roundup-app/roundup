@@ -31,7 +31,7 @@ async fn hd8493a_router_counts_calls_and_busy_time() {
     let read = |name: &str| rows.iter().find(|row| row.name == name).unwrap().clone();
     assert_eq!(read("daemon.ping").calls, before_ping + 3);
     assert_eq!(read("daemon.methods").calls, before_methods + 2);
-    assert!(read("daemon.ping").busy_ms > 0.0 && read("daemon.methods").busy_ms > 0.0);
+    assert!(read("daemon.ping").wall_ms > 0.0 && read("daemon.methods").wall_ms > 0.0);
     assert_eq!(read("daemon.ping").kind, contracts::BusyKind::Method);
     assert!(calls("daemon.busy") >= 1, "the read counts itself");
 }
@@ -89,7 +89,7 @@ async fn hd8493b_each_pass_adds_one_to_its_count() {
             },
             "{name} ran {ran}"
         );
-        assert!(row(name).unwrap().busy_ms > 0.0, "{name}");
+        assert!(row(name).unwrap().wall_ms > 0.0, "{name}");
         assert_eq!(row(name).unwrap().kind, contracts::BusyKind::Pass);
     }
 }

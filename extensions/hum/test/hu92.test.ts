@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { createRuns, type Host, type Saved } from "../src/run.ts";
 import { Kind } from "../src/schema.ts";
+import { rowsOf } from "./panel.ts";
 
 const docs = JSON.parse(readFileSync(new URL("../defaults/kinds/docs.json", import.meta.url), "utf8"));
 
@@ -14,7 +15,6 @@ const library = { kinds: { docs: Kind.parse(kind) }, roles: {} };
 
 const textsOf = (panel: Panel | undefined) => Object.values(panel?.elements ?? {}).flatMap((element) => (element.kind === "heading" || element.kind === "text" ? [element.text] : []));
 
-const rowsOf = (panel: Panel | undefined) => Object.values(panel?.elements ?? {}).flatMap((element) => (element.kind === "row" ? [{ title: element.title, chip: element.chip }] : []));
 
 /** roundup's record: the Todos hum owns, which are done, and the store. */
 const world = (ids: number[]) => {
