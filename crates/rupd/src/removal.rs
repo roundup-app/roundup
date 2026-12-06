@@ -367,7 +367,7 @@ impl Daemon {
             file.keep().map_err(RpcError::internal)?;
         }
         self.agents
-            .make_folders_again(&retained(&result)?.id)
+            .remake_worktrees(&retained(&result)?.id)
             .await?;
         self.publish_removal(events, moved)?;
         Ok(Some(result))

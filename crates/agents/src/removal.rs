@@ -579,9 +579,9 @@ impl Agents {
         .map_err(RpcError::internal)?
     }
 
-    /// AF8717c: the folders of the Agents under a restored node (the node itself included) are
+    /// AF8717c: the Worktrees of the Agents under a restored node (the node itself included) are
     /// made again at their recorded paths from their saved work.
-    pub async fn make_folders_again(&self, root: &str) -> Result<(), RpcError> {
+    pub async fn remake_worktrees(&self, root: &str) -> Result<(), RpcError> {
         let (git, project) = (self.shared.git.bounded(), self.shared.project_dir.clone());
         let nodes = self.shared.rail().tree()?;
         let mut under = vec![root.to_owned()];
