@@ -1,6 +1,6 @@
 # A terminal core restart ends no Agent (CR8718)
 
-Modules: `crates/agents` (the run's stream end), `crates/terminal`, `crates/contracts` (one RPC method, CR8718c), `apps/desktop` (the webview). Ids: CR8718a–CR8718c, CR8733a. Work orders: [#8718](https://github.com/roundup-app/roundup/issues/8718), [#8733](https://github.com/roundup-app/roundup/issues/8733). Terms: Agent, Terminal, Daemon (`GLOSSARY.md`). Extends MC52, MC53 and MC56 (`scenarios/machine-terminal-host.md`) and A5335a (`scenarios/daemon-restart-children.md`); their other clauses hold.
+Modules: `crates/agents` (the run's stream end), `crates/terminal`, `crates/contracts` (one RPC method, CR8718c), `apps/desktop` (the webview). Ids: CR8718a–CR8718c, CR8733a, LP8753a–LP8753c. Work orders: [#8718](https://github.com/roundup-app/roundup/issues/8718), [#8733](https://github.com/roundup-app/roundup/issues/8733), [#8753](https://github.com/roundup-app/roundup/issues/8753) (LP8753). Terms: Agent, Terminal, Daemon (`GLOSSARY.md`). Extends MC52, MC53 and MC56 (`scenarios/machine-terminal-host.md`) and A5335a (`scenarios/daemon-restart-children.md`); their other clauses hold.
 
 Measured 2026-12-06 02:49Z: the core's registry writer stopped when the disk filled, so every `agent.spawn` failed; `herdr-core server restart` kept every program alive in its holder, yet the Daemon marked three live Agents "exited by signal: host died", dropped their Terminals and refused their Messages.
 
@@ -18,6 +18,22 @@ Measured 2026-12-06 02:49Z: the core's registry writer stopped when the disk fil
 
 **CR8733a a start that succeeds clears the registry-failure line.** Given the rail footer shows the registry failure of CR8718c ("New Agents cannot start." with `Restart core`), when a later New Agent start succeeds by any path, such as a retry after the core recovered on its own, then the line and its `Restart core` button are gone without the user dismissing it, and a footer failure of another kind stays. Test: `cr8733a_a_successful_start_clears_the_registry_failure_line` (`apps/desktop/src/rail/`), rendering the footer with the failure shown, completing a start through the App's RPC, and asserting the message and the button are absent, and that a storage failure shown beside it remains. Check on main: `apps/desktop/src/rail/RailFooter.tsx`, `RailFooter` clears `failure` only on the `Restart core` button's own success or on dismissal, and no test names it.
 
+## A live program is the run (LP8753)
+
+Amends UKR3 (`scenarios/update-keeps-runs.md`): its refusal branch goes. Measured 2026-12-06 after the restart above, on a build before #8730: ▶ on a Door whose run had ended and whose owner record was dropped answered `already has a running program` while the core listed its program live under Attempt 54, and each ▶ moved the Rail on to Attempt 58; two Agents the 12:34Z reopen reattached restored their saved `error: exited by signal: host died` over live programs and refused Messages.
+
+Checks on main:
+
+1. `crates/agents/src/spawn.rs`, `spawn_behind`: refuses a start when the core lists a live program for the node (UKR3's refusal branch).
+2. `crates/agents/src/owners.rs`, `Agents::reattach_owners`: attaches only a program an owner record names; `reconcile_core` skips the list's Attach steps.
+3. `crates/agents/src/owners.rs`, `Agents::reattach`: restores the record's saved Status, an end (Error Kind, `exited by signal`) included.
+
+**LP8753a ▶ attaches a live program as the run.** Given a node with no live run whose program the core's live list (MC52) still holds, when ▶ (`agent.resume`) or a Door start (`rail.startDoor`) runs for it, then that program becomes the node's current run: the same pid, the node's Attempt is the program's labelled Attempt, nothing launches, no input is typed and no acknowledgement is awaited, so no rollback can stop it; a Message then reaches the program once. Tests: `lp8753a_play_on_an_ended_run_attaches_its_live_program` and `lp8753a_a_door_start_on_an_ended_run_attaches_its_live_program` (`crates/agents/tests/scenarios/`), with the test-support core (MC57) restarted while no owner record names the program, so the run ends and its program stays live.
+
+**LP8753b the Daemon's open attaches every live labelled program.** Given a Rail node whose program the core lists live, with or without an owner record, when the Daemon opens (`reattach_owners`), then the program is the node's run on the same pid at its labelled Attempt, even after refused starts moved the node's Attempt on, nothing launches, and its owner record names it, so a later stream end reattaches (CR8718a). Test: `lp8753b_open_attaches_a_live_program_with_no_owner_record`.
+
+**LP8753c a reattached live program shows no saved end.** Given an owner record whose saved Status is an end (Error Kind, `exited by signal: host died`), when its live program is reattached, then the row never shows that Status: it starts as a reattach with no saved Status does and is `idle` once the Channel deadline passes (A8473k), and a Message reaches the program once. Test: `lp8753c_a_reattached_live_program_shows_no_saved_end_status`.
+
 ## Gates
 
-Applies P9 (a program that may have spent tokens is never started a second time: a stream end the core's list contradicts is not a reason to resume) and P4. CR8718c changes an App surface, so its Checks are named by the PR that implements it. `loop/rules.sh vocab` exits 0.
+Applies P9 (a program that may have spent tokens is never started a second time: a stream end the core's list contradicts is not a reason to resume) and P4; LP8753 applies P9 too: a live program is attached, never started beside or stopped. CR8718c changes an App surface, so its Checks are named by the PR that implements it. `loop/rules.sh vocab` exits 0.

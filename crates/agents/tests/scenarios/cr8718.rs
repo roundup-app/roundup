@@ -6,22 +6,22 @@ use serde_json::json;
 
 use crate::common::{Fixture, GATED, star, status_of, until_file};
 
-const LEAD_IN: &str = "echo x >> \"$(dirname \"$0\")/launches.log\"; ";
+pub(crate) const COUNT_LAUNCH: &str = "echo x >> \"$(dirname \"$0\")/launches.log\"; ";
 
-fn launches(f: &Fixture) -> usize {
+pub(crate) fn launches(f: &Fixture) -> usize {
     std::fs::read_to_string(f.dir.path().join("launches.log"))
         .unwrap_or_default()
         .lines()
         .count()
 }
 
-fn typed(f: &Fixture) -> String {
+pub(crate) fn typed(f: &Fixture) -> String {
     std::fs::read(f.dir.path().join("typed"))
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .unwrap_or_default()
 }
 
-async fn signal(f: &Fixture, id: &str, event: &str) {
+pub(crate) async fn signal(f: &Fixture, id: &str, event: &str) {
     let attempt = f.attempt(id).await;
     let payload = json!({"hook_event_name": event});
     f.call(
@@ -33,8 +33,8 @@ async fn signal(f: &Fixture, id: &str, event: &str) {
 }
 
 /// An idle Agent whose program the core keeps across a restart.
-async fn idle_agent() -> (Fixture, String) {
-    let f = Fixture::running(&format!("{LEAD_IN}{GATED}"));
+pub(crate) async fn idle_agent() -> (Fixture, String) {
+    let f = Fixture::running(&format!("{COUNT_LAUNCH}{GATED}"));
     f.terminals.keep_programs_across_restarts().unwrap();
     let node = f.spawn(None, None).await.unwrap();
     until_file(&f.dir.path().join("ready")).await;
@@ -47,7 +47,7 @@ async fn idle_agent() -> (Fixture, String) {
     (f, node.base.id)
 }
 
-async fn terminal_of(f: &Fixture, id: &str) -> Option<String> {
+pub(crate) async fn terminal_of(f: &Fixture, id: &str) -> Option<String> {
     f.tree()
         .await
         .iter()
