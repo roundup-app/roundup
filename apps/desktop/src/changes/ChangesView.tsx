@@ -1,4 +1,4 @@
-import { mountDeferred } from "../state/mountHold";
+import { firstScreenDrawn } from "../state/viewHold";
 import { Icon } from "../ink/Icon";
 import { IconButton } from "../ui/IconButton";
 import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onSettled, Show, untrack } from "solid-js";
@@ -373,7 +373,7 @@ const Surface = (props: { id: string; name: string }) => {
 
   const { panes, ready: paneReady } = createPanes(opened, lens, () => `${active()}`);
 
-  const ready = (pane: Pane) => { paneReady(pane); setPainted(true); };
+  const ready = (pane: Pane) => { paneReady(pane); setPainted(true); firstScreenDrawn(); };
 
   const itemOf = (key: string, each: Lens) => lensed()(each).modules.find(module => moduleKey(module.name) === key);
 
@@ -502,6 +502,8 @@ const Surface = (props: { id: string; name: string }) => {
 
   const treeDrawn = afterMount();
 
+  createEffect(empty, isEmpty => { if (isEmpty) firstScreenDrawn(); });
+
   return <section class="changes-view" aria-label={copy.changes} tabindex="-1" onKeyDown={onKeyDown} ref={element => { section = element; }}>
     <div class="changes-corner">
       <ViewedProgress id={props.id} name={props.name} viewed={viewed.progress().viewed} total={viewed.progress().total} notes={notes} />
@@ -559,5 +561,5 @@ export const ChangesView = () => {
     return node?.kind === "agent" ? { id: node.id, name: node.name } : null;
   }, { equals: (a, b) => a?.id === b?.id && a?.name === b?.name });
 
-  return <Show when={hasView("changes") && !mountDeferred() ? agent() : null} keyed>{each => <Loading><Surface id={each.id} name={each.name} /></Loading>}</Show>;
+  return <Show when={hasView("changes") ? agent() : null} keyed>{each => <Loading><Surface id={each.id} name={each.name} /></Loading>}</Show>;
 };

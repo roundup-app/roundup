@@ -165,7 +165,8 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
 
     const id = terminalId();
 
-    if (layoutMoving()) return;
+    // CF1d: a Terminal the Changes view covers keeps the size it had; it refits once after the view closes.
+    if (layoutMoving() || connected.hasView("changes")) return;
 
     if (id !== null && connected.daemonExit() === null) screens.resize(id, screens.emulatorFor(id).fit(), true);
   };

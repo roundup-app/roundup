@@ -309,7 +309,7 @@ export const connectProject = async (
   // U8005b: another Agent closes Changes, and the sidebars come back, before it is selected.
   rail.select = (id, intent, focus) => {
     if (id !== untrack(rail.selected) && projectView.hasView("changes")) {
-      projectView.hideView("changes");
+      projectView.hideView("changes", "pointer", false);
       flush();
     }
 
