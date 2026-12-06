@@ -511,3 +511,64 @@ async fn scl8673a_each_refusal_names_its_reason() {
     assert_eq!(result["summary"], "Cleared nothing.");
     run.finish().await;
 }
+
+fn restore_link(run: &Run, operation: &str) -> String {
+    contracts::link::object_link("restore", operation, &run.key)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scl8683_link_read_of_a_restore_link_lists_the_cleared_items() {
+    let run = Run::start().await;
+    let s = scene(&run).await;
+    let operation = s.result["operation"].as_str().unwrap();
+    let summary = s.result["summary"].as_str().unwrap();
+    let link = restore_link(&run, operation);
+    assert!(summary.ends_with(&link), "{summary}");
+
+    let read = run.call("link.read", json!({"url": link})).await;
+    assert_eq!(read["kind"], "restore");
+    let kinds = |kind: &str, restorable: bool| {
+        read["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == kind && i["restorable"] == restorable)
+            .count()
+    };
+    assert_eq!(
+        (kinds("agent", true), kinds("todo", true), kinds("pad", true)),
+        (3, 4, 1)
+    );
+
+    run.call(
+        "todo.restore",
+        json!({"operation": format!("{operation}-todos")}),
+    )
+    .await;
+    let read = run.call("link.read", json!({"url": link})).await;
+    let todos = |restorable: bool| {
+        read["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == "todo" && i["restorable"] == restorable)
+            .count()
+    };
+    assert_eq!((todos(true), todos(false)), (0, 4));
+    run.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scl8683_an_unknown_restore_key_is_not_found() {
+    let run = Run::start().await;
+    let err = run
+        .user
+        .request(
+            "link.read",
+            json!({"url": restore_link(&run, "clear-nowhere-1")}),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("not found"), "{err}");
+    run.finish().await;
+}
