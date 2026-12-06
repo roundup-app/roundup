@@ -132,12 +132,13 @@ pub fn remove(queue: &Path, id: &str) -> io::Result<()> {
 /// OC8711i: a Spool folder untouched for this long belongs to a Daemon that never came back.
 pub const EXPIRY: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 60 * 60);
 
-/// OC8711i: mark `own` seen, then remove each other Daemon's queue not written for `window`. One
+/// OC8711i: mark `own` seen when it exists, then remove each other Daemon's queue not written for `window`. One
 /// listing of the queue root; no item is opened.
 pub fn expire(root: &Path, own: &Path, window: std::time::Duration) -> io::Result<usize> {
-    fs::create_dir_all(own)?;
     let now = std::time::SystemTime::now();
-    fs::File::open(own)?.set_modified(now)?;
+    if let Ok(folder) = fs::File::open(own) {
+        folder.set_modified(now)?;
+    }
     let Some(cutoff) = now.checked_sub(window) else {
         return Ok(0);
     };
