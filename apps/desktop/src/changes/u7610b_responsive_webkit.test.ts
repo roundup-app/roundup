@@ -112,7 +112,6 @@ const motionOf = async (engine: Browser, query: string, direction: "open" | "clo
       await page.waitForTimeout(1000);
     }
 
-    page.on("console", m => { if (m.text().startsWith("HOLDMS")) console.log(m.text()); });
     return await page.evaluate(opening => new Promise<Motion>(resolve => {
       const marks = { finished: -1 };
       const frames: Frame[] = [];

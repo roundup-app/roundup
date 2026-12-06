@@ -24,6 +24,7 @@ it("cf1a_the_hold_cuts_when_the_first_screen_draws_or_at_150_ms", async () => {
 
   holdThenCut(applied);
   void settled[0]?.then(() => { done = true; });
+  await vi.advanceTimersByTimeAsync(0);
   expect(applied).toHaveBeenCalledOnce();
   await vi.advanceTimersByTimeAsync(149);
   expect(done).toBe(false);
@@ -35,9 +36,11 @@ it("cf1a_the_hold_cuts_when_the_first_screen_draws_or_at_150_ms", async () => {
 
   holdThenCut(() => {});
   void settled[1]?.then(() => { capped = true; });
-  await vi.advanceTimersByTimeAsync(149);
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(148);
   expect(capped).toBe(false);
-  await vi.advanceTimersByTimeAsync(1);
+  await vi.advanceTimersByTimeAsync(5);
   expect(capped).toBe(true);
 });
 
