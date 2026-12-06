@@ -207,7 +207,7 @@ async fn lc2_the_users_output_style_shapes_a_child() {
                     Some("Read,Grep,Glob,Bash,Write,Edit,Agent,ToolSearch,Skill,AskUserQuestion")
                 }
                 Role::Scout => Some("Read,Grep,Glob,Write,Edit,Bash,ToolSearch,AskUserQuestion"),
-                Role::Agent | Role::Readback => pair
+                Role::Agent => pair
                     .lean
                     .is_some()
                     .then_some(agents::claude_code::WORKER_TOOLS),

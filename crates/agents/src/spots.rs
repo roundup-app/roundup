@@ -1,4 +1,4 @@
-//! C7704: the Spots tools post on an Agent's files, kept in memory as the Readbacks are: a restart
+//! C7704: the Spots tools post on an Agent's files, kept in memory: a restart
 //! drops them and a tool's next post brings them back.
 
 use std::collections::{BTreeMap, HashMap};
@@ -88,7 +88,7 @@ impl Agents {
         let posted = self.shared.posted.of(id);
         let git = self.shared.git.bounded();
         let top = self
-            .readback_worktree(id, group, CompareTarget::Tree)
+            .diff_worktree(id, group, CompareTarget::Tree)
             .await?
             .path;
         let spots = tokio::task::spawn_blocking(move || {
