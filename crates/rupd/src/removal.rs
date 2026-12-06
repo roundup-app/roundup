@@ -366,9 +366,7 @@ impl Daemon {
         for file in files {
             file.keep().map_err(RpcError::internal)?;
         }
-        self.agents
-            .remake_worktrees(&retained(&result)?.id)
-            .await?;
+        self.agents.remake_worktrees(&retained(&result)?.id).await?;
         self.publish_removal(events, moved)?;
         Ok(Some(result))
     }
