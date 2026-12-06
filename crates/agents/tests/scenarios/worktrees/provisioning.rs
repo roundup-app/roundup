@@ -302,7 +302,7 @@ async fn g2a_a_checkout_slower_than_the_app_bound_still_starts_the_agent() {
     let wrapper = tempfile::tempdir().unwrap();
     let git = wrapped_git(
         wrapper.path(),
-        "if [ \"$1\" = worktree ] && [ \"$2\" = add ]; then sleep 3; fi\nexec \"$REAL\" \"$@\"",
+        "if [ \"$1\" = worktree ] && [ \"$2\" = add ]; then\n\"$REAL\" \"$@\" || exit $?\nfor i in 1 2 3 4 5 6; do sleep 0.5; echo \"$i\" >> \"$3/.slow\"; done\nrm \"$3/.slow\"\nexit 0\nfi\nexec \"$REAL\" \"$@\"",
     )
     .with_bound(std::time::Duration::from_secs(2));
     let f = Fixture::in_git_project("sleep 30", git);

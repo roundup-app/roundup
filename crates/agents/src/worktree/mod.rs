@@ -200,6 +200,15 @@ impl Git {
         }
     }
 
+    /// G2a: a bounded operation's fresh budget for the steps after a command that ran past it.
+    fn renewed(&self) -> Self {
+        if self.deadline.is_some() {
+            self.bounded()
+        } else {
+            self.clone()
+        }
+    }
+
     fn run(&self, project: &Path, args: &[&str]) -> Result<String, String> {
         let output = self.output(project, args, None)?;
         if !output.status.success() {
@@ -319,7 +328,7 @@ impl Git {
         let result = (|| {
             match spare {
                 None => self
-                    .run(
+                    .run_while_changing(
                         project,
                         &[
                             "worktree",
@@ -327,25 +336,23 @@ impl Git {
                             &plan.worktree.path.to_string_lossy(),
                             &plan.worktree.branch,
                         ],
+                        &plan.worktree.path,
                     )
                     .map(drop),
                 Some(spare) => self.take_spare(project, plan, spare),
             }
             .map_err(failed)?;
-            let exclude = self
+            let after = self.renewed();
+            let exclude = after
                 .run(project, &["rev-parse", "--git-path", "info/exclude"])
                 .map_err(failed)?;
             if plan.worktree.path.starts_with(project) {
-                exclude_worktrees(self, &project.join(exclude)).map_err(failed)?;
+                exclude_worktrees(&after, &project.join(exclude)).map_err(failed)?;
             }
             Ok(plan.worktree.clone())
         })();
         if result.is_err() {
-            if self.deadline.is_some() {
-                self.bounded().recover(project, plan)?;
-            } else {
-                self.recover(project, plan)?;
-            }
+            self.renewed().recover(project, plan)?;
         }
         result
     }
@@ -447,13 +454,16 @@ impl Git {
                 remove.push("--force");
             }
             remove.push(&path);
-            self.run(project, &remove).map_err(failed)?;
-        }
-        if branch.is_some() && !plan.keeps_branch() {
-            self.run(project, &["update-ref", "-d", &branch_ref, &plan.commit])
+            self.run_while_changing(project, &remove, &plan.worktree.path)
                 .map_err(failed)?;
         }
-        self.finish(project, plan)
+        let after = self.renewed();
+        if branch.is_some() && !plan.keeps_branch() {
+            after
+                .run(project, &["update-ref", "-d", &branch_ref, &plan.commit])
+                .map_err(failed)?;
+        }
+        after.finish(project, plan)
     }
 
     /// G2b: whether the plan's folder is a checkout cut short, holding only files of the plan's
