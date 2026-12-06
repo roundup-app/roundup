@@ -1,9 +1,13 @@
 use std::sync::Arc;
 
+use contracts::Actor;
+use contracts::agent::{NodeKind, RemoveScope};
 use rpc::Module;
 use serde_json::json;
 
+use crate::agent::Runs;
 use crate::tests::*;
+use crate::{Observation, Run, Slot};
 
 #[tokio::test]
 async fn sp8684e_observing_an_unknown_agent_starts_no_watcher() {
@@ -42,4 +46,50 @@ async fn sp8684e_observing_an_unknown_agent_starts_no_watcher() {
     assert!(shared.events.inbox.watches.lock().unwrap().is_empty());
     assert!(shared.events.inbox.transcripts.lock().unwrap().is_empty());
     assert_eq!(entries(), before);
+}
+
+#[tokio::test]
+async fn a8686d_a_removed_agent_keeps_no_transcript_watch() {
+    let (dir, _, shared) = shared_over_temp_dir(Arc::new(|| 0));
+    let inbox = &shared.events.inbox;
+    inbox.observer.set(Arc::new(|_, _| {})).ok().unwrap();
+    let lone = running_agent(&shared, None);
+    let ws = shared
+        .rail()
+        .insert(NodeKind::Workstream, "w", None, None)
+        .unwrap()
+        .base
+        .id;
+    shared
+        .rail()
+        .allocate_attempt(crate::rail::agent_id(&ws).unwrap())
+        .unwrap();
+    shared
+        .runs()
+        .put(&ws, Slot::Running(Run::fixture(Arc::new(|| 0), true)));
+    let child = running_agent(&shared, Some(&ws));
+    shared
+        .observe(
+            Actor::daemon(),
+            &child,
+            "1",
+            Observation::Signal(json!({"hook_event_name": "SessionEnd"})),
+        )
+        .unwrap();
+    for id in [&lone, &ws, &child] {
+        let path = dir.path().join(format!("{id}.jsonl"));
+        std::fs::write(&path, "").unwrap();
+        inbox.scan(id, &json!({"transcript_path": path}));
+    }
+    assert_eq!(inbox.watches.lock().unwrap().len(), 3);
+
+    shared.remove(Actor::user(), &lone, None).await.unwrap();
+    let removal = shared
+        .remove_workstream(Actor::user(), &ws, RemoveScope::This, None)
+        .await
+        .unwrap();
+
+    assert!(removal.removed.iter().any(|item| item.id == child));
+    assert!(inbox.watches.lock().unwrap().is_empty());
+    assert!(inbox.transcripts.lock().unwrap().is_empty());
 }

@@ -239,6 +239,7 @@ impl Shared {
                 // A failed delete keeps the node, so its facts stay with it.
                 if result.is_ok() {
                     self.events.links.forget(id);
+                    self.events.inbox.forget(id);
                     runs.forget(id);
                 } else {
                     runs.take(id);

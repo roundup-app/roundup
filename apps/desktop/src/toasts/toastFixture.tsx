@@ -31,8 +31,11 @@ export const FAILURE = "Claude's servers failed; send the Agent a message to ret
 /** The cause a refused `todo.list` carries, which a Toast's open shows as its failure line. */
 export const UNREADABLE = "Daemon unavailable";
 
+/** Each Agent's statuses carry rising revisions, as the Daemon's do; the Rail drops one that is not newer than its row. */
+const revisions = new Map<string, bigint>();
+
 export const status = (id: string, kind: Kind) =>
-  event({ name: "agent.status", data: { id, attempt: "1", status_revision: String(Math.random()).slice(2), status: { kind, label: kind === "error" ? FAILURE : kind, since: NOW, finished: "0" } } });
+  event({ name: "agent.status", data: { id, attempt: "1", status_revision: String(revisions.set(id, (revisions.get(id) ?? 1n) + 1n).get(id)), status: { kind, label: kind === "error" ? FAILURE : kind, since: NOW, finished: "0" } } });
 
 /** The failure lines on screen. ui-sdk's hidden announcer is an alert too, and no line. */
 export const alerts = (options?: { hidden?: boolean }) => screen.queryAllByRole("alert", options).filter((node) => !node.hasAttribute("data-ui-sdk-announcer"));
