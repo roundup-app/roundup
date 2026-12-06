@@ -135,8 +135,7 @@ it("u2556b_failure_is_contained_and_the_next_refresh_recovers", async () => {
     return facts;
   };
 
-  const [now, tick] = createSignal(0);
-  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, now);
+  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0);
   createRoot((dispose) => { disposals.push(dispose); connected.worktrees.watch(() => true); });
   flush();
   await waitFor(() => expect(connected.worktrees.read("a")).toEqual({ failure: "worktree_missing: /p/a" }));
@@ -153,7 +152,7 @@ it.each(["unwatched", "plain", "missing", "hidden", "closed", "exited"])("s3806b
   app.handlers["agent.worktreeState"] = () => facts;
   const [visible, show] = createSignal(true);
   const [exit, end] = createSignal<{ code: number } | null>(null);
-  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0, exit);
+  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 5, exit);
 
   const stop = createRoot((dispose) => {
     if (cause !== "unwatched") connected.worktrees.watch(visible);
@@ -178,8 +177,7 @@ it("u5643c_unchanged_refreshes_do_not_reconcile_rail", async () => {
   const app = createFakeApp();
   app.handlers["rail.tree"] = () => [agent("a", "working", "busy", { worktree: { ...worktree } }), agent("plain", "idle", "ready")];
   app.handlers["agent.worktreeState"] = () => facts;
-  const [now, tick] = createSignal(0);
-  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, now);
+  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0);
   let traversals = 0;
   let identityReads = 0;
 

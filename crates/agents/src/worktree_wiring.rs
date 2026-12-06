@@ -19,7 +19,7 @@ impl Agents {
             return Err(RpcError::new(code::NOT_FOUND, format!("no_worktree: {id}")));
         };
         if self.shared.worktree_holds.take_dirty(id) || fresh {
-            self.shared.recompute(id, fresh).await;
+            self.shared.recompute(id).await;
         }
         if let Some(state) = self.shared.worktree_holds.kept(id, &record) {
             return Ok(state);

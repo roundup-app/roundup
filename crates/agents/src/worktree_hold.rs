@@ -322,7 +322,7 @@ async fn worker(shared: Weak<Shared>, wake: Arc<Notify>, published: Arc<Notify>)
         .into_iter()
         .collect();
         for id in ids {
-            shared.recompute(&id, false).await;
+            shared.recompute(&id).await;
         }
         repoll = shared
             .worktree_holds
@@ -335,7 +335,7 @@ async fn worker(shared: Weak<Shared>, wake: Arc<Notify>, published: Arc<Notify>)
 }
 
 impl Shared {
-    pub(super) async fn recompute(&self, id: &str, fresh: bool) {
+    pub(super) async fn recompute(&self, id: &str) {
         let Some(record) = self.node(id).ok().and_then(|node| node.worktree()) else {
             self.worktree_holds
                 .kept
@@ -344,7 +344,8 @@ impl Shared {
                 .remove(id);
             return;
         };
-        let Ok(state) = self.compute_worktree_state(id, fresh).await else {
+        // A change signal asked: the tool-call marker of RWM1a is no reason to answer from before it.
+        let Ok(state) = self.compute_worktree_state(id, true).await else {
             return;
         };
         let changed = {
