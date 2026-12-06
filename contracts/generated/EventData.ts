@@ -74,8 +74,16 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
  *  Older stored invalidations carry no historical publication evidence.
  */
 { "name": "deliverable.changed" } | { "name": "rail.changed" } | 
-/**  A2741a: the exact destination and name committed under the Rail mutation lock. */
-{ "name": "rail.renamed", "data": {
+/**
+ *  A2741a: the exact destination and name committed under the Rail mutation lock.
+ *  RF8741a: a removal's stop or delete failed after its reply; the rows are back on the Rail.
+ *  `text` is one line the App shows beside them.
+ */
+{ "name": "rail.removalFailed", "data": {
+	operation: string,
+	ids: string[],
+	text: string,
+} } | { "name": "rail.renamed", "data": {
 	id: string,
 	name: string,
 } } | { "name": "project.requested", "data": Requested } | 

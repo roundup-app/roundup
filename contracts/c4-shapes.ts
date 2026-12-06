@@ -269,7 +269,9 @@ type AutomaticChanges = { name: "deliverable.changed" }
   // EP8 adds the panel event.
   | { name: "panel.changed"; data: { dir: string; render: string } }
   | { name: "config.changed" }
-  | { name: "config.problem"; data: { file: string; cause: string } };
+  | { name: "config.problem"; data: { file: string; cause: string } }
+  // RF8741a adds the removal-failed event.
+  | { name: "rail.removalFailed"; data: { operation: string; ids: string[]; text: string } };
 
 // A5765b removes only open Events and replaces open's null result with completion.
 type RenameRequest = Extract<Before["project/Requested"], { kind: "rename" }>;

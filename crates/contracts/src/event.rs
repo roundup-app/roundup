@@ -108,6 +108,14 @@ pub enum EventData {
     #[serde(rename = "rail.changed")]
     RailChanged,
     /// A2741a: the exact destination and name committed under the Rail mutation lock.
+    /// RF8741a: a removal's stop or delete failed after its reply; the rows are back on the Rail.
+    /// `text` is one line the App shows beside them.
+    #[serde(rename = "rail.removalFailed")]
+    RailRemovalFailed {
+        operation: String,
+        ids: Vec<String>,
+        text: String,
+    },
     #[serde(rename = "rail.renamed")]
     RailRenamed { id: String, name: String },
     #[serde(rename = "project.requested")]
