@@ -32,7 +32,9 @@ pub fn fold(current: &mut Option<Tracked>, payload: &Value, root: &str, now: i64
             let call = ToolCall {
                 tool: cleaned(tool, 64, false),
                 summary: summary(tool, input, root),
-                arguments: preview(input),
+                arguments: payload[super::cut::ARGUMENTS]
+                    .as_str()
+                    .map_or_else(|| preview(input), str::to_owned),
                 result: None,
                 state: ToolCallState::Running,
                 started: now,
@@ -84,20 +86,6 @@ pub fn fold(current: &mut Option<Tracked>, payload: &Value, root: &str, now: i64
     }
 }
 
-/// SP8684a: `payload` as a Daemon reads it. Only a tool's response and error can be large, and
-/// `fold` reads them through `preview` alone, so each is cut to that preview here; the cut payload
-/// folds to the same ToolCall, written path and Status as the whole one. `rup signal` spools this.
-pub fn cut_payload(mut payload: Value) -> Value {
-    for field in ["tool_response", "error"] {
-        if let Some(value) = payload.get_mut(field)
-            && !value.is_null()
-        {
-            *value = Value::String(preview(value));
-        }
-    }
-    payload
-}
-
 /// U7186a: the absolute path a finished file-writing call (`PostToolUse` of Write, Edit,
 /// MultiEdit or NotebookEdit) wrote; `None` for any other payload or a failed call.
 pub fn written_path(payload: &Value) -> Option<String> {
@@ -117,7 +105,7 @@ pub fn written_path(payload: &Value) -> Option<String> {
     path.starts_with('/').then(|| path.to_owned())
 }
 
-fn preview(value: &Value) -> String {
+pub(super) fn preview(value: &Value) -> String {
     let mut sink = Cleaned::new(Limit::Preview, false);
     match value {
         Value::Null => {}
@@ -560,35 +548,6 @@ pub(crate) mod tests {
         );
         assert_eq!(current.unwrap().call.tool, "é".repeat(64));
         assert_eq!(preview(&json!("uncut é")), "uncut é");
-    }
-
-    #[test]
-    fn sp8684a_the_cut_line_applies_as_the_whole_payload() {
-        let big = "é\u{1b}[31m".repeat(1_000_000);
-        let rows = [
-            json!({"hook_event_name": "PostToolUse", "tool_use_id": "a", "tool_name": "Read", "tool_response": big}),
-            json!({"hook_event_name": "PostToolUse", "tool_use_id": "a", "tool_name": "Read", "tool_response": {"file": {"content": big}}}),
-            json!({"hook_event_name": "PostToolUseFailure", "tool_use_id": "a", "tool_name": "Bash", "error": big, "tool_response": big}),
-            json!({"hook_event_name": "PostToolUseFailure", "tool_use_id": "a", "tool_name": "Bash", "tool_response": {"stderr": big}}),
-            json!({"hook_event_name": "PostToolUse", "tool_use_id": "a", "tool_name": "Write", "tool_input": {"file_path": "/p/x"}, "tool_response": {"content": big}}),
-        ];
-        for whole in rows {
-            let cut = cut_payload(whole.clone());
-            assert!(cut.to_string().len() < 20_000);
-            let fold_of = |payload: &Value| {
-                let mut current = None;
-                fold(
-                    &mut current,
-                    &pre("a", "Bash", json!({"command": "x"})),
-                    "/p",
-                    0,
-                );
-                fold(&mut current, payload, "/p", 5);
-                current.map(|tracked| tracked.call)
-            };
-            assert_eq!(fold_of(&cut), fold_of(&whole));
-            assert_eq!(written_path(&cut), written_path(&whole));
-        }
     }
 
     #[test]

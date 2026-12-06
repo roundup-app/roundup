@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { createRuns, type Host } from "../src/run.ts";
 import { Kind } from "../src/schema.ts";
+import { rowsOf } from "./panel.ts";
 
 const docs = JSON.parse(readFileSync(new URL("../defaults/kinds/docs.json", import.meta.url), "utf8"));
 
@@ -41,17 +42,6 @@ const setup = ({ next = "done", todosAtOnce = 5, refused, blockers = {} }: Setup
 	};
 
 	return { panels, runs: createRuns(host, { kinds: { docs: kindOf(next) }, roles: {} }) };
-};
-
-const rowsOf = (panel: Panel | undefined) => {
-	const root = panel?.elements.root;
-	const ids = root?.kind === "stack" ? root.children : [];
-
-	return ids.flatMap((id) => {
-		const element = panel?.elements[id];
-
-		return element?.kind === "row" ? [{ title: element.title, chip: element.chip }] : [];
-	});
 };
 
 const textsOf = (panel: Panel | undefined) => Object.values(panel?.elements ?? {}).flatMap((element) => (element.kind === "heading" || element.kind === "text" ? [element.text] : []));

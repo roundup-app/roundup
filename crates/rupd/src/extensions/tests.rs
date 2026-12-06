@@ -21,6 +21,7 @@ mod hu4;
 mod hu61;
 mod hu72;
 mod hu81;
+mod hu93;
 
 struct Wire {
     lines: tokio::io::Lines<BufReader<OwnedReadHalf>>,

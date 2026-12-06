@@ -91,5 +91,5 @@ export const createOwnedChanges = (app: AppSeam, events: Events, daemonExit: Acc
   };
 };
 
-/** The files an Agent owns across its groups; a file in two groups counts twice. */
-export const ownedCount = (read: OwnedRead | undefined): number => read?.failure === null ? read.groups.reduce((sum, group) => sum + group.files.length, 0) : 0;
+/** The files an Agent owns across its groups, those the Base's remote already holds left out (LR8672d); a file in two groups counts twice. */
+export const ownedCount = (read: OwnedRead | undefined): number => read?.failure === null ? read.groups.reduce((sum, group) => sum + group.files.filter(file => !file.landed).length, 0) : 0;

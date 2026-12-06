@@ -36,6 +36,10 @@ pub struct ChangedFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub from: Option<String>,
+    /// LR8672d: the Base's remote already holds this change.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional, type = bool)]
+    pub landed: bool,
 }
 
 /// What `agent.changedFiles` returns (U2539a), sorted by `path`.

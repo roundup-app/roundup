@@ -1,0 +1,297 @@
+[
+  {
+    "root": "root",
+    "elements": {
+      "root": {
+        "kind": "stack",
+        "children": [
+          "empty"
+        ]
+      },
+      "empty": {
+        "kind": "text",
+        "text": "hum builds the Todos you give it, one step at a time."
+      }
+    }
+  },
+  {
+    "root": "root",
+    "elements": {
+      "root": {
+        "kind": "stack",
+        "children": [
+          "head",
+          "row-1",
+          "row-2",
+          "row-3",
+          "row-4",
+          "row-5"
+        ]
+      },
+      "head": {
+        "kind": "heading",
+        "text": "hum · 1 of 5 landed"
+      },
+      "row-1": {
+        "kind": "row",
+        "title": "#1 Todo 1",
+        "chip": "row-1-chip",
+        "children": []
+      },
+      "row-1-chip": {
+        "kind": "chip",
+        "text": "stuck: build ended, no step started",
+        "tone": "fault"
+      },
+      "row-2": {
+        "kind": "row",
+        "title": "#2 Todo 2",
+        "chip": "row-2-chip",
+        "children": []
+      },
+      "row-2-chip": {
+        "kind": "chip",
+        "text": "building",
+        "tone": "neutral"
+      },
+      "row-3": {
+        "kind": "row",
+        "title": "#3 Todo 3",
+        "chip": "row-3-chip",
+        "children": []
+      },
+      "row-3-chip": {
+        "kind": "chip",
+        "text": "queued",
+        "tone": "neutral"
+      },
+      "row-4": {
+        "kind": "row",
+        "title": "#4 Todo 4",
+        "chip": "row-4-chip",
+        "children": []
+      },
+      "row-4-chip": {
+        "kind": "chip",
+        "text": "waits on #3",
+        "tone": "waiting"
+      },
+      "row-5": {
+        "kind": "row",
+        "title": "#5 Todo 5",
+        "chip": "row-5-chip",
+        "children": []
+      },
+      "row-5-chip": {
+        "kind": "chip",
+        "text": "landed",
+        "tone": "neutral"
+      }
+    }
+  },
+  {
+    "root": "root",
+    "elements": {
+      "root": {
+        "kind": "stack",
+        "children": [
+          "head",
+          "needs",
+          "wait-6",
+          "row-6"
+        ]
+      },
+      "head": {
+        "kind": "heading",
+        "text": "hum · 0 of 1 landed"
+      },
+      "needs": {
+        "kind": "heading",
+        "text": "NEEDS YOU"
+      },
+      "wait-6": {
+        "kind": "wait-row",
+        "icon": "message-circle-question",
+        "title": "Which kind of work is this?",
+        "children": [
+          "wait-6-head",
+          "wait-6-actions"
+        ]
+      },
+      "wait-6-head": {
+        "kind": "decision-head",
+        "question": "Which kind of work is this?",
+        "reason": "#6 Todo 6"
+      },
+      "wait-6-actions": {
+        "kind": "action-bar",
+        "default": "wait-6-choice-0",
+        "children": [
+          "wait-6-choice-0",
+          "wait-6-choice-1",
+          "wait-6-note"
+        ]
+      },
+      "wait-6-choice-0": {
+        "kind": "button",
+        "label": "docs",
+        "action": {
+          "name": "answer",
+          "args": {},
+          "answer": {
+            "todo": 6,
+            "choice": "docs"
+          }
+        }
+      },
+      "wait-6-choice-1": {
+        "kind": "button",
+        "label": "fix",
+        "action": {
+          "name": "answer",
+          "args": {},
+          "answer": {
+            "todo": 6,
+            "choice": "fix"
+          }
+        }
+      },
+      "wait-6-note": {
+        "kind": "button",
+        "label": "Write a note",
+        "icon": "square-pen",
+        "action": {
+          "name": "ask",
+          "args": {},
+          "ask": {
+            "item": "6"
+          }
+        }
+      },
+      "row-6": {
+        "kind": "row",
+        "title": "#6 Todo 6",
+        "chip": "row-6-chip",
+        "children": []
+      },
+      "row-6-chip": {
+        "kind": "chip",
+        "text": "queued",
+        "tone": "neutral"
+      }
+    }
+  },
+  {
+    "root": "root",
+    "elements": {
+      "root": {
+        "kind": "stack",
+        "children": [
+          "head",
+          "needs",
+          "wait-7",
+          "row-7"
+        ]
+      },
+      "head": {
+        "kind": "heading",
+        "text": "hum · 0 of 1 landed"
+      },
+      "needs": {
+        "kind": "heading",
+        "text": "NEEDS YOU"
+      },
+      "wait-7": {
+        "kind": "wait-row",
+        "icon": "gauge",
+        "title": "Run cap reached",
+        "children": [
+          "wait-7-head",
+          "wait-7-track",
+          "wait-7-cap",
+          "wait-7-runs",
+          "wait-7-actions"
+        ]
+      },
+      "wait-7-head": {
+        "kind": "decision-head",
+        "question": "Run cap reached",
+        "reason": "#7 Todo 7"
+      },
+      "wait-7-track": {
+        "kind": "step-track",
+        "steps": [
+          "building",
+          "checking"
+        ],
+        "at": 1,
+        "passed": [],
+        "tone": "amber",
+        "label": "run cap"
+      },
+      "wait-7-cap": {
+        "kind": "fact-row",
+        "icon": "gauge",
+        "label": "Run cap",
+        "glyph": "none",
+        "value": "reached",
+        "mono": false,
+        "note": "Project setting",
+        "tone": "amber"
+      },
+      "wait-7-runs": {
+        "kind": "fact-row",
+        "icon": "history",
+        "label": "Runs",
+        "glyph": "none",
+        "value": "8",
+        "mono": false,
+        "note": "since your last answer"
+      },
+      "wait-7-actions": {
+        "kind": "action-bar",
+        "default": "wait-7-continue",
+        "children": [
+          "wait-7-continue",
+          "wait-7-stop"
+        ]
+      },
+      "wait-7-continue": {
+        "kind": "button",
+        "label": "Continue",
+        "action": {
+          "name": "answer",
+          "args": {},
+          "answer": {
+            "todo": 7,
+            "choice": "Continue"
+          }
+        }
+      },
+      "wait-7-stop": {
+        "kind": "button",
+        "label": "Stop",
+        "icon": "square-stop",
+        "action": {
+          "name": "answer",
+          "args": {},
+          "answer": {
+            "todo": 7,
+            "choice": "Stop"
+          }
+        }
+      },
+      "row-7": {
+        "kind": "row",
+        "title": "#7 Todo 7",
+        "chip": "row-7-chip",
+        "children": []
+      },
+      "row-7-chip": {
+        "kind": "chip",
+        "text": "checking",
+        "tone": "neutral"
+      }
+    }
+  }
+]

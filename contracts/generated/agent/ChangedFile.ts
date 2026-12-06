@@ -15,4 +15,6 @@ export type ChangedFile = {
 	counts: agent$LineCounts.LineCounts | null,
 	blob: string | null,
 	from?: string,
+	/**  LR8672d: the Base's remote already holds this change. */
+	landed?: boolean,
 };

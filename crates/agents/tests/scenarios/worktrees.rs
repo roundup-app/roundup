@@ -143,7 +143,7 @@ async fn g5_rejected_slow_precheck_keeps_the_live_door_watched() {
     let git = wrapped_git(
         guard.path(),
         &format!(
-            "if [ \"$1\" = status ]; then echo parked > '{}'; while [ ! -e '{}' ]; do sleep 0.01; done; fi\nexec \"$REAL\" \"$@\"",
+            "if case \"$1 $2\" in status*|\"--no-optional-locks status\") true;; *) false;; esac; then echo parked > '{}'; while [ ! -e '{}' ]; do sleep 0.01; done; fi\nexec \"$REAL\" \"$@\"",
             parked.display(),
             release.display()
         ),
