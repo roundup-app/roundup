@@ -403,6 +403,7 @@ pub struct Agents {
 mod dispatch;
 mod door;
 mod typed;
+pub use removal::Deferred;
 pub use typed::RailRead;
 mod adoption;
 mod changes_reads;
