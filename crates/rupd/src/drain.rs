@@ -93,13 +93,23 @@ pub async fn drain_once(root: &Path, socket: &Path) -> usize {
 /// its first item appears and never joined with another's, so one Agent's slow answer holds only
 /// its own items. An Agent whose worker could not finish is tried again after `RETRY`.
 pub async fn run(root: PathBuf, socket: PathBuf) {
+    const EXPIRY_PASS: std::time::Duration = std::time::Duration::from_secs(60 * 60);
     let queue = rpc::spool::queue(&root, &socket);
     let mut ticks = tokio::time::interval(POLL);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut workers: HashMap<String, tokio::task::JoinHandle<bool>> = HashMap::new();
     let mut retry_at: HashMap<String, Instant> = HashMap::new();
+    let mut last_expiry: Option<Instant> = None;
     loop {
         ticks.tick().await;
+        if last_expiry.is_none_or(|at| at.elapsed() >= EXPIRY_PASS) {
+            last_expiry = Some(Instant::now());
+            let (root, own) = (root.clone(), queue.clone());
+            let _ = tokio::task::spawn_blocking(move || {
+                rpc::spool::expire(&root, &own, rpc::spool::EXPIRY)
+            })
+            .await;
+        }
         tick(&queue, &socket, &mut workers, &mut retry_at).await;
     }
 }
