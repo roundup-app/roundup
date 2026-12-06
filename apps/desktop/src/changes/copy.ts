@@ -61,7 +61,6 @@ export const copy = {
   baseStarted: "where it started",
   baseLocal: "local main",
   changeGroups: "Repositories and branches",
-  compareTo: "To",
   alreadyOnMain: "already on main",
   changedFiles: (count: number) => `${count} changed ${fileNoun(count)}`,
   reviewChanges: sharedCopy.reviewChanges,
@@ -92,7 +91,6 @@ export const copy = {
   /** @prose */
   stillMissing: "Checked again: it is still missing",
   loadingFile: sharedCopy.surfaceLoading,
-  renamedPaths: (from: string, to: string) => `${from} to ${to}`,
   /** @prose */
   modeOnly: "This file only has a mode change, so no lines show.",
   showWhitespace: "Show whitespace changes",

@@ -38,7 +38,6 @@ it("u8333a_the_view_lists_changes_and_offers_no_tree_or_branch", async () => {
   const { app } = await open();
 
   await treeRow("own.ts");
-  expect(screen.queryAllByRole("radiogroup", { name: copy.compareTo })).toHaveLength(0);
   expect(app.calls.map(call => call.method)).not.toContain("agent.changedFiles");
   expect(app.calls.map(call => call.method)).toContain("agent.ownedChanges");
   expect(rowNames()).not.toContain("tree.ts");
