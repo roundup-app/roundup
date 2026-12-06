@@ -58,7 +58,11 @@ pub fn parse(project: &str, reply: &Value) -> Vec<Listed> {
                 address: t.get("address")?.as_str()?.to_owned(),
                 agent: label(AGENT)?.to_owned(),
                 attempt: label(ATTEMPT).map(str::to_owned),
-                cwd: t.get("cwd").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                cwd: t
+                    .get("cwd")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
                 program: crate::spawn::basename(argv0),
                 finished: t.get("state").and_then(Value::as_str) == Some("finished"),
                 busy: t.get("busy").and_then(Value::as_bool).unwrap_or(false),
@@ -249,7 +253,13 @@ mod tests {
         ]});
         let listed = parse("p", &reply);
         let attempt = Some("1".to_owned());
-        assert_eq!(listed, [Listed { attempt, ..at("t1", "a", false, false) }]);
+        assert_eq!(
+            listed,
+            [Listed {
+                attempt,
+                ..at("t1", "a", false, false)
+            }]
+        );
         assert_eq!(plan(&listed, &agents()), [Step::Attach("t1".into())]);
     }
 }

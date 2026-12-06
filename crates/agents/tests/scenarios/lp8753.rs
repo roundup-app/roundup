@@ -64,8 +64,16 @@ async fn lp8753a_play_on_an_ended_run_attaches_its_live_program() {
 
     f.call("agent.resume", json!({"id": id})).await.unwrap();
 
-    assert_eq!(pid_of(&f, &id).await, Some(pid), "the live program is the run");
-    assert_eq!(f.attempt(&id).await, attempt, "the Attempt is the program's label");
+    assert_eq!(
+        pid_of(&f, &id).await,
+        Some(pid),
+        "the live program is the run"
+    );
+    assert_eq!(
+        f.attempt(&id).await,
+        attempt,
+        "the Attempt is the program's label"
+    );
     past_channel_deadline().await;
     assert_eq!(message(&f, &id, "after play").await, 1);
     assert_eq!(launches(&f), 1);
@@ -86,8 +94,16 @@ async fn lp8753a_a_door_start_on_an_ended_run_attaches_its_live_program() {
 
     f.call("rail.startDoor", json!({"id": ws})).await.unwrap();
 
-    assert_eq!(pid_of(&f, &ws).await, Some(pid), "the live program is the run");
-    assert_eq!(f.attempt(&ws).await, attempt, "the Attempt is the program's label");
+    assert_eq!(
+        pid_of(&f, &ws).await,
+        Some(pid),
+        "the live program is the run"
+    );
+    assert_eq!(
+        f.attempt(&ws).await,
+        attempt,
+        "the Attempt is the program's label"
+    );
     assert_eq!(launches(&f), 1);
 }
 
@@ -102,12 +118,24 @@ async fn lp8753b_open_attaches_a_live_program_with_no_owner_record() {
     let f = f.reopen_over_core();
     assert_eq!(f.agents.reattach_owners().await, vec![id.clone()]);
 
-    assert_eq!(pid_of(&f, &id).await, Some(pid), "the live program is the run");
-    assert_eq!(f.attempt(&id).await, attempt, "the Attempt is the program's label");
+    assert_eq!(
+        pid_of(&f, &id).await,
+        Some(pid),
+        "the live program is the run"
+    );
+    assert_eq!(
+        f.attempt(&id).await,
+        attempt,
+        "the Attempt is the program's label"
+    );
     assert_ne!(status_of(&f.tree().await, &id).kind, Kind::Done);
     let record: serde_json::Value =
         serde_json::from_slice(&std::fs::read(owner_record(&f, &id)).unwrap()).unwrap();
-    assert_eq!(record["attempt"], attempt.as_str(), "the record names the run");
+    assert_eq!(
+        record["attempt"],
+        attempt.as_str(),
+        "the record names the run"
+    );
     assert_eq!(launches(&f), 1);
 }
 
@@ -115,7 +143,8 @@ async fn lp8753b_open_attaches_a_live_program_with_no_owner_record() {
 async fn lp8753c_a_reattached_live_program_shows_no_saved_end_status() {
     let (f, id) = idle_agent().await;
     let path = owner_record(&f, &id);
-    let mut stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let mut stored: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     stored["status"] = json!({
         "kind": "error", "label": "exited by signal: host died", "since": 0, "finished": "0"
     });
