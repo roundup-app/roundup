@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::common::{Fixture, GATED, star, status_of, until_file};
 
-pub(crate) const LEAD_IN: &str = "echo x >> \"$(dirname \"$0\")/launches.log\"; ";
+pub(crate) const COUNT_LAUNCH: &str = "echo x >> \"$(dirname \"$0\")/launches.log\"; ";
 
 pub(crate) fn launches(f: &Fixture) -> usize {
     std::fs::read_to_string(f.dir.path().join("launches.log"))
@@ -34,7 +34,7 @@ pub(crate) async fn signal(f: &Fixture, id: &str, event: &str) {
 
 /// An idle Agent whose program the core keeps across a restart.
 pub(crate) async fn idle_agent() -> (Fixture, String) {
-    let f = Fixture::running(&format!("{LEAD_IN}{GATED}"));
+    let f = Fixture::running(&format!("{COUNT_LAUNCH}{GATED}"));
     f.terminals.keep_programs_across_restarts().unwrap();
     let node = f.spawn(None, None).await.unwrap();
     until_file(&f.dir.path().join("ready")).await;

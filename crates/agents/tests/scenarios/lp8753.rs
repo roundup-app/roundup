@@ -6,7 +6,7 @@ use contracts::Kind;
 use serde_json::json;
 
 use crate::common::{Fixture, status_of};
-use crate::cr8718::{LEAD_IN, idle_agent, launches, signal, terminal_of, typed};
+use crate::cr8718::{COUNT_LAUNCH, idle_agent, launches, signal, terminal_of, typed};
 
 const CONVERSATION: &str = "22222222-2222-2222-2222-222222222222";
 
@@ -81,7 +81,7 @@ async fn lp8753a_play_on_an_ended_run_attaches_its_live_program() {
 
 #[tokio::test]
 async fn lp8753a_a_door_start_on_an_ended_run_attaches_its_live_program() {
-    let mut f = Fixture::running(&format!("{LEAD_IN}exec sleep 30"));
+    let mut f = Fixture::running(&format!("{COUNT_LAUNCH}exec sleep 30"));
     f.terminals.keep_programs_across_restarts().unwrap();
     let ws = f.workstream("ws", None).await;
     f.call("rail.startDoor", json!({"id": ws})).await.unwrap();
