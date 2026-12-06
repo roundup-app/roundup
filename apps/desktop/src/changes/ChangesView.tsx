@@ -295,6 +295,14 @@ const createDots = (input: { files: (key: string) => readonly string[]; spans: (
   return { aim, open, arrived: () => setAim(undefined) };
 };
 
+const stepFrom = (order: string[], current: string | undefined, direction: 1 | -1) => {
+  const at = order.indexOf(current ?? "");
+
+  return at !== -1 ? order[(at + direction + order.length) % order.length] : order[direction === 1 ? 0 : order.length - 1];
+};
+
+const focusEntry = (section: HTMLElement | undefined) => section?.querySelector<HTMLElement>(".changes-overview [data-entry]")?.focus();
+
 /** CVF1d: the item Space opens at an item's end: the next of the list, else the first item of the next lens that lists one. */
 const itemAfter = (key: string, lens: Lens, listed: Grouped, lensed: (lens: Lens) => Grouped): { lens: Lens; key: string } | undefined => {
   const order = listed.modules.map(module => moduleKey(module.name));
@@ -425,9 +433,7 @@ const Surface = (props: { id: string; name: string }) => {
   const [help, setHelp] = createSignal(false);
 
   const step = (direction: 1 | -1) => {
-    const order = find.grouped().modules.map(module => moduleKey(module.name));
-    const at = order.indexOf(opened() ?? "");
-    const next = at !== -1 ? order[(at + direction + order.length) % order.length] : order[direction === 1 ? 0 : order.length - 1];
+    const next = stepFrom(find.grouped().modules.map(module => moduleKey(module.name)), opened(), direction);
 
     if (next !== undefined) { choosePath(next); focusTree(next); }
   };
@@ -463,9 +469,7 @@ const Surface = (props: { id: string; name: string }) => {
   };
 
   // U7679c: Tab from the list goes to the Overview's first entry, else to the diff.
-  const enter = () => {
-    if (opened() === OVERVIEW) section?.querySelector<HTMLElement>(".changes-overview [data-entry]")?.focus(); else diffKeys?.focus();
-  };
+  const enter = () => { if (opened() === OVERVIEW) focusEntry(section); else diffKeys?.focus(); };
 
   // U7690c, U7679b: a note's file opens in its module's scroll, at that file, in the open lens when it lists the file, else in Modules; a noise file opens alone.
   const openPath = (path: string) => {
@@ -494,7 +498,7 @@ const Surface = (props: { id: string; name: string }) => {
   };
 
   // U7679c: the Overview is a pane; the key `h` opens it and puts focus on its first entry.
-  const showOverview = () => { choosePath(OVERVIEW); flush(); section?.querySelector<HTMLElement>(".changes-overview [data-entry]")?.focus(); };
+  const showOverview = () => { choosePath(OVERVIEW); flush(); focusEntry(section); };
 
   const onKeyDown = (event: KeyboardEvent) => escapeKey(event, help(), setHelp, find.finding(), find.close, close);
 
