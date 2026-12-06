@@ -536,6 +536,11 @@
     "data": "Uses audited desktop fixture or a fake/client reference; no separate built-Daemon launch.",
     "kind": "reference"
   },
+  "crates/rupd/tests/a8645g_context_carries_the_pin.rs": {
+    "cleanup": "The test's TempDir owns the Daemon's data and socket and drops with the test.",
+    "data": "Opens the Daemon in-process on a fresh owned TempDir; no built-Daemon launch.",
+    "kind": "in-process"
+  },
   "crates/rupd/tests/amg3_memory_guard_note.rs": {
     "cleanup": "No separate built-Daemon launch site.",
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
