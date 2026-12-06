@@ -31,6 +31,18 @@ pub(super) fn agent_wake() -> Offered {
     )
 }
 
+/// A8646a: the parent's one call per report from a child with a pin, named as the spec names it.
+pub(super) fn agent_check_report() -> Offered {
+    Offered {
+        tool: Tool::new(
+            "agent_check_report",
+            "Call once on each report from a child that has a pin: one verdict per pin fact (its 1-based number), `held`, `drifted` or `clashed`, with a note of one or two lines for `drifted` and `clashed`. A `drifted` verdict sends the child a note to fix it; a later `held` marks the drift fixed.",
+            schema_of::<agent::CheckReportParams>(),
+        ),
+        ..offered::<agent::CheckReportParams>("agent.checkReport", "")
+    }
+}
+
 /// O4, U2773c: the shim fixes the target to the caller's own id while preserving
 /// the Order and optional captured base.
 pub(super) fn agent_set_order() -> Offered {

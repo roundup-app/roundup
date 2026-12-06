@@ -296,6 +296,10 @@ const TOOLS: &[(&str, &str)] = &[
         "start a child Agent in a folder of this Project, with an `order` (a `title` of at most six words, the one-sentence ask, the done condition, the limits), a `role` (`job` or `consult`) and a `prompt` (the working detail); it becomes your child",
     ),
     (
+        "agent_check_report",
+        "when a child with a pin reports, call this once with a verdict per pin fact before you accept the report or pass it on: `held`, `drifted` or `clashed`, the last two with a note of one or two lines. A report drifts when it builds something the pin lists as passed over, departs from the approved draft, or contradicts a pinned fact; a drift goes back to the child through a `drifted` verdict, never to the user. When a pin fact and a check (a test, a review or a design rule) cannot both hold, record `clashed` and ask once, whom `agent_context` names under `ask`, one question holding in order: the title `Pin fact <n> and <the check> cannot both hold`; the user's pick word for word with its date; the conflict in one line; the draft's link from the pin; and two choices, keep the pick or take the check. The draft is a link the user opens, never an image, since Terminals show no pictures",
+    ),
+    (
         "agent_handoff",
         "hand the build to a Job in your place: order, Pad name; you end once it runs; only if asked",
     ),
@@ -637,9 +641,10 @@ pub(super) fn door_tools() -> impl Iterator<Item = &'static str> {
 }
 
 /// CC3: the tools whose rule a Door must hold; tool search lists the rest.
-const DOOR_RULE_TOOLS: [&str; 19] = [
+const DOOR_RULE_TOOLS: [&str; 20] = [
     "agent_wake",
     "agent_spawn",
+    "agent_check_report",
     "agent_context",
     "agent_digest",
     "agent_set_order",

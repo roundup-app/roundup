@@ -429,13 +429,13 @@ impl Agents {
         Ok(verdicts
             .iter()
             .filter(|verdict| verdict.kind == PinCheckKind::Drifted)
-            .map(|verdict| {
-                format!(
-                    "Your report breaks pin fact {}: “{}”\n{}\nFix that, then report again.",
+            .filter_map(|verdict| {
+                let fact = pin.facts.get(verdict.fact as usize - 1)?;
+                Some(format!(
+                    "Your report breaks pin fact {}: “{fact}”\n{}\nFix that, then report again.",
                     verdict.fact,
-                    pin.facts[verdict.fact as usize - 1],
                     verdict.note.as_deref().unwrap_or_default().trim()
-                )
+                ))
             })
             .collect())
     }

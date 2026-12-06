@@ -45,6 +45,10 @@ alert_tokens = {
     "apps/desktop/src/state/held.ts": {"createHeld", "heldSchema", "roundup:held", "roundup:held:"},
     "apps/desktop/src/terminal/screens.ts": {"held"},
     "crates/rupd/src/attention.rs": {"held"},
+    "crates/agents/src/claude_code/brief.rs": {"held"},
+    "crates/agents/src/rail_view.rs": {"held", "PinCheckKind::Held"},
+    "crates/contracts/src/agent/launch.rs": {"held", "Held"},
+    "crates/rup/src/mcp/agent_tools.rs": {"held"},
     "crates/rupd/src/config_tests.rs": {"held"},
     "apps/desktop/src/testing/shardDurations.json": {"u5501_held"},
     # AI7152c: the refusal text `name "x" is held by ...`, as `scenarios/app-identity.md` words it.
