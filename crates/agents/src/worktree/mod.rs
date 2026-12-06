@@ -453,8 +453,13 @@ impl Git {
 
     /// A22: the saved Worktree still names a real directory on its saved branch, checked against
     /// Git itself rather than trusted from the record. The directory's cleanliness is not this
-    /// check's concern (resume never cares whether it is landed).
-    pub fn verify_resumable(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
+    /// check's concern (resume never cares whether it is landed). RB8811: an own folder the Agent
+    /// switched to another branch is no refusal; the branch it is on is returned for the record.
+    pub fn verify_resumable(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+    ) -> Result<Option<String>, RpcError> {
         if !self.is_dir(&worktree.path) {
             return Err(WorktreeError::Missing(worktree.path.display().to_string()).into());
         }
@@ -468,7 +473,10 @@ impl Git {
             .into_iter()
             .find(|(path, _)| *path == expected_path)
         {
-            Some((_, Some(reference))) if reference == branch_ref => Ok(()),
+            Some((_, Some(reference))) if reference == branch_ref => Ok(None),
+            Some((_, Some(reference))) if !worktree.adopted => {
+                Ok(reference.strip_prefix("refs/heads/").map(str::to_owned))
+            }
             Some((_, Some(_))) => Err(WorktreeError::Mismatched.into()),
             Some((_, None)) => Err(WorktreeError::Detached.into()),
             None => Err(WorktreeError::Unregistered.into()),

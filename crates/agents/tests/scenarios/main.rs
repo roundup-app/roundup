@@ -37,6 +37,7 @@ mod prepared_support;
 mod ps9;
 mod ra_call_paths;
 mod rail;
+mod rb8811;
 mod remove;
 pub(crate) mod resume;
 mod rq1;
