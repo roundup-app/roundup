@@ -1,0 +1,17 @@
+.pin-panel { padding: var(--space-4); border-radius: var(--radius-drawer); }
+.pin-panel h2 { margin: 0 0 var(--space-3); font-size: var(--text-title); font-weight: 600; }
+.pin-panel table { inline-size: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--text-body); }
+.pin-panel col:nth-child(1) { inline-size: 36%; }
+.pin-panel :is(col:nth-child(2), col:nth-child(3)) { inline-size: 32%; }
+.pin-panel th { text-align: start; font-size: var(--text-caption); font-weight: 400; color: var(--grey); }
+.pin-panel td { padding: var(--space-2) var(--space-2) var(--space-2) 0; border-block-start: var(--hairline-width) solid var(--hairline); vertical-align: top; overflow-wrap: anywhere; }
+.pin-row { cursor: pointer; }
+.pin-row .pin-row-button { font: inherit; text-align: start; }
+.pin-said { font-style: italic; }
+.pin-back { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pin-mark-word[data-mark="!"] { color: var(--accent); }
+.pin-more td { border-block-start: none; padding-block-start: 0; color: var(--grey); }
+.pin-more p { margin: 0; }
+.pin-rest { margin-block-start: var(--space-3); font-size: var(--text-small); color: var(--grey); }
+.pin-rest ul { margin: var(--space-1) 0 0; padding-inline-start: var(--space-4); }
+.rail-row .pin-mark { flex: none; display: inline-flex; gap: var(--space-1); align-items: center; font-size: var(--text-small); color: var(--grey); }

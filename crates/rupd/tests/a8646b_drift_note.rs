@@ -122,7 +122,7 @@ async fn a8646a_rail_tree_carries_pin_checks_over_a_real_daemon() {
         .unwrap();
     assert_eq!(
         child["pin_checks"],
-        json!([{"fact": 1, "kind": "held"}, {"fact": 2, "kind": "held"}])
+        json!([{"fact": 1, "kind": "held"}, {"fact": 2, "kind": "held", "note": "the step column is 60ch", "fixed": true}])
     );
 }
 

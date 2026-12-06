@@ -9,4 +9,6 @@ export type PinCheck = {
 	fact: number,
 	kind: agent$PinCheckKind.PinCheckKind,
 	note?: string,
+	/**  A8654a: set on a `held` that replaced a `drifted`: that drift is fixed. Absent unless true. */
+	fixed?: boolean,
 };

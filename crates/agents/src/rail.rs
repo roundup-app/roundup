@@ -21,7 +21,9 @@ use view::load_nodes;
 
 use std::path::Path;
 
-use contracts::agent::{CapturedOrder, NodeKind, Order, RailNode, StartAttribution, Worktree};
+use contracts::agent::{
+    CapturedOrder, NodeKind, Order, PinCheckKind, RailNode, StartAttribution, Worktree,
+};
 use contracts::project::{Mcp, Prepared, ProjectModels, RoleModels, Worktrees};
 use rpc::{OpenError, RpcError};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -202,8 +204,21 @@ impl Rail {
             .transpose()?
             .unwrap_or_default();
         for verdict in verdicts {
+            let mut next = verdict.clone();
+            if next.kind == PinCheckKind::Held
+                && let Some(earlier) = checks.iter().find(|check| check.fact == verdict.fact)
+            {
+                match earlier.kind {
+                    PinCheckKind::Drifted => {
+                        next.note = earlier.note.clone();
+                        next.fixed = Some(true);
+                    }
+                    PinCheckKind::Clashed => continue,
+                    PinCheckKind::Held => next = earlier.clone(),
+                }
+            }
             checks.retain(|check| check.fact != verdict.fact);
-            checks.push(verdict.clone());
+            checks.push(next);
         }
         checks.sort_by_key(|check| check.fact);
         tx.execute(
