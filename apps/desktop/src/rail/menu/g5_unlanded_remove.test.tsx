@@ -100,7 +100,7 @@ it.each([
   const mounted = await mountRail([agent("probe", "working", "busy", { worktree })], []);
   mounted.app.handlers["agent.worktreeState"] = () => ({ dirty: false, ahead: 0, behind: 0 });
   mounted.app.handlers["rail.remove"] = ({ worktree: chosen }) => {
-    if (chosen === undefined) throw new RpcError(-32003, "worktree_unlanded: dirty 1, ahead 2; remove again with worktree discard or keep");
+    if (chosen === undefined) throw new RpcError(-32003, "worktree_unlanded: dirty 1, ahead 2; remove again with \"worktree\": \"discard\" or \"keep\"");
 
     return null;
   };
