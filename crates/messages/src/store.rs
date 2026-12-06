@@ -439,6 +439,17 @@ impl Store {
             .map_err(Error::internal)
     }
 
+    /// How many `pending` Messages wait and the sum of their ids: it moves when one is added or leaves.
+    pub(crate) fn pending_stamp(&self) -> Result<(i64, i64), Error> {
+        self.db
+            .query_row(
+                "SELECT COUNT(*), COALESCE(SUM(id), 0) FROM messages WHERE status = 'pending'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(Error::internal)
+    }
+
     /// Every `pending` Message, oldest first.
     pub(crate) fn pending_all(&self) -> Result<Vec<Message>, Error> {
         self.db
