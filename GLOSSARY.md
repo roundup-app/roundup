@@ -301,7 +301,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Module (`changes/modules.ts`: a changed file's directory without trailing source and test segments, read from its path) | Modules | — |
 | Lens (`changes/lens.ts`, `Lens`: what the Changes list shows: the flows, every module, the modules' logic only or their tests only) | Flows, Modules, Logic, Tests | — |
 | Changes overview (`changes/Overview.tsx`, `OVERVIEW`: the first row and pane of every lens, the lens's modules with their counts; not the Rail's `ConversationOverview`) | Overview | — |
-| Viewed mark (`changes/viewed.ts`, `Seen`: the blob a file had when the user marked it viewed, kept for the connection's session and for one comparison; a module is viewed when every file it lists holds its mark) | Viewed | — |
+| Fold (`changes/folds.ts`: a file the user folded on its name line, kept by the App under the Agent, the file's path and its `blob` when folded, in the App family `roundup:changes-folds`; the Viewed mark it replaces is retired by CVF1a) | Fold, "Changed since you folded it" | — |
 | Reason (`InboxRepeat`: equal to the last entry in the receiving inbox session) | same | — |
 | Card | same | popup |
 | Markdown | same | — |
