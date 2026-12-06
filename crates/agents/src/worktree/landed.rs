@@ -31,7 +31,7 @@ impl Git {
         if !self.exists(&worktree.path) {
             return Ok(());
         }
-        let (_, landed) = self.leftovers(project, worktree)?;
+        let (_, landed) = self.leftovers(project, worktree, false)?;
         for path in landed {
             let tracked = self
                 .run(

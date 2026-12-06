@@ -463,7 +463,7 @@ impl Git {
             return Err(WorktreeError::Missing(worktree.path.display().to_string()).into());
         }
         let (behind, ahead) = self.commits(project, worktree)?;
-        let (pending, landed) = self.leftovers(project, worktree)?;
+        let (pending, landed) = self.leftovers(project, worktree, true)?;
         Ok(WorktreeState {
             ci: None,
             pr: None,
@@ -482,8 +482,9 @@ impl Git {
         &self,
         project: &Path,
         worktree: &Worktree,
+        read_only: bool,
     ) -> Result<(usize, Vec<String>), RpcError> {
-        let entries = self.dirty_entries(worktree)?;
+        let entries = self.dirty_entries(worktree, read_only)?;
         let judged = match (
             self.upstream(project, &worktree.base),
             self.commit(project, &worktree.base)?,
@@ -581,7 +582,7 @@ impl Git {
 
     /// Whether the Worktree has a staged, unstaged or untracked change outside `.roundup/`.
     fn dirty(&self, worktree: &Worktree) -> Result<bool, RpcError> {
-        Ok(!self.dirty_entries(worktree)?.is_empty())
+        Ok(!self.dirty_entries(worktree, true)?.is_empty())
     }
 
     /// The paths of the staged, unstaged and untracked changes outside `.roundup/`, with how each
@@ -589,20 +590,14 @@ impl Git {
     fn dirty_entries(
         &self,
         worktree: &Worktree,
+        read_only: bool,
     ) -> Result<Vec<(String, contracts::agent::ChangedStatus)>, RpcError> {
         use contracts::agent::ChangedStatus;
-        let status = self
-            .run_raw(
-                &worktree.path,
-                &[
-                    "--no-optional-locks",
-                    "status",
-                    "--porcelain",
-                    "-z",
-                    "--untracked-files=all",
-                ],
-            )
-            .map_err(failed)?;
+        let mut args = vec!["status", "--porcelain", "-z", "--untracked-files=all"];
+        if read_only {
+            args.insert(0, "--no-optional-locks");
+        }
+        let status = self.run_raw(&worktree.path, &args).map_err(failed)?;
         let mut fields = status.split('\0').filter(|entry| !entry.is_empty());
         let mut entries = Vec::new();
         while let Some(entry) = fields.next() {
@@ -631,7 +626,7 @@ impl Git {
     /// lacks. A directory already gone has no entries.
     pub fn unlanded(&self, project: &Path, worktree: &Worktree) -> Result<(usize, u64), RpcError> {
         let dirty = if self.exists(&worktree.path) {
-            self.leftovers(project, worktree)?.0
+            self.leftovers(project, worktree, false)?.0
         } else {
             0
         };
