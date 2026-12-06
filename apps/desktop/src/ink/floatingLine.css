@@ -54,16 +54,12 @@
   margin: 0;
 }
 
-/* U8696b: a message with Details keeps the full width; Details and the actions wrap beneath it, so opening Details reflows nothing. */
-.message-body:has(.failure-details) .ink {
-  flex: 1 1 100%;
-}
-
 .message-body .glyph {
   margin-inline-end: var(--space-1);
 }
 
-/* The unlanded toast's Land and Discard work would squeeze the message into a sliver: the message keeps the full width and the actions wrap beneath it, end-aligned. */
+/* U8696b: a message with Details, or the unlanded toast's Land and Discard work, keeps the full width; what follows wraps beneath it, so opening Details reflows nothing. */
+.message-body:has(.failure-details) .ink,
 .message-body.rail-command-notice:has([data-land-failure]) .ink {
   flex: 1 1 100%;
 }
