@@ -1,5 +1,7 @@
 # Readback: defect findings the user keeps as notes or drops (RB18–RB20, U7700a–U7700g)
 
+**U7700a–U7700g retired by U8702.** The Changes view has no Find defects, no finding under a line and no finding signal on a row. The Daemon method stays until #8703.
+
 Module: `crates/agents` (the pass and its checks), `crates/contracts`, `contracts/generated/`, `crates/rupd` (policy), `apps/desktop/src/changes/` (the start, the states, the findings under lines, Keep and Drop), the fake App and `GLOSSARY.md`. Ids: RB18, RB19, RB20, U7700a, U7700b, U7700c, U7700d, U7700e, U7700f, U7700g. Work order: [#7700](https://github.com/roundup-app/roundup/issues/7700), blocked by #7688 (readback) and #7690 (note labels), both merged. Owner, 2026-11-18, from the Plannotator audit: "Defects as notes"; "I do sanity check for code repetitions and logic". A review pass hunts for bugs in the diff, lists each finding as a note the user can keep or drop, and starts only when the user asks (Principle P9). Owner, 2026-11-26: "use proper icons I don't like textual actions", so the action that starts the pass, Keep, Drop and Retry are icon buttons with no visible text, a tooltip and an accessible name from `copy`; the status lines, a finding's sentence and its label stay words.
 
 **Precedence.** A design check (the critic, a D-check) that reads a decision here as a defect changes how it is drawn, never the decision. When both cannot hold, `ask` (`flag:needs-user`).

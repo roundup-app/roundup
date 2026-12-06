@@ -1,5 +1,7 @@
 # UI: Space reads on, a viewed row leaves the list, and a row's dot opens its first flagged line (U8011a–U8011c)
 
+**U7696b and U7700c retired by U8702.** A row counts no moves and no findings.
+
 Module: `apps/desktop/src/changes/` (`ChangesView.tsx`, `ChangedTree.tsx`, `ModuleScroll.tsx`, the key handling, `copy.ts`), the fake App. Ids: U8011a, U8011b, U8011c. Work order: [#8011](https://github.com/roundup-app/roundup/issues/8011), after #8010 (open on code); the chain continues with #8012 (change map). Owner, 2026-11-26/27, on the Changes list: "Too many steps to reach code"; on draft 2: "fits but now we need to optimise interactivty and ux and user steps to goal"; decided 2026-11-27: "Yes, Space reads on", "Hide, with a toggle to show", "A: at its first flagged line". No Daemon method, Message or contract change: the steps read the listing, the marks (U7680c) and the flagged lines the view already holds. Size: about 450 changed lines.
 
 **Precedence.** A design check that reads a decision here as a defect changes how it is drawn, never the decision. When both cannot hold, `ask` (`flag:needs-user`).

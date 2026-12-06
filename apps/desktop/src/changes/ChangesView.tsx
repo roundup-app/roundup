@@ -15,9 +15,9 @@ import { copy } from "./copy";
 import { causeOf, createRemoteMain } from "./remote";
 import { RemoteChip } from "./RemoteChip";
 import { loadReader } from "./chunks";
-import { isItem, notesFor, type Note, type Notes } from "./notes";
+import { isItem, notesFor, type Note } from "./notes";
 import type { DiffTarget } from "./NoteBatch";
-import { flowListed, itemNotes, outdatedItem, paneTarget } from "./itemNotes";
+import { groupTarget, itemNotes, outdatedItem } from "./itemNotes";
 import type { ScrollKeys } from "./ModuleScroll";
 import { createOpenAt } from "./editor";
 import { createLate } from "./late";
@@ -33,27 +33,14 @@ import { noiseOf, type Grouped } from "./modules";
 import { Overview } from "./Overview";
 import { createCallPaths } from "./callPaths";
 import { reachKey, type Reach } from "./owned";
-import type { Changed } from "./looseStore";
-import { flowFiles, flowName, groupFlows, type Done, type Read } from "./flows";
-import { FlowStates } from "./FlowStates";
-import { createReadback, spanOf } from "./readback";
-import { createReadbackPad } from "./readbackPad";
-import { createExplanations } from "./explain";
-import { createFindings } from "./findings";
-import { fileRanks, rankWord, withRisks } from "./rank";
-import { ItemAccount } from "./ReadbackBlock";
 import { SymbolStates } from "./ChangedSymbols";
-import { aimAt, unfoldedRows } from "./unfold";
+import { unfoldedRows } from "./unfold";
 import { createRepeatScan, placeCounts, type Span } from "./repeats";
 import { createSpots, sourceCounts } from "./spots";
 import { RepeatStates } from "./RepeatStates";
 import type { OwnedGroupKey } from "@contracts/agent/OwnedGroupKey";
-import { createChangedLines } from "./looseStore";
-import { createMoves } from "./moveStore";
-import { MoveStates } from "./MoveStates";
 import type { DiffKeys } from "./DiffReader";
 import { createJump } from "./NoteBatch";
-import { ChartContext, type ChartView, noChart } from "./chart";
 import "./styles.css";
 
 const ModuleScroll = lazy(() => loadReader().then(module => ({ default: module.ModuleScroll })));
@@ -90,7 +77,7 @@ const createLeaving = (watch: () => { list: string[]; key: string }, open: () =>
   return [left, setLeft] as const;
 };
 
-type KeyActions = { overview: () => void; jump: () => void; stop: (direction: 1 | -1) => void; readback: () => void; viewed: () => void; read: (direction: 1 | -1) => void; step: (direction: 1 | -1) => void; lens: (step: 1 | -1) => void; find: () => void; enter: () => void; noteRow: () => void; diff: () => DiffKeys | undefined; toggleHelp: () => void; open: (path: string, at: { side: "old" | "new"; line: number }) => void };
+type KeyActions = { overview: () => void; jump: () => void; viewed: () => void; read: (direction: 1 | -1) => void; step: (direction: 1 | -1) => void; lens: (step: 1 | -1) => void; find: () => void; enter: () => void; noteRow: () => void; diff: () => DiffKeys | undefined; toggleHelp: () => void; open: (path: string, at: { side: "old" | "new"; line: number }) => void };
 
 const registerChangesKeys = (section: () => HTMLElement | undefined, actions: KeyActions) => registerKeys({ kind: "region", element: section }, [
   { chords: ["j"], when: event => !typing(event), run: event => { event.preventDefault(); actions.step(1); } },
@@ -105,8 +92,6 @@ const registerChangesKeys = (section: () => HTMLElement | undefined, actions: Ke
   { chords: ["Shift+Space"], when: event => readsOn(event), run: event => { event.preventDefault(); actions.read(-1); } },
   { chords: ["x"], when: event => !typing(event), run: event => { event.preventDefault(); actions.diff()?.reveal(); } },
   { chords: ["n"], when: event => inDiff(event), run: event => { event.preventDefault(); actions.diff()?.note(); } },
-  { chords: ["w"], when: event => inDiff(event), run: event => { event.preventDefault(); actions.diff()?.explain("words"); } },
-  { chords: ["d"], when: event => inDiff(event), run: event => { event.preventDefault(); actions.diff()?.explain("diagram"); } },
   { chords: ["n"], when: event => inTree(event), run: event => { event.preventDefault(); actions.noteRow(); } },
   { chords: ["e"], when: event => inDiff(event), run: event => { event.preventDefault(); actions.diff()?.edit(); } },
   { chords: ["Delete", "Backspace"], when: event => inDiff(event), run: event => { event.preventDefault(); actions.diff()?.remove(); } },
@@ -119,9 +104,6 @@ const registerChangesKeys = (section: () => HTMLElement | undefined, actions: Ke
   } },
   { chords: ["g"], when: event => !typing(event), run: event => { event.preventDefault(); actions.jump(); } },
   { chords: ["h"], when: event => !typing(event), run: event => { event.preventDefault(); actions.overview(); } },
-  { chords: ["r"], when: event => !typing(event), run: event => { event.preventDefault(); actions.readback(); } },
-  { chords: ["ArrowLeft"], when: event => onDiagram(event), run: event => { event.preventDefault(); actions.stop(-1); } },
-  { chords: ["ArrowRight"], when: event => onDiagram(event), run: event => { event.preventDefault(); actions.stop(1); } },
   { chords: ["?", "Shift+?"], when: event => !typing(event), run: event => { event.preventDefault(); actions.toggleHelp(); } },
   { chords: ["Tab"], when: event => event.target instanceof Element && event.target.closest(".changes-tree") !== null, run: event => { event.preventDefault(); actions.enter(); } },
 ]);
@@ -132,10 +114,7 @@ const nameOf = (repo: string, root: string) => repo.startsWith(`${root}/`) ? rep
 /** U7676b: N, E and Delete act on the focused diff, never while a field or the editor holds the key. */
 const inDiff = (event: KeyboardEvent) => !typing(event) && event.target instanceof Element && event.target.closest(".diff-reader") !== null;
 
-/** U7703c: Left and Right step the diagram only while the figure itself holds focus. */
-const onDiagram = (event: KeyboardEvent) => !typing(event) && event.target instanceof Element && event.target.matches(".readback-diagram");
-
-/** U7691a: N on a list row notes its module, flow or file. */
+/** U7691a: N on a list row notes its module. */
 const inTree = (event: KeyboardEvent) => !typing(event) && event.target instanceof Element && event.target.closest(".changes-tree") !== null;
 
 /** U7678c: Enter acts on the diff's own text, never on a field, button or link inside the reader. */
@@ -228,9 +207,9 @@ const createOwnedGroup = (id: () => string) => {
   return { groups, active, setActive, group, groupKey };
 };
 
-type Analyses = { painted: () => boolean; app: AppSeam; events: Events; id: string; agent: () => string; files: () => readonly ChangedFile[]; ready: () => boolean; lens: () => Lens; group: () => OwnedGroupKey | undefined; kept: Parameters<typeof createFindings>[0]["kept"]; notes: Notes };
+type Analyses = { app: AppSeam; events: Events; id: string; files: () => readonly ChangedFile[]; ready: () => boolean; lens: () => Lens; group: () => OwnedGroupKey | undefined };
 
-/** U7683b, U7685c, U7685d: what the Daemon reads out of the listing once it is ready: the call paths and the repeat scan. Each item's repeats come from the lens's own listing, never as a find narrows it. */
+/** U7683b, U7685c, U7685d: what the Daemon reads out of the listing once it is ready: the call paths, the repeat scan and the tool spots. Each item's repeats come from the lens's own listing, never as a find narrows it. */
 const createAnalyses = (input: Analyses) => {
   const at = createMemo((): Reach | null => {
     const group = input.group();
@@ -239,23 +218,14 @@ const createAnalyses = (input: Analyses) => {
   }, { equals: (a, b) => reachKey(a) === reachKey(b) });
 
   const calls = createCallPaths({ app: input.app, events: input.events, id: input.id, at, ready: input.ready });
-  const readback = createReadback({ app: input.app, events: input.events, id: input.id, at, ready: input.ready });
-  const pad = createReadbackPad({ id: input.id, agent: input.agent, readback, at });
-  const changed = createChangedLines({ app: input.app, id: input.id, to: () => "tree", group: input.group, files: () => input.lens() === "flows" && !readback.read() ? flowFiles(input.files(), calls.done()) : [] });
-  const lensed = createLensed(input.files, calls.done, readback.read, changed);
+  const lensed = createLensed(input.files);
   const repeats = createRepeatScan({ app: input.app, events: input.events, id: input.id, on: at, ready: input.ready });
   const spots = createSpots({ app: input.app, events: input.events, id: input.id, on: () => input.group() !== undefined, ready: input.ready, group: input.group });
   const spotted = createMemo(() => [...repeats.spots(), ...spots.list()]);
-  const gapTotals = createMemo(() => placeCounts(lensed()(input.lens()), readback.placed().map(spanOf)));
-  // U7696a: the Logic lens's moves; a repeat whose lines moved is not also counted a repeat (U7696e).
-  const moves = createMoves({ app: input.app, id: input.id, to: () => "tree", group: input.group, on: () => input.painted() && input.lens() === "logic" && input.files().length > 0, symbols: () => calls.done().flatMap(answer => answer.symbols) });
-  const repeatTotals = createMemo(() => placeCounts(lensed()(input.lens()), repeats.spots().filter(spot => !moves.covers(spot))));
+  const repeatTotals = createMemo(() => placeCounts(lensed()(input.lens()), repeats.spots()));
   const spotTotals = createMemo(() => sourceCounts(lensed()(input.lens()), spots.list()));
-  const moveTotals = createMemo(() => placeCounts(lensed()(input.lens()), moves.placed()));
-  // U7700a: the defect pass is asked only by the user; its signature is the listing's files and their blob ids (U7700b).
-  const findings = createFindings({ app: input.app, id: input.id, at, grouped: () => lensed()(input.lens()), signature: () => input.files().map(file => `${file.path}:${file.blob}`).sort().join("\n"), kept: input.kept, notes: input.notes });
 
-  return { at, calls, lensed, repeats, repeatTotals, spots, spotted, spotTotals, moves, moveTotals, readback, pad, gapTotals, findings, again: () => { calls.reset(); repeats.again(); spots.again(); readback.again(); } };
+  return { calls, lensed, repeats, repeatTotals, spots, spotted, spotTotals, again: () => { calls.reset(); repeats.again(); spots.again(); } };
 };
 
 /** U7675a: the comparison's own answer: the Agent's owned changes. */
@@ -287,17 +257,13 @@ const createComparison = (id: () => string, groupFiles: () => readonly ChangedFi
   return { files, pending, failure, late, missing, checked, retry, reload };
 };
 
-/** U7679a, U7679b, U7683c, U7689: each lens's rows, made once for the listing; Flows draws the finished traces and the readback's names and flows. */
-const createLensed = (files: () => readonly ChangedFile[], traced: () => readonly Done[], read: () => Read | undefined, changed: () => ReadonlyMap<string, Changed>) => createMemo(() => {
+/** U7679a, U7679b: each lens's rows, made once for the listing. */
+const createLensed = (files: () => readonly ChangedFile[]) => createMemo(() => {
   const all = files();
-  const done = traced();
-  const readback = read();
-  const ranks = fileRanks(readback?.account);
-  const lines = changed();
   const made = new Map<Lens, Grouped>();
 
   return (each: Lens): Grouped => {
-    const hit = made.get(each) ?? (each === "flows" ? groupFlows(all, done, readback, lines) : withRisks(groupLens(all, each, ranks), readback?.account, readback?.stale ?? false));
+    const hit = made.get(each) ?? groupLens(all, each);
 
     made.set(each, hit);
 
@@ -311,17 +277,6 @@ const KeysHelp = () => <section class="changes-keys" aria-label={copy.keys}>
     <For each={copy.keysList}>{what => <li>{what}</li>}</For>
   </ul>
 </section>;
-
-// U7697a: the rank word of each file the readback ranked, drawn only where the rank order is in force.
-const rankWords = (account: Parameters<typeof fileRanks>[0], listed: readonly ChangedFile[]) => {
-  const ranks = fileRanks(account);
-
-  return new Map(listed.flatMap(file => {
-    const word = rankWord(ranks, file.path);
-
-    return word ? [[file.path, word] as const] : [];
-  }));
-};
 
 /** U8011b: the rows the list shows: a viewed item's row leaves unless the toggle shows it or the item is open. */
 const createListed = (input: { grouped: () => Grouped; viewed: () => ReadonlySet<string>; opened: () => string | undefined }) => {
@@ -340,7 +295,7 @@ const createListed = (input: { grouped: () => Grouped; viewed: () => ReadonlySet
   return { grouped, shown, toggle: () => setShown(on => !on) };
 };
 
-/** U8011c: a click on a row's dot opens its item at the first flagged line (a line note, repeat, tool spot, finding or moved block) in scroll order, else at its top. */
+/** U8011c: a click on a row's dot opens its item at the first flagged line (a line note, repeat or tool spot) in scroll order, else at its top. */
 const createDots = (input: { files: (key: string) => readonly string[]; spans: () => readonly Span[]; notes: () => readonly Note[]; open: (key: string, file?: string) => void; focusRow: (key: string) => void }) => {
   const [aim, setAim] = createSignal<DiffTarget>();
 
@@ -402,14 +357,7 @@ const Surface = (props: { id: string; name: string }) => {
   // U8545b: no check starts before the first diff has painted.
   const [painted, setPainted] = createSignal(false);
 
-  // The Flows lens lists no file to paint until its calls are traced, so it cannot wait on a diff.
-  createEffect(() => lens() === "flows", flows => { if (flows) setPainted(true); });
-
-  const { at, calls, lensed, repeats, repeatTotals, spots, spotted, spotTotals, moves, moveTotals, readback, pad, gapTotals, findings, again } = createAnalyses({ painted, app, events, id: untrack(() => props.id), agent: () => props.name, files, ready: () => painted() && !pending() && failure() === null && files().length > 0, lens, group: groupKey, kept: memory.found, notes });
-
-  const explain = createExplanations({ app, id: untrack(() => props.id), at, kept: memory.explained, read: () => readback.account()?.explanations ?? [] });
-
-  const dimmed = createMemo(() => new Set(calls.dim().flatMap(answer => answer.flows.map(flow => moduleKey(flowName(flow.entry))))));
+  const { calls, lensed, repeats, repeatTotals, spots, spotted, spotTotals, again } = createAnalyses({ app, events, id: untrack(() => props.id), files, ready: () => painted() && !pending() && failure() === null && files().length > 0, lens, group: groupKey });
 
   const listing = () => lensed()(lens());
 
@@ -428,6 +376,13 @@ const Surface = (props: { id: string; name: string }) => {
   const ready = (pane: Pane) => { paneReady(pane); setPainted(true); };
 
   const itemOf = (key: string, each: Lens) => lensed()(each).modules.find(module => moduleKey(module.name) === key);
+
+  /** U7691a: the item a module's scroll takes notes on; a noise file takes none. */
+  const itemFor = (pane: Pane) => {
+    const module = itemOf(pane.key, lensOf(pane));
+
+    return module && groupTarget(module);
+  };
 
   const openFiles = (key: string, each: Lens): readonly ChangedFile[] => key.startsWith("m:") ? itemOf(key, each)?.files ?? [] : files().filter(file => noiseKey(file.path) === key);
 
@@ -464,13 +419,6 @@ const Surface = (props: { id: string; name: string }) => {
     if (neighbour) focusTree(neighbour); else section?.focus();
   });
 
-  // U7683e: Enter on a call opens its section again even when it was the last one opened.
-  const openSection = (section: string) => {
-    setStart(undefined);
-    flush();
-    setStart(section);
-  };
-
   const choosePath = (key: string, file?: string) => {
     if (key !== untrack(opened)) setLeft(undefined);
     setPicked(key);
@@ -483,7 +431,7 @@ const Surface = (props: { id: string; name: string }) => {
   // U2539d: a file that still exists opens in the editor at its line, from the checkout the comparison ends on; a failed open shows as one card.
   const openAt = createOpenAt(app, () => group()?.checkout, files);
 
-  const { list, dots } = createSteps({ grouped: () => find.grouped(), viewed: () => viewed.viewedKeys(), opened, files: key => openFiles(key, lens()).map(file => file.path), spans: () => [...repeats.spots().filter(spot => !moves.covers(spot)), ...spots.list(), ...findings.list(), ...moves.placed()], notes: () => notes.all(props.id), open: choosePath, focusRow: key => focusTree(key) });
+  const { list, dots } = createSteps({ grouped: () => find.grouped(), viewed: () => viewed.viewedKeys(), opened, files: key => openFiles(key, lens()).map(file => file.path), spans: () => [...repeats.spots(), ...spots.list()], notes: () => notes.all(props.id), open: choosePath, focusRow: key => focusTree(key) });
 
   // U7675e, U8010c: J and K step the items from anywhere, wrapping, ] and [ step changes, Tab crosses from the list to the diff or the Overview's entries, ? lists them.
   const [help, setHelp] = createSignal(false);
@@ -528,11 +476,11 @@ const Surface = (props: { id: string; name: string }) => {
     if (rowsOf(lensed()(lens())).includes(key)) choosePath(key, path);
   };
 
-  const jump = createJump({ id: untrack(() => props.id), notes, files, keys: () => diffKeys, itemOutdated: note => outdatedItem(note, files(), item => flowListed(item, { traced: calls.done().length > 0, read: readback.read() !== undefined }, () => lensed()("flows").modules)), section: () => section, open: openPath });
+  const jump = createJump({ id: untrack(() => props.id), notes, files, keys: () => diffKeys, itemOutdated: note => outdatedItem(note, files()), section: () => section, open: openPath });
 
   const arrived = () => { jump.arrived(); dots.arrived(); };
 
-  registerChangesKeys(() => section, { overview: () => showOverview(), jump: jump.open, stop: readback.stepper.go, readback: readback.start, viewed: viewed.markOpen, read: direction => readOn(direction, opened(), diffKeys, viewed.readOn), step, lens: change => switchLens(lensAfter(lens(), change)), find: find.open, enter, noteRow: () => noteOnRow(treeFocus(), listing().modules, opened(), diffKeys), diff: () => diffKeys, toggleHelp: () => setHelp(on => !on), open: openAt });
+  registerChangesKeys(() => section, { overview: () => showOverview(), jump: jump.open, viewed: viewed.markOpen, read: direction => readOn(direction, opened(), diffKeys, viewed.readOn), step, lens: change => switchLens(lensAfter(lens(), change)), find: find.open, enter, noteRow: () => noteOnRow(treeFocus(), listing().modules, opened(), diffKeys), diff: () => diffKeys, toggleHelp: () => setHelp(on => !on), open: openAt });
 
   // U7675f: closing returns focus to the Rail icon.
   const iconId = untrack(() => props.id);
@@ -580,11 +528,9 @@ const Surface = (props: { id: string; name: string }) => {
         </Show>
         <Show when={files().length > 0}>
           <LensTabs countOf={each => lensed()(each).modules.length} lens={lens()} onSwitch={switchLens} trailing={<Show when={viewed.viewedKeys().size > 0}><IconButton aria-label={copy.showViewed} tooltip={copy.showViewed} aria-pressed={list.shown() ? "true" : "false"} class="changes-viewed-toggle" onClick={list.toggle}><Icon name="check" /></IconButton></Show>} />
-          <Show when={lens() === "flows"}><FlowStates calls={calls} readback={readback} /></Show>
           <RepeatStates scan={repeats} />
-          <Show when={lens() === "logic"}><MoveStates moves={moves} /></Show>
           <FindField find={find} />
-          <ChangeMap items={find.grouped().modules} viewed={viewed.viewedKeys()} open={opened()} onOpen={key => { choosePath(key); flush(); focusTree(key); }}><Show when={treeDrawn()}><ChangedTree grouped={list.grouped()} lens={lens()} finding={find.letters() !== ""} itemNotes={itemNotes(notes.all(props.id))} viewed={viewed.viewedKeys()} changed={viewed.changedKeys()} dimmed={lens() === "flows" ? dimmed() : undefined} repeats={repeatTotals()} sources={spotTotals()} gaps={gapTotals()} findings={findings.totals()} moved={lens() === "logic" ? moveTotals() : undefined} readHint={readback.offered()} selected={opened()} unfolded={item => unfoldedRows(lens(), item, calls.done(), moves)} states={item => lens() === "logic" ? <SymbolStates item={item} calls={calls} /> : undefined} onAim={aim => aimAt(aim, openSection, jump.aimAt)} controls={controls => { focusTree = controls.focus; treeFocus = controls.focused; }} onChoose={choosePath} onEdit={openAt} onDot={dots.open} /></Show></ChangeMap>
+          <ChangeMap items={find.grouped().modules} viewed={viewed.viewedKeys()} open={opened()} onOpen={key => { choosePath(key); flush(); focusTree(key); }}><Show when={treeDrawn()}><ChangedTree grouped={list.grouped()} lens={lens()} finding={find.letters() !== ""} itemNotes={itemNotes(notes.all(props.id))} viewed={viewed.viewedKeys()} changed={viewed.changedKeys()} repeats={repeatTotals()} sources={spotTotals()} selected={opened()} unfolded={item => unfoldedRows(lens(), item, calls.done())} states={item => lens() === "logic" ? <SymbolStates item={item} calls={calls} /> : undefined} onAim={aim => jump.aimAt(aim.target)} controls={controls => { focusTree = controls.focus; treeFocus = controls.focused; }} onChoose={choosePath} onEdit={openAt} onDot={dots.open} /></Show></ChangeMap>
           <Show when={find.letters() !== "" && find.grouped().modules.length === 0 && find.grouped().noise.length === 0}><p class="changes-nomatch">{copy.noFileMatches(find.letters(), copy.lenses[lens()])}</p></Show>
         </Show>
       </div>
@@ -592,8 +538,8 @@ const Surface = (props: { id: string; name: string }) => {
         const { places, scroll } = placesOf(memory, placeAt(lensOf(pane)));
 
         return <div class="module-slot" data-pending={panes().length > 1 && panes().at(-1) === pane ? "true" : "false"}>
-          <Show when={pane.key === OVERVIEW} fallback={<Loading><ModuleScroll id={props.id} name={props.name} files={openFiles(pane.key, lensOf(pane))} sections={itemOf(pane.key, lensOf(pane))?.sections} above={<Show when={itemOf(pane.key, lensOf(pane))} keyed>{item => <ItemAccount item={item} lens={lensOf(pane)} readback={readback} />}</Show>} start={start()} item={paneTarget(itemOf(pane.key, lensOf(pane)), openFiles(pane.key, lensOf(pane))[0])} itemOutdated={jump.itemOutdated} target={jump.aim() ?? dots.aim()} arrived={arrived} scroll={scroll(pane.key)} places={places} keys={api => { if (panes().at(-1) === pane) diffKeys = api; }} onReady={() => ready(pane)} to="tree" group={groupKey()} viewed={viewed.head(pane.key, lensOf(pane))} notes={notes} recover={() => showView("notes")} open={openAt} spots={spotted()} gaps={readback.placed()} explain={explain} findings={findings} ranks={lensOf(pane) === "flows" ? undefined : rankWords(readback.account(), files())} moves={lensOf(pane) === "logic" ? moves : undefined} /></Loading>}>
-            <Overview spots={spots.list()} lens={lensOf(pane)} grouped={lensed()(lensOf(pane))} readback={readback} pad={pad} agent={props.name} listed={path => files().some(file => file.path === path)} go={gap => openPath(gap.path)} findings={findings} goFile={openPath} choose={key => { choosePath(key); flush(); focusTree(key); }} back={() => { const first = rows()[0];
+          <Show when={pane.key === OVERVIEW} fallback={<Loading><ModuleScroll id={props.id} name={props.name} files={openFiles(pane.key, lensOf(pane))} start={start()} item={itemFor(pane)} itemOutdated={jump.itemOutdated} target={jump.aim() ?? dots.aim()} arrived={arrived} scroll={scroll(pane.key)} places={places} keys={api => { if (panes().at(-1) === pane) diffKeys = api; }} onReady={() => ready(pane)} to="tree" group={groupKey()} viewed={viewed.head(pane.key, lensOf(pane))} notes={notes} recover={() => showView("notes")} open={openAt} spots={spotted()} /></Loading>}>
+            <Overview spots={spots.list()} lens={lensOf(pane)} grouped={lensed()(lensOf(pane))} listed={path => files().some(file => file.path === path)} choose={key => { choosePath(key); flush(); focusTree(key); }} back={() => { const first = rows()[0];
 
  if (first !== undefined) focusTree(first); }} ready={() => { diffKeys = undefined; ready(pane); }} />
           </Show>
@@ -604,7 +550,7 @@ const Surface = (props: { id: string; name: string }) => {
 };
 
 /** U7186c: mounted over the centre while the Changes view is open for the selected Agent. */
-export const ChangesView = (props: { chart?: ChartView }) => {
+export const ChangesView = () => {
   const { rail, hasView } = useConnectedProject();
 
   const agent = createMemo(() => {
@@ -613,7 +559,5 @@ export const ChangesView = (props: { chart?: ChartView }) => {
     return node?.kind === "agent" ? { id: node.id, name: node.name } : null;
   }, { equals: (a, b) => a?.id === b?.id && a?.name === b?.name });
 
-  return <ChartContext value={props.chart ?? noChart}>
-    <Show when={hasView("changes") && !mountDeferred() ? agent() : null} keyed>{each => <Loading><Surface id={each.id} name={each.name} /></Loading>}</Show>
-  </ChartContext>;
+  return <Show when={hasView("changes") && !mountDeferred() ? agent() : null} keyed>{each => <Loading><Surface id={each.id} name={each.name} /></Loading>}</Show>;
 };

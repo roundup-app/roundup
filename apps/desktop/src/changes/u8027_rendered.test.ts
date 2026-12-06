@@ -35,7 +35,7 @@ const FILES = [
 
 const present = (expression: string) => "!!document.querySelector(" + JSON.stringify(expression) + ")";
 
-// U8027d: `just capture U8027d` writes the Modules and Flows tabs with a module opened, at 1512 by 950 and at the centre's 388 px minimum, dark and light, over the U26 harness; the design critic judges overlap and word breaks.
+// U8027d: `just capture U8027d` writes the Modules tab with a module opened, at 1512 by 950 and at the centre's 388 px minimum, dark and light, over the U26 harness; the design critic judges overlap and word breaks.
 it("u8027d_the_tabs_are_captured_for_the_critic", async () => {
   const directory = captureDir("U8027d");
 
@@ -110,11 +110,6 @@ it("u8027d_the_tabs_are_captured_for_the_critic", async () => {
       await browser("click", '.changes-side [data-row="module"][data-key="' + key + '"]');
       await until(present('.changes-row[data-key="' + key + '"][data-open="true"]'));
       await shot("modules");
-    } },
-    { name: "flows", run: async () => {
-      await lens("Flows");
-      await until(present(".changes-bar"));
-      await shot("flows");
     } },
   ];
 

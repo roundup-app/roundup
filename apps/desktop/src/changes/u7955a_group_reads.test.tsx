@@ -4,7 +4,7 @@ import type { OwnedChanges } from "@contracts/agent/OwnedChanges";
 import { agent } from "../testing/nodes";
 import { mountRail, rowOf } from "../rail/railFixture";
 import { copy } from "./copy";
-import { answers } from "./flowFixture";
+import { answers } from "./traceFixture";
 import { COMPARISON, take, treeRow } from "./noteHarness";
 
 afterEach(cleanup);
@@ -13,9 +13,9 @@ const GROUP = { repo: "/p", branch: "main" };
 
 const OWNED: OwnedChanges = { groups: [{ ...GROUP, checkout: "/p", base: "main", files: [{ path: "own.ts", status: "modified", line: 1, counts: { added: 1, removed: 0 }, blob: null }] }] };
 
-const READS = ["agent.callPaths", "agent.repeatScan", "agent.readback"];
+const READS = ["agent.callPaths", "agent.repeatScan"];
 
-it("u7955a_changes_reads_send_the_open_group_and_flows_traces", async () => {
+it("u7955a_changes_reads_send_the_open_group_and_logic_traces", async () => {
   const worktree = { worktree: { path: "/w/b", branch: "own/b", base: "main", adopted: false } };
 
   const { app } = await mountRail([agent("a", "idle", "ready"), agent("b", "idle", "ready", worktree)], [], () => null, () => false, { pane: true }, [], { name: "p", path: "/p" }, app => {
@@ -30,10 +30,9 @@ it("u7955a_changes_reads_send_the_open_group_and_flows_traces", async () => {
 
   fireEvent.click(await within(rowOf("a")).findByRole("button", { name: "1 changed file" }));
   take(await treeRow("own.ts"));
-  fireEvent.click(await screen.findByRole("radio", { name: new RegExp(`^${copy.lenses.flows} \\d+$`) }));
+  fireEvent.click(await screen.findByRole("radio", { name: new RegExp(`^${copy.lenses.logic} \\d+$`) }));
 
   await waitFor(() => expect(sent("agent.callPaths")).toEqual([{ id: "a", group: GROUP }, { id: "a", group: GROUP, language: "typescript" }]));
   await waitFor(() => expect(sent("agent.repeatScan")).toEqual([{ id: "a", group: GROUP }]));
-  await waitFor(() => expect(sent("agent.readback")[0]).toEqual({ id: "a", group: GROUP }));
   expect(READS.flatMap(sent).filter(params => Reflect.has(Object(params), "to"))).toEqual([]);
 });

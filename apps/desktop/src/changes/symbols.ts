@@ -1,7 +1,7 @@
 import type { ChangedFile } from "@contracts/agent/ChangedFile";
 import type { ChangedSymbol } from "@contracts/agent/ChangedSymbol";
 import type { LineSpan } from "@contracts/agent/LineSpan";
-import type { Done } from "./flows";
+import type { Done } from "./callPaths";
 
 /** U7695a: one changed function or type of an item: its name, kind and status, and where its change begins. */
 export type Entry = { name: string; kind: string; status: ChangedSymbol["status"]; path: string; side: "old" | "new"; span: LineSpan };

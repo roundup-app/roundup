@@ -1,5 +1,7 @@
 # Readback: short explanations under their lines, grey when the code changes (RB16, RB17, U7699a–U7699f)
 
+**U7699a–U7699f retired by U8702.** The Changes view draws no explanation under a line. The Daemon method stays until #8703.
+
 Module: `crates/agents` (the result), `crates/contracts`, `contracts/generated/`, `apps/desktop/src/changes/` (the explanations under lines, the stale state), the fake App and its fixtures. Ids: RB16, RB17, U7699a, U7699b, U7699c, U7699d, U7699e, U7699f. Work order: [#7699](https://github.com/roundup-app/roundup/issues/7699), blocked by #7698 (merged, `scenarios/readback-explain.md`). Owner, 2026-11-18, from the Plannotator audit: "Explanations under lines": short explanations sit under the lines they are about; when the code changes an explanation turns grey and offers Ask again; only the user starts it (Principle P9). Owner, 2026-11-26: "use proper icons I don't like textual actions", so Ask again is the icon button #7698 shipped (rotate-cw), with no visible text, a tooltip and an accessible name from `copy`; the explanation's text and its status line stay words.
 
 **Precedence.** A design check (the critic, a D-check) that reads a decision here as a defect changes how it is drawn, never the decision. When both cannot hold, `ask` (`flag:needs-user`).

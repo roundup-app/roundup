@@ -55,6 +55,11 @@ pub(super) struct Inner {
     pub(super) snapshotted: Mutex<std::collections::HashSet<(String, i64)>>,
     /// DCL1: the delivery failures of each receiver.
     pub(super) failures: Mutex<failure::Failures>,
+    /// OC8721: bumped by each event that can change a receiver's eligibility, so the sweep reads
+    /// the Rail only when this moved.
+    pub(super) rail_changes: std::sync::atomic::AtomicU64,
+    /// OC8721: the `(rail_changes, pending stamp)` of the last sweep pass that found no eligible receiver.
+    pub(super) sweep_quiet: Mutex<Option<(u64, (i64, i64))>>,
     /// U6260a: why each `pending` Message waits, until it is written.
     pub(super) waiting: Mutex<std::collections::HashMap<u32, &'static str>>,
     /// B50: the transport of every Message to an Agent; without one nothing is delivered.
@@ -111,6 +116,8 @@ impl Messages {
             rewrite: Mutex::default(),
             failures: Mutex::default(),
             waiting: Mutex::default(),
+            rail_changes: std::sync::atomic::AtomicU64::new(0),
+            sweep_quiet: Mutex::new(None),
             inbox: std::sync::OnceLock::new(),
         });
         Ok(Self { inner })
