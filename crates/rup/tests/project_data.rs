@@ -663,14 +663,10 @@ async fn n2_wl8847e_spares_leave_the_project_folder_as_it_was() {
     let data_path = data.path().to_owned();
     let project = open(dir, data);
     worktrees_on(&project).await;
-    let started = Instant::now();
-    while ready_spares(&data_path) < 1 {
-        assert!(
-            started.elapsed() < Duration::from_secs(60),
-            "no spare became ready"
-        );
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    daemon::poll_until("a ready spare", async || {
+        (ready_spares(&data_path) >= 1).then_some(())
+    })
+    .await;
 
     let client = project.client().await;
     let node = project.spawn_agent(&client).await;

@@ -362,18 +362,12 @@ async fn wl8847a_a_spawn_keeps_the_spare_where_it_is() {
 }
 
 async fn until_ready_in(f: &Fixture, data: &tempfile::TempDir, count: usize) {
-    for _ in 0..100 {
-        f.agents.keep_spares().await;
-        let ready = spare_folders(data.path())
-            .iter()
-            .filter(|path| path.with_extension("ready").is_file())
-            .count();
-        if ready == count {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    panic!("{count} ready spares expected");
+    f.agents.keep_spares().await;
+    let ready = spare_folders(data.path())
+        .iter()
+        .filter(|path| path.with_extension("ready").is_file())
+        .count();
+    assert_eq!(ready, count, "{count} ready spares expected");
 }
 
 #[tokio::test]
