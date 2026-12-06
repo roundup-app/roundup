@@ -97,7 +97,7 @@ mod scaling {
         "ci_tap",
         // An external poll of GitHub, only while a hold is unfinished; GitHub has no change signal here.
         "github_poll",
-        // A timer over the in-memory lease table, whose cost follows the leases held, not the store.
+        // A timer over the in-memory lease table, whose cost follows the live leases, not the store.
         "lease_tick",
         // A once-a-minute read of external Machines; a list revision already skips an unchanged read (OC8734b).
         "machines_list",
