@@ -617,3 +617,43 @@ async fn scl8738_an_expired_first_pad_does_not_hide_the_next() {
     );
     run.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scl8775_a_run_of_expired_pads_does_not_hide_a_later_one() {
+    let run = Run::start().await;
+    let names: Vec<String> = (0..40).map(|n| format!("p{n}")).collect();
+    for name in &names {
+        run.pad(name).await;
+    }
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let result = run.clear(&[], &[], &refs).await;
+    let operation = result["operation"].as_str().unwrap();
+
+    let db = rusqlite::Connection::open(run.dir.path().join("data/project.db")).unwrap();
+    for at in (0..32).chain(33..40) {
+        db.execute(
+            "DELETE FROM pad_deletions WHERE operation = ?1",
+            [format!("client:{operation}-pad-{at}")],
+        )
+        .unwrap();
+    }
+    let read = run
+        .call("link.read", json!({"url": restore_link(&run, operation)}))
+        .await;
+    let items: Vec<(String, bool)> = read["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["operation"].as_str().unwrap().to_owned(),
+                i["restorable"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    let expected: Vec<(String, bool)> = (0..40)
+        .map(|at| (format!("{operation}-pad-{at}"), at == 32))
+        .collect();
+    assert_eq!(items, expected);
+    run.finish().await;
+}
