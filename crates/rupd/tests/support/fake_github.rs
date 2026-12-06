@@ -40,7 +40,8 @@ impl FakeGithub {
 echo "$@" >> '{log}'
 case "$1 $2" in
 "api -i")
-  list=$(git --git-dir='{origin}' for-each-ref --format='%(objectname) %(refname)' refs/roundup/runs/)
+  prefix="refs/${{3#*matching-refs/}}"
+  list=$(git --git-dir='{origin}' for-each-ref --format='%(objectname) %(refname)' "$prefix")
   etag="\"$(printf %s "$list" | git hash-object --stdin)\""
   shift 3
   while [ $# -gt 0 ]; do
