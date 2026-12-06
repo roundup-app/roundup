@@ -54,7 +54,7 @@ export const judgeRemoval = async (app: AppSeam, nodes: readonly RailNode[], id:
       ? copy.running
       : node.worktree === null
         ? null
-        : unlanded(await app.rpc("agent.worktreeState", { id: node.id }));
+        : unlanded(await app.rpc("agent.worktreeState", { id: node.id, fresh: true }));
 
     if (reason === null) {
       removal.goes.agents.push(node.name);
@@ -108,7 +108,7 @@ export const unlandedOf = async (app: AppSeam, node: RailNode): Promise<string[]
   if ((node.kind !== "agent" && node.kind !== "workstream") || node.worktree === null) return [];
 
   const id = node.id;
-  const state = await app.rpc("agent.worktreeState", { id });
+  const state = await app.rpc("agent.worktreeState", { id, fresh: true });
 
   if (state.ahead === 0 && !state.dirty) return [];
 
