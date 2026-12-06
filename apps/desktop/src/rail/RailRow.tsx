@@ -134,7 +134,7 @@ const ContinueButton = (props: { node: RailNode; onFailure: (message: string) =>
 };
 
 export const RailRowView = (props: {
-  actions: RowActions; doorAction?: JSX.Element;
+  actions: RowActions; doorAction?: JSX.Element; onRetryRemoval: () => void;
   topology: RailTopology; todos: { done: number; total: number }; selected: boolean;
   row: NodeRow; rootDivider?: boolean; multiple: boolean; tabbable: boolean; branch: boolean;
   copyWith?: (feedback: ReturnType<typeof createCopyFeedback>) => () => void;
@@ -320,6 +320,10 @@ export const RailRowView = (props: {
       <Show when={props.row.node.kind === "agent"}><PhoneMark id={props.row.node.id} /></Show>
       <Show when={unreachable()}>{reached => <BusyButton kind="quiet" class="rail-unreachable" busyLabel={retry() ? copy.retrying : copy.opening} aria-label={`${reachLabel()} ${reached().name}`} onClick={reachAct}>{reachLabel()}</BusyButton>}</Show>
       <Show when={!workstream() && resumeWait() && !resumeWait()?.at && doorStatus()?.kind === "error"}><BusyButton kind="quiet" class="rail-resume" busyLabel={copy.resuming} aria-label={copy.resumeAgent(props.row.node.name)} onClick={resumeAct}>{copy.resume}</BusyButton></Show>
+      <Show when={connected.rail.removalFailure(props.row.node.id)}>{line => <>
+        <span class="rail-removal-failure" role="status">{line()}</span>
+        <BusyButton kind="quiet" class="rail-retry-removal" busyLabel={copy.retrying} aria-label={copy.retryRemoval(props.row.node.name)} onClick={event => { event.stopPropagation(); props.onRetryRemoval(); }}>{copy.retry}</BusyButton>
+      </>}</Show>
       <ContinueButton node={props.row.node} onFailure={props.onFailure} />
       <span class="row-tail">
         <Show when={!isGroup()}>

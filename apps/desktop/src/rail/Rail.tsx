@@ -739,6 +739,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
                           tabbable={tabbableId() === view().node.id}
                           branch={branches().has(view().node.id)}
                           onToggle={() => rail.toggleCollapsed(view().node.id)}
+                          onRetryRemoval={() => { menu.retryRemoval(view().node); }}
                           onOpen={id => openRow(id ?? view().node.id)}
                           onFailure={(message) => {
                             const id = view().node.id;

@@ -91,6 +91,10 @@ export type RailState = {
   /** True while a `rail.startDoor` call for Workstream `id` is pending. */
   doorPending(id: string): boolean;
   doorFailure(id: string): string | null;
+  /** RF8741a: the one line the Daemon sent when Row `id`'s removal failed in the background; `null` once cleared. */
+  removalFailure(id: string): string | null;
+  /** RF8741c: forget Row `id`'s removal failure line, as Retry takes the row off again. */
+  clearRemovalFailure(id: string): void;
   /** True when Door `id`'s last start failed for certain; an unknown outcome keeps its line but offers Start, never Retry. */
   doorRetryable(id: string): boolean;
   startDoor(id: string): Promise<void>;
@@ -375,6 +379,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
 
   const { resumed, record: recordResumption, sync: syncResumptions } = createResumed(resumptions?.read() ?? {});
 
+  const [removalFailures, setRemovalFailures] = createStore<Record<string, string>>({});
   const [doors, setDoors] = createStore<Record<string, { pending: boolean; observedLive: boolean; failure: { message: string; attempt: string | null; unknown?: true } | null }>>({});
   const [terminals, setTerminals] = createSignal<readonly TerminalInfo[]>([]);
   const commandFailure = createItemFailure(id => model.tree.some(node => node.id === id), terminals);
@@ -559,6 +564,9 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
 
   const handlers: EventHandlers = {
     "rail.changed": () => void fetching(fetchTree),
+    "rail.removalFailed": ({ data }) => {
+      setRemovalFailures(draft => { for (const id of data.ids) draft[id] = data.text; });
+    },
     "rail.renamed": ({ data }) => {
       const row = model.tree.find(node => node.id === data.id);
 
@@ -698,6 +706,8 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     launching: id => pending().some(each => each.kind === "launch" && each.id === id),
     doorPending: (id) => doors[id]?.pending ?? false,
     doorFailure: (id) => doors[id]?.failure?.message ?? null,
+    removalFailure: id => removalFailures[id] ?? null,
+    clearRemovalFailure: id => { setRemovalFailures(draft => { delete draft[id]; }); },
     doorRetryable: (id) => doors[id]?.failure != null && !doors[id]!.failure!.unknown,
     startDoor,
     ...deliveryActions(app),
