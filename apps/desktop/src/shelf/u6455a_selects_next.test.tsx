@@ -70,7 +70,7 @@ it("u6455a_partial_failure_selects_only_failed_rows", async () => {
   fireEvent.click(todoRow(2)!, { metaKey: true });
   flush();
   fireEvent.keyDown(todoRow(2)!, { key: "Backspace" });
-  await screen.findByText(/Could not delete/);
+  await screen.findByText(/Couldn't delete/);
   await waitFor(() => expect(todoRow(1)).toBeNull());
   expect(todoRow(3)!.getAttribute("aria-pressed")).not.toBe("true");
   expect(todoRow(2)!.getAttribute("aria-pressed")).toBe("true");
