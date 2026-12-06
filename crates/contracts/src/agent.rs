@@ -857,6 +857,9 @@ pub struct RenameParams {
     pub name: String,
 }
 
+/// ISE8838c: the Status label of a Job whose session the Daemon ended after ten idle minutes.
+pub const IDLE_END_LABEL: &str = "exited by signal: ended by idleness";
+
 /// A8473e: who ended a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
