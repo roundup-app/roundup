@@ -34,7 +34,8 @@ it("u2556d_both_views_share_facts_and_identity", async () => {
 
 async function connectWithExit(app: ReturnType<typeof createFakeApp>) {
   const [exit, end] = createSignal<{ code: number } | null>(null);
-  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0, exit);
+  const daemonExit: () => { code: number } | null = exit;
+  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0, daemonExit);
 
   return { connected, exit, end };
 }

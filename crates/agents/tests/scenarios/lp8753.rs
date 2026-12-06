@@ -146,7 +146,7 @@ async fn lp8753c_a_reattached_live_program_shows_no_saved_end_status() {
     let mut stored: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     stored["status"] = json!({
-        "kind": "error", "label": "exited by signal: host died", "since": 0, "finished": "0"
+        "kind": "error", "label": "exited by signal: not sent by roundup", "since": 0, "finished": "0"
     });
     std::fs::write(&path, stored.to_string()).unwrap();
 

@@ -120,7 +120,14 @@ async function snapshot(request) {
 async function resolve(request) {
   const lookup = storageCapability('roundupResolveSession');
 
-  return { sdk, path: await lookup(request.sessionId) };
+  try {
+    return { sdk, path: await lookup(request.sessionId) };
+  } catch (error) {
+    // The SDK words a missing transcript only in its message; a caller asking `missingOk` gets no path for it.
+    if (request.missingOk && /^Saved conversation .* not found/.test(error.message)) return { sdk };
+
+    throw error;
+  }
 }
 
 async function destination(request) {

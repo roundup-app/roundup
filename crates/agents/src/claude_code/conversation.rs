@@ -11,6 +11,7 @@ use serde_json::Value;
 use std::sync::LazyLock;
 
 use super::discovery::io_error;
+use super::vendor_list::Sidecar;
 use super::{Launcher, is_uuid};
 
 // Faults stay thread-local so filesystem observers cannot affect another import.
@@ -89,9 +90,30 @@ impl Launcher {
     }
 
     fn storage_path(&self, request: Value) -> Result<PathBuf, RpcError> {
+        self.sidecar()?.path(&self.conversation_dir, request)
+    }
+
+    fn sidecar(&self) -> Result<&Sidecar, RpcError> {
         self.sidecar.as_ref().ok_or_else(|| RpcError::not_found(
             "roundup's bundled Node runtime was not found; reinstall roundup (or set ROUNDUP_SIDECAR_DIR)"
-        ))?.path(&self.conversation_dir, request)
+        ))
+    }
+
+    /// U8825b: whether Claude Code saved a transcript for conversation `id`. It writes none for
+    /// a session that ended before its first prompt. Without the bundled runtime nothing can say,
+    /// so the conversation stands as saved and a resume goes on as it always has.
+    pub async fn has_transcript(&self, id: &str) -> Result<bool, RpcError> {
+        if !is_uuid(id) {
+            return Err(RpcError::internal("invalid saved conversation id"));
+        }
+        let saved = match self.sidecar() {
+            Ok(sidecar) => sidecar.saved(&self.conversation_dir, id).await,
+            Err(error) => Err(error),
+        };
+        match saved {
+            Err(error) if error.code == rpc::code::NOT_FOUND => Ok(true),
+            saved => saved,
+        }
     }
 
     /// HU20a: put a saved conversation where the Adapter looks for it, as session `id` of `cwd`.

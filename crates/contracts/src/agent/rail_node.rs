@@ -321,6 +321,10 @@ pub struct DoorFacts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = StartAttribution)]
     pub start_attribution: Option<StartAttribution>,
+    /// U8825a: who ended the Attempt that has ended; absent while it runs or when no end was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = EndedBy)]
+    pub ended_by: Option<EndedBy>,
 }
 
 /// RO5: a Workstream; its Door's facts stay on it.
