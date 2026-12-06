@@ -219,6 +219,7 @@
     Method { name: "message.resumeWork", params: "message_ResumeWorkParams", result: "message_ResumeWork" },
     Method { name: "message.retryDelivery", params: "agent_NodeId", result: "null" },
     Method { name: "workstream.rewind", params: "workstream_RewindParams", result: "workstream_Rewind" },
+    Method { name: "workstream.clear_finished", params: "workstream_ClearFinishedParams", result: "workstream_ClearFinished" },
     Method { name: "agent.restartMode", params: "agent_ModeRestartParams", result: "agent_RailNode" },
     Method { name: "agent.callItADay", params: "agent_CallItADayParams", result: "agent_CalledItADay" },
     Method { name: "agent.pickUp", params: "agent_PickUpParams", result: "agent_PickUpResult" },

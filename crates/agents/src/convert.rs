@@ -95,6 +95,7 @@ impl Agents {
                 model: agent.model().as_deref(),
                 effort: agent.effort().as_deref(),
                 mode_prompt: Some(&prompt),
+                pin: None,
                 machine: None,
             })?;
             rail.set_user_named(crate::rail::agent_id(&mode.id)?)?;
@@ -147,6 +148,7 @@ impl Agents {
             model: None,
             effort: None,
             mode_prompt: Some(&prompt),
+            pin: None,
             machine: None,
         })?;
         rail.set_user_named(crate::rail::agent_id(&mode.id)?)?;

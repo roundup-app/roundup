@@ -38,7 +38,7 @@ mod launch;
 pub use launch::{
     CallItADayParams, CalledItADay, CreateModeParams, CreateWorkstreamParams, DayEnded, Extras,
     ExtrasAddParams, HandoffParams, LaunchParams, ModeRestartParams, PermissionMode, PickUpFailure,
-    PickUpParams, PickUpResult, PickedUp, SpawnParams, SpawnRole, StartAttribution,
+    PickUpParams, PickUpResult, PickedUp, Pin, SpawnParams, SpawnRole, StartAttribution,
     StartDoorParams,
 };
 
@@ -216,6 +216,10 @@ pub struct WorktreeState {
     pub ahead: u32,
     pub behind: u32,
     pub dirty: bool,
+    /// LR8672b: the changed files the Base's remote already holds; `dirty` leaves them out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional, type = Vec<String>)]
+    pub landed: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = WorktreeCi)]
     pub ci: Option<WorktreeCi>,
@@ -568,6 +572,10 @@ pub struct ContextSelf {
     pub status: Status,
     /// O4: the Agent's own order; `None` for a Terminal.
     pub order: Option<Order>,
+    /// A8645g: what the parent wrote for this Agent's task at its spawn; absent when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Pin)]
+    pub pin: Option<Pin>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

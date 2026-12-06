@@ -128,9 +128,11 @@ async fn a4_signal_rejects_a_payload_that_is_not_json() {
 
 /// The Spool lines `rup signal` left under `rupq`.
 fn spooled(socket: &Path) -> Vec<serde_json::Value> {
-    let text = std::fs::read_to_string(socket.with_file_name("rupq").join("spool")).unwrap();
-    text.lines()
-        .map(|l| serde_json::from_str(l).unwrap())
+    let queue = rpc::spool::queue(&socket.with_file_name("rupq"), socket);
+    rpc::spool::pending(&queue)
+        .unwrap()
+        .iter()
+        .map(|item| serde_json::from_str(&item.line().unwrap()).unwrap())
         .collect()
 }
 

@@ -153,3 +153,16 @@ it("g5 a reversible removal the Daemon will not make unasked reopens as a questi
 
   await waitFor(() => expect(railCallsTo(mounted.app, "rail.remove").at(-1)).toEqual({ id: "probe" }));
 });
+
+it("lr8672e removal prompt offers keep or discard only for unlanded work", async () => {
+  const landed = await mountProbe({ dirty: false, ahead: 0 });
+  landed.handlers["agent.changedFiles"] = () => ({ files: [{ path: "notes.txt", status: "modified", line: 1, counts: null, blob: null, landed: true }] });
+  await waitFor(() => expect(landed.questions).toHaveLength(1));
+  expect(landed.removalQuestions).toEqual([]);
+
+  cleanup();
+
+  const unlanded = await mountProbe({ dirty: true, ahead: 0 });
+  await waitFor(() => expect(unlanded.removalQuestions).toHaveLength(1));
+  expect(unlanded.removalQuestions[0]).toMatchObject({ thisLabel: "Keep branch", allLabel: "Discard work" });
+});

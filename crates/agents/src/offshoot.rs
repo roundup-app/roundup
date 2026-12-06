@@ -53,6 +53,7 @@ impl Agents {
                 model: model.as_deref(),
                 effort: effort.as_deref(),
                 mode_prompt: None,
+                pin: None,
                 machine: machine.as_deref(),
             })?;
             rail.place_after(crate::rail::agent_id(&new.id)?, crate::rail::agent_id(id)?)?;

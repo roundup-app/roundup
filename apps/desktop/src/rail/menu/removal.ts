@@ -112,7 +112,7 @@ export const unlandedOf = async (app: AppSeam, node: RailNode): Promise<string[]
 
   if (state.ahead === 0 && !state.dirty) return [];
 
-  const { files } = state.dirty ? await app.rpc("agent.changedFiles", { id }) : { files: [] };
+  const files = state.dirty ? (await app.rpc("agent.changedFiles", { id })).files.filter(file => !file.landed) : [];
   const names = files.slice(0, SHOWN_FILES).map(file => file.path).join(", ");
 
   return [

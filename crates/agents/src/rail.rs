@@ -167,6 +167,17 @@ impl Rail {
         )?)
     }
 
+    /// A8645e: the pin kept for `id`, `None` when it has none; `NOT_FOUND` for an unknown id.
+    pub fn pin(&self, id: AgentId) -> Result<Option<contracts::agent::Pin>, StoreError> {
+        self.node(id)?;
+        let json: Option<String> = self.db.query_row(
+            "SELECT pin FROM nodes WHERE id = ?",
+            params![id.get()],
+            |row| row.get(0),
+        )?;
+        Ok(json.as_deref().map(serde_json::from_str).transpose()?)
+    }
+
     /// O4, U2773c: compare the captured base and replace the Order in one immediate
     /// transaction. Refusal precedes every Touch, Event and Steer.
     pub fn set_order(

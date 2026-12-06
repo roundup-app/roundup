@@ -224,6 +224,7 @@ export const CONTRACT = {
     "todo.startWorkstream": "898d752002f9ecf9",
     "todo.unread": "8ea0663390f9685e",
     "todo.update": "9f9cf679fa3c32c9",
+    "workstream.clear_finished": "8a4170baaa12bb22",
     "workstream.dequeue": "3e659f02f2bc9865",
     "workstream.queue": "a48f459487dcac4c",
     "workstream.queueMove": "f59cd303687c2da5",

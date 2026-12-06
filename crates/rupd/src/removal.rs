@@ -351,7 +351,7 @@ impl Daemon {
         Ok(Some(result))
     }
 
-    fn publish_removal(
+    pub(crate) fn publish_removal(
         &self,
         mut events: Vec<contracts::EventData>,
         ids: Vec<u32>,
@@ -379,7 +379,7 @@ impl Daemon {
     }
 }
 
-fn removal_touch(
+pub(crate) fn removal_touch(
     db: &rusqlite::Connection,
     actor: &Actor,
     id: &str,

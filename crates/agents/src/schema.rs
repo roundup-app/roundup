@@ -44,6 +44,7 @@ fn migrations() -> Vec<M<'static>> {
         M::up(include_str!("../migrations/030/up.sql")),
         M::up(include_str!("../migrations/031/up.sql")),
         M::up(include_str!("../migrations/032/up.sql")),
+        M::up(include_str!("../migrations/033/up.sql")),
     ]
 }
 

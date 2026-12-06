@@ -53,6 +53,7 @@ http-body-util = "0.1"
 bytes = "1"
 
 [dev-dependencies]
+stats_alloc = "0.1"
 rusqlite_migration.workspace = true
 rupd = { path = ".", features = ["test-support"] }
 allocation-counter = "0.8.1"
