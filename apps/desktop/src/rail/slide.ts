@@ -35,7 +35,7 @@ export const createRailSlide = (widths: Widths, reducedMotion: Accessor<boolean>
       // Without animations (a test DOM) the change is instant and settles at once; a key fold (CF1c) slides nothing.
       const animated = lifetime.animatable() && !(atStart && source === "key");
 
-      setMotion(reducedMotion() ? "fade" : atStart && source === "click" ? "fold" : source);
+      setMotion(!animated ? undefined : reducedMotion() ? "fade" : atStart && source === "click" ? "fold" : source);
       setRailAtStart(animated && atStart);
       widths.setCollapsed(collapsed, animated && !atStart, remember);
 
