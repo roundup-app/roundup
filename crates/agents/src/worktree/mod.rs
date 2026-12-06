@@ -339,7 +339,7 @@ impl Git {
                         &plan.worktree.path,
                     )
                     .map(drop),
-                Some(spare) => self.take_spare(project, plan, spare),
+                Some(_) => self.take_spare(plan),
             }
             .map_err(failed)?;
             let after = self.renewed();
@@ -795,24 +795,28 @@ pub(crate) fn canonical_path(path: &Path) -> PathBuf {
 }
 
 impl Git {
-    fn worktree_path(&self, project: &Path, id: &str) -> PathBuf {
+    /// WL8772a: `<root>/<project name>-<short hash>`, the folder of a local Project's new
+    /// Worktrees and Spare Worktrees (WL8847a); `None` with no root or for a Project on a Machine.
+    pub(crate) fn worktree_parent(&self, project: &Path) -> Option<PathBuf> {
         let local = self
             .machine
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .is_none();
-        match &self.worktree_root {
-            Some(root) if local => {
-                let canonical = canonical_path(project);
-                let digest = sha2::Sha256::digest(canonical.as_os_str().as_encoded_bytes());
-                let hash: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
-                let name = canonical
-                    .file_name()
-                    .map_or_else(|| "root".into(), |name| name.to_string_lossy());
-                root.join(format!("{name}-{hash}"))
-                    .join(format!("agent-{id}"))
-            }
-            _ => project
+        let root = self.worktree_root.as_ref().filter(|_| local)?;
+        let canonical = canonical_path(project);
+        let digest = sha2::Sha256::digest(canonical.as_os_str().as_encoded_bytes());
+        let hash: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+        let name = canonical
+            .file_name()
+            .map_or_else(|| "root".into(), |name| name.to_string_lossy());
+        Some(root.join(format!("{name}-{hash}")))
+    }
+
+    fn worktree_path(&self, project: &Path, id: &str) -> PathBuf {
+        match self.worktree_parent(project) {
+            Some(parent) => parent.join(format!("agent-{id}")),
+            None => project
                 .join(".roundup")
                 .join("worktrees")
                 .join(format!("agent-{id}")),
