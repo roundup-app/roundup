@@ -32,6 +32,12 @@ it("u2556d_both_views_share_facts_and_identity", async () => {
   await waitFor(() => expect(connected.worktrees.read("a")).toEqual({ failure: null, state: facts }));
 });
 
+async function connectWithExit(app: ReturnType<typeof createFakeApp>) {
+  const [exit, end] = createSignal<{ code: number } | null>(null);
+  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0, exit);
+  return { connected, exit, end };
+}
+
 it.each(["path", "branch", "base", "remove", "switch", "close", "exit"].flatMap((change) =>
   ["initial", "refresh"].flatMap((request) => ["success", "failure"].map((outcome) => ({ change, request, outcome }))),
 ))("u2556b_late_results_do_not_cross_identity: $change / $request / $outcome", async ({ change, request, outcome }) => {
@@ -41,8 +47,7 @@ it.each(["path", "branch", "base", "remove", "switch", "close", "exit"].flatMap(
   const replies: { resolve: (state: WorktreeState) => void; reject: (error: Error) => void }[] = [];
   app.handlers["agent.worktreeState"] = () => new Promise((resolve, reject) => { replies.push({ resolve, reject }); });
   const [visible, show] = createSignal(true);
-  const [exit, end] = createSignal<{ code: number } | null>(null);
-  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0, exit);
+  const { connected, exit, end } = await connectWithExit(app);
   // Exercise this state seam directly: connectProject separately owns a retry of rejected reads.
   const worktrees = createWorktreeState(app, connected.rail, connected.events, exit);
 
@@ -151,8 +156,7 @@ it.each(["unwatched", "plain", "missing", "hidden", "closed", "exited"])("s3806b
   app.handlers["rail.tree"] = () => [agent("a", "working", "busy", { worktree: { ...worktree } }), agent("plain", "idle", "ready")];
   app.handlers["agent.worktreeState"] = () => facts;
   const [visible, show] = createSignal(true);
-  const [exit, end] = createSignal<{ code: number } | null>(null);
-  const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 5, exit);
+  const { connected, exit, end } = await connectWithExit(app);
 
   const stop = createRoot((dispose) => {
     if (cause !== "unwatched") connected.worktrees.watch(visible);
