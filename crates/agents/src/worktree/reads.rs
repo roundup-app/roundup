@@ -204,20 +204,36 @@ mod tests {
             let path = root.join("work");
             git(
                 &project,
-                &["worktree", "add", "-q", "-b", "work", path.to_str().unwrap()],
+                &[
+                    "worktree",
+                    "add",
+                    "-q",
+                    "-b",
+                    "work",
+                    path.to_str().unwrap(),
+                ],
             );
             let real = String::from_utf8(
-                std::process::Command::new("which").arg("git").output().unwrap().stdout,
+                std::process::Command::new("which")
+                    .arg("git")
+                    .output()
+                    .unwrap()
+                    .stdout,
             )
             .unwrap();
             let (bin, log) = (root.join("bin"), root.join("git.log"));
             std::fs::create_dir(&bin).unwrap();
             std::fs::write(
                 bin.join("git"),
-                format!("#!/bin/sh\necho \"$@\" >> '{}'\nexec '{}' \"$@\"\n", log.display(), real.trim()),
+                format!(
+                    "#!/bin/sh\necho \"$@\" >> '{}'\nexec '{}' \"$@\"\n",
+                    log.display(),
+                    real.trim()
+                ),
             )
             .unwrap();
-            std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
             let mut search = std::ffi::OsString::from(&bin);
             search.push(":");
             search.push(std::env::var_os("PATH").unwrap());
@@ -283,18 +299,31 @@ mod tests {
         assert_eq!(f.read(false).0, 0);
 
         tick();
-        git(&f.project, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(
+            &f.project,
+            &["update-ref", "refs/remotes/origin/main", "HEAD"],
+        );
         git(&f.project, &["config", "remote.origin.url", "."]);
         git(
             &f.project,
-            &["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"],
+            &[
+                "config",
+                "remote.origin.fetch",
+                "+refs/heads/*:refs/remotes/origin/*",
+            ],
         );
         git(&f.project, &["config", "branch.main.remote", "origin"]);
-        git(&f.project, &["config", "branch.main.merge", "refs/heads/main"]);
+        git(
+            &f.project,
+            &["config", "branch.main.merge", "refs/heads/main"],
+        );
         assert!(f.read(false).0 > 0, "an upstream set moves the config");
         assert_eq!(f.read(false).0, 0);
         tick();
-        git(&f.project, &["update-ref", "refs/remotes/origin/main", "work"]);
+        git(
+            &f.project,
+            &["update-ref", "refs/remotes/origin/main", "work"],
+        );
         let (ran, state) = f.read(false);
         assert!(ran > 0, "a moved upstream ref");
         assert_eq!(state.ahead, 0, "origin/main holds the commit");

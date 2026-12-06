@@ -482,6 +482,9 @@ impl Shared {
         if claude_code::toolcall::fold(&mut agent_facts.tool_call, payload, cwd, (self.clock)())
             && let Some(tracked) = &agent_facts.tool_call
         {
+            if claude_code::toolcall::changes_checkout(&tracked.call.tool) {
+                self.git.note_tool_call(id);
+            }
             self.bus.emit(
                 actor.clone(),
                 EventData::AgentToolCall(Box::new(contracts::agent::ToolCallEvent {
