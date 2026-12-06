@@ -6,7 +6,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::toolcall::{SUMMARY_MAX, preview};
+use super::toolcall::{PAYLOAD_MAX, SUMMARY_MAX, preview};
 
 /// Identifiers and event words: a UUID is 36 characters, a tool name is cut at 64 by its reader.
 const SHORT: usize = 64;
@@ -29,6 +29,24 @@ pub fn usage_total(usage: &Value) -> Option<u64> {
     count("input_tokens")?
         .checked_add(count("cache_read_input_tokens").unwrap_or(0))?
         .checked_add(count("cache_creation_input_tokens").unwrap_or(0))
+}
+
+/// OC8711g: `params` of a spooled call with each string, at any depth, cut to the preview that
+/// `toolcall` shows, so a 10 MB argument is not a 10 MB Spool line.
+pub fn params(params: Value) -> Value {
+    match params {
+        Value::String(text) if text.len() > PAYLOAD_MAX => {
+            Value::from(preview(&Value::String(text)))
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(self::params).collect()),
+        Value::Object(fields) => Value::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key, self::params(value)))
+                .collect(),
+        ),
+        other => other,
+    }
 }
 
 /// `payload` with only the fields a Daemon reads, each cut where its reader cuts it. A payload
@@ -204,6 +222,31 @@ mod tests {
             let bytes = serde_json::to_vec(&payload(event)).expect("json").len();
             assert!(bytes < 16 * 1024, "{event:.60}: a line of {bytes} bytes");
         }
+    }
+
+    /// OC8711h: a PreToolUse or PermissionRequest with a 10 MB `tool_input` cuts to a line that
+    /// gives the same Status and ToolCall as the whole payload.
+    #[test]
+    fn oc8711h_the_cut_tool_input_applies_as_the_whole_payload() {
+        let big = "x".repeat(HUGE);
+        for event in ["PreToolUse", "PermissionRequest"] {
+            let whole = json!({"hook_event_name": event, "tool_use_id": "c", "tool_name": "Bash",
+                "tool_input": {"command": "ls -la", "description": big}});
+            let cut = payload(&whole);
+            assert!(serde_json::to_vec(&cut).expect("json").len() < 16 * 1024);
+            assert_eq!(applied(&[&whole]), applied(&[&cut]), "{event}");
+        }
+    }
+
+    /// OC8711g: a string at any depth of spooled params cuts to the preview; short ones stay.
+    #[test]
+    fn oc8711g_params_cut_each_long_string_and_keep_the_rest() {
+        let cut = params(
+            json!({"to": "you", "body": "x".repeat(HUGE), "n": [1, {"deep": "y".repeat(HUGE)}]}),
+        );
+        assert_eq!(cut["to"], "you");
+        assert!(serde_json::to_vec(&cut).expect("json").len() < 16 * 1024);
+        assert!(cut["n"][1]["deep"].as_str().expect("text").contains("cut"));
     }
 
     /// A8473n: a line spooled before this change, uncut, applies as it did.

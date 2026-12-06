@@ -474,3 +474,50 @@ fn mc21_signal_p50_as_a_whole_process_is_within_5_ms_of_the_spike() {
     took.sort();
     assert!(took[15] < Duration::from_millis(6), "p50 {:?}", took[15]);
 }
+
+#[tokio::test]
+async fn oc8711g_a_10mb_mcp_call_spools_under_16kb() {
+    let dir = tempfile::tempdir().unwrap();
+    let (client, _child) = shim(dir.path(), &dir.path().join("none.sock"), true).await;
+    let sent = call(
+        &client,
+        "message_send",
+        json!({"to": "you", "kind": "note", "body": "x".repeat(10 * 1024 * 1024)}),
+    )
+    .await;
+    assert_eq!(sent.is_error, Some(false));
+    let line = spool(dir.path())
+        .into_iter()
+        .find(|l| l["method"] == "message.send")
+        .unwrap();
+    assert!(
+        line.to_string().len() < 16 * 1024,
+        "{} bytes",
+        line.to_string().len()
+    );
+    assert!(line["params"]["body"].as_str().unwrap().contains("cut"));
+}
+
+#[test]
+fn oc8711h_a_10mb_tool_input_spools_under_16kb() {
+    let dir = tempfile::tempdir().unwrap();
+    for event in ["PreToolUse", "PermissionRequest"] {
+        let payload = json!({"hook_event_name": event, "tool_use_id": "c", "tool_name": "Bash",
+            "tool_input": {"command": "ls", "description": "x".repeat(10 * 1024 * 1024)}});
+        let (out, _) = rup(dir.path(), &["signal", "a1"], &payload.to_string());
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let lines = spool(dir.path());
+    assert_eq!(lines.len(), 2);
+    for line in lines {
+        assert!(
+            line.to_string().len() < 16 * 1024,
+            "{} bytes",
+            line.to_string().len()
+        );
+    }
+}
