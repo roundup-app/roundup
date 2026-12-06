@@ -396,6 +396,7 @@ impl ClaudeCode {
         if event == Some("UserPromptSubmit") {
             self.background.stopped = false;
             self.turn_started = (self.clock)();
+            self.interrupted = false;
             self.final_text = FinalTextKind::Unknown;
             self.asking = None;
             self.unclear = None;
