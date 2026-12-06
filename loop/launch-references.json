@@ -551,6 +551,11 @@
     "data": "Opens the Daemon in-process on a fresh owned TempDir; no built-Daemon launch.",
     "kind": "in-process"
   },
+  "crates/rupd/tests/a8646b_drift_note.rs": {
+    "cleanup": "The test's TempDir owns the Daemon's data and socket and drops with the test.",
+    "data": "Opens the Daemon in-process on a fresh owned TempDir; no built-Daemon launch.",
+    "kind": "in-process"
+  },
   "crates/rupd/tests/amg3_memory_guard_note.rs": {
     "cleanup": "No separate built-Daemon launch site.",
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
@@ -800,6 +805,11 @@
     "cleanup": "No separate built-Daemon launch site.",
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
     "kind": "reference"
+  },
+  "crates/rupd/tests/sp8684j_old_socket_queue.rs": {
+    "cleanup": "The test's TempDir owns the Daemon's data and socket and drops with the test.",
+    "data": "Opens the Daemon in-process on a fresh owned TempDir; no built-Daemon launch.",
+    "kind": "in-process"
   },
   "crates/rupd/tests/st_start_settings.rs": {
     "cleanup": "The shared rupd_harness kills and reaps its Daemon before deleting its owned data TempDir; Run drops the Daemon before its tempdir.",

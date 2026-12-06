@@ -85,6 +85,26 @@ impl InboxState {
         }
     }
 
+    /// A8686d: a removed Agent's inbox record goes with its node: its fact, its transcript and the
+    /// watch on the transcript's folder.
+    pub(super) fn forget(&self, agent: &str) {
+        let watch = self
+            .watches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(agent);
+        // Dropped once the lock is free: the watch's own thread may be waiting for it.
+        drop(watch);
+        self.transcripts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(agent);
+        self.facts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(agent);
+    }
+
     /// B50(c): read the transcript again from its start, for an entry that Claude Code took up
     /// before the Message it carries was in flight.
     pub(super) fn rescan(self: &Arc<Self>, agent: &str) {
@@ -462,6 +482,9 @@ impl Shared {
         if claude_code::toolcall::fold(&mut agent_facts.tool_call, payload, cwd, (self.clock)())
             && let Some(tracked) = &agent_facts.tool_call
         {
+            if claude_code::toolcall::changes_checkout(&tracked.call.tool) {
+                self.git.note_tool_call(id);
+            }
             self.bus.emit(
                 actor.clone(),
                 EventData::AgentToolCall(Box::new(contracts::agent::ToolCallEvent {
@@ -718,7 +741,15 @@ pub(super) async fn watch(
         let observation = tokio::select! {
             event = events.recv() => match event.map(Arc::unwrap_or_clone) {
                 Ok(EventData::TerminalTitle(title)) => Observation::Title(title.title),
-                Ok(EventData::TerminalExited(exited)) => Observation::Exit { code: exited.code },
+                Ok(EventData::TerminalExited(exited)) => {
+                    if exited.code.is_none()
+                        && let Some(again) = shared.reattach_after_end(&id, &attempt).await
+                    {
+                        events = again;
+                        continue;
+                    }
+                    Observation::Exit { code: exited.code }
+                }
                 // A lag loses the oldest events, never the exit: it is the last one sent.
                 Ok(_) | Err(RecvError::Lagged(_)) => continue,
                 Err(RecvError::Closed) => return,

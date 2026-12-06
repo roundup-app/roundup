@@ -6,6 +6,10 @@ impl Module for Agents {
         &["agent", "rail", "project", "import", "models", "workstream"]
     }
 
+    fn revision(&self) -> Option<u64> {
+        self.shared.revision()
+    }
+
     async fn call_reply(&self, ctx: &Ctx, method: &str, value: Value) -> Result<Reply, RpcError> {
         if self.misconfigured {
             return Err(RpcError::internal(
@@ -151,13 +155,13 @@ impl Agents {
     async fn agent_worktree_state(
         &self,
         ctx: &Ctx,
-        p: contracts::agent::NodeId,
+        p: contracts::agent::WorktreeStateParams,
     ) -> Result<contracts::agent::WorktreeState, RpcError> {
         let shared = &self.shared;
         {
-            let NodeId { id } = p;
+            let contracts::agent::WorktreeStateParams { id, fresh } = p;
             shared.guard_reach(&ctx.actor, &id, true)?;
-            let state = self.worktree_state(&id).await?;
+            let state = self.worktree_state(&id, fresh).await?;
             self.raise_failed_builder(ctx, &id, &state).await;
             Ok(state)
         }
@@ -191,43 +195,6 @@ impl Agents {
         self.call_paths(&p.id, p.group, p.to, p.language).await
     }
 
-    async fn agent_readback_start(
-        &self,
-        ctx: &Ctx,
-        p: contracts::agent::ReadbackStartParams,
-    ) -> Result<contracts::agent::Readback, RpcError> {
-        if ctx.actor.kind == contracts::ActorKind::Agent {
-            return Err(RpcError::forbidden("only the user starts a readback"));
-        }
-        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
-        self.readback_start(&p.id, p.group, p.to, p.skill.as_deref())
-            .await
-    }
-
-    async fn agent_explain(
-        &self,
-        ctx: &Ctx,
-        p: contracts::agent::ExplainParams,
-    ) -> Result<contracts::agent::Explanation, RpcError> {
-        if ctx.actor.kind == contracts::ActorKind::Agent {
-            return Err(RpcError::forbidden("only the user asks for an explanation"));
-        }
-        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
-        self.explain(p).await
-    }
-
-    async fn agent_find_defects(
-        &self,
-        ctx: &Ctx,
-        p: contracts::agent::ChangedFilesParams,
-    ) -> Result<contracts::agent::DefectFindings, RpcError> {
-        if ctx.actor.kind == contracts::ActorKind::Agent {
-            return Err(RpcError::forbidden("only the user asks for defects"));
-        }
-        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
-        self.find_defects(p).await
-    }
-
     async fn agent_printed_commands(
         &self,
         ctx: &Ctx,
@@ -251,15 +218,6 @@ impl Agents {
             ));
         }
         self.run_printed(ctx, p).await
-    }
-
-    async fn agent_readback(
-        &self,
-        ctx: &Ctx,
-        p: contracts::agent::ChangedFilesParams,
-    ) -> Result<contracts::agent::Readback, RpcError> {
-        self.shared.guard_reach(&ctx.actor, &p.id, true)?;
-        self.readback(&p.id, p.group, p.to).await
     }
 
     async fn agent_repeat_scan(

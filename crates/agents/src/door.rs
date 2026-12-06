@@ -366,6 +366,11 @@ impl Agents {
                 )
                 .await;
         }
+        // LP8753a: a program the core lists live for this node is its run; none starts beside it.
+        if self.attach_live(id).await {
+            ctx.emit(EventData::RailChanged);
+            return self.shared.node(id);
+        }
         let listed = self.shared.terminals.list().await;
         let attempt = {
             let mut rail = self.shared.rail();

@@ -472,8 +472,7 @@ impl Run {
         &self.terminal_id
     }
 
-    /// Test seam: the Terminal now running this Attempt's program.
-    #[cfg(test)]
+    /// The Terminal now attached to this Attempt's program.
     pub(crate) fn set_terminal_id(&mut self, terminal_id: String) {
         self.terminal_id = terminal_id;
     }
@@ -533,6 +532,11 @@ impl Run {
     /// A8473e: `by` is ending this run; the first cause named stands.
     pub(crate) fn note_end(&mut self, by: EndedBy, cause: Option<String>) {
         self.end_hint.get_or_insert((by, cause));
+    }
+
+    /// A sender of the end is under way, so a stream end is no news.
+    pub(crate) fn end_foreseen(&self) -> bool {
+        self.end_hint.is_some() || self.life.closing()
     }
 
     fn hinted_end(&self, code: Option<i32>) -> Option<RunEnd> {

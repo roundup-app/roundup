@@ -36,8 +36,37 @@ pub(super) fn agent_lock<T>(mutex: &Mutex<T>) -> std::sync::LockResult<MutexGuar
     }
 }
 
+/// `runs` under its lock; taking it by `&mut` counts as a write (OC8734a).
+pub(super) struct RunsGuard<'a> {
+    guard: MutexGuard<'a, HashMap<AgentId, Agent>>,
+    moved: &'a std::sync::atomic::AtomicU64,
+}
+
+/// B1's cap on a Message body.
+const MAX_MESSAGE_BODY_BYTES: usize = 8192;
+/// A8646b: the largest drift note, so the quoted fact keeps room in the body.
+const MAX_PIN_NOTE_BYTES: usize = 2048;
+
+impl std::ops::Deref for RunsGuard<'_> {
+    type Target = HashMap<AgentId, Agent>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.guard
+    }
+}
+
+impl std::ops::DerefMut for RunsGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.moved.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        &mut self.guard
+    }
+}
+
 pub(super) struct State {
     pub(super) statuses: Mutex<HashMap<String, Status>>,
+    /// OC8734a: how many times `runs` was taken to write or a Status was shown, which no store of
+    /// `agents.db` sees.
+    pub(super) moved: std::sync::atomic::AtomicU64,
     /// Since when an Agent without a Terminal has been `done`.
     pub(super) opened: i64,
     /// The Project's data folder (N1), where an Agent's launch record lives.
@@ -90,8 +119,21 @@ impl Shared {
         }
     }
 
-    pub(super) fn runs(&self) -> MutexGuard<'_, HashMap<AgentId, Agent>> {
-        agent_lock(&self.runs).unwrap_or_else(std::sync::PoisonError::into_inner)
+    pub(super) fn runs(&self) -> RunsGuard<'_> {
+        RunsGuard {
+            guard: agent_lock(&self.runs).unwrap_or_else(std::sync::PoisonError::into_inner),
+            moved: &self.rail_view.moved,
+        }
+    }
+
+    /// OC8734a: a number that rises with each write to the Rail's tables and to what the Rail
+    /// shows beside them (`runs`, the shown Statuses).
+    pub(super) fn revision(&self) -> Option<u64> {
+        let moved = self
+            .rail_view
+            .moved
+            .load(std::sync::atomic::Ordering::SeqCst);
+        Some(self.rail().revision().ok()? + moved)
     }
 
     pub(super) fn mark_starting(&self, wire: &str, attempt: Ordinal) {
@@ -362,6 +404,110 @@ impl Agents {
     /// A33: `waits` maps each Agent to the lowest open blocker of its blocked Todos.
     pub fn set_waits(&self, waits: HashMap<String, u32>) {
         self.shared.set_waits(waits);
+    }
+
+    /// A8646a, A8646b: record a parent's verdicts on the pin facts of its child's report and
+    /// return the notes the `drifted` ones owe the child, in fact order. A refusal records nothing.
+    pub fn check_report(
+        &self,
+        ctx: &Ctx,
+        params: contracts::agent::CheckReportParams,
+    ) -> Result<Vec<String>, RpcError> {
+        use contracts::agent::PinCheckKind;
+        let contracts::agent::CheckReportParams {
+            agent,
+            mut verdicts,
+        } = params;
+        let id = crate::rail::agent_id(&agent)?;
+        let node = self.shared.rail().node(id)?;
+        if ctx.actor.kind != ActorKind::Agent
+            || node.parent.as_deref() != Some(ctx.actor.id.as_str())
+        {
+            return Err(RpcError::forbidden(format!(
+                "only the Agent that spawned {} checks its report",
+                node.name
+            )));
+        }
+        let invalid = |message: String| RpcError::new(code::INVALID_PARAMS, message);
+        let pin = self
+            .shared
+            .rail()
+            .pin(id)?
+            .ok_or_else(|| invalid(format!("{} has no pin", node.name)))?;
+        let mut named = std::collections::HashSet::new();
+        for verdict in &verdicts {
+            if !named.insert(verdict.fact) {
+                return Err(invalid(format!(
+                    "pin fact {} is named more than once",
+                    verdict.fact
+                )));
+            }
+            if verdict.fact == 0 || verdict.fact as usize > pin.facts.len() {
+                return Err(invalid(format!(
+                    "pin fact {} is outside 1 to {}",
+                    verdict.fact,
+                    pin.facts.len()
+                )));
+            }
+            if verdict.kind != PinCheckKind::Held
+                && verdict
+                    .note
+                    .as_deref()
+                    .is_none_or(|note| note.trim().is_empty())
+            {
+                return Err(invalid(format!(
+                    "a verdict on pin fact {} that is not held needs a note",
+                    verdict.fact
+                )));
+            }
+            if verdict
+                .note
+                .as_deref()
+                .is_some_and(|note| note.len() > MAX_PIN_NOTE_BYTES)
+            {
+                return Err(invalid(format!(
+                    "the note on pin fact {} is over {MAX_PIN_NOTE_BYTES} bytes",
+                    verdict.fact
+                )));
+            }
+            if verdict
+                .note
+                .as_deref()
+                .is_some_and(|note| note.lines().count() > 2)
+            {
+                return Err(invalid(format!(
+                    "the note on pin fact {} is over two lines",
+                    verdict.fact
+                )));
+            }
+        }
+        verdicts.sort_by_key(|verdict| verdict.fact);
+        self.shared.rail().record_pin_checks(id, &verdicts)?;
+        ctx.touch(contracts::Verb::Wrote, &format!("agent:{agent}"))?;
+        ctx.emit(EventData::RailChanged);
+        Ok(verdicts
+            .iter()
+            .filter(|verdict| verdict.kind == PinCheckKind::Drifted)
+            .filter_map(|verdict| {
+                let fact = pin.facts.get(verdict.fact as usize - 1)?;
+                let head = format!("Your report breaks pin fact {}: “", verdict.fact);
+                let tail = format!(
+                    "”\n{}\nFix that, then report again.",
+                    verdict.note.as_deref().unwrap_or_default().trim()
+                );
+                let room = MAX_MESSAGE_BODY_BYTES.saturating_sub(head.len() + tail.len());
+                let quote = if fact.len() <= room {
+                    fact.clone()
+                } else {
+                    let mut end = room.saturating_sub('…'.len_utf8());
+                    while !fact.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    format!("{}…", &fact[..end])
+                };
+                Some(format!("{head}{quote}{tail}"))
+            })
+            .collect())
     }
 
     /// O4, O13: replace the order of an Agent or a Door, and Steer it the new one unless the caller is

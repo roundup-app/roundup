@@ -9,6 +9,7 @@ const LABELS = {
   core_error: copy.coreFailure_core_error,
   core_protocol: copy.coreFailure_core_protocol,
   core_io: copy.coreFailure_core_io,
+  registry_unsaved: copy.coreFailure_registry_unsaved,
 } as const;
 
 export type CoreFailureCode = keyof typeof LABELS;

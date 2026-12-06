@@ -164,7 +164,6 @@ export const Pads = () => {
 
   const bulk = createBulkDelete({
     app: connected.app,
-    rail: connected.rail,
     selected: selection.selected,
     afterRemoval: selection.afterRemoval,
     focused: selection.focused,

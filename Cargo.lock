@@ -64,6 +64,7 @@ dependencies = [
  "unicode-normalization",
  "url",
  "wait-timeout",
+ "which",
 ]
 
 [[package]]
@@ -4433,6 +4434,7 @@ dependencies = [
  "schemars 1.2.2",
  "serde_json",
  "serde_norway",
+ "sha2",
  "strsim",
  "tempfile",
  "tokio",

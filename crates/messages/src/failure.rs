@@ -188,7 +188,40 @@ pub(super) async fn sweep(inner: &Arc<Inner>) -> bool {
     }
 }
 
+/// A fact the sweep's decision reads has moved: its next pass reads the Rail again.
+pub(crate) fn rail_changed(inner: &Inner) {
+    inner
+        .rail_changes
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Counts each Rail event the listener reads, then hands it on.
+pub(crate) fn saw(
+    inner: &Inner,
+    event: Result<contracts::Event, tokio::sync::broadcast::error::RecvError>,
+) -> Result<contracts::Event, tokio::sync::broadcast::error::RecvError> {
+    use contracts::EventData as D;
+    let moved = match &event {
+        Ok(e) => matches!(
+            e.data,
+            D::AgentStatus(_) | D::AgentChannel(_) | D::RailChanged | D::RailRenamed { .. }
+        ),
+        Err(_) => true,
+    };
+    if moved {
+        rail_changed(inner);
+    }
+    event
+}
+
 async fn try_sweep(inner: &Arc<Inner>) -> Result<bool, Error> {
+    let changes = inner.rail_changes.load(std::sync::atomic::Ordering::SeqCst);
+    let stamp = lock(&inner.store).pending_stamp()?;
+    if *lock(&inner.sweep_quiet) == Some((changes, stamp)) {
+        // OC8721a: nothing the last pass read has changed, and no receiver was eligible then.
+        return Ok(stamp.0 > 0);
+    }
+    *lock(&inner.sweep_quiet) = None;
     let waiting = lock(&inner.store).pending_receivers()?;
     lock(&inner.failures).retain_waiting(&waiting);
     if waiting.is_empty() {
@@ -202,6 +235,7 @@ async fn try_sweep(inner: &Arc<Inner>) -> Result<bool, Error> {
         return Ok(true);
     };
     let now = (inner.clock)();
+    let mut any_eligible = false;
     for agent in waiting {
         let parked = lock(&inner.store)
             .list_pending_to(&agent)?
@@ -214,6 +248,7 @@ async fn try_sweep(inner: &Arc<Inner>) -> Result<bool, Error> {
                     && node.status_revision().is_some()
                     && node.status().is_some_and(delivery::ready)
             });
+        any_eligible |= eligible;
         let stored = lock(&inner.store)
             .list_pending_to(&agent)?
             .iter()
@@ -253,6 +288,9 @@ async fn try_sweep(inner: &Arc<Inner>) -> Result<bool, Error> {
             delivery::deliver_pending(inner, &agent).await;
         }
     }
+    if !any_eligible {
+        *lock(&inner.sweep_quiet) = Some((changes, stamp));
+    }
     Ok(true)
 }
 
@@ -273,6 +311,11 @@ impl Messages {
     /// DCL1a: one delivery pass for `agent` at once; a fault that persists keeps its cause and every pending Message.
     pub async fn retry_delivery(&self, agent: &str) {
         delivery::deliver_pending(&self.inner, agent).await;
+    }
+
+    /// DCL1: every receiver whose Messages have not reached it, with its cause.
+    pub fn delivery_failures(&self) -> std::collections::HashMap<String, &'static str> {
+        lock(&self.inner.failures).cause.clone()
     }
 
     /// DCL1: why Messages to `agent` have not reached it, or `None` when none is failing.

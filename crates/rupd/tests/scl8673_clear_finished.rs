@@ -511,3 +511,109 @@ async fn scl8673a_each_refusal_names_its_reason() {
     assert_eq!(result["summary"], "Cleared nothing.");
     run.finish().await;
 }
+
+fn restore_link(run: &Run, operation: &str) -> String {
+    contracts::link::object_link("restore", operation, &run.key)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scl8683_link_read_of_a_restore_link_lists_the_cleared_items() {
+    let run = Run::start().await;
+    let s = scene(&run).await;
+    let operation = s.result["operation"].as_str().unwrap();
+    let summary = s.result["summary"].as_str().unwrap();
+    let link = restore_link(&run, operation);
+    assert!(summary.ends_with(&link), "{summary}");
+
+    let read = run.call("link.read", json!({"url": link})).await;
+    assert_eq!(read["kind"], "restore");
+    let kinds = |kind: &str, restorable: bool| {
+        read["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == kind && i["restorable"] == restorable)
+            .count()
+    };
+    assert_eq!(
+        (
+            kinds("agent", true),
+            kinds("todo", true),
+            kinds("pad", true)
+        ),
+        (3, 4, 1)
+    );
+
+    run.call(
+        "todo.restore",
+        json!({"operation": format!("{operation}-todos")}),
+    )
+    .await;
+    let read = run.call("link.read", json!({"url": link})).await;
+    let todos = |restorable: bool| {
+        read["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == "todo" && i["restorable"] == restorable)
+            .count()
+    };
+    assert_eq!((todos(true), todos(false)), (0, 4));
+    run.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scl8683_an_unknown_restore_key_is_not_found() {
+    let run = Run::start().await;
+    let err = run
+        .user
+        .request(
+            "link.read",
+            json!({"url": restore_link(&run, "clear-nowhere-1")}),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("not found"), "{err}");
+    run.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scl8738_an_expired_first_pad_does_not_hide_the_next() {
+    let run = Run::start().await;
+    run.pad("first").await;
+    run.pad("second").await;
+    let result = run.clear(&[], &[], &["first", "second"]).await;
+    let operation = result["operation"].as_str().unwrap();
+
+    let db = rusqlite::Connection::open(run.dir.path().join("data/project.db")).unwrap();
+    let expired = db
+        .execute(
+            "DELETE FROM pad_deletions WHERE operation = ?1",
+            [format!("client:{operation}-pad-0")],
+        )
+        .unwrap();
+    assert_eq!(expired, 1);
+
+    let read = run
+        .call("link.read", json!({"url": restore_link(&run, operation)}))
+        .await;
+    let items: Vec<(String, bool)> = read["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["operation"].as_str().unwrap().to_owned(),
+                i["restorable"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        items,
+        [
+            (format!("{operation}-pad-0"), false),
+            (format!("{operation}-pad-1"), true),
+        ]
+    );
+    run.finish().await;
+}

@@ -420,7 +420,7 @@ for (const entry of ["selection", "single", "drawer"] as const) {
       fireEvent.click(first, { metaKey: true });
       fireEvent.click(screen.getByText("second", { selector: ".pad-name .shelf-title" }).closest<HTMLElement>(".pad-name")!, { metaKey: true });
       fireEvent.click(screen.getByRole("button", { name: "Delete 2" }));
-      await screen.findByText("Could not delete second: permission refused");
+      await screen.findByText("Couldn't delete 1 Pad");
       expect(screen.getByText("second", { selector: ".pad-name .shelf-title" }).closest<HTMLElement>(".pad-name")!.getAttribute("aria-pressed")).toBe("true");
 
     } else if (entry === "single") { first.focus(); fireEvent.keyDown(first, { key: "d", code: "KeyD" }); }
@@ -541,7 +541,7 @@ for (const entry of ["selection", "clear-done"] as const) {
       fireEvent.click(screen.getByRole("button", { name: "Delete 2" }));
     }
 
-    await screen.findByText("Could not delete same #7: The chosen Todo is no longer available. Retry to check again.");
+    await screen.findByText("Couldn't delete 1 Todo");
     expect(screen.getByLabelText(/^(?:Idle|Blocked|Done) #7 /).getAttribute("aria-pressed")).toBe("true");
     pressUndo();
     await waitFor(() => expect(daemon.calls.filter(c => c.method === "todo.restore").map(c => c.params)).toEqual([{ operation: expect.any(String) }]));
@@ -588,7 +588,9 @@ for (const kind of ["todo", "pad"] as const) {
     const row = kind === "todo" ? await screen.findByLabelText(/^(Idle|Blocked|Done) #5 /) : (await screen.findByText("first", { selector: ".pad-name .shelf-title" })).closest<HTMLElement>(".pad-name")!;
     fireEvent.click(row);
     fireEvent.keyDown(row, { key: "Backspace", code: "Backspace" });
-    await screen.findByRole("alert", { name: new RegExp(`Could not delete .*${refusal}`) });
+    await screen.findByRole("alert", { name: kind === "todo" ? "Couldn't delete 1 Todo" : "Couldn't delete 1 Pad" });
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await screen.findByText(refusal, { exact: false });
     expect(alerts()).toHaveLength(1);
     expect(row.getAttribute("aria-pressed")).toBe("true");
   });

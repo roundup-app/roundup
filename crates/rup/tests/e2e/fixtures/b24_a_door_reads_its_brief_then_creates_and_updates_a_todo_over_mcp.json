@@ -2,6 +2,14 @@
   "fixtures": [
     {
       "match": {
+        "userMessage": "[auto todo:1 unassigned:1]"
+      },
+      "response": {
+        "content": "Taken."
+      }
+    },
+    {
+      "match": {
         "userMessage": "<session>\nFollow this instruction: What is this Workstream for?"
       },
       "response": {

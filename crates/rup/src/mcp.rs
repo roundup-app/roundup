@@ -27,8 +27,9 @@ pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 #[macro_use]
 mod agent_tools;
 use agent_tools::{
-    agent_context, agent_digest, agent_extras, agent_extras_add, agent_set_order,
-    agent_set_visibility, agent_spawn, agent_wake, workstream_clear_finished, workstream_rewind,
+    agent_check_report, agent_context, agent_digest, agent_extras, agent_extras_add,
+    agent_set_order, agent_set_visibility, agent_spawn, agent_wake, workstream_clear_finished,
+    workstream_rewind,
 };
 
 const TOOLS_TTL_MS: u64 = 3_600_000;
@@ -689,7 +690,9 @@ impl Shim {
         if machine::active() && machine::WAITS.contains(&&*offer.tool.name) {
             // MC22: the call waits in the Spool and the Agent gets its id at once.
             return Ok(
-                match machine::spool(&self.actor.id, offer.method, |_| params.clone()) {
+                match machine::spool(&self.actor.id, offer.method, |_| {
+                    agents::claude_code::cut::params(params.clone())
+                }) {
                     Ok(id) => Ok(serde_json::json!({ "queued": true, "id": id }).to_string()),
                     Err(err) => Err(RpcError::internal(format!("cannot spool the call: {err}"))),
                 },

@@ -105,6 +105,9 @@ impl Shared {
             finished: "0".into(),
         };
         self.rail_view
+            .moved
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.rail_view
             .statuses
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

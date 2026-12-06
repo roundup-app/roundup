@@ -231,6 +231,10 @@ impl Sampler {
             .iter()
             .filter_map(|(id, _)| worktrees.get(id))
             .collect();
+        // OC8711f: a result is kept for a Worktree only while it exists.
+        self.disks
+            .lock()
+            .retain(|path, _| worktrees.values().any(|live| live == path));
         let sizes = self.sizes(&paths).await;
         let agents: Vec<AgentResources> = rows
             .into_iter()
@@ -277,10 +281,11 @@ impl Sampler {
                 std::thread::spawn(move || {
                     let bytes = walk(&path);
                     let mut disks = disks.lock();
-                    let disk = disks.entry(path).or_default();
-                    disk.bytes = bytes;
-                    disk.walked = Some(Instant::now());
-                    disk.walking = false;
+                    if let Some(disk) = disks.get_mut(&path) {
+                        disk.bytes = bytes;
+                        disk.walked = Some(Instant::now());
+                        disk.walking = false;
+                    }
                     drop(disks);
                     walked.notify_waiters();
                 });
@@ -402,6 +407,32 @@ mod tests {
         assert_eq!(sampler.sizes(&[&path]).await[&path], Some(15));
         drop(dir);
         assert_eq!(sampler.sizes(&[&path]).await[&path], None);
+    }
+
+    #[tokio::test]
+    async fn oc8711f_a_removed_worktrees_disk_size_is_dropped() {
+        let root = tempfile::tempdir().unwrap();
+        let me = std::process::id();
+        let sampler = Sampler::default();
+        let kept = root.path().join("kept");
+        std::fs::create_dir(&kept).unwrap();
+        for n in 0..200 {
+            let gone = root.path().join(format!("w{n}"));
+            std::fs::create_dir(&gone).unwrap();
+            let running = [("kept".to_owned(), me), ("gone".to_owned(), me)];
+            let both = HashMap::from([
+                ("kept".to_owned(), kept.clone()),
+                ("gone".to_owned(), gone.clone()),
+            ]);
+            sampler.sample(&running, &both).await;
+            assert!(sampler.disks.lock().contains_key(&gone));
+            let only = HashMap::from([("kept".to_owned(), kept.clone())]);
+            sampler.state.lock().await.at = Some(Instant::now() - Duration::from_secs(1));
+            sampler.sample(&running[..1], &only).await;
+            assert!(!sampler.disks.lock().contains_key(&gone));
+            sampler.state.lock().await.at = Some(Instant::now() - Duration::from_secs(1));
+        }
+        assert_eq!(sampler.disks.lock().len(), 1);
     }
 
     #[tokio::test]

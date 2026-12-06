@@ -140,6 +140,38 @@ impl Pin {
     }
 }
 
+/// A8646a: a parent's verdict on one pin fact of a child's report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PinCheckKind {
+    Held,
+    Drifted,
+    Clashed,
+}
+
+/// A8646a: the latest verdict on pin fact number `fact` (1-based). `note` is one or two lines,
+/// present for `drifted` and `clashed`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PinCheck {
+    pub fact: u32,
+    pub kind: PinCheckKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub note: Option<String>,
+    /// A8654a: set on a `held` that replaced a `drifted`: that drift is fixed. Absent unless true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = bool)]
+    pub fixed: Option<bool>,
+}
+
+/// A8646a: `agent.checkReport`, a parent's verdicts on the pin facts of child `agent`'s report.
+/// Any subset of the facts may be named. `drifted` sends the child one note.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct CheckReportParams {
+    pub agent: String,
+    pub verdicts: Vec<PinCheck>,
+}
+
 /// HU8: the Worktree an `agent.spawn` asks for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SpawnWorktree {

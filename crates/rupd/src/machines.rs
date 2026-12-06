@@ -178,17 +178,35 @@ impl Daemon {
         let daemon = Arc::clone(self);
         tokio::spawn(async move {
             let mut every_minute = tokio::time::interval(Duration::from_secs(60));
+            let mut seen = None;
             loop {
                 every_minute.tick().await;
-                let _busy = rpc::busy::pass("machines_list");
-                if !daemon.machine_core.2.armed.load(Ordering::SeqCst) {
-                    continue;
-                }
-                if let Ok(core) = daemon.machine_core.open().await {
-                    let _ = daemon.listed_now(&core).await;
-                }
+                daemon.follow_machines(&mut seen).await;
             }
         });
+    }
+
+    /// One minute read. OC8734b: a core whose list holds the revision `seen` names has its
+    /// bridges kept already, so no Machine is read into a row and none is synced.
+    pub(crate) async fn follow_machines(&self, seen: &mut Option<u64>) {
+        let _busy = rpc::busy::pass("machines_list");
+        if !self.machine_core.2.armed.load(Ordering::SeqCst) {
+            return;
+        }
+        let Ok(core) = self.machine_core.open().await else {
+            return;
+        };
+        let Ok((revision, machines)) = core.machine_list_since(*seen).await else {
+            return;
+        };
+        if let Some(machines) = machines {
+            let dialled: Vec<(String, String)> = machines
+                .iter()
+                .map(|m| (m.name.clone(), m.dial_host()))
+                .collect();
+            self.bridges.sync(&dialled);
+        }
+        *seen = Some(revision);
     }
 
     /// Adds through the core, then answers the core's list as it stands.
@@ -435,6 +453,51 @@ mod tests {
         assert!(seen.lock().is_empty(), "no read while unarmed");
         let reply = ask(&daemon, LIST).await;
         assert_eq!(reply["result"]["machines"][0]["name"], "outside");
+    }
+
+    #[test]
+    fn oc8711c_an_unchanged_machine_pass_allocates_under_1mb() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let names: Vec<String> = (0..300).map(|i| format!("machine-{i}")).collect();
+        let (core, _, _, _) = counted_core(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        let mut daemon = daemon_in(dir.path());
+        daemon.machine_core = core;
+        let add = r#"{"jsonrpc":"2.0","id":1,"method":"machine.add","params":{"name":"box"}}"#;
+        let mut seen = None;
+        runtime.block_on(async {
+            ask(&daemon, add).await;
+            daemon.follow_machines(&mut seen).await;
+        });
+        let before = seen.unwrap();
+        let pass = allocation_counter::measure(|| {
+            runtime.block_on(daemon.follow_machines(&mut seen));
+        });
+        assert_eq!(seen, Some(before), "an unchanged list is the revision seen");
+        assert!(
+            pass.bytes_total < 1_000_000,
+            "an unchanged pass allocated {} bytes",
+            pass.bytes_total
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn oc8711c_a_changed_machine_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, _, _, list) = counted_core(&["a"]);
+        let mut daemon = daemon_in(dir.path());
+        daemon.machine_core = core;
+        let add = r#"{"jsonrpc":"2.0","id":1,"method":"machine.add","params":{"name":"box"}}"#;
+        ask(&daemon, add).await;
+        let mut seen = None;
+        daemon.follow_machines(&mut seen).await;
+        let before = seen.unwrap();
+        list.lock().push("elsewhere".to_owned());
+        daemon.follow_machines(&mut seen).await;
+        assert_ne!(seen, Some(before));
     }
 
     #[tokio::test(start_paused = true)]

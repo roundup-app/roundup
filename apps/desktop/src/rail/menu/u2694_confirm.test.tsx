@@ -209,7 +209,7 @@ it("u4368_nested_agents_keep_a34_classification", async () => {
 
   expect(result.goes).toEqual({ agents: ["finished"], todos: 1, pads: 2 });
   expect(result.stays).toEqual({ agents: [{ name: "running", reason: "Running" }], todos: 1, pads: 0 });
-  expect(railCallsTo(app, "agent.worktreeState")).toEqual([{ id: "finished" }]);
+  expect(railCallsTo(app, "agent.worktreeState")).toEqual([{ id: "finished", fresh: true }]);
   expect([goesLine(result, "chosen"), staysLine(result)]).toEqual([
     "Goes: chosen, finished, 1 done Todo, 2 Pads",
     "Stays: running, 1 open Todo",

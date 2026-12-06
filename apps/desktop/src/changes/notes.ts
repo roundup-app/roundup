@@ -49,8 +49,8 @@ const lineSchema = v.strictObject({
   label: v.optional(label), replacement: v.optional(v.string()),
 });
 
-/** U7691: the item a note names, a file, module or flow of the Changes list, by the item's `name`; `blobs` holds each file's `blob` when the note was made, `title` the words it was made under. */
-const itemSchema = v.strictObject({ kind: v.picklist(["file", "module", "flow"]), name: v.string(), title: v.string(), blobs: v.record(v.string(), v.nullable(v.string())) });
+/** U7691: the item a note names, a module of the Changes list, by the item's `name`; `blobs` holds each file's `blob` when the note was made, `title` the words it was made under. */
+const itemSchema = v.strictObject({ kind: v.picklist(["module"]), name: v.string(), title: v.string(), blobs: v.record(v.string(), v.nullable(v.string())) });
 
 const itemNoteSchema = v.strictObject({ id: line, revision: v.string(), item: itemSchema, text: v.string(), sent: v.optional(offset), message: v.optional(offset), landed: v.optional(offset), label: v.optional(label) });
 
@@ -105,9 +105,36 @@ type Submission = v.InferOutput<typeof submissionSchema>;
 
 type Recipient = v.InferOutput<typeof recipientSchema>;
 
+type Stored = { notes?: unknown[] | undefined; forms?: unknown[] | undefined; submissions?: { notes?: unknown[] | undefined }[] | undefined; recovered?: { data?: Stored | undefined }[] | undefined };
+
+const storedSchema: v.GenericSchema<Stored> = v.looseObject({
+  notes: v.optional(v.array(v.unknown())),
+  forms: v.optional(v.array(v.unknown())),
+  submissions: v.optional(v.array(v.looseObject({ notes: v.optional(v.array(v.unknown())) }))),
+  recovered: v.optional(v.array(v.looseObject({ data: v.optional(v.lazy(() => storedSchema)) }))),
+});
+
+/** U8702: a note or form on a file or a flow names an item the Changes view no longer takes. */
+const retiredItem = v.looseObject({ item: v.looseObject({ kind: v.picklist(["file", "flow"]) }) });
+
+/** U8702: those notes and forms leave the stored batch as the batch loads. */
+const withoutRetired = (stored: Stored): void => {
+  const kept = (list: unknown[]) => list.filter(entry => !v.is(retiredItem, entry));
+
+  if (stored.notes) stored.notes = kept(stored.notes);
+
+  if (stored.forms) stored.forms = kept(stored.forms);
+
+  for (const submission of stored.submissions ?? []) if (submission.notes) submission.notes = kept(submission.notes);
+
+  for (const entry of stored.recovered ?? []) if (entry.data) withoutRetired(entry.data);
+};
+
 /** Valibot checks the library graph without replacing shared comparison objects. */
 const parseRecipient = (data: string): Recipient => {
   const value: unknown = parse(data);
+
+  if (v.is(storedSchema, value)) withoutRetired(value);
 
   v.assert(recipientSchema, value);
 

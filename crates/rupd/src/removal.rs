@@ -13,7 +13,9 @@ use serde_json::Value;
 use crate::Daemon;
 
 /// The deletion a retained operation holds; a receipt without one is a store fault.
-fn retained(removal: &contracts::agent::Removal) -> Result<&contracts::agent::Deletion, RpcError> {
+pub(super) fn retained(
+    removal: &contracts::agent::Removal,
+) -> Result<&contracts::agent::Deletion, RpcError> {
     removal
         .deletion
         .as_ref()
@@ -24,7 +26,17 @@ impl Daemon {
     pub(crate) async fn remove_selection(
         &self,
         actor: &Actor,
+        p: contracts::agent::RemoveSelectionParams,
+    ) -> Result<Value, RpcError> {
+        self.remove_selection_ending(actor, p, true).await
+    }
+
+    /// `ends` false retains Agents whose stop and delete already ran, and runs neither again.
+    pub(super) async fn remove_selection_ending(
+        &self,
+        actor: &Actor,
         mut p: contracts::agent::RemoveSelectionParams,
+        ends: bool,
     ) -> Result<Value, RpcError> {
         use contracts::agent::{NodeKind, Removal, RemovalKind, RemovedItem};
         if actor.kind != contracts::ActorKind::User {
@@ -74,32 +86,68 @@ impl Daemon {
             let caller = actor.clone();
             let retention = operation.to_string();
             let selected = p.ids.clone();
-            let (removal, (files, events, owners)) = self.agents.remove_reversible_with(actor.clone(), p.ids, &operation, move |db, removal| {
+            let ids = p.ids;
+            let apply = move |db: &rusqlite::Transaction, removal: &mut Removal| {
                 todos::Todos::retain_workstream_in(db, &caller, &retention, &homes)?;
                 let mut files = Vec::new();
                 let mut events = Vec::new();
                 for home in &homes {
                     db.execute("INSERT INTO rail_removal_items(operation,kind,id,home) SELECT ?1,'deliverable-home',id,home FROM deliverables WHERE home=?2 AND removed=0", params![retention,home]).map_err(RpcError::internal)?;
                     pads.retain_workstream(db, &caller, &retention, home, removal)?;
-                    events.extend(todos.remove_workstream(db, home, &caller, removal, RemoveScope::This)?);
+                    events.extend(todos.remove_workstream(
+                        db,
+                        home,
+                        &caller,
+                        removal,
+                        RemoveScope::This,
+                    )?);
                     let (guard, changes) = pads.remove_workstream(db, home, removal)?;
                     files.push(guard);
                     events.extend(changes);
-                    if crate::deliverables::clear_home_in(db, home).map_err(RpcError::internal)? > 0 { events.push(contracts::EventData::DeliverableChanged); }
+                    if crate::deliverables::clear_home_in(db, home).map_err(RpcError::internal)? > 0
+                    {
+                        events.push(contracts::EventData::DeliverableChanged);
+                    }
                 }
                 let mut removed = selected.clone();
-                removed.extend(removal.removed.iter().filter(|i| i.kind == RemovalKind::Agent).map(|i| i.id.clone()));
-                let owners = todos::Todos::remove_owners_in(db, &Actor::daemon(), &retention, &removed)?;
-                let first = selected
-                    .first()
-                    .ok_or_else(|| RpcError::new(rpc::code::INVALID_PARAMS, "empty Rail selection"))?;
+                removed.extend(
+                    removal
+                        .removed
+                        .iter()
+                        .filter(|i| i.kind == RemovalKind::Agent)
+                        .map(|i| i.id.clone()),
+                );
+                let owners =
+                    todos::Todos::remove_owners_in(db, &Actor::daemon(), &retention, &removed)?;
+                let first = selected.first().ok_or_else(|| {
+                    RpcError::new(rpc::code::INVALID_PARAMS, "empty Rail selection")
+                })?;
                 removal_touch(db, &caller, first, Some(&retention), removal)?;
-                Ok((files,events,owners))
-            }).await?;
+                Ok((files, events, owners))
+            };
+            let (removal, (files, events, owners), deferred) = match p.worktree {
+                Some(fate) => {
+                    let (removal, out, deferred) = self
+                        .agents
+                        .remove_deferred_with(actor.clone(), ids, &operation, fate, apply)
+                        .await?;
+                    (removal, out, Some(deferred))
+                }
+                None => {
+                    let (removal, out) = self
+                        .agents
+                        .remove_reversible_with(actor.clone(), ids, &operation, apply)
+                        .await?;
+                    (removal, out, None)
+                }
+            };
             for file in files {
                 file.commit();
             }
             self.publish_removal(events, owners)?;
+            if let Some(deferred) = deferred.filter(|_| ends) {
+                self.finish_deferred(actor, &operation, deferred).await;
+            }
             return rpc::reply(&removal);
         }
         let mut result = Removal::default();
@@ -251,7 +299,7 @@ impl Daemon {
         conn: &mut crate::Conn,
         p: contracts::agent::DeletionParams,
     ) -> Result<Option<contracts::agent::Removal>, RpcError> {
-        self.rail_removal(conn, p, false).await
+        self.rail_removal(&conn.actor, p, false).await
     }
 
     /// `rail.restore`: undo a retained removal.
@@ -260,22 +308,22 @@ impl Daemon {
         conn: &mut crate::Conn,
         p: contracts::agent::DeletionParams,
     ) -> Result<contracts::agent::Removal, RpcError> {
-        self.rail_removal(conn, p, true)
+        self.rail_removal(&conn.actor, p, true)
             .await?
             .ok_or_else(|| RpcError::not_found("Rail removal"))
     }
 
-    async fn rail_removal(
+    pub(super) async fn rail_removal(
         &self,
-        conn: &mut crate::Conn,
+        actor: &Actor,
         p: contracts::agent::DeletionParams,
         restore: bool,
     ) -> Result<Option<contracts::agent::Removal>, RpcError> {
         use contracts::ActorKind;
-        if conn.actor.kind != ActorKind::User {
+        if actor.kind != ActorKind::User {
             return Err(RpcError::forbidden("only the user restores a Rail removal"));
         }
-        let Some(receipt) = self.agents.rail_deletion(&conn.actor, &p.operation)? else {
+        let Some(receipt) = self.agents.rail_deletion(actor, &p.operation)? else {
             return if restore {
                 Err(RpcError::not_found("Rail removal"))
             } else {
@@ -288,7 +336,7 @@ impl Daemon {
         if !restore || retained(&receipt)?.restored {
             return Ok(Some(receipt));
         }
-        let actor = conn.actor.clone();
+        let actor = actor.clone();
         let after_touch = self.touches.sequence().map_err(RpcError::internal)?;
         let todos = Arc::clone(&self.todos);
         let pads = Arc::clone(&self.pads);
@@ -931,6 +979,9 @@ mod tests {
     }
 }
 
+mod deferred;
+#[cfg(test)]
+mod failure_tests;
 #[cfg(test)]
 mod redo_tests;
 #[cfg(test)]

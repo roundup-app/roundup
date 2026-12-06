@@ -280,10 +280,10 @@ mod tests {
             })
             .sum();
         eprintln!("forty Workstreams: {steps} SQLite instructions");
-        // Start attribution, the Machine, the adopted flag, the CI link and the Engine each add
+        // Start attribution, the Machine, the adopted flag, the CI link, the Engine and the pin checks each add
         // one projected column: one instruction per row.
         assert!(
-            steps <= 1100,
+            steps <= 1200,
             "Rail read executed {steps} SQLite instructions for forty Workstreams"
         );
     }

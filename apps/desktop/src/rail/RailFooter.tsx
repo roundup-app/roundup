@@ -40,6 +40,12 @@ export const RailFooter = (props: {
     if (command) {
       const retry = failure.retry();
 
+      if (failure.restartsCore()) {
+        const restart = () => void app.rpc("terminal.restartCore", null).then(() => failure.clear(), (error: Error) => failure.show(plainFailure(error), null));
+
+        return { message: command, details: null, dismiss: failure.clear, recover: { run: restart, label: copy.restartCore } };
+      }
+
       return { message: command, notice: failure.notice(), details: failure.details(), dismiss: failure.clear, recover: retry ? { run: () => retry() } : undefined };
     }
 

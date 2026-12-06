@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use contracts::agent::WorktreeState;
 use rpc::{RpcError, code};
+use sha2::Digest;
 
 /// What provisioning makes. `RailNode.worktree` (`contracts::agent::Worktree`) stores the same
 /// three values as strings.
@@ -80,6 +81,11 @@ pub struct Git {
     network_limit: Option<Duration>,
     /// U7960a: merge bases by (checkout, HEAD and reference commits).
     bases: Arc<Mutex<HashMap<(PathBuf, String), String>>>,
+    /// WL8772a: where a new Worktree on this Mac goes, `<data>/worktrees`; `None` keeps it inside
+    /// the Project folder.
+    worktree_root: Option<PathBuf>,
+    /// RWM1a: what each checkout's last `state_of` read answered.
+    reads: Arc<reads::Reads>,
 }
 
 /// One worktree as git lists it: its folder, its branch's short name, and its HEAD commit.
@@ -110,7 +116,16 @@ impl Git {
             call_levers: (true, false),
             network_limit: None,
             bases: Arc::default(),
+            worktree_root: None,
+            reads: Arc::default(),
         }
+    }
+
+    /// WL8772a: put each new Worktree on this Mac under `root`, outside its Project folder.
+    #[must_use]
+    pub fn with_worktree_root(mut self, root: PathBuf) -> Self {
+        self.worktree_root = Some(root);
+        self
     }
 
     /// Give each call-path trace `limit`, not the default: a test ends a silent server quickly.
@@ -169,6 +184,8 @@ impl Git {
             host: self.host.clone(),
             scan_reads: self.scan_reads.clone(),
             bases: self.bases.clone(),
+            worktree_root: self.worktree_root.clone(),
+            reads: self.reads.clone(),
             ..Self::with_path(self.path.clone())
         }
     }
@@ -226,7 +243,7 @@ impl Git {
                 }
             })?;
         let worktree = Worktree {
-            path: worktree_path(project, id),
+            path: self.worktree_path(project, id),
             branch: branch.map_or_else(|| format!("roundup/agent-{id}"), str::to_owned),
             base,
             adopted: false,
@@ -316,7 +333,9 @@ impl Git {
             let exclude = self
                 .run(project, &["rev-parse", "--git-path", "info/exclude"])
                 .map_err(failed)?;
-            exclude_worktrees(self, &project.join(exclude)).map_err(failed)?;
+            if plan.worktree.path.starts_with(project) {
+                exclude_worktrees(self, &project.join(exclude)).map_err(failed)?;
+            }
             Ok(plan.worktree.clone())
         })();
         if result.is_err() {
@@ -734,11 +753,30 @@ pub(crate) fn canonical_path(path: &Path) -> PathBuf {
     }
 }
 
-fn worktree_path(project: &Path, id: &str) -> PathBuf {
-    project
-        .join(".roundup")
-        .join("worktrees")
-        .join(format!("agent-{id}"))
+impl Git {
+    fn worktree_path(&self, project: &Path, id: &str) -> PathBuf {
+        let local = self
+            .machine
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none();
+        match &self.worktree_root {
+            Some(root) if local => {
+                let canonical = canonical_path(project);
+                let digest = sha2::Sha256::digest(canonical.as_os_str().as_encoded_bytes());
+                let hash: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+                let name = canonical
+                    .file_name()
+                    .map_or_else(|| "root".into(), |name| name.to_string_lossy());
+                root.join(format!("{name}-{hash}"))
+                    .join(format!("agent-{id}"))
+            }
+            _ => project
+                .join(".roundup")
+                .join("worktrees")
+                .join(format!("agent-{id}")),
+        }
+    }
 }
 
 fn invalid(name: &str, detail: impl std::fmt::Display) -> RpcError {
@@ -771,14 +809,14 @@ mod landed;
 mod landing;
 
 mod prepared;
+mod reads;
 mod removal;
+pub use removal::delete_aside;
 mod spare;
 
 mod call_paths;
 mod ci_branch;
 mod comparison;
-mod hunks;
-pub use hunks::{DiffInput, Hunk};
 mod owned;
 pub use owned::Starts;
 mod remote_main;
@@ -791,4 +829,34 @@ fn is_roundup_entry(entry: &str) -> bool {
     entry
         .get(3..)
         .is_some_and(|path| path.starts_with(".roundup/"))
+}
+
+#[cfg(test)]
+mod location_tests {
+    use super::*;
+
+    #[test]
+    fn wl8772a_path_shape_names_the_project_and_its_path_hash() {
+        let data = tempfile::tempdir().unwrap();
+        let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let git = Git::with_path("").with_worktree_root(data.path().join("worktrees"));
+        let (a, b) = (
+            git.worktree_path(one.path(), "1"),
+            git.worktree_path(two.path(), "1"),
+        );
+        assert_ne!(a.parent(), b.parent());
+        assert!(a.starts_with(data.path().join("worktrees")));
+        assert!(!a.starts_with(one.path()));
+        assert_eq!(a.file_name().unwrap(), "agent-1");
+        let hash = a
+            .parent()
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(hash.rsplit('-').next().unwrap().len(), 8);
+        let unset = Git::with_path("").worktree_path(one.path(), "1");
+        assert_eq!(unset, one.path().join(".roundup/worktrees/agent-1"));
+    }
 }

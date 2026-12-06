@@ -74,7 +74,7 @@ const pane = (path?: string): HTMLElement => {
 const says = (words: string, path?: string) => waitFor(() => expect(pane(path).textContent).toContain(words));
 
 
-const picked = (path: string) => waitFor(() => within(pane(path)).getByText(path, { selector: ".diff-path" }));
+const picked = (path: string) => waitFor(() => pane(path));
 
 /** The picture `<img>` for a side word, and its decoding at `width` by `height`. */
 const decode = (label: string, width: number, height: number) => {

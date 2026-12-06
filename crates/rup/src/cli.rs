@@ -948,7 +948,7 @@ mod tests {
     }
 
     #[test]
-    fn hd8493g_rup_busy_names_its_column_wall_ms() {
+    fn sp8684g_rup_busy_labels_wall_time() {
         let reply = json!([{"name": "x", "kind": "method", "calls": 1, "wall_ms": 2.0}]);
         let table = busy_table(&reply);
         let header = table.lines().next().unwrap();

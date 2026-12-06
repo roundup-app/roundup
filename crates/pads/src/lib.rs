@@ -59,6 +59,10 @@ impl Module for Pads {
         &["pad"]
     }
 
+    fn revision(&self) -> Option<u64> {
+        storage::revision(&self.store().ok()?.db).ok()
+    }
+
     async fn call(&self, ctx: &Ctx, method: &str, value: Value) -> Result<Value, RpcError> {
         contracts::pads_methods!(rpc::dispatch_methods, Pads, self, ctx, method, value)
     }

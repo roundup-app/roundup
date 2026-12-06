@@ -99,6 +99,8 @@ pub struct Launcher {
     pub(super) modes: Arc<Mutex<std::collections::HashMap<String, super::models::LaunchMode>>>,
     /// RO1: what each saved conversation's overview was read to, shared by every clone.
     pub(super) overviews: Arc<super::overview_cache::OverviewCache>,
+    /// RWM1c: what each conversation record's last printed-commands read found.
+    pub(super) printed: Arc<super::printed::PrintedCache>,
     /// HU72: where the Daemon binds the skills of the Extensions that are on, shared by every clone.
     extension_skills: Arc<Mutex<Option<ExtensionSkills>>>,
     /// MC78: the Machine this Launcher launches on; `None` is this Mac.
@@ -151,7 +153,7 @@ impl std::fmt::Debug for Launcher {
 pub struct Folders<'a> {
     pub project: &'a Path,
     pub data: &'a Path,
-    /// G10: the user's adopted worktree this launch runs in, which may sit outside `project`.
+    /// The Worktree this launch runs in (G10: the user's adopted one; WL8772a: a new one lives under the data folder), which may sit outside `project`.
     pub adopted: Option<&'a Path>,
 }
 
@@ -218,19 +220,6 @@ impl Launcher {
         )
     }
 
-    /// A7686: the Readback call, which runs on `model` and `effort` (`None` is the vendor's own).
-    pub fn readback_call(
-        &self,
-        model: Option<String>,
-        effort: Option<String>,
-    ) -> super::ReadbackCall {
-        super::ReadbackCall {
-            launcher: self.clone(),
-            model,
-            effort,
-        }
-    }
-
     pub(super) fn one_shot_settings(&self, project: &Path) -> Result<Value, String> {
         user_settings(&self.conversation_dir, project).map_err(|err| err.to_string())
     }
@@ -284,6 +273,7 @@ impl Launcher {
             retained_inboxes: Default::default(),
             modes: Arc::default(),
             overviews: Arc::default(),
+            printed: Arc::default(),
             extension_skills: Arc::default(),
             remote: None,
         }
@@ -405,6 +395,12 @@ impl Launcher {
         .collect();
         launcher.sidecar = Sidecar::beside(exe, var("ROUNDUP_SIDECAR_DIR"));
         Ok(launcher)
+    }
+
+    /// AMG6: the program a launch runs as Claude Code, found as the shell finds it and followed
+    /// through links (`claude` links to `versions/<version>`); `None` when it is not found.
+    pub fn program(&self) -> Option<PathBuf> {
+        std::fs::canonicalize(which::which(&self.bin).ok()?).ok()
     }
 
     /// HU34: the `/` commands and skills of Agent `id`'s own session, asked in its folder with its

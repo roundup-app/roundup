@@ -15,8 +15,6 @@ mod changed;
 pub use changed::*;
 mod comparison;
 pub use comparison::*;
-mod readback;
-pub use readback::*;
 mod spot;
 pub use spot::*;
 mod remote_main;
@@ -36,10 +34,10 @@ pub use rail_node::{
 };
 mod launch;
 pub use launch::{
-    CallItADayParams, CalledItADay, CreateModeParams, CreateWorkstreamParams, DayEnded, Extras,
-    ExtrasAddParams, HandoffParams, LaunchParams, ModeRestartParams, PermissionMode, PickUpFailure,
-    PickUpParams, PickUpResult, PickedUp, Pin, SpawnParams, SpawnRole, StartAttribution,
-    StartDoorParams,
+    CallItADayParams, CalledItADay, CheckReportParams, CreateModeParams, CreateWorkstreamParams,
+    DayEnded, Extras, ExtrasAddParams, HandoffParams, LaunchParams, ModeRestartParams,
+    PermissionMode, PickUpFailure, PickUpParams, PickUpResult, PickedUp, Pin, PinCheck,
+    PinCheckKind, SpawnParams, SpawnRole, StartAttribution, StartDoorParams,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -679,6 +677,17 @@ pub struct PrintedCommands {
 pub struct RunPrintedParams {
     pub id: String,
     pub command: String,
+}
+
+/// What `agent.worktreeState` takes: the Agent, and whether the Daemon runs git whatever moved
+/// since its last read (RWM1b). Removal sets it.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorktreeStateParams {
+    pub id: String,
+    #[serde(default)]
+    #[specta(optional)]
+    pub fresh: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]

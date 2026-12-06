@@ -115,12 +115,12 @@ const reopen = async (mode: "done" | "slow") => {
         await browser("click", ".changes-icon");
         await until("!!document.querySelector('.changes-view .changes-side [data-row=\"module\"]')");
 
-        await browser("click", ".changes-side .app-segment[aria-label^=\"Flows \"]");
+        await browser("click", ".changes-side .app-segment[aria-label^=\"Logic \"]");
 
-        await until(LENS("Flows", "[data-checked]"));
+        await until(LENS("Logic", "[data-checked]"));
 
         if (mode === "done") {
-          await browser("click", `.changes-side [data-row="module"]`);
+          await read(`(() => { if (!document.querySelector('.changes-side [data-row="call"]')) document.querySelector('.changes-side [data-row="module"][data-key="m:apps/a"]')?.click(); return true; })()`);
           await until(`!!document.querySelector('.changes-side [data-row="call"]')`);
         }
 

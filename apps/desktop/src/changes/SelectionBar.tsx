@@ -25,16 +25,12 @@ const reach = (host: HTMLElement | undefined) => {
   return new DOMRect(pane.right, row.top, 0, row.height);
 };
 
-/** U8033a: the icon buttons that explain the selected lines in words or as a diagram, or note them. */
-export const SelectionBar = (props: { open: boolean; host: HTMLElement | undefined; explain: boolean; ask: (form: "words" | "diagram") => void; note: () => void; dismiss: () => void }) => (
+/** U8033a: the icon button that notes the selected lines. */
+export const SelectionBar = (props: { open: boolean; host: HTMLElement | undefined; note: () => void; dismiss: () => void }) => (
   <Show when={props.open}>
     <Popover.Root open closeOnInteractOutside onOpenChange={({ open }) => { if (!open) props.dismiss(); }}>
       <Popover.Content side="left" align="center" class="selection-bar" aria-label={copy.selectionBar}
         anchor={{ getBoundingClientRect: () => reach(props.host) }}>
-        <Show when={props.explain}>
-          <IconButton aria-label={copy.explainWords} onClick={() => props.ask("words")}><Icon name="letter-text" /></IconButton>
-          <IconButton aria-label={copy.explainDiagram} onClick={() => props.ask("diagram")}><Icon name="network" /></IconButton>
-        </Show>
         <IconButton aria-label={copy.noteOn.lines} onClick={props.note}><Icon name="note-plus" /></IconButton>
       </Popover.Content>
     </Popover.Root>

@@ -8,8 +8,7 @@ import type { Spot } from "@contracts/agent/Spot";
 import { RpcError } from "../app/seam";
 import { event } from "../testing/nodes";
 import { copy } from "./copy";
-import { answers, FLOW_FILES, flowComparison, OTHER, RUN } from "./flowFixture";
-import { flowName } from "./flows";
+import { answers, FLOW_FILES, flowComparison, OTHER, RUN } from "./traceFixture";
 import { mountControl, WORKTREE } from "./harness";
 import { openChanges, openFile, saveNote, take } from "./noteHarness";
 import { calls, chooseLens, comparison, counted, drawn, drawnIn, fresh, landed, moduleKeys, moduleRow, press, setUpView, showing, text } from "./viewHarness";
@@ -141,35 +140,6 @@ it("u7685c_the_row_counts_its_repeats_and_none_says_nothing", async () => {
   expect(said("mod")).toContain(copy.repeatsCount(1));
   expect(said("tools")).not.toMatch(/repeat/);
   expect(moduleRow("tools").textContent).not.toMatch(/repeat/);
-});
-
-it("u7685c_a_flow_counts_the_repeats_of_its_sections_and_a_hunk_counts_under_each_flow_that_holds_it", async () => {
-  await landed(() => ({ files: FLOW_FILES }), flowComparison, app => {
-    app.handlers["agent.callPaths"] = answers();
-    app.handlers["agent.repeatScan"] = () => found(
-      { source: { kind: "repeats" }, path: "apps/a/src/run.ts", start: 2, end: 2, other: { path: "apps/a/src/load.ts", start: 1, end: 1 }, stale: false },
-      { source: { kind: "repeats" }, path: "apps/a/src/load.ts", start: 2, end: 2, other: { path: "apps/a/src/run.ts", start: 1, end: 1 }, stale: false },
-      { source: { kind: "repeats" }, path: "crates/b/src/lib.rs", start: 2, end: 2, other: { path: "apps/a/src/run.ts", start: 1, end: 1 }, stale: false },
-    );
-  });
-  await chooseLens(copy.lenses.flows);
-  await waitFor(() => expect(moduleKeys()).toContain("m:" + flowName(RUN.key)));
-
-  // `load` is under both flows, so its repeat counts under each; Rust is never traced, so its repeat counts under Not traced.
-  await waitFor(() => expect(said(flowName(RUN.key))).toContain(copy.repeatsCount(2)));
-  expect(said(flowName(OTHER.key))).toContain(copy.repeatsCount(1));
-  expect(said("~untraced")).toContain(copy.repeatsCount(1));
-  expect(said("~unplaced")).not.toMatch(/repeat/);
-
-  // A section marks only the repeat lines it shows: `run`'s line 2, and the mark names the other place.
-  take(moduleRow(flowName(RUN.key)));
-
-  const section = `${RUN.path}\0${RUN.key}`;
-
-  await showing(section);
-  await drawn(section);
-  await waitFor(() => expect(stamped(section)).toEqual([2]));
-  await screen.findByRole("button", { name: copy.repeatsAt(copy.repeatPlace("apps/a/src/load.ts", 1, 1)) });
 });
 
 it("u7685d_the_scan_never_delays_a_key", async () => {

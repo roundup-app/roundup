@@ -33,6 +33,13 @@ export type RailCommand<R> = {
   unknown?: (error: Error) => Promise<void>;
 };
 
+/** CR8718c: the Daemon's internal-error answer that names an unsaved registry; it refuses the call, though its code is no typed refusal. */
+export const isRegistryUnsaved = (error: Error): boolean => {
+  const { message } = error;
+
+  return error instanceof RpcError && message.startsWith("registry_unsaved:");
+};
+
 /** Whether a refusal earns a failure line: an `AbortError` is a launch the user dropped, and a `NOT_FOUND` is answered by the tree read back. */
 export const showsFailure = (error: Error): boolean =>
   error.name !== "AbortError" && !isNotFound(error);
@@ -50,6 +57,7 @@ const applyCommand = async <R>(
     if (outcome.kind === "applied") {
       await rail.refresh(command.terminals ? { terminals: true } : undefined);
       rail.commandFailure.acknowledge(command.item ?? null);
+      rail.commandFailure.acknowledgeCore();
     } else if (!(outcome.thrown instanceof Error)) throw outcome.thrown;
     else if (isNotFound(outcome.error)) await rail.refresh();
 
@@ -69,12 +77,15 @@ export const railCommand = async <R>(
   if (outcome.kind === "applied" || !showsFailure(outcome.error))
     return outcome;
 
-  if (outcome.kind === "pending" && command.unknown)
+  const unsaved = isRegistryUnsaved(outcome.error);
+
+  if (outcome.kind === "pending" && !unsaved && command.unknown)
     await command.unknown(outcome.error);
-  else if (outcome.kind === "pending")
+  else if (outcome.kind === "pending" && !unsaved)
     rail.commandFailure.show(unknownOutcomeLine(outcome.error), command.item ?? null, "rail", command.retryUnknown ?? null, true);
   else {
-    const text = coreFailureText(plainFailure(outcome.error));
+    const { message: raw } = outcome.error;
+    const text = unsaved ? coreFailureText(raw) : coreFailureText(plainFailure(outcome.error));
     const message = command.label === undefined ? text : `${command.label}: ${text}`;
 
     rail.commandFailure.show(
@@ -82,6 +93,10 @@ export const railCommand = async <R>(
       command.item ?? null,
       "rail",
       command.retry ?? null,
+      false,
+      null,
+      null,
+      unsaved,
     );
   }
 

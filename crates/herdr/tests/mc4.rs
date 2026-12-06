@@ -176,3 +176,16 @@ async fn mc4_connect_entry_points_fail_typed_without_a_core() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn oc8734a_a_write_moves_the_revision_and_a_read_does_not() {
+    let (r, w) = fake_core(HELLO, list_core);
+    let conn = Conn::over(r, w, T).await.unwrap();
+    let (first, listed) = conn.machine_list_since(None).await.unwrap();
+    assert_eq!(listed.unwrap().len(), 2);
+    let (again, unchanged) = conn.machine_list_since(Some(first)).await.unwrap();
+    assert_eq!((again, unchanged.is_none()), (first, true));
+    assert_eq!(conn.machines_revision(), first);
+    conn.machine_add("box.example").await.unwrap();
+    assert_ne!(conn.machines_revision(), first);
+}

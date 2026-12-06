@@ -13,20 +13,17 @@ pub enum Role {
     /// LC4: a Subagent started with `scout: true`, which reads, searches and saves memory. It takes the
     /// Subagent's Model and Effort, so it is no entry of `ALL`.
     Scout,
-    /// A7686: the seat of a Readback, a one-shot call that is no Agent and is never launched.
-    Readback,
 }
 
 impl Role {
     /// A36: every Role, the one list a Project's Models are set for.
-    pub const ALL: [Role; 3] = [Role::Door, Role::Agent, Role::Readback];
+    pub const ALL: [Role; 2] = [Role::Door, Role::Agent];
 
     /// A36: the Role's name in `project.get` and `project.setModels`.
     pub fn id(self) -> &'static str {
         match self {
             Role::Door => "door",
             Role::Agent | Role::Scout => "subagent",
-            Role::Readback => "readback",
         }
     }
 }
@@ -296,6 +293,10 @@ const TOOLS: &[(&str, &str)] = &[
         "start a child Agent in a folder of this Project, with an `order` (a `title` of at most six words, the one-sentence ask, the done condition, the limits), a `role` (`job` or `consult`) and a `prompt` (the working detail); it becomes your child",
     ),
     (
+        "agent_check_report",
+        "check a child's report against its pin, one verdict per pin fact",
+    ),
+    (
         "agent_handoff",
         "hand the build to a Job in your place: order, Pad name; you end once it runs; only if asked",
     ),
@@ -494,6 +495,11 @@ Each command you hand the user to run goes in a fenced block labelled `sh`, one 
 
 ";
 
+const CHECK_RULE: &str = "\
+## Checking a report
+
+When a child with a pin reports, call `agent_check_report` once with a verdict per pin fact before you accept the report or pass it on: `held`, `drifted` or `clashed`, the last two with a note of one or two lines. A report drifts when it builds something the pin lists as passed over, departs from the approved draft, or contradicts a pinned fact; a drift goes back to the child through a `drifted` verdict, never to the user. When a pin fact and a check (a test, a review or a design rule) cannot both hold, record `clashed` and ask once, whom `agent_context` names under `ask`, one question holding in order: the title `Pin fact <n> and <the check> cannot both hold`; the user's pick word for word with its date; the conflict in one line; the draft's link from the pin; and two choices, keep the pick or take the check. The draft is a link the user opens, never an image, since Terminals show no pictures.\n\n";
+
 const ASK_RULE: &str = "\
 ## Asking
 
@@ -637,9 +643,10 @@ pub(super) fn door_tools() -> impl Iterator<Item = &'static str> {
 }
 
 /// CC3: the tools whose rule a Door must hold; tool search lists the rest.
-const DOOR_RULE_TOOLS: [&str; 19] = [
+const DOOR_RULE_TOOLS: [&str; 20] = [
     "agent_wake",
     "agent_spawn",
+    "agent_check_report",
     "agent_context",
     "agent_digest",
     "agent_set_order",
@@ -773,6 +780,7 @@ fn with_tools(role: Role, mcp: bool) -> String {
     text.push_str(TERMINAL_HABIT);
     text.push_str(COMMAND_RULE);
     text.push_str(ASK_RULE);
+    text.push_str(CHECK_RULE);
     text.push_str(REDUCE_RULE);
     if role != Role::Scout {
         text.push_str(PAD_RULE);

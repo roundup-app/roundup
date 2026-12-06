@@ -22,7 +22,9 @@ impl Daemon {
         data::refuse_old_data(project).map_err(OpenError::from)?;
         let home = observers.home.clone();
         let bundled = observers.bundled();
-        let (daemon, watchers) = Self::open_stores(project, &dir, observers, |agents| agents)?;
+        let (daemon, watchers) = Self::open_stores(project, &dir, observers, |agents| {
+            agents.with_worktree_root(data.join("worktrees"))
+        })?;
         let (daemon, watchers) = match home {
             Some(home) => (
                 daemon
@@ -125,6 +127,7 @@ impl Daemon {
             terminals: Arc::clone(&terminals),
             wake_gate: Default::default(),
             restarting: Default::default(),
+            me: Default::default(),
             attest_secret: Default::default(),
             handoffs: Default::default(),
             context: Default::default(),

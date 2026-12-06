@@ -5,6 +5,7 @@
 mod approvals;
 mod asks;
 mod bundle;
+pub use bundle::touched;
 mod child;
 mod ci;
 mod ci_rail;
@@ -27,7 +28,7 @@ mod todo_frame;
 
 use crate::field::Field;
 use parking_lot::Mutex;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -196,20 +197,28 @@ impl Host {
             // Kept alive for as long as this task runs.
             let _watcher = host.watch(changes);
             host.scan(&daemon).await;
-            while changed.recv().await.is_some() {
+            while let Some(mut touched) = changed.recv().await {
                 // Debounce: scan once the folder has been quiet for SETTLE.
-                while let Ok(Some(())) = tokio::time::timeout(SETTLE, changed.recv()).await {}
-                host.scan(&daemon).await;
+                while let Ok(Some(more)) = tokio::time::timeout(SETTLE, changed.recv()).await {
+                    touched.extend(more);
+                }
+                host.scan_named(&daemon, &touched).await;
             }
         });
     }
 
-    fn watch(&self, changes: mpsc::UnboundedSender<()>) -> Option<notify::RecommendedWatcher> {
+    fn watch(
+        &self,
+        changes: mpsc::UnboundedSender<BTreeSet<String>>,
+    ) -> Option<notify::RecommendedWatcher> {
         use notify::Watcher;
+        let dir = self.dir.clone();
         let mut watcher =
             notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                if event.is_ok_and(|event| !event.kind.is_access()) {
-                    let _ = changes.send(());
+                if let Ok(event) = event
+                    && !event.kind.is_access()
+                {
+                    let _ = changes.send(touched(&dir, &event.paths));
                 }
             })
             .ok()?;
@@ -221,13 +230,25 @@ impl Host {
 
     /// Loads what changed since the last scan: a new or saved Extension, a removed one.
     async fn scan(&self, daemon: &Arc<Daemon>) {
+        self.scan_of(daemon, None).await;
+    }
+
+    /// OC8711e: `scan` for the Extensions `names` only; an empty set reads nothing.
+    pub(crate) async fn scan_named(&self, daemon: &Arc<Daemon>, names: &BTreeSet<String>) {
+        if !names.is_empty() {
+            self.scan_of(daemon, Some(names)).await;
+        }
+    }
+
+    async fn scan_of(&self, daemon: &Arc<Daemon>, only: Option<&BTreeSet<String>>) {
         let _one = self.scanning.lock().await;
-        let folders = self.discover();
+        let folders = only.map_or_else(|| self.discover(), |names| self.discover_named(names));
         let gone: Vec<String> = {
             let state = self.state.lock();
             state
                 .loaded
                 .keys()
+                .filter(|folder| only.is_none_or(|names| names.contains(*folder)))
                 .filter(|folder| !folders.contains_key(*folder))
                 .cloned()
                 .collect()

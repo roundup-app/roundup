@@ -21,7 +21,9 @@ use view::load_nodes;
 
 use std::path::Path;
 
-use contracts::agent::{CapturedOrder, NodeKind, Order, RailNode, StartAttribution, Worktree};
+use contracts::agent::{
+    CapturedOrder, NodeKind, Order, PinCheckKind, RailNode, StartAttribution, Worktree,
+};
 use contracts::project::{Mcp, Prepared, ProjectModels, RoleModels, Worktrees};
 use rpc::{OpenError, RpcError};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -68,6 +70,11 @@ impl Rail {
             db,
             tree_capacity: Default::default(),
         })
+    }
+
+    /// OC8734a: rises with each commit to `agents.db`, whoever makes it.
+    pub(crate) fn revision(&self) -> rusqlite::Result<u64> {
+        storage::revision(&self.db)
     }
 
     /// Resource holders may address reserved nodes; user-facing Rail callers cannot.
@@ -176,6 +183,50 @@ impl Rail {
             |row| row.get(0),
         )?;
         Ok(json.as_deref().map(serde_json::from_str).transpose()?)
+    }
+
+    /// A8646a: keep each verdict as the latest for its fact number, replacing an earlier one, in
+    /// fact order; one transaction.
+    pub fn record_pin_checks(
+        &mut self,
+        id: AgentId,
+        verdicts: &[contracts::agent::PinCheck],
+    ) -> Result<(), StoreError> {
+        let tx = self.db.transaction()?;
+        let stored: Option<String> = tx.query_row(
+            "SELECT pin_checks FROM nodes WHERE id = ?",
+            params![id.get()],
+            |row| row.get(0),
+        )?;
+        let mut checks: Vec<contracts::agent::PinCheck> = stored
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()?
+            .unwrap_or_default();
+        for verdict in verdicts {
+            let mut next = verdict.clone();
+            if next.kind == PinCheckKind::Held
+                && let Some(earlier) = checks.iter().find(|check| check.fact == verdict.fact)
+            {
+                match earlier.kind {
+                    PinCheckKind::Drifted => {
+                        next.note = earlier.note.clone();
+                        next.fixed = Some(true);
+                    }
+                    PinCheckKind::Clashed => continue,
+                    PinCheckKind::Held => next = earlier.clone(),
+                }
+            }
+            checks.retain(|check| check.fact != verdict.fact);
+            checks.push(next);
+        }
+        checks.sort_by_key(|check| check.fact);
+        tx.execute(
+            "UPDATE nodes SET pin_checks = ? WHERE id = ?",
+            params![serde_json::to_string(&checks)?, id.get()],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// O4, U2773c: compare the captured base and replace the Order in one immediate
@@ -434,6 +485,20 @@ impl Rail {
             params![next.get(), id.get()],
         )?;
         Ok(next)
+    }
+
+    /// LP8753: the node's Attempt becomes `attempt`, the labelled Attempt of the live program
+    /// attached as its run.
+    pub fn set_attempt(
+        &mut self,
+        id: AgentId,
+        attempt: &contracts::agent::Ordinal,
+    ) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE nodes SET attempt = ? WHERE id = ?",
+            params![attempt.get(), id.get()],
+        )?;
+        Ok(())
     }
 
     /// DCR1: record that a quit ended each of `ids` mid-turn; a new Attempt clears it.

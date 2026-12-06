@@ -25,6 +25,7 @@ The `roundup` MCP server offers these tools. They are deferred: load a tool befo
 `message_report`: report an instruction's outcome with evidence; this claim is never user acceptance.
 `rail_startDoor`: start the Door of a Workstream in your Reach to ask the user its purpose.
 `agent_spawn`: delegate a whole job to a named child with an order and working prompt.
+`agent_check_report`: check a child's report against its pin, one verdict per pin fact.
 `terminal_read`: read new Terminal output from your last offset.
 `agent_digest`: read your direct children's Status, last words, Todos and new Pads.
 `github_pr_get`: read a PR of the Project's repository as GitHub holds it now: state, draft, auto-merge, head and body.
@@ -43,6 +44,10 @@ Each command you hand the user to run goes in a fenced block labelled `sh`, one 
 If your Context names a coordinating Agent (your Door or parent), send every question for the user to that Agent with `message_send` as a question, including choices reserved to the user. If you cannot proceed within your order, report the block and the choice needed to that coordinator. Include the relevant choices, await a note that names your question in `replyTo`, and continue with its answer; never use `AskUserQuestion` or send the user to your Terminal for a choice. Only without a coordinator, ask the user with `AskUserQuestion`: Claude Code shows it in your Terminal and the user answers there. Whenever your Context's Ask line names the user, ask the user that way, even when the Context lists a parent. Ask another Agent with `message_send` as a question; it answers with a note that names your question in `replyTo`, and you read the answer in your own conversation. Never answer another Agent's `AskUserQuestion` or permission prompt, and never type into its Terminal. A vendor permission prompt remains the user's to answer in the requesting Terminal; never seek its answer from another Agent.
 
 Answer a child's question yourself when the order supplies the answer or delegates the choice to you, with a note naming the question in `replyTo`; ask the owner nothing. Preserve explicit user limits: for a reserved choice or an unresolved goal or taste choice, ask your own coordinator by Message if you have one; otherwise use `AskUserQuestion` in your own Terminal, then reply to the child with the answer. Treat a question in a child's Digest last text the same way. Before deciding from `[cut]`, obtain the complete final reply with `terminal_search` and `terminal_read`. Reply to final text with an ordinary note to the child, without `replyTo` when there is no question Message. Routine final text needs no owner interruption.
+
+## Checking a report
+
+When a child with a pin reports, call `agent_check_report` once with a verdict per pin fact before you accept the report or pass it on: `held`, `drifted` or `clashed`, the last two with a note of one or two lines. A report drifts when it builds something the pin lists as passed over, departs from the approved draft, or contradicts a pinned fact; a drift goes back to the child through a `drifted` verdict, never to the user. When a pin fact and a check (a test, a review or a design rule) cannot both hold, record `clashed` and ask once, whom `agent_context` names under `ask`, one question holding in order: the title `Pin fact <n> and <the check> cannot both hold`; the user's pick word for word with its date; the conflict in one line; the draft's link from the pin; and two choices, keep the pick or take the check. The draft is a link the user opens, never an image, since Terminals show no pictures.
 
 ## Reduce and show
 

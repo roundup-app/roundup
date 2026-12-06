@@ -12,15 +12,13 @@ import type { CallPathsParams as agent_CallPathsParams } from "./agent/CallPaths
 import type { CalledItADay as agent_CalledItADay } from "./agent/CalledItADay";
 import type { ChangedFiles as agent_ChangedFiles } from "./agent/ChangedFiles";
 import type { ChangedFilesParams as agent_ChangedFilesParams } from "./agent/ChangedFilesParams";
+import type { CheckReportParams as agent_CheckReportParams } from "./agent/CheckReportParams";
 import type { CompareFileParams as agent_CompareFileParams } from "./agent/CompareFileParams";
 import type { Context as agent_Context } from "./agent/Context";
 import type { CreateModeParams as agent_CreateModeParams } from "./agent/CreateModeParams";
 import type { CreateWorkstreamParams as agent_CreateWorkstreamParams } from "./agent/CreateWorkstreamParams";
-import type { DefectFindings as agent_DefectFindings } from "./agent/DefectFindings";
 import type { DeletionParams as agent_DeletionParams } from "./agent/DeletionParams";
 import type { Digest as agent_Digest } from "./agent/Digest";
-import type { ExplainParams as agent_ExplainParams } from "./agent/ExplainParams";
-import type { Explanation as agent_Explanation } from "./agent/Explanation";
 import type { Extras as agent_Extras } from "./agent/Extras";
 import type { ExtrasAddParams as agent_ExtrasAddParams } from "./agent/ExtrasAddParams";
 import type { FetchedMain as agent_FetchedMain } from "./agent/FetchedMain";
@@ -40,8 +38,6 @@ import type { PostSpotsParams as agent_PostSpotsParams } from "./agent/PostSpots
 import type { PrintedCommands as agent_PrintedCommands } from "./agent/PrintedCommands";
 import type { PromptParams as agent_PromptParams } from "./agent/PromptParams";
 import type { RailNode as agent_RailNode } from "./agent/RailNode";
-import type { Readback as agent_Readback } from "./agent/Readback";
-import type { ReadbackStartParams as agent_ReadbackStartParams } from "./agent/ReadbackStartParams";
 import type { RedoParams as agent_RedoParams } from "./agent/RedoParams";
 import type { RemoteMain as agent_RemoteMain } from "./agent/RemoteMain";
 import type { Removal as agent_Removal } from "./agent/Removal";
@@ -69,6 +65,7 @@ import type { StartDoorParams as agent_StartDoorParams } from "./agent/StartDoor
 import type { WakeParams as agent_WakeParams } from "./agent/WakeParams";
 import type { Woken as agent_Woken } from "./agent/Woken";
 import type { WorktreeState as agent_WorktreeState } from "./agent/WorktreeState";
+import type { WorktreeStateParams as agent_WorktreeStateParams } from "./agent/WorktreeStateParams";
 import type { Ask as ask_Ask } from "./ask/Ask";
 import type { PickParams as ask_PickParams } from "./ask/PickParams";
 import type { PlaceParams as ask_PlaceParams } from "./ask/PlaceParams";
@@ -254,16 +251,12 @@ export type RpcMethods = {
   "agent.stop": { params: agent_NodeId; result: null };
   "agent.prompt": { params: agent_PromptParams; result: null };
   "agent.interrupt": { params: agent_NodeId; result: null };
-  "agent.worktreeState": { params: agent_NodeId; result: agent_WorktreeState };
+  "agent.worktreeState": { params: agent_WorktreeStateParams; result: agent_WorktreeState };
   "agent.changedFiles": { params: agent_ChangedFilesParams; result: agent_ChangedFiles };
   "agent.repeatScan": { params: agent_ChangedFilesParams; result: agent_ScanSpots };
   "agent.postSpots": { params: agent_PostSpotsParams; result: null };
   "agent.spots": { params: agent_SpotsParams; result: agent_Spots };
   "agent.callPaths": { params: agent_CallPathsParams; result: agent_CallPaths };
-  "agent.readbackStart": { params: agent_ReadbackStartParams; result: agent_Readback };
-  "agent.explain": { params: agent_ExplainParams; result: agent_Explanation };
-  "agent.findDefects": { params: agent_ChangedFilesParams; result: agent_DefectFindings };
-  "agent.readback": { params: agent_ChangedFilesParams; result: agent_Readback };
   "agent.dir": { params: agent_NodeId; result: agent_AgentDir };
   "agent.ownedChanges": { params: agent_NodeId; result: agent_OwnedChanges };
   "agent.compareFile": { params: agent_CompareFileParams; result: agent_FileComparison };
@@ -367,6 +360,7 @@ export type RpcMethods = {
   "terminal.kill": { params: terminal_TerminalId; result: null };
   "terminal.measure": { params: terminal_MeasureParams; result: terminal_Measurement };
   "terminal.scheme": { params: terminal_SchemeParams; result: null };
+  "terminal.restartCore": { params: null; result: null };
   "terminal.show": { params: terminal_TerminalId; result: null };
   "terminal.list": { params: null; result: terminal_TerminalInfo[] };
   "terminal.catchUp": { params: terminal_CatchUpParams; result: terminal_CatchUp };
@@ -454,6 +448,7 @@ export type RpcMethods = {
   "agent.skills": { params: agent_NodeId; result: agent_Skills };
   "agent.digest": { params: agent_NodeId; result: agent_Digest };
   "agent.wake": { params: agent_WakeParams; result: agent_Woken };
+  "agent.checkReport": { params: agent_CheckReportParams; result: null };
   "project.resources": { params: null; result: project_Resources };
   "message.progress": { params: message_ProgressParams; result: message_Progress };
   "message.report": { params: message_ReportParams; result: message_ResultReport };

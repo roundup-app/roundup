@@ -22,6 +22,7 @@ import { copy } from "./app/copy";
 import { dayCall } from "./header/dayCall";
 import { BusyButton } from "./ui/BusyButton";
 import "./buttons.css";
+import "./window/RestoreHost.css";
 import { lazy, createEffect, createMemo, createRoot, createSignal, createUniqueId, For, getOwner, isDisposed, Loading, onCleanup, onSettled, runWithOwner, Show, untrack, type Accessor } from "solid-js";
 import { ChooseProject, EmptyShelf } from "./window/FirstRun";
 import { EmptyRail } from "./rail/EmptyRail";
@@ -93,6 +94,8 @@ const TodoHost = lazy(() => import("./todos/TodoDrawer").then(module => ({ defau
 
 const WalkHost = lazy(() => import("./pads/WalkHost").then(module => ({ default: module.WalkHost })));
 
+const RestoreHost = lazy(() => import("./window/RestoreHost").then(module => ({ default: module.RestoreHost })));
+
 const PadHost = lazy(() => import("./pads/PadDrawer").then(module => ({ default: module.PadHost })));
 
 const revealCause = (rail: ConnectedProject["rail"], path: string, id: string) => {
@@ -124,7 +127,8 @@ const stripTabOf = (tab: OpenTab, rail: ConnectedProject["rail"] | undefined, ba
 
 const linkedItem = (content: LinkContent, onLateFailure: (message: string) => void) =>
   content.kind === "pad" ? <PadHost name={content.id} heading={content.section?.heading} onLateFailure={onLateFailure} />
-    : content.kind === "todo" ? <TodoHost id={content.todo.id} /> : null;
+    : content.kind === "todo" ? <TodoHost id={content.todo.id} />
+      : content.kind === "restore" ? <RestoreHost content={content} /> : null;
 
 const linkedWalk = (content: Extract<LinkContent, { kind: "pad" }>, path: string, finish: () => void) => <WalkHost name={content.id} text={content.pad.text} path={path} finish={finish} />;
 
@@ -199,7 +203,7 @@ export const App = (props: {
 
   // U413: roundup is in front while its window has focus and is visible.
   const inFront = () => document.hasFocus() && document.visibilityState === "visible";
-  const toasts = createToastQueue(inFront, props.chime ?? webChime()), writing = createWriting(inFront);
+  const toasts = createToastQueue(inFront, untrack(() => props.chime) ?? webChime()), writing = createWriting(inFront);
   /** U6249d: a failure of OS integration (Dock badge, State alert, menu bar) is not the user's to act on; the log holds its cause and the screen shows nothing. */
   const hide = (cause: string) => console.error(cause);
   const alerts = createStateAlerts(alert => props.app.stateAlert(alert), inFront, cause => { if (cause !== null) hide(cause); });

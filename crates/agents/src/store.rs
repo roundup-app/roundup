@@ -141,10 +141,10 @@ impl Agents {
                     .unwrap_or_else(|| "/bin/sh".into()),
                 mcp_env: std::env::var_os("ROUNDUP_MCP"),
                 channel_wait: std::env::var_os("ROUNDUP_CHANNEL_WAIT").is_none_or(|v| v != "off"),
-                readbacks: Default::default(),
                 posted: Default::default(),
                 rail_view: rail_view::State {
                     statuses: Default::default(),
+                    moved: Default::default(),
                     opened: now_ms().max(0),
                     data_dir: dir.to_owned(),
                     launcher: launcher.clone(),
@@ -245,6 +245,13 @@ impl Agents {
             shared
         });
         self
+    }
+
+    /// WL8772a: make each new Worktree under `root`, outside its Project folder. Call it before
+    /// the first call is made.
+    #[must_use]
+    pub fn with_worktree_root(self, root: PathBuf) -> Self {
+        self.configure(|shared| shared.git = shared.git.clone().with_worktree_root(root))
     }
 
     /// Stamp Statuses and time Ticks by `clock`, milliseconds since the Unix epoch, instead of
@@ -643,10 +650,10 @@ pub(super) mod tests {
             shell: "/bin/sh".into(),
             mcp_env: None,
             channel_wait: true,
-            readbacks: Default::default(),
             posted: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
+                moved: Default::default(),
                 opened: 0,
                 data_dir: dir.path().to_owned(),
                 launcher: crate::Launcher::new(
@@ -754,10 +761,10 @@ pub(super) mod tests {
             shell: "/bin/sh".into(),
             mcp_env: None,
             channel_wait: true,
-            readbacks: Default::default(),
             posted: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
+                moved: Default::default(),
                 opened: 0,
                 data_dir: dir.path().to_owned(),
                 launcher: crate::Launcher::new(
@@ -857,10 +864,10 @@ pub(super) mod tests {
             shell: "/bin/sh".into(),
             mcp_env: None,
             channel_wait: true,
-            readbacks: Default::default(),
             posted: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
+                moved: Default::default(),
                 opened: 0,
                 data_dir: dir.path().to_owned(),
                 launcher: crate::Launcher::new(

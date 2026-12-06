@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { expect, it } from "vitest";
 import { copy } from "./copy";
-import { closeButton, counted, landed, lensGroup, moduleRow, region, setUpView, showing, there } from "./viewHarness";
+import { closeButton, counted, landed, lensGroup, moduleRow, openPaths, region, setUpView, showing, there } from "./viewHarness";
 import { take } from "./noteHarness";
 
 setUpView();
@@ -50,12 +50,10 @@ it("u8333b_the_first_row_holds_path_counts_viewed_note_and_close", async () => {
   expect(closeButton()).toBeTruthy();
 });
 
-it("u8333b_a_path_row_per_file_shows_only_for_an_item_of_two_files", async () => {
+it("u8702_no_file_has_a_path_row_of_its_own", async () => {
   await landed(() => ({ files: FILES }));
   take(moduleRow("crates/a"));
   await showing("crates/a/src/x.rs");
-  await waitFor(() => expect(pathRows().length).toBe(2));
-  take(moduleRow("crates/b"));
-  await showing("crates/b/src/z.rs");
-  await waitFor(() => expect(pathRows().length).toBe(0));
+  await waitFor(() => expect(openPaths()).toEqual(["crates/a/src/x.rs", "crates/a/src/y.rs"]));
+  expect(pathRows().length).toBe(0);
 });

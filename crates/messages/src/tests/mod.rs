@@ -18,6 +18,8 @@ mod b_resume_tests;
 mod dcl_tests;
 mod inv_tests;
 mod ip7168_tests;
+mod oc8721_tests;
+mod oc8734_tests;
 mod routes;
 mod send;
 mod u3782_tests;

@@ -187,3 +187,43 @@ fn hd8493e_sample_file_names_the_running_build_uuid() {
     #[cfg(target_os = "macos")]
     assert_eq!(uuid.len(), 36, "a Mach-O build UUID: {uuid}");
 }
+
+fn series(heat: &mut Heat, t0: Instant, percent: impl Fn(u64) -> f64) -> Vec<u64> {
+    (0..=60u64)
+        .map(|i| i * 5)
+        .filter(|secs| heat.observe(at(t0, *secs), percent(*secs)))
+        .collect()
+}
+
+#[test]
+fn cb8787d_an_alternating_series_writes_one_sample() {
+    let dir = tempfile::tempdir().unwrap();
+    let t0 = Instant::now();
+    let mut heat = Heat::default();
+    let mut files = 0;
+    for i in 0..=60u64 {
+        let secs = i * 5;
+        let percent = if (secs / 5) % 2 == 0 { 80.0 } else { 5.0 };
+        let made = tick(&mut heat, at(t0, secs), percent, dir.path(), secs, || {
+            Ok("x".into())
+        });
+        files += usize::from(made.is_some());
+    }
+    assert_eq!(files, 1);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn cb8787d_a_quiet_or_one_burst_series_writes_none() {
+    let t0 = Instant::now();
+    assert!(series(&mut Heat::default(), t0, |_| 5.0).is_empty());
+    let burst = |secs| if secs <= 5 { 100.0 } else { 0.0 };
+    assert!(series(&mut Heat::default(), t0, burst).is_empty());
+}
+
+#[test]
+fn cb8787d_both_rules_write_one_sample() {
+    let t0 = Instant::now();
+    let due = series(&mut Heat::default(), t0, |_| 90.0);
+    assert_eq!(due, vec![60]);
+}

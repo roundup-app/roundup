@@ -8,7 +8,7 @@ import { notices } from "../testing/notices";
 import { copy } from "./copy";
 import { mountControl, WORKTREE } from "./harness";
 import { saveNote, take, treeRow, startNote } from "./noteHarness";
-import { MODS, THREE, absent, at, calls, closeButton, comparison, content, counted, drawn, drawnIn, edited, file, fileRows, fresh, gone, isOpen, lineKinds, linesDrawn, marks, moduleKeys, moduleRow, mountRailWith, multi, noiseRows, offsets, open, openPaths, owning, pane, press, region, scrolled, scrolledTo, scroller, scrolls, section, setUpView, showing, slot, switchedTo, text, there, treeFocus, written } from "./viewHarness";
+import { MODS, THREE, absent, at, calls, closeButton, comparison, content, drawn, drawnIn, edited, file, fileRows, fresh, gone, isOpen, lineKinds, linesDrawn, marks, moduleKeys, moduleRow, mountRailWith, multi, noiseRows, offsets, open, openPaths, owning, press, region, scrolled, scrolledTo, scroller, scrolls, section, setUpView, showing, slot, switchedTo, text, there, treeFocus, written } from "./viewHarness";
 import type { Listing } from "./viewHarness";
 
 setUpView();
@@ -181,7 +181,7 @@ it("u7675b_loading_names_the_file_only_after_150_ms", async () => {
   await showing("c/x.ts");
 });
 
-it("u7675b_added_deleted_and_renamed_files_say_which", async () => {
+it("u7675b_added_deleted_and_renamed_files_draw_their_lines", async () => {
   const answers = new Map([
     ["a/x.ts", comparison("a/x.ts", { status: "added", old: { kind: "absent", revision: "absent" }, new: text("n", "one\ntwo\n") })],
     ["b/x.ts", comparison("b/x.ts", { status: "deleted", old: text("o", "one\ntwo\n"), new: { kind: "absent", revision: "absent" } })],
@@ -189,14 +189,11 @@ it("u7675b_added_deleted_and_renamed_files_say_which", async () => {
   ]);
 
   await open(() => ({ files: MODS }), path => there(answers.get(path)));
-  await says(copy.statusNew);
   await waitFor(() => expect(lineKinds()).toEqual(["change-addition"]));
   press("j");
-  await says(copy.statusDeleted);
   await waitFor(() => expect(lineKinds()).toEqual(["change-deletion"]));
   await marks(at("old", 1));
   press("j");
-  await says(copy.renamedPaths("old/c.ts", "c/x.ts"));
   await waitFor(() => expect(lineKinds()).toEqual(["change-deletion", "change-addition"]));
 });
 
@@ -447,10 +444,10 @@ it("u7675e_question_mark_lists_the_keys", async () => {
   const keys = await screen.findByRole("region", { name: copy.keys });
   const items = within(keys).getAllByRole("listitem").map(item => item.textContent ?? "");
 
-  // Up and Down, Left and Right, Tab, J and K, L, /, ] and [, V (Viewed), X, N, E and Delete, G, H (Overview, U8333a), R (U7688), W and D (U7698a), Enter, Esc and ? are listed, and N on a list row (U7691a), Left and Right for a focused diagram (U7703c), and Space (U8011a).
-  expect(items).toHaveLength(21);
+  // Up and Down, Left and Right, Tab, J and K, L, /, ] and [, V (Viewed), X, N, E and Delete, G, H (Overview, U8333a), Enter, Esc and ? are listed, and N on a list row (U7691a), Left and Right for a focused diagram (U7703c), and Space (U8011a).
+  expect(items).toHaveLength(18);
   expect(items.filter(item => /^V\b/.test(item))).toHaveLength(1);
-  expect(items.filter(item => /^R\b/.test(item))).toHaveLength(1);
+  expect(items.filter(item => /^[RWD]\b/.test(item))).toHaveLength(0);
   press("?");
   await gone(() => screen.queryByRole("region", { name: copy.keys }));
 });
@@ -546,8 +543,6 @@ it("u7678c_a_module_opens_as_one_scroll_with_logic_before_tests", async () => {
 
   expect(slot()?.querySelectorAll(".module-scroll")).toHaveLength(1);
   expect(openPaths()).toEqual(["m/a.ts", "m/b.ts", "m/a.test.ts", "m/b.test.ts"]);
-
-  for (const path of openPaths()) expect(section(there(path ?? null))?.textContent).toContain(path);
 });
 
 it("u7678c_one_files_notice_leaves_the_other_sections_alone", async () => {
@@ -677,8 +672,6 @@ it("u7854d_a_new_file_is_labelled_new", async () => {
   // A created file's row says New, an untracked one as an added one, and a modified file's says nothing.
   for (const path of ["a/x.ts", "b/x.ts"]) expect((await treeRow(path)).textContent).toContain(copy.statusNew);
   expect((await treeRow("c/x.ts")).textContent).not.toContain(copy.statusNew);
-  // The open item is one file: its status sits in the diff's first row (U8333b).
-  await waitFor(() => expect(region().querySelector(".module-head .diff-status")?.textContent).toBe(copy.statusNew));
 });
 
 it("u7854e_a_failed_file_read_shows_in_the_pane_with_retry", async () => {

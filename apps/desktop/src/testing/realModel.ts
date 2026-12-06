@@ -12,7 +12,7 @@ const REPO = resolve(process.cwd(), "../..");
 const KEY = "sk-mock-key-000000000000000000000001";
 
 /** E8570: one fixture for each one-shot call of roundup's own, loaded after the test's own (`crates/rup/tests/e2e/fixtures/shared/README.md`). */
-const SHARED = ["stop_judge", "links_call", "placement", "readback", "note"];
+const SHARED = ["stop_judge", "links_call", "placement", "note"];
 
 /** The pinned Claude behind the model route. The Launcher strips `ANTHROPIC_BASE_URL` from a child's environment (A30) and a lean child (LC2) reads none of the user's `env` setting, so only a program in front of Claude can carry the route. */
 export const routedClaude = async (dir: string, url: string) => {
