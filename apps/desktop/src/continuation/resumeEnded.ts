@@ -10,7 +10,7 @@ import type { Tally } from "../state/continuation";
 export const endedOutside = (nodes: readonly RailNode[]): RailNode[] =>
   nodes.filter(
     (node) =>
-      node.kind === "agent" && node.can_resume && node.ended_by === "host_died",
+      node.kind === "agent" && node.ended_by === "host_died" && node.can_resume,
   );
 
 /** U8825a: resumes each such Agent of the Project through ▶'s own `agent.resume`; a failed one keeps its ▶ and its reason on its Row. */

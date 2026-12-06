@@ -121,10 +121,19 @@ def run_hook(command, payload, blocks=False, **options):
 BLOCKED = []
 
 
+def save_transcript(session):
+    """Claude Code saves a conversation's transcript with its first prompt; the Daemon's resume looks for it."""
+    folder = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "projects", re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, session + ".jsonl"), "a").close()
+
+
 def hook(event, extra=None):
     """Play one hook event. A UserPromptSubmit that exits 2 blocks its prompt (B39): it is kept in BLOCKED."""
     command = json.load(open(flag("--settings")))["hooks"][event][0]["hooks"][0]["command"]
     payload = {"hook_event_name": event, **(extra or {})}
+    if event == "SessionStart":
+        save_transcript(payload["session_id"])
     ran = run_hook(command, json.dumps(payload), blocks=event == "UserPromptSubmit", stdout=subprocess.PIPE)
     if ran.returncode == 2:
         BLOCKED.append(payload["prompt"])

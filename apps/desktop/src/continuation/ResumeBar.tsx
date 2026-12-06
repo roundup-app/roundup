@@ -1,5 +1,5 @@
 import "./styles.css";
-import { createEffect, Show, untrack } from "solid-js";
+import { createEffect, createMemo, Show, untrack } from "solid-js";
 import { unknownOutcomeLine } from "../app/failureOf";
 import { dismissable, RecoveryButtons } from "../ink/recovery";
 import { FloatingLine } from "../ink/FloatingLine";
@@ -56,7 +56,9 @@ export const ResumeBar = (props: { notify: ToastQueue["notify"]; active: () => b
   /** U8825a: the U7211d work and every Agent an outside signal ended, in every open Project. */
   const everyProject = async (): Promise<Tally> => sum(await Promise.all(props.projects().flatMap(connected => [connected.continuation.resumeAll(), resumeEndedOutside(connected)])));
 
-  registerKeys({ kind: "leader" }, [{ action: LEADER["leader.resume"], capture: () => ({ available: () => props.active() && props.projects().some(connected => connected.continuation.count() > 0 || endedOutside(connected.rail.nodes).length > 0), invoke: () => void everyProject().then(report) }) }]);
+  const endedOutsideAny = createMemo(() => props.projects().some(connected => endedOutside(connected.rail.nodes).length > 0));
+
+  registerKeys({ kind: "leader" }, [{ action: LEADER["leader.resume"], capture: () => ({ available: () => props.active() && (endedOutsideAny() || props.projects().some(connected => connected.continuation.count() > 0)), invoke: () => void everyProject().then(report) }) }]);
 
   createEffect(visible, (now, was) => {
     if (untrack(props.active) && was && !now && document.activeElement === document.body) queueFocus(() => void focusCentre());
