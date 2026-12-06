@@ -1,7 +1,7 @@
 //! LK1–LK3: `link.read`, the content now of the object a `roundup://` URL names. Every read goes
 //! through the method of that kind as the caller, so a link gives no caller more than that method.
 
-use contracts::link::{LinkContent, LinkUrl};
+use contracts::link::{self, LinkContent, LinkUrl};
 use contracts::{ActorKind, agent, deliverable, pad, terminal, todo};
 use rpc::{RpcError, code};
 use serde::de::DeserializeOwned;
@@ -16,6 +16,7 @@ enum Target {
     Agent(String),
     Workstream(String),
     Terminal(String),
+    Restore(String),
 }
 
 fn invalid(part: impl std::fmt::Display) -> RpcError {
@@ -41,10 +42,10 @@ fn parse(url: &str) -> Result<(Target, String, Option<String>), RpcError> {
     }
     if !matches!(
         kind.as_str(),
-        "pad" | "walk" | "todo" | "agent" | "workstream" | "terminal" | "deliverable"
+        "pad" | "walk" | "todo" | "agent" | "workstream" | "terminal" | "deliverable" | "restore"
     ) {
         return Err(invalid(format!(
-            "the kind `{kind}` is not pad, walk, todo, agent, workstream, terminal or deliverable"
+            "the kind `{kind}` is not pad, walk, todo, agent, workstream, terminal, deliverable or restore"
         )));
     }
     let mut segments = url.path().strip_prefix('/').unwrap_or_default().split('/');
@@ -95,6 +96,7 @@ fn parse(url: &str) -> Result<(Target, String, Option<String>), RpcError> {
         ),
         "agent" => Target::Agent(id),
         "workstream" => Target::Workstream(id),
+        "restore" => Target::Restore(id),
         _ => Target::Terminal(id),
     };
     Ok((target, key, heading))
@@ -208,6 +210,7 @@ impl Daemon {
                 };
                 LinkContent::Agent { id, node, digest }
             }
+            Target::Restore(id) => self.restore_items(conn, id).await?,
             Target::Workstream(id) => {
                 let node = self.node(conn, &id, true).await?;
                 let children = self
@@ -221,6 +224,83 @@ impl Daemon {
             }
         };
         Ok(content)
+    }
+
+    /// SCL8683: the items the clear `id` removed, from the receipts its three kinds of removal retain.
+    async fn restore_items(&self, conn: &mut Conn, id: String) -> Result<LinkContent, RpcError> {
+        use contracts::workstream::ClearKind;
+        let project = self.publications.project()?;
+        let mut items = Vec::new();
+        let operation = format!("{id}-agents");
+        let removal: Option<agent::Removal> = self
+            .read_as(
+                conn,
+                "restore",
+                &id,
+                "rail.deletion",
+                json!({ "project": project, "operation": operation }),
+            )
+            .await?;
+        if let Some(removal) = removal {
+            let restored = removal.deletion.as_ref().is_some_and(|d| d.restored);
+            items.extend(removal.removed.into_iter().map(|node| link::RestoreItem {
+                kind: ClearKind::Agent,
+                id: node.id,
+                name: node.name,
+                operation: operation.clone(),
+                restorable: !restored,
+            }));
+        }
+        let operation = format!("{id}-todos");
+        let receipt: Option<todo::Deletion> = self
+            .read_as(
+                conn,
+                "restore",
+                &id,
+                "todo.deletion",
+                json!({ "operation": operation }),
+            )
+            .await?;
+        if let Some(receipt) = receipt {
+            let restorable = receipt.state == todo::DeletionState::Deleted;
+            items.extend(receipt.deleted.into_iter().map(|number| link::RestoreItem {
+                kind: ClearKind::Todo,
+                id: number.to_string(),
+                name: format!("Todo {number}"),
+                operation: operation.clone(),
+                restorable,
+            }));
+        }
+        for at in 0.. {
+            let operation = format!("{id}-pad-{at}");
+            let receipt: Result<pad::Deletion, RpcError> = self
+                .read_as(
+                    conn,
+                    "restore",
+                    &id,
+                    "pad.getDeletion",
+                    json!({ "operation": operation }),
+                )
+                .await;
+            match receipt {
+                Ok(receipt) => items.push(link::RestoreItem {
+                    kind: ClearKind::Pad,
+                    id: receipt.pad.name.clone(),
+                    name: receipt.pad.name,
+                    operation,
+                    restorable: !receipt.restored,
+                }),
+                Err(err) if err.code == code::NOT_FOUND => break,
+                Err(err) => return Err(err),
+            }
+        }
+        if items.is_empty() {
+            return Err(RpcError::new(
+                code::NOT_FOUND,
+                format!("not found: restore {id}"),
+            ));
+        }
+        Ok(LinkContent::Restore { id, project, items })
     }
 
     /// The Rail row of `id`, when it is a Workstream (`workstream`) or an Agent.

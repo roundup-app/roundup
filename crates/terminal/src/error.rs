@@ -27,6 +27,9 @@ pub enum Error {
 /// HM7589a: what a missing herdr-core says, with the command that installs it.
 const MISSING_CORE: &str = "herdr-core is not installed. Install it with: curl -fsSL https://releases.herdr.dev/core/install.sh | sh";
 
+/// CR8718c: what the core says when its registry writer stopped, and no program can start.
+const REGISTRY_UNSAVED: &str = "cannot save terminals";
+
 impl Error {
     pub(crate) fn internal(err: impl std::fmt::Display) -> Self {
         Self::Internal(err.to_string())
@@ -38,7 +41,13 @@ impl Error {
         if matches!(err, herdr::Error::Missing) {
             return Self::Internal(format!("{}: {MISSING_CORE}", err.code()));
         }
-        Self::Internal(format!("{}: {err}", err.code()))
+        let text = err.to_string();
+        let code = if text.contains(REGISTRY_UNSAVED) {
+            "registry_unsaved"
+        } else {
+            err.code()
+        };
+        Self::Internal(format!("{code}: {err}"))
     }
 
     pub(crate) fn not_found(what: impl std::fmt::Display) -> Self {

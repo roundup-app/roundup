@@ -84,5 +84,5 @@ it("u7498c_unknown_outcome_yields_unknown_copy_and_no_retry", async () => {
 
   shown.length = 0;
   await railCommand(rail, { call: () => Promise.reject(new RpcError(failed?.code ?? 0, "refused")), label: "New Agent", retry });
-  expect(shown).toEqual([["New Agent: refused", null, "rail", retry]]);
+  expect(shown).toEqual([["New Agent: refused", null, "rail", retry, false, null, null, false]]);
 });

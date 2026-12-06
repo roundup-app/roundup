@@ -203,7 +203,7 @@ export const copy = {
   notesKept: (count: number) => `${count} ${noun(count)} kept from before the restart`,
   noteCount: (count: number) => `${count} ${noun(count)}`,
   noteRemoved: "Note removed",
-  restoring: "Restoring…",
+  restoring: sharedCopy.restoring,
   dottedAfter: sharedCopy.dottedAfter,
   undo: sharedCopy.todoUndo,
   dismissLine: sharedCopy.dismissFailure,

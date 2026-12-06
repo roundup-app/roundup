@@ -77,6 +77,27 @@ impl Agents {
             .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?
     }
 
+    /// The Worktree a read runs on: the Agent's own, or (U7955a) the checkout of `group`, which the
+    /// Daemon finds from the Agent's recorded writes as `agent.compareFile` does.
+    pub(super) async fn diff_worktree(
+        &self,
+        id: &str,
+        group: Option<contracts::agent::OwnedGroupKey>,
+        to: CompareTarget,
+    ) -> Result<worktree::Worktree, RpcError> {
+        let Some(group) = group else {
+            let record = self.shared.node(id)?.worktree();
+            let record = record
+                .ok_or_else(|| RpcError::new(code::NOT_FOUND, format!("no_worktree: {id}")))?;
+            return Ok(worktree::Worktree::from(&record));
+        };
+        let (edits, starts) = self.shared.recorded_writes(id)?;
+        let git = self.shared.git.bounded();
+        tokio::task::spawn_blocking(move || git.group_worktree(&edits, &group, to, &starts))
+            .await
+            .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?
+    }
+
     /// CP1 to CP7: the languages the Worktree's changes hold, or one language's call paths.
     /// Dropping the call kills the language server, which runs off the async runtime.
     pub(super) async fn call_paths(
@@ -92,38 +113,16 @@ impl Agents {
                 self.0.store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }
-        let worktree = self.readback_worktree(id, group.clone(), to).await?;
+        let worktree = self.diff_worktree(id, group, to).await?;
         let git = self.shared.git.clone();
         let cache = self.shared.rail_view.data_dir.join("cache");
         let stop = Stop(Default::default());
         let cancel = stop.0.clone();
-        // RB9: a trace in flight hides the kept one, and a kept one names the diff it started on.
-        let running = language
-            .is_some()
-            .then(|| self.shared.readbacks.trace_started(id, group.as_ref(), to));
-        let marked = running.is_some();
-        let (signature, answer) = tokio::task::spawn_blocking(move || {
-            let signature = if marked {
-                git.changed_files(&worktree, to)?
-                    .files
-                    .into_iter()
-                    .map(|f| (f.path, f.blob))
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            let answer = git.call_paths(&worktree, to, language.as_deref(), &cache, cancel)?;
-            Ok::<_, RpcError>((signature, answer))
+        tokio::task::spawn_blocking(move || {
+            git.call_paths(&worktree, to, language.as_deref(), &cache, cancel)
         })
         .await
-        .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))??;
-        if let contracts::agent::CallPaths::Answer(done) = &answer {
-            self.shared
-                .readbacks
-                .traced(id, group.as_ref(), to, signature, done);
-        }
-        drop(running);
-        Ok(answer)
+        .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?
     }
 
     /// C7684: where the changed lines of the Agent's Worktree repeat in the repo. Dropping the
@@ -139,9 +138,7 @@ impl Agents {
                 self.0.store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }
-        let worktree = self
-            .readback_worktree(id, group, CompareTarget::Tree)
-            .await?;
+        let worktree = self.diff_worktree(id, group, CompareTarget::Tree).await?;
         let git = self.shared.git.clone();
         let stop = Stop(Default::default());
         let cancel = stop.0.clone();

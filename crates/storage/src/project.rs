@@ -40,6 +40,14 @@ pub fn migrations() -> Vec<M<'static>> {
         .collect()
 }
 
+/// OC8734a: a number that rises with every commit to the database `db` is open on, by this
+/// connection or another, and with no read: `data_version` counts the commits of other
+/// connections, `total_changes` the rows this one changed. A write that changes no row leaves it.
+pub fn revision(db: &Connection) -> rusqlite::Result<u64> {
+    let others: i64 = db.pragma_query_value(None, "data_version", |row| row.get(0))?;
+    Ok(others.unsigned_abs() + db.total_changes())
+}
+
 /// A store's own connection to the Project database in `dir`, created and migrated as needed.
 pub fn connect(dir: &Path) -> rusqlite::Result<Connection> {
     let path = dir.join("project.db");

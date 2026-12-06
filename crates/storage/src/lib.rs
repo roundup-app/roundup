@@ -7,7 +7,7 @@ pub mod migration;
 mod project;
 pub use codec::{Json, Word};
 pub use image::memory;
-pub use project::{connect, fixture, migrations};
+pub use project::{connect, fixture, migrations, revision};
 
 mod added {
     include!(concat!(env!("OUT_DIR"), "/added_migrations.rs"));

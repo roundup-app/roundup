@@ -57,11 +57,7 @@ fn with_group(id: &str, group: &Value, extra: Value) -> Value {
 /// What `method` answers for `group`, and that answer proving the checkout `top` was read.
 async fn proves(f: &Fixture, id: &str, method: &str, group: &Value, top: &Path) {
     let linked = top.ends_with("wt");
-    let (file, language) = if linked {
-        ("lin.rs", "rust")
-    } else {
-        ("seed.txt", "")
-    };
+    let language = if linked { "rust" } else { "" };
     match method {
         "agent.callPaths" => {
             let r = f
@@ -80,27 +76,7 @@ async fn proves(f: &Fixture, id: &str, method: &str, group: &Value, top: &Path) 
                 .await
                 .unwrap();
         }
-        "agent.readback" => {
-            let r = f
-                .call(method, with_group(id, group, json!({})))
-                .await
-                .unwrap();
-            assert_eq!(r["state"], "notRead");
-        }
-        "agent.explain" => {
-            let params =
-                json!({"path": file, "side": "new", "start": 900, "end": 901, "form": "words"});
-            let r = f.call(method, with_group(id, group, params)).await.unwrap();
-            assert_eq!(r["kind"], "outOfDiff", "{r}");
-        }
-        _ => {
-            // The model call comes after the checkout is read, and answers a state, not `no_worktree`.
-            let r = f
-                .call(method, with_group(id, group, json!({})))
-                .await
-                .unwrap();
-            assert!(r.get("state").is_some(), "{r}");
-        }
+        other => unreachable!("{other}"),
     }
 }
 
@@ -115,11 +91,7 @@ async fn reads_the_checkout(method: &str) {
 async fn refuses_a_group(method: &str) {
     let (f, id, sites, _keep) = writes().await;
     let repo = sites[0].0["repo"].clone();
-    let params = if method == "agent.explain" {
-        json!({"path": "seed.txt", "side": "new", "start": 1, "end": 1, "form": "words"})
-    } else {
-        json!({})
-    };
+    let params = json!({});
     for group in [
         json!({"repo": repo, "branch": "nowhere"}),
         json!({"repo": "/tmp", "branch": "main"}),
@@ -156,32 +128,12 @@ method!(
     u7955a_repeat_scan_refuses_a_group_the_writes_do_not_name,
     "agent.repeatScan"
 );
-method!(
-    u7955a_readback_reads_the_checkout_the_groups_writes_sit_in,
-    u7955a_readback_refuses_a_group_the_writes_do_not_name,
-    "agent.readback"
-);
-method!(
-    u7955a_readback_start_reads_the_checkout_the_groups_writes_sit_in,
-    u7955a_readback_start_refuses_a_group_the_writes_do_not_name,
-    "agent.readbackStart"
-);
-method!(
-    u7955a_explain_reads_the_checkout_the_groups_writes_sit_in,
-    u7955a_explain_refuses_a_group_the_writes_do_not_name,
-    "agent.explain"
-);
-method!(
-    u7955a_find_defects_reads_the_checkout_the_groups_writes_sit_in,
-    u7955a_find_defects_refuses_a_group_the_writes_do_not_name,
-    "agent.findDefects"
-);
 
 #[tokio::test]
 async fn u7955a_tree_and_branch_read_as_before_and_without_a_group_an_agent_without_a_worktree_fails()
  {
     let (f, id, sites, _keep) = writes().await;
-    for method in ["agent.callPaths", "agent.repeatScan", "agent.readback"] {
+    for method in ["agent.callPaths", "agent.repeatScan"] {
         let err = f.call(method, json!({"id": id})).await.unwrap_err();
         assert_eq!(err.code, code::NOT_FOUND, "{method}");
         assert!(err.message.starts_with("no_worktree"), "{}", err.message);

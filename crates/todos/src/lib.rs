@@ -207,6 +207,10 @@ impl Module for Todos {
     async fn call(&self, ctx: &Ctx, method: &str, value: Value) -> Result<Value, RpcError> {
         self.dispatch(ctx, method, value).await
     }
+
+    fn revision(&self) -> Option<u64> {
+        storage::revision(&self.store().ok()?.db).ok()
+    }
 }
 
 #[cfg(test)]

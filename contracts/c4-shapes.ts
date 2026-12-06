@@ -109,6 +109,7 @@ type After = {
   "deliverable/UnavailableCause": import("./generated/deliverable/UnavailableCause").UnavailableCause;
   "link/LinkContent": import("./generated/link/LinkContent").LinkContent;
   "link/LinkUrl": import("./generated/link/LinkUrl").LinkUrl;
+  "link/RestoreItem": import("./generated/link/RestoreItem").RestoreItem;
   "link/Section": import("./generated/link/Section").Section;
   "message/AcceptResultParams": import("./generated/message/AcceptResultParams").AcceptResultParams;
   "message/ContinuationAction": import("./generated/message/ContinuationAction").ContinuationAction;

@@ -63,12 +63,9 @@ mod peer;
 mod pick;
 #[cfg(feature = "test-support")]
 pub use peer::{classifications, parent_lookups};
-mod explain;
-mod findings;
 mod prepared;
 mod queue;
 mod rail;
-mod readback;
 pub use rail::{home_in, is_home_in, maker_in, registered_in};
 mod links;
 pub mod rewind;
@@ -248,7 +245,6 @@ struct Shared {
     steer: SteerSettings,
     events: events::State,
     rail_view: rail_view::State,
-    readbacks: readback::Readbacks,
     posted: spots::Posted,
     ending: ending::State,
     resume_effect: Option<ResumeEffect>,
@@ -407,6 +403,7 @@ pub struct Agents {
 mod dispatch;
 mod door;
 mod typed;
+pub use removal::Deferred;
 pub use typed::RailRead;
 mod adoption;
 mod changes_reads;
@@ -537,6 +534,10 @@ impl Agents {
 
     /// U4593 controls observed Status without a vendor, Terminal or wall clock.
     pub fn set_status_for_test(&self, id: &str, status: Status) {
+        self.shared
+            .rail_view
+            .moved
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.shared
             .rail_view
             .statuses

@@ -312,6 +312,13 @@ pub trait Module: Send + Sync {
     async fn call_reply(&self, ctx: &Ctx, method: &str, params: Value) -> Result<Reply, RpcError> {
         self.call(ctx, method, params).await.map(Reply::Value)
     }
+
+    /// OC8734a: a number that differs from the last answer after any write to the module's store,
+    /// whoever made it, and after no read; a module that cannot say answers `None`, and a caller
+    /// then reads.
+    fn revision(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// Decode request parameters; a bad shape is the caller's error.

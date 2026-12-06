@@ -280,17 +280,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Shim | same | — |
 | Model | same | — |
 | Effort | same | — |
-| Role (`Role::ALL`: `door`, `subagent`, `readback`; the kind of Agent roundup starts, which a Project's Model and Effort are set for) | same | — |
-| Readback (`ReadbackCall`, `Launcher::readback_call`: one run of a fresh model that reads only what it is handed, with no tools, no session, no Terminal and no Rail row; `agent.readbackStart` starts one on the user's call, `agent.readback` reads its state; may be briefed by one Skill, `ReadbackStartParams::skill`, whose body the Adapter adds as a review lens) | same | — |
-| Explanation (`Explanation`: what `agent.explain` answers when the user asks the Readback's reader to explain selected lines of the diff, in words or as a small diagram; the Daemon keeps none, the App keeps it for the session and never sends it to the Agent) | same | — |
-| Finding (`Finding`: a defect `agent.findDefects` has the Readback's reader name at new-side lines of the diff, labelled `issue` or `nit`; the user keeps it as a note or drops it, the Daemon keeps none and the App never sends it to the Agent) | same | — |
-| Line explanation (`LineExplanation`, `Account::explanations`: one or two sentences of a Readback about new-side lines of one file, with the `source` text they were written against so the App greys them when the file stops reading so; at most twelve, dropped when the diff does not hold them) | Explanation under a line | — |
-| Diagram stop (`DiagramStop`, `Account::stops`: the name of a part the Readback's diagram draws and one sentence about it, in the order to walk them; at most twelve, kept as given; the App steps them and drops one that names no drawn part) | Stop | — |
-| Hunk id (`Hunk::id`: `<path>#<n>`, `n` counting that path's hunks from 1 in diff order, as the changes view names them) | same | — |
-| Gap (`Gap`: where the diff disagrees with the Agent's last message, with `path`, `quote` and the new-side `line`) | same | — |
-| Unplaced (`Account::unplaced`: the hunk ids no flow of a Readback holds, computed by the Daemon) | Unplaced | — |
-| Rank (`Rank`, `Account::ranks`: `core`, `forced` or `glue`, one per hunk id, in the model's answer) | Core, Forced, Glue | — |
-| Risk (`Risk`, `Account::risks`: `high`, `medium` or `low` with a one-sentence reason, one per flow and per module) | High risk, Medium risk | — |
+| Role (`Role::ALL`: `door`, `subagent`; the kind of Agent roundup starts, which a Project's Model and Effort are set for) | same | — |
 | Usage | same | — |
 | Evaluator | same | — |
 
@@ -319,6 +309,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Start attribution (`StartAttribution`, `start_attribution`, `touch_creation`) | started by | — |
 | Output stream (`Output`, `OutputStream`, `Terminals::subscribe_output`, `terminal.output`, `terminal.outputStop`, `OutputStarted`, `OutputEvent`, `OutputGap`, `terminal.gap`) | same | — |
 | Terminal scheme (`terminal.scheme`, `SchemeParams`, `Scheme`) | same | — |
+| Restart core (`terminal.restartCore`, `restart_core`, `registry_unsaved`) | Restart core | — |
 | RPC output intake (`Client::take_output`, `OutputFrame`) | same | — |
 | Event log | same | — |
 | Event handler record (`EventHandlers`, `handleEvent`; one handler per Event name) | none | — |
@@ -339,6 +330,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Code term | User label | Avoid |
 |---|---|---|
 | CI Agent (`CiPayload`, `rupd --ci`) | CI Agent | — |
+| Store revision (`storage::revision`, `rpc::Module::revision`, `provenance::Touches::revision`, `Rail::revision`, `herdr::Conn::machines_revision`, `machine_list_since`: a counter that moves on every write to a store and on no read; a pass that holds it reads the store again only when it differs) | none | — |
 | Machine (`Machine`, `machine.list`, `machine.add`, `machine.remove`, `machine.update`, `machine.sshHosts`, `MachineList`, a Machine's `outdated`, `project.setMachine`, a Project's, Agent's or Terminal's `machine`, a Machine's `reachable`) | same | — |
 | Place (`Place`, an Agent's `place`: `github-ci {repo, run, branch}` for a CI Agent, absent for this Mac or a Machine; `agents::CiAgent`, `Agents::ci_agent`, `Agents::ci_status`: the Rail node a CI report makes and the Status Kind it sets) | none | — |
 | Continue here (`agent.continueHere`, an Agent's `can_continue_here`, `Agents::continue_ci`: stop a CI Agent as Stop does, then resume its saved conversation in a Worktree on its branch; the Extension's switch `continueCiOnMac`) | Continue here | — |
@@ -351,6 +343,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Naming settings (`NamingSettings`, `daemon.getNaming`, `daemon.setNaming`, `automatic_renaming`, `naming_guide`, `naming_settled`, `naming_settings`) | Automatic renaming, Naming guide | — |
 | Link (`link.read`) | same | — |
 | Walk (`walk` link kind, `Walk`, `walkSteps`) | walk | — |
+| Restore link (`restore` link kind, `LinkContent::Restore`, `RestoreItem`, `RestoreHost`, `Daemon::restore_items`, `deliverables::project`) | Restore cleared work | — |
 | Link set (`links::LinkSet`, `LinkEntry`, `LinkKind`, `LinksEvent`, `agent.links`, the `agent.links` event, `LinksModel`, `claude_code::links`) | links (an Agent's header) | — |
 | Links header (`LinksHeader`, `links/catalogue`, the fixed catalogue of icons `@json-render/core`'s spec names: `Editor`, `Terminal` and each `LinkKind`) | links (an Agent's header) | — |
 | Made list (`links::MadeItem`, `MadeKind`, `MAX_MADE`, `agent.made`, the `agent.made` event, `Pad.creator`, `rupd::made`) | links (an Agent's header) | — |

@@ -355,6 +355,11 @@
     "data": "Opens rupd::Daemon in process on a test-owned temporary directory.",
     "kind": "in-process"
   },
+  "crates/rupd/tests/rr8703a_removed_agent_methods.rs": {
+    "cleanup": "The test aborts its server; the client and the temporary Project are dropped with the test runtime.",
+    "data": "Daemon::open receives an explicit temporary .roundup path; no fallback data resolver.",
+    "kind": "in-process"
+  },
   "crates/rupd/tests/a32_removed.rs": {
     "cleanup": "The test aborts its server; clients and the temporary Project are dropped with the test runtime.",
     "data": "Daemon::open receives an explicit temporary .roundup path; no fallback data resolver.",

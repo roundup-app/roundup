@@ -331,7 +331,9 @@ export type deliverable_UnavailableCause = "missing-revision" | "integrity-failu
 
 export type link_LinkContent = { "kind": "deliverable", record: deliverable_Deliverable, resolution: deliverable_Resolution, } | { "kind": "pad", id: string, pad: pad_Pad, 
 
-section?: link_Section, } | { "kind": "todo", id: string, todo: todo_Todo, } | { "kind": "agent", id: string, node: agent_RailNode, digest: agent_Digest | null, } | { "kind": "workstream", id: string, node: agent_RailNode, children: Array<string>, } | { "kind": "terminal", id: string, screen: terminal_Screen, };
+section?: link_Section, } | { "kind": "todo", id: string, todo: todo_Todo, } | { "kind": "agent", id: string, node: agent_RailNode, digest: agent_Digest | null, } | { "kind": "workstream", id: string, node: agent_RailNode, children: Array<string>, } | { "kind": "terminal", id: string, screen: terminal_Screen, } | { "kind": "restore", id: string, project: string, items: Array<link_RestoreItem>, };
+
+export type link_RestoreItem = { kind: "agent" | "todo" | "pad", id: string, name: string, operation: string, restorable: boolean, };
 
 export type link_LinkUrl = { url: string, };
 
@@ -872,6 +874,7 @@ export type Before = {
   "deliverable/UnavailableCause": deliverable_UnavailableCause;
   "link/LinkContent": link_LinkContent;
   "link/LinkUrl": link_LinkUrl;
+  "link/RestoreItem": link_RestoreItem;
   "link/Section": link_Section;
   "message/AcceptResultParams": message_AcceptResultParams;
   "message/ContinuationAction": message_ContinuationAction;

@@ -12,7 +12,7 @@ pub const KEY: &str = "sk-mock-key-000000000000000000000001";
 
 /// E8570: fixtures every Model loads after its own, one for each one-shot call of roundup's own
 /// (`shared/README.md`); a test's own fixture for the same call wins, as aimock takes the first match.
-pub const SHARED: [&str; 5] = ["stop_judge", "links_call", "placement", "readback", "note"];
+pub const SHARED: [&str; 4] = ["stop_judge", "links_call", "placement", "note"];
 
 pub struct Model {
     child: Child,

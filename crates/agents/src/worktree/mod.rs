@@ -772,13 +772,12 @@ mod landing;
 
 mod prepared;
 mod removal;
+pub use removal::delete_aside;
 mod spare;
 
 mod call_paths;
 mod ci_branch;
 mod comparison;
-mod hunks;
-pub use hunks::{DiffInput, Hunk};
 mod owned;
 pub use owned::Starts;
 mod remote_main;

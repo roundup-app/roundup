@@ -125,6 +125,7 @@ impl Daemon {
             terminals: Arc::clone(&terminals),
             wake_gate: Default::default(),
             restarting: Default::default(),
+            me: Default::default(),
             attest_secret: Default::default(),
             handoffs: Default::default(),
             context: Default::default(),

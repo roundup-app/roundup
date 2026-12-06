@@ -24,6 +24,22 @@ pub struct Reader {
     touches: Arc<provenance::Touches>,
     observer: Option<PathBuf>,
     project_key: String,
+    last: Arc<parking_lot::Mutex<Option<Read>>>,
+    parts: Arc<parking_lot::Mutex<HashMap<&'static str, Part>>>,
+}
+
+/// OC8734b: the last `World` with what it was read at.
+type Read = (ReadAt, Arc<World>);
+
+/// OC8734c: a store's list as read, with the revisions it was read at.
+type Part = (Vec<u64>, Box<dyn std::any::Any + Send>);
+
+/// OC8734b: what a `World` was read from. Equal inputs read the same `World`.
+#[derive(PartialEq)]
+struct ReadAt {
+    revisions: Vec<u64>,
+    stalled: std::collections::HashSet<String>,
+    compactions: HashMap<String, u64>,
 }
 
 impl Reader {
@@ -45,7 +61,33 @@ impl Reader {
             touches,
             observer,
             project_key,
+            last: Arc::default(),
+            parts: Arc::default(),
         }
+    }
+
+    /// The revisions of the Rail and the Messages, or `None` when either answers none.
+    pub(crate) fn revisions(&self) -> Option<[u64; 2]> {
+        Some([
+            self.modules.get("rail")?.revision()?,
+            self.modules.get("message")?.revision()?,
+        ])
+    }
+
+    /// The revisions of every store a `World` reads and its in-memory inputs, or `None` when a
+    /// store answers none and so must be read.
+    fn inputs(&self) -> Option<ReadAt> {
+        let agents = self.agents.as_ref()?;
+        let mut revisions = Vec::new();
+        for name in ["rail", "todo", "pad", "message"] {
+            revisions.push(self.modules.get(name)?.revision()?);
+        }
+        revisions.push(self.touches.revision().ok()?);
+        Some(ReadAt {
+            revisions,
+            stalled: agents.stalled(STALL_MS),
+            compactions: agents.compactions(),
+        })
     }
 
     pub(crate) fn with_agents(mut self, agents: Arc<agents::Agents>) -> Self {
@@ -96,12 +138,67 @@ impl Reader {
 
     /// Agent-state decisions need no other snapshot sources.
     pub(crate) async fn rail(&self) -> Result<Vec<contracts::agent::RailNode>, RpcError> {
+        self.part(
+            "rail",
+            self.revision_of("rail").map(|r| vec![r]),
+            self.rail_now(),
+        )
+        .await
+    }
+
+    async fn rail_now(&self) -> Result<Vec<contracts::agent::RailNode>, RpcError> {
         self.call("rail", "rail.tree", Value::Null, Actor::daemon())
             .await
     }
 
     /// The Rail, the Todos, the Pads and every Message.
-    pub async fn world(&self) -> Result<World, RpcError> {
+    pub async fn world(&self) -> Result<Arc<World>, RpcError> {
+        // The key is taken before the read, so a write that lands during it is read next time.
+        let key = self.inputs();
+        if let Some(key) = &key
+            && let Some((last, world)) = &*self.last.lock()
+            && last == key
+        {
+            return Ok(Arc::clone(world));
+        }
+        let world = Arc::new(self.read_world().await?);
+        *self.last.lock() = key.map(|key| (key, Arc::clone(&world)));
+        Ok(world)
+    }
+
+    /// One store's list, read again only when `revisions` differ from those it was read at.
+    async fn part<T: DeserializeOwned + Clone + Send + 'static>(
+        &self,
+        part: &'static str,
+        revisions: Option<Vec<u64>>,
+        read: impl Future<Output = Result<Vec<T>, RpcError>>,
+    ) -> Result<Vec<T>, RpcError> {
+        if let Some(revisions) = &revisions
+            && let Some((last, list)) = self.parts.lock().get(part)
+            && last == revisions
+            && let Some(list) = list.downcast_ref::<Vec<T>>()
+        {
+            return Ok(list.clone());
+        }
+        let list = read.await?;
+        match revisions {
+            Some(revisions) => {
+                self.parts
+                    .lock()
+                    .insert(part, (revisions, Box::new(list.clone())));
+            }
+            None => {
+                self.parts.lock().remove(part);
+            }
+        }
+        Ok(list)
+    }
+
+    fn revision_of(&self, namespace: &str) -> Option<u64> {
+        self.modules.get(namespace)?.revision()
+    }
+
+    async fn read_world(&self) -> Result<World, RpcError> {
         let daemon = Actor::daemon;
         // A Stop records a turn's final text and moves its Status in one step. The text is read
         // before the Rail, so the Rail is never older than the text read with it: a `working`
@@ -111,20 +208,40 @@ impl Reader {
             .agents
             .as_ref()
             .map_or_else(HashMap::new, |agents| agents.completed_text());
-        let pads: Vec<contracts::pad::Pad> =
-            self.call("pad", "pad.list", Value::Null, daemon()).await?;
-        let mut touches = Vec::new();
-        for pad in &pads {
-            touches.extend(
-                self.touches
-                    .history(&format!("pad:{}", pad.name))
-                    .map_err(RpcError::internal)?,
-            );
-        }
+        let pad_revision = self.revision_of("pad");
+        let pads: Vec<contracts::pad::Pad> = self
+            .part("pad", pad_revision.map(|r| vec![r]), async {
+                self.call("pad", "pad.list", Value::Null, daemon()).await
+            })
+            .await?;
+        let touches_revision = self.touches.revision().ok();
+        let touches = self
+            .part(
+                "touches",
+                pad_revision.zip(touches_revision).map(|(p, t)| vec![p, t]),
+                async {
+                    let mut touches = Vec::new();
+                    for pad in &pads {
+                        touches.extend(
+                            self.touches
+                                .history(&format!("pad:{}", pad.name))
+                                .map_err(RpcError::internal)?,
+                        );
+                    }
+                    Ok(touches)
+                },
+            )
+            .await?;
         Ok(World {
-            nodes: self.rail().await?,
+            nodes: self
+                .part("rail", self.revision_of("rail").map(|r| vec![r]), async {
+                    self.rail_now().await
+                })
+                .await?,
             todos: self
-                .call("todo", "todo.list", Value::Null, daemon())
+                .part("todo", self.revision_of("todo").map(|r| vec![r]), async {
+                    self.call("todo", "todo.list", Value::Null, daemon()).await
+                })
                 .await?,
             pads,
             touches,
@@ -143,7 +260,14 @@ impl Reader {
                 .map_or_else(HashMap::new, |agents| agents.compactions()),
             // The user sees every Message; `message.list` shows the Daemon only its own.
             messages: self
-                .call("message", "message.list", json!({}), Actor::user())
+                .part(
+                    "message",
+                    self.revision_of("message").map(|r| vec![r]),
+                    async {
+                        self.call("message", "message.list", json!({}), Actor::user())
+                            .await
+                    },
+                )
                 .await?,
             project_key: self.project_key.clone(),
         })
@@ -246,8 +370,19 @@ pub async fn push_changes(
     // told and one changed while stopped is queued once. With none, what is there is not news:
     // record it as told before the first event is judged.
     let mut facts = Facts::default();
+    let mut last = None;
     if seen.has_told() {
-        if let Err(err) = push_once(&reader, &messages, &seen, &settlements, &mut facts).await {
+        if let Err(err) = push_once(
+            &reader,
+            &messages,
+            &seen,
+            &settlements,
+            &mut facts,
+            &mut last,
+            None,
+        )
+        .await
+        {
             eprintln!("rupd: digest push failed: {err}");
         }
     } else if let Ok(world) = reader.world().await {
@@ -271,7 +406,17 @@ pub async fn push_changes(
                 Err(RecvError::Closed) => return,
             },
         }
-        match push_once(&reader, &messages, &seen, &settlements, &mut facts).await {
+        match push_once(
+            &reader,
+            &messages,
+            &seen,
+            &settlements,
+            &mut facts,
+            &mut last,
+            quiet,
+        )
+        .await
+        {
             Ok(wait) => quiet = wait,
             Err(err) => eprintln!("rupd: digest push failed: {err}"),
         }
@@ -283,15 +428,23 @@ pub async fn push_changes(
     }
 }
 
-async fn push_once(
+pub(crate) async fn push_once(
     reader: &Reader,
     messages: &messages::Messages,
     seen: &messages::digest::Seen,
     settlements: &crate::settlement::Settlements,
     facts: &mut Facts,
+    last: &mut Option<Arc<World>>,
+    quiet: Option<std::time::Duration>,
 ) -> Result<Option<std::time::Duration>, RpcError> {
     let _busy = rpc::busy::pass("push_once");
     let world = reader.world().await?;
+    // OC8734b: the world of the last pass, unchanged, leaves nothing to push, settle or publish
+    // but a Door's quiet period, which ends by the clock.
+    if quiet.is_none() && last.as_ref().is_some_and(|last| Arc::ptr_eq(last, &world)) {
+        return Ok(None);
+    }
+    *last = Some(Arc::clone(&world));
     messages.push_changes(seen, &world.sources()).await;
     // DTC2: a quiet note waits for the Message that settles the Workstream, so it is no wait.
     let waiting = messages.waiting_counts_unquiet().await.unwrap_or_default();
