@@ -55,7 +55,7 @@ export const CONTRACT = {
     "agent.spots": "2d954526d0aa73a9",
     "agent.stop": "57c202cf4fc7d9c0",
     "agent.wake": "9c757b5158c12baa",
-    "agent.worktreeState": "79ecd2bbd18d5127",
+    "agent.worktreeState": "1c84d3d1a0e88278",
     "api.describe": "36e296d0464a22ca",
     "api.list": "b37e12c7f2862ecd",
     "app.attest": "168a4e6ef7512c01",

@@ -155,13 +155,13 @@ impl Agents {
     async fn agent_worktree_state(
         &self,
         ctx: &Ctx,
-        p: contracts::agent::NodeId,
+        p: contracts::agent::WorktreeStateParams,
     ) -> Result<contracts::agent::WorktreeState, RpcError> {
         let shared = &self.shared;
         {
-            let NodeId { id } = p;
+            let contracts::agent::WorktreeStateParams { id, fresh } = p;
             shared.guard_reach(&ctx.actor, &id, true)?;
-            let state = self.worktree_state(&id).await?;
+            let state = self.worktree_state(&id, fresh).await?;
             self.raise_failed_builder(ctx, &id, &state).await;
             Ok(state)
         }

@@ -9,7 +9,7 @@
     Method { name: "agent.stop", params: "agent_NodeId", result: "null" },
     Method { name: "agent.prompt", params: "agent_PromptParams", result: "null" },
     Method { name: "agent.interrupt", params: "agent_NodeId", result: "null" },
-    Method { name: "agent.worktreeState", params: "agent_NodeId", result: "agent_WorktreeState" },
+    Method { name: "agent.worktreeState", params: "agent_WorktreeStateParams", result: "agent_WorktreeState" },
     Method { name: "agent.changedFiles", params: "agent_ChangedFilesParams", result: "agent_ChangedFiles" },
     Method { name: "agent.repeatScan", params: "agent_ChangedFilesParams", result: "agent_ScanSpots" },
     Method { name: "agent.postSpots", params: "agent_PostSpotsParams", result: "null" },

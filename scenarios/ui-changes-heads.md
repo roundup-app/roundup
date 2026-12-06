@@ -1,5 +1,7 @@
 # UI: the Changes view has no bar above its list and diff (U8333a–U8333d)
 
+Amended: U8333b amended by CVF1a (`scenarios/ui-changes-viewed.md`): the diff's first row holds the open item's path, `+a −r`, the note button and ×, with no Viewed check and no Send notes button; the list has no "Show viewed items" toggle.
+
 **Amended by U8702: U8333b. A file has no row of its own above its diff, whether its item holds one file or several: no path, no New/Deleted word, no `+/-` counts, no note button. The first row of an item holds the item's name, counts, Viewed and Note on module; a thin unnamed line separates the files of one scroll.
 
 Module: `apps/desktop/src/changes/` (`ChangesView.tsx`, `ChangedTree.tsx`, `DiffReader.tsx`, `styles.css`, `copy.ts`), the fake App and the U26 harness. Ids: U8333a, U8333b, U8333c, U8333d. Work order: [#8333](https://github.com/roundup-app/roundup/issues/8333); it replaces the two-heads design of #8026, whose U8026a–U8026d merged in #8043 and were never built, and they are retired here. The owner's patch and its two screenshots (draft 2, one file and four files) on the Issue are the approved look.

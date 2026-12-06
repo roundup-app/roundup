@@ -18,6 +18,12 @@ const ACKS: &str = "stty raw -echo; echo 1 > \"$(dirname \"$0\")/ready\"; \
     dd bs=1 count=1 > \"$(dirname \"$0\")/typed\" 2>/dev/null; \
     printf '\\033]0;\\342\\234\\263 Claude Code\\007'; \
     exec cat >> \"$(dirname \"$0\")/typed\"";
+/// `ACKS`, after one spinner title: the last one before a quiet stretch.
+const SPINS: &str = "stty raw -echo; printf '\\033]0;\\342\\227\\220 Claude Code\\007'; \
+    echo 1 > \"$(dirname \"$0\")/ready\"; \
+    dd bs=1 count=1 > \"$(dirname \"$0\")/typed\" 2>/dev/null; \
+    printf '\\033]0;\\342\\234\\263 Claude Code\\007'; \
+    exec cat >> \"$(dirname \"$0\")/typed\"";
 /// The same Terminal, ignoring the Esc: no title follows it.
 const IGNORES: &str = "stty raw -echo; echo 1 > \"$(dirname \"$0\")/ready\"; \
     cat > \"$(dirname \"$0\")/typed\"";
@@ -191,4 +197,49 @@ async fn h4702a_an_unobserved_question_outcome_remains_uncertain() {
     assert_eq!(status_of(&f.tree().await, &id).kind, Kind::NeedsYou);
     tokio::time::sleep(BOUND).await;
     assert_eq!(read(&typed(&f)), b"\x1b", "a second byte was written");
+}
+
+/// A Message-started turn on a clock the test moves: the Message is written while idle, so the
+/// vendor sends no prompt Signal, and a hung tool call leaves the last spinner far behind.
+async fn message_turn(script: &str) -> (Arc<Fixture>, String, Arc<std::sync::atomic::AtomicI64>) {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    let now = Arc::new(AtomicI64::new(0));
+    let mut f = Fixture::running(script);
+    let clock = Arc::clone(&now);
+    f.agents = f
+        .agents
+        .with_clock(move || clock.load(Ordering::SeqCst))
+        .with_interrupt_bound(Duration::from_secs(30));
+    let f = Arc::new(f);
+    let node = f.spawn(None, None).await.unwrap();
+    until_file(&f.dir.path().join("ready")).await;
+    let id = node.base.id;
+    signal(&f, &id, "UserPromptSubmit").await;
+    signal(&f, &id, "Stop").await;
+    assert_eq!(status_of(&f.tree().await, &id).kind, Kind::Idle);
+    f.agents.deliver_for_test(&id).unwrap();
+    assert_eq!(status_of(&f.tree().await, &id).kind, Kind::Working);
+    signal(&f, &id, "PreToolUse").await;
+    now.store(60_000, Ordering::SeqCst);
+    (f, id, now)
+}
+
+#[tokio::test]
+async fn h8790_an_interrupt_after_a_quiet_stretch_ends_the_turn_and_acknowledges() {
+    let (f, id, _now) = message_turn(SPINS).await;
+    let reply = interrupt(&f, &id).await.unwrap().unwrap();
+    assert_eq!(reply, Value::Null);
+    assert_eq!(status_of(&f.tree().await, &id).kind, Kind::Idle);
+    assert_eq!(read(&typed(&f)), b"\x1b");
+}
+
+#[tokio::test]
+async fn h8790_a_held_message_is_written_when_the_interrupt_ends_the_turn() {
+    let (f, id, _now) = message_turn(SPINS).await;
+    interrupt(&f, &id).await.unwrap().unwrap();
+    assert_eq!(status_of(&f.tree().await, &id).kind, Kind::Idle);
+    assert_eq!(read(&typed(&f)), b"\x1b");
+    f.agents.deliver_for_test(&id).unwrap();
+    assert_eq!(status_of(&f.tree().await, &id).kind, Kind::Working);
+    assert_eq!(read(&typed(&f)), b"\x1b");
 }
