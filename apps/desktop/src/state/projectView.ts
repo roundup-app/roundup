@@ -24,7 +24,7 @@ export type ProjectView = {
   hasView: (view: string) => boolean;
   /** U8005a: how the latest view change was asked for, so what it moves slides at the key or the pointer duration. */
   viewSource: () => ActivationSource;
-  hideView: (view: string, source?: ActivationSource, cut?: boolean) => void;
+  hideView: (view: string, source?: ActivationSource, options?: { cut?: boolean; after?: () => void }) => void;
   showView: (view: string | null, source?: ActivationSource) => void;
   /** U6249c2: the published Deliverable the Made panel marks as chosen; a link sets it, and the panel's own opens do. */
   madeSelected: Accessor<string | null>;
@@ -71,13 +71,13 @@ export const createProjectView = (selected: Accessor<string | null>, openShelf: 
       if (name === "changes" && !views().includes(name)) holdThenCut(apply);
       else apply();
     },
-    hideView: (name, source = "pointer", cut = true) => {
+    hideView: (name, source = "pointer", { cut = true, after } = {}) => {
       viewSource = source;
 
       const apply = () => setViews(previous => previous.includes(name) ? previous.filter(value => value !== name) : previous);
 
-      if (name === "changes" && cut && views().includes(name)) holdThenCut(apply, false);
-      else apply();
+      if (name === "changes" && cut && views().includes(name)) holdThenCut(apply, false, after);
+      else { apply(); after?.(); }
     },
     madeSelected, selectMade,
   };

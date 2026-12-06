@@ -19,8 +19,10 @@ export const mountDeferred = deferred;
 export const firstScreenDrawn = () => { for (const release of releases) release(); };
 
 /** CF1a, CF1e: `apply` runs while the screen keeps its last frame, which cuts once the view's first screen has drawn (`awaitsView`; a close has none to wait for) or after 150 ms; without `startViewTransition` (a test DOM) it applies at once. */
-export const holdThenCut = (apply: () => void, awaitsView = true) => {
-  if (!("startViewTransition" in document)) return apply();
+export const holdThenCut = (apply: () => void, awaitsView = true, after?: () => void) => {
+  if (!("startViewTransition" in document)) { apply(); after?.();
+
+ return; }
 
   let transition: ViewTransition | undefined;
 
@@ -48,5 +50,8 @@ export const holdThenCut = (apply: () => void, awaitsView = true) => {
     releases.delete(release);
     // The cut is one frame of the live page; the transition's own frames would repaint the centre and hold `finished` for two more.
     transition?.skipTransition();
+
+    // A task of its own: focusing forces layout, which inside the hold would break CF1a's 50 ms cap.
+    if (after) setTimeout(after);
   });
 };
