@@ -9,7 +9,7 @@ const transitions = () => {
   Object.defineProperty(document, "startViewTransition", { configurable: true, value: (update: () => Promise<void>) => {
     settled.push(update());
 
-    return {};
+    return { skipTransition: () => {} };
   } });
 
   return settled;

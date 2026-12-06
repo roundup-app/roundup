@@ -1,9 +1,19 @@
-import { flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 
 /** CF1a: the longest the screen keeps its last frame before the cut. */
 const HOLD_MS = 150;
 
 const releases = new Set<() => void>();
+
+const [deferred, setDeferred] = createSignal(false);
+
+const [leaving, setLeaving] = createSignal(false);
+
+/** CF1e: true from a close's hold until two frames after its cut, so the view hides in the hold and unmounts after the cut. */
+export const unmountDeferred = leaving;
+
+/** CF1a: true from a hold's start until the task after `apply`, so the view's mount is a task of its own, after the Rail's fold has laid out. */
+export const mountDeferred = deferred;
 
 /** CF1a: the Changes view has drawn its first screen: the tree's rows and the landing diff's lines, or its empty state. */
 export const firstScreenDrawn = () => { for (const release of releases) release(); };
@@ -12,17 +22,28 @@ export const firstScreenDrawn = () => { for (const release of releases) release(
 export const holdThenCut = (apply: () => void, awaitsView = true) => {
   if (!("startViewTransition" in document)) return apply();
 
-  void document.startViewTransition(async () => {
+  let transition: ViewTransition | undefined;
+
+  transition = document.startViewTransition(async () => {
     let release!: () => void;
     const first = new Promise<void>(resolve => { release = resolve; });
 
     releases.add(release);
 
+    setDeferred(awaitsView);
+    setLeaving(!awaitsView);
     apply();
     flush();
 
-    if (awaitsView) await Promise.race([first, new Promise(resolve => setTimeout(resolve, HOLD_MS))]);
+    if (awaitsView) {
+      await new Promise(resolve => setTimeout(resolve));
+      setDeferred(false);
+      flush();
+      await Promise.race([first, new Promise(resolve => setTimeout(resolve, HOLD_MS))]);
+    } else requestAnimationFrame(() => requestAnimationFrame(() => setLeaving(false)));
 
     releases.delete(release);
+    // The cut is one frame of the live page; the transition's own frames would repaint the centre and hold `finished` for two more.
+    transition?.skipTransition();
   });
 };
