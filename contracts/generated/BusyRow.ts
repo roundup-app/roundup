@@ -3,11 +3,13 @@
 import type * as BusyKind from "./BusyKind";
 /**
  *  One row of `daemon.busy`: what a method or pass did since the Daemon started. `wall_ms` is wall-clock
- *  time from entry to return, waits included, never CPU time.
+ *  time from entry to return, waits included; `cpu_ms` is the CPU the call used, the CPU of the threads
+ *  that ran it plus that of the children it waited for.
  */
 export type BusyRow = {
 	name: string,
 	kind: BusyKind.BusyKind,
 	calls: number,
 	wall_ms: number | null,
+	cpu_ms: number | null,
 };
