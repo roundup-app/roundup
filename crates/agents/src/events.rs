@@ -85,6 +85,26 @@ impl InboxState {
         }
     }
 
+    /// A8686d: a removed Agent's inbox record goes with its node: its fact, its transcript and the
+    /// watch on the transcript's folder.
+    pub(super) fn forget(&self, agent: &str) {
+        let watch = self
+            .watches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(agent);
+        // Dropped once the lock is free: the watch's own thread may be waiting for it.
+        drop(watch);
+        self.transcripts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(agent);
+        self.facts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(agent);
+    }
+
     /// B50(c): read the transcript again from its start, for an entry that Claude Code took up
     /// before the Message it carries was in flight.
     pub(super) fn rescan(self: &Arc<Self>, agent: &str) {
