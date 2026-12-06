@@ -22,6 +22,7 @@ import { copy } from "./app/copy";
 import { dayCall } from "./header/dayCall";
 import { BusyButton } from "./ui/BusyButton";
 import "./buttons.css";
+import "./window/RestoreHost.css";
 import { lazy, createEffect, createMemo, createRoot, createSignal, createUniqueId, For, getOwner, isDisposed, Loading, onCleanup, onSettled, runWithOwner, Show, untrack, type Accessor } from "solid-js";
 import { ChooseProject, EmptyShelf } from "./window/FirstRun";
 import { EmptyRail } from "./rail/EmptyRail";

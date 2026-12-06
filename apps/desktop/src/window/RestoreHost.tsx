@@ -4,7 +4,12 @@ import type { RestoreItem } from "@contracts/link/RestoreItem";
 import { plainFailure } from "../app/refusalCopy";
 import { useConnectedProject } from "../state/connectedProject";
 import { BusyButton } from "../ui/BusyButton";
+import { ErrorLine } from "../ink/ErrorLine";
+import { Icon } from "../ink/Icon";
+import { KIND_ICON } from "../ink/kindIcon";
 import { linkCopy } from "./copy";
+
+const ICON = { agent: KIND_ICON.agent, todo: "check", pad: "order" } as const;
 
 type Restore = Extract<LinkContent, { kind: "restore" }>;
 
@@ -39,14 +44,18 @@ export const RestoreHost = (props: { content: Restore }) => {
     setRestored(before => new Set([...before, ...done]));
   };
 
-  return <section aria-label={linkCopy.restoreTitle}>
-    <h2>{linkCopy.restoreTitle}</h2>
-    <ul>
-      <For each={items()}>{item => <li>{item.name} <Show when={!item.restorable}>{linkCopy.restoreGone}</Show></li>}</For>
+  return <section class="restore-host" aria-label={linkCopy.restoreTitle}>
+    <h2 class="restore-title">{linkCopy.restoreTitle}</h2>
+    <ul class="restore-items">
+      <For each={items()}>{item => <li class="restore-item" data-gone={item.restorable ? undefined : ""}>
+        <Icon name={ICON[item.kind]} />
+        <span class="restore-name">{item.name}</span>
+        <Show when={!item.restorable}><span class="restore-gone">{linkCopy.restoreGone}</span></Show>
+      </li>}</For>
     </ul>
-    <Show when={failure()}>{message => <p role="alert">{message()}</p>}</Show>
+    <Show when={failure()}>{message => <ErrorLine message={message()} />}</Show>
     <Show when={offered().length > 0}>
-      <BusyButton kind="primary" busyLabel={linkCopy.restoringBusy} onClick={restore}>{linkCopy.restoreAction}</BusyButton>
+      <BusyButton kind="primary" busyLabel={linkCopy.restoringBusy} onClick={restore}>{linkCopy.restoreAction(offered().length)}</BusyButton>
     </Show>
   </section>;
 };
