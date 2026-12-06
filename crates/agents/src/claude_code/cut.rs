@@ -6,7 +6,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::toolcall::{PAYLOAD_MAX, SUMMARY_MAX, preview};
+use super::toolcall::{SUMMARY_MAX, preview};
 
 /// Identifiers and event words: a UUID is 36 characters, a tool name is cut at 64 by its reader.
 const SHORT: usize = 64;
@@ -31,11 +31,15 @@ pub fn usage_total(usage: &Value) -> Option<u64> {
         .checked_add(count("cache_creation_input_tokens").unwrap_or(0))
 }
 
-/// OC8711g: `params` of a spooled call with each string, at any depth, cut to the preview that
-/// `toolcall` shows, so a 10 MB argument is not a 10 MB Spool line.
+/// A string `params` keeps whole: above the Daemon's longest Message body (8192 bytes), which it
+/// refuses anyway, so a valid body is never shortened.
+const PARAM_KEEP: usize = 8192;
+
+/// OC8711g: `params` of a spooled call with each string over `PARAM_KEEP`, at any depth, cut to
+/// the preview that `toolcall` shows, so a 10 MB argument is not a 10 MB Spool line.
 pub fn params(params: Value) -> Value {
     match params {
-        Value::String(text) if text.len() > PAYLOAD_MAX => {
+        Value::String(text) if text.len() > PARAM_KEEP => {
             Value::from(preview(&Value::String(text)))
         }
         Value::Array(items) => Value::Array(items.into_iter().map(self::params).collect()),
@@ -247,6 +251,8 @@ mod tests {
         assert_eq!(cut["to"], "you");
         assert!(serde_json::to_vec(&cut).expect("json").len() < 16 * 1024);
         assert!(cut["n"][1]["deep"].as_str().expect("text").contains("cut"));
+        let body = "x".repeat(5000);
+        assert_eq!(params(json!({"body": body}))["body"], body);
     }
 
     /// A8473n: a line spooled before this change, uncut, applies as it did.
