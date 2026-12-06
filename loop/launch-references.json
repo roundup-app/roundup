@@ -901,6 +901,11 @@
     "data": "Uses audited desktop fixture or a fake/client reference; no separate built-Daemon launch.",
     "kind": "reference"
   },
+  "tools/release/soak.py": {
+    "cleanup": "Reads ps output only; starts no executable.",
+    "data": "Reads process CPU time; no separate built-Daemon launch.",
+    "kind": "reference"
+  },
   "tools/release/symbolize.py": {
     "cleanup": "Launch owner above supplies cleanup; this caller launches no executable itself.",
     "data": "Uses audited desktop fixture or a fake/client reference; no separate built-Daemon launch.",
