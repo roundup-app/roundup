@@ -49,3 +49,31 @@ fn sp8684c_removing_an_item_writes_no_other_item() {
     assert_eq!((stamp("a1:2"), stamp("a1:200")), (first, last));
     assert!(!queue.path().join("a1:1").exists());
 }
+
+#[test]
+fn oc8711i_a_spool_folder_unseen_for_the_window_is_removed() {
+    let root = tempfile::tempdir().unwrap();
+    let old = spool::queue(root.path(), Path::new("/gone.sock"));
+    let seen = spool::queue(root.path(), Path::new("/seen.sock"));
+    let own = spool::queue(root.path(), Path::new("/own.sock"));
+    for queue in [&old, &seen, &own] {
+        spool::append(queue, "a1:1", "{}").unwrap();
+    }
+    let ago = |queue: &Path, days: u64| {
+        let at = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+        std::fs::File::open(queue)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    };
+    ago(&old, 31);
+    ago(&seen, 29);
+    ago(&own, 40);
+
+    let removed = spool::expire(root.path(), &own, spool::EXPIRY).unwrap();
+
+    assert_eq!(removed, 1);
+    assert!(!old.exists());
+    assert!(seen.exists());
+    assert!(own.exists());
+}

@@ -36,8 +36,6 @@ mod prepared_support;
 mod ps9;
 mod ra_call_paths;
 mod rail;
-mod rb_readback;
-mod rb_stops;
 mod remove;
 pub(crate) mod resume;
 mod runs;

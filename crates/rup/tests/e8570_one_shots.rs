@@ -22,9 +22,6 @@ fn e8570_both_harnesses_load_one_shared_set_for_every_one_shot() {
         ("stop_judge", "crates/agents/src/claude_code/stop.rs"),
         ("links_call", "crates/agents/src/claude_code/links.rs"),
         ("placement", "crates/agents/src/claude_code/placement.rs"),
-        ("readback", "crates/agents/src/explain.rs"),
-        ("readback", "crates/agents/src/readback.rs"),
-        ("readback", "crates/agents/src/findings.rs"),
         ("note", "crates/agents/src/claude_code/note.rs"),
     ];
     for (name, source) in sources {
@@ -57,36 +54,15 @@ fn e8570_both_harnesses_load_one_shared_set_for_every_one_shot() {
             assert_eq!(call["name"], "StructuredOutput");
             let args: Value = serde_json::from_str(call["arguments"].as_str().unwrap()).unwrap();
             assert!(args.is_object());
-            match name {
-                "placement" => {
-                    let part = &args["parts"][0];
-                    assert_eq!(part["kind"], "new", "placement.rs needs minItems 1");
-                    assert!(!part["text"].as_str().unwrap().is_empty());
-                    assert!(!part["title"].as_str().unwrap().is_empty());
-                }
-                "readback" => {
-                    let text = args["text"].as_str().unwrap();
-                    let system = f["match"]["systemMessage"].as_str().unwrap();
-                    let body: Value = serde_json::from_str(text).unwrap_or(Value::Null);
-                    let keys: &[&str] = if system.starts_with("You read a code change") {
-                        &["overview", "diagram", "flows", "modules", "ranks", "risks"]
-                    } else if system.starts_with("You compare") {
-                        &["gaps"]
-                    } else if system.starts_with("You review") {
-                        &["findings"]
-                    } else {
-                        &[]
-                    };
-                    assert!(!text.trim().is_empty());
-                    for key in keys {
-                        assert!(body.get(key).is_some(), "{system} needs `{key}`");
-                    }
-                }
-                _ => {}
+            if name == "placement" {
+                let part = &args["parts"][0];
+                assert_eq!(part["kind"], "new", "placement.rs needs minItems 1");
+                assert!(!part["text"].as_str().unwrap().is_empty());
+                assert!(!part["title"].as_str().unwrap().is_empty());
             }
         }
     }
-    assert_eq!(aimock::SHARED.len(), 5);
+    assert_eq!(aimock::SHARED.len(), 4);
 }
 
 #[test]

@@ -2,8 +2,8 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-li
 import { expect, it } from "vitest";
 import { rowOf } from "../rail/railFixture";
 import { copy } from "./copy";
-import { openChanges, saveNote, take, startNote } from "./noteHarness";
-import { tabNamed, MODS, THREE, absent, at, calls, chooseLens, closeButton, content, counted, drawn, edited, file, fileRows, gone, isOpen, landed, lensGroup, lensNow, marks, moduleKeys, moduleRow, mountRailWith, multi, noiseRows, open, openPaths, owning, pane, press, region, scrolled, scrolledTo, scroller, setUpView, showing, slot, switchedTo, takeNoise, there, treeFocus, written } from "./viewHarness";
+import { openChanges, saveNote, take } from "./noteHarness";
+import { tabNamed, MODS, absent, at, calls, chooseLens, closeButton, content, counted, drawn, edited, file, fileRows, gone, isOpen, landed, lensGroup, lensNow, marks, moduleKeys, moduleRow, mountRailWith, multi, noiseRows, open, openPaths, owning, pane, press, region, scrolled, scrolledTo, scroller, setUpView, showing, slot, switchedTo, takeNoise, there, treeFocus, written } from "./viewHarness";
 
 setUpView();
 
@@ -283,11 +283,7 @@ it("u7679a_l_and_shift_l_step_the_lenses_in_switch_order", async () => {
   press("l", there(content("crates/a/src/x.rs")));
   await waitFor(() => expect(lensNow()).toBe(copy.lenses.tests));
   press("l");
-  await waitFor(() => expect(lensNow()).toBe(copy.lenses.flows));
-  press("l");
   await waitFor(() => expect(lensNow()).toBe(copy.lenses.modules));
-  shiftL();
-  await waitFor(() => expect(lensNow()).toBe(copy.lenses.flows));
   shiftL();
   await waitFor(() => expect(lensNow()).toBe(copy.lenses.tests));
   shiftL();

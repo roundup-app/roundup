@@ -4,6 +4,7 @@ import type * as agent$Digest from "../agent/Digest";
 import type * as agent$RailNode from "../agent/RailNode";
 import type * as deliverable$Deliverable from "../deliverable/Deliverable";
 import type * as deliverable$Resolution from "../deliverable/Resolution";
+import type * as link$RestoreItem from "./RestoreItem";
 import type * as link$Section from "./Section";
 import type * as pad$Pad from "../pad/Pad";
 import type * as terminal$Screen from "../terminal/Screen";
@@ -15,4 +16,6 @@ import type * as todo$Todo from "../todo/Todo";
  */
 export type LinkContent = { kind: "deliverable"; record: deliverable$Deliverable.Deliverable; resolution: deliverable$Resolution.Resolution } | { kind: "pad"; id: string; pad: pad$Pad.Pad; 
 /**  LK4: the section a `#<heading>` link names; absent for a link to the whole Pad. */
-section?: link$Section.Section } | { kind: "todo"; id: string; todo: todo$Todo.Todo } | { kind: "agent"; id: string; node: agent$RailNode.RailNode; digest: agent$Digest.Digest | null } | { kind: "workstream"; id: string; node: agent$RailNode.RailNode; children: string[] } | { kind: "terminal"; id: string; screen: terminal$Screen.Screen };
+section?: link$Section.Section } | { kind: "todo"; id: string; todo: todo$Todo.Todo } | { kind: "agent"; id: string; node: agent$RailNode.RailNode; digest: agent$Digest.Digest | null } | { kind: "workstream"; id: string; node: agent$RailNode.RailNode; children: string[] } | { kind: "terminal"; id: string; screen: terminal$Screen.Screen } | 
+/**  SCL8683: a clear's items, `id` the clear's operation key, `project` the key its removals are restored under. */
+{ kind: "restore"; id: string; project: string; items: link$RestoreItem.RestoreItem[] };

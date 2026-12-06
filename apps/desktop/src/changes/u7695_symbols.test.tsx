@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import type { CallPaths } from "@contracts/agent/CallPaths";
 import { event } from "../testing/nodes";
 import { copy } from "./copy";
-import { answers, ALIAS, FLOW_FILES, flowComparison, LOAD, LOOKUP, OTHER, RUN, SHOUT, TYPESCRIPT } from "./flowFixture";
+import { answers, ALIAS, FLOW_FILES, flowComparison, LOAD, LOOKUP, OTHER, RUN, SHOUT, TYPESCRIPT } from "./traceFixture";
 import { take } from "./noteHarness";
 import { at, chooseLens, edited, landed, marks, moduleRow, openPaths, region, setUpView, showing, there } from "./viewHarness";
 

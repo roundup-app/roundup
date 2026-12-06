@@ -1,15 +1,18 @@
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import type { CallPaths } from "@contracts/agent/CallPaths";
+import type { CallPathsAnswer } from "@contracts/agent/CallPathsAnswer";
 import type { LanguageRow } from "@contracts/agent/LanguageRow";
 import type { Events } from "../app/events";
 import { failureOf } from "../app/failureOf";
 import type { AppSeam } from "../app/seam";
-import type { Done } from "./flows";
 import { createLate } from "./late";
 import { reachKey, watchTurns, type Reach } from "./owned";
 
 /** U7683b: the one language the App never traces by itself: Rust starts only on Trace (the owner's decision 7). */
 const MANUAL = "rust";
+
+/** U7683c: one language's finished trace. */
+export type Done = Extract<CallPathsAnswer, { state: "done" }>;
 
 /** U7683f: what a language's trace ended as. */
 type Result = { kind: "done"; answer: Done } | { kind: "noServer" } | { kind: "failed"; cause: string };
@@ -142,7 +145,7 @@ export const createCallPaths = (input: { app: AppSeam; events: Events; id: strin
     return stale().has(row.language) ? [lineOf(row, "dim", row.language === MANUAL ? "trace" : undefined)] : [];
   }));
 
-  /** The finished traces, whose flows the list draws. */
+  /** The finished traces, whose symbols the Logic lens lists. */
   const done = createMemo(() => [...results().values()].flatMap(result => result.kind === "done" ? [result.answer] : []));
 
   /** The finished traces a write has dimmed. */

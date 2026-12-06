@@ -9,6 +9,7 @@ use crate::deliverable::{Deliverable, Resolution};
 use crate::pad::Pad;
 use crate::terminal::Screen;
 use crate::todo::Todo;
+use crate::workstream::ClearKind;
 
 /// LK1: `roundup://<kind>/<id>?project=<key>`, `id` and `key` percent-encoded.
 #[must_use]
@@ -39,7 +40,7 @@ pub fn node_link(key: &str, node: &RailNode) -> Option<String> {
     Some(object_link(kind, &node.id, key))
 }
 
-/// `roundup://<kind>/<id>?project=<key>`, `<kind>` one of `pad`, `walk` (a Pad's name, read as the Pad), `todo`, `agent`, `workstream`, `terminal`, `deliverable`.
+/// `roundup://<kind>/<id>?project=<key>`, `<kind>` one of `pad`, `walk` (a Pad's name, read as the Pad), `todo`, `agent`, `workstream`, `terminal`, `deliverable`, `restore` (a clear's operation key).
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct LinkUrl {
     pub url: String,
@@ -88,6 +89,22 @@ pub enum LinkContent {
         id: String,
         screen: Screen,
     },
+    /// SCL8683: a clear's items, `id` the clear's operation key, `project` the key its removals are restored under.
+    Restore {
+        id: String,
+        project: String,
+        items: Vec<RestoreItem>,
+    },
+}
+
+/// SCL8683: one item a clear removed, `operation` the key that restores it and `restorable` false once it is restored or gone.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct RestoreItem {
+    pub kind: ClearKind,
+    pub id: String,
+    pub name: String,
+    pub operation: String,
+    pub restorable: bool,
 }
 
 /// U5239e: the user's shortcut overrides, one press per action name, written to the file at an absolute `path`.

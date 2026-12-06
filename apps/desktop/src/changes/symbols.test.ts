@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ChangedSymbol } from "@contracts/agent/ChangedSymbol";
-import type { Done } from "./flows";
+import type { Done } from "./callPaths";
 import { entriesOf } from "./symbols";
 import { counted } from "./viewHarness";
 
