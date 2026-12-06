@@ -50,23 +50,3 @@ it("u8031a_a_file_inside_the_margin_is_drawn_before_it_scrolls_in", async () => 
   expect(app.calls.filter(call => call.method === "agent.compareFile").some(call => JSON.stringify(call.params).includes("m/f.ts"))).toBe(false);
   expect(after).toBeLessThan(MANY.length);
 });
-
-it("u8031c_a_files_bar_stays_the_same_node_when_its_diff_arrives", async () => {
-  observers.length = 0;
-  vi.stubGlobal("IntersectionObserver", Recording);
-  const { app } = await open(() => ({ files: MANY }));
-
-  await waitFor(() => expect(observers.length).toBeGreaterThan(0));
-  const target = there(section("m/e.ts"));
-  const bar = target.querySelector("header.diff-header");
-  const before = calls(app, "agent.compareFile");
-
-  expect(bar).not.toBeNull();
-  expect(target.querySelector('[role="status"]')).toBeNull();
-  there(observers.find(each => each.targets.includes(target))).report([target]);
-  await waitFor(() => expect(calls(app, "agent.compareFile")).toBeGreaterThan(before));
-  await waitFor(() => expect(target.querySelector(".diff-content")).not.toBeNull());
-
-  expect(target.querySelector("header.diff-header")).toBe(bar);
-  expect(target.querySelectorAll("header.diff-header")).toHaveLength(1);
-});

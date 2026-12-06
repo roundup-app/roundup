@@ -154,5 +154,17 @@
     "file": "crates/todos/src/tests/history.rs",
     "symbol": "t15_restart_retains_change_time",
     "reason": "Persistence test brackets real stored change timestamps before a restart; the production clock is already migrated."
+  },
+  {
+    "telltale": "system-time",
+    "file": "crates/rpc/src/spool.rs",
+    "symbol": "expire",
+    "reason": "OC8711i compares folder mtimes, which are filesystem wall-clock times, against one reading of now."
+  },
+  {
+    "telltale": "system-time",
+    "file": "crates/rpc/tests/sp8684c_spool.rs",
+    "symbol": "oc8711i_a_spool_folder_unseen_for_the_window_is_removed",
+    "reason": "Test backdates Spool folder mtimes to exercise the expiry window."
   }
 ]

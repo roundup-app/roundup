@@ -1,5 +1,7 @@
 # Readback: a fresh model reads the diff and writes the overview, the flows and the gaps (RB1–RB9)
 
+**The Changes view's readback (U7688, U7689, U7702, U7709) retired by U8702.** The view has no Readback block, diagram, gap line, flow name, Save as Pad or statechart. The Daemon clauses below stay until #8703.
+
 Module: `crates/agents` (the input, the result check, the run's state), `crates/contracts`, `crates/rupd` (route and policy). Ids: RB1, RB2, RB3, RB4, RB5, RB6, RB7, RB8, RB9. Work order: [#7687](https://github.com/roundup-app/roundup/issues/7687), blocked by #7686 (A7686, the Role and the call). The screens are #7688 and #7689.
 
 Owner, 2026-11-18: "it shouldn't be the same agent it should be a readback"; the user sees where the diff differs from what the Agent said. Precedence: when a design check reads one of these as a defect, the drawing changes, never the decision; when both cannot hold, `ask` (`flag:needs-user`).

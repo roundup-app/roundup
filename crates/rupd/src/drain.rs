@@ -2,8 +2,9 @@
 //! at a time, and an Agent's slow report never holds another's. A line leaves the Spool once the
 //! Daemon replied with a result, so a Daemon that does not know the Agent leaves it for its owner; the Mark (MC20) makes a line applied before a crash a no-op when it replays.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -14,18 +15,26 @@ const POLL: Duration = Duration::from_millis(100);
 /// How long an Agent whose line the Daemon did not accept waits before its next try.
 const RETRY: Duration = Duration::from_secs(2);
 
-/// Apply one Agent's pending lines in order: `Ok` removes a line, and an error reply or no answer
-/// leaves it and the Agent's later lines for a later pass, since another Project's Daemon may own
-/// the Agent; a `not_found` for the Agent itself drops the line, since the Daemon removed it. Returns how many lines left the Spool and whether the Agent is caught up.
-async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
-    let Ok(pending) = rpc::spool::pending(root) else {
-        return (0, false);
-    };
+/// Apply one Agent's items in order: `Ok` removes an item, and an error reply or no answer leaves
+/// it and the Agent's later items for a later pass, since another Project's Daemon may own the
+/// Agent; a `not_found` for the Agent itself drops the item, since the Daemon removed it. The items
+/// come from the pass's one read of the queue. Returns how many items left the queue and whether the
+/// Agent is caught up.
+async fn drain_agent(
+    queue: &Path,
+    socket: &Path,
+    agent: &str,
+    items: Vec<rpc::spool::Entry>,
+) -> (usize, bool) {
     let mut done = 0;
-    for entry in pending.into_iter().filter(|e| e.agent() == agent) {
-        let Ok(line) = serde_json::from_str::<Value>(&entry.line) else {
+    for entry in items {
+        let Ok(text) = entry.line() else {
+            return (done, false);
+        };
+        let Ok(line) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
+        drop(text);
         match crate::bridge::apply(&line, socket).await {
             Some(Ok(())) => {}
             Some(Err(error)) if removed(&error, agent, socket).await => {
@@ -36,8 +45,8 @@ async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
             }
             _ => return (done, false),
         }
-        let (root, id) = (root.to_owned(), entry.id);
-        if !tokio::task::spawn_blocking(move || rpc::spool::remove(&root, &id))
+        let (queue, id) = (queue.to_owned(), entry.id);
+        if !tokio::task::spawn_blocking(move || rpc::spool::remove(&queue, &id))
             .await
             .is_ok_and(|removed| removed.is_ok())
         {
@@ -48,28 +57,31 @@ async fn drain_agent(root: &Path, socket: &Path, agent: &str) -> (usize, bool) {
     (done, true)
 }
 
-/// A8535, A8551: the Daemon answered `not_found` for this very Agent and its Rail, once it lists
-/// nodes, holds none for it, so no later try can apply its lines.
+/// A8535, A8551, SP8684d: the Daemon answered `not_found` for this very Agent, by code and never by
+/// message, and its Rail, once it lists nodes, holds none for it, so no later try can apply its items.
 async fn removed(error: &rpc::RpcError, agent: &str, socket: &Path) -> bool {
-    error.code == rpc::code::NOT_FOUND
-        && error.message == format!("not found: agent {agent}")
-        && crate::bridge::rail_lacks(agent, socket).await
+    error.code == rpc::code::NOT_FOUND && crate::bridge::rail_lacks(agent, socket).await
 }
 
-fn agents(root: &Path) -> BTreeSet<String> {
-    rpc::spool::pending(root)
-        .unwrap_or_default()
-        .iter()
-        .map(|entry| entry.agent().to_owned())
-        .collect()
+/// This Daemon's owed items, by Agent: one read of its own queue, names only.
+fn owed(queue: &Path) -> BTreeMap<String, Vec<rpc::spool::Entry>> {
+    let mut by_agent: BTreeMap<String, Vec<rpc::spool::Entry>> = BTreeMap::new();
+    for entry in rpc::spool::pending(queue).unwrap_or_default() {
+        by_agent
+            .entry(entry.agent().to_owned())
+            .or_default()
+            .push(entry);
+    }
+    by_agent
 }
 
-/// Apply every pending line once, the Agents side by side. Returns how many lines left the Spool.
+/// Apply every owed item once, the Agents side by side. Returns how many items left the queue.
 pub async fn drain_once(root: &Path, socket: &Path) -> usize {
+    let queue = rpc::spool::queue(root, socket);
     let mut workers = tokio::task::JoinSet::new();
-    for agent in agents(root) {
-        let (root, socket) = (root.to_owned(), socket.to_owned());
-        workers.spawn(async move { drain_agent(&root, &socket, &agent).await.0 });
+    for (agent, items) in owed(&queue) {
+        let (queue, socket) = (queue.clone(), socket.to_owned());
+        workers.spawn(async move { drain_agent(&queue, &socket, &agent, items).await.0 });
     }
     let mut total = 0;
     while let Some(done) = workers.join_next().await {
@@ -78,40 +90,75 @@ pub async fn drain_once(root: &Path, socket: &Path) -> usize {
     total
 }
 
-/// Drain the Spool for as long as the Daemon runs. Each Agent has its own worker, started when its
-/// first line appears and never joined with another's, so one Agent's slow answer holds only its
-/// own lines. An Agent whose worker could not finish is tried again after `RETRY`.
+/// Drain this Daemon's queue for as long as it runs. Each Agent has its own worker, started when
+/// its first item appears and never joined with another's, so one Agent's slow answer holds only
+/// its own items. An Agent whose worker could not finish is tried again after `RETRY`.
 pub async fn run(root: PathBuf, socket: PathBuf) {
+    const EXPIRY_PASS: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+    let queue = rpc::spool::queue(&root, &socket);
     let mut ticks = tokio::time::interval(POLL);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut workers: HashMap<String, tokio::task::JoinHandle<bool>> = HashMap::new();
     let mut retry_at: HashMap<String, Instant> = HashMap::new();
+    let mut last_expiry: Option<Instant> = None;
     loop {
         ticks.tick().await;
-        let finished: Vec<String> = workers
-            .iter()
-            .filter(|(_, worker)| worker.is_finished())
-            .map(|(agent, _)| agent.clone())
-            .collect();
-        for agent in finished {
-            if let Some(worker) = workers.remove(&agent)
-                && !worker.await.unwrap_or(false)
-            {
-                retry_at.insert(agent, Instant::now() + RETRY);
-            }
+        if last_expiry.is_none_or(|at| at.elapsed() >= EXPIRY_PASS) {
+            last_expiry = Some(Instant::now());
+            let (root, own) = (root.clone(), queue.clone());
+            let _ = tokio::task::spawn_blocking(move || {
+                rpc::spool::expire(&root, &own, rpc::spool::EXPIRY)
+            })
+            .await;
         }
-        for agent in agents(&root) {
-            if workers.contains_key(&agent)
-                || retry_at.get(&agent).is_some_and(|at| *at > Instant::now())
-            {
-                continue;
-            }
-            retry_at.remove(&agent);
-            let (root, socket, name) = (root.clone(), socket.clone(), agent.clone());
-            workers.insert(
-                agent,
-                tokio::spawn(async move { drain_agent(&root, &socket, &name).await.1 }),
-            );
+        tick(&queue, &socket, &mut workers, &mut retry_at).await;
+    }
+}
+
+/// One pass: collect the finished workers and start one for each Agent that has items owed.
+pub async fn tick(
+    queue: &Path,
+    socket: &Path,
+    workers: &mut HashMap<String, tokio::task::JoinHandle<bool>>,
+    retry_at: &mut HashMap<String, Instant>,
+) {
+    let finished: Vec<String> = workers
+        .iter()
+        .filter(|(_, worker)| worker.is_finished())
+        .map(|(agent, _)| agent.clone())
+        .collect();
+    for agent in finished {
+        if let Some(worker) = workers.remove(&agent)
+            && !worker.await.unwrap_or(false)
+        {
+            retry_at.insert(agent, Instant::now() + RETRY);
         }
     }
+    for (agent, items) in owed(queue) {
+        if workers.contains_key(&agent)
+            || retry_at.get(&agent).is_some_and(|at| *at > Instant::now())
+        {
+            continue;
+        }
+        retry_at.remove(&agent);
+        let (queue, socket, name) = (queue.to_owned(), socket.to_owned(), agent.clone());
+        workers.insert(
+            agent,
+            tokio::spawn(async move { drain_agent(&queue, &socket, &name, items).await.1 }),
+        );
+    }
+}
+
+/// SP8684j: bind a socket path a retained program still calls, and drain its queue. A path that
+/// fails to bind gets no drain; returns whether it is served.
+pub async fn serve_old_path(daemon: &Arc<crate::Daemon>, root: &Path, old: PathBuf) -> bool {
+    if old.exists() && tokio::net::UnixStream::connect(&old).await.is_err() {
+        let _ = std::fs::remove_file(&old);
+    }
+    let Ok(extra) = tokio::net::UnixListener::bind(&old) else {
+        return false;
+    };
+    tokio::spawn(crate::accept(extra, Arc::clone(daemon)));
+    tokio::spawn(run(root.to_owned(), old));
+    true
 }

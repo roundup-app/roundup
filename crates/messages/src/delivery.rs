@@ -57,7 +57,7 @@ fn spawn_status_listener(
         #[cfg(test)]
         let _ = inner.completed.send("initial");
         loop {
-            match events.recv().await {
+            match failure::saw(&inner, events.recv().await) {
                 Ok(contracts::Event {
                     data: EventData::AgentStatus(status),
                     ..

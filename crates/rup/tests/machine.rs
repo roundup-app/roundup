@@ -39,11 +39,16 @@ fn rup(dir: &Path, args: &[&str], stdin: &str) -> (Output, Duration) {
     (out, start.elapsed())
 }
 
+/// The machine queue's items by name, none opened: a poll beside the relay never reads an item
+/// its ack just removed.
+fn queued(dir: &Path) -> Vec<rpc::spool::Entry> {
+    rpc::spool::pending(&rpc::spool::machine_queue(&dir.join("rupq"))).unwrap()
+}
+
 fn spool(dir: &Path) -> Vec<Value> {
-    std::fs::read_to_string(dir.join("rupq/spool"))
-        .unwrap_or_default()
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
+    queued(dir)
+        .iter()
+        .map(|item| serde_json::from_str(&item.line().unwrap()).unwrap())
         .collect()
 }
 
@@ -346,7 +351,7 @@ async fn mc22_message_send_waits_and_applies_once_on_drain() {
     drop(reader);
     drop(bridge);
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !spool(dir.path()).is_empty() {
+    while !queued(dir.path()).is_empty() {
         assert!(Instant::now() < deadline, "the ack did not clear the line");
         std::thread::yield_now();
     }
@@ -454,7 +459,7 @@ fn mc22_signal_waits() {
     bridge.write_all(b"{\"ack\":\"a1:1\"}\n").unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let (_tx, tick) = std::sync::mpsc::channel::<()>();
-    while !spool(dir.path()).is_empty() {
+    while !queued(dir.path()).is_empty() {
         assert!(
             Instant::now() < deadline,
             "the acked line stayed in the spool"
@@ -473,4 +478,51 @@ fn mc21_signal_p50_as_a_whole_process_is_within_5_ms_of_the_spike() {
         .collect();
     took.sort();
     assert!(took[15] < Duration::from_millis(6), "p50 {:?}", took[15]);
+}
+
+#[tokio::test]
+async fn oc8711g_a_10mb_mcp_call_spools_under_16kb() {
+    let dir = tempfile::tempdir().unwrap();
+    let (client, _child) = shim(dir.path(), &dir.path().join("none.sock"), true).await;
+    let sent = call(
+        &client,
+        "message_send",
+        json!({"to": "you", "kind": "note", "body": "x".repeat(10 * 1024 * 1024)}),
+    )
+    .await;
+    assert_eq!(sent.is_error, Some(false));
+    let line = spool(dir.path())
+        .into_iter()
+        .find(|l| l["method"] == "message.send")
+        .unwrap();
+    assert!(
+        line.to_string().len() < 16 * 1024,
+        "{} bytes",
+        line.to_string().len()
+    );
+    assert!(line["params"]["body"].as_str().unwrap().contains("cut"));
+}
+
+#[test]
+fn oc8711h_a_10mb_tool_input_spools_under_16kb() {
+    let dir = tempfile::tempdir().unwrap();
+    for event in ["PreToolUse", "PermissionRequest"] {
+        let payload = json!({"hook_event_name": event, "tool_use_id": "c", "tool_name": "Bash",
+            "tool_input": {"command": "ls", "description": "x".repeat(10 * 1024 * 1024)}});
+        let (out, _) = rup(dir.path(), &["signal", "a1"], &payload.to_string());
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let lines = spool(dir.path());
+    assert_eq!(lines.len(), 2);
+    for line in lines {
+        assert!(
+            line.to_string().len() < 16 * 1024,
+            "{} bytes",
+            line.to_string().len()
+        );
+    }
 }

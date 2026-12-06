@@ -1,12 +1,13 @@
-//! MC20, MC21: the Spool, one fsynced line per hook report in `<dir>/spool`, written by `rup` and
-//! read by whoever applies it: the Daemon's drain on this machine, or the relay for a Mac.
+//! MC20, MC21: the Spool, one fsynced file per hook report in a queue directory of its own per Daemon
+//! (`<root>/queue/<key>`), written by `rup` and read by whoever applies it: the Daemon's drain on this
+//! machine, or the relay for a Mac. SP8684b, SP8684c: a Daemon lists only its own queue, and an item's
+//! removal is one unlink, so no cost grows with what other Daemons owe or what the store holds.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{FlockOperation, flock};
-use serde_json::Value;
 
 /// `$RUPQ_DIR`, else `~/.rupq`.
 pub fn root() -> io::Result<PathBuf> {
@@ -18,11 +19,32 @@ pub fn root() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other("neither RUPQ_DIR nor HOME is set"))
 }
 
-/// One Spool line.
+/// SP8684a: the largest item a queue accepts, in bytes. `rup signal` cuts a payload far below it;
+/// the cap refuses what no caller meant to send.
+pub const ITEM_MAX: usize = 4 << 20;
+
+/// The queue of the machine's Agents: a machine has no Daemon, and its relay serves one queue.
+pub fn machine_queue(root: &Path) -> PathBuf {
+    root.join("queue").join("machine")
+}
+
+/// SP8684c: the queue of the Daemon at `socket`, so each Project and App has its own.
+pub fn queue(root: &Path, socket: &Path) -> PathBuf {
+    let hash = socket
+        .as_os_str()
+        .as_encoded_bytes()
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    root.join("queue").join(format!("{hash:016x}"))
+}
+
+/// One queued item: `<agent>:<seq>` is its file name, and nothing reads its line until `line`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub id: String,
-    pub line: String,
+    path: PathBuf,
 }
 
 impl Entry {
@@ -30,55 +52,109 @@ impl Entry {
     pub fn agent(&self) -> &str {
         self.id.rsplit_once(':').map_or("", |(agent, _)| agent)
     }
+
+    /// The report's line.
+    pub fn line(&self) -> io::Result<String> {
+        fs::read_to_string(&self.path)
+    }
+
+    fn seq(&self) -> u64 {
+        self.id
+            .rsplit_once(':')
+            .and_then(|(_, seq)| seq.parse().ok())
+            .unwrap_or(0)
+    }
 }
 
-/// The Spool's lock, kept until the returned file drops.
-pub fn locked(root: &Path) -> io::Result<fs::File> {
-    fs::create_dir_all(root)?;
+/// The queue's lock, kept until the returned file drops.
+pub fn locked(queue: &Path) -> io::Result<fs::File> {
+    fs::create_dir_all(queue)?;
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(root.join("spool.lock"))?;
+        .open(queue.join("spool.lock"))?;
     flock(&lock, FlockOperation::LockExclusive)?;
     Ok(lock)
 }
 
-/// The Spool, in order.
-pub fn pending(root: &Path) -> io::Result<Vec<Entry>> {
-    let text = match fs::read_to_string(root.join("spool")) {
-        Ok(text) => text,
+/// Queue `line` as item `id`, fsynced before it is visible.
+pub fn append(queue: &Path, id: &str, line: &str) -> io::Result<()> {
+    if line.len() > ITEM_MAX {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "the report is {} bytes; a Spool item holds {ITEM_MAX}",
+                line.len()
+            ),
+        ));
+    }
+    fs::create_dir_all(queue)?;
+    let temp = queue.join(format!(".{id}"));
+    let mut file = fs::File::create(&temp)?;
+    file.write_all(line.as_bytes())?;
+    file.sync_data()?;
+    fs::rename(&temp, queue.join(id))?;
+    fs::File::open(queue)?.sync_all()
+}
+
+/// The queue's items by Agent and `seq`: names only, no item is opened.
+pub fn pending(queue: &Path) -> io::Result<Vec<Entry>> {
+    let names = match fs::read_dir(queue) {
+        Ok(names) => names,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => return Err(err),
     };
-    Ok(text
-        .lines()
-        .filter_map(|line| {
-            let id = serde_json::from_str::<Value>(line)
-                .ok()?
-                .get("id")?
-                .as_str()?
-                .to_owned();
-            Some(Entry {
+    let mut items: Vec<Entry> = names
+        .filter_map(Result::ok)
+        .filter_map(|item| {
+            let id = item.file_name().into_string().ok()?;
+            (id.contains(':') && !id.starts_with('.')).then(|| Entry {
+                path: item.path(),
                 id,
-                line: line.to_owned(),
             })
         })
-        .collect())
+        .collect();
+    items.sort_by(|a, b| (a.agent(), a.seq()).cmp(&(b.agent(), b.seq())));
+    Ok(items)
 }
 
-/// MC23: delete the line of `id`, once whoever applies it has acked.
-pub fn remove(root: &Path, id: &str) -> io::Result<()> {
-    let _lock = locked(root)?;
-    let kept: String = pending(root)?
-        .into_iter()
-        .filter(|entry| entry.id != id)
-        .map(|entry| entry.line + "\n")
-        .collect();
-    let temp = root.join("spool.tmp");
-    let mut file = fs::File::create(&temp)?;
-    file.write_all(kept.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&temp, root.join("spool"))?;
-    fs::File::open(root)?.sync_all()
+/// MC23: delete item `id`, once whoever applies it has acked.
+pub fn remove(queue: &Path, id: &str) -> io::Result<()> {
+    match fs::remove_file(queue.join(id)) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err),
+    }
+    fs::File::open(queue)?.sync_all()
+}
+
+/// OC8711i: a Spool folder untouched for this long belongs to a Daemon that never came back.
+pub const EXPIRY: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 60 * 60);
+
+/// OC8711i: mark `own` seen when it exists, then remove each other Daemon's queue not written for `window`. One
+/// listing of the queue root; no item is opened.
+pub fn expire(root: &Path, own: &Path, window: std::time::Duration) -> io::Result<usize> {
+    let now = std::time::SystemTime::now();
+    if let Ok(folder) = fs::File::open(own) {
+        folder.set_modified(now)?;
+    }
+    let Some(cutoff) = now.checked_sub(window) else {
+        return Ok(0);
+    };
+    let mut removed = 0;
+    for folder in fs::read_dir(root.join("queue"))?.filter_map(Result::ok) {
+        let path = folder.path();
+        if path == own || folder.file_name() == "machine" {
+            continue;
+        }
+        let stale = folder
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|written| written < cutoff);
+        if stale && fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    Ok(removed)
 }

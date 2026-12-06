@@ -1,16 +1,11 @@
 import type { DiffLineAnnotation, VirtualizedFileDiff } from "@pierre/diffs";
 import type { FileComparison } from "@contracts/agent/FileComparison";
-import type { Finding } from "@contracts/agent/Finding";
-import type { Gap } from "@contracts/agent/Gap";
 import type { Spot } from "@contracts/agent/Spot";
 import { layoutRested } from "../resize/motion";
 import { copy } from "./copy";
-import type { Explaining } from "./explain";
-import type { Moved } from "./moves";
 import { sameRevisions } from "./fileState";
 import { sideName, sourceAt } from "./lines";
-import { isNew } from "./paths";
-import { hunkFunction, type Takes } from "./modules";
+import { hunkFunction } from "./modules";
 import type { LineSelection } from "./lines";
 import type { LineNote } from "./notes";
 import diffStyles from "./diff.styles.css?inline";
@@ -21,19 +16,10 @@ export type Composer = { composing: true; side: "old" | "new"; start: number; en
 /** U7685a, U7704a: the mark under the last shown line of a spot: a repeat's other place, or what a tool said. */
 export type Spotted = { spotting: true; side: "new"; start: number; end: number; spot: Spot };
 
-/** U7688e: the mark under the line a gap names: what the Agent said and what the diff holds. */
-export type Gapped = { gapped: true; side: "new"; start: number; end: number; gap: Gap };
+export type Annotated = LineNote | Composer | Spotted;
 
-/** U7696a: the mark under the last line of a move's first range: where the code stood, or its old and new name. */
-export type Movement = { moving: true; side: "new"; start: number; end: number; moved: Moved };
-
-/** U7700c: the mark under the last line of a finding's range. */
-export type Found = { found: true; side: "new"; start: number; end: number; finding: Finding };
-
-export type Annotated = LineNote | Composer | Spotted | Gapped | Movement | Explaining | Found;
-
-/** U7676c, U7698b: what the diff draws under a line that is no note and no field; the stamps of noted lines leave these out. */
-export const isMark = (metadata: Annotated): metadata is Spotted | Gapped | Movement | Explaining | Found => "spotting" in metadata || "gapped" in metadata || "moving" in metadata || "explaining" in metadata || "found" in metadata;
+/** U7676c: what the diff draws under a line that is no note and no field; the stamps of noted lines leave these out. */
+export const isMark = (metadata: Annotated): metadata is Spotted => "spotting" in metadata;
 
 /** U7677a: the lines a note covers on one side, and whether its field holds focus. */
 export type Noted = { side: "old" | "new"; start: number; end: number; focused: boolean };
@@ -44,15 +30,11 @@ export const outdated = (note: LineNote, value: FileComparison | undefined) => n
 /** U7677a: a note draws under its lines while its comparison is the open one, and a Sent note while its lines still read the same. */
 const shown = (note: LineNote, value: FileComparison) => sameRevisions(note.comparison, value) || (note.sent !== undefined && note.comparison.newPath === value.newPath && !outdated(note, value));
 
-/** U7676c: what the diff draws under its lines: the open field first, so no saved note shifts the position Pierre keys its element by; each note of the open comparison under its last line, then the spots, a gap (U7688e), a move, an explanation (U7699d) and a finding (U7700c): Pierre stacks them under one line in this order. */
-export const lineAnnotations = (value: FileComparison | undefined, notes: readonly LineNote[], composer?: Composer, spots: readonly Spotted[] = [], gaps: readonly Gapped[] = [], moves: readonly Movement[] = [], explained: readonly Explaining[] = [], found: readonly Found[] = []): DiffLineAnnotation<Annotated>[] => [
+/** U7676c: what the diff draws under its lines: the open field first, so no saved note shifts the position Pierre keys its element by; each note of the open comparison under its last line, then the spots: Pierre stacks them under one line in this order. */
+export const lineAnnotations = (value: FileComparison | undefined, notes: readonly LineNote[], composer?: Composer, spots: readonly Spotted[] = []): DiffLineAnnotation<Annotated>[] => [
   ...(composer ? [{ side: sideName(composer.side), lineNumber: composer.end, metadata: composer }] : []),
   ...notes.flatMap((note): DiffLineAnnotation<LineNote>[] => value && shown(note, value) && note.id !== composer?.replacing ? [{ side: sideName(note.side), lineNumber: note.end, metadata: note }] : []),
   ...spots.map((spot): DiffLineAnnotation<Spotted> => ({ side: sideName(spot.side), lineNumber: spot.end, metadata: spot })),
-  ...gaps.map((gap): DiffLineAnnotation<Gapped> => ({ side: sideName(gap.side), lineNumber: gap.end, metadata: gap })),
-  ...moves.map((move): DiffLineAnnotation<Movement> => ({ side: sideName(move.side), lineNumber: move.end, metadata: move })),
-  ...explained.map((each): DiffLineAnnotation<Explaining> => ({ side: sideName(each.side), lineNumber: each.end, metadata: each })),
-  ...found.map((each): DiffLineAnnotation<Found> => ({ side: sideName(each.side), lineNumber: each.end, metadata: each })),
 ];
 
 /** The views that hold annotations a later empty pass must take down. */
@@ -73,9 +55,9 @@ export const annotate = (view: VirtualizedFileDiff<Annotated>, lines: readonly D
 /** U7676c: the notes whose comparison is not the open one; they stay in the batch and gather after the file's last line. */
 export const gatheredNotes = (value: FileComparison | undefined, notes: readonly LineNote[]) => value ? notes.filter(note => note.comparison.newPath === value.newPath && !shown(note, value)) : [];
 
-/** U8035: the code's theme is the App's, dark or light; a new or deleted file is plain code, with no sign and no line ground. */
+/** U8035: the code's theme is the App's, dark or light; a deleted file is plain code, with no sign and no line ground. */
 const diffLook = (value: FileComparison, dark: boolean) => {
-  const plain = value.status === "deleted" || isNew(value.status);
+  const plain = value.status === "deleted";
 
   return { theme: dark ? "github-dark-default" : "github-light", diffIndicators: plain ? "none" : "classic", disableBackground: plain } as const;
 };
@@ -88,7 +70,7 @@ export const diffsLoaded = () => library !== undefined;
 /** U7610c: ends the task the caller runs in, so a large rewrite's steps each leave the page a turn between them. */
 export const yielded = () => new Promise(resolve => setTimeout(resolve));
 
-/** U7610d: the first render of a 20,000-line diff is a task of its own; the annotation and repeat passes the renderer starts (the Flows lens and the repeat scan) run in the next one. False when the read went stale meanwhile, its render taken down. */
+/** U7610d: the first render of a 20,000-line diff is a task of its own; the annotation and repeat passes the renderer starts (the repeat scan) run in the next one. False when the read went stale meanwhile, its render taken down. */
 export const renderedApart = async (drawn: NonNullable<Awaited<ReturnType<typeof drawDiff>>>, shared: Shared | undefined, current: () => boolean) => {
   drawn.view.render({ fileContainer: drawn.container, fileDiff: drawn.fileDiff });
 
@@ -155,21 +137,6 @@ const patchOf = async (oldFile: PatchFile, newFile: PatchFile, { createTwoFilesP
 /** U7678c: one scroll that a module's files share, and the one Virtualizer its views hang from. */
 export type Shared = { scroller: HTMLElement | undefined; virtualizer?: InstanceType<typeof import("@pierre/diffs").Virtualizer> | undefined };
 
-/** U7683d: the hunks of `patch` with a changed line `pick` takes, the header kept; the whole patch when none is taken, so a section never draws nothing. */
-export const keepHunks = (patch: string, pick: Takes, { parsePatch, formatPatch }: Pick<typeof import("diff"), "parsePatch" | "formatPatch">): string => {
-  const [file] = parsePatch(patch);
-
-  const kept = file?.hunks.filter(hunk => {
-    let old = hunk.oldStart;
-    let next = hunk.newStart;
-
-    // Every line is read, so both counters stay true to the hunk's lines.
-    return hunk.lines.map(line => line.startsWith("+") ? pick("new", next++) : line.startsWith("-") ? pick("old", old++) : line.startsWith(" ") && (old++, next++, false)).some(Boolean);
-  }) ?? [];
-
-  return file && kept.length > 0 ? formatPatch({ ...file, hunks: kept }) : patch;
-};
-
 /** U7678c: each hunk header gains the function line git's default would name, read from the old text above the hunk. */
 const withFunctions = (patch: string, old: string) => {
   const lines = old.split("\n");
@@ -205,8 +172,6 @@ type Hooks = {
   note: (range: LineSelection) => void;
   /** U7677: the element an annotation draws as; the reader owns what it holds. */
   annotation: (metadata: Annotated) => HTMLElement;
-  /** U7683d: a flow's section draws only the hunks with a changed line this takes. */
-  only?: Takes | undefined;
   /** U8035: the App is in its dark theme. */
   dark: boolean;
 };
@@ -215,8 +180,8 @@ type Hooks = {
 const inLineOrder = (range: { side?: "deletions" | "additions"; start: number; end: number }): LineSelection => ({ side: range.side === "deletions" ? "old" : "new", start: Math.min(range.start, range.end), end: Math.max(range.start, range.end) });
 
 /** What the reader holds once the diff of `value` is built in `mount`: the view, its virtualizer and container, and the parsed diff it draws. */
-/** U7677a, U7704a, U7696a: the lines a note marks, the new-side lines a spot marks and those a move marks. */
-export type Stamped = { noted: readonly Noted[]; spot: readonly Span[]; move: readonly Span[] };
+/** U7677a, U7704a: the lines a note marks and the new-side lines a spot marks. */
+export type Stamped = { noted: readonly Noted[]; spot: readonly Span[] };
 
 type Span = { start: number; end: number };
 
@@ -249,8 +214,7 @@ export const drawDiff = async (value: FileComparison, mount: HTMLElement, hooks:
     return module;
   }));
 
-  const diff = await import("diff");
-  const { createTwoFilesPatch, structuredPatch, formatPatch } = diff;
+  const { createTwoFilesPatch, structuredPatch, formatPatch } = await import("diff");
 
   if (!hooks.current()) return undefined;
 
@@ -265,14 +229,14 @@ export const drawDiff = async (value: FileComparison, mount: HTMLElement, hooks:
   const { coarse } = made;
 
   await yielded();
-  const patch = withFunctions(hooks.only ? keepHunks(made.patch, hooks.only, diff) : made.patch, oldFile.contents);
+  const patch = withFunctions(made.patch, oldFile.contents);
 
   // U2540's 10,000-line observer exceeded the browser bound with a full DOM; Pierre owns the visible window.
   const container = document.createElement("diffs-container");
   mount.append(container);
   const virtualizer = sharedVirtualizer(hooks.shared, Virtualizer) ?? new Virtualizer();
 
-  let stamped: Stamped = { noted: [], spot: [], move: [] };
+  let stamped: Stamped = { noted: [], spot: [] };
 
   let functions: readonly (string | undefined)[] = [];
 
@@ -287,7 +251,6 @@ export const drawDiff = async (value: FileComparison, mount: HTMLElement, hooks:
       line.toggleAttribute("data-noted", hit.length > 0);
       line.toggleAttribute("data-focused", hit.some(range => range.focused));
       line.toggleAttribute("data-spot", side === "new" && stamped.spot.some(span => span.start <= number && number <= span.end));
-      line.toggleAttribute("data-moved", side === "new" && stamped.move.some(span => span.start <= number && number <= span.end));
     }
   };
 

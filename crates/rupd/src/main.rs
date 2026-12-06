@@ -81,21 +81,18 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
     if let Err(err) = daemon.start_phone().await {
         let _ = writeln!(io::stderr(), "rupd: phone access did not start: {err}");
     }
-    // A12a, S1: retained programs still call the socket of the run that started them.
+    let root = rpc::spool::root()?;
+    // A12a, S1: retained programs still call the socket of the run that started them, and their
+    // hooks still queue under it (SP8684c).
     for old in daemon.reattach_owners().await.map_err(io::Error::other)? {
         if old == path {
             continue;
         }
-        if old.exists() && UnixStream::connect(&old).await.is_err() {
-            let _ = std::fs::remove_file(&old);
-        }
-        if let Ok(extra) = UnixListener::bind(&old) {
-            tokio::spawn(rupd::accept(extra, Arc::clone(&daemon)));
-        }
+        rupd::drain::serve_old_path(&daemon, &root, old).await;
     }
     daemon.keep_spares();
     // A8473b: hooks only write the Spool; this applies it, in order, once.
-    tokio::spawn(rupd::drain::run(rpc::spool::root()?, path.clone()));
+    tokio::spawn(rupd::drain::run(root, path.clone()));
     if !attached {
         return rupd::serve(listener, daemon, watchers).await;
     }

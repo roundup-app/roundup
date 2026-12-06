@@ -133,9 +133,11 @@ async fn dcl1_eligible_pending_deadline_recovers_without_a_new_event() {
     let mut busy = idle.clone();
     busy.door_mut().unwrap().status.as_mut().unwrap().kind = Kind::Working;
     lock(&rail.nodes)[0] = busy;
+    failure::rail_changed(inner);
     now.fetch_add(60_000, Ordering::SeqCst);
     failure::sweep(inner).await;
     lock(&rail.nodes)[0] = idle;
+    failure::rail_changed(inner);
     failure::sweep(inner).await;
     now.fetch_add(29_000, Ordering::SeqCst);
     failure::sweep(inner).await;

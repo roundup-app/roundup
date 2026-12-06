@@ -412,6 +412,28 @@ class Symbolize(unittest.TestCase):
         self.assertIn("rupd.dSYM", done.stderr)
         self.assertEqual(list(out.iterdir()), [])
 
+    def test_sp8684f_pack_exits_1_on_a_symlinked_or_dwarf_less_dsym(self):
+        release = self.root / "release"
+        release.mkdir()
+        (release / "rupd.dSYM").symlink_to("deps/gone.dSYM")
+        out, done = self.run_pack(release)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("rupd.dSYM", done.stderr)
+        self.assertEqual(list(out.iterdir()), [])
+
+    def test_sp8684f_the_archive_holds_the_dwarf_file(self):
+        release = self.root / "release"
+        real = release / "deps" / "rupd-abc.dSYM"
+        (real / "Contents" / "Resources" / "DWARF").mkdir(parents=True)
+        (real / "Contents" / "Resources" / "DWARF" / "rupd").write_text("dwarf")
+        (release / "rupd.dSYM").symlink_to("deps/rupd-abc.dSYM")
+        out, done = self.run_pack(release)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with tarfile.open(next(out.iterdir())) as tar:
+            member = tar.getmember("rupd.dSYM/Contents/Resources/DWARF/rupd")
+            self.assertTrue(member.isfile())
+            self.assertEqual(tar.extractfile(member).read(), b"dwarf")
+
 
 if __name__ == "__main__":
     unittest.main()

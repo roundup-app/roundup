@@ -1,8 +1,20 @@
+import { Icon } from "../ink/Icon";
+import { IconButton } from "../ui/IconButton";
 import { createMemo, For, Show } from "solid-js";
 import { copy } from "./copy";
-import type { CallPathsState } from "./callPaths";
-import { TraceLine } from "./FlowStates";
+import type { CallPathsState, Line } from "./callPaths";
 import type { ModuleGroup } from "./modules";
+
+/** U7683f, U7695b: what a language says about its trace: one line, with the icon button it offers (Trace or Retry), if any. */
+export const TraceLine = (props: { line: Line; calls: CallPathsState }) => <p data-state={props.line.state}>
+  {props.line.state === "tracing" ? copy.tracing(copy.languageName(props.line.language))
+    : props.line.state === "untraced" ? copy.languageNotTraced(copy.languageName(props.line.language), props.line.files)
+    : props.line.state === "noServer" ? copy.noServer(copy.languageName(props.line.language), props.line.files)
+    : props.line.state === "failed" ? copy.traceFailed(copy.languageName(props.line.language))
+    : copy.changedSinceTraced}
+  <Show when={props.line.action}>{action => <> <IconButton aria-label={action() === "retry" ? copy.retry : copy.trace} onClick={() => props.calls.trace(props.line.language)}><Icon name={action() === "retry" ? "rotate-cw" : "workflow"} /></IconButton></>}</Show>
+  <Show when={props.line.state === "failed"}> <span class="flow-cause">{props.line.cause}</span></Show>
+</p>;
 
 /** U7695b, U8032c: what the open item of Logic says above its function rows: the trace lines of the languages not yet finished, when the item holds a file no finished trace names, and "Changed since traced" over rows a write dimmed. */
 export const SymbolStates = (props: { item: ModuleGroup; calls: CallPathsState }) => {
