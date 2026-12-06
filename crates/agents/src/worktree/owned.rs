@@ -19,19 +19,26 @@ impl Git {
     /// One group per repository and branch the absolute `edits` sit in, sorted by repo then branch.
     /// Each group lists only the edited files that now differ from the merge base with the remote's
     /// main (U7672b). A missing repository or an unreadable one is omitted. Runs no command that writes.
-    pub fn owned_groups(&self, edits: &[String]) -> Vec<OwnedGroup> {
-        self.owned_groups_since(edits, &[])
+    pub fn owned_groups(&self, project: &Path, edits: &[String]) -> Vec<OwnedGroup> {
+        self.owned_groups_since(project, edits, &[])
     }
 
     /// U8041a: `owned_groups`, where a group on the default branch lists from the start commit
     /// `starts` records for its checkout, else the one the branch's reflog recorded at the first write.
+    /// CWL1a, CWL1b: only repositories whose main checkout is `project` or below it, and no file the
+    /// Base's upstream holds (LR8672b) nor a group left with no file.
     pub fn owned_groups_since(
         &self,
+        project: &Path,
         edits: &[String],
         starts: &[(PathBuf, String)],
     ) -> Vec<OwnedGroup> {
+        let project = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
         let mut groups: Vec<OwnedGroup> = Vec::new();
         for ((repo, top), written) in self.sites(edits) {
+            if !repo.starts_with(&project) {
+                continue;
+            }
             if let Some(group) = self.owned_group(&repo, &top, &written, starts) {
                 let at = groups.partition_point(|each| {
                     (&each.repo, &each.branch) <= (&group.repo, &group.branch)
@@ -276,7 +283,10 @@ impl Git {
         let branch = self.branch_of(top)?;
         let (base, name) = self.group_base(top, &branch, written, starts).ok()?;
         let mut files = self.files_against(top, &base, None).ok()?;
-        files.retain(|file| written.contains(Path::new(&file.path)));
+        files.retain(|file| !file.landed && written.contains(Path::new(&file.path)));
+        if files.is_empty() {
+            return None;
+        }
         Some(OwnedGroup {
             repo: repo.display().to_string(),
             checkout: top.display().to_string(),
@@ -286,3 +296,7 @@ impl Git {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "owned_tests.rs"]
+mod tests;

@@ -361,6 +361,41 @@ class Symbolize(unittest.TestCase):
             ],
         )
 
+    def test_cb8787e_symbolize_prints_demangled_v0_names(self):
+        mangled = "_RNvCs1234_5rupd4main"
+        atos = self.root / "atos"
+        atos.write_text(f"#!/bin/sh\nprintf '{mangled} (in rupd)\\nplain_c (in rupd)\\n'\n")
+        rustfilt = self.root / "rustfilt"
+        rustfilt.write_text(f"#!/bin/sh\nsed 's/{mangled}/rupd::main/'\n")
+        rustfilt.chmod(0o755)
+        body = b"dwarf"
+        with tarfile.open(self.root / "symbols" / f"{UUID}.dSYM.tar.gz", "w:gz") as tar:
+            info = tarfile.TarInfo("rupd.dSYM/Contents/Resources/DWARF/rupd")
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+        sample = self.sample(UUID)
+        for tool, expected in [
+            (rustfilt, "  rupd::main (in rupd)"),
+            (self.root / "absent", f"  {mangled} (in rupd)"),
+        ]:
+            env = {
+                **os.environ,
+                "ROUNDUP_SYMBOLS": str(self.root / "symbols"),
+                "ATOS": str(atos),
+                "RUSTFILT": str(tool),
+            }
+            result = subprocess.run(
+                [sys.executable, str(HERE / "symbolize.py"), str(sample)],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                result.stdout.splitlines(),
+                ["thread tokio-rt 3", expected, "  plain_c (in rupd)"],
+            )
+
     def test_hd8493e_pack_names_the_archive_by_the_build_uuid(self):
         release = self.root / "release"
         dwarf = release / "rupd.dSYM" / "Contents" / "Resources" / "DWARF"

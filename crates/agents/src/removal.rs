@@ -300,6 +300,11 @@ impl Agents {
         Ok(self.shared.rail().deletion(actor, operation)?)
     }
 
+    /// Forget a restored operation's receipt so its key can retain the Agents that did finish.
+    pub fn forget_restored_deletion(&self, operation: &str) -> Result<(), RpcError> {
+        Ok(self.shared.rail().forget_restored_deletion(operation)?)
+    }
+
     /// Retain one captured selection in the existing graph transaction; this never starts or stops programs.
     pub async fn remove_reversible_with<T: Send + 'static>(
         &self,
@@ -517,7 +522,10 @@ impl Deferred {
         if failures.is_empty() {
             return Ok(());
         }
-        for (id, _) in closing.iter().filter(|(_, closing)| *closing) {
+        for (id, _) in closing
+            .iter()
+            .filter(|(id, closing)| *closing && failures.iter().any(|(failed, _)| failed == id))
+        {
             self.shared.release_closing(id, false);
         }
         Err(failures)

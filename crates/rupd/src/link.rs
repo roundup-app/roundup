@@ -271,6 +271,9 @@ impl Daemon {
                 restorable,
             }));
         }
+        // An expired receipt is a gap, not the end: the clear ends after `PAD_GAP` receipts in a row are missing.
+        const PAD_GAP: usize = 32;
+        let mut gone = Vec::new();
         for at in 0.. {
             let operation = format!("{id}-pad-{at}");
             let receipt: Result<pad::Deletion, RpcError> = self
@@ -283,14 +286,28 @@ impl Daemon {
                 )
                 .await;
             match receipt {
-                Ok(receipt) => items.push(link::RestoreItem {
-                    kind: ClearKind::Pad,
-                    id: receipt.pad.name.clone(),
-                    name: receipt.pad.name,
-                    operation,
-                    restorable: !receipt.restored,
-                }),
-                Err(err) if err.code == code::NOT_FOUND => break,
+                Ok(receipt) => {
+                    items.append(&mut gone);
+                    items.push(link::RestoreItem {
+                        kind: ClearKind::Pad,
+                        id: receipt.pad.name.clone(),
+                        name: receipt.pad.name,
+                        operation,
+                        restorable: !receipt.restored,
+                    });
+                }
+                Err(err) if err.code == code::NOT_FOUND => {
+                    gone.push(link::RestoreItem {
+                        kind: ClearKind::Pad,
+                        id: operation.clone(),
+                        name: format!("Pad {at}"),
+                        operation,
+                        restorable: false,
+                    });
+                    if gone.len() == PAD_GAP {
+                        break;
+                    }
+                }
                 Err(err) => return Err(err),
             }
         }

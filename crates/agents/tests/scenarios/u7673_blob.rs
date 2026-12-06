@@ -99,7 +99,7 @@ fn changes_blobs(path: &Path, edits: &[&str]) -> BTreeMap<String, Value> {
         .iter()
         .map(|e| path.join(e).display().to_string())
         .collect();
-    let groups = Git::from_env().owned_groups(&edits);
+    let groups = Git::from_env().owned_groups(std::path::Path::new("/"), &edits);
     groups
         .iter()
         .flat_map(|group| &group.files)

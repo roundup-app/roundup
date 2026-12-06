@@ -249,6 +249,13 @@ impl Agents {
         self
     }
 
+    /// WL8772a: make each new Worktree under `root`, outside its Project folder. Call it before
+    /// the first call is made.
+    #[must_use]
+    pub fn with_worktree_root(self, root: PathBuf) -> Self {
+        self.configure(|shared| shared.git = shared.git.clone().with_worktree_root(root))
+    }
+
     /// Stamp Statuses and time Ticks by `clock`, milliseconds since the Unix epoch, instead of
     /// the system's. Call it before the first call is made.
     #[must_use]

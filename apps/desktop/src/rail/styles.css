@@ -743,6 +743,9 @@
 /* U7205a: Retry, Open and Resume stay as one quiet control in the row's one line; their reasons are the glyph's Tooltip. */
 .rail-row .rail-unreachable, .rail-row .rail-resume { flex: none; white-space: nowrap; }
 
+/* RF8741a: the Daemon's failure line is the house failure line under the name; the status region keeps its place while its text comes and goes. */
+.rail-row .rail-removal { display: contents; }
+
 /* HU33: Continue here sits in the row's one line like Resume, so the tail's Stop, Changes and Pads stay reachable and the busy label stays visible. */
 .rail-row .rail-continue { flex: none; white-space: nowrap; }
 
