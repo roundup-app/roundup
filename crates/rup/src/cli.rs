@@ -747,7 +747,7 @@ fn busy_rows(result: &Value) -> Vec<&Value> {
     let mut rows: Vec<&Value> = result.as_array().into_iter().flatten().collect();
     fn key(row: &Value) -> (f64, &str) {
         (
-            row["busy_ms"].as_f64().unwrap_or_default(),
+            row["wall_ms"].as_f64().unwrap_or_default(),
             row["name"].as_str().unwrap_or_default(),
         )
     }
@@ -767,16 +767,22 @@ pub fn print_busy(result: &Value, json: bool) {
         );
         return;
     }
-    println!("{:>12}  {:>8}  {:6}  name", "busy ms", "calls", "kind");
+    print!("{}", busy_table(result));
+}
+
+/// HD8493f: the text table; its time column says it is wall-clock, waits included.
+fn busy_table(result: &Value) -> String {
+    let mut table = format!("{:>12}  {:>8}  {:6}  name\n", "wall ms", "calls", "kind");
     for row in busy_rows(result) {
-        println!(
-            "{:>12.3}  {:>8}  {:6}  {}",
-            row["busy_ms"].as_f64().unwrap_or_default(),
+        table += &format!(
+            "{:>12.3}  {:>8}  {:6}  {}\n",
+            row["wall_ms"].as_f64().unwrap_or_default(),
             row["calls"],
             row["kind"].as_str().unwrap_or_default(),
             row["name"].as_str().unwrap_or_default()
         );
     }
+    table
 }
 
 /// I3, I7: the text the MCP tool returns, or the plain forms of reading a Terminal.
@@ -924,20 +930,31 @@ async fn events(spec: &Spec, leaf: &ArgMatches) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::busy_rows;
+    use super::{busy_rows, busy_table};
     use serde_json::json;
 
     #[test]
     fn hd8493c_rup_busy_sorts_by_busy_ms() {
         let reply = json!([
-            {"name": "b", "kind": "method", "calls": 1, "busy_ms": 2.0},
-            {"name": "push_once", "kind": "pass", "calls": 9, "busy_ms": 40.5},
-            {"name": "a", "kind": "method", "calls": 4, "busy_ms": 2.0},
+            {"name": "b", "kind": "method", "calls": 1, "wall_ms": 2.0},
+            {"name": "push_once", "kind": "pass", "calls": 9, "wall_ms": 40.5},
+            {"name": "a", "kind": "method", "calls": 4, "wall_ms": 2.0},
         ]);
         let names: Vec<_> = busy_rows(&reply)
             .iter()
             .map(|row| row["name"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["push_once", "a", "b"]);
+    }
+
+    #[test]
+    fn hd8493f_rup_busy_names_its_column_wall_ms() {
+        let reply = json!([{"name": "x", "kind": "method", "calls": 1, "wall_ms": 2.0}]);
+        let table = busy_table(&reply);
+        let header = table.lines().next().unwrap();
+        assert!(
+            header.contains("wall ms") && !header.contains("busy"),
+            "{header}"
+        );
     }
 }

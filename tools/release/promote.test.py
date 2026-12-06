@@ -1,4 +1,5 @@
 """DF7078b, d-f: feed.py and promote.py run against a fake `gh` on PATH; no network, no real gh."""
+
 import base64
 import io
 import tarfile
@@ -11,7 +12,7 @@ import tempfile
 import unittest
 
 HERE = pathlib.Path(__file__).parent
-FAKE_GH = '''#!/usr/bin/env python3
+FAKE_GH = """#!/usr/bin/env python3
 import base64, json, os, pathlib, sys
 state = pathlib.Path(os.environ["FAKE_STATE"])
 args = sys.argv[1:]
@@ -64,7 +65,7 @@ elif args[:2] == ["release", "delete-asset"]:
     del data["releases"][args[2]][args[3]]; save()
 else:
     sys.exit("fake gh: unhandled " + " ".join(args))
-'''
+"""
 
 
 def b64(raw):
@@ -103,20 +104,36 @@ class Harness(unittest.TestCase):
         name = f"stable-0.1.0-dev.{n}"
         self.db["artifacts"].append({"name": name, "workflow_run": {"id": 100 + n}})
         archive = f"roundup_0.1.0-alpha.{n}_aarch64.app.tar.gz"
-        self.db["files"][name] = {archive: b64(body), archive + ".sig": b64(b"SIG" + str(n).encode() + b"\n")}
+        self.db["files"][name] = {
+            archive: b64(body),
+            archive + ".sig": b64(b"SIG" + str(n).encode() + b"\n"),
+        }
         for uuid, raw in (symbols or {}).items():
             self.db["files"][name][f"rupd-{uuid}.dSYM.tar.gz"] = b64(raw)
         self.save()
 
     def run_script(self, script, *args, **env):
-        environ = {**os.environ, "ROUNDUP_SYMBOLS": str(self.root / "symbols"), "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "FAKE_STATE": str(self.state), **env}
-        return subprocess.run([sys.executable, str(HERE / script), *args], env=environ, capture_output=True, text=True)
+        environ = {
+            **os.environ,
+            "ROUNDUP_SYMBOLS": str(self.root / "symbols"),
+            "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
+            "FAKE_STATE": str(self.state),
+            **env,
+        }
+        return subprocess.run(
+            [sys.executable, str(HERE / script), *args],
+            env=environ,
+            capture_output=True,
+            text=True,
+        )
 
     def promote(self, version, **env):
         return self.run_script("promote.py", version, **env)
 
     def alpha_feed(self):
-        return json.loads(base64.b64decode(self.load()["releases"]["alpha"]["latest.json"]))
+        return json.loads(
+            base64.b64decode(self.load()["releases"]["alpha"]["latest.json"])
+        )
 
 
 class DevFeed(Harness):
@@ -126,18 +143,32 @@ class DevFeed(Harness):
         name = "roundup-dev_0.1.0-dev.9_aarch64.app.tar.gz"
         (bundle / name).write_bytes(b"new")
         (bundle / (name + ".sig")).write_text("SIGTEXT\n")
-        self.db["releases"]["dev"] = {"roundup-dev_0.1.0-dev.8_aarch64.app.tar.gz": "", "latest.json": ""}
+        self.db["releases"]["dev"] = {
+            "roundup-dev_0.1.0-dev.8_aarch64.app.tar.gz": "",
+            "latest.json": "",
+        }
         self.save()
-        result = self.run_script("feed.py", "publish-dev", "0.1.0-dev.9", "o/r", str(bundle))
+        result = self.run_script(
+            "feed.py", "publish-dev", "0.1.0-dev.9", "o/r", str(bundle)
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
-        feed = json.loads(base64.b64decode(self.load()["releases"]["dev"]["latest.json"]))
+        feed = json.loads(
+            base64.b64decode(self.load()["releases"]["dev"]["latest.json"])
+        )
         self.assertEqual(feed["version"], "0.1.0-dev.9")
         entry = feed["platforms"]["darwin-aarch64"]
-        self.assertEqual(entry["url"], f"https://github.com/o/r/releases/download/dev/{name}")
+        self.assertEqual(
+            entry["url"], f"https://github.com/o/r/releases/download/dev/{name}"
+        )
         self.assertEqual(entry["signature"], "SIGTEXT")
-        self.assertEqual(sorted(self.load()["releases"]["dev"]), sorted([name, "latest.json"]))
+        self.assertEqual(
+            sorted(self.load()["releases"]["dev"]), sorted([name, "latest.json"])
+        )
         verbs = [" ".join(c.split()[:2]) for c in self.calls()]
-        order = [verbs.index(v) for v in ("release upload", "release view", "release delete-asset")]
+        order = [
+            verbs.index(v)
+            for v in ("release upload", "release view", "release delete-asset")
+        ]
         uploads = [i for i, v in enumerate(verbs) if v == "release upload"]
         self.assertEqual(len(uploads), 2)
         self.assertIn(name, self.calls()[uploads[0]])
@@ -147,7 +178,13 @@ class DevFeed(Harness):
 
 class Promote(Harness):
     def test_df7078d_malformed_version_exits_2_with_no_gh_call(self):
-        for bad in ["0.1.0-dev.0", "0.1.0-dev.x", "0.1.0-alpha.3", "1.0.0", "0.1.0-dev.01"]:
+        for bad in [
+            "0.1.0-dev.0",
+            "0.1.0-dev.x",
+            "0.1.0-alpha.3",
+            "1.0.0",
+            "0.1.0-dev.01",
+        ]:
             with self.subTest(bad=bad):
                 self.assertEqual(self.promote(bad).returncode, 2)
         self.assertEqual(self.run_script("promote.py").returncode, 2)
@@ -168,16 +205,29 @@ class Promote(Harness):
         self.assertEqual(result.returncode, 0, result.stderr)
         releases = self.load()["releases"]
         name = "roundup_0.1.0-alpha.7_aarch64.app.tar.gz"
-        self.assertEqual(base64.b64decode(releases["v0.1.0-alpha.7"][name]), b"\x00bundle\xff")
-        self.assertEqual(base64.b64decode(releases["v0.1.0-alpha.7"][name + ".sig"]), b"SIG7\n")
+        self.assertEqual(
+            base64.b64decode(releases["v0.1.0-alpha.7"][name]), b"\x00bundle\xff"
+        )
+        self.assertEqual(
+            base64.b64decode(releases["v0.1.0-alpha.7"][name + ".sig"]), b"SIG7\n"
+        )
         feed = self.alpha_feed()
         self.assertEqual(feed["version"], "0.1.0-alpha.7")
         entry = feed["platforms"]["darwin-aarch64"]
-        self.assertEqual(entry["url"], f"https://github.com/o/r/releases/download/v0.1.0-alpha.7/{name}")
+        self.assertEqual(
+            entry["url"],
+            f"https://github.com/o/r/releases/download/v0.1.0-alpha.7/{name}",
+        )
         self.assertEqual(entry["signature"], "SIG7")
         calls = self.calls()
-        created = next(i for i, c in enumerate(calls) if c.startswith("release create v0.1.0-alpha.7"))
-        uploaded = next(i for i, c in enumerate(calls) if c.startswith("release upload alpha"))
+        created = next(
+            i
+            for i, c in enumerate(calls)
+            if c.startswith("release create v0.1.0-alpha.7")
+        )
+        uploaded = next(
+            i for i, c in enumerate(calls) if c.startswith("release upload alpha")
+        )
         self.assertLess(created, uploaded)
 
     def test_hd8493e_promote_keeps_a_symbol_file_by_uuid(self):
@@ -185,9 +235,15 @@ class Promote(Harness):
         self.artifact(7, symbols={uuid: b"dsym-bytes"})
         result = self.promote("0.1.0-dev.7")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.root / "symbols" / f"{uuid}.dSYM.tar.gz").read_bytes(), b"dsym-bytes")
+        self.assertEqual(
+            (self.root / "symbols" / f"{uuid}.dSYM.tar.gz").read_bytes(), b"dsym-bytes"
+        )
         released = self.load()["releases"]["v0.1.0-alpha.7"]
-        self.assertEqual([n for n in released if "dSYM" in n], [], "the symbols stay out of the release bundle")
+        self.assertEqual(
+            [n for n in released if "dSYM" in n],
+            [],
+            "the symbols stay out of the release bundle",
+        )
 
     def test_hd8493e_an_artifact_with_no_symbol_file_still_promotes_and_says_so(self):
         self.artifact(7)
@@ -210,7 +266,10 @@ class Promote(Harness):
         result = self.promote("0.1.0-dev.7")
         self.assertEqual(result.returncode, 0, result.stderr)
         second = self.calls()[before:]
-        self.assertEqual([c for c in second if c.startswith(("release create v", "release delete"))], [])
+        self.assertEqual(
+            [c for c in second if c.startswith(("release create v", "release delete"))],
+            [],
+        )
         self.assertTrue(any(c.startswith("release upload alpha") for c in second))
         self.assertEqual(self.alpha_feed()["version"], "0.1.0-alpha.7")
 
@@ -218,7 +277,9 @@ class Promote(Harness):
         self.artifact(7)
         self.assertEqual(self.promote("0.1.0-dev.7").returncode, 0)
         self.db = self.load()
-        self.db["files"]["stable-0.1.0-dev.7"]["roundup_0.1.0-alpha.7_aarch64.app.tar.gz"] = b64(b"other")
+        self.db["files"]["stable-0.1.0-dev.7"][
+            "roundup_0.1.0-alpha.7_aarch64.app.tar.gz"
+        ] = b64(b"other")
         self.save()
         before = self.load()
         self.assertEqual(self.promote("0.1.0-dev.7").returncode, 5)
@@ -232,7 +293,10 @@ class Promote(Harness):
         self.assertEqual(self.alpha_feed()["version"], "0.1.0-alpha.8")
         self.assertEqual(self.promote("0.1.0-dev.7").returncode, 0)
         self.assertEqual(self.alpha_feed()["version"], "0.1.0-alpha.7")
-        self.assertEqual(sorted(k for k in self.load()["releases"] if k.startswith("v")), ["v0.1.0-alpha.7", "v0.1.0-alpha.8"])
+        self.assertEqual(
+            sorted(k for k in self.load()["releases"] if k.startswith("v")),
+            ["v0.1.0-alpha.7", "v0.1.0-alpha.8"],
+        )
 
     def test_df7078f_expired_artifact_rolls_back_from_the_release(self):
         self.artifact(7)
@@ -255,12 +319,23 @@ class Symbolize(unittest.TestCase):
 
     def sample(self, uuid):
         path = self.root / "hot-sample-1.txt"
-        path.write_text(f"uuid {uuid}\nload 0x100000000\nthread tokio-rt 3 0x100001010 0x100001020\n")
+        path.write_text(
+            f"uuid {uuid}\nload 0x100000000\nthread tokio-rt 3 0x100001010 0x100001020\n"
+        )
         return path
 
     def run_helper(self, sample):
-        env = {**os.environ, "ROUNDUP_SYMBOLS": str(self.root / "symbols"), "ATOS": str(self.root / "atos")}
-        return subprocess.run([sys.executable, str(HERE / "symbolize.py"), str(sample)], env=env, capture_output=True, text=True)
+        env = {
+            **os.environ,
+            "ROUNDUP_SYMBOLS": str(self.root / "symbols"),
+            "ATOS": str(self.root / "atos"),
+        }
+        return subprocess.run(
+            [sys.executable, str(HERE / "symbolize.py"), str(sample)],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
 
     def test_hd8493e_symbolize_fails_on_an_unknown_uuid(self):
         result = self.run_helper(self.sample(UUID))
@@ -276,22 +351,63 @@ class Symbolize(unittest.TestCase):
             tar.addfile(info, io.BytesIO(body))
         result = self.run_helper(self.sample(UUID))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), ["thread tokio-rt 3", "  fn_0x100001010 (in rupd)", "  fn_0x100001020 (in rupd)"])
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "thread tokio-rt 3",
+                "  fn_0x100001010 (in rupd)",
+                "  fn_0x100001020 (in rupd)",
+            ],
+        )
 
     def test_hd8493e_pack_names_the_archive_by_the_build_uuid(self):
         release = self.root / "release"
-        (release / "rupd.dSYM").mkdir(parents=True)
-        (release / "rupd.dSYM" / "d").write_text("x")
+        dwarf = release / "rupd.dSYM" / "Contents" / "Resources" / "DWARF"
+        dwarf.mkdir(parents=True)
+        (dwarf / "rupd").write_text("dwarf")
+        done, out = self.pack(release)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([p.name for p in out.iterdir()], [f"rupd-{UUID}.dSYM.tar.gz"])
+        with tarfile.open(out / f"rupd-{UUID}.dSYM.tar.gz") as tar:
+            self.assertIn("rupd.dSYM/Contents/Resources/DWARF/rupd", tar.getnames())
+
+    def pack(self, release):
         (release / "rupd").write_text("")
         dump = self.root / "dwarfdump"
         dump.write_text(f"#!/bin/sh\necho 'UUID: {UUID} (arm64) rupd'\n")
         dump.chmod(0o755)
         out = self.root / "out"
-        out.mkdir()
+        out.mkdir(exist_ok=True)
         env = {**os.environ, "DWARFDUMP": str(dump)}
-        done = subprocess.run([sys.executable, str(HERE / "symbolize.py"), "pack", str(release), str(out)], env=env, capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual([p.name for p in out.iterdir()], [f"rupd-{UUID}.dSYM.tar.gz"])
+        return (
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(HERE / "symbolize.py"),
+                    "pack",
+                    str(release),
+                    str(out),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+            ),
+            out,
+        )
+
+    def test_hd8493g_pack_fails_on_a_symlinked_or_dwarfless_dsym(self):
+        stray = self.root / "stray"
+        (stray / "Contents" / "Resources" / "DWARF").mkdir(parents=True)
+        (stray / "Contents" / "Resources" / "DWARF" / "rupd").write_text("dwarf")
+        linked = self.root / "linked"
+        linked.mkdir()
+        (linked / "rupd.dSYM").symlink_to(stray)
+        empty = self.root / "empty"
+        (empty / "rupd.dSYM").mkdir(parents=True)
+        for release in (linked, empty):
+            done, out = self.pack(release)
+            self.assertEqual(done.returncode, 1, release.name)
+            self.assertEqual(list(out.iterdir()), [], release.name)
 
 
 if __name__ == "__main__":
