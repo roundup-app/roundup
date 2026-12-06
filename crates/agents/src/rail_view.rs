@@ -42,6 +42,11 @@ pub(super) struct RunsGuard<'a> {
     moved: &'a std::sync::atomic::AtomicU64,
 }
 
+/// B1's cap on a Message body.
+const MAX_MESSAGE_BODY_BYTES: usize = 8192;
+/// A8646b: the largest drift note, so the quoted fact keeps room in the body.
+const MAX_PIN_NOTE_BYTES: usize = 2048;
+
 impl std::ops::Deref for RunsGuard<'_> {
     type Target = HashMap<AgentId, Agent>;
 
@@ -458,6 +463,16 @@ impl Agents {
             if verdict
                 .note
                 .as_deref()
+                .is_some_and(|note| note.len() > MAX_PIN_NOTE_BYTES)
+            {
+                return Err(invalid(format!(
+                    "the note on pin fact {} is over {MAX_PIN_NOTE_BYTES} bytes",
+                    verdict.fact
+                )));
+            }
+            if verdict
+                .note
+                .as_deref()
                 .is_some_and(|note| note.lines().count() > 2)
             {
                 return Err(invalid(format!(
@@ -475,11 +490,22 @@ impl Agents {
             .filter(|verdict| verdict.kind == PinCheckKind::Drifted)
             .filter_map(|verdict| {
                 let fact = pin.facts.get(verdict.fact as usize - 1)?;
-                Some(format!(
-                    "Your report breaks pin fact {}: “{fact}”\n{}\nFix that, then report again.",
-                    verdict.fact,
+                let head = format!("Your report breaks pin fact {}: “", verdict.fact);
+                let tail = format!(
+                    "”\n{}\nFix that, then report again.",
                     verdict.note.as_deref().unwrap_or_default().trim()
-                ))
+                );
+                let room = MAX_MESSAGE_BODY_BYTES.saturating_sub(head.len() + tail.len());
+                let quote = if fact.len() <= room {
+                    fact.clone()
+                } else {
+                    let mut end = room.saturating_sub('…'.len_utf8());
+                    while !fact.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    format!("{}…", &fact[..end])
+                };
+                Some(format!("{head}{quote}{tail}"))
             })
             .collect())
     }
