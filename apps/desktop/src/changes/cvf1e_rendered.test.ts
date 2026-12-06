@@ -120,20 +120,23 @@ it("cvf1e_the_read_line_holds_still_captured_for_the_critic", async () => {
     await read(`(() => { const scroller = document.querySelector('.module-scroll'); scroller.scrollTop = document.querySelector('.module-file[data-path="${second}"]').offsetTop; return true; })()`);
     const before = await top(second);
 
-    await browser("click", `.file-line[aria-label="File ${first}"]`);
-    await until(present(`.module-file[data-path="${first}"][data-folded]`));
-    await new Promise(resolve => setTimeout(resolve, 300));
-    await until(`Math.abs(document.querySelector('.module-file[data-path="${second}"]').getBoundingClientRect().top - ${before}) < 2`);
-    await browser("mouse", "move", "400", "800");
-    await shot("folded-above", present(`.module-file[data-path="${first}"][data-folded] .file-line`));
-    await browser("click", `.file-line[aria-label="File ${first}"]`);
-    await until(present(`.module-file[data-path="${first}"] .diff-reader`));
-    await new Promise(resolve => setTimeout(resolve, 300));
-    await until(`Math.abs(document.querySelector('.module-file[data-path="${second}"]').getBoundingClientRect().top - ${before}) < 2`);
-    await shot("unfolded-above", present(`.module-file[data-path="${first}"]:not([data-folded])`));
+    // Folded and unfolded twice: a hold that re-took its place on its own correction would drift on the second round.
+    for (const round of [1, 2]) {
+      await browser("click", `.file-line[aria-label="File ${first}"]`);
+      await until(present(`.module-file[data-path="${first}"][data-folded]`));
+      await new Promise(resolve => setTimeout(resolve, 300));
+      await until(`Math.abs(document.querySelector('.module-file[data-path="${second}"]').getBoundingClientRect().top - ${before}) < 2`);
+      await browser("mouse", "move", "400", "800");
+      await shot("folded-above" + round, present(`.module-file[data-path="${first}"][data-folded] .file-line`));
+      await browser("click", `.file-line[aria-label="File ${first}"]`);
+      await until(present(`.module-file[data-path="${first}"] .diff-reader`));
+      await new Promise(resolve => setTimeout(resolve, 300));
+      await until(`Math.abs(document.querySelector('.module-file[data-path="${second}"]').getBoundingClientRect().top - ${before}) < 2`);
+      await shot("unfolded-above" + round, present(`.module-file[data-path="${first}"]:not([data-folded])`));
+    }
   };
 
-  const lanes = [{ name: "dark-wide", scheme: "dark", wide: true }];
+  const lanes = [{ name: "dark-wide", scheme: "dark", wide: true }, { name: "dark-centre", scheme: "dark", wide: false }];
 
   try {
     // Each lane is a session of its own: a page that opened the view several times stops answering.

@@ -80,9 +80,10 @@ const ModuleHead = (props: { files: readonly ChangedFile[]; item: ItemTarget | u
   </header>;
 };
 
-/** CVF1e: the line being read keeps its place. The browser's scroll anchoring is off in this scroll (the diff's own library lays its files out in it) and WebKit has none, so the App holds the first section in view where it stood: a section above it that grows, shrinks, folds or unfolds moves the scroll by the same amount. A scroll event, which the user's own wheel, key or scrollbar makes, takes the new place. */
+/** CVF1e: the line being read keeps its place. The browser's scroll anchoring is off in this scroll (the diff's own library lays its files out in it) and WebKit has none, so the App holds the first section in view where it stood: a section above it that grows, shrinks, folds or unfolds moves the scroll by the same amount. A scroll event the user's own wheel, key or scrollbar makes takes the new place; the scroll the hold itself makes does not. */
 const createHold = (scroller: () => HTMLElement | undefined, sections: ReadonlyMap<string, HTMLElement>) => {
   let anchor: { element: HTMLElement; top: number } | undefined;
+  let own = false;
 
   const take = () => {
     const root = scroller();
@@ -100,10 +101,18 @@ const createHold = (scroller: () => HTMLElement | undefined, sections: ReadonlyM
     if (!root || !anchor?.element.isConnected) return take();
     const delta = anchor.element.getBoundingClientRect().top - root.getBoundingClientRect().top - anchor.top;
 
-    if (Math.abs(delta) >= 1) root.scrollTop += delta;
+    if (Math.abs(delta) < 1) return;
+    own = true;
+    root.scrollTop += delta;
+    // The scroll event of this write lands before the next frame's callbacks; one that never comes (a clamped write) must not swallow the user's next.
+    requestAnimationFrame(() => { own = false; });
   };
 
-  return { take, hold };
+  const scrolled = () => {
+    if (!own) take();
+  };
+
+  return { take, hold, scrolled };
 };
 
 /** U7678c: one module's files as one scroll, each read only once the scroll reports it in view or next after one that is, and a note batch shared by all of them. */
@@ -182,7 +191,7 @@ export const ModuleScroll = (props: { id: string; name: string; files: readonly 
 
       scroller.scrollTop = first ? offset(first) : props.scroll.get() ?? 0;
       hold.take();
-      const remember = () => { props.scroll.set(scroller?.scrollTop ?? 0); hold.take(); };
+      const remember = () => { props.scroll.set(scroller?.scrollTop ?? 0); hold.scrolled(); };
 
       // listener-owner: removed in the cleanup below with the scroll.
       scroller.addEventListener("scroll", remember);
