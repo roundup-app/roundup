@@ -101,8 +101,8 @@ impl Shared {
             return;
         };
         let me = self.me.clone();
-        // The entries are read on the blocking thread: an Agent's end calls this with the Rail
-        // and run locks held, and reading them here would wait on itself.
+        // The entries are read on the blocking thread: an Agent's end calls this while it
+        // owns the Rail and run locks, and reading them here would wait on itself.
         runtime.spawn_blocking(move || {
             let Some(shared) = me.upgrade() else { return };
             let entries = shared.sweep_entries();
