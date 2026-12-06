@@ -29,11 +29,12 @@ async fn sp8684j_an_old_socket_path_queue_is_drained() {
     let queue = rpc::spool::queue(&root, &old);
     rpc::spool::append(&queue, "gone:1", &line("gone")).unwrap();
 
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
     for _ in 0..100 {
+        tick.tick().await;
         if rpc::spool::pending(&queue).unwrap().is_empty() {
             return;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("the old path's queue kept its item");
 }
