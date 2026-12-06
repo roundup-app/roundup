@@ -309,6 +309,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Start attribution (`StartAttribution`, `start_attribution`, `touch_creation`) | started by | — |
 | Output stream (`Output`, `OutputStream`, `Terminals::subscribe_output`, `terminal.output`, `terminal.outputStop`, `OutputStarted`, `OutputEvent`, `OutputGap`, `terminal.gap`) | same | — |
 | Terminal scheme (`terminal.scheme`, `SchemeParams`, `Scheme`) | same | — |
+| Restart core (`terminal.restartCore`, `restart_core`, `registry_unsaved`) | Restart core | — |
 | RPC output intake (`Client::take_output`, `OutputFrame`) | same | — |
 | Event log | same | — |
 | Event handler record (`EventHandlers`, `handleEvent`; one handler per Event name) | none | — |

@@ -56,6 +56,10 @@ impl Terminals {
         self.set_scheme(p).await
     }
 
+    pub(super) async fn restart_core_terminal(&self, _ctx: &Ctx) -> Result<(), RpcError> {
+        self.restart_core().await.map_err(RpcError::from)
+    }
+
     pub(super) async fn show_terminal(&self, _ctx: &Ctx, p: TerminalId) -> Result<(), RpcError> {
         self.screen(&p.id)?;
         self.shared.bus.emit(

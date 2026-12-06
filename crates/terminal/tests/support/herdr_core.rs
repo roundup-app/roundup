@@ -110,6 +110,17 @@ impl Core {
 
     fn run(self: &Arc<Self>, params: &Value) -> Result<Value, Value> {
         let bad = |what: &str| failure("invalid_params", "see terminal.run", what.to_owned());
+        if std::env::var_os("TMPDIR").is_some_and(|tmp| {
+            std::path::Path::new(&tmp)
+                .join("herdr-core-refuse-saves")
+                .exists()
+        }) {
+            return Err(failure(
+                "core_error",
+                "restart the core",
+                "cannot save terminals: registry writer stopped".to_owned(),
+            ));
+        }
         let argv: Vec<String> = params
             .get("argv")
             .and_then(Value::as_array)
@@ -540,6 +551,11 @@ fn pause(ms: u64) {
     let _ = never.recv_timeout(std::time::Duration::from_millis(ms));
 }
 
+/// The marker beside `upgrade` that makes the core refuse starts, until a restart clears it.
+fn tmp_refuse(upgrade: &std::path::Path) -> std::path::PathBuf {
+    upgrade.with_file_name("herdr-core-refuse-saves")
+}
+
 /// The persistent server: every connection at once over a socket in `tmp`, its terminals kept
 /// between connections, ending when the `herdr-core-persist` file goes.
 fn listen(tmp: &std::path::Path) -> io::Result<()> {
@@ -556,6 +572,7 @@ fn listen(tmp: &std::path::Path) -> io::Result<()> {
                 for stream in lock(&streams).values() {
                     let _ = stream.shutdown(std::net::Shutdown::Both);
                 }
+                let _ = std::fs::remove_file(tmp_refuse(&upgrade));
                 let _ = std::fs::remove_file(&upgrade);
             }
             pause(20);
