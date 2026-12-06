@@ -6,6 +6,10 @@ impl Module for Agents {
         &["agent", "rail", "project", "import", "models", "workstream"]
     }
 
+    fn revision(&self) -> Option<u64> {
+        self.shared.revision()
+    }
+
     async fn call_reply(&self, ctx: &Ctx, method: &str, value: Value) -> Result<Reply, RpcError> {
         if self.misconfigured {
             return Err(RpcError::internal(

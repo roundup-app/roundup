@@ -313,6 +313,11 @@ impl Messages {
         delivery::deliver_pending(&self.inner, agent).await;
     }
 
+    /// DCL1: every receiver whose Messages have not reached it, with its cause.
+    pub fn delivery_failures(&self) -> std::collections::HashMap<String, &'static str> {
+        lock(&self.inner.failures).cause.clone()
+    }
+
     /// DCL1: why Messages to `agent` have not reached it, or `None` when none is failing.
     pub fn delivery_failure(&self, agent: &str) -> Option<&'static str> {
         lock(&self.inner.failures).cause.get(agent).copied()

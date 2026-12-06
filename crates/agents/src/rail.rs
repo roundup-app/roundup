@@ -70,6 +70,11 @@ impl Rail {
         })
     }
 
+    /// OC8734a: rises with each commit to `agents.db`, whoever makes it.
+    pub(crate) fn revision(&self) -> rusqlite::Result<u64> {
+        storage::revision(&self.db)
+    }
+
     /// Resource holders may address reserved nodes; user-facing Rail callers cannot.
     pub(super) fn resource_node(&self, id: AgentId) -> Result<RailNode, StoreError> {
         find(&load_nodes(&self.db, true)?, id).cloned()

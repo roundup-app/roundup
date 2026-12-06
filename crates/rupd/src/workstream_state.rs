@@ -147,6 +147,26 @@ fn moves_a_derived_value(data: &EventData) -> bool {
     )
 }
 
+/// OC8734b: what the derived values were read from. Equal inputs derive the same values.
+#[derive(PartialEq)]
+pub(crate) struct Inputs {
+    revisions: [u64; 2],
+    stalled: HashSet<String>,
+    failures: HashMap<String, &'static str>,
+}
+
+fn inputs(
+    reader: &crate::digest::Reader,
+    messages: &OnceLock<Arc<messages::Messages>>,
+    agents: &agents::Agents,
+) -> Option<Inputs> {
+    Some(Inputs {
+        revisions: reader.revisions()?,
+        stalled: agents.stalled(crate::facts::STALL_MS),
+        failures: messages.get()?.delivery_failures(),
+    })
+}
+
 /// U6243a: the Rail as `rail.tree` presents it, reduced to its derived values.
 async fn derived_now(
     reader: &crate::digest::Reader,
@@ -178,6 +198,7 @@ pub(crate) async fn tell_changes(
     tell: Arc<Tell>,
     mut events: tokio::sync::broadcast::Receiver<contracts::Event>,
 ) {
+    let mut last = inputs(&reader, &messages, &agents);
     if let Some(now) = derived_now(&reader, &messages, &agents).await {
         *tell.told.lock() = now;
     }
@@ -197,22 +218,40 @@ pub(crate) async fn tell_changes(
                 Err(RecvError::Closed) => return,
             },
         }
-        let _busy = rpc::busy::pass("tell_changes");
-        let Some(now) = derived_now(&reader, &messages, &agents).await else {
-            continue;
-        };
-        let changed = {
-            let mut last = tell.told.lock();
-            // A row that came or went is the Rail's shape, which `rail.changed` already told.
-            let changed = now
-                .iter()
-                .any(|(id, value)| last.get(id).is_some_and(|v| v != value));
-            *last = now;
-            changed
-        };
-        if changed {
-            bus.emit(Actor::daemon(), EventData::RailChanged);
-        }
+        tell_once(&reader, &messages, &agents, &bus, &tell, &mut last).await;
+    }
+}
+
+/// One pass of `tell_changes`. OC8734b: with the inputs of `last` unchanged it reads nothing.
+pub(crate) async fn tell_once(
+    reader: &crate::digest::Reader,
+    messages: &OnceLock<Arc<messages::Messages>>,
+    agents: &agents::Agents,
+    bus: &rpc::Bus,
+    tell: &Tell,
+    last: &mut Option<Inputs>,
+) {
+    let _busy = rpc::busy::pass("tell_changes");
+    let read = inputs(reader, messages, agents);
+    if read.is_some() && read == *last {
+        return;
+    }
+    *last = read;
+    let Some(now) = derived_now(reader, messages, agents).await else {
+        *last = None;
+        return;
+    };
+    let changed = {
+        let mut told = tell.told.lock();
+        // A row that came or went is the Rail's shape, which `rail.changed` already told.
+        let changed = now
+            .iter()
+            .any(|(id, value)| told.get(id).is_some_and(|v| v != value));
+        *told = now;
+        changed
+    };
+    if changed {
+        bus.emit(Actor::daemon(), EventData::RailChanged);
     }
 }
 

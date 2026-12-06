@@ -144,6 +144,7 @@ impl Agents {
                 posted: Default::default(),
                 rail_view: rail_view::State {
                     statuses: Default::default(),
+                    moved: Default::default(),
                     opened: now_ms().max(0),
                     data_dir: dir.to_owned(),
                     launcher: launcher.clone(),
@@ -645,6 +646,7 @@ pub(super) mod tests {
             posted: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
+                moved: Default::default(),
                 opened: 0,
                 data_dir: dir.path().to_owned(),
                 launcher: crate::Launcher::new(
@@ -755,6 +757,7 @@ pub(super) mod tests {
             posted: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
+                moved: Default::default(),
                 opened: 0,
                 data_dir: dir.path().to_owned(),
                 launcher: crate::Launcher::new(
@@ -857,6 +860,7 @@ pub(super) mod tests {
             posted: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
+                moved: Default::default(),
                 opened: 0,
                 data_dir: dir.path().to_owned(),
                 launcher: crate::Launcher::new(

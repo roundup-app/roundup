@@ -56,6 +56,8 @@ mod memory_guard;
 #[cfg(test)]
 mod naming_tests;
 mod observers;
+#[cfg(test)]
+mod oc8734_tests;
 mod open;
 mod output;
 mod owner_told;
