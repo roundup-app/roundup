@@ -37,6 +37,11 @@ impl Store {
         self.revision.fetch_add(1, Ordering::SeqCst);
     }
 
+    fn replace(&self, records: Vec<Value>) {
+        *self.records.lock() = records;
+        self.revision.fetch_add(1, Ordering::SeqCst);
+    }
+
     fn reads(&self) -> usize {
         self.reads.load(Ordering::SeqCst)
     }
@@ -229,13 +234,34 @@ async fn oc8711a_a_changed_record_is_the_only_one_read() {
     );
 }
 
+fn row(id: &str, kind: &str, parent: Option<&str>, status: &str) -> Value {
+    serde_json::to_value(
+        serde_json::from_value::<RailNode>(json!({
+            "id": id, "kind": kind, "name": id, "parent": parent, "order": 0,
+            "status": {"kind": status, "label": "", "since": 1, "finished": "0"},
+            "can_resume": false, "can_make_workstream": false, "can_save_as_mode": false,
+            "yolo": false, "stray": [],
+        }))
+        .unwrap(),
+    )
+    .unwrap()
+}
+
 #[tokio::test]
 async fn oc8711b_a_changed_workstream_is_the_only_one_read() {
     let f = fixture();
+    let rows = |child: &str| {
+        vec![
+            row("ws", "workstream", None, "idle"),
+            row("c", "agent", Some("ws"), child),
+        ]
+    };
+    f.rail.replace(rows("idle"));
+    let mut events = f.daemon.bus.subscribe();
     let (tell, mut last) = (Tell::default(), None);
     f.state(&tell, &mut last).await;
     let before = [&f.rail, &f.todos, &f.pads, &f.messages].map(|s| s.reads());
-    f.rail.write(node(1_000));
+    f.rail.replace(rows("error"));
     f.state(&tell, &mut last).await;
     let after = [&f.rail, &f.todos, &f.pads, &f.messages].map(|s| s.reads());
     assert!(after[0] > before[0], "the changed Rail is read");
@@ -243,9 +269,14 @@ async fn oc8711b_a_changed_workstream_is_the_only_one_read() {
         [after[1], after[2], after[3]],
         [before[1], before[2], before[3]]
     );
-    let read = f.reads();
+    let mut told = || {
+        std::iter::from_fn(|| events.try_recv().ok())
+            .filter(|e| matches!(e.data, contracts::EventData::RailChanged))
+            .count()
+    };
+    assert_eq!(told(), 1, "the change is told once");
     f.state(&tell, &mut last).await;
-    assert_eq!(f.reads(), read, "the change is told once");
+    assert_eq!(told(), 0, "an unchanged pass tells nothing");
 }
 
 #[tokio::test]
