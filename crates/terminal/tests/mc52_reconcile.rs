@@ -113,7 +113,7 @@ async fn mc52_daemon_open_reconciles_the_list_without_an_agent_start() {
     start("cat", "a", "other").await.unwrap();
     // Let the finished program's Terminal show as finished in the core.
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let first = terminals
+    let (first, _) = terminals
         .reconcile_open("p", &["a".to_owned()])
         .await
         .unwrap();
@@ -129,13 +129,13 @@ async fn mc52_daemon_open_reconciles_the_list_without_an_agent_start() {
         kept.iter().any(|t| !t.running && t.exit_code == Some(0)),
         "{kept:?}"
     );
-    let again = terminals
+    let (again, _) = terminals
         .reconcile_open("p", &["a".to_owned()])
         .await
         .unwrap();
     assert!(again.is_empty(), "the list still differs: {again:?}");
     // Another Project's labelled Terminal is left alone.
-    let other = terminals
+    let (other, _) = terminals
         .reconcile_open("other", &["a".to_owned()])
         .await
         .unwrap();

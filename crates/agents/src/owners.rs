@@ -85,56 +85,144 @@ impl Agents {
         std::fs::write(file, body).map_err(RpcError::internal)
     }
 
-    /// Attach every saved owner whose Agent, Attempt and core terminal still match, and return
-    /// the Agents it kept. A record whose terminal the core lost, or whose program ended, is
-    /// dropped and its Agent stays `done` (A8). Call once after `Agents::open`.
+    /// Attach every saved owner whose Agent, Attempt and core terminal still match, then every
+    /// other program the core lists live for a Rail node (LP8753b), and return the Agents it kept.
+    /// A record whose terminal the core lost, or whose program ended, is dropped and its Agent
+    /// stays `done` (A8). Call once after `Agents::open`.
     pub async fn reattach_owners(&self) -> Vec<String> {
+        let records: Vec<(String, PathBuf)> = std::fs::read_dir(self.dir.join("owners"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                Some((path.file_stem()?.to_str()?.to_owned(), path))
+            })
+            .collect();
+        // FOP5978b: a Fork joins no Terminal of the live App and drops the records.
+        if self.forked {
+            for (_, path) in &records {
+                let _ = std::fs::remove_file(path);
+            }
+            return Vec::new();
+        }
         let mut kept = Vec::new();
-        let forked = self.forked;
-        let entries = std::fs::read_dir(self.dir.join("owners")).ok();
-        for entry in entries.into_iter().flatten().flatten() {
-            let path = entry.path();
-            let Some(id) = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned) else {
-                continue;
-            };
-            // FOP5978b: a Fork joins no Terminal of the live App and drops the records.
-            if forked {
-                let _ = std::fs::remove_file(&path);
-                continue;
-            }
-            let stored = std::fs::read(&path)
+        for (id, path) in &records {
+            let current = crate::rail::agent_id(id)
+                .and_then(|id| self.shared.rail().node(id))
                 .ok()
-                .and_then(|body| serde_json::from_slice::<Stored>(&body).ok());
-            let attached = match stored {
-                Some(stored) => self.reattach(&id, stored).await,
-                None => false,
-            };
-            if attached {
-                kept.push(id);
-            } else {
-                let _ = std::fs::remove_file(&path);
+                .and_then(|node| node.attempt());
+            let stored = std::fs::read(path)
+                .ok()
+                .and_then(|body| serde_json::from_slice::<Stored>(&body).ok())
+                .filter(|stored| current.as_ref() == Some(&stored.attempt));
+            if let Some(stored) = stored
+                && self.reattach(id, stored).await
+            {
+                kept.push(id.clone());
             }
         }
-        if !forked {
-            self.reconcile_core().await;
-            self.shared.rearm_first_prompt_bounds();
+        for listed in self.reconcile_core().await {
+            if !kept.contains(&listed.agent) {
+                let id = listed.agent.clone();
+                if self.attach_listed(listed).await {
+                    kept.push(id);
+                }
+            }
         }
+        for (id, path) in &records {
+            if !kept.contains(id) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        self.shared.rearm_first_prompt_bounds();
         kept
     }
 
     /// MC52 at the Daemon's open: the core's live list for this Project is made to match its
-    /// Agents. A core that cannot be reached leaves each Agent's start to read the list (MC53).
-    async fn reconcile_core(&self) {
+    /// Agents, and the one live program left for each is answered. A core that cannot be reached
+    /// leaves each Agent's start to read the list (MC53).
+    async fn reconcile_core(&self) -> Vec<terminal::reconcile::Listed> {
         let ids: Vec<String> = match self.shared.rail().tree() {
             Ok(nodes) => nodes.into_iter().map(|node| node.base.id).collect(),
-            Err(_) => return,
+            Err(_) => return Vec::new(),
         };
         let project = self.project_dir().to_string_lossy().into_owned();
-        let _ = self
-            .shared
+        self.shared
             .terminals
             .reconcile_at_open(&project, &ids)
-            .await;
+            .await
+            .map(|(_, live)| live)
+            .unwrap_or_default()
+    }
+
+    /// LP8753a: when Agent `id` has no live run, attach the program the core lists live for it
+    /// as its run, and answer whether it did. Nothing launches, no input is typed and no
+    /// acknowledgement is awaited, so no rollback can stop the program.
+    pub(super) async fn attach_live(&self, id: &str) -> bool {
+        if !holds_no_live_run(self.shared.runs().slot(id)) {
+            return false;
+        }
+        let Ok(machine) = crate::rail::agent_id(id)
+            .and_then(|id| self.shared.rail().node(id))
+            .map(|node| node.machine())
+        else {
+            return false;
+        };
+        let project = self.project_dir().to_string_lossy().into_owned();
+        match self
+            .shared
+            .terminals
+            .live_program(machine.as_deref(), &project, id)
+            .await
+        {
+            Some(listed) => self.attach_listed(listed).await,
+            None => false,
+        }
+    }
+
+    /// LP8753: attach `listed`, a program the core lists live, as its Agent's run at the
+    /// program's labelled Attempt, from the owner record when that names the program, and save
+    /// the record, so a later stream end (CR8718a) and the next open find it.
+    async fn attach_listed(&self, listed: terminal::reconcile::Listed) -> bool {
+        let id = listed.agent.as_str();
+        let Some(attempt) = listed.attempt.as_deref().and_then(Ordinal::parse) else {
+            return false;
+        };
+        let saved = std::fs::read(self.shared.owner_file(id))
+            .ok()
+            .and_then(|body| serde_json::from_slice::<Stored>(&body).ok())
+            .filter(|stored| stored.core_id == listed.address && stored.attempt == attempt);
+        let stored = saved.unwrap_or_else(|| Stored {
+            attempt,
+            core_id: listed.address.clone(),
+            cwd: listed.cwd.clone(),
+            cols: 80,
+            rows: 24,
+            program: listed.program.clone(),
+            input_started: self.shared.owner_input_started(id),
+            inbox: self.launcher.socket_path(id).ok(),
+            socket: None,
+            background: None,
+            status: None,
+            channel: None,
+        });
+        if !self.reattach(id, stored).await {
+            return false;
+        }
+        self.save_current_owner(id);
+        true
+    }
+
+    /// UKR1, LP8753: the current run's Terminal is attached, so its owner record is saved.
+    pub(super) fn save_current_owner(&self, id: &str) {
+        let terminal = match self.shared.runs().slot(id) {
+            Some(Slot::Running(run)) => run.terminal_id().to_owned(),
+            _ => return,
+        };
+        if let Err(error) = self.save_owner(id, &terminal) {
+            eprintln!("agents: could not save {id}'s owner: {error}");
+        }
     }
 
     /// The sockets the kept owners' programs inherited as `RUPD_SOCKET` (S1, S3): the reopened
@@ -157,6 +245,8 @@ impl Agents {
         sockets
     }
 
+    /// Attach the program `stored` names as Agent `id`'s run when `id` has no live run; the
+    /// node's Attempt becomes the record's. Nothing launches and no input is typed.
     async fn reattach(&self, id: &str, stored: Stored) -> bool {
         let (node, conversation) = {
             let rail = self.shared.rail();
@@ -168,9 +258,6 @@ impl Agents {
                 _ => return false,
             }
         };
-        if node.attempt().as_ref().map(Ordinal::as_str) != Some(stored.attempt.as_str()) {
-            return false;
-        }
         let adopted = terminal::Adopted {
             cwd: stored.cwd.clone(),
             cols: stored.cols,
@@ -201,11 +288,14 @@ impl Agents {
         if let Some(kept) = stored.background {
             fold.observe(Observation::Resumed(kept));
         }
-        let saved_status = stored
+        // LP8753c: the program is live, so a saved end is no Status of its run.
+        let status = stored
             .status
+            .filter(|s| !matches!(s.kind, Kind::Error | Kind::Done));
+        let saved_status = status
             .as_ref()
             .is_some_and(|s| !(s.kind == Kind::Working && s.label == "starting"));
-        if let Some(status) = stored.status {
+        if let Some(status) = status {
             fold.observe(Observation::Restored(status));
         }
         let run = Run::reattached(
@@ -218,10 +308,13 @@ impl Agents {
         let placed = {
             let mut rail = self.shared.rail();
             let mut runs = self.shared.runs();
-            if runs.agent(id).is_some() {
+            if !holds_no_live_run(runs.slot(id)) {
                 false
             } else if crate::rail::agent_id(id)
-                .and_then(|id| rail.attach_terminal(id, &spawned.id))
+                .and_then(|id| {
+                    rail.set_attempt(id, &stored.attempt)?;
+                    rail.attach_terminal(id, &spawned.id)
+                })
                 .is_ok()
             {
                 runs.put(id, Slot::Running(run));
@@ -251,6 +344,16 @@ impl Agents {
             spawned.events,
         ));
         true
+    }
+}
+
+/// LP8753: whether `slot` leaves its node with no live run: none, or a run that ended and is not
+/// stopping.
+fn holds_no_live_run(slot: Option<&Slot>) -> bool {
+    match slot {
+        None => true,
+        Some(Slot::Running(run)) => run.ended() && !run.closing(),
+        Some(_) => false,
     }
 }
 

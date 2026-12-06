@@ -27,6 +27,7 @@ mod hu34_commands;
 mod interrupt;
 mod landing;
 mod lh25_dir;
+mod lp8753;
 mod m7;
 mod naming;
 mod orders;

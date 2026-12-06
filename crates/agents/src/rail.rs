@@ -472,6 +472,20 @@ impl Rail {
         Ok(next)
     }
 
+    /// LP8753: the node's Attempt becomes `attempt`, the labelled Attempt of the live program
+    /// attached as its run.
+    pub fn set_attempt(
+        &mut self,
+        id: AgentId,
+        attempt: &contracts::agent::Ordinal,
+    ) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE nodes SET attempt = ? WHERE id = ?",
+            params![attempt.get(), id.get()],
+        )?;
+        Ok(())
+    }
+
     /// DCR1: record that a quit ended each of `ids` mid-turn; a new Attempt clears it.
     pub fn mark_cut_off(&mut self, ids: &[String]) -> Result<(), StoreError> {
         let tx = self.db.transaction()?;

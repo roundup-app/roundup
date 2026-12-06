@@ -1,5 +1,5 @@
 use super::*;
-use crate::reconcile::{Step, apply, reconcile};
+use crate::reconcile::{Listed, Step, apply, reconcile};
 
 /// What a reattached Terminal's record needs that the core does not hold.
 pub struct Adopted {
@@ -81,7 +81,7 @@ impl Terminals {
         let number = self.next.fetch_add(1, Ordering::Relaxed);
         // MC52: the core's list is read first; an Agent's one live program is attached, never
         // started a second time.
-        if let Some(address) = self.live_program(&conn, labels.as_ref()).await {
+        if let Some(Listed { address, .. }) = self.labelled_program(&conn, labels.as_ref()).await {
             let pid = conn
                 .call("terminal.get", serde_json::json!({"terminal": address}))
                 .await
@@ -127,25 +127,28 @@ impl Terminals {
         .await
     }
 
-    /// UKR3: whether the core already runs a program for the Agent `labels` name on `machine`
-    /// (`None` is this Mac). False for a list that cannot be read, as a start goes on then.
-    pub async fn has_live_program(&self, machine: Option<&str>, labels: &Value) -> bool {
+    /// LP8753a: the live program the core holds for Agent `agent` of `project` on `machine`
+    /// (`None` is this Mac), after ending its idle extras (MC52); `None` for no program, or a core
+    /// or list that cannot be reached.
+    pub async fn live_program(
+        &self,
+        machine: Option<&str>,
+        project: &str,
+        agent: &str,
+    ) -> Option<Listed> {
         let conn = match machine {
-            Some(machine) => match self.remote(machine).await {
-                Ok(conn) => conn,
-                Err(_) => return false,
-            },
-            None => match self.core().await {
-                Ok(conn) => conn,
-                Err(_) => return false,
-            },
+            Some(machine) => self.remote(machine).await.ok()?,
+            None => self.core().await.ok()?,
         };
-        self.live_program(&conn, Some(labels)).await.is_some()
+        crate::reconcile::for_agent(&conn, project, agent)
+            .await
+            .ok()
+            .flatten()
     }
 
     /// The live program the core already holds for the Agent `labels` name, after ending its idle
     /// extras; `None` for no labels, no program, or a list that cannot be read (the start goes on).
-    async fn live_program(&self, conn: &herdr::Conn, labels: Option<&Value>) -> Option<String> {
+    async fn labelled_program(&self, conn: &herdr::Conn, labels: Option<&Value>) -> Option<Listed> {
         let label = |key: &str| labels?.get(key)?.as_str();
         let (project, agent) = (
             label(crate::reconcile::PROJECT)?,
@@ -159,28 +162,33 @@ impl Terminals {
 
     /// MC52 when the Daemon opens: read the core's live list for `project`, end the idle extras and
     /// the Terminals of an Agent not in `agents`, and keep each finished Terminal (adopt it, so its
-    /// screen and exit code stay in the table) before `terminal.rm` removes it. Starting and
-    /// attaching stay with each Agent's start. Answers the steps it carried out. A Terminal without the Project label is no step (MC54).
+    /// screen and exit code stay in the table) before `terminal.rm` removes it. Starting stays with
+    /// each Agent's start. Answers the steps it carried out and the one live program it left for
+    /// each Agent to attach (LP8753b). A Terminal without the Project label is no step (MC54).
     pub async fn reconcile_open(
         &self,
         project: &str,
         agents: &[String],
-    ) -> Result<Vec<Step>, Error> {
+    ) -> Result<(Vec<Step>, Vec<Listed>), Error> {
         let conn = self.core().await?;
-        let (_, steps) = reconcile(&conn, project, agents)
+        let (listed, steps) = reconcile(&conn, project, agents)
             .await
             .map_err(|err| Error::core(&err))?;
-        let mut done = Vec::new();
+        let (mut done, mut live) = (Vec::new(), Vec::new());
         for step in steps {
             match &step {
                 Step::End(_) => {}
                 Step::Remove(address) => self.keep_finished(&conn, address).await?,
-                Step::Attach(_) | Step::Start(_) => continue,
+                Step::Attach(address) => {
+                    live.extend(listed.iter().find(|t| &t.address == address).cloned());
+                    continue;
+                }
+                Step::Start(_) => continue,
             }
             apply(&conn, &step).await.map_err(|err| Error::core(&err))?;
             done.push(step);
         }
-        Ok(done)
+        Ok((done, live))
     }
 
     /// `reconcile_open` for the Daemon's own open. A test-support core is one per process (its
@@ -190,10 +198,10 @@ impl Terminals {
         &self,
         project: &str,
         agents: &[String],
-    ) -> Result<Vec<Step>, Error> {
+    ) -> Result<(Vec<Step>, Vec<Listed>), Error> {
         #[cfg(feature = "test-support")]
         if self.core.lock().await.is_none() {
-            return Ok(Vec::new());
+            return Ok(Default::default());
         }
         self.reconcile_open(project, agents).await
     }
@@ -465,8 +473,16 @@ pub(super) fn check_program(params: &SpawnParams) -> Result<(), Error> {
 /// The basename of the program's argv0, else of `$SHELL`, else `terminal`.
 fn program_name(command: Option<&[String]>) -> String {
     let shell = std::env::var("SHELL").ok();
-    let path = command.and_then(<[String]>::first).or(shell.as_ref());
+    basename(
+        command
+            .and_then(<[String]>::first)
+            .or(shell.as_ref())
+            .map(String::as_str),
+    )
+}
 
+/// The basename of `path`, else `terminal`.
+pub(crate) fn basename(path: Option<&str>) -> String {
     path.and_then(|path| Path::new(path).file_name())
         .and_then(|name| name.to_str())
         .filter(|name| !name.is_empty())

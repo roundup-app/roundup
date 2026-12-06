@@ -18,6 +18,11 @@ pub fn labels(project: &str, agent: &str, attempt: &str) -> Value {
 pub struct Listed {
     pub address: String,
     pub agent: String,
+    /// The Attempt the Terminal was started for; LP8753: a live program is that Attempt's run.
+    pub attempt: Option<String>,
+    pub cwd: String,
+    /// The basename of the program's argv0.
+    pub program: String,
     pub finished: bool,
     /// The program is working now; a busy extra is shown until it is idle.
     pub busy: bool,
@@ -48,9 +53,13 @@ pub fn parse(project: &str, reply: &Value) -> Vec<Listed> {
             if label(PROJECT)? != project {
                 return None;
             }
+            let argv0 = t.pointer("/argv/0").and_then(Value::as_str);
             Some(Listed {
                 address: t.get("address")?.as_str()?.to_owned(),
                 agent: label(AGENT)?.to_owned(),
+                attempt: label(ATTEMPT).map(str::to_owned),
+                cwd: t.get("cwd").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                program: crate::spawn::basename(argv0),
                 finished: t.get("state").and_then(Value::as_str) == Some("finished"),
                 busy: t.get("busy").and_then(Value::as_bool).unwrap_or(false),
             })
@@ -130,13 +139,13 @@ pub async fn for_agent(
     conn: &herdr::Conn,
     project: &str,
     agent: &str,
-) -> Result<Option<String>, herdr::Error> {
+) -> Result<Option<Listed>, herdr::Error> {
     let mut mine = list(conn, project).await?;
     mine.retain(|t| t.agent == agent && !t.finished);
     let mut attach = None;
     for step in plan(&mine, &[agent.to_owned()]) {
         match step {
-            Step::Attach(address) => attach = Some(address),
+            Step::Attach(address) => attach = mine.iter().find(|t| t.address == address).cloned(),
             Step::End(_) => apply(conn, &step).await?,
             Step::Start(_) | Step::Remove(_) => {}
         }
@@ -172,6 +181,9 @@ mod tests {
         Listed {
             address: address.into(),
             agent: agent.into(),
+            attempt: None,
+            cwd: String::new(),
+            program: "terminal".into(),
             finished,
             busy,
         }
@@ -236,7 +248,8 @@ mod tests {
             {"address":"t1","state":"live","labels":labels("p","a","1")},
         ]});
         let listed = parse("p", &reply);
-        assert_eq!(listed, [at("t1", "a", false, false)]);
+        let attempt = Some("1".to_owned());
+        assert_eq!(listed, [Listed { attempt, ..at("t1", "a", false, false) }]);
         assert_eq!(plan(&listed, &agents()), [Step::Attach("t1".into())]);
     }
 }
