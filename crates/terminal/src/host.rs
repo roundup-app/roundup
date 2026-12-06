@@ -426,6 +426,16 @@ impl Terminals {
         }
     }
 
+    /// CR8718c: the test-support core refuses every start, as one whose registry writer stopped,
+    /// until `restart_core`.
+    #[cfg(feature = "test-support")]
+    pub fn refuse_saves(&self) -> std::io::Result<()> {
+        let Some(home) = self.scratch.get() else {
+            return Err(std::io::Error::other("no test core scratch"));
+        };
+        std::fs::write(home.path().join("herdr-core-refuse-saves"), "")
+    }
+
     /// MC59: a test-support core whose programs outlive its connections, as a restarted core's do.
     #[cfg(feature = "test-support")]
     pub fn keep_programs_across_restarts(&self) -> std::io::Result<()> {

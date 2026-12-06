@@ -41,8 +41,11 @@ export const RailFooter = (props: {
     if (command) {
       const retry = failure.retry();
 
-      // CR8718c: a stopped registry writer is a needs-you state whose one action restarts the core.
-      if (command.endsWith(coreFailureLabel("registry_unsaved"))) return { message: command, details: null, dismiss: failure.clear, recover: { run: () => { void app.rpc("terminal.restartCore", null).then(() => failure.clear(), (error: Error) => failure.show(plainFailure(error), null)); }, label: copy.restartCore } };
+      if (command.endsWith(coreFailureLabel("registry_unsaved"))) {
+        const restart = () => void app.rpc("terminal.restartCore", null).then(() => failure.clear(), (error: Error) => failure.show(plainFailure(error), null));
+
+        return { message: command, details: null, dismiss: failure.clear, recover: { run: restart, label: copy.restartCore } };
+      }
 
       return { message: command, notice: failure.notice(), details: failure.details(), dismiss: failure.clear, recover: retry ? { run: () => retry() } : undefined };
     }

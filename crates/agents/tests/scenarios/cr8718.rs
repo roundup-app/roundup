@@ -134,3 +134,22 @@ async fn cr8718b_a_core_restart_keeps_status_takes_a_message_and_offers_no_resum
     assert_eq!(launches(&f), launched);
     assert_eq!(launched, 1);
 }
+
+#[tokio::test]
+async fn cr8718c_restart_core_keeps_live_agents_and_the_next_start_succeeds() {
+    let (f, id) = idle_agent().await;
+    let before = terminal_of(&f, &id).await.unwrap();
+
+    f.terminals.refuse_saves().unwrap();
+    let refused = f.spawn(None, None).await.unwrap_err().to_string();
+    assert!(refused.contains("registry_unsaved"), "{refused}");
+
+    f.terminals.restart_core().await.unwrap();
+    until_reattached(&f, &id, &before).await;
+    let tree = f.tree().await;
+    assert_ne!(status_of(&tree, &id).kind, Kind::Done);
+    assert!(tree.iter().find(|n| n.id == id).unwrap().resume().is_none());
+
+    f.spawn(None, None).await.unwrap();
+    f.until(|_| launches(&f) == 2).await;
+}
