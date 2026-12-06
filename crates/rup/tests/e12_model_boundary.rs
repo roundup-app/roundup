@@ -182,14 +182,24 @@ async fn e12_a_fresh_configuration_accepts_the_first_prompt() {
         .await
         .unwrap();
     let model = project.model.as_ref().unwrap();
+    // The title request carries the prompt without tools and lands first; the turn is the request
+    // with tools, and an Idle read before it is the turn not yet begun.
+    until_async(
+        project.bound(),
+        "the first interactive prompt reached the real model route",
+        || async {
+            model
+                .journal()
+                .iter()
+                .any(|entry| {
+                    !entry["body"]["tools"].is_null()
+                        && user_texts(entry).iter().any(|text| text.contains(prompt))
+                })
+                .then_some(())
+        },
+    )
+    .await;
     turn_done(project.bound(), model, &client, id, prompt).await;
-    assert!(
-        model.journal().iter().any(|entry| {
-            !entry["body"]["tools"].is_null()
-                && user_texts(entry).iter().any(|text| text.contains(prompt))
-        }),
-        "the first interactive prompt reached the real model route"
-    );
     model.assert_matched();
 }
 
