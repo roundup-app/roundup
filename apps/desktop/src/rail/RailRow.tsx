@@ -7,6 +7,7 @@ import { isDoor } from "../state/doorNode";
 import { useConnectedProject } from "../state/connectedProject";
 import "../keys/styles.css";
 import { copy } from "./copy";
+import { copy as inkCopy } from "../ink/copy";
 import { BusyButton } from "../ui/BusyButton";
 import { Show, createMemo, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -147,7 +148,7 @@ const RemovalFailure = (props: { node: RailNode; onRetry: () => void }) => {
     <Line label={line()} class="rail-removal-failure" />
     <span class="failure-actions">
       <BusyButton kind="quiet" class="rail-retry-removal" busyLabel={copy.retrying} aria-label={copy.retryRemoval(props.node.name)} onClick={retry}>{copy.retry}</BusyButton>
-      <button type="button" data-button="quiet" data-dismiss-failure onClick={dismiss}>{copy.dismissFailure}</button>
+      <button type="button" data-button="quiet" data-dismiss-failure onClick={dismiss}>{inkCopy.dismissFailure}</button>
     </span>
   </>}</Show></span>;
 };
@@ -372,7 +373,6 @@ export const RailRowView = (props: {
       </span>
       <RowAge since={doorStatus()?.since} />
     </p>
-    <RemovalFailure node={props.row.node} onRetry={props.onRetryRemoval} />
-    <RenameMark object={props.row.node.id} />
+    <RemovalFailure node={props.row.node} onRetry={props.onRetryRemoval} /><RenameMark object={props.row.node.id} />
   </TreeItem>;
 };
