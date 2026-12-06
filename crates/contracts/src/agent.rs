@@ -216,6 +216,13 @@ pub struct WorktreeState {
     pub evidence: Option<WorktreeEvidence>,
 }
 
+/// OC8788a: the Worktree state of one Agent, sent when it changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct WorktreeStateEvent {
+    pub id: String,
+    pub state: WorktreeState,
+}
+
 /// NR10: only `Complete` carries a concluded required-check set; every other state keeps
 /// `checks` empty so it never reads as passing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

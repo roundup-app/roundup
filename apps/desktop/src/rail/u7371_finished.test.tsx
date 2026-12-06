@@ -14,8 +14,8 @@ const serve = async (nodes: Parameters<typeof mountRail>[0], facts: Record<strin
   const mounted = await mountRail(nodes);
 
   await waitFor(() => expect(ids.every(id => mounted.connected.worktrees.read(id)?.failure === null)).toBe(true));
-  mounted.app.handlers["agent.worktreeState"] = ({ id }) => facts[id] ?? { ahead: 0, behind: 0, dirty: false };
-  mounted.setNow(100_000_000_000_000);
+
+  for (const id of ids) mounted.app.emit({ actor: { kind: "ext", id: "wt", parent: null }, name: "agent.worktreeState", data: { id, state: facts[id] ?? { ahead: 0, behind: 0, dirty: false } } });
 
   return mounted;
 };

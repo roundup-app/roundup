@@ -6,11 +6,11 @@ beforeAll(openBrowser, 90_000);
 
 afterAll(closeBrowser);
 
-/** The worktree facts refresh on the App's coarse tick (15 s), so the chip renders within two waits; it shows while focus is in its row. */
+/** The Daemon pushes the worktree facts as an event; the chip shows while focus is in its row. */
 const chip = async () => {
-  await read("(() => { window.__fake.app.handlers['agent.worktreeState'] = () => ({ ahead: 2, behind: 0, dirty: false, ci: { state: 'passed', stale: false } }); return true; })()");
+  await read("(() => { window.__fake.app.emit({ actor: { kind: 'ext', id: 'wt', parent: null }, name: 'agent.worktreeState', data: { id: 'worktree-agent', state: { ahead: 2, behind: 0, dirty: false, ci: { state: 'passed', stale: false } } } }); return true; })()");
   const rendered = "!!document.querySelector('.rail-row[data-id=\"worktree-agent\"] .worktree-chip')";
-  await browser("wait", "--fn", rendered).catch(() => browser("wait", "--fn", rendered));
+  await browser("wait", "--fn", rendered);
   await browser("eval", `document.querySelector('.rail-row[data-id="worktree-agent"]').focus()`);
 };
 
