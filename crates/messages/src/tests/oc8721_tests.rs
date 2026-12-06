@@ -122,7 +122,7 @@ impl NoteInbox for GatedInbox {
 }
 
 #[tokio::test]
-async fn oc8721c_a_first_input_wakes_the_sweep_for_a_held_message() {
+async fn oc8721c_a_first_input_wakes_the_sweep_for_a_waiting_message() {
     let dir = tempfile::tempdir().unwrap();
     let batch = Arc::new(BatchInbox::default());
     let gated = Arc::new(GatedInbox {
@@ -133,12 +133,12 @@ async fn oc8721c_a_first_input_wakes_the_sweep_for_a_held_message() {
     let mut idle = lock(&rail.nodes)[0].clone();
     idle.door_mut().unwrap().status.as_mut().unwrap().kind = Kind::Idle;
     lock(&rail.nodes)[0] = idle;
-    let held = pending(&messages, &Actor::daemon(), "held");
+    let waiting = pending(&messages, &Actor::daemon(), "waiting");
     let inner = &messages.inner;
     failure::sweep(inner).await;
     now.fetch_add(30_000, Ordering::SeqCst);
     failure::sweep(inner).await;
-    assert!(lock(&batch.batches).is_empty(), "held before first input");
+    assert!(lock(&batch.batches).is_empty(), "waiting before first input");
     // the input is delivered and receipted outside the sweep and sends no Rail event
     let sent = pending(&messages, &Actor::user(), "hi");
     messages.retry_delivery("m").await;
@@ -150,5 +150,5 @@ async fn oc8721c_a_first_input_wakes_the_sweep_for_a_held_message() {
         .iter()
         .map(|b| b.iter().map(|w| w.0).collect())
         .collect();
-    assert_eq!(written, vec![vec![sent.id], vec![held.id]]);
+    assert_eq!(written, vec![vec![sent.id], vec![waiting.id]]);
 }
