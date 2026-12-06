@@ -197,6 +197,20 @@ impl Rail {
         Self::read_deletion(&self.db, actor, operation)
     }
 
+    /// Drop a restored operation's receipt and participant rows so its key can retain a smaller selection.
+    pub(crate) fn forget_restored_deletion(&self, operation: &str) -> Result<(), StoreError> {
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM rail_deletions WHERE operation=? AND restored=1",
+            [operation],
+        )?;
+        tx.execute(
+            "DELETE FROM rail_removal_items WHERE operation=?",
+            [operation],
+        )?;
+        Ok(tx.commit()?)
+    }
+
     fn read_deletion(
         db: &Connection,
         actor: &contracts::Actor,

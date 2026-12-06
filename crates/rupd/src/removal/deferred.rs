@@ -9,7 +9,16 @@ use crate::Daemon;
 impl Daemon {
     /// IA8643d: stop and delete what a removal left, after its reply when the Daemon can outlive
     /// the request; a failure restores the removal's rows.
-    pub(super) async fn finish_deferred(
+    pub(super) fn finish_deferred<'a>(
+        &'a self,
+        actor: &'a Actor,
+        operation: &'a str,
+        deferred: agents::Deferred,
+    ) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        Box::pin(self.finish_deferred_boxed(actor, operation, deferred))
+    }
+
+    async fn finish_deferred_boxed(
         &self,
         actor: &Actor,
         operation: &str,
@@ -37,9 +46,22 @@ impl Daemon {
         for (id, err) in &failures {
             eprintln!("daemon: removal {operation} of {id} failed after its reply: {err}");
         }
+        let failed: Vec<String> = failures.iter().map(|(id, _)| id.clone()).collect();
+        let mut finished = Vec::new();
         let restored = match self.agents.rail_deletion(actor, operation) {
             Ok(Some(receipt)) => match retained(&receipt) {
                 Ok(deletion) => {
+                    let roots = if receipt.selection.is_empty() {
+                        vec![deletion.id.clone()]
+                    } else {
+                        receipt.selection.clone()
+                    };
+                    if failed.iter().all(|id| roots.contains(id)) {
+                        finished = roots
+                            .into_iter()
+                            .filter(|id| !failed.contains(id))
+                            .collect();
+                    }
                     let p = contracts::agent::DeletionParams {
                         project: deletion.project.clone(),
                         operation: operation.to_owned(),
@@ -50,6 +72,12 @@ impl Daemon {
             },
             Ok(None) => Ok(()),
             Err(err) => Err(err),
+        };
+        let restored = match restored {
+            Ok(()) if !finished.is_empty() => {
+                self.retain_finished(actor, operation, finished).await
+            }
+            other => other,
         };
         if let Err(err) = restored {
             eprintln!("daemon: could not restore removal {operation}: {err}");
@@ -68,5 +96,29 @@ impl Daemon {
                 text: "Couldn't finish removing it. It is back on the Rail; try again.".to_owned(),
             },
         );
+    }
+
+    /// RF8741b: the Agents whose end finished stay removed, under the operation's key, so Undo
+    /// still brings them back.
+    async fn retain_finished(
+        &self,
+        actor: &Actor,
+        operation: &str,
+        ids: Vec<String>,
+    ) -> Result<(), RpcError> {
+        self.agents.forget_restored_deletion(operation)?;
+        let p = contracts::agent::RemoveSelectionParams {
+            ids,
+            operation: Some(
+                operation
+                    .to_owned()
+                    .try_into()
+                    .map_err(RpcError::internal)?,
+            ),
+            worktree: Some(contracts::agent::WorktreeFate::Keep),
+        };
+        self.remove_selection_ending(actor, p, false)
+            .await
+            .map(|_| ())
     }
 }
