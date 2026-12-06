@@ -103,9 +103,7 @@ impl Git {
             ],
         )
         .map_err(failed)?;
-        inside
-            .run(&worktree.path, &["reset", "-q"])
-            .map_err(failed)?;
+        self.run(&worktree.path, &["reset", "-q"]).map_err(failed)?;
         Ok(true)
     }
 }
