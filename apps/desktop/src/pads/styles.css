@@ -208,6 +208,9 @@
 
 .visual-drawing {
   width: 100%;
+}
+
+.visual-drawing-frame {
   height: var(--pad-editor-height);
   border: var(--hairline-width) solid var(--hairline);
   border-radius: var(--radius-control);
@@ -219,6 +222,31 @@
 .visual-drawing-surface {
   height: 100%;
   isolation: isolate;
+  position: relative;
+}
+
+/* DB2: the clicked box on the canvas, in the existing selected tint. */
+.visual-drawing .box-selected {
+  position: absolute;
+  background: var(--selected);
+  pointer-events: none;
+}
+
+/* DB2: the clicked box's line and its link, under the drawing. */
+.box-place {
+  margin-top: var(--space-2);
+  font-size: var(--text-body);
+  overflow-wrap: anywhere;
+}
+
+.box-place .box-line {
+  margin: 0;
+  color: var(--text);
+}
+
+.box-place .box-link {
+  color: var(--grey);
+  font-size: var(--text-small);
 }
 
 /* U7414c: view and zen mode leave the compact layout's bottom bar and ≡ menu, which Excalidraw 0.18.1 renders for any canvas under 500 px high and offers no prop to drop. */
@@ -241,11 +269,6 @@
 
 .visual-drawing .visual-drawing-edit:is(:hover, :focus-visible) {
   color: var(--text);
-}
-
-.visual-drawing:has(.visual-error) {
-  height: auto;
-  border: 0;
 }
 
 /* P2544a: the library owns block interactions; the Pad supplies its gutter and ink. */

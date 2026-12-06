@@ -1,4 +1,5 @@
 import { tokenColour, tokenValue } from "../ui/tokenColour";
+import { boxesOf, boxPlace, drawnSource } from "./boxLines";
 import { copy } from "./copy";
 import type { VisualMount } from "./visualBlocks";
 
@@ -71,9 +72,64 @@ export const renderMermaid = async (mermaid: MermaidApi, text: string) => {
     xyChart: { height: chartHeight },
   });
   // `parse` first: a failed `render` leaves its error diagram in the document.
-  await mermaid.parse(text);
+  const drawn = drawnSource(text);
 
-  return (await mermaid.render(`pad-mermaid-${counter++}`, text)).svg;
+  await mermaid.parse(drawn);
+
+  return (await mermaid.render(`pad-mermaid-${counter++}`, drawn)).svg;
+};
+
+/** DB2: the box a click lands on, by the id Mermaid gives its node, `<svg id>-flowchart-<box>-<n>`. */
+const boxAt = (event: MouseEvent) => {
+  const node = event.target instanceof Element ? event.target.closest("g.node") : null;
+
+  return { node, id: /flowchart-(.+)-\d+$/.exec(node?.id ?? "")?.[1] ?? null };
+};
+
+/** DB2: a click on a box with a line or link shows them under the drawing; any other click in the drawing clears them (DB3). */
+const pick = (host: HTMLElement, text: string) => {
+  const place = boxPlace(host, boxesOf(text));
+
+  if (!place) return;
+
+  const clear = () => {
+    host.querySelectorAll(".is-selected").forEach((node) => {
+      node.classList.remove("is-selected");
+      node.querySelector(":scope > .box-selected")?.remove();
+    });
+  };
+
+  // Capture: the Pad opens a focused block's text on a click, which removes the drawing the line belongs to.
+  host.addEventListener(
+    "click",
+    (event) => {
+      const { node, id } = boxAt(event);
+
+      if (event.target instanceof Element && event.target.closest(".box-place")) return;
+
+      clear();
+
+      if (!place.show(id) || !node) return;
+      event.stopPropagation();
+      node.classList.add("is-selected");
+
+      const mark = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      const box = node instanceof SVGGraphicsElement ? node.getBBox?.() : null;
+
+      mark.setAttribute("class", "box-selected");
+      mark.setAttribute("style", "fill: var(--selected); pointer-events: none");
+
+      if (box) {
+        mark.setAttribute("x", String(box.x));
+        mark.setAttribute("y", String(box.y));
+        mark.setAttribute("width", String(box.width));
+        mark.setAttribute("height", String(box.height));
+      }
+
+      node.append(mark);
+    },
+    true,
+  );
 };
 
 /** U148: the block as SVG, or its text and one error line. */
@@ -84,7 +140,9 @@ export const mountMermaid = (mermaid: MermaidApi): VisualMount => (host, { text 
   void renderMermaid(mermaid, text).then(
     (svg) => {
       // Mermaid's `strict` level has already sanitized the SVG.
-      if (live) host.innerHTML = svg;
+      if (!live) return;
+      host.innerHTML = svg;
+      pick(host, text);
     },
     (error: Error) => {
       if (!live) return;
