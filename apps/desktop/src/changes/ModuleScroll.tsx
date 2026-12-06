@@ -60,7 +60,7 @@ const relativeTo = (path: string, base: string | undefined) => base !== undefine
 
 /** CVF1b, CVF1c: a file's name line: the fold chevron, the path, `+a −r` and a slot for the dot, empty until a folded file changed. A click folds the file down to this line or unfolds it. */
 const FileLine = (props: { file: ChangedFile; text: string; counts: ChangedFile["counts"]; folded: boolean; changed: boolean; toggle: () => void }) => <button type="button" class="file-line" aria-label={copy.fileLine(props.file.path)} aria-expanded={props.folded ? "false" : "true"} onClick={() => props.toggle()}>
-  <Icon name={props.folded ? "right" : "down"} />
+  <span class="file-line-chevron"><Icon name={props.folded ? "right" : "down"} /></span>
   <span class="diff-path">{props.text}</span>
   <Show when={props.counts}>{counts => <span class="diff-counts">{copy.addedLines(counts().added)} {copy.removedLines(counts().removed)}</span>}</Show>
   <span class="file-line-dot"><Show when={props.changed}><span class="file-line-mark" role="img" aria-label={copy.changedSinceFolded} /></Show></span>
