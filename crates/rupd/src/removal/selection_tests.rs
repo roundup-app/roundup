@@ -203,7 +203,7 @@ async fn u5690d_selection_removal_preserves_unselected_work() {
     let unfinished = dir.path().join("unfinished");
     let other = dir.path().join("other");
     for (branch, path) in [
-        ("chosen", &chosen),
+        ("roundup/agent-5", &chosen),
         ("unfinished", &unfinished),
         ("other", &other),
     ] {
@@ -223,7 +223,7 @@ async fn u5690d_selection_removal_preserves_unselected_work() {
     db.execute("INSERT INTO nodes(id,kind,name,ord) VALUES(1,'workstream','selected home',0),(6,'workstream','other home',1)",[]).unwrap();
     db.execute("INSERT INTO nodes(id,kind,name,parent,ord) VALUES(2,'agent','selected live',1,0),(3,'agent','kept live',1,1),(4,'agent','kept unlanded',1,2),(5,'agent','selected worktree',NULL,2),(7,'agent','other worktree',6,0)",[]).unwrap();
     for (id, path, branch) in [
-        ("5", &chosen, "chosen"),
+        ("5", &chosen, "roundup/agent-5"),
         ("4", &unfinished, "unfinished"),
         ("7", &other, "other"),
     ] {
@@ -336,7 +336,8 @@ async fn u5690d_selection_removal_preserves_unselected_work() {
     );
     assert_eq!(call(&daemon, "pad.list", Value::Null).await.unwrap(), pads);
     assert!(!chosen.exists());
-    assert!(!git(&["branch", "--list", "chosen"]).contains("chosen"));
+    // AF8717j: the branch roundup made for the selected Agent goes.
+    assert!(git(&["branch", "--list", "roundup/agent-5"]).is_empty());
     assert!(git(&["branch", "--list", "unfinished"]).contains("unfinished"));
     assert!(git(&["branch", "--list", "other"]).contains("other"));
     assert_eq!(
