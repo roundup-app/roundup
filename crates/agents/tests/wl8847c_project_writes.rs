@@ -2,7 +2,6 @@
 //! launch's, on the Machine.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-
 use std::path::{Path, PathBuf};
 
 const CREATING: [&str; 8] = [
