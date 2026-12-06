@@ -226,11 +226,16 @@
 }
 
 /* DB2: the clicked box on the canvas, in the existing selected tint. */
+.visual-drawing .box-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
 .visual-drawing .box-selected {
   position: absolute;
   background: var(--selected);
-  border: var(--hairline-width) solid var(--accent);
-  box-sizing: border-box;
   pointer-events: none;
 }
 
@@ -241,7 +246,7 @@
   background: none;
   outline: 0;
   cursor: pointer;
-  z-index: 1;
+  pointer-events: auto;
 }
 
 /* D6: Excalidraw's interactive canvas is z-index 2, so its stack is closed and the box buttons sit above it. The box answers pointer and keyboard in region paint. */
@@ -264,12 +269,12 @@
   outline: 0;
 }
 
-.box-target:hover :is(rect, path, polygon) {
-  fill: var(--hover);
+.visual-mermaid .box-target:hover {
+  --box-ground: var(--hover);
 }
 
-.box-target:focus-visible :is(rect, path, polygon) {
-  fill: var(--selected-hover);
+.visual-mermaid .box-target:focus-visible {
+  --box-ground: var(--selected-hover);
 }
 
 /* DB2: the clicked box's line and its link, under the drawing. */
@@ -281,7 +286,6 @@
 
 .box-place .box-line {
   margin: 0;
-  line-height: 1.25;
   color: var(--text);
 }
 

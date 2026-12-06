@@ -54,9 +54,7 @@ export const boxPlace = (host: HTMLElement, boxes: ReadonlyMap<string, Box>) => 
 
       if (!box) return false;
 
-      place.scrollIntoView?.({ block: "nearest" });
-
-      if (box.line) {
+            if (box.line) {
         const line = document.createElement("p");
 
         line.className = "box-line";
@@ -89,6 +87,7 @@ export const boxPlace = (host: HTMLElement, boxes: ReadonlyMap<string, Box>) => 
       }
 
       place.append(address);
+      place.scrollIntoView?.({ block: "nearest" });
 
       return true;
     },
@@ -111,6 +110,8 @@ export const boxTargets = ({ host, surface, elements, boxes, view, editing }: {
   editing: () => boolean;
 }) => {
   const targets = new Map<BoxElement, HTMLElement>();
+  // A sibling of the surface: Excalidraw's React root clears its container on first render, so nothing appended there survives.
+  const layer = Object.assign(document.createElement("div"), { className: "box-layer" });
   const place = boxPlace(host, boxes);
   let picked: BoxElement | undefined;
 
@@ -124,18 +125,20 @@ export const boxTargets = ({ host, surface, elements, boxes, view, editing }: {
   };
 
   const mark = () => {
-    const overlay = surface.querySelector<HTMLElement>(":scope > .box-selected");
+    const overlay = layer.querySelector<HTMLElement>(":scope > .box-selected");
 
     targets.forEach((target, element) => frame(element, target));
 
     if (!picked) return overlay?.remove();
-    const shown = overlay ?? surface.appendChild(Object.assign(document.createElement("div"), { className: "box-selected" }));
+    const shown = overlay ?? layer.appendChild(Object.assign(document.createElement("div"), { className: "box-selected" }));
 
     shown.dataset.box = picked.id;
     frame(picked, shown);
   };
 
   if (!place) return { mark };
+
+  surface.after(layer);
 
   for (const element of elements) {
     if (!boxes.has(element.id) || element.isDeleted) continue;
@@ -144,7 +147,7 @@ export const boxTargets = ({ host, surface, elements, boxes, view, editing }: {
     target.type = "button";
     target.className = "box-target";
     target.setAttribute("aria-label", elements.find((other) => other.containerId === element.id && other.text)?.text ?? element.id);
-    // listener-owner: the target is a child of the surface, removed with the block.
+    // listener-owner: the target is a child of the layer, removed with the block.
     target.addEventListener("click", (event) => {
       event.stopPropagation();
       picked = element;
@@ -152,7 +155,7 @@ export const boxTargets = ({ host, surface, elements, boxes, view, editing }: {
       mark();
     });
     targets.set(element, target);
-    surface.append(target);
+    layer.append(target);
   }
 
   // listener-owner: the surface is torn down with the block, which has no Solid owner.

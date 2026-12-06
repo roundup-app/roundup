@@ -142,6 +142,22 @@ const pick = (host: HTMLElement, text: string) => {
     node.setAttribute("tabindex", "0");
     node.setAttribute("aria-label", node.textContent?.trim() || id);
     node.classList.add("box-target");
+
+    // Mermaid's `#<svg id> .node rect` outranks any class rule, so the ground reads a custom property the hover and focus rules set.
+    const ground = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    const box = node.getBBox?.();
+
+    ground.setAttribute("class", "box-ground");
+    ground.setAttribute("style", "fill: var(--box-ground, transparent); stroke: none; pointer-events: none");
+
+    if (box) {
+      ground.setAttribute("x", String(box.x));
+      ground.setAttribute("y", String(box.y));
+      ground.setAttribute("width", String(box.width));
+      ground.setAttribute("height", String(box.height));
+    }
+
+    node.insertBefore(ground, node.querySelector(":scope > .label"));
     // listener-owner: the node goes with the host's innerHTML.
     node.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
