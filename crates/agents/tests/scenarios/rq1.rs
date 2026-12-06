@@ -18,7 +18,7 @@ fn millis(line: &Value) -> i64 {
     i64::try_from(at.unix_timestamp_nanos() / 1_000_000).unwrap()
 }
 
-fn lines(jsonl: &str) -> Vec<Value> {
+pub fn lines(jsonl: &str) -> Vec<Value> {
     jsonl
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
@@ -26,7 +26,7 @@ fn lines(jsonl: &str) -> Vec<Value> {
 }
 
 /// Every recorded hook and title as an Observation at its instant, in the order they happened.
-fn timeline() -> Vec<(i64, Observation)> {
+pub fn timeline() -> Vec<(i64, Observation)> {
     let hooks = lines(HOOKS)
         .into_iter()
         .map(|line| (millis(&line), Observation::Signal(line["payload"].clone())));
