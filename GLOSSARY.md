@@ -261,6 +261,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Captured Order (`CapturedOrder`, `SetOrderParams.captured`) | same | — |
 | Order title | same | — |
 | Pin (`Pin`, `SpawnParams.pin`, `ContextSelf.pin`: the `facts` a parent copied word for word from its moo card and an optional `draft` link, passed at spawn and kept on the child's row; read with `agent_context`'s `self.pin`; user label Pinned) | Pinned | — |
+| Report check (`agent.checkReport`, `agent_check_report`, `PinCheck`, `AgentNode.pin_checks`: a parent's verdict, held, drifted or clashed, on each pin fact of a child's report, kept on the child's node) | none | — |
 | Spawn prompt | same | — |
 | Clarification order | same | — |
 | Skill | same | — |
