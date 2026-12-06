@@ -12,6 +12,7 @@ import type { ConnectedProject } from "../state/connectedProject";
 import type { Candidate } from "./queue";
 import type { StateAlerts } from "../rail/stateAlerts";
 import type { ProjectAlerts } from "../state/projectAlerts";
+import type { Writing } from "../state/writing";
 
 const TodoHost = lazy(() => import("../todos/TodoDrawer").then(module => ({ default: module.TodoHost })));
 
@@ -24,7 +25,7 @@ const todoItem = (id: number) => `todo:${id}`;
 const padItem = (name: string) => `pad:${name}`;
 
 /** U410: the Events of one open Project that make a Toast, as Candidates. `select` is how a click reaches the Agent's row, `show` the Project's tab. */
-export const watchProject = (connected: ConnectedProject, pushCandidate: (candidate: Candidate) => void, show: () => void, isActive: () => boolean, settleItem: (item: string) => void, alerts?: StateAlerts, suppress: (key: string) => void = () => {}, project: () => ProjectAlerts = () => "all"): Unsubscribe => {
+export const watchProject = (connected: ConnectedProject, pushCandidate: (candidate: Candidate) => void, show: () => void, isActive: () => boolean, settleItem: (item: string) => void, alerts?: StateAlerts, suppress: (key: string) => void = () => {}, project: () => ProjectAlerts = () => "all", writing?: Writing): Unsubscribe => {
   const { rail, events, app, drawer } = connected;
   const owned = (item: string) => JSON.stringify([connected.project.path, item]);
   const settle = (item: string) => settleItem(owned(item));
@@ -34,7 +35,26 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
 
   const approvals = watchApprovals(connected, (extension, line) => { const item = `extension:${extension}:approval`; push({ key: item, item, kind: "error", name: extension, line, selected: false, open: () => null }); }, isActive);
 
+  // U8668b: Agents whose Kind changed while the user was writing; U8668c raises each one's current state when writing ends.
+  const waitingFor = new Set<string>();
+
   const stopFiltering = createRoot(dispose => {
+    createEffect(() => writing?.active() ?? false, (active) => {
+      if (active) return;
+
+      const waiting = [...waitingFor];
+
+      waitingFor.clear();
+      waiting.forEach((id) => {
+        const found = rail.nodes.find((each) => each.id === id);
+        const node = found && isDoor(found) ? found : undefined;
+
+        if (node?.status && node.alert_level !== "quiet") raise(id, node.status.kind, node.name);
+      });
+    });
+
+    createEffect(() => rail.selected(), () => { writing?.switched(); }, { defer: true });
+
     // U8071: an alert waits for its Project's tab to be shown.
     let wasActive = untrack(isActive);
 
@@ -49,6 +69,26 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
 
     return dispose;
   });
+
+  const raise = (id: string, kind: Kind, name: string) => {
+    const node = rail.nodes.find((each) => each.id === id);
+    const selected = isActive() && rail.selected() === id;
+    const raised = alerts?.changed({ key: owned(id), id, name, kind, selected, level: node?.alert_level ?? "default", project: project() });
+
+    if (kind !== "needs-you" && kind !== "error") return;
+
+    push({
+      key: id,
+      item: `agent:${id}`,
+      kind,
+      name,
+      // U6249d: an error toast keeps the name and glyph; its cause shows once, on the Agent's own row.
+      line: kind === "error" ? "" : copy.needsYou,
+      selected,
+      silent: raised !== undefined && !raised.chime,
+      open: openAgent(id),
+    });
+  };
 
   const byAgent = (actor: Actor, item: string, line: string, open: Candidate["open"]): Candidate | null => {
     if (actor.kind !== "agent") return null;
@@ -133,22 +173,13 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
         return;
       }
 
-      const selected = isActive() && rail.selected() === id;
-      const raised = alerts?.changed({ key: owned(id), id, name: node?.name ?? id, kind: status.kind, selected, level: node?.alert_level ?? "default", project: project() });
+      if (writing?.active()) {
+        waitingFor.add(id);
 
-      if (status.kind !== "needs-you" && status.kind !== "error") return;
+        return;
+      }
 
-      push({
-        key: id,
-        item: `agent:${id}`,
-        kind: status.kind,
-        name: node?.name ?? id,
-        // U6249d: an error toast keeps the name and glyph; its cause shows once, on the Agent's own row.
-        line: status.kind === "error" ? "" : copy.needsYou,
-        selected,
-        silent: raised !== undefined && !raised.chime,
-        open: openAgent(id),
-      });
+      raise(id, status.kind, node?.name ?? id);
     } else if (event.name === "extension.problem") {
       // UA11: one Toast per problem, whatever the Switcher shows.
       const item = `extension:${event.data.extension}:${event.data.cause}`;
