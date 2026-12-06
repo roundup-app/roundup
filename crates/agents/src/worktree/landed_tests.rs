@@ -209,3 +209,81 @@ fn lr8672c_state_reads_fetched_upstream_while_a_write_holds() {
     let state = f.state();
     assert_eq!(state.ahead, 0);
 }
+
+#[test]
+fn lr8672f_state_answers_within_500ms_while_a_removal_holds() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fixture();
+    write(&f.worktree.path, "b.txt", "b\n");
+    git(&f.worktree.path, &["add", "."]);
+    git(&f.worktree.path, &["commit", "-qm", "b"]);
+    f.land("cherry-pick");
+    let gone = f.worktree.path.with_file_name("gone");
+    git(
+        &f.project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "gone",
+            gone.to_str().unwrap(),
+        ],
+    );
+    let gone = Worktree {
+        path: gone,
+        branch: "gone".into(),
+        base: "main".into(),
+        adopted: false,
+    };
+
+    let tools = tempfile::tempdir().unwrap();
+    let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|dir| dir.join("git"))
+        .find(|p| p.is_file())
+        .unwrap();
+    let hold = tools.path().join("hold");
+    let started = tools.path().join("started");
+    std::fs::write(&hold, "").unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .arg(&started)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let wrapper = tools.path().join("git");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\ncase \"$1 $2\" in\n\"worktree remove\")\n\
+             echo > {started}\nwhile [ -e {hold} ]; do sleep 0.05; done\n\
+             {real} \"$@\"; exit $?;;\nesac\nexec {real} \"$@\"\n",
+            started = started.display(),
+            hold = hold.display(),
+            real = real.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut path = std::ffi::OsString::from(tools.path());
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap());
+    let git_with_wrapper = Git::with_path(path);
+
+    let removing = {
+        let (git, project) = (git_with_wrapper.bounded(), f.project.clone());
+        std::thread::spawn(move || git.remove_landed(&project, &gone))
+    };
+    std::fs::read_to_string(&started).unwrap();
+    let began = std::time::Instant::now();
+    let state = git_with_wrapper
+        .bounded()
+        .state(&f.project, &f.worktree)
+        .unwrap();
+    assert!(began.elapsed() < std::time::Duration::from_millis(500));
+    assert_eq!(state.ahead, 0);
+    assert!(!removing.is_finished(), "the removal is still held");
+    std::fs::remove_file(&hold).unwrap();
+    removing.join().unwrap().unwrap();
+}
