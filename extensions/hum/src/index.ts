@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { type Answer, createRuns, type Host, type Library, type ReadyChange, type Report, type Saved, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
+import { createRuns, type Host, type Library, type ReadyChange, type Report, type Saved, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { execFileSync } from "node:child_process";
 import { runCheck } from "./checks.ts";
@@ -61,7 +61,7 @@ type Dollar = {
 };
 
 /** The `todo` frame (HU4) hum reads. */
-type TodoFrame = { readonly id: number; readonly event: string; readonly answer?: Answer; readonly ready?: ReadyChange };
+type TodoFrame = { readonly id: number; readonly event: string; readonly answer?: string | null; readonly ready?: ReadyChange };
 
 /** What the runner passes `ci.step` (HU11a): the scratch Todo, the step and the branch. */
 type CiStepArgs = { readonly todo: { readonly id: number }; readonly step: string; readonly branch: string; readonly answer?: string };
@@ -300,7 +300,7 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 		if (frame.event === "owned") await runs.owned(frame.id);
 		else if (frame.event === "unblocked") await runs.unblocked(frame.id);
 		else if (frame.event === "ready" && frame.ready !== undefined) await runs.ready(frame.ready);
-		else if (frame.event === "answered" && frame.answer !== undefined) await runs.answered(frame.id, frame.answer);
+		else if (frame.event === "answered" && frame.answer != null) await runs.answered(frame.id, { text: frame.answer });
 		else if (frame.event === "taken" || frame.event === "lapsed") await runs.dropped(frame.id);
 	});
 
