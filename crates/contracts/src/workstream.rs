@@ -116,3 +116,70 @@ pub struct RewindAgent {
 pub struct Rewind {
     pub agents: Vec<RewindAgent>,
 }
+
+/// `workstream.clear_finished` (SCL8673a): the Door names the children it thinks are finished; the
+/// Daemon checks each against the rule and removes the ones that meet it.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ClearFinishedParams {
+    pub id: String,
+    /// Children of the Workstream, direct or nested, by name or id.
+    #[serde(default)]
+    pub agents: Vec<String>,
+    /// Todos by number.
+    #[serde(default)]
+    pub todos: Vec<u32>,
+    /// Pads by name.
+    #[serde(default)]
+    pub pads: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ClearKind {
+    Agent,
+    Todo,
+    Pad,
+}
+
+/// Why the Daemon kept a named item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ClearRefusal {
+    Unlanded,
+    Asking,
+    OpenTodo,
+    BlockerOfOpenTodo,
+    LinkedByOpenTodo,
+    ShownMessage,
+    Deliverable,
+    NotFinished,
+    NotInWorkstream,
+}
+
+/// One named item, cleared or kept.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ClearItem {
+    pub kind: ClearKind,
+    /// The Agent's Rail id, the Todo's number or the Pad's name.
+    pub id: String,
+    pub name: String,
+    /// Set on a kept item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = ClearRefusal)]
+    pub reason: Option<ClearRefusal>,
+}
+
+/// What `workstream.clear_finished` returns: every cleared item, every refusal with its reason, and
+/// the line the Door's summary carries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ClearFinished {
+    pub cleared: Vec<ClearItem>,
+    pub refused: Vec<ClearItem>,
+    /// Counts per kind (a kind with none is omitted) and the restore link, for the settlement
+    /// summary; `none cleared` when nothing was.
+    pub summary: String,
+    /// The key the removals are retained under: `<operation>-agents` for `rail.restore`,
+    /// `<operation>-todos` for `todo.restore` and `<operation>-pad-<n>` for `pad.restore`, `n` from 0
+    /// in the order the cleared Pads are listed.
+    pub operation: String,
+}

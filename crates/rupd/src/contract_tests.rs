@@ -269,6 +269,11 @@ async fn u4593_agent_inputs_resolve_before_dispatch() {
             ("terminal.read", json!({"reader":selector}), "/reader"),
             ("agent.wake", json!({"ids":[selector]}), "/ids/0"),
             (
+                "workstream.clear_finished",
+                json!({"agents":[selector]}),
+                "/agents/0",
+            ),
+            (
                 "workstream.rewind",
                 json!({"turns":[{"agent":selector,"turn":"t"}]}),
                 "/turns/0/agent",

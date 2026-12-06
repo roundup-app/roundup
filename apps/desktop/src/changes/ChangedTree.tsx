@@ -237,6 +237,7 @@ export const ChangedTree = (props: { grouped: Grouped; lens: Lens; finding: bool
     onDblClick={() => props.onEdit(each.file.path)} onKeyDown={event => { if (event.key === "Enter") props.onEdit(each.file.path); }}>
     <Show when={fileFolder(each.file.path, sharedFiles())}>{folder => <span class="changes-row-folder">{folder()}</span>}</Show>
     <Name text={fileName(each.file.path)} />
+    <Show when={each.file.landed}><span class="changes-row-status">{copy.alreadyOnMain}</span></Show>
     <Show when={isNew(each.file.status)}><span class="changes-row-status">{statusText[each.file.status]}</span></Show>
     <Show when={each.file.counts}>{counts => <Counts added={counts().added} removed={counts().removed} />}</Show>
   </TreeItem>;

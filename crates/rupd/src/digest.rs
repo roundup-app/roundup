@@ -188,6 +188,10 @@ impl World {
         self.todos.clone()
     }
 
+    pub(crate) fn pads(&self) -> &[contracts::pad::Pad] {
+        &self.pads
+    }
+
     pub fn sources(&self) -> messages::digest::Sources<'_> {
         messages::digest::Sources {
             completed: self.completed.clone(),
