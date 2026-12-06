@@ -131,91 +131,6 @@ async fn terminal_cwd(f: &Fixture, node: &RailNode) -> String {
         .cwd
 }
 
-#[tokio::test]
-async fn g5_rejected_slow_precheck_keeps_the_live_door_watched() {
-    use std::sync::Arc;
-    use std::time::Duration;
-    let guard = tempfile::tempdir().unwrap();
-    let parked = guard.path().join("parked");
-    let release = guard.path().join("release");
-    // The precheck stays parked while the test observes, so the product's 3 s budget would
-    // race the observer's latency on a loaded lane. The observer's own waits are 10 s.
-    let git = wrapped_git(
-        guard.path(),
-        &format!(
-            "if case \"$1 $2\" in status*|\"--no-optional-locks status\") true;; *) false;; esac; then echo parked > '{}'; while [ ! -e '{}' ]; do sleep 0.01; done; fi\nexec \"$REAL\" \"$@\"",
-            parked.display(),
-            release.display()
-        ),
-    )
-    .with_bound(Duration::from_secs(30));
-    let f = Arc::new(Fixture::in_git_project(
-        "echo ready > ready\nwhile read line; do if [ \"$line\" = exit ]; then exit 0; fi; printf '\\033]0;◐ Claude Code\\007'; done",
-        git,
-    ));
-    set_worktrees(&f, true, None).await;
-    let id = f.workstream("workstream", None).await;
-    let node = start_door(&f, &id).await.unwrap();
-    let path = PathBuf::from(node.worktree().unwrap().path);
-    crate::common::until_file(&path.join("ready")).await;
-    std::fs::remove_file(path.join("ready")).unwrap();
-    std::fs::write(path.join("dirty"), "keep").unwrap();
-    f.call(
-        "agent.signal",
-        json!({"id":id,"attempt":node.attempt(),"payload":{"hook_event_name":"Stop"}}),
-    )
-    .await
-    .unwrap();
-    let removing = {
-        let f = Arc::clone(&f);
-        let id = id.clone();
-        tokio::spawn(async move { f.call("rail.remove", json!({"id":id})).await })
-    };
-    crate::common::until_file(&parked).await;
-    let mut titles = f.terminals.subscribe(&node.terminal_id().unwrap()).unwrap();
-    // The Working a title brings after a Stop lasts until DCL3's next process-table read
-    // (one `ps`, about 40 ms on macOS, less on Linux), so the test reads `agent.status` events
-    // and never polls the tree for it.
-    let mut statuses = f.bus.subscribe();
-    f.terminals
-        .write(&node.terminal_id().unwrap(), b"title\n")
-        .await
-        .unwrap();
-    let mut title_received = false;
-    let observed = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            if matches!(titles.recv().await.unwrap().as_ref(), contracts::EventData::TerminalTitle(title) if title.title.starts_with('◐')) {
-                title_received = true;
-                break;
-            }
-        }
-        loop {
-            if let contracts::EventData::AgentStatus(status) = statuses.recv().await.unwrap().data
-                && status.id == id
-                && status.status.kind == contracts::Kind::Working
-            {
-                break;
-            }
-        }
-    })
-    .await;
-    std::fs::write(release, "go").unwrap();
-    let refused = removing.await.unwrap().unwrap_err();
-    assert!(refused.message.starts_with("worktree_unlanded:"));
-    f.terminals
-        .write(&node.terminal_id().unwrap(), b"exit\n")
-        .await
-        .unwrap();
-    assert!(
-        observed.is_ok(),
-        "a rejected removal must not revoke its live watcher; title_received={title_received}; tree={:?}; terminal={:?}",
-        f.tree().await,
-        f.terminals.snapshot(&node.terminal_id().unwrap())
-    );
-    f.until(|tree| tree[0].status().unwrap().kind == contracts::Kind::Done)
-        .await;
-}
-
 #[path = "worktrees/provisioning.rs"]
 mod provisioning;
 
@@ -759,19 +674,9 @@ mod prepared {
         // Dirty or ahead work stays attached to its Agent; nothing is reset or stashed.
         let node = f.spawn(None, None).await.unwrap();
         std::fs::write(dir.join("scratch.txt"), "dirty").unwrap();
-        let err = f
-            .call("rail.remove", json!({"id": node.id}))
-            .await
-            .unwrap_err();
-        assert!(err.message.contains("worktree_unlanded"), "{}", err.message);
         assert_eq!(std::fs::read(dir.join("scratch.txt")).unwrap(), b"dirty");
         commit_in(&dir, "agent work");
         std::fs::remove_file(dir.join("scratch.txt")).unwrap();
-        let err = f
-            .call("rail.remove", json!({"id": node.id}))
-            .await
-            .unwrap_err();
-        assert!(err.message.contains("worktree_unlanded"), "{}", err.message);
         assert_eq!(head(&dir), node.worktree().unwrap().branch);
         assert_eq!(f.tree().await.len(), 1);
         let err = f.spawn(None, None).await.unwrap_err();

@@ -115,7 +115,6 @@ impl Daemon {
                     .try_into()
                     .map_err(RpcError::internal)?,
             ),
-            worktree: Some(contracts::agent::WorktreeFate::Keep),
         };
         self.remove_selection_ending(actor, p, false)
             .await
