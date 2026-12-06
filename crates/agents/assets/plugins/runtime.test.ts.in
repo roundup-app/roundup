@@ -1,7 +1,7 @@
 import { test, expect } from "claude-code/testing";
 import { update } from "claude-code";
-import { register as hope } from "../hope/hooks/slop.tsx";
-import { register as hunch } from "../hunch/hooks/tend.tsx";
+import { register as hope } from "../hope/hooks/index.tsx";
+import { register as hunch } from "../hunch/hooks/index.tsx";
 
 test("Q11 runtime hook closure", () => {
   expect(update).toBeDefined();
@@ -13,6 +13,6 @@ test("Q11 runtime hook closure", () => {
   expect(hopeEvents).toContain("prompt.submit");
   expect(hopeEvents).toContain("ui.render");
   expect(hunchEvents).toContain("session.start");
-  expect(hunchEvents).toContain("tool.call");
+  expect(hunchEvents).toContain("turn.complete");
   expect(hunchEvents).toContain("ui.render");
 });

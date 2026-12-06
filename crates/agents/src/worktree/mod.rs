@@ -763,6 +763,8 @@ use exclude::exclude_worktrees;
 
 mod adopt;
 mod command;
+#[cfg(test)]
+mod ia8643;
 mod remote;
 pub use remote::Machines;
 mod landed;

@@ -156,14 +156,15 @@ pub enum BusyKind {
     Pass,
 }
 
-/// One row of `daemon.busy`: what a method or pass did since the Daemon started.
+/// One row of `daemon.busy`: what a method or pass did since the Daemon started. `wall_ms` is wall-clock
+/// time from entry to return, waits included, never CPU time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct BusyRow {
     pub name: String,
     pub kind: BusyKind,
     #[specta(type = specta_typescript::Number)]
     pub calls: u64,
-    pub busy_ms: f64,
+    pub wall_ms: f64,
 }
 
 #[derive(Serialize, Deserialize, Type, JsonSchema)]
