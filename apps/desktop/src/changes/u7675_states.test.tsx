@@ -444,9 +444,9 @@ it("u7675e_question_mark_lists_the_keys", async () => {
   const keys = await screen.findByRole("region", { name: copy.keys });
   const items = within(keys).getAllByRole("listitem").map(item => item.textContent ?? "");
 
-  // Up and Down, Left and Right, Tab, J and K, L, /, ] and [, V (Viewed), X, N, E and Delete, G, H (Overview, U8333a), Enter, Esc and ? are listed, and N on a list row (U7691a), Left and Right for a focused diagram (U7703c), and Space (U8011a).
-  expect(items).toHaveLength(18);
-  expect(items.filter(item => /^V\b/.test(item))).toHaveLength(1);
+  // Up and Down, Left and Right, Tab, J and K, L, /, ] and [, X, N, E and Delete, G, H (Overview, U8333a), Enter, Esc and ? are listed, and N on a list row (U7691a), Left and Right for a focused diagram (U7703c), and Space (U8011a).
+  expect(items).toHaveLength(17);
+  expect(items.filter(item => /^V\b/.test(item))).toHaveLength(0);
   expect(items.filter(item => /^[RWD]\b/.test(item))).toHaveLength(0);
   press("?");
   await gone(() => screen.queryByRole("region", { name: copy.keys }));
@@ -459,7 +459,7 @@ it("u7675e_keys_do_not_fire_while_typing_in_a_note_field", async () => {
   startNote();
   const box = within(screen.getByRole("form", { name: copy.lineNote })).getByLabelText(copy.note);
 
-  for (const key of ["j", "k", "l", "/", "]", "[", "v", "x", "?", "n", "e", "g", "Delete", "Backspace"]) press(key, box);
+  for (const key of ["j", "k", "l", "/", "]", "[", "x", "?", "n", "e", "g", "Delete", "Backspace"]) press(key, box);
   await marks(at("new", 1));
   absent(() => screen.queryByRole("region", { name: copy.keys }));
   isOpen("a.ts");

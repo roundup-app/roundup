@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { expect, it } from "vitest";
 import { copy } from "./copy";
-import { chooseLens, counted, landed, lensGroup, moduleKeys, press, region, setUpView, showViewedRows, showing, tabNamed } from "./viewHarness";
+import { chooseLens, counted, landed, lensGroup, moduleKeys, press, region, setUpView, showing, tabNamed } from "./viewHarness";
 
 setUpView();
 
@@ -18,7 +18,7 @@ const map = () => within(screen.getByRole("group", { name: copy.changeMap }));
 
 const blocks = () => map().getAllByRole("button", { hidden: true });
 
-const block = (name: string) => blocks().find(each => (each.getAttribute("aria-label") ?? "").startsWith(name + ","));
+const block = (name: string) => blocks().find(each => (each.getAttribute("aria-label") ?? "").split(",")[0] === name);
 
 it("u8012a_the_map_holds_one_block_per_item_in_list_order", async () => {
   await landed(() => ({ files: FILES }));
@@ -45,39 +45,12 @@ const there = (name: string) => {
   return found;
 };
 
-it("u8012a_a_blocks_name_says_the_item_its_size_and_whether_it_is_viewed", async () => {
+it("u8012a_a_blocks_name_says_the_item_and_its_size", async () => {
   await landed(() => ({ files: FILES }));
   await showing("crates/a/src/x.rs");
-  expect(there("crates/a").getAttribute("aria-label")).toBe(copy.mapBlock("crates/a", `${copy.addedLines(5)} ${copy.removedLines(1)}`, false));
+  expect(there("crates/a").getAttribute("aria-label")).toBe(copy.mapBlock("crates/a", `${copy.addedLines(5)} ${copy.removedLines(1)}`));
   expect(there("crates/a").getAttribute("aria-current")).toBe("true");
-  expect(there("crates/d").getAttribute("aria-label")).toBe(copy.mapBlock("crates/d", "", false));
-  press("v");
-  await waitFor(() => expect(there("crates/a").getAttribute("aria-label")).toBe(copy.mapBlock("crates/a", `${copy.addedLines(5)} ${copy.removedLines(1)}`, true)));
-});
-
-it("u8012b_marking_fills_a_block_and_the_open_mark_moves_on", async () => {
-  await landed(() => ({ files: FILES }));
-  await showing("crates/a/src/x.rs");
-  expect(there("crates/a").hasAttribute("data-open")).toBe(true);
-  expect(there("crates/a").hasAttribute("data-viewed")).toBe(false);
-  press("v");
-  await showing("crates/b/src/y.rs");
-  expect(there("crates/a").hasAttribute("data-viewed")).toBe(true);
-  expect(there("crates/a").hasAttribute("data-open")).toBe(false);
-  expect(there("crates/b").hasAttribute("data-open")).toBe(true);
-});
-
-it("u8012b_viewed_blocks_stay_when_their_rows_are_hidden", async () => {
-  await landed(() => ({ files: FILES }));
-  await showing("crates/a/src/x.rs");
-  press("v");
-  await showing("crates/b/src/y.rs");
-  await waitFor(() => expect(moduleKeys()).not.toContain("m:crates/a"));
-  expect(blocks().length).toBe(4);
-  fireEvent.click(there("crates/a"));
-  await showing("crates/a/src/x.rs");
-  expect(moduleKeys()).toContain("m:crates/a");
-  showViewedRows();
+  expect(there("crates/d").getAttribute("aria-label")).toBe(copy.mapBlock("crates/d", ""));
 });
 
 it("u8012b_each_lens_has_its_own_blocks", async () => {

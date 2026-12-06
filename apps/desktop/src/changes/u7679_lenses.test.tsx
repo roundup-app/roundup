@@ -440,7 +440,7 @@ it("u7679c_each_agent_keeps_its_lens_and_a_new_session_opens_on_modules", async 
   expect(lensNow()).toBe(copy.lenses.modules);
 });
 
-it("u8010a_the_view_opens_on_the_first_unviewed_items_code_with_no_click", async () => {
+it("cvf1a_the_view_opens_on_the_remembered_item_else_the_first", async () => {
   const { app } = await landed(() => ({ files: MODS }));
 
   await showing("a/x.ts");
@@ -601,5 +601,5 @@ it("u7679e_the_keys_list_names_the_lens_and_find_keys", async () => {
   expect(items.some(item => /^L\b.*lens/i.test(item))).toBe(true);
   expect(items.some(item => /^\/.*find/i.test(item))).toBe(true);
   expect(items.some(item => /^J and K\b.*item/.test(item))).toBe(true);
-  expect(items.some(item => /^Space reads on\b/.test(item))).toBe(true);
+  expect(items.some(item => /^Space reads on: scroll, then open the next item/.test(item))).toBe(true);
 });

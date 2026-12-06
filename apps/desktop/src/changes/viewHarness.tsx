@@ -229,13 +229,3 @@ export const setUpView = () => {
     if (plain) Object.defineProperty(Element.prototype, "scrollTop", plain); else Reflect.deleteProperty(Element.prototype, "scrollTop");
   });
 };
-
-/** U8011b: the viewed rows listed again: the list header's toggle, pressed once. */
-export const showViewedRows = () => {
-  const toggle = region().querySelector<HTMLElement>(".changes-viewed-toggle");
-
-  if (toggle?.getAttribute("aria-pressed") === "false") fireEvent.click(toggle);
-};
-
-/** Waits until the list's viewed toggle is there (some item is viewed) or gone (none is). */
-export const viewedSome = (some: boolean) => waitFor(() => expect(region().querySelector(".changes-viewed-toggle") !== null).toBe(some));

@@ -28,7 +28,7 @@ export type CopyValue = string | number | undefined;
 
 export const labels = new Map([
   ["held", "held alerts"], ["open-tab", "the selected Project"], ["tab-order", "the Project tab order"], ["project-alerts", "Project alert levels"], ["unseen", "read markers"], ["drafts", "unfinished work"],
-  ["import", "imported work"], ["rail", "Rail layout"], ["app-settings", "settings"], ["updates-told", "update notices"],
+  ["import", "imported work"], ["rail", "Rail layout"], ["app-settings", "settings"], ["updates-told", "update notices"], ["changes-folds", "Changes folds"],
   ["viewer", "panel layout"],
  ]);
 
