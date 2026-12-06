@@ -264,35 +264,35 @@
 }
 
 /* DB2: a Mermaid box with a line answers like a quiet button: the pointer, and ink only. */
-.visual-mermaid .box-target {
+.mermaid-box {
   cursor: pointer;
   outline: 0;
 }
 
-.visual-mermaid .box-target .box-ground {
+.mermaid-box .box-ground {
   opacity: 0;
 }
 
-.visual-mermaid .box-target:hover,
-.visual-mermaid .box-target:focus-visible {
+.mermaid-box:hover,
+.mermaid-box:focus-visible {
   --box-ink: var(--text);
 }
 
-.visual-mermaid .box-target:hover {
+.mermaid-box:hover {
   color: var(--hover);
 }
 
-.visual-mermaid .box-target:focus-visible {
+.mermaid-box:focus-visible {
   color: var(--selected-hover);
 }
 
-.visual-mermaid .box-target:hover .box-ground,
-.visual-mermaid .box-target:focus-visible .box-ground {
+.mermaid-box:hover .box-ground,
+.mermaid-box:focus-visible .box-ground {
   opacity: 1;
 }
 
-.visual-mermaid .box-target:hover :is(text, .nodeLabel, .label),
-.visual-mermaid .box-target:focus-visible :is(text, .nodeLabel, .label) {
+.mermaid-box:hover :is(text, .nodeLabel, .label),
+.mermaid-box:focus-visible :is(text, .nodeLabel, .label) {
   color: var(--box-ink);
 }
 

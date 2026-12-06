@@ -141,7 +141,7 @@ const pick = (host: HTMLElement, text: string) => {
     node.setAttribute("role", "button");
     node.setAttribute("tabindex", "0");
     node.setAttribute("aria-label", node.textContent?.trim() || id);
-    node.classList.add("box-target");
+    node.classList.add("box-target", "mermaid-box");
 
     // Mermaid's `#<svg id> .node rect` outranks any class rule, so the ground draws the node's `color`, which the hover and focus rules set.
     const ground = document.createElementNS("http://www.w3.org/2000/svg", "rect");
