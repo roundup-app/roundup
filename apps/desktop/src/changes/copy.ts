@@ -38,15 +38,13 @@ export const copy = {
   changedSinceTraced: "Changed since traced",
   languageName: (language: string) => language === "typescript" ? sharedCopy.typescript : `${language.slice(0, 1).toUpperCase()}${language.slice(1)}`,
   overview: sharedCopy.overview,
-  /** U7680a: the button and the row's word, and U7680d's words. */
-  viewed: "Viewed",
+  /** CVF1b: a file's name line, a button that folds the file; CVF1c: the dot a folded file shows once it changed. */
+  fileLine: (path: string) => `File ${path}`,
   /** @prose */
-  changedSinceViewed: "Changed since you viewed it",
-  /** U8011b: the list header's toggle: its name and tooltip, pressed while the viewed items show. */
-  showViewed: "Show viewed items",
+  changedSinceFolded: "Changed since you folded it",
   changeMap: "Change map",
   /** @prose */
-  mapBlock: (name: string, size: string, viewed: boolean) => [name, size, viewed ? "viewed" : "not viewed"].filter(Boolean).join(", "),
+  mapBlock: (name: string, size: string) => [name, size].filter(Boolean).join(", "),
   findFile: "Find a file",
   /** @prose */
   noChangesIn: (lens: string) => `No changes in ${lens}`,
@@ -126,9 +124,7 @@ export const copy = {
     /** @prose */
     "Square brackets jump to the next or previous change.",
     /** @prose */
-    "V marks the open item viewed and opens the next one.",
-    /** @prose */
-    "Space reads on: scroll, then mark viewed and open the next item.",
+    "Space reads on: scroll, then open the next item.",
     /** @prose */
     "X shows more of the nearest hidden lines.",
     /** @prose */

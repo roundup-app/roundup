@@ -43,7 +43,7 @@ const present = (expression: string) => "!!document.querySelector(" + JSON.strin
 
 const TAB = (lens: string, checked = "") => present('.changes-side .app-segment[aria-label^="' + lens + ' "]' + checked);
 
-// U8012c: `just capture U8012c` writes the Modules list over the 14-module fixture with its change map holding viewed, open and unviewed blocks and a one-line item at the floor, at 1512 by 950 and at the centre's 388 px minimum, dark and light, over the U26 harness; the design critic judges the place and the looks.
+// U8012c: `just capture U8012c` writes the Modules list over the 14-module fixture with its change map holding open and other blocks and a one-line item at the floor, at 1512 by 950 and at the centre's 388 px minimum, dark and light, over the U26 harness; the design critic judges the place and the looks.
 it("u8012c_the_map_is_captured_for_the_critic", async () => {
   const directory = captureDir("U8012c");
 
@@ -114,20 +114,14 @@ it("u8012c_the_map_is_captured_for_the_critic", async () => {
     await until(TAB(name, "[data-checked]"));
   };
 
-  /** The first module opens and, on the wide lanes, is marked viewed, which opens the next: a filled, an open and many unviewed blocks. At the centre's minimum the viewed mark freezes this Chrome's page, so those lanes open a block's item and mark nothing. */
-  const mapped = async (wide: boolean) => {
+  /** A block's item opens: one open block among the others. */
+  const mapped = async () => {
     await lens("Modules");
     await browser("click", ".change-map-block:nth-child(2)");
     await until(present(".changes-row[data-open=\"true\"]"));
 
-    if (wide) {
-      await read("(() => { document.querySelector('.diff-content').focus(); return true; })()");
-      await browser("press", "v");
-      await until(present(".change-map-hit[data-viewed]"));
-    }
-
     await browser("mouse", "move", "400", "800");
-    await shot("modules-map", present(".change-map-hit[data-open]") + " && " + present(".change-map-block:not([data-viewed]):not([data-open])"));
+    await shot("modules-map", present(".change-map-hit[data-open]") + " && " + present(".change-map-block:not([data-open])"));
   };
 
   const lanes = [{ name: "dark-wide", scheme: "dark", wide: true }, { name: "dark-centre", scheme: "dark", wide: false }, { name: "light-wide", scheme: "light", wide: true }, { name: "light-centre", scheme: "light", wide: false }];
@@ -142,7 +136,7 @@ it("u8012c_the_map_is_captured_for_the_critic", async () => {
       await browser("set", "viewport", String(SIZE.wide), String(SIZE.height));
       await until("!!window.__fake && !!document.querySelector('.changes-icon')");
       await opened(each.wide);
-      await mapped(each.wide);
+      await mapped();
       await browser("close");
     }
   } finally {

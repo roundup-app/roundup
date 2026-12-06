@@ -65,7 +65,7 @@ it("u8333a_the_view_shows_no_bar_name_base_picker_count_or_progress", async () =
 
   const view = await screen.findByRole("region", { name: "Changes" });
 
-  expect(view.textContent).not.toMatch(/\bviewed$|of \d+ viewed|From /);
+  expect(view.textContent).not.toMatch(/of \d+ viewed|From /);
   expect(within(view).queryByRole("button", { name: copy.overview })).toBeNull();
 });
 
