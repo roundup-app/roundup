@@ -947,7 +947,7 @@ export const createRuns = (host: Host, library: Library) => {
 			}
 
 			if (run.unreported !== undefined) {
-				const picked = run.unreported.find((event) => event === answer.choice);
+				const picked = run.unreported.find((event) => event === (answer.choice ?? answer.text));
 				const to = picked === undefined ? undefined : nextStep(run.kind, run.state, picked, reads(run));
 
 				if (to === undefined) return;
@@ -960,7 +960,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 			if (interaction === undefined) return;
 
-			const event = answer.choice === undefined ? interaction.textEvent : interaction.choices?.find((c) => c.label === answer.choice)?.event.type;
+			const event = interaction.choices?.find((c) => c.label === (answer.choice ?? answer.text))?.event.type ?? (answer.choice === undefined ? interaction.textEvent : undefined);
 			const next = event === undefined ? undefined : nextStep(run.kind, run.state, event, reads(run));
 
 			if (next === undefined) return;

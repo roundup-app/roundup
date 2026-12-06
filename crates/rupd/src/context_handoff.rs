@@ -35,15 +35,6 @@ fn threshold(tuned: Option<u64>) -> u64 {
     })
 }
 
-/// The sum of a `usage` object's input, cache-read and cache-creation tokens, as `overview_cache`
-/// reads it.
-fn usage_total(usage: &Value) -> Option<u64> {
-    let count = |key: &str| usage.get(key).and_then(Value::as_u64);
-    count("input_tokens")?
-        .checked_add(count("cache_read_input_tokens").unwrap_or(0))?
-        .checked_add(count("cache_creation_input_tokens").unwrap_or(0))
-}
-
 /// The size after the latest assistant record at the end of a transcript.
 fn transcript_usage(path: &str) -> Option<u64> {
     let mut file = std::fs::File::open(path).ok()?;
@@ -55,7 +46,7 @@ fn transcript_usage(path: &str) -> Option<u64> {
         .rev()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|record| record.get("type").and_then(Value::as_str) == Some("assistant"))
-        .find_map(|record| usage_total(record.pointer("/message/usage")?))
+        .find_map(|record| agents::claude_code::cut::usage_total(record.pointer("/message/usage")?))
 }
 
 impl Daemon {
@@ -68,10 +59,13 @@ impl Daemon {
             return;
         };
         let stop = payload.get("hook_event_name").and_then(Value::as_str) == Some("Stop");
-        let size = payload.get("usage").and_then(usage_total).or_else(|| {
-            let path = payload.get("transcript_path")?.as_str()?;
-            stop.then(|| transcript_usage(path)).flatten()
-        });
+        let size = payload
+            .get("usage")
+            .and_then(agents::claude_code::cut::usage_total)
+            .or_else(|| {
+                let path = payload.get("transcript_path")?.as_str()?;
+                stop.then(|| transcript_usage(path)).flatten()
+            });
         if let Some(size) = size {
             self.context.used.lock().insert(id.to_owned(), size);
         }

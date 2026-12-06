@@ -75,7 +75,10 @@ export const panelOf = (waits: readonly Wait[], rows: readonly Row[]): Panel => 
 
 	for (const each of waits) addWait(elements, each);
 
-	for (const row of sorted) elements[`row-${row.todo}`] = { kind: "row", title: `#${row.todo} ${row.title}`, chip: row.chip, children: [] };
+	for (const row of sorted) {
+		elements[`row-${row.todo}`] = { kind: "row", title: `#${row.todo} ${row.title}`, chip: `row-${row.todo}-chip`, children: [] };
+		elements[`row-${row.todo}-chip`] = { kind: "chip", text: row.chip, tone: row.state === "stuck" ? "fault" : row.state === "waiting" ? "waiting" : "neutral" };
+	}
 
 	return { root: "root", elements };
 };
