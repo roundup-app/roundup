@@ -298,6 +298,74 @@ async fn g2_failure_leaves_no_branch_no_directory_no_node() {
 }
 
 #[tokio::test]
+async fn g2a_a_checkout_slower_than_the_app_bound_still_starts_the_agent() {
+    let wrapper = tempfile::tempdir().unwrap();
+    let git = wrapped_git(
+        wrapper.path(),
+        "if [ \"$1\" = worktree ] && [ \"$2\" = add ]; then sleep 3; fi\nexec \"$REAL\" \"$@\"",
+    )
+    .with_bound(std::time::Duration::from_secs(2));
+    let f = Fixture::in_git_project("sleep 30", git);
+    set_worktrees(&f, true, None).await;
+
+    let node = f.spawn(None, None).await.unwrap();
+
+    let path = node.worktree().unwrap().path;
+    assert!(Path::new(&path).join("README.md").is_file(), "{path}");
+}
+
+/// `git worktree add` that checks the folder out, then leaves it as a kill part way does: the
+/// files on disk, no index, and git's `initializing` lock; `extra` runs in the folder first.
+fn interrupted_checkout_git(dir: &Path, extra: &str) -> Git {
+    wrapped_git(
+        dir,
+        &format!(
+            "if [ \"$1\" = worktree ] && [ \"$2\" = add ]; then\n\"$REAL\" \"$@\" || exit $?\ngitdir=$(\"$REAL\" -C \"$3\" rev-parse --absolute-git-dir)\nrm \"$gitdir/index\"\necho initializing > \"$gitdir/locked\"\n(cd \"$3\" && {extra})\necho killed >&2\nexit 1\nfi\nexec \"$REAL\" \"$@\""
+        ),
+    )
+}
+
+#[tokio::test]
+async fn g2b_a_checkout_cut_short_leaves_no_row_folder_branch_or_ref() {
+    let wrapper = tempfile::tempdir().unwrap();
+    let f = Fixture::in_git_project("sleep 30", interrupted_checkout_git(wrapper.path(), "true"));
+    set_worktrees(&f, true, None).await;
+    let before = git_state(f.dir.path());
+
+    f.spawn(None, None).await.unwrap_err();
+
+    assert!(f.tree().await.is_empty());
+    assert_eq!(git_state(f.dir.path()), before);
+    assert!(!f.dir.path().join(".roundup/worktrees/agent-1").exists());
+    assert_eq!(
+        git_output(f.dir.path(), &["for-each-ref", "refs/roundup/provisioning"]),
+        ""
+    );
+}
+
+#[tokio::test]
+async fn g2b_a_checkout_cut_short_with_a_file_not_from_the_commit_is_kept() {
+    let wrapper = tempfile::tempdir().unwrap();
+    let f = Fixture::in_git_project(
+        "sleep 30",
+        interrupted_checkout_git(wrapper.path(), "echo mine > notes.txt"),
+    );
+    set_worktrees(&f, true, None).await;
+
+    f.spawn(None, None).await.unwrap_err();
+
+    let folder = f.dir.path().join(".roundup/worktrees/agent-1");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("notes.txt")).unwrap(),
+        "mine\n"
+    );
+    assert_ne!(
+        git_output(f.dir.path(), &["branch", "--list", "roundup/agent-1"]),
+        ""
+    );
+}
+
+#[tokio::test]
 async fn g2_failed_call_emits_no_event() {
     let wrapper = tempfile::tempdir().unwrap();
     let mut f = Fixture::in_git_project("sleep 30", failing_git(wrapper.path()));

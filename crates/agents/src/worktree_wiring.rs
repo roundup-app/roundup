@@ -210,7 +210,9 @@ impl Agents {
         self.shared
             .rail()
             .mark_worktree_provisioning(crate::rail::agent_id(id)?, &plan)?;
-        let (git, provisioning_plan) = (self.shared.git.bounded(), plan.clone());
+        // G2a: the checkout runs as long as the Project's size needs while the row shows starting;
+        // the App-facing bound would kill it part way.
+        let (git, provisioning_plan) = (self.shared.git.clone(), plan.clone());
         let spare = self.shared.claim_spare();
         let taken = spare.clone();
         let made = match tokio::task::spawn_blocking(move || match &taken {
@@ -232,7 +234,7 @@ impl Agents {
                     self.shared.release_spare(spare);
                 }
                 let (git, recovery_project, recovery_plan) = (
-                    self.shared.git.bounded(),
+                    self.shared.git.clone(),
                     self.project_dir().to_owned(),
                     plan.clone(),
                 );
@@ -298,7 +300,7 @@ impl Agents {
     /// Undo a Worktree `provision_worktree` made and clear the node's record of it: used when a
     /// later step (the cwd check, or starting the Agent itself) fails.
     pub(super) async fn discard_worktree(&self, id: &str, worktree: worktree::Worktree) {
-        let (git, project) = (self.shared.git.bounded(), self.project_dir().to_owned());
+        let (git, project) = (self.shared.git.clone(), self.project_dir().to_owned());
         let pending = match self.shared.rail().provisioning() {
             Ok(records) => records.into_iter().find(|(node, _, _)| node.id == id),
             Err(err) => {
