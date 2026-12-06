@@ -102,7 +102,7 @@ mod scaling {
     fn cb8787f_every_listed_pass_has_a_scaling_guard() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut named = std::collections::BTreeSet::new();
-        for krate in ["rupd", "messages"] {
+        for krate in [env!("CARGO_PKG_NAME"), "messages"] {
             let mut dirs = vec![root.join(krate).join("src")];
             while let Some(dir) = dirs.pop() {
                 for entry in std::fs::read_dir(dir).unwrap().flatten() {
