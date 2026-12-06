@@ -39,9 +39,14 @@ fn rup(dir: &Path, args: &[&str], stdin: &str) -> (Output, Duration) {
     (out, start.elapsed())
 }
 
+/// The machine queue's items by name, none opened: a poll beside the relay never reads an item
+/// its ack just removed.
+fn queued(dir: &Path) -> Vec<rpc::spool::Entry> {
+    rpc::spool::pending(&rpc::spool::machine_queue(&dir.join("rupq"))).unwrap()
+}
+
 fn spool(dir: &Path) -> Vec<Value> {
-    rpc::spool::pending(&rpc::spool::machine_queue(&dir.join("rupq")))
-        .unwrap()
+    queued(dir)
         .iter()
         .map(|item| serde_json::from_str(&item.line().unwrap()).unwrap())
         .collect()
@@ -346,7 +351,7 @@ async fn mc22_message_send_waits_and_applies_once_on_drain() {
     drop(reader);
     drop(bridge);
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !spool(dir.path()).is_empty() {
+    while !queued(dir.path()).is_empty() {
         assert!(Instant::now() < deadline, "the ack did not clear the line");
         std::thread::yield_now();
     }
@@ -454,7 +459,7 @@ fn mc22_signal_waits() {
     bridge.write_all(b"{\"ack\":\"a1:1\"}\n").unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let (_tx, tick) = std::sync::mpsc::channel::<()>();
-    while !spool(dir.path()).is_empty() {
+    while !queued(dir.path()).is_empty() {
         assert!(
             Instant::now() < deadline,
             "the acked line stayed in the spool"
