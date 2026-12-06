@@ -16,7 +16,7 @@ const Row = (props: { row: PinRow }) => {
 
   return <>
     <tr class="pin-row" onClick={() => setOpen(!open())}>
-      <td class="pin-said"><IconButton bare class="pin-row-button" aria-label={props.row.parts.said || props.row.parts.picked} aria-expanded={open() ? "true" : "false"}><i>{cutSaid(props.row.parts.said) || props.row.parts.picked}</i></IconButton></td>
+      <td class="pin-said"><IconButton bare class="pin-row-button" aria-label={props.row.parts.said || props.row.parts.picked} aria-expanded={open() ? "true" : "false"}><i>{cutSaid(props.row.parts.said)}</i></IconButton></td>
       <td>{props.row.parts.picked}</td>
       <td class="pin-back"><span class="pin-mark-word" data-mark={props.row.mark}>{props.row.mark}</span> {words()}</td>
     </tr>
