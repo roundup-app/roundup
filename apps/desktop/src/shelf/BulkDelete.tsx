@@ -84,20 +84,20 @@ export const createBulkDelete = <Id,>(props: {
 
   let returnRegion: HTMLElement | null = null;
 
-  const ask = (done = false, focused?: Id, instant = done) => {
-    if (question() || props.blocked()) return;
-    const targets = done ? props.done?.() ?? [] : props.targets().filter((target) => focused === undefined ? props.selected().includes(target.id) : target.id === focused);
-
-    if (targets.length === 0) return;
+  const begin = (targets: readonly Target<Id>[], done: boolean, instant: boolean) => {
+    if (question() || props.blocked() || targets.length === 0) return;
     const unique = [...new Map(targets.map((target) => [target.id, { ...target }])).values()];
     returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    returnRegion = returnTo?.closest<HTMLElement>("[data-history-region]")
-      ?? returnTo?.closest(".shelf")?.querySelector<HTMLElement>(props.noun === "Todos" ? ".todos-tab" : ".pads-tab") ?? null;
+    returnRegion = returnTo?.closest<HTMLElement>("[data-history-region]") ?? returnTo?.closest(".shelf")?.querySelector<HTMLElement>(props.noun === "Todos" ? ".todos-tab" : ".pads-tab") ?? null;
     nextFocus = props.afterRemoval?.() ?? (() => null);
     const asked: Pending<Id> = { targets: unique, done, instant };
 
     setQuestion(asked);
     void confirm(asked);
+  };
+
+  const ask = (done = false, focused?: Id) => {
+    begin(done ? props.done?.() ?? [] : props.targets().filter((target) => focused === undefined ? props.selected().includes(target.id) : target.id === focused), done, done);
   };
 
   /** The opener while it lives, else a Shelf control that does: a deleted row's button is gone. */
@@ -194,7 +194,7 @@ export const createBulkDelete = <Id,>(props: {
   const retry = () => {
     props.replace(shown().map(({ target }) => target.id));
     flush();
-    ask(false, undefined, true);
+    begin(shown().map(({ target }) => target), false, true);
   };
 
   createMessageToast({ started: true, get message() { return readFailure(); }, dismiss: () => setReadFailure(null), recover: { run: () => readback?.() } });
