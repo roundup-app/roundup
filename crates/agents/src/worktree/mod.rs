@@ -50,11 +50,6 @@ impl Worktree {
             .unwrap_or(&self.branch)
             .to_owned()
     }
-
-    /// AF8717j: the one branch roundup made for this folder, the only one a removal deletes.
-    pub(crate) fn own_branch(&self) -> String {
-        format!("refs/heads/roundup/agent-{}", self.agent_key())
-    }
 }
 
 impl From<&contracts::agent::Worktree> for Worktree {
@@ -344,6 +339,13 @@ impl Git {
             plan.owner, plan.commit
         );
         self.update_refs(project, &input)?;
+        if !plan.keeps_branch() {
+            self.record_made(
+                project,
+                &plan.worktree,
+                &format!("refs/heads/{}", plan.worktree.branch),
+            )?;
+        }
         let result = (|| {
             match spare {
                 None => self
@@ -481,6 +483,7 @@ impl Git {
             after
                 .run(project, &["update-ref", "-d", &branch_ref, &plan.commit])
                 .map_err(failed)?;
+            after.forget_made(project, &plan.worktree)?;
         }
         after.finish(project, plan)
     }
@@ -554,14 +557,14 @@ impl Git {
     fn repair_registration(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
         self.refuse_in_fork()?;
         let recorded = format!("refs/heads/{}", worktree.branch);
-        let own = worktree.own_branch();
+        let own = self.made_branch(project, worktree)?;
         let checked_out: Vec<String> = self
             .listed(project)?
             .into_iter()
             .filter_map(|entry| entry.branch.map(|b| format!("refs/heads/{b}")))
             .collect();
         let mut branch = None;
-        for name in [&recorded, &own] {
+        for name in std::iter::once(&recorded).chain(own.as_ref()) {
             if !checked_out.contains(name) && self.reference(project, name)?.is_some() {
                 branch = Some(name.clone());
                 break;
@@ -717,10 +720,10 @@ impl Git {
     ) -> Result<Vec<String>, RpcError> {
         let mut tips = Vec::new();
         let named = [
-            format!("refs/heads/{}", worktree.branch),
-            worktree.own_branch(),
+            Some(format!("refs/heads/{}", worktree.branch)),
+            self.made_branch(project, worktree)?,
         ];
-        for name in &named {
+        for name in named.iter().flatten() {
             tips.extend(self.reference(project, name)?);
         }
         tips.extend(
@@ -820,10 +823,10 @@ impl Git {
         if self.is_enrolled(&worktree.path) {
             return self.discard_prepared(project, worktree);
         }
-        let tip = self.reference(project, &worktree.own_branch())?;
-        let (entry, elsewhere) = self.listing(project, worktree)?;
+        let tip = self.made_tip(project, worktree)?;
+        let (entry, made) = self.listing(project, worktree)?;
         self.drop_worktree(project, &worktree.path, entry.as_ref())?;
-        self.delete_own_branch(project, worktree, tip.as_deref(), elsewhere)
+        self.delete_made(project, made.as_deref(), tip.as_deref())
     }
 
     pub(super) fn registered_worktrees(

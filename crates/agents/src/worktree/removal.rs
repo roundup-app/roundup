@@ -28,7 +28,7 @@ impl Git {
         };
         let result = (|| {
             for worktree in worktrees.iter().filter(|worktree| !worktree.adopted) {
-                let tip = self.reference(project, &worktree.own_branch())?;
+                let tip = self.made_tip(project, worktree)?;
                 // G2542d: an enrolled directory is never moved aside; only its branch goes.
                 if self.is_enrolled(&worktree.path) {
                     removal.entries.push((worktree.clone(), tip, None));
@@ -97,12 +97,12 @@ impl Git {
         }
         self.refuse_in_fork()?;
         // The tip is read before the save: a branch that moves after it fails the delete below.
-        let tip = self.reference(project, &worktree.own_branch())?;
+        let tip = self.made_tip(project, worktree)?;
         if !discard {
             self.save_work(project, worktree)?;
         }
         // AF8717j: whatever branch the folder is on, or none, or a folder git lost.
-        let (entry, elsewhere) = self.listing(project, worktree)?;
+        let (entry, made) = self.listing(project, worktree)?;
         let aside = worktree
             .path
             .parent()
@@ -115,7 +115,7 @@ impl Git {
         rename_directory(&worktree.path, &aside).map_err(failed)?;
         let pruned = self
             .drop_worktree(project, &worktree.path, entry.as_ref())
-            .and_then(|()| self.delete_own_branch(project, worktree, tip.as_deref(), elsewhere));
+            .and_then(|()| self.delete_made(project, made.as_deref(), tip.as_deref()));
         if let Err(err) = pruned {
             let _ = rename_directory(&aside, &worktree.path);
             return Err(err);
@@ -128,7 +128,7 @@ impl Git {
         if worktree.adopted {
             return Ok(());
         }
-        let expected = self.reference(project, &worktree.own_branch())?;
+        let expected = self.made_tip(project, worktree)?;
         self.remove_at_tip(project, worktree, expected.as_deref())
     }
 
@@ -141,16 +141,16 @@ impl Git {
         expected: Option<&str>,
     ) -> Result<(), RpcError> {
         self.save_work(project, worktree)?;
-        if self.reference(project, &worktree.own_branch())?.as_deref() != expected {
+        if self.made_tip(project, worktree)?.as_deref() != expected {
             return Err(failed("Worktree branch changed during removal"));
         }
         if self.is_enrolled(&worktree.path) {
             return self.release_prepared(project, worktree, expected);
         }
         // A folder already gone loses only git's record of it.
-        let (entry, elsewhere) = self.listing(project, worktree)?;
+        let (entry, made) = self.listing(project, worktree)?;
         self.drop_worktree(project, &worktree.path, entry.as_ref())?;
-        self.delete_own_branch(project, worktree, expected, elsewhere)
+        self.delete_made(project, made.as_deref(), expected)
     }
 }
 
@@ -175,25 +175,24 @@ impl Git {
             .map_err(failed)
     }
 
-    /// AF8717j: what git lists for a folder roundup is about to drop: its entry, and whether
-    /// another folder has the branch roundup made checked out. Read before any write, so no read
-    /// waits for the writers' turn and its deadline.
+    /// AF8717j: what git lists for a folder roundup is about to drop: its entry, and the branch
+    /// roundup made for it unless another folder has that branch checked out. Read before any
+    /// write, so no read waits for the writers' turn and its deadline.
     pub(super) fn listing(
         &self,
         project: &Path,
         worktree: &Worktree,
-    ) -> Result<(Option<Listed>, bool), RpcError> {
+    ) -> Result<(Option<Listed>, Option<String>), RpcError> {
         let path = self.listed_path(&worktree.path);
-        let own = worktree.own_branch();
-        let own = own.trim_start_matches("refs/heads/");
+        let made = self.made_branch(project, worktree)?;
         let listed = self.listed(project)?;
-        let elsewhere = listed
-            .iter()
-            .any(|entry| entry.path != path && entry.branch.as_deref() == Some(own));
-        Ok((
-            listed.into_iter().find(|entry| entry.path == path),
-            elsewhere,
-        ))
+        let made = made.filter(|made| {
+            let short = made.trim_start_matches("refs/heads/");
+            !listed
+                .iter()
+                .any(|entry| entry.path != path && entry.branch.as_deref() == Some(short))
+        });
+        Ok((listed.into_iter().find(|entry| entry.path == path), made))
     }
 
     /// Take the folder at `path` off git's list, lock and all, deleting what is left of it; a
@@ -222,21 +221,81 @@ impl Git {
         Ok(())
     }
 
-    /// AF8717j: delete the branch roundup made for the folder at `tip`, unless another folder has
-    /// it checked out (`elsewhere`). A branch the Agent made is never deleted.
-    pub(super) fn delete_own_branch(
+    /// AF8717j: delete `branch`, the branch roundup made, at `tip`. The record of its name stays
+    /// so an undo makes it again.
+    pub(super) fn delete_made(
         &self,
         project: &Path,
-        worktree: &Worktree,
+        branch: Option<&str>,
         tip: Option<&str>,
-        elsewhere: bool,
     ) -> Result<(), RpcError> {
-        if let (Some(tip), false) = (tip, elsewhere) {
-            self.run(project, &["update-ref", "-d", &worktree.own_branch(), tip])
+        if let (Some(branch), Some(tip)) = (branch, tip) {
+            self.run(project, &["update-ref", "-d", branch, tip])
                 .map_err(failed)?;
         }
         Ok(())
     }
+
+    /// AF8717j: record that roundup made `branch` for the folder, under whatever name; only a
+    /// branch so recorded is ever deleted. A symbolic ref outside `refs/heads/` holds the name.
+    pub(super) fn record_made(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+        branch: &str,
+    ) -> Result<(), RpcError> {
+        self.run(project, &["symbolic-ref", &made_record(worktree), branch])
+            .map(drop)
+            .map_err(failed)
+    }
+
+    /// Drop the record `record_made` wrote, never the branch it names.
+    pub(super) fn forget_made(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
+        self.run(
+            project,
+            &["update-ref", "--no-deref", "-d", &made_record(worktree)],
+        )
+        .map(drop)
+        .map_err(failed)
+    }
+
+    /// The full name of the branch roundup made for the folder; `None` when nothing records one.
+    pub(super) fn made_branch(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+    ) -> Result<Option<String>, RpcError> {
+        let output = self
+            .output(
+                project,
+                &["symbolic-ref", "-q", &made_record(worktree)],
+                None,
+            )
+            .map_err(failed)?;
+        match output.status.code() {
+            Some(0) => Ok(Some(
+                String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+            )),
+            Some(1) => Ok(None),
+            _ => Err(failed(String::from_utf8_lossy(&output.stderr).trim())),
+        }
+    }
+
+    /// The commit the branch roundup made for the folder is at, if it is recorded and exists.
+    pub(super) fn made_tip(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+    ) -> Result<Option<String>, RpcError> {
+        match self.made_branch(project, worktree)? {
+            Some(branch) => self.reference(project, &branch),
+            None => Ok(None),
+        }
+    }
+}
+
+fn made_record(worktree: &Worktree) -> String {
+    format!("refs/roundup/made/{}", worktree.agent_key())
 }
 
 static ASIDE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -281,8 +340,10 @@ impl Removal {
         for (worktree, tip, backup) in self.entries.iter_mut().rev() {
             let mut moved_back = false;
             let result = (|| {
-                let reference = worktree.own_branch();
-                if let Some(tip) = tip {
+                // The record outlives the branch's deletion, so the name it held is known.
+                if let (Some(tip), Some(reference)) =
+                    (tip.as_ref(), git.made_branch(project, worktree)?)
+                {
                     // A surviving ref may belong to an external writer; only recreate absent refs.
                     if git.reference(project, &reference)?.is_none() {
                         git.run(project, &["update-ref", &reference, tip, ""])

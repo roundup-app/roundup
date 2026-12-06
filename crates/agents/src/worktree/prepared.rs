@@ -154,6 +154,11 @@ impl Git {
             plan.worktree.branch, plan.commit, plan.owner, plan.commit
         );
         self.update_refs(project, &input)?;
+        self.record_made(
+            project,
+            &plan.worktree,
+            &format!("refs/heads/{}", plan.worktree.branch),
+        )?;
         self.run(&plan.worktree.path, &["switch", &plan.worktree.branch])
             .map(drop)
             .map_err(failed)
@@ -225,6 +230,7 @@ impl Git {
         if branch.is_some() {
             self.run(project, &["update-ref", "-d", &reference, &plan.commit])
                 .map_err(failed)?;
+            self.forget_made(project, &plan.worktree)?;
         }
         self.finish(project, plan)
     }
@@ -237,7 +243,10 @@ impl Git {
         worktree: &Worktree,
         expected: Option<&str>,
     ) -> Result<(), RpcError> {
-        let reference = format!("refs/heads/{}", worktree.branch);
+        // AF8717j: only the branch roundup made goes; `expected` is its tip.
+        let Some(reference) = self.made_branch(project, worktree)? else {
+            return Ok(());
+        };
         if worktree.path.exists() {
             let path = canonical_path(&worktree.path);
             match self
@@ -268,8 +277,8 @@ impl Git {
         project: &Path,
         worktree: &Worktree,
     ) -> Result<(), RpcError> {
-        let reference = format!("refs/heads/{}", worktree.branch);
-        let tip = self.reference(project, &reference)?;
+        let made = self.made_branch(project, worktree)?;
+        let tip = self.made_tip(project, worktree)?;
         if worktree.path.exists() {
             let path = canonical_path(&worktree.path);
             match self
@@ -290,11 +299,7 @@ impl Git {
                 }
             }
         }
-        if let Some(tip) = tip {
-            self.run(project, &["update-ref", "-d", &reference, &tip])
-                .map_err(failed)?;
-        }
-        Ok(())
+        self.delete_made(project, made.as_deref(), tip.as_deref())
     }
 
     /// G2542d: after a failed coordinated removal, put the directory back on its recreated branch.

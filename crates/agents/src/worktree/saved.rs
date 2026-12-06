@@ -223,11 +223,14 @@ impl Git {
             None => vec!["worktree", "add", &path, short],
         };
         self.run(project, &args).map_err(failed)?;
+        if start.is_some() {
+            self.record_made(project, worktree, &branch)?;
+        }
         Ok(())
     }
 
     /// The branch a folder made again goes on: the recorded one while it exists, else the one
-    /// roundup makes from the Base, which is then the start returned.
+    /// roundup made, else a new one roundup makes from the Base, which is then the start returned.
     fn branch_for(
         &self,
         project: &Path,
@@ -237,7 +240,9 @@ impl Git {
         if self.reference(project, &recorded)?.is_some() {
             return Ok((recorded, None));
         }
-        let own = worktree.own_branch();
+        let made = self.made_branch(project, worktree)?;
+        let own =
+            made.unwrap_or_else(|| format!("refs/heads/roundup/agent-{}", worktree.agent_key()));
         if self.reference(project, &own)?.is_some() {
             return Ok((own, None));
         }
@@ -289,6 +294,9 @@ impl Git {
             vec!["worktree", "add", "--detach", &path, &head]
         };
         self.run(project, &args).map_err(failed)?;
+        if start.is_some() {
+            self.record_made(project, worktree, &branch)?;
+        }
         if wrapped {
             self.run(
                 &worktree.path,
@@ -501,6 +509,22 @@ mod tests {
         git_.make_again(dir.path(), &w).unwrap();
         assert_eq!(git(&w.path, &["status", "--porcelain"]), "");
         git_.verify_resumable(dir.path(), &w).unwrap();
+    }
+
+    #[test]
+    fn af8717j_remove_deletes_the_branch_roundup_made_under_any_name() {
+        let (dir, git_, _) = fixture();
+        git(dir.path(), &["branch", "kept"]);
+        let on = |id: &str, branch: &str| {
+            let plan = git_.plan_on(dir.path(), id, Some(branch)).unwrap();
+            git_.provision(dir.path(), &plan).unwrap()
+        };
+        for w in [on("made", "chosen"), on("kept", "kept")] {
+            let aside = git_.remove_aside(dir.path(), &w, false).unwrap().unwrap();
+            super::super::delete_aside(&aside).unwrap();
+        }
+        assert_eq!(git(dir.path(), &["branch", "--list", "chosen"]), "");
+        assert_eq!(git(dir.path(), &["branch", "--list", "kept"]), "kept");
     }
 
     fn ref_exists(dir: &Path, reference: &str) -> bool {
