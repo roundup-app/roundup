@@ -87,14 +87,6 @@ async fn g3_a_deleted_branch_counts_what_the_detached_folder_holds() {
         state(&f, &id).await.unwrap(),
         json!({"ahead": 1, "behind": 0, "dirty": false})
     );
-    let err = f.call("rail.remove", json!({"id": id})).await.unwrap_err();
-    assert!(
-        err.message
-            .starts_with("worktree_unlanded: dirty 0, ahead 1"),
-        "{}",
-        err.message
-    );
-
     let landed = git(&path, &["rev-parse", "HEAD"]);
     git(f.dir.path(), &["merge", "-q", "--ff-only", landed.trim()]);
     assert_eq!(

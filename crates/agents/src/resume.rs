@@ -318,9 +318,13 @@ impl Agents {
                     self.project_dir().to_owned(),
                     worktree::Worktree::from(worktree),
                 );
-                tokio::task::spawn_blocking(move || git.verify_resumable(&project, &worktree))
-                    .await
-                    .unwrap_or_else(|err| Err(RpcError::internal(err)))
+                tokio::task::spawn_blocking(move || {
+                    // AF8717e: an ended Agent's folder was released; resume makes it again.
+                    git.make_again(&project, &worktree)?;
+                    git.verify_resumable(&project, &worktree)
+                })
+                .await
+                .unwrap_or_else(|err| Err(RpcError::internal(err)))
             }
             None if Path::new(saved_cwd).is_dir() => Ok(()),
             None => Err(RpcError::from(worktree::WorktreeError::Missing(
@@ -945,7 +949,7 @@ mod tests {
             let shared = agents.shared.clone();
             let ending = async {
                 if remove {
-                    shared.remove(Actor::user(), &id, None).await
+                    shared.remove(Actor::user(), &id).await
                 } else {
                     shared.stop(Actor::user(), &id).await
                 }

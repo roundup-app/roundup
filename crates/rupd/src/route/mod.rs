@@ -337,12 +337,7 @@ impl Daemon {
                     .any(|n| n.id == id && n.kind() == contracts::agent::NodeKind::Workstream)
                 {
                     return self
-                        .remove_workstream(
-                            &conn.actor,
-                            &id,
-                            removal.scope.unwrap_or_default(),
-                            removal.worktree,
-                        )
+                        .remove_workstream(&conn.actor, &id, removal.scope.unwrap_or_default())
                         .await;
                 }
             }
