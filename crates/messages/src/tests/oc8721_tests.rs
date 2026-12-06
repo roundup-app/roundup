@@ -138,7 +138,10 @@ async fn oc8721c_a_first_input_wakes_the_sweep_for_a_waiting_message() {
     failure::sweep(inner).await;
     now.fetch_add(30_000, Ordering::SeqCst);
     failure::sweep(inner).await;
-    assert!(lock(&batch.batches).is_empty(), "waiting before first input");
+    assert!(
+        lock(&batch.batches).is_empty(),
+        "waiting before first input"
+    );
     // the input is delivered and receipted outside the sweep and sends no Rail event
     let sent = pending(&messages, &Actor::user(), "hi");
     messages.retry_delivery("m").await;
