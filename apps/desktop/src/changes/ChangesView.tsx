@@ -1,4 +1,5 @@
-import { mountDeferred } from "../state/mountHold";
+import { createChunked, firstRows, rowCount } from "./mountChunks";
+import { firstScreenDrawn, mountDeferred, unmountDeferred } from "../state/viewHold";
 import { Icon } from "../ink/Icon";
 import { IconButton } from "../ui/IconButton";
 import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onSettled, Show, untrack } from "solid-js";
@@ -166,7 +167,7 @@ type Pane = { key: string; lens: Lens | undefined; source: string };
 const lensOf = (pane: Pane): Lens => pane.lens ?? "modules";
 
 /** U7674e: the module that was open stays until the next one's first screen has painted. A module of another comparison is another scroll, though it keeps its name. */
-const createPanes = (opened: () => string | undefined, lens: () => Lens, source: () => string) => {
+const createPanes = (opened: () => string | undefined, lens: () => Lens, source: () => string, allowed: () => boolean) => {
   const view = createMemo(() => {
     const key = opened();
 
@@ -175,7 +176,7 @@ const createPanes = (opened: () => string | undefined, lens: () => Lens, source:
 
   const [panes, setPanes] = createSignal<Pane[]>([]);
 
-  createEffect(view, next => { if (next) setPanes(list => list.includes(next) ? list : [...list, next]); });
+  createEffect(() => allowed() ? view() : undefined, next => { if (next) setPanes(list => list.includes(next) ? list : [...list, next]); });
 
   return { panes, ready: (pane: Pane) => setPanes(list => list.includes(pane) && list.at(-1) !== list[0] ? list.slice(list.indexOf(pane)) : list) };
 };
@@ -341,7 +342,7 @@ const baseName = (base: string | undefined) => base === "since the Agent started
 
 /** U7186c, U7672c: the centre's diff of what one Agent owns, from the remote's main to the switch's value. */
 const Surface = (props: { id: string; name: string }) => {
-  const { app, events, hideView, showView, project, drafts, changePlaces } = useConnectedProject();
+  const { app, events, hasView, hideView, showView, project, drafts, changePlaces } = useConnectedProject();
   const notes = notesFor(app, project.path, drafts);
 
   const { groups, active, setActive, group, groupKey } = createOwnedGroup(() => props.id);
@@ -371,7 +372,9 @@ const Surface = (props: { id: string; name: string }) => {
 
   const opened = createLanding({ signature: () => `${active()}|${comparisonOf("changes", groupKey())}|${lens()}|${rows().join("\0")}`, rows, modules: () => listing().modules, viewedKeys: () => viewed.viewedKeys(), picked, setPicked });
 
-  const { panes, ready: paneReady } = createPanes(opened, lens, () => `${active()}`);
+  const [cut, setCut] = createSignal(false);
+
+  const { panes, ready: paneReady } = createPanes(opened, lens, () => `${active()}`, cut);
 
   const ready = (pane: Pane) => { paneReady(pane); setPainted(true); };
 
@@ -501,8 +504,19 @@ const Surface = (props: { id: string; name: string }) => {
   onSettled(() => { initialFocus(() => section?.focus()); });
 
   const treeDrawn = afterMount();
+  const chunked = createChunked(() => rowCount(list.grouped()));
 
-  return <section class="changes-view" aria-label={copy.changes} tabindex="-1" onKeyDown={onKeyDown} ref={element => { section = element; }}>
+  // CF1a: the cut waits for the tree's first rows; the diff mounts after it, past the frame that shows it.
+  createEffect(() => treeDrawn() && (files().length > 0 || failure() !== null), drawn => {
+    if (!drawn) return;
+
+    firstScreenDrawn();
+    requestAnimationFrame(() => requestAnimationFrame(() => setCut(true)));
+  });
+
+  createEffect(empty, isEmpty => { if (isEmpty) firstScreenDrawn(); });
+
+  return <section class="changes-view" hidden={!hasView("changes")} aria-label={copy.changes} tabindex="-1" onKeyDown={onKeyDown} ref={element => { section = element; }}>
     <div class="changes-corner">
       <ViewedProgress id={props.id} name={props.name} viewed={viewed.progress().viewed} total={viewed.progress().total} notes={notes} />
       <IconButton aria-label={copy.closeChanges} onClick={event => close(activationSource(event))}><Icon name="x" /></IconButton>
@@ -530,7 +544,7 @@ const Surface = (props: { id: string; name: string }) => {
           <LensTabs countOf={each => lensed()(each).modules.length} lens={lens()} onSwitch={switchLens} trailing={<Show when={viewed.viewedKeys().size > 0}><IconButton aria-label={copy.showViewed} tooltip={copy.showViewed} aria-pressed={list.shown() ? "true" : "false"} class="changes-viewed-toggle" onClick={list.toggle}><Icon name="check" /></IconButton></Show>} />
           <RepeatStates scan={repeats} />
           <FindField find={find} />
-          <ChangeMap items={find.grouped().modules} viewed={viewed.viewedKeys()} open={opened()} onOpen={key => { choosePath(key); flush(); focusTree(key); }}><Show when={treeDrawn()}><ChangedTree grouped={list.grouped()} lens={lens()} finding={find.letters() !== ""} itemNotes={itemNotes(notes.all(props.id))} viewed={viewed.viewedKeys()} changed={viewed.changedKeys()} repeats={repeatTotals()} sources={spotTotals()} selected={opened()} unfolded={item => unfoldedRows(lens(), item, calls.done())} states={item => lens() === "logic" ? <SymbolStates item={item} calls={calls} /> : undefined} onAim={aim => jump.aimAt(aim.target)} controls={controls => { focusTree = controls.focus; treeFocus = controls.focused; }} onChoose={choosePath} onEdit={openAt} onDot={dots.open} /></Show></ChangeMap>
+          <ChangeMap items={find.grouped().modules} viewed={viewed.viewedKeys()} open={opened()} onOpen={key => { choosePath(key); flush(); focusTree(key); }}><Show when={treeDrawn()}><ChangedTree grouped={firstRows(list.grouped(), chunked(), opened())} lens={lens()} finding={find.letters() !== ""} itemNotes={itemNotes(notes.all(props.id))} viewed={viewed.viewedKeys()} changed={viewed.changedKeys()} repeats={repeatTotals()} sources={spotTotals()} selected={opened()} unfolded={item => unfoldedRows(lens(), item, calls.done())} states={item => lens() === "logic" ? <SymbolStates item={item} calls={calls} /> : undefined} onAim={aim => jump.aimAt(aim.target)} controls={controls => { focusTree = controls.focus; treeFocus = controls.focused; }} onChoose={choosePath} onEdit={openAt} onDot={dots.open} /></Show></ChangeMap>
           <Show when={find.letters() !== "" && find.grouped().modules.length === 0 && find.grouped().noise.length === 0}><p class="changes-nomatch">{copy.noFileMatches(find.letters(), copy.lenses[lens()])}</p></Show>
         </Show>
       </div>
@@ -559,5 +573,5 @@ export const ChangesView = () => {
     return node?.kind === "agent" ? { id: node.id, name: node.name } : null;
   }, { equals: (a, b) => a?.id === b?.id && a?.name === b?.name });
 
-  return <Show when={hasView("changes") && !mountDeferred() ? agent() : null} keyed>{each => <Loading><Surface id={each.id} name={each.name} /></Loading>}</Show>;
+  return <Show when={(hasView("changes") || unmountDeferred()) && !mountDeferred() ? agent() : null} keyed>{each => <Loading><Surface id={each.id} name={each.name} /></Loading>}</Show>;
 };

@@ -32,10 +32,10 @@ export const createRailSlide = (widths: Widths, reducedMotion: Accessor<boolean>
     animatable: lifetime.animatable,
     /** `atStart` (U8075, a Changes fold) gives the column its final width at once and slides only the body over the centre. */
     set: (collapsed: boolean, source: "click" | "key", remember = true, atStart = false) => {
-      // Without animations (a test DOM) the change is instant and settles at once.
-      const animated = lifetime.animatable();
+      // Without animations (a test DOM) the change is instant and settles at once; a key fold (CF1c) slides nothing.
+      const animated = lifetime.animatable() && !(atStart && source === "key");
 
-      setMotion(reducedMotion() ? "fade" : atStart && source === "click" ? "fold" : source);
+      setMotion(!animated ? undefined : reducedMotion() ? "fade" : atStart && source === "click" ? "fold" : source);
       setRailAtStart(animated && atStart);
       widths.setCollapsed(collapsed, animated && !atStart, remember);
 
@@ -81,7 +81,7 @@ export const createChangesFold = (changesOpen: Accessor<boolean>, widths: Pick<W
     const how = source();
 
     if (!rail) railSlide.set(true, motionOf(how), false, true);
-    frame.fold(how);
+    frame.fold(how, how !== "key");
 
     // Recorded once both folds have landed, so the effect they re-run reads no half-made fold as a hand change.
     folds.set(at_, { rail: !rail, bench });

@@ -83,81 +83,99 @@ it.each([["Chromium", chromium], ["WebKit", webkit]] as const)("u7610b_a_ten_tho
   }
 }, 300_000);
 
-/** U8075: the open with motion on, in milliseconds from the click. */
-const slideOf = async (engine: Browser) => {
+type Frame = { at: number; state: string; out: number };
+
+type Motion = { before: string; cut: number; early: number; tasks: { at: number; length: number }[]; finished: number; firstFrame: number; frames: Frame[]; longest: number };
+
+/** CF1a, CF1b, CF1e: every animation frame from the press to rest on one open or close, in milliseconds from the press. */
+const motionOf = async (engine: Browser, query: string, direction: "open" | "close") => {
   const context = await engine.newContext();
 
   try {
     const page = await context.newPage();
 
-    await page.goto(new URL("/src/changes/u2540.html?dense&motion", server.resolvedUrls.local[0]).href);
+    await page.goto(new URL(`/src/changes/u2540.html?${query}&motion`, server.resolvedUrls.local[0]).href);
     await page.evaluate(`(async () => { await (await import("/src/changes/chunks.ts")).loadReader(); })()`);
-    await page.evaluate(() => {
-      window.__fake.app.handlers["agent.ownedChanges"] = () => ({ groups: [{ repo: "/p", checkout: "/p", branch: "main", base: "main", files: [{ path: "a.ts", status: "modified", line: 1, counts: { added: 10000, removed: 10000 }, blob: null }] }] });
-      window.__fake.setStatus("agent-1", "idle", "idle");
-    });
+    await page.evaluate(() => { window.__fake.setStatus("agent-1", "idle", "idle"); });
+
+    // A first open pays the engine's one-time warm-up; open and close once so the log holds a real switch.
     await page.click(".changes-icon");
     await page.waitForSelector(".changes-side .changes-tree [data-row]");
+    await page.waitForSelector("diffs-container");
     await page.getByRole("button", { name: "Close changes" }).click();
     await page.waitForSelector(".changes-side", { state: "detached" });
     await page.waitForTimeout(1000);
 
-    return await page.evaluate(() => new Promise<{ first: number; end: number; draw: number; block: number; duration: string }>(resolve => {
-      const body = () => document.querySelector<HTMLElement>(".rail-body");
-      const result = { first: -1, end: -1, draw: -1, block: 0, duration: "" };
-      const blocks: { at: number; length: number }[] = [];
+    if (direction === "close") {
+      await page.click(".changes-icon");
+      await page.waitForSelector("diffs-container");
+      await page.waitForTimeout(1000);
+    }
+
+    page.on("console", m => { if (m.text().startsWith("HOLDMS")) console.log(m.text()); });
+    return await page.evaluate(opening => new Promise<Motion>(resolve => {
+      const marks = { finished: -1 };
+      const frames: Frame[] = [];
+      const tasks: { at: number; length: number }[] = [];
       let start = 0;
 
-      const note = (entries: PerformanceEntryList) => { for (const entry of entries) blocks.push({ at: entry.startTime - start, length: entry.duration }); };
+      new PerformanceObserver(list => { for (const entry of list.getEntries()) tasks.push({ at: entry.startTime - start, length: entry.duration }); }).observe({ type: "longtask" });
 
-      const tasks = new PerformanceObserver(list => note(list.getEntries()));
+      const original = document.startViewTransition.bind(document);
 
-      tasks.observe({ type: "longtask" });
-      new MutationObserver(() => { if (result.draw < 0 && document.querySelector("diffs-container")) result.draw = performance.now() - start; }).observe(document.body, { childList: true, subtree: true });
+      document.startViewTransition = update => {
+        const transition = original(update);
 
-      const watch = () => {
-        const element = body();
+        void transition.finished.then(() => { marks.finished = performance.now() - start; });
 
-        // The compositor runs the slide from the frame that starts it, so that frame is the first one drawn, whatever the main thread does next.
-        if (result.first < 0 && element?.getAnimations().some(animation => animation instanceof CSSTransition && animation.transitionProperty === "transform")) result.first = performance.now() - start;
-
-        if (result.first < 0 || result.end < 0) requestAnimationFrame(watch);
+        return transition;
       };
 
-      start = performance.now();
-      document.querySelector<HTMLElement>(".changes-icon")?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
-      requestAnimationFrame(watch);
-      requestAnimationFrame(() => requestAnimationFrame(async () => {
-        const slides = document.getAnimations().filter(animation => animation instanceof CSSTransition && animation.transitionProperty === "transform");
+      const stateOf = () => `${document.querySelector(".changes-view:not([hidden])") ? "view" : "terminal"}${document.querySelector(".changes-tree [data-row]") ? "+rows" : ""}${document.querySelector("diffs-container") ? "+code" : ""}`;
 
-        result.duration = slides.map(slide => String(slide.effect?.getTiming().duration)).join(",");
-        await Promise.allSettled(slides.map(slide => slide.finished));
-        result.end = performance.now() - start;
-        setTimeout(() => {
-          note(tasks.takeRecords());
-          result.block = Math.max(0, ...blocks.flatMap(block => block.at < result.end ? [block.length] : []));
-          resolve(result);
-        }, 50);
-      }));
-    }));
+      const outOf = () => Math.max(0, ...document.getAnimations().filter(animation => animation instanceof CSSTransition && animation.transitionProperty === "transform").map(animation => animation.effect?.getComputedTiming().progress ?? 0));
+
+      const frame = (now: number) => {
+        frames.push({ at: now - start, state: stateOf(), out: outOf() });
+
+        if (now - start < 2500) requestAnimationFrame(frame); else {
+          const cut = frames.find(each => each.state !== before)?.at ?? -1;
+          const after = frames.filter(each => each.at >= cut);
+
+          resolve({ before, cut, early: frames.filter(each => each.at < cut).length, tasks, finished: marks.finished, firstFrame: after[0]?.out ?? -1, frames, longest: Math.max(0, ...tasks.flatMap(task => task.at <= cut ? [task.length] : [])) });
+        }
+      };
+
+      const before = stateOf();
+
+      start = performance.now();
+      (opening ? document.querySelector<HTMLElement>(".changes-icon") : document.querySelector<HTMLElement>("button[aria-label='Close changes']"))?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      requestAnimationFrame(frame);
+    }), direction === "open");
   } finally {
     await context.close();
   }
 };
 
-it("u7610b_responsive_webkit u8075 the fold slides at once, draws before it ends and takes the layout duration (Chromium)", async () => {
+it.each([["normal", "normal"], ["dense", "dense"]] as const)("u7610b_responsive_webkit the ?motion case: the open and the close hold, cut once and slide (%s, Chromium)", async (_name, query) => {
   const executablePath = chromePath();
   const engine = await (executablePath === undefined ? chromium.launch() : chromium.launch({ executablePath }));
 
   try {
-    const run = await slideOf(engine);
+    for (const direction of ["open", "close"] as const) {
+      const run = await motionOf(engine, query, direction);
+      const after = run.frames.filter(frame => frame.at >= run.cut);
+      const states = after.map(frame => frame.state).filter((state, index, all) => index === 0 || state !== all[index - 1]);
 
-    expect(run.first).toBeGreaterThanOrEqual(0);
-    expect(run.first).toBeLessThanOrEqual(50);
-    expect(run.block).toBeLessThan(100);
-    expect(run.draw).toBeGreaterThanOrEqual(0);
-    expect(run.draw).toBeLessThan(run.end);
-    expect(run.duration.split(",").every(duration => duration === "200")).toBe(true);
+      expect(run.cut, `${direction} cut`).toBeGreaterThanOrEqual(0);
+      // The cut is the first frame that shows a changed picture. No frame runs during the hold, so the press's own frame is the only one before it.
+      expect(run.early, `${direction} frames painted before the cut`).toBeLessThanOrEqual(1);
+      expect(run.cut, `${direction} cut time`).toBeLessThanOrEqual(200);
+      expect(run.longest, `${direction} longest task in the hold`).toBeLessThanOrEqual(50);
+      expect(states.length, `${direction} centre states ${states.join(" > ")}`).toBeLessThanOrEqual(2);
+      expect(run.firstFrame, `${direction} first frame out`).toBeLessThanOrEqual(0.25);
+      expect(run.finished - run.cut, `${direction} finished after the cut`).toBeLessThanOrEqual(20);
+    }
   } finally {
     await engine.close();
   }

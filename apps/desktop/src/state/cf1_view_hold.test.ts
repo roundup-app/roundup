@@ -1,0 +1,49 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { firstScreenDrawn, holdThenCut } from "./viewHold";
+
+afterEach(() => { Reflect.deleteProperty(document, "startViewTransition"); vi.useRealTimers(); });
+
+const transitions = () => {
+  const settled: Promise<void>[] = [];
+
+  Object.defineProperty(document, "startViewTransition", { configurable: true, value: (update: () => Promise<void>) => {
+    settled.push(update());
+
+    return { skipTransition: () => {} };
+  } });
+
+  return settled;
+};
+
+it("cf1a_the_hold_cuts_when_the_first_screen_draws_or_at_150_ms", async () => {
+  vi.useFakeTimers();
+
+  const settled = transitions();
+  const applied = vi.fn();
+  let done = false;
+
+  holdThenCut(applied);
+  void settled[0]?.then(() => { done = true; });
+  expect(applied).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(149);
+  expect(done).toBe(false);
+  firstScreenDrawn();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(done).toBe(true);
+
+  let capped = false;
+
+  holdThenCut(() => {});
+  void settled[1]?.then(() => { capped = true; });
+  await vi.advanceTimersByTimeAsync(149);
+  expect(capped).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(capped).toBe(true);
+});
+
+it("cf1e_a_close_cuts_without_waiting_for_a_view", async () => {
+  const settled = transitions();
+
+  holdThenCut(() => {}, false);
+  await expect(settled[0]).resolves.toBeUndefined();
+});
