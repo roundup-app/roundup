@@ -1,6 +1,6 @@
 # A removed Agent's Spool lines leave the Spool (A8535)
 
-Module: `crates/rupd` (drain). Ids: A8535a–A8535b, A8551a–A8551b. Work order: #8535; extends A8473b, which keeps a line the Daemon refuses; refs #8533, whose review found the case; A8551 narrows A8535a (work order #8551, found by the review of #8549).
+Module: `crates/rupd` (drain). Ids: A8535a–A8535b, A8551a–A8551b, A8684a–A8684b (`crates/agents`). Work order: #8535; extends A8473b, which keeps a line the Daemon refuses; refs #8533, whose review found the case; A8551 narrows A8535a (work order #8551, found by the review of #8549).
 
 ## Checks on main
 
@@ -15,6 +15,10 @@ Module: `crates/rupd` (drain). Ids: A8535a–A8535b, A8551a–A8551b. Work order
 **A8551a a line is not dropped before the Rail lists its Agent.** Given a Spool line `c3:4` for a live Agent and a Daemon whose Rail has not yet listed any node (start-up), so the line's reply is `not_found` for `c3`, when the Daemon drains, then `c3:4` and its Agent's later lines stay in the Spool, nothing is logged as dropped, and the line is tried again after `RETRY`. Tests: `a8551a_a_line_for_an_unlisted_live_agent_stays` (`crates/rupd/tests`).
 
 **A8551b a line is dropped once the Rail has listed and lacks its Agent.** Given the Rail has finished its first listing, which holds no node for `a1`, and `a1:7` answered `not_found` for `a1`, when the Daemon drains, then `a1:7` is dropped as A8535a says; and when the same reply comes with the Rail's first listing unfinished, the line stays (A8551a). Tests: `a8551b_a_line_is_dropped_only_after_the_rail_has_listed` (`crates/rupd/tests`).
+
+**A8684a no watcher starts for an Agent the Daemon has not accepted.** Given an `agent.signal` carrying a `transcript_path` for an id the Daemon's runs do not hold (another Project's Agent, or one removed), when the Daemon handles it, then no transcript watch, cursor or link read starts and the call answers `not_found`; for a live Agent the watch starts as B50(c) says. Tests: `a8684a_a_signal_for_an_unknown_agent_starts_no_watch_and_a_removed_one_drops_it` (`crates/agents/src/events/tests.rs`).
+
+**A8684b removing an Agent ends its watch.** Given an Agent with a transcript watch, when the Agent is removed, then its watch, read cursor and inbox fact are dropped, so the watchers a Daemon holds never exceed its live Agents. Tests: the same test, through `InboxState::forget`, the one call `removal` makes.
 
 ## Gates
 
