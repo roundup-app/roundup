@@ -12,19 +12,19 @@ export const [openPin, setOpenPin] = createSignal("");
 
 const Row = (props: { row: PinRow }) => {
   const [open, setOpen] = createSignal(false);
-  const words = () => `${props.row.mark} ${props.row.note}${props.row.fixed ? ` ${copy.pinFixed}` : ""}`;
+  const words = () => `${props.row.note}${props.row.fixed ? ` ${copy.pinFixed}` : ""}`;
 
   return <>
     <tr class="pin-row" onClick={() => setOpen(!open())}>
-      <td class="pin-said"><IconButton bare class="pin-row-button" aria-label={props.row.parts.picked} aria-expanded={open() ? "true" : "false"}><i>{cutSaid(props.row.parts.said)}</i></IconButton></td>
+      <td class="pin-said"><IconButton bare class="pin-row-button" aria-expanded={open() ? "true" : "false"}><i>{cutSaid(props.row.parts.said)}</i></IconButton></td>
       <td>{props.row.parts.picked}</td>
-      <td class="pin-back"><span class="pin-mark-word" data-mark={props.row.mark}>{props.row.mark}</span> {props.row.note}{props.row.fixed ? ` ${copy.pinFixed}` : ""}</td>
+      <td class="pin-back"><span class="pin-mark-word" data-mark={props.row.mark}>{props.row.mark}</span> {words()}</td>
     </tr>
     <Show when={open()}>
       <tr class="pin-more"><td colspan={3}>
         <Show when={props.row.parts.said}>{said => <i class="pin-full">{said()}</i>}</Show>
         <Show when={props.row.parts.passedOver}>{passed => <p>{copy.pinPassedOver(passed())}</p>}</Show>
-        <p>{words()}</p>
+        <p><span class="pin-mark-word" data-mark={props.row.mark}>{props.row.mark}</span> {words()}</p>
       </td></tr>
     </Show>
   </>;
