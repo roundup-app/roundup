@@ -3,6 +3,7 @@ import { ToastHost } from "../testing/toastHost";
 import type { WorktreeState } from "@contracts/agent/WorktreeState";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
+import type { Event as DaemonEvent } from "@contracts/Event";
 import { agent, doorOf } from "../testing/nodes";
 import { ConnectedProjectContext } from "../state/connectedProject";
 import { WorktreeControl } from "../changes/WorktreeControl";
@@ -10,14 +11,16 @@ import { mountRail, rowOf, rowGlyph as glyphOf, settled } from "./railFixture";
 
 const worktree = { path: "/p/a", branch: "topic", base: "base", adopted: false };
 
+const send = (app: { emit: (event: DaemonEvent) => void }, id: string, state: WorktreeState) =>
+  app.emit({ actor: { kind: "ext", id: "rupd", parent: null }, name: "agent.worktreeState", data: { id, state } });
+
 afterEach(cleanup);
 
 it("u2556c_chips_are_accessible_state", async () => {
-  const { app, connected, setNow } = await mountRail([agent("a", "working", "busy", { worktree }), agent("plain", "idle", "ready")]);
+  const { app, connected } = await mountRail([agent("a", "working", "busy", { worktree }), agent("plain", "idle", "ready")]);
   await waitFor(() => expect(connected.worktrees.read("a")?.failure).toBeNull());
   expect(document.querySelector(".worktree-chip")).toBeNull();
-  app.handlers["agent.worktreeState"] = () => ({ ahead: 9, behind: 0, dirty: false, ci: { state: "failed", stale: false }, pr: { number: 2531, stale: true } });
-  setNow(100_000_000_000_000);
+  send(app, "a", { ahead: 9, behind: 0, dirty: false, ci: { state: "failed", stale: false }, pr: { number: 2531, stale: true } });
   const chip = await screen.findByLabelText("9 ahead");
   const ci = await screen.findByLabelText("CI failed");
   const pr = screen.getByLabelText("PR #2531, stale");
@@ -44,7 +47,7 @@ it("u2556c_chips_are_accessible_state", async () => {
 });
 
 it("u2556c_updates_preserve_agent_interaction", async () => {
-  const { app, connected, setNow } = await mountRail([agent("a", "working", "busy", { worktree }), agent("b", "idle", "ready")]);
+  const { app, connected } = await mountRail([agent("a", "working", "busy", { worktree }), agent("b", "idle", "ready")]);
   connected.rail.select("a");
   const glyph = glyphOf("a");
   const status = doorOf(connected.rail.nodes[0])!.status;
@@ -53,12 +56,8 @@ it("u2556c_updates_preserve_agent_interaction", async () => {
   field.focus();
   fireEvent.input(field, { target: { value: "my draft" } });
   await waitFor(() => expect(connected.worktrees.read("a")?.failure).toBeNull());
-  let finish!: (state: WorktreeState) => void;
-
-  app.handlers["agent.worktreeState"] = () => new Promise((resolve) => { finish = resolve; });
-  setNow(100_000_000_000_000);
+  send(app, "a", { ahead: 4, behind: 0, dirty: false, ci: { state: "running", stale: false } });
   fireEvent.input(field, { target: { value: "my draft" } });
-  finish({ ahead: 4, behind: 0, dirty: false, ci: { state: "running", stale: false } });
   await screen.findByLabelText("4 ahead");
   expect(document.activeElement).toBe(field);
   expect(field instanceof HTMLInputElement && field.value).toBe("my draft");
@@ -72,17 +71,12 @@ it("u2556c_updates_preserve_agent_interaction", async () => {
 });
 
 it("u2556d_both_views_share_facts_and_identity", async () => {
-  const { app, connected, setNow } = await mountRail([agent("a", "working", "busy", { worktree })]);
+  const { app, connected } = await mountRail([agent("a", "working", "busy", { worktree })]);
   connected.rail.select("a");
   app.handlers["agent.changedFiles"] = () => ({ files: [{ path: "src/a.ts", status: "modified", line: 1, counts: null, blob: null }] });
   render(() => <ToastHost><ConnectedProjectContext value={connected}><WorktreeControl /></ConnectedProjectContext></ToastHost>);
-  let finish!: (value: WorktreeState) => void;
   await waitFor(() => expect(connected.worktrees.read("a")?.failure).toBeNull());
-  app.handlers["agent.worktreeState"] = () => new Promise((resolve) => { finish = resolve; });
-  setNow(100_000_000_000_000);
-  const count = app.calls.filter((call) => call.method === "agent.worktreeState").length;
-  expect(app.calls.filter((call) => call.method === "agent.worktreeState")).toHaveLength(count);
-  finish({ ahead: 11, behind: 3, dirty: true, ci: { state: "running", stale: true }, pr: { number: 42, stale: false } });
+  send(app, "a", { ahead: 11, behind: 3, dirty: true, ci: { state: "running", stale: true }, pr: { number: 42, stale: false } });
   await screen.findByLabelText("11 ahead");
   expect(screen.getByLabelText("CI running, stale").dataset.state).toBe("running");
 
@@ -91,7 +85,7 @@ it("u2556d_both_views_share_facts_and_identity", async () => {
 });
 
 it("u2556b_local_failure_is_reported_and_refresh_recovers", async () => {
-  const { app, connected, setNow } = await mountRail([agent("a", "working", "busy", { worktree }), agent("b", "idle", "ready", { worktree: { ...worktree, path: "/p/b" } })]);
+  const { app, connected } = await mountRail([agent("a", "working", "busy", { worktree }), agent("b", "idle", "ready", { worktree: { ...worktree, path: "/p/b" } })]);
   await waitFor(() => expect(connected.worktrees.read("a")?.failure).toBeNull());
 
   let failed = true;
@@ -105,21 +99,22 @@ it("u2556b_local_failure_is_reported_and_refresh_recovers", async () => {
   connected.rail.select("a");
   app.handlers["agent.changedFiles"] = () => ({ files: [{ path: "src/a.ts", status: "modified", line: 1, counts: null, blob: null }] });
   render(() => <ToastHost><ConnectedProjectContext value={connected}><WorktreeControl /></ConnectedProjectContext></ToastHost>);
-  setNow(100_000_000_000_000);
+  send(app, "b", { ahead: 5, behind: 2, dirty: false });
+  await connected.worktrees.refresh("a");
   await waitFor(() => expect(rowOf("b").querySelector("[data-state=ahead]")?.getAttribute("aria-label")).toBe("5 ahead"));
   const unavailable = await screen.findByRole("img", { name: "Worktree state unavailable" });
   expect(unavailable.dataset.state).toBe("unavailable");
   failed = false;
-  setNow(100_000_000_015_000);
+  await connected.worktrees.refresh("a");
+  await waitFor(() => expect(rowOf("a").querySelector("[data-state=ahead]")?.getAttribute("aria-label")).toBe("5 ahead"));
   expect(notices("alert")).toEqual([]);
 
 });
 
 it.each(["passed", "no-ci", "conflicts", "error", "unknown"] as const)("u2556c_ci_states_remain_distinct: %s", async (state) => {
-  const { app, connected, setNow } = await mountRail([agent("a", "idle", "ready", { worktree })]);
+  const { app, connected } = await mountRail([agent("a", "idle", "ready", { worktree })]);
   await waitFor(() => expect(connected.worktrees.read("a")?.failure).toBeNull());
-  app.handlers["agent.worktreeState"] = () => ({ ahead: 0, behind: 0, dirty: false, ci: { state, stale: false } });
-  setNow(100_000_000_000_000);
+  send(app, "a", { ahead: 0, behind: 0, dirty: false, ci: { state, stale: false } });
   await waitFor(() => expect(rowOf("a").querySelector(`[data-state="${state}"]`)).toBeTruthy());
   expect(rowOf("a").querySelector(`[data-state="${state}"]`)?.getAttribute("aria-label")).toBe(state === "no-ci" ? "No CI" : `CI ${state}`);
 });

@@ -186,7 +186,7 @@ fn lock(state: &Mutex<State>) -> Option<std::sync::MutexGuard<'_, State>> {
 pub(super) struct Collector {
     state: Arc<Mutex<State>>,
     cancelled: Arc<AtomicBool>,
-    /// A collection finished and its facts are held.
+    /// A collection finished and its facts are kept.
     published: Arc<tokio::sync::Notify>,
     executable: PathBuf,
     gh: PathBuf,
@@ -213,7 +213,7 @@ impl Collector {
         Arc::clone(&self.published)
     }
 
-    /// OC8788c: collection starts on a signal (a Worktree held, its refs moved), never from a read.
+    /// OC8788c: collection starts on a signal (a Worktree kept, its refs moved), never from a read.
     /// A signal clears the cooldown, which only spaces process starts against a stalled tool.
     pub(super) fn signal(&self, shared: &Arc<super::Shared>) {
         if let Some(mut state) = lock(&self.state) {

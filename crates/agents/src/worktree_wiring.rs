@@ -7,7 +7,7 @@ use contracts::agent::{
 
 impl Agents {
     /// G3, OC8788a: how far the Agent's Worktree is from its Base, as the Daemon holds it. A read
-    /// starts no process once the state is held; the first read of a Worktree computes it once.
+    /// starts no process once the state is kept; the first read of a Worktree computes it once.
     pub(super) async fn worktree_state(&self, id: &str) -> Result<WorktreeState, RpcError> {
         let record = self.shared.node(id)?.worktree();
         let Some(record) = record else {
@@ -16,7 +16,7 @@ impl Agents {
         if self.shared.worktree_holds.take_dirty(id) {
             self.shared.recompute(id).await;
         }
-        if let Some(state) = self.shared.worktree_holds.held(id, &record) {
+        if let Some(state) = self.shared.worktree_holds.kept(id, &record) {
             return Ok(state);
         }
         let state = self.shared.compute_worktree_state(id).await?;

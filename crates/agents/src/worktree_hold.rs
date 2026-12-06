@@ -13,7 +13,7 @@ const QUIET: Duration = Duration::from_millis(250);
 /// While a forge fact is still pending, Worktrunk is asked again this often.
 const PENDING: Duration = Duration::from_secs(60);
 
-struct Held {
+struct Kept {
     record: contracts::agent::Worktree,
     state: WorktreeState,
     _watches: Vec<notify::RecommendedWatcher>,
@@ -21,7 +21,7 @@ struct Held {
 
 #[derive(Default)]
 pub(super) struct Holds {
-    held: Mutex<HashMap<String, Held>>,
+    kept: Mutex<HashMap<String, Kept>>,
     dirty: Mutex<HashSet<String>>,
     /// The worker's wake, kept once it runs.
     wake: Arc<Notify>,
@@ -29,15 +29,15 @@ pub(super) struct Holds {
 }
 
 impl Holds {
-    pub(super) fn held(
+    pub(super) fn kept(
         &self,
         id: &str,
         record: &contracts::agent::Worktree,
     ) -> Option<WorktreeState> {
-        let held = self.held.lock().unwrap_or_else(|e| e.into_inner());
-        held.get(id)
-            .filter(|held| &held.record == record)
-            .map(|held| held.state.clone())
+        let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        kept.get(id)
+            .filter(|kept| &kept.record == record)
+            .map(|kept| kept.state.clone())
     }
 
     pub(super) fn mark(&self, id: &str) {
@@ -59,7 +59,7 @@ impl Holds {
 
     fn mark_all(&self) {
         let ids: Vec<String> = self
-            .held
+            .kept
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .keys()
@@ -92,7 +92,7 @@ fn counts(root: &Path, path: &Path) -> bool {
 }
 
 impl Shared {
-    /// G3: the Worktree's state from git and Worktrunk's held facts. Reads only; starts no `wt`.
+    /// G3: the Worktree's state from git and Worktrunk's kept facts. Reads only; starts no `wt`.
     pub(super) async fn compute_worktree_state(&self, id: &str) -> Result<WorktreeState, RpcError> {
         let record = self.node(id)?.worktree();
         let Some(record) = record else {
@@ -169,12 +169,12 @@ impl Shared {
         };
         let watches = me.watch_worktree(id, &record);
         self.worktree_holds
-            .held
+            .kept
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(
                 id.to_owned(),
-                Held {
+                Kept {
                     record,
                     state,
                     _watches: watches,
@@ -205,9 +205,7 @@ impl Shared {
         let mut watches = Vec::new();
         // The watcher's thread has no runtime; a ref change signals the collector from it.
         let runtime = tokio::runtime::Handle::current();
-        let mut add = |dir: PathBuf,
-                       mode: notify::RecursiveMode,
-                       relevant: Box<dyn Fn(&Path) -> Option<Cause> + Send>| {
+        let mut add = |dir: PathBuf, mode: notify::RecursiveMode, relevant: Relevant| {
             let (me, id, runtime) = (Arc::downgrade(self), id.to_owned(), runtime.clone());
             let watcher =
                 notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
@@ -277,6 +275,8 @@ impl Shared {
     }
 }
 
+type Relevant = Box<dyn Fn(&Path) -> Option<Cause> + Send>;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Cause {
     Files,
@@ -284,7 +284,7 @@ enum Cause {
     Ref,
 }
 
-/// One worker for every held Worktree: it sleeps until a change is marked, waits for the changes to
+/// One worker for every kept Worktree: it sleeps until a change is marked, waits for the changes to
 /// settle, recomputes each marked Worktree once, and sends the state when it differs.
 async fn worker(shared: Weak<Shared>, wake: Arc<Notify>, published: Arc<Notify>) {
     let mut repoll = false;
@@ -303,7 +303,7 @@ async fn worker(shared: Weak<Shared>, wake: Arc<Notify>, published: Arc<Notify>)
             }
             shared.worktree_holds.mark_all();
         }
-        tokio::time::sleep(QUIET).await;
+        while tokio::time::timeout(QUIET, wake.notified()).await.is_ok() {}
         let Some(shared) = shared.upgrade() else {
             return;
         };
@@ -321,11 +321,11 @@ async fn worker(shared: Weak<Shared>, wake: Arc<Notify>, published: Arc<Notify>)
         }
         repoll = shared
             .worktree_holds
-            .held
+            .kept
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .values()
-            .any(|held| pending(&held.state));
+            .any(|kept| pending(&kept.state));
     }
 }
 
@@ -333,7 +333,7 @@ impl Shared {
     pub(super) async fn recompute(&self, id: &str) {
         let Some(record) = self.node(id).ok().and_then(|node| node.worktree()) else {
             self.worktree_holds
-                .held
+                .kept
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(id);
@@ -343,14 +343,14 @@ impl Shared {
             return;
         };
         let changed = {
-            let mut held = self
+            let mut kept = self
                 .worktree_holds
-                .held
+                .kept
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            match held.get_mut(id) {
-                Some(held) if held.record == record && held.state != state => {
-                    held.state = state.clone();
+            match kept.get_mut(id) {
+                Some(kept) if kept.record == record && kept.state != state => {
+                    kept.state = state.clone();
                     true
                 }
                 _ => false,
