@@ -33,6 +33,8 @@ pub struct Observers {
     pub(crate) ci_base: Option<String>,
     /// HU71: the runner's temp folder, whose `roundup` checkout holds the bundled Extensions.
     pub(crate) ci_runner_temp: Option<PathBuf>,
+    /// ISE8838: set by `ROUNDUP_IDLE_END`, which turns on the idle end of a Job's session.
+    pub idle_end: bool,
 }
 
 impl Observers {
@@ -87,6 +89,7 @@ impl Observers {
                 .ok()
                 .filter(|base| !base.is_empty()),
             ci_runner_temp: path("RUNNER_TEMP"),
+            idle_end: std::env::var_os("ROUNDUP_IDLE_END").is_some(),
         }
     }
 }

@@ -1,5 +1,17 @@
 use super::*;
 use contracts::agent::SpawnRole;
+use std::collections::HashMap;
+use tokio::time::Instant;
+
+/// ISE8838a: how long a reported Job sits idle, and how long the user's last input counts as use,
+/// before the Daemon ends its session.
+pub const IDLE_END_AFTER: Duration = Duration::from_secs(600);
+
+/// ISE8838a: when the Daemon first saw each Job idle, under the Daemon's clock.
+#[derive(Default)]
+pub struct IdleWatch {
+    seen: HashMap<String, (i64, Instant)>,
+}
 
 /// DCL9: a Job that has not reported in its current Attempt.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,5 +113,83 @@ impl Agents {
                 agent: job.id,
                 attempt: job.attempt,
             }))
+    }
+
+    /// ISE8838a, ISE8838b: end each reported Job whose session has been idle for `IDLE_END_AFTER`
+    /// at `now`, counted from the later of its Status change and the user's last input. A
+    /// Consult, a Door, a working or waiting Agent and an Open Job are never ended. Answers the
+    /// ids it ended.
+    pub async fn end_idle_jobs(
+        &self,
+        watch: &mut IdleWatch,
+        now: Instant,
+        reported_attempts: impl Fn(&str) -> Result<Vec<String>, RpcError>,
+    ) -> Result<Vec<String>, RpcError> {
+        let open: Vec<String> = self
+            .open_jobs(&reported_attempts)?
+            .into_iter()
+            .map(|job| job.id)
+            .collect();
+        let mut due = Vec::new();
+        let mut idle = Vec::new();
+        {
+            let rail = self.shared.rail();
+            let runs = self.shared.runs();
+            for node in rail.tree()? {
+                if open.contains(&node.id)
+                    || rail.role(crate::rail::agent_id(&node.id)?)? != Some(SpawnRole::Job)
+                {
+                    continue;
+                }
+                let Some(Slot::Running(run)) = runs.slot(&node.id) else {
+                    continue;
+                };
+                let Some(status) = run.view().status.as_ref().filter(|s| s.kind == Kind::Idle)
+                else {
+                    continue;
+                };
+                if run.ended() || run.closing() {
+                    continue;
+                }
+                idle.push((node.id.clone(), run.terminal_id().to_owned(), status.since));
+            }
+        }
+        watch
+            .seen
+            .retain(|id, _| idle.iter().any(|(i, ..)| i == id));
+        for (id, terminal, since) in idle {
+            let from = match watch.seen.get(&id) {
+                Some((seen_since, at)) if *seen_since == since => *at,
+                _ => {
+                    watch.seen.insert(id.clone(), (since, now));
+                    now
+                }
+            };
+            let from = self
+                .shared
+                .terminals
+                .last_user_input(&terminal)
+                .map_or(from, |typed| typed.max(from));
+            if now.duration_since(from) >= IDLE_END_AFTER {
+                due.push(id);
+            }
+        }
+        let mut ended = Vec::new();
+        for id in due {
+            let end = self
+                .shared
+                .end_with(
+                    Actor::daemon(),
+                    &id,
+                    crate::ending::Ending::Idle,
+                    RailPublication::Immediate,
+                )
+                .await;
+            match end {
+                Ok(()) => ended.push(id),
+                Err(err) => eprintln!("agents: could not end idle {id}: {err}"),
+            }
+        }
+        Ok(ended)
     }
 }

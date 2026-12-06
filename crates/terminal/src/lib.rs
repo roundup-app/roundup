@@ -214,6 +214,8 @@ struct Shared {
     /// PS5: whether `ESC ] 7501 ; ? ST` gets its reply. Off until the daemon reads the records (#5229): a
     /// program that sees the reply stops moving its title, which the Daemon's interrupt ack reads.
     answer_status_query: AtomicBool,
+    /// ISE8838b: when the user last typed into each Terminal, by the Daemon's (tokio) clock.
+    user_input: Mutex<BTreeMap<u64, tokio::time::Instant>>,
 }
 
 impl Shared {
@@ -314,6 +316,7 @@ impl Terminals {
                 scheme: Mutex::new(None),
                 status: broadcast::channel(EVENT_BACKLOG).0,
                 answer_status_query: AtomicBool::new(false),
+                user_input: Mutex::new(BTreeMap::new()),
             }),
             integration_dir: dir.join("shell-integration"),
             next: AtomicU64::new(1),
@@ -632,6 +635,23 @@ impl Terminals {
         let number = parse_terminal_number(id).ok()?;
         let table = self.shared.table().ok()?;
         table.get(&number).and_then(|entry| entry.pid)
+    }
+
+    /// ISE8838b: record that the user typed into Terminal `id` now.
+    pub fn note_user_input(&self, id: &str) {
+        if let (Ok(number), Ok(mut input)) = (
+            parse_terminal_number(id),
+            self.shared.user_input.locked("user input lock"),
+        ) {
+            input.insert(number, tokio::time::Instant::now());
+        }
+    }
+
+    /// ISE8838b: when the user last typed into Terminal `id`, if they did.
+    pub fn last_user_input(&self, id: &str) -> Option<tokio::time::Instant> {
+        let number = parse_terminal_number(id).ok()?;
+        let input = self.shared.user_input.locked("user input lock").ok()?;
+        input.get(&number).copied()
     }
 
     /// U7889c: the oldest running Terminal of `owner` whose shell waits at its prompt by X15's

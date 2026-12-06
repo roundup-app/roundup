@@ -404,15 +404,21 @@ impl Fixture {
 }
 
 pub async fn until_file(path: &Path) -> String {
+    until_holds(&format!("{} is written", path.display()), || {
+        std::fs::read_to_string(path).is_ok_and(|text| !text.is_empty())
+    })
+    .await;
+    std::fs::read_to_string(path).unwrap()
+}
+
+pub async fn until_holds(what: &str, holds: impl Fn() -> bool) {
     for _ in 0..500 {
-        if let Ok(text) = std::fs::read_to_string(path)
-            && !text.is_empty()
-        {
-            return text;
+        if holds() {
+            return;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("{} was never written", path.display());
+    panic!("never held: {what}");
 }
 
 pub fn status_of<'a>(tree: &'a [RailNode], id: &str) -> &'a Status {

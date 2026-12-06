@@ -415,7 +415,7 @@ mod handoff;
 pub use handoff::note_ask;
 mod import_work;
 mod jobs;
-pub use jobs::{JobStop, OpenJob};
+pub use jobs::{IDLE_END_AFTER, IdleWatch, JobStop, OpenJob};
 mod clear;
 mod model_wiring;
 mod offshoot;
