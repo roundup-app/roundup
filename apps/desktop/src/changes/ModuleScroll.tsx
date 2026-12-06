@@ -54,21 +54,21 @@ const watching = (root: HTMLElement | undefined, sections: Map<string, HTMLEleme
 
 type Line = { side: "old" | "new"; line: number };
 
-/** The diff's first row: the item's name, its +/−, Viewed and the note icon; the view's Close button stands over its right end. */
-const ModuleHead = (props: { files: readonly ChangedFile[]; item: ItemTarget; viewed: { on: boolean; changed: boolean; toggle: () => void } | undefined; compose: (next: Composing, from: Element | null) => void }) => {
+/** The diff's first row: the item's name (the file's path for a file no module holds), its +/−, Viewed and the note icon; the view's Close button stands over its right end. */
+const ModuleHead = (props: { files: readonly ChangedFile[]; item: ItemTarget | undefined; viewed: { on: boolean; changed: boolean; toggle: () => void } | undefined; compose: (next: Composing, from: Element | null) => void }) => {
   const added = () => props.files.reduce((sum, file) => sum + (file.counts?.added ?? 0), 0);
   const removed = () => props.files.reduce((sum, file) => sum + (file.counts?.removed ?? 0), 0);
 
   return <header class="module-head">
     <div class="module-identity">
-      <p class="diff-path">{props.item.title}</p>
+      <p class="diff-path">{props.item?.title ?? props.files[0]?.path}</p>
       <Show when={props.files.some(file => file.counts)}><p class="diff-counts">{copy.addedLines(added())} {copy.removedLines(removed())}</p></Show>
     </div>
     <Show when={props.viewed}>{viewed => <>
       <Show when={viewed().changed}><span class="module-changed">{copy.changedSinceViewed}</span></Show>
       <button type="button" data-button="quiet" aria-pressed={viewed().on ? "true" : "false"} onClick={() => viewed().toggle()}>{copy.viewed}</button>
     </>}</Show>
-    <IconButton aria-label={copy.noteOn.module} onClick={event => props.compose({ item: props.item }, event.currentTarget)}><Icon name="note-plus" /></IconButton>
+    <Show when={props.item}>{item => <IconButton aria-label={copy.noteOn.module} onClick={event => props.compose({ item: item() }, event.currentTarget)}><Icon name="note-plus" /></IconButton>}</Show>
   </header>;
 };
 
@@ -217,7 +217,7 @@ export const ModuleScroll = (props: { id: string; name: string; files: readonly 
   }));
 
   return <div class="module-pane">
-    <Show when={props.item}>{item => <ModuleHead files={props.files} item={item()} viewed={props.viewed} compose={compose} />}</Show>
+    <ModuleHead files={props.files} item={props.item} viewed={props.viewed} compose={compose} />
     <Show when={props.item}>{item => <ItemNotes id={props.id} notes={props.notes} target={item()} form={form()} setForm={compose} outdated={props.itemOutdated} />}</Show>
     <div class="module-scroll" tabindex="-1" aria-label={props.name} ref={element => { scroller = element; shared.scroller = element; }}>
     <For each={paths()}>{path => {

@@ -135,7 +135,7 @@ export const ChangedTree = (props: { grouped: Grouped; lens: Lens; finding: bool
   const notesOf = (item: ModuleGroup) => countFor(props.itemNotes, item);
 
   /** U7680a, U7680d: a module row's name adds the words it shows: Viewed, and Changed since you viewed it. */
-  const label = (text: string, files: readonly ChangedFile[], key?: string, item?: ModuleGroup) => [item !== undefined && notesOf(item) > 0 ? copy.noteCount(notesOf(item)) : "", ...countWords(key), key !== undefined && props.viewed.has(key) ? copy.viewed : "", key !== undefined && props.changed.has(key) ? copy.changedSinceViewed : "", ].filter(Boolean).reduce(copy.rowLabel, text);
+  const label = (text: string, files: readonly ChangedFile[], key?: string, item?: ModuleGroup) => [item !== undefined && notesOf(item) > 0 ? copy.noteCount(notesOf(item)) : "", ...countWords(key), key !== undefined && props.viewed.has(key) ? copy.viewed : "", key !== undefined && props.changed.has(key) ? copy.changedSinceViewed : ""].filter(Boolean).reduce(copy.rowLabel, text);
 
   /** U8009a: the longest change among the list's modules; each bar is drawn against it. */
   const longest = createMemo(() => Math.max(1, ...props.grouped.modules.map(module => module.added + module.removed)));
