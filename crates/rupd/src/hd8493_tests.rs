@@ -64,6 +64,9 @@ async fn hd8493b_each_pass_adds_one_to_its_count() {
             .await
             .unwrap();
     };
+    // The push clock lets a burst of events settle for 100 ms before its pass.
+    settle().await;
+    tokio::time::advance(Duration::from_millis(150)).await;
     settle().await;
     let before: Vec<u64> = passes.iter().map(|name| calls(name)).collect();
     assert!(
