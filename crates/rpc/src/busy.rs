@@ -58,7 +58,7 @@ fn thread_cpu_nanos() -> u64 {
 
 /// Counts one call of `name` when dropped, with the time since `start` returned it. A guard counts
 /// the CPU of its own thread; it takes none from a drop on another thread, so a call that awaits
-/// runs inside `method_scope` or `pass_scope`.
+/// runs inside `method_scope`.
 pub struct Busy {
     counter: Arc<Counter>,
     began: Instant,
@@ -86,11 +86,6 @@ fn start(kind: BusyKind, name: &str) -> Busy {
 /// Run `fut` as one call of an RPC method, counting the CPU of every stretch on the thread that polled it.
 pub async fn method_scope<F: Future>(name: &str, fut: F) -> F::Output {
     scoped(BusyKind::Method, name, fut).await
-}
-
-/// Run `fut` as one run of a periodic pass, counting the CPU of every stretch on the thread that polled it.
-pub async fn pass_scope<F: Future>(name: &str, fut: F) -> F::Output {
-    scoped(BusyKind::Pass, name, fut).await
 }
 
 async fn scoped<F: Future>(kind: BusyKind, name: &str, fut: F) -> F::Output {
