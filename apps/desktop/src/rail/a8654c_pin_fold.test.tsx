@@ -29,7 +29,7 @@ const must = <T extends Element>(found: T | null): T => {
 
 const line = () => must(document.querySelector<HTMLElement>(".pin-rest button"));
 
-const picks = () => [...document.querySelectorAll(".pin-rest li")].map(item => item.textContent);
+const picks = () => [...document.querySelectorAll(".pin-rest .pin-held")].map(item => item.textContent);
 
 const moreWords = () => [...document.querySelectorAll(".pin-more")].map(more => more.textContent);
 
