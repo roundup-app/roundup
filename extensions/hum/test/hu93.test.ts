@@ -26,7 +26,7 @@ describe("HU93", () => {
 		expect(rowsOf(panel)).toEqual([{ title: "#249 Todo 249", chip: "queued" }]);
 	});
 
-	// The Daemon's own check runs over this file: `hu93_the_daemon_accepts_every_panel_hum_builds` in crates/rupd. Run with UPDATE_PANELS=1 to write it.
+	// The Daemon's own check runs over this file: `hu93_the_daemon_accepts_every_panel_hum_builds` in the Daemon crate. Run with UPDATE_PANELS=1 to write it.
 	it("hu93_the_kept_panels_are_what_hum_builds", () => {
 		if (process.env.UPDATE_PANELS === "1") writeFileSync(KEPT, `${JSON.stringify(drawn(), null, 2)}\n`);
 
