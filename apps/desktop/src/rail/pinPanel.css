@@ -12,7 +12,7 @@
 .pin-mark-word[data-mark="!"] { color: var(--accent); }
 .pin-more td { border-block-start: none; padding-block-start: 0; color: var(--grey); }
 .pin-more p { margin: 0; }
-.pin-rest { margin-block-start: var(--space-3); font-size: var(--text-small); color: var(--grey); }
-.pin-rest, .pin-rest .disclosure-trigger { font-family: var(--font-ui); }
+.pin-rest, .pin-waiting { margin-block-start: var(--space-3); font-size: var(--text-small); color: var(--grey); }
+.pin-rest .disclosure-trigger, .pin-waiting .disclosure-trigger { font-family: var(--font-ui); }
 .pin-held { margin: var(--space-1) 0 0; }
 .rail-row .pin-mark { flex: none; inline-size: auto; min-inline-size: 0; display: inline-flex; gap: var(--space-1); align-items: center; font-size: var(--text-small); color: var(--grey); }

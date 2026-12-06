@@ -1,4 +1,5 @@
 {
+ "src/app/cf1_changes_cut.test.tsx": 1,
  "src/app/command.test.ts": 1,
  "src/app/hm7589_herdr_missing.test.ts": 1,
  "src/app/m5_seam_commands.test.ts": 1,
@@ -377,6 +378,7 @@
  "src/rail/a8654b_pin_panel.test.tsx": 1,
  "src/rail/a8654c_pin_fold.test.tsx": 1,
  "src/rail/cr8733a_core_failure_clears.test.tsx": 1,
+ "src/rail/a8829a_pin_count.test.tsx": 3,
  "src/rail/dcl10_waiting_row.test.tsx": 1,
  "src/rail/dcl_rows.test.tsx": 2,
  "src/rail/doorState.test.ts": 1,
@@ -595,6 +597,8 @@
  "src/shelf/u6829a_stranded_row_keys.test.tsx": 1,
  "src/shelf/u8696_clear_done.test.tsx": 1,
  "src/state/af8717g_copy.test.ts": 1,
+ "src/state/cb8787g.test.ts": 1,
+ "src/state/cf1_view_hold.test.ts": 1,
  "src/state/clock.test.ts": 1,
  "src/state/doorNode.test.ts": 1,
  "src/state/draftField.test.ts": 1,
