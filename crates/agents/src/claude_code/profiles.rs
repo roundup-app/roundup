@@ -57,7 +57,6 @@ pub fn profile(role: Role) -> &'static Profile {
     match role {
         Role::Door => &DOOR,
         Role::Scout => &SCOUT,
-        // A Readback launches no Agent, so no profile is ever read for it.
-        Role::Agent | Role::Readback => &AGENT,
+        Role::Agent => &AGENT,
     }
 }

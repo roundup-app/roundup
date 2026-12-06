@@ -128,7 +128,7 @@ export const ProjectPage = () => {
 
   const defaults = [{ value: "", label: copy.modelDefault }];
 
-  const roleLabels = new Map([["door", copy.roleDoor], ["subagent", copy.roleSubagent], ["readback", copy.roleReadback]]);
+  const roleLabels = new Map([["door", copy.roleDoor], ["subagent", copy.roleSubagent]]);
 
   const roleLabel = (role: string) => roleLabels.get(role) ?? role;
 

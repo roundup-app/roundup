@@ -82,3 +82,10 @@ it("u8336_a_refused_commit_shows_as_the_pages_failures_do", async () => {
 
   await waitFor(() => notice("alert"));
 });
+
+it("rr8703b_project_settings_has_no_readback_row", async () => {
+  await mount();
+  const group = await screen.findByRole("group", { name: "Models" });
+  expect(within(group).queryByRole("group", { name: /readback/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Readback/i })).toBeNull();
+});
