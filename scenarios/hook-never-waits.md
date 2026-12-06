@@ -1,6 +1,6 @@
 # A hook never waits on the Daemon, and a run ends only for a named cause (A8473)
 
-Module: `crates/rup` (signal, spool), `crates/rupd` (route, drain), `crates/agents` (run end, resume). Ids: A8473a–A8473l. Work order: #8473. Extends MC20 and MC21 from a Machine to every Agent; refs #7717, #7055, #7722 and #5180, earlier causes of the same `acknowledge failed` text. Contract: a run-end cause is a new field on an existing record and each caller changes in the same PR (Contract recipe of `.agents/builder.md`).
+Module: `crates/rup` (signal, spool), `crates/rupd` (route, drain), `crates/agents` (run end, resume). Ids: A8473a–A8473n. Work order: #8473. Extends MC20 and MC21 from a Machine to every Agent; refs #7717, #7055, #7722 and #5180, earlier causes of the same `acknowledge failed` text. Contract: a run-end cause is a new field on an existing record and each caller changes in the same PR (Contract recipe of `.agents/builder.md`).
 
 ## Checks on main
 
@@ -33,6 +33,10 @@ Module: `crates/rup` (signal, spool), `crates/rupd` (route, drain), `crates/agen
 **A8473k a restart keeps the Status of a finished Agent.** Given a resumed run that reported its start ack and then went quiet (idle at an empty prompt, last turn done), when the Daemon restarts and reopens it, then the Rail shows `idle`, never `working` or `starting`, and its Channel is not `pending`: `save_owner` starts the record from the live run's Status, Channel and background work, so a Signal that arrived before the record was saved survives the reopen. A reattached run with no saved Status resolves `starting` to `idle` and a `pending` Channel to `missing` after `channel_deadline`; after a reopen `working`, `starting` and `needs-you` come only from a saved Status or a Signal. Tests: `a8473k_a_signal_before_the_owner_record_survives_a_reopen`, `a8473k_a_reattached_quiet_run_resolves_to_idle` (`crates/agents/tests/scenarios/fork_open.rs`; the first fails on `main`).
 
 **A8473l a restart settles a saved `starting` Status.** Given a resume whose record was saved while the live run still read `starting`, and the Agent then sent nothing, when the Daemon restarts and reopens it, then the Rail shows `idle` and its Channel is not `pending`: the reattach settles a saved `starting` as it settles a missing Status, so only a saved `working` or `needs-you` or a later Signal survives the reopen. Tests: `a8473l_a_saved_starting_status_resolves_to_idle_on_reattach` (`crates/agents/tests/scenarios/fork_open.rs`; fails on `main` at the `saved_status` check of `settle_quiet_reattach`).
+
+**A8473m a Spool line holds only what a Daemon reads.** Given a hook payload whose `tool_response` is 10 MB and whose `tool_input.content` is 10 MB (ASCII or multibyte), when `rup signal` spools it, then the line is under 16 KB in bytes: `claude_code::cut::payload` keeps only the fields the Daemon's readers use (`toolcall`, `written_path`, `status_label`, `background`, `hook`, the context watch), each cut where its reader cuts it, and `rup signal` and those readers both take their fields from it. Applying the cut line gives the same ToolCall, written path and Status as applying the whole payload. Tests: `a8473m_a_huge_report_spools_under_16_kb_and_applies_the_same`, `a8473m_the_longest_field_of_each_event_stays_under_16_kb` (`crates/agents/src/claude_code/cut.rs`; no process). Out of scope: how the Daemon reads and drains the Spool (#8686).
+
+**A8473n a line spooled before A8473m still applies.** Given an uncut line in the Spool, when the Daemon applies it, then its ToolCall is the one it showed before. Tests: `a8473n_an_uncut_line_still_applies` (`crates/agents/src/claude_code/cut.rs`).
 
 ## Gates
 

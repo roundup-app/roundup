@@ -12,6 +12,7 @@ import type { ConnectedProject } from "../state/connectedProject";
 import { Rail } from "../rail/Rail";
 import { ToastHost } from "../testing/toastHost";
 import { Pane } from "./Pane";
+import { WritingContext, type Writing } from "../state/writing";
 import type { Emulator, EmulatorFactory, Size, ViewRows } from "./emulator";
 import type { Printed } from "./links";
 
@@ -208,6 +209,7 @@ export const mountPane = async (
   terminals: TerminalInfo[] = [],
   now = 0,
   daemonExit: Accessor<DaemonExit | null> = () => null,
+  writing: Writing | null = null,
 ): Promise<Mounted> => {
   const { app, connected } = await connectFakeProject(tree, terminals, now, daemonExit);
   const { factory, made } = fakeEmulators();
@@ -215,9 +217,9 @@ export const mountPane = async (
   let screens: Screens | undefined;
 
   const { container } = render(() => (
-    <ToastHost><ConnectedProjectContext value={connected}>
+    <ToastHost><WritingContext value={writing}><ConnectedProjectContext value={connected}>
       <Pane createEmulator={factory} screensRef={(shared) => { screens = shared; }} />
-    </ConnectedProjectContext></ToastHost>
+    </ConnectedProjectContext></WritingContext></ToastHost>
   ));
 
   flush();

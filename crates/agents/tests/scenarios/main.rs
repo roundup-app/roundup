@@ -14,6 +14,7 @@ mod c7684_repeat_scan;
 mod c7704_spots;
 mod common;
 mod cp_call_paths;
+mod dcl3g;
 mod dcl9;
 mod door;
 mod fork_open;

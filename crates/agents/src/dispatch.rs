@@ -509,8 +509,7 @@ impl Agents {
                 payload,
                 report: _,
             } = p;
-            shared.events.inbox.scan(&id, &payload);
-            shared.read_links(&id, &payload);
+            shared.follow_transcript(&id, &payload);
             shared.observe(
                 ctx.actor.clone(),
                 &id,

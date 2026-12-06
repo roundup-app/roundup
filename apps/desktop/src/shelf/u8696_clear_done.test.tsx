@@ -23,7 +23,7 @@ const deleting = (app: Awaited<ReturnType<typeof mountTodos>>["app"]) => {
   return handler;
 };
 
-it("u8696_clear_done_shows_no_bar_for_an_owner_or_a_writer", async () => {
+it("u8696a_clear_done_shows_no_owner_or_warning_text", async () => {
   const { app } = await mountTodos(done(500), true, [agent("writer", "idle", "ready")]);
   const answer = deferred<null>();
   const remove = deleting(app);
@@ -40,7 +40,7 @@ it("u8696_clear_done_shows_no_bar_for_an_owner_or_a_writer", async () => {
   expect(document.querySelector(".shelf-bulk")).toBeNull();
 });
 
-it("u8696_clear_done_rows_leave_before_the_daemon_answers", async () => {
+it("u8696a_clear_done_rows_leave_before_the_daemon_answers", async () => {
   const { app } = await mountTodos(done(3));
   const answer = deferred<null>();
   const remove = deleting(app);
@@ -55,22 +55,51 @@ it("u8696_clear_done_rows_leave_before_the_daemon_answers", async () => {
   await questionClosed();
 });
 
-it("u8696_refused_clear_done_returns_the_rows_with_one_retry", async () => {
-  const { app } = await mountTodos(done(2));
+it("u8696a_bulk_delete_of_open_todos_asks_no_question_and_warns_of_no_writer", async () => {
+  const { app } = await mountTodos([todo(1, { owner: WRITER }), todo(2, { owner: WRITER })], true, [agent("writer", "idle", "ready")]);
+  const answer = deferred<null>();
   const remove = deleting(app);
-  let refuse = true;
+  app.handlers["todo.delete"] = async params => { await answer.promise;
 
-  app.handlers["todo.delete"] = params => {
-    if (refuse) throw new RpcError(-32001, "denied");
+ return remove(params); };
+
+  fireEvent.click(await screen.findByRole("button", { name: /^(?:Idle|Blocked|Done) #1 / }), { metaKey: true });
+  fireEvent.click(screen.getByRole("button", { name: /^(?:Idle|Blocked|Done) #2 / }), { metaKey: true });
+  fireEvent.click(screen.getByRole("button", { name: "Delete 2" }));
+  // The call goes out with no question; the bar holds only its own controls, no owner or warning line.
+  await waitFor(() => expect(todoCallsTo(app, "todo.delete")).toHaveLength(1));
+  expect(document.querySelectorAll(".shelf-bulk p")).toHaveLength(0);
+  answer.resolve(null);
+  await questionClosed();
+});
+
+const refusedClearDone = async () => {
+  const mounted = await mountTodos(done(2));
+  const remove = deleting(mounted.app);
+  const refusing = { now: true };
+
+  mounted.app.handlers["todo.delete"] = params => {
+    if (refusing.now) throw new RpcError(-32001, "denied");
 
     return remove(params);
   };
 
   fireEvent.click(await screen.findByRole("button", { name: "Clear done" }));
   await screen.findByText("Couldn't delete 2 Todos");
+
+  return { ...mounted, refusing };
+};
+
+it("u8696b_a_refused_delete_restores_rows_with_one_retry", async () => {
+  await refusedClearDone();
   expect(document.querySelector(".shelf-done-line")).not.toBeNull();
-  refuse = false;
   // getByRole throws unless exactly one Retry shows.
+  screen.getByRole("button", { name: "Retry" });
+});
+
+it("u8696b_retry_deletes_the_restored_rows", async () => {
+  const { app, refusing } = await refusedClearDone();
+  refusing.now = false;
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(document.querySelector(".shelf-done-line")).toBeNull());
   await questionClosed();

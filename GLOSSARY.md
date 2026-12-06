@@ -10,7 +10,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Handler (`rpc::Handler`, the typed function `dispatch_methods!` calls) | none | — |
 | With params (`rpc::WithParams`, marks a Handler that takes the decoded params) | none | — |
 | Context only (`rpc::CtxOnly`, marks a Handler of a method with no params) | none | — |
-| Busy counters (`daemon.busy`, `daemon_busy`, `rpc::busy`, `BusyRow`, `BusyKind`, `rup busy`: each method's and each periodic pass's calls and busy ms since the Daemon started) | none | — |
+| Busy counters (`daemon.busy`, `daemon_busy`, `rpc::busy`, `BusyRow`, `BusyKind`, `rup busy`: each method's and each periodic pass's calls and wall ms since the Daemon started) | none | — |
 | Hot sample (`hot::Heat`, `hot::tick`: the stack sample file a Daemon writes when its CPU stays above 30% for 60 s, `hot-sample-<unix s>.txt` in the Project data folder) | none | — |
 | Declared result (`rpc::Declared`, a type a Handler may return for a declared result, so the wire bytes stay as the answerer sent them) | none | — |
 | Code term | same | — |
@@ -260,7 +260,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Done condition | same | — |
 | Captured Order (`CapturedOrder`, `SetOrderParams.captured`) | same | — |
 | Order title | same | — |
-| Pin (`Pin`, `Agent.pin`), user label Pinned | Pinned | — |
+| Pin (`Pin`, `Agent.pin`: the `facts` a parent copied word for word from its moo card and an optional `draft` link, passed at spawn and kept on the child's row; read with `agent_context`'s `self.pin`; user label Pinned) | Pinned | — |
 | Spawn prompt | same | — |
 | Clarification order | same | — |
 | Skill | same | — |
