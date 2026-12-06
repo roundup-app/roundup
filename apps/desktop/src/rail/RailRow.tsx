@@ -7,7 +7,6 @@ import { isDoor } from "../state/doorNode";
 import { useConnectedProject } from "../state/connectedProject";
 import "../keys/styles.css";
 import { copy } from "./copy";
-import { copy as inkCopy } from "../ink/copy";
 import { BusyButton } from "../ui/BusyButton";
 import { Show, createMemo, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -144,13 +143,13 @@ const RemovalFailure = (props: { node: RailNode; onRetry: () => void }) => {
 
   const dismiss = (event: MouseEvent) => { event.stopPropagation(); connected.removalFailures.clear(props.node.id); };
 
-  return <span class="rail-removal" role="status"><Show when={connected.removalFailures.of(props.node.id)}>{line => <>
+  return <Show when={connected.removalFailures.of(props.node.id)}>{line => <span class="rail-removal" role="status">
     <Line label={line()} class="rail-removal-failure" />
     <span class="failure-actions">
       <BusyButton kind="quiet" class="rail-retry-removal" busyLabel={copy.retrying} aria-label={copy.retryRemoval(props.node.name)} onClick={retry}>{copy.retry}</BusyButton>
-      <button type="button" data-button="quiet" data-dismiss-failure onClick={dismiss}>{inkCopy.dismissFailure}</button>
+      <button type="button" data-button="quiet" data-dismiss-failure onClick={dismiss}>{copy.dismissFailure}</button>
     </span>
-  </>}</Show></span>;
+  </span>}</Show>;
 };
 
 /** A8654a: 📌 and the pin's fact count on an Agent's row; a click opens the pin panel in the Drawer, a second click closes it. */
