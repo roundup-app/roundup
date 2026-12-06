@@ -185,6 +185,20 @@ impl InboxState {
 }
 
 impl Shared {
+    /// SP8684e: the transcript watch, receipt scan and link read start only for an Agent this
+    /// Daemon has accepted; a Signal for any other id (another Project's, a removed Agent's)
+    /// leaves no thread behind and `observe` answers it `not_found`.
+    pub(super) fn follow_transcript(&self, id: &str, payload: &serde_json::Value) {
+        let accepted = self
+            .runs()
+            .slot(id)
+            .is_some_and(|slot| !matches!(slot, Slot::Gone));
+        if accepted {
+            self.events.inbox.scan(id, payload);
+            self.read_links(id, payload);
+        }
+    }
+
     /// PS9.2: Terminal `terminal`'s program status reaches the Agent that runs in it, if its
     /// adapter has no hook Signal; any other Agent keeps the Kind its Signals give (PS9.1).
     pub(super) fn observe_program(&self, terminal: &str, status: Status) {
@@ -886,3 +900,5 @@ impl Agents {
             .collect()
     }
 }
+#[cfg(test)]
+mod watch_tests;
