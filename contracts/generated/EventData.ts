@@ -23,6 +23,7 @@ import type { TitleEvent } from "./terminal/TitleEvent";
 import type { Todo } from "./todo/Todo";
 import type { TodoId } from "./todo/TodoId";
 import type { ToolCallEvent } from "./agent/ToolCallEvent";
+import type { WorktreeStateEvent } from "./agent/WorktreeStateEvent";
 
 /**  Pushed to subscribers as a JSON-RPC notification: `{"method":"event","params":<Event>}`. */
 export type EventData = { "name": "workstream.updated", "data": AutoParams } | { "name": "ask.changed", "data": {
@@ -59,6 +60,8 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 } } | { "name": "pad.deleted", "data": PadName } | { "name": "message.sent", "data": Message } | { "name": "message.delivered", "data": Message } | { "name": "message.dropped", "data": Message } | { "name": "route.changed", "data": Route } | { "name": "agent.status", "data": StatusEvent } | { "name": "agent.channel", "data": ChannelEvent } | { "name": "agent.stray", "data": StrayEvent } | { "name": "agent.toolCall", "data": ToolCallEvent } | 
 /**  LH4: the Agent's link set changed; read `agent.links`. */
 { "name": "agent.links", "data": LinksEvent } | 
+/**  OC8788a: the Agent's Worktree state changed; the Daemon holds it, so the App never asks on a timer. */
+{ "name": "agent.worktreeState", "data": WorktreeStateEvent } | 
 /**  LH20: what the Agent made for the user changed; read `agent.made`. */
 { "name": "agent.made", "data": NodeId } | 
 /**  U504: a matched completed turn, independent of Kind or final text contents. */

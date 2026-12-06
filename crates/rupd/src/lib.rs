@@ -59,7 +59,7 @@ mod memory_guard;
 mod naming_tests;
 mod observers;
 #[cfg(test)]
-mod oc8734_tests;
+pub(crate) mod oc8734_tests;
 mod open;
 mod output;
 mod owner_told;
