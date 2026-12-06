@@ -82,7 +82,7 @@ const removeWorkstream = async (app: Awaited<ReturnType<typeof mountRail>>["app"
 };
 
 it("u5991c_a_failed_workstream_call_returns_it_with_its_children_and_queued_actions_run_after", async () => {
-  const { app } = await mountRail([workstream("chosen"), agent("child", "idle", "idle", { parent: "chosen", terminal_id: null, worktree: null }), agent("other", "done", "finished", { terminal_id: null })]);
+  const { app } = await mountRail([workstream("chosen"), workstream("child", { parent: "chosen" }), agent("other", "done", "finished", { terminal_id: null })]);
   const { promise: queued, resolve: release } = Promise.withResolvers<void>();
 
   app.handlers["rail.remove"] = async ({ id }) => {
