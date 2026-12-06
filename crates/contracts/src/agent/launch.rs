@@ -158,6 +158,10 @@ pub struct PinCheck {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub note: Option<String>,
+    /// A8654a: set on a `held` that replaced a `drifted`: that drift is fixed. Absent unless true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = bool)]
+    pub fixed: Option<bool>,
 }
 
 /// A8646a: `agent.checkReport`, a parent's verdicts on the pin facts of child `agent`'s report.

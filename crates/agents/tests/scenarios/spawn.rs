@@ -541,7 +541,34 @@ mod pin {
             .unwrap();
         assert_eq!(
             checks(&f, &child).await,
-            json!([{"fact": 2, "kind": "held"}])
+            json!([{"fact": 2, "kind": "held", "note": "built it", "fixed": true}])
+        );
+    }
+
+    #[tokio::test]
+    async fn a8654a_a_held_after_a_drift_keeps_the_note_and_sets_fixed() {
+        let f = Fixture::running("sleep 30");
+        let (parent, child) = pinned_child(&f).await;
+        let verdicts = json!([
+            {"fact": 1, "kind": "held"},
+            {"fact": 2, "kind": "drifted", "note": "built it"},
+            {"fact": 3, "kind": "clashed", "note": "test says no"},
+        ]);
+        check(&f, &parent, &child, verdicts).await.unwrap();
+        let held = json!([
+            {"fact": 1, "kind": "held"},
+            {"fact": 2, "kind": "held"},
+            {"fact": 3, "kind": "held"},
+        ]);
+        check(&f, &parent, &child, held.clone()).await.unwrap();
+        check(&f, &parent, &child, held).await.unwrap();
+        assert_eq!(
+            checks(&f, &child).await,
+            json!([
+                {"fact": 1, "kind": "held"},
+                {"fact": 2, "kind": "held", "note": "built it", "fixed": true},
+                {"fact": 3, "kind": "clashed", "note": "test says no"},
+            ])
         );
     }
 

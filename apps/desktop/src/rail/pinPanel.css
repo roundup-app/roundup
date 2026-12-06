@@ -1,0 +1,18 @@
+.pin-panel { padding: var(--space-4); }
+.pin-panel h2 { margin: 0 0 var(--space-3); font-size: var(--text-title); font-weight: 600; }
+.pin-panel table { inline-size: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--text-body); }
+.pin-panel col:nth-child(1) { inline-size: 36%; }
+.pin-panel :is(col:nth-child(2), col:nth-child(3)) { inline-size: 32%; }
+.pin-panel th { padding: 0 var(--space-2) var(--space-1) 0; text-align: start; font-size: var(--text-caption); font-weight: 400; color: var(--grey); }
+.pin-panel td { padding: var(--space-2) var(--space-2) var(--space-2) 0; border-block-start: var(--hairline-width) solid var(--hairline); vertical-align: top; overflow-wrap: anywhere; }
+.pin-row { cursor: pointer; }
+.pin-row-button[data-button], .pin-row-button[data-button] * { font-family: var(--font-ui); }
+.pin-row .pin-row-button { inline-size: 100%; block-size: auto; min-block-size: var(--space-5); min-inline-size: 0; align-items: flex-start; justify-content: flex-start; font: inherit; text-align: start; white-space: normal; overflow-wrap: anywhere; padding: 0; }
+.pin-said { font-style: italic; }
+.pin-mark-word[data-mark="!"] { color: var(--accent); }
+.pin-more td { border-block-start: none; padding-block-start: 0; color: var(--grey); }
+.pin-more p { margin: 0; }
+.pin-rest { margin-block-start: var(--space-3); font-size: var(--text-small); color: var(--grey); }
+.pin-rest, .pin-rest .disclosure-trigger { font-family: var(--font-ui); }
+.pin-held { margin: var(--space-1) 0 0; }
+.rail-row .pin-mark { flex: none; inline-size: auto; min-inline-size: 0; display: inline-flex; gap: var(--space-1); align-items: center; font-size: var(--text-small); color: var(--grey); }
