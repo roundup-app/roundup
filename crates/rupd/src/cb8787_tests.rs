@@ -134,3 +134,89 @@ mod scaling {
         );
     }
 }
+
+mod reads {
+    //! CB8787g: each read the App repeats on a timer or an event costs the same at 100x the store.
+    use serde_json::{Value, json};
+
+    use crate::auto_tests::call;
+    use crate::oc8734_tests::allocated;
+
+    /// A read the App makes from an interval or a store subscription, `cb8787g_every_timed_app_read_has_a_guard`
+    /// in `apps/desktop/src` holds the same names. `grows` is the payload field that grows with the Rail's rows.
+    const GUARDED: &[(&str, Option<&str>)] = &[
+        ("rail.tree", Some("one node per Rail row")),
+        ("terminal.list", None),
+        ("project.resources", Some("one Rail row read per Rail row")),
+        ("agent.worktreeState", Some("one Rail load per node lookup")),
+    ];
+
+    async fn store(workstreams: usize, todos: usize) -> (tempfile::TempDir, crate::Daemon, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = crate::auto_tests::running_daemon(dir.path());
+        let mut first = String::new();
+        for index in 0..workstreams {
+            let node = call(
+                &daemon,
+                "rail.createWorkstream",
+                json!({"name": format!("w{index}")}),
+            )
+            .await;
+            if index == 0 {
+                first = node["id"].as_str().unwrap().into();
+            }
+        }
+        for index in 0..todos {
+            call(
+                &daemon,
+                "todo.create",
+                json!({"title": format!("t{index}"), "owner": Value::Null}),
+            )
+            .await;
+        }
+        (dir, daemon, first)
+    }
+
+    /// The bytes one answer allocates, per method, over a store of this size.
+    async fn bytes(workstreams: usize, todos: usize) -> Vec<u64> {
+        let (_dir, daemon, id) = store(workstreams, todos).await;
+        let daemon = std::sync::Arc::new(daemon);
+        let mut sizes = Vec::new();
+        for (method, _) in GUARDED {
+            let params = if *method == "agent.worktreeState" {
+                json!({"id": id})
+            } else {
+                Value::Null
+            };
+            let request = json!({"id":1,"method":method,"params":params}).to_string();
+            let _ = crate::tests::ask(&daemon, &request).await;
+            let daemon = daemon.clone();
+            sizes.push(
+                tokio::task::spawn_blocking(move || {
+                    allocated(async move {
+                        let _ = crate::tests::ask(&daemon, &request).await;
+                    })
+                })
+                .await
+                .unwrap(),
+            );
+        }
+        sizes
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cb8787g_an_app_read_costs_the_same_at_100x_the_store() {
+        let (small, big) = (bytes(10, 20).await, bytes(100, 2_000).await);
+        for (((method, grows), small), big) in GUARDED.iter().zip(small).zip(big) {
+            let allowed = if grows.is_some() {
+                small * 10 * 11 / 10
+            } else {
+                small + small / 10
+            };
+            assert!(
+                big <= allowed,
+                "{method} allocated {small} bytes at 1x and {big} at 100x ({grows:?})"
+            );
+        }
+    }
+}
