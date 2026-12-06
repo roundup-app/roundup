@@ -230,7 +230,7 @@ impl Git {
     /// Drop git's record of a folder that is gone, lock and all, so a folder can be made there.
     fn forget_gone(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
         let entry = self.listed_at(project, &worktree.path)?;
-        self.drop_folder(project, &worktree.path, entry.as_ref())
+        self.drop_worktree(project, &worktree.path, entry.as_ref())
     }
 
     /// AF8717c: make the folder again at the recorded path from the saved work: the commits, then

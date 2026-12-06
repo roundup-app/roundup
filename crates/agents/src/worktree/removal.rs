@@ -114,7 +114,7 @@ impl Git {
             ));
         rename_directory(&worktree.path, &aside).map_err(failed)?;
         let pruned = self
-            .drop_folder(project, &worktree.path, entry.as_ref())
+            .drop_worktree(project, &worktree.path, entry.as_ref())
             .and_then(|()| self.delete_own_branch(project, worktree, tip.as_deref(), elsewhere));
         if let Err(err) = pruned {
             let _ = rename_directory(&aside, &worktree.path);
@@ -149,7 +149,7 @@ impl Git {
         }
         // A folder already gone loses only git's record of it.
         let (entry, elsewhere) = self.listing(project, worktree)?;
-        self.drop_folder(project, &worktree.path, entry.as_ref())?;
+        self.drop_worktree(project, &worktree.path, entry.as_ref())?;
         self.delete_own_branch(project, worktree, expected, elsewhere)
     }
 }
@@ -198,7 +198,7 @@ impl Git {
 
     /// Take the folder at `path` off git's list, lock and all, deleting what is left of it; a
     /// folder git does not list is deleted. `entry` is what git listed there.
-    pub(super) fn drop_folder(
+    pub(super) fn drop_worktree(
         &self,
         project: &Path,
         path: &Path,

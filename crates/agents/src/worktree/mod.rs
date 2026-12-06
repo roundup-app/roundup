@@ -822,7 +822,7 @@ impl Git {
         }
         let tip = self.reference(project, &worktree.own_branch())?;
         let (entry, elsewhere) = self.listing(project, worktree)?;
-        self.drop_folder(project, &worktree.path, entry.as_ref())?;
+        self.drop_worktree(project, &worktree.path, entry.as_ref())?;
         self.delete_own_branch(project, worktree, tip.as_deref(), elsewhere)
     }
 
