@@ -99,9 +99,18 @@ it("u8696b_a_refused_delete_restores_rows_with_one_retry", async () => {
 
 it("u8696b_retry_deletes_the_restored_rows", async () => {
   const { app, refusing } = await refusedClearDone();
+  const answer = deferred<null>();
+  const remove = deleting(app);
   refusing.now = false;
+  app.handlers["todo.delete"] = async params => { await answer.promise;
+
+ return remove(params); };
+
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  // The rows leave in the click's frame, while the Daemon still holds its answer.
   await waitFor(() => expect(document.querySelector(".shelf-done-line")).toBeNull());
+  expect(todoCallsTo(app, "todo.delete")).toHaveLength(2);
+  answer.resolve(null);
   await questionClosed();
   expect(todoCallsTo(app, "todo.delete").map(call => call.params)).toEqual([{ operation: expect.any(String), ids: [1, 2] }, { operation: expect.any(String), ids: [1, 2] }]);
 });
