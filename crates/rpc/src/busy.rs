@@ -1,5 +1,5 @@
 //! What the Daemon did since it started: per RPC method and per periodic pass, a call count and
-//! the time spent. The registry is one process-wide table of atomics; a request takes only the
+//! the wall-clock time spent (waits included, not CPU). The registry is one process-wide table of atomics; a request takes only the
 //! table's read lock, and the write lock once per name.
 
 use std::collections::HashMap;
@@ -75,12 +75,12 @@ pub fn snapshot() -> Vec<BusyRow> {
             name: name.clone(),
             kind: *kind,
             calls: c.calls.load(Ordering::Relaxed),
-            busy_ms: c.nanos.load(Ordering::Relaxed) as f64 / 1e6,
+            wall_ms: c.nanos.load(Ordering::Relaxed) as f64 / 1e6,
         })
         .collect();
     rows.sort_by(|a, b| {
-        b.busy_ms
-            .total_cmp(&a.busy_ms)
+        b.wall_ms
+            .total_cmp(&a.wall_ms)
             .then_with(|| a.name.cmp(&b.name))
     });
     rows
@@ -100,6 +100,6 @@ mod tests {
             .find(|row| row.name == "busy_unit_pass")
             .unwrap();
         assert_eq!((row.calls, row.kind), (3, BusyKind::Pass));
-        assert!(row.busy_ms > 0.0);
+        assert!(row.wall_ms > 0.0);
     }
 }
