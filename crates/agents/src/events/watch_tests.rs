@@ -1,25 +1,45 @@
 use std::sync::Arc;
 
+use rpc::Module;
 use serde_json::json;
 
 use crate::tests::*;
 
 #[tokio::test]
-async fn a8684a_a_signal_for_an_unknown_agent_starts_no_watch_and_a_removed_one_drops_it() {
-    let (dir, _, shared) = shared_over_temp_dir(Arc::new(|| 0));
+async fn sp8684e_observing_an_unknown_agent_starts_no_watcher() {
+    let (dir, bus, shared) = shared_over_temp_dir(Arc::new(|| 0));
     let path = dir.path().join("t.jsonl");
     std::fs::write(&path, "").unwrap();
-    let payload = json!({"hook_event_name":"PostToolUse","transcript_path":path});
-    let inbox = &shared.events.inbox;
     // Scans return early without an observer, so set one: the gate alone must stop the watch.
-    inbox.observer.set(Arc::new(|_, _| {})).ok().unwrap();
-    shared.follow_transcript("999", &payload);
-    assert!(inbox.watches.lock().unwrap().is_empty());
-    assert!(inbox.transcripts.lock().unwrap().is_empty());
-    let id = running_agent(&shared, None);
-    shared.follow_transcript(&id, &payload);
-    assert_eq!(inbox.watches.lock().unwrap().len(), 1);
-    inbox.forget(&id);
-    assert!(inbox.watches.lock().unwrap().is_empty());
-    assert!(inbox.transcripts.lock().unwrap().is_empty());
+    shared
+        .events
+        .inbox
+        .observer
+        .set(Arc::new(|_, _| {}))
+        .ok()
+        .unwrap();
+    let agents = owner_agents(Arc::clone(&shared), dir.path());
+    let ctx = rpc::Ctx {
+        actor: contracts::Actor::user(),
+        bus,
+        touches: Arc::new(provenance::Touches::in_memory().unwrap()),
+    };
+    let entries = || std::fs::read_dir(dir.path()).unwrap().count();
+    let before = entries();
+
+    let Err(err) = agents
+        .call_reply(
+            &ctx,
+            "agent.signal",
+            json!({"id":"999","attempt":"1","payload":{"hook_event_name":"PostToolUse","transcript_path":path}}),
+        )
+        .await
+    else {
+        panic!("observe answered an unknown Agent")
+    };
+
+    assert_eq!(err.code, rpc::code::NOT_FOUND);
+    assert!(shared.events.inbox.watches.lock().unwrap().is_empty());
+    assert!(shared.events.inbox.transcripts.lock().unwrap().is_empty());
+    assert_eq!(entries(), before);
 }

@@ -75,22 +75,6 @@ impl InboxState {
         facts.get(agent).copied()
     }
 
-    /// A8684b: an Agent that is removed keeps no transcript, cursor, watch or inbox fact.
-    pub(super) fn forget(&self, agent: &str) {
-        self.transcripts
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(agent);
-        self.watches
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(agent);
-        self.facts
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(agent);
-    }
-
     pub(super) fn set(&self, agent: &str, state: contracts::agent::Inbox) {
         let mut facts = self.facts.lock().unwrap_or_else(|e| e.into_inner());
         let before = facts.insert(agent.to_owned(), state);
@@ -201,7 +185,7 @@ impl InboxState {
 }
 
 impl Shared {
-    /// A8684a: the transcript watch, receipt scan and link read start only for an Agent this
+    /// SP8684e: the transcript watch, receipt scan and link read start only for an Agent this
     /// Daemon has accepted; a Signal for any other id (another Project's, a removed Agent's)
     /// leaves no thread behind and `observe` answers it `not_found`.
     pub(super) fn follow_transcript(&self, id: &str, payload: &serde_json::Value) {

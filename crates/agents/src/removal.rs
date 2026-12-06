@@ -207,11 +207,9 @@ impl Shared {
                         for item in &removal.removed {
                             if item.kind == RemovalKind::Agent {
                                 runs.forget(&item.id);
-                                shared.events.inbox.forget(&item.id);
                             }
                         }
                         runs.forget(&id_owned);
-                        shared.events.inbox.forget(&id_owned);
                         Ok((removal, out))
                     }
                     Err(err) => {
