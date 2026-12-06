@@ -192,6 +192,7 @@ export const copy = {
   newTodoTitle: sharedCopy.newTodoTitle,
   resume: sharedCopy.resume,
   resumeOutcomeUnknownTheDaemonMayHaveResumed: "Resume status is unknown. It may have resumed.",
+  removeQuestion: sharedCopy.removeQuestion,
   removeWorkstreamQuestion: (name: string) => `Remove “${name}”?`,
   doneTodoCount: (count: number) => `${count} done ${removalPlurals.select(count) === "one" ? sharedCopy.todo : sharedCopy.todos}`,
   openTodoCount: (count: number) => `${count} open ${removalPlurals.select(count) === "one" ? sharedCopy.todo : sharedCopy.todos}`,
