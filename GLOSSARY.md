@@ -122,13 +122,14 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Import (`project.importDiscover`, `project.importCommit`, `ImportPeriod`, `ImportCandidate`, `ImportSelection`, `ImportResult`) | same | — |
 | Vendor listing sidecar (`import.list`, `ImportList`, `ImportListed`, `ImportLive`) | same | — |
 | Conversation card (`ConversationCard`, `ConversationOverview.card`) | same | — |
-| Worktree | same | — |
+| Worktree | Agent folder (shown only as the Agent's own place; never named by its git term) | — |
 | Adopted Worktree (`agent.adopt`, `agent.adoptable`, `Worktree.adopted`) | same | — |
 | Spawn Worktree (`SpawnParams.worktree {branch}`) | same | — |
 | Prepared directory | same | — |
 | Spare Worktree (a roundup Worktree on no Agent's branch, made ready by the Project's `.roundup/spare.json` `prepare`; `agent.spawn {worktree: {branch}}` takes one) | same | — |
-| Worktree state | same | — |
-| Worktree fate (`RemoveParams.worktree`, `WorktreeFate`: `discard` or `keep` for an Agent's unlanded Worktree) | Discard work / Keep branch | — |
+| Worktree state | none (the Rail's change count shows it; the App names no state of a folder) | — |
+| Saved work (`refs/roundup/saved/<agent id>`: the commits the Base lacks and one commit of the staged, unstaged and untracked-not-ignored files, kept when an Agent's Worktree is deleted; `rail.restore` and `agent.resume` bring it back) | none | — |
+| Disk floor (20 GB free on the volume holding the Project's Agent folders, below which ended Agents' Worktrees are saved and deleted, least recently active first) | none | — |
 | Changed file (`ChangedFile`, `ChangedFile.counts`, `ChangedFile.blob`, `LineCounts`) | same | — |
 | Owned changes (`agent.ownedChanges`, `OwnedGroup.checkout`) | same | — |
 | Owned group key (`OwnedGroupKey`, the `group` of `agent.compareFile`) | same | — |
