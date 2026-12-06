@@ -170,3 +170,23 @@ fn u8030a_the_answer_the_interrupt_and_the_stop_end_it() {
         assert_eq!(status.map(|s| s.kind), Some(Kind::Done), "{wait} exit");
     }
 }
+
+#[test]
+fn u8030d_a_subagents_prompt_outlives_the_main_threads_same_tool() {
+    let sub = |event: &str, id: &str| {
+        let mut payload = hook(event, "Bash");
+        payload["agent_id"] = json!(id);
+        payload
+    };
+    let (mut adapter, _, _) = open(&sub("PermissionRequest", "sub"));
+    for ended_by in [
+        hook("PostToolUse", "Bash"),
+        sub("PostToolUseFailure", "other"),
+    ] {
+        assert_eq!(adapter.observe(Observation::Signal(ended_by)).changed, None);
+    }
+    let status = adapter
+        .observe(Observation::Signal(sub("PostToolUse", "sub")))
+        .changed;
+    assert_eq!(status.map(|s| s.kind), Some(Kind::Working));
+}
