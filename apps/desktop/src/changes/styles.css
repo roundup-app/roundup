@@ -163,7 +163,6 @@
 .changes-groups button { max-inline-size: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .changes-groups button[aria-pressed="true"], .module-head button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
 
-
 /* The count is part of the button, so the button is as wide as its mark and count and the revealed icon beside it never covers a digit. */
 .changes-icon[data-button="icon"] {
   display: inline-flex;
@@ -187,7 +186,6 @@
 .module-head { display: flex; align-items: center; gap: var(--space-3); padding-inline: var(--space-3); }
 .module-identity { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--space-3); }
 .module-identity p { margin: 0; }
-.module-identity .diff-identity { flex: 0 1 auto; flex-direction: row; align-items: baseline; gap: var(--space-2); }
 .module-identity .diff-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .module-identity .diff-counts { flex: none; color: var(--grey); }
 .module-changed { flex: none; color: var(--text); font: var(--text-small) var(--font-ui); }
@@ -199,8 +197,7 @@
 /* U8031b: a waiting file's block is the library's own ground (white, not --diff-ground), so the ground does not change when its lines arrive; no text sits on it. */
 .module-file .diff-reader[data-waiting] { flex: 1; gap: 0; }
 .diff-waiting { flex: 1; background: var(--diff-code-ground); }
-/* U7854c: a file's header and the lines under it sit inside the diff's edges. */
-.module-file .diff-header { padding: var(--space-1) var(--space-3); }
+/* U7854c: the lines under a file sit inside the diff's edges. */
 .module-file .mounted-line { padding-inline: var(--space-3); }
 .module-file .diff-content { flex: none; overflow: visible; }
 .changes-listing { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
@@ -222,7 +219,6 @@
 .changes-tree .changes-row[data-row="module"] { align-items: center; gap: var(--space-1); padding-inline-start: var(--space-2); }
 .changes-row-bar, .changes-row-slot { margin-inline-start: var(--space-1); }
 .changes-row-text { flex: 1; min-width: 0; display: flex; align-items: baseline; }
-.changes-row-text .changes-row-function, .changes-row-text .changes-row-counts { margin-inline-start: var(--space-2); }
 .changes-row[data-row="module"] .changes-row-name { flex: 0 1 auto; font-weight: 500; }
 .changes-row-mark { flex: none; inline-size: var(--space-3); block-size: var(--space-3); }
 .changes-row-folder { flex: 0 1 auto; min-width: 0; max-inline-size: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); font: var(--text-small) var(--font-ui); }
@@ -233,17 +229,11 @@
 .changes-row-added { background: var(--green-11); }
 .changes-row-removed { background: var(--red-11); }
 .changes-row-slot { flex: none; position: relative; display: flex; align-items: center; justify-content: center; inline-size: var(--space-3); }
-.changes-row-slot:has(.changes-row-icon, .risk-mark) { cursor: pointer; }
-.changes-row-slot:has(.changes-row-icon, .risk-mark)::before { content: ""; position: absolute; inset-block: calc(var(--space-3) * -1); inset-inline: calc(var(--space-2) * -1); }
+.changes-row-slot:has(.changes-row-icon) { cursor: pointer; }
+.changes-row-slot:has(.changes-row-icon)::before { content: ""; position: absolute; inset-block: calc(var(--space-3) * -1); inset-inline: calc(var(--space-2) * -1); }
 .changes-row-icon { display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; color: var(--grey); cursor: pointer; }
-.changes-row-icon svg, .risk-mark svg { inline-size: var(--space-3); block-size: var(--space-3); }
-.changes-row-icon[data-signal="finding"] { color: var(--red); }
+.changes-row-icon svg { inline-size: var(--space-3); block-size: var(--space-3); }
 .changes-row-icon[data-signal="repeat"] { color: var(--amber); }
-.changes-row-icon[data-signal="moved"] { color: var(--accent); }
-.changes-row-name[data-stale="true"], .flow-account[data-stale="true"] .readback-text { opacity: 0.6; }
-.changes-row-function { flex: none; max-inline-size: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); font: var(--text-small) var(--font-ui); }
-.flow-account { padding: var(--space-3); font: var(--text-small) var(--font-ui); }
-.flow-account p { margin: 0; }
 .changes-row-files, .changes-row-counts, .changes-row-status { flex: none; color: var(--grey); }
 /* U7680a, U7680d: a module row's state is a glyph in its mark; the row's accessible name says it in words. */
 .changes-row-state { flex: none; align-self: center; width: var(--space-3); height: var(--space-3); color: var(--grey); }
@@ -259,62 +249,23 @@
 /* U8032a: an open item's call rows step in one space step with each level under the item's row; D2 reads the depth from --flow-depth. The `←N` mark follows the name, the +/− mark closes the row. */
 .changes-tree .changes-row[data-row="call"] { padding-inline-start: calc(var(--space-6) + var(--flow-depth, 0) * var(--space-2)); }
 [data-row="call"] .changes-row-name { flex: 0 1 auto; }
-.changes-row-called { flex: none; margin-inline-start: var(--space-2); color: var(--grey); font-variant-numeric: tabular-nums; }
 .changes-row-status[data-mark] { margin-inline-start: auto; }
 .changes-row-status[data-mark="+"] { color: var(--green-11); }
 .changes-row-status[data-mark="−"] { color: var(--red-11); }
-/* U7683d, U7683f: a section's function name and the trace lines sit on their column's text edge; a failed trace's cause sets apart on its own line. */
-.module-function { margin: 0; padding: var(--space-2) var(--space-3) var(--space-1); color: var(--grey); font: var(--text-small) var(--font-ui); overflow-wrap: anywhere; }
+/* The trace lines sit on their column's text edge; a failed trace's cause sets apart on its own line. */
 .flow-states { display: flex; flex-direction: column; gap: var(--space-1); padding-inline: var(--space-4); }
 .flow-states p { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); color: var(--grey); font: var(--text-small) var(--font-ui); overflow-wrap: anywhere; }
 .flow-cause { flex-basis: 100%; }
-
 
 /* U7685a, U7685b: the mark under a repeat's last line, and the other place it shows: sunken, in the diff's own type. */
 .repeat-mark { padding: var(--space-2); background: var(--sunken); color: var(--text); font: var(--text-small) var(--font-ui); }
 .repeat-place p, .repeat-excerpt { margin: 0; padding-block: var(--space-2); }
 .repeat-excerpt { font: var(--text-small) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-/* U7688e, U7704a: the mark under the line a gap names, and under a tool's spot: the same sunken ground as a repeat's. */
-.gap-mark, .spot-mark { padding: var(--space-2); background: var(--sunken); color: var(--text); font: var(--text-small) var(--font-ui); }
-.gap-mark p, .spot-mark p { margin: 0; overflow-wrap: anywhere; }
+/* U7704a: the mark under a tool's spot: the same sunken ground as a repeat's. */
+.spot-mark { padding: var(--space-2); background: var(--sunken); color: var(--text); font: var(--text-small) var(--font-ui); }
+.spot-mark p { margin: 0; overflow-wrap: anywhere; }
 /* U7704a: an Outdated spot dims to the grey of the counts. */
 .spot-mark[data-stale] { color: var(--grey); }
-.explained { margin: 0; padding: var(--space-2); background: none; color: var(--diff-text); font: var(--text-small) var(--font-ui); }
-.explained p { margin: 0; overflow-wrap: anywhere; }
-.finding { margin: 0; padding: var(--space-2); background: none; color: var(--diff-text); font: var(--text-small) var(--font-ui); }
-.finding p { margin: 0; overflow-wrap: anywhere; }
-.finding[data-changed="true"] { opacity: 0.6; }
-.finding-actions { display: flex; gap: var(--space-2); }
-/* U7696a: the mark under a move's first range: the diff's own ground shows through (D3 reads --diff-ground as saturated) under the diff's own ink. */
-.moved-mark { margin: 0; padding: var(--space-2); color: var(--diff-text); font: var(--text-small) var(--font-ui); overflow-wrap: anywhere; }
-/* U7688b, U7688c: the readback above the Overview's modules; a stale one is dimmed, and a narrow pane shows the diagram's words alone. */
-.readback { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; container: readback / inline-size; gap: var(--space-3); padding: var(--space-3); font: var(--text-small) var(--font-ui); }
-.readback-diagram { margin: 0; }
-.readback p, .readback ul { margin: 0; }
-.readback-start { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
-.readback-start .app-select { flex-direction: row; align-items: center; inline-size: auto; }
-.readback-start .app-select-trigger { inline-size: auto; min-block-size: var(--space-5); padding: 0; border: 0; background: none; }
-.readback-start .app-select-trigger:disabled { background: none; }
-.readback-credit { color: var(--grey); }
-.readback-account[data-stale="true"] .readback-text { opacity: 0.6; }
-.readback-gaps, .readback-words { padding-inline-start: var(--space-4); }
-.readback .readback-gap[data-button] { text-align: start; white-space: normal; overflow-wrap: anywhere; }
-.readback-panel-label { color: var(--grey); }
-.readback-figure { max-inline-size: 100%; block-size: auto; stroke: var(--text); fill: none; }
-.readback-figure rect { fill: var(--sunken); }
-.readback-figure text { fill: var(--text); stroke: none; font: var(--text-small) var(--font-ui); }
-/* U7703b: the stepper's text leads and its two icons sit at the trailing edge; the lit part is marked by one cue (the selected ground), with no transition (#7675), and the figure shows its focus by the accent on the lit part. */
-.readback-stepper { display: flex; align-items: center; gap: var(--space-4); }
-.readback-stepper p { display: flex; gap: var(--space-2); flex: 1 1 12ch; min-inline-size: 0; overflow-wrap: anywhere; }
-.readback-stepper-actions { display: flex; gap: var(--space-2); margin-inline-start: auto; }
-.readback-stop-count { color: var(--grey); }
-.readback-figure rect[data-lit="true"] { fill: var(--selected); }
-.readback-words li[aria-current="step"] { background: var(--selected); }
-.readback-diagram:focus-visible rect[data-lit="true"] { stroke: var(--accent); }
-.readback-diagram:focus-visible li[aria-current="step"] { color: var(--accent); }
-.readback-arrow { fill: var(--text); stroke: none; }
-.module-account { margin: 0; padding: var(--space-3); font: var(--text-small) var(--font-ui); }
-@container readback (width < env(--query-readback-figure)) { .readback-figure { display: none; } }
 /* U7679c: the Overview pane lists the lens's modules, one entry for each, with the numbers of its row. */
 .changes-overview { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .changes-overview ul { margin: 0; padding: 0; list-style: none; }
@@ -337,13 +288,6 @@
 .note-jump-path, .note-jump-meta { flex-shrink: 0; white-space: nowrap; }
 .note-jump-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-field .note-input { font-family: var(--font-mono); }
-
-.risk-mark { flex: none; display: flex; align-self: center; color: var(--text); }
-.risk-mark[data-risk="medium"] { color: var(--grey); }
-.risk-mark[data-stale="true"] { opacity: 0.6; }
-.diff-rank { margin: 0; color: var(--grey); }
-.risk-reason, .risk-credit { display: block; }
-.risk-credit { color: var(--grey); }
 
 .selection-bar { display: flex; gap: var(--space-2); padding: var(--space-2); min-width: 0; }
 

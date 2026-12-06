@@ -9,7 +9,7 @@ import type { CallPathsState } from "./callPaths";
 import { NoteView } from "./NoteView";
 import type { RemoteChip as Chip } from "./remote";
 import { RemoteChip } from "./RemoteChip";
-import { TraceLine } from "./FlowStates";
+import { TraceLine } from "./ChangedSymbols";
 import { openBatch, openDiff, saveNote } from "./noteHarness";
 import { drawn, file, multi, open } from "./viewHarness";
 
@@ -23,7 +23,7 @@ const line = (state: Line["state"], action: Line["action"]): Line => ({ language
 const calls: CallPathsState = Object.assign(Object.create(null), { trace: () => {} });
 
 
-const longNote: Note = { id: 1, revision: "r", item: { kind: "file", name: "a.ts", title: "a.ts", blobs: {} }, text: Array.from({ length: 8 }, (_, index) => `line ${index}`).join("\n") };
+const longNote: Note = { id: 1, revision: "r", item: { kind: "module", name: "a.ts", title: "a.ts", blobs: {} }, text: Array.from({ length: 8 }, (_, index) => `line ${index}`).join("\n") };
 
 /** The open file's disk copy changes under it: the view offers Reload. */
 const updatedFile = async () => {

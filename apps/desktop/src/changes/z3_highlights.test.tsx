@@ -56,10 +56,19 @@ it("u8035_a_changed_file_keeps_its_changed_line_ground", async () => {
   expect(readerOptions(render)).toMatchObject({ diffIndicators: "classic", disableBackground: false });
 });
 
-it("u8035_a_new_file_draws_no_added_line_ground", async () => {
+it("u8702_a_new_file_draws_fully_green_and_a_deleted_file_plain", async () => {
   const render = vi.spyOn(VirtualizedFileDiff.prototype, "render");
   const { app } = await mountControl(undefined, "/p");
   app.handlers["agent.compareFile"] = params => ({ ...COMPARISON, status: "added", oldPath: params.path, newPath: params.path, old: { kind: "text", revision: "none", text: "" } });
+  await openChanges();
+  await openFile();
+  expect(readerOptions(render)).toMatchObject({ diffIndicators: "classic", disableBackground: false });
+});
+
+it("u8035_a_deleted_file_draws_no_removed_line_ground", async () => {
+  const render = vi.spyOn(VirtualizedFileDiff.prototype, "render");
+  const { app } = await mountControl(undefined, "/p");
+  app.handlers["agent.compareFile"] = params => ({ ...COMPARISON, status: "deleted", oldPath: params.path, newPath: params.path, new: { kind: "text", revision: "none", text: "" } });
   await openChanges();
   await openFile();
   expect(readerOptions(render)).toMatchObject({ diffIndicators: "none", disableBackground: true });

@@ -1,5 +1,7 @@
 # Readback: explain a selection, in words or as a small diagram, by a fresh reader of the diff (RB13–RB15, U7698a–U7698f, U8033)
 
+**U7698a–U7698f and U8033's Explain buttons retired by U8702.** The Changes view has no Explain: no words, no diagram, no W or D key, nothing under a line. The selection bar keeps Note. The Daemon method stays until #8703.
+
 Module: `crates/agents` (the call and its checks), `crates/contracts`, `contracts/generated/`, `crates/rupd` (policy), `apps/desktop/src/changes/` (the ask, the answer under the lines), the fake App and `GLOSSARY.md`. Ids: RB13, RB14, RB15, U7698a, U7698b, U7698c, U7698d, U7698e, U7698f, U8033. Work order: [#7698](https://github.com/roundup-app/roundup/issues/7698), blocked by #7688 (merged, `scenarios/readback.md`, `scenarios/ui-changes-readback.md`). Owner, 2026-11-18, from the Plannotator audit: "it shouldn't be the same agent it should be a readback"; the user selects lines and a fresh reader that sees only the diff explains them, in words or as a small diagram; only the user starts it. Owner, 2026-11-26: "use proper icons I don't like textual actions", so the actions are icon buttons with no visible text, a tooltip and an accessible name from `copy`; status lines stay words.
 
 **Precedence.** A design check (the critic, a D-check) that reads a decision here as a defect changes how it is drawn, never the decision. When both cannot hold, `ask` (`flag:needs-user`).

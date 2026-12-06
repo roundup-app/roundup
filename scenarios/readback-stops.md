@@ -1,5 +1,7 @@
 # Readback: step through the diagram one stop at a time (RB21, U7703a–U7703g)
 
+**U7703a–U7703g retired by U8702.** The Changes view has no diagram and no stepper. The Daemon method stays until #8703.
+
 Module: `crates/agents` (the result), `crates/contracts`, `contracts/generated/`, `apps/desktop/src/changes/` (the stepper, the lit part), the fake App and its fixtures. Ids: RB21, U7703a, U7703b, U7703c, U7703d, U7703e, U7703f, U7703g. Work order: [#7703](https://github.com/roundup-app/roundup/issues/7703), blocked by #7688 (merged, `scenarios/readback.md`, `scenarios/ui-changes-readback.md`). Owner, 2026-11-18, from the Plannotator audit: "Step through the diagram": walk the diagram one stop at a time, lighting the part each stop is about. Owner, 2026-11-26: "use proper icons I don't like textual actions", so Previous and Next are icon buttons with no visible text, a tooltip and an accessible name from `copy`; each stop's sentence and the stop count stay words.
 
 **Precedence.** A design check (the critic, a D-check) that reads a decision here as a defect changes how it is drawn, never the decision. When both cannot hold, `ask` (`flag:needs-user`).
