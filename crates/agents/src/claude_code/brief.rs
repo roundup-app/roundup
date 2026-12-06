@@ -393,7 +393,7 @@ const DOOR_TOOLS_EXTRA: [(&str, &str); 12] = [
     ),
     (
         "workstream_clear_finished",
-        "once your Workstream has settled, clear the finished children you name in one call; the Daemon keeps and names any that do not qualify",
+        "once settled, clear the finished children you name; the Daemon keeps and names any that do not qualify",
     ),
 ];
 
