@@ -24,7 +24,7 @@ const deleting = (app: Awaited<ReturnType<typeof mountTodos>>["app"]) => {
 };
 
 it("u8696_clear_done_shows_no_bar_for_an_owner_or_a_writer", async () => {
-  const { app } = await mountTodos(done(500), true, [agent("writer", "running", "writing")]);
+  const { app } = await mountTodos(done(500), true, [agent("writer", "idle", "ready")]);
   const answer = deferred<null>();
   const remove = deleting(app);
   app.handlers["todo.delete"] = async params => { await answer.promise;
