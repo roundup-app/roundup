@@ -67,6 +67,8 @@ pub(super) struct InboxState {
     /// grew, so no timer decides `delivered`.
     watches: Mutex<HashMap<String, notify::RecommendedWatcher>>,
     pub(super) observer: std::sync::OnceLock<InboxObserver>,
+    /// OC8788d: told an Agent's transcript path each time the watch or a Signal finds it changed.
+    pub(super) grown: std::sync::OnceLock<Arc<dyn Fn(&str, &Path) + Send + Sync>>,
 }
 
 impl InboxState {
@@ -172,9 +174,6 @@ impl InboxState {
         payload: &serde_json::Value,
         read: impl FnOnce(&Path, u64) -> (Vec<u32>, u64),
     ) {
-        let Some(observer) = self.observer.get() else {
-            return;
-        };
         let file = {
             let mut files = self.transcripts.lock().unwrap_or_else(|e| e.into_inner());
             // Each transcript owns its I/O lock; the registry never waits for a scan.
@@ -193,13 +192,18 @@ impl InboxState {
         let Some((path, offset)) = file else { return };
         let mut offset = offset.lock().unwrap_or_else(|e| e.into_inner());
         self.watch(agent, &path);
-        let (ids, next) = read(&path, *offset);
-        *offset = next;
         // The report stays under the transcript's lock, so a scan that reads later ids cannot
         // report them first: receipts reach the observer, and `message.delivered` the Bus, in
         // the order Claude Code recorded them (B3563c).
-        if !ids.is_empty() {
-            observer(agent, &ids);
+        if let Some(observer) = self.observer.get() {
+            let (ids, next) = read(&path, *offset);
+            *offset = next;
+            if !ids.is_empty() {
+                observer(agent, &ids);
+            }
+        }
+        if let Some(grown) = self.grown.get() {
+            grown(agent, &path);
         }
     }
 }
@@ -214,6 +218,14 @@ impl Shared {
             .slot(id)
             .is_some_and(|slot| !matches!(slot, Slot::Gone));
         if accepted {
+            let me = self.me.clone();
+            self.events.inbox.grown.get_or_init(|| {
+                Arc::new(move |agent, path| {
+                    if let Some(shared) = me.upgrade() {
+                        shared.publish_printed(agent, path);
+                    }
+                })
+            });
             self.events.inbox.scan(id, payload);
             self.read_links(id, payload);
         }

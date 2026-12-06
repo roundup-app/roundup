@@ -11,9 +11,6 @@ import type { Emulator } from "./emulator";
 import type { PlayLine } from "./playLines";
 import { copy } from "./copy";
 
-/** The Daemon is asked again for an Agent's printed commands at most this often while its screen changes. */
-const REFRESH_MS = 2000;
-
 const sameLines = (a: readonly PlayLine[], b: readonly PlayLine[]): boolean =>
   a.length === b.length && a.every((line, at) => line.row === b[at]?.row && line.span === b[at]?.span && line.command === b[at]?.command);
 
@@ -25,44 +22,42 @@ const sameLines = (a: readonly PlayLine[], b: readonly PlayLine[]): boolean =>
 export const PlayMarks = (props: { connected: ConnectedProject; agent: string; emulator: Emulator; host: HTMLElement; rowHeight: () => number }) => {
   // The parent keys this component by Agent and Terminal, so these props never change while it lives.
   const { connected, agent, emulator, host } = untrack(() => props);
-  const { app, rail } = connected;
+  const { app, rail, events } = connected;
   const [printed, setPrinted] = createSignal<readonly string[]>([]);
   const [lines, setLines] = createSignal<PlayLine[]>([], { equals: sameLines });
   const [hover, setHover] = createSignal<number | null>(null);
   const [failure, setFailure] = createSignal<string | null>(null);
-  let lastAsk = 0;
-  let asking = false;
 
   const refresh = (): void => {
     setLines(emulator.playLines?.(printed()) ?? []);
   };
 
+  // OC8788e: one ask when the marks first show; after it the Daemon sends each change, so a frame asks nothing.
+  let told = false;
+
   const ask = async (): Promise<void> => {
-    if (asking) return;
-
-    asking = true;
-    lastAsk = Date.now();
-
     try {
-      setPrinted((await app.rpc("agent.printedCommands", { id: agent })).commands);
+      const { commands } = await app.rpc("agent.printedCommands", { id: agent });
+
+      if (!told) setPrinted(commands);
     } catch {
       // The record may not exist yet: no ▶ shows until it does.
-    } finally {
-      asking = false;
     }
 
     refresh();
   };
 
-  const framed = (): void => {
-    refresh();
-
-    if (Date.now() - lastAsk >= REFRESH_MS) void ask();
-  };
-
   onSettled(() => {
     void ask();
-    emulator.onFrame?.(framed);
+    emulator.onFrame?.(refresh);
+
+    return events.subscribe((event) => {
+      if (event.name !== "agent.printedCommands" || event.data.id !== agent) return;
+
+      told = true;
+      setPrinted(event.data.commands);
+      refresh();
+    });
   });
 
   // The marks sit beside the host, so the pointer moving onto a ▶ stays inside `region` and keeps it shown.
