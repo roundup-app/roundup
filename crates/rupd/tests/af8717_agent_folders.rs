@@ -142,7 +142,7 @@ async fn af8717c_restore_returns_the_same_files_after_the_delete() {
 
     let removed = run
         .user
-        .request("rail.remove", json!({"id": id}))
+        .request("rail.remove", json!({"id": id, "operation": "chosen"}))
         .await
         .unwrap();
     wait_gone(std::slice::from_ref(&folder), Duration::from_secs(10)).await;
@@ -166,7 +166,7 @@ async fn af8717h_removing_unsaved_work_shows_nothing_and_undo_returns_it() {
 
     let removed = run
         .user
-        .request("rail.remove", json!({"id": id}))
+        .request("rail.remove", json!({"id": id, "operation": "chosen"}))
         .await
         .unwrap();
     assert!(!rail_ids(&run).await.contains(&id.to_owned()));

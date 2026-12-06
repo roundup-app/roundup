@@ -54,6 +54,19 @@ impl Git {
             Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
         };
         let head = scratch(&["rev-parse", "HEAD"])?;
+        let staged = self
+            .run(&worktree.path, &["write-tree"])
+            .map_err(failed)?
+            .trim()
+            .to_owned();
+        let staged = scratch(&[
+            "commit-tree",
+            &staged,
+            "-p",
+            &head,
+            "-m",
+            "roundup saved index",
+        ])?;
         scratch(&["read-tree", &head])?;
         scratch(&["add", "-A"])?;
         let tree = scratch(&["write-tree"])?;
@@ -61,7 +74,7 @@ impl Git {
             "commit-tree",
             &tree,
             "-p",
-            &head,
+            &staged,
             "-m",
             "roundup saved work",
         ])?;
@@ -125,7 +138,15 @@ impl Git {
         if worktree.path.try_exists().map_err(failed)? {
             return Ok(true);
         }
-        let head = format!("{saved}^");
+        let wrapped = self
+            .run(project, &["log", "-1", "--format=%s", &saved])
+            .map_err(failed)?
+            == "roundup saved work";
+        let (head, staged) = if wrapped {
+            (format!("{saved}^^"), Some(format!("{saved}^")))
+        } else {
+            (saved.clone(), None)
+        };
         self.run(
             project,
             &[
@@ -150,7 +171,21 @@ impl Git {
             ],
         )
         .map_err(failed)?;
-        self.run(&worktree.path, &["reset", "-q"]).map_err(failed)?;
+        match staged {
+            Some(staged) => self
+                .run(
+                    &worktree.path,
+                    &[
+                        "restore",
+                        &format!("--source={staged}"),
+                        "--staged",
+                        "--",
+                        ".",
+                    ],
+                )
+                .map_err(failed)?,
+            None => self.run(&worktree.path, &["reset", "-q"]).map_err(failed)?,
+        };
         Ok(true)
     }
 }

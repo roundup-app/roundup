@@ -366,6 +366,9 @@ impl Daemon {
         for file in files {
             file.keep().map_err(RpcError::internal)?;
         }
+        self.agents
+            .make_folders_again(&retained(&result)?.id)
+            .await?;
         self.publish_removal(events, moved)?;
         Ok(Some(result))
     }

@@ -573,6 +573,41 @@ impl Agents {
         .map_err(RpcError::internal)?
     }
 
+    /// AF8717c: the folders of the Agents under a restored node (the node itself included) are
+    /// made again at their recorded paths from their saved work.
+    pub async fn make_folders_again(&self, root: &str) -> Result<(), RpcError> {
+        let (git, project) = (self.shared.git.bounded(), self.shared.project_dir.clone());
+        let nodes = self.shared.rail().tree()?;
+        let mut under = vec![root.to_owned()];
+        loop {
+            let more: Vec<_> = nodes
+                .iter()
+                .filter(|node| {
+                    !under.contains(&node.id)
+                        && node.parent.as_ref().is_some_and(|p| under.contains(p))
+                })
+                .map(|node| node.id.clone())
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            under.extend(more);
+        }
+        let folders: Vec<_> = nodes
+            .iter()
+            .filter(|node| under.contains(&node.id))
+            .filter_map(|node| node.worktree())
+            .map(|folder| crate::worktree::Worktree::from(&folder))
+            .collect();
+        tokio::task::spawn_blocking(move || {
+            folders
+                .iter()
+                .try_for_each(|folder| git.make_again(&project, folder))
+        })
+        .await
+        .map_err(RpcError::internal)?
+    }
+
     /// Participate in the owning Todo transaction; this starts no processes.
     pub fn restore_reversible_in(
         db: &rusqlite::Transaction,
