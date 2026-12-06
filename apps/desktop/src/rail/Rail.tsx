@@ -166,7 +166,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
   const knownPads = usePadList();
 
   const menu = createRailMenu({
-    app, rail, onFailure: (message, item, details, unlanded) => failure.show(message, item, "rail", null, false, details ?? null, unlanded ?? null), acknowledge: failure.acknowledge, storage: connected.drafts, queue: connected.queue, phone: connected.phone,
+    app, rail, onFailure: (message, item, details) => failure.show(message, item, "rail", null, false, details ?? null), acknowledge: failure.acknowledge, storage: connected.drafts, queue: connected.queue, phone: connected.phone,
     rename: id => { setEditingName(id); },
     extra: node => {
       const actions = actionsOf(node);

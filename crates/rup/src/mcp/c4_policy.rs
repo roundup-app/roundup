@@ -73,28 +73,13 @@ fn a5168a_only_a_door_is_offered_the_tools() {
 }
 
 #[test]
-fn ia8643f_the_mcp_remove_tool_takes_a_worktree_fate() {
+fn af8717a_the_mcp_remove_tools_take_no_worktree_field() {
+    // `rail.removeSelection` is the user's alone and is no tool.
     let offer = commands(true)
         .into_iter()
         .find(|offer| offer.method == "rail.remove")
         .unwrap();
     let schema = Value::Object((*offer.tool.input_schema).clone());
-    assert!(schema["properties"]["worktree"].is_object());
-    let fates: Vec<_> = schema["$defs"]["WorktreeFate"]["oneOf"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|fate| fate["const"].as_str().unwrap())
-        .collect();
-    assert_eq!(fates, ["discard", "keep"]);
-    for fate in ["discard", "keep"] {
-        let params = offer.params(
-            "fixture-agent",
-            Some(JsonObject::from_iter([
-                ("id".into(), "supplied-id".into()),
-                ("worktree".into(), fate.into()),
-            ])),
-        );
-        assert_eq!(params["worktree"], fate);
-    }
+    assert!(schema["properties"]["worktree"].is_null());
+    assert!(schema["$defs"]["WorktreeFate"].is_null());
 }

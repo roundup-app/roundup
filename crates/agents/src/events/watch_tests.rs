@@ -85,7 +85,7 @@ async fn a8686d_a_removed_agent_keeps_no_transcript_watch() {
 
     shared.remove(Actor::user(), &lone, None).await.unwrap();
     let removal = shared
-        .remove_workstream(Actor::user(), &ws, RemoveScope::This, None)
+        .remove_workstream(Actor::user(), &ws, RemoveScope::This)
         .await
         .unwrap();
 

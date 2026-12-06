@@ -7,6 +7,9 @@ pub(super) struct State {
     pub(super) kill: Arc<dyn KillsTerminals>,
 }
 
+/// AF8717e, AF8717f: one release or sweep of ended folders at a time, so two never take the same one.
+static FOLDER_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl Agents {
     /// Daemon shutdown: end every running Agent's Claude Code through its own exit, concurrently,
     /// and return once each has exited or `CLEAN_EXIT_BOUND` has passed. What is left running is
@@ -51,14 +54,79 @@ impl Shared {
             return;
         };
         let (git, project, id) = (self.git.bounded(), self.project_dir.clone(), id.to_owned());
-        runtime.spawn_blocking(move || match git.release_ended(&project, &worktree) {
-            Ok(Some(aside)) => {
-                if let Err(err) = worktree::delete_aside(&aside) {
-                    eprintln!("agents: could not delete {id}'s ended folder: {err}");
+        runtime.spawn_blocking(move || {
+            let _turn = FOLDER_TURN.lock().unwrap_or_else(|e| e.into_inner());
+            match git.release_ended(&project, &worktree) {
+                Ok(Some(aside)) => {
+                    if let Err(err) = worktree::delete_aside(&aside) {
+                        eprintln!("agents: could not delete {id}'s ended folder: {err}");
+                    }
                 }
+                Ok(None) => {}
+                Err(err) => eprintln!("agents: could not release {id}'s ended folder: {err}"),
             }
-            Ok(None) => {}
-            Err(err) => eprintln!("agents: could not release {id}'s ended folder: {err}"),
+        });
+    }
+
+    /// AF8717f: the Agents the low-disk sweep may take a folder from: those whose status is
+    /// `done` and whose run is not live. A running Agent is listed, as not ended.
+    fn sweep_entries(&self) -> Vec<worktree::Entry> {
+        let Ok(nodes) = self.rail().tree() else {
+            return Vec::new();
+        };
+        let runs = self.runs();
+        nodes
+            .into_iter()
+            .filter_map(|node| {
+                let (status, folder) = (node.status()?, node.worktree()?);
+                let live = matches!(
+                    runs.slot(&node.id),
+                    Some(Slot::Running(run)) if !run.ended()
+                );
+                Some(worktree::Entry {
+                    ended: status.kind == contracts::Kind::Done && !live,
+                    last_active: status.since,
+                    worktree: worktree::Worktree::from(&folder),
+                    id: node.id.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// AF8717f: free disk by saving and deleting ended Agents' folders when the volume holding
+    /// the Project's Agent folders is under the Disk floor. Runs at each Agent end and every ten
+    /// minutes; an ended folder that cannot go is logged, and nothing ended is not a failure.
+    pub(super) fn spawn_sweep(&self) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let entries = self.sweep_entries();
+        if entries.iter().all(|entry| !entry.ended) {
+            return;
+        }
+        let (git, project) = (self.git.bounded(), self.project_dir.clone());
+        runtime.spawn_blocking(move || {
+            let _turn = FOLDER_TURN.lock().unwrap_or_else(|e| e.into_inner());
+            let volume = worktree::PathVolume(project.clone());
+            let (_, failed) = git.sweep_low_disk(&project, &volume, worktree::DISK_FLOOR, entries);
+            for failure in failed {
+                eprintln!("agents: low-disk sweep: {failure}");
+            }
+        });
+    }
+
+    /// AF8717f: sweep every ten minutes until the Daemon ends.
+    pub(super) fn start_sweeping(&self) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let me = self.me.clone();
+        runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(600)).await;
+                let Some(shared) = me.upgrade() else { break };
+                shared.spawn_sweep();
+            }
         });
     }
 

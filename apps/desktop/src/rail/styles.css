@@ -508,8 +508,7 @@
   }
 }
 @container (width < env(--query-name-compact)) {
- .worktree-stale,
-  .worktree-chip[data-state="ahead"] {
+ .worktree-stale {
     display: none;
   }
 }

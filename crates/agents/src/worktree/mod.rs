@@ -762,8 +762,10 @@ mod landing;
 mod prepared;
 mod removal;
 mod saved;
+mod sweep;
 pub use removal::delete_aside;
 pub use saved::saved_ref;
+pub(crate) use sweep::{DISK_FLOOR, Entry, PathVolume};
 mod spare;
 
 mod call_paths;

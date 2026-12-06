@@ -38,11 +38,10 @@ const NameField = (props: { node: RailNode; onCommit: (name: string) => Promise<
   <NameFieldShared object={props.node.id} name={props.node.name} surface="rail-name" plain
     commit={text => props.onCommit(text)} close={props.onCancel} fail={message => { if (message !== null) props.onFailure(copy.failed(copy.rename, message)); }} />;
 
-/** The worktree facts a row carries: ahead count, CI, pull request, or that they are unavailable. */
+/** The worktree facts a row carries: CI and pull request. */
 const WorktreeChips = (props: { id: string }) => {
   const connected = useConnectedProject();
   const read = () => connected.worktrees.read(props.id);
-  const worktreeFailure = () => read()?.failure;
 
   const facts = () => {
     const current = read();
@@ -51,10 +50,8 @@ const WorktreeChips = (props: { id: string }) => {
   };
 
   return <span class="worktree-chips row-secondary" data-no-drag="">
-        <Show when={(facts()?.ahead ?? 0) > 0}><span class="worktree-chip" role="img" data-state="ahead" aria-label={copy.worktreeAheadState(facts()!.ahead)}>{copy.worktreeAhead(facts()!.ahead)}</span></Show>
         <Show when={facts()?.ci}>{ci => <span class="worktree-chip" role="img" data-state={ci().state} data-stale={String(ci().stale)} aria-label={copy.worktreeCiText(ci().state, ci().stale, true)}>{copy.worktreeCiGlyph(ci().state)} {copy.ci}<Show when={ci().stale}><span class="worktree-stale">{copy.worktreeStale}</span></Show></span>}</Show>
         <Show when={facts()?.pr}>{pr => <span class="worktree-chip" role="img" data-state={pr().draft === undefined ? "pr" : pr().draft ? "draft" : "open"} data-stale={String(pr().stale)} aria-label={pr().draft === undefined ? copy.worktreePrState(pr().number, pr().stale) : [copy.worktreePrState(pr().number, pr().stale), copy.worktreePrKind(pr().draft!)].join(copy.comma)}>{copy.worktreePrText(pr().number, false)}<Show when={pr().draft !== undefined}> {copy.worktreePrKind(pr().draft!)}</Show><Show when={pr().stale}><span class="worktree-stale">{copy.worktreeStale}</span></Show></span>}</Show>
-        <Show when={worktreeFailure()}><span class="worktree-chip" data-state="unavailable" role="img" aria-label={copy.worktreeUnavailable}>{copy.worktreeUnavailableMark}</span></Show>
   </span>;
 };
 

@@ -554,6 +554,7 @@ impl Shared {
                     {
                         self.spawn_release_ended(id, worktree::Worktree::from(&worktree));
                     }
+                    self.spawn_sweep();
                 }
             }
             Effect::SaveBackground(background) => {

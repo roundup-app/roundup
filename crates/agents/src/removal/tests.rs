@@ -141,7 +141,7 @@ async fn a3342a_workstream_removal_prunes_only_its_agents() {
     let before = tool_calls(&shared).clone();
 
     let removal = shared
-        .remove_workstream(Actor::user(), &ws, RemoveScope::This, None)
+        .remove_workstream(Actor::user(), &ws, RemoveScope::This)
         .await
         .unwrap();
 
@@ -243,7 +243,7 @@ async fn d9_workstream_removal_enters_all_sixteen_stops_before_any_is_released()
         ));
     }
     let removal =
-        shared.remove_workstream_with(Actor::daemon(), &ws, RemoveScope::This, None, |_, _| Ok(()));
+        shared.remove_workstream_with(Actor::daemon(), &ws, RemoveScope::This, |_, _| Ok(()));
     tokio::pin!(removal);
     // Entry/release proves overlap without depending on the OS's PTY hangup behavior.
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -423,7 +423,7 @@ async fn a3342a_a_failed_deletion_keeps_the_entries() {
         db.execute_batch("CREATE TRIGGER fail_delete BEFORE DELETE ON nodes BEGIN SELECT RAISE(ABORT,'delete refused'); END;").unwrap();
         let error = if let Some(ws) = &ws {
             shared
-                .remove_workstream(Actor::user(), ws, RemoveScope::This, None)
+                .remove_workstream(Actor::user(), ws, RemoveScope::This)
                 .await
                 .unwrap_err()
         } else {
@@ -436,7 +436,7 @@ async fn a3342a_a_failed_deletion_keeps_the_entries() {
         db.execute_batch("DROP TRIGGER fail_delete").unwrap();
         if let Some(ws) = &ws {
             shared
-                .remove_workstream(Actor::user(), ws, RemoveScope::This, None)
+                .remove_workstream(Actor::user(), ws, RemoveScope::This)
                 .await
                 .unwrap();
         } else {

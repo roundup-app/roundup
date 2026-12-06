@@ -2,10 +2,7 @@
 
 use std::sync::Arc;
 
-use contracts::{
-    Actor,
-    agent::{RemoveScope, WorktreeFate},
-};
+use contracts::{Actor, agent::RemoveScope};
 use rpc::RpcError;
 use rusqlite::params;
 use serde_json::Value;
@@ -117,7 +114,7 @@ impl Daemon {
             };
             let (removal, (files, events, owners), deferred) = self
                 .agents
-                .remove_deferred_with(actor.clone(), ids, &operation, p.worktree, apply)
+                .remove_deferred_with(actor.clone(), ids, &operation, apply)
                 .await
                 .map(|(removal, out, deferred)| (removal, out, Some(deferred)))?;
             for file in files {
@@ -152,8 +149,7 @@ impl Daemon {
                 .ok_or_else(|| RpcError::not_found("Rail selection"))?;
             if node.kind() == NodeKind::Workstream {
                 let removal: Removal = serde_json::from_value(
-                    self.remove_workstream(actor, id, RemoveScope::This, p.worktree)
-                        .await?,
+                    self.remove_workstream(actor, id, RemoveScope::This).await?,
                 )
                 .map_err(RpcError::internal)?;
                 result.removed.extend(removal.removed);
@@ -163,7 +159,6 @@ impl Daemon {
                     id: id.clone(),
                     scope: None,
                     operation: None,
-                    worktree: p.worktree,
                 };
                 self.agents
                     .remove_node(&self.ctx(actor.clone()), remove)
@@ -194,9 +189,8 @@ impl Daemon {
         actor: &Actor,
         id: &str,
         scope: RemoveScope,
-        door: Option<WorktreeFate>,
     ) -> Result<Value, RpcError> {
-        self.remove_workstream_observed(actor, id, scope, door, |_| {})
+        self.remove_workstream_observed(actor, id, scope, |_| {})
             .await
     }
 
@@ -205,7 +199,6 @@ impl Daemon {
         actor: &Actor,
         id: &str,
         scope: RemoveScope,
-        door: Option<WorktreeFate>,
         observe: impl Fn(&str) + Send + Sync + 'static,
     ) -> Result<Value, RpcError> {
         let observe = Arc::new(observe);
@@ -240,7 +233,7 @@ impl Daemon {
         };
         let (removal, (files, events)) = self
             .agents
-            .remove_workstream_with(actor.clone(), id, scope, door, apply)
+            .remove_workstream_with(actor.clone(), id, scope, apply)
             .await?;
         observe("after_commit");
         files.commit();
@@ -266,7 +259,6 @@ impl Daemon {
             contracts::agent::RemoveSelectionParams {
                 ids: vec![p.id],
                 operation: p.operation,
-                worktree: p.worktree,
             },
         )
         .await
