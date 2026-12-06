@@ -218,12 +218,12 @@
 /* U8012c: the button covers its block and half the gap on each side, so neighbours' targets meet and never overlap. */
 .change-map-hit { position: absolute; inset-inline: 0; inset-block: calc(var(--space-1) / -4); padding: 0; border: 0; background: none; cursor: pointer; }
 .changes-tree .changes-row { align-items: baseline; min-height: var(--space-5); padding: var(--space-1) var(--space-3); font: var(--text-small) var(--font-ui); text-align: start; }
-/* U8009a: a file row sits one indent step inside its module's name, which starts after the row padding, the mark and the gap: 8 + 8 px. */
-.changes-tree .changes-row[data-level="2"] { padding-inline-start: var(--space-4); }
+/* U8009a: a file row sits one indent step inside its module's name, which starts 8 px past the open row accent bar's inner edge. */
+.changes-tree .changes-row[data-level="2"] { padding-inline-start: calc(var(--row-inset) + var(--space-1) + var(--space-2) * 2); }
 .changes-tree .changes-noise { color: var(--grey); }
 .changes-row-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* U8009a: a module row is a mark, a name, a length bar and one icon; the open row adds its exact counts on a solid ground and a left accent bar. */
-.changes-tree .changes-row[data-row="module"] { align-items: center; gap: var(--space-1); padding-inline-start: var(--space-2); }
+.changes-tree .changes-row[data-row="module"] { align-items: center; gap: var(--space-1); padding-inline-start: calc(var(--row-inset) + var(--space-1) + var(--space-2)); }
 .changes-row-bar, .changes-row-slot { margin-inline-start: var(--space-1); }
 .changes-row-text { flex: 1; min-width: 0; display: flex; align-items: baseline; }
 .changes-row[data-row="module"] .changes-row-name { flex: 0 1 auto; font-weight: 500; }
