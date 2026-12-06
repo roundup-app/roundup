@@ -114,13 +114,13 @@ impl Git {
         status: ChangedStatus,
     ) -> bool {
         let spec = format!("{upstream}:{path}");
-        let held = self
+        let theirs = self
             .run(dir, &["rev-parse", "--verify", "--quiet", &spec])
             .ok();
         if status == ChangedStatus::Deleted {
-            return held.is_none();
+            return theirs.is_none();
         }
-        let Some(held) = held else { return false };
+        let Some(theirs) = theirs else { return false };
         let ours = match end {
             Some(end) => self.run(
                 dir,
@@ -128,7 +128,7 @@ impl Git {
             ),
             None => self.run(dir, &["hash-object", "--", path]),
         };
-        if ours.is_ok_and(|ours| ours == held) {
+        if ours.is_ok_and(|ours| ours == theirs) {
             return true;
         }
         let started = self.run(
@@ -140,7 +140,7 @@ impl Git {
                 &format!("{base}:{path}"),
             ],
         );
-        if started.is_ok_and(|started| started == held) {
+        if started.is_ok_and(|started| started == theirs) {
             return false;
         }
         status == ChangedStatus::Modified && self.reverse_applies(dir, base, end, &spec, path)

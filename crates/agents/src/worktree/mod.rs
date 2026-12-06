@@ -463,7 +463,7 @@ impl Git {
             return Err(WorktreeError::Missing(worktree.path.display().to_string()).into());
         }
         let (behind, ahead) = self.commits(project, worktree)?;
-        let (held, landed) = self.leftovers(project, worktree)?;
+        let (pending, landed) = self.leftovers(project, worktree)?;
         Ok(WorktreeState {
             ci: None,
             pr: None,
@@ -471,7 +471,7 @@ impl Git {
             evidence: None,
             ahead,
             behind,
-            dirty: held != 0,
+            dirty: pending != 0,
             landed,
         })
     }
@@ -493,11 +493,11 @@ impl Git {
             }
             _ => Default::default(),
         };
-        let held = entries
+        let pending = entries
             .iter()
             .filter(|(path, _)| !judged.contains(path))
             .count();
-        Ok((held, judged.into_iter().collect()))
+        Ok((pending, judged.into_iter().collect()))
     }
 
     /// G3, G5: the commits the Base lacks and the commits the work lacks, counted from what git holds
