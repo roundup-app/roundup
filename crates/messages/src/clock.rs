@@ -10,8 +10,7 @@ pub(crate) fn spawn_push_clock(inner: std::sync::Weak<Inner>, work: Arc<tokio::s
     use std::time::Duration;
     tokio::spawn(async move {
         loop {
-            // A burst of events owes one pass, not one each.
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            settle().await;
             let Some(inner) = inner.upgrade() else {
                 break;
             };
@@ -38,4 +37,9 @@ pub(crate) fn spawn_push_clock(inner: std::sync::Weak<Inner>, work: Arc<tokio::s
             }
         }
     });
+}
+
+/// A burst of events owes one pass, not one each.
+async fn settle() {
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 }
