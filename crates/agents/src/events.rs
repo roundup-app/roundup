@@ -546,7 +546,14 @@ impl Shared {
             Effect::Exit => {
                 run.exit();
                 if let Some(rail) = rail {
-                    rail.detach_terminal(crate::rail::agent_id(id)?)?;
+                    let agent = crate::rail::agent_id(id)?;
+                    rail.detach_terminal(agent)?;
+                    // A removal in flight owns the folder; AF8717e releases only an ended Agent's.
+                    if !run.closing()
+                        && let Some(worktree) = rail.node(agent)?.worktree()
+                    {
+                        self.spawn_release_ended(id, worktree::Worktree::from(&worktree));
+                    }
                 }
             }
             Effect::SaveBackground(background) => {

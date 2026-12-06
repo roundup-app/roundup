@@ -44,6 +44,24 @@ impl Shared {
         }
     }
 
+    /// AF8717e: save and delete an ended Agent's folder after the end is recorded; a failure
+    /// leaves the folder, which a later removal or the low-disk sweep takes.
+    pub(super) fn spawn_release_ended(&self, id: &str, worktree: worktree::Worktree) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let (git, project, id) = (self.git.bounded(), self.project_dir.clone(), id.to_owned());
+        runtime.spawn_blocking(move || match git.release_ended(&project, &worktree) {
+            Ok(Some(aside)) => {
+                if let Err(err) = worktree::delete_aside(&aside) {
+                    eprintln!("agents: could not delete {id}'s ended folder: {err}");
+                }
+            }
+            Ok(None) => {}
+            Err(err) => eprintln!("agents: could not release {id}'s ended folder: {err}"),
+        });
+    }
+
     /// A21: stop a Terminal in the background, for a failure that must not block the caller
     /// (`observe`'s own `Err` return) and has no actor to attribute a `rail.changed` to.
     pub(super) fn spawn_kill(&self, terminal_id: String) {
