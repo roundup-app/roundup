@@ -45,7 +45,7 @@ export const createBulkDelete = <Id,>(props: {
   blocked: Accessor<boolean>;
   reload: () => Promise<string | null>;
   reveal?: () => void;
-  /** Takes the rows of `ids` off the list until `unhide` returns them. */
+  /** Clear done: its rows leave at once (`hide`) and return (`unhide`) only if refused. */
   hide?: (ids: readonly Id[]) => void;
   unhide?: (ids: readonly Id[]) => void;
 }) => {
@@ -129,7 +129,6 @@ export const createBulkDelete = <Id,>(props: {
 
     for (const target of targets) failures.clear(target.id);
 
-    // Clear done: no row of the set is selected, so its rows leave at once and return only if refused.
     if (kept.done) { hiding = [...hiding, ...ids]; props.hide?.(ids); }
 
     const result = await props.remove(ids);
@@ -191,9 +190,7 @@ export const createBulkDelete = <Id,>(props: {
 
   const busy = () => (question() === null ? "false" : "true");
   const shown = () => (readFailure() === null ? failed() : []);
-  const noun = () => (shown().length === 1 ? props.noun.slice(0, -1) : props.noun);
 
-  /** One line for the whole failure, with Retry deleting the failed rows again; each row's cause sits under Details. */
   const retry = () => {
     props.replace(shown().map(({ target }) => target.id));
     flush();
@@ -204,7 +201,7 @@ export const createBulkDelete = <Id,>(props: {
 
   createMessageToast({
     started: true,
-    get message() { return shown().length > 0 ? copy.couldNotDelete(shown().length, noun()) : null; },
+    get message() { return shown().length > 0 ? copy.couldNotDelete(shown().length, shown().length === 1 ? props.noun.slice(0, -1) : props.noun) : null; },
     get details() { return shown().map(failure => `${labelOf(failure.target)}${copy.colon}${failure.message}`).join("\n"); },
     dismiss: () => shown().forEach(({ target }) => failures.clear(target.id)),
     recover: { run: retry },
