@@ -858,6 +858,8 @@ pub enum EndedBy {
     AgentExit,
     Guard,
     HostDied,
+    /// ISE8838a: the Daemon ended a reported Job's session after ten idle minutes.
+    Idle,
 }
 
 /// A8473e: the cause an Attempt's end record names. `exit_code` is Claude Code's, for

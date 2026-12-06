@@ -25,6 +25,7 @@ mod hu19_ci_changes;
 mod hu33_ci_continue;
 mod hu34_commands;
 mod interrupt;
+mod ise8838;
 mod landing;
 mod lh25_dir;
 mod lp8753;

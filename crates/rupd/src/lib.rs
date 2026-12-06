@@ -50,6 +50,7 @@ mod handoff;
 #[cfg(test)]
 mod hd8493_tests;
 mod hot;
+mod idle_end;
 mod link;
 mod machine_install;
 mod machines;
