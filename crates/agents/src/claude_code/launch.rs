@@ -151,7 +151,7 @@ impl std::fmt::Debug for Launcher {
 pub struct Folders<'a> {
     pub project: &'a Path,
     pub data: &'a Path,
-    /// G10: the user's adopted worktree this launch runs in, which may sit outside `project`.
+    /// The Worktree this launch runs in (G10: the user's adopted one; WL8772a: a new one lives under the data folder), which may sit outside `project`.
     pub adopted: Option<&'a Path>,
 }
 

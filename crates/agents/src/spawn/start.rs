@@ -55,10 +55,7 @@ impl Agents {
             start_settings: Launcher::load_start_settings(&self.dir, id)?,
         };
         let started = attempt.to_owned();
-        let adopted = node
-            .worktree()
-            .filter(|worktree| worktree.adopted)
-            .map(|worktree| PathBuf::from(worktree.path));
+        let adopted = node.worktree().map(|worktree| PathBuf::from(worktree.path));
         let (argv, env, unset) = launcher
             .launch_on(&claude_code::Request {
                 folders: claude_code::Folders {

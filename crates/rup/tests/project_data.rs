@@ -195,23 +195,11 @@ async fn dv2_retained_revision_n2_with_worktrees_on_only_the_worktree_folders_ap
         .map(|node| node.id.clone())
         .collect();
     assert!(ids.iter().all(|id| with_worktree.contains(id)));
-    let roots: BTreeSet<PathBuf> = with_worktree
-        .iter()
-        .map(|id| PathBuf::from(format!(".roundup/worktrees/agent-{id}")))
-        .collect();
     let new: BTreeSet<PathBuf> = listing(project.dir.path())
         .difference(&before)
-        .filter(|path| {
-            !roots
-                .iter()
-                .any(|root| path.starts_with(root) && *path != root)
-        })
         .cloned()
         .collect();
-    let mut expected = roots.clone();
-    expected.insert(PathBuf::from(".roundup"));
-    expected.insert(PathBuf::from(".roundup/worktrees"));
-    assert_eq!(new, expected);
+    assert_eq!(new, BTreeSet::new());
     assert_eq!(git(project.dir.path(), &["status", "--porcelain"]), "");
 
     // DV2/DV3: cleaning a real maker Worktree cannot revoke its Project-stored Pad.
@@ -237,6 +225,7 @@ async fn dv2_retained_revision_n2_with_worktrees_on_only_the_worktree_folders_ap
         .unwrap();
     let before = pads::source(&db, "notes").unwrap().unwrap();
 
+    let worktree = worktree_of(&client, &ids[0]).await;
     client
         .request("agent.stop", json!({"id":ids[0]}))
         .await
@@ -249,13 +238,7 @@ async fn dv2_retained_revision_n2_with_worktrees_on_only_the_worktree_folders_ap
         .request("rail.remove", json!({"id":ids[0]}))
         .await
         .unwrap();
-    assert!(
-        !project
-            .dir
-            .path()
-            .join(format!(".roundup/worktrees/agent-{}", ids[0]))
-            .exists()
-    );
+    assert!(!worktree.exists());
     assert_eq!(
         pads::source_state(&db, before.incarnation).unwrap(),
         pads::PadSourceState::Live(before)
@@ -445,4 +428,183 @@ async fn n1_fallback_uses_a_nested_temporary_home() {
     assert_reaped(pid);
     drop(run);
     assert!(!path.exists());
+}
+
+async fn worktree_of(client: &rpc::Client, id: &str) -> PathBuf {
+    let tree = rail_tree(client).await;
+    let node = tree.iter().find(|node| node.id == id).unwrap();
+    PathBuf::from(node.worktree().unwrap().path)
+}
+
+async fn worktrees_on(project: &Project) {
+    project
+        .client()
+        .await
+        .request("project.setWorktrees", json!({"on": true, "check": "true"}))
+        .await
+        .unwrap();
+}
+
+/// A repository named `same`, in a folder of its own, so two Projects share a folder name.
+fn same_named() -> tempfile::TempDir {
+    let parent = tempfile::tempdir().unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("same")
+        .rand_bytes(0)
+        .tempdir_in(parent.path())
+        .unwrap();
+    git(dir.path(), &["init", "-q"]);
+    std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
+    git(dir.path(), &["add", "-A"]);
+    git(
+        dir.path(),
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "first",
+        ],
+    );
+    std::mem::forget(parent);
+    dir
+}
+
+fn short_hash(project: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(
+        project
+            .canonicalize()
+            .unwrap()
+            .as_os_str()
+            .as_encoded_bytes(),
+    );
+    digest
+        .iter()
+        .take(4)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+#[tokio::test]
+async fn wl8772a_a_new_worktree_lives_outside_its_project_folder() {
+    let mut parents = Vec::new();
+    for _ in 0..2 {
+        let dir = same_named();
+        let project = open(dir, tempfile::tempdir().unwrap());
+        worktrees_on(&project).await;
+        let client = project.client().await;
+        let node = project.spawn_agent(&client).await;
+        let path = worktree_of(&client, &node.base.id).await;
+        let expected = project
+            .data
+            .path()
+            .join("worktrees")
+            .join(format!("same-{}", short_hash(project.dir.path())))
+            .join(format!("agent-{}", node.base.id));
+        assert_eq!(
+            path.canonicalize().unwrap(),
+            expected.canonicalize().unwrap()
+        );
+        assert!(!path.starts_with(project.dir.path().canonicalize().unwrap()));
+        assert!(!project.dir.path().join(".roundup").exists());
+        let exclude = std::fs::read_to_string(project.dir.path().join(".git/info/exclude"))
+            .unwrap_or_default();
+        assert!(!exclude.contains(".roundup"));
+        parents.push(short_hash(project.dir.path()));
+    }
+    assert_ne!(parents[0], parents[1]);
+}
+
+#[tokio::test]
+async fn wl8772b_a_worktrees_writes_never_reach_the_project_folder() {
+    let dir = repository();
+    let project = open(dir, tempfile::tempdir().unwrap());
+    worktrees_on(&project).await;
+    let client = project.client().await;
+    let node = project.spawn_agent(&client).await;
+    let before = listing(project.dir.path());
+
+    let worktree = worktree_of(&client, &node.base.id).await;
+    std::fs::create_dir_all(worktree.join("target/debug")).unwrap();
+    std::fs::write(worktree.join("target/debug/out"), "built").unwrap();
+    std::fs::write(worktree.join("notes.txt"), "x").unwrap();
+
+    let outside_git = |paths: BTreeSet<PathBuf>| -> BTreeSet<PathBuf> {
+        paths
+            .into_iter()
+            .filter(|path| !path.starts_with(".git"))
+            .collect()
+    };
+    assert_eq!(
+        outside_git(listing(project.dir.path())),
+        outside_git(before)
+    );
+    assert_eq!(git(project.dir.path(), &["status", "--porcelain"]), "");
+}
+
+#[tokio::test]
+async fn wl8772c_the_agent_starts_with_its_folder_trusted() {
+    let dir = repository();
+    let project = open(dir, tempfile::tempdir().unwrap());
+    worktrees_on(&project).await;
+    let client = project.client().await;
+    let node = project.spawn_agent(&client).await;
+    let worktree = worktree_of(&client, &node.base.id).await;
+
+    let config = project.data.path().join("claude-config/.claude.json");
+    let config: Value = serde_json::from_slice(&std::fs::read(config).unwrap()).unwrap();
+    let trusted = config["projects"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .any(|(path, entry)| {
+            entry["hasTrustDialogAccepted"] == true
+                && worktree
+                    .canonicalize()
+                    .unwrap()
+                    .starts_with(Path::new(path).canonicalize().unwrap())
+        });
+    assert!(trusted, "{config}");
+}
+
+#[tokio::test]
+async fn wl8772d_existing_worktrees_stay_where_they_are() {
+    let dir = repository();
+    let mut project = open(dir, tempfile::tempdir().unwrap());
+    worktrees_on(&project).await;
+    let client = project.client().await;
+    let node = project.spawn_agent(&client).await;
+    let new = worktree_of(&client, &node.base.id).await;
+    let old = project.dir.path().join(".roundup/worktrees/agent-old");
+    git(
+        project.dir.path(),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "roundup/agent-old",
+            old.to_str().unwrap(),
+        ],
+    );
+    std::fs::write(old.join("kept.txt"), "kept").unwrap();
+
+    let env = env_for(project.data.path());
+    let pairs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    project.restart(&pairs);
+
+    let client = project.client().await;
+    let again = project.spawn_agent(&client).await;
+    assert_eq!(worktree_of(&client, &node.base.id).await, new);
+    assert_eq!(
+        std::fs::read_to_string(old.join("kept.txt")).unwrap(),
+        "kept"
+    );
+    let fresh = worktree_of(&client, &again.base.id).await;
+    assert!(!fresh.starts_with(project.dir.path().canonicalize().unwrap()));
+    assert!(fresh.starts_with(project.data.path().canonicalize().unwrap()));
 }
