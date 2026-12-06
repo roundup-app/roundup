@@ -456,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn oc8734b_an_unchanged_machine_pass_reads_nothing() {
+    fn oc8711c_an_unchanged_machine_pass_allocates_under_1mb() {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -485,7 +485,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn oc8734c_a_machine_added_elsewhere_is_found_at_the_next_pass() {
+    async fn oc8711c_a_changed_machine_is_read() {
         let dir = tempfile::tempdir().unwrap();
         let (core, _, _, list) = counted_core(&["a"]);
         let mut daemon = daemon_in(dir.path());
