@@ -55,7 +55,7 @@ pub async fn push(dir: &Path, run_key: &str, body: &str) -> Result<(), RpcError>
 }
 
 fn git_out(dir: &Path, args: &[&str]) -> io::Result<String> {
-    let done = Command::new("git").args(args).current_dir(dir).output()?;
+    let done = rpc::busy::output(Command::new("git").args(args).current_dir(dir))?;
     if !done.status.success() {
         return Err(io::Error::other("git could not read the run's notes"));
     }

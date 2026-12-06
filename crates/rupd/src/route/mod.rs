@@ -68,48 +68,54 @@ impl Daemon {
         let method = request.field("method").as_str().unwrap_or_default();
         let row = policy(method);
         // Only a method the table knows is counted, so a stream of made-up names grows nothing.
-        let busy = row.is_some().then(|| rpc::busy::method(method));
-        let outcome = match row {
-            None => Err(RpcError::method_not_found(method)),
-            Some(row) => {
-                match row.actor {
-                    // A child may not turn its Terminal keystrokes into a user's answer by claiming
-                    // `user`; H21's caller identity applies here. The wire reader already resolved it.
-                    Caller::TerminalWriter => {
-                        let actor = actor.unwrap_or_else(|| self.terminal_writer(conn));
-                        if actor.kind == ActorKind::Agent {
-                            conn.actor = actor;
+        let counted = row.is_some();
+        let work = async {
+            match row {
+                None => Err(RpcError::method_not_found(method)),
+                Some(row) => {
+                    match row.actor {
+                        // A child may not turn its Terminal keystrokes into a user's answer by claiming
+                        // `user`; H21's caller identity applies here. The wire reader already resolved it.
+                        Caller::TerminalWriter => {
+                            let actor = actor.unwrap_or_else(|| self.terminal_writer(conn));
+                            if actor.kind == ActorKind::Agent {
+                                conn.actor = actor;
+                            }
                         }
-                    }
-                    Caller::Caller => {
-                        conn.actor = actor.unwrap_or_else(|| self.action_actor(conn));
-                    }
-                    Caller::Connection => {}
-                }
-                match row.entry {
-                    Entry::Rail => self.rail_reply(conn).await,
-                    Entry::Ping => {
-                        // Every guard in `route_inner` passes a ping.
-                        Ok(rpc::Reply::Json(builtin::ping_json(self)))
-                    }
-                    Entry::Routed => {
-                        if row.after == After::AgentSignal {
-                            self.watch_context(&params);
+                        Caller::Caller => {
+                            conn.actor = actor.unwrap_or_else(|| self.action_actor(conn));
                         }
-                        let routed = match self.report_once(conn, method, params).await {
-                            Ok(Report::Ack(ack)) => Ok(ack),
-                            Ok(Report::Applied(routed)) => routed,
-                            Err(err) => Err(err),
-                        };
-                        if row.after == After::AgentSignal {
-                            self.rail_told.recheck.notify_one();
+                        Caller::Connection => {}
+                    }
+                    match row.entry {
+                        Entry::Rail => self.rail_reply(conn).await,
+                        Entry::Ping => {
+                            // Every guard in `route_inner` passes a ping.
+                            Ok(rpc::Reply::Json(builtin::ping_json(self)))
                         }
-                        routed.map(rpc::Reply::Value)
+                        Entry::Routed => {
+                            if row.after == After::AgentSignal {
+                                self.watch_context(&params);
+                            }
+                            let routed = match self.report_once(conn, method, params).await {
+                                Ok(Report::Ack(ack)) => Ok(ack),
+                                Ok(Report::Applied(routed)) => routed,
+                                Err(err) => Err(err),
+                            };
+                            if row.after == After::AgentSignal {
+                                self.rail_told.recheck.notify_one();
+                            }
+                            routed.map(rpc::Reply::Value)
+                        }
                     }
                 }
             }
         };
-        drop(busy);
+        let outcome = if counted {
+            rpc::busy::method_scope(method, work).await
+        } else {
+            work.await
+        };
         let id = id?;
         Some(match outcome {
             Ok(rpc::Reply::Value(result)) => {

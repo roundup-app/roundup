@@ -1,11 +1,22 @@
-//! What the Daemon did since it started: per RPC method and per periodic pass, a call count and
-//! the wall-clock time spent (waits included, not CPU). The registry is one process-wide table of atomics; a request takes only the
-//! table's read lock, and the write lock once per name.
+//! What the Daemon did since it started: per RPC method and per periodic pass, a call count, the
+//! wall-clock time spent (waits included) and the CPU time used (CB8787a): the CPU of the thread
+//! that ran the call, plus that of each child the call waited for through `output` (CB8787b). The
+//! registry is one process-wide table of atomics; a request takes only the table's read lock, and
+//! the write lock once per name.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::future::{Future, poll_fn};
+use std::io::{self, Read};
+use std::pin::pin;
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
+use std::thread::{self, ThreadId};
 use std::time::Instant;
+
+use rustix::time::{ClockId, clock_gettime};
+use wait4::Wait4;
 
 use contracts::common::{BusyKind, BusyRow};
 
@@ -13,6 +24,7 @@ use contracts::common::{BusyKind, BusyRow};
 struct Counter {
     calls: AtomicU64,
     nanos: AtomicU64,
+    cpu_nanos: AtomicU64,
 }
 
 type Table = RwLock<HashMap<(BusyKind, String), Arc<Counter>>>;
@@ -31,10 +43,26 @@ fn counter(kind: BusyKind, name: &str) -> Arc<Counter> {
     Arc::clone(write.entry(key).or_default())
 }
 
-/// Counts one call of `name` when dropped, with the time since `start` returned it.
+thread_local! {
+    /// The counter of the scoped call being polled on this thread, which `output` adds a child's CPU to.
+    static CURRENT: RefCell<Option<Arc<Counter>>> = const { RefCell::new(None) };
+}
+
+fn thread_cpu_nanos() -> u64 {
+    let now = clock_gettime(ClockId::ThreadCPUTime);
+    u64::try_from(now.tv_sec)
+        .unwrap_or_default()
+        .saturating_mul(1_000_000_000)
+        .saturating_add(u64::try_from(now.tv_nsec).unwrap_or_default())
+}
+
+/// Counts one call of `name` when dropped, with the time since `start` returned it. A guard counts
+/// the CPU of its own thread; it takes none from a drop on another thread, so a call that awaits
+/// runs inside `method_scope` or `pass_scope`.
 pub struct Busy {
     counter: Arc<Counter>,
     began: Instant,
+    cpu: (ThreadId, u64),
 }
 
 /// Start timing one call of an RPC method.
@@ -51,17 +79,90 @@ fn start(kind: BusyKind, name: &str) -> Busy {
     Busy {
         counter: counter(kind, name),
         began: Instant::now(),
+        cpu: (thread::current().id(), thread_cpu_nanos()),
     }
+}
+
+/// Run `fut` as one call of an RPC method, counting the CPU of every stretch on the thread that polled it.
+pub async fn method_scope<F: Future>(name: &str, fut: F) -> F::Output {
+    scoped(BusyKind::Method, name, fut).await
+}
+
+/// Run `fut` as one run of a periodic pass, counting the CPU of every stretch on the thread that polled it.
+pub async fn pass_scope<F: Future>(name: &str, fut: F) -> F::Output {
+    scoped(BusyKind::Pass, name, fut).await
+}
+
+async fn scoped<F: Future>(kind: BusyKind, name: &str, fut: F) -> F::Output {
+    let counter = counter(kind, name);
+    let began = Instant::now();
+    let mut fut = pin!(fut);
+    let out = poll_fn(|cx| {
+        let before = thread_cpu_nanos();
+        let outer = CURRENT.replace(Some(Arc::clone(&counter)));
+        let polled = fut.as_mut().poll(cx);
+        CURRENT.set(outer);
+        counter
+            .cpu_nanos
+            .fetch_add(thread_cpu_nanos().saturating_sub(before), Ordering::Relaxed);
+        polled
+    })
+    .await;
+    record(&counter, began);
+    out
+}
+
+fn record(counter: &Counter, began: Instant) {
+    let nanos = u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX);
+    counter.calls.fetch_add(1, Ordering::Relaxed);
+    // A call that ran is never read as no time.
+    counter.nanos.fetch_add(nanos.max(1), Ordering::Relaxed);
+}
+
+/// Run `command` to its end like `Command::output`, and add the child's user and system CPU time
+/// (`wait4` rusage) to the scoped call that is running it. Every spawn site that waits goes through here.
+pub fn output(command: &mut Command) -> io::Result<Output> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut stderr = child.stderr.take();
+    let errors = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(pipe) = stderr.as_mut() {
+            let _ = pipe.read_to_end(&mut bytes);
+        }
+        bytes
+    });
+    let mut stdout = Vec::new();
+    if let Some(mut pipe) = child.stdout.take() {
+        pipe.read_to_end(&mut stdout)?;
+    }
+    let used = child.wait4()?;
+    CURRENT.with_borrow(|current| {
+        if let Some(counter) = current {
+            let cpu = used.rusage.utime + used.rusage.stime;
+            let nanos = u64::try_from(cpu.as_nanos()).unwrap_or(u64::MAX);
+            counter.cpu_nanos.fetch_add(nanos, Ordering::Relaxed);
+        }
+    });
+    Ok(Output {
+        status: used.status,
+        stdout,
+        stderr: errors.join().unwrap_or_default(),
+    })
 }
 
 impl Drop for Busy {
     fn drop(&mut self) {
-        let nanos = u64::try_from(self.began.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        self.counter.calls.fetch_add(1, Ordering::Relaxed);
-        // A call that ran is never read as no time.
-        self.counter
-            .nanos
-            .fetch_add(nanos.max(1), Ordering::Relaxed);
+        record(&self.counter, self.began);
+        let (thread, at) = self.cpu;
+        if thread::current().id() == thread {
+            self.counter
+                .cpu_nanos
+                .fetch_add(thread_cpu_nanos().saturating_sub(at), Ordering::Relaxed);
+        }
     }
 }
 
@@ -76,6 +177,7 @@ pub fn snapshot() -> Vec<BusyRow> {
             kind: *kind,
             calls: c.calls.load(Ordering::Relaxed),
             wall_ms: c.nanos.load(Ordering::Relaxed) as f64 / 1e6,
+            cpu_ms: c.cpu_nanos.load(Ordering::Relaxed) as f64 / 1e6,
         })
         .collect();
     rows.sort_by(|a, b| {
@@ -89,6 +191,31 @@ pub fn snapshot() -> Vec<BusyRow> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cpu_ms(name: &str) -> f64 {
+        snapshot()
+            .into_iter()
+            .find(|r| r.name == name)
+            .unwrap()
+            .cpu_ms
+    }
+
+    #[tokio::test]
+    async fn cb8787b_a_waited_child_adds_its_cpu_time() {
+        let spin =
+            "import time\nt = time.process_time()\nwhile time.process_time() - t < 0.2: pass";
+        method_scope("cb8787b_spin", async {
+            output(Command::new("python3").args(["-c", spin])).unwrap()
+        })
+        .await;
+        method_scope("cb8787b_sleep", async {
+            output(Command::new("sleep").arg("0.2")).unwrap()
+        })
+        .await;
+        let (spun, slept) = (cpu_ms("cb8787b_spin"), cpu_ms("cb8787b_sleep"));
+        assert!(spun >= 160.0, "a spinning child adds {spun} ms");
+        assert!(slept < 5.0, "a sleeping child adds {slept} ms");
+    }
 
     #[test]
     fn a_dropped_timer_adds_one_call_and_some_time() {

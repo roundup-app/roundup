@@ -772,11 +772,15 @@ pub fn print_busy(result: &Value, json: bool) {
 
 /// HD8493g: the text table; its time column says it is wall-clock, waits included.
 fn busy_table(result: &Value) -> String {
-    let mut table = format!("{:>12}  {:>8}  {:6}  name\n", "wall ms", "calls", "kind");
+    let mut table = format!(
+        "{:>12}  {:>12}  {:>8}  {:6}  name\n",
+        "wall ms", "cpu ms", "calls", "kind"
+    );
     for row in busy_rows(result) {
         table += &format!(
-            "{:>12.3}  {:>8}  {:6}  {}\n",
+            "{:>12.3}  {:>12.3}  {:>8}  {:6}  {}\n",
             row["wall_ms"].as_f64().unwrap_or_default(),
+            row["cpu_ms"].as_f64().unwrap_or_default(),
             row["calls"],
             row["kind"].as_str().unwrap_or_default(),
             row["name"].as_str().unwrap_or_default()
@@ -936,9 +940,9 @@ mod tests {
     #[test]
     fn hd8493c_rup_busy_sorts_by_busy_ms() {
         let reply = json!([
-            {"name": "b", "kind": "method", "calls": 1, "wall_ms": 2.0},
-            {"name": "push_once", "kind": "pass", "calls": 9, "wall_ms": 40.5},
-            {"name": "a", "kind": "method", "calls": 4, "wall_ms": 2.0},
+            {"name": "b", "kind": "method", "calls": 1, "wall_ms": 2.0, "cpu_ms": 1.0},
+            {"name": "push_once", "kind": "pass", "calls": 9, "wall_ms": 40.5, "cpu_ms": 3.0},
+            {"name": "a", "kind": "method", "calls": 4, "wall_ms": 2.0, "cpu_ms": 1.0},
         ]);
         let names: Vec<_> = busy_rows(&reply)
             .iter()
@@ -948,8 +952,21 @@ mod tests {
     }
 
     #[test]
+    fn cb8787c_rup_busy_prints_cpu_ms_beside_wall_ms() {
+        let reply =
+            json!([{"name": "x", "kind": "method", "calls": 1, "wall_ms": 2.0, "cpu_ms": 1.5}]);
+        let table = busy_table(&reply);
+        let mut lines = table.lines();
+        let header: Vec<_> = lines.next().unwrap().split_whitespace().take(4).collect();
+        assert_eq!(header, ["wall", "ms", "cpu", "ms"]);
+        let row: Vec<_> = lines.next().unwrap().split_whitespace().take(2).collect();
+        assert_eq!(row, ["2.000", "1.500"]);
+    }
+
+    #[test]
     fn sp8684g_rup_busy_labels_wall_time() {
-        let reply = json!([{"name": "x", "kind": "method", "calls": 1, "wall_ms": 2.0}]);
+        let reply =
+            json!([{"name": "x", "kind": "method", "calls": 1, "wall_ms": 2.0, "cpu_ms": 1.0}]);
         let table = busy_table(&reply);
         let header = table.lines().next().unwrap();
         assert!(
