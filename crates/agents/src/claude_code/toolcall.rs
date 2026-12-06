@@ -32,7 +32,9 @@ pub fn fold(current: &mut Option<Tracked>, payload: &Value, root: &str, now: i64
             let call = ToolCall {
                 tool: cleaned(tool, 64, false),
                 summary: summary(tool, input, root),
-                arguments: preview(input),
+                arguments: payload[super::cut::ARGUMENTS]
+                    .as_str()
+                    .map_or_else(|| preview(input), str::to_owned),
                 result: None,
                 state: ToolCallState::Running,
                 started: now,
@@ -103,7 +105,7 @@ pub fn written_path(payload: &Value) -> Option<String> {
     path.starts_with('/').then(|| path.to_owned())
 }
 
-fn preview(value: &Value) -> String {
+pub(super) fn preview(value: &Value) -> String {
     let mut sink = Cleaned::new(Limit::Preview, false);
     match value {
         Value::Null => {}
