@@ -577,6 +577,22 @@ async fn i6_a_dash_reads_the_text_from_stdin() {
 }
 
 #[tokio::test]
+async fn a8645e_rup_agent_spawn_and_agent_spawn_take_a_pin() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("s.sock");
+    let mut seen = stand_in(&socket, false, Vec::new(), &[]);
+    let pin = r#"{"facts":["a","b"],"draft":"d"}"#;
+    let output = on(&socket)
+        .rup(&["agent", "spawn", "/tmp", "--pin", pin])
+        .await;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        request_of(&mut seen, "agent.spawn").await["pin"],
+        json!({"facts": ["a", "b"], "draft": "d"})
+    );
+}
+
+#[tokio::test]
 async fn st1_rup_spawn_sends_settings() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("s.sock");

@@ -14,7 +14,7 @@ use crate::common::{Fixture, GATED, star, until_file};
 
 const RECORD: &str = GATED;
 
-fn recording() -> Fixture {
+pub(crate) fn recording() -> Fixture {
     let mut f = Fixture::running(RECORD);
     f.agents = f.agents.with_clock(|| 0);
     f
@@ -25,7 +25,7 @@ fn typed(f: &Fixture) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-async fn signal(f: &Fixture, id: &str, event: &str) {
+pub(crate) async fn signal(f: &Fixture, id: &str, event: &str) {
     let attempt = f.attempt(id).await;
     f.call(
         "agent.signal",
@@ -501,7 +501,7 @@ async fn h20_a_note_queued_for_a_door_waits_behind_its_order() {
         .await;
 }
 
-fn full_order() -> Order {
+pub(crate) fn full_order() -> Order {
     Order::Work {
         title: Some("port the parser".into()),
         ask: "port the parser".into(),
@@ -511,7 +511,7 @@ fn full_order() -> Order {
 }
 
 /// `agent.spawn` as the Agent `by`, whose child sits under it.
-async fn spawn_by(f: &Fixture, by: &str, extra: Value) -> Result<RailNode, RpcError> {
+pub(crate) async fn spawn_by(f: &Fixture, by: &str, extra: Value) -> Result<RailNode, RpcError> {
     let touches = Arc::new(Touches::in_memory().unwrap());
     let mut params = json!({"cwd": f.dir.path(), "parent": null, "role": "job"});
     params

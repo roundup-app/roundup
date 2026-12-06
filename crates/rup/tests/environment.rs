@@ -197,6 +197,7 @@ async fn agent_env(method: &str) -> String {
                     name: None,
                     scout: None,
                     extras: None,
+                    pin: None,
                     machine: None,
                     worktree: None,
                 },

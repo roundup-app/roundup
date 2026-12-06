@@ -67,6 +67,8 @@ pub(super) struct SpawnRequest {
     before: Option<String>,
     /// A7494a: a `mode` spawn's saved first prompt.
     mode_prompt: Option<String>,
+    /// A8645e: the pin the parent passed.
+    pin: Option<contracts::agent::Pin>,
 }
 
 impl Agents {
@@ -179,6 +181,18 @@ impl Agents {
         mut params: SpawnParams,
     ) -> Result<SpawnRequest, RpcError> {
         let size = self.check_spawner(ctx, &mut params)?;
+        if let Some(pin) = &params.pin
+            && pin.chars() > contracts::agent::Pin::MAX_CHARS
+        {
+            return Err(RpcError::new(
+                code::INVALID_PARAMS,
+                format!(
+                    "the pin holds {} characters; at most {} fit",
+                    pin.chars(),
+                    contracts::agent::Pin::MAX_CHARS
+                ),
+            ));
+        }
         let by_agent = ctx.actor.kind == ActorKind::Agent;
         let mode = params.role == Some(contracts::agent::SpawnRole::Mode);
         let lean = if mode {
@@ -233,6 +247,7 @@ impl Agents {
             permission: params.permission_mode.into(),
             before: None,
             mode_prompt,
+            pin: params.pin,
         })
     }
 
@@ -401,6 +416,7 @@ impl Agents {
             model: request.pair.model.as_deref(),
             effort: request.pair.effort.as_deref(),
             mode_prompt: request.mode_prompt.as_deref(),
+            pin: request.pin.as_ref(),
             machine: request.machine.as_deref(),
         })?;
         if let Some(lean) = &request.lean {
@@ -561,6 +577,7 @@ impl Agents {
                 first,
                 node.work().as_ref(),
                 spawn_prompt.as_deref(),
+                rail.pin(crate::rail::agent_id(id)?)?.as_ref(),
                 rail.order_revision(crate::rail::agent_id(id)?)?.is_some(),
                 attempt,
             );
@@ -716,6 +733,7 @@ impl Agents {
                 first,
                 node.work().as_ref(),
                 rail.spawn_prompt(agent)?.as_deref(),
+                rail.pin(agent)?.as_ref(),
                 rail.order_revision(agent)?.is_some(),
                 &attempt,
             );
@@ -796,6 +814,7 @@ mod idle_tests {
             let prompt = order::first_input(
                 None,
                 node.work().as_ref(),
+                None,
                 None,
                 rail.order_revision(crate::rail::agent_id(&node.id).unwrap())
                     .unwrap()
@@ -914,12 +933,12 @@ mod idle_tests {
         assert!(run.input_started());
         let work = Order::work("build");
         assert_eq!(
-            order::first_input(None, Some(&work), Some("details"), true, "1"),
+            order::first_input(None, Some(&work), Some("details"), None, true, "1"),
             Some("build\n\nDetails:\ndetails".into())
         );
         for words in ["saved opening", "new Ask", "creation prompt"] {
             assert_eq!(
-                order::first_input(Some(words.into()), None, None, false, "1"),
+                order::first_input(Some(words.into()), None, None, None, false, "1"),
                 Some(words.into())
             );
         }
