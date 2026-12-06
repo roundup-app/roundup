@@ -814,7 +814,7 @@ fn tick_after(shared: &Shared, tick_at: Option<i64>) -> Option<Instant> {
 }
 
 #[cfg(test)]
-mod a7180_tests;
+pub(crate) mod a7180_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

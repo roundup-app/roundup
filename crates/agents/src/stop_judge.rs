@@ -28,6 +28,24 @@ pub(crate) fn label(question: &str) -> String {
     format!("{ASKS_LABEL}{question}")
 }
 
+/// The cleaned `question` when it is words: a letter in it, and not a JSON value other than a
+/// string (`{}`, `[]`, `null`). One line, at most `MAX_LABEL` characters.
+pub(crate) fn readable(question: &str) -> Option<String> {
+    let line = question.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !line.chars().any(char::is_alphabetic) {
+        return None;
+    }
+    if serde_json::from_str::<serde_json::Value>(&line).is_ok_and(|json| !json.is_string()) {
+        return None;
+    }
+    Some(cut(&line))
+}
+
+/// Whether a `needs-you` label is readable by the user: a Stop's `asks: ` label by its question.
+pub(crate) fn readable_label(label: &str) -> bool {
+    readable(label.strip_prefix(ASKS_LABEL).unwrap_or(label)).is_some()
+}
+
 /// Whether a Status of this `kind` and `label` is a Stop that asked the user in text. Unlike a
 /// native question, which holds a dialog open, the Agent sits at its prompt: a Message can be
 /// written to it, and answers it.
@@ -69,7 +87,10 @@ impl Shared {
                 .await
                 .unwrap_or_else(|_| Err(format!("no answer in {} seconds", MODEL_BOUND.as_secs())));
             let question = match answer {
-                Ok(Some(question)) => question,
+                Ok(Some(question)) => match readable(&question) {
+                    Some(question) => question,
+                    None => return shared.log_stop_failure(&id, "answer is no question"),
+                },
                 Ok(None) => return,
                 Err(err) => return shared.log_stop_failure(&id, &err),
             };
@@ -182,7 +203,7 @@ pub(crate) fn rules(text: &str) -> Verdict {
         return Verdict::Reports;
     }
     if let Some(line) = question_line(&tail) {
-        return Verdict::Asks(sentence(line));
+        return asks(sentence(line));
     }
     let flat = format!(" {} ", without_denied(&tail).join(" "));
     let has = |list: &[&str]| {
@@ -190,7 +211,14 @@ pub(crate) fn rules(text: &str) -> Verdict {
             .any(|phrase| flat.contains(&format!(" {phrase} ")))
     };
     if has(&ASKS) {
-        return Verdict::Asks(sentence(&tail));
+        return asks(sentence(&tail));
+    }
+    let addresses_user = ADDRESSES
+        .iter()
+        .filter(|word| **word != "waiting")
+        .any(|word| flat.contains(&format!(" {word} ")));
+    if has(&OWN_WORK) && !addresses_user {
+        return Verdict::Reports;
     }
     if has(&ADDRESSES) && !has(&DONE) {
         Verdict::Unclear
@@ -198,6 +226,16 @@ pub(crate) fn rules(text: &str) -> Verdict {
         Verdict::Reports
     }
 }
+
+/// An ask whose question is words; any other is a report.
+fn asks(question: String) -> Verdict {
+    readable(&question).map_or(Verdict::Reports, Verdict::Asks)
+}
+
+/// NY1: the Agent's own work a stop may wait on; waiting on it asks the user nothing.
+const OWN_WORK: [&str; 11] = [
+    "check", "checks", "ci", "build", "builds", "shell", "shells", "timer", "run", "job", "jobs",
+];
 
 /// A7180e: the first non-empty question of a closing ```` ```card ```` block, as a label.
 fn card_question(text: &str) -> Option<String> {
@@ -217,7 +255,7 @@ fn card_question(text: &str) -> Option<String> {
         .as_array()?
         .iter()
         .filter_map(serde_json::Value::as_str)
-        .find_map(label_of)
+        .find_map(readable)
 }
 
 /// The longest end of a message the rules and the model read.
@@ -230,13 +268,6 @@ pub(crate) fn model_input(text: &str) -> &str {
         .find(|&at| text.is_char_boundary(at))
         .unwrap_or(text.len());
     text.get(from..).unwrap_or(text)
-}
-
-/// The cleaned question a model answered: one line, at most `MAX_LABEL` characters; `None` when
-/// it is empty.
-pub(crate) fn label_of(question: &str) -> Option<String> {
-    let line = question.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!line.is_empty()).then(|| cut(&line))
 }
 
 fn cut(text: &str) -> String {
@@ -464,5 +495,72 @@ mod tests {
         };
         assert!(label.chars().count() <= MAX_LABEL + 1);
         assert!(label.ends_with('…'));
+    }
+
+    use crate::events::a7180_tests::fixture;
+    use std::sync::atomic::Ordering;
+
+    const OWN_WORK_STOP: &str = "Waiting for the check run to finish so its log can be read.";
+
+    /// NY1: a stop that waits on the Agent's own work is idle, whatever the model answers.
+    #[tokio::test]
+    async fn ny1_a_stop_waiting_on_its_own_work_stays_idle() {
+        assert_eq!(rules(OWN_WORK_STOP), Verdict::Reports);
+        for answer in [Ok(Some("{}")), Ok(Some("")), Ok(Some("null")), Ok(None)] {
+            for text in [OWN_WORK_STOP, "Waiting.", "Here is what you asked for."] {
+                let fixture = fixture(answer, None);
+                fixture.turn(text);
+                fixture.settle(0).await;
+                for _ in 0..50 {
+                    tokio::task::yield_now().await;
+                }
+                assert_eq!(fixture.status()["kind"], "idle", "{text} {answer:?}");
+            }
+        }
+    }
+
+    /// NY2: only words are a question.
+    #[test]
+    fn ny2_an_answer_without_words_is_no_question() {
+        for text in [
+            "{}",
+            "[]",
+            "null",
+            "",
+            "?",
+            "...",
+            "\"\"",
+            "{\"a\":1}",
+            "  ",
+        ] {
+            assert_eq!(readable(text), None, "{text:?}");
+            assert!(!readable_label(&label(text)), "{text:?}");
+        }
+        assert_eq!(
+            readable(" Which  format? ").as_deref(),
+            Some("Which format?")
+        );
+        assert_eq!(rules("Should I ?"), asks("Should I ?"));
+    }
+
+    #[tokio::test]
+    async fn ny2_a_non_question_answer_is_logged_in_the_stop_check_log() {
+        let fixture = fixture(Ok(Some("{}")), None);
+        fixture.turn("Here is what you asked for.");
+        fixture.settle(1).await;
+        let log = fixture.shared.rail_view.data_dir.join("stop-check.log");
+        let text = loop {
+            if let Ok(text) = std::fs::read_to_string(&log) {
+                break text;
+            }
+            tokio::task::yield_now().await;
+        };
+        assert!(
+            text.contains(&fixture.id) && text.contains("answer is no question"),
+            "{text}"
+        );
+        assert!(!text.contains("{}"), "{text}");
+        assert_eq!(fixture.status()["kind"], "idle");
+        assert_eq!(fixture.calls.load(Ordering::SeqCst), 1);
     }
 }
