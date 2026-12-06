@@ -7,9 +7,10 @@ import { BusyButton } from "../ui/BusyButton";
 import { ErrorLine } from "../ink/ErrorLine";
 import { Icon } from "../ink/Icon";
 import { KIND_ICON } from "../ink/kindIcon";
+import { PAD_ICON } from "../shelf/frame";
 import { linkCopy } from "./copy";
 
-const ICON = { agent: KIND_ICON.agent, todo: "check", pad: "order" } as const;
+const ICON = { agent: KIND_ICON.agent, todo: "check", pad: PAD_ICON } as const;
 
 type Restore = Extract<LinkContent, { kind: "restore" }>;
 
