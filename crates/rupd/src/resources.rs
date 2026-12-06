@@ -231,7 +231,7 @@ impl Sampler {
             .iter()
             .filter_map(|(id, _)| worktrees.get(id))
             .collect();
-        // OC8711f: a result is held for a Worktree only while it exists.
+        // OC8711f: a result is kept for a Worktree only while it exists.
         self.disks
             .lock()
             .retain(|path, _| worktrees.values().any(|live| live == path));

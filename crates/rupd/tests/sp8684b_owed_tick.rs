@@ -1,8 +1,9 @@
-//! SP8684b: a drain tick reads only what this Daemon owes.
+//! SP8684b: a drain tick reads only what this Daemon owes. OC8711e: a file event names its Extension.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use std::alloc::System;
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use serde_json::json;
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
@@ -96,4 +97,27 @@ async fn sp8684b_a_tick_allocates_under_1mb() {
         "a tick allocated {} bytes",
         stats.bytes_allocated
     );
+}
+
+#[test]
+fn oc8711e_an_event_rescans_only_its_extension() {
+    let dir = PathBuf::from("/ext");
+    let hit = rupd::touched(
+        &dir,
+        &[dir.join("echo/lib/a.js"), dir.join("echo/manifest.json")],
+    );
+    assert_eq!(hit.into_iter().collect::<Vec<_>>(), ["echo"]);
+    assert!(rupd::touched(&dir, &[PathBuf::from("/elsewhere/x"), dir.clone()]).is_empty());
+}
+
+#[test]
+fn oc8711e_an_idle_extensions_folder_allocates_under_1mb() {
+    let dir = PathBuf::from("/ext");
+    let paths: Vec<PathBuf> = (0..10).map(|n| dir.join(format!("x{n}/f"))).collect();
+    let region = Region::new(ALLOCATOR);
+    for _ in 0..1000 {
+        std::hint::black_box(rupd::touched(&dir, &paths[..1]));
+        std::hint::black_box(rupd::touched(&dir, &[PathBuf::from("/other")]));
+    }
+    assert!(region.change().bytes_allocated < 1_000_000);
 }

@@ -220,7 +220,11 @@ async fn hu12a_the_fake_github_serves_refs_dispatch_and_cancel() {
 #[tokio::test]
 async fn oc8711d_a_poll_requests_only_unfinished_runs() {
     let fake = FakeGithub::new();
-    fake.push_reports("done0", "a", &[report("h0", "done0", "a", 1, json!({"type": "landed"}))]);
+    fake.push_reports(
+        "done0",
+        "a",
+        &[report("h0", "done0", "a", 1, json!({"type": "landed"}))],
+    );
     let landed = git(&fake.origin(), &["rev-parse", "refs/roundup/runs/done0/a"]);
     let updates: String = (1..1000)
         .map(|n| format!("update refs/roundup/runs/done{n}/a {landed}\n"))
