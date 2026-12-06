@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -136,4 +137,18 @@ pub async fn tick(
             tokio::spawn(async move { drain_agent(&queue, &socket, &name, items).await.1 }),
         );
     }
+}
+
+/// SP8684j: bind a socket path a retained program still calls, and drain its queue. A path that
+/// fails to bind gets no drain; returns whether it is served.
+pub async fn serve_old_path(daemon: &Arc<crate::Daemon>, root: &Path, old: PathBuf) -> bool {
+    if old.exists() && tokio::net::UnixStream::connect(&old).await.is_err() {
+        let _ = std::fs::remove_file(&old);
+    }
+    let Ok(extra) = tokio::net::UnixListener::bind(&old) else {
+        return false;
+    };
+    tokio::spawn(crate::accept(extra, Arc::clone(daemon)));
+    tokio::spawn(run(root.to_owned(), old));
+    true
 }
