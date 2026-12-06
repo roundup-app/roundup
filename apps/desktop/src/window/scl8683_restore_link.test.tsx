@@ -48,7 +48,7 @@ it("scl8683_clicking_a_restore_link_opens_the_restore_and_restores_on_the_action
   render(() => <ConnectedProjectContext value={connected}><TargetText objectLinks text="roundup://restore/clear-1" base="/project" /></ConnectedProjectContext>);
 
   fireEvent.click(await screen.findByRole("link"));
-  const restore = await screen.findByRole("button", { name: /^Restore \d+$/ });
+  const restore = await screen.findByRole("button", { name: /^Restore \d+ items?$/ });
   const restoring = () => app.calls.filter(call => call.method.endsWith(".restore"));
   expect(restoring()).toEqual([]);
 

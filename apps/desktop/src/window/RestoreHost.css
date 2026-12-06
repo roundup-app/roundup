@@ -31,9 +31,8 @@
   overflow-wrap: anywhere;
 }
 
-.restore-item .icon {
-  flex: none;
-  color: var(--grey);
+.restore-host button.restore-action {
+  column-gap: var(--space-1);
 }
 
 .restore-item[data-gone] {

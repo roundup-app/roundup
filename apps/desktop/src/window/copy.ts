@@ -20,9 +20,9 @@ export const linkCopy = {
   /** @prose */
   placeNoProject: "The link does not name a Project.",
   restoreTitle: "Restore cleared work",
-  restoreAction: (count: number) => `${sharedCopy.restore} ${count}`,
+  restoreAction: (count: number) => `${sharedCopy.restore} ${count} ${count === 1 ? "item" : "items"}`,
   restoringBusy: sharedCopy.restoring,
-  restoreGone: "gone",
+  restoreGone: "past its restore window",
   closed: (project: string) => `${project} is not open.`,
   openProject: sharedCopy.openEvidence,
 } as const;

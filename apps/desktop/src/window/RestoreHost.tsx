@@ -6,12 +6,8 @@ import { useConnectedProject } from "../state/connectedProject";
 import { BusyButton } from "../ui/BusyButton";
 import { applying } from "../app/pending";
 import { createMessageToast } from "../ink/messageToast";
-import { Icon } from "../ink/Icon";
-import { KIND_ICON } from "../ink/kindIcon";
-import { PAD_ICON } from "../shelf/frame";
+import { KindGlyph } from "../ink/KindGlyph";
 import { linkCopy } from "./copy";
-
-const ICON = { agent: KIND_ICON.agent, todo: "check", pad: PAD_ICON } as const;
 
 type Restore = Extract<LinkContent, { kind: "restore" }>;
 
@@ -51,13 +47,13 @@ export const RestoreHost = (props: { content: Restore }) => {
     <h2 class="restore-title">{linkCopy.restoreTitle}</h2>
     <ul class="restore-items">
       <For each={items()}>{item => <li class="restore-item" data-gone={item.restorable ? undefined : ""}>
-        <Icon name={ICON[item.kind]} />
+        <KindGlyph decorative kind="idle" />
         <span class="restore-name">{item.name}</span>
         <Show when={!item.restorable}><span class="restore-gone">{linkCopy.restoreGone}</span></Show>
       </li>}</For>
     </ul>
     <Show when={offered().length > 0}>
-      <BusyButton kind="primary" busyLabel={linkCopy.restoringBusy} onClick={restore}>{linkCopy.restoreAction(offered().length)}</BusyButton>
+      <BusyButton class="restore-action" kind="primary" busyLabel={linkCopy.restoringBusy} onClick={restore}>{linkCopy.restoreAction(offered().length)}</BusyButton>
     </Show>
   </section>;
 };
