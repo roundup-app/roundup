@@ -50,7 +50,7 @@ export const Layout = (props: {
   /** U6228: the collapsed Rail is slid out over the centre; it reserves no width. */
   railPeeking?: boolean;
   /** U6228g: how the Rail slides now: a click's drawer motion, a key's, or the reduced-motion fade. */
-  railSlide?: "click" | "key" | "fold" | "fade" | undefined;
+  railSlide?: "click" | "key" | "fold" | "fade" | "none" | undefined;
   /** U6228h: the Rail's edge handle; absent, none shows. */
   railToggle?: { collapsed: boolean; onToggle: () => void } | undefined;
   railOpen?: boolean;

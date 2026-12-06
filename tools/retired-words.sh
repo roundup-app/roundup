@@ -53,6 +53,7 @@ alert_tokens = {
     "apps/desktop/src/rail/pinPanel.css": {"pin-held"},
     "apps/desktop/src/rail/pinFacts.ts": {"held"},
     "apps/desktop/src/rail/a8654a_pin_row.test.tsx": {"held"},
+    "apps/desktop/src/rail/a8829a_pin_count.test.tsx": {"held", "heldChecks", "pin-held"},
     "apps/desktop/src/rail/a8654b_pin_panel.test.tsx": {
         "held", "held:", "a8654b_a_panel_with_no_failed_fact_shows_only_the_held_line",
     },

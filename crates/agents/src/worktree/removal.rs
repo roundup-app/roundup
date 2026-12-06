@@ -160,7 +160,7 @@ impl Git {
     pub(super) fn unlock(&self, project: &Path, path: &Path) -> Result<(), RpcError> {
         if self
             .listed_at(project, path)?
-            .is_some_and(|entry| entry.locked)
+            .is_some_and(|entry| entry.locked.is_some())
         {
             self.unlock_listed(project, path)?;
         }
@@ -206,7 +206,7 @@ impl Git {
     ) -> Result<(), RpcError> {
         match entry {
             Some(entry) => {
-                if entry.locked {
+                if entry.locked.is_some() {
                     self.unlock_listed(project, path)?;
                 }
                 let listed = self.listed_path(path);

@@ -34,6 +34,8 @@ import { PadsControl } from "./pads/AgentPads";
 import { ChangesIcon } from "../changes/ChangesIcon";
 import { activationSource } from "../keys/registry";
 import { PinPanel, openPin, setOpenPin } from "./PinPanel";
+import { pinNeeds } from "./pinFacts";
+import type { Pin } from "@contracts/agent/Pin";
 import { createRowReveal } from "../ui/rowReveal";
 
 const NameField = (props: { node: RailNode; onCommit: (name: string) => Promise<void>; onFailure: (message: string) => void; onCancel: (restore?: boolean) => void }) =>
@@ -149,13 +151,15 @@ const RemovalFailure = (props: { node: RailNode; onRetry: () => void }) => {
   </span>}</Show>;
 };
 
-/** A8654a: 📌 and the pin's fact count on an Agent's row; a click opens the pin panel in the Drawer, a second click closes it. */
+/** A8654a, A8829a: 📌 and the count of the pin's facts that need the user on an Agent's row; a click opens the pin panel in the Drawer, a second click closes it. */
 const PinMark = (props: { node: RailNode }) => {
   const connected = useConnectedProject();
   const pin = () => props.node.kind === "agent" ? props.node.pin : undefined;
   const open = () => connected.drawer.surface()?.kind === "pin" && connected.drawer.content() !== null && openPin() === props.node.id;
 
-  return <Show when={pin()}>{each => <IconButton bare {...ownKeys} class="pin-mark" aria-label={copy.pinMark(each().facts.length)}
+  const needs = (each: Pin) => pinNeeds(each, props.node.kind === "agent" ? props.node.pin_checks : undefined);
+
+  return <Show when={pin()}>{each => <IconButton bare {...ownKeys} class="pin-mark" aria-label={copy.pinMark(needs(each()))}
     onClick={event => {
       event.stopPropagation();
 
@@ -168,7 +172,7 @@ const PinMark = (props: { node: RailNode }) => {
       const id = props.node.id;
       setOpenPin(id);
       connected.drawer.open(() => <PinPanel id={id} />, activationSource(event), { kind: "pin", project: connected.project.path });
-    }}><span aria-hidden="true">{copy.pinGlyph(each().facts.length)}</span></IconButton>}</Show>;
+    }}><span aria-hidden="true">{copy.pinGlyph(needs(each()))}</span></IconButton>}</Show>;
 };
 
 export const RailRowView = (props: {

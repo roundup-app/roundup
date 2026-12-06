@@ -150,6 +150,9 @@ p {
 
 .rail[data-slide="fade"] { --rail-slide-duration: var(--duration-reduced); }
 
+/* CF1c: a key fold settles in the cut frame; without this the strip would fall back to the drawer duration. */
+.rail[data-slide="none"] .rail-body { transition: none; }
+
 .rail[data-slide="fade"][data-collapsed] .rail-body {
   opacity: 0;
   transform: none;
@@ -544,3 +547,10 @@ code {
 .window[data-shelf-maximised="true"]:has(.drawer[data-open="true"][data-maximised="true"]) .shelf { content-visibility: hidden; }
 .window:has(.drawer[data-open="true"][data-maximised="true"]:not([data-fill="true"])) .shelf-edge-slot,
 .window[data-shelf-maximised="true"]:has(.drawer[data-open="true"][data-maximised="true"]) .shelf-edge-slot { visibility: hidden; }
+
+/* CF1b: the first frame after the hold cuts once and only the sidebars slide, on the live page; the transition's own cross-fade would repaint the centre. */
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-name: none;
+}
