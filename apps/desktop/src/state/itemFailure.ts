@@ -40,6 +40,8 @@ export const createItemFailure = (exists: (item: string) => boolean, terminals: 
     /** An acknowledged save, or any success, of `item` clears only a failure about it. */
     acknowledge: (item: string | null) => setState(current => current?.item.kind === "rail" && current.item.id === item ? null : current),
     acknowledgeTerminal: (terminal: Terminal) => setState(current => current?.item.kind === "terminal" && current.item.terminal.id === terminal.id && current.item.terminal.incarnation === terminal.incarnation ? null : current),
+    /** CR8733a: any applied command proves the Terminal host saves again, so the Restart core line goes. */
+    acknowledgeCore: () => setState(current => current?.restartsCore ? null : current),
     clear: () => setState(null),
   };
 };
