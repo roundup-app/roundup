@@ -164,6 +164,7 @@ export const copy = {
   removing: "Removing…",
   starting: "Starting…",
   resuming: "Resuming…",
+  restoring: "Restoring…",
   discarding: "Discarding…",
   creating: "Creating…",
   start: word.start,

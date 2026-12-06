@@ -104,6 +104,11 @@ impl Publications {
             Err(e) => Err(e.into()),
         }
     }
+    /// The Project identity its removal receipts carry.
+    pub(crate) fn project(&self) -> std::result::Result<String, RpcError> {
+        store::project_in(&self.db.lock()).map_err(RpcError::internal)
+    }
+
     /// LH19: every live publication an Agent made that is a file or a Pad revision (a link is not),
     /// as `(maker, id, title)` in publication order.
     pub(crate) fn made_files(
