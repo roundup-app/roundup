@@ -144,7 +144,7 @@ async fn hd8493c_api_list_lists_daemon_busy_and_rup_busy_reads_it() {
     let rows: Vec<Value> = serde_json::from_str(&out).unwrap();
     let busy: Vec<f64> = rows
         .iter()
-        .map(|row| row["busy_ms"].as_f64().unwrap())
+        .map(|row| row["wall_ms"].as_f64().unwrap())
         .collect();
     assert!(busy.windows(2).all(|pair| pair[0] >= pair[1]));
     assert!(rows.iter().any(|row| row["name"] == "api.list"));
