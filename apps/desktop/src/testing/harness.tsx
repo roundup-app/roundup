@@ -22,6 +22,8 @@ import { createServedApp } from "./realSeam";
 import { isSeedName, SEEDS, seedApp } from "./seeds";
 import type { Controls } from "./seeds";
 import type { AppSeam } from "../app/seam";
+import { setLinkOpener } from "../pads/boxLines";
+import { boxLinkOpener } from "../terminal/boxLink";
 import { trackScrollbars } from "../scrollHover";
 import "./todoWorstCase.styles.css";
 
@@ -88,6 +90,8 @@ if (query.has("storage-recovery")) {
 
 
 const mount = (app: AppSeam) => {
+  setLinkOpener(boxLinkOpener((target) => app.openTarget(target)));
+
   if (query.has("project-open")) {
     const source = window.__fake.app.opened.project;
 

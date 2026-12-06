@@ -196,6 +196,7 @@ it("u5646a_b_c_d_dense_refresh_retains_reader", async () => {
   // The card sits at the top of the file; the focus move scrolled it under the name line, which a click at its place would hit.
   await browser("eval", "document.querySelector('.module-scroll').scrollTop = 0");
   await click("Retry");
+  await browser("eval", "window.__worktrees.refresh('agent-1')");
   await wait("!document.querySelector('.module-file [role=alert]')");
   expect(await browser("eval", "document.querySelector('diffs-container') === window.__retainedDiff")).toBe(true);
   await capture("dense-recovered", "U5646d");

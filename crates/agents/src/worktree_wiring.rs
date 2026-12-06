@@ -6,7 +6,9 @@ use contracts::agent::{
 };
 
 impl Agents {
-    /// G3: how far the Agent's Worktree is from its Base. Reads only.
+    /// G3, OC8788a: how far the Agent's Worktree is from its Base, as the Daemon holds it. A read
+    /// starts no process once the state is kept; the first read of a Worktree computes it once.
+    /// `fresh` (RWM1b) runs git whatever moved.
     pub(super) async fn worktree_state(
         &self,
         id: &str,
@@ -16,52 +18,14 @@ impl Agents {
         let Some(record) = record else {
             return Err(RpcError::new(code::NOT_FOUND, format!("no_worktree: {id}")));
         };
-        let (git, project) = (self.shared.git.bounded(), self.project_dir().to_owned());
-        let agent = id.to_owned();
-        let worktree = worktree::Worktree::from(&record);
-        let (mut state, head) = tokio::task::spawn_blocking(move || {
-            let state = git.state_of(&project, &agent, &worktree, fresh)?;
-            let head = git.reference(&project, &format!("refs/heads/{}", worktree.branch));
-            Ok::<_, RpcError>((state, head.ok().flatten()))
-        })
-        .await
-        .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))??;
-        // A local read can outlive replacement: never attach the replacement's facts to it.
-        if self.shared.node(id)?.worktree() != Some(record.clone()) {
-            return Err(RpcError::new(code::NOT_FOUND, "Worktree identity changed"));
+        if self.shared.worktree_holds.take_dirty(id) || fresh {
+            self.shared.recompute(id).await;
         }
-        if let Some(facts) = self.worktree_facts(id, &record, head.as_deref()) {
-            use contracts::agent::{WorktreeCi, WorktreeCiState, WorktreePr};
-            // U7371a: the draft flag is `gh`'s, read with the evidence, never worktrunk's.
-            let draft = match &facts.evidence {
-                Some((Evidence::Complete(read) | Evidence::Pending(read), _)) => read.draft,
-                _ => None,
-            };
-            state.integrated = facts.integrated.then_some(true);
-            state.evidence = facts
-                .evidence
-                .map(|(evidence, stale)| evidence_wire(evidence, stale));
-            state.ci = facts.ci.map(|(value, stale)| WorktreeCi {
-                state: match value.as_str() {
-                    "passed" => WorktreeCiState::Passed,
-                    "failed" => WorktreeCiState::Failed,
-                    "running" => WorktreeCiState::Running,
-                    "no-ci" => WorktreeCiState::NoCi,
-                    "conflicts" => WorktreeCiState::Conflicts,
-                    "error" => WorktreeCiState::Error,
-                    _ => WorktreeCiState::Unknown,
-                },
-                stale,
-            });
-            state.pr = facts.pr.and_then(|(number, stale)| {
-                std::num::NonZeroU64::new(number).map(|number| WorktreePr {
-                    number,
-                    stale,
-                    draft,
-                })
-            });
+        if let Some(state) = self.shared.worktree_holds.kept(id, &record) {
+            return Ok(state);
         }
-        self.shared.worktrunk.refresh(&self.shared);
+        let state = self.shared.compute_worktree_state(id, fresh).await?;
+        self.shared.hold_worktree(id, record, state.clone());
         Ok(state)
     }
 
@@ -401,7 +365,7 @@ pub(super) fn real_paths(
 }
 
 /// NR10: the wire form of one required-check read; only a complete read lists checks.
-fn evidence_wire(evidence: Evidence, stale: bool) -> WorktreeEvidence {
+pub(super) fn evidence_wire(evidence: Evidence, stale: bool) -> WorktreeEvidence {
     use contracts::agent::WorktreeEvidenceState as S;
     let incomplete = |state| WorktreeEvidence {
         state,
