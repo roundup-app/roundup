@@ -1,5 +1,5 @@
 import { appDark, followAppAppearance } from "../settings/preferences";
-import { boxesOf, boxPlace, drawnSource } from "./boxLines";
+import { boxesOf, boxTargets, drawnSource } from "./boxLines";
 import { copy } from "./copy";
 import { createElement } from "react";
 import type { ComponentType } from "react";
@@ -151,7 +151,6 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
     let last = signature(elements);
     let fitted = false;
     let view: CanvasView = { scrollX: 0, scrollY: 0, zoom: { value: 1 } };
-    let picked: CanvasElement | undefined;
     let handle: Parameters<CanvasProps["excalidrawAPI"]>[0] | undefined;
 
     const initialData = { elements, scrollToContent: true };
@@ -195,68 +194,7 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
       }),
     );
 
-    const targets = new Map<CanvasElement, HTMLElement>();
-
-    const mark = () => {
-      const overlay = surface.querySelector<HTMLElement>(":scope > .box-selected");
-
-      targets.forEach((target, element) => {
-        target.style.left = `${((element.x ?? 0) + view.scrollX) * view.zoom.value}px`;
-        target.style.top = `${((element.y ?? 0) + view.scrollY) * view.zoom.value}px`;
-        target.style.width = `${(element.width ?? 0) * view.zoom.value}px`;
-        target.style.height = `${(element.height ?? 0) * view.zoom.value}px`;
-      });
-
-      if (!picked) return overlay?.remove();
-      const shown = overlay ?? surface.appendChild(Object.assign(document.createElement("div"), { className: "box-selected" }));
-      const { zoom, scrollX, scrollY } = view;
-
-      shown.dataset.box = picked.id;
-      shown.style.left = `${((picked.x ?? 0) + scrollX) * zoom.value}px`;
-      shown.style.top = `${((picked.y ?? 0) + scrollY) * zoom.value}px`;
-      shown.style.width = `${(picked.width ?? 0) * zoom.value}px`;
-      shown.style.height = `${(picked.height ?? 0) * zoom.value}px`;
-    };
-
-    const boxes = isScene(text) ? new Map() : boxesOf(text);
-    const place = boxPlace(host, boxes);
-
-    // DB2: a click on a box with a line or link shows them under the drawing; any other click on the drawing clears them (DB3). Excalidraw's view mode reports no hit, so the click's scene point is tested against the boxes.
-    // Keyboard path: each box with a line or link has a focusable button over it, in scene order; Enter or Space picks it.
-    if (place)
-      for (const element of elements) {
-        if (!boxes.has(element.id) || element.isDeleted) continue;
-        const target = document.createElement("button");
-
-        target.type = "button";
-        target.className = "box-target";
-        target.setAttribute("aria-label", element.id);
-        // listener-owner: the target is a child of the surface, removed with the block.
-        target.addEventListener("click", (event) => {
-          event.stopPropagation();
-          picked = element;
-          place.show(element.id);
-          mark();
-        });
-        targets.set(element, target);
-        surface.append(target);
-      }
-
-    if (place)
-      // listener-owner: the surface is torn down with the block, which has no Solid owner.
-      surface.addEventListener("click", (event) => {
-        if (editing) return;
-
-        const corner = (surface.querySelector(".excalidraw") ?? surface).getBoundingClientRect();
-        const x = (event.clientX - corner.left) / view.zoom.value - view.scrollX;
-        const y = (event.clientY - corner.top) / view.zoom.value - view.scrollY;
-        const area = (element: CanvasElement) => (element.width ?? 0) * (element.height ?? 0);
-        const hits = elements.filter((element) => boxes.has(element.id) && !element.isDeleted && x >= (element.x ?? 0) && x <= (element.x ?? 0) + (element.width ?? 0) && y >= (element.y ?? 0) && y <= (element.y ?? 0) + (element.height ?? 0));
-
-        picked = hits.sort((a, b) => area(a) - area(b))[0];
-        place.show(picked?.id ?? null);
-        mark();
-      });
+    const { mark } = boxTargets({ host, surface, elements, boxes: isScene(text) ? new Map() : boxesOf(text), view: () => view, editing: () => editing });
 
     render();
     stopAppearance = followAppAppearance(render);
