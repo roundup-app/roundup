@@ -35,8 +35,18 @@ impl Git {
             .unwrap_or(&worktree.branch);
         if !self.exists(&worktree.path) {
             let branch = format!("refs/heads/{}", worktree.branch);
-            self.run(project, &["update-ref", &saved_ref(id), &branch])
-                .map_err(failed)?;
+            // A save made while the folder was there holds the branch and its files: keep it.
+            let kept = self.reference(project, &saved_ref(id))?.is_some()
+                && self
+                    .run(
+                        project,
+                        &["merge-base", "--is-ancestor", &branch, &saved_ref(id)],
+                    )
+                    .is_ok();
+            if !kept {
+                self.run(project, &["update-ref", &saved_ref(id), &branch])
+                    .map_err(failed)?;
+            }
             return Ok(true);
         }
         let index = tempfile::NamedTempFile::new().map_err(failed)?;

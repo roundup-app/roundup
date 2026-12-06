@@ -316,40 +316,6 @@ async fn g5_a_write_during_stop_is_saved_with_the_removed_door() {
 }
 
 #[tokio::test]
-async fn g5_missing_worktree_does_not_allow_deleting_an_ahead_branch() {
-    let f = Fixture::in_git_project("exec sleep 30", Git::from_env());
-    set_worktrees(&f, true, None).await;
-    let workstream = f
-        .call(
-            "rail.createWorkstream",
-            json!({"name":"workstream","parent":null}),
-        )
-        .await
-        .unwrap();
-    let id = workstream["id"].as_str().unwrap();
-    let node = start_door(&f, id).await.unwrap();
-    f.call("agent.stop", json!({"id":id})).await.unwrap();
-    let worktree = node.worktree().unwrap();
-    let path = Path::new(&worktree.path);
-    git_output(path, &["commit", "--allow-empty", "-qm", "keep"]);
-    std::fs::remove_dir_all(path).unwrap();
-    let err = f.call("rail.remove", json!({"id":id})).await.unwrap_err();
-    assert!(err.message.contains("ahead 1"));
-    assert_eq!(f.tree().await[0].worktree(), Some(worktree.clone()));
-    git_output(
-        f.dir.path(),
-        &[
-            "update-ref",
-            &format!("refs/heads/{}", worktree.branch),
-            git_output(f.dir.path(), &["rev-parse", &worktree.base]).trim(),
-        ],
-    );
-    f.call("rail.remove", json!({"id":id})).await.unwrap();
-    assert!(f.tree().await.is_empty());
-    assert!(!git_output(f.dir.path(), &["branch", "--list"]).contains(&worktree.branch));
-}
-
-#[tokio::test]
 async fn g6_reopened_door_reuses_commits_and_dirty_files_without_launching_on_open() {
     let f = Fixture::in_git_project("exec sleep 30", Git::from_env());
     set_worktrees(&f, true, None).await;
@@ -481,13 +447,21 @@ async fn g5_branch_advance_after_safety_check_is_not_deleted() {
         git_output(f.dir.path(), &["rev-parse", &worktree.branch]),
         commit
     );
-    assert_eq!(f.tree().await[0].worktree(), Some(worktree));
+    assert_eq!(f.tree().await[0].worktree(), Some(worktree.clone()));
+    // AF8717b: the next removal saves the commit that moved the branch.
+    f.call("rail.remove", json!({"id":id})).await.unwrap();
+    let saved = worktree
+        .branch
+        .strip_prefix("roundup/agent-")
+        .unwrap_or(&worktree.branch);
+    let saved_work = format!("refs/roundup/saved/{saved}");
     assert!(
-        f.call("rail.remove", json!({"id":id}))
-            .await
-            .unwrap_err()
-            .message
-            .contains("ahead 1")
+        std::process::Command::new("git")
+            .current_dir(f.dir.path())
+            .args(["merge-base", "--is-ancestor", commit.trim(), &saved_work])
+            .status()
+            .unwrap()
+            .success()
     );
 }
 

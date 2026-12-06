@@ -105,11 +105,12 @@ impl Git {
             return Ok(None);
         }
         self.refuse_in_fork()?;
+        // The tip is read before the save: a branch that moves after it fails the delete below.
+        let reference = format!("refs/heads/{}", worktree.branch);
+        let tip = self.reference(project, &reference)?;
         if !discard {
             self.save_work(project, worktree)?;
         }
-        let reference = format!("refs/heads/{}", worktree.branch);
-        let tip = self.reference(project, &reference)?;
         let path = self.listed_path(&worktree.path);
         match self
             .registered_worktrees(project)?
