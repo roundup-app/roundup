@@ -25,6 +25,8 @@ pub struct Reader {
     observer: Option<PathBuf>,
     project_key: String,
     held: Arc<parking_lot::Mutex<Option<(Held, Arc<World>)>>>,
+    parts:
+        Arc<parking_lot::Mutex<HashMap<&'static str, (Vec<u64>, Box<dyn std::any::Any + Send>)>>>,
 }
 
 /// OC8734b: what a `World` was read from. Equal inputs read the same `World`.
@@ -55,6 +57,7 @@ impl Reader {
             observer,
             project_key,
             held: Arc::default(),
+            parts: Arc::default(),
         }
     }
 
@@ -130,6 +133,15 @@ impl Reader {
 
     /// Agent-state decisions need no other snapshot sources.
     pub(crate) async fn rail(&self) -> Result<Vec<contracts::agent::RailNode>, RpcError> {
+        self.part(
+            "rail",
+            self.revision_of("rail").map(|r| vec![r]),
+            self.rail_now(),
+        )
+        .await
+    }
+
+    async fn rail_now(&self) -> Result<Vec<contracts::agent::RailNode>, RpcError> {
         self.call("rail", "rail.tree", Value::Null, Actor::daemon())
             .await
     }
@@ -149,6 +161,38 @@ impl Reader {
         Ok(world)
     }
 
+    /// One store's list, read again only when `revisions` differ from those it was read at.
+    async fn part<T: DeserializeOwned + Clone + Send + 'static>(
+        &self,
+        part: &'static str,
+        revisions: Option<Vec<u64>>,
+        read: impl Future<Output = Result<Vec<T>, RpcError>>,
+    ) -> Result<Vec<T>, RpcError> {
+        if let Some(revisions) = &revisions
+            && let Some((held, list)) = self.parts.lock().get(part)
+            && held == revisions
+            && let Some(list) = list.downcast_ref::<Vec<T>>()
+        {
+            return Ok(list.clone());
+        }
+        let list = read.await?;
+        match revisions {
+            Some(revisions) => {
+                self.parts
+                    .lock()
+                    .insert(part, (revisions, Box::new(list.clone())));
+            }
+            None => {
+                self.parts.lock().remove(part);
+            }
+        }
+        Ok(list)
+    }
+
+    fn revision_of(&self, namespace: &str) -> Option<u64> {
+        self.modules.get(namespace)?.revision()
+    }
+
     async fn read_world(&self) -> Result<World, RpcError> {
         let daemon = Actor::daemon;
         // A Stop records a turn's final text and moves its Status in one step. The text is read
@@ -159,20 +203,40 @@ impl Reader {
             .agents
             .as_ref()
             .map_or_else(HashMap::new, |agents| agents.completed_text());
-        let pads: Vec<contracts::pad::Pad> =
-            self.call("pad", "pad.list", Value::Null, daemon()).await?;
-        let mut touches = Vec::new();
-        for pad in &pads {
-            touches.extend(
-                self.touches
-                    .history(&format!("pad:{}", pad.name))
-                    .map_err(RpcError::internal)?,
-            );
-        }
+        let pad_revision = self.revision_of("pad");
+        let pads: Vec<contracts::pad::Pad> = self
+            .part("pad", pad_revision.map(|r| vec![r]), async {
+                self.call("pad", "pad.list", Value::Null, daemon()).await
+            })
+            .await?;
+        let touches_revision = self.touches.revision().ok();
+        let touches = self
+            .part(
+                "touches",
+                pad_revision.zip(touches_revision).map(|(p, t)| vec![p, t]),
+                async {
+                    let mut touches = Vec::new();
+                    for pad in &pads {
+                        touches.extend(
+                            self.touches
+                                .history(&format!("pad:{}", pad.name))
+                                .map_err(RpcError::internal)?,
+                        );
+                    }
+                    Ok(touches)
+                },
+            )
+            .await?;
         Ok(World {
-            nodes: self.rail().await?,
+            nodes: self
+                .part("rail", self.revision_of("rail").map(|r| vec![r]), async {
+                    self.rail_now().await
+                })
+                .await?,
             todos: self
-                .call("todo", "todo.list", Value::Null, daemon())
+                .part("todo", self.revision_of("todo").map(|r| vec![r]), async {
+                    self.call("todo", "todo.list", Value::Null, daemon()).await
+                })
                 .await?,
             pads,
             touches,
@@ -191,7 +255,14 @@ impl Reader {
                 .map_or_else(HashMap::new, |agents| agents.compactions()),
             // The user sees every Message; `message.list` shows the Daemon only its own.
             messages: self
-                .call("message", "message.list", json!({}), Actor::user())
+                .part(
+                    "message",
+                    self.revision_of("message").map(|r| vec![r]),
+                    async {
+                        self.call("message", "message.list", json!({}), Actor::user())
+                            .await
+                    },
+                )
                 .await?,
             project_key: self.project_key.clone(),
         })
@@ -296,8 +367,16 @@ pub async fn push_changes(
     let mut facts = Facts::default();
     let mut last = None;
     if seen.has_told() {
-        if let Err(err) =
-            push_once(&reader, &messages, &seen, &settlements, &mut facts, &mut last, None).await
+        if let Err(err) = push_once(
+            &reader,
+            &messages,
+            &seen,
+            &settlements,
+            &mut facts,
+            &mut last,
+            None,
+        )
+        .await
         {
             eprintln!("rupd: digest push failed: {err}");
         }
@@ -322,7 +401,16 @@ pub async fn push_changes(
                 Err(RecvError::Closed) => return,
             },
         }
-        match push_once(&reader, &messages, &seen, &settlements, &mut facts, &mut last, quiet).await
+        match push_once(
+            &reader,
+            &messages,
+            &seen,
+            &settlements,
+            &mut facts,
+            &mut last,
+            quiet,
+        )
+        .await
         {
             Ok(wait) => quiet = wait,
             Err(err) => eprintln!("rupd: digest push failed: {err}"),
@@ -335,7 +423,7 @@ pub async fn push_changes(
     }
 }
 
-async fn push_once(
+pub(crate) async fn push_once(
     reader: &Reader,
     messages: &messages::Messages,
     seen: &messages::digest::Seen,

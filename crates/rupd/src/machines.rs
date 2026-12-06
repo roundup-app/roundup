@@ -456,6 +456,24 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn oc8734b_an_unchanged_machine_pass_reads_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, _, _, list) = counted_core(&["a"]);
+        let daemon = served(dir.path(), core);
+        let add = r#"{"jsonrpc":"2.0","id":1,"method":"machine.add","params":{"name":"box"}}"#;
+        ask(&daemon, add).await;
+        let mut seen = None;
+        daemon.follow_machines(&mut seen).await;
+        let held = seen.unwrap();
+        daemon.follow_machines(&mut seen).await;
+        assert_eq!(seen, Some(held), "an unchanged list is the revision held");
+        // OC8734c: a Machine added elsewhere sends no event and is found at the next pass.
+        list.lock().push("elsewhere".to_owned());
+        daemon.follow_machines(&mut seen).await;
+        assert_ne!(seen, Some(held));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn mc62_an_open_connection_starts_no_process_per_tick() {
         let dir = tempfile::tempdir().unwrap();
         let (core, _, starts, _) = counted_core(&["a"]);
