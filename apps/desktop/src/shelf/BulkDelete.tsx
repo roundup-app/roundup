@@ -9,13 +9,12 @@ import { createItemFailures } from "../ink/itemFailures";
 import { createContext, createEffect, createMemo, createSignal, flush, onCleanup, Show, untrack, useContext, type Accessor } from "solid-js";
 import { type JSX, Portal } from "@solidjs/web";
 import { createMessageToast, createMessageToasts } from "../ink/messageToast";
-import { StatusNote } from "../ink/MountedLine";
 import { registerKeys } from "../keys/registry";
 import { strandedFocus } from "../keys/stranded";
 
 export const ShelfActions = createContext<{ mount: Accessor<HTMLDivElement | undefined>; open: Accessor<boolean>; /** U3730: the scope line, where the tab's one add control sits. */ scope: Accessor<HTMLElement | undefined> } | null>(null);
 
-type Target<Id> = { id: Id; label: string; owner?: Actor | null | undefined };
+type Target<Id> = { id: Id; label: string; owner?: Actor | null | undefined; done?: boolean };
 
 type Question<Id> = { kind: "question" | "pending"; targets: readonly Target<Id>[]; done: boolean };
 
@@ -37,6 +36,8 @@ export const createBulkDelete = <Id,>(props: {
   selected: Accessor<readonly Id[]>;
   targets: Accessor<readonly Target<Id>[]>;
   done?: Accessor<readonly Target<Id>[]>;
+  /** U8696a: takes the rows out of the list at the click; the returned call puts the given ids (default all) back. */
+  hide?: (ids: readonly Id[]) => (only?: readonly Id[]) => void;
   context: Accessor<string>;
   noun: "Todos" | "Pads";
   replace: (ids: readonly Id[]) => void;
@@ -63,6 +64,7 @@ export const createBulkDelete = <Id,>(props: {
 
   const clearFailures = () => untrack(props.targets).forEach(target => failures.clear(target.id));
   const [readFailure, setReadFailure] = createSignal<string | null>(null);
+  const [refused, setRefused] = createSignal<Question<Id> | null>(null);
   let readback: (() => Promise<void>) | undefined;
   let revision = 0;
   let deleteButton: HTMLButtonElement | undefined;
@@ -74,6 +76,7 @@ export const createBulkDelete = <Id,>(props: {
     setQuestion(null);
     clearFailures();
     setReadFailure(null);
+    setRefused(null);
     props.clear();
   };
 
@@ -94,8 +97,34 @@ export const createBulkDelete = <Id,>(props: {
     nextFocus = props.afterRemoval?.() ?? (() => null);
     const asked: Question<Id> = { kind: "question", targets: unique, done };
 
+    setRefused(null);
     setQuestion(asked);
-    void confirm(asked);
+
+    if (liveWriters(unique).length === 0) void confirm(asked);
+  };
+
+  const liveWriters = (targets: readonly Target<Id>[]) => {
+    const live = targets.flatMap(target => {
+      const owner = target.done === true || !props.rail ? undefined : currentOwner(props.rail, target.owner);
+
+      return owner?.live ? [owner] : [];
+    });
+
+    return [...new Map(live.map(owner => [owner.id, owner])).values()];
+  };
+
+  const cancelQuestion = () => {
+    setQuestion(null);
+    returnTo?.focus();
+  };
+
+  const retry = () => {
+    const kept = refused();
+
+    if (!kept) return;
+    setRefused(null);
+    setQuestion(kept);
+    void confirm(kept);
   };
 
   /** The opener while it lives, else a Shelf control that does: a deleted row's button is gone. */
@@ -126,22 +155,36 @@ export const createBulkDelete = <Id,>(props: {
     setQuestion({ ...kept, kind: "pending", targets });
 
     for (const target of targets) failures.clear(target.id);
-    const result = await props.remove(targets.map(target => target.id));
+    const ids = targets.map(target => target.id);
+    const restore = props.hide?.(ids);
+    flush();
+    const result = await props.remove(ids);
 
-    const refused = result.filter(item => targets.some(target => target.id === item.id));
+    const refusal = result.filter(item => targets.some(target => target.id === item.id));
+    restore?.(refusal.map(item => item.id));
+
+    if (refusal.length === targets.length) {
+      setRefused({ ...kept, kind: "question" });
+      props.replace([]);
+      setQuestion(null);
+      queueMicrotask(() => focus(() => focusAfter()?.focus()));
+
+      return;
+    }
 
     // A lost response can follow a committed delete; readback precedes retry.
     readback = async () => {
       const message = await props.reload();
 
       if (mine !== revision) return;
+      restore?.();
       setReadFailure(message);
 
       if (message !== null) return;
 
-      if (kept.done && refused.length > 0) props.reveal?.();
+      if (kept.done && refusal.length > 0) props.reveal?.();
 
-      for (const item of refused) if (props.targets().some(row => row.id === item.id)) failures.fail(item.id, item.message);
+      for (const item of refusal) if (props.targets().some(row => row.id === item.id)) failures.fail(item.id, item.message);
       flush();
       const remaining = failed();
       props.replace(remaining.map(({ target }) => target.id));
@@ -162,7 +205,8 @@ export const createBulkDelete = <Id,>(props: {
       event.preventDefault();
       event.stopPropagation();
 
-      if (!question()) { props.cancelSelection(); clearFailures(); }
+      if (question()?.kind === "question") cancelQuestion();
+      else if (!question()) { props.cancelSelection(); clearFailures(); }
     } else if (event.key === "Backspace" && !event.repeat && props.selected().length > 0) {
       event.preventDefault();
       event.stopPropagation();
@@ -178,19 +222,10 @@ export const createBulkDelete = <Id,>(props: {
 
   registerKeys({ kind: "region", element: () => host ? focusTarget("shelf.tabs") : undefined }, [{ chords: ["Escape"], when: () => props.selected().length > 0, run: key }]);
 
-  const owners = createMemo(() => {
+  const writers = createMemo(() => {
     const kept = question();
 
-    const targets = kept?.kind === "pending" ? kept.targets : props.targets().filter((target) =>
-      kept ? kept.targets.some((row) => row.id === target.id) : props.selected().includes(target.id));
-
-    const resolved = targets.flatMap(target => {
-      const owner = props.rail ? currentOwner(props.rail, target.owner) : undefined;
-
-      return owner ? [owner] : [];
-    });
-
-    return [...new Map(resolved.map(owner => [owner.id, owner])).values()];
+    return kept?.kind === "question" ? liveWriters(kept.targets) : [];
   });
 
   const labelOf = (target: Target<Id>) => `${target.label}${props.noun === "Todos" ? ` #${String(target.id)}` : ""}`;
@@ -207,7 +242,7 @@ export const createBulkDelete = <Id,>(props: {
   createMessageToasts(shown, failure => ({ started: true, message: failureText(failure), dismiss: () => clearFailure(failure) }));
 
   const bar = () => (
-    <Show when={props.selected().length > 1 || failed().length > 0 || question()?.kind === "pending" || readFailure() !== null}>
+    <Show when={props.selected().length > 1 || failed().length > 0 || question()?.kind === "pending" || question()?.kind === "question" || refused() !== null || readFailure() !== null}>
       <div class="shelf-bulk" role="group" aria-label={copy.shelfDeletion} data-deletion-pending={busy()} aria-busy={busy()}>
         <Show when={props.selected().length > 0}>
           <div class="shelf-bulk-line" hidden={question()?.kind === "question"}>
@@ -216,13 +251,21 @@ export const createBulkDelete = <Id,>(props: {
             <button data-button="quiet" type="button" disabled={question()?.kind === "pending"} onClick={() => { props.cancelSelection(); clearFailures(); }}>{copy.clear}</button>
           </div>
         </Show>
-        <Show when={owners().length > 0}>
-          <p>{copy.ownedBy}{owners().map(owner => owner.name).join(copy.comma)}</p>
+        <Show when={writers().length > 0}>
+          <div class="shelf-bulk-line">
+            <span>{copy.agentsMayStillBeWritingDeletingDoesNot(writers().map(owner => owner.name).join(copy.comma))}</span>
+            <button data-button="quiet" type="button" onClick={() => void confirm(question()!)}>{copy.deleteAnyway}</button>
+            <button data-button="quiet" type="button" onClick={cancelQuestion}>{copy.cancel}</button>
+          </div>
         </Show>
-        <Show when={owners().some(owner => owner.live)}>
-          <p>{copy.agentsMayStillBeWritingDeletingDoesNot(owners().filter(owner => owner.live).map(owner => owner.name).join(copy.comma))}</p>
+        <Show when={refused()}>
+          {kept => (
+            <div class="shelf-bulk-line">
+              <span>{copy.couldntDelete(kept().targets.length, props.noun)}</span>
+              <button data-button="quiet" type="button" onClick={retry}>{copy.retry}</button>
+            </div>
+          )}
         </Show>
-        <StatusNote text={question()?.kind === "pending" ? copy.draftStatus.pending : null} />
       </div>
     </Show>
   );

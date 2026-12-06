@@ -187,7 +187,7 @@ export const Todos = () => {
 
   const progressCount = createCountMotion(() => `${done().length}/${inScope().length}`, finishing.bar);
 
-  const target = (todo: Todo) => ({ id: todo.id, label: todo.title, owner: todo.owner });
+  const target = (todo: Todo) => ({ id: todo.id, label: todo.title, owner: todo.owner, done: todo.done });
 
   const bulk = createBulkDelete({
     app: connected.app,
@@ -197,6 +197,7 @@ export const Todos = () => {
     focused: selection.focused,
     targets: () => [...open(), ...(unfolded() ? done() : [])].map(target),
     done: () => done().map(target),
+    hide: todos.hide,
     context: () => connected.rail.selected() ?? "overview",
     noun: copy.todos,
     replace: selection.replace, clear: selection.clear, cancelSelection: selection.cancel,

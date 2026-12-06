@@ -55,6 +55,8 @@ export type TodosState = {
   failure: Accessor<string | null>;
   /** Shows `todo` as a row until the returned call removes it: a create's optimistic row (U3714), which the Daemon's reply confirms or U3715 removes. */
   show: (todo: Todo) => () => void;
+  /** U8696a: drops the rows from `all` until the returned call restores them, so a delete shows at the click and the Daemon's answer only confirms it. */
+  hide: (ids: readonly number[]) => (only?: readonly number[]) => void;
   /** Counts shown rows: each is a cue to open the Unassigned group, where the filed Todo lands. */
   revealed: Accessor<number>;
   /** True once the first `todo.list` has answered, so U38's empty line never flashes before it. */
@@ -225,8 +227,16 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
     return () => setShown((rows) => rows.filter((each) => each !== row));
   };
 
+  const [hidden, setHidden] = createSignal<ReadonlySet<number>>(new Set());
+
+  const hide = (ids: readonly number[]) => {
+    setHidden(kept => new Set([...kept, ...ids]));
+
+    return (only = ids) => setHidden(kept => new Set([...kept].filter(id => !only.includes(id))));
+  };
+
   const all = createMemo((): readonly Todo[] => {
-    let todos: readonly Todo[] = shelf();
+    let todos: readonly Todo[] = hidden().size === 0 ? shelf() : shelf().filter(todo => !hidden().has(todo.id));
 
     for (const key of Object.keys(asked())) {
       const id = Number(key);
@@ -267,5 +277,5 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
     return () => contradicted.delete(show);
   };
 
-  return { project, pendingOf, ask, onContradicted: listen, reload, all, pending, show, revealed, byId, blockerGraph: graph, handed, handedFailure, failure, isLoaded };
+  return { project, pendingOf, ask, onContradicted: listen, reload, all, hide, pending, show, revealed, byId, blockerGraph: graph, handed, handedFailure, failure, isLoaded };
 };
