@@ -44,7 +44,13 @@ pub struct Channel {
     dir: PathBuf,
     gh: OsString,
     every: Duration,
-    etag: Option<String>,
+    /// The last ETag of each listing, by its path under `RUNS`: empty for the whole listing.
+    etags: BTreeMap<String, String>,
+    /// OC8711d: the remote refs whose last report has not applied, and those whose has.
+    open: BTreeSet<String>,
+    closed: BTreeSet<String>,
+    /// The holds a report has applied for, so each is known to have a run key in `open`.
+    seen_holds: BTreeSet<String>,
     applied_sha: BTreeMap<String, String>,
     applied_seq: BTreeMap<String, u64>,
     unfinished: BTreeSet<String>,
@@ -124,7 +130,10 @@ impl Channel {
             dir,
             gh,
             every,
-            etag: None,
+            etags: BTreeMap::new(),
+            open: BTreeSet::new(),
+            closed: BTreeSet::new(),
+            seen_holds: BTreeSet::new(),
             applied_sha: BTreeMap::new(),
             applied_seq: BTreeMap::new(),
             unfinished: BTreeSet::new(),
@@ -165,29 +174,53 @@ impl Channel {
         failed.map_or(Ok(()), Err)
     }
 
-    /// One listing, and for a changed ref its fetch and the apply of each new report. Anything
-    /// that fails leaves the ETag as it was, so the next listing answers 200 and reads it again.
+    /// OC8711d: the listings one poll makes. Once every watched hold has reported, only the run
+    /// keys with a ref still unfinished are listed; until then the whole `RUNS` is, to find them.
+    fn targets(&self) -> Vec<String> {
+        let known = self.unfinished.iter().all(|h| self.seen_holds.contains(h));
+        if !known || self.open.is_empty() {
+            return vec![String::new()];
+        }
+        let keys: BTreeSet<&str> = self
+            .open
+            .iter()
+            .filter_map(|r| r.strip_prefix(RUNS)?.split('/').next())
+            .collect();
+        keys.into_iter().map(|k| format!("{k}/")).collect()
+    }
+
+    /// One listing per target, and for a changed ref its fetch and the apply of each new report.
+    /// Anything that fails leaves the ETag as it was, so the next listing answers 200 and reads
+    /// it again.
     pub async fn poll(
         &mut self,
         apply: &mut impl FnMut(&CiReport) -> Result<(), RpcError>,
     ) -> Result<(), RpcError> {
-        let mut args = vec![
-            "api".to_owned(),
-            "-i".to_owned(),
-            "repos/{owner}/{repo}/git/matching-refs/roundup/runs/".to_owned(),
-        ];
-        if let Some(etag) = &self.etag {
-            args.extend(["-H".to_owned(), format!("If-None-Match: {etag}")]);
+        let mut listed: Vec<Listed> = Vec::new();
+        let mut fresh: Vec<(String, String)> = Vec::new();
+        for target in self.targets() {
+            let mut args = vec![
+                "api".to_owned(),
+                "-i".to_owned(),
+                format!("repos/{{owner}}/{{repo}}/git/matching-refs/roundup/runs/{target}"),
+            ];
+            if let Some(etag) = self.etags.get(&target) {
+                args.extend(["-H".to_owned(), format!("If-None-Match: {etag}")]);
+            }
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let text = match github::run(&self.gh, &self.dir, &args, None).await {
+                Ok(text) => text,
+                Err(err) if err.message.contains("304") => continue,
+                Err(err) => return Err(err),
+            };
+            let (etag, body) = split_response(&text);
+            let part: Vec<Listed> = serde_json::from_str(body)
+                .map_err(|_| RpcError::internal("gh printed a ref list that is not JSON"))?;
+            listed.extend(part);
+            if let Some(etag) = etag {
+                fresh.push((target, etag));
+            }
         }
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let text = match github::run(&self.gh, &self.dir, &args, None).await {
-            Ok(text) => text,
-            Err(err) if err.message.contains("304") => return Ok(()),
-            Err(err) => return Err(err),
-        };
-        let (etag, body) = split_response(&text);
-        let listed: Vec<Listed> = serde_json::from_str(body)
-            .map_err(|_| RpcError::internal("gh printed a ref list that is not JSON"))?;
         let changed: Vec<&Listed> = listed
             .iter()
             .filter(|l| self.applied_sha.get(&l.r#ref) != Some(&l.object.sha))
@@ -196,14 +229,14 @@ impl Channel {
             .iter()
             .filter_map(|l| l.r#ref.strip_prefix(RUNS)?.split('/').next())
             .collect();
-        for key in keys {
-            let spec = format!("+{RUNS}{key}/*:{READ}{key}/*");
-            git(
-                &self.dir,
-                &["fetch", "--no-tags", "--quiet", "origin", &spec],
-                None,
-            )
-            .await?;
+        if !keys.is_empty() {
+            let mut args = vec!["fetch", "--no-tags", "--quiet", "origin"];
+            let specs: Vec<String> = keys
+                .iter()
+                .map(|key| format!("+{RUNS}{key}/*:{READ}{key}/*"))
+                .collect();
+            args.extend(specs.iter().map(String::as_str));
+            git(&self.dir, &args, None).await?;
         }
         for l in changed {
             let local = l.r#ref.replacen(RUNS, READ, 1);
@@ -211,7 +244,7 @@ impl Channel {
             self.applied_sha
                 .insert(l.r#ref.clone(), l.object.sha.clone());
         }
-        self.etag = etag;
+        self.etags.extend(fresh);
         Ok(())
     }
 
@@ -234,9 +267,15 @@ impl Channel {
             }
             apply(&report)?;
             self.applied_seq.insert(remote.to_owned(), seq(&report));
+            self.seen_holds.insert(report.hold.clone());
             if last(&report.kind) {
                 self.unfinished.remove(&report.hold);
+                self.open.remove(remote);
+                self.closed.insert(remote.to_owned());
             }
+        }
+        if !self.closed.contains(remote) {
+            self.open.insert(remote.to_owned());
         }
         Ok(())
     }
