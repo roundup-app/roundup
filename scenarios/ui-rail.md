@@ -193,6 +193,22 @@ Observer: isolated agent-browser at 1280 by 800 of a flowchart, a sequence diagr
 
 **U7416c No external Excalidraw server is added.** Source: the owner, 2026-11-17, with the decision of Loop control. Policy: an Excalidraw MCP server draws on its own canvas outside the Pad and adds a server to every Agent launch, so no launch holds one; Agents draw through the Pad's block (U7416a) with the tools of M1. The Brief's MCP server set stays as `main` has it.
 
+**DB1 a box carries one line and one link in its block's source.** Source: the owner, 2026-12-06 (attention roadmap item 4, "See, not read"; moo's hold:Plain decides when a reply carries the sketch, saadshahd/moo.md#171). Narrows U148 and U7416a; changes no contract, App seam command or Token, since an Agent writes the block through the existing `pad_write`, `pad_append` and `pad_create` tools (M1). Given a Pad, or a Todo's body (U7312b), holding a `mermaid` block (U148) or an `excalidraw` block whose body is Mermaid (U7416a) with Mermaid's own statement `click <id> href "<link>" "<line>"` for a box, then:
+- The box has that one line and that one link. A box with `href` and no line has a link and no line. A box with no `click` statement has neither (`db1_a_click_statement_gives_its_box_a_line_and_a_link`, table-driven over both block kinds).
+- The block's stored text stays byte-for-byte as written: rendering, clicking and leaving write nothing (`db1_clicking_a_box_writes_nothing`), and U7416a's clauses hold for a block with no `click` statement (`u7416a_*`, unchanged).
+- Agent text runs nothing: a line renders as text, never markup, a script label runs no script (Q10, U149), and a link whose scheme `openTarget` (U6249c1) does not open, such as `javascript:`, is shown as text and never opens (`db1_a_line_is_text_and_an_unsafe_link_is_inert`).
+- A hand-drawn Excalidraw scene (JSON body) has no box lines or links; U149 holds for it (policy).
+
+**DB2 a click on a box shows its line and link under the drawing.** Source: the owner, 2026-12-06. Builds on DB1; Research: Mayer's spatial contiguity principle, a line beside the part it explains beats the same line far from it. Given a drawing whose boxes carry lines and links (DB1), when the user clicks a box, then:
+- The place under that drawing, one per drawing, shows the box's line as plain text in `--text-body` and its link beneath it as its address (`db2_a_click_shows_the_line_and_the_address_under_the_drawing`).
+- The clicked box shows as selected with the existing `--selected` Token, and no other box does (`db2_the_clicked_box_shows_selected`).
+- A click on the link calls `openTarget` once with that address, as a link in a Terminal opens (U6249c1); no other click calls it (`db2_a_click_on_the_link_opens_it_as_a_terminal_link_does`).
+- A click on another box replaces the line, the link and the selection; a click on the drawing's ground clears all three (`db2_another_box_replaces_and_the_ground_clears`).
+- Two drawings in one Pad each keep their own place and selection (`db2_two_drawings_keep_separate_places`).
+- Observer: `just capture` of a Pad with a drawing whose box is clicked, at 1512 by 950 and 388 px, dark App only; D2, D5 and D6 and every Check passing on `main` still pass. The place adds no Token.
+
+**DB3 a box with no line and no link behaves as today.** Source: the owner, 2026-12-06. Given a drawing box with neither (DB1), when the user clicks it, then nothing shows under the drawing, the box does not show as selected, and a line and link left from an earlier click are cleared (`db3_a_plain_box_shows_nothing_and_clears_the_place`). A Pad walk step (Walk, U7312b's Pad blocks) and a Todo's body draw the same boxes the same way, with the place under each drawing (`db3_a_walk_step_and_a_todo_body_draw_the_same_boxes`). Nothing in the Changes view changes (`db3_the_changes_view_is_unchanged`, which asserts Changes renders a drawing block as it does on `main`). A drawing with no `click` statement renders with no place under it. Owns `apps/desktop/src/pads/**`. Moves: D2, D5, D6.
+
 **U190 retired.** Policy: U433 removes the Scribe input/exchange; U36/P2544d now govern all incoming Actor changes and draft conflicts. Retire Scribe/read-only-only tests, retaining ordinary change/scroll/source-preservation proofs under U20/U36/U147.
 
 **U188 retired.** Policy: U433 removes the Scribe. Real-Daemon Pad editing/readback remains P16/P2544e.
