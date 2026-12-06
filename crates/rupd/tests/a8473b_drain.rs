@@ -10,18 +10,16 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 
+/// This test's Daemon's queue: the one its drain at `rupd.sock` beside `root` lists.
+fn queue(root: &Path) -> std::path::PathBuf {
+    rpc::spool::queue(root, &root.with_file_name("rupd.sock"))
+}
+
 fn spool(root: &Path, ids: &[&str]) {
-    let text: String = ids
-        .iter()
-        .map(|id| {
-            format!(
-                "{}\n",
-                json!({"id": id, "method": "agent.signal", "params": {"report": id}})
-            )
-        })
-        .collect();
-    std::fs::create_dir_all(root).unwrap();
-    std::fs::write(root.join("spool"), text).unwrap();
+    for id in ids {
+        let line = json!({"id": id, "method": "agent.signal", "params": {"report": id}});
+        rpc::spool::append(&queue(root), id, &line.to_string()).unwrap();
+    }
 }
 
 async fn hold(slow: Duration) {
@@ -91,10 +89,10 @@ async fn a8473b_a_restart_mid_drain_repeats_no_line() {
 
     // No Daemon: both lines stay, in order.
     assert_eq!(rupd::drain::drain_once(&root, &socket).await, 0);
-    assert_eq!(rpc::spool::pending(&root).unwrap().len(), 2);
+    assert_eq!(rpc::spool::pending(&queue(&root)).unwrap().len(), 2);
 
     // One line left the Spool before the Daemon went away: only the other is sent after it returns.
-    rpc::spool::remove(&root, "a1:1").unwrap();
+    rpc::spool::remove(&queue(&root), "a1:1").unwrap();
     let applied = daemon(&socket, Duration::ZERO);
     assert_eq!(rupd::drain::drain_once(&root, &socket).await, 1);
     assert_eq!(*applied.lock(), ["a1:2"]);
@@ -141,37 +139,6 @@ fn owner(
 }
 
 #[tokio::test]
-async fn a8473b_two_daemons_on_one_spool_lose_no_line() {
-    let dir = tempfile::tempdir().unwrap();
-    let (root, first, second) = (
-        dir.path().join("rupq"),
-        dir.path().join("first.sock"),
-        dir.path().join("second.sock"),
-    );
-    spool(&root, &["a1:1", "b2:1", "a1:2", "b2:2"]);
-    let mut mine = owner(&first, &["a1:"], None);
-    let mut theirs = owner(&second, &["b2:"], None);
-
-    let (one, two) = tokio::join!(
-        rupd::drain::drain_once(&root, &first),
-        rupd::drain::drain_once(&root, &second)
-    );
-
-    // Each Daemon applied its own Agent's lines once, in order, and kept the other's for its owner.
-    assert_eq!((one, two), (2, 2));
-    assert_eq!(
-        [mine.recv().await.unwrap(), mine.recv().await.unwrap()],
-        ["a1:1", "a1:2"]
-    );
-    assert_eq!(
-        [theirs.recv().await.unwrap(), theirs.recv().await.unwrap()],
-        ["b2:1", "b2:2"]
-    );
-    assert!(mine.try_recv().is_err() && theirs.try_recv().is_err());
-    assert!(rpc::spool::pending(&root).unwrap().is_empty());
-}
-
-#[tokio::test]
 async fn a8473b_a_slow_agent_holds_only_its_own_lines() {
     let dir = tempfile::tempdir().unwrap();
     let (root, socket) = (dir.path().join("rupq"), dir.path().join("rupd.sock"));
@@ -188,16 +155,7 @@ async fn a8473b_a_slow_agent_holds_only_its_own_lines() {
 
     // A1's first line is with the Daemon, which holds its answer: B2's later lines still apply.
     assert_eq!(next(&mut arrived).await, "a1:1");
-    let lock = rpc::spool::locked(&root).unwrap();
-    let mut file = std::fs::OpenOptions::new()
-        .append(true)
-        .open(root.join("spool"))
-        .unwrap();
-    for id in ["b2:1", "b2:2"] {
-        let line = json!({"id": id, "method": "agent.signal", "params": {"report": id}});
-        std::io::Write::write_all(&mut file, format!("{line}\n").as_bytes()).unwrap();
-    }
-    drop(lock);
+    spool(&root, &["b2:1", "b2:2"]);
     assert_eq!(next(&mut arrived).await, "b2:1");
     assert_eq!(next(&mut arrived).await, "b2:2");
 

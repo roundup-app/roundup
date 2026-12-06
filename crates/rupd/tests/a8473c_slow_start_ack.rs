@@ -109,9 +109,12 @@ async fn a8473c_a_slow_daemon_still_acks_the_start_signal() {
         std::fs::write(dir.path().join("held"), "").unwrap();
         let held = std::time::Instant::now();
         until("the signal in the Spool", async || {
-            !rpc::spool::pending(&dir.path().join("rupq"))
-                .unwrap()
-                .is_empty()
+            !rpc::spool::pending(&rpc::spool::queue(
+                &dir.path().join("rupq"),
+                &dir.path().join("rupd.sock"),
+            ))
+            .unwrap()
+            .is_empty()
         })
         .await;
         tokio::time::sleep(HELD.saturating_sub(held.elapsed())).await;

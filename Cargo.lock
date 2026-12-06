@@ -4480,6 +4480,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "ssh2-config",
+ "stats_alloc",
  "storage",
  "subtle",
  "tempfile",

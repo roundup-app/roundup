@@ -40,10 +40,10 @@ fn rup(dir: &Path, args: &[&str], stdin: &str) -> (Output, Duration) {
 }
 
 fn spool(dir: &Path) -> Vec<Value> {
-    std::fs::read_to_string(dir.join("rupq/spool"))
-        .unwrap_or_default()
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
+    rpc::spool::pending(&rpc::spool::machine_queue(&dir.join("rupq")))
+        .unwrap()
+        .iter()
+        .map(|item| serde_json::from_str(&item.line().unwrap()).unwrap())
         .collect()
 }
 
