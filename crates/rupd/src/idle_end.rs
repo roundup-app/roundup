@@ -30,7 +30,7 @@ impl Daemon {
         {
             Ok(ended) => ended,
             Err(err) => {
-                eprintln!("rupd: idle end pass failed: {err}");
+                eprintln!("idle end pass failed: {err}");
                 Vec::new()
             }
         }
