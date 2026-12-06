@@ -294,6 +294,21 @@ const createDots = (input: { files: (key: string) => readonly string[]; spans: (
   return { aim, open, arrived: () => setAim(undefined) };
 };
 
+/** CVF1d: the item Space opens at an item's end: the next of the list, else the first item of the next lens that lists one. */
+const itemAfter = (key: string, lens: Lens, listed: Grouped, lensed: (lens: Lens) => Grouped): { lens: Lens; key: string } | undefined => {
+  const order = listed.modules.map(module => moduleKey(module.name));
+  const at = order.indexOf(key);
+
+  if (at === -1) return undefined;
+  const next = order[at + 1];
+
+  if (next !== undefined) return { lens, key: next };
+  const later = LENSES.slice(LENSES.indexOf(lens) + 1).find(each => lensed(each).modules.length > 0);
+  const first = later && lensed(later).modules[0];
+
+  return later && first ? { lens: later, key: moduleKey(first.name) } : undefined;
+};
+
 /** U8075: true a task after the view mounts, so the fold's slide does not wait behind one long mount. */
 const afterMount = () => {
   const [drawn, setDrawn] = createSignal(false);
@@ -332,7 +347,7 @@ const Surface = (props: { id: string; name: string }) => {
   const { calls, lensed, repeats, repeatTotals, spots, spotted, spotTotals, again } = createAnalyses({ app, events, id: untrack(() => props.id), files, ready: () => painted() && !pending() && failure() === null && files().length > 0, lens, group: groupKey });
 
   const listing = () => lensed()(lens());
-  const folds = createFolds(props.id, files);
+  const folds = createFolds(untrack(() => props.id), files);
 
   // U7678a, U8010b: the rows that open something, in list order: each module, then each noise file; none with no file listed.
   const rowsOf = (each: Grouped) => files().length === 0 ? [] : [...each.modules.map(module => moduleKey(module.name)), ...each.noise.flatMap(noise => noise.files.map(file => noiseKey(file.path)))];
@@ -414,29 +429,19 @@ const Surface = (props: { id: string; name: string }) => {
     if (next !== undefined) { choosePath(next); focusTree(next); }
   };
 
-  // CVF1d: Space scrolls the open item a pane, and at its end opens the next item of the list, then the first item of the next lens; Shift-Space only scrolls back, and nothing marks.
+  // CVF1d: Space scrolls the open item a pane, and at its end opens the next item; Shift-Space only scrolls back, and nothing marks.
   const readOn = (direction: 1 | -1) => {
     const key = opened();
 
     if (key === undefined || key === OVERVIEW || !diffKeys?.page(direction) || direction !== 1) return;
-    const order = find.grouped().modules.map(module => moduleKey(module.name));
-    const at = order.indexOf(key);
+    const next = itemAfter(key, lens(), find.grouped(), lensed());
 
-    if (at === -1) return;
-    const next = order[at + 1];
+    if (next === undefined) return;
 
-    if (next !== undefined) {
-      choosePath(next);
-      flush();
-      focusTree(next);
-
-      return;
-    }
-
-    const later = LENSES.slice(LENSES.indexOf(lens()) + 1).find(each => lensed()(each).modules.length > 0);
-    const first = later && lensed()(later).modules[0];
-
-    if (later && first) { setLens(later); choosePath(moduleKey(first.name)); flush(); focusTree(moduleKey(first.name)); }
+    if (next.lens !== lens()) setLens(next.lens);
+    choosePath(next.key);
+    flush();
+    focusTree(next.key);
   };
 
   // U7679a, U8010a: a lens keeps the open item it lists and else lands on its own.
