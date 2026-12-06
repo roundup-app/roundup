@@ -27,6 +27,23 @@ wt JSON local / full reads ──────┴→ Daemon cache → agent.workt
 - Late replies after Agent removal, branch/path replacement, Project close or Project switch never populate the new identity's cache. Planned test: `u2556b_late_results_do_not_cross_identity` in the Rust file and client cache suite (each tests its own seam).
 - Rule 7 holds with ten visible Agents and a repository containing 117 registered worktrees while the full collector is stalled: cold start below 300 ms, keystroke-to-render p95 below 16 ms, extra idle RSS below 150 MB, no regression above 10%. Observer: `just perf` (`docs/perf.md`), plus a controlled stalled collector in the isolated headless harness; record timings and process counts. Policy: implementation evidence must measure these, not infer them from async code.
 
+## Reads that run only when something moved (RWM1a to RWM1c)
+
+Work Issue: #8785. The Rail's branch chips and a Terminal's ▶ marks are asked for on a timer, and an idle Daemon spent about a minute of every minute answering them. The Daemon learns of a move by comparing what it already has at each ask: the dates and sizes of the ref, index and log files under the checkout's git directories, and the `agent.toolCall` events it already sends the App. No timer, file watcher, fetch or new RPC method; the App asks as often as today and every chip, count and ▶ mark shows what it shows today. The CI and PR facts stay as U2556a and U2556b hold them: an answer from memory is joined with the facts the worktrunk collector holds at that ask. The `fresh` input of `agent.worktreeState` is the one contract change (rule 4): the contract, regenerated clients, fake App and every caller change together.
+
+**RWM1a a read with nothing moved runs no git.** Given a checkout read once by `agent.worktreeState {id}`:
+
+- A second read with nothing moved runs no git command. Moved means its HEAD, index or branch; its Base or the Base's upstream; or a write or Bash tool call of an Agent working in that checkout. After a commit, a `git add`, a moved upstream ref or an Agent's write call, the next read runs git and returns the new state. A hand edit outside any Agent moves nothing named here and shows at that checkout's next move (policy). Planned test: `rwm1a_a_read_with_nothing_moved_runs_no_git` in `crates/agents/tests/scenarios/worktree_state.rs`, on temporary git repositories, counting the git commands each read runs.
+
+**RWM1b removal reads the checkout.** Given a checkout read once and then edited by hand with nothing else moved:
+
+- `agent.worktreeState {id, fresh: true}` runs git whatever moved and reports the checkout dirty, and each read in `apps/desktop/src/rail/menu/removal.ts` sets `fresh`, so a removal never acts on a remembered answer. Planned tests: `rwm1b_fresh_reads_the_checkout` in the Rust file above, on a temporary repository; `rwm1b_removal_reads_set_fresh` in the Rail menu's Vitest suite, asserting the calls it makes.
+
+**RWM1c printed commands parse only what the record gained.** Given a conversation record read once by `agent.printedCommands`:
+
+- Grown by one assistant entry, its second read parses only that entry and returns every command in order; a read of a record that did not grow parses nothing. A record whose size fell or whose file was replaced (a new inode) is parsed again whole. Planned test: `rwm1c_printed_commands_parse_only_what_the_record_gained` in `crates/agents/tests/scenarios/printed.rs`, counting parsed lines.
+- Policy, Bar: after `just promote`, one minute of `rup busy` with the Agents idle shows `agent.worktreeState` and `agent.printedCommands` together under 2 s of Daemon time; a commit in a Worktree still shows on its row within 15 s and a ▶ still shows beside a printed command. Observer: the user's Mac, read from `rup busy` (no Chromium check measures the user's Daemon).
+
 **U2556c quiet Rail Chips leave the Glyph alone.** Given Agents with and without Worktrees:
 
 - Each Worktree row shows an ahead Chip only for a nonzero Base-relative count, a CI Chip when available, and `#<number>` when a PR is known. No Worktree means no Chips. CI states have text/marks distinguishable without colour; `no-ci`, `error`, `unknown` and stale must not read as passed. Chips are state, with accessible state descriptions and `data-state`, no button role, Tab stop, pointer cursor or click action. Planned test: `u2556c_chips_are_accessible_state` in the Rail's Vitest suite.
