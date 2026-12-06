@@ -341,7 +341,34 @@ impl Agents {
         operation: &str,
         apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
     ) -> Result<(Removal, T), RpcError> {
-        self.retain_with(actor, ids, operation, false, apply).await
+        self.retain_with(actor, ids, operation, false, None, apply)
+            .await
+            .map(|(removal, out, _)| (removal, out))
+    }
+
+    /// IA8643d, IA8643e: retain the selection's removal now, whatever runs or holds a Worktree
+    /// in it, and hand back what remains to stop and delete. The caller replies, then runs
+    /// `Deferred::finish`.
+    pub async fn remove_deferred_with<T: Send + 'static>(
+        &self,
+        actor: Actor,
+        ids: Vec<String>,
+        operation: &str,
+        fate: WorktreeFate,
+        apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
+    ) -> Result<(Removal, T, Deferred), RpcError> {
+        let (removal, out, ends) = self
+            .retain_with(actor, ids, operation, false, Some(fate), apply)
+            .await?;
+        Ok((
+            removal,
+            out,
+            Deferred {
+                shared: Arc::clone(&self.shared),
+                ends,
+                fate,
+            },
+        ))
     }
 
     pub(super) async fn retain_with<T: Send + 'static>(
@@ -350,8 +377,9 @@ impl Agents {
         ids: Vec<String>,
         operation: &str,
         keeps_worktree: bool,
+        deferred: Option<WorktreeFate>,
         apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
-    ) -> Result<(Removal, T), RpcError> {
+    ) -> Result<(Removal, T, Vec<DeferredEnd>), RpcError> {
         let shared = &self.shared;
         let _lifecycle = shared.door_lifecycle.write().await;
         let id = ids
@@ -419,9 +447,43 @@ impl Agents {
             if now.len()!=tree.len() || now.iter().zip(&tree).any(|(a,b)| a.id!=b.id || a.parent!=b.parent || a.order!=b.order || a.attempt()!=b.attempt() || a.worktree()!=b.worktree()) {
                 return Err(RpcError::conflict("Rail changed during removal judgement"));
             }
-            let runs = shared.runs();
+            let mut runs = shared.runs();
             let selected = |n: &&RailNode| n.id == id || removal.removed.iter().any(|i| i.kind==RemovalKind::Agent && i.id==n.id);
+            let mut ends = Vec::new();
             for node in tree.iter().filter(selected) {
+                if deferred.is_some() {
+                    match runs.slot_mut(&node.id) {
+                        Some(Slot::Running(run)) if !run.ended() => {
+                            if !run.begin_closing() {
+                                release_all(&shared, &ends);
+                                return Err(RpcError::conflict(format!("{} is stopping", node.id)));
+                            }
+                            ends.push(DeferredEnd {
+                                id: node.id.clone(),
+                                terminal: Some(run.terminal_id().to_owned()),
+                                worktree: node.worktree().map(|w| worktree::Worktree::from(&w)),
+                                closing: true,
+                            });
+                            continue;
+                        }
+                        Some(Slot::Running(run)) if run.closing() => {
+                            release_all(&shared, &ends);
+                            return Err(RpcError::conflict(format!("{} is stopping", node.id)));
+                        }
+                        Some(Slot::Running(_)) | None => {}
+                        Some(_) => {
+                            release_all(&shared, &ends);
+                            return Err(RpcError::conflict(format!("{} is changing", node.id)));
+                        }
+                    }
+                    ends.push(DeferredEnd {
+                        id: node.id.clone(),
+                        terminal: node.terminal_id(),
+                        worktree: node.worktree().map(|w| worktree::Worktree::from(&w)),
+                        closing: false,
+                    });
+                    continue;
+                }
                 if (node.worktree().is_some() && !keeps_worktree)
                     || runs.slot(&node.id).is_some_and(|slot| !matches!(slot, Slot::Running(run) if run.ended() && !run.closing()))
                     || listed.iter().any(|t| t.running && (t.owner.as_deref()==Some(&node.id) || node.terminal_id().as_ref()==Some(&t.id))) {
@@ -429,13 +491,104 @@ impl Agents {
                 }
             }
             drop(runs);
-            let out=rail.remove_workstream(crate::rail::agent_id(&id)?,&mut removal,Some((&actor,&operation)),apply)?;
-            let result=(removal,out);
+            let out=match rail.remove_workstream(crate::rail::agent_id(&id)?,&mut removal,Some((&actor,&operation)),apply) {
+                Ok(out) => out,
+                Err(err) => {
+                    release_all(&shared, &ends);
+                    return Err(err.into());
+                }
+            };
+            let result=(removal,out,ends);
             // Ended run facts stay in their existing holder so undo recovers their Status.
             // They own no live process, and cannot be addressed while their Rail row is absent.
             shared.bus.emit(actor, EventData::RailChanged);
             Ok(result)
         }).await.map_err(RpcError::internal)?
+    }
+}
+
+fn release_all(shared: &Shared, ends: &[DeferredEnd]) {
+    for end in ends.iter().filter(|e| e.closing) {
+        shared.release_closing(&end.id, false);
+    }
+}
+
+pub(super) struct DeferredEnd {
+    id: String,
+    terminal: Option<String>,
+    worktree: Option<worktree::Worktree>,
+    closing: bool,
+}
+
+/// IA8643d, IA8643e: the stops and Worktree deletions a removal left for after its reply.
+pub struct Deferred {
+    shared: Arc<Shared>,
+    ends: Vec<DeferredEnd>,
+    fate: WorktreeFate,
+}
+
+impl Deferred {
+    /// Stop every program together, then rename each Worktree directory aside and delete it.
+    /// An `Err` names the first failure; the caller restores the removal's rows.
+    pub async fn finish(self) -> Result<(), RpcError> {
+        let mut ends = tokio::task::JoinSet::new();
+        let mut failure = None;
+        let mut closing = Vec::new();
+        for end in self.ends {
+            let shared = Arc::clone(&self.shared);
+            let fate = self.fate;
+            closing.push((end.id.clone(), end.closing));
+            ends.spawn(async move { shared.finish_deferred(end, fate).await });
+        }
+        while let Some(result) = ends.join_next().await {
+            if let Err(err) = result.map_err(RpcError::internal).and_then(|r| r) {
+                failure.get_or_insert(err);
+            }
+        }
+        if let Some(err) = failure {
+            for (id, _) in closing.iter().filter(|(_, closing)| *closing) {
+                self.shared.release_closing(id, false);
+            }
+            return Err(err);
+        }
+        Ok(())
+    }
+}
+
+impl Shared {
+    async fn finish_deferred(&self, end: DeferredEnd, fate: WorktreeFate) -> Result<(), RpcError> {
+        if let Some(terminal) = &end.terminal {
+            crate::ending::kill_or_already_gone(&*self.ending.kill, &self.terminals, terminal)
+                .await?;
+        }
+        if let Some(worktree) = end.worktree
+            && fate != WorktreeFate::Keep
+        {
+            let git = self.git.bounded();
+            let project = self.project_dir.clone();
+            let discard = fate == WorktreeFate::Discard;
+            let aside =
+                tokio::task::spawn_blocking(move || git.remove_aside(&project, &worktree, discard))
+                    .await
+                    .map_err(RpcError::internal)??;
+            if let Some(aside) = aside {
+                report_undo(
+                    "delete the Worktree directory set aside",
+                    tokio::task::spawn_blocking(move || worktree::delete_aside(&aside))
+                        .await
+                        .map_err(RpcError::internal)
+                        .and_then(|r| r.map_err(RpcError::internal)),
+                );
+            }
+        }
+        self.runs().forget(&end.id);
+        self.events.links.forget(&end.id);
+        self.events.inbox.forget(&end.id);
+        report_undo(
+            "close the node's Terminals",
+            self.terminals.close_owned_by(&end.id).await,
+        );
+        Ok(())
     }
 }
 
