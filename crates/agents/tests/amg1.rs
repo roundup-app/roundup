@@ -16,11 +16,12 @@ fn amg1_reparented_child_is_marked_by_its_environment() {
     let out = Command::new("sh")
         .args(["-c", "setsid sleep 30 >/dev/null 2>&1 </dev/null & echo $!"])
         .env("ROUNDUP_AGENT", "amg1-agent")
+        .env("RUPD_SOCKET", "/amg1/own.sock")
         .output()
         .unwrap();
     assert!(out.status.success());
     let pid: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
-    let mut live = Live::new(HashSet::new);
+    let mut live = Live::new("/amg1/own.sock", None, HashSet::new);
     let sample = live.sample();
     let found = sample.readings.iter().find(|r| r.pid == pid).cloned();
     if let Some(r) = &found {

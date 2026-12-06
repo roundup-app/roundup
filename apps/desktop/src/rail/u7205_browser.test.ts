@@ -108,6 +108,8 @@ const focusWorktreeRow = () => page.call<void>(`() => { [...document.querySelect
 
 run("u7205h_a_worktree_row_is_one_line_with_chips_left_of_the_changes_icon", async () => {
   await openWorktreeRow();
+  // AF8717g took the ahead chip; a Rail wider than --query-rail-detail shows the CI and PR chips together.
+  await page.call<void>(`() => { document.querySelector('.rail').style.width = '400px'; }`);
   await focusWorktreeRow();
 
   const read = await page.call<Chips>(readChips);

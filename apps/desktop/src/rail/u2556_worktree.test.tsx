@@ -21,7 +21,6 @@ it("u2556c_chips_are_accessible_state", async () => {
   await waitFor(() => expect(connected.worktrees.read("a")?.failure).toBeNull());
   expect(document.querySelector(".worktree-chip")).toBeNull();
   send(app, "a", { ahead: 9, behind: 0, dirty: false, ci: { state: "failed", stale: false }, pr: { number: 2531, stale: true } });
-  const chip = await screen.findByLabelText("9 ahead");
   const ci = await screen.findByLabelText("CI failed");
   const pr = screen.getByLabelText("PR #2531, stale");
 
@@ -33,17 +32,13 @@ it("u2556c_chips_are_accessible_state", async () => {
   expect(ci.dataset.state).toBe("failed");
   expect(pr.dataset.state).toBe("pr");
   expect(pr.dataset.stale).toBe("true");
-  expect(chip.dataset.state).toBe("ahead");
-  expect(chip.getAttribute("role")).toBe("img");
-  expect(chip.tabIndex).toBe(-1);
-  fireEvent.click(chip);
   fireEvent.click(ci);
   fireEvent.click(pr);
   await settled();
   expect(rowOf("a").hasAttribute("data-selected")).toBe(true);
   expect(app.openedTargets).toEqual([]);
   expect(app.calls.some((call) => call.method === "terminal.spawn")).toBe(false);
-  expect(rowOf("plain").querySelector("[data-state=ahead]")).toBeNull();
+  expect(rowOf("plain").querySelector(".worktree-chip")).toBeNull();
 });
 
 it("u2556c_updates_preserve_agent_interaction", async () => {
@@ -58,7 +53,7 @@ it("u2556c_updates_preserve_agent_interaction", async () => {
   await waitFor(() => expect(connected.worktrees.read("a")?.failure).toBeNull());
   send(app, "a", { ahead: 4, behind: 0, dirty: false, ci: { state: "running", stale: false } });
   fireEvent.input(field, { target: { value: "my draft" } });
-  await screen.findByLabelText("4 ahead");
+  await screen.findByLabelText("CI running");
   expect(document.activeElement).toBe(field);
   expect(field instanceof HTMLInputElement && field.value).toBe("my draft");
   expect(connected.rail.selected()).toBe("a");
@@ -77,8 +72,7 @@ it("u2556d_both_views_share_facts_and_identity", async () => {
   render(() => <ToastHost><ConnectedProjectContext value={connected}><WorktreeControl /></ConnectedProjectContext></ToastHost>);
   await waitFor(() => expect(connected.worktrees.read("a")?.failure).toBeNull());
   send(app, "a", { ahead: 11, behind: 3, dirty: true, ci: { state: "running", stale: true }, pr: { number: 42, stale: false } });
-  await screen.findByLabelText("11 ahead");
-  expect(screen.getByLabelText("CI running, stale").dataset.state).toBe("running");
+  expect((await screen.findByLabelText("CI running, stale")).dataset.state).toBe("running");
 
 
 
@@ -93,20 +87,21 @@ it("u2556b_local_failure_is_reported_and_refresh_recovers", async () => {
   app.handlers["agent.worktreeState"] = ({ id }) => {
     if (id === "a" && failed) throw new Error("worktree_missing: /p/a");
 
-    return { ahead: 5, behind: 2, dirty: false };
+    return { ahead: 5, behind: 2, dirty: false, ci: { state: "passed", stale: false } };
   };
 
   connected.rail.select("a");
   app.handlers["agent.changedFiles"] = () => ({ files: [{ path: "src/a.ts", status: "modified", line: 1, counts: null, blob: null }] });
   render(() => <ToastHost><ConnectedProjectContext value={connected}><WorktreeControl /></ConnectedProjectContext></ToastHost>);
-  send(app, "b", { ahead: 5, behind: 2, dirty: false });
+  send(app, "b", { ahead: 5, behind: 2, dirty: false, ci: { state: "passed", stale: false } });
   await connected.worktrees.refresh("a");
-  await waitFor(() => expect(rowOf("b").querySelector("[data-state=ahead]")?.getAttribute("aria-label")).toBe("5 ahead"));
-  const unavailable = await screen.findByRole("img", { name: "Worktree state unavailable" });
-  expect(unavailable.dataset.state).toBe("unavailable");
+  await waitFor(() => expect(rowOf("b").querySelector("[data-state=passed]")?.getAttribute("aria-label")).toBe("CI passed"));
+  // AF8717g: a failed read of the folder shows no chip on the row.
+  await waitFor(() => expect(connected.worktrees.read("a")?.failure).not.toBeNull());
+  expect(rowOf("a").querySelector(".worktree-chip")).toBeNull();
   failed = false;
   await connected.worktrees.refresh("a");
-  await waitFor(() => expect(rowOf("a").querySelector("[data-state=ahead]")?.getAttribute("aria-label")).toBe("5 ahead"));
+  await waitFor(() => expect(rowOf("a").querySelector("[data-state=passed]")?.getAttribute("aria-label")).toBe("CI passed"));
   expect(notices("alert")).toEqual([]);
 
 });

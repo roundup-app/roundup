@@ -796,8 +796,10 @@ async fn u3787a_promoted_child_conflict_preserves_placement_for_retry() {
     );
 }
 
+/// AF8717a supersedes U3787a's live-process clause for Rail removal: a removal with an
+/// `operation` stops the run and keeps Undo; one with none advertises no Undo.
 #[tokio::test]
-async fn u3787a_live_terminal_and_worktree_removal_never_advertise_undo() {
+async fn u3787a_removing_a_live_workstream_stops_it_and_keeps_undo() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = crate::test_daemon(dir.path()).unwrap();
     let home = call(&daemon, "rail.createWorkstream", json!({"name":"chosen"}))
@@ -818,36 +820,41 @@ async fn u3787a_live_terminal_and_worktree_removal_never_advertise_undo() {
         params![terminal.as_str().unwrap(), home.as_str().unwrap()],
     )
     .unwrap();
-    let refused = call(
+    let mut events = daemon.bus.subscribe();
+    let removed = call(
         &daemon,
         "rail.remove",
         json!({"id":home,"operation":"live"}),
     )
     .await;
+    let stopped = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            if let contracts::EventData::TerminalExited(exited) = events.recv().await.unwrap().data
+                && exited.id == terminal.as_str().unwrap()
+            {
+                break;
+            }
+        }
+    })
+    .await;
     // Always reap the process created by this test, including on a failed assertion.
-    call(&daemon, "terminal.kill", json!({"id":terminal}))
-        .await
-        .unwrap();
-    assert_eq!(refused.unwrap_err().code, rpc::code::CONFLICT);
-    assert_eq!(
-        call(&daemon, "rail.tree", Value::Null).await.unwrap()[0]["id"],
-        home
+    let _ = call(&daemon, "terminal.kill", json!({"id":terminal})).await;
+    assert!(removed.unwrap().get("deletion").is_some());
+    assert!(stopped.is_ok(), "the removal stops the Terminal");
+    assert!(
+        call(&daemon, "rail.tree", Value::Null)
+            .await
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .is_empty()
     );
-    db.execute("UPDATE nodes SET terminal_id=NULL,worktree_path='/retained',worktree_branch='kept',worktree_base='base' WHERE CAST(id AS TEXT)=?",[home.as_str().unwrap()]).unwrap();
-    assert_eq!(
-        call(
-            &daemon,
-            "rail.remove",
-            json!({"id":home,"operation":"worktree"})
-        )
+    let other = call(&daemon, "rail.createWorkstream", json!({"name":"other"}))
         .await
-        .unwrap_err()
-        .code,
-        rpc::code::CONFLICT
-    );
-    db.execute("UPDATE nodes SET worktree_path=NULL,worktree_branch=NULL,worktree_base=NULL WHERE CAST(id AS TEXT)=?",[home.as_str().unwrap()]).unwrap();
+        .unwrap()["id"]
+        .clone();
     // Existing confirmed removal remains available and does not claim restoration.
-    let irreversible = call(&daemon, "rail.remove", json!({"id":home}))
+    let irreversible = call(&daemon, "rail.remove", json!({"id":other}))
         .await
         .unwrap();
     assert!(irreversible.get("deletion").is_none());

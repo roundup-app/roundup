@@ -4,13 +4,11 @@ import { failureDetails, plainFailure, refusalCopy } from "../app/refusalCopy";
 const CODE_LEAK = /worktree_|no_worktree|remote_unreachable|\bdirty \d|\bahead \d/;
 
 it.each([
-  ["worktree_missing: /tmp/w", "discard"],
-  ["worktree_branch_missing: roundup/agent-1", "remove-by-hand"],
-  ["worktree_mismatched: expected a, found b", "remove-by-hand"],
-  ["worktree_detached: /tmp/w", "remove-by-hand"],
-  ["worktree_unregistered: /tmp/w", "remove-by-hand"],
-  ["worktree_unlanded: dirty 1, ahead 0", "land-or-discard"],
-  ["worktree_dirty: dirty 2", "land-or-discard"],
+  ["worktree_missing: /tmp/w", "retry"],
+  ["worktree_branch_missing: roundup/agent-1", "retry"],
+  ["worktree_mismatched: expected a, found b", "retry"],
+  ["worktree_detached: /tmp/w", "retry"],
+  ["worktree_unregistered: /tmp/w", "retry"],
   ["worktree_failed: git exploded", "retry"],
   ["no_worktree", "retry"],
   ["remote_unreachable: fatal: could not resolve host", "retry-when-remote-answers"],
@@ -20,10 +18,6 @@ it.each([
   expect(found.text).not.toMatch(CODE_LEAK);
   expect(found.action).toBe(action);
   expect(plainFailure(new Error(message))).toBe(found.text);
-});
-
-it("g16_unlanded_counts_read_in_words_and_offer_land_or_discard", () => {
-  expect(refusalCopy("worktree_unlanded: dirty 1, ahead 2").text).toBe("This Agent has 1 unsaved change and 2 commits not landed. Land it to keep the work, or Discard it.");
 });
 
 it("g16_remote_unreachable_keeps_git_cause_in_details", () => {

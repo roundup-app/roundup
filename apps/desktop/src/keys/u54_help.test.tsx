@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { RequestedApp as App } from "../testing/requestedApp";
 import { rowOf } from "../rail/railFixture";
 import { createFakeApp } from "../testing/fakeApp";
-import { agent, mode, workstream } from "../testing/nodes";
+import { agent, info, mode, workstream } from "../testing/nodes";
 import type { EmulatorFactory } from "../terminal/emulator";
 import { CHORDS, LEADER, pressOf, CHORD_ROWS, LEADER_ROWS } from "./chords";
 import { flush } from "solid-js";
@@ -43,6 +43,8 @@ const focusableEmulator = (): EmulatorFactory => () => {
 
 const open = async (prompt = "") => {
   const app = createFakeApp();
+  // AF8717a: an Agent's removal asks nothing, so a probe of the remove chord would remove it; "team" runs a Terminal and asks.
+  app.handlers["terminal.list"] = () => [info("7", { owner: "team" })];
   app.opened.project = { name: "p", path: "/p" };
   app.handlers["terminal.snapshot"] = () => ({ cols: 80, rows: 24, after: 0, data: "" });
   app.handlers["rail.tree"] = () => [
@@ -235,7 +237,7 @@ describe("u54 keyboard help", () => {
 
   it("u480_u54_help_stays_in_step_with_the_chords_bound_in_the_webview", async () => {
     await open("Saved Mode prompt");
-    fireEvent.click(rowOf("a"));
+    fireEvent.click(rowOf("team"));
     await waitFor(() => expect(document.querySelector('.rail-actions [aria-label="Create"]')).not.toBeNull());
 
     const listed = CHORD_ROWS.filter((chord) => !chord.inFirstRun && !chord.inRail && !chord.inTerminals && !chord.inShelf && !chord.ownsEscape && !chord.inEditor).flatMap((chord) => chord.presses).sort();
@@ -246,7 +248,7 @@ describe("u54 keyboard help", () => {
 
     expect(bound).toEqual(listed);
 
-    const row = rowOf("a");
+    const row = rowOf("team");
 
     // The tree types ahead on ⌥ and a letter, which a Mac makes into another character and Help lists as no chord (U520); ⌥1 to ⌥9 bind from the Terminal's probe above.
     // ⌘A is the tree's select-all, which one selected row makes no chord either.

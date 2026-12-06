@@ -21,8 +21,7 @@ use contracts::agent::{
     ChangedFiles, Channel, ChannelEvent, CreateWorkstreamParams, ExtrasAddParams, KeptItem,
     KeptReason, Landed, MoveParams, NodeId, NodeKind, Order, PromptParams, RailNode, Removal,
     RemovalKind, RemoveScope, RemovedItem, RenameParams, RunParams, SetModelParams, SetOrderParams,
-    SignalOutcome, SignalParams, SpawnParams, StartDoorParams, Stray, StrayEvent, WorktreeFate,
-    WorktreeState,
+    SignalOutcome, SignalParams, SpawnParams, StartDoorParams, Stray, StrayEvent, WorktreeState,
 };
 use contracts::project::{Mcp, PrepareParams, ProjectModels, ProjectSettings, Worktrees};
 use contracts::terminal::{OpenParams, Opened, SpawnParams as TerminalSpawn};
@@ -486,6 +485,11 @@ struct SteerSettings {
 use store::tests;
 
 impl Agents {
+    /// AMG6: the program the Daemon launches as Claude Code, which the memory guard never ends.
+    pub fn claude_program(&self) -> Option<PathBuf> {
+        self.launcher.program()
+    }
+
     /// HU20a: Agent `id`'s saved conversation: its session id and the complete records of the file
     /// the Adapter resumes from; `None` before the Agent's session started.
     pub fn saved_conversation(&self, id: &str) -> Result<Option<(String, Vec<u8>)>, RpcError> {

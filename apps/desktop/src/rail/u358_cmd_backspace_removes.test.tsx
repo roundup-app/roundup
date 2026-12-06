@@ -18,12 +18,24 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 /** A fake Daemon whose `rail.remove` takes the row out of the tree it then answers. */
 const mount = async (tree: RailNode[]) => {
   const mounted = await mountRail(tree);
-  mounted.app.handlers["rail.remove"] = () => null;
+  const tree0 = mounted.app.handlers["rail.tree"]!;
+  const gone = new Set<string>();
+  mounted.app.handlers["rail.tree"] = async params => (await tree0(params)).filter(node => !gone.has(node.id));
+
+  mounted.app.handlers["rail.remove"] = ({ id, operation }) => {
+    gone.add(id);
+
+    // SAFETY: the fake Daemon's receipt carries only the fields the App reads; its `restoration` is opaque to the App.
+    return { removed: [id], kept: [], deletion: { project: "p", id, operation: operation!, restored: false, restoration: {} } } as never;
+  };
 
   return mounted;
 };
 
 const removals = (app: FakeApp) => railCallsTo(app, "rail.remove");
+
+/** One `rail.remove` of `id`, with the `operation` U5991a's removal carries. */
+const removal = (id: string) => ({ id, operation: expect.any(String) });
 
 describe("u358 cmd backspace removes the selected Rail row", () => {
   it("u358_cmd_backspace_removes_the_selected_idle_agent_and_selects_the_next_row", async () => {
@@ -35,34 +47,8 @@ describe("u358 cmd backspace removes the selected Rail row", () => {
     await answerQuestion(true);
 
     await waitFor(() => expect(rail.selected()).toBe("b"));
-    expect(removals(app)).toEqual([{ id: "a" }]);
+    expect(removals(app)).toEqual([removal("a")]);
     expect(document.activeElement).toBe(rowOf("b"));
-  });
-
-  it("u358_cmd_backspace_on_a_working_agent_confirms_first_and_escape_cancels", async () => {
-    const { app, rail } = await mount([agent("a", "working", "busy"), agent("b", "idle", "x")]);
-    rail.select("a");
-    rowOf("a").focus();
-
-    fireEvent.keyDown(rowOf("a"), CMD_BACKSPACE);
-    await tick();
-
-    expect((await questionDialog()).title).toBe("Stop and remove a?");
-    expect(removals(app)).toEqual([]);
-
-    await answerQuestion(false);
-    await tick();
-
-    expect(questionProbe.shown).toBeNull();
-    expect(removals(app)).toEqual([]);
-
-    fireEvent.keyDown(rowOf("a"), CMD_BACKSPACE);
-    await tick();
-    await questionDialog();
-    await answerQuestion(true);
-
-    await waitFor(() => expect(removals(app)).toEqual([{ id: "a" }]));
-    await waitFor(() => expect(rail.selected()).toBe("b"));
   });
 
   it("u358_cmd_backspace_on_the_last_row_selects_the_previous_row", async () => {
@@ -74,7 +60,7 @@ describe("u358 cmd backspace removes the selected Rail row", () => {
     await answerQuestion(true);
 
     await waitFor(() => expect(rail.selected()).toBe("a"));
-    expect(removals(app)).toEqual([{ id: "b" }]);
+    expect(removals(app)).toEqual([removal("b")]);
   });
 
   it("u358_a_key_repeat_of_cmd_backspace_calls_nothing_more", async () => {
@@ -91,13 +77,13 @@ describe("u358 cmd backspace removes the selected Rail row", () => {
     rowOf("b").dispatchEvent(repeat);
     await tick();
 
-    expect(removals(app)).toEqual([{ id: "a" }]);
+    expect(removals(app)).toEqual([removal("a")]);
     expect(repeat.defaultPrevented).toBe(true);
 
     fireEvent.keyDown(rowOf("b"), CMD_BACKSPACE);
     await answerQuestion(true);
 
-    await waitFor(() => expect(removals(app)).toEqual([{ id: "a" }, { id: "b" }]));
+    await waitFor(() => expect(removals(app)).toEqual([removal("a"), removal("b")]));
   });
 
   it("u358_a_failed_remove_shows_the_error_line_and_keeps_the_row", async () => {
@@ -183,7 +169,7 @@ describe("u358 cmd backspace removes the selected Rail row", () => {
     fireEvent.keyDown(document.activeElement!, CMD_BACKSPACE);
     await answerQuestion(true);
 
-    await waitFor(() => expect(removals(app)).toEqual([{ id: "b" }]));
+    await waitFor(() => expect(removals(app)).toEqual([removal("b")]));
     await waitFor(() => expect(rail.selected()).toBe("c"));
     expect(document.activeElement).toBe(rowOf("c"));
     expect(rowOf("c").closest("[role=treeitem]")?.getAttribute("aria-selected")).toBe("true");
