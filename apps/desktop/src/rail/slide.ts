@@ -14,15 +14,8 @@ export const railView = (widths: Widths | undefined, peeking: boolean | undefine
   return { strip: collapsed || laidOut, peek: peeking === true || (laidOut && !collapsed) };
 };
 
-const slideOf = (animated: boolean, keyFold: boolean, reduced: boolean, atStart: boolean, source: "click" | "key") => {
-  if (keyFold) return "none";
-
-  if (!animated) return undefined;
-
-  if (reduced) return "fade";
-
-  return atStart && source === "click" ? "fold" : source;
-};
+const slideOf = (animated: boolean, keyFold: boolean, reduced: boolean, atStart: boolean, source: "click" | "key") =>
+  keyFold ? "none" as const : !animated ? undefined : reduced ? "fade" as const : atStart && source === "click" ? "fold" as const : source;
 
 /** U6228g: folds and opens the Rail by sliding it over the centre, which keeps its width until the slide ends (a Changes fold takes it at the click); a key slides in the key duration, and reduced motion fades. */
 export const createRailSlide = (widths: Widths, reducedMotion: Accessor<boolean>) => {

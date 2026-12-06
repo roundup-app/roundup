@@ -372,7 +372,7 @@ const Surface = (props: { id: string; name: string }) => {
 
   const opened = createLanding({ signature: () => `${active()}|${comparisonOf("changes", groupKey())}|${lens()}|${rows().join("\0")}`, rows, modules: () => listing().modules, viewedKeys: () => viewed.viewedKeys(), picked, setPicked });
 
-  const [cut, setCut] = createSignal(false);
+  const [cut, setCut] = createSignal(!("startViewTransition" in document));
 
   const { panes, ready: paneReady } = createPanes(opened, lens, () => `${active()}`, cut);
 
