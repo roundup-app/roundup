@@ -12,6 +12,12 @@ use super::Git;
 /// The longest a write waits for its turn behind other writes.
 const QUEUE: Duration = Duration::from_secs(120);
 
+/// G2a: the longest a command that keeps changing its folder runs, under the App's 30 s call bound.
+const CHANGING_CAP: Duration = Duration::from_secs(25);
+
+/// How often a command's folder is measured for change.
+const PROBE: Duration = Duration::from_millis(250);
+
 impl Git {
     /// IA8643a: only a command that takes the repository's locks runs in turn; a read never waits.
     fn is_read(args: &[&str]) -> bool {
@@ -72,6 +78,31 @@ impl Git {
         args: &[&str],
         input: Option<&str>,
     ) -> Result<Output, String> {
+        self.output_watching(project, args, input, None)
+    }
+
+    /// G2a: `run`, whose bound restarts each time `folder`'s size changes, up to `CHANGING_CAP`:
+    /// a checkout or removal that is still writing goes on, and one that stalls still ends.
+    pub(super) fn run_while_changing(
+        &self,
+        project: &Path,
+        args: &[&str],
+        folder: &Path,
+    ) -> Result<String, String> {
+        let output = self.output_watching(project, args, None, Some(folder))?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+
+    fn output_watching(
+        &self,
+        project: &Path,
+        args: &[&str],
+        input: Option<&str>,
+        folder: Option<&Path>,
+    ) -> Result<Output, String> {
         let read = Self::is_read(args);
         // A write's turn may wait up to `QUEUE`, however short the operation's bound is.
         let _hold = if read {
@@ -87,9 +118,12 @@ impl Git {
                 end.max(Instant::now() + self.bound)
             }
         });
-        let check_deadline = || match deadline {
-            Some(end) if Instant::now() >= end => Err("Git deadline exceeded".to_owned()),
-            _ => Ok(()),
+        let check_deadline = |end: Instant| {
+            if Instant::now() >= end {
+                Err("Git deadline exceeded".to_owned())
+            } else {
+                Ok(())
+            }
         };
         if let Some(machine) = self.remote()? {
             return self.output_remote(&machine, project, args, input);
@@ -111,9 +145,11 @@ impl Git {
             .args(args)
             .stdin(stdin);
         // Landing retains its configured check and Git/hook lifetime, including rollback.
-        let Some(deadline) = deadline else {
+        let Some(mut deadline) = deadline else {
             return command.output().map_err(|err| err.to_string());
         };
+        let cap = Instant::now() + CHANGING_CAP;
+        let mut watch = folder.map(|folder| (folder, size_of(folder), Instant::now()));
         // Files avoid pipe backpressure and inherited hook pipes keeping collection alive.
         let mut stdout = tempfile::tempfile().map_err(|err| err.to_string())?;
         let mut stderr = tempfile::tempfile().map_err(|err| err.to_string())?;
@@ -121,7 +157,7 @@ impl Git {
             .stdout(stdout.try_clone().map_err(|err| err.to_string())?)
             .stderr(stderr.try_clone().map_err(|err| err.to_string())?)
             .process_group(0);
-        check_deadline()?;
+        check_deadline(deadline)?;
         let mut child = command.spawn().map_err(|err| err.to_string())?;
         let status = loop {
             // Retain output-limit checks without waiting past the operation's shared budget.
@@ -135,7 +171,17 @@ impl Git {
             if let Err(err) = check_output_size(&stdout, &stderr) {
                 break Err(err);
             }
-            if let Err(err) = check_deadline() {
+            if let Some((folder, size, probed)) = &mut watch
+                && probed.elapsed() >= PROBE
+            {
+                *probed = Instant::now();
+                let now = size_of(folder);
+                if now != *size {
+                    *size = now;
+                    deadline = deadline.max((Instant::now() + self.bound).min(cap));
+                }
+            }
+            if let Err(err) = check_deadline(deadline) {
                 break Err(err);
             }
         };
@@ -166,6 +212,11 @@ impl Git {
             .map_err(|err| err.to_string())?;
         Ok(output)
     }
+}
+
+/// The bytes under `folder`, its directories' entries included; `None` while it cannot be read.
+fn size_of(folder: &Path) -> Option<u64> {
+    fs_more::directory::directory_size_in_bytes(folder).ok()
 }
 
 fn check_output_size(stdout: &std::fs::File, stderr: &std::fs::File) -> Result<(), String> {
