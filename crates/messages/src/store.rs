@@ -452,10 +452,11 @@ impl Store {
 
     /// Every `pending` Message, oldest first.
     pub(crate) fn pending_all(&self) -> Result<Vec<Message>, Error> {
+        // ES8859a: left to itself, SQLite walks the whole table to skip the sort by id.
         self.db
             .prepare(
                 "SELECT id, from_actor, to_id, kind, body, reply_to, status, reason, at
-                 FROM messages WHERE status = 'pending' ORDER BY id",
+                 FROM messages INDEXED BY messages_pending WHERE status = 'pending' ORDER BY id",
             )
             .and_then(|mut stmt| stmt.query_map([], row_to_message)?.collect())
             .map_err(Error::internal)

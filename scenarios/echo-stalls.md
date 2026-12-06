@@ -1,0 +1,11 @@
+# Echo stalls record
+
+Module: `crates/storage` (`migrations/project/`), `crates/messages` (`store.rs`: the pending reads of `delivery.rs` `spawn_push_clock`, `failure.rs` `sweep` and `pushes.rs`), `crates/terminal` (`spawn.rs`) and `crates/rupd` (`main.rs`). Ids: ES8859a–ES8859b. Work order: [#8859](https://github.com/roundup-app/roundup/issues/8859) (refs #8493). Terms: Daemon, Project, Message, Terminal (`GLOSSARY.md`).
+
+Found by the user on 2026-12-06: typing in an Agent's Terminal echoed far slower than in another terminal app on the same Mac. Two causes held up the Daemon's threads that carry a keystroke and its echo. Reads of the `pending` Messages walked the Project's whole Message history several times a second, and the threads ran at default QoS, behind the Mac's builds. Neither cause or fix changes a contract, an App seam command or a Token.
+
+**ES8859a a pending read costs the pending Messages only.** Given a Project holding 20,001 delivered Messages and two `pending` ones to one Agent, when the Daemon reads its pending stamp, the Agents with a pending Message, that Agent's pending Messages and every pending Message, then each read answers as before and the four together run fewer than 1,000 SQLite steps. Test: `es8859a_pending_reads_skip_the_delivered_history`, in `crates/messages/src/store/tests.rs`, counting steps with SQLite's progress handler. The index is an additive migration (MG1), so an existing Project gains it on open.
+
+**ES8859b the threads that carry a keystroke run ahead of default work.** Given rupd on macOS, when its runtime starts a thread, or a Terminal starts its input or output thread, then that thread asks for user-initiated QoS through `qos-threads`; a refusal logs one line and the thread runs on at its old class. On Linux nothing changes. No unit test (rule 10): only a real Mac under real load shows the scheduler's choice.
+
+Observer (policy, the user's Mac, once): an echo probe types 150 keys into a shell Terminal through `terminal.write` over rupd's socket and times each echo on the output subscription, as the App does. Base (`main`) and head each run a fresh Daemon on a copy of one real Project's database, in alternating rounds while the Mac runs builds. Head's echo p95 stays below 16 ms (rule 7) in every round; the PR body holds each round's p50, p95, max and load average.

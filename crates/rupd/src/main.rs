@@ -11,8 +11,10 @@ use tokio::net::{UnixListener, UnixStream};
 fn main() -> io::Result<()> {
     let begun = std::time::Instant::now();
     // Keep tokio::main's default runtime; its creation precedes the async open timer.
+    // ES8859b: its threads carry every keystroke and echo, so they run ahead of default work.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        .on_thread_start(terminal::prefer_current_thread)
         .build()?;
     let runtime_ms = begun.elapsed().as_secs_f64() * 1e3;
     runtime.block_on(run(runtime_ms))
