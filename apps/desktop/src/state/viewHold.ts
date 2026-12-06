@@ -39,7 +39,6 @@ export const holdThenCut = (apply: () => void, awaitsView = true, after?: () => 
     setLeaving(!awaitsView);
     apply();
     flush();
-    after?.();
 
     if (awaitsView) {
       await new Promise(resolve => setTimeout(resolve));
@@ -51,5 +50,8 @@ export const holdThenCut = (apply: () => void, awaitsView = true, after?: () => 
     releases.delete(release);
     // The cut is one frame of the live page; the transition's own frames would repaint the centre and hold `finished` for two more.
     transition?.skipTransition();
+
+    // A task of its own: focusing forces layout, which inside the hold would break CF1a's 50 ms cap.
+    if (after) setTimeout(after);
   });
 };

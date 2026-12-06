@@ -489,7 +489,7 @@ const Surface = (props: { id: string; name: string }) => {
   const iconId = untrack(() => props.id);
 
   const close = (source: ActivationSource = "pointer") => {
-    hideView("changes", source, true, () => returnFocus(focusTarget(`changes.icon.${iconId}`) ?? null));
+    hideView("changes", source, { after: () => returnFocus(focusTarget(`changes.icon.${iconId}`) ?? null) });
   };
 
   // U7679c: the Overview is a pane; the key `h` opens it and puts focus on its first entry.

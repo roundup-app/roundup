@@ -51,7 +51,7 @@ it("cf1e_a_close_cuts_without_waiting_for_a_view", async () => {
   await expect(settled[0]).resolves.toBeUndefined();
 });
 
-it("cf1e_a_close_runs_its_after_step_once_the_cut_has_applied_it", async () => {
+it("cf1e_a_close_runs_its_after_step_in_a_task_after_the_cut", async () => {
   const order: string[] = [];
 
   holdThenCut(() => order.push("apply"), false, () => order.push("after"));
@@ -63,5 +63,7 @@ it("cf1e_a_close_runs_its_after_step_once_the_cut_has_applied_it", async () => {
   holdThenCut(() => order.push("apply"), false, () => order.push("after"));
   expect(order).toEqual([]);
   await settled[0];
+  expect(order).toEqual(["apply"]);
+  await new Promise(resolve => setTimeout(resolve));
   expect(order).toEqual(["apply", "after"]);
 });
