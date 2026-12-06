@@ -1,44 +1,77 @@
 //! HD8493d: a Daemon that stays hot writes one stack sample of its threads to its data folder,
 //! to be symbolized later with the symbol file `just promote` keeps for its build.
 
+use std::collections::VecDeque;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const HOT_PERCENT: f64 = 30.0;
 const HOT_WINDOW: Duration = Duration::from_secs(60);
+const AVERAGE_WINDOW: Duration = Duration::from_secs(5 * 60);
 const COOLDOWN: Duration = Duration::from_secs(30 * 60);
 const READ_EVERY: Duration = Duration::from_secs(5);
 const SAMPLE_FOR: Duration = Duration::from_secs(3);
 
-/// What the readings so far say: since when the CPU has stayed above the threshold, and when the
-/// last sample was taken.
+/// What the readings so far say: since when the CPU has stayed above the threshold, the readings
+/// of the last five minutes, and when the last sample was taken.
 #[derive(Default)]
 pub(crate) struct Heat {
     hot_since: Option<Instant>,
     last_sample: Option<Instant>,
+    first_reading: Option<Instant>,
+    readings: VecDeque<(Instant, f64)>,
 }
 
 impl Heat {
-    /// Feed one reading; true when a sample is due now. A due sample starts the cool-down.
+    /// Feed one reading; true when a sample is due now: the CPU stayed above the threshold for
+    /// `HOT_WINDOW`, or its five-minute average passes it. A due sample starts the cool-down.
     pub(crate) fn observe(&mut self, now: Instant, cpu_percent: f64) -> bool {
+        let averaged = self.average_is_hot(now, cpu_percent);
         if cpu_percent <= HOT_PERCENT {
             self.hot_since = None;
-            return false;
         }
-        let since = *self.hot_since.get_or_insert(now);
+        let steady = cpu_percent > HOT_PERCENT && {
+            let since = *self.hot_since.get_or_insert(now);
+            now.duration_since(since) >= HOT_WINDOW
+        };
         let cooled = self
             .last_sample
             .is_none_or(|last| now.duration_since(last) >= COOLDOWN);
-        let due = now.duration_since(since) >= HOT_WINDOW && cooled;
+        let due = (steady || averaged) && cooled;
         if due {
             self.last_sample = Some(now);
         }
         due
     }
+
+    /// Each reading covers the time since the one before it; the average is over the last
+    /// `AVERAGE_WINDOW`, and only once the readings span it.
+    fn average_is_hot(&mut self, now: Instant, cpu_percent: f64) -> bool {
+        let first = *self.first_reading.get_or_insert(now);
+        self.readings.push_back((now, cpu_percent));
+        let from = now.checked_sub(AVERAGE_WINDOW).unwrap_or(first);
+        while self.readings.get(1).is_some_and(|(at, _)| *at <= from) {
+            self.readings.pop_front();
+        }
+        if now.duration_since(first) < AVERAGE_WINDOW {
+            return false;
+        }
+        let (mut weighted, mut covered) = (0.0, 0.0);
+        let mut before = from;
+        for (at, percent) in &self.readings {
+            let start = before.max(from);
+            let secs = at.saturating_duration_since(start).as_secs_f64();
+            weighted += percent * secs;
+            covered += secs;
+            before = *at;
+        }
+        covered > 0.0 && weighted / covered > HOT_PERCENT
+    }
 }
 
 /// One reading, one decision, at most one file. A capture that fails writes none.
+#[cfg(test)]
 pub(crate) fn tick(
     heat: &mut Heat,
     now: Instant,
@@ -47,22 +80,27 @@ pub(crate) fn tick(
     stamp: u64,
     capture: impl FnOnce() -> io::Result<String>,
 ) -> Option<PathBuf> {
-    if !heat.observe(now, cpu_percent) {
-        return None;
-    }
+    heat.observe(now, cpu_percent)
+        .then(|| write_sample(dir, stamp, capture))
+        .flatten()
+}
+
+fn write_sample(
+    dir: &Path,
+    stamp: u64,
+    capture: impl FnOnce() -> io::Result<String>,
+) -> Option<PathBuf> {
     let path = dir.join(format!("hot-sample-{stamp}.txt"));
     match capture().and_then(|text| std::fs::write(&path, text)) {
         Ok(()) => {
             eprintln!(
-                "rupd: cpu above {HOT_PERCENT}% for {HOT_WINDOW:?}; stack sample in {}",
+                "rupd: cpu above {HOT_PERCENT}% for {HOT_WINDOW:?} or {AVERAGE_WINDOW:?} on average; stack sample in {}",
                 path.display()
             );
             Some(path)
         }
         Err(err) => {
-            eprintln!(
-                "rupd: cpu above {HOT_PERCENT}% for {HOT_WINDOW:?}; stack sample failed: {err}"
-            );
+            eprintln!("rupd: cpu hot; stack sample failed: {err}");
             None
         }
     }
@@ -169,23 +207,17 @@ pub(crate) async fn watch(dir: PathBuf) {
         let (now, cpu) = (Instant::now(), cpu_seconds());
         let percent = (cpu - used) / now.duration_since(at).as_secs_f64().max(f64::EPSILON) * 100.0;
         (at, used) = (now, cpu);
-        if percent <= HOT_PERCENT {
-            heat.observe(now, percent);
+        if !heat.observe(now, percent) {
             continue;
         }
         let stamp = u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp()).unwrap_or(0);
-        let owned = std::mem::take(&mut heat);
         let dir = dir.clone();
         // The capture waits out its sampling window, so it leaves the runtime's threads alone.
-        let Ok(returned) = tokio::task::spawn_blocking(move || {
-            let mut heat = owned;
-            tick(&mut heat, now, percent, &dir, stamp, capture_stacks);
-            heat
-        })
-        .await
-        else {
+        if tokio::task::spawn_blocking(move || write_sample(&dir, stamp, capture_stacks))
+            .await
+            .is_err()
+        {
             return;
-        };
-        heat = returned;
+        }
     }
 }
