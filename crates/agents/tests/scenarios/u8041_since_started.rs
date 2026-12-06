@@ -79,7 +79,7 @@ fn u8041a_the_start_commit_is_recorded_at_the_first_write_and_read_from_the_refl
     file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_609_459_200))
         .unwrap();
     commit(&dir, "mine", Some("2022-01-01T00:00:00Z"));
-    let groups = Git::from_env().owned_groups(&[mine]);
+    let groups = Git::from_env().owned_groups(std::path::Path::new("/"), &[mine]);
     assert_eq!(groups[0].base, "since the Agent started");
     let files: Vec<_> = groups[0].files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(files, ["mine.txt"]);
@@ -91,13 +91,18 @@ fn u8041a_a_committed_change_on_the_default_branch_still_lists_with_its_lines() 
     let mine = write(&dir, "mine.txt", "one\ntwo\n");
     let starts = vec![(dir.clone(), git(&dir, &["rev-parse", "HEAD"]))];
     commit(&dir, "mine", None);
-    let groups = Git::from_env().owned_groups_since(std::slice::from_ref(&mine), &starts);
+    let groups = Git::from_env().owned_groups_since(
+        std::path::Path::new("/"),
+        std::slice::from_ref(&mine),
+        &starts,
+    );
     assert_eq!(groups[0].base, "since the Agent started");
     assert_eq!(groups[0].files.len(), 1);
     assert_eq!(groups[0].files[0].line, Some(1));
     // An open edit lists beside it.
     let open = write(&dir, "seed.txt", "seed\nmore\n");
-    let groups = Git::from_env().owned_groups_since(&[mine, open], &starts);
+    let groups =
+        Git::from_env().owned_groups_since(std::path::Path::new("/"), &[mine, open], &starts);
     assert_eq!(groups[0].files.len(), 2);
 }
 
@@ -106,8 +111,8 @@ fn u8041a_a_file_with_no_remaining_difference_is_never_listed() {
     let (_tmp, dir) = repo();
     let starts = vec![(dir.clone(), git(&dir, &["rev-parse", "HEAD"]))];
     let seed = write(&dir, "seed.txt", "seed\n");
-    let groups = Git::from_env().owned_groups_since(&[seed], &starts);
-    assert!(groups[0].files.is_empty());
+    let groups = Git::from_env().owned_groups_since(std::path::Path::new("/"), &[seed], &starts);
+    assert!(groups.is_empty());
 }
 
 #[test]
@@ -117,7 +122,7 @@ fn u8041b_a_listed_file_always_shows_its_lines() {
     let starts = vec![(dir.clone(), git(&dir, &["rev-parse", "HEAD"]))];
     commit(&dir, "mine", None);
     let edits = [mine];
-    let groups = Git::from_env().owned_groups_since(&edits, &starts);
+    let groups = Git::from_env().owned_groups_since(std::path::Path::new("/"), &edits, &starts);
     let listed = &groups[0].files[0];
     let read = Git::from_env()
         .compare_group_file(

@@ -24,9 +24,11 @@ impl Agents {
         }
         let (edits, starts) = self.shared.recorded_writes(id)?;
         let git = self.shared.git.bounded();
-        let groups = tokio::task::spawn_blocking(move || git.owned_groups_since(&edits, &starts))
-            .await
-            .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?;
+        let project = self.shared.project_dir.clone();
+        let groups =
+            tokio::task::spawn_blocking(move || git.owned_groups_since(&project, &edits, &starts))
+                .await
+                .map_err(|err| RpcError::from(WorktreeError::Failed(err.to_string())))?;
         Ok(contracts::agent::OwnedChanges { groups })
     }
 

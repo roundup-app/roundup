@@ -107,7 +107,7 @@ fn u7186a_a_file_changed_by_another_hand_is_not_owned() {
     let (_tmp, dir) = repo("main");
     let mine = write(&dir, "mine.txt", "1\n");
     write(&dir, "theirs.txt", "2\n");
-    let groups = Git::from_env().owned_groups(&[mine]);
+    let groups = Git::from_env().owned_groups(std::path::Path::new("/"), &[mine]);
     assert_eq!(groups.len(), 1);
     assert_eq!(paths(&groups[0]), ["mine.txt"]);
 }
@@ -119,7 +119,7 @@ fn u7672b_changes_lists_only_files_the_agent_wrote_in_its_own_worktree() {
     let written = write(&tree, "a.txt", "a\n");
     commit_all(&tree, "a");
     write(&tree, "b.txt", "b\n");
-    let groups = Git::from_env().owned_groups(&[written]);
+    let groups = Git::from_env().owned_groups(std::path::Path::new("/"), &[written]);
     assert_eq!(groups.len(), 1);
     assert_eq!(
         (groups[0].branch.as_str(), groups[0].base.as_str()),
@@ -133,7 +133,7 @@ fn u7186a_the_shared_checkout_lists_only_files_the_agent_edited() {
     let (_tmp, dir) = repo("main");
     let mine = write(&dir, "seed.txt", "changed\n");
     write(&dir, "other.txt", "x\n");
-    let groups = Git::from_env().owned_groups(&[mine]);
+    let groups = Git::from_env().owned_groups(std::path::Path::new("/"), &[mine]);
     assert_eq!(paths(&groups[0]), ["seed.txt"]);
 }
 
@@ -145,7 +145,7 @@ fn u7186a_a_branch_in_the_shared_checkout_lists_only_files_the_agent_edited() {
     commit_all(&dir, "theirs");
     let mine = write(&dir, "mine.txt", "m\n");
     write(&dir, "scratch.txt", "s\n");
-    let groups = Git::from_env().owned_groups(&[mine]);
+    let groups = Git::from_env().owned_groups(std::path::Path::new("/"), &[mine]);
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].branch, "feat");
     assert_eq!(paths(&groups[0]), ["mine.txt"]);
@@ -162,7 +162,7 @@ fn u7186a_a_merged_branch_and_a_reverted_file_list_nothing() {
     git(&dir, &["checkout", "-q", "own/x"]);
     assert!(
         Git::from_env()
-            .owned_groups(&[written])
+            .owned_groups(std::path::Path::new("/"), &[written])
             .iter()
             .all(|g| g.files.is_empty())
     );
@@ -171,7 +171,7 @@ fn u7186a_a_merged_branch_and_a_reverted_file_list_nothing() {
     write(&dir, "seed.txt", "seed\n");
     assert!(
         Git::from_env()
-            .owned_groups(&[seed])
+            .owned_groups(std::path::Path::new("/"), &[seed])
             .iter()
             .all(|g| g.files.is_empty())
     );
@@ -185,7 +185,7 @@ fn u7186a_several_repos_and_branches_return_one_group_each() {
     let second = write(&two, "b.txt", "b\n");
     let (_trees, tree) = linked(&one, "own/y");
     let third = write(&tree, "c.txt", "c\n");
-    let groups = Git::from_env().owned_groups(&[second, third, first]);
+    let groups = Git::from_env().owned_groups(std::path::Path::new("/"), &[second, third, first]);
     let keys: Vec<_> = groups
         .iter()
         .map(|g| (g.repo.clone(), g.branch.clone()))
@@ -205,7 +205,7 @@ fn u7186a_several_repos_and_branches_return_one_group_each() {
 fn u7186a_the_default_branch_is_the_repository_default() {
     let (_tmp, dir) = repo("master");
     let mine = write(&dir, "seed.txt", "changed\n");
-    let groups = Git::from_env().owned_groups(&[mine]);
+    let groups = Git::from_env().owned_groups(std::path::Path::new("/"), &[mine]);
     assert_eq!(
         (groups[0].branch.as_str(), groups[0].base.as_str()),
         ("master", "since the Agent started")
@@ -220,10 +220,14 @@ fn u7186a_changes_nothing_and_skips_a_missing_repo() {
     let before = git(&dir, &["status", "--porcelain=v2", "--branch"]);
     let gone = tempfile::tempdir().unwrap();
     let ghost = gone.path().join("repo/x.txt").display().to_string();
-    let groups = Git::from_env().owned_groups(&[ghost, mine]);
+    let groups = Git::from_env().owned_groups(std::path::Path::new("/"), &[ghost, mine]);
     assert_eq!(groups.len(), 1);
     assert_eq!(git(&dir, &["status", "--porcelain=v2", "--branch"]), before);
-    assert!(Git::from_env().owned_groups(&[]).is_empty());
+    assert!(
+        Git::from_env()
+            .owned_groups(std::path::Path::new("/"), &[])
+            .is_empty()
+    );
 }
 
 /// Gives `dir` an origin holding its `main`, with `origin/HEAD` set.
@@ -259,9 +263,9 @@ fn u7672b_a_later_remote_commit_never_shows_as_a_change() {
     git(&other, &["push", "-q", "origin", "other:main"]);
     git(&dir, &["fetch", "-q", "origin"]);
     let landed = write(&tree, "landed.txt", "l\n");
-    let groups = Git::from_env().owned_groups(&[mine, landed]);
+    let groups = Git::from_env().owned_groups(std::path::Path::new("/"), &[mine, landed]);
     assert_eq!(groups[0].base, "the remote's main");
-    assert_eq!(paths(&groups[0]), ["landed.txt", "mine.txt"]);
+    assert_eq!(paths(&groups[0]), ["mine.txt"]);
     let base = git(&tree, &["merge-base", "origin/main", "HEAD"]);
     assert_eq!(
         git(&tree, &["rev-parse", "origin/main~1"]),
@@ -276,11 +280,11 @@ fn u7952a_a_group_carries_the_checkout_its_writes_sit_in() {
     let (_trees, tree) = linked(&dir, "own/x");
     let in_tree = write(&tree, "a.txt", "a\n");
     let in_main = write(&dir, "seed.txt", "changed\n");
-    let groups = Git::from_env().owned_groups(&[in_tree]);
+    let groups = Git::from_env().owned_groups(std::path::Path::new("/"), &[in_tree]);
     assert_eq!(
         (groups[0].repo.as_str(), groups[0].checkout.as_str()),
         (dir.to_str().unwrap(), tree.to_str().unwrap())
     );
-    let groups = Git::from_env().owned_groups(&[in_main]);
+    let groups = Git::from_env().owned_groups(std::path::Path::new("/"), &[in_main]);
     assert_eq!(groups[0].checkout, dir.display().to_string());
 }

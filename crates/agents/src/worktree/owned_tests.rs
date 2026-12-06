@@ -1,0 +1,132 @@
+//! CWL1a, CWL1b against a real `git`: which groups `agent.ownedChanges` lists.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::worktree::Git;
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+fn write(dir: &Path, name: &str, text: &str) -> String {
+    let path = dir.join(name);
+    std::fs::write(&path, text).unwrap();
+    path.display().to_string()
+}
+
+fn init(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    git(dir, &["init", "-q", "-b", "main"]);
+    write(dir, "seed.txt", "seed\n");
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-qm", "seed"]);
+}
+
+fn worktree(project: &Path, to: &Path, branch: &str) {
+    git(
+        project,
+        &["worktree", "add", "-q", "-b", branch, to.to_str().unwrap()],
+    );
+}
+
+fn root() -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    (tmp, root)
+}
+
+#[test]
+fn cwl1a_only_the_projects_repositories_come_back() {
+    let (_tmp, root) = root();
+    let (project, outside, tree) = (
+        root.join("project"),
+        root.join("memory"),
+        root.join("agents/wt"),
+    );
+    init(&project);
+    init(&outside);
+    std::fs::create_dir_all(root.join("agents")).unwrap();
+    worktree(&project, &tree, "agent");
+    let in_project = write(&project, "seed.txt", "changed\n");
+    let in_tree = write(&tree, "mine.txt", "m\n");
+    git(&tree, &["add", "."]);
+    git(&tree, &["commit", "-qm", "mine"]);
+    let in_outside = write(&outside, "seed.txt", "changed\n");
+
+    let groups = Git::from_env().owned_groups(&project, &[in_project, in_tree, in_outside]);
+
+    let found: Vec<_> = groups
+        .iter()
+        .map(|group| (group.repo.as_str(), group.branch.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (project.to_str().unwrap(), "agent"),
+            (project.to_str().unwrap(), "main")
+        ]
+    );
+}
+
+#[test]
+fn cwl1b_nothing_left_lists_nothing() {
+    let (_tmp, root) = root();
+    let (remote, project, other) = (
+        root.join("remote.git"),
+        root.join("project"),
+        root.join("other"),
+    );
+    std::fs::create_dir_all(&remote).unwrap();
+    git(&remote, &["init", "-q", "--bare", "-b", "main"]);
+    init(&project);
+    git(
+        &project,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    git(&project, &["push", "-q", "-u", "origin", "main"]);
+    git(&project, &["remote", "set-head", "origin", "main"]);
+    let tree = root.join("agent");
+    worktree(&project, &tree, "agent");
+    let merged = write(&tree, "merged.txt", "m\n");
+    let open = write(&tree, "open.txt", "o\n");
+    git(&tree, &["add", "."]);
+    git(&tree, &["commit", "-qm", "agent"]);
+    git(&root, &["clone", "-q", remote.to_str().unwrap(), "other"]);
+    write(&other, "merged.txt", "m\n");
+    git(&other, &["add", "."]);
+    git(&other, &["commit", "-qm", "merged"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    git(&project, &["fetch", "-q", "origin"]);
+    let untouched = write(&project, "seed.txt", "seed\n");
+
+    let groups = Git::from_env().owned_groups(&project, &[merged, open, untouched]);
+
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].branch, "agent");
+    let files: Vec<_> = groups[0]
+        .files
+        .iter()
+        .map(|file| file.path.as_str())
+        .collect();
+    assert_eq!(files, ["open.txt"]);
+}
