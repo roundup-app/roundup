@@ -721,7 +721,7 @@
     "data": "Calls the audited support/rupd_harness.rs with an explicit ROUNDUP_DATA_DIR in the test TempDir; no fallback data resolver.",
     "kind": "reference"
   },
-  "crates/rupd/tests/ia8643f_refusal_names_the_field.rs": {
+  "crates/rupd/tests/af8717_agent_folders.rs": {
     "cleanup": "Launch owner above supplies cleanup; this caller launches no executable itself.",
     "data": "Uses audited desktop fixture or a fake/client reference; no separate built-Daemon launch.",
     "kind": "reference"

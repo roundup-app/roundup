@@ -12,8 +12,19 @@ type Removing = Extract<Confirming, { kind: "remove" }>;
 
 const selectionQuestion = (confirming: Selection) => ({ title: copy.removeSelectionQuestion, message: confirming.summary, okLabel: copy.removeAll, cancelLabel: copy.keep });
 
-/** `null` while a removal's consequences are read; only a Workstream asks (AF8717a). */
-const removeQuestion = (confirming: Removing) => confirming.removal === "reading" || confirming.removal === null ? null : removalQuestion(confirming.removal, confirming.node.name);
+/** `null` while a removal's consequences are read; only a Workstream or a terminal asks (AF8717a). */
+const removeQuestion = (confirming: Removing) => {
+  if (confirming.removal === "reading") return null;
+
+  if (confirming.removal !== null) return removalQuestion(confirming.removal, confirming.node.name);
+
+  return {
+    title: copy.removeQuestion(confirming.node.name),
+    message: confirming.losses.join("\n"),
+    okLabel: copy.remove,
+    cancelLabel: copy.keep,
+  };
+};
 
 /** What the native alert asks; `null` while a confirm has nothing to ask yet, as while a removal's consequences are read. */
 const questionOf = (confirming: Confirming | null) => {

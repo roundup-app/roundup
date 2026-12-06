@@ -101,19 +101,19 @@ it.each(["menu", "key", "unknown", "pending"].flatMap(entry => ["agent", "workst
   expect(daemon.calls.filter(c => ["agent.resume", "terminal.create"].includes(c.method))).toEqual([]);
 });
 
-it.each(["process", "worktree", "cascade"])("u3787a_rail_%s_requires_native_consent", async effect => {
+it("u3787a_rail_workstream_with_a_running_child_requires_native_consent", async () => {
   localStorage.clear();
   useBrowserStorage(localStorage);
   const app = createFakeApp();
   app.add("/p");
   const daemon = app.of("/p");
-  daemon.handlers["rail.tree"] = () => effect === "cascade" ? [workstream("chosen"), workstream("child", { parent: "chosen", worktree: { path: "/p/tree", branch: "work", adopted: false, base: "main" } })] : [agent("chosen", "idle", "idle", effect === "process" ? {} : { terminal_id: null, worktree: { path: "/p/tree", branch: "work", adopted: false, base: "main" } })];
+  daemon.handlers["rail.tree"] = () => [workstream("chosen"), agent("running", "working", "busy", { parent: "chosen" })];
   render(() => <App clock={() => 0} app={app} reducedMotion={() => true} createEmulator={fakeEmulators().factory} prepareIdle={open => open.showView("workstreams")} />);
   await screen.findByText("chosen", { selector: ".name" });
   fireEvent.contextMenu(rowOf("chosen"));
   await daemon.pickMenu("Remove");
-  await waitFor(() => expect(daemon.questions).toHaveLength(1));
-  await answerQuestion(false);
+  await waitFor(() => expect(daemon.removalQuestions).toHaveLength(1));
+  daemon.answerRemoval!("cancel");
   expect(daemon.calls.filter(c => c.method === "rail.remove")).toEqual([]);
   expect([screen.queryByText("Deleted chosen")]).toEqual([null]);
 });

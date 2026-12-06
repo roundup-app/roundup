@@ -102,8 +102,11 @@ const dayEntries = (deps: DayDeps, node: RailNode): Candidate[] => {
 /** IA8643d: the row and its children leave now, whatever the Daemon runs before it answers. */
 const hiddenBy = (current: Removing) => [current.node.id, ...(current.removal && current.removal !== "reading" ? current.removal.removedIds : [])];
 
-/** U4461: what a Workstream's removal stops; an Agent's removal asks nothing (AF8717a). */
-const lossesOf = (rail: RailMenuDeps["rail"], chosen: readonly RailNode[]) => chosen.filter(node => node.kind !== "agent").flatMap(node =>
+/** An Agent as the user sees it: a run with a status; a plain terminal has none. */
+const isAgentRow = (node: RailNode) => node.kind === "agent" && node.status !== null;
+
+/** U4461: what a Workstream's or a terminal's removal stops; an Agent's removal asks nothing (AF8717a). */
+const lossesOf = (rail: RailMenuDeps["rail"], chosen: readonly RailNode[]) => chosen.filter(node => !isAgentRow(node)).flatMap(node =>
   (isDoor(node) && node.terminal_id !== null && rail.exitOf(node) === null) || rail.terminals().some(t => t.running && t.owner === node.id) ? [copy.removeProcessLoss(node.name)] : []);
 
 export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, rename, queue, phone, extra, feedback, known }: RailMenuDeps) => {
@@ -186,6 +189,9 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
         lift();
         const failure = storage.undo.failure();
 
+        // A row the Daemon no longer holds leaves with this read, and no line is said about it.
+        await rail.refresh();
+
         if (failure) onFailure(failure, row);
       }
     });
@@ -193,25 +199,25 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
   const judge = async (current: Removing) => {
     // An Agent's folder is saved by the Daemon: nothing is read and nothing is asked (AF8717a).
-    if (current.node.kind !== "workstream") return removeAtOnce({ ...current, removal: null });
+    if (isAgentRow(current.node)) return removeAtOnce({ ...current, removal: null });
 
     setState(current);
     // The confirm opens now: the read below ends it with a question or a clean removal.
     flush();
-    const removal = await judgeRemoval(app, rail.nodes, current.node.id, new Set(), known());
+    const removal = current.node.kind === "workstream" ? await judgeRemoval(app, rail.nodes, current.node.id, new Set(), known()) : null;
 
     if (state() !== current) return;
 
-    const losses = lossesOf(rail, [current.node, ...rail.nodes.filter(node => removal.removedIds.includes(node.id))]);
+    const losses = lossesOf(rail, [current.node, ...rail.nodes.filter(node => removal?.removedIds.includes(node.id))]);
 
-    if (losses.length || removal.unread.length) {
+    if (losses.length || removal?.unread.length || (removal !== null && staysLine(removal) !== null)) {
       setState({ ...current, removal, losses });
 
       return;
     }
 
     // Clean: the Workstream and what goes with it leave now; Agents that stay keep their rows.
-    removeAtOnce({ ...current, removal }, [current.node.id, ...removal.removedIds]);
+    removeAtOnce({ ...current, removal }, [current.node.id, ...(removal?.removedIds ?? [])]);
   };
 
   /** Menu and key capture the same row before consequence judgement. */

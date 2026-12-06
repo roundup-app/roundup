@@ -105,7 +105,7 @@ it("u5991c_a_failed_workstream_call_returns_it_with_its_children_and_queued_acti
   expect(gone("other")).toBe(true);
 });
 
-it("u5991d_a_loss_question_precedes_the_optimistic_removal", async () => {
+it("u4461_a_running_child_asks_before_the_optimistic_removal", async () => {
   const { app } = await mountRail([
     workstream("chosen"),
     agent("running", "working", "busy", { parent: "chosen" }),
@@ -121,7 +121,6 @@ it("u5991d_a_loss_question_precedes_the_optimistic_removal", async () => {
   const never = () => new Promise<never>(() => undefined);
   app.handlers["todo.list"] = never;
   app.handlers["pad.list"] = never;
-  app.handlers["agent.worktreeState"] = never;
   await removeWorkstream(app, "chosen");
   await waitFor(() => expect(app.answerRemoval).toBeTypeOf("function"));
   expect(rowOf("chosen")).toBeTruthy();
@@ -132,7 +131,7 @@ it("u5991d_a_loss_question_precedes_the_optimistic_removal", async () => {
   expect(railCallsTo(app, "rail.remove")).toEqual([]);
 });
 
-it("u5991d_a_clean_workstream_leaves_in_the_next_frame_while_its_call_is_pending", async () => {
+it("u5991a_a_clean_workstream_leaves_in_the_next_frame_while_its_call_is_pending", async () => {
   const { app } = await mountRail([workstream("chosen"), workstream("child", { parent: "chosen" })]);
   app.handlers["rail.remove"] = () => new Promise<never>(() => undefined);
   await settled();
@@ -143,18 +142,83 @@ it("u5991d_a_clean_workstream_leaves_in_the_next_frame_while_its_call_is_pending
   await waitFor(() => expect(railCallsTo(app, "rail.remove")).toHaveLength(1));
 });
 
+const folder = { path: "/p/probe", branch: "probe", adopted: false, base: "main" };
+
 it("ia8643d_a_worktree_agent_row_leaves_before_its_call_answers", async () => {
-  const worktree = { path: "/p/probe", branch: "probe", adopted: false, base: "main" };
-  const { app } = await mountRail([agent("probe", "done", "finished", { worktree })], []);
-  app.handlers["agent.worktreeState"] = () => ({ dirty: false, ahead: 0, behind: 0 });
+  const { app } = await mountRail([agent("probe", "done", "finished", { worktree: folder })], []);
   app.handlers["rail.remove"] = () => new Promise<never>(() => undefined);
   fireEvent.contextMenu(rowOf("probe"));
   await app.pickMenu("Remove");
-  await waitFor(() => expect(app.questions).toHaveLength(1));
-  app.answerQuestion?.(true);
-  await waitFor(() => expect(railCallsTo(app, "rail.remove")).toEqual([{ id: "probe" }]));
+  await waitFor(() => expect(railCallsTo(app, "rail.remove")).toEqual([{ id: "probe", operation: expect.any(String) }]));
   await nextFrame();
   expect(gone("probe")).toBe(true);
+});
+
+it("af8717a_removing_an_agent_with_unsaved_work_asks_nothing", async () => {
+  const { app } = await mountRail([
+    agent("running", "working", "busy", { worktree: folder, order: 0 }),
+    agent("ended", "done", "finished", { worktree: folder, order: 1 }),
+    agent("pair-a", "done", "finished", { worktree: folder, order: 2 }),
+    agent("pair-b", "working", "busy", { worktree: folder, order: 3 }),
+  ]);
+  app.handlers["rail.remove"] = () => ({ removed: [], kept: [] });
+  app.handlers["rail.removeSelection"] = () => new Promise<never>(() => undefined);
+  app.handlers["agent.worktreeState"] = () => { throw new Error("the removal reads no folder"); };
+  await settled();
+
+  for (const name of ["running", "ended"]) {
+    removeByKey(name);
+    await nextFrame();
+    expect(gone(name), name).toBe(true);
+  }
+
+  await waitFor(() => expect(removedIds(app)).toEqual(["running", "ended"]));
+
+  fireEvent.click(rowOf("pair-a"));
+  fireEvent.click(rowOf("pair-b"), { metaKey: true });
+  await waitFor(() => expect(document.querySelectorAll(".rail-row[data-selected]")).toHaveLength(2));
+  rowOf("pair-a").focus();
+  fireEvent.keyDown(rowOf("pair-a"), { key: "Backspace", code: "Backspace", metaKey: true, shiftKey: true });
+  await nextFrame();
+  expect(gone("pair-a") && gone("pair-b")).toBe(true);
+  await waitFor(() => expect(railCallsTo(app, "rail.removeSelection")).toHaveLength(1));
+  expect(app.questions).toEqual([]);
+  expect(app.removalQuestions).toEqual([]);
+  expect(screen.queryByRole("progressbar")).toBeNull();
+});
+
+it("af8717h_removing_unsaved_work_shows_nothing_and_undo_returns_it", async () => {
+  const gonerIds = new Set<string>();
+  const { app, connected } = await mountRail([agent("probe", "done", "finished", { worktree: folder })]);
+  const tree = app.handlers["rail.tree"]!;
+  const answer = Promise.withResolvers<void>();
+  app.handlers["rail.tree"] = async params => (await tree(params)).filter(node => !gonerIds.has(node.id));
+
+  app.handlers["rail.remove"] = async ({ id, operation }) => {
+    await answer.promise;
+    gonerIds.add(id);
+
+    // SAFETY: the fake Daemon's receipt carries only the fields the App reads; its `restoration` is opaque to the App.
+    return { removed: [], kept: [], deletion: { project: "p", id, operation: operation!, restored: false, restoration: {} } } as never;
+  };
+
+  app.handlers["rail.restore"] = ({ project, operation }) => {
+    gonerIds.clear();
+
+    // SAFETY: as above, a fake receipt with the fields the App reads.
+    return { removed: [], kept: [], deletion: { project, id: "probe", operation, restored: true, restoration: {} } } as never;
+  };
+
+  await settled();
+  removeByKey("probe");
+  await nextFrame();
+  expect(gone("probe")).toBe(true);
+  expect(app.questions).toEqual([]);
+  answer.resolve();
+  await waitFor(() => expect(connected.drafts.undo.available("rail")).toBe(true));
+  await connected.drafts.undo.undo("rail");
+  expect(railCallsTo(app, "rail.restore")).toHaveLength(1);
+  await waitFor(() => expect(rowOf("probe")).toBeTruthy());
 });
 
 /** The Daemon's rows once each creating action has landed: the original tree plus the row the action made. */
