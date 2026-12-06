@@ -23,7 +23,7 @@ const FINISHED = new Set(["done", "error"]);
 const below = (nodes: readonly RailNode[], id: string): RailNode[] =>
   nodes.filter((node) => node.parent === id).flatMap((child) => [child, ...below(nodes, child.id)]);
 
-/** U5991d: the Todos and Pads the App already holds, read from its shared lists; `null` where they have not answered. */
+/** U4461: the Todos and Pads the App already holds, read from its shared lists; `null` where they have not answered. */
 export type Known = { todos: readonly Todo[]; pads: readonly Pad[] };
 
 /** Reads what `rail.remove` of Workstream `id` will judge: its Agents by Status, its Todos by `done`, its Pads by Home. Writes nothing. */

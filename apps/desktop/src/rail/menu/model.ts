@@ -24,15 +24,18 @@ import { createModeRestart } from "./modeRestart";
 import { createAgentRestart, isRunning } from "./agentRestart";
 import type { Candidate } from "./entries";
 
+/** Runs as the rows leave; what it returns, if anything, undoes it when the removal fails and the rows return. */
+export type Removed = () => (() => void) | void;
+
 /** What the Rail's confirm is about, with the data its answer needs. A removal's consequences are read before anything is asked. */
 export type Confirming =
   | { kind: "stop"; node: RailNode; exit: ExitState | null }
   /** U7191b: Restart of a Door that is mid-turn asks as Stop does. */
   | { kind: "restart"; node: RailNode; exit: ExitState | null }
   /** U367: `removal` is what removing a Workstream goes and stays, `"reading"` while it is read; an Agent has none. */
-  | { kind: "remove"; node: RailNode; exit: ExitState | null; removal: Removal | "reading" | null; losses: string[]; removed?: (() => void) | undefined }
+  | { kind: "remove"; node: RailNode; exit: ExitState | null; removal: Removal | "reading" | null; losses: string[]; removed?: Removed | undefined }
   | { kind: "reading-selection" }
-  | { kind: "remove-selection"; nodes: [RailNode, ...RailNode[]]; summary: string; removed: () => void };
+  | { kind: "remove-selection"; nodes: [RailNode, ...RailNode[]]; summary: string; removed: Removed };
 
 type Removing = Extract<Confirming, { kind: "remove" }>;
 
@@ -119,7 +122,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
   const close = () => setState(null);
 
   /** U2694g: pointer menus address their row without activating it. */
-  const open = (node: RailNode, exit: ExitState | null, x: number, y: number, removed?: () => void) => contextMenu(app, entries(node, exit, removed), x, y);
+  const open = (node: RailNode, exit: ExitState | null, x: number, y: number, removed?: Removed) => contextMenu(app, entries(node, exit, removed), x, y);
 
   /** One stop path: the menu's item, the Rail's icon and the confirm's answer all end here. */
   const stopNow = (node: RailNode) => {
@@ -172,9 +175,8 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
   /** U5991a: the rows leave at once; the call, its receipt and a failure's return of the rows follow in the queue. */
   const removeAtOnce = (current: Removing | Selecting, leaving?: string[]) => {
     const nodes: [RailNode, ...RailNode[]] = current.kind === "remove" ? [current.node] : current.nodes;
-    const ids = nodes.map(node => node.id);
-    const row = nodes[0].id;
-    current.removed?.();
+    const ids = nodes.map(node => node.id), row = nodes[0].id;
+    const putBack = current.removed?.();
     const lift = rail.hide(leaving ?? ids);
     close();
 
@@ -191,6 +193,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
 
         // A row the Daemon no longer holds leaves with this read, and no line is said about it.
         await rail.refresh();
+        putBack?.();
 
         if (failure) onFailure(failure, row);
       }
@@ -221,7 +224,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
   };
 
   /** Menu and key capture the same row before consequence judgement. */
-  const requestRemove = (node: RailNode, exit: ExitState | null, removed?: () => void) => {
+  const requestRemove = (node: RailNode, exit: ExitState | null, removed?: Removed) => {
     if (state() !== null) return;
     void judge({ kind: "remove", node: { ...node }, exit, removal: "reading", losses: [], removed });
   };
@@ -251,7 +254,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     } finally { removingSelection = false; }
   };
 
-  const requestRemoveSelection = async (nodes: RailNode[], removed: () => void) => {
+  const requestRemoveSelection = async (nodes: RailNode[], removed: Removed) => {
     if (state() !== null || removingSelection) return;
     const ids = new Set(nodes.map(node => node.id));
     const [first, ...rest] = nodes.map(node => ({ ...node }));
@@ -350,7 +353,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
   };
 
   /** U2694b: a row's items in the table's order; a Group (a Workstream with no Agent at it) offers Rename and the extras only. */
-  const entries = (node: RailNode, exit: ExitState | null, removed?: () => void): MenuEntry[] => {
+  const entries = (node: RailNode, exit: ExitState | null, removed?: Removed): MenuEntry[] => {
     if (node.kind === "extension" || node.kind === "group") return offered([renameEntry(node), ...(node.kind === "group" ? phoneEntries(phone, node) : []), ...extra(node)]);
     const remove: MenuEntry = { id: "remove", label: copy.remove, shortcut: "⇧⌘⌫", run: () => requestRemove(node, exit, removed) };
     const queued = node.kind === "workstream" ? queue.entryOf(node.id) : null;

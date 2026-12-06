@@ -69,6 +69,7 @@ const emptyReads: Handlers = {
   "search.find": () => ({ hits: [], more: false }),
   "todo.unread": () => [],
   "todo.deletion": () => null,
+  "rail.deletion": () => null,
   "todo.listHanded": () => [],
   "message.list": () => [],
   "pad.list": () => [],
