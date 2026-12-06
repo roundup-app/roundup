@@ -30,10 +30,8 @@ const open = async (changed: () => { files: ChangedFile[] } = () => FILES) => {
   return mounted;
 };
 
-const shown = () => [...document.querySelectorAll(".module-head"), ...screen.getAllByLabelText("Diff")].map(each => each.textContent).join(" ");
-
-/** Waits for the diff pane to name `path`. */
-const showing = (path: string) => waitFor(() => expect(shown()).toContain(path));
+/** Waits for the scroll to hold `path`. */
+const showing = (path: string) => waitFor(() => expect([...document.querySelectorAll<HTMLElement>(".module-file")].map(each => each.dataset.path)).toContain(path));
 
 /** The query finds nothing. */
 const absent = (query: () => HTMLElement | null) => expect(query()).toBeNull();

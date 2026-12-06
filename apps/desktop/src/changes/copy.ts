@@ -18,19 +18,11 @@ export const copy = {
   topLevel: "Top level",
   /** U7679a: the switch at the top of the list, its segments and the first row of every lens (U7679c). */
   lens: "Lens",
-  lenses: { flows: "Flows", modules: "Modules", logic: "Logic", tests: "Tests" },
+  lenses: { modules: "Modules", logic: "Logic", tests: "Tests" },
   /** U8009c: a tab's name with the items it lists. */
   tabCount: (lens: string, count: number) => `${lens} ${count}`,
   /** U8009b: the folder of a module at the repository's top, shown before a name another row shares. */
   rootFolder: "./",
-  /** U7683c: the two items that follow the flows, and the words under a call. */
-  unplaced: "Unplaced",
-  notTraced: "Not traced",
-  /** @prose */
-  unchangedCalls: (count: number) => `${count} unchanged ${count === 1 ? "call" : "calls"}`,
-  /** @prose */
-  calledBy: (count: number) => `Called by ${count}`,
-  endsHere: "ends here",
   callStatus: { added: "Added", removed: "Removed", changed: "Changed" },
   /** U7683f: the trace states of a language. */
   trace: "Trace",
@@ -69,7 +61,6 @@ export const copy = {
   baseStarted: "where it started",
   baseLocal: "local main",
   changeGroups: "Repositories and branches",
-  compareFrom: "From",
   compareTo: "To",
   changedFiles: (count: number) => `${count} changed ${fileNoun(count)}`,
   reviewChanges: sharedCopy.reviewChanges,
@@ -133,13 +124,7 @@ export const copy = {
     /** @prose */
     "/ finds a file by name.",
     /** @prose */
-    "R reads back these changes from the diff.",
-    /** @prose */
     "H opens the overview.",
-    /** @prose */
-    "W explains the selected lines in words, D as a diagram.",
-    /** @prose */
-    "Left and Right move between a focused diagram's stops.",
     /** @prose */
     "Square brackets jump to the next or previous change.",
     /** @prose */
@@ -195,7 +180,7 @@ export const copy = {
   sendNotesTo: (name: string) => `Send notes: ${name}`,
   lineNote: "Line note",
   /** U7691a: the icon and the form's name by the item's kind, and the meta line's kind with its file count. */
-  noteOn: { module: "Note on module", flow: "Note on flow", file: "Note on file", lines: "Note on lines" },
+  noteOn: { module: "Note on module", lines: "Note on lines" },
   itemMeta: (kind: "module" | "flow" | "file", count: number) => kind === "file" ? "File" : sharedCopy.dotted(kind === "module" ? "Module" : "Flow", filesOf(count)),
   /** U7690a: the label's words, by data value; the group, the replacement button and field (U7690b). */
   label: "Label",
@@ -246,95 +231,8 @@ export const copy = {
   noTextToShow: "No text",
   checkingRepeats: "Checking for repeats",
   repeatsPartial: "Repeats partly checked",
-  /** U7696a to U7696f: the mark of moved and renamed code, its other place, its row count, its states and the word it adds to the list. */
-  movedCode: "Moved code",
-  movedFrom: (place: string) => `Moved from ${place}`,
-  /** @prose */
-  renamedTo: (was: string, now: string) => `${was} was renamed to ${now}`,
-  movedCount: (count: number) => `${count} moved`,
-  checkingMoves: "Checking for moves",
-  movedWord: "moved",
-  moveReaderStopped: "Moves can't be checked here.",
-  noGrammar: (language: string) => `Moves can't be checked for ${language}.`,
-  grammarFailed: (language: string, status: number) => `Moves can't be checked for ${language}: ${status}.`,
-  renamedWord: "renamed",
-  /** U7688a to U7688f: the readback the Overview carries, its states, the gaps and the diagram. */
-  readback: sharedCopy.readback,
-  /** @prose */
-  readbackQuiet: "A model that never saw the conversation reads only the diff. It says what it changes.",
-  readBack: "Read back changes",
-  readbackSkill: "Skill",
-  noSkill: "No Skill",
-  readBackAgain: "Read back again",
-  readingBack: "Reading back…",
-  /** @prose */
-  readbackCredit: "Read back from the diff",
-  changedSinceReadback: "Changed since readback",
-  /** U7702: the readback saved as a Pad: the action, its status lines, the Pad's name and the facts it opens with. */
-  savePad: "Save as Pad",
-  padSaved: (name: string) => `Saved as ${name}`,
-  /** @prose */
-  padNotMoved: (name: string) => `Saved ${name}, but it stays at the Project root`,
-  /** @prose */
-  padNotSaved: "Couldn't save the readback",
-  readbackPadName: (agent: string, date: string) => `Readback: ${agent} ${date}`,
-  padFlowchart: "flowchart LR",
-  padDate: "Date",
-  /** U7698: a selection's explanation: its icon buttons, its section and its failure; the credit is the readback's. */
+  /** U7698: the selection bar's name. */
   selectionBar: "Selected lines",
-  explainWords: "Explain in words",
-  explainDiagram: "Explain as diagram",
-  explanation: "Explanation",
-  askAgain: "Ask again",
-  /** U7700: the defect pass: its icon buttons, its states, a finding's label and its row count. */
-  findDefects: "Find defects",
-  findAgain: "Find again",
-  keepFinding: "Keep as note",
-  dropFinding: "Drop finding",
-  finding: "Finding",
-  findings: "Findings",
-  /** @prose */
-  findingsQuiet: "No defect pass has run.",
-  lookingForDefects: "Looking for defects…",
-  /** @prose */
-  findingsFailed: "Couldn't look for defects",
-  /** @prose */
-  noFindings: "The pass found no defects.",
-  findingsCount: (count: number) => `${count} ${count === 1 ? "finding" : "findings"}`,
-  /** @prose */
-  explainFailed: "Couldn't explain these lines",
-  /** U7697: a risk mark's accessible name, and the words of a file's rank. */
-  riskMark: { high: "High risk", medium: "Medium risk" },
-  rankWord: { core: "Core", forced: "Forced", glue: "Glue" },
-  /** U7689b: a flow the readback added. */
-  fromReadback: "From the readback",
-  /** @prose U7689c: the Not traced row's way in. */
-  readToSee: "Read back to see them",
-  /** @prose */
-  readbackFailed: "Couldn't read back these changes",
-  /** @prose */
-  readbackNeedsTree: "A readback needs the Tree or Branch comparison",
-  noModuleAccount: "The readback has no separate account of this module; see Overview.",
-  gaps: "Gaps",
-  gapsCount: (count: number) => `${count} ${count === 1 ? "gap" : "gaps"}`,
-  gapSaid: (agent: string, said: string) => `${agent} said: ${said}`,
-  gapDiff: (quote: string) => `The diff: ${quote}`,
-  /** @prose */
-  openGap: sharedCopy.openEvidence,
-  /** @prose */
-  gapsNotCompared: (agent: string) => `Couldn't compare with what ${agent} said`,
-  /** @prose */
-  diagram: "Parts and calls",
-  diagramBefore: "Before",
-  diagramAfter: "After",
-  diagramCalls: (from: string, to: string) => `${from} calls ${to}`,
-  /** @prose */
-  diagramFailed: "Couldn't draw the diagram",
-  /** U7703: the diagram's stepper: its group, its two icon buttons and the stop count. */
-  stepDiagram: "Step through diagram",
-  previousStop: "Previous stop",
-  nextStop: "Next stop",
-  stopCount: sharedCopy.ofTotal,
   /** U7690c: the jump list. */
   jumpToNote: "Jump to note",
   jumpPlaceholder: "Find a note",

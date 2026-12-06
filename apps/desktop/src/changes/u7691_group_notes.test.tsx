@@ -1,27 +1,14 @@
 import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { expect, it } from "vitest";
 import type { ChangedFile } from "@contracts/agent/ChangedFile";
-import { event } from "../testing/nodes";
 import { message } from "../testing/centreFixture";
 import { copy } from "./copy";
-import {
-  answers,
-  FLOW_FILES,
-  flowComparison,
-  LOOKUP,
-  RUN,
-  TYPES_ONLY,
-} from "./flowFixture";
-import { flowName } from "./flows";
 import { mountControl } from "./harness";
-import { outdatedItem } from "./itemNotes";
 import { notesFor } from "./notes";
-import type { ItemNote } from "./notes";
 import {
   noteList,
   openBatch,
   openChanges,
-  openFirstModule,
   take,
   treeRow,
 } from "./noteHarness";
@@ -29,9 +16,7 @@ import {
   chooseLens,
   comparison,
   counted,
-  edited,
   fresh,
-  moduleKeys,
   moduleRow,
   openPaths,
   press,
@@ -41,7 +26,7 @@ import {
 
 setUpView();
 
-// U7691: a note on a module, a flow or a file, over the view and the fake App.
+// U7691: a note on a module, over the view and the fake App.
 
 const present = <T,>(value: T | null | undefined): T => {
   if (value === null || value === undefined)
@@ -161,6 +146,7 @@ it("u7691a_the_rows_that_take_a_note_and_the_ones_that_do_not", async () => {
 
   for (const row of [
     present(region().querySelector<HTMLElement>('[data-row="noise"]')),
+    await treeRow("a/y.ts"),
   ]) {
     row.focus();
     press("n", row);
@@ -170,7 +156,6 @@ it("u7691a_the_rows_that_take_a_note_and_the_ones_that_do_not", async () => {
   await noteRow(moduleRow("a"), "module");
   press("Escape", typed("module"));
   await waitFor(() => expect(anyForm()).toBeNull());
-  await noteRow(await treeRow("a/y.ts"), "file");
 });
 
 it("u7691a_the_header_icon_opens_the_form_under_the_header", async () => {
@@ -182,17 +167,6 @@ it("u7691a_the_header_icon_opens_the_form_under_the_header", async () => {
   await waitFor(() => expect(document.activeElement).toBe(typed("module")));
   press("Escape", typed("module"));
   await waitFor(() => expect(anyForm()).toBeNull());
-
-  await waitFor(() => {
-    const section = present(
-      document.querySelector<HTMLElement>('.module-file[data-path="a/x.ts"]'),
-    );
-
-    fireEvent.click(
-      within(section).getByRole("button", { name: copy.noteOn.file }),
-    );
-  });
-  expect(typed("file")).toBeTruthy();
 });
 
 it("u7691a_closing_an_item_form_hands_focus_back_to_what_opened_it", async () => {
@@ -209,8 +183,8 @@ it("u7691a_closing_an_item_form_hands_focus_back_to_what_opened_it", async () =>
 
 it("u7691a_n_in_the_list_opens_an_item_note_and_n_in_the_diff_a_line_note", async () => {
   await open();
-  await noteRow(await treeRow("a/x.ts"), "file");
-  press("Escape", typed("file"));
+  await noteRow(moduleRow("a"), "module");
+  press("Escape", typed("module"));
   await waitFor(() => expect(anyForm()).toBeNull());
   take(moduleRow("a"));
   await waitFor(() => {
@@ -278,8 +252,8 @@ it("u7691b_one_message_holds_line_and_item_notes_with_a_group_line", async () =>
   await noteRow(moduleRow("a"), "module");
   await write("module", "m");
   await lineNote("l");
-  await noteRow(await treeRow("a/y.ts"), "file");
-  await write("file", "f");
+  await noteRow(moduleRow("b"), "module");
+  await write("module", "f");
   const [body] = await send(mounted.app);
   const [module, line, single] = present(body).notes;
 
@@ -289,8 +263,8 @@ it("u7691b_one_message_holds_line_and_item_notes_with_a_group_line", async () =>
     "User comment:": "m",
   });
   expect(single).toEqual({
-    "Group:": { kind: "file", name: "a/y.ts", files: ["a/y.ts"] },
-    "Content revisions:": { "a/y.ts": "a/y.ts@one" },
+    "Group:": { kind: "module", name: "b", files: ["b/x.ts"] },
+    "Content revisions:": { "b/x.ts": "b/x.ts@one" },
     "User comment:": "f",
   });
   expect(line).toHaveProperty("Lines:");
@@ -370,91 +344,24 @@ it("u7691c_a_file_that_leaves_the_change_turns_a_sent_note_outdated", async () =
   await waitFor(() => expect(state()).toBe("outdated"));
 });
 
-it("u7691c_a_flow_note_reads_outdated_when_a_new_trace_or_readback_drops_its_flow", async () => {
-  const mounted = await mountControl(() => ({ files: FLOW_FILES }), fresh());
-  let trace = answers();
-
-  mounted.app.handlers["agent.compareFile"] = ({ path }) =>
-    flowComparison(path);
-  mounted.app.handlers["agent.callPaths"] = (params) => trace(params);
-  await openChanges();
-  await chooseLens(copy.lenses.flows);
-  const flow = flowName(RUN.key);
-
-  await noteRow(await waitFor(() => moduleRow(flow)), "flow");
-  await write("flow", "the run flow");
-  await send(mounted.app);
-  await waitFor(() => expect(state()).toBe("sent"));
-  trace = ({ language }) => (language === "typescript" ? TYPES_ONLY : LOOKUP);
-  edited(mounted.app, "a");
-  mounted.app.emit(
-    event({
-      name: "agent.status",
-      data: {
-        id: "a",
-        attempt: "1",
-        status_revision: "2",
-        status: { kind: "done", label: "done", since: 0, finished: "1" },
-      },
-    }),
-  );
-  await waitFor(() => expect(moduleKeys()).not.toContain("m:" + flow));
-  await openFirstModule();
-  press("g");
-  await waitFor(() =>
-    expect(
-      present(screen.queryByRole("region", { name: copy.jumpToNote }))
-        .textContent,
-    ).toContain(copy.outdated),
-  );
-
-  // Before a trace or readback has finished the flow reads by its blob; a readback flow follows the same rule.
-  const note: ItemNote = {
-    id: 1,
-    revision: "r",
-    text: "t",
-    sent: 1,
-    item: {
-      kind: "flow",
-      name: "~read:r1",
-      title: "r",
-      blobs: { "a.ts": "x" },
-    },
-  };
-
-  expect(
-    outdatedItem(note, [{ ...file("a.ts"), blob: "x" }], () => undefined),
-  ).toBe(false);
-  expect(
-    outdatedItem(note, [{ ...file("a.ts"), blob: "x" }], () => false),
-  ).toBe(true);
-});
-
-it("u7691d_a_note_follows_its_module_across_lenses_and_its_flow_in_flows", async () => {
+it("u7691d_a_note_follows_its_module_across_lenses", async () => {
   await open();
   await noteRow(moduleRow("a"), "module");
   await write("module", "by name");
-  await noteRow(await treeRow("b/x.ts"), "file");
-  await write("file", "by file");
   await chooseLens(copy.lenses.logic);
   take(await waitFor(() => moduleRow("a")));
   await waitFor(() => expect(document.querySelectorAll(".note-view")).toHaveLength(1));
-  take(await waitFor(() => moduleRow("b")));
-  await waitFor(() => expect(openPaths()).toContain("b/x.ts"));
-  expect(document.querySelectorAll(".note-view")).toHaveLength(1);
 });
 
 it("u7691d_the_row_counts_its_item_notes", async () => {
   await open();
   await noteRow(moduleRow("a"), "module");
   await write("module", "one");
-  await noteRow(await treeRow("b/x.ts"), "file");
-  await write("file", "two");
   await lineNote("a line note is not counted");
   expect(moduleRow("a").getAttribute("aria-label")).toContain(
     copy.noteCount(1),
   );
-  expect(moduleRow("b").getAttribute("aria-label")).toContain(
+  expect(moduleRow("b").getAttribute("aria-label")).not.toContain(
     copy.noteCount(1),
   );
 });

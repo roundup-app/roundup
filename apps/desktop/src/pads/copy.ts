@@ -123,7 +123,7 @@ export const copy = {
   walkOverview: sharedCopy.overview,
   walkOutline: "Steps",
   walkHint: "← → to move",
-  walkCount: sharedCopy.ofTotal,
+  walkCount: (position: number, total: number) => `${position} of ${total}`,
   /** @prose */
   walkFolded: (step: number, steps: number) => `Step ${step} of ${steps} · `,
 } as const;

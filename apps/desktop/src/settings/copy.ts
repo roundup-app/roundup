@@ -198,7 +198,7 @@ export const copy = {
   modelsGroup: "Models",
   roleDoor: sharedCopy.draftSurface("agent"),
   roleSubagent: "Subagent",
-  roleReadback: sharedCopy.readback,
+  roleReadback: "Readback",
   modelDefault: sharedCopy.useDefault,
   fontFamily: "Font family",
   fontSize: "Font size",
