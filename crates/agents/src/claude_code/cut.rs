@@ -158,10 +158,10 @@ mod tests {
         format!("{current:?} {:?} {statuses:?}", written_path(last))
     }
 
-    /// A8473m: a 10 MB `tool_response` and a 10 MB `tool_input.content` spool as a line under 16 KB
-    /// that shows the same ToolCall, written path and Status as the whole payload.
+    /// A8473m, SP8684a: a 10 MB `tool_response` and a 10 MB `tool_input.content` spool as a line under
+    /// 16 KB that shows the same ToolCall, written path and Status as the whole payload.
     #[test]
-    fn a8473m_a_huge_report_spools_under_16_kb_and_applies_the_same() {
+    fn sp8684a_the_cut_line_applies_as_the_whole_payload() {
         for fill in ["x", "é", "🦀"] {
             let content = fill.repeat(HUGE / fill.len());
             let pre = json!({"hook_event_name": "PreToolUse", "tool_use_id": "c", "tool_name": "Write",
