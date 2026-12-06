@@ -29,7 +29,7 @@ impl Daemon {
 
     async fn restore_after(&self, actor: &Actor, operation: &str, finished: Result<(), RpcError>) {
         let Err(err) = finished else { return };
-        eprintln!("rupd: removal {operation} failed after its reply: {err}");
+        eprintln!("daemon: removal {operation} failed after its reply: {err}");
         let restored = match self.agents.rail_deletion(actor, operation) {
             Ok(Some(receipt)) => match retained(&receipt) {
                 Ok(deletion) => {
@@ -45,7 +45,7 @@ impl Daemon {
             Err(err) => Err(err),
         };
         if let Err(err) = restored {
-            eprintln!("rupd: could not restore removal {operation}: {err}");
+            eprintln!("daemon: could not restore removal {operation}: {err}");
         }
     }
 }
