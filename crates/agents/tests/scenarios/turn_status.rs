@@ -151,17 +151,3 @@ fn ts4_no_wake_fires_while_a_compacting_turn_runs() {
     turn.event(60_000, "Stop");
     assert_eq!(turn.woke(), 1, "the wake fires once, at the Stop");
 }
-
-#[test]
-fn probe_interrupt() {
-    for tool in [false, true] {
-        let mut turn = Turn::idle();
-        turn.at(1_000, Observation::Delivered);
-        turn.title(1_100, "◐ Claude Code");
-        if tool {
-            turn.event(1_500, "PreToolUse");
-        }
-        turn.at(60_000, Observation::Interrupted);
-        eprintln!("tool={tool} -> {:?}", turn.title(60_100, "✳ Claude Code")); eprintln!("tick {:?} due {:?}", turn.tick(60_100 + STAR_HOLD), turn.adapter.tick_at());
-    }
-}

@@ -217,7 +217,7 @@ async fn message_turn(script: &str) -> (Arc<Fixture>, String, Arc<std::sync::ato
     signal(&f, &id, "UserPromptSubmit").await;
     signal(&f, &id, "Stop").await;
     assert_eq!(status_of(&f.tree().await, &id).kind, Kind::Idle);
-    f.agents.deliver_for_test(&id);
+    f.agents.deliver_for_test(&id).unwrap();
     assert_eq!(status_of(&f.tree().await, &id).kind, Kind::Working);
     signal(&f, &id, "PreToolUse").await;
     now.store(60_000, Ordering::SeqCst);
@@ -239,7 +239,7 @@ async fn h8790_a_held_message_is_written_when_the_interrupt_ends_the_turn() {
     interrupt(&f, &id).await.unwrap().unwrap();
     assert_eq!(status_of(&f.tree().await, &id).kind, Kind::Idle);
     assert_eq!(read(&typed(&f)), b"\x1b");
-    f.agents.deliver_for_test(&id);
+    f.agents.deliver_for_test(&id).unwrap();
     assert_eq!(status_of(&f.tree().await, &id).kind, Kind::Working);
     assert_eq!(read(&typed(&f)), b"\x1b");
 }

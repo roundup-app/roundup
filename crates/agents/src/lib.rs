@@ -528,16 +528,21 @@ impl Agents {
     }
 
     /// H8790: a Message reached Agent `id`'s inbox, as `inbox_write` reads it, with no socket.
-    pub fn deliver_for_test(&self, id: &str) {
+    pub fn deliver_for_test(&self, id: &str) -> Result<(), RpcError> {
         let attempt = self
             .shared
             .runs()
             .slot(id)
             .map(|slot| slot.attempt().to_string())
-            .expect("a running Agent");
+            .ok_or_else(|| RpcError::internal("no running Agent"))?;
         self.shared
-            .observe(contracts::Actor::daemon(), id, &attempt, Observation::Delivered)
-            .unwrap();
+            .observe(
+                contracts::Actor::daemon(),
+                id,
+                &attempt,
+                Observation::Delivered,
+            )
+            .map(drop)
     }
 
     /// X6570b: run `save_owner` for Agent `id`'s Terminal `terminal_id`.
