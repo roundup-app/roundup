@@ -102,7 +102,8 @@ impl Launcher {
         let project = project
             .canonicalize()
             .map_err(|err| RpcError::internal(format!("{}: {err}", project.display())))?;
-        let adopted = adopted.is_some_and(|path| path.canonicalize().is_ok_and(|path| path == cwd));
+        let adopted =
+            adopted.is_some_and(|path| path.canonicalize().is_ok_and(|path| cwd.starts_with(path)));
         if !cwd.starts_with(&project) && !adopted {
             return Err(invalid(format!(
                 "cwd {} is outside the project folder {}",
