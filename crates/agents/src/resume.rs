@@ -313,14 +313,22 @@ impl Agents {
                 "This Fork cannot resume an Agent that had a Worktree of the live Project folder.",
             )),
             Some(worktree) => {
-                let (git, project, worktree) = (
+                let (git, project, own) = (
                     self.shared.git.bounded(),
                     self.project_dir().to_owned(),
                     worktree::Worktree::from(worktree),
                 );
-                tokio::task::spawn_blocking(move || git.verify_resumable(&project, &worktree))
-                    .await
-                    .unwrap_or_else(|err| Err(RpcError::internal(err)))
+                let followed =
+                    tokio::task::spawn_blocking(move || git.verify_resumable(&project, &own))
+                        .await
+                        .unwrap_or_else(|err| Err(RpcError::internal(err)))?;
+                if let Some(branch) = followed {
+                    let node = crate::rail::agent_id(id)?;
+                    let mut rail = self.shared.rail();
+                    rail.follow_worktree_branch(node, &branch)
+                        .map_err(RpcError::internal)?;
+                }
+                Ok(())
             }
             None if Path::new(saved_cwd).is_dir() => Ok(()),
             None => Err(RpcError::from(worktree::WorktreeError::Missing(
