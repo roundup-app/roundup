@@ -136,8 +136,9 @@ pub const EXPIRY: std::time::Duration = std::time::Duration::from_secs(30 * 24 *
 /// listing of the queue root; no item is opened.
 pub fn expire(root: &Path, own: &Path, window: std::time::Duration) -> io::Result<usize> {
     fs::create_dir_all(own)?;
-    fs::File::open(own)?.set_modified(std::time::SystemTime::now())?;
-    let Some(cutoff) = std::time::SystemTime::now().checked_sub(window) else {
+    let now = std::time::SystemTime::now();
+    fs::File::open(own)?.set_modified(now)?;
+    let Some(cutoff) = now.checked_sub(window) else {
         return Ok(0);
     };
     let mut removed = 0;
