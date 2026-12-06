@@ -397,3 +397,16 @@ fn mc13_an_agent_records_its_machine_across_a_reopen() {
     );
     assert_eq!(rail.node(id(&local.id)).unwrap().machine(), None);
 }
+
+#[test]
+fn oc8734a_a_write_moves_the_revision_and_a_read_does_not() {
+    let (_dir, mut rail) = rail();
+    let start = rail.revision().unwrap();
+    rail.tree().unwrap();
+    assert_eq!(rail.revision().unwrap(), start);
+    rail.insert(NodeKind::Workstream, "w", None, None).unwrap();
+    let written = rail.revision().unwrap();
+    assert_ne!(written, start);
+    rail.tree().unwrap();
+    assert_eq!(rail.revision().unwrap(), written);
+}

@@ -23,7 +23,7 @@ impl Touches {
 
     /// OC8734a: moves on every write to the Project database, and on no read.
     pub fn revision(&self) -> rusqlite::Result<u64> {
-        storage::revision(&self.db()?)
+        storage::revision(&*self.db()?)
     }
 
     pub fn record(&self, actor: &Actor, verb: Verb, item: &str) -> rusqlite::Result<()> {
