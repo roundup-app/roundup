@@ -84,6 +84,8 @@ pub struct Git {
     /// WL8772a: where a new Worktree on this Mac goes, `<data>/worktrees`; `None` keeps it inside
     /// the Project folder.
     worktree_root: Option<PathBuf>,
+    /// RWM1a: what each checkout's last `state_of` read answered.
+    reads: Arc<reads::Reads>,
 }
 
 /// One worktree as git lists it: its folder, its branch's short name, and its HEAD commit.
@@ -115,6 +117,7 @@ impl Git {
             network_limit: None,
             bases: Arc::default(),
             worktree_root: None,
+            reads: Arc::default(),
         }
     }
 
@@ -182,6 +185,7 @@ impl Git {
             scan_reads: self.scan_reads.clone(),
             bases: self.bases.clone(),
             worktree_root: self.worktree_root.clone(),
+            reads: self.reads.clone(),
             ..Self::with_path(self.path.clone())
         }
     }
@@ -794,6 +798,7 @@ mod landed;
 mod landing;
 
 mod prepared;
+mod reads;
 mod removal;
 mod saved;
 mod sweep;

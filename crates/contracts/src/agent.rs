@@ -661,6 +661,17 @@ pub struct RunPrintedParams {
     pub command: String,
 }
 
+/// What `agent.worktreeState` takes: the Agent, and whether the Daemon runs git whatever moved
+/// since its last read (RWM1b). Removal sets it.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorktreeStateParams {
+    pub id: String,
+    #[serde(default)]
+    #[specta(optional)]
+    pub fresh: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct NodeId {
     pub id: String,

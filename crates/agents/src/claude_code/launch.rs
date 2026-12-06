@@ -99,6 +99,8 @@ pub struct Launcher {
     pub(super) modes: Arc<Mutex<std::collections::HashMap<String, super::models::LaunchMode>>>,
     /// RO1: what each saved conversation's overview was read to, shared by every clone.
     pub(super) overviews: Arc<super::overview_cache::OverviewCache>,
+    /// RWM1c: what each conversation record's last printed-commands read found.
+    pub(super) printed: Arc<super::printed::PrintedCache>,
     /// HU72: where the Daemon binds the skills of the Extensions that are on, shared by every clone.
     extension_skills: Arc<Mutex<Option<ExtensionSkills>>>,
     /// MC78: the Machine this Launcher launches on; `None` is this Mac.
@@ -271,6 +273,7 @@ impl Launcher {
             retained_inboxes: Default::default(),
             modes: Arc::default(),
             overviews: Arc::default(),
+            printed: Arc::default(),
             extension_skills: Arc::default(),
             remote: None,
         }
