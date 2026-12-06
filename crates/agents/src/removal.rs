@@ -42,17 +42,6 @@ impl Shared {
     ) -> Result<(Removal, T), RpcError> {
         let _lifecycle = self.door_lifecycle.write().await;
         let door = self.rail().node(crate::rail::agent_id(id)?)?;
-        if scope == RemoveScope::This
-            && door_fate.is_none()
-            && let Some(worktree) = &door.worktree()
-        {
-            let git = self.git.bounded();
-            let project = self.project_dir.clone();
-            let worktree = worktree::Worktree::from(worktree);
-            tokio::task::spawn_blocking(move || git.require_landed(&project, &worktree))
-                .await
-                .map_err(RpcError::internal)??;
-        }
         let mut stopped_live = false;
         let result = async {
             self.end_with(

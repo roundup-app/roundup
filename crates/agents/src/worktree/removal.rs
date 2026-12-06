@@ -31,14 +31,15 @@ impl Git {
         };
         let result = (|| {
             for worktree in worktrees.iter().filter(|worktree| !worktree.adopted) {
-                if scope == RemoveScope::This {
-                    self.require_landed(project, worktree)?;
-                }
                 let tip = self.reference(project, &format!("refs/heads/{}", worktree.branch))?;
                 // G2542d: an enrolled directory is never moved aside; only its branch goes.
                 if self.is_enrolled(&worktree.path) {
                     removal.entries.push((worktree.clone(), tip, None));
                     continue;
+                }
+                if scope == RemoveScope::This {
+                    // AF8717b: the work is saved before its directory is moved away.
+                    self.save_work(project, worktree)?;
                 }
                 let backup = if worktree.path.try_exists().map_err(failed)? {
                     let reference = format!("refs/heads/{}", worktree.branch);
@@ -163,8 +164,7 @@ impl Git {
     ) -> Result<(), RpcError> {
         let reference = format!("refs/heads/{}", worktree.branch);
         if scope == RemoveScope::This {
-            self.require_landed(project, worktree)?;
-            self.drop_landed(project, worktree)?;
+            self.save_work(project, worktree)?;
         }
         if self.reference(project, &reference)?.as_deref() != expected {
             return Err(failed("Worktree branch changed during removal"));

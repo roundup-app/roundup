@@ -17,7 +17,7 @@ impl Git {
     /// ignore, as one commit on top of them. Ignored files are not saved. The folder's own index
     /// and files stay as they are. An Agent whose work is all on its Base saves no ref.
     pub fn save_work(&self, project: &Path, worktree: &Worktree) -> Result<bool, RpcError> {
-        if worktree.adopted || !self.exists(&worktree.path) {
+        if worktree.adopted {
             return Ok(false);
         }
         let (dirty, ahead) = self.unlanded(project, worktree)?;
@@ -28,6 +28,12 @@ impl Git {
             .branch
             .strip_prefix("roundup/agent-")
             .unwrap_or(&worktree.branch);
+        if !self.exists(&worktree.path) {
+            let branch = format!("refs/heads/{}", worktree.branch);
+            self.run(project, &["update-ref", &saved_ref(id), &branch])
+                .map_err(failed)?;
+            return Ok(true);
+        }
         let index = tempfile::NamedTempFile::new().map_err(failed)?;
         let scratch = |args: &[&str]| -> Result<String, RpcError> {
             let output = Command::new("git")

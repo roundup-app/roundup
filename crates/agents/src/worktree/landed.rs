@@ -7,7 +7,7 @@ use std::path::Path;
 use contracts::agent::{ChangedFile, ChangedStatus};
 use rpc::RpcError;
 
-use super::{Git, Worktree, failed};
+use super::{Git, failed};
 
 /// More files than this are not judged: each costs a few git reads.
 const JUDGED: usize = 200;
@@ -23,30 +23,6 @@ impl Git {
             )
             .ok()?;
         self.commit_at(project, &found).map(|_| found)
-    }
-
-    /// LR8672e: restores every changed file `upstream` already holds to its committed state, or
-    /// deletes it when untracked, so that nothing but work that has landed is left to remove.
-    pub(super) fn drop_landed(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
-        if !self.exists(&worktree.path) {
-            return Ok(());
-        }
-        let (_, landed) = self.leftovers(project, worktree, false)?;
-        for path in landed {
-            let tracked = self
-                .run(
-                    &worktree.path,
-                    &["ls-files", "--error-unmatch", "--", &path],
-                )
-                .is_ok();
-            if tracked {
-                self.run(&worktree.path, &["checkout", "HEAD", "--", &path])
-                    .map_err(failed)?;
-            } else {
-                std::fs::remove_file(worktree.path.join(&path)).map_err(failed)?;
-            }
-        }
-        Ok(())
     }
 
     /// LR8672a: the commits of `tip` whose patch `upstream` lacks.

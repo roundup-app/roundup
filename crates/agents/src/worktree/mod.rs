@@ -634,17 +634,6 @@ impl Git {
         Ok((dirty, u64::from(ahead)))
     }
 
-    pub fn require_landed(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
-        if worktree.adopted {
-            return Ok(());
-        }
-        let (dirty, ahead) = self.unlanded(project, worktree)?;
-        if dirty != 0 || ahead != 0 {
-            return Err(WorktreeError::Unlanded { dirty, ahead }.into());
-        }
-        Ok(())
-    }
-
     /// G5: delete the Worktree's directory and branch whatever their state; a directory already
     /// gone is not an error, and only git's record of it is removed.
     pub fn discard(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
