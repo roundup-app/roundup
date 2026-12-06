@@ -4,7 +4,7 @@ import type { RestoreItem } from "@contracts/link/RestoreItem";
 import { plainFailure } from "../app/refusalCopy";
 import { useConnectedProject } from "../state/connectedProject";
 import { BusyButton } from "../ui/BusyButton";
-import { ErrorLine } from "../ink/ErrorLine";
+import { applying } from "../app/pending";
 import { Icon } from "../ink/Icon";
 import { KIND_ICON } from "../ink/kindIcon";
 import { PAD_ICON } from "../shelf/frame";
@@ -32,10 +32,9 @@ export const RestoreHost = (props: { content: Restore }) => {
       for (const { kind, operation } of offered()) {
         if (done.has(operation)) continue;
 
-        if (kind === "agent") await app.rpc("rail.restore", { project, operation });
-        else if (kind === "todo") await app.rpc("todo.restore", { operation });
-        else await app.rpc("pad.restore", { project, operation });
+        const sent = await applying(() => kind === "agent" ? app.rpc("rail.restore", { project, operation }) : kind === "todo" ? app.rpc("todo.restore", { operation }) : app.rpc("pad.restore", { project, operation }));
 
+        if (sent.kind !== "applied") throw sent.error;
         done.add(operation);
       }
     } catch (error) {
@@ -54,7 +53,7 @@ export const RestoreHost = (props: { content: Restore }) => {
         <Show when={!item.restorable}><span class="restore-gone">{linkCopy.restoreGone}</span></Show>
       </li>}</For>
     </ul>
-    <Show when={failure()}>{message => <ErrorLine message={message()} />}</Show>
+    <Show when={failure()}>{message => <p class="restore-failure">{message()}</p>}</Show>
     <Show when={offered().length > 0}>
       <BusyButton kind="primary" busyLabel={linkCopy.restoringBusy} onClick={restore}>{linkCopy.restoreAction(offered().length)}</BusyButton>
     </Show>

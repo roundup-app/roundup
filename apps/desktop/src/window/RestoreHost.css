@@ -44,3 +44,9 @@
   font-size: var(--text-small);
   color: var(--grey);
 }
+
+.restore-failure {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--text);
+}
