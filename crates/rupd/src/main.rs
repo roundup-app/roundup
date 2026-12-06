@@ -88,13 +88,7 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
         if old == path {
             continue;
         }
-        if old.exists() && UnixStream::connect(&old).await.is_err() {
-            let _ = std::fs::remove_file(&old);
-        }
-        if let Ok(extra) = UnixListener::bind(&old) {
-            tokio::spawn(rupd::accept(extra, Arc::clone(&daemon)));
-            tokio::spawn(rupd::drain::run(root.clone(), old));
-        }
+        rupd::drain::serve_old_path(&daemon, &root, old).await;
     }
     daemon.keep_spares();
     // A8473b: hooks only write the Spool; this applies it, in order, once.
