@@ -264,6 +264,7 @@ type AutomaticChanges = { name: "deliverable.changed" }
   | { name: "agent.callItADay"; data: import("./generated/agent/DayEnded").DayEnded }
   // LH20 adds the made-items event.
   | { name: "agent.worktreeState"; data: import("./generated/agent/WorktreeStateEvent").WorktreeStateEvent }
+  | { name: "agent.printedCommands"; data: import("./generated/agent/PrintedCommandsEvent").PrintedCommandsEvent }
   | { name: "agent.made"; data: import("./generated/agent/NodeId").NodeId }
   // T7708b adds the pull request read.
   | { name: "todo.prChecked"; data: import("./generated/todo/PrCheck").PrCheck }
