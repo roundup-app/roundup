@@ -83,7 +83,7 @@ type Holder = {
  */
 export const createScreens = (connected: ConnectedProject, createEmulator: EmulatorFactory, openObject?: (url: string, surface: string) => void): Screens => {
   const { app, rail, daemonExit, project } = connected;
-  const emulatorOwner = getOwner(), writing = useContext(WritingContext);
+  const emulatorOwner = getOwner(), writing = emulatorOwner ? useContext(WritingContext) : null;
   const holders = new Map<string, Holder>();
   /** The offset up to which a Terminal's output was shown, kept when its stream is released. */
   const shownTo = new Map<string, number>();
