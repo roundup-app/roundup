@@ -1,4 +1,4 @@
-import { copy as sharedCopy, type CopyValue } from "../sharedCopy";
+import { copy as sharedCopy } from "../sharedCopy";
 
 export const copy = {
   deleting: "Deleting…",
@@ -12,7 +12,7 @@ export const copy = {
   },
   dismissFailure: sharedCopy.dismissFailure,
   draftStatus: sharedCopy.draftStatus,
-  couldNotDelete: "Could not delete",
+  couldNotDelete: (count: number, noun: string) => `Couldn't delete ${count} ${noun}`,
   todos: sharedCopy.todos,
   pads: sharedCopy.pads,
   rename: sharedCopy.rename,
@@ -23,7 +23,6 @@ export const copy = {
   addPad: sharedCopy.addPad,
   retry: sharedCopy.retry,
   unassigned: sharedCopy.unassigned,
-  ownedBy: "Owned by ",
   overview: sharedCopy.overview,
   name: sharedCopy.name,
   startDoor: sharedCopy.startDoor,
@@ -34,7 +33,6 @@ export const copy = {
   shelfDeletion: "Bench deletion",
   selected: " selected",
   deleteWord: "Delete ",
-  agentsMayStillBeWritingDeletingDoesNot: (names: CopyValue) => `${names} may still be writing. Deleting does not stop them.`,
   colon: ": ",
   shelfLabel: sharedCopy.shelfLabel,
   me: sharedCopy.me,

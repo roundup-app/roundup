@@ -258,3 +258,37 @@ async fn oc8711d_a_poll_requests_only_unfinished_runs() {
     channel.poll(&mut apply).await.unwrap();
     assert!(!channel.unfinished());
 }
+
+#[tokio::test]
+async fn oc8711j_a_hold_watched_again_is_polled_under_its_new_run_key() {
+    let fake = FakeGithub::new();
+    fake.push_reports(
+        "old",
+        "a",
+        &[report("h1", "old", "a", 1, json!({"type": "landed"}))],
+    );
+    let mut channel = channel(&fake);
+    channel.watch("h1");
+    let seen = std::cell::RefCell::new(Vec::new());
+    let mut apply = |r: &CiReport| {
+        seen.borrow_mut().push(r.report.clone());
+        Ok(())
+    };
+    channel.poll(&mut apply).await.unwrap();
+    assert!(!channel.unfinished());
+
+    fake.push_reports("new", "a", &[report("h1", "new", "a", 1, status("again"))]);
+    channel.watch("h1");
+    channel.poll(&mut apply).await.unwrap();
+    assert_eq!(seen.borrow().last().unwrap(), "new/a:1");
+    assert!(channel.unfinished());
+
+    let before = fake.listings().len();
+    channel.poll(&mut apply).await.unwrap();
+    let listings = fake.listings();
+    assert_eq!(listings.len(), before + 1);
+    assert!(
+        listings[before].contains("roundup/runs/new/"),
+        "{listings:?}"
+    );
+}
