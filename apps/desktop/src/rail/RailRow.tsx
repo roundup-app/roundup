@@ -154,7 +154,7 @@ const PinMark = (props: { node: RailNode }) => {
       const id = props.node.id;
       setOpenPin(id);
       connected.drawer.open(() => <PinPanel id={id} />, activationSource(event), { kind: "pin", project: connected.project.path });
-    }}><span aria-hidden="true">📌 {each().facts.length}</span></IconButton>}</Show>;
+    }}><span aria-hidden="true">{copy.pinGlyph(each().facts.length)}</span></IconButton>}</Show>;
 };
 
 export const RailRowView = (props: {

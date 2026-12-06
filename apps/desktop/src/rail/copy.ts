@@ -92,6 +92,7 @@ export const copy = {
   land: "Land",
   removeAll: "Remove all",
   copied: sharedCopy.copied,
+  pinGlyph: (facts: number) => `📌 ${facts}`,
   pinMark: (facts: number) => `Pinned: ${facts} ${facts === 1 ? "fact" : "facts"}`,
   pinSaid: "Said",
   pinPicked: "Picked",
