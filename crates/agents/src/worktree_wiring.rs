@@ -7,15 +7,20 @@ use contracts::agent::{
 
 impl Agents {
     /// G3: how far the Agent's Worktree is from its Base. Reads only.
-    pub(super) async fn worktree_state(&self, id: &str) -> Result<WorktreeState, RpcError> {
+    pub(super) async fn worktree_state(
+        &self,
+        id: &str,
+        fresh: bool,
+    ) -> Result<WorktreeState, RpcError> {
         let record = self.shared.node(id)?.worktree();
         let Some(record) = record else {
             return Err(RpcError::new(code::NOT_FOUND, format!("no_worktree: {id}")));
         };
         let (git, project) = (self.shared.git.bounded(), self.project_dir().to_owned());
+        let agent = id.to_owned();
         let worktree = worktree::Worktree::from(&record);
         let (mut state, head) = tokio::task::spawn_blocking(move || {
-            let state = git.state(&project, &worktree)?;
+            let state = git.state_of(&project, &agent, &worktree, fresh)?;
             let head = git.reference(&project, &format!("refs/heads/{}", worktree.branch));
             Ok::<_, RpcError>((state, head.ok().flatten()))
         })

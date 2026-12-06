@@ -5,7 +5,12 @@ use serde_json::Value;
 
 use super::Launcher;
 use rpc::RpcError;
-use std::path::Path;
+use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const LABELS: [&str; 4] = ["sh", "bash", "zsh", "shell"];
 
@@ -46,10 +51,15 @@ fn commands_of(text: &str, out: &mut Vec<String>) {
     out.extend(pending);
 }
 
-/// Every shell command the assistant's text records of a JSONL conversation hold, each once.
-pub(super) fn shell_commands(record: &[u8]) -> Vec<String> {
-    let mut found = Vec::new();
-    for line in record.split(|byte| *byte == b'\n') {
+/// Add the commands of every assistant text in `record` to `found`, each once; returns the lines
+/// parsed.
+fn collect(record: &[u8], found: &mut Vec<String>) -> usize {
+    let mut parsed = 0;
+    for line in record
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+    {
+        parsed += 1;
         let Ok(entry) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
@@ -60,26 +70,96 @@ pub(super) fn shell_commands(record: &[u8]) -> Vec<String> {
         for part in content.into_iter().flatten() {
             let is_text = part.get("type").and_then(Value::as_str) == Some("text");
             if let Some(text) = part.get("text").and_then(Value::as_str).filter(|_| is_text) {
-                commands_of(text, &mut found);
+                let mut commands = Vec::new();
+                commands_of(text, &mut commands);
+                for command in commands {
+                    if !found.contains(&command) {
+                        found.push(command);
+                    }
+                }
             }
         }
     }
-    let mut seen = std::collections::HashSet::new();
-    found.retain(|command| seen.insert(command.clone()));
-    found
+    parsed
+}
+
+/// RWM1c: what one conversation record's last read found, so the next parses only what it gained.
+struct Seen {
+    inode: u64,
+    len: u64,
+    offset: u64,
+    commands: Vec<String>,
+}
+
+#[derive(Default)]
+pub(super) struct PrintedCache {
+    records: Mutex<HashMap<PathBuf, Seen>>,
+    parsed: AtomicUsize,
+}
+
+impl PrintedCache {
+    /// Every shell command the record at `path` printed, in order, each once. A record that grew
+    /// is parsed from where the last read ended; one that shrank or was replaced, whole.
+    fn read(&self, path: &Path) -> Result<Vec<String>, RpcError> {
+        let fail = |err: std::io::Error| RpcError::internal(format!("{}: {err}", path.display()));
+        let meta = std::fs::metadata(path).map_err(fail)?;
+        let mut records = self.records.lock().unwrap_or_else(|e| e.into_inner());
+        let seen = records.entry(path.to_owned()).or_insert(Seen {
+            inode: meta.ino(),
+            len: 0,
+            offset: 0,
+            commands: Vec::new(),
+        });
+        if seen.inode != meta.ino() || meta.len() < seen.offset {
+            *seen = Seen {
+                inode: meta.ino(),
+                len: 0,
+                offset: 0,
+                commands: Vec::new(),
+            };
+        }
+        if meta.len() == seen.len && seen.offset > 0 {
+            return Ok(seen.commands.clone());
+        }
+        let mut file = std::fs::File::open(path).map_err(fail)?;
+        file.seek(SeekFrom::Start(seen.offset)).map_err(fail)?;
+        let mut gained = Vec::new();
+        file.read_to_end(&mut gained).map_err(fail)?;
+        // Claude appends records; a concurrent incomplete last one belongs to the next read.
+        let end = gained
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .map_or(0, |end| end + 1);
+        if end == 0 && seen.offset == 0 {
+            return Err(RpcError::internal(
+                "saved conversation has no complete records",
+            ));
+        }
+        let parsed = collect(gained.get(..end).unwrap_or_default(), &mut seen.commands);
+        self.parsed.fetch_add(parsed, Ordering::Relaxed);
+        seen.offset += end as u64;
+        seen.len = meta.len();
+        Ok(seen.commands.clone())
+    }
 }
 
 impl Launcher {
     /// The shell commands the conversation `id` printed; a missing record is an error, as for
     /// every read of a saved conversation.
     pub fn printed_commands(&self, cwd: &Path, id: &str) -> Result<Vec<String>, RpcError> {
-        Ok(shell_commands(&self.record_conversation(cwd, id)?))
+        self.printed.read(&self.conversation_path(cwd, id)?)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn commands(record: &[u8]) -> Vec<String> {
+        let mut found = Vec::new();
+        collect(record, &mut found);
+        found
+    }
 
     fn record(text: &str) -> Vec<u8> {
         let entry = serde_json::json!({"type":"assistant","message":{"content":[{"type":"text","text":text}]}});
@@ -90,12 +170,47 @@ mod tests {
     fn u7889a_only_shell_blocks_give_commands_with_the_dollar_dropped_and_continuations_joined() {
         let text = "Run:\n```bash\n$ brew upgrade ollama && brew services restart ollama\n\nollama run inkling-2-mini\n```\nthen `ls` and\n```ts\nconst x = 1;\n```\n```sh\ncargo build \\\n  --release\n```\nprose line";
         assert_eq!(
-            shell_commands(&record(text)),
+            commands(&record(text)),
             [
                 "brew upgrade ollama && brew services restart ollama",
                 "ollama run inkling-2-mini",
                 "cargo build --release",
             ]
+        );
+    }
+
+    #[test]
+    fn rwm1c_a_second_read_parses_only_what_the_record_gained() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("record.jsonl");
+        let cache = PrintedCache::default();
+        std::fs::write(&path, record("```sh\none\n```")).unwrap();
+        assert_eq!(cache.read(&path).unwrap(), ["one"]);
+        assert_eq!(cache.parsed.load(Ordering::Relaxed), 1);
+
+        assert_eq!(cache.read(&path).unwrap(), ["one"]);
+        assert_eq!(
+            cache.parsed.load(Ordering::Relaxed),
+            1,
+            "no growth parses nothing"
+        );
+
+        let mut grown = std::fs::read(&path).unwrap();
+        grown.extend(record("```sh\ntwo\n```"));
+        std::fs::write(&path, grown).unwrap();
+        assert_eq!(cache.read(&path).unwrap(), ["one", "two"]);
+        assert_eq!(
+            cache.parsed.load(Ordering::Relaxed),
+            2,
+            "only the new entry"
+        );
+
+        std::fs::write(&path, record("```sh\nthree\n```")).unwrap();
+        assert_eq!(cache.read(&path).unwrap(), ["three"]);
+        assert_eq!(
+            cache.parsed.load(Ordering::Relaxed),
+            3,
+            "a shorter record parses whole"
         );
     }
 }
