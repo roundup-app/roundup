@@ -209,6 +209,7 @@
     Method { name: "agent.skills", params: "agent_NodeId", result: "agent_Skills" },
     Method { name: "agent.digest", params: "agent_NodeId", result: "agent_Digest" },
     Method { name: "agent.wake", params: "agent_WakeParams", result: "agent_Woken" },
+    Method { name: "agent.checkReport", params: "agent_CheckReportParams", result: "null" },
     Method { name: "project.resources", params: "null", result: "project_Resources" },
     Method { name: "message.progress", params: "message_ProgressParams", result: "message_Progress" },
     Method { name: "message.report", params: "message_ReportParams", result: "message_ResultReport" },
