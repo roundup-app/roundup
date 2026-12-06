@@ -738,7 +738,11 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
                           multiple={selected().length > 1}
                           tabbable={tabbableId() === view().node.id}
                           branch={branches().has(view().node.id)}
-                          onToggle={() => rail.toggleCollapsed(view().node.id)} onRetryRemoval={() => { connected.removalFailures.clear(view().node.id); menu.requestRemove(view().node, rail.exitOf(view().node)); }}
+                          onToggle={() => rail.toggleCollapsed(view().node.id)}
+                          onRetryRemoval={() => {
+                            connected.removalFailures.clear(view().node.id);
+                            menu.requestRemove(view().node, rail.exitOf(view().node));
+                          }}
                           onOpen={id => openRow(id ?? view().node.id)}
                           onFailure={(message) => {
                             const id = view().node.id;
