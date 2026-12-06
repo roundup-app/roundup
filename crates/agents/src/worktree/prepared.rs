@@ -229,7 +229,8 @@ impl Git {
         self.finish(project, plan)
     }
 
-    /// G2542d: park the directory on a detached commit and delete only the Agent branch.
+    /// G2542d: park the directory on a detached commit and delete only the Agent branch. A
+    /// directory on another branch, detached or unlisted stays as it is (AF8717j).
     pub(crate) fn release_prepared(
         &self,
         project: &Path,
@@ -250,9 +251,7 @@ impl Git {
                     self.run(&path, &["switch", "--detach", tip])
                         .map_err(failed)?;
                 }
-                Some((_, None)) => {}
-                Some(_) => return Err(failed("recorded Worktree path belongs to another branch")),
-                None => return Err(failed("recorded Worktree path is unregistered")),
+                _ => {}
             }
         }
         if let Some(expected) = expected {
@@ -263,6 +262,7 @@ impl Git {
     }
 
     /// G2542d: explicit discard of the Agent's tracked and untracked work. Ignored files stay.
+    /// AF8717j: on whatever branch the directory is; one git does not list is left as it is.
     pub(crate) fn discard_prepared(
         &self,
         project: &Path,
@@ -277,7 +277,9 @@ impl Git {
                 .into_iter()
                 .find(|(entry, _)| *entry == path)
             {
-                Some((_, Some(branch))) if branch == reference => {
+                // A parked (detached) directory holds no Agent work.
+                Some((_, None)) | None => {}
+                Some((_, Some(_))) => {
                     let base = self
                         .reference(project, &format!("refs/heads/{}", worktree.base))?
                         .or_else(|| tip.clone())
@@ -286,9 +288,6 @@ impl Git {
                         .map_err(failed)?;
                     self.run(&path, &["clean", "-fd"]).map_err(failed)?;
                 }
-                Some((_, None)) => {}
-                Some(_) => return Err(failed("recorded Worktree path belongs to another branch")),
-                None => return Err(failed("recorded Worktree path is unregistered")),
             }
         }
         if let Some(tip) = tip {

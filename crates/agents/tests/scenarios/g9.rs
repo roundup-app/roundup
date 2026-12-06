@@ -35,11 +35,7 @@ fn g9_same_filesystem_backup_moves_the_directory() {
     let registration = std::fs::read(w.path.join(".git")).unwrap();
     let base = git.run(dir.path(), &["rev-parse", "HEAD"]).unwrap();
     let removal = git
-        .prepare_removal(
-            dir.path(),
-            std::slice::from_ref(&w),
-            contracts::agent::RemoveScope::This,
-        )
+        .prepare_removal(dir.path(), std::slice::from_ref(&w))
         .unwrap();
     let saved = removal.entries[0]
         .2
@@ -66,11 +62,7 @@ fn g9_same_filesystem_backup_moves_the_directory() {
 fn g9_success_removes_worktrees_branches_and_backups() {
     let (dir, git, w) = repository();
     let mut removal = git
-        .prepare_removal(
-            dir.path(),
-            std::slice::from_ref(&w),
-            contracts::agent::RemoveScope::This,
-        )
+        .prepare_removal(dir.path(), std::slice::from_ref(&w))
         .unwrap();
     let backup = removal.entries[0].2.as_ref().unwrap().path().to_owned();
     removal.remove(&git, dir.path()).unwrap();
@@ -222,11 +214,7 @@ fn g9_failed_copy_keeps_the_original() {
 fn g9_restore_preserves_external_writes() {
     let (dir, git, w) = repository();
     let mut removal = git
-        .prepare_removal(
-            dir.path(),
-            std::slice::from_ref(&w),
-            contracts::agent::RemoveScope::This,
-        )
+        .prepare_removal(dir.path(), std::slice::from_ref(&w))
         .unwrap();
     let backup = removal.entries[0].2.as_ref().unwrap().path().to_owned();
     removal.remove(&git, dir.path()).unwrap();
@@ -265,11 +253,7 @@ fn g9_restore_preserves_external_writes() {
 fn g9_failed_restore_keeps_recoverable_backup() {
     let (dir, git, w) = repository();
     let mut removal = git
-        .prepare_removal(
-            dir.path(),
-            std::slice::from_ref(&w),
-            contracts::agent::RemoveScope::This,
-        )
+        .prepare_removal(dir.path(), std::slice::from_ref(&w))
         .unwrap();
     let backup = removal.entries[0].2.as_ref().unwrap().path().to_owned();
     removal.remove(&git, dir.path()).unwrap();
@@ -291,11 +275,7 @@ fn g9_drop_before_git_removal_restores_prepared_moves() {
     let (dir, git, w) = repository();
     let original = identity(&w.path.join("ignored"));
     let removal = git
-        .prepare_removal(
-            dir.path(),
-            std::slice::from_ref(&w),
-            contracts::agent::RemoveScope::This,
-        )
+        .prepare_removal(dir.path(), std::slice::from_ref(&w))
         .unwrap();
     assert!(!w.path.exists());
     drop(removal);
@@ -312,19 +292,29 @@ fn g9_later_preparation_failure_restores_earlier_moves() {
     let (dir, git, w) = repository();
     let plan = git.plan(dir.path(), "second").unwrap();
     let second = git.provision(dir.path(), &plan).unwrap();
-    let mut elsewhere = second.clone();
-    elsewhere.branch = "not-the-registered-branch".to_owned();
+    // A special file the second folder holds stops its preparation after the first moved.
+    let exclude = git
+        .run(dir.path(), &["rev-parse", "--git-path", "info/exclude"])
+        .unwrap();
+    let exclude = dir.path().join(exclude.trim());
+    let mut contents = std::fs::read_to_string(&exclude).unwrap_or_default();
+    contents.push_str("\npipe\n");
+    std::fs::write(&exclude, contents).unwrap();
+    let pipe = second.path.join("pipe");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success()
+    );
     let before = identity(&w.path.join("ignored"));
     let listing = git
         .run(dir.path(), &["worktree", "list", "--porcelain"])
         .unwrap();
     assert!(
-        git.prepare_removal(
-            dir.path(),
-            &[w.clone(), elsewhere],
-            contracts::agent::RemoveScope::This
-        )
-        .is_err()
+        git.prepare_removal(dir.path(), &[w.clone(), second.clone()])
+            .is_err()
     );
     assert_eq!(identity(&w.path.join("ignored")), before);
     assert_eq!(
@@ -332,12 +322,9 @@ fn g9_later_preparation_failure_restores_earlier_moves() {
             .unwrap(),
         listing
     );
+    std::fs::remove_file(&pipe).unwrap();
     let mut removal = git
-        .prepare_removal(
-            dir.path(),
-            &[w.clone(), second.clone()],
-            contracts::agent::RemoveScope::This,
-        )
+        .prepare_removal(dir.path(), &[w.clone(), second.clone()])
         .unwrap();
     removal.remove(&git, dir.path()).unwrap();
     drop(removal);
@@ -366,11 +353,7 @@ fn g9_restore_rename_never_replaces_even_an_empty_external_directory() {
 fn g9_git_repair_failure_keeps_the_ignored_backup_after_guard_drop() {
     let (dir, git, w) = repository();
     let mut removal = git
-        .prepare_removal(
-            dir.path(),
-            std::slice::from_ref(&w),
-            contracts::agent::RemoveScope::This,
-        )
+        .prepare_removal(dir.path(), std::slice::from_ref(&w))
         .unwrap();
     let backup = removal.entries[0].2.as_ref().unwrap().path().to_owned();
     let original = identity(&backup.join("worktree/ignored"));
@@ -405,11 +388,7 @@ fn g9_git_repair_failure_keeps_the_ignored_backup_after_guard_drop() {
 fn g9_removal_preserves_a_branch_advanced_after_preparation() {
     let (dir, git, w) = repository();
     let mut removal = git
-        .prepare_removal(
-            dir.path(),
-            std::slice::from_ref(&w),
-            contracts::agent::RemoveScope::This,
-        )
+        .prepare_removal(dir.path(), std::slice::from_ref(&w))
         .unwrap();
     let advanced = git
         .run(
@@ -450,11 +429,7 @@ fn g9_registration_restore_never_writes_through_an_external_symlink() {
     std::fs::remove_file(w.path.join(".git")).unwrap();
     symlink(&external, w.path.join(".git")).unwrap();
     let mut removal = git
-        .prepare_removal(
-            dir.path(),
-            std::slice::from_ref(&w),
-            contracts::agent::RemoveScope::This,
-        )
+        .prepare_removal(dir.path(), std::slice::from_ref(&w))
         .unwrap();
     removal.remove(&git, dir.path()).unwrap();
     removal.restore(&git, dir.path()).unwrap();
@@ -483,11 +458,7 @@ fn g2542d_enrolled_removal_and_rollback_retain_the_directory() {
 
     // Rolled back: nothing moved, nothing deleted.
     let removal = git
-        .prepare_removal(
-            dir.path(),
-            std::slice::from_ref(&w),
-            contracts::agent::RemoveScope::This,
-        )
+        .prepare_removal(dir.path(), std::slice::from_ref(&w))
         .unwrap();
     assert_eq!(identity(&w.path), directory);
     removal.restore(&git, dir.path()).unwrap();
@@ -499,11 +470,7 @@ fn g2542d_enrolled_removal_and_rollback_retain_the_directory() {
 
     // Removed: the branch goes, the directory parks on its tip with the ignored file.
     let mut removal = git
-        .prepare_removal(
-            dir.path(),
-            std::slice::from_ref(&w),
-            contracts::agent::RemoveScope::This,
-        )
+        .prepare_removal(dir.path(), std::slice::from_ref(&w))
         .unwrap();
     removal.remove(&git, dir.path()).unwrap();
     assert_eq!(identity(&w.path), directory);
