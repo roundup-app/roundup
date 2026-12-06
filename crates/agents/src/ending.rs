@@ -245,7 +245,7 @@ impl Shared {
                     .flatten(),
             )
         };
-        if let Some(Agent {
+        let stopped = if let Some(Agent {
             slot: Slot::Running(run),
             facts,
         }) = self.runs().agent_mut(id)
@@ -254,6 +254,14 @@ impl Shared {
                 run.note_end(contracts::agent::EndedBy::Idle, None);
             }
             self.apply(None, run, facts, id, &actor, Observation::Stopped, None)?;
+            run.end().map(|end| (run.attempt().to_owned(), end.clone()))
+        } else {
+            None
+        };
+        // RS8854: taken after `runs` is released, as the rail's lock comes first.
+        if let Some((attempt, end)) = stopped {
+            self.rail()
+                .record_run_end(crate::rail::agent_id(id)?, &attempt, &end)?;
         }
         let killed = match terminal_id {
             Some(terminal_id) => {
