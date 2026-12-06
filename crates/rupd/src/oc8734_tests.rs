@@ -1,5 +1,5 @@
-//! OC8734b, OC8734c: a pass whose store revisions and in-memory inputs are unchanged reads no
-//! record, and a changed store is the only one read.
+//! OC8711a, OC8711b, OC8734b, OC8734c: a pass whose store revisions and in-memory inputs are
+//! unchanged reads no record, and a changed store is the only one read.
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -34,6 +34,11 @@ impl Store {
 
     fn write(&self, record: Value) {
         self.records.lock().push(record);
+        self.revision.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn replace(&self, records: Vec<Value>) {
+        *self.records.lock() = records;
         self.revision.fetch_add(1, Ordering::SeqCst);
     }
 
@@ -178,7 +183,7 @@ fn allocated(run: impl Future<Output = ()>) -> u64 {
 }
 
 #[test]
-fn oc8734b_an_unchanged_digest_pass_reads_nothing() {
+fn oc8711a_an_unchanged_digest_pass_reads_nothing_and_allocates_under_1mb() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let f = fixture();
     let (mut facts, mut last) = (Facts::default(), None);
@@ -194,7 +199,7 @@ fn oc8734b_an_unchanged_digest_pass_reads_nothing() {
 }
 
 #[test]
-fn oc8734b_an_unchanged_workstream_state_pass_reads_nothing() {
+fn oc8711b_an_unchanged_rail_pass_allocates_under_1mb() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let f = fixture();
     let (tell, mut last) = (Tell::default(), None);
@@ -210,7 +215,7 @@ fn oc8734b_an_unchanged_workstream_state_pass_reads_nothing() {
 }
 
 #[tokio::test]
-async fn oc8734c_a_changed_record_is_the_only_one_read() {
+async fn oc8711a_a_changed_record_is_the_only_one_read() {
     let f = fixture();
     f.reader.world().await.unwrap();
     let before = [&f.rail, &f.todos, &f.pads, &f.messages].map(|s| s.reads());
@@ -227,6 +232,51 @@ async fn oc8734c_a_changed_record_is_the_only_one_read() {
         ],
         [0, 1, 0, 0]
     );
+}
+
+fn row(id: &str, kind: &str, parent: Option<&str>, status: &str) -> Value {
+    serde_json::to_value(
+        serde_json::from_value::<RailNode>(json!({
+            "id": id, "kind": kind, "name": id, "parent": parent, "order": 0,
+            "status": {"kind": status, "label": "", "since": 1, "finished": "0"},
+            "can_resume": false, "can_make_workstream": false, "can_save_as_mode": false,
+            "yolo": false, "stray": [],
+        }))
+        .unwrap(),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn oc8711b_a_changed_workstream_is_the_only_one_read() {
+    let f = fixture();
+    let rows = |child: &str| {
+        vec![
+            row("ws", "workstream", None, "idle"),
+            row("c", "agent", Some("ws"), child),
+        ]
+    };
+    f.rail.replace(rows("idle"));
+    let mut events = f.daemon.bus.subscribe();
+    let (tell, mut last) = (Tell::default(), None);
+    f.state(&tell, &mut last).await;
+    let before = [&f.rail, &f.todos, &f.pads, &f.messages].map(|s| s.reads());
+    f.rail.replace(rows("error"));
+    f.state(&tell, &mut last).await;
+    let after = [&f.rail, &f.todos, &f.pads, &f.messages].map(|s| s.reads());
+    assert!(after[0] > before[0], "the changed Rail is read");
+    assert_eq!(
+        [after[1], after[2], after[3]],
+        [before[1], before[2], before[3]]
+    );
+    let mut told = || {
+        std::iter::from_fn(|| events.try_recv().ok())
+            .filter(|e| matches!(e.data, contracts::EventData::RailChanged))
+            .count()
+    };
+    assert_eq!(told(), 1, "the change is told once");
+    f.state(&tell, &mut last).await;
+    assert_eq!(told(), 0, "an unchanged pass tells nothing");
 }
 
 #[tokio::test]

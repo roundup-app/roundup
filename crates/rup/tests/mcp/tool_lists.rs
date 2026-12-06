@@ -75,6 +75,7 @@ pub const NO_TOOL: &[&str] = &[
 pub fn tool_name(method: &str) -> String {
     match method {
         "agent.setOrder" => "agent_set_order".into(),
+        "agent.checkReport" => "agent_check_report".into(),
         other => other.replace('.', "_"),
     }
 }

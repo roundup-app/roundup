@@ -91,6 +91,7 @@ mod workstream_state;
 
 use connection::{Frame, failure};
 pub use connection::{accept, serve};
+pub use extensions::touched;
 pub use observers::Observers;
 use observers::{
     messages_env, overview_read_observer, resume_effect_observer, steer_effect_observer,

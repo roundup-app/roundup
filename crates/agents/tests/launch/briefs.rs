@@ -354,3 +354,37 @@ fn cc3_the_brief_lists_no_deferred_tools() {
     assert!(door.contains("`agent_wake`:"), "a rule stays in prose");
     assert!(brief(&s, "7", Role::Agent).contains("- `deliverable_list`:"));
 }
+
+#[test]
+fn a8646c_the_brief_tells_the_parent_to_check_each_report() {
+    let s = setup();
+    for role in [Role::Door, Role::Agent] {
+        let text = brief(&s, "7", role);
+        for instruction in [
+            "call `agent_check_report` once with a verdict per pin fact before you accept the report or pass it on",
+            "builds something the pin lists as passed over",
+            "departs from the approved draft",
+            "contradicts a pinned fact",
+            "never to the user",
+        ] {
+            assert!(text.contains(instruction), "{role:?} missing {instruction}");
+        }
+    }
+}
+
+#[test]
+fn a8646c_the_brief_names_the_clash_question_in_order() {
+    let s = setup();
+    let text = brief(&s, "7", Role::Door);
+    let at = |part: &str| text.find(part).unwrap_or_else(|| panic!("missing {part}"));
+    let order = [
+        "record `clashed` and ask once, whom `agent_context` names under `ask`",
+        "`Pin fact <n> and <the check> cannot both hold`",
+        "the user's pick word for word with its date",
+        "the conflict in one line",
+        "the draft's link from the pin",
+        "keep the pick or take the check",
+        "never an image",
+    ];
+    assert!(order.windows(2).all(|pair| at(pair[0]) < at(pair[1])));
+}

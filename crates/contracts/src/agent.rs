@@ -34,10 +34,10 @@ pub use rail_node::{
 };
 mod launch;
 pub use launch::{
-    CallItADayParams, CalledItADay, CreateModeParams, CreateWorkstreamParams, DayEnded, Extras,
-    ExtrasAddParams, HandoffParams, LaunchParams, ModeRestartParams, PermissionMode, PickUpFailure,
-    PickUpParams, PickUpResult, PickedUp, Pin, SpawnParams, SpawnRole, StartAttribution,
-    StartDoorParams,
+    CallItADayParams, CalledItADay, CheckReportParams, CreateModeParams, CreateWorkstreamParams,
+    DayEnded, Extras, ExtrasAddParams, HandoffParams, LaunchParams, ModeRestartParams,
+    PermissionMode, PickUpFailure, PickUpParams, PickUpResult, PickedUp, Pin, PinCheck,
+    PinCheckKind, SpawnParams, SpawnRole, StartAttribution, StartDoorParams,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

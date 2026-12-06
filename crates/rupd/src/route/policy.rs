@@ -152,6 +152,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("agent.callPaths", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.changedFiles", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.channelUp", Policy { inputs: Inputs::Id, ..PLAIN }),
+    ("agent.checkReport", Policy { actor: Actor::Caller, inputs: Inputs::Agent, ..PLAIN }),
     ("agent.commands", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.compareFile", Policy { inputs: Inputs::Id, ..PLAIN }),
     ("agent.context", Policy { inputs: Inputs::Id, ..PLAIN }),

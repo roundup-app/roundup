@@ -59,8 +59,11 @@ async fn hu12a_one_listing_call_per_repo_with_etags() {
 
     channel.poll(&mut apply).await.unwrap();
     let listings = fake.listings();
-    assert_eq!(listings.len(), 2);
-    assert!(listings[1].contains("If-None-Match"), "{listings:?}");
+    assert_eq!(listings.len(), 3, "one call per unfinished run");
+    channel.poll(&mut apply).await.unwrap();
+    let listings = fake.listings();
+    assert_eq!(listings.len(), 5);
+    assert!(listings[3].contains("If-None-Match"), "{listings:?}");
     assert_eq!(seen.borrow().len(), 3, "a 304 hands nothing");
 
     fake.push_reports(
@@ -212,4 +215,46 @@ async fn hu12a_the_fake_github_serves_refs_dispatch_and_cancel() {
     let calls = fake.calls();
     assert!(calls.contains(&"workflow run roundup-ci.yml -f key=k1".to_owned()));
     assert!(calls.contains(&"run cancel 42".to_owned()));
+}
+
+#[tokio::test]
+async fn oc8711d_a_poll_requests_only_unfinished_runs() {
+    let fake = FakeGithub::new();
+    fake.push_reports(
+        "done0",
+        "a",
+        &[report("h0", "done0", "a", 1, json!({"type": "landed"}))],
+    );
+    let landed = git(&fake.origin(), &["rev-parse", "refs/roundup/runs/done0/a"]);
+    let updates: String = (1..1000)
+        .map(|n| format!("update refs/roundup/runs/done{n}/a {landed}\n"))
+        .collect();
+    let mut update = Command::new("git")
+        .args(["update-ref", "--stdin"])
+        .current_dir(fake.origin())
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut update.stdin.take().unwrap(), updates.as_bytes()).unwrap();
+    assert!(update.wait().unwrap().success());
+    fake.push_reports("live", "a", &[report("h1", "live", "a", 1, status("one"))]);
+    let mut channel = channel(&fake);
+    channel.watch("h1");
+    let mut apply = |_: &CiReport| Ok(());
+    channel.poll(&mut apply).await.unwrap();
+    channel.poll(&mut apply).await.unwrap();
+    let listings = fake.listings();
+    assert!(listings[0].ends_with("roundup/runs/"), "{listings:?}");
+    assert!(listings[1].contains("roundup/runs/live/"), "{listings:?}");
+    assert!(!listings[1].contains("done"), "{listings:?}");
+    fake.push_reports(
+        "live",
+        "a",
+        &[
+            report("h1", "live", "a", 1, status("one")),
+            report("h1", "live", "a", 2, json!({"type": "landed"})),
+        ],
+    );
+    channel.poll(&mut apply).await.unwrap();
+    assert!(!channel.unfinished());
 }

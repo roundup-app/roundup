@@ -12,6 +12,7 @@ import type { CallPathsParams as agent_CallPathsParams } from "./agent/CallPaths
 import type { CalledItADay as agent_CalledItADay } from "./agent/CalledItADay";
 import type { ChangedFiles as agent_ChangedFiles } from "./agent/ChangedFiles";
 import type { ChangedFilesParams as agent_ChangedFilesParams } from "./agent/ChangedFilesParams";
+import type { CheckReportParams as agent_CheckReportParams } from "./agent/CheckReportParams";
 import type { CompareFileParams as agent_CompareFileParams } from "./agent/CompareFileParams";
 import type { Context as agent_Context } from "./agent/Context";
 import type { CreateModeParams as agent_CreateModeParams } from "./agent/CreateModeParams";
@@ -446,6 +447,7 @@ export type RpcMethods = {
   "agent.skills": { params: agent_NodeId; result: agent_Skills };
   "agent.digest": { params: agent_NodeId; result: agent_Digest };
   "agent.wake": { params: agent_WakeParams; result: agent_Woken };
+  "agent.checkReport": { params: agent_CheckReportParams; result: null };
   "project.resources": { params: null; result: project_Resources };
   "message.progress": { params: message_ProgressParams; result: message_Progress };
   "message.report": { params: message_ReportParams; result: message_ResultReport };
