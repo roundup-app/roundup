@@ -6,7 +6,8 @@
 .pin-panel th { padding: 0 var(--space-2) var(--space-1) 0; text-align: start; font-size: var(--text-caption); font-weight: 400; color: var(--grey); }
 .pin-panel td { padding: var(--space-2) var(--space-2) var(--space-2) 0; border-block-start: var(--hairline-width) solid var(--hairline); vertical-align: top; overflow-wrap: anywhere; }
 .pin-row { cursor: pointer; }
-.pin-row .pin-row-button { inline-size: 100%; block-size: auto; min-inline-size: 0; justify-content: flex-start; font: inherit; text-align: start; }
+.pin-row .pin-row-button, .pin-row .pin-row-button * { font-family: var(--font-ui); }
+.pin-row .pin-row-button { inline-size: 100%; block-size: auto; min-inline-size: 0; justify-content: flex-start; font: inherit; text-align: start; white-space: normal; overflow-wrap: anywhere; padding: 0; }
 .pin-said { font-style: italic; }
 .pin-mark-word[data-mark="!"] { color: var(--accent); }
 .pin-more td { border-block-start: none; padding-block-start: 0; color: var(--grey); }
