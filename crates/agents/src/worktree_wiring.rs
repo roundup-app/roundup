@@ -166,16 +166,26 @@ impl Agents {
         let (git, plan_project, plan_id) =
             (self.shared.git.bounded(), project.clone(), id.to_owned());
         let branch = branch.map(str::to_owned);
-        let plan = tokio::task::spawn_blocking(move || {
+        let mut plan = tokio::task::spawn_blocking(move || {
             git.plan_on(&plan_project, &plan_id, branch.as_deref())
         })
         .await
         .map_err(RpcError::internal)??;
-        self.shared
-            .rail()
-            .mark_worktree_provisioning(crate::rail::agent_id(id)?, &plan)?;
-        let (git, provisioning_plan) = (self.shared.git.bounded(), plan.clone());
         let spare = self.shared.claim_spare();
+        if let Some(spare) = &spare {
+            plan.worktree.path.clone_from(spare);
+        }
+        if let Err(err) = self
+            .shared
+            .rail()
+            .mark_worktree_provisioning(crate::rail::agent_id(id)?, &plan)
+        {
+            if let Some(spare) = &spare {
+                self.shared.release_spare(spare);
+            }
+            return Err(err.into());
+        }
+        let (git, provisioning_plan) = (self.shared.git.bounded(), plan.clone());
         let taken = spare.clone();
         let made = match tokio::task::spawn_blocking(move || match &taken {
             Some(spare) => git.provision_from(&project, &provisioning_plan, spare),
@@ -186,14 +196,14 @@ impl Agents {
         {
             Ok(made) => {
                 if let Some(spare) = &spare {
-                    self.shared.release_spare(spare);
+                    self.shared.consume_spare(spare);
                     self.shared.keep_spares_later();
                 }
                 made
             }
             Err(err) => {
                 if let Some(spare) = &spare {
-                    self.shared.release_spare(spare);
+                    self.shared.consume_spare(spare);
                 }
                 let (git, recovery_project, recovery_plan) = (
                     self.shared.git.bounded(),
