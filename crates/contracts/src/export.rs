@@ -89,6 +89,7 @@ pub fn types() -> specta::Types {
         .register::<crate::agent::OwnedChanges>()
         .register::<crate::agent::AgentDir>()
         .register::<crate::agent::ChangedFilesParams>()
+        .register::<crate::agent::WorktreeStateParams>()
         .register::<crate::agent::CompareTarget>()
         .register::<crate::agent::CompareFileParams>()
         .register::<crate::agent::RemoteMain>()

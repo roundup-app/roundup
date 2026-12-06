@@ -65,6 +65,7 @@ import type { StartDoorParams as agent_StartDoorParams } from "./agent/StartDoor
 import type { WakeParams as agent_WakeParams } from "./agent/WakeParams";
 import type { Woken as agent_Woken } from "./agent/Woken";
 import type { WorktreeState as agent_WorktreeState } from "./agent/WorktreeState";
+import type { WorktreeStateParams as agent_WorktreeStateParams } from "./agent/WorktreeStateParams";
 import type { Ask as ask_Ask } from "./ask/Ask";
 import type { PickParams as ask_PickParams } from "./ask/PickParams";
 import type { PlaceParams as ask_PlaceParams } from "./ask/PlaceParams";
@@ -250,7 +251,7 @@ export type RpcMethods = {
   "agent.stop": { params: agent_NodeId; result: null };
   "agent.prompt": { params: agent_PromptParams; result: null };
   "agent.interrupt": { params: agent_NodeId; result: null };
-  "agent.worktreeState": { params: agent_NodeId; result: agent_WorktreeState };
+  "agent.worktreeState": { params: agent_WorktreeStateParams; result: agent_WorktreeState };
   "agent.changedFiles": { params: agent_ChangedFilesParams; result: agent_ChangedFiles };
   "agent.repeatScan": { params: agent_ChangedFilesParams; result: agent_ScanSpots };
   "agent.postSpots": { params: agent_PostSpotsParams; result: null };

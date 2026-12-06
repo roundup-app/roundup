@@ -1,0 +1,9 @@
+# Resume follows the branch an Agent's folder is on (RB8811)
+
+Module: `crates/agents` (`src/worktree/`), `crates/rupd`. Id: RB8811. Work order: [#8811](https://github.com/roundup-app/roundup/issues/8811). Terms: Worktree (`GLOSSARY.md`). Follows AF8717g (`scenarios/agent-folders.md`) and A22 (`scenarios/agents.md`).
+
+**RB8811 Resume never refuses over the folder's branch.** Given an ended Agent with its own Worktree (`adopted: false`) whose folder the Agent then switched to another branch (`git switch -c other`, or a checkout of a branch that already exists), when `agent.resume {id}` is called, then it succeeds, the Agent starts with that folder as its working directory, and the node's `worktree.branch` is the folder's current branch (`other`), returned by `agent.resume` and by `rail.tree` and kept across a Daemon restart (G6). `worktree.path` and `base` are unchanged, and no `git` command that writes (`checkout`, `switch`, `reset`, `branch`, `update-ref`) runs in the folder or the Project; the registered branch `roundup/agent-<id>` and every commit stay. A later `agent.worktreeState` (G3), `agent.land` (G4) and removal (AF8717b) act on the new branch. No call fails with `worktree_mismatched`, and the App shows no text about a branch change, a mismatch or a git step (AF8717g). A folder that is gone, a detached HEAD and an unregistered folder answer as A22 says; an adopted folder (G11, G12) resumes exactly as before. Tests: `rb8811_resume_follows_the_folders_branch` (a real git repository: spawn with Worktrees on, end the Agent, switch the folder to `other`, resume; asserts the reply, the working directory, `rail.tree` after a restart and the unchanged refs) and `rb8811_adopted_folder_resume_is_unchanged` (an adopted folder on another branch resumes as G12 has it).
+
+## Gates and observers
+
+Policy: P11 holds because resume writes no git state; the record follows the folder. The App seam gains no command and `contracts/` no type.

@@ -615,7 +615,7 @@ async fn u2556b_117_worktrees_share_collectors_without_blocking_git_and_close_ca
     let state = {
         let agents = super::super::store::tests::owner_agents(shared.clone(), _data.path());
         agents
-            .worktree_state(&identities(&shared).unwrap()[0].agent)
+            .worktree_state(&identities(&shared).unwrap()[0].agent, true)
             .await
             .unwrap()
     };
@@ -727,14 +727,14 @@ async fn u2556a_base_state_is_authoritative_with_optional_wire_facts() {
     );
     let wire = |state| serde_json::to_value(state).unwrap();
     assert_eq!(
-        wire(agents.worktree_state(&node.id).await.unwrap()),
+        wire(agents.worktree_state(&node.id, true).await.unwrap()),
         json!({
             "ahead":1,"behind":1,"dirty":false,"ci":{"state":"passed","stale":false},"pr":{"number":23,"stale":false}
         })
     );
     std::fs::create_dir(repo.path().join(".roundup")).unwrap();
     std::fs::write(repo.path().join(".roundup/only"), "internal").unwrap();
-    assert!(!agents.worktree_state(&node.id).await.unwrap().dirty);
+    assert!(!agents.worktree_state(&node.id, true).await.unwrap().dirty);
     for (name, staged) in [
         ("tracked", false),
         ("committed", true),
@@ -744,7 +744,7 @@ async fn u2556a_base_state_is_authoritative_with_optional_wire_facts() {
         if staged {
             git(repo.path(), &["add", name]);
         }
-        assert!(agents.worktree_state(&node.id).await.unwrap().dirty);
+        assert!(agents.worktree_state(&node.id, true).await.unwrap().dirty);
         if name == "untracked" {
             std::fs::remove_file(repo.path().join(name)).unwrap();
         } else {
@@ -760,7 +760,7 @@ async fn u2556a_base_state_is_authoritative_with_optional_wire_facts() {
         Instant::now(),
     );
     assert_eq!(
-        wire(agents.worktree_state(&node.id).await.unwrap()),
+        wire(agents.worktree_state(&node.id, true).await.unwrap()),
         json!({
             "ahead":1,"behind":1,"dirty":false,"ci":{"state":"passed","stale":true},"pr":{"number":23,"stale":true}
         })
@@ -774,7 +774,7 @@ async fn u2556a_base_state_is_authoritative_with_optional_wire_facts() {
         Instant::now(),
     );
     assert_eq!(
-        wire(agents.worktree_state(&node.id).await.unwrap()),
+        wire(agents.worktree_state(&node.id, true).await.unwrap()),
         json!({"ahead":1,"behind":1,"dirty":false})
     );
 }
@@ -845,7 +845,7 @@ async fn nr10_public_worktree_evidence_preserves_head_and_completeness() {
         (dir, path)
     };
     let evidence = async || {
-        serde_json::to_value(agents.worktree_state(&node.id).await.unwrap()).unwrap()["evidence"]
+        serde_json::to_value(agents.worktree_state(&node.id, true).await.unwrap()).unwrap()["evidence"]
             .clone()
     };
     // `publish` clears running after the background read, including its gh evidence.

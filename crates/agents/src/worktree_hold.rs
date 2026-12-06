@@ -93,15 +93,20 @@ fn counts(root: &Path, path: &Path) -> bool {
 
 impl Shared {
     /// G3: the Worktree's state from git and Worktrunk's kept facts. Reads only; starts no `wt`.
-    pub(super) async fn compute_worktree_state(&self, id: &str) -> Result<WorktreeState, RpcError> {
+    pub(super) async fn compute_worktree_state(
+        &self,
+        id: &str,
+        fresh: bool,
+    ) -> Result<WorktreeState, RpcError> {
         let record = self.node(id)?.worktree();
         let Some(record) = record else {
             return Err(RpcError::new(code::NOT_FOUND, format!("no_worktree: {id}")));
         };
         let (git, project) = (self.git.bounded(), self.project_dir.clone());
+        let agent = id.to_owned();
         let worktree = worktree::Worktree::from(&record);
         let (mut state, head) = tokio::task::spawn_blocking(move || {
-            let state = git.state(&project, &worktree)?;
+            let state = git.state_of(&project, &agent, &worktree, fresh)?;
             let head = git.reference(&project, &format!("refs/heads/{}", worktree.branch));
             Ok::<_, RpcError>((state, head.ok().flatten()))
         })
@@ -317,7 +322,7 @@ async fn worker(shared: Weak<Shared>, wake: Arc<Notify>, published: Arc<Notify>)
         .into_iter()
         .collect();
         for id in ids {
-            shared.recompute(&id).await;
+            shared.recompute(&id, false).await;
         }
         repoll = shared
             .worktree_holds
@@ -330,7 +335,7 @@ async fn worker(shared: Weak<Shared>, wake: Arc<Notify>, published: Arc<Notify>)
 }
 
 impl Shared {
-    pub(super) async fn recompute(&self, id: &str) {
+    pub(super) async fn recompute(&self, id: &str, fresh: bool) {
         let Some(record) = self.node(id).ok().and_then(|node| node.worktree()) else {
             self.worktree_holds
                 .kept
@@ -339,7 +344,7 @@ impl Shared {
                 .remove(id);
             return;
         };
-        let Ok(state) = self.compute_worktree_state(id).await else {
+        let Ok(state) = self.compute_worktree_state(id, fresh).await else {
             return;
         };
         let changed = {

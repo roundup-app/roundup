@@ -147,6 +147,8 @@ pub struct ClaudeCode {
     delivered: bool,
     /// TS5: when the latest ◐/◑ title of a Message-started turn came.
     spun_at: Option<i64>,
+    /// H8790: this Daemon wrote an Esc and no title has followed: the next star is its answer.
+    interrupted: bool,
     /// TS1: between `PreCompact` and `PostCompact` the vendor shows a star with the turn running.
     compacting: bool,
     /// DCL3: work still running after the foreground turn.
@@ -191,6 +193,7 @@ impl ClaudeCode {
             prompted: false,
             delivered: false,
             spun_at: None,
+            interrupted: false,
             compacting: false,
             background: Box::default(),
             compactions: 0,
@@ -299,12 +302,14 @@ impl ClaudeCode {
         let kind = self.status.as_ref().map(|status| status.kind);
         let first = title.chars().next()?;
         let mut esc = false;
+        let interrupted = self.interrupted;
         if first == '✳' {
             self.spinner_at = None;
-            esc = self
-                .spun_at
-                .take()
-                .is_some_and(|at| (self.clock)() - at < SPINNER_HOLD);
+            esc = std::mem::take(&mut self.interrupted)
+                || self
+                    .spun_at
+                    .take()
+                    .is_some_and(|at| (self.clock)() - at < SPINNER_HOLD);
         }
         match first {
             '◐' | '◑' => {
@@ -323,7 +328,7 @@ impl ClaudeCode {
             '✳' if kind == Some(Kind::Working) && (self.compacting || (self.delivered && !esc)) => {
                 None
             }
-            '✳' if kind == Some(Kind::Working) && self.after_pre_tool_use => {
+            '✳' if kind == Some(Kind::Working) && self.after_pre_tool_use && !interrupted => {
                 let now = (self.clock)();
                 self.star_parked_since.get_or_insert(now);
                 None
@@ -579,6 +584,7 @@ impl ClaudeCode {
         self.star_parked_since = None;
         self.spinner_at = None;
         self.spun_at = None;
+        self.interrupted = false;
         self.asking = None;
         self.unclear = None;
         self.settle(Kind::Working, "working".into())
@@ -703,6 +709,7 @@ impl ClaudeCode {
                 self.waiting = None;
                 self.delivered = false;
                 self.compacting = false;
+                self.interrupted = true;
                 None
             }
             Observation::Finished(finished) => {
