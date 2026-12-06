@@ -82,6 +82,7 @@ impl Seam for Live {
     }
 
     async fn write(&self, terminal: &str, bytes: &[u8]) -> Result<(), rpc::RpcError> {
+        self.terminals.note_user_input(terminal);
         self.terminals.write(terminal, bytes).await
     }
 
