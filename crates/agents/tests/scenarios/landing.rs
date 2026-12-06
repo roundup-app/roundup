@@ -591,6 +591,8 @@ fn track_origin(f: &Fixture) -> PathBuf {
             second.to_str().unwrap(),
         ],
     );
+    git(&second, &["config", "user.email", "t@example.com"]);
+    git(&second, &["config", "user.name", "t"]);
     second
 }
 
