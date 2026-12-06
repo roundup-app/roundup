@@ -11,11 +11,11 @@ const strings = <V>(source: Readonly<Record<string, V>>): [string, string][] =>
 const ADOPT = /^adopt/;
 
 it("af8717g_no_app_copy_names_a_folder_or_its_state", () => {
-  const named = [...strings(appCopy), ...strings(railCopy), ...strings(refusalWords)].filter(([key]) => !ADOPT.test(key) && !/^worktree/.test(key));
+  const named = [...strings(appCopy), ...strings(railCopy), ...strings(refusalWords)].filter(([key]) => !ADOPT.test(key) && !key.startsWith('worktree'));
 
   expect(named.filter(([, text]) => FOLDER_WORDS.test(text))).toEqual([]);
 
-  for (const code of ["worktree_missing", "worktree_branch_missing", "worktree_mismatched", "worktree_detached", "worktree_unregistered", "worktree_failed", "no_worktree"]) {
+  for (const code of ["worktree_missing", "worktree_failed", "no_worktree"]) {
     const found = refusalCopy(`${code}: x`);
 
     expect(found.text).toBe(refusalWords.folder);

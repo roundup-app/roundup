@@ -115,7 +115,7 @@ impl Shared {
             // storage transaction is open.
             let shared = Arc::clone(self);
             let (removal, out) = tokio::task::spawn_blocking(move || {
-                let mut undo = git.prepare_removal(&project, &worktrees, scope)?;
+                let mut undo = git.prepare_removal(&project, &worktrees)?;
                 let mut rail = shared.rail();
                 // Recheck the judged tree: a spawn or move during the judgement must be retried.
                 let current = rail.tree()?;

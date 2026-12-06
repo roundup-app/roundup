@@ -21,86 +21,124 @@ impl Git {
     /// Save every commit the Base lacks and the staged, unstaged and new files git does not
     /// ignore, as one commit on top of them. Ignored files are not saved. The folder's own index
     /// and files stay as they are. An Agent whose work is all on its Base saves no ref.
+    /// AF8717j: the files are read through a temporary index against the repository itself, so a
+    /// conflict, a lock, a detached HEAD or a folder git no longer lists never fails the save; the
+    /// commit's parents are the folder's HEAD and every other tip it does not hold.
     pub fn save_work(&self, project: &Path, worktree: &Worktree) -> Result<bool, RpcError> {
         if worktree.adopted {
             return Ok(false);
         }
         let (dirty, ahead) = self.unlanded(project, worktree)?;
-        let id = worktree
-            .branch
-            .strip_prefix("roundup/agent-")
-            .unwrap_or(&worktree.branch);
+        let id = worktree.agent_key();
         if dirty == 0 && ahead == 0 {
             // With the folder gone, `unlanded` cannot see its work: only a folder that is there
             // and clean makes an earlier save stale.
             if self.exists(&worktree.path) {
-                self.delete_saved_refs(project, id)?;
+                self.delete_saved_refs(project, &id)?;
             }
             return Ok(false);
         }
+        let tips = self.tips(project, worktree)?;
+        let listed = self.listed_at(project, &worktree.path)?;
         if !self.exists(&worktree.path) {
-            let branch = format!("refs/heads/{}", worktree.branch);
-            // A save made while the folder was there holds the branch and its files: keep it.
-            let kept = self.reference(project, &saved_ref(id))?.is_some()
-                && self
-                    .run(
+            // A save made while the folder was there holds its tips and its files: keep it.
+            let saved = self.reference(project, &saved_ref(&id))?;
+            let kept = saved.is_some()
+                && tips.iter().all(|tip| {
+                    self.run(
                         project,
-                        &["merge-base", "--is-ancestor", &branch, &saved_ref(id)],
+                        &["merge-base", "--is-ancestor", tip, &saved_ref(&id)],
                     )
-                    .is_ok();
+                    .is_ok()
+                });
             if !kept {
-                self.run(project, &["update-ref", &saved_ref(id), &branch])
+                let commit = match tips.as_slice() {
+                    [] => return Ok(false),
+                    [tip] => tip.clone(),
+                    [first, rest @ ..] => {
+                        let tree = format!("{first}^{{tree}}");
+                        let mut args = vec!["commit-tree", tree.as_str(), "-p", first.as_str()];
+                        for tip in rest {
+                            args.extend(["-p", tip.as_str()]);
+                        }
+                        args.extend(["-m", "roundup saved commits"]);
+                        self.scratch(project, project, None, &args)?
+                    }
+                };
+                self.run(project, &["update-ref", &saved_ref(&id), &commit])
                     .map_err(failed)?;
+                let _ = self.run(project, &["update-ref", "-d", &staged_ref(&id)]);
             }
             return Ok(true);
         }
-        let index = tempfile::NamedTempFile::new().map_err(failed)?;
-        let scratch = |args: &[&str]| -> Result<String, RpcError> {
-            let output = Command::new("git")
-                .current_dir(&worktree.path)
-                .env("PATH", &self.path)
-                .env("GIT_INDEX_FILE", index.path())
-                .env("GIT_AUTHOR_NAME", "roundup")
-                .env("GIT_AUTHOR_EMAIL", "roundup@localhost")
-                .env("GIT_COMMITTER_NAME", "roundup")
-                .env("GIT_COMMITTER_EMAIL", "roundup@localhost")
-                .args(args)
-                .stdin(Stdio::null())
-                .output()
-                .map_err(failed)?;
-            if !output.status.success() {
-                return Err(failed(String::from_utf8_lossy(&output.stderr).trim()));
-            }
-            Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        let head = match listed.as_ref().and_then(|entry| entry.head.clone()) {
+            Some(head) => head,
+            None => match tips.first() {
+                Some(tip) => tip.clone(),
+                None => self
+                    .commit(project, &worktree.base)?
+                    .ok_or_else(|| failed("no commit to save the folder on"))?,
+            },
         };
-        let head = scratch(&["rev-parse", "HEAD"])?;
-        let staged = self
-            .run(&worktree.path, &["write-tree"])
-            .map_err(failed)?
-            .trim()
-            .to_owned();
-        let staged = scratch(&[
-            "commit-tree",
-            &staged,
-            "-p",
-            &head,
-            "-m",
-            "roundup saved index",
-        ])?;
-        scratch(&["read-tree", &head])?;
-        scratch(&["add", "-A"])?;
-        let tree = scratch(&["write-tree"])?;
-        let commit = scratch(&[
-            "commit-tree",
-            &tree,
-            "-p",
-            &head,
-            "-m",
-            "roundup saved work",
-        ])?;
-        self.run(project, &["update-ref", &staged_ref(id), &staged])
+        let index = tempfile::NamedTempFile::new().map_err(failed)?;
+        let common = self
+            .run(
+                project,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            )
             .map_err(failed)?;
-        self.run(project, &["update-ref", &saved_ref(id), &commit])
+        let files = |args: &[&str]| {
+            self.scratch(&worktree.path, Path::new(&common), Some(index.path()), args)
+        };
+        files(&["read-tree", &head])?;
+        files(&["add", "-A"])?;
+        let tree = files(&["write-tree"])?;
+        // The folder's own index, as the Agent staged it; one git cannot write (a conflict) or
+        // read (no registration) leaves nothing staged.
+        let staged = if listed.is_some() {
+            self.run(&worktree.path, &["write-tree"]).ok()
+        } else {
+            None
+        };
+        let mut parents = vec![head.clone()];
+        for tip in &tips {
+            if !parents.contains(tip)
+                && self
+                    .run(project, &["merge-base", "--is-ancestor", tip, &head])
+                    .is_err()
+            {
+                parents.push(tip.clone());
+            }
+        }
+        let mut args = vec!["commit-tree", tree.as_str()];
+        for parent in &parents {
+            args.extend(["-p", parent.as_str()]);
+        }
+        args.extend(["-m", "roundup saved work"]);
+        let commit = self.scratch(project, project, None, &args)?;
+        match staged {
+            Some(staged) => {
+                let staged = self.scratch(
+                    project,
+                    project,
+                    None,
+                    &[
+                        "commit-tree",
+                        &staged,
+                        "-p",
+                        &head,
+                        "-m",
+                        "roundup saved index",
+                    ],
+                )?;
+                self.run(project, &["update-ref", &staged_ref(&id), &staged])
+                    .map_err(failed)?;
+            }
+            None => {
+                let _ = self.run(project, &["update-ref", "-d", &staged_ref(&id)]);
+            }
+        }
+        self.run(project, &["update-ref", &saved_ref(&id), &commit])
             .map_err(failed)?;
         Ok(true)
     }
@@ -115,6 +153,38 @@ impl Git {
                 .map_err(failed)?;
         }
         Ok(())
+    }
+
+    /// One `git` in `dir` against the repository `git_dir`, with `index` as its index when given,
+    /// committing as roundup.
+    fn scratch(
+        &self,
+        dir: &Path,
+        git_dir: &Path,
+        index: Option<&Path>,
+        args: &[&str],
+    ) -> Result<String, RpcError> {
+        let mut command = Command::new("git");
+        command
+            .current_dir(dir)
+            .env("PATH", &self.path)
+            .env("GIT_AUTHOR_NAME", "roundup")
+            .env("GIT_AUTHOR_EMAIL", "roundup@localhost")
+            .env("GIT_COMMITTER_NAME", "roundup")
+            .env("GIT_COMMITTER_EMAIL", "roundup@localhost")
+            .args(args)
+            .stdin(Stdio::null());
+        if let Some(index) = index {
+            command
+                .env("GIT_DIR", git_dir)
+                .env("GIT_WORK_TREE", dir)
+                .env("GIT_INDEX_FILE", index);
+        }
+        let output = command.output().map_err(failed)?;
+        if !output.status.success() {
+            return Err(failed(String::from_utf8_lossy(&output.stderr).trim()));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     }
 
     /// AF8717e: an ended Agent's folder and branch go, its work saved first when the Base lacks
@@ -134,77 +204,113 @@ impl Git {
         self.remove_aside(project, worktree, false)
     }
 
-    /// AF8717e: an Agent resumed without a folder gets one at its recorded path: from its saved
-    /// work, or fresh from the Base when none was saved.
+    /// AF8717e, AF8717i: an Agent resumed without a folder gets one at its recorded path: from
+    /// its saved work, else from its recorded branch, else fresh from the Base on the branch
+    /// roundup makes. git's stale record of the gone folder is dropped first.
     pub fn make_again(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
         if worktree.adopted || worktree.path.try_exists().map_err(failed)? {
             return Ok(());
         }
+        self.forget_gone(project, worktree)?;
         if self.restore_saved(project, worktree)? {
             return Ok(());
         }
-        let branch = format!("refs/heads/{}", worktree.branch);
-        let start = if self.reference(project, &branch)?.is_some() {
-            None
-        } else {
-            Some(worktree.base.as_str())
-        };
         let path = worktree.path.to_string_lossy();
-        let args: Vec<&str> = match start {
-            Some(base) => vec!["worktree", "add", "-b", &worktree.branch, &path, base],
-            None => vec!["worktree", "add", &path, &worktree.branch],
+        let (branch, start) = self.branch_for(project, worktree)?;
+        let short = branch.trim_start_matches("refs/heads/");
+        let args: Vec<&str> = match &start {
+            Some(base) => vec!["worktree", "add", "-b", short, &path, base],
+            None => vec!["worktree", "add", &path, short],
         };
         self.run(project, &args).map_err(failed)?;
+        if start.is_some() {
+            self.record_made(project, worktree, &branch)?;
+        }
         Ok(())
     }
 
-    /// AF8717c: make the folder again at the recorded path and branch from the saved work: the
-    /// commits, then every saved file as an unstaged change. `false` when no work was saved.
+    /// The branch a folder made again goes on: the recorded one while it exists, else the one
+    /// roundup made, else a new one roundup makes from the Base, which is then the start returned.
+    fn branch_for(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+    ) -> Result<(String, Option<String>), RpcError> {
+        let recorded = format!("refs/heads/{}", worktree.branch);
+        if self.reference(project, &recorded)?.is_some() {
+            return Ok((recorded, None));
+        }
+        let made = self.made_branch(project, worktree)?;
+        let own =
+            made.unwrap_or_else(|| format!("refs/heads/roundup/agent-{}", worktree.agent_key()));
+        if self.reference(project, &own)?.is_some() {
+            return Ok((own, None));
+        }
+        Ok((own, Some(worktree.base.clone())))
+    }
+
+    /// Drop git's record of a folder that is gone, lock and all, so a folder can be made there.
+    fn forget_gone(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
+        let entry = self.listed_at(project, &worktree.path)?;
+        self.drop_worktree(project, &worktree.path, entry.as_ref())
+    }
+
+    /// AF8717c: make the folder again at the recorded path from the saved work: the commits, then
+    /// every saved file as an unstaged change. `false` when no work was saved. The folder goes on
+    /// the recorded branch, else the branch roundup makes, moved to the saved HEAD when that holds
+    /// the branch; a branch the saved HEAD does not hold stays as it is and the folder is detached.
     pub fn restore_saved(&self, project: &Path, worktree: &Worktree) -> Result<bool, RpcError> {
-        let id = worktree
-            .branch
-            .strip_prefix("roundup/agent-")
-            .unwrap_or(&worktree.branch);
-        let saved = saved_ref(id);
+        let id = worktree.agent_key();
+        let saved = saved_ref(&id);
         if self.reference(project, &saved)?.is_none() {
             return Ok(false);
         }
         if worktree.path.try_exists().map_err(failed)? {
             return Ok(true);
         }
-        let wrapped = self
+        self.forget_gone(project, worktree)?;
+        let subject = self
             .run(project, &["log", "-1", "--format=%s", &saved])
-            .map_err(failed)?
-            == "roundup saved work";
-        let (head, staged) = if wrapped {
-            (format!("{saved}^"), Some(staged_ref(id)))
+            .map_err(failed)?;
+        // A saved commit roundup wrote sits on the folder's HEAD, its first parent.
+        let wrapped = subject == "roundup saved work";
+        let head = if wrapped || subject == "roundup saved commits" {
+            format!("{saved}^")
         } else {
-            (saved.clone(), None)
+            saved.clone()
         };
-        self.run(
-            project,
-            &[
-                "worktree",
-                "add",
-                "-b",
-                &worktree.branch,
-                &worktree.path.to_string_lossy(),
-                &head,
-            ],
-        )
-        .map_err(failed)?;
-        self.run(
-            &worktree.path,
-            &[
-                "restore",
-                &format!("--source={saved}"),
-                "--worktree",
-                "--staged",
-                "--",
-                ".",
-            ],
-        )
-        .map_err(failed)?;
+        let staged = staged_ref(&id);
+        let staged = (wrapped && self.reference(project, &staged)?.is_some()).then_some(staged);
+        let (branch, start) = self.branch_for(project, worktree)?;
+        let short = branch.trim_start_matches("refs/heads/");
+        let path = worktree.path.to_string_lossy();
+        let holds = start.is_some()
+            || self
+                .run(project, &["merge-base", "--is-ancestor", &branch, &head])
+                .is_ok();
+        let args: Vec<&str> = if holds {
+            vec!["worktree", "add", "-B", short, &path, &head]
+        } else {
+            vec!["worktree", "add", "--detach", &path, &head]
+        };
+        self.run(project, &args).map_err(failed)?;
+        if start.is_some() {
+            self.record_made(project, worktree, &branch)?;
+        }
+        if wrapped {
+            self.run(
+                &worktree.path,
+                &[
+                    "restore",
+                    &format!("--source={saved}"),
+                    "--worktree",
+                    "--staged",
+                    "--",
+                    ".",
+                ],
+            )
+            .map_err(failed)?;
+        }
         match staged {
             Some(staged) => self
                 .run(
@@ -220,7 +326,7 @@ impl Git {
                 .map_err(failed)?,
             None => self.run(&worktree.path, &["reset", "-q"]).map_err(failed)?,
         };
-        self.delete_saved_refs(project, id)?;
+        self.delete_saved_refs(project, &id)?;
         Ok(true)
     }
 }
@@ -403,6 +509,22 @@ mod tests {
         git_.make_again(dir.path(), &w).unwrap();
         assert_eq!(git(&w.path, &["status", "--porcelain"]), "");
         git_.verify_resumable(dir.path(), &w).unwrap();
+    }
+
+    #[test]
+    fn af8717j_remove_deletes_the_branch_roundup_made_under_any_name() {
+        let (dir, git_, _) = fixture();
+        git(dir.path(), &["branch", "kept"]);
+        let on = |id: &str, branch: &str| {
+            let plan = git_.plan_on(dir.path(), id, Some(branch)).unwrap();
+            git_.provision(dir.path(), &plan).unwrap()
+        };
+        for w in [on("made", "chosen"), on("kept", "kept")] {
+            let aside = git_.remove_aside(dir.path(), &w, false).unwrap().unwrap();
+            super::super::delete_aside(&aside).unwrap();
+        }
+        assert_eq!(git(dir.path(), &["branch", "--list", "chosen"]), "");
+        assert_eq!(git(dir.path(), &["branch", "--list", "kept"]), "kept");
     }
 
     fn ref_exists(dir: &Path, reference: &str) -> bool {

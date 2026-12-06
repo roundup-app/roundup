@@ -12,6 +12,9 @@ mod child_run;
 #[allow(dead_code)]
 #[path = "support/door_terminals.rs"]
 mod door_terminals;
+/// AF8717i, AF8717j: Resume and Remove over nine folder states.
+#[path = "af8717_agent_folders/folder_states.rs"]
+mod folder_states;
 #[path = "support/rupd_harness.rs"]
 mod rupd_harness;
 

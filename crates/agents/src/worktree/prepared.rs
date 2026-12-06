@@ -154,6 +154,11 @@ impl Git {
             plan.worktree.branch, plan.commit, plan.owner, plan.commit
         );
         self.update_refs(project, &input)?;
+        self.record_made(
+            project,
+            &plan.worktree,
+            &format!("refs/heads/{}", plan.worktree.branch),
+        )?;
         self.run(&plan.worktree.path, &["switch", &plan.worktree.branch])
             .map(drop)
             .map_err(failed)
@@ -225,18 +230,23 @@ impl Git {
         if branch.is_some() {
             self.run(project, &["update-ref", "-d", &reference, &plan.commit])
                 .map_err(failed)?;
+            self.forget_made(project, &plan.worktree)?;
         }
         self.finish(project, plan)
     }
 
-    /// G2542d: park the directory on a detached commit and delete only the Agent branch.
+    /// G2542d: park the directory on a detached commit and delete only the Agent branch. A
+    /// directory on another branch, detached or unlisted stays as it is (AF8717j).
     pub(crate) fn release_prepared(
         &self,
         project: &Path,
         worktree: &Worktree,
         expected: Option<&str>,
     ) -> Result<(), RpcError> {
-        let reference = format!("refs/heads/{}", worktree.branch);
+        // AF8717j: only the branch roundup made goes; `expected` is its tip.
+        let Some(reference) = self.made_branch(project, worktree)? else {
+            return Ok(());
+        };
         if worktree.path.exists() {
             let path = canonical_path(&worktree.path);
             match self
@@ -250,9 +260,7 @@ impl Git {
                     self.run(&path, &["switch", "--detach", tip])
                         .map_err(failed)?;
                 }
-                Some((_, None)) => {}
-                Some(_) => return Err(failed("recorded Worktree path belongs to another branch")),
-                None => return Err(failed("recorded Worktree path is unregistered")),
+                _ => {}
             }
         }
         if let Some(expected) = expected {
@@ -263,13 +271,14 @@ impl Git {
     }
 
     /// G2542d: explicit discard of the Agent's tracked and untracked work. Ignored files stay.
+    /// AF8717j: on whatever branch the directory is; one git does not list is left as it is.
     pub(crate) fn discard_prepared(
         &self,
         project: &Path,
         worktree: &Worktree,
     ) -> Result<(), RpcError> {
-        let reference = format!("refs/heads/{}", worktree.branch);
-        let tip = self.reference(project, &reference)?;
+        let made = self.made_branch(project, worktree)?;
+        let tip = self.made_tip(project, worktree)?;
         if worktree.path.exists() {
             let path = canonical_path(&worktree.path);
             match self
@@ -277,7 +286,9 @@ impl Git {
                 .into_iter()
                 .find(|(entry, _)| *entry == path)
             {
-                Some((_, Some(branch))) if branch == reference => {
+                // A parked (detached) directory holds no Agent work.
+                Some((_, None)) | None => {}
+                Some((_, Some(_))) => {
                     let base = self
                         .reference(project, &format!("refs/heads/{}", worktree.base))?
                         .or_else(|| tip.clone())
@@ -286,16 +297,9 @@ impl Git {
                         .map_err(failed)?;
                     self.run(&path, &["clean", "-fd"]).map_err(failed)?;
                 }
-                Some((_, None)) => {}
-                Some(_) => return Err(failed("recorded Worktree path belongs to another branch")),
-                None => return Err(failed("recorded Worktree path is unregistered")),
             }
         }
-        if let Some(tip) = tip {
-            self.run(project, &["update-ref", "-d", &reference, &tip])
-                .map_err(failed)?;
-        }
-        Ok(())
+        self.delete_made(project, made.as_deref(), tip.as_deref())
     }
 
     /// G2542d: after a failed coordinated removal, put the directory back on its recreated branch.

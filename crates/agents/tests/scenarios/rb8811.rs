@@ -85,11 +85,8 @@ async fn rb8811_resume_follows_the_folders_branch() {
     assert_eq!(row.worktree().unwrap().branch, "other");
 }
 
-#[tokio::test]
-async fn rb8811_adopted_folder_resume_is_unchanged() {
-    let f = Fixture::in_git_project("sleep 30", Git::from_env());
-    let home = tempfile::tempdir().unwrap();
-    let folder = home.path().join("mine");
+async fn adopted(f: &Fixture, home: &Path) -> (RailNode, std::path::PathBuf) {
+    let folder = home.join("mine");
     git(
         f.dir.path(),
         &[
@@ -110,15 +107,39 @@ async fn rb8811_adopted_folder_resume_is_unchanged() {
         .unwrap(),
     )
     .unwrap();
-    ended(&f, &node).await;
-    git(&folder, &["switch", "-q", "-c", "other"]);
+    ended(f, &node).await;
+    (node, folder)
+}
 
-    let f = Arc::new(f);
+#[tokio::test]
+async fn af8717i_an_adopted_folder_on_another_branch_resumes_as_it_is() {
+    let f = Fixture::in_git_project("sleep 30", Git::from_env());
+    let home = tempfile::tempdir().unwrap();
+    let (node, folder) = adopted(&f, home.path()).await;
+    git(&folder, &["switch", "-q", "-c", "other"]);
+    let refs = git(f.dir.path(), &["for-each-ref"]);
+    let listed = git(f.dir.path(), &["worktree", "list", "--porcelain"]);
+
+    let (f, reply) = resumed(f, &node).await;
+
+    assert_eq!(reply.unwrap().worktree().unwrap().branch, "other");
+    assert_eq!(git(f.dir.path(), &["for-each-ref"]), refs);
+    assert_eq!(
+        git(f.dir.path(), &["worktree", "list", "--porcelain"]),
+        listed
+    );
+}
+
+#[tokio::test]
+async fn af8717k_resume_of_a_gone_adopted_folder_names_remove() {
+    let f = Fixture::in_git_project("sleep 30", Git::from_env());
+    let home = tempfile::tempdir().unwrap();
+    let (node, folder) = adopted(&f, home.path()).await;
+    std::fs::remove_dir_all(&folder).unwrap();
+
     let err = f.resume(&node.id).await.unwrap_err();
 
-    assert!(
-        err.message.starts_with("worktree_mismatched"),
-        "{}",
-        err.message
-    );
+    assert_eq!(err.code, rpc::code::NOT_FOUND);
+    assert!(err.message.starts_with("worktree_gone"), "{}", err.message);
+    assert!(!folder.exists(), "an adopted folder is never made again");
 }

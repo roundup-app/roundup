@@ -1,10 +1,10 @@
 import { refusalWords } from "./copy";
 
-export type RefusalAction = "retry" | "retry-when-remote-answers";
+export type RefusalAction = "retry" | "retry-when-remote-answers" | "remove";
 
 export type RefusalCopy = { text: string; action: RefusalAction; details: string | null };
 
-const CODE = /^(worktree_missing|worktree_branch_missing|worktree_mismatched|worktree_detached|worktree_unregistered|worktree_failed|no_worktree|remote_unreachable)\b[:\s]*(.*)$/s;
+const CODE = /^(worktree_missing|worktree_gone|worktree_failed|no_worktree|remote_unreachable)\b[:\s]*(.*)$/s;
 
 const CODED = /^[a-z]+(_[a-z]+)+(:|\s|$)/;
 
@@ -16,10 +16,7 @@ const folder: Rule = { text: refusalWords.folder, action: "retry" };
 
 const RULES = new Map<string, Rule>(Object.entries({
   worktree_missing: folder,
-  worktree_branch_missing: folder,
-  worktree_mismatched: folder,
-  worktree_detached: folder,
-  worktree_unregistered: folder,
+  worktree_gone: { text: refusalWords.gone, action: "remove" },
   worktree_failed: { ...folder, keepsDetails: true },
   no_worktree: folder,
   remote_unreachable: { text: refusalWords.unreachable, action: "retry-when-remote-answers", keepsDetails: true },
