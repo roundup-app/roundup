@@ -22,7 +22,7 @@ export const linkCopy = {
   restoreTitle: "Restore cleared work",
   restoreAction: (count: number) => `${sharedCopy.restore} ${count} ${count === 1 ? "item" : "items"}`,
   restoringBusy: sharedCopy.restoring,
-  restoreGone: "past its restore window",
+  restoreGone: "restore expired",
   closed: (project: string) => `${project} is not open.`,
   openProject: sharedCopy.openEvidence,
 } as const;
