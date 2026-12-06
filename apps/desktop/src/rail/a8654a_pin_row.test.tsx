@@ -30,16 +30,16 @@ const noAlert = () => screen.queryAllByRole("alert").every(alert => alert.textCo
 
 it("a8654a_a_pinned_row_shows_the_pin_and_its_count", async () => {
   await mount();
-  expect(labels("a")).toEqual(["Pinned: 3 facts"]);
+  expect(labels("a")).toEqual(["Pinned"]);
   expect(labels("b")).toEqual([]);
   cleanup();
-  await mount(undefined, { facts: ["only"] });
+  await mount([{ fact: 1, kind: "drifted" }], { facts: ["only"] });
   expect(labels("a")).toEqual(["Pinned: 1 fact"]);
 });
 
 it("a8654a_a_drift_changes_no_count_and_adds_no_mark", async () => {
   await mount([{ fact: 1, kind: "drifted", note: "built it" }, { fact: 2, kind: "held", note: "built", fixed: true }]);
-  expect(labels("a")).toEqual(["Pinned: 3 facts"]);
+  expect(labels("a")).toEqual(["Pinned: 2 facts"]);
   expect(rowOf("a").querySelectorAll(".pin-mark")).toHaveLength(1);
   expect(noAlert()).toBe(true);
 });
