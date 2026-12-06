@@ -40,6 +40,7 @@ alert_tokens = {
     },
     "apps/desktop/src/toasts/watch.tsx": {"held"},
     "apps/desktop/src/toasts/u5501_levels.test.tsx": {"held"},
+    "apps/desktop/src/toasts/u8668_writing.test.tsx": {"held", "u8668c_held_alerts_come_at_once_one_per_agent_for_the_current_state"},
     "apps/desktop/src/state/connectedProject.ts": {"createHeld", "held", "held:"},
     "apps/desktop/src/state/held.ts": {"createHeld", "heldSchema", "roundup:held", "roundup:held:"},
     "apps/desktop/src/terminal/screens.ts": {"held"},

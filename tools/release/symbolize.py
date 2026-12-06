@@ -27,14 +27,17 @@ def pack(release, out):
         text=True,
     )
     words = shown.stdout.split()
-    if shown.returncode != 0 or len(words) < 2:
-        print(f"no rupd build UUID in {release}", file=sys.stderr)
-        return 1
-    # A symlinked rupd.dSYM or DWARF file would be archived as the link, not its target (HD8493g).
     dsym = pathlib.Path(release) / "rupd.dSYM"
-    dwarf = dsym / "Contents" / "Resources" / "DWARF" / "rupd"
-    if dsym.is_symlink() or dwarf.is_symlink() or not dwarf.is_file():
-        print(f"{dwarf} is missing or a symlink: no symbols to pack", file=sys.stderr)
+    if shown.returncode != 0 or len(words) < 2 or not dsym.is_dir():
+        print(f"no rupd build UUID or rupd.dSYM in {release}", file=sys.stderr)
+        return 1
+    dsym = (
+        dsym.resolve()
+    )  # `split-debuginfo = "packed"` leaves a symlink into deps/; tar.add would store the link
+    if not any(
+        p.is_file() for p in (dsym / "Contents" / "Resources" / "DWARF").glob("*")
+    ):
+        print(f"{dsym} holds no Contents/Resources/DWARF file", file=sys.stderr)
         return 1
     with tarfile.open(
         pathlib.Path(out) / f"rupd-{words[1]}.dSYM.tar.gz", "w:gz"

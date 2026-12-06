@@ -6,6 +6,7 @@ import tarfile
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -364,50 +365,52 @@ class Symbolize(unittest.TestCase):
         release = self.root / "release"
         dwarf = release / "rupd.dSYM" / "Contents" / "Resources" / "DWARF"
         dwarf.mkdir(parents=True)
-        (dwarf / "rupd").write_text("dwarf")
-        done, out = self.pack(release)
+        (dwarf / "rupd").write_text("x")
+        out, done = self.run_pack(release)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual([p.name for p in out.iterdir()], [f"rupd-{UUID}.dSYM.tar.gz"])
-        with tarfile.open(out / f"rupd-{UUID}.dSYM.tar.gz") as tar:
-            self.assertIn("rupd.dSYM/Contents/Resources/DWARF/rupd", tar.getnames())
 
-    def pack(self, release):
+    def run_pack(self, release):
         (release / "rupd").write_text("")
         dump = self.root / "dwarfdump"
         dump.write_text(f"#!/bin/sh\necho 'UUID: {UUID} (arm64) rupd'\n")
         dump.chmod(0o755)
         out = self.root / "out"
-        out.mkdir(exist_ok=True)
+        out.mkdir()
         env = {**os.environ, "DWARFDUMP": str(dump)}
-        return (
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(HERE / "symbolize.py"),
-                    "pack",
-                    str(release),
-                    str(out),
-                ],
-                env=env,
-                capture_output=True,
-                text=True,
-            ),
-            out,
+        return out, subprocess.run(
+            [
+                sys.executable,
+                str(HERE / "symbolize.py"),
+                "pack",
+                str(release),
+                str(out),
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
         )
 
-    def test_hd8493g_pack_fails_on_a_symlinked_or_dwarfless_dsym(self):
-        stray = self.root / "stray"
-        (stray / "Contents" / "Resources" / "DWARF").mkdir(parents=True)
-        (stray / "Contents" / "Resources" / "DWARF" / "rupd").write_text("dwarf")
-        linked = self.root / "linked"
-        linked.mkdir()
-        (linked / "rupd.dSYM").symlink_to(stray)
-        empty = self.root / "empty"
-        (empty / "rupd.dSYM").mkdir(parents=True)
-        for release in (linked, empty):
-            done, out = self.pack(release)
-            self.assertEqual(done.returncode, 1, release.name)
-            self.assertEqual(list(out.iterdir()), [], release.name)
+    def test_hd8493f_pack_archives_the_folder_a_dsym_symlink_points_to(self):
+        release = self.root / "release"
+        real = release / "deps" / "rupd-abc.dSYM"
+        (real / "Contents" / "Resources" / "DWARF").mkdir(parents=True)
+        (real / "Contents" / "Resources" / "DWARF" / "rupd").write_text("dwarf")
+        (release / "rupd.dSYM").symlink_to("deps/rupd-abc.dSYM")
+        out, done = self.run_pack(release)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        shutil.copy(next(out.iterdir()), self.root / "symbols" / f"{UUID}.dSYM.tar.gz")
+        result = self.run_helper(self.sample(UUID))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("fn_0x100001010 (in rupd)", result.stdout)
+
+    def test_hd8493f_pack_fails_naming_a_dsym_with_no_dwarf_file(self):
+        release = self.root / "release"
+        (release / "rupd.dSYM" / "Contents" / "Resources" / "DWARF").mkdir(parents=True)
+        out, done = self.run_pack(release)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("rupd.dSYM", done.stderr)
+        self.assertEqual(list(out.iterdir()), [])
 
 
 if __name__ == "__main__":

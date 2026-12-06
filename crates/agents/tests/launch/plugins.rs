@@ -27,7 +27,7 @@ async fn q11_each_launch_loads_all_three_pinned_plugins() {
             assert_eq!(paths.len(), 4);
             for (path, name, version) in paths
                 .iter()
-                .zip([("hope", "13.1.0"), ("hunch", "0.9.4"), ("hold", "0.0.9")])
+                .zip([("hope", "14.0.0"), ("hunch", "0.33.0"), ("hold", "2.0.0")])
                 .map(|(path, (name, version))| (path, name, version))
             {
                 assert!(path.starts_with(s.dir.canonicalize().unwrap()));
@@ -36,7 +36,7 @@ async fn q11_each_launch_loads_all_three_pinned_plugins() {
                 assert_eq!(manifest["version"], version);
             }
             assert!(paths[0].join("hooks/judge.sh").is_file());
-            assert!(paths[1].join("hooks/memory.tsx").is_file());
+            assert!(paths[1].join("hooks/index.tsx").is_file());
             assert_eq!(env["CLAUDE_CODE_ENABLE_FUNCTION_HOOKS"], "1");
             assert_eq!(env["CLAUDE_CODE_PLUGIN_DIR_WATCH"], "0");
         }
@@ -96,7 +96,7 @@ async fn q11_real_claude_loads_three_plugins() {
         for (plugin, (name, version)) in
             inventory
                 .iter()
-                .zip([("hope", "13.1.0"), ("hunch", "0.9.4"), ("hold", "0.0.9")])
+                .zip([("hope", "14.0.0"), ("hunch", "0.33.0"), ("hold", "2.0.0")])
         {
             assert_eq!(plugin["id"], format!("{name}@inline"));
             assert_eq!(plugin["version"], version);

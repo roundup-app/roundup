@@ -770,7 +770,7 @@ pub fn print_busy(result: &Value, json: bool) {
     print!("{}", busy_table(result));
 }
 
-/// HD8493f: the text table; its time column says it is wall-clock, waits included.
+/// HD8493g: the text table; its time column says it is wall-clock, waits included.
 fn busy_table(result: &Value) -> String {
     let mut table = format!("{:>12}  {:>8}  {:6}  name\n", "wall ms", "calls", "kind");
     for row in busy_rows(result) {
@@ -948,7 +948,7 @@ mod tests {
     }
 
     #[test]
-    fn hd8493f_rup_busy_names_its_column_wall_ms() {
+    fn hd8493g_rup_busy_names_its_column_wall_ms() {
         let reply = json!([{"name": "x", "kind": "method", "calls": 1, "wall_ms": 2.0}]);
         let table = busy_table(&reply);
         let header = table.lines().next().unwrap();
