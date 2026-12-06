@@ -214,6 +214,7 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
 
     // DB2: a click on a box with a line or link shows them under the drawing; any other click on the drawing clears them (DB3). Excalidraw's view mode reports no hit, so the click's scene point is tested against the boxes.
     if (place)
+      // listener-owner: the surface is torn down with the block, which has no Solid owner.
       surface.addEventListener("click", (event) => {
         if (editing) return;
 

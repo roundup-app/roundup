@@ -100,6 +100,7 @@ const pick = (host: HTMLElement, text: string) => {
   };
 
   // Capture: the Pad opens a focused block's text on a click, which removes the drawing the line belongs to.
+  // listener-owner: a capture-phase click must run before the diagram's own handlers; the host goes with the block.
   host.addEventListener(
     "click",
     (event) => {

@@ -40,6 +40,7 @@ export const boxPlace = (host: HTMLElement, boxes: ReadonlyMap<string, Box>) => 
   place.hidden = true;
   place.setAttribute("aria-live", "polite");
   // The Pad's own click on a block opens its text; a click in the place is not that.
+  // listener-owner: the place is a plain element the block removes with its host, so no owner scope exists.
   place.addEventListener("click", (event) => event.stopPropagation());
   host.append(place);
 
