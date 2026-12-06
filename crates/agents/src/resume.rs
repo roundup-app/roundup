@@ -313,11 +313,8 @@ impl Agents {
                 "This Fork cannot resume an Agent that had a Worktree of the live Project folder.",
             )),
             Some(worktree) => {
-                let (git, project, own) = (
-                    self.shared.git.bounded(),
-                    self.project_dir().to_owned(),
-                    worktree::Worktree::from(worktree),
-                );
+                let (git, project) = (self.shared.git.bounded(), self.project_dir().to_owned());
+                let own = worktree::Worktree::from(worktree);
                 let followed = tokio::task::spawn_blocking(move || {
                     // AF8717e: an ended Agent's folder was released; resume makes it again.
                     git.make_again(&project, &own)?;
@@ -327,8 +324,7 @@ impl Agents {
                 .unwrap_or_else(|err| Err(RpcError::internal(err)))?;
                 if let Some(branch) = followed {
                     let node = crate::rail::agent_id(id)?;
-                    let mut rail = self.shared.rail();
-                    rail.follow_worktree_branch(node, &branch)
+                    (self.shared.rail().follow_worktree_branch(node, &branch))
                         .map_err(RpcError::internal)?;
                 }
                 Ok(())
