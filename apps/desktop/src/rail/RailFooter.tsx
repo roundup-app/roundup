@@ -13,7 +13,6 @@ import { activationSource, captureActions } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
 import { copy } from "./copy";
 import { plainFailure } from "../app/refusalCopy";
-import { coreFailureLabel } from "../coreFailure";
 import { Menu } from "../ui/Menu";
 import Check from "@lucide/solid/icons/check";
 import { appSettings } from "../settings/preferences";
@@ -41,7 +40,7 @@ export const RailFooter = (props: {
     if (command) {
       const retry = failure.retry();
 
-      if (command.endsWith(coreFailureLabel("registry_unsaved"))) {
+      if (failure.restartsCore()) {
         const restart = () => void app.rpc("terminal.restartCore", null).then(() => failure.clear(), (error: Error) => failure.show(plainFailure(error), null));
 
         return { message: command, details: null, dismiss: failure.clear, recover: { run: restart, label: copy.restartCore } };
