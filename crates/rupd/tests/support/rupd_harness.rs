@@ -145,7 +145,7 @@ pub async fn agent_spool_drained(project: &Path, agent: &str) {
 }
 
 async fn spool_drained_where(project: &Path, wanted: impl Fn(&str) -> bool) {
-    let queue = project.join("rupq");
+    let queue = rpc::spool::queue(&project.join("rupq"), &project.join("rupd.sock"));
     let mut ticks = tokio::time::interval(Duration::from_millis(20));
     tokio::time::timeout(START_BOUND, async {
         loop {

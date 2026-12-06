@@ -11,6 +11,8 @@ export type WorktreeState = {
 	ahead: number,
 	behind: number,
 	dirty: boolean,
+	/**  LR8672b: the changed files the Base's remote already holds; `dirty` leaves them out. */
+	landed?: string[],
 	ci?: agent$WorktreeCi.WorktreeCi,
 	pr?: agent$WorktreePr.WorktreePr,
 	/**  U7371b: worktrunk reports the branch as in main. Omitted when not collected. */

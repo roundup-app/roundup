@@ -62,6 +62,7 @@ export const copy = {
   baseLocal: "local main",
   changeGroups: "Repositories and branches",
   compareTo: "To",
+  alreadyOnMain: "already on main",
   changedFiles: (count: number) => `${count} changed ${fileNoun(count)}`,
   reviewChanges: sharedCopy.reviewChanges,
   dismissFailure: sharedCopy.dismissFailure,

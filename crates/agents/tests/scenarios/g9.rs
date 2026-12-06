@@ -489,7 +489,7 @@ fn g9_preparation_timeout_restores_earlier_moves() {
         .unwrap();
     let actual = String::from_utf8(actual.stdout).unwrap();
     let wrapper = wrappers.path().join("git");
-    std::fs::write(&wrapper, format!("#!/bin/sh\nif [ \"$1\" = status ] && [ . -ef '{}' ]; then sleep 100; fi\nexec '{}' \"$@\"\n", second.path.display(), actual.trim())).unwrap();
+    std::fs::write(&wrapper, format!("#!/bin/sh\nif case \"$1 $2\" in status*|\"--no-optional-locks status\") true;; *) false;; esac && [ . -ef '{}' ]; then sleep 100; fi\nexec '{}' \"$@\"\n", second.path.display(), actual.trim())).unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     let bounded = Git::with_path(format!(
         "{}:{}",

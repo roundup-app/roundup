@@ -235,6 +235,8 @@ import type { UnreadComment as todo_UnreadComment } from "./todo/UnreadComment";
 import type { UpdateParams as todo_UpdateParams } from "./todo/UpdateParams";
 import type { AutoParams as workstream_AutoParams } from "./workstream/AutoParams";
 import type { CapParams as workstream_CapParams } from "./workstream/CapParams";
+import type { ClearFinished as workstream_ClearFinished } from "./workstream/ClearFinished";
+import type { ClearFinishedParams as workstream_ClearFinishedParams } from "./workstream/ClearFinishedParams";
 import type { QueueMoveParams as workstream_QueueMoveParams } from "./workstream/QueueMoveParams";
 import type { QueueState as workstream_QueueState } from "./workstream/QueueState";
 import type { QueuedWorkstream as workstream_QueuedWorkstream } from "./workstream/QueuedWorkstream";
@@ -462,6 +464,7 @@ export type RpcMethods = {
   "message.resumeWork": { params: message_ResumeWorkParams; result: message_ResumeWork };
   "message.retryDelivery": { params: agent_NodeId; result: null };
   "workstream.rewind": { params: workstream_RewindParams; result: workstream_Rewind };
+  "workstream.clear_finished": { params: workstream_ClearFinishedParams; result: workstream_ClearFinished };
   "agent.restartMode": { params: agent_ModeRestartParams; result: agent_RailNode };
   "agent.callItADay": { params: agent_CallItADayParams; result: agent_CalledItADay };
   "agent.pickUp": { params: agent_PickUpParams; result: agent_PickUpResult };

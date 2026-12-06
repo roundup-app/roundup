@@ -314,7 +314,9 @@ pub(crate) async fn settle(
             let body = format!(
                 "[settled] Every Agent in this Workstream is at rest ({TOKEN}{marker}). Read the \
                  authoritative Todos and Pads, reconcile them with what the Agents reported, then \
-                 summarize for the user what is done and what remains."
+                 clear the finished children in one `workstream_clear_finished` call, and \
+                 summarize for the user what is done and what remains, with the call's counts \
+                 and restore link."
             );
             let reply = reader
                 .call::<Message>(
