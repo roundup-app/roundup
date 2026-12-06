@@ -8,7 +8,7 @@ use crate::{Conn, Daemon};
 use agents::rewind::Outcome;
 
 /// Whether `node` sits below Workstream `door`, direct or nested, without leaving it.
-fn belongs(nodes: &[RailNode], node: &RailNode, door: &str) -> bool {
+pub(crate) fn belongs(nodes: &[RailNode], node: &RailNode, door: &str) -> bool {
     let mut at = node.parent.as_ref();
     while let Some(parent) = at {
         if parent == door {

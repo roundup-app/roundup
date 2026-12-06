@@ -95,6 +95,7 @@ pub(crate) enum Inputs {
     Agent,
     Owner,
     Rewind,
+    Clear,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -363,6 +364,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("todo.startWorkstream", Policy { observes: true, ..PLAIN }),
     ("todo.unread", Policy { observes: true, serial: Serial::Yes, ..PLAIN }),
     ("todo.update", Policy { observes: true, serial: Serial::Yes, ..PLAIN }),
+    ("workstream.clear_finished", Policy { observes: true, inputs: Inputs::Clear, ..PLAIN }),
     ("workstream.dequeue", Policy { observes: true, ..PLAIN }),
     ("workstream.queue", Policy { observes: true, ..PLAIN }),
     ("workstream.queueMove", Policy { observes: true, ..PLAIN }),

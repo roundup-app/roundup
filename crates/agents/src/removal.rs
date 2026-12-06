@@ -339,6 +339,17 @@ impl Agents {
         operation: &str,
         apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
     ) -> Result<(Removal, T), RpcError> {
+        self.retain_with(actor, ids, operation, false, apply).await
+    }
+
+    pub(super) async fn retain_with<T: Send + 'static>(
+        &self,
+        actor: Actor,
+        ids: Vec<String>,
+        operation: &str,
+        keeps_worktree: bool,
+        apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
+    ) -> Result<(Removal, T), RpcError> {
         let shared = &self.shared;
         let _lifecycle = shared.door_lifecycle.write().await;
         let id = ids
@@ -409,7 +420,7 @@ impl Agents {
             let runs = shared.runs();
             let selected = |n: &&RailNode| n.id == id || removal.removed.iter().any(|i| i.kind==RemovalKind::Agent && i.id==n.id);
             for node in tree.iter().filter(selected) {
-                if node.worktree().is_some()
+                if (node.worktree().is_some() && !keeps_worktree)
                     || runs.slot(&node.id).is_some_and(|slot| !matches!(slot, Slot::Running(run) if run.ended() && !run.closing()))
                     || listed.iter().any(|t| t.running && (t.owner.as_deref()==Some(&node.id) || node.terminal_id().as_ref()==Some(&t.id))) {
                     return Err(RpcError::conflict("removal_needs_choice: removing this item would stop a running process or discard its Worktree; send \"worktree\": \"discard\" or \"keep\""));
