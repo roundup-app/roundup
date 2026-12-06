@@ -94,29 +94,9 @@ impl Shared {
         publication: RailPublication,
     ) -> Result<(), RpcError> {
         let remove = !matches!(ending, Ending::Stop | Ending::StopForRemoval);
-        let checked_node = if ending == Ending::Remove {
-            Some(self.rail().node(crate::rail::agent_id(id)?)?)
-        } else {
-            None
-        };
-        if let Some(worktree) = checked_node.as_ref().and_then(|node| node.worktree()) {
-            let git = self.git.bounded();
-            let project = self.project_dir.clone();
-            let worktree = worktree::Worktree::from(&worktree);
-            tokio::task::spawn_blocking(move || git.require_landed(&project, &worktree))
-                .await
-                .map_err(RpcError::internal)??;
-        }
         let (terminal_id, worktree) = {
             let rail = self.rail();
             let mut node = rail.node(crate::rail::agent_id(id)?)?;
-            if checked_node.as_ref().is_some_and(|checked| {
-                checked.attempt() != node.attempt() || checked.worktree() != node.worktree()
-            }) {
-                return Err(RpcError::conflict(format!(
-                    "{id} changed during Worktree precheck"
-                )));
-            }
             let mut runs = self.runs();
             if !remove
                 && node.terminal_id().is_none()
@@ -202,7 +182,10 @@ impl Shared {
                 if ending == Ending::Discard {
                     git.discard(&project, &worktree)
                 } else {
-                    git.remove_landed(&project, &worktree)
+                    // AF8717b: the work is saved to its ref before the directory goes.
+                    git.remove_aside(&project, &worktree, false)
+                        .map(|aside| aside.map(|aside| worktree::delete_aside(&aside)))
+                        .map(|_| ())
                 }
             })
             .await

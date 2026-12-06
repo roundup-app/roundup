@@ -341,7 +341,7 @@ impl Agents {
         operation: &str,
         apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
     ) -> Result<(Removal, T), RpcError> {
-        self.retain_with(actor, ids, operation, false, None, apply)
+        self.retain_with(actor, ids, operation, false, false, apply)
             .await
             .map(|(removal, out, _)| (removal, out))
     }
@@ -354,11 +354,11 @@ impl Agents {
         actor: Actor,
         ids: Vec<String>,
         operation: &str,
-        fate: WorktreeFate,
+        fate: Option<WorktreeFate>,
         apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
     ) -> Result<(Removal, T, Deferred), RpcError> {
         let (removal, out, ends) = self
-            .retain_with(actor, ids, operation, false, Some(fate), apply)
+            .retain_with(actor, ids, operation, false, true, apply)
             .await?;
         Ok((
             removal,
@@ -377,7 +377,7 @@ impl Agents {
         ids: Vec<String>,
         operation: &str,
         keeps_worktree: bool,
-        deferred: Option<WorktreeFate>,
+        deferred: bool,
         apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
     ) -> Result<(Removal, T, Vec<DeferredEnd>), RpcError> {
         let shared = &self.shared;
@@ -451,7 +451,7 @@ impl Agents {
             let selected = |n: &&RailNode| n.id == id || removal.removed.iter().any(|i| i.kind==RemovalKind::Agent && i.id==n.id);
             let mut ends = Vec::new();
             for node in tree.iter().filter(selected) {
-                if deferred.is_some() {
+                if deferred {
                     match runs.slot_mut(&node.id) {
                         Some(Slot::Running(run)) if !run.ended() => {
                             if !run.begin_closing() {
@@ -524,7 +524,7 @@ pub(super) struct DeferredEnd {
 pub struct Deferred {
     shared: Arc<Shared>,
     ends: Vec<DeferredEnd>,
-    fate: WorktreeFate,
+    fate: Option<WorktreeFate>,
 }
 
 impl Deferred {
@@ -556,17 +556,21 @@ impl Deferred {
 }
 
 impl Shared {
-    async fn finish_deferred(&self, end: DeferredEnd, fate: WorktreeFate) -> Result<(), RpcError> {
+    async fn finish_deferred(
+        &self,
+        end: DeferredEnd,
+        fate: Option<WorktreeFate>,
+    ) -> Result<(), RpcError> {
         if let Some(terminal) = &end.terminal {
             crate::ending::kill_or_already_gone(&*self.ending.kill, &self.terminals, terminal)
                 .await?;
         }
         if let Some(worktree) = end.worktree
-            && fate != WorktreeFate::Keep
+            && fate != Some(WorktreeFate::Keep)
         {
             let git = self.git.bounded();
             let project = self.project_dir.clone();
-            let discard = fate == WorktreeFate::Discard;
+            let discard = fate == Some(WorktreeFate::Discard);
             let aside =
                 tokio::task::spawn_blocking(move || git.remove_aside(&project, &worktree, discard))
                     .await

@@ -115,22 +115,11 @@ impl Daemon {
                 removal_touch(db, &caller, first, Some(&retention), removal)?;
                 Ok((files, events, owners))
             };
-            let (removal, (files, events, owners), deferred) = match p.worktree {
-                Some(fate) => {
-                    let (removal, out, deferred) = self
-                        .agents
-                        .remove_deferred_with(actor.clone(), ids, &operation, fate, apply)
-                        .await?;
-                    (removal, out, Some(deferred))
-                }
-                None => {
-                    let (removal, out) = self
-                        .agents
-                        .remove_reversible_with(actor.clone(), ids, &operation, apply)
-                        .await?;
-                    (removal, out, None)
-                }
-            };
+            let (removal, (files, events, owners), deferred) = self
+                .agents
+                .remove_deferred_with(actor.clone(), ids, &operation, p.worktree, apply)
+                .await
+                .map(|(removal, out, deferred)| (removal, out, Some(deferred)))?;
             for file in files {
                 file.commit();
             }
