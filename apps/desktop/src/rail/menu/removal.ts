@@ -1,10 +1,8 @@
 import { copy } from "../copy";
 import type { RailNode } from "@contracts/agent/RailNode";
-import type { WorktreeState } from "@contracts/agent/WorktreeState";
 import type { Pad } from "@contracts/pad/Pad";
 import type { Todo } from "@contracts/todo/Todo";
 import type { AppSeam } from "../../app/seam";
-import { applying } from "../../app/pending";
 
 /** Why an Agent stays at the Project root when its Workstream goes (A34), in words. */
 export type Stay = { name: string; reason: string };
@@ -25,13 +23,10 @@ const FINISHED = new Set(["done", "error"]);
 const below = (nodes: readonly RailNode[], id: string): RailNode[] =>
   nodes.filter((node) => node.parent === id).flatMap((child) => [child, ...below(nodes, child.id)]);
 
-const unlanded = (state: WorktreeState): string | null =>
-  state.ahead > 0 ? copy.unlandedWorkAhead(state.ahead) : state.dirty ? copy.unlandedWorkUncommittedChanges : null;
-
-/** U5991d: the Todos and Pads the App already holds, read from its shared lists; `null` where they have not answered. */
+/** U4461: the Todos and Pads the App already holds, read from its shared lists; `null` where they have not answered. */
 export type Known = { todos: readonly Todo[]; pads: readonly Pad[] };
 
-/** Reads what `rail.remove` of Workstream `id` will judge: its Agents by Status and Worktree, its Todos by `done`, its Pads by Home. Writes nothing. */
+/** Reads what `rail.remove` of Workstream `id` will judge: its Agents by Status, its Todos by `done`, its Pads by Home. Writes nothing. */
 export const judgeRemoval = async (app: AppSeam, nodes: readonly RailNode[], id: string, selected: ReadonlySet<string> = new Set(), known: Known | null = null): Promise<Removal> => {
   const [todoRead, padRead] = known
     ? [{ status: "fulfilled" as const, value: known.todos }, { status: "fulfilled" as const, value: known.pads }]
@@ -50,11 +45,7 @@ export const judgeRemoval = async (app: AppSeam, nodes: readonly RailNode[], id:
       continue;
     }
 
-    const reason = selected.has(node.id) ? null : !FINISHED.has(node.status?.kind ?? "")
-      ? copy.running
-      : node.worktree === null
-        ? null
-        : unlanded(await app.rpc("agent.worktreeState", { id: node.id, fresh: true }));
+    const reason = selected.has(node.id) || FINISHED.has(node.status?.kind ?? "") ? null : copy.running;
 
     if (reason === null) {
       removal.goes.agents.push(node.name);
@@ -100,37 +91,3 @@ export const removalQuestion = (removal: Removal, name: string) => {
     ? { ...summary, thisLabel: copy.removeThis, allLabel: copy.removeAll }
     : { ...summary, okLabel: copy.remove };
 };
-
-const SHOWN_FILES = 5;
-
-/** What a Worktree holds that is not on the Base branch, one line each: its changed files and how far its branch is ahead. Empty when it holds nothing. */
-export const unlandedOf = async (app: AppSeam, node: RailNode): Promise<string[]> => {
-  if ((node.kind !== "agent" && node.kind !== "workstream") || node.worktree === null) return [];
-
-  const id = node.id;
-  const state = await app.rpc("agent.worktreeState", { id, fresh: true });
-
-  if (state.ahead === 0 && !state.dirty) return [];
-
-  const files = state.dirty ? (await app.rpc("agent.changedFiles", { id })).files.filter(file => !file.landed) : [];
-  const names = files.slice(0, SHOWN_FILES).map(file => file.path).join(", ");
-
-  return [
-    ...(files.length ? [copy.unlandedChanged(files.length > SHOWN_FILES ? `${names}…` : names)] : state.dirty ? [copy.unlandedWorkUncommittedChanges] : []),
-    ...(state.ahead > 0 ? [copy.unlandedWorkAhead(state.ahead)] : []),
-  ];
-};
-
-/** What confirming the removal of `node` must show: a Workstream's judged plan, and an Agent's unlanded work. A failed read is `refused` or `pending`. */
-export const readRemoval = (app: AppSeam, tree: readonly RailNode[], node: RailNode, lists: Known | null) =>
-  applying(async () => ({
-    removal: node.kind === "workstream" ? await judgeRemoval(app, tree, node.id, new Set(), lists) : null,
-    unlanded: await unlandedOf(app, node),
-  }));
-
-/** What confirming the removal of a selection must show: each Workstream's judged plan, and each row's unlanded work as one line. */
-export const readSelection = (app: AppSeam, tree: readonly RailNode[], chosen: readonly RailNode[], ids: ReadonlySet<string>, lists: Known | null) =>
-  applying(async () => ({
-    judgments: await Promise.all(chosen.flatMap(node => node.kind === "workstream" ? [judgeRemoval(app, tree, node.id, ids, lists).then(removal => ({ node, removal }))] : [])),
-    unlanded: (await Promise.all(chosen.map(async node => ({ node, lines: await unlandedOf(app, node) })))).filter(({ lines }) => lines.length).map(({ node, lines }) => copy.unlandedRow(node.name, lines)),
-  }));

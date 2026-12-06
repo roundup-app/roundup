@@ -38,7 +38,6 @@ it("u4601_the_native_request_uses_the_plan", async () => {
     agent("ahead", "done", "finished", { parent: "chosen", worktree: { path: "/p/ahead", branch: "ahead", adopted: false, base: "main" } }),
   ], [info("live-shell", { owner: "chosen" })]);
 
-  app.handlers["agent.worktreeState"] = ({ id }) => ({ dirty: id === "dirty", ahead: id === "ahead" ? 2 : 0, behind: 0 });
   app.handlers["todo.list"] = () => [todo(1, { home: "chosen" })];
   app.handlers["pad.list"] = () => [{ ...padOf("notes", { kind: "agent", id: "running", parent: null }), home: "chosen" }];
   await reread(app);
@@ -108,21 +107,6 @@ it("u4461_a_failed_removal_shows_the_message", async () => {
   expect(rowOf("chosen")).toBeTruthy();
 });
 
-it("g16_remove_refused_unlanded_toast_has_no_code", async () => {
-  const { app } = await mountRail([workstream("chosen"), agent("running", "working", "busy", { parent: "chosen" })], [info("live-shell", { owner: "chosen" })]);
-  app.handlers["rail.remove"] = () => { throw new RpcError(-32003, "worktree_unlanded: dirty 1, ahead 0"); };
-
-  fireEvent.contextMenu(rowOf("chosen"));
-  await app.pickMenu("Remove");
-  await waitFor(() => expect(app.answerRemoval).toBeTypeOf("function"));
-  app.answerRemoval!("all");
-  // A refusal for unlanded work asks once more; a refusal after that answer shows in words.
-  await waitFor(() => expect(app.removalQuestions).toHaveLength(2));
-  app.answerRemoval!("all");
-  await screen.findByText(/Land it to keep the work, or Discard it/);
-  expect(screen.queryByText(/worktree_unlanded|dirty 1/)).toBeNull();
-});
-
 it("u4461_a_failed_native_question_authorizes_nothing_and_asks_in_the_app", async () => {
   const { app } = await mountRail([workstream("chosen"), agent("running", "working", "busy", { parent: "chosen" })], [info("live-shell", { owner: "chosen" })]);
   app.questionFailure = new RpcError(-32603, "Alert unavailable; retry");
@@ -163,7 +147,6 @@ it.each([1, 2])("u4601_pad_counts_use_singular_and_plural_%s", async count => {
 
 it("u4601_the_lists_follow_the_removal_plan", async () => {
   const app = createFakeApp();
-  app.handlers["agent.worktreeState"] = ({ id }) => ({ dirty: id === "dirty", ahead: id === "ahead" ? 2 : 0, behind: 0 });
   app.handlers["todo.list"] = () => [todo(1, { home: "chosen", done: true }), todo(2, { home: "chosen" })];
   app.handlers["pad.list"] = () => ["finished", "dirty", "ahead"].map(id => ({ ...padOf(id, { kind: "agent", id, parent: null }), home: "chosen" }));
 
@@ -176,8 +159,8 @@ it("u4601_the_lists_follow_the_removal_plan", async () => {
   ], "chosen");
 
   expect([goesLine(plan, "chosen"), staysLine(plan)]).toEqual([
-    "Goes: chosen, finished, 1 done Todo, 3 Pads",
-    "Stays: running, dirty, ahead, 1 open Todo",
+    "Goes: chosen, finished, dirty, ahead, 1 done Todo, 3 Pads",
+    "Stays: running, 1 open Todo",
   ]);
 });
 
