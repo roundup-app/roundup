@@ -269,12 +269,31 @@
   outline: 0;
 }
 
+.visual-mermaid .box-target .box-ground {
+  opacity: 0;
+}
+
+.visual-mermaid .box-target:hover,
+.visual-mermaid .box-target:focus-visible {
+  --box-ink: var(--text);
+}
+
 .visual-mermaid .box-target:hover {
-  --box-ground: var(--hover);
+  color: var(--hover);
 }
 
 .visual-mermaid .box-target:focus-visible {
-  --box-ground: var(--selected-hover);
+  color: var(--selected-hover);
+}
+
+.visual-mermaid .box-target:hover .box-ground,
+.visual-mermaid .box-target:focus-visible .box-ground {
+  opacity: 1;
+}
+
+.visual-mermaid .box-target:hover :is(text, .nodeLabel, .label),
+.visual-mermaid .box-target:focus-visible :is(text, .nodeLabel, .label) {
+  color: var(--box-ink);
 }
 
 /* DB2: the clicked box's line and its link, under the drawing. */

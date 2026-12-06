@@ -54,7 +54,7 @@ export const boxPlace = (host: HTMLElement, boxes: ReadonlyMap<string, Box>) => 
 
       if (!box) return false;
 
-            if (box.line) {
+      if (box.line) {
         const line = document.createElement("p");
 
         line.className = "box-line";
