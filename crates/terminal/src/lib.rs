@@ -897,3 +897,12 @@ impl Module for Terminals {
         contracts::terminal_methods!(rpc::dispatch_methods, Terminals, self, ctx, method, value)
     }
 }
+
+/// ES8859b: asks macOS to run the calling thread at user-initiated QoS, ahead of default-QoS work
+/// such as builds, so a keystroke's echo never queues behind them for a core. Elsewhere, nothing.
+pub fn prefer_current_thread() {
+    #[cfg(target_os = "macos")]
+    if let Err(err) = qos_threads::set_current_thread(qos_threads::Qos::High) {
+        eprintln!("thread QoS unchanged: {err}");
+    }
+}
