@@ -69,19 +69,42 @@ mod scaling {
         (f.read_count() - before, bytes)
     }
 
-    /// Each pass `daemon.busy` names, with the tick that guards it.
-    const GUARDED: &[(&str, Tick)] = &[("push_once", digest), ("tell_changes", tell)];
+    /// A pass of the push clock (`push_flush` then `sweep`) of a Messages runtime over the store's Rail.
+    fn clock(f: Arc<Fixture>) -> (usize, u64) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let messages =
+            ::messages::Messages::open(dir.path(), rpc::Bus::new(), f.rail_module()).unwrap();
+        runtime.block_on(messages.clock_pass());
+        let before = f.read_count();
+        let bytes = allocated(async {
+            messages.clock_pass().await;
+        });
+        (f.read_count() - before, bytes)
+    }
 
-    /// Passes whose tick no test drives yet: each is a debt, and a pass absent from both lists fails.
+    /// Each pass `daemon.busy` names, with the tick that guards it.
+    const GUARDED: &[(&str, Tick)] = &[
+        ("push_flush", clock),
+        ("push_once", digest),
+        ("sweep", clock),
+        ("tell_changes", tell),
+    ];
+
+    /// Passes that stay unguarded, each with why; a pass absent from both lists fails.
     const UNGUARDED: &[&str] = &[
+        // An external poll of CI runs on a fixed interval; CI has no change signal.
         "ci_tap",
+        // An external poll of GitHub, only while a hold is unfinished; GitHub has no change signal here.
         "github_poll",
+        // A timer over the in-memory lease table, whose cost follows the leases held, not the store.
         "lease_tick",
+        // A once-a-minute read of external Machines; a list revision already skips an unchanged read (OC8734b).
         "machines_list",
+        // Already sleeps until the earliest due time; no tick over an unchanged store exists to drive.
         "program_status_due",
-        "push_flush",
+        // Wakes on a Bus event only and does nothing between events.
         "resume_turn",
-        "sweep",
     ];
 
     #[test]

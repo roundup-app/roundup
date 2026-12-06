@@ -12,6 +12,8 @@ use super::*;
 
 /// Writes that must miss their receipt before the line shows.
 const SHOWN_AFTER_MISSES: u32 = 4;
+/// How long after a Rail read failed the sweep reads it again.
+const READ_RETRY_MS: i64 = 5_000;
 
 pub(crate) const UNREADABLE: &str = "transcript unreadable";
 pub(crate) const WRITE_FAILED: &str = "inbox write failed";
@@ -176,20 +178,22 @@ pub(crate) fn settle(inner: &Inner, agent: &str) -> Result<(), Error> {
 
 /// One reconciliation pass, without a new event: every eligible receiver whose Messages waited
 /// the schedule of its last write gets its cause shown and its original batch written again.
-/// Returns whether a Message is still `pending`, so the clock keeps coming back.
-pub(super) async fn sweep(inner: &Arc<Inner>) -> bool {
+/// Returns the moment the next pass is due (a receiver's next retry by its schedule), or `None`
+/// when only an event can change what a pass would do.
+pub(super) async fn sweep(inner: &Arc<Inner>) -> Option<i64> {
     let _busy = rpc::busy::pass("sweep");
     match try_sweep(inner).await {
-        Ok(pending) => pending,
+        Ok(due) => due,
         Err(err) => {
             log_failure("sweep", &err.to_string());
-            true
+            Some((inner.clock)() + READ_RETRY_MS)
         }
     }
 }
 
 /// A fact the sweep's decision reads has moved: its next pass reads the Rail again.
 pub(crate) fn rail_changed(inner: &Inner) {
+    inner.work.notify_one();
     inner
         .rail_changes
         .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -214,28 +218,29 @@ pub(crate) fn saw(
     event
 }
 
-async fn try_sweep(inner: &Arc<Inner>) -> Result<bool, Error> {
+async fn try_sweep(inner: &Arc<Inner>) -> Result<Option<i64>, Error> {
     let changes = inner.rail_changes.load(std::sync::atomic::Ordering::SeqCst);
     let stamp = lock(&inner.store).pending_stamp()?;
     if *lock(&inner.sweep_quiet) == Some((changes, stamp)) {
         // OC8721a: nothing the last pass read has changed, and no receiver was eligible then.
-        return Ok(stamp.0 > 0);
+        return Ok(None);
     }
     *lock(&inner.sweep_quiet) = None;
     let waiting = lock(&inner.store).pending_receivers()?;
     lock(&inner.failures).retain_waiting(&waiting);
     if waiting.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     let Ok(nodes) = delivery::load_rail_nodes(inner).await else {
         // Eligibility cannot be established: show the read failure without waiting.
         for agent in &waiting {
             record(inner, agent, UNREADABLE);
         }
-        return Ok(true);
+        return Ok(Some((inner.clock)() + READ_RETRY_MS));
     };
     let now = (inner.clock)();
     let mut any_eligible = false;
+    let mut next: Option<i64> = None;
     for agent in waiting {
         let parked = lock(&inner.store)
             .list_pending_to(&agent)?
@@ -287,11 +292,19 @@ async fn try_sweep(inner: &Arc<Inner>) -> Result<bool, Error> {
             rearm_written(inner, &agent)?;
             delivery::deliver_pending(inner, &agent).await;
         }
+        if eligible {
+            let failures = lock(&inner.failures);
+            let at = failures
+                .since
+                .get(&agent)
+                .map_or(now, |since| since.saturating_add(failures.wait_ms(&agent)));
+            next = Some(next.map_or(at, |n| n.min(at)));
+        }
     }
     if !any_eligible {
         *lock(&inner.sweep_quiet) = Some((changes, stamp));
     }
-    Ok(true)
+    Ok(next)
 }
 
 /// A write that missed its receipt is written again under the same `msg_id`: its flight and
