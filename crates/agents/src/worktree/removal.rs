@@ -128,12 +128,14 @@ impl Git {
                 ASIDE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
             ));
         rename_directory(&worktree.path, &aside).map_err(failed)?;
-        let pruned = self.run(project, &["worktree", "prune"]).and_then(|_| match &tip {
-            Some(tip) => self
-                .run(project, &["update-ref", "-d", &reference, tip])
-                .map(|_| ()),
-            None => Ok(()),
-        });
+        let pruned = self
+            .run(project, &["worktree", "prune"])
+            .and_then(|_| match &tip {
+                Some(tip) => self
+                    .run(project, &["update-ref", "-d", &reference, tip])
+                    .map(|_| ()),
+                None => Ok(()),
+            });
         if let Err(err) = pruned {
             let _ = rename_directory(&aside, &worktree.path);
             return Err(failed(err));

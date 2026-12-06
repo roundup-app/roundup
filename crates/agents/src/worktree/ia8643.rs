@@ -159,7 +159,10 @@ fn ia8643e_ten_large_worktrees_are_gone_within_ten_seconds() {
         .map(|worktree| {
             let (git, project) = (f.git.bounded(), f.dir.path().to_owned());
             std::thread::spawn(move || {
-                let aside = git.remove_aside(&project, &worktree, false).unwrap().unwrap();
+                let aside = git
+                    .remove_aside(&project, &worktree, false)
+                    .unwrap()
+                    .unwrap();
                 assert!(!worktree.path.exists());
                 delete_aside(&aside).unwrap();
             })
