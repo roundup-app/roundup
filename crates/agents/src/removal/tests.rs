@@ -50,11 +50,11 @@ async fn a3342a_removing_agents_leaves_no_tool_call_entries() {
                 serde_json::json!({"hook_event_name": "PostToolUse", "tool_use_id": "call", "tool_response": "ok"})
             )).unwrap();
         }
-        shared.remove(Actor::user(), &id, None).await.unwrap();
+        shared.remove(Actor::user(), &id).await.unwrap();
         assert_eq!(tool_calls(&shared), expected);
     }
     let silent = running_agent(&shared, None);
-    shared.remove(Actor::user(), &silent, None).await.unwrap();
+    shared.remove(Actor::user(), &silent).await.unwrap();
     assert_eq!(tool_calls(&shared), expected);
 }
 
@@ -63,7 +63,7 @@ async fn a3342a_a_late_signal_after_removal_adds_no_entry() {
     let (_dir, _, shared) = shared_over_temp_dir(Arc::new(|| 0));
     let id = running_agent(&shared, None);
     record_call(&shared, &id);
-    shared.remove(Actor::user(), &id, None).await.unwrap();
+    shared.remove(Actor::user(), &id).await.unwrap();
     assert!(tool_calls(&shared).is_empty());
 
     let error = shared
@@ -186,10 +186,7 @@ async fn a16_a_failed_stop_of_a_door_leaves_its_children_in_place() {
         .base
         .id;
 
-    shared
-        .remove(Actor::daemon(), &group, None)
-        .await
-        .unwrap_err();
+    shared.remove(Actor::daemon(), &group).await.unwrap_err();
 
     let tree = shared.rail().tree().unwrap();
     let child_node = tree.iter().find(|n| n.id == child).unwrap();
@@ -200,7 +197,7 @@ async fn a16_a_failed_kill_of_a_terminal_returns_the_error_and_deletes_nothing()
     let shared = shared_with_a_failing_kill();
     let id = terminal_node(&shared, None);
 
-    let err = shared.remove(Actor::daemon(), &id, None).await.unwrap_err();
+    let err = shared.remove(Actor::daemon(), &id).await.unwrap_err();
 
     assert_eq!(err.code, rpc::code::INTERNAL);
     assert_eq!(shared.rail().tree().unwrap().len(), 1);
@@ -315,16 +312,11 @@ async fn a34_a_failed_stop_waits_for_every_accepted_stop_before_returning() {
         .terminal_id = None;
     let applied = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let applied_by_transaction = applied.clone();
-    let removal = shared.remove_workstream_with(
-        Actor::daemon(),
-        &ws,
-        RemoveScope::This,
-        None,
-        move |_, _| {
+    let removal =
+        shared.remove_workstream_with(Actor::daemon(), &ws, RemoveScope::This, move |_, _| {
             applied_by_transaction.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(())
-        },
-    );
+        });
     tokio::pin!(removal);
     for _ in 0..2 {
         tokio::select! {
@@ -364,14 +356,14 @@ async fn a3342a_a_failed_removal_keeps_the_entries() {
     record_call(&shared, &id);
     let before = tool_calls(&shared).clone();
 
-    let err = shared.remove(Actor::daemon(), &id, None).await.unwrap_err();
+    let err = shared.remove(Actor::daemon(), &id).await.unwrap_err();
 
     assert_eq!(err.code, rpc::code::INTERNAL);
     let node = shared.node(&id).unwrap();
     assert_eq!(node.status().unwrap().kind, Kind::Done);
     assert_eq!(tool_calls(&shared), before);
 
-    shared.remove(Actor::daemon(), &id, None).await.unwrap();
+    shared.remove(Actor::daemon(), &id).await.unwrap();
 
     assert!(shared.rail().tree().unwrap().is_empty());
     assert!(tool_calls(&shared).is_empty());
@@ -427,7 +419,7 @@ async fn a3342a_a_failed_deletion_keeps_the_entries() {
                 .await
                 .unwrap_err()
         } else {
-            shared.remove(Actor::user(), &id, None).await.unwrap_err()
+            shared.remove(Actor::user(), &id).await.unwrap_err()
         };
         assert_eq!(error.code, rpc::code::INTERNAL);
         assert_eq!(shared.tree().unwrap().len(), if workstream { 2 } else { 1 });
@@ -440,7 +432,7 @@ async fn a3342a_a_failed_deletion_keeps_the_entries() {
                 .await
                 .unwrap();
         } else {
-            shared.remove(Actor::user(), &id, None).await.unwrap();
+            shared.remove(Actor::user(), &id).await.unwrap();
         }
         assert!(shared.tree().unwrap().is_empty());
         assert!(tool_calls(&shared).is_empty());
@@ -459,17 +451,14 @@ async fn a16_a_workstreams_failed_delete_leaves_its_children_under_it() {
     let child = running_agent(&shared, Some(&group));
     let db = rusqlite::Connection::open(dir.path().join("agents.db")).unwrap();
     db.execute_batch("CREATE TRIGGER fail_delete BEFORE DELETE ON nodes BEGIN SELECT RAISE(ABORT,'delete refused'); END;").unwrap();
-    let error = shared
-        .remove(Actor::user(), &group, None)
-        .await
-        .unwrap_err();
+    let error = shared.remove(Actor::user(), &group).await.unwrap_err();
     assert_eq!(error.code, rpc::code::INTERNAL);
     assert_eq!(
         shared.node(&child).unwrap().parent.as_deref(),
         Some(group.as_str())
     );
     db.execute_batch("DROP TRIGGER fail_delete").unwrap();
-    shared.remove(Actor::user(), &group, None).await.unwrap();
+    shared.remove(Actor::user(), &group).await.unwrap();
     let tree = shared.tree().unwrap();
     assert_eq!(tree.len(), 1);
     assert_eq!(tree[0].id, child);

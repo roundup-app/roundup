@@ -806,20 +806,14 @@ mod tests {
             let stage = std::env::var("ROUNDUP_REMOVAL_STAGE").unwrap();
             let id = std::env::var("ROUNDUP_REMOVAL_ID").unwrap();
             daemon
-                .remove_workstream_observed(
-                    &Actor::user(),
-                    &id,
-                    RemoveScope::This,
-                    None,
-                    move |phase| {
-                        if phase == stage {
-                            println!("REMOVAL_GATE");
-                            std::io::stdout().flush().unwrap();
-                            let mut release = String::new();
-                            std::io::stdin().read_line(&mut release).unwrap();
-                        }
-                    },
-                )
+                .remove_workstream_observed(&Actor::user(), &id, RemoveScope::This, move |phase| {
+                    if phase == stage {
+                        println!("REMOVAL_GATE");
+                        std::io::stdout().flush().unwrap();
+                        let mut release = String::new();
+                        std::io::stdin().read_line(&mut release).unwrap();
+                    }
+                })
                 .await
                 .unwrap();
             panic!("parent must kill at the acknowledged commit gate");
