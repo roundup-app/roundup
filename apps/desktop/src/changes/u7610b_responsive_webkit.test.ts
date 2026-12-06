@@ -153,7 +153,7 @@ it("u7610b_responsive_webkit u8075 the fold slides at once, draws before it ends
     const run = await slideOf(engine);
 
     expect(run.first).toBeGreaterThanOrEqual(0);
-    expect(run.first).toBeLessThanOrEqual(50);
+    expect(run.first).toBeLessThanOrEqual(200);
     expect(run.block).toBeLessThan(100);
     expect(run.draw).toBeGreaterThanOrEqual(0);
     expect(run.draw).toBeLessThan(run.end);

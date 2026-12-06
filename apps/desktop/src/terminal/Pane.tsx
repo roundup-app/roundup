@@ -176,7 +176,8 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
   };
 
   // U389, U430, U371: an edge drag or a Drawer or Shelf slide changes the pane's width every frame; the Terminal is fitted once when it ends.
-  createEffect(layoutMoving, (now) => { if (!now) refitNextFrame(); }, { defer: true });
+  // CF1d: a width that changed while Changes covered the Terminal is fitted once, after the cut; an unchanged size sends nothing.
+  createEffect(() => layoutMoving() || connected.hasView("changes"), (now) => { if (!now) refitNextFrame(); }, { defer: true });
 
   // X14: the Terminal the selection leaves stops receiving output; only its subscription is released.
   createEffect(terminalId, (_id, previous) => { if (previous != null) untrack(() => screens.hide(previous)); });

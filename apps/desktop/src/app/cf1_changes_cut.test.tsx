@@ -100,5 +100,31 @@ it("cf1d_a_terminal_under_changes_keeps_its_size", async () => {
 
   fireEvent.keyDown(view, { key: "Escape" });
   await waitFor(() => expect(view.isConnected).toBe(false));
+  await new Promise(resolve => setTimeout(resolve, 50));
   expect(callsTo(app, "terminal.resize").length).toBe(before);
+
+  const again = await keyOpen();
+
+  for (const each of emulators.made.values()) each.size = { cols: each.size.cols + 20, rows: each.size.rows };
+
+  window.dispatchEvent(new Event("resize"));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(callsTo(app, "terminal.resize").length).toBe(before);
+
+  fireEvent.keyDown(again, { key: "Escape" });
+  await waitFor(() => expect(again.isConnected).toBe(false));
+  await waitFor(() => expect(callsTo(app, "terminal.resize").length).toBe(before + 1));
+});
+
+it("cf1e_close_by_the_pointer_cuts_once_and_restores_the_sidebars", async () => {
+  await started();
+  fireEvent.click(await screen.findByText("scout"));
+
+  const view = await keyOpen();
+
+  await waitFor(() => expect(railFolded()).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "Close changes" }));
+  await waitFor(() => expect(view.isConnected).toBe(false));
+  await waitFor(() => expect(railFolded()).toBe(false));
+  expect(benchOpen()).toBe(true);
 });
