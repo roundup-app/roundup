@@ -14,7 +14,7 @@ use crate::{Observation, Shared, StopModel, stop_asks};
 struct Model {
     answer: Result<Option<String>, String>,
     gate: Option<Arc<Notify>>,
-    calls: Arc<AtomicUsize>,
+    pub(crate) calls: Arc<AtomicUsize>,
 }
 
 #[async_trait]
@@ -28,14 +28,14 @@ impl StopModel for Model {
     }
 }
 
-struct Fixture {
+pub(crate) struct Fixture {
     _dir: tempfile::TempDir,
-    shared: Arc<Shared>,
-    id: String,
-    calls: Arc<AtomicUsize>,
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) id: String,
+    pub(crate) calls: Arc<AtomicUsize>,
 }
 
-fn fixture(answer: Result<Option<&str>, &str>, gate: Option<&Arc<Notify>>) -> Fixture {
+pub(crate) fn fixture(answer: Result<Option<&str>, &str>, gate: Option<&Arc<Notify>>) -> Fixture {
     let (dir, _, shared) = shared_over_temp_dir(Arc::new(|| 0));
     let calls = Arc::new(AtomicUsize::new(0));
     let shared = with_stop_model(
@@ -60,24 +60,24 @@ fn fixture(answer: Result<Option<&str>, &str>, gate: Option<&Arc<Notify>>) -> Fi
 }
 
 impl Fixture {
-    fn signal(&self, payload: Value) {
+    pub(crate) fn signal(&self, payload: Value) {
         self.shared
             .observe(Actor::daemon(), &self.id, "1", Observation::Signal(payload))
             .unwrap();
     }
 
     /// A turn that ends with `text`.
-    fn turn(&self, text: &str) {
+    pub(crate) fn turn(&self, text: &str) {
         self.signal(json!({"hook_event_name":"UserPromptSubmit"}));
         self.signal(json!({"hook_event_name":"Stop","last_assistant_message":text}));
     }
 
-    fn status(&self) -> Value {
+    pub(crate) fn status(&self) -> Value {
         serde_json::to_value(self.shared.node(&self.id).unwrap()).unwrap()["status"].clone()
     }
 
     /// Let spawned work run until the model was called `n` times, then until it has finished.
-    async fn settle(&self, n: usize) {
+    pub(crate) async fn settle(&self, n: usize) {
         while self.calls.load(Ordering::SeqCst) < n {
             tokio::task::yield_now().await;
         }
@@ -87,7 +87,7 @@ impl Fixture {
     }
 
     /// Wait for the Agent's Status to be `kind`; every fold wakes the wait, so no clock polls.
-    async fn until(&self, kind: &str) {
+    pub(crate) async fn until(&self, kind: &str) {
         let observed = &self.shared.events.observed;
         let reached = async {
             loop {

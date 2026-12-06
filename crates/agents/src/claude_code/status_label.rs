@@ -128,7 +128,9 @@ fn permission_label(payload: &Value) -> String {
     let tool = text("/tool_name").unwrap_or("tool");
     let question = text("/tool_input/questions/0/question");
     match (question, text("/tool_input/command")) {
-        (Some(question), _) => question.to_owned(),
+        (Some(question), _) if !question.trim().is_empty() => question.to_owned(),
+        (Some(_), Some(command)) => format!("{tool}: {command}"),
+        (Some(_), None) => tool.to_owned(),
         (None, Some(command)) => format!("{tool}: {command}"),
         (None, None) => tool.to_owned(),
     }

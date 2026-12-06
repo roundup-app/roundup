@@ -30,6 +30,8 @@ mod lh25_dir;
 mod lp8753;
 mod m7;
 mod naming;
+mod ny3;
+mod ny4;
 mod oc8788_state_held;
 mod orders;
 mod parked_signal;
