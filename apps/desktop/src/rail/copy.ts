@@ -105,6 +105,8 @@ export const copy = {
   pad: sharedCopy.pad,
   padName: sharedCopy.padName,
   retry: sharedCopy.retry,
+  dismissFailure: sharedCopy.dismissFailure,
+  retryRemoval: (name: string) => `Retry removing ${name}`,
   newWorkstreamOffer: sharedCopy.newWorkstreamOffer,
   newWorkstreamTitle: sharedCopy.newWorkstreamTitle,
   startNow: sharedCopy.startNow,

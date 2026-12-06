@@ -23,7 +23,7 @@ import { railAge } from "../shelf/Age";
 import { useDisplayNow } from "../state/clock";
 import { Tip, type TriggerProps } from "../ui/Tip";
 import { KindGlyph, LABELS } from "../ink/KindGlyph";
-import { errorCause } from "../ink/FailureLine";
+import { Line, errorCause } from "../ink/FailureLine";
 import { isMode } from "./layout";
 import { descendantsOf, isWorkstream } from "../state/railTopology";
 import { rowKind, rowUnread } from "./rollup";
@@ -135,6 +135,23 @@ const ContinueButton = (props: { node: RailNode; onFailure: (message: string) =>
   return <Show when={props.node.kind === "agent" && props.node.can_continue_here}><BusyButton kind="quiet" class="rail-continue" busyLabel={copy.continuing} aria-label={copy.continueHereAgent(props.node.name)} onClick={act}>{copy.continueHere}</BusyButton></Show>;
 };
 
+/** RF8741a, RF8741c: the Daemon's failure line beside a returned row, and Retry. */
+const RemovalFailure = (props: { node: RailNode; onRetry: () => void }) => {
+  const connected = useConnectedProject();
+
+  const retry = (event: MouseEvent) => { event.stopPropagation(); connected.removalFailures.clear(props.node.id); props.onRetry(); };
+
+  const dismiss = (event: MouseEvent) => { event.stopPropagation(); connected.removalFailures.clear(props.node.id); };
+
+  return <Show when={connected.removalFailures.of(props.node.id)}>{line => <span class="rail-removal" role="status">
+    <Line label={line()} class="rail-removal-failure" />
+    <span class="failure-actions">
+      <BusyButton kind="quiet" class="rail-retry-removal" busyLabel={copy.retrying} aria-label={copy.retryRemoval(props.node.name)} onClick={retry}>{copy.retry}</BusyButton>
+      <button type="button" data-button="quiet" data-dismiss-failure onClick={dismiss}>{copy.dismissFailure}</button>
+    </span>
+  </span>}</Show>;
+};
+
 /** A8654a: 📌 and the pin's fact count on an Agent's row; a click opens the pin panel in the Drawer, a second click closes it. */
 const PinMark = (props: { node: RailNode }) => {
   const connected = useConnectedProject();
@@ -158,7 +175,7 @@ const PinMark = (props: { node: RailNode }) => {
 };
 
 export const RailRowView = (props: {
-  actions: RowActions; doorAction?: JSX.Element;
+  actions: RowActions; doorAction?: JSX.Element; onRetryRemoval: () => void;
   topology: RailTopology; todos: { done: number; total: number }; selected: boolean;
   row: NodeRow; rootDivider?: boolean; multiple: boolean; tabbable: boolean; branch: boolean;
   copyWith?: (feedback: ReturnType<typeof createCopyFeedback>) => () => void;
@@ -355,6 +372,6 @@ export const RailRowView = (props: {
       </span>
       <RowAge since={doorStatus()?.since} />
     </p>
-    <RenameMark object={props.row.node.id} />
+    <RemovalFailure node={props.row.node} onRetry={props.onRetryRemoval} /><RenameMark object={props.row.node.id} />
   </TreeItem>;
 };
