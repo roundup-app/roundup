@@ -1,21 +1,7 @@
 //! AF8717i, AF8717j: Resume and Remove of an ended Agent whatever its folder holds or whichever
-//! branch it is on, over nine folder states, through a real `rupd`, a fake `claude` and a real
+//! branch it is on, over nine folder states, through a real Daemon, a fake `claude` and a real
 //! `git` (`scenarios/agent-folders.md`).
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing
-)]
-#[path = "support/child_run.rs"]
-mod child_run;
-#[allow(dead_code)]
-#[path = "support/door_terminals.rs"]
-mod door_terminals;
-#[path = "support/rupd_harness.rs"]
-mod rupd_harness;
-
-use child_run::Run;
+use super::child_run::{self, Run};
 use rpc::Client;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
