@@ -820,6 +820,7 @@ async fn u3787a_removing_a_live_workstream_stops_it_and_keeps_undo() {
         params![terminal.as_str().unwrap(), home.as_str().unwrap()],
     )
     .unwrap();
+    let mut events = daemon.bus.subscribe();
     let removed = call(
         &daemon,
         "rail.remove",
@@ -827,15 +828,12 @@ async fn u3787a_removing_a_live_workstream_stops_it_and_keeps_undo() {
     )
     .await;
     let stopped = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        while call(&daemon, "terminal.list", Value::Null)
-            .await
-            .unwrap()
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|t| t["id"] == terminal && t["running"] == true)
-        {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        loop {
+            if let contracts::EventData::TerminalExited(exited) = events.recv().await.unwrap().data
+                && exited.id == terminal.as_str().unwrap()
+            {
+                break;
+            }
         }
     })
     .await;
