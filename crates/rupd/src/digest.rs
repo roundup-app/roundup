@@ -24,14 +24,19 @@ pub struct Reader {
     touches: Arc<provenance::Touches>,
     observer: Option<PathBuf>,
     project_key: String,
-    held: Arc<parking_lot::Mutex<Option<(Held, Arc<World>)>>>,
-    parts:
-        Arc<parking_lot::Mutex<HashMap<&'static str, (Vec<u64>, Box<dyn std::any::Any + Send>)>>>,
+    last: Arc<parking_lot::Mutex<Option<Read>>>,
+    parts: Arc<parking_lot::Mutex<HashMap<&'static str, Part>>>,
 }
+
+/// OC8734b: the last `World` with what it was read at.
+type Read = (ReadAt, Arc<World>);
+
+/// OC8734c: a store's list as read, with the revisions it was read at.
+type Part = (Vec<u64>, Box<dyn std::any::Any + Send>);
 
 /// OC8734b: what a `World` was read from. Equal inputs read the same `World`.
 #[derive(PartialEq)]
-struct Held {
+struct ReadAt {
     revisions: Vec<u64>,
     stalled: std::collections::HashSet<String>,
     compactions: HashMap<String, u64>,
@@ -56,7 +61,7 @@ impl Reader {
             touches,
             observer,
             project_key,
-            held: Arc::default(),
+            last: Arc::default(),
             parts: Arc::default(),
         }
     }
@@ -71,14 +76,14 @@ impl Reader {
 
     /// The revisions of every store a `World` reads and its in-memory inputs, or `None` when a
     /// store answers none and so must be read.
-    fn held(&self) -> Option<Held> {
+    fn inputs(&self) -> Option<ReadAt> {
         let agents = self.agents.as_ref()?;
         let mut revisions = Vec::new();
         for name in ["rail", "todo", "pad", "message"] {
             revisions.push(self.modules.get(name)?.revision()?);
         }
         revisions.push(self.touches.revision().ok()?);
-        Some(Held {
+        Some(ReadAt {
             revisions,
             stalled: agents.stalled(STALL_MS),
             compactions: agents.compactions(),
@@ -149,15 +154,15 @@ impl Reader {
     /// The Rail, the Todos, the Pads and every Message.
     pub async fn world(&self) -> Result<Arc<World>, RpcError> {
         // The key is taken before the read, so a write that lands during it is read next time.
-        let key = self.held();
+        let key = self.inputs();
         if let Some(key) = &key
-            && let Some((held, world)) = &*self.held.lock()
-            && held == key
+            && let Some((last, world)) = &*self.last.lock()
+            && last == key
         {
             return Ok(Arc::clone(world));
         }
         let world = Arc::new(self.read_world().await?);
-        *self.held.lock() = key.map(|key| (key, Arc::clone(&world)));
+        *self.last.lock() = key.map(|key| (key, Arc::clone(&world)));
         Ok(world)
     }
 
@@ -169,8 +174,8 @@ impl Reader {
         read: impl Future<Output = Result<Vec<T>, RpcError>>,
     ) -> Result<Vec<T>, RpcError> {
         if let Some(revisions) = &revisions
-            && let Some((held, list)) = self.parts.lock().get(part)
-            && held == revisions
+            && let Some((last, list)) = self.parts.lock().get(part)
+            && last == revisions
             && let Some(list) = list.downcast_ref::<Vec<T>>()
         {
             return Ok(list.clone());

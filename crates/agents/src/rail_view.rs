@@ -124,7 +124,10 @@ impl Shared {
     /// OC8734a: a number that rises with each write to the Rail's tables and to what the Rail
     /// shows beside them (`runs`, the shown Statuses).
     pub(super) fn revision(&self) -> Option<u64> {
-        let moved = self.rail_view.moved.load(std::sync::atomic::Ordering::SeqCst);
+        let moved = self
+            .rail_view
+            .moved
+            .load(std::sync::atomic::Ordering::SeqCst);
         Some(self.rail().revision().ok()? + moved)
     }
 

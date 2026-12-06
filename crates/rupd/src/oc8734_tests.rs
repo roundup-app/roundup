@@ -100,7 +100,7 @@ fn pad(name: &str) -> Value {
 /// A store 100x the owner's: 1,000 Agents, 5,000 Todos and 1,000 Pads.
 fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let daemon = Daemon::open(&dir.path().join("data")).unwrap().0;
+    let daemon = crate::auto_tests::running_daemon(dir.path());
     let rail = Store::new(&["rail"], (0..1_000).map(node).collect());
     let todos = Store::new(&["todo"], (0..5_000).map(todo).collect());
     let pads = Store::new(

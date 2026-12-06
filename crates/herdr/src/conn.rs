@@ -394,24 +394,27 @@ impl Conn {
     /// differs from its last answer and when `machine_add` or `machine_rm` succeed, and a read
     /// that finds the same list leaves it.
     pub fn machines_revision(&self) -> u64 {
-        self.machines_held().revision
+        self.machines_seen().revision
     }
 
     /// `machine.list` with its revision; the Machines come with it unless `seen` is that revision,
     /// so a caller that holds them reads none (OC8734b).
-    pub async fn machine_list_since(&self, seen: Option<u64>) -> Result<(u64, Option<Vec<Machine>>)> {
+    pub async fn machine_list_since(
+        &self,
+        seen: Option<u64>,
+    ) -> Result<(u64, Option<Vec<Machine>>)> {
         let reply = self.call("machine.list", json!({})).await?;
         let list = match reply {
             Value::Object(mut o) => o.remove("machines").unwrap_or(Value::Null),
             other => other,
         };
         let revision = {
-            let mut held = self.machines_held();
-            if held.list.as_ref() != Some(&list) {
-                held.revision = REVISIONS.fetch_add(1, Ordering::SeqCst);
-                held.list = Some(list.clone());
+            let mut listed = self.machines_seen();
+            if listed.list.as_ref() != Some(&list) {
+                listed.revision = REVISIONS.fetch_add(1, Ordering::SeqCst);
+                listed.list = Some(list.clone());
             }
-            held.revision
+            listed.revision
         };
         if seen == Some(revision) {
             return Ok((revision, None));
@@ -421,16 +424,16 @@ impl Conn {
         Ok((revision, Some(machines)))
     }
 
-    fn machines_held(&self) -> std::sync::MutexGuard<'_, Listed> {
+    fn machines_seen(&self) -> std::sync::MutexGuard<'_, Listed> {
         self.machines
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn machines_written(&self) {
-        let mut held = self.machines_held();
-        held.revision = REVISIONS.fetch_add(1, Ordering::SeqCst);
-        held.list = None;
+        let mut listed = self.machines_seen();
+        listed.revision = REVISIONS.fetch_add(1, Ordering::SeqCst);
+        listed.list = None;
     }
 
     /// `machine.add` for the ssh `target`; returns the core's answer.

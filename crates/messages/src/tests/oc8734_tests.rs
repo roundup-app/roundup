@@ -19,11 +19,17 @@ async fn oc8734a_a_write_moves_the_revision_and_a_read_does_not() {
         bus: Bus::new(),
         touches: Arc::new(Touches::in_memory().unwrap()),
     };
-    messages.call(&ctx, "message.list", json!({})).await.unwrap();
+    messages
+        .call(&ctx, "message.list", json!({}))
+        .await
+        .unwrap();
     assert_eq!(messages.revision(), Some(start));
     pending(&messages, &Actor::daemon(), "first");
     let written = messages.revision().unwrap();
     assert_ne!(written, start);
-    messages.call(&ctx, "message.list", json!({})).await.unwrap();
+    messages
+        .call(&ctx, "message.list", json!({}))
+        .await
+        .unwrap();
     assert_eq!(messages.revision(), Some(written));
 }

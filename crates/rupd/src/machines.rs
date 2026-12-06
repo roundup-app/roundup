@@ -464,13 +464,13 @@ mod tests {
         ask(&daemon, add).await;
         let mut seen = None;
         daemon.follow_machines(&mut seen).await;
-        let held = seen.unwrap();
+        let before = seen.unwrap();
         daemon.follow_machines(&mut seen).await;
-        assert_eq!(seen, Some(held), "an unchanged list is the revision held");
+        assert_eq!(seen, Some(before), "an unchanged list is the revision seen");
         // OC8734c: a Machine added elsewhere sends no event and is found at the next pass.
         list.lock().push("elsewhere".to_owned());
         daemon.follow_machines(&mut seen).await;
-        assert_ne!(seen, Some(held));
+        assert_ne!(seen, Some(before));
     }
 
     #[tokio::test(start_paused = true)]
