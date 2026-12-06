@@ -311,7 +311,7 @@ async fn lc1_a_corrupt_lean_file_fails_the_start() {
 
 mod pin {
     use contracts::agent::{Order, Pin};
-    use rpc::{Module, code};
+    use rpc::code;
     use serde_json::{Value, json};
 
     use crate::common::{Fixture, star, until_file};
@@ -485,13 +485,11 @@ mod pin {
             },
             ..f.ctx()
         };
+        let params = serde_json::from_value(json!({"agent": child, "verdicts": verdicts}))
+            .map_err(|err| rpc::RpcError::new(rpc::code::INVALID_PARAMS, err.to_string()))?;
         f.agents
-            .call(
-                &ctx,
-                "agent.checkReport",
-                json!({"agent": child, "verdicts": verdicts}),
-            )
-            .await
+            .check_report(&ctx, params)
+            .map(|notes| json!(notes))
     }
 
     async fn checks(f: &Fixture, child: &str) -> Value {
