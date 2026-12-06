@@ -13,9 +13,9 @@ The transcript records `repl-mode: true`. Prompt: from one REPL script call
 | Instant (UTC) | Event |
 |---|---|
 | 17:21:13 | prompt submitted |
-| 17:21:19 | dialog opened (`PreToolUse` + `PermissionRequest`, tool `AskUserQuestion`) |
+| 17:21:19 (title `✳` at 17:21:19.451) | dialog opened (`PreToolUse` + `PermissionRequest`, tool `AskUserQuestion`) |
 | 17:21:25 | `Notification` "Claude needs your permission" (`permission_prompt`) |
-| 17:22:03 | user answered Yes (Enter) |
+| 17:22:03 (title spinner back at 17:22:03.112) | user answered Yes (Enter) |
 | 17:22:05 | `Stop` |
 
 Files: `hooks.jsonl` (one `{ts, payload}` per hook, ts to the second), `titles.jsonl` (each change of
@@ -38,3 +38,5 @@ redacted (`<SESSION>`, `<TRANSCRIPT>`, `<WORKTREE>`).
   `Stop`.
 - Not recorded: a permission prompt from a background subagent, and a dialog raised while a background
   shell runs.
+
+The incident's REPL case (an empty `AskUserQuestion` result at once) is not recorded: here `PostToolUse` came at the answer.
