@@ -192,7 +192,7 @@
 .file-line .diff-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-line .diff-counts { flex: none; color: var(--grey); }
 .file-line-dot { flex: none; display: inline-flex; align-items: center; justify-content: center; inline-size: var(--space-4); block-size: var(--space-4); }
-.file-line-dot > [role="img"] { inline-size: var(--space-2); block-size: var(--space-2); border-radius: 50%; background: var(--accent); }
+.file-line-dot > [role="img"] { inline-size: var(--space-2); block-size: var(--space-2); border-radius: var(--radius-round); background: var(--accent); }
 .module-identity .file-line { padding-inline: 0; }
 .module-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 /* U7543c: no `position` here; the scroll bars' sheet makes this host the offset parent of its files, which DiffReader reads as `offsetTop`. */
