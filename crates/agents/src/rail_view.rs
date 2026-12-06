@@ -434,7 +434,14 @@ impl Agents {
             .rail()
             .pin(id)?
             .ok_or_else(|| invalid(format!("{} has no pin", node.name)))?;
+        let mut named = std::collections::HashSet::new();
         for verdict in &verdicts {
+            if !named.insert(verdict.fact) {
+                return Err(invalid(format!(
+                    "pin fact {} is named more than once",
+                    verdict.fact
+                )));
+            }
             if verdict.fact == 0 || verdict.fact as usize > pin.facts.len() {
                 return Err(invalid(format!(
                     "pin fact {} is outside 1 to {}",

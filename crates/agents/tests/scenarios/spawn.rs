@@ -602,6 +602,22 @@ mod pin {
     }
 
     #[tokio::test]
+    async fn a8646d_a_repeated_fact_is_refused_and_changes_nothing() {
+        let f = Fixture::running("sleep 30");
+        let (parent, child) = pinned_child(&f).await;
+        let twice = json!([
+            {"fact": 2, "kind": "drifted", "note": "x"},
+            {"fact": 2, "kind": "held"},
+        ]);
+        let err = check(&f, &parent, &child, twice).await.unwrap_err();
+        assert_eq!(err.code, code::INVALID_PARAMS);
+        assert!(err.message.contains('2'), "{}", err.message);
+        assert_eq!(checks(&f, &child).await, Value::Null);
+        let distinct = json!([{"fact": 1, "kind": "held"}, {"fact": 2, "kind": "held"}]);
+        check(&f, &parent, &child, distinct).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn a8646a_the_record_survives_reopen() {
         let f = Fixture::running("sleep 30");
         let (parent, child) = pinned_child(&f).await;

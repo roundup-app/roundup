@@ -179,6 +179,24 @@ async fn a8646b_a_drift_raises_no_attention_and_changes_no_status() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a8646d_a_repeated_fact_sends_no_note() {
+    let run = start().await;
+    let err = run
+        .parent
+        .request(
+            "agent.checkReport",
+            json!({"agent": "2", "verdicts": [
+                {"fact": 2, "kind": "drifted", "note": "x"},
+                {"fact": 2, "kind": "held"},
+            ]}),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("more than once"), "{err}");
+    assert!(run.inbox(&run.user).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a8646b_a_long_fact_is_cut_to_fit_the_body_cap() {
     let note = format!("{}\n{}", "n".repeat(1000), "m".repeat(1000));
     for fact in ["a".repeat(8000), "é".repeat(8000)] {
