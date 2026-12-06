@@ -26,6 +26,7 @@ rupd = { path = "../rupd", features = ["test-support"] }
 rusqlite.workspace = true
 rusqlite_migration.workspace = true
 serde_norway = "0.9"
+sha2 = "0.10"
 tempfile.workspace = true
 tokio = { workspace = true, features = ["process", "test-util"] }
 

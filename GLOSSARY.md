@@ -122,7 +122,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Import (`project.importDiscover`, `project.importCommit`, `ImportPeriod`, `ImportCandidate`, `ImportSelection`, `ImportResult`) | same | — |
 | Vendor listing sidecar (`import.list`, `ImportList`, `ImportListed`, `ImportLive`) | same | — |
 | Conversation card (`ConversationCard`, `ConversationOverview.card`) | same | — |
-| Worktree | Agent folder (shown only as the Agent's own place; never named by its git term) | — |
+| Worktree (a new one lives at `<data>/worktrees/<project name>-<short hash>/agent-<id>`, outside the Project folder; one made before WL8772 stays in `<Project folder>/.roundup/worktrees/`) | Agent folder (shown only as the Agent's own place; never named by its git term) | — |
 | Adopted Worktree (`agent.adopt`, `agent.adoptable`, `Worktree.adopted`) | same | — |
 | Spawn Worktree (`SpawnParams.worktree {branch}`) | same | — |
 | Prepared directory | same | — |
