@@ -209,7 +209,7 @@ impl Daemon {
             _ => {}
         }
         let has_owner = inputs == Inputs::Owner;
-        let has_list = matches!(inputs, Inputs::Wake | Inputs::Rewind);
+        let has_list = matches!(inputs, Inputs::Wake | Inputs::Rewind | Inputs::Clear);
         if !has_owner
             && !has_list
             && !fields
@@ -251,6 +251,13 @@ impl Daemon {
         if let Some(Value::Array(ids)) = list {
             for id in ids {
                 string(&nodes, actor, last_id, id, false)?;
+            }
+        }
+        if inputs == Inputs::Clear
+            && let Some(Value::Array(agents)) = params.get_mut("agents")
+        {
+            for agent in agents.iter_mut() {
+                string(&nodes, actor, last_id, agent, false)?;
             }
         }
         if inputs == Inputs::Rewind

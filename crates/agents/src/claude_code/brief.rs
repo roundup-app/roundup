@@ -346,7 +346,7 @@ const TOOLS: &[(&str, &str)] = &[
 const BUBBLE_RULE: &str = "; use your own tools for commands; open a Bubble only when the user needs to see its output or will interactively type into it. Routine builds, tests and inspection use your own tools";
 
 /// The tools beyond `TOOLS` that only a Door is offered: B20's digest.
-const DOOR_TOOLS_EXTRA: [(&str, &str); 11] = [
+const DOOR_TOOLS_EXTRA: [(&str, &str); 12] = [
     (
         "agent_set_visibility",
         "choose shown or internal for a direct child; attention and protected completed turns must stay shown",
@@ -390,6 +390,10 @@ const DOOR_TOOLS_EXTRA: [(&str, &str); 11] = [
     (
         "workstream_rewind",
         "ask the provider of a child of yours to rewind it through the provider's own feature, to a turn you name",
+    ),
+    (
+        "workstream_clear_finished",
+        "once settled, clear the finished children you name; the Daemon keeps and names any that do not qualify",
     ),
 ];
 

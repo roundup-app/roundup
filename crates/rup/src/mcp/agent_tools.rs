@@ -51,6 +51,16 @@ pub(super) fn workstream_rewind() -> Offered {
     )
 }
 
+/// SCL8673a: a settled Workstream's Door clears its finished children in one call. The shim fills
+/// `id` with the Door's own id.
+pub(super) fn workstream_clear_finished() -> Offered {
+    with_own_id::<workstream::ClearFinishedParams>(
+        "workstream.clear_finished",
+        "workstream_clear_finished",
+        "Once the Workstream has settled, clear its finished work in this one call, in the same turn as your summary: name the children (`agents` by name or id, `todos` by number, `pads` by name) you judge finished. The Daemon checks each against its own rule and removes the ones that qualify so the user can restore them; it keeps and names the rest with a reason (`unlanded`, `asking`, `open_todo`, `blocker_of_open_todo`, `linked_by_open_todo`, `shown_message`, `deliverable`, `not_finished`, `not_in_workstream`). Put the result's `summary` line, which carries the counts and the restore link, in your settlement summary.",
+    )
+}
+
 /// F3, A26: the tool every Agent is offered; its child sits under it.
 pub(super) fn agent_spawn() -> Offered {
     offered::<agent::SpawnParams>(
