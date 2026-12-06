@@ -12,7 +12,7 @@ import { mountRail, rowOf, rowGlyph as glyphOf, settled } from "./railFixture";
 const worktree = { path: "/p/a", branch: "topic", base: "base", adopted: false };
 
 const send = (app: { emit: (event: DaemonEvent) => void }, id: string, state: WorktreeState) =>
-  app.emit({ actor: { kind: "ext", id: "rupd", parent: null }, name: "agent.worktreeState", data: { id, state } });
+  app.emit({ actor: { kind: "ext", id: "wt", parent: null }, name: "agent.worktreeState", data: { id, state } });
 
 afterEach(cleanup);
 

@@ -26,7 +26,7 @@ it("oc8788b_the_app_drops_its_worktree_state_poll", async () => {
   await vi.advanceTimersByTimeAsync(60_000);
   expect(app.calls.filter((call) => call.method === "agent.worktreeState")).toHaveLength(1);
   const next = { ...facts, ahead: 9 };
-  app.emit({ actor: { kind: "ext", id: "rupd", parent: null }, name: "agent.worktreeState", data: { id: "a", state: next } });
+  app.emit({ actor: { kind: "ext", id: "wt", parent: null }, name: "agent.worktreeState", data: { id: "a", state: next } });
   await vi.advanceTimersByTimeAsync(0);
   expect(connected.worktrees.read("a")).toEqual({ failure: null, state: next });
   expect(app.calls.filter((call) => call.method === "agent.worktreeState")).toHaveLength(1);
