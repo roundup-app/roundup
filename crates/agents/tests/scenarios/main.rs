@@ -13,6 +13,7 @@ mod a8473g;
 mod c7684_repeat_scan;
 mod c7704_spots;
 mod common;
+mod cr8718;
 mod cp_call_paths;
 mod dcl3g;
 mod dcl9;

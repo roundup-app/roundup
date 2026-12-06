@@ -216,7 +216,21 @@ fn core_vars(scratch: Option<&std::path::Path>) -> BTreeMap<String, String> {
     .filter_map(|name| Some((name.to_owned(), std::env::var(name).ok()?)))
     .chain(test_vars())
     .chain(scratch.map(|dir| ("HOME".to_owned(), dir.to_string_lossy().into_owned())))
+    .chain(kept_programs_tmp(scratch))
     .collect()
+}
+
+/// A test-support core whose scratch folder holds `herdr-core-persist` runs from that folder, so
+/// its programs outlive each connection and `restart_core` can close them.
+#[cfg(feature = "test-support")]
+fn kept_programs_tmp(scratch: Option<&std::path::Path>) -> Option<(String, String)> {
+    let dir = scratch.filter(|dir| dir.join("herdr-core-persist").exists())?;
+    Some(("TMPDIR".to_owned(), dir.to_string_lossy().into_owned()))
+}
+
+#[cfg(not(feature = "test-support"))]
+fn kept_programs_tmp(_: Option<&std::path::Path>) -> Option<(String, String)> {
+    None
 }
 
 /// Under `test-support` the test-support core also gets the variables the fake `claude` and the
@@ -362,6 +376,65 @@ impl Terminals {
     pub fn with_session(mut self, session: impl Into<String>) -> Self {
         self.session = session.into();
         self
+    }
+
+    /// CR8718c: restart the core, which keeps every program alive in its holder; the next call
+    /// that needs the core reconnects (MC53) and each Agent's stream end reattaches (CR8718a).
+    pub async fn restart_core(&self) -> Result<(), Error> {
+        #[cfg(feature = "test-support")]
+        {
+            let Some(home) = self.scratch.get() else {
+                return Ok(());
+            };
+            let upgrade = home.path().join("herdr-core-upgrade");
+            std::fs::write(&upgrade, "").map_err(Error::internal)?;
+            for _ in 0..250 {
+                if !upgrade.exists() {
+                    return Ok(());
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Err(Error::internal("the test core did not restart"))
+        }
+        #[cfg(not(feature = "test-support"))]
+        {
+            let Some(core_bin) = &self.core_bin else {
+                return Err(Error::core(&herdr::Error::Missing));
+            };
+            let mut vars = core_vars(None);
+            vars.insert("HC_SESSION".to_owned(), self.session.clone());
+            let mut command = tokio::process::Command::new("env");
+            command
+                .arg("-i")
+                .args(vars.iter().map(|(name, value)| format!("{name}={value}")))
+                .arg(core_bin)
+                .args(["server", "restart"])
+                .kill_on_drop(true);
+            let done = tokio::time::timeout(CORE_TIMEOUT, command.output())
+                .await
+                .map_err(|_| Error::core(&herdr::Error::TimedOut))?
+                .map_err(Error::internal)?;
+            if !done.status.success() {
+                return Err(Error::internal(format!(
+                    "core_error: restart failed: {}",
+                    String::from_utf8_lossy(&done.stderr).trim()
+                )));
+            }
+            Ok(())
+        }
+    }
+
+    /// MC59: a test-support core whose programs outlive its connections, as a restarted core's do.
+    #[cfg(feature = "test-support")]
+    pub fn keep_programs_across_restarts(&self) -> std::io::Result<()> {
+        let home = match self.scratch.get() {
+            Some(home) => home,
+            None => {
+                let home = scratch_home()?;
+                self.scratch.get_or_init(|| home)
+            }
+        };
+        std::fs::write(home.path().join("herdr-core-persist"), "")
     }
 
     /// The one core connection, started on first use from a clean environment (MC16). MC53: a

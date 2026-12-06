@@ -255,6 +255,57 @@ impl Agents {
 }
 
 impl Shared {
+    /// CR8718a: the stream of Agent `id`'s Terminal ended with no exit code. When the core's list
+    /// still holds the Terminal live for this Attempt the program has not ended, so attach it again
+    /// as `reattach_owners` does and answer the new Terminal's events; the row keeps its Status.
+    /// `None` leaves the end to stand: a stop under way, a program the core no longer holds live,
+    /// or a core that cannot be reached.
+    pub(super) async fn reattach_after_end(
+        &self,
+        id: &str,
+        attempt: &Ordinal,
+    ) -> Option<tokio::sync::broadcast::Receiver<Arc<EventData>>> {
+        {
+            let runs = self.runs();
+            let Some(Slot::Running(run)) = runs.slot(id) else {
+                return None;
+            };
+            if run.ordinal() != attempt || run.ended() || run.end_foreseen() {
+                return None;
+            }
+        }
+        let stored: Stored = serde_json::from_slice(&std::fs::read(self.owner_file(id)).ok()?).ok()?;
+        if stored.attempt != *attempt {
+            return None;
+        }
+        let adopted = terminal::Adopted {
+            cwd: stored.cwd,
+            cols: stored.cols,
+            rows: stored.rows,
+            program: stored.program,
+            machine: self.rail().node(crate::rail::agent_id(id).ok()?).ok()?.machine(),
+        };
+        let spawned = self
+            .terminals
+            .reattach(&stored.core_id, adopted, None)
+            .await
+            .ok()?;
+        let placed = {
+            let mut rail = self.rail();
+            let mut runs = self.runs();
+            match runs.slot_mut(id) {
+                Some(Slot::Running(run)) if run.ordinal() == attempt && !run.end_foreseen() => {
+                    run.set_terminal_id(spawned.id.clone());
+                    crate::rail::agent_id(id)
+                        .and_then(|id| rail.attach_terminal(id, &spawned.id))
+                        .is_ok()
+                }
+                _ => false,
+            }
+        };
+        placed.then_some(spawned.events)
+    }
+
     /// A8473k, A8473l: a reattached run with no saved or a saved `starting` Status has no start ack to wait for, so after
     /// `channel_deadline` a Status still `starting` is `idle` and a `pending` Channel is `missing`.
     fn settle_quiet_reattach(self: &Arc<Self>, id: &str, attempt: &str) {

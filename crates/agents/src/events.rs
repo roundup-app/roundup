@@ -738,7 +738,15 @@ pub(super) async fn watch(
         let observation = tokio::select! {
             event = events.recv() => match event.map(Arc::unwrap_or_clone) {
                 Ok(EventData::TerminalTitle(title)) => Observation::Title(title.title),
-                Ok(EventData::TerminalExited(exited)) => Observation::Exit { code: exited.code },
+                Ok(EventData::TerminalExited(exited)) => {
+                    if exited.code.is_none()
+                        && let Some(again) = shared.reattach_after_end(&id, &attempt).await
+                    {
+                        events = again;
+                        continue;
+                    }
+                    Observation::Exit { code: exited.code }
+                }
                 // A lag loses the oldest events, never the exit: it is the last one sent.
                 Ok(_) | Err(RecvError::Lagged(_)) => continue,
                 Err(RecvError::Closed) => return,
