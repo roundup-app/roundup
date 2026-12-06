@@ -241,6 +241,21 @@
   background: none;
   outline: 0;
   cursor: pointer;
+  z-index: 1;
+}
+
+/* D6: Excalidraw's interactive canvas is z-index 2, so its stack is closed and the box buttons sit above it. The box answers pointer and keyboard in region paint. */
+.visual-drawing-surface .excalidraw {
+  position: relative;
+  z-index: 0;
+}
+
+.visual-drawing .box-target:hover {
+  background: var(--hover);
+}
+
+.visual-drawing .box-target:focus-visible {
+  background: var(--selected-hover);
 }
 
 /* DB2: a Mermaid box with a line answers like a quiet button: the pointer, and ink only. */
@@ -249,8 +264,12 @@
   outline: 0;
 }
 
-.box-target:is(:hover, :focus-visible) .label {
-  color: var(--text);
+.box-target:hover :is(rect, path, polygon) {
+  fill: var(--hover);
+}
+
+.box-target:focus-visible :is(rect, path, polygon) {
+  fill: var(--selected-hover);
 }
 
 /* DB2: the clicked box's line and its link, under the drawing. */

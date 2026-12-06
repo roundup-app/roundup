@@ -96,7 +96,7 @@ export const boxPlace = (host: HTMLElement, boxes: ReadonlyMap<string, Box>) => 
   };
 };
 
-type BoxElement = { id: string; isDeleted?: boolean; x?: number; y?: number; width?: number; height?: number };
+type BoxElement = { id: string; text?: string; containerId?: string | null; isDeleted?: boolean; x?: number; y?: number; width?: number; height?: number };
 
 type BoxView = { scrollX: number; scrollY: number; zoom: { value: number } };
 
@@ -143,7 +143,7 @@ export const boxTargets = ({ host, surface, elements, boxes, view, editing }: {
 
     target.type = "button";
     target.className = "box-target";
-    target.setAttribute("aria-label", element.id);
+    target.setAttribute("aria-label", elements.find((other) => other.containerId === element.id && other.text)?.text ?? element.id);
     // listener-owner: the target is a child of the surface, removed with the block.
     target.addEventListener("click", (event) => {
       event.stopPropagation();
