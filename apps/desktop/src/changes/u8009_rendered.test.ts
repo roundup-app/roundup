@@ -8,7 +8,6 @@ import { agentBrowserExecutable } from "../testing/chromePage";
 import { captureDir } from "../testing/captures";
 import type { Checks } from "../testing/checks";
 import type { ChangedFile } from "@contracts/agent/ChangedFile";
-import type { DefectFindings } from "@contracts/agent/DefectFindings";
 import type { FileComparison } from "@contracts/agent/FileComparison";
 import type { Spot } from "@contracts/agent/Spot";
 import { copy } from "./copy";
@@ -41,8 +40,6 @@ const FILES = [
 ];
 
 const REPEATS: Spot[] = [4, 8].map(n => ({ source: { kind: "repeats" }, path: module(n) + "/src/lib.rs", start: 6, end: 6, other: { path: module(n + 1) + "/src/lib.rs", start: 6, end: 6 }, stale: false }));
-
-const FINDINGS: DefectFindings = { state: "found", findings: [1, 6].map(n => ({ path: module(n) + "/src/lib.rs", start: 6, end: 6, source: line(5, " + 1"), text: "This line ignores a missing entry.", label: "issue" })) };
 
 const NOTE = "Every caller of this module moves together";
 
@@ -80,7 +77,7 @@ it("u8009d_the_rows_and_tabs_are_captured_for_the_critic", async () => {
 
   const click = (name: string) => browser("find", "role", "button", "click", "--name", name, "--exact");
 
-  /** The Daemon lists `files`, reads each as a small change, and answers the repeat scan and the defect pass. */
+  /** The Daemon lists `files`, reads each as a small change, and answers the repeat scan. */
   const serve = (files: ChangedFile[]) => {
     const groups: Group[] = [{ repo: "/p/transform-education", checkout: "/p/transform-education", branch: "main", base: "main", files }];
 
@@ -91,7 +88,6 @@ it("u8009d_the_rows_and_tabs_are_captured_for_the_critic", async () => {
       handlers["agent.changedFiles"] = () => ({ files: ${JSON.stringify(files)} });
       handlers["agent.compareFile"] = ({ path }) => ({ ...${JSON.stringify(COMPARISON)}, oldPath: path, newPath: path });
       handlers["agent.repeatScan"] = () => ({ spots: ${JSON.stringify(REPEATS)}, complete: true });
-      handlers["agent.findDefects"] = () => (${JSON.stringify(FINDINGS)});
       window.__fake.setStatus("agent-1", "idle", "ready");
 
       return window.__worktrees.refresh("agent-1").then(() => true);
@@ -132,21 +128,16 @@ it("u8009d_the_rows_and_tabs_are_captured_for_the_critic", async () => {
   const lensState = (name: string) => ({ name: name.toLowerCase(), run: async () => { await lens(name); await shot(name.toLowerCase(), present(".changes-bar")); } });
 
   /**
-   * Modules over the Tree target with the repeat scan answered: the wide lanes add a defect pass, a note on the first module and its viewed mark, which opens the next.
-   * At the centre's minimum width a two-file module, a defect pass, the note form and the viewed mark each freeze or crash this Chrome's page on main too, so those lanes open a one-file module and add nothing.
+   * Modules over the Tree target with the repeat scan answered: the wide lanes add a note on the first module and its viewed mark, which opens the next.
+   * At the centre's minimum width a two-file module, the note form and the viewed mark each freeze or crash this Chrome's page on main too, so those lanes open a one-file module and add nothing.
    */
   const signals = async (wide: boolean) => {
     const first = wide ? "crates/module-01" : "apps/core";
 
     await browser("click", '.changes-view .app-segment[aria-label="Tree"]');
 
-    if (wide) {
-      await until(present('.findings button[aria-label="' + copy.findDefects + '"]'));
-      await click(copy.findDefects);
-    }
-
     await lens("Modules");
-    await until(present('.changes-row-icon[data-signal="' + (wide ? "finding" : "repeat") + '"]'));
+    await until(present('.changes-row-icon[data-signal="' + "repeat" + '"]'));
     await browser("click", ITEM(first));
     await until(present('.changes-row[data-key="m:' + first + '"][data-open="true"]'));
 
@@ -166,7 +157,7 @@ it("u8009d_the_rows_and_tabs_are_captured_for_the_critic", async () => {
     await shot("modules-signals", present('.changes-row-icon[data-signal="repeat"]') + " && " + present(".changes-row-folder") + " && " + present('.changes-row[data-open="true"]'));
   };
 
-  const states: { name: string; run: (wide: boolean) => Promise<void> }[] = [...["Flows", "Modules", "Logic", "Tests"].map(lensState), { name: "signals", run: signals }];
+  const states: { name: string; run: (wide: boolean) => Promise<void> }[] = [...["Modules", "Logic", "Tests"].map(lensState), { name: "signals", run: signals }];
 
   const lanes = [{ name: "dark-wide", scheme: "dark", wide: true }, { name: "dark-centre", scheme: "dark", wide: false }, { name: "light-wide", scheme: "light", wide: true }, { name: "light-centre", scheme: "light", wide: false }];
 

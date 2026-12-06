@@ -1,16 +1,12 @@
 import PQueue from "p-queue";
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
-import type { Gap } from "@contracts/agent/Gap";
 import type { ScanSpots } from "@contracts/agent/ScanSpots";
 import type { Spot } from "@contracts/agent/Spot";
 import type { Events } from "../app/events";
 import { failureOf } from "../app/failureOf";
 import type { AppSeam } from "../app/seam";
-import type { Gapped, Movement } from "./diffDraw";
 import { createLate } from "./late";
-import type { Grouped, ModuleGroup, Takes } from "./modules";
-import { labelLine } from "./moves";
-import type { Moved } from "./moves";
+import type { Grouped, ModuleGroup } from "./modules";
 import { reachKey, watchTurns, type Reach } from "./owned";
 import { createRetries } from "./retries";
 
@@ -22,33 +18,9 @@ const afterPaint = () => new Promise<void>(resolve => requestAnimationFrame(() =
 /** A place in a file's new side: the lines `start` to `end` of `path`. */
 export type Span = { path: string; start: number; end: number };
 
-/** U7685a, U7688e: the lines of `place` a section that draws only the hunks `takes` shows, first to last; a whole file shows all of them, and none is undefined. */
-export const shownSpan = (place: Pick<Span, "start" | "end">, takes: Takes | undefined): { start: number; end: number } | undefined => {
-  if (!takes) return { start: place.start, end: place.end };
-  const lines = Array.from({ length: place.end - place.start + 1 }, (_, at) => place.start + at).filter(line => takes("new", line));
+const itemHolds = (item: ModuleGroup, span: Span) => item.files.some(file => file.path === span.path);
 
-  return lines.length > 0 ? { start: lines[0] ?? place.start, end: lines.at(-1) ?? place.end } : undefined;
-};
-
-/** U7688e: a gap marks the line it names when a file shows it; the objects stay while the gaps do, so a mark is not drawn again. */
-export const createGapped = (gaps: () => readonly Gap[] | undefined, only: () => Takes | undefined) => createMemo((): readonly Gapped[] => (gaps() ?? []).flatMap(gap => {
-  const span = shownSpan({ start: gap.line, end: gap.line }, only());
-
-  return span ? [{ gapped: true as const, side: "new" as const, ...span, gap }] : [];
-}), { equals: (a, b) => a.length === b.length && a.every((each, at) => each.gap === b[at]?.gap) });
-
-/** U7696a: a move marks the lines a file shows of its first range, to the line that names its other place; the objects stay while the moves do, so a mark is not drawn again; nothing here reads a file, the Worker does. */
-export const createMoving = (moves: () => readonly Moved[] | undefined, only: () => Takes | undefined) => createMemo((): readonly Movement[] => (moves() ?? []).flatMap(moved => {
-  const span = moved.lines[0] && shownSpan(moved.lines[0], only());
-
-  return span ? [{ moving: true as const, side: "new" as const, start: span.start, end: Math.max(span.start, Math.min(span.end, labelLine(moved))), moved }] : [];
-}), { equals: (a, b) => a.length === b.length && a.every((each, at) => each.moved === b[at]?.moved) });
-
-const itemHolds = (item: ModuleGroup, span: Span) => item.sections
-  ? item.sections.some(section => section.file.path === span.path && shownSpan(span, section.pick) !== undefined)
-  : item.files.some(file => file.path === span.path);
-
-/** U7685c, U7688e, U7704c: for each item of `grouped` by its name, the places (repeats, gaps, spots) whose lines it holds; an item with none is left out. */
+/** U7685c, U7704c: for each item of `grouped` by its name, the places (repeats, spots) whose lines it holds; an item with none is left out. */
 export const placeCounts = (grouped: Grouped, spans: readonly Span[]): ReadonlyMap<string, number> =>
   new Map(grouped.modules.flatMap(item => { const count = spans.filter(span => itemHolds(item, span)).length;
 

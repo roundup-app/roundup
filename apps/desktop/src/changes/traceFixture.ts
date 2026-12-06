@@ -5,7 +5,7 @@ import type { ChangedSymbol } from "@contracts/agent/ChangedSymbol";
 import type { FileComparison } from "@contracts/agent/FileComparison";
 import type { FlowNode } from "@contracts/agent/FlowNode";
 import type { LanguageRow } from "@contracts/agent/LanguageRow";
-import type { Done } from "./flows";
+import type { Done } from "./callPaths";
 import { comparison, counted, text } from "./viewHarness";
 
 // U7683: the flow fixture: two entries of run.ts that both call load, a type no flow holds, a Rust file, a README and a lockfile.
