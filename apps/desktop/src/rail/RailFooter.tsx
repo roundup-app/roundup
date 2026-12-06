@@ -13,6 +13,7 @@ import { activationSource, captureActions } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
 import { copy } from "./copy";
 import { plainFailure } from "../app/refusalCopy";
+import { coreFailureLabel } from "../coreFailure";
 import { Menu } from "../ui/Menu";
 import Check from "@lucide/solid/icons/check";
 import { appSettings } from "../settings/preferences";
@@ -39,6 +40,9 @@ export const RailFooter = (props: {
 
     if (command) {
       const retry = failure.retry();
+
+      // CR8718c: a stopped registry writer is a needs-you state whose one action restarts the core.
+      if (command.endsWith(coreFailureLabel("registry_unsaved"))) return { message: command, details: null, dismiss: failure.clear, recover: { run: () => { void app.rpc("terminal.restartCore", null).then(() => failure.clear(), (error: Error) => failure.show(plainFailure(error), null)); }, label: copy.restartCore } };
 
       return { message: command, notice: failure.notice(), details: failure.details(), dismiss: failure.clear, recover: retry ? { run: () => retry() } : undefined };
     }

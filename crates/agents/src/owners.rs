@@ -274,7 +274,8 @@ impl Shared {
                 return None;
             }
         }
-        let stored: Stored = serde_json::from_slice(&std::fs::read(self.owner_file(id)).ok()?).ok()?;
+        let stored: Stored =
+            serde_json::from_slice(&std::fs::read(self.owner_file(id)).ok()?).ok()?;
         if stored.attempt != *attempt {
             return None;
         }
@@ -283,7 +284,11 @@ impl Shared {
             cols: stored.cols,
             rows: stored.rows,
             program: stored.program,
-            machine: self.rail().node(crate::rail::agent_id(id).ok()?).ok()?.machine(),
+            machine: self
+                .rail()
+                .node(crate::rail::agent_id(id).ok()?)
+                .ok()?
+                .machine(),
         };
         let spawned = self
             .terminals

@@ -1,8 +1,6 @@
 //! CR8718a, CR8718b (`scenarios/core-restart.md`): a stream end the core's list contradicts is no
 //! exit, and a restarted core's Agent keeps its Status, takes a Message and offers no Resume.
 
-use std::time::Duration;
-
 use contracts::Kind;
 use serde_json::json;
 
@@ -42,9 +40,7 @@ async fn idle_agent() -> (Fixture, String) {
     until_file(&f.dir.path().join("ready")).await;
     star(f.dir.path());
     signal(&f, &node.id, "SessionStart").await;
-    while !f.dir.path().join("typed").exists() {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    f.until(|_| f.dir.path().join("typed").exists()).await;
     signal(&f, &node.id, "Stop").await;
     f.until(|tree| status_of(tree, &node.id).kind == Kind::Idle)
         .await;
@@ -61,13 +57,13 @@ async fn terminal_of(f: &Fixture, id: &str) -> Option<String> {
 
 /// The Agent's row once its Terminal is a new one: the reattach after the core's restart.
 async fn until_reattached(f: &Fixture, id: &str, before: &str) {
-    for _ in 0..500 {
-        if terminal_of(f, id).await.as_deref() != Some(before) {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("the Agent never reattached");
+    f.until(|tree| {
+        tree.iter()
+            .find(|n| n.id == id)
+            .and_then(|n| n.terminal_id())
+            .is_some_and(|now| now != before)
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -119,16 +115,14 @@ async fn cr8718b_a_core_restart_keeps_status_takes_a_message_and_offers_no_resum
     let call = {
         let (f, id) = (std::sync::Arc::clone(&f), id.clone());
         tokio::spawn(async move {
-            f.call("agent.prompt", json!({"id": id, "text": "after the restart"}))
-                .await
+            f.call(
+                "agent.prompt",
+                json!({"id": id, "text": "after the restart"}),
+            )
+            .await
         })
     };
-    for _ in 0..500 {
-        if typed(&f).contains("after the restart") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    f.until(|_| typed(&f).contains("after the restart")).await;
     assert_eq!(typed(&f).matches("after the restart").count(), 1);
     signal(&f, &id, "UserPromptSubmit").await;
     call.await.unwrap().unwrap();

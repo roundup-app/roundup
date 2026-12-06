@@ -50,3 +50,12 @@ describe("MC56", () => {
     expect(coreFailureText("unsupported_generation: herdr-core refused")).toBe(coreFailureLabel("unsupported_generation"));
   });
 });
+
+describe("CR8718", () => {
+  it("cr8718c_a_registry_failure_maps_to_one_labelled_action", () => {
+    const text = coreFailureText("registry_unsaved: core: cannot save terminals: registry writer stopped (herdr)");
+
+    expect(text).toBe(coreFailureLabel("registry_unsaved"));
+    expect(text.toLowerCase()).not.toMatch(/herdr|registry|writer/);
+  });
+});

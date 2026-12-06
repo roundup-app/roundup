@@ -122,6 +122,7 @@
     Method { name: "terminal.kill", params: "terminal_TerminalId", result: "null" },
     Method { name: "terminal.measure", params: "terminal_MeasureParams", result: "terminal_Measurement" },
     Method { name: "terminal.scheme", params: "terminal_SchemeParams", result: "null" },
+    Method { name: "terminal.restartCore", params: "null", result: "null" },
     Method { name: "terminal.show", params: "terminal_TerminalId", result: "null" },
     Method { name: "terminal.list", params: "null", result: "terminal_TerminalInfo[]" },
     Method { name: "terminal.catchUp", params: "terminal_CatchUpParams", result: "terminal_CatchUp" },

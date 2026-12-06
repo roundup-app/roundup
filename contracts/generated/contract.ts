@@ -187,6 +187,7 @@ export const CONTRACT = {
     "terminal.outputStop": "27a398d5b7de023f",
     "terminal.read": "a26d4029bcabce19",
     "terminal.resize": "4ffa59fd3a949649",
+    "terminal.restartCore": "00b07f1d43aad18f",
     "terminal.scheme": "fbb0341800913b81",
     "terminal.screen": "c99507ba33c124a8",
     "terminal.search": "5983af6be499aca1",

@@ -388,13 +388,15 @@ impl Terminals {
             };
             let upgrade = home.path().join("herdr-core-upgrade");
             std::fs::write(&upgrade, "").map_err(Error::internal)?;
-            for _ in 0..250 {
-                if !upgrade.exists() {
-                    return Ok(());
+            let mut tick = tokio::time::interval(Duration::from_millis(20));
+            let gone = async {
+                while upgrade.exists() {
+                    tick.tick().await;
                 }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            Err(Error::internal("the test core did not restart"))
+            };
+            tokio::time::timeout(Duration::from_secs(5), gone)
+                .await
+                .map_err(|_| Error::internal("the test core did not restart"))
         }
         #[cfg(not(feature = "test-support"))]
         {

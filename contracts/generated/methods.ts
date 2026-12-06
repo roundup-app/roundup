@@ -367,6 +367,7 @@ export type RpcMethods = {
   "terminal.kill": { params: terminal_TerminalId; result: null };
   "terminal.measure": { params: terminal_MeasureParams; result: terminal_Measurement };
   "terminal.scheme": { params: terminal_SchemeParams; result: null };
+  "terminal.restartCore": { params: null; result: null };
   "terminal.show": { params: terminal_TerminalId; result: null };
   "terminal.list": { params: null; result: terminal_TerminalInfo[] };
   "terminal.catchUp": { params: terminal_CatchUpParams; result: terminal_CatchUp };
