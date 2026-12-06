@@ -141,7 +141,7 @@ const RemovalFailure = (props: { node: RailNode; onRetry: () => void }) => {
 
   return <Show when={connected.removalFailures.of(props.node.id)}>{line => <>
     <span class="rail-removal-failure" role="status">{line()}</span>
-    <BusyButton kind="quiet" class="rail-retry-removal" busyLabel={copy.retrying} aria-label={copy.retryRemoval(props.node.name)} onClick={event => { event.stopPropagation(); props.onRetry(); }}>{copy.retry}</BusyButton>
+    <BusyButton kind="quiet" class="rail-retry-removal" busyLabel={copy.retrying} aria-label={copy.retryRemoval(props.node.name)} onClick={event => { event.stopPropagation(); connected.removalFailures.clear(props.node.id); props.onRetry(); }}>{copy.retry}</BusyButton>
   </>}</Show>;
 };
 
