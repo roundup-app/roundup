@@ -5,6 +5,7 @@
 pub mod background;
 mod brief;
 mod conversation;
+pub mod cut;
 mod discovery;
 pub mod extras;
 mod holders;
