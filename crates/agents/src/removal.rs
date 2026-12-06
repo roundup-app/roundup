@@ -493,28 +493,34 @@ pub struct Deferred {
 
 impl Deferred {
     /// Stop every program together, then rename each Worktree directory aside and delete it.
-    /// An `Err` names the first failure; the caller restores the removal's rows.
-    pub async fn finish(self) -> Result<(), RpcError> {
+    /// Each Agent ends on its own; the `Err` names every Agent whose end failed, with its error.
+    /// The caller restores the removal's rows.
+    pub async fn finish(self) -> Result<(), Vec<(String, RpcError)>> {
         let mut ends = tokio::task::JoinSet::new();
-        let mut failure = None;
+        let mut failures = Vec::new();
         let mut closing = Vec::new();
         for end in self.ends {
             let shared = Arc::clone(&self.shared);
             closing.push((end.id.clone(), end.closing));
-            ends.spawn(async move { shared.finish_deferred(end).await });
+            ends.spawn(async move {
+                let id = end.id.clone();
+                (id, shared.finish_deferred(end).await)
+            });
         }
         while let Some(result) = ends.join_next().await {
-            if let Err(err) = result.map_err(RpcError::internal).and_then(|r| r) {
-                failure.get_or_insert(err);
+            match result {
+                Ok((id, Err(err))) => failures.push((id, err)),
+                Ok(_) => {}
+                Err(err) => failures.push((String::new(), RpcError::internal(err))),
             }
         }
-        if let Some(err) = failure {
-            for (id, _) in closing.iter().filter(|(_, closing)| *closing) {
-                self.shared.release_closing(id, false);
-            }
-            return Err(err);
+        if failures.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        for (id, _) in closing.iter().filter(|(_, closing)| *closing) {
+            self.shared.release_closing(id, false);
+        }
+        Err(failures)
     }
 }
 

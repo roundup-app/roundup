@@ -142,6 +142,7 @@ impl Channel {
 
     /// A hold with CI work: reading goes on until its last report applies.
     pub fn watch(&mut self, hold: &str) {
+        self.seen_holds.remove(hold);
         self.unfinished.insert(hold.to_owned());
     }
 

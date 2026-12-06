@@ -180,6 +180,13 @@ impl Agents {
         resumption: Resumption<'_>,
     ) -> Result<RailNode, RpcError> {
         let publication = resumption.publication;
+        // LP8753a: a program the core lists live for a node with no live run is that run.
+        if self.attach_live(id).await {
+            if publication == RailPublication::Immediate {
+                ctx.emit(EventData::RailChanged);
+            }
+            return self.shared.node(id);
+        }
         let mut reserved = self.reserve_resume(id, &resumption)?;
         if publication == RailPublication::Immediate {
             ctx.emit(EventData::RailChanged);
@@ -204,19 +211,8 @@ impl Agents {
         }
         outcome?;
         self.shared.retry_ends().remove(id);
-        self.save_resumed_owner(id);
+        self.save_current_owner(id);
         self.shared.node(id)
-    }
-
-    /// UKR1: the resumed Attempt's Terminal is attached, so its owner record is saved.
-    fn save_resumed_owner(&self, id: &str) {
-        let terminal = match self.shared.runs().slot(id) {
-            Some(Slot::Running(run)) => run.terminal_id().to_owned(),
-            _ => return,
-        };
-        if let Err(error) = self.save_owner(id, &terminal) {
-            eprintln!("agents: could not save {id}'s owner after its resume: {error}");
-        }
     }
 
     /// Check the slot, allocate the Attempt and park the old run in `Slot::Resuming`.

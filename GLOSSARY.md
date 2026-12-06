@@ -261,8 +261,8 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Done condition | same | — |
 | Captured Order (`CapturedOrder`, `SetOrderParams.captured`) | same | — |
 | Order title | same | — |
-| Pin (`Pin`, `SpawnParams.pin`, `ContextSelf.pin`: the `facts` a parent copied word for word from its moo card and an optional `draft` link, passed at spawn and kept on the child's row; read with `agent_context`'s `self.pin`; user label Pinned) | Pinned | — |
-| Report check (`agent.checkReport`, `agent_check_report`, `PinCheck`, `AgentNode.pin_checks`: a parent's verdict, held, drifted or clashed, on each pin fact of a child's report, kept on the child's node) | none | — |
+| Pin (`Pin`, `SpawnParams.pin`, `ContextSelf.pin`, `AgentNode.pin`: the `facts` a parent copied word for word from its moo card and an optional `draft` link, passed at spawn and kept on the child's row; read with `agent_context`'s `self.pin`; user label Pinned) | Pinned | — |
+| Report check (`agent.checkReport`, `agent_check_report`, `PinCheck`, `AgentNode.pin_checks`, `PinCheck.fixed`: a parent's verdict, held, drifted or clashed, on each pin fact of a child's report, kept on the child's node; `fixed` marks a drift a later held replaced) | none | — |
 | Spawn prompt | same | — |
 | Clarification order | same | — |
 | Skill | same | — |
@@ -317,6 +317,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Kept Events (`SubscribeParams.kept`) | same | — |
 | Rail visibility (`RailVisibility`, `SetVisibilityParams`, `agent.setVisibility`, `agent_set_visibility`) | shown, internal | — |
 | Rail rename (`rail.renamed`, `RailRenamed`) | same | — |
+| Removal failure (`rail.removalFailed`, `RailRemovalFailed`) | same | — |
 | Event number (`seq`) | same | — |
 | Event head (`head`) | same | — |
 | Output log | same | — |
