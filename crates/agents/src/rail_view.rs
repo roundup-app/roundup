@@ -36,8 +36,32 @@ pub(super) fn agent_lock<T>(mutex: &Mutex<T>) -> std::sync::LockResult<MutexGuar
     }
 }
 
+/// `runs` under its lock; taking it by `&mut` counts as a write (OC8734a).
+pub(super) struct RunsGuard<'a> {
+    guard: MutexGuard<'a, HashMap<AgentId, Agent>>,
+    moved: &'a std::sync::atomic::AtomicU64,
+}
+
+impl std::ops::Deref for RunsGuard<'_> {
+    type Target = HashMap<AgentId, Agent>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.guard
+    }
+}
+
+impl std::ops::DerefMut for RunsGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.moved.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        &mut self.guard
+    }
+}
+
 pub(super) struct State {
     pub(super) statuses: Mutex<HashMap<String, Status>>,
+    /// OC8734a: how many times `runs` was taken to write or a Status was shown, which no store of
+    /// `agents.db` sees.
+    pub(super) moved: std::sync::atomic::AtomicU64,
     /// Since when an Agent without a Terminal has been `done`.
     pub(super) opened: i64,
     /// The Project's data folder (N1), where an Agent's launch record lives.
@@ -90,8 +114,18 @@ impl Shared {
         }
     }
 
-    pub(super) fn runs(&self) -> MutexGuard<'_, HashMap<AgentId, Agent>> {
-        agent_lock(&self.runs).unwrap_or_else(std::sync::PoisonError::into_inner)
+    pub(super) fn runs(&self) -> RunsGuard<'_> {
+        RunsGuard {
+            guard: agent_lock(&self.runs).unwrap_or_else(std::sync::PoisonError::into_inner),
+            moved: &self.rail_view.moved,
+        }
+    }
+
+    /// OC8734a: a number that rises with each write to the Rail's tables and to what the Rail
+    /// shows beside them (`runs`, the shown Statuses).
+    pub(super) fn revision(&self) -> Option<u64> {
+        let moved = self.rail_view.moved.load(std::sync::atomic::Ordering::SeqCst);
+        Some(self.rail().revision().ok()? + moved)
     }
 
     pub(super) fn mark_starting(&self, wire: &str, attempt: Ordinal) {

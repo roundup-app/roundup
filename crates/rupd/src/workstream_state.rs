@@ -147,6 +147,26 @@ fn moves_a_derived_value(data: &EventData) -> bool {
     )
 }
 
+/// OC8734b: what the derived values were read from. Equal inputs derive the same values.
+#[derive(PartialEq)]
+struct Inputs {
+    revisions: [u64; 2],
+    stalled: HashSet<String>,
+    failures: HashMap<String, &'static str>,
+}
+
+fn inputs(
+    reader: &crate::digest::Reader,
+    messages: &OnceLock<Arc<messages::Messages>>,
+    agents: &agents::Agents,
+) -> Option<Inputs> {
+    Some(Inputs {
+        revisions: reader.revisions()?,
+        stalled: agents.stalled(crate::facts::STALL_MS),
+        failures: messages.get()?.delivery_failures(),
+    })
+}
+
 /// U6243a: the Rail as `rail.tree` presents it, reduced to its derived values.
 async fn derived_now(
     reader: &crate::digest::Reader,
@@ -178,6 +198,7 @@ pub(crate) async fn tell_changes(
     tell: Arc<Tell>,
     mut events: tokio::sync::broadcast::Receiver<contracts::Event>,
 ) {
+    let mut last = inputs(&reader, &messages, &agents);
     if let Some(now) = derived_now(&reader, &messages, &agents).await {
         *tell.told.lock() = now;
     }
@@ -198,7 +219,13 @@ pub(crate) async fn tell_changes(
             },
         }
         let _busy = rpc::busy::pass("tell_changes");
+        let read = inputs(&reader, &messages, &agents);
+        if read.is_some() && read == last {
+            continue;
+        }
+        last = read;
         let Some(now) = derived_now(&reader, &messages, &agents).await else {
+            last = None;
             continue;
         };
         let changed = {

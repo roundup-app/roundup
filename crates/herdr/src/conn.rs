@@ -81,7 +81,19 @@ pub struct Conn {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) channels: Streams,
     _child: Option<Child>,
+    machines: Mutex<Listed>,
 }
+
+/// OC8734a: the core's last Machine list as it answered, and the revision that list holds.
+#[derive(Default)]
+struct Listed {
+    revision: u64,
+    list: Option<Value>,
+}
+
+/// One counter for every connection, so a revision a new connection hands out never equals one an
+/// earlier connection handed out.
+static REVISIONS: AtomicU64 = AtomicU64::new(1);
 
 impl Conn {
     /// A core on this machine: `herdr-core connect` from PATH.
@@ -283,6 +295,7 @@ impl Conn {
             events: Some(events),
             channels,
             _child: None,
+            machines: Mutex::default(),
         })
     }
 
@@ -374,22 +387,64 @@ impl Conn {
 
     /// `machine.list`: herdr-core's list, as it answers.
     pub async fn machine_list(&self) -> Result<Vec<Machine>> {
+        Ok(self.machine_list_since(None).await?.1.unwrap_or_default())
+    }
+
+    /// OC8734a: the revision of the Machine list: it moves when the core answers a list that
+    /// differs from its last answer and when `machine_add` or `machine_rm` succeed, and a read
+    /// that finds the same list leaves it.
+    pub fn machines_revision(&self) -> u64 {
+        self.machines_held().revision
+    }
+
+    /// `machine.list` with its revision; the Machines come with it unless `seen` is that revision,
+    /// so a caller that holds them reads none (OC8734b).
+    pub async fn machine_list_since(&self, seen: Option<u64>) -> Result<(u64, Option<Vec<Machine>>)> {
         let reply = self.call("machine.list", json!({})).await?;
         let list = match reply {
             Value::Object(mut o) => o.remove("machines").unwrap_or(Value::Null),
             other => other,
         };
-        serde_json::from_value(list).map_err(|e| Error::Protocol(format!("machine.list: {e}")))
+        let revision = {
+            let mut held = self.machines_held();
+            if held.list.as_ref() != Some(&list) {
+                held.revision = REVISIONS.fetch_add(1, Ordering::SeqCst);
+                held.list = Some(list.clone());
+            }
+            held.revision
+        };
+        if seen == Some(revision) {
+            return Ok((revision, None));
+        }
+        let machines = serde_json::from_value(list)
+            .map_err(|e| Error::Protocol(format!("machine.list: {e}")))?;
+        Ok((revision, Some(machines)))
+    }
+
+    fn machines_held(&self) -> std::sync::MutexGuard<'_, Listed> {
+        self.machines
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn machines_written(&self) {
+        let mut held = self.machines_held();
+        held.revision = REVISIONS.fetch_add(1, Ordering::SeqCst);
+        held.list = None;
     }
 
     /// `machine.add` for the ssh `target`; returns the core's answer.
     pub async fn machine_add(&self, target: &str) -> Result<Value> {
-        self.call("machine.add", json!({"target": target})).await
+        let added = self.call("machine.add", json!({"target": target})).await?;
+        self.machines_written();
+        Ok(added)
     }
 
     /// `machine.rm` for a listed `machine` name: herdr-core forgets the machine.
     pub async fn machine_rm(&self, machine: &str) -> Result<Value> {
-        self.call("machine.rm", json!({"machine": machine})).await
+        let removed = self.call("machine.rm", json!({"machine": machine})).await?;
+        self.machines_written();
+        Ok(removed)
     }
 }
 

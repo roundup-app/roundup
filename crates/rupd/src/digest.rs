@@ -24,6 +24,15 @@ pub struct Reader {
     touches: Arc<provenance::Touches>,
     observer: Option<PathBuf>,
     project_key: String,
+    held: Arc<parking_lot::Mutex<Option<(Held, Arc<World>)>>>,
+}
+
+/// OC8734b: what a `World` was read from. Equal inputs read the same `World`.
+#[derive(PartialEq)]
+struct Held {
+    revisions: Vec<u64>,
+    stalled: std::collections::HashSet<String>,
+    compactions: HashMap<String, u64>,
 }
 
 impl Reader {
@@ -45,7 +54,32 @@ impl Reader {
             touches,
             observer,
             project_key,
+            held: Arc::default(),
         }
+    }
+
+    /// The revisions of the Rail and the Messages, or `None` when either answers none.
+    pub(crate) fn revisions(&self) -> Option<[u64; 2]> {
+        Some([
+            self.modules.get("rail")?.revision()?,
+            self.modules.get("message")?.revision()?,
+        ])
+    }
+
+    /// The revisions of every store a `World` reads and its in-memory inputs, or `None` when a
+    /// store answers none and so must be read.
+    fn held(&self) -> Option<Held> {
+        let agents = self.agents.as_ref()?;
+        let mut revisions = Vec::new();
+        for name in ["rail", "todo", "pad", "message"] {
+            revisions.push(self.modules.get(name)?.revision()?);
+        }
+        revisions.push(self.touches.revision().ok()?);
+        Some(Held {
+            revisions,
+            stalled: agents.stalled(STALL_MS),
+            compactions: agents.compactions(),
+        })
     }
 
     pub(crate) fn with_agents(mut self, agents: Arc<agents::Agents>) -> Self {
@@ -101,7 +135,21 @@ impl Reader {
     }
 
     /// The Rail, the Todos, the Pads and every Message.
-    pub async fn world(&self) -> Result<World, RpcError> {
+    pub async fn world(&self) -> Result<Arc<World>, RpcError> {
+        // The key is taken before the read, so a write that lands during it is read next time.
+        let key = self.held();
+        if let Some(key) = &key
+            && let Some((held, world)) = &*self.held.lock()
+            && held == key
+        {
+            return Ok(Arc::clone(world));
+        }
+        let world = Arc::new(self.read_world().await?);
+        *self.held.lock() = key.map(|key| (key, Arc::clone(&world)));
+        Ok(world)
+    }
+
+    async fn read_world(&self) -> Result<World, RpcError> {
         let daemon = Actor::daemon;
         // A Stop records a turn's final text and moves its Status in one step. The text is read
         // before the Rail, so the Rail is never older than the text read with it: a `working`
@@ -246,8 +294,11 @@ pub async fn push_changes(
     // told and one changed while stopped is queued once. With none, what is there is not news:
     // record it as told before the first event is judged.
     let mut facts = Facts::default();
+    let mut last = None;
     if seen.has_told() {
-        if let Err(err) = push_once(&reader, &messages, &seen, &settlements, &mut facts).await {
+        if let Err(err) =
+            push_once(&reader, &messages, &seen, &settlements, &mut facts, &mut last, None).await
+        {
             eprintln!("rupd: digest push failed: {err}");
         }
     } else if let Ok(world) = reader.world().await {
@@ -271,7 +322,8 @@ pub async fn push_changes(
                 Err(RecvError::Closed) => return,
             },
         }
-        match push_once(&reader, &messages, &seen, &settlements, &mut facts).await {
+        match push_once(&reader, &messages, &seen, &settlements, &mut facts, &mut last, quiet).await
+        {
             Ok(wait) => quiet = wait,
             Err(err) => eprintln!("rupd: digest push failed: {err}"),
         }
@@ -289,9 +341,17 @@ async fn push_once(
     seen: &messages::digest::Seen,
     settlements: &crate::settlement::Settlements,
     facts: &mut Facts,
+    last: &mut Option<Arc<World>>,
+    quiet: Option<std::time::Duration>,
 ) -> Result<Option<std::time::Duration>, RpcError> {
     let _busy = rpc::busy::pass("push_once");
     let world = reader.world().await?;
+    // OC8734b: the world of the last pass, unchanged, leaves nothing to push, settle or publish
+    // but a Door's quiet period, which ends by the clock.
+    if quiet.is_none() && last.as_ref().is_some_and(|last| Arc::ptr_eq(last, &world)) {
+        return Ok(None);
+    }
+    *last = Some(Arc::clone(&world));
     messages.push_changes(seen, &world.sources()).await;
     // DTC2: a quiet note waits for the Message that settles the Workstream, so it is no wait.
     let waiting = messages.waiting_counts_unquiet().await.unwrap_or_default();

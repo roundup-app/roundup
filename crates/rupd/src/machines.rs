@@ -178,17 +178,35 @@ impl Daemon {
         let daemon = Arc::clone(self);
         tokio::spawn(async move {
             let mut every_minute = tokio::time::interval(Duration::from_secs(60));
+            let mut seen = None;
             loop {
                 every_minute.tick().await;
-                let _busy = rpc::busy::pass("machines_list");
-                if !daemon.machine_core.2.armed.load(Ordering::SeqCst) {
-                    continue;
-                }
-                if let Ok(core) = daemon.machine_core.open().await {
-                    let _ = daemon.listed_now(&core).await;
-                }
+                daemon.follow_machines(&mut seen).await;
             }
         });
+    }
+
+    /// One minute read. OC8734b: a core whose list holds the revision `seen` names has its
+    /// bridges kept already, so no Machine is read into a row and none is synced.
+    pub(crate) async fn follow_machines(&self, seen: &mut Option<u64>) {
+        let _busy = rpc::busy::pass("machines_list");
+        if !self.machine_core.2.armed.load(Ordering::SeqCst) {
+            return;
+        }
+        let Ok(core) = self.machine_core.open().await else {
+            return;
+        };
+        let Ok((revision, machines)) = core.machine_list_since(*seen).await else {
+            return;
+        };
+        if let Some(machines) = machines {
+            let dialled: Vec<(String, String)> = machines
+                .iter()
+                .map(|m| (m.name.clone(), m.dial_host()))
+                .collect();
+            self.bridges.sync(&dialled);
+        }
+        *seen = Some(revision);
     }
 
     /// Adds through the core, then answers the core's list as it stands.

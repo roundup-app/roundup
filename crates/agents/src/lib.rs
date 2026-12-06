@@ -539,6 +539,10 @@ impl Agents {
     pub fn set_status_for_test(&self, id: &str, status: Status) {
         self.shared
             .rail_view
+            .moved
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.shared
+            .rail_view
             .statuses
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
