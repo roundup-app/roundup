@@ -50,6 +50,7 @@ import { nameOf, revealTerminal } from "./bubbles/places";
 import { createDockBadge } from "./rail/DockBadge";
 import { createProjectAlerts } from "./state/projectAlerts";
 import { createStateAlerts } from "./rail/stateAlerts";
+import { createWriting, WritingContext } from "./state/writing";
 import { Rail } from "./rail/Rail";
 import { createRailPeek } from "./rail/peek";
 import { createRailSlide, createChangesFold } from "./rail/slide";
@@ -198,7 +199,7 @@ export const App = (props: {
 
   // U413: roundup is in front while its window has focus and is visible.
   const inFront = () => document.hasFocus() && document.visibilityState === "visible";
-  const toasts = createToastQueue(inFront, props.chime ?? webChime());
+  const toasts = createToastQueue(inFront, props.chime ?? webChime()), writing = createWriting(inFront);
   /** U6249d: a failure of OS integration (Dock badge, State alert, menu bar) is not the user's to act on; the log holds its cause and the screen shows nothing. */
   const hide = (cause: string) => console.error(cause);
   const alerts = createStateAlerts(alert => props.app.stateAlert(alert), inFront, cause => { if (cause !== null) hide(cause); });
@@ -214,7 +215,7 @@ export const App = (props: {
     now: () => pollingNow(), clock: () => props.clock(), drafts, onRecovered: projects.connected,
     onRequested: request => answer(request), onOpen: (request, signal) => opening.answer(request, signal),
     configFailure: (path, file, cause) => { const item = `config:${file}:${cause}`; toasts.push({ key: item, item, kind: "error", name: file, line: cause, selected: false, open: () => null, project: path }); },
-    watch: open => watchProject(open, toasts.push, () => projects.select(open.project.path), () => projects.active() === open.project.path, toasts.settle, alerts, toasts.suppress, () => projectAlerts.level(open.project.path)),
+    watch: open => watchProject(open, toasts.push, () => projects.select(open.project.path), () => projects.active() === open.project.path, toasts.settle, alerts, toasts.suppress, () => projectAlerts.level(open.project.path), writing),
     active: path => projects.active() === path,
     viewing: path => projects.active() === path && visible() && focus() === "focused" && !settingsOpen(),
     open: () => projects.tabs().map(tab => tab.project), nodes: path => railOf(path)?.nodes ?? [],
@@ -458,7 +459,7 @@ export const App = (props: {
   createMessageToast({ started: true, get message() { return storageLine.message(); }, dismiss: storageLine.dismiss, recover: { run: () => Promise.all(storageFailures().map(problem => problem.retry())), label: storageCopy.saveRetry } }, toasts);
 
   return (
-    <ReducedMotionContext value={props.reducedMotion}><DisplayClockContext value={now.subscribe}><ProjectDraftsContext value={drafts}><ToastQueueContext value={toasts}><Show when={projects.loaded()}>
+    <ReducedMotionContext value={props.reducedMotion}><DisplayClockContext value={now.subscribe}><ProjectDraftsContext value={drafts}><ToastQueueContext value={toasts}><WritingContext value={writing}><Show when={projects.loaded()}>
       <ProjectOpening opening={opening} />
       <Tabs.Root id={tabsId} value={projects.active()} onValueChange={({ value }) => projects.select(value)} activationMode="manual" style={{ display: "contents" }}
         ids={{
@@ -576,6 +577,6 @@ export const App = (props: {
         }
       />}</Tabs.Context>
       </Tabs.Root>
-    </Show></ToastQueueContext></ProjectDraftsContext></DisplayClockContext></ReducedMotionContext>
+    </Show></WritingContext></ToastQueueContext></ProjectDraftsContext></DisplayClockContext></ReducedMotionContext>
   );
 };

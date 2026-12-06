@@ -13,7 +13,7 @@ fn q11_materializes_complete_pinned_plugins_offline() {
     for (path, name, version) in bundle
         .directories()
         .iter()
-        .zip([("hope", "13.1.0"), ("hunch", "0.9.4"), ("hold", "0.0.9")])
+        .zip([("hope", "14.0.0"), ("hunch", "0.33.0"), ("hold", "2.0.0")])
         .map(|(path, (name, version))| (path, name, version))
     {
         let manifest: serde_json::Value = serde_json::from_slice(
@@ -24,7 +24,7 @@ fn q11_materializes_complete_pinned_plugins_offline() {
         assert_eq!(manifest["version"], version);
     }
     assert!(bundle.directories()[0].join("hooks/judge.sh").is_file());
-    assert!(bundle.directories()[1].join("hooks/memory.tsx").is_file());
+    assert!(bundle.directories()[1].join("hooks/index.tsx").is_file());
 }
 
 #[tokio::test]
@@ -85,8 +85,8 @@ fn q11_every_asset_matches_pinned_provenance_and_source_bytes() {
             }
         }
     }
-    assert_eq!(counts, [123, 27, 7]);
-    assert_eq!(inventory.lines().count(), 159);
+    assert_eq!(counts, [130, 54, 7]);
+    assert_eq!(inventory.lines().count(), 193);
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn q11_a_missing_or_corrupt_asset_rejects_the_complete_bundle() {
         use std::os::unix::fs::{PermissionsExt, symlink};
         let data = tempfile::tempdir().unwrap();
         let bundle = plugins::materialize(data.path()).unwrap();
-        let path = bundle.directories()[1].join("hooks/gate.tsx");
+        let path = bundle.directories()[1].join("hooks/index.tsx");
         match mutation {
             "missing" => std::fs::remove_file(&path).unwrap(),
             "corrupt" => std::fs::write(&path, "corrupt").unwrap(),

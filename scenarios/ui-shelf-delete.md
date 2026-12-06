@@ -1,4 +1,4 @@
-# UI: clear done and delete selected Shelf rows (U458 to U460, U6455a)
+# UI: clear done and delete selected Shelf rows (U458 to U460, U6455a, U8696a, U8696b)
 
 Policy: U3787a (`scenarios/ui-mac-expectations.md`) replaces U459/U460’s confirmation step for reversible deletion with immediate delete and focused undo/redo without deletion success feedback; target freezing, scope, partial failures, readback, blockers and ownership remain. U3787c adds Home/End, typeahead and ⌘A to U458.
 
@@ -35,6 +35,16 @@ Policy: use existing `todo.delete` and `pad.delete`, with the user as Actor; no 
 - **Failure.** When any target fails, U460's failure rule stands: only the failed rows stay selected and none is added. Test: `u6455a_partial_failure_selects_only_failed_rows`.
 - **Unchanged.** No confirmation step. A held key's repeats delete nothing (U460). Undo and redo keep U3787a's one step per delete. Backspace keeps its meaning in a Drawer, editor, naming field, tick box and Terminal.
 - **Observer.** In the headless browser on `tree-40`, Todos tab: click a Todo and press Backspace three times; three Todos go, and the fourth is selected with the bar reading `1 selected`.
+
+**U8696a Clear done removes its rows in the frame of the click and warns of no writer.** _Amends U459's immediate deletion and U460's warning and pending state._ Given done Todos in U2744a's scope (up to 500) whose owners include a live Agent, then:
+
+- **Frame of the click.** Choosing Clear done removes every frozen done row from the list in the same frame, before `todo.delete` or any readback answers. The Daemon's answer confirms the removal and never gates it: no `Pending` text shows while a call or readback is outstanding. Test: `u8696a_clear_done_rows_leave_before_the_daemon_answers`.
+- **No writer warning.** Clear done renders no owner list and no writer warning, since a done Todo has no writer. Test: `u8696a_clear_done_shows_no_owner_or_warning_text`.
+- **Open Todos.** A bulk delete warns only for a live owner of one of the open Todos in its frozen set; owners of done Todos in the set never count. The warning is one line holding the choice, `Delete anyway` or `Cancel`. Test: `u8696a_bulk_delete_warns_only_for_a_live_owner_of_an_open_target`.
+
+**U8696b a refused delete puts its rows back with one line and Retry.** _Amends U460's failure display for a whole refused batch._ Given a Clear done or bulk delete whose `todo.delete` is refused for every target, then the removed rows return in their places, one line reads `Couldn't delete <n> Todos` (`Couldn't delete 1 Todo` for one) with a `Retry` button, and Retry deletes exactly those rows again, removing them in the frame of the click. No bare `Pending` shows at any step. Tests: `u8696b_a_refused_delete_restores_rows_with_one_retry`, `u8696b_retry_deletes_the_restored_rows`.
+
+Observer: the named Vitest cases against the fake App, with a held `todo.delete` reply and a held `todo.list` readback, assert row presence, exact calls and text (rule 10: behaviour only).
 
 Policy: visible control casing follows U416; the Issue's lowercase sketches describe placement, not an exception to D15. Selection adds no checkbox or selection mode; U361's completion tick box stays. Selection, deletion and history updates are instant; existing Shelf/Drawer motion is unchanged.
 
