@@ -68,5 +68,7 @@ export const refusalWords = {
   generic: "That did not work. Retry it.",
   /** AF8717g: every code about an Agent's folder, as what happened to the Agent. */
   folder: "This Agent could not be set up. Retry it.",
+  /** AF8717k: an adopted Agent's work is gone; only Remove helps. */
+  gone: "This Agent's work is no longer here. Remove it.",
   unreachable: "The remote did not answer. Retry when it does.",
 } as const;

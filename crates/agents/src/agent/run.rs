@@ -523,6 +523,9 @@ impl Run {
                 EndedBy::AgentExit | EndedBy::HostDied => "not sent by roundup",
             };
             let label = format!("exited by signal: {by}");
+            debug_assert!(
+                end.ended_by != EndedBy::Idle || label == contracts::agent::IDLE_END_LABEL
+            );
             for shown in status.iter_mut().chain(self.fold.view.status.as_mut()) {
                 shown.label.clone_from(&label);
             }
