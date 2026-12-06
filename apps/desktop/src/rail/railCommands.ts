@@ -57,6 +57,7 @@ const applyCommand = async <R>(
     if (outcome.kind === "applied") {
       await rail.refresh(command.terminals ? { terminals: true } : undefined);
       rail.commandFailure.acknowledge(command.item ?? null);
+      rail.commandFailure.acknowledgeCore();
     } else if (!(outcome.thrown instanceof Error)) throw outcome.thrown;
     else if (isNotFound(outcome.error)) await rail.refresh();
 
