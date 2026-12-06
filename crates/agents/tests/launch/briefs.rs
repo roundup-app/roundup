@@ -361,7 +361,7 @@ fn a8646c_the_brief_tells_the_parent_to_check_each_report() {
     for role in [Role::Door, Role::Agent] {
         let text = brief(&s, "7", role);
         for instruction in [
-            "call this once with a verdict per pin fact before you accept the report or pass it on",
+            "call `agent_check_report` once with a verdict per pin fact before you accept the report or pass it on",
             "builds something the pin lists as passed over",
             "departs from the approved draft",
             "contradicts a pinned fact",

@@ -297,7 +297,7 @@ const TOOLS: &[(&str, &str)] = &[
     ),
     (
         "agent_check_report",
-        "when a child with a pin reports, call this once with a verdict per pin fact before you accept the report or pass it on: `held`, `drifted` or `clashed`, the last two with a note of one or two lines. A report drifts when it builds something the pin lists as passed over, departs from the approved draft, or contradicts a pinned fact; a drift goes back to the child through a `drifted` verdict, never to the user. When a pin fact and a check (a test, a review or a design rule) cannot both hold, record `clashed` and ask once, whom `agent_context` names under `ask`, one question holding in order: the title `Pin fact <n> and <the check> cannot both hold`; the user's pick word for word with its date; the conflict in one line; the draft's link from the pin; and two choices, keep the pick or take the check. The draft is a link the user opens, never an image, since Terminals show no pictures",
+        "check a child's report against its pin, one verdict per pin fact",
     ),
     (
         "agent_handoff",
@@ -497,6 +497,11 @@ const COMMAND_RULE: &str = "\
 Each command you hand the user to run goes in a fenced block labelled `sh`, one command per line, with no prose or `#` comment inside; roundup puts a ▶ on each such line.
 
 ";
+
+const CHECK_RULE: &str = "\
+## Checking a report
+
+When a child with a pin reports, call `agent_check_report` once with a verdict per pin fact before you accept the report or pass it on: `held`, `drifted` or `clashed`, the last two with a note of one or two lines. A report drifts when it builds something the pin lists as passed over, departs from the approved draft, or contradicts a pinned fact; a drift goes back to the child through a `drifted` verdict, never to the user. When a pin fact and a check (a test, a review or a design rule) cannot both hold, record `clashed` and ask once, whom `agent_context` names under `ask`, one question holding in order: the title `Pin fact <n> and <the check> cannot both hold`; the user's pick word for word with its date; the conflict in one line; the draft's link from the pin; and two choices, keep the pick or take the check. The draft is a link the user opens, never an image, since Terminals show no pictures.\n\n";
 
 const ASK_RULE: &str = "\
 ## Asking
@@ -778,6 +783,7 @@ fn with_tools(role: Role, mcp: bool) -> String {
     text.push_str(TERMINAL_HABIT);
     text.push_str(COMMAND_RULE);
     text.push_str(ASK_RULE);
+    text.push_str(CHECK_RULE);
     text.push_str(REDUCE_RULE);
     if role != Role::Scout {
         text.push_str(PAD_RULE);
