@@ -54,6 +54,11 @@
   margin: 0;
 }
 
+/* U8696b: a message with Details keeps the full width; Details and the actions wrap beneath it, so opening Details reflows nothing. */
+.message-body:has(.failure-details) .ink {
+  flex: 1 1 100%;
+}
+
 .message-body .glyph {
   margin-inline-end: var(--space-1);
 }
