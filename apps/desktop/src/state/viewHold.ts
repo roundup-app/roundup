@@ -30,6 +30,9 @@ export const holdThenCut = (apply: () => void, awaitsView = true) => {
 
     releases.add(release);
 
+    // The press's own task ends before the change applies, so the two do not add up to one long task.
+    await new Promise(resolve => setTimeout(resolve));
+
     setDeferred(awaitsView);
     setLeaving(!awaitsView);
     apply();

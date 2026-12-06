@@ -85,7 +85,7 @@ it.each([["Chromium", chromium], ["WebKit", webkit]] as const)("u7610b_a_ten_tho
 
 type Frame = { at: number; state: string; out: number };
 
-type Motion = { before: string; cut: number; held: number; tasks: { at: number; length: number }[]; finished: number; firstFrame: number; frames: Frame[]; longest: number };
+type Motion = { before: string; cut: number; early: number; tasks: { at: number; length: number }[]; finished: number; firstFrame: number; frames: Frame[]; longest: number };
 
 /** CF1a, CF1b, CF1e: every animation frame from the press to rest on one open or close, in milliseconds from the press. */
 const motionOf = async (engine: Browser, query: string, direction: "open" | "close") => {
@@ -112,6 +112,7 @@ const motionOf = async (engine: Browser, query: string, direction: "open" | "clo
       await page.waitForTimeout(1000);
     }
 
+    page.on("console", m => { if (m.text().startsWith("HOLDMS")) console.log(m.text()); });
     return await page.evaluate(opening => new Promise<Motion>(resolve => {
       const marks = { finished: -1 };
       const frames: Frame[] = [];
@@ -141,7 +142,7 @@ const motionOf = async (engine: Browser, query: string, direction: "open" | "clo
           const cut = frames.find(each => each.state !== before)?.at ?? -1;
           const after = frames.filter(each => each.at >= cut);
 
-          resolve({ before, cut, held: frames.filter(each => each.at < cut).length, tasks, finished: marks.finished, firstFrame: after[0]?.out ?? -1, frames, longest: Math.max(0, ...tasks.flatMap(task => task.at <= cut ? [task.length] : [])) });
+          resolve({ before, cut, early: frames.filter(each => each.at < cut).length, tasks, finished: marks.finished, firstFrame: after[0]?.out ?? -1, frames, longest: Math.max(0, ...tasks.flatMap(task => task.at <= cut ? [task.length] : [])) });
         }
       };
 
@@ -168,7 +169,7 @@ it.each([["normal", "normal"], ["dense", "dense"]] as const)("u7610b_responsive_
 
       expect(run.cut, `${direction} cut`).toBeGreaterThanOrEqual(0);
       // The cut is the first frame that shows a changed picture. No frame runs during the hold, so the press's own frame is the only one before it.
-      expect(run.held, `${direction} frames painted before the cut`).toBeLessThanOrEqual(1);
+      expect(run.early, `${direction} frames painted before the cut`).toBeLessThanOrEqual(1);
       expect(run.cut, `${direction} cut time`).toBeLessThanOrEqual(200);
       expect(run.longest, `${direction} longest task in the hold`).toBeLessThanOrEqual(50);
       expect(states.length, `${direction} centre states ${states.join(" > ")}`).toBeLessThanOrEqual(2);
