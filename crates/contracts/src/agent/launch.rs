@@ -110,6 +110,34 @@ pub struct SpawnParams {
     #[serde(default)]
     #[specta(optional, type = Extras)]
     pub extras: Option<Extras>,
+    /// A8645e: what the parent wrote for the child's task, kept on the child's row as given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Pin)]
+    pub pin: Option<Pin>,
+}
+
+/// A8645e: the facts a parent's task for a child depends on, copied word for word from the
+/// parent's moo card, and the approved draft's link. roundup carries it and builds none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct Pin {
+    pub facts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub draft: Option<String>,
+}
+
+impl Pin {
+    /// A8645h: the most characters (Unicode scalar values) the facts and the draft hold together.
+    pub const MAX_CHARS: usize = 8_000;
+
+    /// The characters the facts and the draft hold together.
+    pub fn chars(&self) -> usize {
+        self.facts
+            .iter()
+            .chain(&self.draft)
+            .map(|text| text.chars().count())
+            .sum()
+    }
 }
 
 /// HU8: the Worktree an `agent.spawn` asks for.

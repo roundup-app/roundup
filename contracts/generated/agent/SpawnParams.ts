@@ -3,6 +3,7 @@
 import type * as agent$Extras from "./Extras";
 import type * as agent$LaunchParams from "./LaunchParams";
 import type * as agent$PermissionMode from "./PermissionMode";
+import type * as agent$Pin from "./Pin";
 import type * as agent$SpawnRole from "./SpawnRole";
 import type * as agent$SpawnWorktree from "./SpawnWorktree";
 import type * as agent$StartAttribution from "./StartAttribution";
@@ -52,4 +53,6 @@ export type SpawnParams = {
 	 *  beyond its Role's start. An unknown name fails the call.
 	 */
 	extras?: agent$Extras.Extras,
+	/**  A8645e: what the parent wrote for the child's task, kept on the child's row as given. */
+	pin?: agent$Pin.Pin,
 } & agent$LaunchParams.LaunchParams;

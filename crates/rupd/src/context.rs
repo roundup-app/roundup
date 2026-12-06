@@ -84,6 +84,7 @@ pub(crate) fn compose(nodes: &[RailNode], todos: &[Todo], id: &str) -> Result<Co
             name: node.name.clone(),
             status: status(node)?,
             order: node.work(),
+            pin: None,
         },
         parent: parent.map(|parent| ContextParent {
             id: parent.id.clone(),
