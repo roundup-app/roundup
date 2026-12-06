@@ -317,6 +317,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Kept Events (`SubscribeParams.kept`) | same | — |
 | Rail visibility (`RailVisibility`, `SetVisibilityParams`, `agent.setVisibility`, `agent_set_visibility`) | shown, internal | — |
 | Rail rename (`rail.renamed`, `RailRenamed`) | same | — |
+| Removal failure (`rail.removalFailed`, `RailRemovalFailed`) | same | — |
 | Event number (`seq`) | same | — |
 | Event head (`head`) | same | — |
 | Output log | same | — |

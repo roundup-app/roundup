@@ -971,6 +971,8 @@ mod tests {
 
 mod deferred;
 #[cfg(test)]
+mod failure_tests;
+#[cfg(test)]
 mod redo_tests;
 #[cfg(test)]
 mod restoration_tests;

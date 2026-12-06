@@ -27,9 +27,16 @@ impl Daemon {
         });
     }
 
-    async fn restore_after(&self, actor: &Actor, operation: &str, finished: Result<(), RpcError>) {
-        let Err(err) = finished else { return };
-        eprintln!("daemon: removal {operation} failed after its reply: {err}");
+    async fn restore_after(
+        &self,
+        actor: &Actor,
+        operation: &str,
+        finished: Result<(), Vec<(String, RpcError)>>,
+    ) {
+        let Err(failures) = finished else { return };
+        for (id, err) in &failures {
+            eprintln!("daemon: removal {operation} of {id} failed after its reply: {err}");
+        }
         let restored = match self.agents.rail_deletion(actor, operation) {
             Ok(Some(receipt)) => match retained(&receipt) {
                 Ok(deletion) => {
@@ -46,6 +53,20 @@ impl Daemon {
         };
         if let Err(err) = restored {
             eprintln!("daemon: could not restore removal {operation}: {err}");
+            return;
         }
+        // AF8717g: one line, no folder, git or branch word.
+        self.bus.emit(
+            actor.clone(),
+            contracts::EventData::RailRemovalFailed {
+                operation: operation.to_owned(),
+                ids: failures
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .filter(|id| !id.is_empty())
+                    .collect(),
+                text: "Couldn't finish removing it. It is back on the Rail; try again.".to_owned(),
+            },
+        );
     }
 }
