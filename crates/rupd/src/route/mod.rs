@@ -4,7 +4,7 @@ use crate::field::Field;
 mod gates;
 pub(crate) mod policy;
 
-use policy::{Actor as Caller, After, Entry, Gate, policy};
+use policy::{Actor as Caller, After, Entry, Gate, Policy, policy};
 
 /// EP1: a method behind `Gate::Attested` runs only on a connection that sent the start's secret.
 pub(crate) fn require_attested(gate: Gate, conn: &Conn) -> Result<(), RpcError> {
@@ -69,48 +69,7 @@ impl Daemon {
         let row = policy(method);
         // Only a method the table knows is counted, so a stream of made-up names grows nothing.
         let counted = row.is_some();
-        let work = async {
-            match row {
-                None => Err(RpcError::method_not_found(method)),
-                Some(row) => {
-                    match row.actor {
-                        // A child may not turn its Terminal keystrokes into a user's answer by claiming
-                        // `user`; H21's caller identity applies here. The wire reader already resolved it.
-                        Caller::TerminalWriter => {
-                            let actor = actor.unwrap_or_else(|| self.terminal_writer(conn));
-                            if actor.kind == ActorKind::Agent {
-                                conn.actor = actor;
-                            }
-                        }
-                        Caller::Caller => {
-                            conn.actor = actor.unwrap_or_else(|| self.action_actor(conn));
-                        }
-                        Caller::Connection => {}
-                    }
-                    match row.entry {
-                        Entry::Rail => self.rail_reply(conn).await,
-                        Entry::Ping => {
-                            // Every guard in `route_inner` passes a ping.
-                            Ok(rpc::Reply::Json(builtin::ping_json(self)))
-                        }
-                        Entry::Routed => {
-                            if row.after == After::AgentSignal {
-                                self.watch_context(&params);
-                            }
-                            let routed = match self.report_once(conn, method, params).await {
-                                Ok(Report::Ack(ack)) => Ok(ack),
-                                Ok(Report::Applied(routed)) => routed,
-                                Err(err) => Err(err),
-                            };
-                            if row.after == After::AgentSignal {
-                                self.rail_told.recheck.notify_one();
-                            }
-                            routed.map(rpc::Reply::Value)
-                        }
-                    }
-                }
-            }
-        };
+        let work = Box::pin(self.answer(conn, row, actor, method, params));
         let outcome = if counted {
             rpc::busy::method_scope(method, work).await
         } else {
@@ -130,6 +89,56 @@ impl Daemon {
             )),
             Err(err) => failure(&id, &err).into(),
         })
+    }
+
+    async fn answer(
+        &self,
+        conn: &mut Conn,
+        row: Option<&'static Policy>,
+        actor: Option<Actor>,
+        method: &str,
+        params: Value,
+    ) -> Result<rpc::Reply, RpcError> {
+        match row {
+            None => Err(RpcError::method_not_found(method)),
+            Some(row) => {
+                match row.actor {
+                    // A child may not turn its Terminal keystrokes into a user's answer by claiming
+                    // `user`; H21's caller identity applies here. The wire reader already resolved it.
+                    Caller::TerminalWriter => {
+                        let actor = actor.unwrap_or_else(|| self.terminal_writer(conn));
+                        if actor.kind == ActorKind::Agent {
+                            conn.actor = actor;
+                        }
+                    }
+                    Caller::Caller => {
+                        conn.actor = actor.unwrap_or_else(|| self.action_actor(conn));
+                    }
+                    Caller::Connection => {}
+                }
+                match row.entry {
+                    Entry::Rail => self.rail_reply(conn).await,
+                    Entry::Ping => {
+                        // Every guard in `route_inner` passes a ping.
+                        Ok(rpc::Reply::Json(builtin::ping_json(self)))
+                    }
+                    Entry::Routed => {
+                        if row.after == After::AgentSignal {
+                            self.watch_context(&params);
+                        }
+                        let routed = match self.report_once(conn, method, params).await {
+                            Ok(Report::Ack(ack)) => Ok(ack),
+                            Ok(Report::Applied(routed)) => routed,
+                            Err(err) => Err(err),
+                        };
+                        if row.after == After::AgentSignal {
+                            self.rail_told.recheck.notify_one();
+                        }
+                        routed.map(rpc::Reply::Value)
+                    }
+                }
+            }
+        }
     }
 
     /// MC20: a call whose params carry `report` (`<agent>:<seq>`) applies only above the Agent's
