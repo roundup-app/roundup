@@ -236,6 +236,7 @@ async fn ia8643d_removal_answers_before_the_stop_and_the_delete() {
 
 async fn wait_started(pids: &Path, count: usize) {
     let started = Instant::now();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
     while std::fs::read_to_string(pids)
         .unwrap_or_default()
         .lines()
@@ -246,7 +247,7 @@ async fn wait_started(pids: &Path, count: usize) {
             started.elapsed() < Duration::from_secs(10),
             "programs not started"
         );
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tick.tick().await;
     }
 }
 
