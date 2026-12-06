@@ -137,3 +137,38 @@ fn ia8643b_a_queued_removal_spends_its_bound_only_while_it_runs() {
     assert!(!failed.load(Ordering::SeqCst));
     assert!(started.elapsed() < Duration::from_secs(60));
 }
+
+#[test]
+fn ia8643e_ten_large_worktrees_are_gone_within_ten_seconds() {
+    let f = fixture("0.5");
+    std::fs::write(f.dir.path().join(".git/info/exclude"), "target\n").unwrap();
+    let worktrees: Vec<_> = (0..10).map(|n| worktree(&f, &format!("big{n}"))).collect();
+    for worktree in &worktrees {
+        let target = worktree.path.join("target");
+        std::fs::create_dir_all(&target).unwrap();
+        for n in 0..15 {
+            std::fs::File::create(target.join(format!("blob{n}")))
+                .unwrap()
+                .set_len(100 << 20)
+                .unwrap();
+        }
+    }
+    let started = Instant::now();
+    let removals: Vec<_> = worktrees
+        .into_iter()
+        .map(|worktree| {
+            let (git, project) = (f.git.bounded(), f.dir.path().to_owned());
+            std::thread::spawn(move || {
+                let aside = git.remove_aside(&project, &worktree, false).unwrap().unwrap();
+                assert!(!worktree.path.exists());
+                delete_aside(&aside).unwrap();
+            })
+        })
+        .collect();
+    for removal in removals {
+        removal.join().unwrap();
+    }
+    assert!(started.elapsed() < Duration::from_secs(10));
+    let left = f.git.run(f.dir.path(), &["branch", "--list"]).unwrap();
+    assert!(!left.contains("big"), "{left}");
+}

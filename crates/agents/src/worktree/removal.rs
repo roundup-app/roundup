@@ -83,6 +83,64 @@ impl Git {
         Ok(removal)
     }
 
+    /// IA8643d, IA8643e: take the Worktree off git's list at once and leave its directory
+    /// renamed beside it, for `delete_aside` to delete later. The repository's write turn holds
+    /// for the rename's `worktree prune` and the branch's deletion, never for the directory's
+    /// size. `discard` is the user's word on unlanded work. `None` when no directory was set aside.
+    pub fn remove_aside(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+        discard: bool,
+    ) -> Result<Option<PathBuf>, RpcError> {
+        let enrolled = self.is_enrolled(&worktree.path);
+        if worktree.adopted || enrolled || !worktree.path.try_exists().map_err(failed)? {
+            if discard {
+                self.discard(project, worktree)?;
+            } else {
+                self.remove_landed(project, worktree)?;
+            }
+            return Ok(None);
+        }
+        self.refuse_in_fork()?;
+        if !discard {
+            self.require_landed(project, worktree)?;
+        }
+        let reference = format!("refs/heads/{}", worktree.branch);
+        let tip = self.reference(project, &reference)?;
+        let path = self.listed_path(&worktree.path);
+        match self
+            .registered_worktrees(project)?
+            .into_iter()
+            .find(|(entry, _)| *entry == path)
+        {
+            Some((_, branch)) if branch.is_none() || branch.as_deref() == Some(&reference) => {}
+            Some(_) => return Err(failed("recorded Worktree path belongs to another branch")),
+            None => return Err(failed("recorded Worktree path is unregistered")),
+        }
+        let aside = worktree
+            .path
+            .parent()
+            .ok_or_else(|| failed("Worktree has no parent"))?
+            .join(format!(
+                ".roundup-removing-{}-{}",
+                std::process::id(),
+                ASIDE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            ));
+        rename_directory(&worktree.path, &aside).map_err(failed)?;
+        let pruned = self.run(project, &["worktree", "prune"]).and_then(|_| match &tip {
+            Some(tip) => self
+                .run(project, &["update-ref", "-d", &reference, tip])
+                .map(|_| ()),
+            None => Ok(()),
+        });
+        if let Err(err) = pruned {
+            let _ = rename_directory(&aside, &worktree.path);
+            return Err(failed(err));
+        }
+        Ok(Some(aside))
+    }
+
     pub fn remove_landed(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
         self.refuse_in_fork()?;
         if worktree.adopted {
@@ -136,6 +194,13 @@ impl Git {
         }
         Ok(())
     }
+}
+
+static ASIDE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Delete a directory `remove_aside` set aside; a failure leaves a hidden sibling, never a Worktree.
+pub fn delete_aside(aside: &Path) -> std::io::Result<()> {
+    std::fs::remove_dir_all(aside)
 }
 
 pub(crate) struct Removal {

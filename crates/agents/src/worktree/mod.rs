@@ -772,6 +772,7 @@ mod landing;
 
 mod prepared;
 mod removal;
+pub use removal::delete_aside;
 mod spare;
 
 mod call_paths;
