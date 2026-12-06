@@ -78,7 +78,11 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
     };
     let daemon = Arc::new(daemon);
     daemon.start_memory_guard()?;
-    daemon.start_idle_end();
+    // Off until a message to an ended Job resumes it first (ISE8838d) and unsent prompt text
+    // keeps a session (ISE8838b(d)); until then ending sessions would lose both.
+    if std::env::var_os("ROUNDUP_IDLE_END").is_some() {
+        daemon.start_idle_end();
+    }
     if let Err(err) = daemon.start_phone().await {
         let _ = writeln!(io::stderr(), "rupd: phone access did not start: {err}");
     }
