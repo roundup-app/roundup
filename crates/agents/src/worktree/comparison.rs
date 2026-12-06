@@ -109,11 +109,17 @@ impl Git {
                 counts: text.map(|added| LineCounts { added, removed: 0 }),
                 blob: None,
                 from: None,
+                landed: false,
             });
         }
         files.retain(|file| !file.path.starts_with(".roundup/"));
         files.sort_by(|a, b| a.path.cmp(&b.path));
         self.fill_blobs(dir, end, &mut files)?;
+        if let Ok((reference, _)) = self.base_inputs(dir)
+            && reference.starts_with("origin/")
+        {
+            self.mark_landed(dir, base, end, &reference, &mut files);
+        }
         Ok(files)
     }
 
@@ -240,7 +246,7 @@ impl Git {
 
     /// `run`'s stdout, whole: the records of a `-z` read end in a NUL, which a trim would not touch
     /// but a path's own edge whitespace it would.
-    fn run_raw(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+    pub(super) fn run_raw(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
         let output = self.output(dir, args, None)?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
@@ -627,5 +633,6 @@ fn changed_entry<'a>(
         counts: None,
         blob: None,
         from,
+        landed: false,
     })
 }

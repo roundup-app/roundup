@@ -103,6 +103,7 @@ impl Git {
         let reference = format!("refs/heads/{}", worktree.branch);
         if scope == RemoveScope::This {
             self.require_landed(project, worktree)?;
+            self.drop_landed(project, worktree)?;
         }
         if self.reference(project, &reference)?.as_deref() != expected {
             return Err(failed("Worktree branch changed during removal"));
