@@ -4,7 +4,7 @@ use std::path::Path;
 
 use rpc::RpcError;
 
-use super::{Git, Provision, exclude_worktrees, failed};
+use super::{Git, Provision, failed};
 
 impl Git {
     /// Whether the Project's folder is on this machine, the only place a Spare Worktree is kept.
@@ -26,8 +26,6 @@ impl Git {
             ],
         )
         .map_err(failed)?;
-        let exclude = self.git_path(project, "info/exclude")?;
-        exclude_worktrees(self, &project.join(exclude)).map_err(failed)?;
         Ok(commit)
     }
 
@@ -76,27 +74,47 @@ impl Git {
         )
     }
 
-    /// Move the Spare Worktree to the plan's path and put the plan's branch on it.
-    pub(super) fn take_spare(
-        &self,
-        project: &Path,
-        plan: &Provision,
-        spare: &Path,
-    ) -> Result<(), String> {
-        if let Some(parent) = plan.worktree.path.parent() {
-            std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-        }
-        self.run(
-            project,
-            &[
-                "worktree",
-                "move",
-                &spare.to_string_lossy(),
-                &plan.worktree.path.to_string_lossy(),
-            ],
-        )?;
+    /// Put the plan's branch on the Spare Worktree, which the plan names as its path (WL8847a).
+    pub(super) fn take_spare(&self, plan: &Provision) -> Result<(), String> {
         self.run(&plan.worktree.path, &["checkout", &plan.worktree.branch])
             .map(drop)
+    }
+
+    /// WL8847d: remove each clean Spare Worktree a build before WL8847a left in
+    /// `<project>/.roundup/spares`, and keep every other one; then the emptied folders.
+    pub(crate) fn retire_old_spares(&self, project: &Path) {
+        let roundup = project.join(".roundup");
+        let folder = roundup.join("spares");
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            return;
+        };
+        let Ok(head) = self.head(project) else {
+            return;
+        };
+        for path in entries.flatten().map(|entry| entry.path()) {
+            if !path.is_dir() || !self.old_spare_is_clean(&path, &head) {
+                continue;
+            }
+            let removed = self
+                .run(project, &["worktree", "remove", &path.to_string_lossy()])
+                .is_ok();
+            if removed {
+                let _ = std::fs::remove_file(path.with_extension("ready"));
+            }
+        }
+        let _ = std::fs::remove_dir(&folder);
+        let _ = std::fs::remove_dir(&roundup);
+    }
+
+    fn old_spare_is_clean(&self, path: &Path, base: &str) -> bool {
+        let status = self.run(path, &["status", "--porcelain"]);
+        let ahead = self.run(path, &["rev-list", "HEAD", "--not", base]);
+        matches!((status, ahead), (Ok(status), Ok(ahead)) if status.is_empty() && ahead.is_empty())
+    }
+
+    /// Whether the folder is a detached checkout: a Spare Worktree, not an Agent's.
+    pub(crate) fn is_detached(&self, path: &Path) -> bool {
+        self.run(path, &["symbolic-ref", "-q", "HEAD"]).is_err()
     }
 }
 
@@ -131,28 +149,17 @@ mod tests {
     }
 
     #[test]
-    fn hu84_a_spare_leaves_roundup_excluded_before_any_spawn() {
+    fn wl8847c_a_spare_never_writes_the_exclude() {
         let (_dir, project) = project();
-        let git_env = Git::from_env();
-        let spare = project.join(".roundup/spares/one");
-        git_env.add_spare(&project, &spare).unwrap();
-        std::fs::write(project.join(".roundup/spare.json"), "{\"count\":2}").unwrap();
+        let before = std::fs::read(project.join(".git/info/exclude")).ok();
+        let outside = tempfile::tempdir().unwrap();
+        Git::from_env()
+            .add_spare(&project, &outside.path().join("spare-1"))
+            .unwrap();
+        assert_eq!(
+            std::fs::read(project.join(".git/info/exclude")).ok(),
+            before
+        );
         assert_eq!(git(&project, &["status", "--porcelain"]), "");
-    }
-
-    #[test]
-    fn hu84_the_exclude_holds_one_roundup_line() {
-        let (_dir, project) = project();
-        let git_env = Git::from_env();
-        git_env
-            .add_spare(&project, &project.join(".roundup/spares/one"))
-            .unwrap();
-        git_env
-            .add_spare(&project, &project.join(".roundup/spares/two"))
-            .unwrap();
-        let plan = git_env.plan(&project, "x").unwrap();
-        git_env.provision(&project, &plan).unwrap();
-        let text = std::fs::read_to_string(project.join(".git/info/exclude")).unwrap();
-        assert_eq!(text.matches(".roundup/").count(), 1);
     }
 }
