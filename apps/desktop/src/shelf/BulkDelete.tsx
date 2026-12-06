@@ -255,7 +255,7 @@ export const createBulkDelete = <Id,>(props: {
           <div class="shelf-bulk-line">
             <span>{copy.agentsMayStillBeWritingDeletingDoesNot(writers().map(owner => owner.name).join(copy.comma))}</span>
             <button data-button="quiet" type="button" onClick={() => void confirm(question()!)}>{copy.deleteAnyway}</button>
-            <button data-button="quiet" type="button" onClick={cancelQuestion}>{copy.cancel}</button>
+            <button data-button="quiet" type="button" onClick={cancelQuestion}>{copy.keep}</button>
           </div>
         </Show>
         <Show when={refused()}>

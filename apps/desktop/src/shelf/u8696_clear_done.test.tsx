@@ -11,9 +11,13 @@ afterEach(cleanup);
 stubDialogLayout();
 
 const writer = { kind: "agent" as const, id: "a", parent: null };
+
 const live = [door("a", "working", "busy", { name: "Loop control" })];
+
 const row = (id: number) => screen.queryByRole("button", { name: new RegExp(`^(?:Idle|Blocked|Done) #${id} `) });
+
 const unfold = async () => fireEvent.click(await screen.findByRole("button", { name: /\d+ done/ }));
+
 const doneOf = (count: number) => Array.from({ length: count }, (_, at) => todo(at + 1, { done: true, owner: writer }));
 
 it("u8696a_clear_done_rows_leave_before_the_daemon_answers", async () => {
@@ -86,7 +90,7 @@ it("u8696b_a_refused_delete_restores_rows_with_one_retry", async () => {
   refuse(app);
   await unfold();
   fireEvent.click(await screen.findByRole("button", { name: "Clear done" }));
-  await screen.findByText("Couldn't delete 2 Todos");
+  await screen.findByText("2 Todos kept");
   expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(1);
   expect(row(1)).not.toBeNull();
   expect(row(2)).not.toBeNull();
@@ -98,7 +102,7 @@ it("u8696b_retry_deletes_the_restored_rows", async () => {
   const state = refuse(app);
   await unfold();
   fireEvent.click(await screen.findByRole("button", { name: "Clear done" }));
-  await screen.findByText("Couldn't delete 2 Todos");
+  await screen.findByText("2 Todos kept");
   state.refusing = false;
   const handler = app.handlers["todo.delete"]!;
   const kept = deferred<null>();
