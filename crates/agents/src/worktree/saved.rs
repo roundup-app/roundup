@@ -12,6 +12,11 @@ pub fn saved_ref(id: &str) -> String {
     format!("refs/roundup/saved/{id}")
 }
 
+/// The ref holding what the Agent had staged, so a restore stages the same files.
+fn staged_ref(id: &str) -> String {
+    format!("refs/roundup/saved-index/{id}")
+}
+
 impl Git {
     /// Save every commit the Base lacks and the staged, unstaged and new files git does not
     /// ignore, as one commit on top of them. Ignored files are not saved. The folder's own index
@@ -74,10 +79,12 @@ impl Git {
             "commit-tree",
             &tree,
             "-p",
-            &staged,
+            &head,
             "-m",
             "roundup saved work",
         ])?;
+        self.run(project, &["update-ref", &staged_ref(id), &staged])
+            .map_err(failed)?;
         self.run(project, &["update-ref", &saved_ref(id), &commit])
             .map_err(failed)?;
         Ok(true)
@@ -143,7 +150,7 @@ impl Git {
             .map_err(failed)?
             == "roundup saved work";
         let (head, staged) = if wrapped {
-            (format!("{saved}^^"), Some(format!("{saved}^")))
+            (format!("{saved}^"), Some(staged_ref(id)))
         } else {
             (saved.clone(), None)
         };
