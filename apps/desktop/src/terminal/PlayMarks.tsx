@@ -56,7 +56,7 @@ export const PlayMarks = (props: { connected: ConnectedProject; agent: string; e
 
       told = true;
       setPrinted(event.data.commands);
-      refresh();
+      untrack(refresh);
     });
   });
 

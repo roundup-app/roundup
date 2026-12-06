@@ -57,6 +57,9 @@ pub type InboxObserver = Arc<dyn Fn(&str, &[u32]) + Send + Sync>;
 
 type ReadCursor = (PathBuf, Arc<Mutex<u64>>);
 
+/// Told an Agent's id and its transcript path.
+pub(super) type GrownObserver = Arc<dyn Fn(&str, &Path) + Send + Sync>;
+
 #[derive(Default)]
 pub(super) struct InboxState {
     /// B51: the latest check of each Agent's inbox, the Rail fact `inbox`.
@@ -68,7 +71,7 @@ pub(super) struct InboxState {
     watches: Mutex<HashMap<String, notify::RecommendedWatcher>>,
     pub(super) observer: std::sync::OnceLock<InboxObserver>,
     /// OC8788d: told an Agent's transcript path each time the watch or a Signal finds it changed.
-    pub(super) grown: std::sync::OnceLock<Arc<dyn Fn(&str, &Path) + Send + Sync>>,
+    pub(super) grown: std::sync::OnceLock<GrownObserver>,
 }
 
 impl InboxState {
