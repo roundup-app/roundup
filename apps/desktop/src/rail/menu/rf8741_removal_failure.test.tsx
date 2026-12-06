@@ -21,7 +21,7 @@ const mountFailing = async () => {
 
   mounted.app.handlers["rail.remove"] = ({ id, operation }) => {
     removedIds.add(id);
-    sent.push({ id, operation });
+    sent.push({ id, operation: operation ?? undefined });
 
     return { removed: [], kept: [], deletion: { project: "p", id, operation: operation ?? "", restored: false } };
   };

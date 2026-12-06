@@ -208,12 +208,6 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     });
   };
 
-  /** RF8741c: Retry takes the failed Agent off the Rail again, under a new operation, and only it. */
-  const retryRemoval = (node: RailNode) => {
-    rail.clearRemovalFailure(node.id);
-    removeAtOnce({ kind: "remove", node: { ...node }, exit: null, removal: null, losses: [] });
-  };
-
   const judge = async (current: Removing) => {
     setState(current);
     // The confirm opens now: the reads below end it with a question or a clean removal.
@@ -394,7 +388,7 @@ export const createRailMenu = ({ app, rail, onFailure, acknowledge, storage, ren
     open,
     close,
     confirm,
-    requestRemove, retryRemoval,
+    requestRemove,
     requestRemoveSelection,
     restartMode,
     restartRow, playRow,
