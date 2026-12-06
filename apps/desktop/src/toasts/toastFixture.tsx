@@ -17,6 +17,7 @@ import { Toasts } from "./Toasts";
 import { watchProject } from "./watch";
 import { createStateAlerts } from "../rail/stateAlerts";
 import type { ProjectAlerts } from "../state/projectAlerts";
+import { createWriting, type Writing } from "../state/writing";
 
 export const TOAST_AGENT: Actor = { kind: "agent", id: "a", parent: null };
 
@@ -60,6 +61,7 @@ export const mountToasts = async (tree: RailNode[], options: { unreadable?: true
   const shown: string[] = [];
   const alertFailures: (string | null)[] = [];
   let queue!: ReturnType<typeof createToastQueue>;
+  let writing!: Writing;
 
   if (options.selected !== undefined) {
     connected.rail.select(options.selected);
@@ -68,7 +70,8 @@ export const mountToasts = async (tree: RailNode[], options: { unreadable?: true
 
   const view = render(() => {
     queue = createToastQueue(front, () => sounds.push(Date.now()));
-    watchProject(connected, queue.push, () => shown.push("/p"), () => true, queue.settle, createStateAlerts(alert => app.stateAlert(alert), front, message => alertFailures.push(message)), queue.suppress, () => options.project ?? "all");
+    writing = createWriting(front);
+    watchProject(connected, queue.push, () => shown.push("/p"), () => true, queue.settle, createStateAlerts(alert => app.stateAlert(alert), front, message => alertFailures.push(message)), queue.suppress, () => options.project ?? "all", writing);
 
     return (
       <ToastQueueContext value={queue}>
@@ -82,6 +85,6 @@ export const mountToasts = async (tree: RailNode[], options: { unreadable?: true
 
   const toasts = () => [...view.container.querySelectorAll<HTMLElement>(".app-toast-action")];
 
-  return { alertFailures, app, connected, view, queue, sounds, shown, toasts, setFront: moveFront, leaveWindow: () => moveFront(false), comeBack: () => { moveFront(true); fireEvent(window, new Event("focus")); } };
+  return { writing, alertFailures, app, connected, view, queue, sounds, shown, toasts, setFront: moveFront, leaveWindow: () => { moveFront(false); fireEvent(window, new Event("blur")); }, comeBack: () => { moveFront(true); fireEvent(window, new Event("focus")); } };
 };
 
