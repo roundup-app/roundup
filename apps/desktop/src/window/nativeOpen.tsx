@@ -104,7 +104,7 @@ export const watchNativeOpen = ({ solid: { createEffect, createSignal, onCleanup
       open.rail.select(owner === target.path ? null : owner ?? null);
       // The active Project mounts its existing Bubble listener after selection.
       queueMicrotask(() => window.dispatchEvent(new CustomEvent(REVEAL_BUBBLE, { detail: content.id })));
-    } else if (content.kind === "pad" || content.kind === "todo") {
+    } else {
       open.drawer.open(() => bodyOf(target, content), "key", { kind: content.kind, project: target.path });
     }
 

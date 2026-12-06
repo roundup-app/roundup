@@ -536,7 +536,11 @@ async fn scl8683_link_read_of_a_restore_link_lists_the_cleared_items() {
             .count()
     };
     assert_eq!(
-        (kinds("agent", true), kinds("todo", true), kinds("pad", true)),
+        (
+            kinds("agent", true),
+            kinds("todo", true),
+            kinds("pad", true)
+        ),
         (3, 4, 1)
     );
 

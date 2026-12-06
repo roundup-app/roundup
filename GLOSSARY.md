@@ -350,6 +350,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Naming settings (`NamingSettings`, `daemon.getNaming`, `daemon.setNaming`, `automatic_renaming`, `naming_guide`, `naming_settled`, `naming_settings`) | Automatic renaming, Naming guide | — |
 | Link (`link.read`) | same | — |
 | Walk (`walk` link kind, `Walk`, `walkSteps`) | walk | — |
+| Restore link (`restore` link kind, `LinkContent::Restore`, `RestoreItem`, `RestoreHost`, `Daemon::restore_items`, `deliverables::project`) | Restore cleared work | — |
 | Link set (`links::LinkSet`, `LinkEntry`, `LinkKind`, `LinksEvent`, `agent.links`, the `agent.links` event, `LinksModel`, `claude_code::links`) | links (an Agent's header) | — |
 | Links header (`LinksHeader`, `links/catalogue`, the fixed catalogue of icons `@json-render/core`'s spec names: `Editor`, `Terminal` and each `LinkKind`) | links (an Agent's header) | — |
 | Made list (`links::MadeItem`, `MadeKind`, `MAX_MADE`, `agent.made`, the `agent.made` event, `Pad.creator`, `rupd::made`) | links (an Agent's header) | — |

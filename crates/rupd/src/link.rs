@@ -300,11 +300,7 @@ impl Daemon {
                 format!("not found: restore {id}"),
             ));
         }
-        Ok(LinkContent::Restore {
-            id,
-            project,
-            items,
-        })
+        Ok(LinkContent::Restore { id, project, items })
     }
 
     /// The Rail row of `id`, when it is a Workstream (`workstream`) or an Agent.

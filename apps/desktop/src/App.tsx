@@ -93,6 +93,8 @@ const TodoHost = lazy(() => import("./todos/TodoDrawer").then(module => ({ defau
 
 const WalkHost = lazy(() => import("./pads/WalkHost").then(module => ({ default: module.WalkHost })));
 
+const RestoreHost = lazy(() => import("./window/RestoreHost").then(module => ({ default: module.RestoreHost })));
+
 const PadHost = lazy(() => import("./pads/PadDrawer").then(module => ({ default: module.PadHost })));
 
 const revealCause = (rail: ConnectedProject["rail"], path: string, id: string) => {
@@ -124,7 +126,8 @@ const stripTabOf = (tab: OpenTab, rail: ConnectedProject["rail"] | undefined, ba
 
 const linkedItem = (content: LinkContent, onLateFailure: (message: string) => void) =>
   content.kind === "pad" ? <PadHost name={content.id} heading={content.section?.heading} onLateFailure={onLateFailure} />
-    : content.kind === "todo" ? <TodoHost id={content.todo.id} /> : null;
+    : content.kind === "todo" ? <TodoHost id={content.todo.id} />
+      : content.kind === "restore" ? <RestoreHost content={content} /> : null;
 
 const linkedWalk = (content: Extract<LinkContent, { kind: "pad" }>, path: string, finish: () => void) => <WalkHost name={content.id} text={content.pad.text} path={path} finish={finish} />;
 
