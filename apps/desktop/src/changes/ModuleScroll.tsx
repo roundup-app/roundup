@@ -63,7 +63,7 @@ const FileLine = (props: { file: ChangedFile; text: string; counts: ChangedFile[
   <Icon name={props.folded ? "right" : "down"} />
   <span class="diff-path">{props.text}</span>
   <Show when={props.counts}>{counts => <span class="diff-counts">{copy.addedLines(counts().added)} {copy.removedLines(counts().removed)}</span>}</Show>
-  <span class="file-line-dot"><Show when={props.changed}><span role="img" aria-label={copy.changedSinceFolded} /></Show></span>
+  <span class="file-line-dot"><Show when={props.changed}><span class="file-line-mark" role="img" aria-label={copy.changedSinceFolded} /></Show></span>
 </button>;
 
 /** The diff's first row: the item's name (the file's path for a file no module holds), its +/− and the note icon; in an item of one file the path is that file's name line (CVF1b). The view's Close button stands over its right end. */
