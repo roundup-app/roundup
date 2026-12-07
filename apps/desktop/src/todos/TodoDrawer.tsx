@@ -291,7 +291,7 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
             {row => (
               <>
                 <div class="todo-detail-title" ref={(element) => { titleRow = element; }}>
-                  <Show when={full()} fallback={<div class="todo-editable"><p>{row().title}</p></div>}>{current => (
+                  <Show when={full()} fallback={<div class="todo-editable"><p class="todo-title-fallback">{row().title}</p></div>}>{current => (
                     <EditableText todo={current()} captured={captured} saved={saved} onSaved={clearFailure} name="title" multiline={false}
                       onFailure={(message, dismiss) => { setTitleFailure(message); dismissTitle = dismiss; }}
                       commit={commitField(app, openedId, "title")}

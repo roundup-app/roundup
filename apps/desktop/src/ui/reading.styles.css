@@ -14,7 +14,7 @@
 
 /* U7310h: each block, title and comment takes its direction from its first strong character. */
 .reading :is(p, li, h1, h2, h3, h4, h5, h6, th, td, blockquote),
-.pad-head-name, .todo-detail-title :is([data-slot="editable-preview"], [data-slot="editable-input"], .todo-editable > p), .todo-comment-body, .todo-comment-field {
+.pad-head-name, .todo-detail-title :is([data-slot="editable-preview"], [data-slot="editable-input"]), .todo-title-fallback, .todo-comment-body, .todo-comment-field {
   unicode-bidi: plaintext;
   text-align: start;
 }
