@@ -51,6 +51,8 @@ mod handoff;
 mod hd8493_tests;
 mod hot;
 mod idle_end;
+#[cfg(test)]
+mod ise8838_tests;
 mod link;
 mod machine_install;
 mod machines;
