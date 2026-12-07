@@ -17,4 +17,4 @@ Needs macOS on Apple Silicon and Claude Code; the script installs herdr-core.
 - Public beta: expect rough edges.
 - License: MIT.
 
-Docs: [Install](site/install.md), [Concepts](site/concepts.md), [Agents](site/agents.md), [Terminals](site/terminals.md), [Todos](site/todos.md), [Pads](site/pads.md), [Keyboard](site/keyboard.md), [Settings](site/settings.md), [Privacy](site/privacy.md), [`rup` CLI](site/rup-cli.md).
+Dev channel and building from source: [site/install.md](site/install.md).
