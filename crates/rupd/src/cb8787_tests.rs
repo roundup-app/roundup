@@ -227,6 +227,48 @@ mod reads {
         sizes
     }
 
+    /// Daemon methods a hook event triggers, each with the test that guards it instead of `GUARDED`.
+    const EVENT_TRIGGERED: &[(&str, &str)] = &[
+        (
+            "agent.signal",
+            "rt8881c_a_hook_signal_costs_the_same_at_100x_the_rail",
+        ),
+        (
+            "tell_changes",
+            "cb8787f_a_tick_costs_the_same_at_100x_the_store",
+        ),
+    ];
+
+    #[test]
+    fn rt8881d_every_event_triggered_method_is_guarded_or_named() {
+        let state =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src/state");
+        for file in ["rail.ts", "worktrees.ts"] {
+            let text = std::fs::read_to_string(state.join(file)).unwrap();
+            for name in text
+                .split(".rpc(\"")
+                .skip(1)
+                .filter_map(|rest| rest.split('"').next())
+            {
+                let is_read = ["tree", "list", "resources", "worktreeState"]
+                    .iter()
+                    .any(|end| name.ends_with(&format!(".{end}")));
+                assert!(
+                    !is_read || GUARDED.iter().any(|(method, _)| *method == name),
+                    "{file} reads {name} on an event with no guard"
+                );
+            }
+        }
+        for (method, test) in EVENT_TRIGGERED {
+            let source =
+                include_str!("rt8881_tests.rs").to_string() + include_str!("cb8787_tests.rs");
+            assert!(
+                source.contains(&format!("fn {test}")),
+                "{method} names a missing test {test}"
+            );
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn cb8787g_an_app_read_costs_the_same_at_100x_the_store() {
         let (small, big) = (bytes(10, 20).await, bytes(100, 2_000).await);

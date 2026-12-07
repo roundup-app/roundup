@@ -382,7 +382,11 @@ impl Queuer {
     /// Whether the running set differs from the one the last pass counted.
     async fn count_changed(&self) -> bool {
         // RT8881b: with nothing queued a pass starts nothing, so an event must not read the Rail.
-        if self.agents.queue_entries().is_ok_and(|entries| entries.is_empty()) {
+        if self
+            .agents
+            .queue_entries()
+            .is_ok_and(|entries| entries.is_empty())
+        {
             return false;
         }
         let Ok(nodes) = self.nodes().await else {

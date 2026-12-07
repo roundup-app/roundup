@@ -90,14 +90,28 @@ async fn rt8881b_a_lag_resyncs_once() {
     let run = Run::start_wired().await;
     let id = run.spawn("a").await;
     let mut client = tree(&run).await;
-    let attempt = serde_json::to_value(client.iter().find(|n| n.id == id).unwrap()).unwrap()["attempt"].clone();
+    let attempt =
+        serde_json::to_value(client.iter().find(|n| n.id == id).unwrap()).unwrap()["attempt"]
+            .clone();
     let mut events = run.daemon.bus.subscribe();
     for n in 0..5000 {
-        let hook = if n / 2 % 2 == 0 { "UserPromptSubmit" } else { "Stop" };
+        let hook = if n / 2 % 2 == 0 {
+            "UserPromptSubmit"
+        } else {
+            "Stop"
+        };
         let payload = json!({"hook_event_name":hook});
-        call(&run.daemon, "agent.signal", json!({"id":id,"attempt":attempt,"payload":payload})).await;
+        call(
+            &run.daemon,
+            "agent.signal",
+            json!({"id":id,"attempt":attempt,"payload":payload}),
+        )
+        .await;
     }
-    let before = rpc::busy::snapshot().into_iter().find(|row| row.name == "rail.tree").map_or(0, |row| row.calls);
+    let before = rpc::busy::snapshot()
+        .into_iter()
+        .find(|row| row.name == "rail.tree")
+        .map_or(0, |row| row.calls);
     let mut resyncs = 0;
     loop {
         match events.try_recv() {
@@ -116,7 +130,10 @@ async fn rt8881b_a_lag_resyncs_once() {
             Err(_) => break,
         }
     }
-    let after = rpc::busy::snapshot().into_iter().find(|row| row.name == "rail.tree").map_or(0, |row| row.calls);
+    let after = rpc::busy::snapshot()
+        .into_iter()
+        .find(|row| row.name == "rail.tree")
+        .map_or(0, |row| row.calls);
     assert_eq!(resyncs, 1, "a lag that dropped events resyncs once");
     assert_eq!(after - before, resyncs, "the resync is one rail.tree call");
     assert_eq!(told_of(&client), told_of(&tree(&run).await));
@@ -130,9 +147,16 @@ async fn signal_bytes(agents: usize, workstreams: usize) -> u64 {
         ids.push(run.spawn(&format!("a{n}")).await);
     }
     for n in 0..workstreams {
-        call(&run.daemon, "rail.createWorkstream", json!({"name": format!("w{n}")})).await;
+        call(
+            &run.daemon,
+            "rail.createWorkstream",
+            json!({"name": format!("w{n}")}),
+        )
+        .await;
     }
-    let attempt = serde_json::to_value(tree(&run).await.iter().find(|n| n.id == ids[0]).unwrap()).unwrap()["attempt"].clone();
+    let attempt = serde_json::to_value(tree(&run).await.iter().find(|n| n.id == ids[0]).unwrap())
+        .unwrap()["attempt"]
+        .clone();
     let request = json!({"id":1,"method":"agent.signal","params":{"id":ids[0],"attempt":attempt,"payload":{"hook_event_name":"Stop"}}}).to_string();
     let _ = crate::tests::ask(&run.daemon, &request).await;
     let daemon = std::sync::Arc::new(run.daemon);
@@ -150,5 +174,8 @@ async fn signal_bytes(agents: usize, workstreams: usize) -> u64 {
 async fn rt8881c_a_hook_signal_costs_the_same_at_100x_the_rail() {
     let (small, big) = (signal_bytes(2, 3).await, signal_bytes(20, 300).await);
     assert!(big < 1_000_000, "a signal allocated {big} bytes at 100x");
-    assert!(big <= small * 11 / 10, "a signal allocated {small} bytes at 1x and {big} at 100x");
+    assert!(
+        big <= small * 11 / 10,
+        "a signal allocated {small} bytes at 1x and {big} at 100x"
+    );
 }
