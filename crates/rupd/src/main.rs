@@ -52,6 +52,7 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
         .map_or_else(std::env::current_dir, |dir| Ok(PathBuf::from(dir)))?;
     // N1: the Project's data lives in the App's data dir, never in the Project dir.
     let data = rupd::data::data_dir()?;
+    agents::file_stream::open(data.join("file-event-id"));
     let observers = rupd::Observers::from_env();
     let opened = rupd::Daemon::open_observed(&project, &data, observers);
     let opened_at = begun.elapsed();
@@ -62,6 +63,23 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
             std::process::exit(1)
         }
     };
+
+    tokio::spawn(async {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(5));
+        loop {
+            every.tick().await;
+            drop(
+                tokio::task::spawn_blocking(|| {
+                    if let Ok(registry) = rpc::helper::Registry::shared() {
+                        registry.sweep(|line| {
+                            let _ = writeln!(io::stderr(), "rupd: {line}");
+                        });
+                    }
+                })
+                .await,
+            );
+        }
+    });
 
     let path = rpc::socket_path()?;
     if let Some(dir) = path.parent() {
