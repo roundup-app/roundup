@@ -7,7 +7,7 @@ import { isDoor } from "../state/doorNode";
 import { useConnectedProject } from "../state/connectedProject";
 import "../keys/styles.css";
 import { copy } from "./copy";
-import { requestFeedback } from "../feedback/request";
+import { requestFeedback } from "../feedbackRequest";
 import { BusyButton } from "../ui/BusyButton";
 import { Show, createMemo, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -98,7 +98,7 @@ const PhoneMark = (props: { id: string }) => {
 const ReportMark = (props: { node: RailNode }) => {
   const drafted = () => isDoor(props.node) && props.node.feedback_draft;
 
-  return <Show when={drafted()}><Tip kind="changing" text={copy.reportDrafted}>{trigger => <IconButton {...trigger()} aria-label={copy.reportDrafted} class="report-mark" {...ownKeys} onClick={event => { event.stopPropagation(); requestFeedback({ kind: "draft", agent: props.node.id }); }}><Icon name="bug" /></IconButton>}</Tip></Show>;
+  return <span class="action-slot" data-slot="report"><Show when={drafted()}><Tip kind="changing" text={copy.reportDrafted}>{trigger => <IconButton {...trigger()} aria-label={copy.reportDrafted} class="report-mark" {...ownKeys} onClick={event => { event.stopPropagation(); requestFeedback({ kind: "draft", agent: props.node.id }); }}><Icon name="bug" /></IconButton>}</Tip></Show></span>;
 };
 
 /** U7205c: the age in the row's one trailing slot. */
@@ -373,8 +373,7 @@ export const RailRowView = (props: {
       <ContinueButton node={props.row.node} onFailure={props.onFailure} />
       <span class="row-tail">
         <Show when={!isGroup()}>
-          <span class="action-slot" data-slot="report"><ReportMark node={props.row.node} /></span>
-          <span class="action-slot" data-slot="todos"><Show when={!isContainer()}><PadsControl todos={props.todos} agent={props.row.node.id} /></Show></span>
+          <ReportMark node={props.row.node} /><span class="action-slot" data-slot="todos"><Show when={!isContainer()}><PadsControl todos={props.todos} agent={props.row.node.id} /></Show></span>
           <span class="action-slot" data-slot="changes"><Show when={!isContainer()}><ChangesIcon id={props.row.node.id} /></Show></span>
           <RowIcons actions={props.actions}>{props.doorAction}</RowIcons>
         </Show>

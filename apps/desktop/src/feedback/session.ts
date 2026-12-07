@@ -2,7 +2,7 @@ import { plainFailure } from "../app/refusalCopy";
 import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
 import type { Check } from "@contracts/feedback/Check";
 import type { Filed } from "@contracts/feedback/Filed";
-import type { App, FeedbackReport } from "../app/seam";
+import type { App, AppSeam, FeedbackReport } from "../app/seam";
 import { CHORDS } from "../keys/chords";
 import { registerKeys } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
@@ -11,7 +11,7 @@ import { applying } from "../app/pending";
 import { unknownOutcomeLine } from "../app/failureOf";
 import { copy } from "./copy";
 import { browserUrl, versionsText } from "./facts";
-import { requested, takeRequest, type Seed } from "./request";
+import { requested, takeRequest, type Seed } from "../feedbackRequest";
 
 /** What the shot left: the window as drawn, or why there is none. */
 type Opened = { capture: FeedbackReport | null; cause: string | null };
@@ -35,6 +35,30 @@ const takeShot = async (app: Pick<App, "feedbackCapture">): Promise<Opened> => {
     cause:
       cause ?? capture?.shot_error ?? (capture?.shot ? null : copy.noCapture),
   };
+};
+
+/** Opens `url`; the line saying why it did not open, or null. */
+const openUrl = async (app: Pick<App, "openTarget">, url: string): Promise<string | null> => {
+  try {
+    await app.openTarget({ kind: "url", url });
+
+    return null;
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+
+    return plainFailure(error);
+  }
+};
+
+/** The text a seed opens the dialog with, or null when there is nothing to open. */
+const seeded = async (app: Pick<AppSeam, "rpc">, seed: Seed | undefined) => {
+  if (seed?.kind === "error") return { text: seed.text, agent: null, issue: undefined, attach: true };
+
+  if (seed?.kind !== "draft") return { text: "", agent: null, issue: undefined, attach: true };
+
+  const draft = await app.rpc("feedback.draftGet", { agent: seed.agent });
+
+  return draft && { text: draft.text, agent: seed.agent, issue: draft.issue, attach: false };
 };
 
 /** U7210a to U7210e: a request takes the shot, then opens the dialog; Send files one Issue and closes it, a failure keeps it open with the text. */
@@ -94,32 +118,11 @@ export const createFeedbackSession = (props: {
   }) => {
     const key = `feedback:${crypto.randomUUID()}`;
 
-    props.notify({
-      key,
-      item: key,
-      project: project.path,
-      selected: false,
-      ...candidate,
-    });
+    props.notify({ key, item: key, project: project.path, selected: false, ...candidate });
   };
 
   const filed = (issue: Filed) =>
-    notify({
-      kind: "done",
-      name: copy.filed(issue.number),
-      line: copy.openIssue,
-      open: async () => {
-        try {
-          await app.openTarget({ kind: "url", url: issue.url });
-
-          return null;
-        } catch (error) {
-          if (!(error instanceof Error)) throw error;
-
-          return plainFailure(error);
-        }
-      },
-    });
+    notify({ kind: "done", name: copy.filed(issue.number), line: copy.openIssue, open: () => openUrl(app, issue.url) });
 
   /** AF2: the draft is gone once the dialog closes or its Send went through; a failed Send keeps it. */
   const discard = () => {
@@ -130,17 +133,6 @@ export const createFeedbackSession = (props: {
     if (id !== null) void app.rpc("feedback.draftDiscard", { agent: id }).catch((error: Error) => setFailure(plainFailure(error)));
   };
 
-  /** The text a seed opens the dialog with, or null when there is nothing to open. */
-  const seeded = async (seed: Seed | undefined) => {
-    if (seed?.kind === "error") return { text: seed.text, agent: null, issue: undefined, attach: true };
-
-    if (seed?.kind !== "draft") return { text: "", agent: null, issue: undefined, attach: true };
-
-    const draft = await app.rpc("feedback.draftGet", { agent: seed.agent });
-
-    return draft && { text: draft.text, agent: seed.agent, issue: draft.issue, attach: false };
-  };
-
   const begin = async (seed?: Seed) => {
     if (opened() !== null || capturing()) return;
 
@@ -148,10 +140,8 @@ export const createFeedbackSession = (props: {
     setCheck(null);
     setCheckFailure(null);
     // `gh` is asked while the window is captured, so the dialog opens knowing what it can send.
-    void app
-      .rpc("feedback.check", null)
-      .then(setCheck, (error: Error) => setCheckFailure(plainFailure(error)));
-    const [taken, start] = await Promise.all([takeShot(app), seeded(seed)]);
+    void app.rpc("feedback.check", null).then(setCheck, (error: Error) => setCheckFailure(plainFailure(error)));
+    const [taken, start] = await Promise.all([takeShot(app), seeded(app, seed)]);
 
     setCapturing(false);
 
@@ -176,7 +166,7 @@ export const createFeedbackSession = (props: {
       }),
     },
   ]);
-  onCleanup(untrack(() => app.onFeedback(() => void begin())));
+  onCleanup(untrack(() => app.onFeedback(begin)));
   // AF2, AF5: a Rail mark or a Report… asks for the dialog with text in it.
   createEffect(requested, request => {
     if (request) void begin(takeRequest() ?? undefined);
@@ -189,46 +179,31 @@ export const createFeedbackSession = (props: {
     text().trim() !== "" &&
     (check() !== null || checkFailure() !== null);
 
+  /** AF6: with no usable `gh` the browser files it; the Daemon runs nothing. */
+  const sendInBrowser = async (current: Opened) => {
+    setSending(true);
+
+    const line = await openUrl(app, browserUrl(text(), versions(), issue()));
+
+    setSending(false);
+
+    if (line !== null) return setFailure(line);
+
+    discard();
+
+    if (opened() === current) setOpened(null);
+  };
+
   const send = async () => {
     const current = opened();
 
     if (!current || !canSend()) return;
 
-    if (blocked() !== null) {
-      // AF6: with no usable `gh` the browser files it; the Daemon runs nothing.
-      setSending(true);
-
-      try {
-        await app.openTarget({ kind: "url", url: browserUrl(text(), versions(), issue()) });
-      } catch (error) {
-        setSending(false);
-
-        if (!(error instanceof Error)) throw error;
-
-        return setFailure(plainFailure(error));
-      }
-
-      setSending(false);
-
-      discard();
-
-      if (opened() === current) setOpened(null);
-
-      return;
-    }
-
-    const params: Parameters<typeof app.rpc<"feedback.send">>[1] = {
-      text: text(),
-      versions: versions(),
-    };
+    if (blocked() !== null) return sendInBrowser(current);
 
     const number = issue();
-
-    if (number !== undefined) params.issue = number;
-
-    const picture = shot();
-
-    if (picture && attach() && attached()) params.shot = picture;
+    const picture = attach() && attached() ? shot() : null;
+    const params: Parameters<typeof app.rpc<"feedback.send">>[1] = { text: text(), versions: versions(), ...(number !== undefined && { issue: number }), ...(picture && { shot: picture }) };
 
     setSending(true);
     setFailure(null);

@@ -5,7 +5,7 @@ import { copy } from "./copy";
 import { Icon } from "./Icon";
 import { createCut } from "./Tip";
 import { Tip } from "../ui/Tip";
-import { requestFeedback } from "../feedback/request";
+import { requestFeedback } from "../feedbackRequest";
 import "./failureLine.css";
 
 export const ErrorLine = (props: { message: string; content?: JSX.Element; notice?: boolean | undefined; details?: string | null | undefined; /** AF5: the Report… beside every failure; the feedback dialog's own failure leaves it out. */ report?: false | undefined }) => {

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { flush } from "solid-js";
 import { afterEach, expect, it } from "vitest";
-import { requested, takeRequest } from "../feedback/request";
+import { requested, takeRequest } from "../feedbackRequest";
 import { createMessageToast, ToastQueueContext } from "../ink/messageToast";
 import { createToastQueue } from "./queue";
 import { Toasts } from "./Toasts";

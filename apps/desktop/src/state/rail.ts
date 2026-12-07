@@ -368,8 +368,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
   const renaming = new Map<string, () => void>();
   const [exitsDrawn, setExitsDrawn] = createSignal<ReadonlyMap<string, { exit: ExitState | null }>>(new Map());
 
-  // Solid tracks membership and structural fields, including reconciled in-place edits.
-  // Status, selection, disclosure, questions and clocks never enter this memo.
+  // Solid tracks membership and structural fields, including reconciled in-place edits. Status, selection, disclosure, questions and clocks never enter this memo.
   const view = createMemo(() => shownOver(model.tree, pending()));
 
   const topology = createMemo(() => railTopology(view()));
@@ -559,9 +558,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
   });
 
   const handlers: EventHandlers = {
-    "rail.changed": () => void fetching(fetchTree),
-    // AF2: a draft saved or gone changes the Row's mark.
-    "feedback.drafted": () => void fetching(fetchTree),
+    "rail.changed": () => void fetching(fetchTree), "feedback.drafted": () => void fetching(fetchTree),
     "rail.nodesChanged": ({ data }) => data.some(row => !model.tree.some(node => node.id === row.id)) ? void fetching(fetchTree) : setModel(draft => applyDerived(draft.tree, data)),
     "rail.renamed": ({ data }) => {
       reconcileAsked(model.tree.filter(node => node.id === data.id).map(node => ({ ...node, name: data.name })));

@@ -3,7 +3,7 @@ import type { ActivationSource } from "../keys/registry";
 import { createToaster, Toast, ToastDescription, ToastRegion, ToastTitle } from "@ui-sdk/solid/toast";
 import { onCleanup, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { requestFeedback } from "../feedback/request";
+import { requestFeedback } from "../feedbackRequest";
 import { copy as sharedCopy } from "../sharedCopy";
 import "./Toast.css";
 

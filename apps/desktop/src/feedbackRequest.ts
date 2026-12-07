@@ -5,7 +5,6 @@ export type Seed = { kind: "draft"; agent: string } | { kind: "error"; text: str
 
 const [requested, setRequested] = createSignal<{ seed: Seed } | null>(null);
 
-
 export { requested };
 
 /** Asks the dialog to open with `seed`; the dialog takes the request and clears it. */

@@ -25,7 +25,7 @@ import type { Candidate } from "../toasts/queue";
 import { copy } from "./copy";
 import { versionsText } from "./facts";
 import { Feedback } from "./Feedback";
-import { requestFeedback } from "./request";
+import { requestFeedback } from "../feedbackRequest";
 import { ErrorLine } from "../ink/ErrorLine";
 import { notice, notices } from "../testing/notices";
 

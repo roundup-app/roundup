@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
-import { requested, takeRequest } from "../feedback/request";
+import { requested, takeRequest } from "../feedbackRequest";
 import { agent } from "../testing/nodes";
 import { mountRail, rowOf } from "./railFixture";
 
