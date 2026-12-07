@@ -97,12 +97,7 @@ impl Stream {
     }
 }
 
-async fn forward(
-    id: String,
-    handle: Option<u32>,
-    mut stream: Stream,
-    frames: mpsc::Sender<Frame>,
-) {
+async fn forward(id: String, handle: Option<u32>, mut stream: Stream, frames: mpsc::Sender<Frame>) {
     loop {
         let item = tokio::select! {
             _ = frames.closed() => return,
@@ -143,7 +138,13 @@ pub(crate) async fn serve_memory(
     for (id, stream) in outputs {
         port.select_with(&id, Stream::Memory(stream), true);
     }
-    let selected: Vec<_> = port.selected.tasks.lock().drain().map(|(_, task)| task).collect();
+    let selected: Vec<_> = port
+        .selected
+        .tasks
+        .lock()
+        .drain()
+        .map(|(_, task)| task)
+        .collect();
     for task in selected {
         task.await.map_err(std::io::Error::other)?;
     }
@@ -464,6 +465,9 @@ mod tests {
         }
         served.await.unwrap().unwrap();
         assert_eq!(next, FLOOD * 8192);
-        assert!(echo_at.unwrap() < seen - 1, "the echo arrived before the flood's last frame");
+        assert!(
+            echo_at.unwrap() < seen - 1,
+            "the echo arrived before the flood's last frame"
+        );
     }
 }

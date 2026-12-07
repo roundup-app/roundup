@@ -779,7 +779,9 @@ mod tests {
             true
         }));
         assert_eq!(next, 27);
-        assert!(matches!(&sent[0], InvokeResponseBody::Json(gap) if gap == r#"{"gap":{"from":10,"to":25}}"#));
+        assert!(
+            matches!(&sent[0], InvokeResponseBody::Json(gap) if gap == r#"{"gap":{"from":10,"to":25}}"#)
+        );
         assert!(matches!(&sent[1], InvokeResponseBody::Raw(raw) if raw == b"ab"));
     }
 }

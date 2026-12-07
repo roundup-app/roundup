@@ -26,7 +26,9 @@ impl Frame {
         match self {
             Self::Value(value) => Ok(value),
             Self::Json(text) => serde_json::from_str(&text),
-            Self::Output(..) => Err(serde::de::Error::custom("a binary output frame is not JSON")),
+            Self::Output(..) => Err(serde::de::Error::custom(
+                "a binary output frame is not JSON",
+            )),
             Self::Shared(line) => serde_json::from_slice(&line),
         }
     }

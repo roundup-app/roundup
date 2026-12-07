@@ -230,7 +230,11 @@ async fn read_loop(
         match output_frame::read(&mut reader, &mut line).await {
             Ok(Incoming::Line) => {}
             Ok(Incoming::Output(chunk)) => {
-                let sender = state.lock().unwrap_or_else(|e| e.into_inner()).binary.clone();
+                let sender = state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .binary
+                    .clone();
                 if let Some(sender) = sender
                     && sender.send(BinaryFrame::Bytes(chunk)).await.is_err()
                 {
@@ -255,7 +259,11 @@ async fn read_loop(
             method.is_some_and(Value::is_string) && frame.get("id").is_some_and(Value::is_u64);
         if is_output || is_gap {
             let params = frame.get_mut("params").map_or(Value::Null, Value::take);
-            let binary = state.lock().unwrap_or_else(|e| e.into_inner()).binary.clone();
+            let binary = state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .binary
+                .clone();
             if let (Some(sender), false) = (binary, is_output) {
                 if let Ok(gap) = serde_json::from_value(params)
                     && sender.send(BinaryFrame::Gap(gap)).await.is_err()
@@ -409,7 +417,9 @@ mod tests {
         assert_eq!((chunk.handle, chunk.offset), (7, (1 << 40) + 5));
         assert_eq!(chunk.bytes, bytes);
         assert!(matches!(frames.recv().await, Some(BinaryFrame::Gap(gap)) if gap.to == 2));
-        assert!(matches!(frames.recv().await, Some(BinaryFrame::Bytes(chunk)) if chunk.bytes.is_empty()));
+        assert!(
+            matches!(frames.recv().await, Some(BinaryFrame::Bytes(chunk)) if chunk.bytes.is_empty())
+        );
         assert!(frames.recv().await.is_none());
     }
 

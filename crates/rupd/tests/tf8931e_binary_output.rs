@@ -17,7 +17,9 @@ fn fill(state: &mut u64, chunk: &mut [u8]) {
         *state ^= *state << 13;
         *state ^= *state >> 7;
         *state ^= *state << 17;
-        word.copy_from_slice(&state.to_le_bytes()[..word.len()]);
+        for (dst, src) in word.iter_mut().zip(state.to_le_bytes()) {
+            *dst = src;
+        }
     }
 }
 
@@ -34,9 +36,12 @@ async fn tf8931e_sixteen_mebibytes_arrive_unchanged() {
         for at in (0..STREAM).step_by(CHUNK) {
             fill(&mut state, &mut chunk);
             let bytes = Arc::from(&chunk[..]);
-            tx.send(Output::Bytes { offset: at as u64, bytes })
-                .await
-                .unwrap();
+            tx.send(Output::Bytes {
+                offset: at as u64,
+                bytes,
+            })
+            .await
+            .unwrap();
         }
     });
     let mut client = rpc::Client::from_stream(client);
