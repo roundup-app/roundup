@@ -91,10 +91,9 @@ pub fn judge_all(result: &Report, budgets: &Budgets) -> Result<Outcome, crate::E
         return Err(crate::Error::NoLoads);
     }
 
-    if let Some(name) = budgets
-        .keys()
-        .find(|name| !result.metrics.contains_key(*name))
-    {
+    if let Some(name) = budgets.keys().find(|name| {
+        !result.metrics.contains_key(*name) && !crate::felt::APP_OBSERVED.contains(&name.as_str())
+    }) {
         return Err(crate::Error::UnmeasuredBudget(name.clone()));
     }
 

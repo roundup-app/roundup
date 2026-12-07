@@ -34,6 +34,11 @@ pub struct Pads {
 }
 
 impl Pads {
+    /// One Pad by name, as `pad.read` finds it, logging no Touch.
+    pub fn get(&self, name: &str) -> Result<Option<contracts::pad::Pad>, RpcError> {
+        Ok(self.store()?.get(name).map_err(Error::internal)?)
+    }
+
     /// Every Pad, as `pad.list` replies. It logs no Touch.
     pub fn list_all(&self) -> Result<Vec<contracts::pad::Pad>, RpcError> {
         Ok(self.store()?.list().map_err(Error::internal)?)
