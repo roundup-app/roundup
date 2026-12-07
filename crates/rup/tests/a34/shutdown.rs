@@ -10,7 +10,7 @@ use serde_json::json;
 async fn d9_workstream_removal_keeps_finite_shutdown_waits_within_the_app_bound() {
     use std::os::unix::fs::PermissionsExt;
     use std::time::Duration;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncReadExt;
     use tokio::net::UnixListener;
 
     let fixture = tempfile::tempdir().unwrap();
@@ -18,7 +18,8 @@ async fn d9_workstream_removal_keeps_finite_shutdown_waits_within_the_app_bound(
     let listener = UnixListener::bind(&socket).unwrap();
     let program = fixture.path().join("claude");
     // A descendant keeps the PTY open after its Agent is reaped, exercising
-    // agents::KILL_WAIT_BOUND. Entry and release travel outside the PTY.
+    // agents::KILL_WAIT_BOUND, until the guard ends it (AMG10). Readiness and entry travel
+    // outside the PTY.
     std::fs::write(
         &program,
         r#"#!/usr/bin/env python3
@@ -43,9 +44,8 @@ if os.fork() == 0:
     entered.settimeout(45)
     entered.connect(os.environ["D9_SHUTDOWN_SOCKET"])
     entered.sendall(b"S")
-    entered.recv(1)
-    entered.sendall(b"X")
-    os._exit(0)
+    while True:
+        signal.pause()
 os.close(read)
 while True:
     signal.pause()
@@ -90,7 +90,7 @@ while True:
         held
     };
     tokio::pin!(entered);
-    let mut held = tokio::select! {
+    let held = tokio::select! {
         held = tokio::time::timeout_at(deadline, &mut entered) => held.expect("all sixteen stops entered within CALL_BOUND"),
         result = &mut removal => panic!("removal replied before every shutdown entered: {result:?}"),
     };
@@ -112,14 +112,6 @@ while True:
         );
     }
     assert!(daemon::rail_tree(&client).await.is_empty());
-    for stream in &mut held {
-        stream.write_all(b"release").await.unwrap();
-        assert_eq!(
-            tokio::time::timeout(Duration::from_secs(5), stream.read_u8())
-                .await
-                .unwrap()
-                .unwrap(),
-            b'X'
-        );
-    }
+    // AMG10: the guard ends each descendant its removed Agent left, so none waits for a release.
+    drop(held);
 }
