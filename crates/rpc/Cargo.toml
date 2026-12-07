@@ -9,7 +9,7 @@ bytes = "1"
 async-trait.workspace = true
 contracts = { path = "../contracts" }
 provenance = { path = "../provenance" }
-rustix = { version = "1", features = ["fs", "time"] }
+rustix = { version = "1", features = ["fs", "param", "time"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
