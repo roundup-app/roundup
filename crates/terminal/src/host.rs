@@ -495,6 +495,10 @@ impl Terminals {
             .await
             .map(Arc::new)
             .map_err(|err| Error::core(&err))?;
+        if let (Some(core), Ok(registry)) = (conn.child_id(), rpc::helper::Registry::shared()) {
+            let user = std::process::id();
+            drop(registry.start(&format!("herdr-core-{session}-{user}"), user, || Ok(core)));
+        }
         *slot = Some(Arc::clone(&conn));
         Ok(conn)
     }

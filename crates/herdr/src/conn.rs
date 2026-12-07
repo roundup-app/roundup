@@ -113,6 +113,11 @@ impl Conn {
     }
 
     /// True once the pipe to the core is gone: every later call fails with `Closed`.
+    /// The pid of the core this connection started, none for one made over a stream.
+    pub fn child_id(&self) -> Option<u32> {
+        self._child.as_ref().and_then(Child::id)
+    }
+
     pub fn is_closed(&self) -> bool {
         locked(&self.pending).closed
     }
