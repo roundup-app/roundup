@@ -292,3 +292,27 @@ mod reads {
         }
     }
 }
+
+#[test]
+fn fc8936a_rows_cover_ninety_percent_of_process_cpu() {
+    use rpc::busy::{ThreadReading, covers_ninety_percent, thread_rows};
+    let thread = |name: &str, cpu_ms| ThreadReading {
+        name: name.into(),
+        cpu_ms,
+    };
+    let threads = [
+        thread("daemon-runtime-1", 400.0),
+        thread("daemon-runtime-2", 300.0),
+        thread("daemon-watcher", 120.0),
+        thread("daemon-blocking-1", 80.0),
+    ];
+    let rows = thread_rows(&threads, 100.0, 950.0);
+    let cpu = |kind| rows.iter().find(|row| row.kind == kind).unwrap().cpu_ms;
+
+    assert_eq!(cpu(contracts::BusyKind::Runtime), 750.0);
+    assert_eq!(cpu(contracts::BusyKind::Watcher), 120.0);
+    assert_eq!(cpu(contracts::BusyKind::Blocking), 80.0);
+    assert_eq!(cpu(contracts::BusyKind::Child), 100.0);
+    assert!(covers_ninety_percent(&rows, 1100.0));
+    assert!(!covers_ninety_percent(&rows, 1200.0));
+}
