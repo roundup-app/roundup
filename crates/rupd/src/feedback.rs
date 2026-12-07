@@ -77,11 +77,12 @@ impl Daemon {
         .await?;
         let view: serde_json::Value = serde_json::from_str(&view)
             .map_err(|_| RpcError::internal("gh printed no Issue state"))?;
-        if view["state"].as_str() != Some("OPEN") {
+        if view.get("state").and_then(|state| state.as_str()) != Some("OPEN") {
             return Ok(None);
         }
-        let url = view["url"]
-            .as_str()
+        let url = view
+            .get("url")
+            .and_then(|url| url.as_str())
             .ok_or_else(|| RpcError::internal("gh printed no Issue URL"))?
             .to_owned();
         gh(

@@ -26,7 +26,7 @@ it("af5_every_error_toast_offers_report", async () => {
   queue.toast.show({ id: "d", label: "Saved", name: "Saved", content: "" });
   flush();
   await screen.findByRole("button", { name: /Saved/ });
-  expect(screen.queryByRole("button", { name: "Report…" })).toBeNull();
+  expect(screen.queryAllByRole("button", { name: "Report…" }).length).toBe(0);
 });
 
 it("af5_a_message_card_offers_report", async () => {

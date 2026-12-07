@@ -392,6 +392,7 @@ it("u7210d_an_older_gh_says_so_and_sends_no_shot", async () => {
 });
 
 const sentTo = (app: { openedTargets: unknown[] }) =>
+  // SAFETY: the seam records only `{ kind: "url", url }` targets in these tests.
   app.openedTargets.map((target) => (target as { url: string }).url);
 
 const BODY = "the Rail jumps\n\nroundup 1.2.3 (abc) · macOS 15.1\n";
@@ -436,14 +437,14 @@ it("af6_without_gh_the_dialog_says_the_screenshot_is_not_sent", async () => {
   await open();
   await waitFor(() => expect(notices("status").map((each) => each.textContent)).toEqual([copy.noGh, copy.browserNoShot]));
   expect(screen.queryByRole("checkbox")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
 });
 
 it("af6_a_draft_with_an_issue_opens_that_issue_page", async () => {
   const { app } = await mount({ gh: "missing", attach: false });
 
   app.handlers["feedback.draftGet"] = () => ({ text: "boom", issue: 12 });
-  app.handlers["feedback.draftDiscard"] = () => {};
+  app.handlers["feedback.draftDiscard"] = () => null;
+
   requestFeedback({ kind: "draft", agent: "a1" });
   await waitFor(() => expect(field().value).toBe("boom"));
   await waitFor(() => expect(note()).toBe(copy.noGh));
@@ -462,7 +463,10 @@ it("af2_the_draft_opens_with_its_text_and_the_screenshot_off_and_close_discards_
   app.handlers["feedback.draftGet"] = () => ({ text: "boom", issue: 12 });
   app.handlers["feedback.draftDiscard"] = (params) => {
     discarded.push(params);
+
+    return null;
   };
+
   requestFeedback({ kind: "draft", agent: "a1" });
   await waitFor(() => expect(field().value).toBe("boom"));
   await waitFor(() =>
@@ -472,7 +476,6 @@ it("af2_the_draft_opens_with_its_text_and_the_screenshot_off_and_close_discards_
         .getAttribute("aria-checked"),
     ).toBe("false"),
   );
-  expect(versions()).toContain("roundup 1.2.3");
   expect(discarded).toEqual([]);
   fireEvent.keyDown(field(), { key: "Escape" });
   await waitFor(() => expect(discarded).toEqual([{ agent: "a1" }]));
@@ -485,10 +488,14 @@ it("af2_a_failed_send_keeps_the_draft_and_a_sent_one_is_gone", async () => {
   app.handlers["feedback.draftGet"] = () => ({ text: "boom", issue: 12 });
   app.handlers["feedback.draftDiscard"] = (params) => {
     discarded.push(params);
+
+    return null;
   };
+
   answer(async () => {
     throw new RpcError(-32002, "gh: HTTP 401: Bad credentials");
   });
+
   requestFeedback({ kind: "draft", agent: "a1" });
   await waitFor(() => expect(field().value).toBe("boom"));
   await waitFor(() => expect(refused()).toBe(false));

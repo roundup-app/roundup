@@ -127,7 +127,7 @@ export const createFeedbackSession = (props: {
 
     setAgent(null);
 
-    if (id !== null) void app.rpc("feedback.draftDiscard", { agent: id }).catch(() => {});
+    if (id !== null) void app.rpc("feedback.draftDiscard", { agent: id }).catch((error: Error) => setFailure(plainFailure(error)));
   };
 
   /** The text a seed opens the dialog with, or null when there is nothing to open. */
@@ -209,7 +209,9 @@ export const createFeedbackSession = (props: {
       }
 
       setSending(false);
+
       discard();
+
       if (opened() === current) setOpened(null);
 
       return;
@@ -219,6 +221,7 @@ export const createFeedbackSession = (props: {
       text: text(),
       versions: versions(),
     };
+
     const number = issue();
 
     if (number !== undefined) params.issue = number;

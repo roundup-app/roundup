@@ -19,7 +19,7 @@ it("af2_the_mark_is_a_button_that_asks_for_the_dialog_and_every_row_keeps_its_sl
 
   const mark = await within(rowOf("alpha")).findByRole("button", { name: "Report drafted" });
 
-  expect(within(rowOf("beta")).queryByRole("button", { name: "Report drafted" })).toBeNull();
+  expect(within(rowOf("beta")).queryAllByRole("button", { name: "Report drafted" }).length).toBe(0);
   expect(rowOf("alpha").querySelector('[data-slot="report"]')).not.toBeNull();
   expect(rowOf("beta").querySelector('[data-slot="report"]')).not.toBeNull();
   expect(requested()).toBeNull();

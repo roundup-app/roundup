@@ -17,7 +17,9 @@ export const versionsText = (
     .join(" · ");
 
 const REPO = "https://github.com/roundup-app/roundup";
+
 const CUT = "[…cut]";
+
 const LIMIT = 6000;
 
 /** AF6: the body cut to LIMIT encoded characters, ending in the marker when it was cut. */
