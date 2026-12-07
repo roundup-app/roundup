@@ -20,10 +20,14 @@ impl Shared {
             if startup_context {
                 let context = async { shared.wiring.context(shared.tree()?, id.clone()).await };
                 match tokio::time::timeout(Duration::from_secs(4), context).await {
-                    Ok(Ok(Some(text))) => prompt.push_str(&format!(
-                        "{}{text}\n</roundup-context>",
-                        claude_code::CONTEXT_START
-                    )),
+                    Ok(Ok(Some(text))) => {
+                        if let Some(text) = crate::context_fit::fit_context(&text, prompt.len()) {
+                            prompt.push_str(&format!(
+                                "{}{text}\n</roundup-context>",
+                                claude_code::CONTEXT_START
+                            ));
+                        }
+                    }
                     Ok(Ok(None)) => {}
                     Ok(Err(err)) => log::warn!("agents: no startup Context for {id}: {err}"),
                     Err(_) => log::warn!("agents: startup Context for {id} timed out"),
