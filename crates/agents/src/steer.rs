@@ -641,7 +641,7 @@ impl Shared {
                     .map_err(|error| SteerError::Refused(PromptError::Rail(error.into())))?;
                 break write;
             }
-            tokio::time::sleep(self.order_pause).await;
+            self.pause_between_tries().await;
         };
         let failure = match effect {
             Err(err) if err.code == code::NOT_FOUND => {

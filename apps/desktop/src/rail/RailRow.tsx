@@ -237,12 +237,11 @@ export const RailRowView = (props: {
     const reached = unreachable();
     const resume = !workstream() ? resumeWait() : undefined;
     const failure = workstream() ? connected.rail.doorFailure(props.row.node.id) : undefined;
-    const undelivered = !workstream() ? door()?.undelivered : undefined;
 
     return [
       count ? copy.doorStoppedWaiting(count) : "",
       reached ? copy.cantReach(reached.name, reached.unreachable!) : "",
-      undelivered ? copy.orderNotDelivered(undelivered) : "",
+      door()?.undelivered ? copy.orderNotDelivered(door()!.undelivered!) : "",
       resume?.at ? copy.resumesAt(doorStatus()?.label ?? "", resume.at) : "",
       failure || "",
     ].filter(Boolean);

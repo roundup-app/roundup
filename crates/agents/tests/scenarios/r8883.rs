@@ -15,6 +15,16 @@ async fn deliveries(f: &Fixture, child: &str) -> Vec<Value> {
     instructions["deliveries"].as_array().unwrap().clone()
 }
 
+async fn until_state(f: &Fixture, child: &str, state: &str) {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while deliveries(f, child).await[0]["state"] != state {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the delivery reaches its state");
+}
+
 async fn spawn_child(f: &Fixture) -> String {
     let parent = f.workstream("team", None).await;
     spawn_by(f, &parent, json!({"order": full_order()}))
@@ -36,24 +46,13 @@ async fn r8883c_a_refused_steer_is_retried_then_reported() {
     let child = spawn_child(&f).await;
     started(&f, &child).await;
     assert_eq!(f.until_inbox(1).await.len(), 1);
-    for _ in 0..200 {
-        if deliveries(&f, &child).await[0]["state"] == "submitted" {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    assert_eq!(deliveries(&f, &child).await[0]["state"], "submitted");
+    until_state(&f, &child, "submitted").await;
     assert_eq!(f.inbox().len(), 1);
 
     let f = Fixture::running_failing_inbox(GATED, u32::MAX);
     let child = spawn_child(&f).await;
     started(&f, &child).await;
-    for _ in 0..200 {
-        if deliveries(&f, &child).await[0]["state"] == "refused" {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
+    until_state(&f, &child, "refused").await;
     let delivery = &deliveries(&f, &child).await[0];
     assert_eq!(delivery["state"], "refused");
     assert!(

@@ -1,6 +1,11 @@
 use super::*;
+use crate::steer::SteerError;
 
 impl Shared {
+    pub(super) async fn pause_between_tries(&self) {
+        tokio::time::sleep(self.order_pause).await;
+    }
+
     /// R8883a: the inbox write of a first prompt is made again, with `order_pause` between tries,
     /// when the write itself fails; a refusal before any write (the inbox not accepting, the Agent gone or busy) is reported at once; the tries are counted
     /// on the delivery, so a reopen goes on from the count.
@@ -25,7 +30,7 @@ impl Shared {
                 Ok(tries) if tries < crate::ORDER_RETRIES => {}
                 _ => return result,
             }
-            tokio::time::sleep(self.order_pause).await;
+            self.pause_between_tries().await;
         }
     }
 
