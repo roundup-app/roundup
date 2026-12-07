@@ -115,12 +115,13 @@ impl Daemon {
 pub(super) async fn tell(reader: &digest::Reader) -> Result<(), RpcError> {
     // RT8881b: only an open unowned Todo with a Door can be told, so an event that leaves none
     // must not read the whole Rail.
-    let todos: Vec<Todo> = reader
+    let todos: Result<Vec<Todo>, RpcError> = reader
         .call("todo", "todo.list", Value::Null, Actor::daemon())
-        .await?;
-    if !todos
-        .iter()
-        .any(|todo| !todo.done && todo.owner.is_none() && todo.home.is_some())
+        .await;
+    if let Ok(todos) = &todos
+        && !todos
+            .iter()
+            .any(|todo| !todo.done && todo.owner.is_none() && todo.home.is_some())
     {
         return Ok(());
     }
@@ -141,6 +142,7 @@ pub(super) async fn tell(reader: &digest::Reader) -> Result<(), RpcError> {
     if doors.is_empty() {
         return Ok(());
     }
+    let todos = todos?;
     // Read retained sends as the Daemon: only its own Messages are visible. This includes
     // Dropped Messages; neither state authorizes sending the same firing twice.
     let sent: Vec<Message> = reader
