@@ -485,6 +485,14 @@ fn release_all(shared: &Shared, ends: &[DeferredEnd]) {
     }
 }
 
+/// RM9142a: one Agent whose end failed, the step that failed and its error.
+#[derive(Debug)]
+pub struct EndFailure {
+    pub id: String,
+    pub step: contracts::RemovalStep,
+    pub error: RpcError,
+}
+
 pub(super) struct DeferredEnd {
     id: String,
     terminal: Option<String>,
@@ -502,7 +510,7 @@ impl Deferred {
     /// Stop every program together, then rename each Worktree directory aside and delete it.
     /// Each Agent ends on its own; the `Err` names every Agent whose end failed, with its error.
     /// The caller restores the removal's rows.
-    pub async fn finish(self) -> Result<(), Vec<(String, RpcError)>> {
+    pub async fn finish(self) -> Result<(), Vec<EndFailure>> {
         let mut ends = tokio::task::JoinSet::new();
         let mut failures = Vec::new();
         let mut closing = Vec::new();
@@ -516,9 +524,13 @@ impl Deferred {
         }
         while let Some(result) = ends.join_next().await {
             match result {
-                Ok((id, Err(err))) => failures.push((id, err)),
+                Ok((id, Err((step, error)))) => failures.push(EndFailure { id, step, error }),
                 Ok(_) => {}
-                Err(err) => failures.push((String::new(), RpcError::internal(err))),
+                Err(err) => failures.push(EndFailure {
+                    id: String::new(),
+                    step: contracts::RemovalStep::Delete,
+                    error: RpcError::internal(err),
+                }),
             }
         }
         if failures.is_empty() {
@@ -526,7 +538,7 @@ impl Deferred {
         }
         for (id, _) in closing
             .iter()
-            .filter(|(id, closing)| *closing && failures.iter().any(|(failed, _)| failed == id))
+            .filter(|(id, closing)| *closing && failures.iter().any(|failed| &failed.id == id))
         {
             self.shared.release_closing(id, false);
         }
@@ -535,10 +547,15 @@ impl Deferred {
 }
 
 impl Shared {
-    async fn finish_deferred(&self, end: DeferredEnd) -> Result<(), RpcError> {
+    async fn finish_deferred(
+        &self,
+        end: DeferredEnd,
+    ) -> Result<(), (contracts::RemovalStep, RpcError)> {
+        use contracts::RemovalStep;
         if let Some(terminal) = &end.terminal {
             crate::ending::kill_or_already_gone(&*self.ending.kill, &self.terminals, terminal)
-                .await?;
+                .await
+                .map_err(|err| (RemovalStep::Stop, err))?;
         }
         if let Some(worktree) = end.worktree {
             let git = self.git.bounded();
@@ -546,10 +563,22 @@ impl Shared {
             // SF8922a: another Agent may have taken the folder since the last refresh.
             self.refresh_occupied(&end.id);
             // AF8717b: the work is saved before the directory is set aside.
-            let aside =
-                tokio::task::spawn_blocking(move || git.remove_aside(&project, &worktree, false))
-                    .await
-                    .map_err(RpcError::internal)??;
+            let saved = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let seen = Arc::clone(&saved);
+            let aside = tokio::task::spawn_blocking(move || {
+                git.remove_aside_tracked(&project, &worktree, false, &seen)
+            })
+            .await
+            .map_err(RpcError::internal)
+            .and_then(|r| r)
+            .map_err(|err| {
+                let step = if saved.load(std::sync::atomic::Ordering::Relaxed) {
+                    RemovalStep::Delete
+                } else {
+                    RemovalStep::Save
+                };
+                (step, err)
+            })?;
             if let Some(aside) = aside {
                 report_undo(
                     "delete the Worktree directory set aside",

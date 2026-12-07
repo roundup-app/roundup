@@ -387,3 +387,31 @@ async fn ia8643e_a_selection_stops_its_agents_together() {
     );
     wait_gone(&worktrees, Duration::from_secs(10)).await;
 }
+
+#[tokio::test]
+async fn rm9142b_a_clean_landed_agent_removes_without_a_failure() {
+    let run = Run::start_with(repository).await;
+    let node = agents(&run, 1).await.remove(0);
+    let id = node["id"].as_str().unwrap();
+    let folder = Path::new(node["worktree"]["path"].as_str().unwrap()).to_owned();
+    let mut events = Client::connect(&run.daemon.socket).await.unwrap();
+
+    run.user
+        .request("rail.remove", json!({"id": id}))
+        .await
+        .unwrap();
+    wait_gone(std::slice::from_ref(&folder), Duration::from_secs(10)).await;
+    let failed = tokio::time::timeout(Duration::from_secs(1), async {
+        while let Some(event) = events.next_event().await {
+            if matches!(event.data, contracts::EventData::RailRemovalFailed { .. }) {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .unwrap_or(false);
+
+    assert!(!failed);
+    assert!(!rail_ids(&run).await.contains(&id.to_owned()));
+}

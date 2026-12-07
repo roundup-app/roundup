@@ -127,6 +127,8 @@ pub enum EventData {
         operation: String,
         ids: Vec<String>,
         text: String,
+        /// RM9142a: the step that failed and its error, per failed Agent; the App shows it only in a details line.
+        causes: Vec<RemovalCause>,
     },
     /// AF1, AF2: an Agent's draft report was saved (`draft` set) or discarded (`draft` absent).
     #[serde(rename = "feedback.drafted")]
@@ -177,4 +179,21 @@ pub struct Completion {
     pub maker: String,
     pub attempt: String,
     pub turn: String,
+}
+
+/// RM9142a: the step of a removal that failed after its reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum RemovalStep {
+    Stop,
+    Save,
+    Delete,
+}
+
+/// RM9142a: why one Agent's removal failed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct RemovalCause {
+    pub id: String,
+    pub step: RemovalStep,
+    pub message: String,
 }

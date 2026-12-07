@@ -147,7 +147,7 @@ const ContinueButton = (props: { node: RailNode; onFailure: (message: string) =>
 const createRemovalToast = (id: () => string, onRetry: () => void) => {
   const connected = useConnectedProject();
 
-  createMessageToast({ started: true, get message() { return connected.removalFailures.of(id()); }, dismiss: () => connected.removalFailures.clear(id()), recover: { run: () => { connected.removalFailures.clear(id()); onRetry(); }, label: copy.retry } });
+  createMessageToast({ started: true, get message() { return connected.removalFailures.of(id()); }, get details() { return connected.removalFailures.causeOf(id()); }, dismiss: () => connected.removalFailures.clear(id()), recover: { run: () => { connected.removalFailures.clear(id()); onRetry(); }, label: copy.retry } });
 };
 
 /** A8654a, A8829a: 📌 and the count of the pin's facts that need the user on an Agent's row; a click opens the pin panel in the Drawer, a second click closes it. */

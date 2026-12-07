@@ -9,6 +9,8 @@ afterEach(cleanup);
 
 const LINE = "disk full";
 
+const CAUSE = "branch moved";
+
 const removedIds = new Set<string>();
 
 const sent: { id: string; operation: string | undefined }[] = [];
@@ -37,7 +39,7 @@ const mountFailing = async () => {
 const fail = (app: Awaited<ReturnType<typeof mountFailing>>["app"], operation: string, ids: string[]) => {
   for (const id of ids) removedIds.delete(id);
   app.emit({ name: "rail.changed", actor: { kind: "user", id: "user", parent: null } });
-  app.emit(event({ name: "rail.removalFailed", data: { operation, ids, text: LINE } }));
+  app.emit(event({ name: "rail.removalFailed", data: { operation, ids, text: LINE, causes: ids.map(id => ({ id, step: "delete" as const, message: CAUSE })) } }));
 };
 
 const lines = () => document.querySelectorAll(".app-toasts .message-body");
@@ -76,4 +78,15 @@ it("rf8741c_retry_removes_only_the_failed_agent_again", async () => {
   fail(app, sent[1]?.operation ?? "", ["first"]);
   await waitFor(() => expect(retryOf("first")).not.toBeNull());
   expect(lines()).toHaveLength(1);
+});
+
+it("rm9142a_the_returned_row_opens_its_cause", async () => {
+  const { app } = await mountFailing();
+  removeByKey("first");
+  await waitFor(() => expect(sent).toHaveLength(1));
+  fail(app, sent[0]?.operation ?? "", ["first"]);
+  await waitFor(() => expect(retryOf("first")).not.toBeNull());
+  expect(document.body.textContent?.split(CAUSE).length).toBe(1);
+  fireEvent.click(within(screen.getByRole("region", { name: "Updates" })).getByRole("button", { name: "Details" }));
+  await waitFor(() => expect(screen.getAllByText(`delete: ${CAUSE}`)).toHaveLength(1));
 });

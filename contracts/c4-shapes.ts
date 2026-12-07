@@ -274,7 +274,7 @@ type AutomaticChanges = { name: "deliverable.changed" }
   | { name: "config.changed" }
   | { name: "config.problem"; data: { file: string; cause: string } }
   // RF8741a adds the removal-failed event.
-  | { name: "rail.removalFailed"; data: { operation: string; ids: string[]; text: string } }
+  | { name: "rail.removalFailed"; data: { operation: string; ids: string[]; text: string; causes: import("./generated/RemovalCause").RemovalCause[] } }
   // RT8881b adds the rows-moved event.
   | { name: "rail.nodesChanged"; data: import("./generated/agent/RailNode").RailNode[] }
   // AF1 adds the draft-saved-or-gone event.

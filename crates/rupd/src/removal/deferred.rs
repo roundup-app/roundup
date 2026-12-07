@@ -40,13 +40,18 @@ impl Daemon {
         &self,
         actor: &Actor,
         operation: &str,
-        finished: Result<(), Vec<(String, RpcError)>>,
+        finished: Result<(), Vec<agents::EndFailure>>,
     ) {
         let Err(failures) = finished else { return };
-        for (id, err) in &failures {
-            log::warn!("daemon: removal {operation} of {id} failed after its reply: {err}");
+        for f in &failures {
+            log::warn!(
+                "daemon: removal {operation} of {} failed at {:?} after its reply: {}",
+                f.id,
+                f.step,
+                f.error
+            );
         }
-        let failed: Vec<String> = failures.iter().map(|(id, _)| id.clone()).collect();
+        let failed: Vec<String> = failures.iter().map(|f| f.id.clone()).collect();
         let mut finished = Vec::new();
         let restored = match self.agents.rail_deletion(actor, operation) {
             Ok(Some(receipt)) => match retained(&receipt) {
@@ -89,11 +94,20 @@ impl Daemon {
             contracts::EventData::RailRemovalFailed {
                 operation: operation.to_owned(),
                 ids: failures
-                    .into_iter()
-                    .map(|(id, _)| id)
+                    .iter()
+                    .map(|f| f.id.clone())
                     .filter(|id| !id.is_empty())
                     .collect(),
                 text: "Couldn't finish removing it. It is back on the Rail; try again.".to_owned(),
+                causes: failures
+                    .into_iter()
+                    .filter(|f| !f.id.is_empty())
+                    .map(|f| contracts::RemovalCause {
+                        id: f.id,
+                        step: f.step,
+                        message: f.error.to_string(),
+                    })
+                    .collect(),
             },
         );
     }
