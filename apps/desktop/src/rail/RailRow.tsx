@@ -7,6 +7,7 @@ import { isDoor } from "../state/doorNode";
 import { useConnectedProject } from "../state/connectedProject";
 import "../keys/styles.css";
 import { copy } from "./copy";
+import { requestFeedback } from "../feedbackRequest";
 import { BusyButton } from "../ui/BusyButton";
 import { Show, createMemo, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -91,6 +92,13 @@ const PhoneMark = (props: { id: string }) => {
   return <Show when={look()}>{each => <span class="row-slot row-phone">
     <IconButton aria-label={copy.openOnPhone(each().name)} class="phone-mark" {...ownKeys} onClick={event => open(event, each().phone)}><Icon name="smartphone" /></IconButton>
   </span>}</Show>;
+};
+
+/** AF2: the mark of a report this Agent drafted, in the slot every row keeps; it opens Send feedback with the draft. */
+const ReportMark = (props: { node: RailNode }) => {
+  const drafted = () => isDoor(props.node) && props.node.feedback_draft;
+
+  return <span class="action-slot" data-slot="report"><Show when={drafted()}><Tip kind="changing" text={copy.reportDrafted}>{trigger => <IconButton {...trigger()} aria-label={copy.reportDrafted} class="report-mark" {...ownKeys} onClick={event => { event.stopPropagation(); requestFeedback({ kind: "draft", agent: props.node.id }); }}><Icon name="bug" /></IconButton>}</Tip></Show></span>;
 };
 
 /** U7205c: the age in the row's one trailing slot. */
@@ -234,7 +242,7 @@ export const RailRowView = (props: {
     return idleEnd(status) || (status?.kind === "error" && connected.rail.dismissed(props.row.node) ? copy.dismissedFailure(status.label) : status?.label ?? "");
   };
 
-  /** U7205a, U7205b: the reasons that once took a second line (waiting Door, unreachable Agent, resume wait, Door failure) as Tooltip words. */
+  /** U7205a, U7205b: the reasons that once took a second line (waiting Door, unreachable Agent, undelivered order, resume wait, Door failure) as Tooltip words. */
   const reasons = (): string[] => {
     const count = workstream() && !connected.rail.launching(props.row.node.id) ? waiting() : undefined;
     const reached = unreachable();
@@ -244,9 +252,9 @@ export const RailRowView = (props: {
     return [
       count ? copy.doorStoppedWaiting(count) : "",
       reached ? copy.cantReach(reached.name, reached.unreachable!) : "",
+      copy.orderNotDelivered(door()?.undelivered),
       resume?.at ? copy.resumesAt(doorStatus()?.label ?? "", resume.at) : "",
-      failure || "",
-    ].filter(Boolean);
+      failure || ""].filter(Boolean);
   };
 
   // U7205a: the glyph's Tooltip and accessible name carry the status words, an error's reason included; the row shows none.
@@ -368,7 +376,7 @@ export const RailRowView = (props: {
       <ContinueButton node={props.row.node} onFailure={props.onFailure} />
       <span class="row-tail">
         <Show when={!isGroup()}>
-          <span class="action-slot" data-slot="todos"><Show when={!isContainer()}><PadsControl todos={props.todos} agent={props.row.node.id} /></Show></span>
+          <ReportMark node={props.row.node} /><span class="action-slot" data-slot="todos"><Show when={!isContainer()}><PadsControl todos={props.todos} agent={props.row.node.id} /></Show></span>
           <span class="action-slot" data-slot="changes"><Show when={!isContainer()}><ChangesIcon id={props.row.node.id} /></Show></span>
           <RowIcons actions={props.actions}>{props.doorAction}</RowIcons>
         </Show>

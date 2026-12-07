@@ -86,6 +86,7 @@ export const mountTodos = async (initial: Todo[], reducedMotion = true, rail: Ra
 
   const [reduced, setReduced] = createSignal(reducedMotion);
   const connected = await connectProject(app, { name: "p", path }, reduced, () => 0);
+  await connected.rail.settled();
 
   await showEverything(connected);
 

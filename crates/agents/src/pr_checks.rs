@@ -205,13 +205,12 @@ fn identity(url: &str, number: u64) -> Option<(String, String)> {
 }
 
 fn non_github_remote(dir: &Path) -> bool {
-    let Ok(out) = Command::new("git")
-        .current_dir(dir)
-        .args(["remote", "get-url", "origin"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-    else {
+    let Ok(out) = rpc::busy::output(
+        rpc::busy::command("git")
+            .current_dir(dir)
+            .args(["remote", "get-url", "origin"])
+            .stderr(Stdio::null()),
+    ) else {
         return false;
     };
     let remote = String::from_utf8_lossy(&out.stdout);
@@ -235,7 +234,8 @@ struct Output {
 }
 
 fn run(gh: &Path, dir: &Path, args: &[&str], deadline: Instant) -> Result<Output, Gap> {
-    let mut child = Command::new(gh)
+    let mut command = rpc::busy::command(gh);
+    command
         .current_dir(dir)
         .args(args)
         .stdin(Stdio::null())
@@ -245,13 +245,16 @@ fn run(gh: &Path, dir: &Path, args: &[&str], deadline: Instant) -> Result<Output
         .env("GH_PAGER", "cat")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("NO_COLOR", "1")
-        .process_group(0)
-        .spawn()
-        .map_err(|err| match err.kind() {
-            std::io::ErrorKind::NotFound => Gap::GhMissing,
-            std::io::ErrorKind::PermissionDenied => Gap::Refused,
-            _ => Gap::ReadFailed,
-        })?;
+        .process_group(0);
+    rpc::busy::counted(&mut command, |command| wait_for(command, deadline))
+}
+
+fn wait_for(command: &mut Command, deadline: Instant) -> Result<Output, Gap> {
+    let mut child = command.spawn().map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound => Gap::GhMissing,
+        std::io::ErrorKind::PermissionDenied => Gap::Refused,
+        _ => Gap::ReadFailed,
+    })?;
     let Some(stdout) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();

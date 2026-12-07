@@ -406,6 +406,7 @@ it("u5558a_publication_appears_without_input", async () => {
   connected.showView("made");
   render(() => <ToastHost><ConnectedProjectContext value={connected}><AskBar /></ConnectedProjectContext></ToastHost>);
   const made = await screen.findByRole("region", { name: "Made" });
+  await connected.rail.settled();
   const rpc = app.rpc;
   let reads = 0;
   app.rpc = (method, params) => { if (method === "deliverable.list") reads++;

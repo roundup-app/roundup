@@ -8,7 +8,6 @@
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -37,9 +36,64 @@ const STEP_ACTION: &str = "ci.step";
 const LAND_ACTION: &str = "ci.land";
 const LAND_FILE: &str = "land.jsonl";
 
-/// How often the Agents' Terminals are read for new bytes; the outbox pushes them every
-/// `PUSH_EVERY`.
-const TAP_EVERY: Duration = Duration::from_millis(500);
+/// IC8900g: the Agents' Terminals are read when one prints; this pass keeps a read the signal
+/// missed. The outbox pushes what was read every `PUSH_EVERY`.
+const REPAIR_EVERY: Duration = Duration::from_secs(5);
+
+enum Due {
+    Output,
+    Repair,
+}
+
+/// When the Terminals are read: on a Terminal's output, or on the repair pass.
+struct Pace {
+    output: Arc<tokio::sync::Notify>,
+    repair: tokio::time::Interval,
+    watching: std::collections::HashSet<String>,
+    forwarders: tokio::task::JoinSet<()>,
+}
+
+impl Pace {
+    fn new() -> Self {
+        Self {
+            output: Arc::new(tokio::sync::Notify::new()),
+            repair: tokio::time::interval_at(
+                tokio::time::Instant::now() + REPAIR_EVERY,
+                REPAIR_EVERY,
+            ),
+            watching: std::collections::HashSet::new(),
+            forwarders: tokio::task::JoinSet::new(),
+        }
+    }
+
+    async fn due(&mut self) -> Due {
+        tokio::select! {
+            () = self.output.notified() => Due::Output,
+            _ = self.repair.tick() => Due::Repair,
+        }
+    }
+
+    /// Signals on the output of each Terminal not watched yet. What such a Terminal printed
+    /// before the subscription is read by the signal this raises.
+    async fn watch(&mut self, daemon: &Daemon) {
+        for info in daemon.terminals.list().await {
+            if self.watching.contains(&info.id) {
+                continue;
+            }
+            let Ok(mut stream) = daemon.terminals.subscribe_output(&info.id) else {
+                continue;
+            };
+            self.watching.insert(info.id);
+            let output = Arc::clone(&self.output);
+            self.forwarders.spawn(async move {
+                while stream.next().await.is_some() {
+                    output.notify_one();
+                }
+            });
+            self.output.notify_one();
+        }
+    }
+}
 
 /// How a step ended.
 enum Ended {
@@ -56,7 +110,7 @@ fn fail(what: &str) -> io::Error {
 }
 
 fn git(args: &[&str]) -> io::Result<std::process::Output> {
-    Command::new("git").args(args).output()
+    rpc::busy::command("git").args(args).output()
 }
 
 /// A key or hold id goes into a ref name; anything else could name another ref.
@@ -404,14 +458,17 @@ async fn wait_for_end(
     let mut worked = std::collections::HashSet::new();
     let mut delivered = std::collections::BTreeSet::new();
     let mut agents = std::collections::BTreeSet::new();
-    let mut tapping = tokio::time::interval(TAP_EVERY);
+    let mut pace = Pace::new();
     let mut listed = BTreeMap::new();
     loop {
         let due = outbox.due();
         let event = tokio::select! {
             event = events.recv() => event,
-            _ = tapping.tick() => {
+            due = pace.due() => {
                 let _busy = rpc::busy::pass("ci_tap");
+                if matches!(due, Due::Repair) {
+                    pace.watch(daemon).await;
+                }
                 tap(daemon, outbox, read).await;
                 commands(daemon, outbox, &agents, &mut listed).await;
                 continue;
@@ -434,6 +491,7 @@ async fn wait_for_end(
             Err(_) => return Err(fail("the event stream ended")),
         };
         match event.data {
+            EventData::TerminalChanged => pace.watch(daemon).await,
             EventData::ExtensionProblem(_) => return Err(fail("the Extension reported a problem")),
             EventData::TodoUpdated(todo) if u64::from(todo.id) == scratch_todo => {
                 outbox.report(
@@ -771,6 +829,22 @@ mod tests {
             resume_of: None,
             base: base.map(str::to_owned),
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ic8900g_a_running_ci_step_reads_on_an_output_change() {
+        let mut pace = Pace::new();
+        let mut reads = 0;
+        let end = tokio::time::Instant::now() + Duration::from_secs(60);
+        while let Ok(_due) = tokio::time::timeout_at(end, pace.due()).await {
+            reads += 1;
+        }
+        assert!(reads <= 12, "{reads} reads in 60 s");
+
+        pace.output.notify_one();
+        let printed = tokio::time::Instant::now();
+        assert!(matches!(pace.due().await, Due::Output));
+        assert!(printed.elapsed() < Duration::from_millis(500));
     }
 
     #[test]

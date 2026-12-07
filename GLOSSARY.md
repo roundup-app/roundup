@@ -10,7 +10,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Handler (`rpc::Handler`, the typed function `dispatch_methods!` calls) | none | — |
 | With params (`rpc::WithParams`, marks a Handler that takes the decoded params) | none | — |
 | Context only (`rpc::CtxOnly`, marks a Handler of a method with no params) | none | — |
-| Busy counters (`daemon.busy`, `daemon_busy`, `rpc::busy`, `BusyRow`, `BusyKind`, `rup busy`: each method's and each periodic pass's calls and wall ms since the Daemon started) | none | — |
+| Busy counters (`daemon.busy`, `daemon_busy`, `rpc::busy`, `BusyRow`, `BusyKind`, `rup busy`: each method's, each periodic pass's and each child process kind's (`BusyKind::Spawn`) calls and wall ms since the Daemon started) | none | — |
 | Hot sample (`hot::Heat`, `hot::tick`: the stack sample file a Daemon writes when its CPU stays above 30% for 60 s, `hot-sample-<unix s>.txt` in the Project data folder) | none | — |
 | Declared result (`rpc::Declared`, a type a Handler may return for a declared result, so the wire bytes stay as the answerer sent them) | none | — |
 | Code term | same | — |
@@ -154,6 +154,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | App Settings | same | — |
 | File drop | same | — |
 | Feedback report (`feedback.send`, `feedback.check`) | Send feedback… | — |
+| Feedback draft (`feedback::draft`, `feedback.draft`, `feedback.draftGet`, `feedback.draftDiscard`, `feedback.drafted`, `DoorFacts.feedback_draft`: the one report an Agent saved about a roundup failure, kept until the user sends or discards it) | Report | — |
 | Window bar | same | — |
 | Project tab | same | — |
 | Tab mark | same | — |
@@ -258,7 +259,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | State alert (`StateAlert`, `stateAlert`, `state_alert`, `state-alert-clicked`) | same | notification |
 | Work order | same | — |
 | Instruction (`Instruction`, `InstructionRevision`, `Instructions`, `agent.instructions`, `agent_instructions`) | same | — |
-| Instruction delivery (`InstructionDelivery`, `InstructionState`, `InstructionDelivery.cause`, `FIRST_PROMPT_BOUND`) | same | — |
+| Instruction delivery (`InstructionDelivery`, `InstructionState`, `InstructionDelivery.cause`, `FIRST_PROMPT_BOUND`, `ORDER_RETRIES` (policy: write tries before a delivery is `refused`), cause `order not delivered`) | same | — |
 | Done condition | same | — |
 | Captured Order (`CapturedOrder`, `SetOrderParams.captured`) | same | — |
 | Order title | same | — |
@@ -350,6 +351,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Link set (`links::LinkSet`, `LinkEntry`, `LinkKind`, `LinksEvent`, `agent.links`, the `agent.links` event, `LinksModel`, `claude_code::links`) | links (an Agent's header) | — |
 | Links header (`LinksHeader`, `links/catalogue`, the fixed catalogue of icons `@json-render/core`'s spec names: `Editor`, `Terminal` and each `LinkKind`) | links (an Agent's header) | — |
 | Made list (`links::MadeItem`, `MadeKind`, `MAX_MADE`, `agent.made`, the `agent.made` event, `Pad.creator`, `rupd::made`) | links (an Agent's header) | — |
+| Resources changed (`agent.resourcesChanged` event, `EventData::AgentResourcesChanged`, `Daemon::push_resource_changes`, `Sampler::changed`: the Daemon's push that an Agent's memory, CPU or disk moved; carries the Agent's id and no numbers) | same | — |
 | Agent dir (`agent.dir`, `AgentDir`) | folder | — |
 | Context menu (`show_context_menu`, `MenuItem`, `MenuEntry`, `Item`, `project_kind`, `context_menu`) | same | — |
 | openTarget | none | — |

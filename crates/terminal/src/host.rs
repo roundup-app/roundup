@@ -405,7 +405,7 @@ impl Terminals {
             };
             let mut vars = core_vars(None);
             vars.insert("HC_SESSION".to_owned(), self.session.clone());
-            let mut command = tokio::process::Command::new("env");
+            let mut command = rpc::busy::async_command("env");
             command
                 .arg("-i")
                 .args(vars.iter().map(|(name, value)| format!("{name}={value}")))
@@ -489,7 +489,7 @@ impl Terminals {
             return Err(Error::core(&herdr::Error::Missing));
         }
         let argv = core_command(&core_bin.to_string_lossy(), &vars, &session);
-        let mut command = tokio::process::Command::new("env");
+        let mut command = rpc::busy::async_command("env");
         command.args(argv.iter().skip(1));
         let conn = herdr::Conn::spawn(command, CORE_TIMEOUT)
             .await

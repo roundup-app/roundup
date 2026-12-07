@@ -31,6 +31,10 @@ impl Role {
 /// The tools `rup mcp` offers, with when to use each.
 const TOOLS: &[(&str, &str)] = &[
     (
+        "feedback_draft",
+        "save a draft report of a roundup tool, hook or App failure; the user sends it",
+    ),
+    (
         "deliverable_publish",
         "deliberately publish a file, expected Pad incarnation and Revision or current external URL; after an unknown reply replay the identical request and key, never scratch work",
     ),
@@ -465,6 +469,15 @@ When the user must act in an Agent (a permission ask, a question, a failure, a r
 Read a PR's or an Issue's state with `github_pr_get` or `github_issue_get` before you state it to the user or ask the user to act on it. Do a GitHub errand those tools cover (`github_pr_set_body`, `github_pr_ready`, `github_pr_auto_merge`) yourself; never ask the user to run `gh` for it. An ask to the user names only what the user alone can do, and you do not restate it unless something changed since you made it.
 ";
 
+/// AF3, AF4: every Agent drafts a report for roundup's own repository, which the user sends.
+const FEEDBACK_RULE: &str = "\
+## Reporting a roundup problem
+
+When a roundup tool, a roundup hook or the App fails or misbehaves, call `feedback_draft` with the text of a report: which roundup tool, hook or App action failed, its error text and what you were doing. A failure of your own project's code (its build, tests or commands) gets no draft. \
+Before you draft, search the open Issues on roundup-app/roundup with your own tools; when one matches, pass its number as `issue`. The draft waits for the user, who reads it and sends it; a later call replaces it.
+
+";
+
 /// M13: how to read a Terminal without flooding the context.
 const TERMINAL_HABIT: &str = "\
 To read a Terminal of your Runs or your Workstream, search first with `terminal_search` for a pattern, \
@@ -781,6 +794,7 @@ fn with_tools(role: Role, mcp: bool) -> String {
     text.push_str(COMMAND_RULE);
     text.push_str(ASK_RULE);
     text.push_str(CHECK_RULE);
+    text.push_str(FEEDBACK_RULE);
     text.push_str(REDUCE_RULE);
     if role != Role::Scout {
         text.push_str(PAD_RULE);

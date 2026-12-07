@@ -1,4 +1,4 @@
-# UI: Todo assignment, Pad Homes and Pad folds (U3733 to U3736, U4457, U7499a to U7499c, U7637a, U7706a)
+# UI: Todo assignment, Pad Homes and Pad folds (U3733 to U3736, U4457, U7499a to U7499c, U7637a, U7706a, U7706b)
 
 Module: `apps/desktop` (the webview), plus `crates/rup` and the Brief for U7499c. Acceptance for #3023 and, for U7499a to U7499c, #7499. Builds on U3717 to U3720 (Todos by owner), T16/T17 (a Todo's owner) and P4 (shared Pads). No RPC, App seam command, Token or `GLOSSARY.md` change: `todo.create {owner}` and `todo.assign` exist, and T17 records Todo assignment in T15's history. Pad operations record the caller in Touches, without granting exclusive access.
 
@@ -57,3 +57,11 @@ Observer: the design critic's paired screenshots at 1512×950, light and dark, f
 - Not: no version list or timeline, no restore of an earlier version, no automatic diff on open, no outline, no new Daemon method, no Plannotator; U20's editor, U36's "Changed by" line and U7499's read rules and dots stay.
 
 Policy: the renderer is one installed library (`@pierre/diffs`, as the Changes view uses, or `diff`); the PR's `Reuse:` section names it (rule 9). Observer: the design critic's screenshots from `just capture U7706a` at 1512×950, dark and light: the action, the diff and a 500-line change; images and videos under `artifacts/ux/U7706a/`, never committed. Moves D2, D5, D6 (`docs/design-system.md`, The checks); Tokens only. Tests check behaviour, never layout or looks (rule 10).
+
+**U7706b the first Pads list reads each Pad's text in a bounded burst, and keeps the text with its own Revision.** Work order: [#9043](https://github.com/roundup-app/roundup/issues/9043). Source: the review of PR #9017. Builds on U7706a's kept text and U7499b's first answered `pad.list`, whose lists carry no text (RE8934b). No Contract change, no new RPC method and no Daemon storage. Given a Project with no read record and many Pads, when its first `pad.list` answers, then:
+- **Bounded.** The App's `pad.read` calls to fill the kept text run at most 4 at a time, never one per Pad at once, and each Pad over the 100,000-character cap (U7706a) is skipped or its text dropped, as U7706a holds. Every Pad is still counted read (U7499b) from the list's Revisions at once, before any read answers. Test: `u7706b_the_first_list_reads_at_most_four_pads_at_a_time` (a fake App with 40 Pads whose `pad.read` replies are held, the peak of in-flight reads is 4 and all 40 end kept).
+- **Own Revision.** The text a read returns is kept with the Revision that read returned, never the list's: when a Pad's read answers Revision 5 while the list held 4, the record takes 5 and the text of 5, so the Pad shows no `changed` mark and no diff against text it never held. Test: `u7706b_a_read_newer_than_the_list_keeps_its_own_revision`.
+- **Never older.** A read that answers an older Revision than the record holds (the user saved or read meanwhile) changes neither the record nor the kept text. Test: `u7706b_a_stale_read_changes_nothing`.
+- Not: no change to which Pad is `new` or `changed` after the first list, to the `pad.changed` refetch or to U7706a's other clauses; the call log of a Project that already has a record is unchanged.
+
+Policy: tests check behaviour, never layout or looks (rule 10).

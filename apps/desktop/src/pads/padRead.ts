@@ -41,7 +41,10 @@ type Shared = { read: PadRead; settle: (pads: readonly PadRow[]) => void };
 
 const shared = new WeakMap<ConnectedProject, Shared>();
 
-const make = (path: string, fetch: (name: string) => Promise<Pad>): Shared => {
+const burst = 4;
+
+const make = (connected: ConnectedProject): Shared => {
+  const path = connected.project.path;
   const storage = padReadStorage(path);
   const saved = storage.read();
   const [revisions, setRevisions] = createSignal<Record<string, string>>(saved ?? {});
@@ -51,7 +54,8 @@ const make = (path: string, fetch: (name: string) => Promise<Pad>): Shared => {
   let baselined = saved !== null;
   const waiting = new Set<string>();
 
-  const keep = (taken: readonly Pad[]) => {
+  const write = (changes: Record<string, string>, taken: readonly Pad[]) => {
+    const next = { ...revisions(), ...changes };
     const kept = { ...texts() };
 
     for (const pad of taken) {
@@ -59,28 +63,44 @@ const make = (path: string, fetch: (name: string) => Promise<Pad>): Shared => {
       else kept[pad.incarnation] = pad.text;
     }
 
+    setRevisions(next);
+    storage.write(next);
     setTexts(kept);
     textStorage.write(kept);
   };
 
-  const write = (changes: Record<string, string>) => {
-    const next = { ...revisions(), ...changes };
+  // U7706b: a read keeps its own Revision and text, and never replaces a newer record.
+  const keepFetched = (fetched: Pad) => {
+    const recorded = revisions()[fetched.incarnation];
 
-    setRevisions(next);
-    storage.write(next);
+    if (recorded !== undefined && BigInt(recorded) > BigInt(fetched.revision)) return;
+
+    write({ [fetched.incarnation]: String(fetched.revision) }, [fetched]);
   };
 
   // A list row carries no text, so the kept text of a Pad marked read from the list is fetched.
-  const keepFetched = (taken: readonly PadRow[]) => {
-    void Promise.all(taken.map(pad => fetch(pad.name).catch(() => null))).then(pads => { keep(pads.filter(pad => pad !== null)); });
+  const fetchTexts = async (pads: readonly PadRow[]) => {
+    const queue = [...pads];
+
+    const worker = async () => {
+      for (let pad = queue.shift(); pad; pad = queue.shift()) {
+        try {
+          keepFetched(await connected.app.rpc("pad.read", { name: pad.name }));
+        } catch {
+          // read-guarded: the Pad stays counted read with no kept text.
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(burst, queue.length) }, worker));
   };
 
   // The first answered list of a Project with no record, even an empty one, counts every Pad as read.
   const settle = (pads: readonly PadRow[]) => {
     if (!baselined) {
       baselined = true;
-      write(Object.fromEntries(pads.map(pad => [pad.incarnation, String(pad.revision)])));
-      keepFetched(pads);
+      write(Object.fromEntries(pads.map(pad => [pad.incarnation, String(pad.revision)])), []);
+      void fetchTexts(pads);
 
       return;
     }
@@ -90,8 +110,8 @@ const make = (path: string, fetch: (name: string) => Promise<Pad>): Shared => {
     for (const pad of mine) waiting.delete(pad.name);
 
     if (mine.length > 0) {
-      write(Object.fromEntries(mine.map(pad => [pad.incarnation, String(pad.revision)])));
-      keepFetched(mine);
+      write(Object.fromEntries(mine.map(pad => [pad.incarnation, String(pad.revision)])), []);
+      void fetchTexts(mine);
     }
   };
 
@@ -104,14 +124,12 @@ const make = (path: string, fetch: (name: string) => Promise<Pad>): Shared => {
     },
     kept: pad => revisions()[pad.incarnation] === undefined ? null : texts()[pad.incarnation] ?? null,
     record: pad => {
-      const text = "text" in pad ? pad.text : null;
+      const full = "text" in pad ? pad : null;
 
-      if (revisions()[pad.incarnation] === String(pad.revision) && (texts()[pad.incarnation] !== undefined || (text !== null && text.length > keptTextCap))) return;
+      if (revisions()[pad.incarnation] === String(pad.revision) && (texts()[pad.incarnation] !== undefined || (full !== null && full.text.length > keptTextCap))) return;
 
-      write({ [pad.incarnation]: String(pad.revision) });
-
-      if (text === null) keepFetched([pad]);
-      else keep([{ ...pad, text }]);
+      write({ [pad.incarnation]: String(pad.revision) }, full ? [full] : []);
+      if (!full) void fetchTexts([pad]);
     },
     created: name => { waiting.add(name); },
     open,
@@ -124,7 +142,7 @@ const make = (path: string, fetch: (name: string) => Promise<Pad>): Shared => {
 /** The Project's read record, kept by the App as unread finishes are (U3566); no RPC reads or writes it. */
 export const usePadRead = (list: PadList = usePadList()): PadRead => {
   const connected = useConnectedProject();
-  const entry = shared.get(connected) ?? make(connected.project.path, name => connected.app.rpc("pad.read", { name }));
+  const entry = shared.get(connected) ?? make(connected);
 
   shared.set(connected, entry);
   createEffect(() => list.loaded() ? list.pads() : null, pads => { if (pads) entry.settle(pads); });

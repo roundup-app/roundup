@@ -198,12 +198,11 @@ impl Host {
 }
 
 fn project_branch(project: &std::path::Path) -> Option<String> {
-    let out = rpc::busy::output(
-        std::process::Command::new("git")
-            .arg("-C")
-            .arg(project)
-            .args(["symbolic-ref", "--short", "HEAD"]),
-    )
+    let out = rpc::busy::output(rpc::busy::command("git").arg("-C").arg(project).args([
+        "symbolic-ref",
+        "--short",
+        "HEAD",
+    ]))
     .ok()
     .filter(|out| out.status.success())?;
     let name = String::from_utf8(out.stdout).ok()?;
