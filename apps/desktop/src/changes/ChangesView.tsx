@@ -2,7 +2,8 @@ import { createChunked, firstRows, rowCount } from "./mountChunks";
 import { firstScreenDrawn, mountDeferred, unmountDeferred } from "../state/viewHold";
 import { Icon } from "../ink/Icon";
 import { IconButton } from "../ui/IconButton";
-import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onSettled, Show, untrack } from "solid-js";
+import { lazyOnIdle } from "../app/idleChunks";
+import { createEffect, createMemo, createSignal, flush, For, Loading, onSettled, Show, untrack } from "solid-js";
 import type { ChangedFile } from "@contracts/agent/ChangedFile";
 import type { Events } from "../app/events";
 import type { AppSeam } from "../app/seam";
@@ -42,7 +43,7 @@ import type { DiffKeys } from "./DiffReader";
 import { createJump } from "./NoteBatch";
 import "./styles.css";
 
-const ModuleScroll = lazy(() => loadReader().then(module => ({ default: module.ModuleScroll })));
+const ModuleScroll = lazyOnIdle("changes.reader", () => loadReader().then(module => module.ModuleScroll));
 
 /** U7675c, U7679c: the row after `gone` in `before` that `list` still holds, else the nearest one before it; a module's is a module or the Overview, never a noise file. */
 const neighbourOf = (before: readonly string[], list: readonly string[], gone: string) => {
