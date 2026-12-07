@@ -7,7 +7,6 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 mod cadence;
 pub use cadence::{Cadence, Woken, on_change, on_changes};
@@ -568,6 +567,7 @@ pub fn spawn(
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     const SOCK: &str = "/d/own.sock";
 
