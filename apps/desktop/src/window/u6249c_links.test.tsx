@@ -31,6 +31,7 @@ const mountSurface = async (text: string, kind: "agent" | "workstream" = "agent"
   let connected!: ConnectedProject;
   render(() => <App app={app} reducedMotion={() => true} clock={() => 0} prepareIdle={open => { connected = open; }} />);
   await waitFor(() => expect(connected).toBeDefined());
+  await connected.rail.settled();
   await waitFor(() => expect(receive).toBeDefined());
   render(() => <ConnectedProjectContext value={connected}><TargetText objectLinks text={text} base="/project" /></ConnectedProjectContext>);
 
