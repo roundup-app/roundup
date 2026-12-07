@@ -2,9 +2,13 @@
 //! collapsed into a count (S8888c). Lines name Agents and Projects by id, never by prompt, name
 //! or path (S8888d).
 
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use file_rotate::compression::Compression;
+use file_rotate::suffix::AppendCount;
+use file_rotate::{ContentLimit, FileRotate};
 
 use log::{Level, Log, Metadata, Record};
 use parking_lot::Mutex;
@@ -21,55 +25,23 @@ struct Repeat {
     skipped: u64,
 }
 
-/// The facade's logger: `KeepOne` writes and rotates the file, this wrapper collapses repeats.
+/// The facade's logger: `file-rotate` writes and rotates the file, this wrapper collapses repeats.
 pub struct DaemonLog {
-    file: Mutex<KeepOne>,
+    file: Mutex<FileRotate<AppendCount>>,
     last: Mutex<Option<Repeat>>,
-}
-
-/// The `RotationStrategy::KeepOne` of `crates/desktop/src/diagnostics.rs`: past the cap the file
-/// becomes `<name>.1.log` and a new one starts.
-struct KeepOne {
-    path: PathBuf,
-    file: File,
-    len: u64,
-}
-
-impl KeepOne {
-    fn open(path: PathBuf) -> io::Result<Self> {
-        let file = OpenOptions::new().create(true).append(true).open(&path)?;
-        let len = file.metadata()?.len();
-        Ok(Self { path, file, len })
-    }
-
-    fn rotate(&mut self) -> io::Result<()> {
-        self.file.flush()?;
-        fs::rename(&self.path, self.path.with_extension("1.log"))?;
-        *self = Self::open(self.path.clone())?;
-        Ok(())
-    }
-}
-
-impl Write for KeepOne {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if self.len > 0 && self.len + buf.len() as u64 > MAX_BYTES {
-            self.rotate()?;
-        }
-        let n = self.file.write(buf)?;
-        self.len += n as u64;
-        Ok(n)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.file.flush()
-    }
 }
 
 /// Open `rupd.log` in `dir`; past [`MAX_BYTES`] it rotates and keeps one earlier file.
 pub fn open(dir: &Path) -> io::Result<DaemonLog> {
     fs::create_dir_all(dir)?;
     Ok(DaemonLog {
-        file: Mutex::new(KeepOne::open(dir.join(format!("{LOG_FILE}.log")))?),
+        file: Mutex::new(FileRotate::new(
+            dir.join(format!("{LOG_FILE}.log")),
+            AppendCount::new(1),
+            ContentLimit::BytesSurpassed(MAX_BYTES as usize),
+            Compression::None,
+            None,
+        )),
         last: Mutex::new(None),
     })
 }
