@@ -639,11 +639,11 @@ The Linux runner spawns a process in about 1 ms, so the cut there (29%) understa
 
 `entryGzipBytes` in `apps/desktop/budgets/startup.json` is 656393: the entry graph of `pnpm --filter desktop build` at `f8eb6645a` is 625136 gzip bytes (1809617 raw), plus 5%. `check:startup` exits 0 against it.
 
-Baseline, measured on the GitHub-hosted 4-CPU `check.yml` web lane at `f8eb6645a` (production build of the harness, Chromium, fake Daemon, 8 page starts per surface). A PR that speeds a stage lowers its baseline here and in `start-baseline.json`; none raises one to pass.
+Baseline: the median of 5 runs of the `check.yml` web lane on GitHub-hosted runners, head `0d12dae1b` (production build of the harness, Chromium, fake Daemon, 8 page starts per surface, 2026-12-07). A PR that speeds a stage lowers its baseline here and in `start-baseline.json`; none raises one to pass.
 
-| Stage | Baseline | Target |
-|---|---|---|
-| Page start to first Rail row (median) | 840 ms | 300 ms |
-| Pad click to layout (p95) | 170 ms | 16 ms |
-| Todo click to layout (p95) | 105 ms | 16 ms |
-| Changes click to layout (p95) | 530 ms | 16 ms |
+| Stage | Baseline (median of 5) | Range of the 5 | Target |
+|---|---|---|---|
+| Page start to first Rail row (median) | 686 ms | 583 to 912 ms | 300 ms |
+| Pad click to layout (p95) | 163 ms | 118 to 222 ms | 16 ms |
+| Todo click to layout (p95) | 64 ms | 54 to 88 ms | 16 ms |
+| Changes click to layout (p95) | 428 ms | 344 to 562 ms | 16 ms |
