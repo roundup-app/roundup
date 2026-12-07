@@ -213,6 +213,7 @@ export const copy = {
   goes: (value1: CopyValue) => `Goes: ${value1}`,
   todoProgress: (done: CopyValue, total: CopyValue) => `${done}/${total} Todos`,
   comma: sharedCopy.comma,
+  endedByIdleness: "Ended by idleness",
   unreadResult: sharedCopy.unreadResult,
   stopQuestion: (name: string) => `Stop ${name}?`,
   restartQuestion: (name: string) => `Restart ${name}?`,
