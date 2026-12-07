@@ -13,6 +13,7 @@ import { copy } from "./copy";
 import { BusyButton } from "../ui/BusyButton";
 import { Icon } from "../ink/Icon";
 import { createEffect, createMemo, createSignal, flush as commitWrites, lazy, Loading, onCleanup, Show, useContext, untrack, type Accessor } from "solid-js";
+import { holdingPlace } from "../ui/holdPlace";
 import type { Actor } from "@contracts/Actor";
 import type { Pad } from "@contracts/pad/Pad";
 import { ItemDrawer } from "../drawer/ItemDrawer";
@@ -490,7 +491,7 @@ const PadBody = (props: {
       </>; } });
 
   return (
-    <div class="pad-body" data-pad-width={maximised() ? width() : undefined} data-history-region={`pad:${destination.object}`}>
+    <div class="pad-body" ref={holdingPlace(host => host.querySelector(".pad-editor"))} data-pad-width={maximised() ? width() : undefined} data-history-region={`pad:${destination.object}`}>
       <div class="pad-head">
         <span class="pad-head-title">
           <Show when={reading()} fallback={<PadTitle name={name} incarnation={destination.object} onRenamed={props.onRenamed} locked={deleted()} reload={list.reload} returnFocus={() => editor?.focus()} fail={message => { if (message === null) actionFailure.clear(); else actionFailure.show(message); }} />}><span class="pad-head-name">{name}</span></Show>

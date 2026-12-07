@@ -1,5 +1,3 @@
-import { throttle } from "@solid-primitives/scheduled";
-import { forgetScrollback, retainScrollback } from "./scrollback";
 import { copy as appCopy } from "./copy";
 import { createSignal, getOwner, runWithOwner, useContext, type Accessor } from "solid-js";
 import { WritingContext } from "../state/writing";
@@ -62,7 +60,6 @@ export type Screens = {
 };
 
 type Holder = {
-  retain: (() => void) & { clear: () => void };
   ready: boolean;
   incarnation: string | undefined;
   emulator: Emulator;
@@ -82,7 +79,7 @@ type Holder = {
  * An emulator is made when a Terminal shows, from an effect's apply, which has no owner of its own: it belongs to whoever created the screens.
  */
 export const createScreens = (connected: ConnectedProject, createEmulator: EmulatorFactory, openObject?: (url: string, surface: string) => void): Screens => {
-  const { app, rail, daemonExit, project } = connected;
+  const { app, rail, daemonExit } = connected;
   const emulatorOwner = getOwner(), writing = emulatorOwner ? useContext(WritingContext) : null;
   const holders = new Map<string, Holder>();
   /** The offset up to which a Terminal's output was shown, kept when its stream is released. */
@@ -129,24 +126,6 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
   const pump = createPump({ connected, failures, watches, viewed, shownTo, exited, acknowledge: (agentId) => connected.held.acknowledge(agentId), reflow });
 
-  const retain = (id: string, holder: Holder, after: number): void => {
-    if (!holder.incarnation || !holder.emulator.serialize) return;
-
-    if (exited(id)) {
-      forgetScrollback(project.path, holder.incarnation);
-
-      return;
-    }
-
-    holder.emulator.write(new Uint8Array(), () => {
-      if (disposed) return;
-      const output = holder.emulator.serialize?.();
-
-      if (output) retainScrollback(project.path, holder.incarnation!, { ...output, after },
-        cause => console.warn(appCopy.terminalOutputNotKept(cause)));
-    });
-  };
-
   const release = async (id: string, holder: Holder): Promise<void> => {
     const stream = holder.stream;
 
@@ -154,11 +133,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
     if (stream.phase.kind === "placed" && stream.after !== null) {
       shownTo.set(id, stream.after);
-
-      if (holder.complete) retain(id, holder, stream.after);
     }
-
-    holder.retain.clear();
 
     const phase = stream.phase;
 
@@ -209,11 +184,6 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     });
 
     const holder: Holder = {
-      retain: throttle(() => {
-        const after = holder.stream?.after;
-
-        if (after != null) retain(id, holder, after);
-      }, 2000),
       host: null, emulator, ready: !emulator.ready, incarnation: rail.terminals().find(terminal => terminal.id === id)?.incarnation, stopClipboard: null, atBottom, rows, returnToBottom, stream: null, complete: false, shownSize: null, resizeSize: null,
     };
 
@@ -311,7 +281,6 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
       for (const [id, holder] of holders) {
         void release(id, holder);
         holder.stopClipboard?.();
-        holder.retain.clear();
         holder.emulator.dispose();
       }
 
