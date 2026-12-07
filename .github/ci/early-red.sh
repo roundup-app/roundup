@@ -19,8 +19,10 @@ case "${1:?report or end}" in
     ;;
   end)
     red | cut -f1 | while read -r run; do
-      gh api -X PATCH "$api/check-runs/$run" -f conclusion=neutral -f "output[title]=Superseded" \
-        -f "output[summary]=A later attempt of this run passed." >/dev/null
+      now=$(gh api -X PATCH "$api/check-runs/$run" -f conclusion=neutral -f "output[title]=Superseded" \
+        -f "output[summary]=A later attempt of this run passed." --jq .conclusion)
+      echo "check run $run is now $now"
+      [ "$now" = neutral ] || { echo "::error::check run $run stayed $now; a red run would block merge"; exit 1; }
     done
     ;;
 esac
