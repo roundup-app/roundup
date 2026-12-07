@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { createServedApp } from "./realSeam";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { configure } from "@testing-library/dom";
 import { createServer } from "vite";
 import type { ViteDevServer } from "vite";
@@ -125,7 +125,9 @@ export const startRealDaemon = async (env: Record<string, string>, inBrowser = f
   const start = async () => {
     const child = runtime.spawn(join(REPO, "target/debug/rupd"), [dir, "--attached"], {
       env: {
-        ...process.env,
+        // MC59a: nothing of the user's live roundup (terminal host, Daemon, data, Agent) reaches a test Daemon.
+        ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(HC|ROUNDUP|RUPD)_/.test(name))),
+        RUPD_CORE_SESSION: `t${basename(dir).slice(-6)}`,
         RUPD_SOCKET: socket,
         CLAUDE_CONFIG_DIR: join(dir, "claude-config"),
         ROUNDUP_SIDECAR_DIR: sidecar,

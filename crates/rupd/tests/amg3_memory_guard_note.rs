@@ -14,7 +14,6 @@ mod rupd_harness;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use contracts::EventData;
 use rpc::Client;
 use serde_json::{Value, json};
 
@@ -40,6 +39,7 @@ async fn amg3_an_end_notes_the_agent_and_its_door() {
     let bin = PathBuf::from(env!("CARGO_BIN_EXE_rupd"));
     let rup = bin.with_file_name("rup");
     assert!(rup.is_file(), "cargo build -p rup first");
+    let pidfile = dir.path().join("sleep.pid");
     let daemon = rupd_harness::start(&bin, dir.path(), true, |cmd| {
         cmd.env("ROUNDUP_RUP_BIN", rup)
             .env(
@@ -49,6 +49,18 @@ async fn amg3_an_end_notes_the_agent_and_its_door() {
             .env("CLAUDE_CONFIG_DIR", dir.path().join("config"))
             .env("FAKE_CLAUDE_LAUNCH_LOG", dir.path().join("launches"))
             .env("FAKE_CLAUDE_INPUT_LOG", dir.path().join("inputs"))
+            .env(
+                "FAKE_CLAUDE_DOOR_PROCESS",
+                json!([
+                    "sh",
+                    "-c",
+                    format!(
+                        "[ \"$ROUNDUP_AGENT_ID\" = 2 ] || exit 0; echo $$ > {}; exec sleep 30",
+                        pidfile.display()
+                    )
+                ])
+                .to_string(),
+            )
             .env("RUPD_MEMORY_BUDGET", "1");
     });
     let user = Client::connect(&daemon.socket).await.unwrap();
@@ -82,15 +94,6 @@ async fn amg3_an_end_notes_the_agent_and_its_door() {
         .unwrap()
         .to_owned();
 
-    let mut events = Client::connect(&daemon.socket).await.unwrap();
-    events.request("events.subscribe", json!({})).await.unwrap();
-    let mut sleep = std::process::Command::new("sleep")
-        .arg("30")
-        .env("ROUNDUP_AGENT", &agent)
-        .env("RUPD_SOCKET", &daemon.socket)
-        .spawn()
-        .unwrap();
-
     // AMG6: the same Agent's marker with another Daemon's socket is not this guard's.
     let mut sentinel = std::process::Command::new("sleep")
         .arg("30")
@@ -100,19 +103,24 @@ async fn amg3_an_end_notes_the_agent_and_its_door() {
         .unwrap();
 
     tokio::time::timeout(Duration::from_secs(15), async {
-        let mut seen = 0;
-        while seen < 2 {
-            let event = events.next_event().await.expect("Daemon event connection open");
-            if matches!(event.data, EventData::MessageSent(m) if m.body.contains("roundup ended sleep (")) {
-                seen += 1;
-            }
+        let mut tick = tokio::time::interval(Duration::from_millis(100));
+        while inbox(&user, &agent).await.is_empty() || inbox(&user, &door).await.is_empty() {
+            tick.tick().await;
         }
     })
     .await
     .expect("the guard's note reached the Agent and its Door");
 
-    let status = sleep.wait().unwrap();
-    assert!(!status.success(), "the ended command fails");
+    let pid = std::fs::read_to_string(&pidfile).unwrap().trim().to_owned();
+    let state = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid])
+        .output()
+        .unwrap();
+    let state = String::from_utf8_lossy(&state.stdout);
+    assert!(
+        state.trim().is_empty() || state.trim().starts_with('Z'),
+        "the ended command is gone: {state}"
+    );
     assert!(
         sentinel.try_wait().unwrap().is_none(),
         "another Daemon's Agent process outlives the guard"
