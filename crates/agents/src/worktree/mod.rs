@@ -288,7 +288,7 @@ impl Git {
         {
             return Err(invalid("branch_checked_out", &worktree.branch));
         }
-        let commit = existing.clone().unwrap_or(commit);
+        let commit = self.start_commit(project, &worktree.base, branch, existing.clone(), commit);
         // Provisioning can precede the first launch. A fresh ownership ref also prevents a
         // stale recovery plan from claiming a later reservation for the same Agent.
         let mut nonce = [0u8; 16];
@@ -930,9 +930,9 @@ pub fn map_cwd(project: &Path, cwd: &Path, worktree_path: &Path) -> Option<PathB
 
 mod error;
 mod exclude;
+mod fresh;
 pub(crate) use error::{MISSING_REFUSAL, WorktreeError};
 use exclude::exclude_worktrees;
-
 mod adopt;
 mod command;
 #[cfg(test)]
