@@ -58,11 +58,21 @@ struct Table {
     active: BTreeSet<(PathBuf, bool)>,
     /// Roots that do not exist yet, each watched through its nearest existing parent.
     waiting: BTreeMap<PathBuf, PathBuf>,
+    /// Backend calls planned under this lock, applied in order after it is released.
+    pending: Vec<Op>,
+}
+
+enum Op {
+    Watch(PathBuf, bool),
+    Unwatch(PathBuf),
 }
 
 struct Inner {
     backend: Box<dyn Backend>,
     table: Mutex<Table>,
+    /// Serialises backend calls. The OS watcher answers a watch or unwatch from its event thread,
+    /// which is also the thread that routes events, so no backend call may run under `table`.
+    applying: Mutex<()>,
     store: Option<PathBuf>,
     serial: AtomicU64,
     last: AtomicU64,
@@ -88,6 +98,7 @@ impl Stream {
         let inner = Arc::new(Inner {
             backend,
             table: Mutex::default(),
+            applying: Mutex::new(()),
             store,
             serial: AtomicU64::new(0),
             last: AtomicU64::new(since.unwrap_or(0)),
@@ -131,6 +142,8 @@ impl Stream {
             .or_default()
             .push((serial, owner));
         self.0.rewatch(&mut table);
+        drop(table);
+        self.0.apply();
         Handle {
             inner: Arc::clone(&self.0),
             prefix,
@@ -149,6 +162,8 @@ impl Drop for Handle {
             }
         }
         self.inner.rewatch(&mut table);
+        drop(table);
+        self.inner.apply();
     }
 }
 
@@ -187,26 +202,45 @@ impl Inner {
                     let shared = table.waiting.values().any(|other| *other == parent)
                         || wanted.iter().any(|root| root.0 == parent);
                     if !shared {
-                        self.backend.unwatch(&parent);
+                        table.pending.push(Op::Unwatch(parent));
                     }
                 }
-                None => self.backend.unwatch(path),
+                None => table.pending.push(Op::Unwatch(path.clone())),
             }
         }
         for (path, recursive) in wanted.difference(&table.active) {
-            let result = if path.exists() {
-                self.backend.watch(path, *recursive)
+            if path.exists() {
+                table.pending.push(Op::Watch(path.clone(), *recursive));
             } else if let Some(parent) = path.ancestors().find(|p| p.is_dir()) {
                 table.waiting.insert(path.clone(), parent.to_owned());
-                self.backend.watch(parent, false)
+                table.pending.push(Op::Watch(parent.to_owned(), false));
             } else {
-                Err(io::Error::from(io::ErrorKind::NotFound))
-            };
-            if let Err(err) = result {
-                eprintln!("file stream: cannot watch {}: {err}", path.display());
+                eprintln!("file stream: cannot watch {}: not found", path.display());
             }
         }
         table.active = wanted;
+    }
+
+    /// Runs the planned backend calls in plan order, never under `table`.
+    fn apply(&self) {
+        let _turn = self.applying.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            let ops =
+                std::mem::take(&mut self.table.lock().unwrap_or_else(|e| e.into_inner()).pending);
+            if ops.is_empty() {
+                return;
+            }
+            for op in ops {
+                match op {
+                    Op::Watch(path, recursive) => {
+                        if let Err(err) = self.backend.watch(&path, recursive) {
+                            eprintln!("file stream: cannot watch {}: {err}", path.display());
+                        }
+                    }
+                    Op::Unwatch(path) => self.backend.unwatch(&path),
+                }
+            }
+        }
     }
 
     /// A root that did not exist is watched through an existing parent. When something appears
@@ -227,7 +261,7 @@ impl Inner {
             let shared = table.waiting.values().any(|other| other == parent)
                 || table.active.iter().any(|active| active.0 == *parent);
             if !shared {
-                self.backend.unwatch(parent);
+                table.pending.push(Op::Unwatch(parent.clone()));
             }
         }
         if !moved.is_empty() {
@@ -240,7 +274,7 @@ impl Inner {
             .collect()
     }
 
-    fn route(&self, raw: Raw) {
+    fn route(self: &Arc<Self>, raw: Raw) {
         if let Some(id) = raw.id {
             self.last.fetch_max(id, Ordering::Relaxed);
         }
@@ -257,8 +291,21 @@ impl Inner {
                 .collect();
             (owner_of(&table, &raw.path), rescans)
         };
-        for (deliver, path) in rescans {
-            deliver(&Change { path, rescan: true });
+        let planned = !self
+            .table
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pending
+            .is_empty();
+        if planned || !rescans.is_empty() {
+            // This is the watcher's event thread, which a backend call waits on: hand it off.
+            let inner = Arc::clone(self);
+            std::thread::spawn(move || {
+                inner.apply();
+                for (deliver, path) in rescans {
+                    deliver(&Change { path, rescan: true });
+                }
+            });
         }
         if target.is_empty() {
             return;
