@@ -54,7 +54,7 @@ export const createForkTicks = (rows: () => ForkRow[]) => {
     const row = byId().get(id);
 
     if (!row) return;
-    const next = new Set(kept());
+    const next = new Set([...kept()].filter(each => byId().has(each)));
     const subtree = [row, ...below(row)];
 
     if (state(id) === true) subtree.forEach(each => next.delete(each.id));

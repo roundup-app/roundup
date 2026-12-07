@@ -781,6 +781,8 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
       if (result.kind === "pending") state.keepAsked(id, { kind: "rename", asked: name, base });
       lift();
 
+      if (renaming.get(id) === lift) renaming.delete(id);
+
       if (result.kind === "refused") throw result.error;
     },
     keepAsked: (id, change) => {

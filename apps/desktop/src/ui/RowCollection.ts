@@ -1,5 +1,5 @@
 import { createTypeahead } from "@ui-sdk/core";
-import { createEffect, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from "solid-js";
 
 type Row = { value: string; label: string };
 
@@ -106,6 +106,8 @@ export const createRowCollection = (items: () => Row[], interaction?: { onFocus?
 
   createEffect(collection, visible => {
     if (pending && !visible.has(pending.value)) pending = null;
+
+    if (untrack(mounted)) for (const value of rows.keys()) if (!visible.has(value)) rows.delete(value);
   });
 
   const complete = (request: { value: string }) => {
