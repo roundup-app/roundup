@@ -113,7 +113,7 @@ const todoMethods = (store: TodoStore, announce: Announce, actor: () => Actor): 
   };
 
   return ({
-  "todo.list": () => store.todos.map((todo) => ({ ...todo })),
+  "todo.list": () => store.todos.map(({ body: _body, ...row }) => row),
   "todo.listHanded": () => store.todos.flatMap((todo) => {
     const last = store.changes?.get(todo.id)?.findLast(change => change.handed
       || JSON.stringify(change.before?.owner ?? null) !== JSON.stringify(change.after.owner ?? null));
@@ -328,9 +328,23 @@ export const padHandlers = (store: PadStore, announce: Announce, actor: () => Ac
     return entry;
   };
 
+  // The daemon gives each text a new Revision; a test that swaps `store.pads` text gets the same.
+  const seen = new Map<string, { text: string; revision: number }>();
+
+  const revised = (pad: Pad): Pad => {
+    const prior = seen.get(pad.incarnation);
+    const revision = Math.max(pad.revision, prior === undefined || prior.text === pad.text ? prior?.revision ?? pad.revision : prior.revision + 1);
+
+    seen.set(pad.incarnation, { text: pad.text, revision });
+
+    return { ...pad, revision };
+  };
+
   return {
-    "pad.list": () => store.pads.map((pad) => ({ ...pad })),
-    "pad.read": ({ name }) => ({ ...find(store.pads, (pad) => padKey(pad.name) === padKey(name), `pad ${name}`) }),
+    "pad.list": () => store.pads.map(pad => { const { text: _text, ...row } = revised(pad);
+
+ return row; }),
+    "pad.read": ({ name }) => revised(find(store.pads, (pad) => padKey(pad.name) === padKey(name), `pad ${name}`)),
     "pad.create": ({ name, text }) => {
       if (name.trim() === "") throw new RpcError(INVALID_PARAMS, "a Pad needs a name");
 
@@ -342,14 +356,21 @@ export const padHandlers = (store: PadStore, announce: Announce, actor: () => Ac
 
       return { ...created };
     },
-    "pad.write": ({ name, text, expectedIncarnation, expectedRevision }) => changePad(store, announce, name, (pad) => {
+    "pad.write": ({ name, text, expectedIncarnation, expectedRevision }) => {
+      store.pads = store.pads.map(revised);
 
-      if (expectedIncarnation != null && expectedIncarnation !== pad.incarnation) throw new RpcError(CONFLICT, "the original pad creation changed");
+      return changePad(store, announce, name, (pad) => {
 
-      if (expectedRevision != null && expectedRevision !== pad.revision) throw new RpcError(CONFLICT, "the pad revision changed");
+        if (expectedIncarnation != null && expectedIncarnation !== pad.incarnation) throw new RpcError(CONFLICT, "the original pad creation changed");
 
-      return text === pad.text ? pad : { ...pad, text, updated_at: Date.now(), revision: pad.revision + 1 };
-    }),
+        if (expectedRevision != null && expectedRevision !== pad.revision) throw new RpcError(CONFLICT, "the pad revision changed");
+
+        const written = text === pad.text ? pad : { ...pad, text, updated_at: Date.now(), revision: pad.revision + 1 };
+        seen.set(written.incarnation, { text: written.text, revision: written.revision });
+
+        return written;
+      });
+    },
     "pad.rename": ({ name, newName, expectedIncarnation }) => {
       const pad = find(store.pads, (entry) => padKey(entry.name) === padKey(name), `pad ${name}`);
 

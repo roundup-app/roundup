@@ -173,6 +173,9 @@ impl Handle {
     }
 }
 
+/// Bytes queued for a program: a key or a short reply stays on the stack.
+type Keys = smallvec::SmallVec<[u8; 32]>;
+
 type InputWriter = dyn Fn(Box<dyn Write + Send>) -> Box<dyn Write + Send> + Send + Sync;
 
 type ExitHold = dyn Fn() + Send + Sync;
@@ -180,7 +183,7 @@ type ExitHold = dyn Fn() + Send + Sync;
 type Effect = Box<dyn FnOnce(&mut dyn Write) -> Result<(), Error> + Send>;
 
 enum Input {
-    Bytes(Vec<u8>, Vec<recorder::Sample>),
+    Bytes(Keys, Vec<recorder::Sample>),
     Effect(Effect, tokio::sync::oneshot::Sender<Result<(), Error>>),
 }
 
@@ -882,9 +885,11 @@ fn within(bytes: &[u8], range: impl std::slice::SliceIndex<[u8], Output = [u8]>)
 /// The number a Terminal id names. Only the form `spawn` hands out is an id: `+5`, `05` and `nope`
 /// are malformed, never a second spelling of an existing Terminal.
 fn parse_terminal_number(id: &str) -> Result<u64, Error> {
+    let canonical =
+        id.bytes().all(|byte| byte.is_ascii_digit()) && (id == "0" || !id.starts_with('0'));
     id.parse::<u64>()
         .ok()
-        .filter(|number| number.to_string() == id)
+        .filter(|_| canonical)
         .ok_or_else(|| invalid(format!("not a terminal id: {id:?}")))
 }
 

@@ -134,7 +134,9 @@ it.each(inventory)("u3787d_each_field_keeps_literal_input %s", async opening => 
         fireEvent.keyDown(row, { key: "Enter" });
         await screen.findByRole("region", { name: "Activity" });
 
-        if (opening === "Todo title") fireEvent.dblClick(document.querySelector('.todo-detail-title p[tabindex]')!);
+        if (opening === "Todo title") fireEvent.dblClick(await waitFor(() => { const title = document.querySelector('.todo-detail-title p[tabindex]'); expect(title).not.toBeNull();
+
+ return title!; }));
 
         if (opening === "Todo body") fireEvent.click(await screen.findByRole("button", { name: "Add notes" }));
 

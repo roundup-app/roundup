@@ -1,10 +1,10 @@
 import { copy } from "./copy";
 import { createEffect, createMemo, createSignal } from "solid-js";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import "./rowButton.styles.css";
 
 /** U361/U461a: the native tick box in the Glyph's place; it completes or reopens the Todo. Reopening keeps the accepted check until refetch. */
-export const TickBox = (props: { todo: Todo; onToggle: () => Promise<string | null>; motion?: boolean }) => {
+export const TickBox = (props: { todo: TodoRow; onToggle: () => Promise<string | null>; motion?: boolean }) => {
   const [pending, setPending] = createSignal(false);
   // U5172a: once the call ends without a refusal, the state it asked for shows, marked busy, until the Daemon's Event or a re-read changes the Todo.
   // The state the call started from is kept, not read back when the call ends: an Event that already changed the Todo is not yet visible there.

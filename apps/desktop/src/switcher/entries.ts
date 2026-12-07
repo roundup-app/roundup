@@ -2,8 +2,8 @@ import { isDoor } from "../state/doorNode";
 import { single } from "fuzzysort";
 import type { RailNode } from "@contracts/agent/RailNode";
 import type { TerminalInfo } from "@contracts/terminal/TerminalInfo";
-import type { Todo } from "@contracts/todo/Todo";
-import type { Pad } from "@contracts/pad/Pad";
+import type { TodoRow } from "@contracts/todo/TodoRow";
+import type { PadRow } from "@contracts/pad/PadRow";
 import type { SearchHit } from "@contracts/search/SearchHit";
 import { railOrder } from "../state/railTopology";
 import type { ActionRow } from "@contracts/action/ActionRow";
@@ -14,8 +14,8 @@ import { nameOf } from "../bubbles/places";
 export type Entry = { value: string; label: string } & (
   | { kind: "node"; node: RailNode }
   | { kind: "terminal"; terminal: TerminalInfo; owner: string }
-  | { kind: "todo"; todo: Todo; owner: string }
-  | { kind: "pad"; pad: Pad; owner: string }
+  | { kind: "todo"; todo: TodoRow; owner: string }
+  | { kind: "pad"; pad: PadRow; owner: string }
   | { kind: "user" }
   | { kind: "found"; hit: SearchHit }
 );
@@ -64,7 +64,7 @@ export const matching = <T extends { label: string }>(entries: readonly T[], tex
 const contains = (text: string, needle: string): boolean => text.toLowerCase().includes(needle.toLowerCase());
 
 /** U5240b: the open Todos, then the Pads, whose title contains the trimmed query, each in the order its list gives, with the name of the Workstream that is its home. Nothing for a blank query. */
-export const itemsMatching = (nodes: readonly RailNode[], todos: readonly Todo[], pads: readonly Pad[], text: string): Entry[] => {
+export const itemsMatching = (nodes: readonly RailNode[], todos: readonly TodoRow[], pads: readonly PadRow[], text: string): Entry[] => {
   const needle = text.trim();
 
   if (!needle) return [];

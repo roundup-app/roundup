@@ -641,7 +641,7 @@ mod tests {
 
         // `Port` is its sender and its selections: no byte buffer to hold a second log.
         let Port {
-            frames: _,
+            queues: _,
             selected,
         } = Port::new().0;
         let Selected {

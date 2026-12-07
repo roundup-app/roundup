@@ -178,6 +178,17 @@ struct State {
     cpu: HashMap<u32, f64>,
     /// The Agents the previous sample had.
     agents: HashSet<String>,
+    /// Whether the last sample started the walks of its stale Worktrees.
+    walked: bool,
+}
+
+/// How a sample reads each Worktree's disk (RE9023a).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DiskRead {
+    /// Start a walk of each Worktree not walked in the last 30 s and wait for it.
+    Walk,
+    /// Report each Worktree as last walked, `None` when never; start no walk.
+    AsWalked,
 }
 
 type Seen = (u64, u64, Option<u64>);
@@ -229,17 +240,31 @@ impl Sampler {
     }
 
     /// The Resource use of `running` (Agent id and program pid) with `worktrees` (Agent id and
-    /// Worktree path). A call within a second of the last returns the last one's numbers.
+    /// Worktree path). A call within a second of the last returns the last one's numbers, with
+    /// the walks `disk` asks for started when that last call started none (RE9023a).
     pub(crate) async fn sample(
         &self,
         running: &[(String, u32)],
         worktrees: &HashMap<String, PathBuf>,
+        disk: DiskRead,
     ) -> Resources {
         let mut state = self.state.lock().await;
-        if let (Some(at), Some(last)) = (state.at, &state.last)
+        let walks = disk == DiskRead::Walk;
+        if let (Some(at), Some(last)) = (state.at, state.last.clone())
             && at.elapsed() < SHARE
         {
-            return last.clone();
+            if !walks || state.walked {
+                return last;
+            }
+            let paths = last
+                .agents
+                .iter()
+                .filter_map(|a| worktrees.get(&a.id))
+                .collect::<Vec<_>>();
+            let result = with_disk(last, worktrees, &self.sizes(&paths).await);
+            state.walked = true;
+            state.last = Some(result.clone());
+            return result;
         }
         let now = Instant::now();
         let elapsed = state
@@ -262,27 +287,32 @@ impl Sampler {
         self.disks
             .lock()
             .retain(|path, _| worktrees.values().any(|live| live == path));
-        let sizes = self.sizes(&paths).await;
+        let sizes = match disk {
+            DiskRead::Walk => self.sizes(&paths).await,
+            DiskRead::AsWalked => self.last_sizes(&paths),
+        };
         let agents: Vec<AgentResources> = rows
             .into_iter()
             .map(|(id, memory_bytes, cpu_percent)| AgentResources {
-                disk_bytes: worktrees
-                    .get(&id)
-                    .and_then(|path| sizes.get(path).copied().flatten()),
                 id,
                 memory_bytes,
                 cpu_percent,
+                disk_bytes: None,
             })
             .collect();
-        let sized: Vec<u64> = agents.iter().filter_map(|a| a.disk_bytes).collect();
-        let result = Resources {
-            total: ResourceTotal {
-                memory_bytes: agents.iter().map(|a| a.memory_bytes).sum(),
-                cpu_percent: agents.iter().map(|a| a.cpu_percent).sum(),
-                disk_bytes: (!sized.is_empty()).then(|| sized.iter().sum()),
+        let result = with_disk(
+            Resources {
+                total: ResourceTotal {
+                    memory_bytes: agents.iter().map(|a| a.memory_bytes).sum(),
+                    cpu_percent: agents.iter().map(|a| a.cpu_percent).sum(),
+                    disk_bytes: None,
+                },
+                agents,
             },
-            agents,
-        };
+            worktrees,
+            &sizes,
+        );
+        state.walked = walks;
         state.agents = running.iter().map(|(id, _)| id.clone()).collect();
         state.cpu = cpu;
         state.at = Some(now);
@@ -332,6 +362,11 @@ impl Sampler {
                 break;
             }
         }
+        self.last_sizes(paths)
+    }
+
+    /// The size of each of `paths` as last walked: `None` for one never walked or not on disk.
+    fn last_sizes(&self, paths: &[&PathBuf]) -> HashMap<PathBuf, Option<u64>> {
         let disks = self.disks.lock();
         paths
             .iter()
@@ -345,6 +380,22 @@ impl Sampler {
             })
             .collect()
     }
+}
+
+/// `result` with each Agent's disk read from `sizes` by its Worktree, and the total over them.
+fn with_disk(
+    mut result: Resources,
+    worktrees: &HashMap<String, PathBuf>,
+    sizes: &HashMap<PathBuf, Option<u64>>,
+) -> Resources {
+    for agent in &mut result.agents {
+        agent.disk_bytes = worktrees
+            .get(&agent.id)
+            .and_then(|path| sizes.get(path).copied().flatten());
+    }
+    let sized: Vec<u64> = result.agents.iter().filter_map(|a| a.disk_bytes).collect();
+    result.total.disk_bytes = (!sized.is_empty()).then(|| sized.iter().sum());
+    result
 }
 
 #[cfg(test)]
@@ -451,11 +502,11 @@ mod tests {
                 ("kept".to_owned(), kept.clone()),
                 ("gone".to_owned(), gone.clone()),
             ]);
-            sampler.sample(&running, &both).await;
+            sampler.sample(&running, &both, DiskRead::Walk).await;
             assert!(sampler.disks.lock().contains_key(&gone));
             let only = HashMap::from([("kept".to_owned(), kept.clone())]);
             sampler.state.lock().await.at = Some(Instant::now() - Duration::from_secs(1));
-            sampler.sample(&running[..1], &only).await;
+            sampler.sample(&running[..1], &only, DiskRead::Walk).await;
             assert!(!sampler.disks.lock().contains_key(&gone));
             sampler.state.lock().await.at = Some(Instant::now() - Duration::from_secs(1));
         }
@@ -479,7 +530,9 @@ mod tests {
             ("a2".to_owned(), b.path().to_path_buf()),
         ]);
 
-        let got = Sampler::default().sample(&running, &worktrees).await;
+        let got = Sampler::default()
+            .sample(&running, &worktrees, DiskRead::Walk)
+            .await;
 
         assert_eq!(got.agents.len(), 3);
         assert_eq!(got.agents[2].disk_bytes, None);
@@ -520,11 +573,20 @@ mod tests {
         let me = std::process::id();
         let sampler = Sampler::default();
         let both = [("a1".to_owned(), me), ("a2".to_owned(), me)];
-        assert_eq!(sampler.sample(&both, &HashMap::new()).await.agents.len(), 2);
+        assert_eq!(
+            sampler
+                .sample(&both, &HashMap::new(), DiskRead::Walk)
+                .await
+                .agents
+                .len(),
+            2
+        );
 
         // A second later `a2` is done: the caller no longer passes it.
         sampler.state.lock().await.at = Some(Instant::now() - Duration::from_secs(1));
-        let got = sampler.sample(&both[..1], &HashMap::new()).await;
+        let got = sampler
+            .sample(&both[..1], &HashMap::new(), DiskRead::Walk)
+            .await;
         assert_eq!(
             got.agents.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
             ["a1"]
@@ -586,15 +648,19 @@ mod tests {
         let me = std::process::id();
         let running = [("a1".to_owned(), me)];
 
-        let first = sampler.sample(&running, &HashMap::new()).await;
-        let second = sampler.sample(&[], &HashMap::new()).await;
+        let first = sampler
+            .sample(&running, &HashMap::new(), DiskRead::Walk)
+            .await;
+        let second = sampler.sample(&[], &HashMap::new(), DiskRead::Walk).await;
 
         assert_eq!(first, second);
         assert_eq!(first.agents[0].id, "a1");
         assert!(first.agents[0].memory_bytes > 0);
         assert_eq!(first.agents[0].cpu_percent, 0.0);
         assert_eq!(first.total.disk_bytes, None);
-        let none = Sampler::default().sample(&[], &HashMap::new()).await;
+        let none = Sampler::default()
+            .sample(&[], &HashMap::new(), DiskRead::Walk)
+            .await;
         assert_eq!(
             (
                 none.agents.len(),
@@ -604,5 +670,40 @@ mod tests {
             ),
             (0, 0, 0.0, None)
         );
+    }
+
+    #[tokio::test]
+    async fn re9023a_the_5_s_check_walks_no_worktree_and_project_resources_walks_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_path_buf();
+        let walks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut sampler = Sampler::default();
+        let counted = Arc::clone(&walks);
+        sampler.walk = Arc::new(move |_| {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some(9)
+        });
+        sampler.disks.lock().insert(
+            path.clone(),
+            Disk {
+                bytes: Some(5),
+                walked: Some(Instant::now() - Duration::from_secs(31)),
+                walking: false,
+            },
+        );
+        let running = [("a1".to_owned(), std::process::id())];
+        let worktrees = HashMap::from([("a1".to_owned(), path)]);
+
+        let check = sampler
+            .sample(&running, &worktrees, DiskRead::AsWalked)
+            .await;
+        assert_eq!(walks.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(check.agents[0].disk_bytes, Some(5));
+
+        // Within SHARE of the check: the call still starts the stale walk.
+        let call = sampler.sample(&running, &worktrees, DiskRead::Walk).await;
+        assert_eq!(walks.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(call.agents[0].disk_bytes, Some(9));
+        assert_eq!(call.total.disk_bytes, Some(9));
     }
 }

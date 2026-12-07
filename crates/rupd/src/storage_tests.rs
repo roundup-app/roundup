@@ -404,9 +404,9 @@ async fn n16_all_stores_share_one_project_database() {
         .unwrap();
     let nodes: Vec<contracts::agent::RailNode> =
         serde_json::from_value(call(&daemon, "rail.tree", Json::Null).await).unwrap();
-    let todos: Vec<contracts::todo::Todo> =
+    let todos: Vec<contracts::todo::TodoRow> =
         serde_json::from_value(call(&daemon, "todo.list", Json::Null).await).unwrap();
-    let pads: Vec<contracts::pad::Pad> =
+    let pads: Vec<contracts::pad::PadRow> =
         serde_json::from_value(call(&daemon, "pad.list", Json::Null).await).unwrap();
     let sources = messages::digest::Sources {
         completed: std::collections::HashMap::new(),
@@ -445,14 +445,14 @@ async fn n16_all_stores_share_one_project_database() {
         "kept Todo"
     );
     assert_eq!(
-        call(&daemon, "pad.list", Json::Null).await[0]["text"],
-        "persisted payload"
-    );
-    assert_eq!(
         call(&daemon, "message.list", json!({})).await[0]["body"],
         "kept Message"
     );
     assert_eq!(daemon.touches.sequence().unwrap(), touch_sequence);
+    assert_eq!(
+        call(&daemon, "pad.read", json!({"name": "kept Pad"})).await["text"],
+        "persisted payload"
+    );
     let db = Connection::open(dir.path().join("project.db")).unwrap();
     standalone::read_ask(&db);
     assert_eq!(

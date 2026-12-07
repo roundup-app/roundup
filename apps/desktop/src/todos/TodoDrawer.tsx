@@ -4,9 +4,10 @@ import { captureFocus, keepRegionFocus } from "../keys/focus";
 import { TodoHeader } from "./TodoHeader";
 import { TodoMeta } from "./TodoMeta";
 import { copy } from "./copy";
-import { createEffect, createMemo, createRoot, createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, onCleanup, Show, untrack } from "solid-js";
 import type { Change } from "@contracts/todo/Change";
 import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import { StateMark } from "../ink/StateMark";
 import { createMessageToast } from "../ink/messageToast";
 import { TodoComments } from "./TodoComments";
@@ -20,6 +21,7 @@ import { createOwnerShown } from "./extensionOwners";
 import { EditableText, useTodoDraftFailure, todoDraftSchema, blockerSchema, sentFailure } from "./EditableText";
 import { doesClearTodoFailure, failureOf } from "../app/failureOf";
 import type { TodosState } from "./state";
+import { holdingPlace } from "../ui/holdPlace";
 
 type DrawerProps = {
   id: number;
@@ -42,6 +44,44 @@ export const TodoDrawer = (props: DrawerProps) => <Show when={props.id} keyed>{i
 /** U3787h, U8889c: a delete refused while a restore runs is a polite mark in an element the drawer mounts, repeated on each refused press. */
 const RestorePending = (props: { refusal: string | null; uncertain: boolean; press: number }) =>
   <div class="todo-delete-feedback"><StateMark live="polite" press={props.press} text={!props.uncertain && props.refusal ? props.refusal : null} /></div>;
+
+type Connected = ReturnType<typeof useConnectedProject>;
+
+/** The list carries no body, so the body comes from one read and then from this Todo's own Events. */
+const createFullTodo = ({ app, events }: Connected, id: () => number, onFailure: (message: string) => void) => {
+  const [full, setFull] = createSignal<Todo | null>(null);
+
+  void failureOf(async () => { const read = await app.rpc("todo.get", { id: id() }); setFull(prior => prior ?? read); }).then(message => { if (message !== null) onFailure(message); });
+  onCleanup(events.subscribe(event => { if ((event.name === "todo.created" || event.name === "todo.updated" || event.name === "todo.restored") && event.data.id === id()) setFull(event.data); }));
+
+  return full;
+};
+
+const commitField = (app: Connected["app"], id: number, field: "title" | "body") => async (value: string, expected_change: number) => {
+  await applied(() => app.rpc("todo.update", { id, title: null, body: null, [field]: value, expected_change }));
+};
+
+const blockersAfter = (action: "add" | "remove", blocker: number) => (blockers: number[]) => action === "add"
+  ? [...new Set([...blockers, blocker])] : blockers.filter(id => id !== blocker);
+
+const readTodo = (app: Connected["app"], id: number, onFailure: (message: string) => void, onRead: (todo: Todo) => void) => {
+  let read: Todo | undefined;
+
+  void failureOf(async () => { read = await app.rpc("todo.get", { id }); }).then(message => {
+    if (message !== null) onFailure(message);
+    else if (read) onRead(read);
+  });
+};
+
+const blockerDrafts = (base: Todo, original: Pick<Todo, "title" | "body" | "done" | "blockers">, action: "add" | "remove", blocker: number, expected: number | null, next: (blockers: number[]) => number[]) => {
+  const origin = { home: base.home, originalTitle: original.title, originalBody: original.body, originalDone: original.done,
+    originalBlockers: original.blockers.map(String), originalChange: expected, action, blocker };
+
+  const waiting = { ...origin, title: original.title, body: original.body, done: original.done,
+    blockers: next(original.blockers).map(String), baseBlockers: original.blockers.map(String), expected_change: expected };
+
+  return { origin, waiting };
+};
 
 /** `navigation` names the header button that had focus when the body was replaced, so the new body returns focus to it. */
 const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
@@ -97,6 +137,8 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
   };
 
   const todo = () => props.todos.byId().get(props.id);
+  const openedId = untrack(() => props.id);
+  const full = createFullTodo(connected, () => openedId, setFailure);
 
   createEffect(createMemo(() => props.todos.isLoaded() && !todo() && !removedByMe() && !deleting() && !keptText()), gone => {
     if (gone) drawer.close("key");
@@ -125,27 +167,23 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
 
   const blockerBase = () => answered() ?? todo();
 
-  const changeBlockers = (action: "add" | "remove", blocker: number, target?: Todo) => {
-    const base = target ?? blockerBase();
+  const changeBlockers = (action: "add" | "remove", blocker: number, target?: TodoRow) => {
+    if (target && target.id !== props.id) return readTodo(app, target.id, setFailure, read => startChange(action, blocker, read, true));
 
-    if (!base) return;
+    const row = target ?? blockerBase(), body = answered()?.body ?? full()?.body;
 
-    const targetId = base.id;
-    const capture = target ? undefined : captured();
-    const original = capture?.after ?? base;
+    if (row && body !== undefined) startChange(action, blocker, { ...row, body }, target !== undefined);
+  };
 
-    const next = (blockers: number[]) => action === "add"
-      ? [...new Set([...blockers, blocker])] : blockers.filter(id => id !== blocker);
+  const startChange = (action: "add" | "remove", blocker: number, base: Todo, targeted: boolean) => {
+    const targetId = base.id, capture = targeted ? undefined : captured(), original = capture?.after ?? base;
 
+    const next = blockersAfter(action, blocker);
     // Each queued choice owns its revision, even while its History read is outstanding.
     const destination = { surface: "todos", object: String(base.id), recipient: `blockers:${crypto.randomUUID()}` };
     const expected = capture?.seq ?? null;
 
-    const origin = { home: base.home, originalTitle: original.title, originalBody: original.body, originalDone: original.done,
-      originalBlockers: original.blockers.map(String), originalChange: expected, action, blocker };
-
-    const waiting = { ...origin, title: original.title, body: original.body, done: original.done,
-      blockers: next(original.blockers).map(String), baseBlockers: original.blockers.map(String), expected_change: expected };
+    const { origin, waiting } = blockerDrafts(base, original, action, blocker, expected, next);
 
     // Each pick owns its field for as long as it runs.
     const [choice, dispose] = createRoot(done => [createDraftField(drafts, destination, blockerSchema), done] as const);
@@ -243,41 +281,34 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
 
   return (
     <>
-      <div class="todo-detail" tabindex={-1} ref={detail} data-history-region={`todo:${props.id}`}>
+      <div class="todo-detail" tabindex={-1} ref={element => { detail = element; holdingPlace()(element); }} data-history-region={`todo:${props.id}`}>
         <Show when={todo()}>{current => <TodoHeader navigation={props.navigation} todo={current()} order={order()} navigate={navigate} remove={remove} deleting={deleting()} fail={setFailure} registerOwner={open => { openOwner = open; }} />}</Show>
         <RestorePending refusal={deletionRefusal()} uncertain={drafts.undo.uncertain()} press={deleteRefused()} />
           <Show
             when={todo()}
           >
-            {(current) => (
+            {row => (
               <>
                 <div class="todo-detail-title" ref={(element) => { titleRow = element; }}>
-                  <EditableText
-                    todo={current()}
-                    captured={captured}
-                    saved={saved}
-                    onSaved={clearFailure}
-                    onFailure={(message, dismiss) => { setTitleFailure(message); dismissTitle = dismiss; }}
-                    name="title"
-                    multiline={false}
-                    commit={async (title, expected_change) => { await applied(() => app.rpc("todo.update", { id: props.id, title, body: null, expected_change })); }}
-                  />
+                  <Show when={full()} fallback={<div class="todo-editable"><p class="todo-title-fallback">{row().title}</p></div>}>{current => (
+                    <EditableText todo={current()} captured={captured} saved={saved} onSaved={clearFailure} name="title" multiline={false}
+                      onFailure={(message, dismiss) => { setTitleFailure(message); dismissTitle = dismiss; }}
+                      commit={commitField(app, openedId, "title")}
+                    />
+                  )}</Show>
                 </div>
-                <TodoMeta todo={{ ...(props.todos.byId().get(props.id) ?? current()), blockers: (answered() ?? current()).blockers }} graph={props.todos.blockerGraph()} toggle={toggle} change={changeBlockers}
-                  {...shownOwner(current().owner)}
+                <TodoMeta todo={{ ...row(), blockers: (answered() ?? row()).blockers }} graph={props.todos.blockerGraph()} toggle={toggle} change={changeBlockers}
+                  {...shownOwner(row().owner)}
                   assign={anchor => openOwner?.(anchor)} fail={setFailure} />
-                <div class="todo-detail-body">
-                <EditableText
-                  todo={current()}
-                  captured={captured}
-                  saved={saved}
-                  onSaved={clearFailure}
-                  name="body" multiline
-                  commit={async (body, expected_change) => { await applied(() => app.rpc("todo.update", { id: props.id, title: null, body, expected_change })); }}
-                  latest={() => app.rpc("todo.getHistory", { id: props.id }).then(history => history.changes.at(-1)?.seq ?? null)}
-                />
-                </div>
-                <TodoPr id={props.id} pr={(props.todos.byId().get(props.id) ?? current()).pr} done={(props.todos.byId().get(props.id) ?? current()).done} onSaved={clearFailure} /><TodoRefs id={props.id} saved={saved} onSaved={clearFailure} />
+                <Show when={full()}>{current => (
+                  <div class="todo-detail-body">
+                    <EditableText todo={current()} captured={captured} saved={saved} onSaved={clearFailure} name="body" multiline
+                      commit={commitField(app, openedId, "body")}
+                      latest={() => app.rpc("todo.getHistory", { id: props.id }).then(history => history.changes.at(-1)?.seq ?? null)}
+                    />
+                  </div>
+                )}</Show>
+                <TodoPr id={props.id} pr={row().pr} done={row().done} onSaved={clearFailure} /><TodoRefs id={props.id} saved={saved} onSaved={clearFailure} />
                 <TodoComments id={props.id} saved={saved} onSaved={clearFailure} onSent={props.onComment} onCapture={setCaptured} />
               </>
             )}
