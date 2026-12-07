@@ -253,7 +253,7 @@ export const RailRowView = (props: {
     const status = doorStatus();
     const cause = errorCause(status, connected.rail.dismissed(props.row.node));
 
-    const idleEnd = props.row.node.status?.label === sharedCopy.idleEndLabel ? sharedCopy.endedByIdleness : "";
+    const idleEnd = status?.label === sharedCopy.idleEndLabel ? sharedCopy.endedByIdleness : "";
 
     return [LABELS[shown], cause ?? (statusLabel().toLowerCase() !== LABELS[shown].toLowerCase() ? statusLabel() : ""), idleEnd, ...reasons()].filter(Boolean).join(copy.comma);
   };
