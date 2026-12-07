@@ -1,0 +1,93 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRoot } from "solid-js";
+import { createScreens, HIDDEN_RELEASE_MS, MAX_LIVE_EMULATORS } from "./screens";
+import { connectFakeProject, fakeEmulators, subscribed } from "./paneHarness";
+import { info } from "../testing/nodes";
+import type { TerminalInfo } from "@contracts/terminal/TerminalInfo";
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] }); localStorage.clear(); });
+
+afterEach(() => { vi.useRealTimers(); });
+
+const mount = async (ids: string[]) => {
+  let terminals: TerminalInfo[] = ids.map(id => info(id));
+  const { app, connected } = await connectFakeProject([], terminals);
+
+  app.handlers["terminal.list"] = () => terminals;
+  await connected.rail.refresh({ terminals: true });
+
+  const { factory, made } = fakeEmulators();
+  const all: { id: string; fake: NonNullable<ReturnType<typeof made.get>> }[] = [];
+
+  const screens = createRoot(() => createScreens(connected, (id, copy) => {
+    const emulator = factory(id, copy);
+    const fake = made.get(id);
+
+    if (fake) all.push({ id, fake });
+
+    return emulator;
+  }));
+
+  const alive = (id?: string) => all.filter(entry => !entry.fake.disposed && (id === undefined || entry.id === id)).length;
+  const set = async (next: TerminalInfo[]) => { terminals = next; await connected.rail.refresh({ terminals: true }); };
+
+  return { app, screens, alive, all, set, host: () => document.createElement("div") };
+};
+
+describe("U8892 terminal emulators are released", () => {
+  it("u8892a_hidden_terminal_emulator_is_disposed_and_restored_on_show", async () => {
+    const { app, screens, alive, all, host } = await mount(["t1"]);
+
+    screens.show("t1", host());
+    await subscribed(app, "t1");
+
+    const snapshots = () => app.calls.filter(call => call.method === "terminal.snapshot").length;
+
+    await vi.waitFor(() => expect(snapshots()).toBe(1));
+    screens.hide("t1");
+    vi.advanceTimersByTime(HIDDEN_RELEASE_MS - 1);
+    screens.show("t1", host());
+    screens.hide("t1");
+    vi.advanceTimersByTime(HIDDEN_RELEASE_MS - 1);
+    expect(alive("t1")).toBe(1);
+
+    vi.advanceTimersByTime(1);
+    expect(alive("t1")).toBe(0);
+
+    screens.show("t1", host());
+    await subscribed(app, "t1");
+    expect(all.filter(entry => entry.id === "t1")).toHaveLength(2);
+    expect(alive("t1")).toBe(1);
+    await vi.waitFor(() => expect(snapshots()).toBe(2));
+  });
+
+  it("u8892b_exited_or_removed_terminal_emulator_is_disposed", async () => {
+    const { app, screens, alive, set } = await mount(["t1", "t2", "t3"]);
+
+    for (const id of ["t1", "t2", "t3"]) { screens.show(id, document.createElement("div")); await subscribed(app, id); }
+
+    screens.hide("t1");
+    await set([info("t1", { running: false, exit_code: 0 }), info("t2"), info("t3")]);
+    expect(alive("t1")).toBe(0);
+
+    await set([info("t1", { running: false, exit_code: 0 }), info("t3")]);
+    expect(alive("t2")).toBe(0);
+    expect(alive("t3")).toBe(1);
+  });
+
+  it("u8892c_thirty_terminals_shown_in_turn_never_hold_more_than_the_cap", async () => {
+    const ids = Array.from({ length: 30 }, (_, index) => `t${index}`);
+    const { screens, alive, set } = await mount(ids);
+
+    for (const id of ids) {
+      screens.show(id, document.createElement("div"));
+      expect(alive()).toBeLessThanOrEqual(MAX_LIVE_EMULATORS);
+      screens.hide(id);
+    }
+
+    await set(ids.slice(20).map(id => info(id, { running: false, exit_code: 0 })));
+    expect(alive()).toBeLessThanOrEqual(MAX_LIVE_EMULATORS);
+    expect(ids.slice(0, 20).every(id => alive(id) === 0)).toBe(true);
+    expect(ids.slice(20).every(id => alive(id) === 0)).toBe(true);
+  });
+});
