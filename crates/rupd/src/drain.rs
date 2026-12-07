@@ -119,7 +119,6 @@ async fn run_on(root: PathBuf, socket: PathBuf, watch: bool) {
     use notify::Watcher;
     const EXPIRY_PASS: std::time::Duration = std::time::Duration::from_secs(60 * 60);
     let queue = rpc::spool::queue(&root, &socket);
-    let _ = std::fs::create_dir_all(&queue);
     let (events, mut changed) = tokio::sync::mpsc::unbounded_channel::<()>();
     // `events` stays alive here, so a watcher that never starts leaves `changed` pending.
     let sender = events.clone();
@@ -131,13 +130,28 @@ async fn run_on(root: PathBuf, socket: PathBuf, watch: bool) {
     })
     .ok()
     .filter(|_| watch);
-    if let Some(watcher) = &mut watcher {
-        let _ = watcher.watch(&queue, notify::RecursiveMode::NonRecursive);
-    }
+    let mut watched: Option<PathBuf> = None;
     let mut workers: HashMap<String, tokio::task::JoinHandle<bool>> = HashMap::new();
     let mut retry_at: HashMap<String, Instant> = HashMap::new();
     let mut last_expiry: Option<Instant> = None;
     loop {
+        // The queue is made by the first line spooled, never by the Daemon, so until then its
+        // nearest existing parent is watched and the watch moves down as the folders appear.
+        if let Some(watcher) = &mut watcher {
+            if let Some(target) = queue.ancestors().find(|p| p.is_dir()) {
+                if watched.as_deref() != Some(target) {
+                    if let Some(old) = watched.take() {
+                        let _ = watcher.unwatch(&old);
+                    }
+                    if watcher
+                        .watch(target, notify::RecursiveMode::NonRecursive)
+                        .is_ok()
+                    {
+                        watched = Some(target.to_owned());
+                    }
+                }
+            }
+        }
         if last_expiry.is_none_or(|at| at.elapsed() >= EXPIRY_PASS) {
             last_expiry = Some(Instant::now());
             let (root, own) = (root.clone(), queue.clone());
