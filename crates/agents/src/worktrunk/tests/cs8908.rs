@@ -1,6 +1,15 @@
 //! CS8908: an idle Daemon starts no child, and one edit starts one `git status`.
 use super::*;
 
+/// Lets background threads finish while the paused clock moves a second per turn.
+async fn spin(real: Duration) {
+    let end = Instant::now() + real;
+    while Instant::now() < end {
+        tokio::time::advance(Duration::from_secs(1)).await;
+        tokio::task::yield_now().await;
+    }
+}
+
 fn spawn_calls() -> u64 {
     rpc::busy::snapshot()
         .iter()
@@ -73,13 +82,9 @@ async fn settled_ten_worktrees() -> (
         .any(|lane| lane.running)
     {
         assert!(Instant::now() < deadline, "collectors did not finish");
-        std::thread::sleep(Duration::from_millis(10));
         tokio::task::yield_now().await;
     }
-    for _ in 0..20 {
-        std::thread::sleep(Duration::from_millis(50));
-        tokio::time::advance(Duration::from_secs(1)).await;
-    }
+    spin(Duration::from_millis(1000)).await;
     (vec![repo, data, fixture_dir], shared, agents, ids)
 }
 
@@ -115,10 +120,7 @@ async fn cs8908e_one_edit_starts_one_git_status_for_that_worktree() {
     let before = status_calls();
     let record = shared.node(&ids[0]).unwrap().worktree().unwrap();
     std::fs::write(Path::new(&record.path).join("edited"), "x").unwrap();
-    for _ in 0..40 {
-        std::thread::sleep(Duration::from_millis(50));
-        tokio::time::advance(Duration::from_secs(1)).await;
-    }
+    spin(Duration::from_millis(1000)).await;
     assert!(agents.worktree_state(&ids[0], false).await.unwrap().dirty);
     assert_eq!(status_calls() - before, 1);
 }
