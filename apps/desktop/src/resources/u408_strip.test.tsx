@@ -154,6 +154,25 @@ describe("u408 the Resource strip", () => {
     expect(app.calls.filter(call => ["agent.spawn", "ask.send", "terminal.write"].includes(call.method))).toHaveLength(0);
   });
 
+  it("re9023_resource_strip_reads_on_the_resources_event", async () => {
+    const moved = (id: string) => event({ name: "agent.resourcesChanged", data: { id } });
+    let sample = RESULT;
+
+    const { app, calls, view } = await mount([agent("a", "working", "x"), agent("b", "working", "y")], { result: () => sample });
+
+    await settle();
+    expect(calls()).toBe(1);
+    sample = { ...RESULT, agents: [{ id: "a", memory_bytes: 900e6, cpu_percent: 18, disk_bytes: 2.1e9 }] };
+    app.emit(moved("b"));
+    await settle();
+    expect(calls()).toBe(1);
+    app.emit(moved("a"));
+    await settle();
+    expect(calls()).toBe(2);
+    expect(words()).toContain(`memory ${sizeText(900e6)}`);
+    view.unmount();
+  });
+
   it("re8934d_resource_strip_reads_on_a_push_not_a_poll", async () => {
     let release: (value: Resources) => void = () => {};
 

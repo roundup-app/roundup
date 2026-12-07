@@ -14,9 +14,9 @@ import { WorktreeControl } from "../changes/WorktreeControl";
 import "./styles.css";
 import { isDoor } from "../state/doorNode";
 
-/** RE8934d: the Agent an Event says moved its numbers (status, tool call, Worktree); the strip reads again on each, never on a timer. */
+/** RE8934d: the Agent an Event says moved its numbers (status, tool call, Worktree, resources changed); the strip reads again on each, never on a timer. */
 const movedBy = (event: DaemonEvent): string | null =>
-  event.name === "agent.status" ? (event.data.status.kind === "working" ? event.data.id : null) : event.name === "agent.toolCall" || event.name === "agent.worktreeState" ? event.data.id : null;
+  event.name === "agent.status" ? (event.data.status.kind === "working" ? event.data.id : null) : event.name === "agent.toolCall" || event.name === "agent.resourcesChanged" || event.name === "agent.worktreeState" ? event.data.id : null;
 
 const isRunning = (node: RailNode): boolean => isDoor(node) && node.status?.kind === "working";
 

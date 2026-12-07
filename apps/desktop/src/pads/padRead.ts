@@ -40,7 +40,10 @@ type Shared = { read: PadRead; settle: (pads: readonly Pad[]) => void };
 
 const shared = new WeakMap<ConnectedProject, Shared>();
 
-const make = (path: string): Shared => {
+const burst = 4;
+
+const make = (connected: ConnectedProject): Shared => {
+  const path = connected.project.path;
   const storage = padReadStorage(path);
   const saved = storage.read();
   const [revisions, setRevisions] = createSignal<Record<string, string>>(saved ?? {});
@@ -65,11 +68,37 @@ const make = (path: string): Shared => {
     textStorage.write(kept);
   };
 
+  // U7706b: a read keeps its own Revision and text, and never replaces a newer record.
+  const keepFetched = (fetched: Pad) => {
+    const recorded = revisions()[fetched.incarnation];
+
+    if (recorded !== undefined && BigInt(recorded) > BigInt(fetched.revision)) return;
+
+    write({ [fetched.incarnation]: String(fetched.revision) }, [fetched]);
+  };
+
+  const fetchTexts = async (pads: readonly Pad[]) => {
+    const queue = [...pads];
+
+    const worker = async () => {
+      for (let pad = queue.shift(); pad; pad = queue.shift()) {
+        try {
+          keepFetched(await connected.app.rpc("pad.read", { name: pad.name }));
+        } catch {
+          // read-guarded: the Pad stays counted read with no kept text.
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(burst, queue.length) }, worker));
+  };
+
   // The first answered list of a Project with no record, even an empty one, counts every Pad as read.
   const settle = (pads: readonly Pad[]) => {
     if (!baselined) {
       baselined = true;
-      write(Object.fromEntries(pads.map(pad => [pad.incarnation, String(pad.revision)])), pads);
+      write(Object.fromEntries(pads.map(pad => [pad.incarnation, String(pad.revision)])), []);
+      void fetchTexts(pads.filter(pad => pad.text.length <= keptTextCap));
 
       return;
     }
@@ -101,7 +130,7 @@ const make = (path: string): Shared => {
 /** The Project's read record, kept by the App as unread finishes are (U3566); no RPC reads or writes it. */
 export const usePadRead = (list: PadList = usePadList()): PadRead => {
   const connected = useConnectedProject();
-  const entry = shared.get(connected) ?? make(connected.project.path);
+  const entry = shared.get(connected) ?? make(connected);
 
   shared.set(connected, entry);
   createEffect(() => list.loaded() ? list.pads() : null, pads => { if (pads) entry.settle(pads); });

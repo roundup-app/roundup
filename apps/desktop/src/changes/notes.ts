@@ -286,10 +286,11 @@ const createNotes = (firstApp: AppSeam, project: string, storage: ReturnType<typ
   const records = () => storage.list().filter(draft => draft.destination.surface === "changes" && draft.policy === "ordinary");
   const restored = new Map<string, Recipient>();
   const invalid = new Set<string>();
-  const restoredRevisions = new Map<string, string>();
   let next = 0;
 
   const load = () => {
+    const restoredRevisions = new Map<string, string>();
+
     for (const draft of records()) {
       const id = draft.destination.recipient;
 

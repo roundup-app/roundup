@@ -33,6 +33,8 @@ export type DoorFacts = {
 	can_resume: boolean,
 	/**  U7191b: the Daemon holds a saved conversation (A21) for this Agent or Door, running or exited; Restart resumes it. `false` for a Terminal. */
 	has_conversation: boolean,
+	/**  AF1: the Agent holds a draft report the user may send; the Rail row shows its mark. */
+	feedback_draft: boolean,
 	/**  Permission prompts are off for the last acknowledged Attempt; cleared on reopen. */
 	yolo: boolean,
 	/**  E6: whether the Agent's `rup mcp` has reported to the Daemon. `None` for a Workstream that is no Door, a Terminal, and an Agent with no live Terminal. */
@@ -56,6 +58,8 @@ export type DoorFacts = {
 	tool_call?: agent$ToolCall.ToolCall,
 	/**  DCL1: why Messages to this Agent, or to a Workstream's Door, have not reached it (`inbox write failed`); absent when none is failing. */
 	unreachable?: string,
+	/**  R8883b: why the Agent's order or last instruction was never written to its session, once its tries are spent; absent when none is undelivered. */
+	undelivered?: string,
 	/**  U6248b: the Agent's turn ended on a Claude service error and roundup resumes it; absent when none does. */
 	resume?: agent$ResumeWait.ResumeWait,
 	/**  A2681a: available conversation parts, only after the Agent's program exits. */
