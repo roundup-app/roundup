@@ -150,13 +150,17 @@ impl Notifier {
     pub fn track(&self, _roots: &HashSet<u32>) {}
 }
 
-#[cfg(all(test, target_vendor = "apple"))]
+#[cfg(test)]
 mod tests {
+    #[cfg(target_vendor = "apple")]
     use super::*;
+    #[cfg(target_vendor = "apple")]
     use std::sync::mpsc;
+    #[cfg(target_vendor = "apple")]
     use std::time::Duration;
 
     /// AMG9: a process starting in a tracked tree is a platform notice, within 1 s.
+    #[cfg(target_vendor = "apple")]
     #[test]
     fn amg9_a_process_start_in_a_tracked_tree_is_noticed_within_1_s() {
         let (tx, rx) = mpsc::channel();
