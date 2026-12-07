@@ -669,11 +669,13 @@ mod tests {
         let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
         let walked = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
         let log = Arc::clone(&walked);
-        let mut sampler = Sampler::default();
-        sampler.walk = Arc::new(move |path| {
-            log.lock().push(path.to_path_buf());
-            Some(9)
-        });
+        let sampler = Sampler {
+            walk: Arc::new(move |path| {
+                log.lock().push(path.to_path_buf());
+                Some(9)
+            }),
+            ..Sampler::default()
+        };
         let ids = ["a", "b", "c"];
         let me = std::process::id();
         let running: Vec<_> = ids.iter().map(|id| (id.to_string(), me)).collect();

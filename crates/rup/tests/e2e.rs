@@ -21,6 +21,7 @@ mod wake;
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use contexts::*;
