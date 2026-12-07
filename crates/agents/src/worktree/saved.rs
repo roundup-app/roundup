@@ -164,7 +164,7 @@ impl Git {
         index: Option<&Path>,
         args: &[&str],
     ) -> Result<String, RpcError> {
-        let mut command = Command::new("git");
+        let mut command = rpc::busy::command("git");
         command
             .current_dir(dir)
             .env("PATH", &self.path)

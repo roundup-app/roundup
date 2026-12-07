@@ -3,11 +3,11 @@
 //! below it), and the runner reads the notes it has not given yet when the Agent's turn ends.
 //! A note rides in a ref only: no Issue comment, workflow input or log carries it.
 
+use rpc::busy::Command;
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::io;
 use std::path::Path;
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rpc::RpcError;
@@ -55,7 +55,7 @@ pub async fn push(dir: &Path, run_key: &str, body: &str) -> Result<(), RpcError>
 }
 
 fn git_out(dir: &Path, args: &[&str]) -> io::Result<String> {
-    let done = rpc::busy::output(Command::new("git").args(args).current_dir(dir))?;
+    let done = rpc::busy::output(rpc::busy::command("git").args(args).current_dir(dir))?;
     if !done.status.success() {
         return Err(io::Error::other("git could not read the run's notes"));
     }

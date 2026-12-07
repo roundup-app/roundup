@@ -47,7 +47,7 @@ impl Client {
         cancel: Arc<AtomicBool>,
         await_quiescent: bool,
     ) -> Result<Self, Stop> {
-        let mut child = Command::new(program)
+        let mut child = rpc::busy::command(program)
             .args(args)
             .current_dir(root)
             .envs(env.iter().map(|(k, v)| (k, v)))

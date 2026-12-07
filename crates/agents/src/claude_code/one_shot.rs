@@ -70,7 +70,7 @@ pub(super) fn command(
         .map_err(|err| format!("settings: {err}"))?;
     serde_json::to_writer(file.as_file_mut(), &settings)
         .map_err(|err| format!("settings: {err}"))?;
-    let mut command = Command::new(&launcher.bin);
+    let mut command = rpc::busy::command(&launcher.bin);
     command.arg("-p");
     command.args(["--model", model, "--effort", effort]);
     command

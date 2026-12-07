@@ -69,13 +69,14 @@ mod read {
     }
 
     fn run() -> Option<Vec<(String, String)>> {
-        let mut child = Command::new(super::super::launch::bin(|name| std::env::var_os(name)))
-            .arg("models")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
+        let mut child =
+            rpc::busy::command(super::super::launch::bin(|name| std::env::var_os(name)))
+                .arg("models")
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()?;
         let mut stdout = child.stdout.take()?;
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {

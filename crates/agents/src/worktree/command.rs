@@ -138,7 +138,7 @@ impl Git {
             }
             None => Stdio::null(),
         };
-        let mut command = Command::new("git");
+        let mut command = rpc::busy::command("git");
         command
             .current_dir(project)
             .env("PATH", &self.path)

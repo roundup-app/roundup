@@ -34,7 +34,7 @@ pub(crate) fn read_procs() -> Vec<Proc> {
     if Path::new("/proc/self/stat").exists() {
         return read_proc_fs();
     }
-    let Ok(out) = std::process::Command::new("ps")
+    let Ok(out) = rpc::busy::command("ps")
         .args(["-ax", "-o", "pid=,ppid=,rss=,time="])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

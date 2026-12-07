@@ -22,7 +22,7 @@ struct Row<'a> {
 /// The process table as `ps` prints it, which macOS and Linux both do.
 pub(crate) fn read_table() -> std::io::Result<String> {
     let out = rpc::busy::output(
-        Command::new("ps")
+        rpc::busy::command("ps")
             .args(["-ax", "-ww", "-o", "pid=,ppid=,comm=,args="])
             .stderr(Stdio::null()),
     )?;

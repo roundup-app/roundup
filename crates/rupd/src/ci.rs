@@ -5,10 +5,10 @@
 //! finished step pushes each Agent's saved conversation, and a payload with `resume_of` continues
 //! the conversation the run it names saved instead of starting the Extension's step.
 
+use rpc::busy::Command;
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -111,7 +111,7 @@ fn fail(what: &str) -> io::Error {
 }
 
 fn git(args: &[&str]) -> io::Result<std::process::Output> {
-    Command::new("git").args(args).output()
+    rpc::busy::command("git").args(args).output()
 }
 
 /// A key or hold id goes into a ref name; anything else could name another ref.

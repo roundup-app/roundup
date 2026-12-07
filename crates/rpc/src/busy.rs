@@ -10,11 +10,13 @@ use std::future::{Future, poll_fn};
 use std::io::{self, Read};
 use std::path::Path;
 use std::pin::pin;
-use std::process::{Command, Output, Stdio};
+pub use std::process::Command;
+use std::process::{Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::thread::{self, ThreadId};
 use std::time::Instant;
+pub use tokio::process::Command as AsyncCommand;
 
 use rustix::time::{ClockId, clock_gettime};
 use wait4::Wait4;
@@ -116,6 +118,16 @@ fn record(counter: &Counter, began: Instant) {
     counter.calls.fetch_add(1, Ordering::Relaxed);
     // A call that ran is never read as no time.
     counter.nanos.fetch_add(nanos.max(1), Ordering::Relaxed);
+}
+
+/// The only place a Daemon crate builds a child process (CS8908b); `output` counts the ones it waits for.
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    Command::new(program)
+}
+
+/// `command` for a child the Daemon's runtime waits for.
+pub fn async_command(program: impl AsRef<std::ffi::OsStr>) -> AsyncCommand {
+    AsyncCommand::new(program)
 }
 
 /// The kind a child is counted under: its program and first subcommand (`git status`, `wt list`, `ps`).
@@ -430,6 +442,68 @@ mod tests {
         assert_eq!(spawn_row("cs8908a-no-such-program").calls, 1);
         output(Command::new("sh").args(["-c", "exit 3"])).unwrap();
         assert_eq!(spawn_row("sh").calls, 1);
+    }
+
+    /// Production text of a source file: what precedes its inline `#[cfg(test)] mod … {` block.
+    fn production_text(text: &str) -> &str {
+        for (i, _) in text.match_indices("#[cfg(test)]") {
+            let rest = text[i + 12..].trim_start();
+            let rest = rest.strip_prefix("pub ").unwrap_or(rest);
+            if rest.starts_with("mod ") && rest.lines().next().is_some_and(|l| l.ends_with('{')) {
+                return &text[..i];
+            }
+        }
+        text
+    }
+
+    fn rust_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if path.is_dir() {
+                if name != "tests" && name != "evidence" && name != "import_tests" {
+                    rust_files(&path, out);
+                }
+            } else if name.ends_with(".rs")
+                && !name.ends_with("tests.rs")
+                && !name.ends_with("_tests.rs")
+                && name != "fixtures.rs"
+            {
+                out.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn cs8908b_command_is_spawned_only_by_the_helper() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut found = Vec::new();
+        for name in ["agents", "rupd", "messages", "terminal", "todos"] {
+            let mut files = Vec::new();
+            rust_files(&crates.join(name).join("src"), &mut files);
+            for file in files {
+                let text = std::fs::read_to_string(&file).unwrap();
+                for (n, line) in production_text(&text).lines().enumerate() {
+                    let code = line.trim_start();
+                    if code.starts_with("//") {
+                        continue;
+                    }
+                    if code.contains("Command::new") || code.contains("std::process::Command") {
+                        found.push(format!("{}:{}", file.display(), n + 1));
+                    }
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "spawn through rpc::busy::command: {found:#?}"
+        );
     }
 
     #[test]

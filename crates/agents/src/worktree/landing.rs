@@ -70,7 +70,7 @@ impl Git {
                 let command = remote::argv(["sh", "-c", "exec 2>&1; eval \"$1\"", "sh", check]);
                 self.exec_on(&machine, &worktree.path, &command, remote::CHECK_LIMIT)
             }
-            None => Command::new("sh")
+            None => rpc::busy::command("sh")
                 .current_dir(&worktree.path)
                 .args(["-c", "exec 2>&1; eval \"$1\"", "sh", check])
                 .stdin(Stdio::null())

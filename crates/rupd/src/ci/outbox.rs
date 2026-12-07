@@ -355,7 +355,7 @@ fn commit(repo: &PathBuf, text: &str, parent: Option<&str>) -> io::Result<String
 }
 
 pub(super) fn git_in(repo: &PathBuf, args: &[&str], input: Option<&str>) -> io::Result<String> {
-    let mut child = Command::new("git")
+    let mut child = rpc::busy::command("git")
         .args(args)
         .current_dir(repo)
         .stdin(Stdio::piped())

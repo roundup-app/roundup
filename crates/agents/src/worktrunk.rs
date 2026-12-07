@@ -570,7 +570,7 @@ fn execute_until(
     cancelled: &AtomicBool,
     deadline: Instant,
 ) -> Result<Vec<u8>, String> {
-    let mut command = Command::new(executable);
+    let mut command = rpc::busy::command(executable);
     // The release also supports WORKTRUNK__* scalar overrides. Remove them so
     // neither file config nor ambient environment can add executable columns.
     for (key, _) in std::env::vars_os() {

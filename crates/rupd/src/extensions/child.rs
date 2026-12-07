@@ -81,7 +81,7 @@ impl Child {
         granted: Vec<Capability>,
         log: Option<&Path>,
     ) -> std::io::Result<Started> {
-        let mut process = Command::new(node)
+        let mut process = rpc::busy::async_command(node)
             .arg("--disable-sigusr1")
             .arg("-e")
             .arg(RUNNER)

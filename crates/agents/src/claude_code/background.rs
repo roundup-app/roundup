@@ -22,7 +22,7 @@ pub const POLL_MS: i64 = 2000;
 /// The process table with each process's age, as `ps` prints it on macOS and Linux.
 pub(crate) fn read_table() -> std::io::Result<String> {
     let out = rpc::busy::output(
-        Command::new("ps")
+        rpc::busy::command("ps")
             .args(["-ax", "-ww", "-o", "pid=,ppid=,etime=,args="])
             .stderr(Stdio::null()),
     )?;

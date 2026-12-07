@@ -147,7 +147,7 @@ impl Git {
         let Some((program, args)) = command.split_first() else {
             return Err(unreachable("no git command to run".to_owned()));
         };
-        let mut child = Command::new(program)
+        let mut child = rpc::busy::command(program)
             .args(args)
             .current_dir(repo)
             .env("PATH", &self.path)
