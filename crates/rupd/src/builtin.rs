@@ -130,7 +130,10 @@ impl Daemon {
                     event = events.next_published() => event,
                 };
                 let Some(event) = event else { return };
-                if frames.send(crate::connection::Frame::Shared(event.line())).is_err() {
+                if frames
+                    .send(crate::connection::Frame::Shared(event.line()))
+                    .is_err()
+                {
                     return;
                 }
             }

@@ -340,10 +340,7 @@ async fn tree_with(h: &Harness, name: &str) -> Value {
         .unwrap()
 }
 
-async fn placed(
-    events: &mut rpc::Live,
-    id: &Value,
-) -> Value {
+async fn placed(events: &mut rpc::Live, id: &Value) -> Value {
     loop {
         let event = tokio::time::timeout(Duration::from_secs(2), events.recv())
             .await

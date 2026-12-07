@@ -56,11 +56,7 @@ async fn state(f: &Fixture, id: &str) -> Value {
 }
 
 /// The `agent.worktreeState` events for `id` that arrive within `window`.
-async fn state_events(
-    rx: &mut rpc::Live,
-    id: &str,
-    window: Duration,
-) -> Vec<Value> {
+async fn state_events(rx: &mut rpc::Live, id: &str, window: Duration) -> Vec<Value> {
     let mut seen = Vec::new();
     let end = tokio::time::Instant::now() + window;
     while let Ok(Ok(event)) = tokio::time::timeout_at(end, rx.recv()).await {

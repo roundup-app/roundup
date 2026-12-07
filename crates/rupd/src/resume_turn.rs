@@ -11,11 +11,7 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::digest::Reader;
 
 /// Runs until the Bus closes.
-pub async fn resume_turns(
-    reader: Reader,
-    agents: Arc<agents::Agents>,
-    mut events: rpc::Live,
-) {
+pub async fn resume_turns(reader: Reader, agents: Arc<agents::Agents>, mut events: rpc::Live) {
     loop {
         let busy = rpc::busy::pass("resume_turn");
         for id in agents.take_due_resumes() {

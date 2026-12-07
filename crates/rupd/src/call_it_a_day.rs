@@ -1,7 +1,7 @@
 //! PU3: `agent.callItADay` asks every live Agent under a scope for its pickup note, then stops it.
 use crate::*;
-use contracts::agent::{CallItADayParams, CalledItADay, DayEnded, NodeKind};
 use contracts::EventData;
+use contracts::agent::{CallItADayParams, CalledItADay, DayEnded, NodeKind};
 use std::collections::HashSet;
 use std::time::Duration;
 

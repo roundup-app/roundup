@@ -13,8 +13,7 @@ pub use client::{Client, OutputFrame};
 pub use error::{RpcError, code};
 pub use module::{
     Bus, Ctx, CtxOnly, Declared, EVENT_WINDOW, EventLog, Handler, Live, Module, Published, Reply,
-    Subscription,
-    WithParams, json, params, reply,
+    Subscription, WithParams, json, params, reply,
 };
 
 /// Why a module could not start (a bad database, an unwritable directory).

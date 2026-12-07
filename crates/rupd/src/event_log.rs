@@ -67,9 +67,52 @@ impl SqliteLog {
     }
 }
 
+impl SqliteLog {
+    fn write(&self) -> Result<(), RpcError> {
+        let db = self.db.lock();
+        let mut kept = self.kept.lock();
+        if kept.unwritten.is_empty() {
+            return Ok(());
+        }
+        let batch = std::mem::take(&mut kept.unwritten);
+        drop(kept);
+        let written = (|| -> rusqlite::Result<()> {
+            let tx = db.unchecked_transaction()?;
+            {
+                let mut insert =
+                    tx.prepare_cached("INSERT INTO events(id, event) VALUES (?1, ?2)")?;
+                for (seq, json) in &batch {
+                    insert.execute(params![
+                        *seq as i64,
+                        std::str::from_utf8(json).unwrap_or("")
+                    ])?;
+                }
+            }
+            let newest = batch.last().map_or(0, |(seq, _)| *seq);
+            let oldest: Option<i64> =
+                tx.query_row("SELECT MIN(id) FROM events", [], |row| row.get(0))?;
+            let rows = newest.saturating_sub(oldest.map_or(newest, |id| id as u64));
+            if rows >= EVENT_WINDOW + PRUNE_SLACK {
+                tx.execute(
+                    "DELETE FROM events WHERE id <= ?1",
+                    params![(newest - EVENT_WINDOW) as i64],
+                )?;
+            }
+            tx.commit()
+        })();
+        if let Err(err) = written {
+            let mut kept = self.kept.lock();
+            let later = std::mem::replace(&mut kept.unwritten, batch);
+            kept.unwritten.extend(later);
+            return Err(RpcError::internal(err));
+        }
+        Ok(())
+    }
+}
+
 impl Drop for SqliteLog {
     fn drop(&mut self) {
-        if let Err(err) = self.flush() {
+        if let Err(err) = self.write() {
             eprintln!("rupd: events were not written on close: {}", err.message);
         }
     }
@@ -99,39 +142,7 @@ impl EventLog for SqliteLog {
     }
 
     fn flush(&self) -> Result<(), RpcError> {
-        let db = self.db.lock();
-        let batch = std::mem::take(&mut self.kept.lock().unwritten);
-        if batch.is_empty() {
-            return Ok(());
-        }
-        let written = (|| -> rusqlite::Result<()> {
-            let tx = db.unchecked_transaction()?;
-            {
-                let mut insert =
-                    tx.prepare_cached("INSERT INTO events(id, event) VALUES (?1, ?2)")?;
-                for (seq, json) in &batch {
-                    insert.execute(params![*seq as i64, std::str::from_utf8(json).unwrap_or("")])?;
-                }
-            }
-            let newest = batch.last().map_or(0, |(seq, _)| *seq);
-            let oldest: Option<i64> =
-                tx.query_row("SELECT MIN(id) FROM events", [], |row| row.get(0))?;
-            let rows = newest.saturating_sub(oldest.map_or(newest, |id| id as u64));
-            if rows >= EVENT_WINDOW + PRUNE_SLACK {
-                tx.execute(
-                    "DELETE FROM events WHERE id <= ?1",
-                    params![(newest - EVENT_WINDOW) as i64],
-                )?;
-            }
-            tx.commit()
-        })();
-        if let Err(err) = written {
-            let mut kept = self.kept.lock();
-            let later = std::mem::replace(&mut kept.unwritten, batch);
-            kept.unwritten.extend(later);
-            return Err(RpcError::internal(err));
-        }
-        Ok(())
+        self.write()
     }
 
     fn read(&self, after: u64, limit: usize) -> Result<Vec<Event>, RpcError> {
@@ -144,10 +155,7 @@ impl EventLog for SqliteLog {
             if events.len() == limit {
                 break;
             }
-            if json
-                .windows(RETIRED.len())
-                .any(|window| window == RETIRED)
-            {
+            if json.windows(RETIRED.len()).any(|window| window == RETIRED) {
                 continue;
             }
             let mut event: Event = serde_json::from_slice(json).map_err(RpcError::internal)?;
@@ -435,5 +443,113 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(ahead.code, code::INVALID_PARAMS);
+    }
+
+    static DELETES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn count_deletes(event: rusqlite::trace::TraceEvent<'_>) {
+        if let rusqlite::trace::TraceEvent::Stmt(_, sql) = event
+            && sql.trim_start().starts_with("DELETE")
+        {
+            DELETES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn evp8930c_a_long_run_issues_no_per_event_delete() {
+        let dir = project();
+        let log = Arc::new(SqliteLog::open(dir.path()).unwrap());
+        log.db.lock().trace_v2(
+            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(count_deletes),
+        );
+        let bus = Bus::with_log(log.clone());
+        let total = 100_000;
+        for _ in 0..total {
+            bus.emit(Actor::user(), EventData::RailChanged);
+        }
+        let batches = (total / PRUNE_SLACK) as usize + 1;
+        let deletes = DELETES.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(deletes < batches, "{deletes} deletes for {batches} batches");
+        let (oldest, highest) = log.bounds().unwrap();
+        assert_eq!((oldest, highest), (total - EVENT_WINDOW + 1, total));
+        assert_eq!(log.read(0, usize::MAX).unwrap().len() as u64, EVENT_WINDOW);
+    }
+
+    #[test]
+    fn evp8930d_every_accepted_event_survives_a_reopen() {
+        let dir = project();
+        let total = PRUNE_SLACK * 2 + 17;
+        let first = open(dir.path());
+        for _ in 0..total {
+            first.emit(Actor::user(), EventData::RailChanged);
+        }
+        drop(first);
+        let saved = SqliteLog::open(dir.path())
+            .unwrap()
+            .read(0, usize::MAX)
+            .unwrap();
+        assert_eq!(
+            saved.iter().map(|e| e.seq).collect::<Vec<_>>(),
+            (1..=total).map(Some).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn evp8930a_allocations_per_event_do_not_grow_with_subscribers() {
+        fn frames_for(subscribers: usize) -> (usize, Vec<String>) {
+            let dir = project();
+            let daemon = crate::test_daemon(dir.path()).unwrap();
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            let mut received = Vec::new();
+            runtime.block_on(async {
+                for _ in 0..subscribers {
+                    let (events, frames) = tokio::sync::mpsc::unbounded_channel();
+                    let mut conn = crate::Conn {
+                        attested: false,
+                        settings_granted: false,
+                        actor: Actor::user(),
+                        peer: None,
+                        events,
+                        output: None,
+                    };
+                    daemon.events_subscribe(&mut conn, None).await.unwrap();
+                    received.push(frames);
+                }
+                daemon.bus.emit(Actor::user(), EventData::RailChanged);
+                for frames in &mut received {
+                    frames.recv().await.unwrap();
+                }
+            });
+            let measured = allocation_counter::measure(|| {
+                runtime.block_on(async {
+                    daemon.bus.emit(Actor::user(), EventData::RailChanged);
+                    for frames in &mut received {
+                        let frame = frames.recv().await.unwrap();
+                        std::hint::black_box(&frame);
+                        drop(frame);
+                    }
+                });
+            });
+            let mut texts = Vec::new();
+            runtime.block_on(async {
+                daemon.bus.emit(Actor::user(), EventData::RailChanged);
+                for frames in &mut received {
+                    let crate::connection::Frame::Shared(line) = frames.recv().await.unwrap()
+                    else {
+                        panic!("a subscriber frame shares the encoded line")
+                    };
+                    texts.push(String::from_utf8(line.to_vec()).unwrap());
+                }
+            });
+            (measured.count_total as usize, texts)
+        }
+
+        let (one, _) = frames_for(1);
+        let (ten, texts) = frames_for(10);
+        assert_eq!(one, ten, "allocations per event at 1 and 10 subscribers");
+        assert!(texts.windows(2).all(|pair| pair[0] == pair[1]));
     }
 }

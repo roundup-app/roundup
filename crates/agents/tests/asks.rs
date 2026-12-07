@@ -339,12 +339,7 @@ impl DoorHarness {
             agents::FirstSteerCompletion::Submitted
         );
     }
-    async fn changed(
-        &self,
-        events: &mut rpc::Live,
-        id: &Value,
-        state: &str,
-    ) -> Value {
+    async fn changed(&self, events: &mut rpc::Live, id: &Value, state: &str) -> Value {
         loop {
             let wire = serde_json::to_value(
                 tokio::time::timeout(Duration::from_secs(5), events.recv())
