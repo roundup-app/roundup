@@ -1,0 +1,176 @@
+//! AMG9: the platform's notices of a change the guard reads on: a process forking, executing or
+//! exiting in an Agent's tree (macOS kqueue `EVFILT_PROC`, through `nix`'s safe `Kqueue`), and the
+//! memory-pressure level changing (`native::Pressure`).
+
+use std::collections::HashSet;
+
+/// Tells `notify` of each change in the trees under the pids given to `track`. Dropping it ends
+/// its thread.
+pub struct Notifier {
+    #[cfg(target_vendor = "apple")]
+    kq: std::sync::Arc<nix::sys::event::Kqueue>,
+    #[cfg(target_vendor = "apple")]
+    _pressure: native::Pressure,
+}
+
+/// Start the platform's notices; `notify` runs off the caller's thread at each one.
+pub fn notices(notify: impl Fn() + Send + Sync + 'static) -> std::io::Result<Notifier> {
+    #[cfg(target_vendor = "apple")]
+    return kq::start(notify);
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        let _ = notify;
+        Ok(Notifier {})
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+mod kq {
+    use super::*;
+    use nix::errno::Errno;
+    use nix::sys::event::{EventFilter, EventFlag, FilterFlag, KEvent, Kqueue};
+    use std::sync::Arc;
+
+    /// The `EVFILT_USER` ident whose trigger ends the thread.
+    const STOP: usize = 0;
+
+    fn change(ident: usize, filter: EventFilter, flags: EventFlag, fflags: FilterFlag) -> KEvent {
+        KEvent::new(ident, filter, flags, fflags, 0, 0)
+    }
+
+    fn register(kq: &Kqueue, event: KEvent) {
+        // A pid that already exited fails with ESRCH; that exit was itself a change.
+        match kq.kevent(&[event], &mut [], None) {
+            Ok(_) | Err(Errno::ESRCH) => {}
+            Err(err) => log::warn!("memory guard: a process notice was not registered: {err}"),
+        }
+    }
+
+    fn watch_tree(kq: &Kqueue, pid: u32, seen: &mut HashSet<u32>) {
+        if !seen.insert(pid) {
+            return;
+        }
+        register(
+            kq,
+            change(
+                pid as usize,
+                EventFilter::EVFILT_PROC,
+                EventFlag::EV_ADD | EventFlag::EV_CLEAR,
+                FilterFlag::NOTE_FORK | FilterFlag::NOTE_EXEC | FilterFlag::NOTE_EXIT,
+            ),
+        );
+        for child in crate::guard::children_of(pid) {
+            watch_tree(kq, child, seen);
+        }
+    }
+
+    pub(super) fn start(notify: impl Fn() + Send + Sync + 'static) -> std::io::Result<Notifier> {
+        let notify = Arc::new(notify);
+        let pressure = {
+            let notify = Arc::clone(&notify);
+            native::Pressure::watch(move || notify())
+        };
+        let kq = Arc::new(Kqueue::new()?);
+        kq.kevent(
+            &[change(
+                STOP,
+                EventFilter::EVFILT_USER,
+                EventFlag::EV_ADD | EventFlag::EV_CLEAR,
+                FilterFlag::empty(),
+            )],
+            &mut [],
+            None,
+        )?;
+        let waiting = Arc::clone(&kq);
+        std::thread::Builder::new()
+            .name("guard-notices".into())
+            .spawn(move || {
+                let mut out = [change(
+                    STOP,
+                    EventFilter::EVFILT_USER,
+                    EventFlag::empty(),
+                    FilterFlag::empty(),
+                )];
+                loop {
+                    match waiting.kevent(&[], &mut out, None) {
+                        Ok(0) | Err(Errno::EINTR) => {}
+                        Ok(_) => {
+                            let [event] = &out;
+                            if event.filter() == Ok(EventFilter::EVFILT_USER) {
+                                break;
+                            }
+                            if event.fflags().contains(FilterFlag::NOTE_FORK) {
+                                // A fork: the new child is in the tree now; NOTE_TRACK does not
+                                // work on macOS, so the parent's children are listed again.
+                                watch_tree(&waiting, event.ident() as u32, &mut HashSet::new());
+                            }
+                            notify();
+                        }
+                        Err(err) => {
+                            log::warn!("memory guard: process notices stopped: {err}");
+                            break;
+                        }
+                    }
+                }
+            })?;
+        Ok(Notifier {
+            kq,
+            _pressure: pressure,
+        })
+    }
+
+    impl Notifier {
+        /// Watch each process in the trees under `roots`; a pid already watched is kept.
+        pub fn track(&self, roots: &HashSet<u32>) {
+            let mut seen = HashSet::new();
+            for &pid in roots {
+                watch_tree(&self.kq, pid, &mut seen);
+            }
+        }
+    }
+
+    impl Drop for Notifier {
+        fn drop(&mut self) {
+            register(
+                &self.kq,
+                change(
+                    STOP,
+                    EventFilter::EVFILT_USER,
+                    EventFlag::empty(),
+                    FilterFlag::NOTE_TRIGGER,
+                ),
+            );
+        }
+    }
+}
+
+#[cfg(not(target_vendor = "apple"))]
+impl Notifier {
+    /// Linux has no notice for a process in a tree starting or ending; the 30 s repair timer reads.
+    pub fn track(&self, _roots: &HashSet<u32>) {}
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_vendor = "apple")]
+    use super::*;
+    #[cfg(target_vendor = "apple")]
+    use std::sync::mpsc;
+    #[cfg(target_vendor = "apple")]
+    use std::time::Duration;
+
+    /// AMG9: a process starting in a tracked tree is a platform notice, within 1 s.
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn amg9_a_process_start_in_a_tracked_tree_is_noticed_within_1_s() {
+        let (tx, rx) = mpsc::channel();
+        let notifier = notices(move || {
+            let _ = tx.send(());
+        })
+        .unwrap();
+        notifier.track(&HashSet::from([std::process::id()]));
+        let mut child = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        assert!(rx.recv_timeout(Duration::from_secs(1)).is_ok());
+        child.wait().unwrap();
+    }
+}

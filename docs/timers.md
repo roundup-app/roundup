@@ -4,7 +4,6 @@ IC8900e: each `interval(`, `interval_at(`, `sleep(` and `sleep_until(` outside t
 
 | File | Period | Wake instead |
 |---|---|---|
-| `crates/agents/src/guard.rs` | 1 s while an Agent runs | `Park::wake` on a terminal or Agent status event; parked, no reading, while no Agent has a program |
 | `crates/rupd/src/drain.rs` | 30 s repair; 100 ms while a worker runs; 2 s retry | filesystem event in the queue folder |
 | `crates/rupd/src/phone/mod.rs` | 2 s view, 500 ms recheck, while a phone is paired | not yet: `rail.changed` (#8881) |
 | `crates/rupd/src/ci.rs` | 500 ms while a CI step runs | not yet: the step's output change, repair 5 s |

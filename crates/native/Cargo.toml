@@ -8,25 +8,44 @@ version.workspace = true
 harness = false
 
 [features]
-idle-perf = []
+default = ["app"]
+# The App's windows, menus and WebKit; the Daemon builds `native` without it, so it pulls in no
+# tauri (AMG9: the memory-pressure source).
+app = [
+    "dep:tauri",
+    "dep:log",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:thiserror",
+    "dep:tauri-plugin-global-shortcut",
+    "dep:tauri-nspanel",
+    "dep:tauri-plugin-positioner",
+    "dep:muda",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-foundation",
+    "dep:objc2-user-notifications",
+]
+idle-perf = ["app"]
 
 [dependencies]
-tauri = { version = "2", default-features = false, features = ["wry", "tray-icon"] }
+tauri = { version = "2", default-features = false, features = ["wry", "tray-icon"], optional = true }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
-log = "0.4"
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-tauri-plugin-global-shortcut = "=2.4.1"
-tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", rev = "ef6e3090a6083c653955ca0b6e7f6c6ae1453d40" }
-tauri-plugin-positioner = "=2.4.0"
-muda = { version = "=0.20.0", default-features = false }
-objc2 = "0.6"
-objc2-app-kit = "0.3"
-objc2-foundation = { version = "0.3", features = ["block2"] }
+log = { version = "0.4", optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+tauri-plugin-global-shortcut = { version = "=2.4.1", optional = true }
+tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", rev = "ef6e3090a6083c653955ca0b6e7f6c6ae1453d40", optional = true }
+tauri-plugin-positioner = { version = "=2.4.0", optional = true }
+muda = { version = "=0.20.0", default-features = false, optional = true }
+objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3", optional = true }
+objc2-foundation = { version = "0.3", features = ["block2"], optional = true }
 block2 = "0.6"
-objc2-user-notifications = "0.3"
+objc2-user-notifications = { version = "0.3", optional = true }
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "block2"] }
 
 # The sole repository-owned native FFI owner. Other crates inherit workspace forbid.
 [lints.rust]

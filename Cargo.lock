@@ -41,6 +41,7 @@ dependencies = [
  "log",
  "lsp-server",
  "messages",
+ "native",
  "nix",
  "notify",
  "provenance",
@@ -3155,6 +3156,7 @@ name = "native"
 version = "0.0.0"
 dependencies = [
  "block2",
+ "dispatch2",
  "log",
  "muda",
  "objc2",
