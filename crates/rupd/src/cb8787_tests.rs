@@ -227,14 +227,16 @@ mod reads {
         sizes
     }
 
-    /// Daemon methods a hook event triggers, each with the test that guards it instead of `GUARDED`.
-    const EVENT_TRIGGERED: &[(&str, &str)] = &[
+    /// Daemon methods a hook event triggers that `GUARDED` leaves out, each with why and the test that guards it.
+    const EVENT_TRIGGERED: &[(&str, &str, &str)] = &[
         (
             "agent.signal",
+            "no payload grows with the Rail: it answers one Agent",
             "rt8881c_a_hook_signal_costs_the_same_at_100x_the_rail",
         ),
         (
             "tell_changes",
+            "no client calls it: the Daemon runs it after a change, and no payload grows",
             "cb8787f_a_tick_costs_the_same_at_100x_the_store",
         ),
     ];
@@ -259,7 +261,8 @@ mod reads {
                 );
             }
         }
-        for (method, test) in EVENT_TRIGGERED {
+        for (method, reason, test) in EVENT_TRIGGERED {
+            assert!(!reason.is_empty(), "{method} names no reason");
             let source =
                 include_str!("rt8881_tests.rs").to_string() + include_str!("cb8787_tests.rs");
             assert!(

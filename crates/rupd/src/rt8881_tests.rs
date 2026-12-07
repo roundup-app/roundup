@@ -13,6 +13,13 @@ async fn tree(run: &Run) -> Vec<RailNode> {
     serde_json::from_value(call(&run.daemon, "rail.tree", Value::Null).await).unwrap()
 }
 
+fn rail_tree_calls() -> u64 {
+    rpc::busy::snapshot()
+        .into_iter()
+        .find(|row| row.name == "rail.tree")
+        .map_or(0, |row| row.calls)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rt8881b_a_hook_storm_makes_no_rail_tree_call_beyond_the_start() {
     let run = Run::start_wired().await;
@@ -31,6 +38,7 @@ async fn rt8881b_a_hook_storm_makes_no_rail_tree_call_beyond_the_start() {
         })
         .collect();
     let mut events = run.daemon.bus.subscribe();
+    let trees_before = rail_tree_calls();
     let storm = async {
         for n in 0..1000 {
             let hook = if n / 10 % 2 == 0 {
@@ -78,6 +86,11 @@ async fn rt8881b_a_hook_storm_makes_no_rail_tree_call_beyond_the_start() {
         "an event made a client read the whole Rail {reads} times"
     );
     assert!(resyncs <= 1, "{resyncs} resyncs");
+    let trees = rail_tree_calls() - trees_before;
+    assert!(
+        trees <= resyncs,
+        "the storm made {trees} rail.tree calls for {resyncs} resyncs"
+    );
     assert!(
         moved > 0,
         "the storm moved no derived value, so it proves nothing"
