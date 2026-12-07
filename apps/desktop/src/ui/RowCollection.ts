@@ -1,5 +1,5 @@
 import { createTypeahead } from "@ui-sdk/core";
-import { createEffect, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from "solid-js";
 
 type Row = { value: string; label: string };
 
@@ -106,6 +106,9 @@ export const createRowCollection = (items: () => Row[], interaction?: { onFocus?
 
   createEffect(collection, visible => {
     if (pending && !visible.has(pending.value)) pending = null;
+
+    // A row leaves the map when its item leaves the list, unless it is registered ahead of its first read or still attached.
+    if (untrack(mounted)) for (const [value, row] of rows) if (!visible.has(value) && !row.deref()?.isConnected) rows.delete(value);
   });
 
   const complete = (request: { value: string }) => {
@@ -192,7 +195,7 @@ export const createRowCollection = (items: () => Row[], interaction?: { onFocus?
   onCleanup(() => { pending = null; typeahead.reset(); });
 
   return {
-    collection, selection, search, reset: typeahead.reset, click,
+    collection, selection, search, reset: typeahead.reset, click, tracked: () => rows.size,
     register: (row: HTMLElement, value: string) => {
       row.dataset.collectionValue = value;
       searches.set(row, search);
