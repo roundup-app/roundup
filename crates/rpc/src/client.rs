@@ -8,12 +8,13 @@ use contracts::Event;
 use contracts::terminal::{OutputEvent, OutputGap};
 use serde::Serialize;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::error::{RpcError, code};
+use crate::output_frame::{self, Chunk, Incoming};
 
 mod frame;
 
@@ -26,6 +27,19 @@ pub enum OutputFrame {
     Gap(OutputGap),
 }
 
+/// TF8931a: what a connection that asked for `binary` output is pushed, in the order it arrived.
+#[derive(Debug)]
+pub enum BinaryFrame {
+    /// Bytes the Terminal's program wrote.
+    Bytes(Chunk),
+    /// The Daemon dropped bytes `from..to` for this connection; recover with `terminal.snapshot`.
+    Gap(OutputGap),
+}
+
+/// TF8931c: frames the reader holds for a consumer; past it the reader waits, and so does the
+/// Daemon behind the socket.
+const BINARY_FRAMES: usize = 64;
+
 type Waiter = oneshot::Sender<Result<Value, RpcError>>;
 
 /// `pending` and `closed` share one lock: `reserve` and `mark_closed` each hold it across their
@@ -36,6 +50,7 @@ struct Shared {
     pending: HashMap<u64, Waiter>,
     closed: bool,
     output: Option<broadcast::Sender<OutputFrame>>,
+    binary: Option<mpsc::Sender<BinaryFrame>>,
 }
 
 type State = Arc<Mutex<Shared>>;
@@ -52,7 +67,12 @@ pub struct Client {
 
 impl Client {
     pub async fn connect(socket: &Path) -> io::Result<Self> {
-        let (read, writer) = UnixStream::connect(socket).await?.into_split();
+        Ok(Self::from_stream(UnixStream::connect(socket).await?))
+    }
+
+    /// A Client over a connection already made.
+    pub fn from_stream(stream: UnixStream) -> Self {
+        let (read, writer) = stream.into_split();
         let state = State::default();
         let (event_tx, events) = mpsc::unbounded_channel();
         let (request_tx, requests) = mpsc::unbounded_channel();
@@ -62,14 +82,14 @@ impl Client {
             event_tx,
             request_tx,
         ));
-        Ok(Self {
+        Self {
             writer: tokio::sync::Mutex::new(writer),
             state,
             next_id: AtomicU64::new(1),
             events,
             requests: Some(requests),
             reader: Some(reader),
-        })
+        }
     }
 
     /// The requests the Daemon sends this connection (the App's actions, NA6): whole request lines.
@@ -103,11 +123,28 @@ impl Client {
     /// Drop the Client to release its socket and, at the Daemon, every selection it made.
     pub fn take_output(&mut self) -> Option<broadcast::Receiver<OutputFrame>> {
         let mut state = self.state.lock().ok()?;
-        if state.closed || state.output.is_some() {
+        if state.closed || state.output.is_some() || state.binary.is_some() {
             return None;
         }
         let (sender, receiver) = broadcast::channel(64);
         state.output = Some(sender);
+        Some(receiver)
+    }
+
+    /// TF8931a: receive the Terminal output this connection selects with `terminal.output` and
+    /// `binary` set: each frame's bytes arrive as the one buffer they were read into.
+    ///
+    /// Call once, before sending `terminal.output`; instead of `take_output`, which keeps the JSON
+    /// subscription. The channel holds 64 frames; past that the reader waits, so a Client that
+    /// reads slowly holds back the Daemon's writes to this connection, never other connections.
+    /// Returns `None` if either intake was already taken or the connection closed.
+    pub fn take_binary_output(&mut self) -> Option<mpsc::Receiver<BinaryFrame>> {
+        let mut state = self.state.lock().ok()?;
+        if state.closed || state.output.is_some() || state.binary.is_some() {
+            return None;
+        }
+        let (sender, receiver) = mpsc::channel(BINARY_FRAMES);
+        state.binary = Some(sender);
         Some(receiver)
     }
 
@@ -178,18 +215,34 @@ fn mark_closed(state: &State) {
         state.closed = true;
         state.pending.clear();
         state.output.take();
+        state.binary.take();
     }
 }
 
 async fn read_loop(
-    reader: BufReader<tokio::net::unix::OwnedReadHalf>,
+    mut reader: impl AsyncBufRead + Unpin,
     state: State,
     events: mpsc::UnboundedSender<Event>,
     requests: mpsc::UnboundedSender<Value>,
 ) {
-    let mut lines = reader.lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        let Ok(frame::Parsed(mut frame)) = serde_json::from_str::<frame::Parsed>(&line) else {
+    let mut line = Vec::new();
+    loop {
+        match output_frame::read(&mut reader, &mut line).await {
+            Ok(Incoming::Line) => {}
+            Ok(Incoming::Output(chunk)) => {
+                let sender = state.lock().unwrap_or_else(|e| e.into_inner()).binary.clone();
+                if let Some(sender) = sender
+                    && sender.send(BinaryFrame::Bytes(chunk)).await.is_err()
+                {
+                    break;
+                }
+                // R21: parsing a ready socket's flood must not monopolize the App runtime.
+                tokio::task::yield_now().await;
+                continue;
+            }
+            Ok(Incoming::Closed) | Err(_) => break,
+        }
+        let Ok(frame::Parsed(mut frame)) = serde_json::from_slice::<frame::Parsed>(&line) else {
             eprintln!("rpc: dropped a frame that is not JSON");
             continue;
         };
@@ -202,6 +255,16 @@ async fn read_loop(
             method.is_some_and(Value::is_string) && frame.get("id").is_some_and(Value::is_u64);
         if is_output || is_gap {
             let params = frame.get_mut("params").map_or(Value::Null, Value::take);
+            let binary = state.lock().unwrap_or_else(|e| e.into_inner()).binary.clone();
+            if let (Some(sender), false) = (binary, is_output) {
+                if let Ok(gap) = serde_json::from_value(params)
+                    && sender.send(BinaryFrame::Gap(gap)).await.is_err()
+                {
+                    break;
+                }
+                tokio::task::yield_now().await;
+                continue;
+            }
             let parsed = if is_output {
                 serde_json::from_value(params).map(OutputFrame::Bytes)
             } else {
@@ -256,6 +319,7 @@ async fn read_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::future::Future;
     use std::time::Duration;
 
     #[tokio::test]
@@ -314,5 +378,58 @@ mod tests {
             client.state.lock().unwrap().pending.is_empty(),
             "a failed write must not leak a reservation that nothing will ever remove"
         );
+    }
+
+    fn wire(handle: u32, offset: u64, bytes: &[u8]) -> Vec<u8> {
+        [&output_frame::head(handle, offset, bytes.len())[..], bytes].concat()
+    }
+
+    fn every_byte_value() -> Vec<u8> {
+        let mut bytes: Vec<u8> = (0..8192).map(|n| n as u8).collect();
+        bytes[0] = 0xc3;
+        bytes[8191] = 0xe2;
+        bytes
+    }
+
+    #[tokio::test]
+    async fn tf8931a_output_frame_round_trips_every_byte_value() {
+        let bytes = every_byte_value();
+        let mut input = wire(7, (1 << 40) + 5, &bytes);
+        input.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"method\":\"terminal.gap\",\"params\":{\"id\":\"1\",\"from\":1,\"to\":2}}\n");
+        input.extend(wire(7, 9, b""));
+        let (events, _events) = mpsc::unbounded_channel();
+        let (requests, _requests) = mpsc::unbounded_channel();
+        let state = State::default();
+        let (sender, mut frames) = mpsc::channel(BINARY_FRAMES);
+        state.lock().unwrap().binary = Some(sender);
+        read_loop(&input[..], state, events, requests).await;
+        let Some(BinaryFrame::Bytes(chunk)) = frames.recv().await else {
+            panic!("the first frame carries bytes")
+        };
+        assert_eq!((chunk.handle, chunk.offset), (7, (1 << 40) + 5));
+        assert_eq!(chunk.bytes, bytes);
+        assert!(matches!(frames.recv().await, Some(BinaryFrame::Gap(gap)) if gap.to == 2));
+        assert!(matches!(frames.recv().await, Some(BinaryFrame::Bytes(chunk)) if chunk.bytes.is_empty()));
+        assert!(frames.recv().await.is_none());
+    }
+
+    #[test]
+    fn tf8931b_client_intake_allocates_at_most_once_per_chunk() {
+        let bytes = every_byte_value();
+        let input = wire(1, 0, &bytes);
+        let mut line = Vec::with_capacity(64);
+        let mut reader = &input[..];
+        let mut read = std::pin::pin!(output_frame::read(&mut reader, &mut line));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        let mut incoming = None;
+        let counted = allocation_counter::measure(|| {
+            incoming = Some(read.as_mut().poll(&mut cx));
+        });
+        let Some(std::task::Poll::Ready(Ok(Incoming::Output(chunk)))) = incoming else {
+            panic!("an in-memory frame is read in one poll")
+        };
+        assert_eq!(chunk.bytes, bytes);
+        assert_eq!(counted.count_total, 1);
+        assert!(counted.bytes_total <= 8192);
     }
 }

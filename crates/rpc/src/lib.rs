@@ -4,12 +4,13 @@ pub mod busy;
 mod client;
 mod error;
 mod module;
+pub mod output_frame;
 pub mod spool;
 
 use std::io;
 use std::path::PathBuf;
 
-pub use client::{Client, OutputFrame};
+pub use client::{BinaryFrame, Client, OutputFrame};
 pub use error::{RpcError, code};
 pub use module::{
     Bus, Ctx, CtxOnly, Declared, EVENT_WINDOW, EventLog, Handler, Module, Reply, Subscription,

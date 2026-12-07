@@ -8,6 +8,9 @@ pub(crate) fn failure(id: &Value, err: &RpcError) -> Value {
 pub(crate) enum Frame {
     Value(Value),
     Json(String),
+    /// TF8931a: a Terminal's bytes, the header and the chunk the Terminal already holds, written
+    /// as they are.
+    Output([u8; rpc::output_frame::HEAD], Arc<[u8]>),
 }
 
 impl From<Value> for Frame {
@@ -22,6 +25,7 @@ impl Frame {
         match self {
             Self::Value(value) => Ok(value),
             Self::Json(text) => serde_json::from_str(&text),
+            Self::Output(..) => Err(serde::de::Error::custom("a binary output frame is not JSON")),
         }
     }
 
@@ -29,6 +33,7 @@ impl Frame {
         let mut bytes = match self {
             Self::Value(value) => serde_json::to_vec(&value).map_err(io::Error::other)?,
             Self::Json(text) => text.into_bytes(),
+            Self::Output(head, bytes) => [&head[..], &bytes].concat(),
         };
         bytes.push(b'\n');
         Ok(bytes)
@@ -191,7 +196,20 @@ pub(super) async fn write_frames(
             // Behind replies, so a flood of selected output cannot starve them.
             Some(frame) = selected_output.recv() => frame,
         };
-        write.write_all(&frame.into_line()?).await?;
+        write_frame(&mut write, frame).await?;
     }
     io::Result::Ok(())
+}
+
+pub(super) async fn write_frame(
+    write: &mut (impl tokio::io::AsyncWrite + Unpin),
+    frame: Frame,
+) -> io::Result<()> {
+    match frame {
+        Frame::Output(head, bytes) => {
+            write.write_all(&head).await?;
+            write.write_all(&bytes).await
+        }
+        frame => write.write_all(&frame.into_line()?).await,
+    }
 }

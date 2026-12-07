@@ -1091,6 +1091,7 @@ name = "desktop"
 version = "0.0.0"
 dependencies = [
  "agents",
+ "allocation-counter",
  "base64 0.23.1",
  "contracts",
  "dirs",
@@ -4401,6 +4402,7 @@ dependencies = [
 name = "rpc"
 version = "0.0.0"
 dependencies = [
+ "allocation-counter",
  "async-trait",
  "contracts",
  "insta",
