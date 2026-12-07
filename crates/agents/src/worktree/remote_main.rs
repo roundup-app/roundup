@@ -6,7 +6,7 @@ use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use wait_timeout::ChildExt;
 
 use contracts::agent::{FetchedMain, RemoteMain};
@@ -18,6 +18,8 @@ use super::remote::argv;
 
 const READ_LIMIT: Duration = Duration::from_secs(5);
 const FETCH_LIMIT: Duration = Duration::from_secs(60);
+/// G2c: the time a new Worktree's start waits on the remote, over every call it makes.
+const START_LIMIT: Duration = Duration::from_secs(5);
 
 /// Never a prompt: git asks nothing on a terminal and ssh runs in batch mode, on top of the
 /// owner's own ssh command (`GIT_SSH_COMMAND`, else `core.sshCommand`, else `ssh`).
@@ -102,6 +104,87 @@ impl Git {
             .parse()
             .unwrap_or(0);
         Ok(FetchedMain { commits })
+    }
+
+    /// G2c: the commit a new branch starts on, so no new Worktree starts on code older than the
+    /// remote's. A `named` branch origin holds starts at origin's tip; otherwise `base`'s
+    /// upstream when `head` is behind it, else `head`. Each ref is fetched first, all within
+    /// `START_LIMIT`; a remote that does not answer leaves the refs last fetched, and says so.
+    pub(super) fn fresh_start(
+        &self,
+        repo: &Path,
+        head: &str,
+        base: &str,
+        named: Option<&str>,
+    ) -> String {
+        let until = Instant::now() + self.network_limit.unwrap_or(START_LIMIT);
+        if let Some(name) = named {
+            let tracking = format!("refs/remotes/origin/{name}");
+            self.fetch_ref(
+                repo,
+                "origin",
+                &format!("+refs/heads/{name}:{tracking}"),
+                until,
+            );
+            if let Some(tip) = self
+                .renewed()
+                .commit_at(repo, &format!("{tracking}^{{commit}}"))
+            {
+                return tip;
+            }
+        }
+        let config = |key: String| self.run(repo, &["config", "--get", &key]).ok();
+        let (Some(remote), Some(merge), Ok(tracking)) = (
+            config(format!("branch.{base}.remote")),
+            config(format!("branch.{base}.merge")),
+            self.run(
+                repo,
+                &[
+                    "rev-parse",
+                    "--symbolic-full-name",
+                    &format!("{base}@{{upstream}}"),
+                ],
+            ),
+        ) else {
+            return head.to_owned();
+        };
+        self.fetch_ref(repo, &remote, &format!("+{merge}:{tracking}"), until);
+        // The fetch may outlast a bounded plan's budget; the reads after it get their own.
+        let after = self.renewed();
+        match after.commit_at(repo, &format!("{tracking}^{{commit}}")) {
+            Some(upstream)
+                if after
+                    .run(repo, &["merge-base", "--is-ancestor", head, &upstream])
+                    .is_ok() =>
+            {
+                upstream
+            }
+            _ => head.to_owned(),
+        }
+    }
+
+    /// One `refspec` from `remote` into its tracking ref, ended at `until`; a failure is logged.
+    fn fetch_ref(&self, repo: &Path, remote: &str, refspec: &str, until: Instant) {
+        let left = until.saturating_duration_since(Instant::now());
+        let fetched = self.network(
+            repo,
+            &[
+                "-c",
+                "gc.auto=0",
+                "-c",
+                "maintenance.auto=false",
+                "fetch",
+                "--no-tags",
+                "--no-write-fetch-head",
+                "--no-recurse-submodules",
+                remote,
+                refspec,
+            ],
+            left,
+        );
+        if let Err(err) = fetched {
+            eprintln!("worktree: new Worktree start: fetch {refspec} failed: {err}");
+        }
     }
 
     /// `git <args>` in `repo`, here or on the Project's Machine, never prompting and ended after
