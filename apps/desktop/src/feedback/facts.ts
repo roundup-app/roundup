@@ -46,12 +46,16 @@ const whole = (body: string, length: number): string => {
   return `${body.slice(0, end)}${CUT}`;
 };
 
+const issuePath = (issue: number): string => `${REPO}/issues/${issue}`;
+
+const newIssueUrl = (title: string, body: string): string => `${REPO}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+
 /** AF6: the page the browser opens when `gh` cannot send: the new-Issue form with the text and versions filled in, or the matching Issue's page. */
 export const browserUrl = (text: string, versions: string, issue: number | undefined): string => {
-  if (issue !== undefined) return `${REPO}/issues/${issue}`;
+  if (issue !== undefined) return issuePath(issue);
 
   const title = [...(text.trim().split("\n")[0] ?? "")].slice(0, 70).join("");
   const body = fitted(`${text.trimEnd()}\n\n${versions}\n`);
 
-  return `${REPO}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+  return newIssueUrl(title, body);
 };
