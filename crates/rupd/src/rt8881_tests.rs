@@ -84,3 +84,72 @@ async fn rt8881b_a_hook_storm_makes_no_rail_tree_call_beyond_the_start() {
     );
     assert_eq!(told_of(&client), told_of(&tree(&run).await));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rt8881b_a_lag_resyncs_once() {
+    let run = Run::start_wired().await;
+    let id = run.spawn("a").await;
+    let mut client = tree(&run).await;
+    let attempt = serde_json::to_value(client.iter().find(|n| n.id == id).unwrap()).unwrap()["attempt"].clone();
+    let mut events = run.daemon.bus.subscribe();
+    for n in 0..5000 {
+        let hook = if n / 2 % 2 == 0 { "UserPromptSubmit" } else { "Stop" };
+        let payload = json!({"hook_event_name":hook});
+        call(&run.daemon, "agent.signal", json!({"id":id,"attempt":attempt,"payload":payload})).await;
+    }
+    let before = rpc::busy::snapshot().into_iter().find(|row| row.name == "rail.tree").map_or(0, |row| row.calls);
+    let mut resyncs = 0;
+    loop {
+        match events.try_recv() {
+            Ok(event) => {
+                if let EventData::RailNodesChanged(rows) = event.data {
+                    for row in rows {
+                        let at = client.iter().position(|node| node.id == row.id).unwrap();
+                        client[at] = row;
+                    }
+                }
+            }
+            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {
+                resyncs += 1;
+                client = tree(&run).await;
+            }
+            Err(_) => break,
+        }
+    }
+    let after = rpc::busy::snapshot().into_iter().find(|row| row.name == "rail.tree").map_or(0, |row| row.calls);
+    assert_eq!(resyncs, 1, "a lag that dropped events resyncs once");
+    assert_eq!(after - before, resyncs, "the resync is one rail.tree call");
+    assert_eq!(told_of(&client), told_of(&tree(&run).await));
+}
+
+/// The bytes one `agent.signal` allocates beside `agents` Agents and `workstreams` more Workstreams.
+async fn signal_bytes(agents: usize, workstreams: usize) -> u64 {
+    let run = Run::start_wired().await;
+    let mut ids = Vec::new();
+    for n in 0..agents {
+        ids.push(run.spawn(&format!("a{n}")).await);
+    }
+    for n in 0..workstreams {
+        call(&run.daemon, "rail.createWorkstream", json!({"name": format!("w{n}")})).await;
+    }
+    let attempt = serde_json::to_value(tree(&run).await.iter().find(|n| n.id == ids[0]).unwrap()).unwrap()["attempt"].clone();
+    let request = json!({"id":1,"method":"agent.signal","params":{"id":ids[0],"attempt":attempt,"payload":{"hook_event_name":"Stop"}}}).to_string();
+    let _ = crate::tests::ask(&run.daemon, &request).await;
+    let daemon = std::sync::Arc::new(run.daemon);
+    let measured = daemon.clone();
+    tokio::task::spawn_blocking(move || {
+        eprintln!("MEASURE");
+        crate::oc8734_tests::allocated(async move {
+            let _ = crate::tests::ask(&measured, &request).await;
+        })
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rt8881c_a_hook_signal_costs_the_same_at_100x_the_rail() {
+    let (small, big) = (signal_bytes(2, 3).await, signal_bytes(20, 300).await);
+    assert!(big < 1_000_000, "a signal allocated {big} bytes at 100x");
+    assert!(big <= small * 11 / 10, "a signal allocated {small} bytes at 1x and {big} at 100x");
+}
