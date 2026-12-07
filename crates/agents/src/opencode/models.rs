@@ -45,7 +45,7 @@ pub(super) fn parse(output: &str) -> Option<Vec<(String, String)>> {
 #[cfg(not(any(test, feature = "test-support")))]
 mod read {
     use std::io::Read;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::sync::{Mutex, OnceLock};
     use std::time::Duration;
 
@@ -69,13 +69,14 @@ mod read {
     }
 
     fn run() -> Option<Vec<(String, String)>> {
-        let mut child = Command::new(super::super::launch::bin(|name| std::env::var_os(name)))
-            .arg("models")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
+        let mut child =
+            rpc::busy::command(super::super::launch::bin(|name| std::env::var_os(name)))
+                .arg("models")
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()?;
         let mut stdout = child.stdout.take()?;
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {

@@ -94,7 +94,7 @@ pub(crate) async fn git(
     input: Option<&str>,
 ) -> Result<String, RpcError> {
     use tokio::io::AsyncWriteExt;
-    let mut child = tokio::process::Command::new("git")
+    let mut child = rpc::busy::async_command("git")
         .args(args)
         .current_dir(dir)
         .stdin(if input.is_some() {

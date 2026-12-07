@@ -2,7 +2,7 @@
 //! whole (a temporary sibling renamed into place) and bounded to the last four.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use super::super::Git;
 
@@ -63,14 +63,14 @@ impl Git {
 
     /// `commit`'s tree extracted into `dest`: `git archive` into `tar`.
     pub(super) fn archive(&self, repo: &Path, commit: &str, dest: &Path) -> Result<(), String> {
-        let mut archive = Command::new("git")
+        let mut archive = rpc::busy::command("git")
             .env("PATH", &self.path)
             .current_dir(repo)
             .args(["archive", "--format=tar", commit])
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|err| err.to_string())?;
-        let status = Command::new("tar")
+        let status = rpc::busy::command("tar")
             .arg("-x")
             .arg("-C")
             .arg(dest)

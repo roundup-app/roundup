@@ -203,7 +203,7 @@ async fn try_resync(inner: &Arc<Inner>) -> Result<bool, Error> {
             .map(|id| store.generation(&id).map(|generation| (id, generation)))
             .collect::<Result<Vec<_>, _>>()?
     };
-    let Ok(nodes) = load_rail_nodes(inner).await else {
+    let Ok(nodes) = observe_rail_nodes(inner).await else {
         return Ok(false);
     };
     let mut store = lock(&inner.store);
@@ -233,7 +233,7 @@ async fn try_resync(inner: &Arc<Inner>) -> Result<bool, Error> {
     Ok(true)
 }
 
-/// Read the Rail as the Daemon and persist its current sender names for removal/reopen.
+/// Read the Rail as the Daemon; a read writes nothing (RC8901d).
 pub(super) async fn load_rail_nodes(inner: &Inner) -> Result<Vec<RailNode>, Error> {
     let ctx = Ctx {
         actor: Actor::daemon(),
@@ -242,7 +242,12 @@ pub(super) async fn load_rail_nodes(inner: &Inner) -> Result<Vec<RailNode>, Erro
     };
     let tree = inner.agents.call(&ctx, "rail.tree", Value::Null).await?;
 
-    let nodes: Vec<RailNode> = serde_json::from_value(tree).map_err(Error::internal)?;
+    serde_json::from_value(tree).map_err(Error::internal)
+}
+
+/// Read the Rail on an event that changed it and persist its sender names for removal/reopen.
+pub(super) async fn observe_rail_nodes(inner: &Inner) -> Result<Vec<RailNode>, Error> {
+    let nodes = load_rail_nodes(inner).await?;
     record_sender_names(inner, &nodes)?;
     Ok(nodes)
 }
