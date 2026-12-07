@@ -349,6 +349,42 @@ pub fn every_second() -> impl FnMut() -> bool + Send + 'static {
     }
 }
 
+/// ISE8838e: how the sampler sleeps while no Agent has a program, holding no timer. A start calls
+/// `wake`; the flag keeps a wake that lands before `wait` from being lost.
+#[derive(Clone, Default)]
+pub struct Park(std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>);
+
+impl Park {
+    pub fn wake(&self) {
+        let (woken, signal) = &*self.0;
+        *woken.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        signal.notify_all();
+    }
+
+    fn wait(&self) {
+        let (woken, signal) = &*self.0;
+        let mut woken = woken.lock().unwrap_or_else(|e| e.into_inner());
+        while !*woken {
+            woken = signal.wait(woken).unwrap_or_else(|e| e.into_inner());
+        }
+        *woken = false;
+    }
+}
+
+/// `tick`, but only once `has_program` holds: with none, the thread parks until `park` wakes it.
+pub fn parked_without_program(
+    park: Park,
+    has_program: impl Fn() -> bool + Send + 'static,
+    mut tick: impl FnMut() -> bool + Send + 'static,
+) -> impl FnMut() -> bool + Send + 'static {
+    move || {
+        while !has_program() {
+            park.wait();
+        }
+        tick()
+    }
+}
+
 /// AMG4: the sampler on its own thread. Per tick it reads once, decides, ends with SIGKILL and
 /// reports each end to `told`; it stops when `tick` returns false. `budget` is the sum Agents may
 /// hold, half the machine's RAM when `None`. `lock` pins the Daemon's memory first.

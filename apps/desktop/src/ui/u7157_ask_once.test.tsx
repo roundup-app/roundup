@@ -70,7 +70,6 @@ it.each(questionKeys)("u7157b_each_question_carries_an_unticked_dont_ask_again_c
   const ask = vi.fn(async () => { throw new Error("no native alert"); });
   const onConfirm = vi.fn();
   const onCancel = vi.fn();
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
   render(() => <NativeAlert app={{ ask }} open key={key} question={question} onConfirm={onConfirm} onCancel={onCancel} finalFocus={() => null} />);
   const choice = await screen.findByRole("checkbox", { name: "Don't ask again" });
 
@@ -87,7 +86,6 @@ it.each(questionKeys)("u7157b_each_question_carries_an_unticked_dont_ask_again_c
 it("u7157b_the_choice_ticked_in_the_app_question_and_confirmed_suppresses_it", async () => {
   const ask = vi.fn(async () => { throw new Error("no native alert"); });
   const onConfirm = vi.fn();
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
   render(() => <NativeAlert app={{ ask }} open key="close-project" question={question} onConfirm={onConfirm} onCancel={() => undefined} finalFocus={() => null} />);
   const choice = await screen.findByRole("checkbox", { name: "Don't ask again" });
   fireEvent.click(choice);
