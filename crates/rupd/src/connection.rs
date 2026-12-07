@@ -184,7 +184,7 @@ pub(crate) async fn handle(stream: UnixStream, daemon: Arc<Daemon>) -> io::Resul
 pub(super) async fn write_frames(
     mut write: impl tokio::io::AsyncWrite + Unpin,
     mut outbox: mpsc::UnboundedReceiver<Frame>,
-    mut selected_output: mpsc::Receiver<Frame>,
+    mut selected_output: crate::output::Pending,
     mut finish: tokio::sync::oneshot::Receiver<()>,
 ) -> io::Result<()> {
     loop {
