@@ -539,6 +539,35 @@ esac"#
     }
 
     #[tokio::test]
+    async fn af2_a_draft_raises_no_dialog_toast_or_notification() {
+        let s = setup(&gh_of("2.103.3"));
+        let id = mode(&s).await;
+        let tree_before = call(&s.daemon, "rail.tree", json!(null)).await;
+        let messages_before = call(&s.daemon, "message.list", json!({})).await;
+        call_as(
+            &s.daemon,
+            agent_actor(&id),
+            "feedback.draft",
+            json!({"text": "boom"}),
+        )
+        .await
+        .unwrap();
+        let mut tree_after = call(&s.daemon, "rail.tree", json!(null)).await;
+        for node in tree_after.as_array_mut().unwrap() {
+            if node["id"] == id {
+                assert_eq!(node["feedback_draft"], json!(true));
+                node["feedback_draft"] = json!(false);
+            }
+        }
+        assert_eq!(tree_after, tree_before, "only the flag moves");
+        assert_eq!(
+            call(&s.daemon, "message.list", json!({})).await,
+            messages_before,
+            "no Door Message"
+        );
+    }
+
+    #[tokio::test]
     async fn af2_removing_the_agent_removes_its_draft() {
         let s = setup(&gh_of("2.103.3"));
         let id = mode(&s).await;

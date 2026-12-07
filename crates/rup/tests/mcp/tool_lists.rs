@@ -491,3 +491,21 @@ async fn u5501_public_mcp_and_cli_offer_no_level_write() {
 fn p7499a_the_method_list_offers_a_tool_and_a_command() {
     assert!(expected_tools().contains(&"pad_setVisibility".to_string()));
 }
+
+#[tokio::test]
+async fn af1_the_tool_is_listed_for_every_engine() {
+    let project = super::start_daemon();
+    for engine in ["claude", "codex", "pi"] {
+        let shim = super::spawn_shim(&project.socket, engine).await;
+        let tools = shim.client.list_all_tools().await.unwrap();
+        let tool = tools
+            .iter()
+            .find(|tool| tool.name == "feedback_draft")
+            .unwrap_or_else(|| panic!("{engine}: feedback_draft is offered"));
+        let schema = serde_json::Value::Object((*tool.input_schema).clone());
+        assert_eq!(schema["required"], serde_json::json!(["text"]), "{engine}");
+        assert!(schema["properties"]["text"].is_object(), "{engine}");
+        assert!(schema["properties"]["issue"].is_object(), "{engine}");
+        let _ = shim.client.cancel().await;
+    }
+}
