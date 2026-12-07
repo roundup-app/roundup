@@ -322,6 +322,8 @@ async fn n16_all_stores_share_one_project_database() {
     actual.remove("clear_pads");
     // RC8901f: the Project's index for `import.list`; the Agents store keeps its frozen head.
     actual.remove("nodes_conversation");
+    // RC8901c: the per-Door pending weight is the Project's own; RC8901c's test proves it through the Messages store.
+    actual.retain(|name, _| !name.starts_with("door_waiting"));
     // C7707c: the search index and its triggers are the Project's own; `search.find` proves them through the Daemon.
     actual.retain(|name, _| {
         !["todos_fts", "messages_fts", "pads_fts"]
