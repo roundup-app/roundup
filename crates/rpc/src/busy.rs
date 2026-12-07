@@ -144,6 +144,16 @@ pub fn output(command: &mut Command) -> io::Result<Output> {
     out
 }
 
+/// Count a child the caller waits for itself (a deadline, a process group): one call and its wall
+/// time on the `spawn` row of its kind. Its CPU is not read, since only `output` reaps with rusage.
+pub fn counted<T>(command: &mut Command, run: impl FnOnce(&mut Command) -> T) -> T {
+    let row = counter(BusyKind::Spawn, &spawn_kind(command));
+    let began = Instant::now();
+    let out = run(command);
+    record(&row, began);
+    out
+}
+
 fn run(command: &mut Command, row: &Counter) -> io::Result<Output> {
     let mut child = command
         .stdin(Stdio::null())
@@ -377,6 +387,16 @@ mod tests {
         assert_eq!(spawn_row("cs8908a-no-such-program").calls, 1);
         output(Command::new("sh").args(["-c", "exit 3"])).unwrap();
         assert_eq!(spawn_row("sh").calls, 1);
+    }
+
+    #[test]
+    fn cs8908a_a_child_the_caller_waits_for_counts_one_call() {
+        let mut command = Command::new("sleep");
+        command.arg("0.1");
+        counted(&mut command, |c| c.spawn().unwrap().wait().unwrap());
+        let row = spawn_row("sleep");
+        assert_eq!(row.calls, 1);
+        assert!(row.wall_ms >= 90.0);
     }
 
     #[test]

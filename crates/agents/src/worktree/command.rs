@@ -146,71 +146,73 @@ impl Git {
             .stdin(stdin);
         // Landing retains its configured check and Git/hook lifetime, including rollback.
         let Some(mut deadline) = deadline else {
-            return command.output().map_err(|err| err.to_string());
+            return rpc::busy::output(&mut command).map_err(|err| err.to_string());
         };
-        let cap = Instant::now() + CHANGING_CAP;
-        let mut watch = folder.map(|folder| (folder, size_of(folder), Instant::now()));
-        // Files avoid pipe backpressure and inherited hook pipes keeping collection alive.
-        let mut stdout = tempfile::tempfile().map_err(|err| err.to_string())?;
-        let mut stderr = tempfile::tempfile().map_err(|err| err.to_string())?;
-        command
-            .stdout(stdout.try_clone().map_err(|err| err.to_string())?)
-            .stderr(stderr.try_clone().map_err(|err| err.to_string())?)
-            .process_group(0);
-        check_deadline(deadline)?;
-        let mut child = command.spawn().map_err(|err| err.to_string())?;
-        let status = loop {
-            // Retain output-limit checks without waiting past the operation's shared budget.
-            let pause =
-                Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now()));
-            match child.wait_timeout(pause) {
-                Ok(Some(status)) => break Ok(status),
-                Ok(None) => {}
-                Err(err) => break Err(err.to_string()),
-            }
-            if let Err(err) = check_output_size(&stdout, &stderr) {
-                break Err(err);
-            }
-            if let Some((folder, size, probed)) = &mut watch
-                && probed.elapsed() >= PROBE
-            {
-                *probed = Instant::now();
-                let now = size_of(folder);
-                if now != *size {
-                    *size = now;
-                    deadline = deadline.max((Instant::now() + self.bound).min(cap));
+        rpc::busy::counted(&mut command, |command| {
+            let cap = Instant::now() + CHANGING_CAP;
+            let mut watch = folder.map(|folder| (folder, size_of(folder), Instant::now()));
+            // Files avoid pipe backpressure and inherited hook pipes keeping collection alive.
+            let mut stdout = tempfile::tempfile().map_err(|err| err.to_string())?;
+            let mut stderr = tempfile::tempfile().map_err(|err| err.to_string())?;
+            command
+                .stdout(stdout.try_clone().map_err(|err| err.to_string())?)
+                .stderr(stderr.try_clone().map_err(|err| err.to_string())?)
+                .process_group(0);
+            check_deadline(deadline)?;
+            let mut child = command.spawn().map_err(|err| err.to_string())?;
+            let status = loop {
+                // Retain output-limit checks without waiting past the operation's shared budget.
+                let pause = Duration::from_millis(5)
+                    .min(deadline.saturating_duration_since(Instant::now()));
+                match child.wait_timeout(pause) {
+                    Ok(Some(status)) => break Ok(status),
+                    Ok(None) => {}
+                    Err(err) => break Err(err.to_string()),
                 }
+                if let Err(err) = check_output_size(&stdout, &stderr) {
+                    break Err(err);
+                }
+                if let Some((folder, size, probed)) = &mut watch
+                    && probed.elapsed() >= PROBE
+                {
+                    *probed = Instant::now();
+                    let now = size_of(folder);
+                    if now != *size {
+                        *size = now;
+                        deadline = deadline.max((Instant::now() + self.bound).min(cap));
+                    }
+                }
+                if let Err(err) = check_deadline(deadline) {
+                    break Err(err);
+                }
+            };
+            // A hook can spawn descendants even when Git has exited. End the entire owned group.
+            if let Some(pid) = i32::try_from(child.id())
+                .ok()
+                .and_then(rustix::process::Pid::from_raw)
+            {
+                let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
             }
-            if let Err(err) = check_deadline(deadline) {
-                break Err(err);
+            if status.is_err() {
+                let _ = child.wait();
             }
-        };
-        // A hook can spawn descendants even when Git has exited. End the entire owned group.
-        if let Some(pid) = i32::try_from(child.id())
-            .ok()
-            .and_then(rustix::process::Pid::from_raw)
-        {
-            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
-        }
-        if status.is_err() {
-            let _ = child.wait();
-        }
-        let status = status?;
-        check_output_size(&stdout, &stderr)?;
-        std::io::Seek::rewind(&mut stdout).map_err(|err| err.to_string())?;
-        std::io::Seek::rewind(&mut stderr).map_err(|err| err.to_string())?;
-        let mut output = Output {
-            status,
-            stdout: Vec::new(),
-            stderr: Vec::new(),
-        };
-        stdout
-            .read_to_end(&mut output.stdout)
-            .map_err(|err| err.to_string())?;
-        stderr
-            .read_to_end(&mut output.stderr)
-            .map_err(|err| err.to_string())?;
-        Ok(output)
+            let status = status?;
+            check_output_size(&stdout, &stderr)?;
+            std::io::Seek::rewind(&mut stdout).map_err(|err| err.to_string())?;
+            std::io::Seek::rewind(&mut stderr).map_err(|err| err.to_string())?;
+            let mut output = Output {
+                status,
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            };
+            stdout
+                .read_to_end(&mut output.stdout)
+                .map_err(|err| err.to_string())?;
+            stderr
+                .read_to_end(&mut output.stderr)
+                .map_err(|err| err.to_string())?;
+            Ok(output)
+        })
     }
 }
 
