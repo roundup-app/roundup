@@ -28,13 +28,12 @@ impl<T> Default for Table<T> {
 
 impl<T> Table<T> {
     pub(crate) fn insert(&mut self, number: u64, value: T) -> Slot {
-        if let Some(found) = self.slot(number) {
-            self.cells[found.index as usize].live = Some((number, value));
-            return found;
-        }
-        if let Some(index) = self.cells.iter().position(|cell| cell.live.is_none()) {
-            let cell = &mut self.cells[index];
-            cell.generation = cell.generation.wrapping_add(1);
+        let taken = self.slot(number).map(|found| found.index as usize);
+        let at = taken.or_else(|| self.cells.iter().position(|cell| cell.live.is_none()));
+        if let Some((index, cell)) = at.and_then(|at| Some((at, self.cells.get_mut(at)?))) {
+            if taken.is_none() {
+                cell.generation = cell.generation.wrapping_add(1);
+            }
             cell.live = Some((number, value));
             return Slot {
                 index: index as u32,
@@ -87,7 +86,8 @@ impl<T> Table<T> {
 
     pub(crate) fn remove(&mut self, number: &u64) -> Option<T> {
         let slot = self.slot(*number)?;
-        self.cells[slot.index as usize]
+        self.cells
+            .get_mut(slot.index as usize)?
             .live
             .take()
             .map(|(_, value)| value)
