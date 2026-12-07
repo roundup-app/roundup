@@ -17,6 +17,7 @@ import { useTodoList } from "../todos/todoList";
 import { usePadList } from "../pads/padList";
 import { SHELF_TABS } from "./frame";
 import type { ShelfTab, ShelfFrame } from "./frame";
+import { holdPlace } from "../ui/holdPlace";
 import "./styles.css";
 
 /** An ARIA state attribute's value: `"true"` or `"false"`. */
@@ -101,7 +102,9 @@ const ScrollShadow = (props: { children: JSX.Element }) => {
   onSettled(() => {
     measure();
 
-    if (typeof ResizeObserver === "undefined" || !area) return;
+    const stop = area ? holdPlace(area) : undefined;
+
+    if (typeof ResizeObserver === "undefined" || !area) return stop;
 
     const observer = new ResizeObserver(measure);
 
@@ -109,7 +112,7 @@ const ScrollShadow = (props: { children: JSX.Element }) => {
 
     for (const child of area.children) observer.observe(child);
 
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); stop?.(); };
   });
 
   return (
