@@ -966,3 +966,36 @@ async fn p9a_replay_returns_the_first_receipt_and_another_request_conflicts() {
         code::FORBIDDEN
     );
 }
+
+async fn listed_with_text_of(len: usize) -> String {
+    let rig = Rig::new();
+    rig.create("big", &"x".repeat(len)).await;
+    let list = rig.ok(&agent("a"), "pad.list", json!(null)).await;
+    let row = &list[0];
+    assert!(row.get("text").is_none() && row.get("body").is_none());
+    for field in [
+        "name",
+        "incarnation",
+        "revision",
+        "home",
+        "visibility",
+        "creator",
+        "updated_at",
+    ] {
+        assert!(row.get(field).is_some(), "{field}");
+    }
+    list.to_string()
+}
+
+#[tokio::test]
+async fn re8934b_a_pad_list_payload_is_the_same_size_for_1_kb_and_1_mb() {
+    let small = listed_with_text_of(1024).await;
+    let large = listed_with_text_of(1024 * 1024).await;
+    // `updated_at` and `incarnation` differ per run; their digits are the only slack.
+    assert!(
+        small.len().abs_diff(large.len()) * 100 <= small.len(),
+        "{} vs {}",
+        small.len(),
+        large.len()
+    );
+}

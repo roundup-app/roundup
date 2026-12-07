@@ -8,7 +8,7 @@ import { writeText } from "../app/clipboard";
 import { CopyButton } from "../ui/CopyButton";
 import * as v from "valibot";
 import { createEffect, createMemo, createSignal, createUniqueId, flush, For, onCleanup, untrack } from "solid-js";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import { copy } from "./copy";
 import { dismissable } from "../ink/recovery";
 import { DialogFailure } from "../ink/MountedLine";
@@ -168,7 +168,7 @@ export const Capture = (props: { onFile: (() => void) | undefined; onNativeOpen?
     // Submitted: the row shows and the field clears before the Daemon answers.
     const submitted = () => {
       stranded = null;
-      const row: Todo = { id: --optimistic, title, body: "", done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home, owner, refs: [], priority: null, pr: null };
+      const row: TodoRow = { id: --optimistic, title, done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home, owner, refs: [], priority: null, pr: null };
       hide = todos.show(row);
       props.onFile?.();
 

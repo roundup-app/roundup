@@ -1,6 +1,6 @@
 import type { RailNode } from "@contracts/agent/RailNode";
 import { createEffect, createMemo, createSignal, onCleanup, Show, type Accessor } from "solid-js";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import type { OwnerGroup } from "../shelf/scope";
 import { ownersOnRail } from "../shelf/scope";
 import { useConnectedProject } from "../state/connectedProject";
@@ -15,7 +15,7 @@ export const createDelegateBoard = () => {
   const agents = createMemo(() => ownersOnRail(connected).filter(owner => owner.actor?.kind === "agent"));
 
   return {
-    digit: (group: OwnerGroup<Todo>) => {
+    digit: (group: OwnerGroup<TodoRow>) => {
       const at = agents().findIndex(owner => owner.id === group.id);
 
       return at >= 0 && at < 9 ? at + 1 : null;

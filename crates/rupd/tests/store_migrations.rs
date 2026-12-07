@@ -161,10 +161,9 @@ async fn n20_current_store_opens() {
         id: "door".into(),
         parent: None,
     };
-    let pads = [contracts::pad::Pad {
+    let pads = [contracts::pad::PadRow {
         incarnation: "1".into(),
         name: "kept".into(),
-        text: "payload".into(),
         updated_at: 42,
         revision: 1,
         home: Some("door".into()),

@@ -7,6 +7,7 @@ import type { Actor } from "@contracts/Actor";
 import type { RailNode } from "@contracts/agent/RailNode";
 import type { Pad } from "@contracts/pad/Pad";
 import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import { DrawerHost } from "../../drawer/DrawerHost";
 import { Pads } from "../../pads/Pads";
 import { ConnectedProjectContext, connectProject } from "../../state/connectedProject";
@@ -89,7 +90,7 @@ const observeVisits = () => {
 
     return { ...list, all: () => {
       const observed = [...list.all()];
-      observed[Symbol.iterator] = function* (): Generator<Todo, undefined, unknown> {
+      observed[Symbol.iterator] = function* (): Generator<TodoRow, undefined, unknown> {
         for (const todo of list.all()) { visits += 1; yield todo; }
 
         return undefined;

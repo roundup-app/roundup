@@ -26,7 +26,7 @@ import { registerOpener } from "../shelf/openItem";
 import { createEffect, createMemo, createSignal, flush, For, onCleanup, Show, untrack, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useTabsContext } from "../ui/Tabs";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import { dismissable } from "../ink/recovery";
 import { createMessageToast } from "../ink/messageToast";
 import { homesToOffer } from "./homes";
@@ -100,7 +100,7 @@ export const Todos = () => {
     return active() && agent ? todos.all().filter(todo => todo.creator.kind === "agent" && todo.creator.id === agent) : [];
   });
 
-  const includes = (todo: Todo) => scope.includes(todo.home, todo.creator, todo.owner)
+  const includes = (todo: TodoRow) => scope.includes(todo.home, todo.creator, todo.owner)
     || (todo.creator.kind === "agent" && todo.creator.id === connected.padsOwner());
 
   const done = createMemo(() => doneTodos(todos.all()).filter(includes));
@@ -111,7 +111,7 @@ export const Todos = () => {
 
   // U362 Chromium profile: per-row ownerGroups rebuilt Rail order for 7 s on 200 Todos.
   const owners = createMemo(() => ownersOnRail(connected));
-  const groupOf = (todo: Todo) => owners().find(owner => sameOwner(owner.actor, todo.owner))?.id ?? "unassigned";
+  const groupOf = (todo: TodoRow) => owners().find(owner => sameOwner(owner.actor, todo.owner))?.id ?? "unassigned";
 
   const dependencyRows = createMemo(() => ownerGroups(connected, inScope(), todo => todo.owner).flatMap(group => treeRows(group.items)));
   const memberIds = createMemo(() => new Set(dependencyRows().flatMap(row => row.parent === null ? [] : [row.todo.id, row.parent])));
@@ -174,7 +174,7 @@ export const Todos = () => {
   const { hidden, openOrder } = createListModel({ rows: dependencyRows, visible: id => dependency.visible(id), closedGroups, groupOf });
 
   // U3770: a Todo ticked in the open list stays in it, drawn done, until its motion ends, then moves to the done fold.
-  const finishingRow = (todo: Todo) => todo.done && finishing.row(todo.id);
+  const finishingRow = (todo: TodoRow) => todo.done && finishing.row(todo.id);
 
   const listed = createMemo(() => {
     const order = finishing.order();
@@ -187,7 +187,7 @@ export const Todos = () => {
 
   const progressCount = createCountMotion(() => `${done().length}/${inScope().length}`, finishing.bar);
 
-  const target = (todo: Todo) => ({ id: todo.id, label: todo.title });
+  const target = (todo: TodoRow) => ({ id: todo.id, label: todo.title });
 
   const bulk = createBulkDelete({
     app: connected.app,
@@ -213,7 +213,7 @@ export const Todos = () => {
 
   shelfRowKeys({ focused: selection.focused, clicked: selection.clicked, move: (id, event) => { if (!bulk.pending()) selection.move(id, event); }, remove: id => bulk.ask(false, id) });
 
-  const selectionKey = (todo: Todo, event: KeyboardEvent) => {
+  const selectionKey = (todo: TodoRow, event: KeyboardEvent) => {
     bulk.key(event);
 
     if (!bulk.pending()) selection.key(todo.id, event);
@@ -280,7 +280,7 @@ export const Todos = () => {
   });
 
   /** U3709, U3711: Tab nests a row under the one above it and ⇧Tab un-nests it, each one `todo.setBlockers`; the Daemon refuses a cycle (T4). */
-  const nestOf = (todo: Todo, parent: number | null, above: Todo | null, first: boolean) => {
+  const nestOf = (todo: TodoRow, parent: number | null, above: TodoRow | null, first: boolean) => {
     const call = (blockers: number[]) => async () => {
       sorted.stop();
       const advance = captureAdvance(todo.id);
@@ -302,7 +302,7 @@ export const Todos = () => {
   };
 
   /** U3710, U3711: a drop sets blockers, then order once that resolves; a refusal shows on the row and the Daemon's list stays. */
-  const dropOf = async (rows: NestedRow[], flat: Todo[], id: number, parent: number | null, index: number) => {
+  const dropOf = async (rows: NestedRow[], flat: TodoRow[], id: number, parent: number | null, index: number) => {
     const plan = planDrop(rows, flat, todos.all(), id, parent, index);
 
     if (plan.blockers !== undefined) {
@@ -416,7 +416,7 @@ export const Todos = () => {
   const [shown, setShown] = createSignal<{ id: number; content: () => JSX.Element } | null>(null);
   const selectedId = () => (shown() !== null && connected.drawer.content() === shown()?.content ? shown()?.id : undefined);
 
-  const show = (todo: Todo, source: ActivationSource, order = dependencyRows().filter(row => listed().some(todo => todo.id === row.todo.id) && !hidden(row.todo) || unfolded() && foldedDone().some(todo => todo.id === row.todo.id)).map(row => row.todo.id)) => {
+  const show = (todo: TodoRow, source: ActivationSource, order = dependencyRows().filter(row => listed().some(todo => todo.id === row.todo.id) && !hidden(row.todo) || unfolded() && foldedDone().some(todo => todo.id === row.todo.id)).map(row => row.todo.id)) => {
     chooseComment(todo.id);
 
     const content = () => <TodoDrawer id={todo.id} todos={todos} order={order} region={shelf ? "shelf" : "todos"} onNavigate={id => { if (todos.byId().has(id)) show(todos.byId().get(id)!, "key", order); }} onComment={focus => focus(() => {
@@ -441,7 +441,7 @@ export const Todos = () => {
     return true;
   }, () => selection.focused() ?? selection.selected()[0]));
 
-  const toggle = async (todo: Todo) => {
+  const toggle = async (todo: TodoRow) => {
     const focus = captureFocus();
     const reopening = todo.done;
     const advance = !reopening ? captureAdvance(todo.id) : undefined;
@@ -551,7 +551,7 @@ export const Todos = () => {
 
   const canTriage = (event: KeyboardEvent, nesting = false) => triage.canKey(event, section, !tabs || tabs().value === "todos", nesting);
 
-  const triageKey = (name: ChordName, run: (todo: Todo, button: HTMLButtonElement) => void, press?: string) => ({
+  const triageKey = (name: ChordName, run: (todo: TodoRow, button: HTMLButtonElement) => void, press?: string) => ({
     action: CHORDS[name], press, searchable: false as const,
     when: (event: KeyboardEvent) => triage.on() && canTriage(event) && triageTarget(event)?.done === false,
     capture: (focus: Element | null) => {

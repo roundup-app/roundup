@@ -626,10 +626,9 @@ async fn b21_two_stopped_changes_release_one_newest_entry_of_weight_two() {
         messages: &[],
     });
     for id in 1..=2 {
-        todos.push(contracts::todo::Todo {
+        todos.push(contracts::todo::TodoRow {
             id,
             title: format!("Todo {id}"),
-            body: String::new(),
             done: false,
             blockers: vec![],
             blocked: false,

@@ -7,6 +7,7 @@ import { copy } from "./copy";
 import { createEffect, createMemo, createRoot, createSignal, onCleanup, Show } from "solid-js";
 import type { Change } from "@contracts/todo/Change";
 import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import { MountedStatus, StatusNote } from "../ink/MountedLine";
 import { createMessageToast } from "../ink/messageToast";
 import { TodoComments } from "./TodoComments";
@@ -98,6 +99,11 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
 
   const todo = () => props.todos.byId().get(props.id);
 
+  // The list carries no body, so the body comes from one read and then from this Todo's own Events.
+  const [full, setFull] = createSignal<Todo | null>(null);
+  void failureOf(async () => { const read = await app.rpc("todo.get", { id: props.id }); setFull(held => held ?? read); });
+  onCleanup(events.subscribe(event => { if ((event.name === "todo.created" || event.name === "todo.updated") && event.data.id === props.id) setFull(event.data); }));
+
   createEffect(createMemo(() => props.todos.isLoaded() && !todo() && !removedByMe() && !deleting() && !keptText()), gone => {
     if (gone) drawer.close("key");
   });
@@ -125,13 +131,29 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
 
   const blockerBase = () => answered() ?? todo();
 
-  const changeBlockers = (action: "add" | "remove", blocker: number, target?: Todo) => {
-    const base = target ?? blockerBase();
+  const changeBlockers = (action: "add" | "remove", blocker: number, target?: TodoRow) => {
+    if (target && target.id !== props.id) {
+      let read: Todo | undefined;
 
-    if (!base) return;
+      void failureOf(async () => { read = await app.rpc("todo.get", { id: target.id }); }).then(message => {
+        if (message !== null) setFailure(message);
+        else if (read) startChange(action, blocker, read, true);
+      });
 
+      return;
+    }
+
+    const row = target ?? blockerBase();
+    const body = answered()?.body ?? full()?.body;
+
+    if (!row || body === undefined) return;
+
+    startChange(action, blocker, { ...row, body }, target !== undefined);
+  };
+
+  const startChange = (action: "add" | "remove", blocker: number, base: Todo, targeted: boolean) => {
     const targetId = base.id;
-    const capture = target ? undefined : captured();
+    const capture = targeted ? undefined : captured();
     const original = capture?.after ?? base;
 
     const next = (blockers: number[]) => action === "add"
@@ -251,7 +273,7 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
               <MountedStatus when={!removedByMe() && !deleting() && !noticeDismissed()} class="todo-deleted-notice"><span class="ink">{copy.todoDeleted(props.id)}</span><button data-dismiss-failure onMouseDown={event => event.preventDefault()} data-button="quiet" class="word" type="button" onClick={() => setNoticeDismissed(true)}>{copy.dismissFailure}</button></MountedStatus>
             }
           >
-            {(current) => (
+            <Show when={full()}>{(current) => (
               <>
                 <div class="todo-detail-title" ref={(element) => { titleRow = element; }}>
                   <EditableText
@@ -282,7 +304,7 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
                 <TodoPr id={props.id} pr={(props.todos.byId().get(props.id) ?? current()).pr} done={(props.todos.byId().get(props.id) ?? current()).done} onSaved={clearFailure} /><TodoRefs id={props.id} saved={saved} onSaved={clearFailure} />
                 <TodoComments id={props.id} saved={saved} onSaved={clearFailure} onSent={props.onComment} onCapture={setCaptured} />
               </>
-            )}
+            )}</Show>
           </Show>
       </div>
 

@@ -104,8 +104,9 @@ impl Pads {
         Ok(pad)
     }
 
-    pub(super) async fn list(&self, _ctx: &Ctx) -> Result<Vec<Pad>, Error> {
-        self.store()?.list().map_err(Error::internal)
+    pub(super) async fn list(&self, _ctx: &Ctx) -> Result<Vec<contracts::pad::PadRow>, Error> {
+        let pads = self.store()?.list().map_err(Error::internal)?;
+        Ok(pads.into_iter().map(Into::into).collect())
     }
 
     pub(super) async fn write(&self, ctx: &Ctx, p: WriteParams) -> Result<Pad, Error> {

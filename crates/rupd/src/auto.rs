@@ -6,7 +6,7 @@ use crate::rail_index::RailIndex;
 use crate::route::policy::{Serial, policy};
 use contracts::agent::{NodeKind, RailNode};
 use contracts::message::Message;
-use contracts::todo::{History, Todo};
+use contracts::todo::{History, TodoRow};
 
 #[derive(Default)]
 pub(crate) struct Auto {
@@ -130,7 +130,7 @@ pub(super) async fn tell(reader: &digest::Reader) -> Result<(), RpcError> {
     if doors.is_empty() {
         return Ok(());
     }
-    let todos: Vec<Todo> = reader
+    let todos: Vec<TodoRow> = reader
         .call("todo", "todo.list", Value::Null, Actor::daemon())
         .await?;
     // Read retained sends as the Daemon: only its own Messages are visible. This includes

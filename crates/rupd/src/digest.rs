@@ -209,7 +209,7 @@ impl Reader {
             .as_ref()
             .map_or_else(HashMap::new, |agents| agents.completed_text());
         let pad_revision = self.revision_of("pad");
-        let pads: Vec<contracts::pad::Pad> = self
+        let pads: Vec<contracts::pad::PadRow> = self
             .part("pad", pad_revision.map(|r| vec![r]), async {
                 self.call("pad", "pad.list", Value::Null, daemon()).await
             })
@@ -280,8 +280,8 @@ pub struct World {
     completed: HashMap<String, (String, i64, i64, String)>,
     undelivered: HashMap<String, String>,
     nodes: Vec<contracts::agent::RailNode>,
-    todos: Vec<contracts::todo::Todo>,
-    pads: Vec<contracts::pad::Pad>,
+    todos: Vec<contracts::todo::TodoRow>,
+    pads: Vec<contracts::pad::PadRow>,
     touches: Vec<contracts::Touch>,
     messages: Vec<Message>,
     project_key: String,
@@ -308,11 +308,11 @@ impl World {
         &self.stalled
     }
 
-    pub fn todos(&self) -> Vec<contracts::todo::Todo> {
+    pub fn todos(&self) -> Vec<contracts::todo::TodoRow> {
         self.todos.clone()
     }
 
-    pub(crate) fn pads(&self) -> &[contracts::pad::Pad] {
+    pub(crate) fn pads(&self) -> &[contracts::pad::PadRow] {
         &self.pads
     }
 
@@ -468,8 +468,8 @@ mod tests {
     use super::*;
 
     struct Pads {
-        listed: Mutex<Vec<contracts::pad::Pad>>,
-        reads: mpsc::UnboundedSender<Vec<contracts::pad::Pad>>,
+        listed: Mutex<Vec<contracts::pad::PadRow>>,
+        reads: mpsc::UnboundedSender<Vec<contracts::pad::PadRow>>,
     }
 
     #[async_trait]
@@ -492,10 +492,9 @@ mod tests {
         let daemon = crate::Daemon::open(&dir.path().join("data")).unwrap().0;
         let (reads, mut snapshots) = mpsc::unbounded_channel();
         let pads = Arc::new(Pads {
-            listed: Mutex::new(vec![contracts::pad::Pad {
+            listed: Mutex::new(vec![contracts::pad::PadRow {
                 incarnation: "1".into(),
                 name: "plan".into(),
-                text: "keep this".into(),
                 updated_at: 0,
                 revision: 1,
                 home: None,

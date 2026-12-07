@@ -527,8 +527,9 @@ export const fixtureTodos = (app: Pick<AppSeam, "rpc">, fixture: Fixture, contro
   const restore = async () => {
     // Never delete an unrecorded row, or silently adopt a changed owner/body/dependency.
     const rows = await app.rpc("todo.list", null);
+    const bodies = new Map((await Promise.all(rows.map(row => app.rpc("todo.get", { id: row.id })))).map(todo => [todo.id, todo.body]));
 
-    if (rows.length !== fixture.todos.length + (inserted === null ? 0 : 1) || !fixture.todos.every(target => rows.some(row => row.id === target.id && row.home === fixture.home && row.title === target.title && row.body === "body text" && JSON.stringify(row.owner) === JSON.stringify(target.owner) && JSON.stringify(row.blockers) === JSON.stringify(target.blockers)))) return false;
+    if (rows.length !== fixture.todos.length + (inserted === null ? 0 : 1) || !fixture.todos.every(target => rows.some(row => row.id === target.id && row.home === fixture.home && row.title === target.title && bodies.get(row.id) === "body text" && JSON.stringify(row.owner) === JSON.stringify(target.owner) && JSON.stringify(row.blockers) === JSON.stringify(target.blockers)))) return false;
 
     if (inserted !== null) {
       await app.rpc("todo.delete", { operation: crypto.randomUUID(), ids: [inserted] });

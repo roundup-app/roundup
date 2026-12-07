@@ -1,6 +1,6 @@
 import { createMemo, createSignal, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import { copy } from "./copy";
 import { registerKeys } from "../keys/registry";
 import { KindGlyph } from "../ink/KindGlyph";
@@ -14,12 +14,12 @@ import "./blockerMenu.styles.css";
 export const BlockerMenu = (props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  others: readonly Todo[];
+  others: readonly TodoRow[];
   buttonRef: (button: HTMLButtonElement) => void;
   onPick: (id: number) => void;
   label?: string;
   icon?: JSX.Element;
-  related?: readonly Todo[];
+  related?: readonly TodoRow[];
   onRemove?: (id: number) => void;
 }) => {
   const [query, setQuery] = createSignal("");

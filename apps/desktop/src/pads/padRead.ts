@@ -1,6 +1,7 @@
 import { createEffect, createSignal, type Accessor } from "solid-js";
 import * as v from "valibot";
 import type { Pad } from "@contracts/pad/Pad";
+import type { PadRow } from "@contracts/pad/PadRow";
 import { useConnectedProject, type ConnectedProject } from "../state/connectedProject";
 import { storageSchema, storedValue } from "../state/storage";
 import { usePadList, type PadList } from "./padList";
@@ -22,13 +23,13 @@ export type PadMark = "new" | "changed" | null;
 
 export type PadRead = {
   /** Read when the recorded Revision equals the current one. */
-  isRead(pad: Pad): boolean;
+  isRead(pad: PadRow): boolean;
   /** `new` when the user never read the Pad, `changed` when it changed since they did. */
-  mark(pad: Pad): PadMark;
+  mark(pad: PadRow): PadMark;
   /** U7706a: the text of the Revision the user read, or null when none was kept. */
-  kept(pad: Pad): string | null;
+  kept(pad: PadRow): string | null;
   /** Takes the Pad's current Revision: the Drawer opened on it, the user saved, or the Drawer left it. */
-  record(pad: Pad): void;
+  record(pad: PadRow | Pad): void;
   /** A Pad the user creates is read at its creation: it takes its Revision when the list first holds it. */
   created(name: string): void;
   /** The name of the Pad the Drawer shows, which keeps its place on the Pads tab. */
@@ -36,11 +37,11 @@ export type PadRead = {
   setOpen(name: string | null): void;
 };
 
-type Shared = { read: PadRead; settle: (pads: readonly Pad[]) => void };
+type Shared = { read: PadRead; settle: (pads: readonly PadRow[]) => void };
 
 const shared = new WeakMap<ConnectedProject, Shared>();
 
-const make = (path: string): Shared => {
+const make = (path: string, fetch: (name: string) => Promise<Pad>): Shared => {
   const storage = padReadStorage(path);
   const saved = storage.read();
   const [revisions, setRevisions] = createSignal<Record<string, string>>(saved ?? {});
@@ -50,8 +51,7 @@ const make = (path: string): Shared => {
   let baselined = saved !== null;
   const waiting = new Set<string>();
 
-  const write = (changes: Record<string, string>, taken: readonly Pad[]) => {
-    const next = { ...revisions(), ...changes };
+  const keep = (taken: readonly Pad[]) => {
     const kept = { ...texts() };
 
     for (const pad of taken) {
@@ -59,17 +59,28 @@ const make = (path: string): Shared => {
       else kept[pad.incarnation] = pad.text;
     }
 
-    setRevisions(next);
-    storage.write(next);
     setTexts(kept);
     textStorage.write(kept);
   };
 
+  const write = (changes: Record<string, string>) => {
+    const next = { ...revisions(), ...changes };
+
+    setRevisions(next);
+    storage.write(next);
+  };
+
+  // A list row carries no text, so the kept text of a Pad marked read from the list is fetched.
+  const keepFetched = (taken: readonly PadRow[]) => {
+    void Promise.all(taken.map(pad => fetch(pad.name).catch(() => null))).then(pads => { keep(pads.filter(pad => pad !== null)); });
+  };
+
   // The first answered list of a Project with no record, even an empty one, counts every Pad as read.
-  const settle = (pads: readonly Pad[]) => {
+  const settle = (pads: readonly PadRow[]) => {
     if (!baselined) {
       baselined = true;
-      write(Object.fromEntries(pads.map(pad => [pad.incarnation, String(pad.revision)])), pads);
+      write(Object.fromEntries(pads.map(pad => [pad.incarnation, String(pad.revision)])));
+      keepFetched(pads);
 
       return;
     }
@@ -78,7 +89,10 @@ const make = (path: string): Shared => {
 
     for (const pad of mine) waiting.delete(pad.name);
 
-    if (mine.length > 0) write(Object.fromEntries(mine.map(pad => [pad.incarnation, String(pad.revision)])), mine);
+    if (mine.length > 0) {
+      write(Object.fromEntries(mine.map(pad => [pad.incarnation, String(pad.revision)])));
+      keepFetched(mine);
+    }
   };
 
   const read: PadRead = {
@@ -89,7 +103,16 @@ const make = (path: string): Shared => {
       return recorded === undefined ? "new" : recorded === String(pad.revision) ? null : "changed";
     },
     kept: pad => revisions()[pad.incarnation] === undefined ? null : texts()[pad.incarnation] ?? null,
-    record: pad => { if (revisions()[pad.incarnation] !== String(pad.revision) || (texts()[pad.incarnation] === undefined && pad.text.length <= keptTextCap)) write({ [pad.incarnation]: String(pad.revision) }, [pad]); },
+    record: pad => {
+      const text = "text" in pad && typeof pad.text === "string" ? pad.text : null;
+
+      if (revisions()[pad.incarnation] === String(pad.revision) && (texts()[pad.incarnation] !== undefined || (text !== null && text.length > keptTextCap))) return;
+
+      write({ [pad.incarnation]: String(pad.revision) });
+
+      if (text === null) keepFetched([pad]);
+      else keep([{ ...pad, text }]);
+    },
     created: name => { waiting.add(name); },
     open,
     setOpen: name => { setOpen(name); },
@@ -101,7 +124,7 @@ const make = (path: string): Shared => {
 /** The Project's read record, kept by the App as unread finishes are (U3566); no RPC reads or writes it. */
 export const usePadRead = (list: PadList = usePadList()): PadRead => {
   const connected = useConnectedProject();
-  const entry = shared.get(connected) ?? make(connected.project.path);
+  const entry = shared.get(connected) ?? make(connected.project.path, name => connected.app.rpc("pad.read", { name }));
 
   shared.set(connected, entry);
   createEffect(() => list.loaded() ? list.pads() : null, pads => { if (pads) entry.settle(pads); });

@@ -152,6 +152,7 @@ import type { GetDeletionParams as pad_GetDeletionParams } from "./pad/GetDeleti
 import type { MoveParams as pad_MoveParams } from "./pad/MoveParams";
 import type { Pad as pad_Pad } from "./pad/Pad";
 import type { PadName as pad_PadName } from "./pad/PadName";
+import type { PadRow as pad_PadRow } from "./pad/PadRow";
 import type { RedoDeleteParams as pad_RedoDeleteParams } from "./pad/RedoDeleteParams";
 import type { RenameParams as pad_RenameParams } from "./pad/RenameParams";
 import type { ReorderParams as pad_ReorderParams } from "./pad/ReorderParams";
@@ -228,6 +229,7 @@ import type { ReorderParams as todo_ReorderParams } from "./todo/ReorderParams";
 import type { SetBlockersParams as todo_SetBlockersParams } from "./todo/SetBlockersParams";
 import type { Todo as todo_Todo } from "./todo/Todo";
 import type { TodoId as todo_TodoId } from "./todo/TodoId";
+import type { TodoRow as todo_TodoRow } from "./todo/TodoRow";
 import type { UnreadComment as todo_UnreadComment } from "./todo/UnreadComment";
 import type { UpdateParams as todo_UpdateParams } from "./todo/UpdateParams";
 import type { AutoParams as workstream_AutoParams } from "./workstream/AutoParams";
@@ -310,7 +312,7 @@ export type RpcMethods = {
   "todo.listHanded": { params: null; result: todo_Handed[] };
   "todo.getHistory": { params: todo_TodoId; result: todo_History };
   "todo.readHistory": { params: todo_ReadHistoryParams; result: null };
-  "todo.list": { params: null; result: todo_Todo[] };
+  "todo.list": { params: null; result: todo_TodoRow[] };
   "todo.update": { params: todo_UpdateParams; result: todo_Todo };
   "todo.complete": { params: todo_TodoId; result: todo_Todo };
   "todo.reopen": { params: todo_TodoId; result: todo_Todo };
@@ -333,7 +335,7 @@ export type RpcMethods = {
   "todo.removeRef": { params: todo_RefParams; result: todo_Todo };
   "pad.create": { params: pad_CreateParams; result: pad_Pad };
   "pad.read": { params: pad_PadName; result: pad_Pad };
-  "pad.list": { params: null; result: pad_Pad[] };
+  "pad.list": { params: null; result: pad_PadRow[] };
   "pad.rename": { params: pad_RenameParams; result: pad_Pad };
   "pad.write": { params: pad_WriteParams; result: pad_Pad };
   "pad.append": { params: pad_AppendParams; result: pad_Pad };

@@ -1,0 +1,39 @@
+import { describe, expect, expectTypeOf, it } from "vitest";
+import type { Pad } from "@contracts/pad/Pad";
+import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
+import type { PadRow } from "@contracts/pad/PadRow";
+import type { PadList } from "../pads/padList";
+import { USER } from "../pads/owner";
+import { padHandlers, todoHandlers } from "../testing/stores";
+import type { TodosState } from "./state";
+
+const todoOf = (body: string): Todo => ({ id: 1, title: "t", body, done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home: null, owner: null, refs: [], priority: null, pr: null });
+const padOf = (text: string): Pad => ({ incarnation: "i", name: "p", text, updated_at: 0, revision: 1, home: null, visibility: "shown", creator: USER });
+
+describe("re8934b a list carries titles and flags, never text", () => {
+  it("re8934b_every_list_caller_reads_no_text", async () => {
+    expectTypeOf<keyof TodoRow>().not.toEqualTypeOf<never>();
+    expectTypeOf<"body">().not.toExtend<keyof TodoRow>();
+    expectTypeOf<"text">().not.toExtend<keyof PadRow>();
+    expectTypeOf<ReturnType<TodosState["all"]>[number]>().toEqualTypeOf<TodoRow>();
+    expectTypeOf<ReturnType<PadList["pads"]>[number]>().toEqualTypeOf<PadRow>();
+
+    const sizes: [number, number][] = [];
+
+    for (const length of [1_000, 1_000_000]) {
+      const body = "x".repeat(length);
+      const todos = await todoHandlers({ todos: [todoOf(body)] }, () => {})["todo.list"]!(null);
+      const pads = await padHandlers({ pads: [padOf(body)], history: [] }, () => {})["pad.list"]!(null);
+
+      for (const row of [...todos as object[], ...pads as object[]]) {
+        expect(Object.keys(row)).not.toContain("body");
+        expect(Object.keys(row)).not.toContain("text");
+      }
+
+      sizes.push([JSON.stringify(todos).length, JSON.stringify(pads).length]);
+    }
+
+    for (const kind of [0, 1] as const) expect(Math.abs(sizes[1]![kind] - sizes[0]![kind]) / sizes[0]![kind]).toBeLessThan(0.01);
+  });
+});

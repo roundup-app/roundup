@@ -3,7 +3,7 @@ import { createEffect, createMemo, createSignal, createStore, onCleanup, reconci
 import { blockerGraph } from "./todoView";
 import { copy } from "./copy";
 import type { Handed } from "@contracts/todo/Handed";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import type { Events } from "../app/events";
 import type { AppSeam } from "../app/seam";
 import type { Actor } from "@contracts/Actor";
@@ -17,7 +17,7 @@ export type TodoChange =
   | { kind: "reorder"; asked: readonly number[]; base: readonly number[] };
 
 /** U5172a: the order that `todo.reorder` of `id` before `before` asks for (null puts it last). */
-export const reorderChange = (all: readonly Todo[], id: number, before: number | null): TodoChange => {
+export const reorderChange = (all: readonly TodoRow[], id: number, before: number | null): TodoChange => {
   const base = all.map(todo => todo.id);
   const others = base.filter(other => other !== id);
   const at = before === null ? -1 : others.indexOf(before);
@@ -28,7 +28,7 @@ export const reorderChange = (all: readonly Todo[], id: number, before: number |
 type Value = string | Actor | readonly number[] | null;
 
 /** What `change` reads in `list` for Todo `id`, or undefined when the list does not hold the Todo. */
-const valueOf = (list: readonly Todo[], id: number, change: TodoChange): Value | undefined => {
+const valueOf = (list: readonly TodoRow[], id: number, change: TodoChange): Value | undefined => {
   const todo = list.find(each => each.id === id);
 
   return todo === undefined ? undefined : change.kind === "reorder" ? list.map(each => each.id) : change.kind === "home" ? todo.home : todo.owner;
@@ -41,11 +41,11 @@ export type TodosState = {
   project: string;
   reload: () => Promise<void>;
   /** The Project's Todos as `todo.list` last answered. */
-  all: Accessor<readonly Todo[]>;
+  all: Accessor<readonly TodoRow[]>;
   /** Visible Capture feedback, excluded from all item actions until acknowledged. U5991f: a row stands down once the list holds the Todo it stands for, so no frame shows both. */
-  pending: Accessor<readonly Todo[]>;
+  pending: Accessor<readonly TodoRow[]>;
   /** Every Todo by id, rebuilt once per change of the list, so a row finds its blockers without scanning. */
-  byId: Accessor<ReadonlyMap<number, Todo>>;
+  byId: Accessor<ReadonlyMap<number, TodoRow>>;
   /** One adjacency derivation shared by both menus and successive Drawer selections. */
   blockerGraph: Accessor<ReturnType<typeof blockerGraph>>;
   /** Accepted Project Hand-offs in Change.seq order; null means pending/failed, [] means none. */
@@ -55,7 +55,7 @@ export type TodosState = {
   /** The message of the last failed `todo.list`, until a later one succeeds. */
   failure: Accessor<string | null>;
   /** Shows `todo` as a row until the returned call removes it: a create's optimistic row (U3714), which the Daemon's reply confirms or U3715 removes. */
-  show: (todo: Todo) => () => void;
+  show: (todo: TodoRow) => () => void;
   /** Hides rows of the Todos with `ids` until `unhide` returns them: a bulk delete's rows leave in the frame of the click, and the Daemon's readback confirms. */
   hide: (ids: readonly number[]) => void;
   unhide: (ids: readonly number[]) => void;
@@ -124,8 +124,8 @@ const REFETCH_ON = new Set(["todo.restored", "todo.created", "todo.updated", "to
 /** Subscribes before its first fetch, so no Event between the two is lost. */
 export const createTodosState = (app: AppSeam, events: Events, project: string): TodosState => {
   // A reconcile keeps the array, so the signal, not the store, tells an observer of the whole list that a reply landed.
-  const [store, setStore] = createStore<{ rows: Todo[] }>({ rows: [] });
-  const [rows, setRows] = createSignal<Todo[] | undefined>(undefined, { equals: false });
+  const [store, setStore] = createStore<{ rows: TodoRow[] }>({ rows: [] });
+  const [rows, setRows] = createSignal<TodoRow[] | undefined>(undefined, { equals: false });
   const [facts, setFacts] = createSignal<readonly Handed[] | undefined>(undefined);
 
   const list = createRead(() => app.rpc("todo.list", null), reply => {
@@ -203,10 +203,10 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
     }),
   );
 
-  const [shown, setShown] = createSignal<readonly { todo: Todo; known: ReadonlySet<number> }[]>([]);
+  const [shown, setShown] = createSignal<readonly { todo: TodoRow; known: ReadonlySet<number> }[]>([]);
 
   // U5991f: a shown row stands for the first Todo of its title and Owner that the list gained since it was shown.
-  const pending = createMemo((): readonly Todo[] => {
+  const pending = createMemo((): readonly TodoRow[] => {
     const claimed = new Set<number>();
 
     return shown().filter(({ todo, known }) => {
@@ -220,7 +220,7 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
 
   const [revealed, setRevealed] = createSignal(0);
 
-  const show = (todo: Todo) => {
+  const show = (todo: TodoRow) => {
     setRevealed((count) => count + 1);
     const row = { todo, known: new Set(untrack(shelf).map(each => each.id)) };
 
@@ -233,8 +233,8 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
   const hide: TodosState["hide"] = ids => setHidden(set => new Set([...set, ...ids]));
   const unhide: TodosState["unhide"] = ids => setHidden(set => new Set([...set].filter(id => !ids.includes(id))));
 
-  const all = createMemo((): readonly Todo[] => {
-    let todos: readonly Todo[] = hidden().size === 0 ? shelf() : shelf().filter(todo => !hidden().has(todo.id));
+  const all = createMemo((): readonly TodoRow[] => {
+    let todos: readonly TodoRow[] = hidden().size === 0 ? shelf() : shelf().filter(todo => !hidden().has(todo.id));
 
     for (const key of Object.keys(asked())) {
       const id = Number(key);

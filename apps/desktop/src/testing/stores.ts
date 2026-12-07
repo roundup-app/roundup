@@ -113,7 +113,7 @@ const todoMethods = (store: TodoStore, announce: Announce, actor: () => Actor): 
   };
 
   return ({
-  "todo.list": () => store.todos.map((todo) => ({ ...todo })),
+  "todo.list": () => store.todos.map(({ body: _body, ...row }) => row),
   "todo.listHanded": () => store.todos.flatMap((todo) => {
     const last = store.changes?.get(todo.id)?.findLast(change => change.handed
       || JSON.stringify(change.before?.owner ?? null) !== JSON.stringify(change.after.owner ?? null));
@@ -329,7 +329,7 @@ export const padHandlers = (store: PadStore, announce: Announce, actor: () => Ac
   };
 
   return {
-    "pad.list": () => store.pads.map((pad) => ({ ...pad })),
+    "pad.list": () => store.pads.map(({ text: _text, ...row }) => row),
     "pad.read": ({ name }) => ({ ...find(store.pads, (pad) => padKey(pad.name) === padKey(name), `pad ${name}`) }),
     "pad.create": ({ name, text }) => {
       if (name.trim() === "") throw new RpcError(INVALID_PARAMS, "a Pad needs a name");

@@ -1,5 +1,5 @@
 import { createMemo, createSignal } from "solid-js";
-import type { Pad } from "@contracts/pad/Pad";
+import type { PadRow } from "@contracts/pad/PadRow";
 import { usePadRead, type PadMark, type PadRead } from "./padRead";
 import type { PadList } from "./padList";
 
@@ -8,13 +8,13 @@ const IDLE_AFTER_MS = 7 * 86_400_000;
 
 export type FoldedPads = {
   /** In the group's order, each with the dot it carries. */
-  above: { pad: Pad; mark: PadMark }[];
-  internal: Pad[];
-  idle: Pad[];
+  above: { pad: PadRow; mark: PadMark }[];
+  internal: PadRow[];
+  idle: PadRow[];
 };
 
 /** U7499a, U7499b: the Pads above the folds and the two folds of one Home group, in the group's order. The open Pad stays where it sat when it opened (`pin`): in an open fold, or above the folds, until the Drawer leaves it; a closed pinned fold lifts it above the folds. */
-export const foldPads = (pads: readonly Pad[], read: PadRead, now: number, open: string | null, pin: "above" | "internal" | "idle" = "above"): FoldedPads => {
+export const foldPads = (pads: readonly PadRow[], read: PadRead, now: number, open: string | null, pin: "above" | "internal" | "idle" = "above"): FoldedPads => {
   const folded: FoldedPads = { above: [], internal: [], idle: [] };
 
   for (const pad of pads) {
@@ -32,7 +32,7 @@ export const foldPads = (pads: readonly Pad[], read: PadRead, now: number, open:
 };
 
 /** U7499a: both folds of every group start closed; a key is `<group id>:<fold>`. `walked` is the Pads a key walk visits: those above the folds and in an open fold. */
-export const createFolds = (groups: () => readonly { id: string; items: readonly Pad[] }[], now: () => number, list?: PadList) => {
+export const createFolds = (groups: () => readonly { id: string; items: readonly PadRow[] }[], now: () => number, list?: PadList) => {
   const read = usePadRead(list);
   const [unfolded, setUnfolded] = createSignal<readonly string[]>([]);
   const toggleFold = (key: string) => setUnfolded(open => open.includes(key) ? open.filter(each => each !== key) : [...open, key]);
@@ -52,7 +52,7 @@ export const createFolds = (groups: () => readonly { id: string; items: readonly
     const result = new Map(groups().map(group => {
       const pin = pinned?.where ?? "above";
       const fold = foldPads(group.items, read, now(), open, pin === "above" || unfolded().includes(`${group.id}:${pin}`) ? pin : "above");
-      const seen = (kind: "internal" | "idle", pads: readonly Pad[]) => pads.forEach(pad => next.set(pad.name, unfolded().includes(`${group.id}:${kind}`) ? kind : "above"));
+      const seen = (kind: "internal" | "idle", pads: readonly PadRow[]) => pads.forEach(pad => next.set(pad.name, unfolded().includes(`${group.id}:${kind}`) ? kind : "above"));
 
       seen("internal", fold.internal);
       seen("idle", fold.idle);

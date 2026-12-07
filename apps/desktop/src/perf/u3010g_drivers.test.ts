@@ -240,7 +240,7 @@ describe("u3010g the frame recorder drives every workload", () => {
     const app = fixtureApp("disclosures");
     const fixture = await prepareFixture(app, "/temporary", "shell");
     const rows = await app.rpc("todo.list", null);
-    const mounted = await mountTodos(setup === "missing" ? rows.slice(0, 7) : rows, true, await app.rpc("rail.tree", null));
+    const mounted = await mountTodos((setup === "missing" ? rows.slice(0, 7) : rows).map(row => ({ ...row, body: "" })), true, await app.rpc("rail.tree", null));
 
     try {
       const target = document.querySelector<HTMLElement>('[data-group-toggle="1"]')!;

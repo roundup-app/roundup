@@ -95,7 +95,12 @@ async fn t15_list_and_rail_do_not_load_history() {
         .await
         .unwrap();
     assert_eq!(list[0]["title"], "Zero changes");
-    assert_eq!(list[1]["body"], "999");
+    assert!(list[1].get("body").is_none());
+    let second = client
+        .request("todo.get", json!({"id": list[1]["id"]}))
+        .await
+        .unwrap();
+    assert_eq!(second["body"], "999");
     assert!(list[0].get("changes").is_none());
     assert_eq!(
         client

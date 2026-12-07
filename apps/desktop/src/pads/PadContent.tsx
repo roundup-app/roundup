@@ -16,6 +16,7 @@ import { createEffect, createMemo, createSignal, flush as commitWrites, lazy, Lo
 import { holdingPlace } from "../ui/holdPlace";
 import type { Actor } from "@contracts/Actor";
 import type { Pad } from "@contracts/pad/Pad";
+import type { PadRow } from "@contracts/pad/PadRow";
 import { ItemDrawer } from "../drawer/ItemDrawer";
 import { dismissable } from "../ink/recovery";
 import { createMessageToast } from "../ink/messageToast";
@@ -101,7 +102,7 @@ const adoptEditor = (
 const PadBody = (props: {
   initialFocus: ReturnType<typeof captureFocus>;
   initial: Pad;
-  pads: Accessor<readonly Pad[]>;
+  pads: Accessor<readonly PadRow[]>;
   /** T27: a Todo's section link opens the Pad scrolled to this heading. */
   heading?: string | undefined;
   onLateFailure: (message: string) => void;
@@ -248,20 +249,25 @@ const PadBody = (props: {
       // Its RPC reply owns acknowledgement; an echo must not erase an undo back to the old baseline. An unseen outside edit stays a conflict.
       const sending = cycle.send(deleted() && pad().text !== origin() ? { kind: "back", unseen: { actor: "unknown", version: cycle.next() } } : { kind: "back" });
 
-      if (sameContent(current, pad())) return;
+      if (current.revision === pad().revision) return;
 
-      setPad({ ...current });
+      // A list row carries no text, so a Revision this Drawer has not seen is read.
+      void connected.app.rpc("pad.read", { name }).then(full => {
+        if (closed || sameContent(full, pad())) return;
 
-      if (sending.kind === "sending" && actor?.kind === "user" && current.text === sending.text) return;
+        setPad({ ...full });
 
-      if (currentDraft() === origin()) {
-        settle(current);
+        if (sending.kind === "sending" && actor?.kind === "user" && full.text === sending.text) return;
 
-        return;
-      }
+        if (currentDraft() === origin()) {
+          settle(full);
 
-      saveAfterPause.clear();
-      cycle.send({ kind: "external", actor: actor ?? conflictActor() ?? "unknown", version: cycle.next() });
+          return;
+        }
+
+        saveAfterPause.clear();
+        cycle.send({ kind: "external", actor: actor ?? conflictActor() ?? "unknown", version: cycle.next() });
+      }, () => {});
     }),
     { defer: true },
   );
@@ -539,7 +545,7 @@ const PadBody = (props: {
 export const PadDrawer = (props: {
   name: string;
   heading?: string | undefined;
-  pads: Accessor<readonly Pad[]>;
+  pads: Accessor<readonly PadRow[]>;
   onLateFailure: (message: string) => void;
   onFailureCleared?: (() => void) | undefined;
   /** Successful pad.write reply for the captured original incarnation, even after closure; never an event echo or read recovery. */
