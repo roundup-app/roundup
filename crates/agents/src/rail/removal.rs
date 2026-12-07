@@ -482,7 +482,11 @@ impl Rail {
                 .collect::<Result<Vec<_>, _>>()?;
             let columns = columns
                 .into_iter()
-                .filter(|c| c != ignored && !(table == "todos" && c == "updated_at"))
+                .filter(|c| {
+                    c != ignored
+                        && !(table == "todos"
+                            && (c == "updated_at" || c.starts_with("owner_change_")))
+                })
                 .map(|c| format!("\"{c}\""))
                 .collect::<Vec<_>>()
                 .join(",");
