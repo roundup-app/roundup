@@ -341,7 +341,7 @@ impl Terminals {
         let screen = Arc::new(Mutex::new(ScreenState::new(params.cols, params.rows)));
         let (ended, program_ended) = watch::channel(false);
         let (output, output_receiver) = broadcast::channel(OUTPUT_BACKLOG);
-        let (input, queued) = mpsc::sync_channel(WRITE_BACKLOG);
+        let (input, queued) = tokio::sync::mpsc::channel(WRITE_BACKLOG);
         let recorder = Arc::new(OnceLock::new());
         let machine = params.machine;
         let handle = Arc::new(Handle {
@@ -381,16 +381,9 @@ impl Terminals {
             },
         );
         let input_clock = Arc::clone(&self.shared.clock);
-        std::thread::Builder::new()
-            .name(format!("terminal-{number}-input"))
-            .spawn(move || {
-                crate::prefer_current_thread();
-                stream::type_queued(number, queued, writer, input_clock)
-            })
-            .map_err(Error::internal)?;
+        tokio::spawn(stream::type_queued(number, queued, writer, input_clock));
         let shared = Arc::clone(&self.shared);
         let exit_hold = self.exit_hold.clone();
-        let runtime = tokio::runtime::Handle::current();
         // MC14: a Machine's Terminal finds its channel again when the ssh to it is lost.
         let relink = machine.zip(host).map(|(machine, host)| {
             remote::relink(
@@ -400,48 +393,31 @@ impl Terminals {
                 core_id.clone(),
                 Arc::clone(&link),
                 Arc::clone(&screen),
-                runtime.clone(),
             )
         });
-        std::thread::Builder::new()
-            .name(format!("terminal-{number}"))
-            .spawn(move || {
-                crate::prefer_current_thread();
-                let closed = host::feed(
-                    &shared,
-                    number,
-                    stream,
-                    relink,
-                    runtime.clone(),
-                    &screen,
-                    &output,
-                );
-                let code = match closed {
-                    Ok(Some(code)) => Some(code),
-                    Ok(None) => {
-                        let conn = link.lock().map_or(conn, |link| Arc::clone(&link.conn));
-                        runtime.block_on(host::finished_code(
-                            &conn,
-                            &core_id,
-                            Duration::from_millis(100),
-                        ))
-                    }
-                    Err(err) => {
-                        eprintln!("terminal {number}: output stopped: {err}");
-                        Some(i32::MAX)
-                    }
-                };
-                ended.send_replace(true);
-                if let Ok(mut ends) = shared.program_ends.locked("terminal program ends lock") {
-                    ends.remove(&number);
+        tokio::spawn(async move {
+            let closed = host::feed(&shared, number, stream, relink, &screen, &output).await;
+            let code = match closed {
+                Ok(Some(code)) => Some(code),
+                Ok(None) => {
+                    let conn = link.lock().map_or(conn, |link| Arc::clone(&link.conn));
+                    host::finished_code(&conn, &core_id, Duration::from_millis(100)).await
                 }
-                if let Some(hold) = exit_hold {
-                    hold();
+                Err(err) => {
+                    eprintln!("terminal {number}: output stopped: {err}");
+                    Some(i32::MAX)
                 }
-                drop(output);
-                stopped(number, "exit not published", shared.finish(number, code));
-            })
-            .map_err(Error::internal)?;
+            };
+            ended.send_replace(true);
+            if let Ok(mut ends) = shared.program_ends.locked("terminal program ends lock") {
+                ends.remove(&number);
+            }
+            if let Some(hold) = exit_hold {
+                let _ = tokio::task::spawn_blocking(move || hold()).await;
+            }
+            drop(output);
+            stopped(number, "exit not published", shared.finish(number, code));
+        });
         Ok(Spawned {
             id: number.to_string(),
             events,
