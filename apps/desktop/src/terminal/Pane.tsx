@@ -157,7 +157,7 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
     }
   };
 
-  createEffect(rail.selected, id => { if (!rail.nodes.some(node => node.id === id && isProvisional(node))) preparation?.abort(); }, { defer: true });
+  createEffect(rail.selected, id => { if (!untrack(() => rail.nodes.some(node => node.id === id && isProvisional(node)))) preparation?.abort(); }, { defer: true });
   onCleanup(() => { preparation?.abort(); rail.prepareTerminal = undefined; });
   let pendingFrame: number | null = null;
 
