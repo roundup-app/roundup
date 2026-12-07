@@ -5,6 +5,7 @@ import { createRoot } from "solid-js";
 import { render } from "@solidjs/web";
 import { CapturePanel } from "./todos/CapturePanel";
 import { App } from "./App";
+import { loadChunksOnIdle } from "./app/idleChunks";
 import { createReducedMotion } from "./app/reducedMotion";
 import { createTauriApp, followMaterial } from "./app/tauri";
 import { trackScrollbars } from "./scrollHover";
@@ -79,3 +80,5 @@ if (new URLSearchParams(location.search).has("capture") && tauri.capture) {
 </StorageRecovery>, root);
 
 void keystrokes?.start();
+
+loadChunksOnIdle();

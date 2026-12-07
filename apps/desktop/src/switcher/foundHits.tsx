@@ -1,3 +1,4 @@
+import { PadHost } from "../pads/PadDrawer";
 import { flush, lazy, Show } from "solid-js";
 import type { SearchHit } from "@contracts/search/SearchHit";
 import { DialogFailure, StatusNote } from "../ink/MountedLine";
@@ -13,7 +14,6 @@ import { foundValue, type createTextSearch } from "./textSearch";
 
 const TodoHost = lazy(() => import("../todos/TodoDrawer").then(module => ({ default: module.TodoHost })));
 
-const PadHost = lazy(() => import("../pads/PadDrawer").then(module => ({ default: module.PadHost })));
 
 /** U7707a: a hit that already shows as a title row is not listed twice. */
 export const untitledHits = (hits: readonly SearchHit[], items: readonly Entry[]): Entry[] => {
