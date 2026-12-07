@@ -2,7 +2,7 @@
 
 # roundup
 
-roundup is a macOS App that supervises coding Agents (Claude Code) in each open Project, with terminals, todos and pads in one window.
+roundup is a macOS App for Claude Code. Your Agents work in their own Terminals and come to you one at a time, when you are free: ⌃⌘J opens the next one that needs you.
 
 <!-- video -->
 
