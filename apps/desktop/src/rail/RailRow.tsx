@@ -231,16 +231,18 @@ export const RailRowView = (props: {
     return status?.kind === "error" && connected.rail.dismissed(props.row.node) ? copy.dismissedFailure(status.label) : status?.label ?? "";
   };
 
-  /** U7205a, U7205b: the reasons that once took a second line (waiting Door, unreachable Agent, resume wait, Door failure) as Tooltip words. */
+  /** U7205a, U7205b: the reasons that once took a second line (waiting Door, unreachable Agent, undelivered order, resume wait, Door failure) as Tooltip words. */
   const reasons = (): string[] => {
     const count = workstream() && !connected.rail.launching(props.row.node.id) ? waiting() : undefined;
     const reached = unreachable();
     const resume = !workstream() ? resumeWait() : undefined;
     const failure = workstream() ? connected.rail.doorFailure(props.row.node.id) : undefined;
+    const undelivered = !workstream() ? door()?.undelivered : undefined;
 
     return [
       count ? copy.doorStoppedWaiting(count) : "",
       reached ? copy.cantReach(reached.name, reached.unreachable!) : "",
+      undelivered ? copy.orderNotDelivered(undelivered) : "",
       resume?.at ? copy.resumesAt(doorStatus()?.label ?? "", resume.at) : "",
       failure || "",
     ].filter(Boolean);
