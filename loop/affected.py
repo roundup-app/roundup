@@ -96,10 +96,10 @@ PACKAGE = re.compile(r'package\(([\w-]+)\)')
 # The crates whose binaries tests start (`HELPERS`): building one of a crate's integration tests builds its binaries too.
 HELPER_CRATES = ('rupd', 'rup', 'terminal')
 
-# CI7295a: a full web run in this many shards keeps each one's modelled time under 235 s (`shardCount` of
-# apps/desktop/src/testing/shardSequencer.ts), a test step near 220 s on the runner (run 43967384873); it caps a PR's
-# count, which check's `plan` sizes by measured time.
-MAX_SHARDS = 31
+# CI7295a: a full web run in this many shards keeps each one's modelled time under 470 s (`shardCount` of
+# apps/desktop/src/testing/shardSequencer.ts); it caps a PR's count, which check's `plan` sizes by measured time. Run 47731040860: 31
+# shards of 235 s each spent 76 s of 225 s on setup, and 157 jobs queued behind 56 running.
+MAX_SHARDS = 16
 
 
 def shards(count):
