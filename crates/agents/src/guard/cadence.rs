@@ -56,17 +56,13 @@ pub enum Woken {
 }
 
 /// AMG9: a tick that returns when `cadence` says a reading is due. `wait` blocks for at most the
-/// given time and says what ended it; `now` is the clock. AMG10: a tick given `busy` (an ended
-/// Agent's process was left at the last reading) counts as a change, so readings follow each second.
+/// given time and says what ended it; `now` is the clock.
 pub fn on_change(
     mut wait: impl FnMut(Duration) -> Woken + Send + 'static,
     mut now: impl FnMut() -> Duration + Send + 'static,
-) -> impl FnMut(bool) -> bool + Send + 'static {
+) -> impl FnMut() -> bool + Send + 'static {
     let mut cadence = Cadence::new();
-    move |busy| {
-        if busy {
-            cadence.changed(now());
-        }
+    move || {
         loop {
             match wait(cadence.wait(now())) {
                 Woken::Change => cadence.changed(now()),
@@ -82,9 +78,7 @@ pub fn on_change(
 }
 
 /// `on_change` over a channel of change notices and the real clock.
-pub fn on_changes(
-    changes: std::sync::mpsc::Receiver<()>,
-) -> impl FnMut(bool) -> bool + Send + 'static {
+pub fn on_changes(changes: std::sync::mpsc::Receiver<()>) -> impl FnMut() -> bool + Send + 'static {
     use std::sync::mpsc::RecvTimeoutError;
     let start = std::time::Instant::now();
     on_change(
@@ -100,8 +94,7 @@ pub fn on_changes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::guard::{Kill, Sample, Source, spawn};
-    use std::collections::HashSet;
+    use crate::guard::{Sample, Source, spawn};
     use std::sync::{Arc, Mutex};
 
     /// AMG9: `spawn` over `on_change` with a virtual clock. `changes` are the seconds at which the
@@ -124,11 +117,10 @@ mod tests {
                     readings: vec![],
                     ram: 64 << 30,
                     level: 1,
-                    live: HashSet::new(),
                     helpers: vec![],
                 }
             }
-            fn end(&mut self, _: u32, _: Kill) {}
+            fn end(&mut self, _: u32) {}
         }
         let reads = Arc::new(Mutex::new(vec![]));
         let (wait_clock, now_clock) = (Arc::clone(&clock), Arc::clone(&clock));
@@ -150,17 +142,10 @@ mod tests {
             },
             move || *now_clock.lock().unwrap(),
         );
-        spawn(
-            Clocked(clock, Arc::clone(&reads)),
-            None,
-            false,
-            tick,
-            drop,
-            |_, _| {},
-        )
-        .unwrap()
-        .join()
-        .unwrap();
+        spawn(Clocked(clock, Arc::clone(&reads)), None, false, tick, drop)
+            .unwrap()
+            .join()
+            .unwrap();
         reads.lock().unwrap().clone()
     }
 

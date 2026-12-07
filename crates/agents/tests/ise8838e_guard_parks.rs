@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use agents::guard::{self, Kill, Park, Sample, Source};
+use agents::guard::{self, Park, Sample, Source};
 
 struct Counting(mpsc::Sender<()>);
 
@@ -17,10 +17,9 @@ impl Source for Counting {
             ram: 0,
             level: 1,
             helpers: Vec::new(),
-            live: std::collections::HashSet::new(),
         }
     }
-    fn end(&mut self, _: u32, _: Kill) {}
+    fn end(&mut self, _: u32) {}
 }
 
 #[test]
@@ -35,9 +34,9 @@ fn ise8838e_the_guard_parks_with_no_agent_program() {
             let present = Arc::clone(&present);
             move || present.load(Ordering::SeqCst)
         },
-        move |_| paused.recv().is_ok(),
+        move || paused.recv().is_ok(),
     );
-    guard::spawn(Counting(passes), Some(0), false, tick, |_| {}, |_, _| {}).unwrap();
+    guard::spawn(Counting(passes), Some(0), false, tick, |_| {}).unwrap();
 
     for _ in 0..10 {
         ticks.send(()).unwrap();
