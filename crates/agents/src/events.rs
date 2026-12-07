@@ -7,7 +7,7 @@ impl Observation {
     /// The word a log line names this Observation by; a Signal by its vendor event.
     fn name(&self) -> &str {
         match self {
-            Self::Signal(payload) => claude_code::see(payload).name,
+            Self::Signal(payload) => crate::hooks::see(payload).name,
             Self::Title(_) => "title",
             Self::Tick => "tick",
             Self::Processes { .. } => "processes",
@@ -178,7 +178,7 @@ impl InboxState {
         let file = {
             let mut files = self.transcripts.lock().unwrap_or_else(|e| e.into_inner());
             // Each transcript owns its I/O lock; the registry never waits for a scan.
-            if let Some(path) = claude_code::see(payload).transcript {
+            if let Some(path) = crate::hooks::see(payload).transcript {
                 let same = files.get(agent).is_some_and(|(known, _)| *known == path);
                 if !same {
                     self.watches

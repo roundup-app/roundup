@@ -91,7 +91,7 @@ impl Shared {
     /// lock. A turn that runs no call, a failed call or an unparsable answer keeps the set and
     /// emits nothing (LH4); the log says why a call failed.
     pub(super) fn read_links(&self, id: &str, payload: &serde_json::Value) {
-        let seen = claude_code::see(payload);
+        let seen = crate::hooks::see(payload);
         let (Some(path), "Stop") = (seen.transcript, seen.name) else {
             return;
         };

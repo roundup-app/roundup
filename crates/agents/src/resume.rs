@@ -427,7 +427,7 @@ impl Agents {
             ack_bound,
             conversation: _,
             fork: _,
-            prompt: _,
+            prompt,
             publication: _,
             mode,
             permission_mode,
@@ -444,7 +444,7 @@ impl Agents {
             return Ended::Failed(at_step(id, "stop outside holder", err));
         }
         let spawned = match self
-            .launch_resumed(id, reserved, mode, permission_mode, size)
+            .launch_resumed(id, reserved, mode, permission_mode, size, prompt.as_deref())
             .await
         {
             Ok(spawned) => spawned,
@@ -459,6 +459,11 @@ impl Agents {
             Ok(()) => self.shared.resume_effect("claimed", &terminal_id).await,
             err => err,
         };
+        if effect.is_ok() && self.shared.acks_resume_at_launch(id) {
+            // AY2: the vendor fires no start Signal for a resume, so its launch is the ack.
+            self.shared
+                .ack_resume_at_launch(id, attempt, &reserved.conversation_id);
+        }
         if effect.is_ok() {
             // An ack that raced ahead of this very claim (parked because the Terminal id was not
             // yet recorded) is acted on now, rather than left parked until the 10 s timeout.
@@ -494,6 +499,7 @@ impl Agents {
         mode: Option<contracts::agent::ResumeMode>,
         permission_mode: Option<contracts::agent::PermissionMode>,
         size: (u16, u16),
+        prompt: Option<&str>,
     ) -> Result<terminal::Spawned, RpcError> {
         // A21 already saved the effective cwd the original run launched in: when a Worktree is
         // retained, that is some path under it (A21's own cwd is captured after Worktree
@@ -518,7 +524,7 @@ impl Agents {
             },
             size,
             branch: None,
-            prompt: None,
+            prompt,
         };
         let spawned = self.start(launch).await;
         if spawned.is_err() {

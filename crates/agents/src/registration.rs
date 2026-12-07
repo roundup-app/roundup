@@ -52,7 +52,7 @@ impl Shared {
                 runs.put(id, Slot::Running(run));
                 return Err(err);
             }
-            let first_prompt = claude_code::see(&payload).prompt.map(name::from_prompt);
+            let first_prompt = crate::hooks::see(&payload).prompt.map(name::from_prompt);
             // Logged, not panicked: a panic here would unwind while `rail` and `runs` are both
             // still locked, poisoning them and taking every later `rail()`/`runs()` call down
             // with it. `rail.node(id)` itself cannot be `NOT_FOUND` (a Starting id's Rail node is
@@ -234,6 +234,24 @@ impl Shared {
         }
     }
 
+    /// AY2: whether `id`'s Adapter fires no start Signal for a resume.
+    pub(super) fn acks_resume_at_launch(&self, id: &str) -> bool {
+        crate::rail::agent_id(id)
+            .and_then(|agent| self.rail().node(agent))
+            .ok()
+            .and_then(|node| crate::models::adapter(node.engine().as_deref()).ok())
+            .is_some_and(crate::models::Adapter::acks_resume_at_launch)
+    }
+
+    /// AY2: acknowledge `id`'s resume of `conversation` from its launch, as its start Signal
+    /// would have.
+    pub(super) fn ack_resume_at_launch(&self, id: &str, attempt: &Ordinal, conversation: &str) {
+        let ack = Observation::Signal(crate::agy::launch_ack(conversation));
+        if let Err(err) = self.observe(Actor::daemon(), id, attempt.as_str(), ack) {
+            eprintln!("agents: could not acknowledge {id}'s resume at launch: {err}");
+        }
+    }
+
     fn abandon_resume(
         &self,
         runs: &mut HashMap<AgentId, Agent>,
@@ -341,7 +359,7 @@ impl Shared {
         // Only the matching ack may release the first prompt; a parked mismatched SessionStart
         // must not take it before the remembered title is applied below.
         for (parked_actor, parked_payload) in parked {
-            let first_prompt = claude_code::see(&parked_payload)
+            let first_prompt = crate::hooks::see(&parked_payload)
                 .prompt
                 .map(name::from_prompt);
             let Some(agent) = runs.agent_mut(id) else {
@@ -433,7 +451,7 @@ pub(super) fn save_signal_conversation(
     id: &str,
     payload: &Value,
 ) -> Result<(), RpcError> {
-    let Some(conversation_id) = claude_code::see(payload).conversation else {
+    let Some(conversation_id) = crate::hooks::see(payload).conversation else {
         return Ok(());
     };
     rail.save_conversation(crate::rail::agent_id(id)?, conversation_id, run.cwd())?;
@@ -446,7 +464,7 @@ pub(super) fn save_signal_conversation(
 /// `--fork-session` (FOP5978c), so Claude Code sends source `fork` with a new conversation id,
 /// which becomes the Agent's saved conversation (U6266c).
 pub(super) fn is_resume_ack(payload: &Value, conversation_id: &str, forked: bool) -> bool {
-    let seen = claude_code::see(payload);
+    let seen = crate::hooks::see(payload);
     match seen.source {
         Some(Source::Resume) => seen.conversation == Some(conversation_id),
         Some(Source::Fork) => forked && seen.conversation.is_some(),
