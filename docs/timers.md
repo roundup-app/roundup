@@ -1,6 +1,6 @@
 # Timer loops
 
-IC8900e: each `interval(` and `sleep(` outside test code in `crates/rupd`, `crates/agents`, `crates/messages` and `crates/terminal` has a row: the file, its period and what wakes it instead of the timer, or `none: <why a timer is the signal>`. The lint `ic8900e_every_timer_loop_is_listed` (`crates/rupd/tests/ic8900e_timers.rs`) fails a file with no row and a row with no such file.
+IC8900e: each `interval(`, `interval_at(`, `sleep(` and `sleep_until(` outside test code in `crates/rupd`, `crates/agents`, `crates/messages` and `crates/terminal` has a row: the file, its period and what wakes it instead of the timer, or `none: <why a timer is the signal>`. The lint `ic8900e_every_timer_loop_is_listed` (`crates/rupd/tests/ic8900e_timers.rs`) fails a file with no row and a row with no such file.
 
 | File | Period | Wake instead |
 |---|---|---|
@@ -14,7 +14,12 @@ IC8900e: each `interval(` and `sleep(` outside test code in `crates/rupd`, `crat
 | `crates/rupd/src/extensions/lease.rs` | 5 s | none: a lease expires by time |
 | `crates/rupd/src/machines.rs` | 60 s | none: a Machine's reachability has no event |
 | `crates/rupd/src/hot.rs` | 5 s read, 3 s sample | none: runs only while a profile is requested |
-| `crates/rupd/src/digest.rs` | one wait to the next quiet moment | none: the wait is the debounce |
+| `crates/rupd/src/digest.rs` | 30 s repair; one wait to the end of a Door's quiet period | a Rail, Todo, Pad or Message delivery event |
+| `crates/rupd/src/workstream_state.rs` | 30 s | an Agent status, queue, Message or Route event |
+| `crates/rupd/src/bridge.rs` | reconnect wait 300 ms doubling to 30 s; 500 ms settle | none: the back-off is the delay |
+| `crates/rupd/src/github_channel.rs` | 5 s while a CI hold is unfinished | none: `gh` sends no event |
+| `crates/agents/src/events.rs` | one wait to the time the adapter asks | a Terminal title or exit event |
+| `crates/agents/src/ending.rs` | 600 s low-disk Worktree sweep | none: free disk has no event |
 | `crates/rupd/src/program_status.rs` | one wait to the next due time | the next due time; a Message wakes it first |
 | `crates/rupd/src/resume_turn.rs` | one wait to the next due time | a change to the due time |
 | `crates/rupd/src/extensions/supervise.rs` | one wait before a revive | none: the back-off is the delay |
