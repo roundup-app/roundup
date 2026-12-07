@@ -351,10 +351,7 @@ const deliveryActions = (app: AppSeam) => ({
 });
 
 export const createRailState = (app: AppSeam, events: Events, storage?: RailStorage, dismissals?: DismissalStorage, resumptions?: ResumptionStorage): RailState => {
-  const [model, setModel] = createStore<{ tree: RailNode[]; exited: Record<string, number | null> }>({
-    tree: [],
-    exited: {},
-  });
+  const [model, setModel] = createStore<{ tree: RailNode[]; exited: Record<string, number | null> }>({ tree: [], exited: {} });
 
   // U5991a, U6000a: what Rail actions show before their calls answer; each lift takes its own change off.
   const [pending, setPending] = createSignal<readonly Pending[]>([]);
@@ -681,8 +678,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     if (queue.size + queue.pending === 0) handleEvent(handlers, event);
     else void queue.add(() => handleEvent(handlers, event));
   }));
-  let paint!: () => void;
-  const painted = new Promise<void>(resolve => { paint = resolve; });
+  const { promise: painted, resolve: paint } = Promise.withResolvers<void>();
   const fetchAll = async (): Promise<void> => { await Promise.all([fetchTree().finally(paint), fetchTerminals()]); };
 
   void untrack(() => fetching(fetchAll));
