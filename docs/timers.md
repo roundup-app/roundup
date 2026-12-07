@@ -28,6 +28,7 @@ IC8900e: each `interval(` and `sleep(` outside test code in `crates/rupd`, `crat
 | `crates/agents/src/steer.rs` | one first-prompt bound per Attempt | none: the bound is the signal |
 | `crates/agents/src/resume.rs` | 50 ms while a resume awaits its ack | the ack bound ends it |
 | `crates/agents/src/worktree_hold.rs` | 60 s repoll while a hold is pending | `wake` and `published` notifications |
+| `crates/agents/src/order_retry.rs` | one `order_pause` between tries of a first-prompt write | none: the pause is the back-off |
 | `crates/agents/src/claude_code/launch_files.rs` | 10 ms doubling to 200 ms, for a parked file | none: a file lock has no event |
 | `crates/agents/src/claude_code/mod.rs` | one 100 ms pause after a paste | none: the pause is the delay |
 | `crates/terminal/src/host.rs` | one settle wait; 20 ms while a Terminal ends | none: the terminal host has no exit event here |
