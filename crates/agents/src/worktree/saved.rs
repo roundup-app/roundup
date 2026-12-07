@@ -474,6 +474,49 @@ mod tests {
     }
 
     #[test]
+    fn af8717l_remove_deletes_the_agent_branch_when_no_record_exists() {
+        let (dir, git_, w) = fixture();
+        std::fs::write(w.path.join("one"), "one").unwrap();
+        git(&w.path, &["add", "one"]);
+        git(&w.path, &["commit", "-qm", "one"]);
+        std::fs::write(w.path.join("new"), "new\n").unwrap();
+        let tip = git(&w.path, &["rev-parse", "HEAD"]);
+        git(
+            dir.path(),
+            &["update-ref", "--no-deref", "-d", "refs/roundup/made/af8717"],
+        );
+        let aside = git_.remove_aside(dir.path(), &w, false).unwrap().unwrap();
+        super::super::delete_aside(&aside).unwrap();
+        assert_eq!(
+            heads(dir.path()),
+            std::fs::read_to_string(dir.path().join(".heads")).unwrap()
+        );
+        assert!(git_.restore_saved(dir.path(), &w).unwrap());
+        assert_eq!(git(dir.path(), &["rev-parse", "roundup/agent-af8717"]), tip);
+    }
+
+    #[test]
+    fn af8717l_remove_keeps_an_unrecorded_branch_whose_tip_differs_from_the_saved_tip() {
+        let (dir, git_, w) = fixture();
+        std::fs::write(w.path.join("new"), "new\n").unwrap();
+        git(
+            dir.path(),
+            &["update-ref", "--no-deref", "-d", "refs/roundup/made/af8717"],
+        );
+        std::fs::write(w.path.join("zero"), "zero").unwrap();
+        git(&w.path, &["add", "zero"]);
+        git(&w.path, &["commit", "-qm", "zero"]);
+        git(&w.path, &["checkout", "-q", "--detach"]);
+        std::fs::write(w.path.join("one"), "one").unwrap();
+        git(&w.path, &["add", "one"]);
+        git(&w.path, &["commit", "-qm", "one"]);
+        let aside = git_.remove_aside(dir.path(), &w, false).unwrap().unwrap();
+        super::super::delete_aside(&aside).unwrap();
+        assert!(heads(dir.path()).contains("roundup/agent-af8717"));
+        assert_eq!(git(dir.path(), &["for-each-ref", "refs/roundup/made"]), "");
+    }
+
+    #[test]
     fn af8717e_an_ended_agent_on_its_base_loses_its_folder() {
         let (dir, git_, w) = fixture();
         let aside = git_.release_ended(dir.path(), &w).unwrap().unwrap();

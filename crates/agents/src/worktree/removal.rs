@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rpc::RpcError;
 
+use super::saved::saved_ref;
 use super::{Git, Listed, Worktree, canonical_path, failed};
 
 #[cfg(test)]
@@ -113,6 +114,7 @@ impl Git {
                 ASIDE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
             ));
         rename_directory(&worktree.path, &aside).map_err(failed)?;
+        let tip = self.deletable_tip(project, made.as_deref(), tip)?;
         let pruned = self
             .drop_worktree(project, &worktree.path, entry.as_ref())
             .and_then(|()| self.delete_made(project, made.as_deref(), tip.as_deref()));
@@ -149,8 +151,9 @@ impl Git {
         }
         // A folder already gone loses only git's record of it.
         let (entry, made) = self.listing(project, worktree)?;
+        let expected = self.deletable_tip(project, made.as_deref(), expected.map(str::to_owned))?;
         self.drop_worktree(project, &worktree.path, entry.as_ref())?;
-        self.delete_made(project, made.as_deref(), expected)
+        self.delete_made(project, made.as_deref(), expected.as_deref())
     }
 }
 
@@ -184,7 +187,10 @@ impl Git {
         worktree: &Worktree,
     ) -> Result<(Option<Listed>, Option<String>), RpcError> {
         let path = self.listed_path(&worktree.path);
-        let made = self.made_branch(project, worktree)?;
+        let made = match self.made_branch(project, worktree)? {
+            Some(made) => Some(made),
+            None => self.unrecorded_branch(project, worktree)?,
+        };
         let listed = self.listed(project)?;
         let made = made.filter(|made| {
             let short = made.trim_start_matches("refs/heads/");
@@ -193,6 +199,61 @@ impl Git {
                 .any(|entry| entry.path != path && entry.branch.as_deref() == Some(short))
         });
         Ok((listed.into_iter().find(|entry| entry.path == path), made))
+    }
+
+    /// AF8717l: the branch of an Agent spawned before the record existed: `roundup/agent-<id>`,
+    /// once the work is saved, when its tip is the tip the save holds or lies on the Base. Never
+    /// recorded, so no other branch is ever taken for roundup's.
+    fn unrecorded_branch(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+    ) -> Result<Option<String>, RpcError> {
+        let id = worktree.agent_key();
+        let name = format!("refs/heads/roundup/agent-{id}");
+        if worktree.branch != format!("roundup/agent-{id}") {
+            return Ok(None);
+        }
+        let Some(tip) = self.reference(project, &name)? else {
+            return Ok(None);
+        };
+        let on_base = self
+            .run(
+                project,
+                &["merge-base", "--is-ancestor", &tip, &worktree.base],
+            )
+            .is_ok();
+        let held = match self.reference(project, &saved_ref(&id))? {
+            Some(saved) => {
+                let subject = self
+                    .run(project, &["log", "-1", "--format=%s", &saved])
+                    .map_err(failed)?;
+                let head = if subject == "roundup saved work" || subject == "roundup saved commits"
+                {
+                    self.run(project, &["rev-parse", &format!("{saved}^")])
+                        .map_err(failed)
+                        .map(Some)?
+                } else {
+                    Some(saved)
+                };
+                head.as_deref() == Some(tip.as_str())
+            }
+            None => false,
+        };
+        Ok((on_base || held).then_some(name))
+    }
+
+    /// The tip `delete_made` deletes at: the recorded one, else an unrecorded branch's tip now.
+    fn deletable_tip(
+        &self,
+        project: &Path,
+        made: Option<&str>,
+        tip: Option<String>,
+    ) -> Result<Option<String>, RpcError> {
+        match (tip, made) {
+            (None, Some(made)) => self.reference(project, made),
+            (tip, _) => Ok(tip),
+        }
     }
 
     /// Take the folder at `path` off git's list, lock and all, deleting what is left of it; a
