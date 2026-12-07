@@ -474,13 +474,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         let (fake, stream) = stream(false, None);
-        let mut held = Vec::new();
+        let mut owners = Vec::new();
         for n in 0..40 {
             let folder = root.join(format!("transcripts-{n}"));
             std::fs::create_dir(&folder).unwrap();
-            held.push(owner(&stream, &folder.join("a.jsonl"), Scope::File));
+            owners.push(owner(&stream, &folder.join("a.jsonl"), Scope::File));
         }
-        held.push(owner(&stream, &root, Scope::Tree));
+        owners.push(owner(&stream, &root, Scope::Tree));
         assert_eq!(fake.started.load(Ordering::SeqCst), 1);
         // The Tree root covers every transcript folder under it.
         assert_eq!(fake.watched.lock().unwrap().as_slice(), [root]);
