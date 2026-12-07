@@ -9,8 +9,19 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-/// How long the Daemon waits before it looks at the Spool again.
+/// How long the Daemon waits before it looks again at a Spool with Agents' workers running.
 const POLL: Duration = Duration::from_millis(100);
+
+/// IC8900c: how long an idle queue goes unread when no filesystem event arrives, to repair a
+/// dropped event.
+const REPAIR: Duration = Duration::from_secs(30);
+
+static SCANS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many times a queue folder was read since the process started.
+pub fn scans() -> usize {
+    SCANS.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// How long an Agent whose line the Daemon did not accept waits before its next try.
 const RETRY: Duration = Duration::from_secs(2);
@@ -65,6 +76,7 @@ async fn removed(error: &rpc::RpcError, agent: &str, socket: &Path) -> bool {
 
 /// This Daemon's owed items, by Agent: one read of its own queue, names only.
 fn owed(queue: &Path) -> BTreeMap<String, Vec<rpc::spool::Entry>> {
+    SCANS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut by_agent: BTreeMap<String, Vec<rpc::spool::Entry>> = BTreeMap::new();
     for entry in rpc::spool::pending(queue).unwrap_or_default() {
         by_agent
@@ -92,17 +104,40 @@ pub async fn drain_once(root: &Path, socket: &Path) -> usize {
 
 /// Drain this Daemon's queue for as long as it runs. Each Agent has its own worker, started when
 /// its first item appears and never joined with another's, so one Agent's slow answer holds only
-/// its own items. An Agent whose worker could not finish is tried again after `RETRY`.
+/// its own items. An Agent whose worker could not finish is tried again after `RETRY`. The queue is
+/// read when its folder changes, while a worker runs, when a retry falls due and every `REPAIR`.
 pub async fn run(root: PathBuf, socket: PathBuf) {
+    run_on(root, socket, true).await;
+}
+
+/// `run` without the filesystem watch: only the repair pass and the workers' own polls wake it.
+pub async fn run_repair_only(root: PathBuf, socket: PathBuf) {
+    run_on(root, socket, false).await;
+}
+
+async fn run_on(root: PathBuf, socket: PathBuf, watch: bool) {
+    use notify::Watcher;
     const EXPIRY_PASS: std::time::Duration = std::time::Duration::from_secs(60 * 60);
     let queue = rpc::spool::queue(&root, &socket);
-    let mut ticks = tokio::time::interval(POLL);
-    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let _ = std::fs::create_dir_all(&queue);
+    let (events, mut changed) = tokio::sync::mpsc::unbounded_channel::<()>();
+    // `events` stays alive here, so a watcher that never starts leaves `changed` pending.
+    let sender = events.clone();
+    // Reading the folder is an access event itself, so an access never wakes the drain.
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if event.map_or(true, |e| !e.kind.is_access()) {
+            let _ = sender.send(());
+        }
+    })
+    .ok()
+    .filter(|_| watch);
+    if let Some(watcher) = &mut watcher {
+        let _ = watcher.watch(&queue, notify::RecursiveMode::NonRecursive);
+    }
     let mut workers: HashMap<String, tokio::task::JoinHandle<bool>> = HashMap::new();
     let mut retry_at: HashMap<String, Instant> = HashMap::new();
     let mut last_expiry: Option<Instant> = None;
     loop {
-        ticks.tick().await;
         if last_expiry.is_none_or(|at| at.elapsed() >= EXPIRY_PASS) {
             last_expiry = Some(Instant::now());
             let (root, own) = (root.clone(), queue.clone());
@@ -112,6 +147,19 @@ pub async fn run(root: PathBuf, socket: PathBuf) {
             .await;
         }
         tick(&queue, &socket, &mut workers, &mut retry_at).await;
+        let wait = if !workers.is_empty() {
+            POLL
+        } else {
+            retry_at
+                .values()
+                .min()
+                .map_or(REPAIR, |at| at.saturating_duration_since(Instant::now()))
+                .min(REPAIR)
+        };
+        tokio::select! {
+            _ = changed.recv() => while changed.try_recv().is_ok() {},
+            () = tokio::time::sleep(wait) => {}
+        }
     }
 }
 

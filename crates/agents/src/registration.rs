@@ -81,6 +81,7 @@ impl Shared {
             }
         }
         runs.put(id, Slot::Running(run));
+        crate::guard::wake();
         Ok(prompts)
     }
 

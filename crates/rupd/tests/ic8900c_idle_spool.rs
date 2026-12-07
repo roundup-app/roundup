@@ -1,0 +1,109 @@
+//! IC8900c: an idle Spool is not scanned; an item is applied by a filesystem event, once.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixListener;
+
+fn paths(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    (dir.join("rupq"), dir.join("rupd.sock"))
+}
+
+fn spool(root: &Path, socket: &Path, id: &str) {
+    let line = json!({"id": id, "method": "agent.signal", "params": {"report": id}});
+    rpc::spool::append(&rpc::spool::queue(root, socket), id, &line.to_string()).unwrap();
+}
+
+/// A Daemon that records each `agent.signal` report and answers it.
+fn daemon(socket: &Path) -> Arc<Mutex<Vec<String>>> {
+    let listener = UnixListener::bind(socket).unwrap();
+    let applied = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&applied);
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let seen = Arc::clone(&seen);
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stream).lines();
+                let _identify = lines.next_line().await.unwrap().unwrap();
+                let call: Value =
+                    serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+                seen.lock()
+                    .push(call["params"]["report"].as_str().unwrap().to_owned());
+                let reply = json!({"jsonrpc": "2.0", "id": 2, "result": null});
+                let _ = lines
+                    .get_mut()
+                    .write_all(format!("{reply}\n").as_bytes())
+                    .await;
+            });
+        }
+    });
+    applied
+}
+
+/// Let the Daemon's tasks and threads run while the paused clock stands still.
+async fn settle() {
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(5));
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn ic8900c_an_idle_spool_is_not_scanned() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, socket) = paths(dir.path());
+    tokio::spawn(rupd::drain::run(root, socket));
+    settle().await;
+    let before = rupd::drain::scans();
+    for _ in 0..6 {
+        tokio::time::advance(Duration::from_secs(10)).await;
+        settle().await;
+    }
+    let scans = rupd::drain::scans() - before;
+    assert!((1..=2).contains(&scans), "{scans} scans in 60 s");
+}
+
+#[tokio::test]
+async fn ic8900c_an_item_is_applied_within_100_ms_and_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, socket) = paths(dir.path());
+    let applied = daemon(&socket);
+    tokio::spawn(rupd::drain::run(root.clone(), socket.clone()));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let landed = Instant::now();
+    spool(&root, &socket, "a1:1");
+    while applied.lock().is_empty() {
+        assert!(landed.elapsed() < Duration::from_secs(2), "never applied");
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    assert!(landed.elapsed() < Duration::from_millis(100));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(*applied.lock(), vec!["a1:1".to_owned()]);
+    assert!(
+        rpc::spool::pending(&rpc::spool::queue(&root, &socket))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn ic8900c_a_dropped_event_is_repaired_in_30_s() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, socket) = paths(dir.path());
+    let applied = daemon(&socket);
+    tokio::spawn(rupd::drain::run_repair_only(root.clone(), socket.clone()));
+    settle().await;
+    spool(&root, &socket, "a1:1");
+    tokio::time::advance(Duration::from_secs(29)).await;
+    settle().await;
+    assert!(applied.lock().is_empty(), "no event, no pass before 30 s");
+    tokio::time::advance(Duration::from_secs(2)).await;
+    settle().await;
+    assert_eq!(*applied.lock(), vec!["a1:1".to_owned()]);
+}

@@ -12,27 +12,30 @@ use std::collections::HashSet;
 use std::process::Command;
 
 #[test]
-fn amg1_reparented_child_is_marked_by_its_environment() {
-    let out = Command::new("sh")
-        .args(["-c", "setsid sleep 30 >/dev/null 2>&1 </dev/null & echo $!"])
+fn amg1_a_child_in_its_own_session_is_marked_by_its_environment() {
+    let mut shell = Command::new("sh")
+        .args(["-c", "setsid sleep 30 >/dev/null 2>&1 </dev/null & wait"])
         .env("ROUNDUP_AGENT", "amg1-agent")
         .env("RUPD_SOCKET", "/amg1/own.sock")
-        .output()
+        .spawn()
         .unwrap();
-    assert!(out.status.success());
-    let pid: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
-    let mut live = Live::new("/amg1/own.sock", None, HashSet::new);
-    let sample = live.sample();
-    let found = sample.readings.iter().find(|r| r.pid == pid).cloned();
-    if let Some(r) = &found {
+    let root = shell.id();
+    let mut live = Live::new("/amg1/own.sock", None, move || HashSet::from([root]));
+    let mut found = Vec::new();
+    for _ in 0..50 {
+        found = live.sample().readings;
+        if found.iter().any(|r| r.pid != root) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    for r in &found {
         live.end(r.pid);
     }
-    let found = found.expect("the detached sleep is read");
-    assert_eq!(found.agent.as_deref(), Some("amg1-agent"));
-    let sample = live.sample();
+    let _ = shell.wait();
+    assert!(found.iter().any(|r| r.pid != root), "the child is read");
     assert!(
-        sample
-            .readings
+        found
             .iter()
             .all(|r| r.agent.as_deref() == Some("amg1-agent"))
     );

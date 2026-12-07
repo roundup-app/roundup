@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -16,8 +17,10 @@ const MARK: &str = "ROUNDUP_AGENT=";
 const SOCKET: &str = "RUPD_SOCKET=";
 /// The `kern.memorystatus_vm_pressure_level` at which the Mac's memory is critical.
 const CRITICAL: u8 = 4;
-/// Time between two readings of the process list.
+/// Time between two readings while an Agent runs.
 const TICK: Duration = Duration::from_secs(1);
+/// How long an idle sampler waits for an Agent start before it looks again.
+const REPAIR: Duration = Duration::from_secs(5);
 
 /// One process as the guard reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +79,8 @@ pub struct Sample {
 
 /// The machine, as the sampler reads and acts on it.
 pub trait Source: Send + 'static {
+    /// Whether no Agent runs, so a reading would find nothing to judge.
+    fn idle(&mut self) -> bool;
     fn sample(&mut self) -> Sample;
     fn end(&mut self, pid: u32);
 }
@@ -205,6 +210,31 @@ pub fn read(
         .collect()
 }
 
+/// The process table as the guard walks it: one pid at a time, never the whole list.
+pub trait Table {
+    /// The pids whose parent is `pid`.
+    fn children(&mut self, pid: u32) -> Vec<u32>;
+    /// The process `pid`, `None` when it is gone.
+    fn proc(&mut self, pid: u32) -> Option<Proc>;
+}
+
+/// IC8900b: the processes of the trees under `roots`, each read once. Nothing outside a tree is
+/// asked for.
+pub fn trees(table: &mut impl Table, roots: &HashSet<u32>) -> Vec<Proc> {
+    let mut seen: HashSet<u32> = HashSet::new();
+    let mut todo: Vec<u32> = roots.iter().copied().collect();
+    todo.sort_unstable();
+    let mut found = Vec::new();
+    while let Some(pid) = todo.pop() {
+        if !seen.insert(pid) {
+            continue;
+        }
+        todo.extend(table.children(pid));
+        found.extend(table.proc(pid));
+    }
+    found
+}
+
 /// The real machine: `sysinfo` for processes and environments, `pidrusage` for macOS footprints.
 pub struct Live {
     system: System,
@@ -231,34 +261,64 @@ impl Live {
     }
 }
 
-impl Source for Live {
-    fn sample(&mut self) -> Sample {
-        self.system.refresh_memory();
+impl Table for Live {
+    fn children(&mut self, pid: u32) -> Vec<u32> {
+        children_of(pid)
+    }
+
+    fn proc(&mut self, pid: u32) -> Option<Proc> {
+        let id = Pid::from_u32(pid);
         self.system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
+            ProcessesToUpdate::Some(&[id]),
             true,
             ProcessRefreshKind::nothing()
                 .with_memory()
                 .with_exe(UpdateKind::OnlyIfNotSet),
         );
+        let p = self.system.process(id)?;
+        // Linux lists each thread as a process sharing its process's RSS; counting them
+        // would charge one Agent's memory once per thread.
+        if p.thread_kind().is_some() {
+            return None;
+        }
+        Some(Proc {
+            pid,
+            parent: p.parent().map(Pid::as_u32),
+            start: p.start_time(),
+            name: p.name().to_string_lossy().into_owned(),
+            memory: p.memory(),
+            exe: p.exe().map(Path::to_path_buf),
+        })
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+fn children_of(pid: u32) -> Vec<u32> {
+    use libproc::processes::{ProcFilter, pids_by_type};
+    pids_by_type(ProcFilter::ByParentProcess { ppid: pid }).unwrap_or_default()
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn children_of(pid: u32) -> Vec<u32> {
+    std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+        .map(|text| {
+            text.split_whitespace()
+                .filter_map(|w| w.parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+impl Source for Live {
+    fn idle(&mut self) -> bool {
+        (self.claudes)().is_empty()
+    }
+
+    fn sample(&mut self) -> Sample {
+        self.system.refresh_memory();
         let claudes = (self.claudes)();
         let own = std::process::id();
-        let found: Vec<Proc> = self
-            .system
-            .processes()
-            .iter()
-            // Linux lists each thread as a process sharing its process's RSS; counting them
-            // would charge one Agent's memory once per thread.
-            .filter(|(_, p)| p.thread_kind().is_none())
-            .map(|(pid, p)| Proc {
-                pid: pid.as_u32(),
-                parent: p.parent().map(Pid::as_u32),
-                start: p.start_time(),
-                name: p.name().to_string_lossy().into_owned(),
-                memory: p.memory(),
-                exe: p.exe().map(Path::to_path_buf),
-            })
-            .collect();
+        let found = trees(self, &claudes);
         let live: HashSet<(u32, u64)> = found.iter().map(|p| (p.pid, p.start)).collect();
         let marks = &mut self.marks;
         let system = &mut self.system;
@@ -341,22 +401,41 @@ fn lock_memory() {
 #[cfg(not(target_os = "linux"))]
 fn lock_memory() {}
 
-/// A tick that waits one second and never stops.
-pub fn every_second() -> impl FnMut() -> bool + Send + 'static {
-    || {
-        std::thread::sleep(TICK);
+static WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+/// An Agent started: an idle sampler reads now.
+pub fn wake() {
+    if let Ok(mut woken) = WAKE.0.lock() {
+        *woken = true;
+        WAKE.1.notify_all();
+    }
+}
+
+/// A tick that never stops: one second between readings while an Agent runs; with none, it waits
+/// for `wake`, and for `REPAIR` at most.
+pub fn paced() -> impl FnMut(bool) -> bool + Send + 'static {
+    |idle| {
+        if idle {
+            if let Ok(woken) = WAKE.0.lock()
+                && let Ok((mut woken, _)) = WAKE.1.wait_timeout_while(woken, REPAIR, |w| !*w)
+            {
+                *woken = false;
+            }
+        } else {
+            std::thread::sleep(TICK);
+        }
         true
     }
 }
 
 /// AMG4: the sampler on its own thread. Per tick it reads once, decides, ends with SIGKILL and
-/// reports each end to `told`; it stops when `tick` returns false. `budget` is the sum Agents may
+/// reports each end to `told`; it stops when `tick` returns false; `tick` is told whether no Agent runs, and then no reading happens. `budget` is the sum Agents may
 /// hold, half the machine's RAM when `None`. `lock` pins the Daemon's memory first.
 pub fn spawn(
     mut source: impl Source,
     budget: Option<u64>,
     lock: bool,
-    mut tick: impl FnMut() -> bool + Send + 'static,
+    mut tick: impl FnMut(bool) -> bool + Send + 'static,
     mut told: impl FnMut(End) + Send + 'static,
 ) -> std::io::Result<std::thread::JoinHandle<()>> {
     std::thread::Builder::new()
@@ -365,7 +444,10 @@ pub fn spawn(
             if lock {
                 lock_memory();
             }
-            while tick() {
+            while tick(source.idle()) {
+                if source.idle() {
+                    continue;
+                }
                 let sample = source.sample();
                 let budget = budget.unwrap_or(sample.ram / 2);
                 let over = sample
@@ -576,6 +658,9 @@ mod tests {
     struct Counting(Arc<Mutex<(usize, Vec<std::thread::ThreadId>)>>);
 
     impl Source for Counting {
+        fn idle(&mut self) -> bool {
+            false
+        }
         fn sample(&mut self) -> Sample {
             let mut seen = self.0.lock().unwrap();
             seen.0 += 1;
@@ -597,7 +682,7 @@ mod tests {
             Counting(Arc::clone(&seen)),
             None,
             false,
-            move || {
+            move |_| {
                 ticks += 1;
                 ticks <= 3
             },
@@ -609,5 +694,107 @@ mod tests {
         let seen = seen.lock().unwrap();
         assert_eq!(seen.0, 3, "one reading per tick");
         assert!(seen.1.iter().all(|id| *id != std::thread::current().id()));
+    }
+
+    /// An idle source: no Agent, and every reading counted.
+    struct Idle {
+        agents: Arc<Mutex<bool>>,
+        readings: Arc<Mutex<usize>>,
+    }
+
+    impl Source for Idle {
+        fn idle(&mut self) -> bool {
+            !*self.agents.lock().unwrap()
+        }
+        fn sample(&mut self) -> Sample {
+            *self.readings.lock().unwrap() += 1;
+            Sample {
+                readings: vec![],
+                ram: 64 * GB,
+                level: 1,
+            }
+        }
+        fn end(&mut self, _: u32) {}
+    }
+
+    #[test]
+    fn ic8900a_an_idle_daemon_reads_no_process() {
+        let agents = Arc::new(Mutex::new(false));
+        let readings = Arc::new(Mutex::new(0));
+        let (a, r) = (Arc::clone(&agents), Arc::clone(&readings));
+        let mut ticks = 0;
+        spawn(
+            Idle {
+                agents: Arc::clone(&agents),
+                readings: Arc::clone(&readings),
+            },
+            None,
+            false,
+            move |_| {
+                ticks += 1;
+                // One tick is one second of the paused clock.
+                match ticks {
+                    61 => *a.lock().unwrap() = true,
+                    65 => *a.lock().unwrap() = false,
+                    _ => {}
+                }
+                if ticks == 61 {
+                    assert_eq!(*r.lock().unwrap(), 0, "60 s idle read nothing");
+                }
+                ticks < 130
+            },
+            drop,
+        )
+        .unwrap()
+        .join()
+        .unwrap();
+        // Readings happen on ticks 61 to 64 only: the Agent ran, then the last one ended.
+        assert_eq!(*readings.lock().unwrap(), 4);
+    }
+
+    /// A table of parents that records each pid asked.
+    struct Fake {
+        parents: Vec<(u32, u32)>,
+        asked: Vec<u32>,
+        read: Vec<u32>,
+    }
+
+    impl Table for Fake {
+        fn children(&mut self, pid: u32) -> Vec<u32> {
+            self.asked.push(pid);
+            self.parents
+                .iter()
+                .filter(|(_, p)| *p == pid)
+                .map(|(c, _)| *c)
+                .collect()
+        }
+        fn proc(&mut self, pid: u32) -> Option<Proc> {
+            self.read.push(pid);
+            Some(Proc {
+                pid,
+                parent: None,
+                start: 1,
+                name: "p".into(),
+                memory: 1,
+                exe: None,
+            })
+        }
+    }
+
+    #[test]
+    fn ic8900b_the_guard_reads_only_the_agents_trees() {
+        let mut table = Fake {
+            parents: vec![(11, 10), (12, 11), (21, 20), (31, 30), (99, 1)],
+            asked: vec![],
+            read: vec![],
+        };
+        let found = trees(&mut table, &HashSet::from([10, 20]));
+        let mut read = table.read.clone();
+        read.sort_unstable();
+        assert_eq!(read, vec![10, 11, 12, 20, 21], "each tree process once");
+        let mut asked = table.asked.clone();
+        asked.sort_unstable();
+        assert_eq!(asked, read, "children asked only of tree pids");
+        assert_eq!(found.len(), 5);
     }
 }

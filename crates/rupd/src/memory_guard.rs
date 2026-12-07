@@ -30,7 +30,7 @@ impl Daemon {
             source,
             self.observers.memory_budget,
             true,
-            guard::every_second(),
+            guard::paced(),
             move |end| {
                 named.note_guard_end(&end.agent);
                 let _ = ends.send(end);
