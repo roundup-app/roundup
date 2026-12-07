@@ -3,6 +3,7 @@ import { StatusNote } from "../ink/MountedLine";
 import { copy } from "./copy";
 import { createRestartable } from "../ink/restartable";
 import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js";
+import type { Event as DaemonEvent } from "@contracts/Event";
 import type { RailNode } from "@contracts/agent/RailNode";
 import type { Resources } from "@contracts/project/Resources";
 import { useConnectedProject } from "../state/connectedProject";
@@ -13,8 +14,9 @@ import { WorktreeControl } from "../changes/WorktreeControl";
 import "./styles.css";
 import { isDoor } from "../state/doorNode";
 
-/** U408: how often `project.resources` is called while the strip is shown. */
-const POLL_MS = 2000;
+/** RE8934d: the Agent an Event says moved its numbers (status, tool call, Worktree); the strip reads again on each, never on a timer. */
+const movedBy = (event: DaemonEvent): string | null =>
+  event.name === "agent.status" ? (event.data.status.kind === "working" ? event.data.id : null) : event.name === "agent.toolCall" || event.name === "agent.worktreeState" ? event.data.id : null;
 
 const isRunning = (node: RailNode): boolean => isDoor(node) && node.status?.kind === "working";
 
@@ -43,7 +45,7 @@ const Values = (props: { memory: string; cpu: string; disk: string }) => (
 
 /** U444: the centre's last line, under the Terminal, with the selected Agent's memory, CPU and disk only; none of it is on the Rail. The line stays when empty. */
 export const ResourceStrip = () => {
-  const { app, rail, daemonExit, hasView, hideView } = useConnectedProject();
+  const { app, events, rail, daemonExit, hasView, hideView } = useConnectedProject();
   const [visible, setVisible] = createSignal(document.visibilityState !== "hidden");
 
   const own = createMemo(() => {
@@ -61,8 +63,9 @@ export const ResourceStrip = () => {
 
   makeEventListener(document, "visibilitychange", onVisibility);
 
-  // No call is pending twice at once, and none is made while the strip is not shown.
+  // No call is pending twice at once, and none is made while the strip is not shown; a push that lands mid-call reads once more after it.
   let pending = false;
+  let again = false;
 
   createEffect(() => [own(), live()] as const, ([selected, running]) => {
     if (!running) return;
@@ -70,7 +73,11 @@ export const ResourceStrip = () => {
     let current = true;
 
     const poll = () => {
-      if (pending) return;
+      if (pending) {
+        again = true;
+
+        return;
+      }
 
       pending = true;
 
@@ -89,16 +96,24 @@ export const ResourceStrip = () => {
         )
         .finally(() => {
           pending = false;
+
+          if (again && current) {
+            again = false;
+            poll();
+          }
         });
     };
 
     poll();
 
-    const timer = setInterval(poll, POLL_MS);
+    const stop = events.subscribe((event) => {
+      if (movedBy(event) === selected && untrack(live)) poll();
+    });
 
     return () => {
       current = false;
-      clearInterval(timer);
+      again = false;
+      stop();
     };
   });
 

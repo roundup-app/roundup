@@ -247,7 +247,7 @@ mod switch {
         let budgets = budgets();
         assert_eq!(budgets["switcher_open_p95_ms"].limit, Some(80.0));
         assert_eq!(budgets["switch_p95_ms"].limit, Some(32.0));
-        assert_eq!(budgets["keystroke_p95_ms"].limit, Some(16.0));
+        assert_eq!(budgets["keystroke_p95_ms"].limit, Some(2.0));
         assert!(budgets["switcher_open_p95_ms"].baseline.is_empty());
         assert!(budgets["switch_p95_ms"].baseline.is_empty());
         assert_eq!(judge(&[run(80.0, 32.0)]).0, 0);

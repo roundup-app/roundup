@@ -12,7 +12,19 @@ fn main() -> io::Result<()> {
     let begun = std::time::Instant::now();
     // Keep tokio::main's default runtime; its creation precedes the async open timer.
     // ES8859b: its threads carry every keystroke and echo, so they run ahead of default work.
+    // FC8936a: tokio names its workers and its blocking pool alike, and starts every worker first, so the name says which a thread is.
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    let started = std::sync::atomic::AtomicUsize::new(0);
     let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(workers)
+        .thread_name_fn(move || {
+            let n = started.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if n < workers {
+                format!("rupd-worker-{n}")
+            } else {
+                format!("rupd-blocking-{}", n - workers)
+            }
+        })
         .enable_all()
         .on_thread_start(terminal::prefer_current_thread)
         .build()?;

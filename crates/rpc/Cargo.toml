@@ -5,10 +5,11 @@ license.workspace = true
 version.workspace = true
 
 [dependencies]
+bytes = "1"
 async-trait.workspace = true
 contracts = { path = "../contracts" }
 provenance = { path = "../provenance" }
-rustix = { version = "1", features = ["fs", "process", "time"] }
+rustix = { version = "1", features = ["fs", "param", "process", "time"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

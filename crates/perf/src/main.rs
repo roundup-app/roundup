@@ -34,6 +34,9 @@ struct Raw {
     budgets: PathBuf,
     #[arg(long, default_value = "target/perf.json")]
     out: PathBuf,
+    /// `footprint <pid>` output of the App's WebKit content process after 10 Agents and 10 Terminals were opened once (FC8936e).
+    #[arg(long)]
+    webview_footprint: Option<PathBuf>,
 }
 
 /// What one invocation does, chosen once from the flags.
@@ -49,6 +52,7 @@ struct Gate {
     pairs: usize,
     calls: usize,
     budgets: PathBuf,
+    webview_footprint: Option<PathBuf>,
 }
 
 struct Args {
@@ -70,6 +74,7 @@ impl From<Raw> for Args {
                 pairs: raw.pairs,
                 calls: raw.calls,
                 budgets: raw.budgets,
+                webview_footprint: raw.webview_footprint,
             })
         };
         Self {
@@ -257,8 +262,17 @@ async fn measure(args: &Args, gate: &Gate) -> Result<bool, Box<dyn std::error::E
         }
     }
     let measured = sample(gate.runs, gate.calls, &args.rupd, &args.rup, &args.out).await?;
-    let per_run = measured.per_run;
+    let mut per_run = measured.per_run;
     let loads = measured.loads;
+
+    if let Some(path) = &gate.webview_footprint {
+        let printed =
+            std::fs::read_to_string(path).map_err(|err| format!("{}: {err}", path.display()))?;
+        let mb = perf::felt::parse_footprint_mb(&printed)
+            .ok_or_else(|| format!("{}: no Footprint figure", path.display()))?;
+
+        per_run.insert("webview_footprint_mb".into(), vec![mb]);
+    }
 
     let class = if cfg!(target_os = "linux") {
         // R16: each class's baseline provenance sits beside the budgets.
