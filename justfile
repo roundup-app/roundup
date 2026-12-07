@@ -138,6 +138,7 @@ fix:
 lint-web:
     & just packages typecheck
     loop/rules.sh scenario-ids
+    loop/rules.sh principle-gates
     test -z "$(find .claude/skills -xtype l)"
     pnpm lint
     pnpm lint:styles

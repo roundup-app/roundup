@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use crate::conn::Conn;
 use crate::error::Error;
-use crate::stream::{MAX_ORPHAN_BYTES, streams};
+use crate::stream::{CHANNEL_QUEUE, MAX_ORPHAN_BYTES, streams};
 use crate::types::Ev;
-use crate::wire::{CLOSE, DATA, MAX_FRAME, frame, read_frame};
+use crate::wire::{CLOSE, CREDIT, DATA, MAX_FRAME, frame, read_frame};
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, duplex};
@@ -19,7 +19,7 @@ fn header(len: u32) -> Vec<u8> {
 #[tokio::test]
 async fn mc47_an_oversized_frame_is_a_protocol_error() {
     let mut r = &header(u32::MAX)[..];
-    match read_frame(&mut r).await {
+    match read_frame(&mut r, &mut Vec::new()).await {
         Err(Error::Protocol(m)) => assert!(m.contains(&u32::MAX.to_string())),
         other => panic!("{other:?}"),
     }
@@ -30,8 +30,89 @@ async fn mc47_a_frame_at_the_cap_is_read() {
     let mut bytes = header(MAX_FRAME as u32);
     bytes.extend((0..MAX_FRAME).map(|i| (i % 251) as u8));
     let mut r = &bytes[..];
-    let (_, _, p) = read_frame(&mut r).await.unwrap();
+    let mut p = Vec::new();
+    read_frame(&mut r, &mut p).await.unwrap();
     assert!(p.iter().enumerate().all(|(i, b)| *b == (i % 251) as u8) && p.len() == MAX_FRAME);
+}
+
+#[test]
+fn tf8931b_herdr_frame_reuses_one_buffer() {
+    let chunk: Vec<u8> = (0..8192).map(|n| n as u8).collect();
+    let wire = [frame(3, DATA, &chunk), frame(3, DATA, &chunk)].concat();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let mut r = &wire[..];
+    let mut buf = Vec::new();
+    rt.block_on(read_frame(&mut r, &mut buf)).unwrap();
+    let before = buf.as_ptr();
+    let mut event = None;
+    let counted = allocation_counter::measure(|| {
+        rt.block_on(read_frame(&mut r, &mut buf)).unwrap();
+        event = Some(Ev::Data(buf.to_vec()));
+    });
+    assert_eq!(buf.as_ptr(), before);
+    assert_eq!(event, Some(Ev::Data(chunk)));
+    assert_eq!(counted.count_total, 1);
+}
+
+#[tokio::test]
+async fn tf8931c_credit_waits_for_the_consumer_and_the_channel_is_bounded() {
+    let total = CHANNEL_QUEUE + 10;
+    let (conn, core_r) = {
+        let (mac_r, mut core_w) = duplex(1 << 20);
+        let (core_r, mac_w) = duplex(1 << 20);
+        let core = tokio::spawn(async move {
+            let mut r = tokio::io::BufReader::new(core_r);
+            let mut line = String::new();
+            r.read_line(&mut line).await.unwrap();
+            let hello = r#"{"id":0,"jsonrpc":"2.0","result":{"generation":1,"version":"0.1.21","methods":[]}}"#;
+            core_w
+                .write_all(format!("{hello}\n").as_bytes())
+                .await
+                .unwrap();
+            let mut h = [0u8; 9];
+            r.read_exact(&mut h).await.unwrap();
+            let len = u32::from_le_bytes([h[5], h[6], h[7], h[8]]) as usize;
+            let mut body = vec![0u8; len];
+            r.read_exact(&mut body).await.unwrap();
+            let id = serde_json::from_slice::<Value>(&body).unwrap()["id"].clone();
+            let reply = json!({"jsonrpc":"2.0","id":id,"result":{"channel":3}});
+            core_w
+                .write_all(&frame(0, DATA, &serde_json::to_vec(&reply).unwrap()))
+                .await
+                .unwrap();
+            for _ in 0..total {
+                core_w.write_all(&frame(3, DATA, b"x")).await.unwrap();
+            }
+            core_w.flush().await.unwrap();
+            (r, core_w)
+        });
+        (
+            Conn::over(mac_r, mac_w, Duration::from_secs(5))
+                .await
+                .unwrap(),
+            core,
+        )
+    };
+    let mut stream = conn.attach("t", 80, 24, 0).await.unwrap();
+    let (mut core_r, _core_w) = core_r.await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut p = Vec::new();
+    let nothing =
+        tokio::time::timeout(Duration::from_millis(100), read_frame(&mut core_r, &mut p)).await;
+    assert!(
+        nothing.is_err(),
+        "credit returned before the viewer took a frame"
+    );
+    assert!(stream.rx.len() <= CHANNEL_QUEUE);
+    for _ in 0..3 {
+        assert_eq!(stream.next().await, Some(Ev::Data(b"x".to_vec())));
+        assert_eq!(read_frame(&mut core_r, &mut p).await.unwrap(), (3, CREDIT));
+    }
+    for _ in 3..total {
+        assert_eq!(stream.next().await, Some(Ev::Data(b"x".to_vec())));
+    }
 }
 
 async fn closed_conn() -> Conn {
