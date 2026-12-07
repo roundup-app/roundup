@@ -130,9 +130,11 @@ describe("u3 Rail state", () => {
   it("rt8881b_nodes_changed_updates_the_rows_it_names_and_reads_no_tree", async () => {
     const { app, rail } = await open([{ ...workstream("ws"), workstream_state: "working" }, node("a")]);
     let reads = 0;
-    app.handlers["rail.tree"] = () => { reads += 1;
+    app.handlers["rail.tree"] = () => {
+      reads += 1;
 
- return []; };
+      return [];
+    };
 
     app.emit(event({ name: "rail.nodesChanged", data: [{ ...workstream("ws"), workstream_state: "idle" }] }));
     await rail.settled();

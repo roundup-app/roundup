@@ -257,7 +257,10 @@ pub(crate) async fn tell_once(
         // A row that came or went is the Rail's shape, which `rail.changed` already told.
         let changed = nodes
             .iter()
-            .filter(|node| told.get(&node.id).is_some_and(|v| Some(v) != now.get(&node.id)))
+            .filter(|node| {
+                told.get(&node.id)
+                    .is_some_and(|v| Some(v) != now.get(&node.id))
+            })
             .cloned()
             .collect();
         *told = now;

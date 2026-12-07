@@ -25,12 +25,19 @@ async fn rt8881b_a_hook_storm_makes_no_rail_tree_call_beyond_the_start() {
     let mut client = tree(&run).await;
     let attempts: Vec<Value> = ids
         .iter()
-        .map(|id| serde_json::to_value(client.iter().find(|n| &n.id == id).unwrap()).unwrap()["attempt"].clone())
+        .map(|id| {
+            serde_json::to_value(client.iter().find(|n| &n.id == id).unwrap()).unwrap()["attempt"]
+                .clone()
+        })
         .collect();
     let mut events = run.daemon.bus.subscribe();
     let storm = async {
         for n in 0..1000 {
-            let hook = if n / 10 % 2 == 0 { "UserPromptSubmit" } else { "Stop" };
+            let hook = if n / 10 % 2 == 0 {
+                "UserPromptSubmit"
+            } else {
+                "Stop"
+            };
             call(
                 &run.daemon,
                 "agent.signal",
@@ -66,8 +73,14 @@ async fn rt8881b_a_hook_storm_makes_no_rail_tree_call_beyond_the_start() {
             _ => {}
         }
     }
-    assert_eq!(reads, 0, "an event made a client read the whole Rail {reads} times");
+    assert_eq!(
+        reads, 0,
+        "an event made a client read the whole Rail {reads} times"
+    );
     assert!(resyncs <= 1, "{resyncs} resyncs");
-    assert!(moved > 0, "the storm moved no derived value, so it proves nothing");
+    assert!(
+        moved > 0,
+        "the storm moved no derived value, so it proves nothing"
+    );
     assert_eq!(told_of(&client), told_of(&tree(&run).await));
 }

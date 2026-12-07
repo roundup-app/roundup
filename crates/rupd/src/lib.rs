@@ -74,6 +74,8 @@ mod resources;
 mod restart;
 mod resume;
 mod route;
+#[cfg(test)]
+mod rt8881_tests;
 mod selectors;
 mod settlement;
 mod settlement_clear;
@@ -82,8 +84,6 @@ mod ssh_hosts;
 mod storage_tests;
 #[cfg(test)]
 mod u6243_tests;
-#[cfg(test)]
-mod rt8881_tests;
 
 mod resume_turn;
 mod rewind;

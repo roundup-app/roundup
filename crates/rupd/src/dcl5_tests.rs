@@ -57,7 +57,9 @@ impl Run {
         let (daemon, watchers) =
             Daemon::open_stores(project, &data, crate::Observers::from_env(), |own| {
                 if wired {
-                    return own.with_launcher_for_test(launcher).with_clock(move || clock.load(Ordering::SeqCst));
+                    return own
+                        .with_launcher_for_test(launcher)
+                        .with_clock(move || clock.load(Ordering::SeqCst));
                 }
                 let bus = Bus::new();
                 let terminals = Arc::new(terminal::Terminals::open(&data, bus.clone()).unwrap());
