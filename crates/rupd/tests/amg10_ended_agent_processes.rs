@@ -109,6 +109,18 @@ async fn amg10_stopping_an_agent_ends_the_process_it_left() {
     let doors = left(Some((&door, &daemon.socket)));
     let unmarked = left(None);
 
+    // The log's folder is watched before the stop, so no write is missed.
+    let (changed, changes) = std::sync::mpsc::channel();
+    let mut watcher = notify::recommended_watcher(move |_| {
+        let _ = changed.send(());
+    })
+    .unwrap();
+    notify::Watcher::watch(
+        &mut watcher,
+        log.parent().unwrap(),
+        notify::RecursiveMode::NonRecursive,
+    )
+    .unwrap();
     user.request("agent.stop", json!({"id": agent}))
         .await
         .unwrap();
@@ -121,8 +133,11 @@ async fn amg10_stopping_an_agent_ends_the_process_it_left() {
             .lines()
             .any(|l| l.ends_with(&line))
     };
-    while !logged() && Instant::now() < until {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+    while !logged() {
+        let left = until.saturating_duration_since(Instant::now());
+        if changes.recv_timeout(left).is_err() {
+            break;
+        }
     }
     assert!(logged(), "the Daemon logs {line:?} within 5 s of the stop");
     assert!(
