@@ -226,7 +226,8 @@ mod tests {
         if std::env::var_os("PH18_PARENT").is_none() {
             return;
         }
-        let _helper = Bonjour::spawn("sleep", [], &["300".to_owned()]).unwrap();
+        let helper = Bonjour::spawn("sleep", [], &["300".to_owned()]).unwrap();
+        println!("{}", helper.0.id());
         std::thread::sleep(std::time::Duration::from_secs(60));
     }
 
@@ -235,28 +236,14 @@ mod tests {
         let mut parent = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "phone::name::tests::ph18_parent", "--nocapture"])
             .env("PH18_PARENT", "1")
-            .stdout(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
-        let find = || {
-            let out = std::process::Command::new("ps")
-                .args(["-axo", "pid=,command="])
-                .output()
-                .unwrap();
-            String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .find(|line| line.trim_end().ends_with("sleep 300") && !line.contains("sh -c"))
-                .and_then(|line| line.split_whitespace().next().map(str::to_owned))
-        };
-        let mut waited = 0;
-        let pid = loop {
-            if let Some(pid) = find() {
-                break pid;
-            }
-            waited += 1;
-            assert!(waited < 100, "the helper never started");
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        };
+        let pid = std::io::BufRead::lines(std::io::BufReader::new(parent.stdout.take().unwrap()))
+            .map_while(Result::ok)
+            .find_map(|line| line.trim().parse::<u32>().ok())
+            .expect("the helper never started")
+            .to_string();
         assert!(alive(&pid));
         parent.kill().unwrap();
         parent.wait().unwrap();
