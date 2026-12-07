@@ -98,7 +98,7 @@ export const createRowCollection = (items: () => Row[], interaction?: { onFocus?
     return value;
   };
 
-  // Refs register without an owner, so nothing releases a removed row: hold it weakly, and drop it when its value leaves the collection and the row with it.
+  // Refs register without an owner, so nothing releases a removed row: hold it weakly.
   const rows = new Map<string, WeakRef<HTMLElement>>();
 
   let anchor: string | undefined;
@@ -106,8 +106,6 @@ export const createRowCollection = (items: () => Row[], interaction?: { onFocus?
 
   createEffect(collection, visible => {
     if (pending && !visible.has(pending.value)) pending = null;
-
-    for (const [each, ref] of rows) if (!visible.has(each) && !ref.deref()?.isConnected) rows.delete(each);
   });
 
   const complete = (request: { value: string }) => {
