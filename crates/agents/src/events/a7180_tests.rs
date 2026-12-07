@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -15,12 +15,16 @@ struct Model {
     answer: Result<Option<String>, String>,
     gate: Option<Arc<Notify>>,
     pub(crate) calls: Arc<AtomicUsize>,
+    fail_first: Arc<AtomicBool>,
 }
 
 #[async_trait]
 impl StopModel for Model {
     async fn question(&self, _text: &str) -> Result<Option<String>, String> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        if n == 0 && self.fail_first.load(Ordering::SeqCst) {
+            return Err("first".into());
+        }
         if let Some(gate) = &self.gate {
             gate.notified().await;
         }
@@ -33,17 +37,20 @@ pub(crate) struct Fixture {
     pub(crate) shared: Arc<Shared>,
     pub(crate) id: String,
     pub(crate) calls: Arc<AtomicUsize>,
+    pub(crate) fail_first: Arc<AtomicBool>,
 }
 
 pub(crate) fn fixture(answer: Result<Option<&str>, &str>, gate: Option<&Arc<Notify>>) -> Fixture {
     let (dir, _, shared) = shared_over_temp_dir(Arc::new(|| 0));
     let calls = Arc::new(AtomicUsize::new(0));
+    let fail_first = Arc::new(AtomicBool::new(false));
     let shared = with_stop_model(
         shared,
         Model {
             answer: answer.map(|q| q.map(str::to_owned)).map_err(str::to_owned),
             gate: gate.map(Arc::clone),
             calls: Arc::clone(&calls),
+            fail_first: Arc::clone(&fail_first),
         },
     );
     let id = running_agent(&shared, None);
@@ -56,6 +63,7 @@ pub(crate) fn fixture(answer: Result<Option<&str>, &str>, gate: Option<&Arc<Noti
         shared,
         id,
         calls,
+        fail_first,
     }
 }
 
@@ -173,7 +181,9 @@ async fn a7180b_a_late_answer_leaves_the_agent_idle() {
     fixture.turn("Here is what you asked for.");
     fixture.settle(1).await;
     tokio::time::advance(Duration::from_secs(21)).await;
-    fixture.settle(1).await;
+    fixture.settle(2).await;
+    tokio::time::advance(Duration::from_secs(21)).await;
+    fixture.settle(2).await;
     gate.notify_one();
     fixture.settle(1).await;
     assert_eq!(fixture.status()["kind"], "idle");
