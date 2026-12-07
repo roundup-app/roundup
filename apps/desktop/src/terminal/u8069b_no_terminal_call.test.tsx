@@ -38,7 +38,7 @@ describe("U8069b", () => {
     const { app, connected } = await connectFakeProject([]);
 
     // SAFETY: the guard returns before the emulator is touched, so no Emulator member is read.
-    const restored = await restoreScrollback(connected, "", "inc", {} as Emulator, true, 0, () => true, () => {});
+    const restored = await restoreScrollback(connected, "", "inc", {} as Emulator, true, 0, () => true);
     const watched = await createWatches({ connected, exited: () => false, streaming: () => false, shownTo: new Map(), disposed: () => false }).subscribe("", () => {}, () => true);
 
     expect([restored, watched]).toEqual([null, null]);
