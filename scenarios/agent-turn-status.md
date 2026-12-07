@@ -1,6 +1,6 @@
 # An Agent stays working for the whole turn
 
-Module: `crates/agents` (`claude_code/mod.rs` Adapter, Observation intake) with `crates/messages` (the wake path). Ids: TS1–TS6. Work orders: [#7173](https://github.com/roundup-app/roundup/issues/7173), [#7237](https://github.com/roundup-app/roundup/issues/7237), [#8808](https://github.com/roundup-app/roundup/issues/8808). Terms: Status, Observation, Signal, Message, Wake request (`GLOSSARY.md`). Refines A1 (`scenarios/agents.md`) and DTC2 (`scenarios/door-turn-cost.md`).
+Module: `crates/agents` (`claude_code/mod.rs` Adapter, Observation intake) with `crates/messages` (the wake path). Ids: TS1–TS7. Work orders: [#7173](https://github.com/roundup-app/roundup/issues/7173), [#7237](https://github.com/roundup-app/roundup/issues/7237), [#8808](https://github.com/roundup-app/roundup/issues/8808), [#8974](https://github.com/roundup-app/roundup/issues/8974). Terms: Status, Observation, Signal, Message, Wake request (`GLOSSARY.md`). Refines A1 (`scenarios/agents.md`) and DTC2 (`scenarios/door-turn-cost.md`).
 
 Source: on 2026-11-15 a Door's child ran a turn that began from a Door note and compacted its context, while `agent_digest` and `[wake]` notes reported it `idle` with its previous turn's last line. Each false `idle` fired the Door's `agent_wake` and cost a model turn. Policy: no new RPC, Message kind, Status kind or contract change.
 
