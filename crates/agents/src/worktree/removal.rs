@@ -83,7 +83,7 @@ impl Git {
         worktree: &Worktree,
         discard: bool,
     ) -> Result<Option<PathBuf>, RpcError> {
-        if worktree.adopted {
+        if worktree.adopted || self.is_occupied(&worktree.path) {
             return Ok(None);
         }
         let enrolled = self.is_enrolled(&worktree.path);

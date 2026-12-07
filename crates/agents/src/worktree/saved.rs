@@ -222,11 +222,32 @@ impl Git {
             Some(base) => vec!["worktree", "add", "-b", short, &path, base],
             None => vec!["worktree", "add", &path, short],
         };
-        self.run(project, &args).map_err(failed)?;
+        self.add_or_clean(project, worktree, &args)?;
         if start.is_some() {
             self.record_made(project, worktree, &branch)?;
         }
         Ok(())
+    }
+
+    /// SF8878b: a `worktree add` killed at its bound leaves a half tree, locked as initializing;
+    /// the folder was absent before, so what the add left is dropped and the next call makes it.
+    fn add_or_clean(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+        args: &[&str],
+    ) -> Result<(), RpcError> {
+        let Err(err) = self.run(project, args) else {
+            return Ok(());
+        };
+        // The clean-up gets the default budget, not what the killed add left of a short one.
+        let after = self
+            .clone()
+            .with_bound(self.bound.max(super::BOUND))
+            .renewed();
+        let entry = after.listed_at(project, &worktree.path)?;
+        after.drop_worktree(project, &worktree.path, entry.as_ref())?;
+        Err(failed(err))
     }
 
     /// The branch a folder made again goes on: the recorded one while it exists, else the one
@@ -293,7 +314,7 @@ impl Git {
         } else {
             vec!["worktree", "add", "--detach", &path, &head]
         };
-        self.run(project, &args).map_err(failed)?;
+        self.add_or_clean(project, worktree, &args)?;
         if start.is_some() {
             self.record_made(project, worktree, &branch)?;
         }
@@ -619,5 +640,113 @@ mod tests {
         assert!(!git_.save_work(dir.path(), &w).unwrap());
         assert!(!ref_exists(dir.path(), &saved_ref("af8717")));
         assert!(!ref_exists(dir.path(), &staged_ref("af8717")));
+    }
+
+    struct Full;
+
+    impl super::super::sweep::Volume for Full {
+        fn free_bytes(&self) -> std::io::Result<u64> {
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn sf8878a_a_live_second_holder_keeps_the_folder() {
+        let (dir, git_, w) = fixture();
+        std::fs::write(w.path.join("new"), "new\n").unwrap();
+        git_.set_occupied(std::slice::from_ref(&w.path));
+        assert!(git_.release_ended(dir.path(), &w).unwrap().is_none());
+        assert!(git_.remove_aside(dir.path(), &w, false).unwrap().is_none());
+        assert!(git_.remove_aside(dir.path(), &w, true).unwrap().is_none());
+        let entry = super::super::sweep::Entry {
+            id: "a".into(),
+            worktree: w.clone(),
+            last_active: 0,
+            ended: true,
+        };
+        let (freed, failed) = git_.sweep_low_disk(dir.path(), &Full, 1, vec![entry]);
+        assert!(freed.is_empty() && failed.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(w.path.join("new")).unwrap(),
+            "new\n"
+        );
+        assert!(ref_exists(dir.path(), &format!("refs/heads/{}", w.branch)));
+        assert!(!ref_exists(dir.path(), "refs/roundup/saved"));
+        git_.set_occupied(&[]);
+        let aside = git_.release_ended(dir.path(), &w).unwrap().unwrap();
+        super::super::delete_aside(&aside).unwrap();
+        assert!(!w.path.exists());
+        assert!(ref_exists(dir.path(), &saved_ref("af8717")));
+    }
+
+    /// A `git` that makes the folder without its files, then outlasts any bound.
+    fn slow_add() -> (tempfile::TempDir, Git) {
+        let tools = tempfile::tempdir().unwrap();
+        let real = String::from_utf8(
+            Command::new("sh")
+                .args(["-c", "command -v git"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        let wrapper = tools.path().join("git");
+        std::fs::write(
+            &wrapper,
+            format!(
+                "#!/bin/sh\nif [ \"$1 $2\" = \"worktree add\" ]; then\n\
+                 shift 2; {real} worktree add --no-checkout \"$@\"; sleep 5; exit 1\nfi\n\
+                 exec {real} \"$@\"\n",
+                real = real.trim()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(
+            &wrapper,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        let mut path = std::ffi::OsString::from(tools.path());
+        path.push(":");
+        path.push(std::env::var_os("PATH").unwrap());
+        (tools, Git::with_path(path))
+    }
+
+    fn saved_and_gone() -> (tempfile::TempDir, Git, Worktree) {
+        let (dir, git_, w) = fixture();
+        std::fs::write(w.path.join("new"), "new\n").unwrap();
+        let aside = git_.remove_aside(dir.path(), &w, false).unwrap().unwrap();
+        super::super::delete_aside(&aside).unwrap();
+        (dir, git_, w)
+    }
+
+    #[test]
+    fn sf8878b_a_killed_remake_leaves_no_half_folder() {
+        let (dir, git_, w) = saved_and_gone();
+        let (_tools, slow) = slow_add();
+        let killed = slow
+            .with_bound(std::time::Duration::from_millis(500))
+            .bounded();
+        assert!(killed.make_again(dir.path(), &w).is_err());
+        assert!(!w.path.exists());
+        assert!(!git(dir.path(), &["worktree", "list"]).contains("agent-"));
+        assert!(ref_exists(dir.path(), &saved_ref("af8717")));
+        git_.make_again(dir.path(), &w).unwrap();
+    }
+
+    #[test]
+    fn sf8878b_the_next_resume_remakes_the_folder() {
+        let (dir, git_, w) = saved_and_gone();
+        let (_tools, slow) = slow_add();
+        let _ = slow
+            .with_bound(std::time::Duration::from_millis(500))
+            .bounded()
+            .make_again(dir.path(), &w);
+        git_.make_again(dir.path(), &w).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(w.path.join("new")).unwrap(),
+            "new\n"
+        );
+        assert_eq!(git(&w.path, &["status", "--porcelain"]), "?? new");
     }
 }

@@ -35,6 +35,19 @@ impl Git {
         *enrolled = paths.iter().map(|path| canonical_path(path)).collect();
     }
 
+    /// SF8878a: replace the canonical paths a live Agent's run records; the caller refreshes them
+    /// before each release, and no release, removal or sweep takes one of them.
+    pub fn set_occupied(&self, paths: &[PathBuf]) {
+        let mut occupied = self.occupied.write().unwrap_or_else(|err| err.into_inner());
+        *occupied = paths.iter().map(|path| canonical_path(path)).collect();
+    }
+
+    pub(crate) fn is_occupied(&self, path: &Path) -> bool {
+        let path = canonical_path(path);
+        let occupied = self.occupied.read().unwrap_or_else(|err| err.into_inner());
+        occupied.contains(&path)
+    }
+
     pub(crate) fn is_enrolled(&self, path: &Path) -> bool {
         let path = canonical_path(path);
         let enrolled = self.enrolled.read().unwrap_or_else(|err| err.into_inner());
