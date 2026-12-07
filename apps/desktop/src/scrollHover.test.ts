@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { trackScrollbars } from "./scrollHover";
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -15,4 +15,61 @@ it("u3800g_scroll_hover_marks_new_areas", async () => {
 
   expect(area.parentElement?.querySelector(".scrollbar-slot")).not.toBeNull();
   area.remove();
+});
+
+/** Spies on every layout read; `of` says how many each element received. */
+const spyLayout = () => {
+  const proto = Element.prototype;
+
+  const spies = [
+    vi.spyOn(proto, "getBoundingClientRect"),
+    vi.spyOn(proto, "checkVisibility"),
+    vi.spyOn(proto, "clientWidth", "get"),
+    vi.spyOn(proto, "clientHeight", "get"),
+  ];
+
+  const style = vi.spyOn(window, "getComputedStyle");
+
+  return (element: Element) => spies.filter((spy) => spy.mock.contexts.includes(element)).length + style.mock.calls.filter(([target]) => target === element).length;
+};
+
+it("u8893a_unrelated_mutations_read_no_geometry_of_a_tracked_area", async () => {
+  const tracked = document.body.appendChild(document.createElement("section"));
+  const area = tracked.appendChild(document.createElement("div"));
+  const other = document.body.appendChild(document.createElement("section"));
+
+  area.style.overflowY = "auto";
+  area.style.height = "20px";
+  area.append(document.createElement("div"));
+  trackScrollbars(document);
+  await frame();
+  await frame();
+
+  const reads = spyLayout();
+
+  for (let i = 0; i < 100; i++) other.append(document.createElement("span"));
+  await frame();
+  await frame();
+
+  expect(reads(area)).toBe(0);
+});
+
+it("u8893a_a_change_beside_a_tracked_area_places_it_again", async () => {
+  const tracked = document.body.appendChild(document.createElement("section"));
+  const area = tracked.appendChild(document.createElement("div"));
+
+  area.style.overflowY = "auto";
+  area.style.height = "20px";
+  area.append(document.createElement("div"));
+  trackScrollbars(document);
+  await frame();
+  await frame();
+
+  const reads = spyLayout();
+
+  tracked.prepend(document.createElement("header"));
+  await frame();
+  await frame();
+
+  expect(reads(area)).toBeGreaterThan(0);
 });
