@@ -234,5 +234,9 @@ async fn r8883b_an_order_refused_after_its_retries_shows_in_the_parents_digest()
     let mut order = order;
     order.restart().await;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(order.parent_notes().await, 1, "one Message across a restart");
+    assert_eq!(
+        order.parent_notes().await,
+        1,
+        "one Message across a restart"
+    );
 }
