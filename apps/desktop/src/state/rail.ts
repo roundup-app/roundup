@@ -139,6 +139,8 @@ export type RailState = {
   failure(): string | null;
   /** Fetches the current tree after a write found that its row had already gone; `terminals` also refetches `terminal.list`, so a missed exit shows. Resolves once that fetch and the Events queued before it applied. */
   refresh(options?: { terminals?: boolean }): Promise<void>;
+  /** Resolves once the first `rail.tree` call has answered or failed, so the Rail rows can paint before the Project settles. */
+  painted(): Promise<void>;
   /** Resolves once the Rail shows only what the Daemon holds: no fetch is in flight, no Event waits to apply and no pending change waits on its call. */
   settled(): Promise<void>;
 };
@@ -349,10 +351,7 @@ const deliveryActions = (app: AppSeam) => ({
 });
 
 export const createRailState = (app: AppSeam, events: Events, storage?: RailStorage, dismissals?: DismissalStorage, resumptions?: ResumptionStorage): RailState => {
-  const [model, setModel] = createStore<{ tree: RailNode[]; exited: Record<string, number | null> }>({
-    tree: [],
-    exited: {},
-  });
+  const [model, setModel] = createStore<{ tree: RailNode[]; exited: Record<string, number | null> }>({ tree: [], exited: {} });
 
   // U5991a, U6000a: what Rail actions show before their calls answer; each lift takes its own change off.
   const [pending, setPending] = createSignal<readonly Pending[]>([]);
@@ -678,7 +677,8 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     if (queue.size + queue.pending === 0) handleEvent(handlers, event);
     else void queue.add(() => handleEvent(handlers, event));
   }));
-  const fetchAll = async (): Promise<void> => { await Promise.all([fetchTree(), fetchTerminals()]); };
+  const { promise: painted, resolve: paint } = Promise.withResolvers<void>();
+  const fetchAll = async (): Promise<void> => { await Promise.all([fetchTree().finally(paint), fetchTerminals()]); };
 
   void untrack(() => fetching(fetchAll));
 
@@ -834,6 +834,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
         : actor.kind === "agent"
           ? (model.tree.find((node) => node.id === actor.id)?.name ?? actor.id)
           : actor.id,
+    painted: () => painted,
     settled: async () => {
       await queue.onIdle();
       await new Promise<void>(resolve => createRoot(done => createEffect(() => fetchingNow() || pending().length > 0, busy => {

@@ -242,7 +242,7 @@ export const RailRowView = (props: {
     return idleEnd(status) || (status?.kind === "error" && connected.rail.dismissed(props.row.node) ? copy.dismissedFailure(status.label) : status?.label ?? "");
   };
 
-  /** U7205a, U7205b: the reasons that once took a second line (waiting Door, unreachable Agent, resume wait, Door failure) as Tooltip words. */
+  /** U7205a, U7205b: the reasons that once took a second line (waiting Door, unreachable Agent, undelivered order, resume wait, Door failure) as Tooltip words. */
   const reasons = (): string[] => {
     const count = workstream() && !connected.rail.launching(props.row.node.id) ? waiting() : undefined;
     const reached = unreachable();
@@ -252,9 +252,9 @@ export const RailRowView = (props: {
     return [
       count ? copy.doorStoppedWaiting(count) : "",
       reached ? copy.cantReach(reached.name, reached.unreachable!) : "",
+      copy.orderNotDelivered(door()?.undelivered),
       resume?.at ? copy.resumesAt(doorStatus()?.label ?? "", resume.at) : "",
-      failure || "",
-    ].filter(Boolean);
+      failure || ""].filter(Boolean);
   };
 
   // U7205a: the glyph's Tooltip and accessible name carry the status words, an error's reason included; the row shows none.

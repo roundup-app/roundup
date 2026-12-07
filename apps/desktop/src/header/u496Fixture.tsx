@@ -23,6 +23,8 @@ app.handlers['models.list'] = () => ({ engines: [{ id: 'test-engine', label: 'Te
 
 const connected = await connectProject(app, { path: '/fixture', name: 'Fixture' }, () => true, () => 0);
 
+await connected.rail.settled();
+
 const Fixture = () => {
   const [tabs, setTabs] = createSignal<StripTab[]>(Array.from({ length: 8 }, (_, at) => ({
     path: `/project ${at} 雪`, name: `Project number ${at}`, base: `Project number ${at}`, busy: false, exitText: null,
