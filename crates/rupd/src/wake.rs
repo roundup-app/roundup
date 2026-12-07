@@ -261,7 +261,7 @@ impl Waker {
     async fn live(&self, event: Event) {
         let status = match &event.data {
             EventData::AgentStatus(status) => Some(status),
-            EventData::RailChanged => None,
+            EventData::RailChanged | EventData::RailNodesChanged(_) => None,
             _ => return,
         };
         let mut gate = self.gate.lock().await;

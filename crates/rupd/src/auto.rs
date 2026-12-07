@@ -29,6 +29,7 @@ impl Auto {
                         contracts::EventData::TodoCreated(_)
                         | contracts::EventData::TodoUpdated(_)
                         | contracts::EventData::RailChanged
+                        | contracts::EventData::RailNodesChanged(_)
                         | contracts::EventData::AgentStatus(_)
                         | contracts::EventData::WorkstreamUpdated(_) => {}
                         _ => continue,

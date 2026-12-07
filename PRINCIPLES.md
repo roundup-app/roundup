@@ -109,3 +109,38 @@ Everything the user sees is the matter in the centre or the way to choose the ne
 - Gate: does a machine show anywhere but as a chip or a status on an Agent (a sidebar, a Rail level, a dispatch panel), or does a signal from below reach the user other than through the Door and the alerts the user turned on?
 - Observer: MC3 (no surface but the Agent's chip or status shows a machine) and MC4 (a missing machine layer raises no alert).
 
+
+## P17 Cost follows change, and the user waits on nothing
+
+Slowness comes from cost that grows with history, Agent count or time, and from copies nobody refreshes on a change. Six rules, each with a Gate and an Observer that are machine checks (`scenarios/perf-principle.md`). Terms: "plain terminal" is a plain PTY running `cat` on the same Mac, measured with `~/.claude/scripts/echo-probe/probe.py N pty` against `probe.py N daemon`; "web view memory" is `footprint <pid>` of the App's WebKit content process; "idle CPU" is process CPU-time deltas over 30 minutes for every roundup process and the children it starts, never `ps` %CPU or `rup busy` alone.
+
+1. **Cost follows change.** CPU, allocations, wakeups and bytes held grow with what changed or what the user asked to see, never with history, store size, Agent count or time passing. Search and export span the store by nature; they meet their response budget at 100×.
+   - Gate P17.G1: does a changed path do work that grows with rows, Agents, worktrees or elapsed time when the change is the same size, or start a timer or child process that fires while nothing changes?
+   - Observer P17.O1: a fixture at 1× and 100× (rows, Agents, worktrees) with the same change does work within 10%; with nothing changing for 60 s, no roundup timer fires and no child process starts.
+2. **No cache of roundup's own data.** A cache is a stored value derived from data roundup owns that some write leaves unchanged until a reader, a timer or a miss refreshes it. A compiled constant and a value its writer updates in the same step (an index, a count, a reactive memo) are not caches.
+   - Gate P17.G2: does any write to the source finish without updating this value in the same step? Yes → delete it and make the read fast.
+   - Observer P17.O2: write to the source, then read the value with no timer, miss or second read between them; it equals a fresh read of the source.
+3. **Outside state folds on its change.** A copy of state roundup does not own (git, GitHub, Claude Code transcripts) updates only on that source's change signal; where none exists, only while something is pending (a running check, armed auto-merge) or right after roundup's own act (a push, an Agent's `gh` command). It shows its age.
+   - Gate P17.G3: is a copy of outside state refreshed by a timer or by a read, or does it show no age?
+   - Observer P17.O3: with nothing pending and no act of roundup's own, a copy's source is read zero times in 60 s; a change signal or an act refreshes it once.
+4. **Data in the layout its hottest reader walks.** On a path that runs per keystroke, per output chunk, per event or per tick: live items in a flat array addressed by slot handles, not a map keyed by id; bits packed into a handle only when fixed for its life; a field a loop reads alone stored apart; small lists inline; flags as bits; each lookup on the structure that fits its common answer.
+   - Gate P17.G4: does a per-keystroke, per-chunk, per-event or per-tick path walk a map keyed by id, an array of wide records for one field, or a heap list that is usually small, with no stated allocations and time per operation before and after?
+   - Observer P17.O4: the PR's before and after table of allocations and time per operation, from one observer command on one host (`docs/perf.md`, R25–R27).
+5. **The user waits on nothing roundup holds.** Typing echo p95 is at most 2 ms above a plain terminal on the same Mac, ten Agents working. A local action (select a Rail row, switch Terminal, open a Pad, Todo or Changes) paints its final layout in the next frame (16 ms p95) with no Loading frame; model, git and GitHub content arrives in place at final size.
+   - Gate P17.G5: does a local action show a Loading frame, or paint a layout that changes size when content arrives, or does a path add to typing echo?
+   - Observer P17.O5: `probe.py N daemon` p95 minus `probe.py N pty` p95 is at most 2 ms with ten Agents working; `just perf-keystroke` switch and open runs paint the final layout within 16 ms p95 with zero Loading frames.
+6. **Idle costs nothing; memory follows the screen.** Ten idle Agents in three Projects: all roundup processes under 1% of a core over 30 min, children counted. Web view memory is at most 400 MB with 10 Agents and 10 Terminals opened once. Daemon threads stay flat as Agents grow.
+   - Gate P17.G6: does a changed path add idle CPU, a web view allocation kept after its screen closes, or a thread per Agent?
+   - Observer P17.O6: idle CPU deltas under 1% of a core over 30 min with children counted; `footprint` of the WebKit content process at most 400 MB; Daemon thread count equal at 1 and 10 Agents.
+
+A performance PR carries a Gate answer for the rules its type names; the Reviewer rejects a missing one.
+
+| PR type | Rules shown |
+|---|---|
+| Daemon read | 1, 2, 3 |
+| Daemon timer | 1, 3, 6 |
+| Terminal path | 4, 5 |
+| App list | 1, 4, 5 |
+| App start | 5, 6 |
+
+Copies of outside state stay, refreshed only on a change signal; every cache of roundup's own data goes (the user's pick, 2026-12-07).

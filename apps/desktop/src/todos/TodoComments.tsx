@@ -3,6 +3,7 @@ import { isDoor } from "../state/doorNode";
 import { applying } from "../app/pending";
 import { captureFocus } from "../keys/focus";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, createStore, reconcile } from "solid-js";
+import { holdingPlace, scrollingParent } from "../ui/holdPlace";
 import type { Change } from "@contracts/todo/Change";
 import { createTodoHistory } from "./TodoHistory";
 import { createReply } from "../state/read";
@@ -219,7 +220,7 @@ export const TodoComments = (props: { id: number; onSent?: ((focus: ReturnType<t
   createMessageToast({ started: true, get message() { return sendFailure(); }, dismiss: () => setSendFailure(null) });
   createMessageToast({ started: true, get message() { return copyFailure(); }, dismiss: () => setCopyFailure(null) });
 
-  return <section class="todo-comments" aria-label={copy.activity} ref={section} onContextMenu={commentMenu}>
+  return <section class="todo-comments" aria-label={copy.activity} ref={element => { section = element; holdingPlace(scrollingParent)(element); }} onContextMenu={commentMenu}>
     <div class="todo-activity-head"><h3>{copy.activity}</h3>{history.copy}</div>
     <Show when={(history.changes()?.length ?? 0) > 0}>
       <Collapsible.Root open={historyExpanded()} onOpenChange={open => setHistoryExpanded(open)}>

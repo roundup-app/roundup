@@ -348,7 +348,9 @@ impl Queuer {
                             self.memory.launching.lock().remove(&status.id);
                             pass = self.count_changed().await;
                         }
-                        EventData::RailChanged => pass = self.count_changed().await,
+                        EventData::RailChanged | EventData::RailNodesChanged(_) => {
+                            pass = self.count_changed().await;
+                        }
                         EventData::TodoUpdated(todo) if todo.done => {
                             pass = self.waited_for(todo.id);
                         }
