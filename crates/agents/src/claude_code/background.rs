@@ -5,7 +5,7 @@
 //! `rup` calls of hooks never hold, whenever they start.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

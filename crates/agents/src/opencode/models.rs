@@ -45,7 +45,7 @@ pub(super) fn parse(output: &str) -> Option<Vec<(String, String)>> {
 #[cfg(not(any(test, feature = "test-support")))]
 mod read {
     use std::io::Read;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::sync::{Mutex, OnceLock};
     use std::time::Duration;
 

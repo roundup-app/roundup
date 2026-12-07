@@ -1,7 +1,6 @@
 //! CP1: the table of language servers, and finding one. A server counts only when its version
 //! reads as one that speaks `--lsp` and its initialize answer advertises call hierarchy.
 
-use rpc::busy::Command;
 use std::path::{Path, PathBuf};
 
 use contracts::agent::{CallPathCause, ServerLookup};

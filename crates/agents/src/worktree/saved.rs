@@ -1,7 +1,7 @@
 //! AF8717b: the work of an Agent's folder, kept as a ref outside `refs/heads/` before the folder goes.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use rpc::RpcError;
 

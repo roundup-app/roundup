@@ -3,7 +3,7 @@
 //! process table once per scan and prevents nothing.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use contracts::agent::Stray;
 

@@ -1,7 +1,7 @@
 //! G4: Landing, the one way a Worktree's branch reaches its Base.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use rpc::RpcError;
 
