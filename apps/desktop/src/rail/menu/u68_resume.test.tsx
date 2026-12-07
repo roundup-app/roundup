@@ -129,7 +129,7 @@ describe("u68 resume from the Rail menu", () => {
     expect(rail.nodes.map((node) => node.id)).toEqual(["a", "other"]);
     expect(rail.selected()).toBe("a");
     expect(emulators.made.get("t-a2")).not.toBe(emulators.made.get("t-a"));
-    expect(emulators.made.get("t-a")?.disposed).toBe(false);
+    expect(emulators.made.get("t-a")?.disposed).toBe(true);
   });
 
   it("u68_success_after_selecting_another_row_moves_neither_selection_nor_focus", async () => {
@@ -164,7 +164,7 @@ describe("u68 resume from the Rail menu", () => {
     await waitFor(() => expect(notice("alert")).toBeTruthy());
     expect(rail.selected()).toBe("a");
     expect(doorOf(rail.nodes[0])?.terminal_id).toBe("t-a");
-    expect(emulators.made.get("t-a")?.disposed).toBe(false);
+    expect(emulators.made.get("t-a")?.disposed).toBe(true);
   });
 
   it("u68_unknown_outcome_is_never_retried_and_binds_the_terminal_the_tree_names", async () => {

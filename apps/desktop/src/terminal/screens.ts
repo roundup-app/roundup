@@ -119,6 +119,22 @@ const oldestHidden = (holders: Map<string, Holder>, except: string): string | nu
   return oldest?.[0] ?? null;
 };
 
+const focusedIn = (host: HTMLElement | null | undefined, id: string): boolean => {
+  const active = document.activeElement;
+
+  return !!host?.isConnected && active instanceof HTMLElement
+    && host.contains(active) && active.closest<HTMLElement>("[data-terminal]")?.dataset.terminal === id
+    && !active.closest("[hidden], [inert]") && getComputedStyle(active).visibility !== "hidden";
+};
+
+const viewFor = (views: Map<string, View>, id: string): View => {
+  const view = views.get(id) ?? newView();
+
+  views.set(id, view);
+
+  return view;
+};
+
 export const createScreens = (connected: ConnectedProject, createEmulator: EmulatorFactory, openObject?: (url: string, surface: string) => void): Screens => {
   const { app, rail, daemonExit } = connected;
   const emulatorOwner = getOwner(), writing = emulatorOwner ? useContext(WritingContext) : null;
@@ -173,22 +189,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
   const { release, discard, scheduleRelease } = createRelease({ shownTo, exited, disposed: () => disposed, holders, reconcile: () => watches.reconcile() });
 
-  const isFocused = (id: string): boolean => {
-    const active = document.activeElement;
-    const host = holders.get(id)?.host;
-
-    return !disposed && !!host?.isConnected && active instanceof HTMLElement
-      && host.contains(active) && active.closest<HTMLElement>("[data-terminal]")?.dataset.terminal === id
-      && !active.closest("[hidden], [inert]") && getComputedStyle(active).visibility !== "hidden";
-  };
-
-  const viewFor = (id: string): View => {
-    const view = views.get(id) ?? newView();
-
-    views.set(id, view);
-
-    return view;
-  };
+  const isFocused = (id: string): boolean => !disposed && focusedIn(holders.get(id)?.host, id);
 
   const holderFor = (id: string, prepared?: Emulator): Holder => {
     const known = holders.get(id);
@@ -197,7 +198,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
     const emulator = prepared ?? runWithOwner(emulatorOwner, () => createEmulator(id, (text) => clipboard.program(id, text)));
 
-    const { atBottom, setAtBottom, rows, setRows } = viewFor(id);
+    const { atBottom, setAtBottom, rows, setRows } = viewFor(views, id);
 
     if (fontSize !== null) emulator.setFontSize(fontSize);
 
@@ -302,11 +303,11 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
       for (const holder of holders.values()) holder.emulator.setFontSize(size);
     },
-    isAtBottom: (id) => viewFor(id).atBottom(),
-    rows: (id) => id === null ? null : viewFor(id).rows(),
+    isAtBottom: (id) => viewFor(views, id).atBottom(),
+    rows: (id) => id === null ? null : viewFor(views, id).rows(),
     returnToBottom: (id) => {
       if (holders.has(id)) holderFor(id).returnToBottom();
-      else viewFor(id).setAtBottom(true);
+      else viewFor(views, id).setAtBottom(true);
     },
     copy: clipboard.copy,
     paste: clipboard.paste,
