@@ -176,8 +176,7 @@ export const RailRowView = (props: {
   lifted: boolean; /** U6550a: the drag holds this row and its children are folded under it. */ folded: boolean; sortRef: (element: HTMLElement | undefined) => void;
   onOpenMenu: (x: number, y: number) => void;
 }) => {
-  const connected = useConnectedProject();
-  createRemovalToast(() => props.row.node.id, () => props.onRetryRemoval());
+  const connected = useConnectedProject(); createRemovalToast(() => props.row.node.id, () => props.onRetryRemoval());
   const copied = createCopyFeedback();
   const unregisterCopy = props.copyWith?.(copied);
   onCleanup(() => unregisterCopy?.());
@@ -189,7 +188,6 @@ export const RailRowView = (props: {
 
   const workstream = () => isWorkstream(props.row.node);
   const cutName = createCutTitle(() => props.row.node.name);
-
   const isGroup = () => props.row.node.kind === "group";
   // U4547a, U7594a: a Mode folds the Agents it started, as a Workstream folds its own.
   const folds = () => workstream() || isMode(props.row.node) && props.branch;
