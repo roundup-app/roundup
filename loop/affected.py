@@ -99,7 +99,7 @@ HELPER_CRATES = ('rupd', 'rup', 'terminal')
 # CI7295a: a full web run in this many shards keeps each one's modelled time under 340 s (`shardCount` of
 # apps/desktop/src/testing/shardSequencer.ts); it caps a PR's count, which check's `plan` sizes by measured time. Run 47731040860: 31
 # shards of 235 s each spent 76 s of 225 s on setup, and 157 jobs queued behind 56 running. Paired runs 2026-12-07: 16 shards took 16 to 39% longer wall time than 31, so 22.
-MAX_SHARDS = 22
+MAX_SHARDS = 31
 
 
 def shards(count):

@@ -146,7 +146,7 @@ jobs:
       - id: shards
         env:
           COUNT: ${{ steps.plan.outputs.count }}
-          BUDGET: '340'
+          BUDGET: '235'
         run: |
           count=all
           if [ -n "$COUNT" ]; then
