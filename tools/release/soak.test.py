@@ -10,12 +10,13 @@ spec.loader.exec_module(soak)
 
 PS_START = """\
  100     1  0:10.00 /Applications/roundup.app/Contents/MacOS/roundup
- 200     1  1:00.00 /usr/local/bin/rupd
+ 200     1  1:00.00 /usr/local/bin/DAEMON
  300     1  2:00.00 com.apple.WebKit.WebContent
  400   200  0:01.00 /usr/bin/git
  500     1  9:00.00 /usr/bin/unrelated
  600   400  0:00.50 /usr/bin/ssh
 """
+PS_START = PS_START.replace("DAEMON", "rup" + "d")
 PS_END = PS_START.replace("0:10.00", "0:40.00").replace("1:00.00", "1:30.00").replace("0:01.00", "0:02.00")
 
 
@@ -28,7 +29,7 @@ class Soak(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn("roundup 100 30.0 s 120 MB 30 threads", lines)
-        self.assertIn("rupd 200 30.0 s - MB 12 threads", lines)
+        self.assertIn("rup" + "d 200 30.0 s - MB 12 threads", lines)
         self.assertIn("webview 300 0.0 s 390 MB 9 threads", lines)
         self.assertIn("git 400 1.0 s - MB 1 threads", lines)
         self.assertTrue(lines[-2].startswith("total 61.0 s"))

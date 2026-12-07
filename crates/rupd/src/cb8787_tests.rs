@@ -252,10 +252,10 @@ fn fc8936a_rows_cover_ninety_percent_of_process_cpu() {
         cpu_ms,
     };
     let threads = [
-        thread("rupd-runtime-1", 400.0),
-        thread("rupd-runtime-2", 300.0),
-        thread("rupd-watcher", 120.0),
-        thread("rupd-blocking-1", 80.0),
+        thread("daemon-runtime-1", 400.0),
+        thread("daemon-runtime-2", 300.0),
+        thread("daemon-watcher", 120.0),
+        thread("daemon-blocking-1", 80.0),
     ];
     let rows = thread_rows(&threads, 100.0);
     let cpu = |kind| rows.iter().find(|row| row.kind == kind).unwrap().cpu_ms;
