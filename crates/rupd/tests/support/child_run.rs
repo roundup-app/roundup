@@ -335,6 +335,7 @@ pub fn launch(project: &Path, data: &Path) -> rupd_harness::Rupd {
                 .env("RUPD_PROMPT_EFFECT_GATE", project.join("effect-gate"))
                 .env("RUPD_MESSAGES_FAULT_FILE", project.join("messages-fault"))
                 .env("RUPD_ORDER_EFFECT_GATE", project.join("order-effect-gate"))
+                .env("RUPD_ORDER_PAUSE_MS", "50")
                 .env("RUPD_TERMINAL_INPUT_GATE", project.join("input-gate"))
                 .env("ROUNDUP_DATA_DIR", data)
                 .env("ROUNDUP_CLAUDE_BIN", project.join("claude"))

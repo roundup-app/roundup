@@ -296,13 +296,15 @@ impl Agents {
         self.configure(|shared| shared.receipt_bound = bound)
     }
 
-    /// A7498a: wait `bound` instead of `MODE_READY_BOUND` for a Mode to take its first prompt.
-    /// Call it before the first call is made.
+    /// R8883a: pause `pause` instead of `ORDER_PAUSE` between an instruction's write tries.
     #[must_use]
     pub fn with_order_pause(self, pause: Duration) -> Self {
         self.configure(|shared| shared.order_pause = pause)
     }
 
+    /// A7498a: wait `bound` instead of `MODE_READY_BOUND` for a Mode to take its first prompt.
+    /// Call it before the first call is made.
+    #[must_use]
     pub fn with_ready_bound(self, bound: Duration) -> Self {
         self.configure(|shared| shared.ready_bound = bound)
     }

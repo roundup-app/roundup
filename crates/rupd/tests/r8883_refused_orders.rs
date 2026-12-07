@@ -1,0 +1,180 @@
+//! R8883 through a real Daemon: a spawn order whose first write is refused is written again until
+//! the session takes it, and reaches the parent once the tries are spent. The Messages fault file
+//! makes every inbox write fail while it exists.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+#[path = "support/child_run.rs"]
+mod child_run;
+#[path = "support/rupd_harness.rs"]
+mod rupd_harness;
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use child_run::Run;
+use rpc::Client;
+use serde_json::{Value, json};
+
+struct Order {
+    run: Run,
+    door: String,
+    caller: Arc<Client>,
+    child: String,
+}
+
+fn fault(run: &Run) -> std::path::PathBuf {
+    run.dir.path().join("messages-fault")
+}
+
+async fn until<T>(what: &str, mut probe: impl AsyncFnMut() -> Option<T>) -> T {
+    tokio::time::timeout(child_run::BOUND, async {
+        loop {
+            if let Some(found) = probe().await {
+                return found;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("never saw {what}"))
+}
+
+async fn caller_for(run: &Run, door: &str) -> Arc<Client> {
+    let caller = Arc::new(Client::connect(&run.daemon.socket).await.unwrap());
+    caller
+        .request(
+            "daemon.identify",
+            json!({"actor":{"kind":"agent","id":door}}),
+        )
+        .await
+        .unwrap();
+    caller
+}
+
+/// A Door spawns an Agent with an order; the Messages fault holds from the first write.
+async fn spawn_refused() -> Order {
+    let run = Run::start().await;
+    run.user
+        .request("agent.stop", json!({"id":run.child}))
+        .await
+        .unwrap();
+    std::fs::write(fault(&run), "message.send").unwrap();
+    let door = run
+        .user
+        .request("rail.createWorkstream", json!({"name":"team","parent":null}))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let caller = caller_for(&run, &door).await;
+    let child = caller
+        .request(
+            "agent.spawn",
+            json!({"name":"ordered child","cwd":run.dir.path(),"role":"job","order":{"kind":"work","ask":"port the parser","limits":[]}}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    Order {
+        run,
+        door,
+        caller,
+        child,
+    }
+}
+
+impl Order {
+    async fn delivery(&self) -> Value {
+        let instructions = self
+            .run
+            .user
+            .request("agent.instructions", json!({"id":self.child}))
+            .await
+            .unwrap();
+        instructions["deliveries"][0].clone()
+    }
+
+    async fn until_state(&self, state: &str) -> Value {
+        until(state, async || {
+            Some(self.delivery().await).filter(|d| d["state"] == state)
+        })
+        .await
+    }
+
+    fn received(&self) -> usize {
+        std::fs::read_to_string(
+            self.run
+                .dir
+                .path()
+                .join(format!("received-{}.jsonl", self.child)),
+        )
+        .map_or(0, |text| text.lines().count())
+    }
+
+    async fn parent_notes(&self) -> usize {
+        let listed = self
+            .run
+            .user
+            .request("message.list", json!({"to":self.door}))
+            .await
+            .unwrap();
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["body"].as_str().is_some_and(|b| b.contains("[undelivered]")))
+            .count()
+    }
+}
+
+#[tokio::test]
+async fn r8883a_a_refused_first_write_is_retried_and_lands_once() {
+    let order = spawn_refused().await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(order.delivery().await["state"], "prepared");
+    assert_eq!(order.received(), 0);
+    std::fs::remove_file(fault(&order.run)).unwrap();
+    order.until_state("submitted").await;
+    until("the order in the session", async || {
+        Some(()).filter(|()| order.received() == 1)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(order.received(), 1, "the session holds the order once");
+}
+
+#[tokio::test]
+async fn r8883b_an_order_refused_after_its_retries_shows_in_the_parents_digest() {
+    let order = spawn_refused().await;
+    let delivery = order.until_state("refused").await;
+    let cause = delivery["cause"].as_str().unwrap().to_owned();
+    assert!(!cause.is_empty());
+    assert_eq!(order.received(), 0);
+    std::fs::remove_file(fault(&order.run)).unwrap();
+    let entry = until("the digest line", async || {
+        let digest = order
+            .caller
+            .request("agent.digest", json!({"id":order.door}))
+            .await
+            .unwrap();
+        let entry = digest["children"][0].clone();
+        entry["last"]
+            .as_str()
+            .is_some_and(|last| last.starts_with("order not delivered:"))
+            .then_some(entry)
+    })
+    .await;
+    assert!(entry["last"].as_str().unwrap().contains(&cause));
+    until("the parent's Message", async || {
+        Some(()).filter(|()| true_count(order.parent_notes().await))
+    })
+    .await;
+}

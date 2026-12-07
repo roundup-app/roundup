@@ -1,72 +1,100 @@
-//! R8883: a refused first write of an order is written again until it takes, and reported once the
-//! tries are spent.
+//! R8883c: a typed write refused before it reached the session is written again until it takes,
+//! and reported once the tries are spent; a write that may have landed is never written again.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use rpc::RpcError;
 use serde_json::{Value, json};
 
 use crate::common::{Fixture, GATED, star, until_file};
-use crate::orders::{full_order, spawn_by};
-use crate::steer::signal;
+use crate::steer::{paste, signal, typed};
 
-async fn deliveries(f: &Fixture, child: &str) -> Vec<Value> {
-    let instructions = f
-        .call("agent.instructions", json!({"id": child}))
+/// A spawned Agent whose first prompt the Daemon types, whose Terminal write answers `outcome` for each
+/// try: the number of tries `writes` fail first.
+async fn mode_with_failing_writes(
+    writes: u32,
+    error: impl Fn() -> RpcError + Send + Sync + 'static,
+) -> (Fixture, String, Arc<AtomicU32>) {
+    let tries = Arc::new(AtomicU32::new(0));
+    let seen = Arc::clone(&tries);
+    let mut f = Fixture::running(GATED);
+    f.agents = f
+        .agents
+        .with_order_pause(Duration::from_millis(10))
+        .with_steer_effect(move |_| {
+            if seen.fetch_add(1, Ordering::SeqCst) < writes {
+                Err(error())
+            } else {
+                Ok(())
+            }
+        });
+    let attribution = json!({
+        "project":"source","agent":"1","project_name":"Source","agent_name":"Builder"});
+    let mode = f
+        .call(
+            "agent.spawn",
+            json!({"cwd": f.dir.path(), "name": "Target", "prompt": "port the parser",
+                "start_attribution": attribution}),
+        )
         .await
         .unwrap();
-    instructions["deliveries"].as_array().unwrap().clone()
+    let id = mode["id"].as_str().unwrap().to_owned();
+    until_file(&f.dir.path().join("ready")).await;
+    star(f.dir.path());
+    signal(&f, &id, "SessionStart").await;
+    signal(&f, &id, "Stop").await;
+    (f, id, tries)
 }
 
-async fn until_state(f: &Fixture, child: &str, state: &str) {
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        while deliveries(f, child).await[0]["state"] != state {
-            tokio::task::yield_now().await;
+async fn delivery(f: &Fixture, id: &str) -> Value {
+    let read = f
+        .call("agent.instructions", json!({"id": id}))
+        .await
+        .unwrap();
+    read["deliveries"][0].clone()
+}
+
+async fn until_state(f: &Fixture, id: &str, state: &str) -> Value {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let now = delivery(f, id).await;
+            if now["state"] == state {
+                return now;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
-    .expect("the delivery reaches its state");
-}
-
-async fn spawn_child(f: &Fixture) -> String {
-    let parent = f.workstream("team", None).await;
-    spawn_by(f, &parent, json!({"order": full_order()}))
-        .await
-        .unwrap()
-        .base
-        .id
-}
-
-async fn started(f: &Fixture, child: &str) {
-    until_file(&f.dir.path().join("ready")).await;
-    star(f.dir.path());
-    signal(f, child, "SessionStart").await;
+    .unwrap_or_else(|_| panic!("the delivery never became {state}"))
 }
 
 #[tokio::test]
-async fn r8883a_a_refused_first_write_is_retried_and_lands_once() {
-    let f = Fixture::running_failing_inbox(GATED, 2);
-    let child = spawn_child(&f).await;
-    started(&f, &child).await;
-    assert_eq!(f.until_inbox(1).await.len(), 1);
-    until_state(&f, &child, "submitted").await;
-    assert_eq!(f.inbox().len(), 1);
+async fn r8883c_a_refused_steer_is_retried_then_reported() {
+    let (f, id, tries) = mode_with_failing_writes(1, || RpcError::conflict("refused")).await;
+    until_state(&f, &id, "prepared").await;
+    let bytes = paste("port the parser");
+    let typed_bytes = || std::fs::read(typed(&f)).unwrap_or_default();
+    while typed_bytes().len() < bytes.len() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    signal(&f, &id, "UserPromptSubmit").await;
+    until_state(&f, &id, "submitted").await;
+    assert_eq!(tries.load(Ordering::SeqCst), 2, "one refused try, one that took");
+    assert_eq!(typed_bytes().len(), bytes.len(), "the session holds it once");
+
+    let (f, id, _) = mode_with_failing_writes(u32::MAX, || RpcError::conflict("refused")).await;
+    let refused = until_state(&f, &id, "refused").await;
+    assert_eq!(refused["cause"].as_str().is_some_and(|c| c.contains("refused")), true);
+    assert!(f.agents.undelivered_prompts().contains_key(&id));
 }
 
 #[tokio::test]
-async fn r8883b_an_order_refused_after_its_retries_shows_in_the_parents_digest() {
-    let f = Fixture::running_failing_inbox(GATED, u32::MAX);
-    let child = spawn_child(&f).await;
-    started(&f, &child).await;
-    until_state(&f, &child, "refused").await;
-    let delivery = &deliveries(&f, &child).await[0];
-    assert_eq!(delivery["state"], "refused");
-    assert!(
-        delivery["cause"]
-            .as_str()
-            .unwrap()
-            .contains("inbox write failed")
-    );
-    assert!(f.inbox().is_empty());
-    assert!(
-        f.agents.undelivered_prompts()[&child].contains("inbox write failed"),
-        "the digest reads the cause from here"
-    );
+async fn r8883a_a_write_that_may_have_landed_is_never_written_again() {
+    let (f, id, tries) =
+        mode_with_failing_writes(u32::MAX, || RpcError::unknown_outcome("may have landed")).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(tries.load(Ordering::SeqCst), 1);
+    assert_ne!(delivery(&f, &id).await["state"], "refused");
 }
