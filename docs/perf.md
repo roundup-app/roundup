@@ -632,3 +632,9 @@ The open budget: list plus first file diff take at most half of the time `main` 
 | Owner's Mac, 31 files | after | not yet measured | not yet measured | budget: at most 305–425 ms |
 
 The Linux runner spawns a process in about 1 ms, so the cut there (29%) understates the Mac's, where each `git` run costs 40–90 ms: the list drops from 8 runs to 6 (the two ref reads, the one diff, `ls-files`, `hash-object`) and a repeat `compareFile` from 8 to 6 and no `merge-base`. The Mac reading is the owner's to take on this branch with the same test.
+
+## R8935d page start and first opens (web harness on CI)
+
+`apps/desktop/src/perf/r8935d_start_browser.test.ts` builds the harness page, serves it and drives it in Playwright's Chromium with the fake Daemon (`src/perf/startRun.ts`, judged by `src/perf/startMeasure.ts`). Per page start it records the time to the first `.rail-row` and, once the page is idle, the click-to-first-layout of one Pad, Todo or Changes open; the Rail row is judged on its median (limit 300 ms) and each open on its p95 (limit 16 ms). A stage with no reading is exit 2 (`scenarios/perf.md` R7). The report is written to `target/start-measure.json`. The Mac window timing is no CI gate.
+
+`entryGzipBytes` in `apps/desktop/budgets/startup.json` is 656393: the entry graph of `pnpm --filter desktop build` at `f8eb6645a` is 625136 gzip bytes (1809617 raw), plus 5%. `check:startup` exits 0 against it.
