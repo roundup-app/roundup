@@ -951,6 +951,11 @@
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
     "kind": "reference"
   },
+  "crates/rupd/tests/tf8931e_binary_output.rs": {
+    "cleanup": "Launch owner above supplies cleanup; this caller launches no executable itself.",
+    "data": "In-memory transports only; no Daemon process, PTY or claude.",
+    "kind": "reference"
+  },
   "crates/rupd/tests/ic8900d_phone_desk_and_ci_step.rs": {
     "cleanup": "No separate built-Daemon launch site.",
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",

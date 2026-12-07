@@ -106,11 +106,26 @@ pub struct TerminalInfo {
     pub status: Option<crate::Status>,
 }
 
+/// X14, TF8931a: the params of `terminal.output`. A client that sets `binary` receives the
+/// Terminal's bytes as binary frames, never as `terminal.output` JSON; `rup` and any other client
+/// leave it unset and keep the JSON notification.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct OutputSelect {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub binary: bool,
+}
+
 /// X14: what `terminal.output` returns: the offset of the first byte the stream delivers.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct OutputStarted {
     #[specta(type = specta_typescript::Number)]
     pub offset: u64,
+    /// TF8931a: the handle this connection's binary frames carry for the Terminal; set only when
+    /// the call asked for `binary`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub handle: Option<u32>,
 }
 
 /// X14: the `terminal.output` notification of a connection that selected the Terminal `id`.

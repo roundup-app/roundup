@@ -146,19 +146,19 @@ impl Daemon {
     pub(crate) async fn terminal_output(
         &self,
         conn: &mut Conn,
-        p: contracts::terminal::TerminalId,
+        p: contracts::terminal::OutputSelect,
     ) -> Result<contracts::terminal::OutputStarted, RpcError> {
         let id = &p.id;
         let port = conn
             .output
             .as_ref()
             .ok_or_else(|| RpcError::internal("this call cannot receive Terminal output"))?;
-        self.guard_terminal_read(&conn.actor, false, &serde_json::json!(p))
+        self.guard_terminal_read(&conn.actor, false, &serde_json::json!({ "id": id }))
             .await?;
         let stream = self.terminals.subscribe_output(id)?;
         let offset = stream.start();
-        port.select(id, stream);
-        Ok(contracts::terminal::OutputStarted { offset })
+        let handle = port.select(id, stream, p.binary);
+        Ok(contracts::terminal::OutputStarted { offset, handle })
     }
 
     /// X14: release one Terminal's output from this connection.

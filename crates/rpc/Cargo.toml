@@ -21,6 +21,7 @@ wait4 = "0.2"
 libproc = "0.15"
 
 [dev-dependencies]
+allocation-counter = "0.8.1"
 insta = { version = "1.49.0", default-features = false }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tempfile.workspace = true
