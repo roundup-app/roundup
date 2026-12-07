@@ -49,7 +49,7 @@
 }
 
 .message-body .ink {
-  flex: 1;
+  flex: 1 1 calc(var(--space-6) * 5);
   min-inline-size: 0;
   margin: 0;
 }
