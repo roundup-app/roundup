@@ -351,7 +351,7 @@ fn moves_an_entry(data: &EventData) -> bool {
             | EventData::PadDeleted(_)
             | EventData::RailChanged
             | EventData::RailNodesChanged(_)
-            // DCL6: a Message that stops pending frees a settlement it held back.
+            // DCL6: a Message that stops pending lets its Door settle.
             | EventData::MessageDelivered(_)
             | EventData::MessageDropped(_)
     )
