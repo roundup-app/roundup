@@ -75,6 +75,7 @@ pub(crate) fn failure(operation: &'static str, error: &tauri::Error) {
 }
 
 /// Only App-owned causes or the typed foreign causes above may enter this destination.
+#[allow(clippy::print_stderr)] // the shell is no Daemon: a failed start reads this line on stderr
 pub(crate) fn report(operation: &str, cause: &str) -> String {
     let message = format!("{operation}: {cause}");
     eprintln!("{message}");

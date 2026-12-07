@@ -1,3 +1,6 @@
+// The CLI's stderr is its output, not a log (S8888e).
+#![allow(clippy::print_stderr)]
+
 use std::io::Read;
 use std::process::ExitCode;
 use std::time::Duration;

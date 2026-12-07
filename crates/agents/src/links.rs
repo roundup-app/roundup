@@ -131,7 +131,7 @@ pub(crate) fn log_failure(path: &Path, id: &str, name: &str, effect: &str, cause
     } else {
         format!("{now} {body}")
     };
-    eprintln!("agents: {line}");
+    log::warn!("agents: {line}");
     let kept = lines.split_at(lines.len().saturating_sub(LOG_LINES - 1)).1;
     let mut text = kept.join("\n");
     if !text.is_empty() {

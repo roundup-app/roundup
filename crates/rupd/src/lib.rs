@@ -24,6 +24,7 @@ mod context_handoff;
 mod contract_handlers;
 #[cfg(test)]
 mod contract_tests;
+pub mod daemon_log;
 pub mod data;
 #[cfg(test)]
 mod dcl5_tests;
@@ -478,11 +479,11 @@ impl Daemon {
                     .collect())
             });
             if let Err(err) = marked {
-                eprintln!("rupd: could not record cut-off Jobs: {}", err.message);
+                log::warn!("rupd: could not record cut-off Jobs: {}", err.message);
             }
         }
         if let Err(err) = self.agents.exit_running().await {
-            eprintln!(
+            log::warn!(
                 "rupd: could not end Agents through their own exit: {}",
                 err.message
             );

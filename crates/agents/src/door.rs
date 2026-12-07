@@ -27,7 +27,7 @@ impl Shared {
         let live: Vec<(String, String)> = {
             let runs = self.runs();
             let Ok(mut doors) = self.scan.doors.lock() else {
-                return eprintln!("agents: the scan doors lock is poisoned");
+                return log::warn!("agents: the scan doors lock is poisoned");
             };
             doors.retain(|id, _| {
                 matches!(runs.slot(id), Some(Slot::Running(run)) if !run.ended() && !run.closing())
@@ -42,8 +42,8 @@ impl Shared {
         } else {
             match tokio::task::spawn_blocking(scan::read_table).await {
                 Ok(Ok(table)) => table,
-                Ok(Err(err)) => return eprintln!("agents: cannot read the process table: {err}"),
-                Err(err) => return eprintln!("agents: the process scan stopped: {err}"),
+                Ok(Err(err)) => return log::warn!("agents: cannot read the process table: {err}"),
+                Err(err) => return log::warn!("agents: the process scan stopped: {err}"),
             }
         };
         let mut table = scan::parse(&snapshot);
@@ -479,7 +479,7 @@ pub(super) fn scan_interval_from_env() -> Duration {
         Ok(ms) => match ms.parse::<u64>() {
             Ok(ms) if ms > 0 => Duration::from_millis(ms),
             _ => {
-                eprintln!("agents: ROUNDUP_SCAN_MS={ms:?} is not positive milliseconds; ignored");
+                log::warn!("agents: ROUNDUP_SCAN_MS={ms:?} is not positive milliseconds; ignored");
                 SCAN_INTERVAL
             }
         },

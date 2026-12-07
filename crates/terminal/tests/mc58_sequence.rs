@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr)]
 //! MC58: any seeded sequence of Daemon restarts, core restarts and upgrades, a second Daemon,
 //! killed programs and deleted Agents ends, once roundup settles, with one program per Agent. The
 //! same generator runs against the test-support core and, where `MC58_HERDR_CORE` names one, a real
