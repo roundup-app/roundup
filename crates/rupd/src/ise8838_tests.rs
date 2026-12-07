@@ -64,15 +64,13 @@ async fn as_agent(daemon: &Daemon, id: &str, method: &str, params: Value) -> Val
     response["result"].clone()
 }
 
+/// Yields rather than sleeps: the paused tokio clock would jump past a timer a sleep waits behind.
 async fn until(what: &str, mut holds: impl FnMut() -> bool) {
-    for _ in 0..500 {
-        if holds() {
-            return;
-        }
+    let begun = std::time::Instant::now();
+    while !holds() {
+        assert!(begun.elapsed() < Duration::from_secs(10), "{what}");
         tokio::task::yield_now().await;
-        std::thread::sleep(Duration::from_millis(20));
     }
-    panic!("{what}");
 }
 
 fn lines(path: &Path) -> Vec<String> {
@@ -104,10 +102,14 @@ async fn ise8838f_a_reported_job_leaves_no_process_and_resumes_the_same_conversa
         .unwrap()
         .to_owned();
     let launches = project.path().join("launches");
-    until("the fake started", || lines(&launches).len() == 2).await;
+    let children = project.path().join("children");
+    until("the fake started", || {
+        lines(&launches).len() == 2 && lines(&children).len() == 2
+    })
+    .await;
     let first = lines(&launches).remove(1);
     let pid = first.split(' ').next().unwrap().to_owned();
-    let child = lines(&project.path().join("children")).remove(1);
+    let child = lines(&children).remove(1);
 
     let saved = project.path().join("projects").join(
         first
@@ -144,7 +146,10 @@ async fn ise8838f_a_reported_job_leaves_no_process_and_resumes_the_same_conversa
     let mut watch = agents::IdleWatch::default();
     assert!(daemon.end_idle_jobs(&mut watch).await.is_empty());
     tokio::time::advance(agents::IDLE_END_AFTER + Duration::from_secs(1)).await;
-    assert_eq!(daemon.end_idle_jobs(&mut watch).await, [job.clone()]);
+    assert_eq!(
+        daemon.end_idle_jobs(&mut watch).await,
+        std::slice::from_ref(&job)
+    );
     until("no process of the Job is left", || {
         !alive(&pid) && !alive(&child)
     })
