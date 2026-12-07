@@ -33,6 +33,6 @@ Tests: `amg2_replays_the_panic_logs_at_64_gb` (`crates/agents/src/`) replays the
 
 ## Observer and regression policy
 
-No test allocates gigabytes, starts a CPU or memory load, or runs over 5 s. A guard end of anything that is not marked as an Agent's, including the user's apps, Chrome or Blender, or of an Agent's own `claude`, is a defect (policy). Reuse (policy): `sysinfo` for the process list and environments, `libproc` for `pidrusage`; `setrlimit` and launchd limits are rejected because macOS refuses them and they cap one process, not a sum; earlyoom and systemd-oomd are rejected because they run only on Linux.
+No test allocates gigabytes, starts a CPU or memory load, or runs over 5 s. A guard end of anything that is not marked as an Agent's, including the user's apps, a user's `Google Chrome` or Blender, or of an Agent's own `claude`, is a defect (policy), except an end of a leftover helper as AMG8 defines it, which needs no marker. Reuse (policy): `sysinfo` for the process list and environments, `libproc` for `pidrusage`; `setrlimit` and launchd limits are rejected because macOS refuses them and they cap one process, not a sum; earlyoom and systemd-oomd are rejected because they run only on Linux.
 
 Scope (policy): `crates/agents`, `crates/rupd` and this file. No App surface changes; no visual Check or native Mac observation moves.
