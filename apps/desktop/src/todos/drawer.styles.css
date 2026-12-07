@@ -22,10 +22,10 @@
 .todo-refs, .todo-pr { display: flex; flex-direction: column; gap: var(--space-2); }
 .todo-pr h3 { font: inherit; font-size: var(--text-body); font-weight: 600; margin: 0; }
 .todo-pr-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
-.todo-pr-state-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+/* U8889c: the PR state rides with its number; the actions keep the trailing edge. */
+.todo-pr-name { display: inline-flex; align-items: center; gap: var(--space-2); }
+.todo-pr-actions { display: inline-flex; align-items: baseline; gap: var(--space-3); }
 .todo-pr-form { display: flex; align-items: flex-end; gap: var(--space-3); }
-.todo-pr-state { margin: 0; color: var(--grey); }
-.todo-pr-state[data-state="unknown"] { color: var(--text); }
 /* U7310b: a section label is 13/600 ink. */
 .todo-refs h3 { font: inherit; font-size: var(--text-body); font-weight: 600; margin: 0 0 var(--space-2); }
 .todo-ref { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-width: 0; }
@@ -110,7 +110,7 @@ p.todo-comment-body { white-space: pre-wrap; }
 .todo-meta-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .todo-detail-body { line-height: var(--line); }
 /* U3787h: the restore-pending status wraps in the column and shows only while it holds (U7310d). */
-.todo-detail .todo-delete-feedback { flex-shrink: 0; }
+.todo-detail .todo-delete-feedback { flex-shrink: 0; display: flex; }
 .todo-delete-feedback { white-space: normal; }
 
 .todo-breadcrumb span:first-child { white-space: nowrap; max-width: 30%; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; }

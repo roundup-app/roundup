@@ -104,12 +104,13 @@ export const TodoPr = (props: { id: number; pr: number | null; done: boolean; on
       </form>
     }>
       {linked => <><div class="todo-pr-row">
-        <span class="todo-pr-number">{copy.prLabel(linked())}</span>
-        <StateMark class="todo-pr-state" text={stateText()} />
-        <Show when={shown()?.state === "unknown"}>
-          <BusyButton kind="quiet" class="word" busyLabel={copy.prReading} onClick={() => check(props.id, linked())}>{copy.prReread}</BusyButton>
-        </Show>
-        <BusyButton kind="quiet" class="word todo-pr-clear" busyLabel={copy.prUnlinking} onClick={() => save(null)}>{copy.prUnlink}</BusyButton>
+        <span class="todo-pr-name"><span class="todo-pr-number">{copy.prLabel(linked())}</span><StateMark text={stateText()} /></span>
+        <span class="todo-pr-actions">
+          <Show when={shown()?.state === "unknown"}>
+            <BusyButton kind="quiet" class="word" busyLabel={copy.prReading} onClick={() => check(props.id, linked())}>{copy.prReread}</BusyButton>
+          </Show>
+          <BusyButton kind="quiet" class="word todo-pr-clear" busyLabel={copy.prUnlinking} onClick={() => save(null)}>{copy.prUnlink}</BusyButton>
+        </span>
       </div>
       </>}
     </Show>

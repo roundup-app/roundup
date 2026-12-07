@@ -39,9 +39,9 @@ export const TodoDrawer = (props: DrawerProps) => <Show when={props.id} keyed>{i
   return <TodoDrawerBody {...props} id={id} navigation={navigation} />;
 }}</Show>;
 
-/** U3787h, U8889c: a delete refused while a restore runs is a polite mark in an element the drawer mounts. */
-const RestorePending = (props: { refusal: string | null; uncertain: boolean }) =>
-  <StateMark class="todo-delete-feedback" live="polite" text={!props.uncertain && props.refusal ? props.refusal : null} />;
+/** U3787h, U8889c: a delete refused while a restore runs is a polite mark in an element the drawer mounts, repeated on each refused press. */
+const RestorePending = (props: { refusal: string | null; uncertain: boolean; press: number }) =>
+  <div class="todo-delete-feedback"><StateMark live="polite" press={props.press} text={!props.uncertain && props.refusal ? props.refusal : null} /></div>;
 
 /** `navigation` names the header button that had focus when the body was replaced, so the new body returns focus to it. */
 const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
@@ -245,7 +245,7 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
     <>
       <div class="todo-detail" tabindex={-1} ref={detail} data-history-region={`todo:${props.id}`}>
         <Show when={todo()}>{current => <TodoHeader navigation={props.navigation} todo={current()} order={order()} navigate={navigate} remove={remove} deleting={deleting()} fail={setFailure} registerOwner={open => { openOwner = open; }} />}</Show>
-        <RestorePending refusal={deletionRefusal()} uncertain={drafts.undo.uncertain()} />
+        <RestorePending refusal={deletionRefusal()} uncertain={drafts.undo.uncertain()} press={deleteRefused()} />
           <Show
             when={todo()}
           >

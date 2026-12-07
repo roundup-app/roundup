@@ -23,15 +23,18 @@ it("u8889a_a_pushed_note_on_the_rail_strip_and_inbox_moves_nothing: state mark",
   const [text, setText] = createSignal<string | null>(null);
   const view = render(() => <div><StateMark text={text()} /><p>next</p></div>);
   const before = ownElements(view.container);
+  // A live region speaks only a change to a region already in the page, so the mark is one before its state comes.
+  const region = screen.getByRole("status");
 
   setText("Loading resources…");
   flush();
-  expect(screen.getByRole("status")).toBeTruthy();
+  expect(region.textContent).toBe(region.getAttribute("aria-label"));
+  expect(region.textContent).not.toBe("");
   expect(ownElements(view.container)).toEqual(before);
 
   setText(null);
   flush();
-  expect(view.container.querySelector(".state-mark")?.hasAttribute("role")).toBe(false);
+  expect(view.container.querySelector(".state-mark")?.getAttribute("aria-label")).toBeNull();
   expect(ownElements(view.container)).toEqual(before);
 });
 

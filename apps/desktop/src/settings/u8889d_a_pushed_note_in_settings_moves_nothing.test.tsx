@@ -90,7 +90,7 @@ it("u8889d_a_pushed_note_in_settings_moves_nothing: update progress is a mark", 
   app.emitUpdateProgress({ downloaded: 12_000_000, total: 40_000_000, stage: "downloading" });
   const mark = await screen.findByLabelText(copy.updateDownloading(12_000_000, 40_000_000));
 
-  expect(mark.textContent).toBe("");
+  expect(mark.textContent).toBe(mark.getAttribute("aria-label"));
   expect(document.querySelectorAll(".mounted-line")).toHaveLength(0);
   expect(outside().length).toBe(before);
   finish();

@@ -22,6 +22,9 @@
   border-top-color: var(--hairline);
 }
 
+/* The footer's state keeps --space-3 from the create button. */
+.rail-actions .state-mark { margin-inline-start: var(--space-3); }
+
 .rail-create-menu[data-pointer] {
   transform-origin: var(--transform-origin);
   transition: opacity var(--duration-reduced) var(--easing-out), transform var(--duration-reduced) var(--easing-out);

@@ -47,7 +47,7 @@ it("u8889c_a_pushed_note_in_todos_loads_and_imports_moves_nothing: a load shows 
   const view = render(() => <Deferred label="Pads" load={() => pending}>{name => <input aria-label="Pad name" value={name} />}</Deferred>);
   const mark = await screen.findByLabelText(/Pads/);
 
-  expect(mark.textContent).toBe("");
+  expect(mark.textContent).toBe(mark.getAttribute("aria-label"));
   expect(view.container.querySelector(".mounted-line [role=status]:not(.state-mark)")).toBeNull();
   release("pad");
   await screen.findByRole("textbox");
@@ -63,8 +63,8 @@ it("u8889c_a_pushed_note_in_todos_loads_and_imports_moves_nothing: the import li
   openProjectPage("import-work");
   const mark = await screen.findByRole("status", { name: importerCopy.importLooking });
 
-  expect(mark.textContent).toBe("");
-  expect(screen.queryByText(importerCopy.importLooking)).toBeNull();
+  expect(mark.textContent).toBe(importerCopy.importLooking);
+  expect(screen.getByText(importerCopy.importLooking).closest(".state-mark")).toBe(mark);
   land({ candidates: [{ source: "s1", title: "first", cwd: "", last_activity_ms: 2n, revision: "r1" }], excluded: [] });
   await screen.findByRole("checkbox", { name: /first/ });
   expect(mark.isConnected).toBe(true);

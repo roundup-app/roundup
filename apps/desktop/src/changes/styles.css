@@ -141,6 +141,9 @@
 
 .changes-remote button { flex: none; }
 
+/* A state keeps --space-3 from any action beside it: the row's gap plus this margin. */
+.changes-corner .state-mark { margin-inline: var(--space-1); }
+
 .changes-groups {
   display: flex;
   flex-direction: column;

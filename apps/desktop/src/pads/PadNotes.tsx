@@ -7,11 +7,11 @@ import { Mentions } from "../ui/Mentions";
 import { isSlashRow, SlashRowView } from "../ui/SlashRow";
 import { createSessionCommands } from "../state/sessionCommands";
 import { createSlashField } from "../ask/slashField";
-import { StateMark } from "../ink/StateMark";
+import { createMessageToasts } from "../ink/messageToast";
 import { useConnectedProject } from "../state/connectedProject";
 import { copy } from "./copy";
 import { lastWriter, padNotesOf } from "./unsentNotes";
-import type { PadNote } from "./unsentNotes";
+import type { NoteSend, PadNote } from "./unsentNotes";
 
 /** U7705: select text, add a note, send it back quoting the selection. Nothing here writes the Pad. */
 export const PadNotes = (props: { name: string; revision: () => number; selection: () => string; restoreFocus: () => void }) => {
@@ -55,11 +55,11 @@ export const PadNotes = (props: { name: string; revision: () => number; selectio
   createEffect(() => hasNotes() || draft() !== null, has => { if (has) void loadWriter(); });
   onCleanup(connected.events.subscribe(event => { if (event.name === "pad.changed" && event.data.name === name && hasNotes()) void loadWriter(); }));
 
-  const failure = (note: PadNote) => {
-    const state = store.send(name, note.id);
+  // U8889b: a failed send is a toast per note; it goes when the user dismisses it or the note sends or leaves.
+  const [dismissed, setDismissed] = createSignal<readonly NoteSend[]>([]);
+  const failed = () => store.list(name).map(note => store.send(name, note.id)).filter(state => state.kind === "failed" && !dismissed().includes(state));
 
-    return state.kind === "failed" ? state.text : null;
-  };
+  createMessageToasts(failed, state => ({ started: true, message: state.kind === "failed" && state.text, dismiss: () => setDismissed(list => [...list, state]) }));
 
   const save = () => {
     const value = draft();
@@ -115,7 +115,6 @@ export const PadNotes = (props: { name: string; revision: () => number; selectio
       <div class="pad-note-list"><For each={store.list(name)}>{note => <article class="pad-note">
         <blockquote class="pad-note-quote" tabindex="0">{note.quote}</blockquote>
         <p class="note-text">{note.text}</p>
-        <StateMark text={failure(note)} />
         <div class="diff-actions">
           <button type="button" data-button="quiet" aria-label={copy.removeNote} onClick={() => store.remove(name, note.id)}>{copy.removeNote}</button>
           <Show when={receiver()} fallback={<Combobox.Picker quiet label={copy.pickReceiver} value="" savedLabel={copy.sendNote} items={agents().map(node => ({ value: node.id, label: node.name }))} onSelect={to => { void deliver(note, to); }} />}>{node =>
