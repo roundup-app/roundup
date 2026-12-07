@@ -52,6 +52,7 @@ export const mountBubbles = async (selected: string | null = "a", terminals: Ter
 
   const [exit, setExit] = createSignal<{ code: number | null } | null>(null);
   const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0, exit);
+  await connected.rail.settled();
   connected.showView("terminal-tabs");
   const emulators = fakeEmulators();
 
