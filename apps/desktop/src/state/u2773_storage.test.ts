@@ -45,16 +45,19 @@ it("u3791a_local_remove_recovers_once", async () => {
   expect(localStorage.getItem("captured")).toBeNull();
 });
 
-it("u3791a_storage_second_failure_is_actionable", async () => {
+it("u3791a_storage_last_failure_is_actionable", async () => {
   const storage = storedValue("captured", v.string());
   localStorage.setItem("captured", '"last valid"');
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const write = vi.spyOn(Storage.prototype, "setItem");
 
-  const write = vi.spyOn(Storage.prototype, "setItem")
-    .mockImplementationOnce(() => { throw new Error("first"); })
-    .mockImplementationOnce(() => { throw new Error("second"); });
+  for (const cause of ["first", "second", "third", "fourth"]) write.mockImplementationOnce(() => { throw new Error(cause); });
 
-  expect((await storage.write("new"))).toBe("second");
-  expect(write).toHaveBeenCalledTimes(2);
+  const written = storage.write("new");
+  await vi.runAllTimersAsync();
+  vi.useRealTimers();
+  expect(await written).toBe("fourth");
+  expect(write).toHaveBeenCalledTimes(4);
   expect(storage.read()).toBe("last valid");
   expect((await storage.write("new"))).toBeNull();
   expect(storage.read()).toBe("new");
@@ -128,10 +131,13 @@ it("u3791a_retention_failure_keeps_revisions", async () => {
   (await drafts.submit(a.revision));
   const before = localStorage.getItem("roundup:drafts:/project/a");
   const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
-  const result = (await retained(drafts.edit(target, { text: " complete\nnew 😀 " }, null, "ordinary")));
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const result = drafts.edit(target, { text: " complete\nnew 😀 " }, null, "ordinary");
+  await vi.runAllTimersAsync();
+  vi.useRealTimers();
   const b = result.draft;
-  expect(write).toHaveBeenCalledTimes(2);
-  expect(write.mock.calls[0]).toEqual(write.mock.calls[1]);
+  expect(write).toHaveBeenCalledTimes(4);
+  expect(new Set(write.mock.calls.map(call => JSON.stringify(call))).size).toBe(1);
   expect(await result.retained).toEqual({ project: "/project/a", destination: target, revision: b.revision, operation: "retain", cause: "write" });
   expect(drafts.list()).toEqual([{ ...a, status: "pending" }, { ...b, value: { text: " complete\nnew 😀 " } }]);
   expect(localStorage.getItem("roundup:drafts:/project/a")).toBe(before);
