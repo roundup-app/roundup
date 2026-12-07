@@ -31,7 +31,7 @@ it("u8889a_a_pushed_note_on_the_rail_strip_and_inbox_moves_nothing: state mark",
 
   setText(null);
   flush();
-  expect(view.container.querySelector("[role=status]")?.getAttribute("aria-label")).toBeNull();
+  expect(view.container.querySelector(".state-mark")?.hasAttribute("role")).toBe(false);
   expect(ownElements(view.container)).toEqual(before);
 });
 

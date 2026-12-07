@@ -183,11 +183,9 @@ export const RailRowView = (props: {
   onCleanup(() => unregisterCopy?.());
   let element: HTMLDivElement | undefined;
 
-  const closeName = (restore = true) => {
-    props.onEditing(false);
+  const closeName = (restore = true) => { props.onEditing(false);
 
-    if (restore) queueMicrotask(() => element?.focus());
-  };
+ if (restore) queueMicrotask(() => element?.focus()); };
 
   const workstream = () => isWorkstream(props.row.node);
   const cutName = createCutTitle(() => props.row.node.name);
