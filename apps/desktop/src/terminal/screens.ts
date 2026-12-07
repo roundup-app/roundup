@@ -1,4 +1,4 @@
-import { throttle } from "@solid-primitives/scheduled";
+import { copy as appCopy } from "./copy";
 import { createRelease, HIDDEN_RELEASE_MS } from "./release";
 import { createEffect, createSignal, getOwner, runWithOwner, useContext, type Accessor } from "solid-js";
 import { WritingContext } from "../state/writing";
@@ -13,6 +13,7 @@ import { createPump, createStream } from "./stream";
 import type { Stream } from "./stream";
 import type { Emulator, EmulatorFactory, Size, TerminalPreparation, ViewRows } from "./emulator";
 import { isDoor } from "../state/doorNode";
+import { logFailureAs } from "../app/log";
 import { refusedForNoId } from "./callId";
 import { readOnlyIn } from "./ReadOnlyMark";
 
@@ -66,7 +67,6 @@ export const MAX_LIVE_EMULATORS = 4;
 type View = { atBottom: Accessor<boolean>; setAtBottom: (value: boolean) => void; rows: Accessor<ViewRows | null>; setRows: (rows: ViewRows | null) => void };
 
 type Holder = {
-  retain: (() => void) & { clear: () => void };
   ready: boolean;
   incarnation: string | undefined;
   emulator: Emulator;
@@ -120,7 +120,7 @@ const oldestHidden = (holders: Map<string, Holder>, except: string): string | nu
 };
 
 export const createScreens = (connected: ConnectedProject, createEmulator: EmulatorFactory, openObject?: (url: string, surface: string) => void): Screens => {
-  const { app, rail, daemonExit, project } = connected;
+  const { app, rail, daemonExit } = connected;
   const emulatorOwner = getOwner(), writing = emulatorOwner ? useContext(WritingContext) : null;
   const holders = new Map<string, Holder>();
   /** The offset up to which a Terminal's output was shown, kept when its stream is released. */
@@ -171,7 +171,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
   const pump = createPump({ connected, failures, watches, viewed, shownTo, exited, acknowledge: (agentId) => connected.held.acknowledge(agentId), reflow });
 
-  const { retain, release, discard, scheduleRelease } = createRelease({ project, shownTo, exited, disposed: () => disposed, holders, reconcile: () => watches.reconcile() });
+  const { release, discard, scheduleRelease } = createRelease({ shownTo, exited, disposed: () => disposed, holders, reconcile: () => watches.reconcile() });
 
   const isFocused = (id: string): boolean => {
     const active = document.activeElement;
@@ -217,11 +217,6 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     });
 
     const holder: Holder = {
-      retain: throttle(() => {
-        const after = holder.stream?.after;
-
-        if (after != null) retain(id, holder, after);
-      }, 2000),
       host: null, emulator, ready: !emulator.ready, incarnation: rail.terminals().find(terminal => terminal.id === id)?.incarnation, stopClipboard: null, atBottom, rows, returnToBottom, stream: null, complete: false, shownAt: 0, releaseTimer: null, shownSize: null, resizeSize: null,
     };
 
@@ -239,7 +234,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
       holder.ready = true;
 
       if (holder.shownSize && holder.stream) resize(id, holder.emulator.fit());
-    }).catch(console.error);
+    }).catch(logFailureAs(appCopy.emulatorReadyLog, undefined));
 
     return holder;
   };
@@ -341,7 +336,6 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
       for (const [id, holder] of holders) {
         void release(id, holder);
         holder.stopClipboard?.();
-        holder.retain.clear();
         holder.emulator.dispose();
       }
 

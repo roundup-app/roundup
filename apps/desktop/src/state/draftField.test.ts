@@ -106,7 +106,10 @@ it("u2773e_a_retention_failure_keeps_the_draft_in_memory", async () => {
   const drafts = open("f");
   const pad = field(drafts);
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
   pad.keep({ text: "kept" }, null);
+  await vi.runAllTimersAsync();
+  vi.useRealTimers();
   await vi.waitFor(() => expect(drafts.problem()).toMatchObject({ operation: "retain", cause: "write" }));
 
   expect(pad.value()).toMatchObject({ success: true, output: { text: "kept" } });
