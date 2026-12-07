@@ -7,11 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use contracts::Event;
 use indexmap::IndexMap;
-use rpc::{OutputFrame, RpcError, code};
+use rpc::{BinaryFrame, RpcError, code};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -418,47 +416,30 @@ impl AppState {
         let Access { socket, secret, .. } = self.access(path).await?;
         let mut client = secret.connect(&socket).await?;
         let mut frames = client
-            .take_output()
+            .take_binary_output()
             .ok_or_else(|| RpcError::internal("the output intake was already taken"))?;
         let started = self
             .bounded(
                 "terminal.output",
-                client.request("terminal.output", json!({ "id": id })),
+                client.request("terminal.output", json!({ "id": id, "binary": true })),
             )
             .await?;
         let first = started
             .get("offset")
             .and_then(Value::as_u64)
             .ok_or_else(|| RpcError::internal("terminal.output answered no offset"))?;
+        let handle = started
+            .get("handle")
+            .and_then(Value::as_u64)
+            .and_then(|handle| u32::try_from(handle).ok())
+            .ok_or_else(|| RpcError::internal("terminal.output answered no handle"))?;
         let pump = Pump(tauri::async_runtime::spawn(async move {
             // Dropping the client at the end closes the socket, which releases the selection.
             let _client = client;
             let mut next = first;
-            loop {
-                let (from, to, bytes) = match frames.recv().await {
-                    Ok(OutputFrame::Bytes(event)) => {
-                        let Ok(bytes) = STANDARD.decode(&event.data) else {
-                            return;
-                        };
-                        (next, event.offset, Some(bytes))
-                    }
-                    Ok(OutputFrame::Gap(gap)) => (next, gap.to, None),
-                    // Skipped frames show as an offset jump at the next byte frame.
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
-                };
-                if to != from {
-                    let gap = json!({ "gap": { "from": from, "to": to } }).to_string();
-                    if channel.send(InvokeResponseBody::Json(gap)).is_err() {
-                        return;
-                    }
-                    next = to;
-                }
-                if let Some(bytes) = bytes {
-                    next += bytes.len() as u64;
-                    if channel.send(InvokeResponseBody::Raw(bytes)).is_err() {
-                        return;
-                    }
+            while let Some(frame) = frames.recv().await {
+                if !hand_on(&mut next, handle, frame, |body| channel.send(body).is_ok()) {
+                    return;
                 }
             }
         }));
@@ -651,6 +632,33 @@ impl AppState {
     }
 }
 
+/// TF8931b: one frame of a Terminal's output on its way to the App. A frame's bytes move into the
+/// channel body as they are. A gap, whether the Daemon reported it or the offset jumped, goes first
+/// as the JSON body `{"gap":{"from","to"}}`. `send` answers `false` once the App's channel is gone,
+/// and so does a frame of another Terminal's handle: neither goes on.
+fn hand_on(
+    next: &mut u64,
+    handle: u32,
+    frame: BinaryFrame,
+    mut send: impl FnMut(InvokeResponseBody) -> bool,
+) -> bool {
+    let (to, bytes) = match frame {
+        BinaryFrame::Bytes(chunk) if chunk.handle == handle => (chunk.offset, Some(chunk.bytes)),
+        BinaryFrame::Bytes(_) => return false,
+        BinaryFrame::Gap(gap) => (gap.to, None),
+    };
+    if to != *next {
+        let gap = json!({ "gap": { "from": *next, "to": to } }).to_string();
+        if !send(InvokeResponseBody::Json(gap)) {
+            return false;
+        }
+        *next = to;
+    }
+    let Some(bytes) = bytes else { return true };
+    *next += bytes.len() as u64;
+    send(InvokeResponseBody::Raw(bytes))
+}
+
 /// Methods that write nothing: a timeout on one leaves no outcome unknown (U5301b).
 fn writes_nothing(method: &str) -> bool {
     const READS: [&str; 20] = [
@@ -730,5 +738,50 @@ mod tests {
                     .contains("whether the Daemon applied it is unknown")
             );
         }
+    }
+
+    #[test]
+    fn tf8931b_shell_hands_the_frame_on_without_copying() {
+        let bytes: Vec<u8> = (0..8192).map(|n| n as u8).collect();
+        let at = bytes.as_ptr();
+        let frame = BinaryFrame::Bytes(rpc::output_frame::Chunk {
+            handle: 3,
+            offset: 40,
+            bytes,
+        });
+        let mut next = 40;
+        let mut sent = None;
+        let counted = allocation_counter::measure(|| {
+            assert!(hand_on(&mut next, 3, frame, |body| {
+                sent = Some(body);
+                true
+            }));
+        });
+        assert_eq!(counted.count_total, 0);
+        assert_eq!(next, 40 + 8192);
+        let Some(InvokeResponseBody::Raw(raw)) = sent else {
+            panic!("the bytes go as a raw body")
+        };
+        assert_eq!(raw.as_ptr(), at);
+    }
+
+    #[test]
+    fn tf8931b_a_gap_goes_first_as_json_then_the_bytes() {
+        let mut next = 10;
+        let mut sent = Vec::new();
+        let frame = BinaryFrame::Bytes(rpc::output_frame::Chunk {
+            handle: 3,
+            offset: 25,
+            bytes: b"ab".to_vec(),
+        });
+        assert!(hand_on(&mut next, 3, frame, |body| {
+            sent.push(body);
+            true
+        }));
+        assert_eq!(next, 27);
+        assert!(
+            matches!(&sent[0], InvokeResponseBody::Json(gap) if gap == r#"{"gap":{"from":10,"to":25}}"#)
+        );
+        assert!(matches!(&sent[1], InvokeResponseBody::Raw(raw) if raw == b"ab"));
     }
 }

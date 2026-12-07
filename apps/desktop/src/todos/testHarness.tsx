@@ -151,6 +151,11 @@ export const historyLoaded = async (app: ReturnType<typeof createFakeApp>) => {
   await new Promise(resolve => setTimeout(resolve, 0));
 };
 
+export const todoRead = async (app: ReturnType<typeof createFakeApp>) => {
+  await waitFor(() => expect(todoCallsTo(app, "todo.get").length).toBeGreaterThan(0));
+  await new Promise(resolve => setTimeout(resolve, 0));
+};
+
 /** Focus leaving the title field for another control, the comment field by default: the field reports where focus is going and keeps focus itself, as when the save returns it to the shown title. */
 export const leaveTitle = async (to?: HTMLElement) => {
   const drawer = document.querySelector<HTMLElement>(".drawer")!;

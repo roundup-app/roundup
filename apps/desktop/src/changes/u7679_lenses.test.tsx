@@ -16,7 +16,7 @@ it("u7679c_when_the_open_module_leaves_focus_moves_to_its_neighbour_else_the_ove
   await showing("a/x.ts");
   list = MODS.slice(1);
   await connected.owned.refresh("a");
-  await screen.findByText(copy.fileGone("a", copy.remoteMain));
+  await screen.findByLabelText(copy.fileGone("a", copy.remoteMain));
   await showing("b/x.ts");
   await waitFor(() => expect(treeFocus()).toBe("m:b"));
   press("j");
@@ -25,21 +25,21 @@ it("u7679c_when_the_open_module_leaves_focus_moves_to_its_neighbour_else_the_ove
   // The last module leaves: its previous neighbour opens.
   list = MODS.slice(1, 2);
   await connected.owned.refresh("a");
-  await screen.findByText(copy.fileGone("c", copy.remoteMain));
+  await screen.findByLabelText(copy.fileGone("c", copy.remoteMain));
   await showing("b/x.ts");
   await waitFor(() => expect(treeFocus()).toBe("m:b"));
 
   // No module is left but a noise file: the lens's empty state opens and focus stays in the view.
   list = [file("yarn.lock")];
   await connected.owned.refresh("a");
-  await screen.findByText(copy.fileGone("b", copy.remoteMain));
+  await screen.findByLabelText(copy.fileGone("b", copy.remoteMain));
   await screen.findByRole("region", { name: copy.overview });
   await waitFor(() => expect(region().contains(document.activeElement)).toBe(true));
 
   // No file is left: focus stays in the view, so Escape still closes it.
   list = [];
   await connected.owned.refresh("a");
-  await screen.findByText(copy.noChangesAgainst(copy.remoteMain));
+  await screen.findByLabelText(copy.noChangesAgainst(copy.remoteMain));
   await waitFor(() => expect(region().contains(document.activeElement)).toBe(true));
   press("Escape", there(document.activeElement));
   await gone(() => screen.queryByRole("region", { name: copy.changes }));
@@ -601,5 +601,5 @@ it("u7679e_the_keys_list_names_the_lens_and_find_keys", async () => {
   expect(items.some(item => /^L\b.*lens/i.test(item))).toBe(true);
   expect(items.some(item => /^\/.*find/i.test(item))).toBe(true);
   expect(items.some(item => /^J and K\b.*item/.test(item))).toBe(true);
-  expect(items.some(item => /^Space reads on: scroll, then open the next item/.test(item))).toBe(true);
+  expect(items.some(item => item.startsWith('Space reads on: scroll, then open the next item'))).toBe(true);
 });

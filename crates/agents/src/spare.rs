@@ -104,7 +104,7 @@ impl Spares {
     }
 
     fn fail(&self, line: String) {
-        eprintln!("agents: {line}");
+        log::warn!("agents: {line}");
         *self.failure.lock().unwrap_or_else(|e| e.into_inner()) = Some(line);
     }
 }
@@ -235,7 +235,7 @@ impl Shared {
     fn drop_spare(&self, spare: &Path) {
         let _ = std::fs::remove_file(marker(spare));
         if let Err(err) = self.git.remove_spare(&self.project_dir, spare) {
-            eprintln!("agents: spare {}: {}", spare.display(), err.message);
+            log::warn!("agents: spare not removed: {}", err.message);
         }
     }
 

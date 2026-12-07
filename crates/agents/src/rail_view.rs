@@ -114,7 +114,7 @@ impl Shared {
                 continue;
             }
             if let Err(err) = run.publish(&self.bus, Actor::daemon(), &id.to_string(), after) {
-                eprintln!("agents: could not announce {id}'s wait: {err}");
+                log::warn!("agents: could not announce {id}'s wait: {err}");
             }
         }
     }
@@ -397,7 +397,7 @@ impl Agents {
             .collect()
     }
 
-    /// AMG9: each Agent whose run is starting, resuming or running with no stop begun. A failed
+    /// AMG10: each Agent whose run is starting, resuming or running with no stop begun. A failed
     /// resume still holds its Terminal, so it counts.
     pub fn live_agents(&self) -> std::collections::HashSet<String> {
         self.shared
@@ -608,7 +608,7 @@ impl Agents {
                     error.message = format!("Order stored; not sent: {}", error.message);
                     return Err(error);
                 }
-                eprintln!("agents: the new order of {id} was not sent: {err}");
+                log::warn!("agents: the new order of {id} was not sent: {err}");
             }
         }
         self.shared.node(&node.id)

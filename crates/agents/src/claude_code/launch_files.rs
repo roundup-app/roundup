@@ -59,9 +59,8 @@ impl ConfigLock {
 impl Drop for ConfigLock {
     fn drop(&mut self) {
         if let Err(err) = std::fs::remove_dir(&self.path) {
-            eprintln!(
-                "agents: could not release {}: {err}; it goes stale in {} s",
-                self.path.display(),
+            log::warn!(
+                "agents: could not release the config lock: {err}; it goes stale in {} s",
                 STALE.as_secs()
             );
         }

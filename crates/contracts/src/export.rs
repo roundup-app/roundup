@@ -287,6 +287,7 @@ pub fn types() -> specta::Types {
         .register::<crate::pad::Pad>()
         .register::<crate::pad::CreateParams>()
         .register::<crate::pad::PadName>()
+        .register::<crate::pad::PadReadParams>()
         .register::<crate::pad::WriteParams>()
         .register::<crate::pad::AppendParams>()
         .register::<crate::pad::AppendSectionParams>()

@@ -718,38 +718,22 @@ pub(crate) async fn waiting_counts(
     with_quiet: bool,
 ) -> Result<HashMap<String, u32>, Error> {
     let ledger = inner.pushes.lock().await;
-    let (pending, payloads, deferred) = {
-        let store = lock(&inner.store);
-        let pending = store.pending_all()?;
-        let payloads = store.payloads(&pending)?;
-        let deferred = if with_quiet {
-            HashSet::new()
-        } else {
-            deferred_digests_in(&store, &pending, &payloads)?
-        };
-        (pending, payloads, deferred)
-    };
-    let mut counts: HashMap<String, u32> = HashMap::new();
-    let mut digested: HashMap<&str, Vec<DigestEntry>> = HashMap::new();
-    for message in &pending {
-        let payload = payloads.of(message);
-        if !deferred.contains(&message.id) {
-            *counts.entry(message.to.clone()).or_default() += payload.weight();
-        }
-        if payload.is_digest() {
-            digested
-                .entry(&message.to)
-                .or_default()
-                .extend(payload.entries().iter().cloned());
-        }
-    }
+    let store = lock(&inner.store);
+    let mut counts = store.door_waiting(with_quiet)?;
     for (door, slot) in &ledger.metas {
         if slot.all_quiet && !with_quiet {
             continue;
         }
-        let digested = digested.get(door.as_str());
+        if slot.waiting.is_empty() {
+            continue;
+        }
+        let digested: Vec<DigestEntry> = store
+            .open_digests(door)?
+            .into_iter()
+            .flat_map(|(_, payload)| payload.entries().to_vec())
+            .collect();
         for (_, entry, weight) in &slot.waiting {
-            if !digested.is_some_and(|digested| digested.contains(entry)) {
+            if !digested.contains(entry) {
                 *counts.entry(door.clone()).or_default() += weight;
             }
         }

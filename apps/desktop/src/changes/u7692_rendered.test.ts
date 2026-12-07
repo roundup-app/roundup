@@ -242,8 +242,11 @@ it("u7692a_reload_folds_the_file_again", async () => {
 
     return window.__worktrees.refresh('agent-1').then(() => true);
   })()`);
-  await wait("!!document.querySelector('.diff-reader [role=status] button')");
+  // U8889b: the "updated, reload" notice is a toast whose Reload reads the file again.
+  const reloadShown = "[...document.querySelectorAll('.app-toasts button')].some(button => (button.getAttribute('aria-label') || button.textContent.trim()) === 'Reload')";
+
+  await wait(`${reloadShown}`);
   await click("Reload");
-  await wait("!document.querySelector('.diff-reader [role=status] button')");
+  await wait(`!${reloadShown}`);
   await folded(ALL);
 }, 60_000);

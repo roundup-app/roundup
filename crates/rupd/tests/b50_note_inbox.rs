@@ -749,7 +749,7 @@ async fn b3563c_unavailable_inbox_keeps_pending_identity_and_reports_the_cause()
         assert!(run.seen().await.is_empty(), "{case}");
         if mismatch {
             // The transition is loud, once: the Rail is read again at each check, the log line is not.
-            let log = std::fs::read_to_string(run.dir.path().join("rupd.err")).unwrap();
+            let log = std::fs::read_to_string(run.data.path().join("rupd.log")).unwrap();
             let lines = log
                 .lines()
                 .filter(|line| line.contains("messaging protocol this build does not"))

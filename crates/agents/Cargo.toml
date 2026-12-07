@@ -5,6 +5,7 @@ license.workspace = true
 version.workspace = true
 
 [dependencies]
+log = "0.4"
 async-trait.workspace = true
 contracts = { path = "../contracts" }
 backon = "1"
@@ -43,6 +44,8 @@ nix = { version = "0.28", default-features = false, features = ["signal"] }
 [target.'cfg(target_vendor = "apple")'.dependencies]
 libproc = "0.15"
 sysctl = "0.7"
+nix = { version = "0.28", default-features = false, features = ["event"] }
+native = { path = "../native", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "0.28", default-features = false, features = ["mman"] }

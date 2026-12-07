@@ -35,7 +35,7 @@ fn ise8838e_the_guard_parks_with_no_agent_program() {
             let present = Arc::clone(&present);
             move || present.load(Ordering::SeqCst)
         },
-        move || paused.recv().is_ok(),
+        move |_| paused.recv().is_ok(),
     );
     guard::spawn(Counting(passes), Some(0), false, tick, |_| {}, |_, _| {}).unwrap();
 

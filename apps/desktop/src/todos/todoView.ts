@@ -1,29 +1,29 @@
 import type { Handed } from "@contracts/todo/Handed";
 import { sameOwner } from "../shelf/scope";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import { beforeOf } from "./beforeOf";
 
-const byId = (a: Todo, b: Todo): number => a.id - b.id;
+const byId = (a: TodoRow, b: TodoRow): number => a.id - b.id;
 
-export const kindOf = (todo: Todo): "done" | "blocked" | "idle" => (todo.done ? "done" : todo.blocked ? "blocked" : "idle");
+export const kindOf = (todo: TodoRow): "done" | "blocked" | "idle" => (todo.done ? "done" : todo.blocked ? "blocked" : "idle");
 
 /** T10: the Daemon's order, never sorted here. */
-export const openTodos = (all: readonly Todo[]): Todo[] => all.filter((todo) => !todo.done);
+export const openTodos = (all: readonly TodoRow[]): TodoRow[] => all.filter((todo) => !todo.done);
 
-export const doneTodos = (all: readonly Todo[]): Todo[] => all.filter((todo) => todo.done);
+export const doneTodos = (all: readonly TodoRow[]): TodoRow[] => all.filter((todo) => todo.done);
 
 /** Every blocker of `todo` still in the list, done or not, in id order. */
-export const blockersOf = (todo: Todo, known: ReadonlyMap<number, Todo>): Todo[] =>
+export const blockersOf = (todo: TodoRow, known: ReadonlyMap<number, TodoRow>): TodoRow[] =>
   todo.blockers.flatMap((id) => known.get(id) ?? []).toSorted(byId);
 
-export const openBlockersOf = (todo: Todo, known: ReadonlyMap<number, Todo>): Todo[] =>
+export const openBlockersOf = (todo: TodoRow, known: ReadonlyMap<number, TodoRow>): TodoRow[] =>
   blockersOf(todo, known).filter((blocker) => !blocker.done);
 
-export const blockedBy = (todo: Todo, all: readonly Todo[]): Todo[] =>
+export const blockedBy = (todo: TodoRow, all: readonly TodoRow[]): TodoRow[] =>
   all.filter((other) => other.blockers.includes(todo.id)).toSorted(byId);
 
 /** #5644's 338,120 reads for 80 Todos become one adjacency build per revision. */
-export const blockerGraph = (all: readonly Todo[]) => {
+export const blockerGraph = (all: readonly TodoRow[]) => {
   const known = new Map(all.map(todo => [todo.id, todo]));
   const forward = new Map<number, Set<number>>();
   const reverse = new Map<number, Set<number>>();
@@ -42,7 +42,7 @@ export const blockerGraph = (all: readonly Todo[]) => {
   return { all, known, forward, reverse };
 };
 
-export const blockerChoices = (todo: Todo, graph: ReturnType<typeof blockerGraph>, observe?: (kind: "vertex" | "edge" | "candidate", id: number) => void) => {
+export const blockerChoices = (todo: TodoRow, graph: ReturnType<typeof blockerGraph>, observe?: (kind: "vertex" | "edge" | "candidate", id: number) => void) => {
   const walk = (edges: ReadonlyMap<number, ReadonlySet<number>>) => {
     const seen = new Set<number>([todo.id]);
     const pending = [todo.id];
@@ -85,17 +85,17 @@ export const blockerChoices = (todo: Todo, graph: ReturnType<typeof blockerGraph
 };
 
 /** Candidates preserve id order and reject direct edges and transitive cycles. */
-export const offeredAsBlockers = (todo: Todo, all: readonly Todo[]): Todo[] =>
+export const offeredAsBlockers = (todo: TodoRow, all: readonly TodoRow[]): TodoRow[] =>
   blockerChoices(todo, blockerGraph(all)).offeredBlockers;
 
 /** U3708: a row of the Todos tree: its depth and the Todo it nests under, both read from `blockers` alone. */
-export type NestedRow = { todo: Todo; level: number; parent: number | null };
+export type NestedRow = { todo: TodoRow; level: number; parent: number | null };
 
 /** U3708: the Todos of one owner list in tree order, including retained done members (U3809). A Todo nests under its first blocker in the list, directly below it among that blocker's children in the Todo order (T10); one with none is at level 1. */
-export const treeRows = (list: readonly Todo[]): NestedRow[] => {
+export const treeRows = (list: readonly TodoRow[]): NestedRow[] => {
   const inList = new Map(list.map((todo) => [todo.id, todo]));
-  const parentOf = (todo: Todo): number | null => todo.blockers.find((id) => inList.get(id) !== undefined && id !== todo.id) ?? null;
-  const children = new Map<number | null, Todo[]>();
+  const parentOf = (todo: TodoRow): number | null => todo.blockers.find((id) => inList.get(id) !== undefined && id !== todo.id) ?? null;
+  const children = new Map<number | null, TodoRow[]>();
 
   for (const todo of list) {
     const parent = parentOf(todo);
@@ -131,7 +131,7 @@ export const treeRows = (list: readonly Todo[]): NestedRow[] => {
 export type DropPlan = { blockers?: number[]; before?: number | null };
 
 /** `flat` is the list's open Todos in the Daemon's order (T10); `all` is every Todo, as `beforeOf` reads it. */
-export const planDrop = (rows: readonly NestedRow[], flat: readonly Todo[], all: readonly Todo[], id: number, parent: number | null, index: number): DropPlan => {
+export const planDrop = (rows: readonly NestedRow[], flat: readonly TodoRow[], all: readonly TodoRow[], id: number, parent: number | null, index: number): DropPlan => {
   const own = rows.find((row) => row.todo.id === id);
 
   if (!own) return {};
@@ -201,7 +201,7 @@ export const rowTopology = (rows: readonly NestedRow[]) => {
 };
 
 /** U3808: the latest eligible Handed Todo of each live Agent. */
-export const nowTodos = (list: readonly Todo[], handed: readonly Handed[], agents: ReadonlySet<string>): Set<number> => {
+export const nowTodos = (list: readonly TodoRow[], handed: readonly Handed[], agents: ReadonlySet<string>): Set<number> => {
     const latest = new Map<string, { id: number; seq: number }>();
 
     for (const fact of handed) {

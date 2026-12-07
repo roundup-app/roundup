@@ -225,7 +225,7 @@ impl Messages {
                 };
                 let id = serde_json::json!({"id": node.id});
                 if let Err(err) = self.inner.agents.call(&ctx, "agent.resume", id).await {
-                    eprintln!("resume of {} for a Message failed: {err}", node.id);
+                    log::warn!("resume of {} for a Message failed: {err}", node.id);
                 }
             }
             nudge(&self.inner, &p.to).await;

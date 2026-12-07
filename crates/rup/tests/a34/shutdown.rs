@@ -112,6 +112,6 @@ while True:
         );
     }
     assert!(daemon::rail_tree(&client).await.is_empty());
-    // AMG9: the guard ends each descendant its removed Agent left, so none waits for a release.
+    // AMG10: the guard ends each descendant its removed Agent left, so none waits for a release.
     drop(held);
 }

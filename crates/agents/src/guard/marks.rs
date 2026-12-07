@@ -120,7 +120,7 @@ fn is_helper(p: &Proc) -> bool {
 /// marker, so `own` and every process descended from it is unmarked, whatever its environment.
 /// AMG6: a process running `claude_exe`, the program the Daemon launches, is never ended, whatever
 /// its name (Claude Code runs as `versions/<version>`).
-/// AMG9: a hidden process is an Agent's when it is the parent, or a hidden parent's parent, of
+/// AMG10: a hidden process is an Agent's when it is the parent, or a hidden parent's parent, of
 /// that Agent's process, and its own line of hidden parents ends at the init process or at that
 /// Agent's process.
 pub fn read(
@@ -362,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn amg9_a_hidden_parent_up_to_init_is_the_agents() {
+    fn amg10_a_hidden_parent_up_to_init_is_the_agents() {
         let proc = |pid, parent| Proc {
             pid,
             parent: Some(parent),

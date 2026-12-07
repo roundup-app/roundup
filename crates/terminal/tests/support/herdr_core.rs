@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr)]
 //! Test-support herdr-core: `herdr-core-test connect` speaks generation 1 of herdr-core's framed
 //! protocol on stdin and stdout (`hello`, `terminal.run`, `terminal.get`, `terminal.attach`, and
 //! DATA, RESIZE and CLOSE frames) and runs each requested program on a real PTY. Tests start it

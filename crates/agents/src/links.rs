@@ -131,7 +131,7 @@ pub(crate) fn log_failure(path: &Path, id: &str, name: &str, effect: &str, cause
     } else {
         format!("{now} {body}")
     };
-    eprintln!("agents: {line}");
+    log::warn!("agents: {line}");
     let kept = lines.split_at(lines.len().saturating_sub(LOG_LINES - 1)).1;
     let mut text = kept.join("\n");
     if !text.is_empty() {
@@ -145,7 +145,7 @@ impl Shared {
     /// lock. A turn that runs no call, a failed call or an unparsable answer keeps the set and
     /// emits nothing (LH4); the log says why a call failed.
     pub(super) fn read_links(&self, id: &str, payload: &serde_json::Value) {
-        let seen = claude_code::see(payload);
+        let seen = crate::hooks::see(payload);
         let (Some(path), "Stop") = (seen.transcript, seen.name) else {
             return;
         };

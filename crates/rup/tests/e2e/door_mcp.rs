@@ -80,7 +80,7 @@ async fn b24_a_door_reads_its_brief_then_creates_and_updates_a_todo_over_mcp() {
             parent: None
         }
     );
-    let stored: Vec<Todo> = serde_json::from_value(
+    let stored: Vec<contracts::todo::TodoRow> = serde_json::from_value(
         project
             .client()
             .await
@@ -90,10 +90,17 @@ async fn b24_a_door_reads_its_brief_then_creates_and_updates_a_todo_over_mcp() {
     )
     .unwrap();
     assert_eq!(stored.len(), 1);
-    assert_eq!(
-        (&stored[0].title, &stored[0].body),
-        (&updated.title, &updated.body)
-    );
+    assert_eq!(stored[0].title, updated.title);
+    let read: Todo = serde_json::from_value(
+        project
+            .client()
+            .await
+            .request("todo.get", json!({"id": stored[0].id}))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(read.body, updated.body);
 }
 
 /// DCL7a: wait until the fake model has been asked something containing `needle`.
@@ -187,11 +194,18 @@ async fn dcl7_update_reconciles_todos_and_pads_through_mcp() {
     // with the two scripted tool calls.
     let model = project.model.as_ref().unwrap();
     model.tool_result("toolu_dcl7_pad").await;
-    let todos: Vec<Todo> =
+    let todos: Vec<contracts::todo::TodoRow> =
         serde_json::from_value(user.request("todo.list", json!(null)).await.unwrap()).unwrap();
     let by_title = |title: &str| todos.iter().find(|t| t.title == title).unwrap();
-    assert_eq!(by_title("reconcile").body, "job ended");
-    assert_eq!(by_title("untouched").body, "");
+    for (title, body) in [("reconcile", "job ended"), ("untouched", "")] {
+        let read: Todo = serde_json::from_value(
+            user.request("todo.get", json!({"id": by_title(title).id}))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(read.body, body);
+    }
     let pad: Pad = serde_json::from_value(
         user.request("pad.read", json!({"name": "notes"}))
             .await

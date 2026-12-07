@@ -24,6 +24,7 @@ mod context_handoff;
 mod contract_handlers;
 #[cfg(test)]
 mod contract_tests;
+pub mod daemon_log;
 pub mod data;
 #[cfg(test)]
 mod dcl5_tests;
@@ -478,11 +479,11 @@ impl Daemon {
                     .collect())
             });
             if let Err(err) = marked {
-                eprintln!("rupd: could not record cut-off Jobs: {}", err.message);
+                log::warn!("rupd: could not record cut-off Jobs: {}", err.message);
             }
         }
         if let Err(err) = self.agents.exit_running().await {
-            eprintln!(
+            log::warn!(
                 "rupd: could not end Agents through their own exit: {}",
                 err.message
             );
@@ -583,6 +584,15 @@ fn test_daemon_with_agents(
 )]
 pub mod test_support {
     use super::*;
+
+    /// TF8931e: serve in-memory Terminal output on `socket` as binary frames; see `output::serve_memory`.
+    pub async fn serve_memory_output(
+        socket: tokio::net::UnixStream,
+        outputs: Vec<(String, mpsc::Receiver<terminal::Output>)>,
+    ) -> io::Result<()> {
+        output::serve_memory(socket, outputs).await
+    }
+
     use async_trait::async_trait;
     use contracts::agent::{Inbox, RailNode};
     use contracts::{Kind, Status};

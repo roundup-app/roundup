@@ -1,4 +1,4 @@
-//! AMG9: what an ended Agent left is ended: SIGTERM first, SIGKILL after a grace.
+//! AMG10: what an ended Agent left is ended: SIGTERM first, SIGKILL after a grace.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -17,7 +17,7 @@ pub struct Reaped {
     pub over: Vec<(String, usize)>,
 }
 
-/// AMG9: ends the processes an ended Agent left: SIGTERM at the first reading that finds one,
+/// AMG10: ends the processes an ended Agent left: SIGTERM at the first reading that finds one,
 /// SIGKILL at each reading from `GRACE` later while it runs.
 #[derive(Default)]
 pub struct Reaper {
@@ -91,7 +91,7 @@ mod tests {
     use crate::guard::tests::{GB, reading};
 
     #[test]
-    fn amg9_an_ended_agents_processes_get_term_then_kill() {
+    fn amg10_an_ended_agents_processes_get_term_then_kill() {
         let live: HashSet<String> = ["2".to_owned()].into();
         let readings = [
             reading(10, Some("1"), GB, "sh"),
@@ -126,7 +126,7 @@ mod tests {
     }
 
     #[test]
-    fn amg9_a_reused_pid_is_termed_afresh() {
+    fn amg10_a_reused_pid_is_termed_afresh() {
         let mut reaper = Reaper::default();
         let t0 = Instant::now();
         let first = [reading(10, Some("1"), GB, "sleep")];

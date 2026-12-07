@@ -1,0 +1,39 @@
+# Timer loops
+
+IC8900e: each `interval(`, `interval_at(`, `sleep(` and `sleep_until(` outside test code in `crates/rupd`, `crates/agents`, `crates/messages` and `crates/terminal` has a row: the file, its period and what wakes it instead of the timer, or `none: <why a timer is the signal>`. The lint `ic8900e_every_timer_loop_is_listed` (`crates/rupd/tests/ic8900e_timers.rs`) fails a file with no row and a row with no such file.
+
+| File | Period | Wake instead |
+|---|---|---|
+| `crates/rupd/src/drain.rs` | 30 s repair; 100 ms while a worker runs; 2 s retry | filesystem event in the queue folder |
+| `crates/rupd/src/phone/mod.rs` | 2 s view, 500 ms recheck, while a phone is paired | not yet: `rail.changed` (#8881) |
+| `crates/rupd/src/ci.rs` | 500 ms while a CI step runs | not yet: the step's output change, repair 5 s |
+| `crates/agents/src/claude_code/overview_cache.rs` | 500 ms while wanted | not yet: a change to the transcript file |
+| `crates/rupd/src/main.rs` | 5 s sweep of the helper registry | none: a helper's death has no event |
+| `crates/rupd/src/idle_end.rs` | 15 s | none: the pass is the signal, it reads memory only |
+| `crates/rupd/src/extensions/lease.rs` | 5 s | none: a lease expires by time |
+| `crates/rupd/src/machines.rs` | 60 s | none: a Machine's reachability has no event |
+| `crates/rupd/src/hot.rs` | 5 s read, 3 s sample | none: runs only while a profile is requested |
+| `crates/rupd/src/digest.rs` | 30 s repair; one wait to the end of a Door's quiet period | a Rail, Todo, Pad or Message delivery event |
+| `crates/rupd/src/workstream_state.rs` | 30 s | an Agent status, queue, Message or Route event |
+| `crates/rupd/src/bridge.rs` | reconnect wait 300 ms doubling to 30 s; 500 ms settle | none: the back-off is the delay |
+| `crates/rupd/src/github_channel.rs` | 5 s while a CI hold is unfinished | none: `gh` sends no event |
+| `crates/agents/src/events.rs` | one wait to the time the adapter asks | a Terminal title or exit event |
+| `crates/agents/src/ending.rs` | 600 s low-disk Worktree sweep | none: free disk has no event |
+| `crates/rupd/src/program_status.rs` | one wait to the next due time | the next due time; a Message wakes it first |
+| `crates/rupd/src/resume_turn.rs` | one wait to the next due time | a change to the due time |
+| `crates/rupd/src/extensions/supervise.rs` | one wait before a revive | none: the back-off is the delay |
+| `crates/rupd/src/phone/name.rs` | 2 s while the phone name is looked up | none: no event announces the address |
+| `crates/rupd/src/phone/serve.rs` | one 3 s grace after a reconnect | none: the grace is the delay |
+| `crates/messages/src/clock.rs` | one wait to the next due Message; 100 ms burst settle | `work.notified()` on new work |
+| `crates/agents/src/door.rs` | scan interval | none: a scan of the machine has no event |
+| `crates/agents/src/ending.rs` | one press gap; 10 to 20 ms checks | none: the gap is the delay |
+| `crates/agents/src/events.rs` | one `channel_deadline` per Attempt | none: the deadline is the signal |
+| `crates/agents/src/owners.rs` | one `channel_deadline` per owner | none: the deadline is the signal |
+| `crates/agents/src/order_retry.rs` | one `order_pause` between tries of a first prompt's inbox write | none: the pause is the back-off |
+| `crates/agents/src/steer.rs` | one first-prompt bound per Attempt | none: the bound is the signal |
+| `crates/agents/src/resume.rs` | 50 ms while a resume awaits its ack | the ack bound ends it |
+| `crates/agents/src/worktree_hold.rs` | 60 s repoll while a hold is pending | `wake` and `published` notifications |
+| `crates/agents/src/claude_code/launch_files.rs` | 10 ms doubling to 200 ms, for a parked file | none: a file lock has no event |
+| `crates/agents/src/claude_code/mod.rs` | one 100 ms pause after a paste | none: the pause is the delay |
+| `crates/terminal/src/host.rs` | one settle wait; 20 ms while a Terminal ends | none: the terminal host has no exit event here |
+| `crates/terminal/src/remote.rs` | one wait between attempts to reach a Machine | none: the back-off is the delay |

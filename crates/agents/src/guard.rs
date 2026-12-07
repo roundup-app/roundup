@@ -1,27 +1,28 @@
-//! AMG1–AMG4, AMG6, AMG8, AMG9: the memory guard. A process is an Agent's when its environment holds
+//! AMG1–AMG4, AMG6, AMG8–AMG10: the memory guard. A process is an Agent's when its environment holds
 //! `ROUNDUP_AGENT` and one of this Daemon's own `RUPD_SOCKET`s; when the Agents' processes together pass the budget, or the Mac's memory
 //! pressure runs critical, the largest of them is ended with SIGKILL. A stopped process keeps its
 //! memory, so nothing is stopped, and nothing is resumed or rerun afterwards. AMG8: a helper an
-//! Agent's tools left behind is ended at any size. AMG9: the same reading ends every process left
+//! Agent's tools left behind is ended at any size. AMG10: the same reading ends every process left
 //! by an Agent that has ended.
 
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+mod cadence;
+pub mod marks;
+mod platform;
+mod reap;
+pub use cadence::{Cadence, Woken, on_change, on_changes};
+use marks::{Mark, Marks, Proc, leftover_helpers, read};
+pub use platform::{Notifier, notices};
 use reap::Reaper;
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
-pub mod marks;
-mod reap;
-use marks::{Marks, Proc, leftover_helpers, read};
-
 /// The `kern.memorystatus_vm_pressure_level` at which the Mac's memory is critical.
 const CRITICAL: u8 = 4;
-/// Time between two readings of the process list.
-const TICK: Duration = Duration::from_secs(1);
 
 /// One process as the guard reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,7 +79,7 @@ pub struct Sample {
     pub readings: Vec<Reading>,
     pub ram: u64,
     pub level: u8,
-    /// AMG9: the Agents whose run is live, read after `readings`.
+    /// AMG10: the Agents whose run is live, read after `readings`.
     pub live: HashSet<String>,
     /// AMG8: the leftover helpers to end, whatever their size.
     pub helpers: Vec<u32>,
@@ -121,6 +122,31 @@ pub fn decide(readings: &[Reading], budget: u64, level: u8) -> Vec<u32> {
     ends
 }
 
+/// The process table as the guard walks it: one pid at a time, never the whole list.
+pub trait Table {
+    /// The pids whose parent is `pid`.
+    fn children(&mut self, pid: u32) -> Vec<u32>;
+    /// The process `pid`, `None` when it is gone.
+    fn proc(&mut self, pid: u32) -> Option<Proc>;
+}
+
+/// IC8900b: the processes of the trees under `roots`, each read once. Nothing outside a tree is
+/// asked for.
+pub fn trees(table: &mut impl Table, roots: &HashSet<u32>) -> Vec<Proc> {
+    let mut seen: HashSet<u32> = HashSet::new();
+    let mut todo: Vec<u32> = roots.iter().copied().collect();
+    todo.sort_unstable();
+    let mut found = Vec::new();
+    while let Some(pid) = todo.pop() {
+        if !seen.insert(pid) {
+            continue;
+        }
+        todo.extend(table.children(pid));
+        found.extend(table.proc(pid));
+    }
+    found
+}
+
 /// The real machine: `sysinfo` for processes and environments, `pidrusage` for macOS footprints.
 pub struct Live {
     system: System,
@@ -129,8 +155,13 @@ pub struct Live {
     claude_exe: Option<PathBuf>,
     /// The pids of the Agents' `claude` programs, asked afresh at each reading.
     claudes: Box<dyn Fn() -> HashSet<u32> + Send>,
-    /// AMG9: the Agents whose run is live, asked afresh at each reading.
+    /// AMG10: the Agents whose run is live, asked afresh at each reading.
     live: Box<dyn Fn() -> HashSet<String> + Send>,
+    /// AMG10: set when an Agent ends; the next reading then also asks the init process's children.
+    ended: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// AMG1: the pids a reading marked, kept as roots so one that reparents to init after its
+    /// parent exits stays the Agent's.
+    marked: HashSet<u32>,
 }
 
 impl Live {
@@ -148,61 +179,125 @@ impl Live {
             claude_exe,
             claudes: Box::new(claudes),
             live: Box::new(live),
+            ended: std::sync::Arc::default(),
+            marked: HashSet::new(),
         }
     }
 }
 
-impl Source for Live {
-    fn sample(&mut self) -> Sample {
-        self.system.refresh_memory();
+impl Live {
+    /// AMG10: what tells the guard an Agent ended, so its next reading finds a process the Agent
+    /// left re-parented to the init process before any reading saw it.
+    pub fn agent_ended(&self) -> impl Fn() + Send + Sync + 'static {
+        let ended = std::sync::Arc::clone(&self.ended);
+        move || ended.store(true, std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// AMG10: the init process's children marked as one of this Daemon's Agents.
+    fn left_at_init(&mut self, own: u32) -> Vec<u32> {
+        let mut left = Vec::new();
+        for pid in self.children(1) {
+            let Some(p) = self.proc(pid).filter(|p| p.pid != own) else {
+                continue;
+            };
+            let system = &mut self.system;
+            if matches!(
+                self.marks
+                    .mark(p.pid, p.start, || environ_of(system, p.pid)),
+                Mark::Agent(_)
+            ) {
+                left.push(pid);
+            }
+        }
+        left
+    }
+}
+
+/// The environment of `pid`, empty when it is gone or hidden.
+fn environ_of(system: &mut System, pid: u32) -> Vec<OsString> {
+    let pid = Pid::from_u32(pid);
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        false,
+        ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
+    );
+    system
+        .process(pid)
+        .map(|p| p.environ().to_vec())
+        .unwrap_or_default()
+}
+
+impl Table for Live {
+    fn children(&mut self, pid: u32) -> Vec<u32> {
+        children_of(pid)
+    }
+
+    fn proc(&mut self, pid: u32) -> Option<Proc> {
+        let id = Pid::from_u32(pid);
         self.system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
+            ProcessesToUpdate::Some(&[id]),
             true,
             ProcessRefreshKind::nothing()
                 .with_memory()
                 .with_exe(UpdateKind::OnlyIfNotSet)
                 .with_cmd(UpdateKind::OnlyIfNotSet),
         );
+        let p = self.system.process(id)?;
+        // Linux lists each thread as a process sharing its process's RSS; counting them
+        // would charge one Agent's memory once per thread.
+        if p.thread_kind().is_some() {
+            return None;
+        }
+        Some(Proc {
+            pid,
+            parent: p.parent().map(Pid::as_u32),
+            start: p.start_time(),
+            name: p.name().to_string_lossy().into_owned(),
+            memory: p.memory(),
+            exe: p.exe().map(Path::to_path_buf),
+            args: p
+                .cmd()
+                .iter()
+                .skip(1)
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect(),
+            age: p.run_time(),
+        })
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+pub(crate) fn children_of(pid: u32) -> Vec<u32> {
+    use libproc::processes::{ProcFilter, pids_by_type};
+    pids_by_type(ProcFilter::ByParentProcess { ppid: pid }).unwrap_or_default()
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn children_of(pid: u32) -> Vec<u32> {
+    std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+        .map(|text| {
+            text.split_whitespace()
+                .filter_map(|w| w.parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+impl Source for Live {
+    fn sample(&mut self) -> Sample {
+        self.system.refresh_memory();
         let claudes = (self.claudes)();
         let own = std::process::id();
-        let found: Vec<Proc> = self
-            .system
-            .processes()
-            .iter()
-            // Linux lists each thread as a process sharing its process's RSS; counting them
-            // would charge one Agent's memory once per thread.
-            .filter(|(_, p)| p.thread_kind().is_none())
-            .map(|(pid, p)| Proc {
-                pid: pid.as_u32(),
-                parent: p.parent().map(Pid::as_u32),
-                start: p.start_time(),
-                name: p.name().to_string_lossy().into_owned(),
-                memory: p.memory(),
-                exe: p.exe().map(Path::to_path_buf),
-                args: p
-                    .cmd()
-                    .iter()
-                    .skip(1)
-                    .map(|a| a.to_string_lossy().into_owned())
-                    .collect(),
-                age: p.run_time(),
-            })
-            .collect();
+        let live_agents = (self.live)();
+        let mut roots: HashSet<u32> = claudes.union(&self.marked).copied().collect();
+        if self.ended.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            roots.extend(self.left_at_init(own));
+        }
+        let found = trees(self, &roots);
         let live: HashSet<(u32, u64)> = found.iter().map(|p| (p.pid, p.start)).collect();
         let marks = &mut self.marks;
         let system = &mut self.system;
-        let mut environ = |p: &Proc| {
-            let pid = Pid::from_u32(p.pid);
-            system.refresh_processes_specifics(
-                ProcessesToUpdate::Some(&[pid]),
-                false,
-                ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
-            );
-            system
-                .process(pid)
-                .map(|p| p.environ().to_vec())
-                .unwrap_or_default()
-        };
+        let mut environ = |p: &Proc| environ_of(system, p.pid);
         let helpers = leftover_helpers(&found, own, |p| marks.mark(p.pid, p.start, || environ(p)));
         let mut readings = read(&found, own, &claudes, self.claude_exe.as_deref(), |p| {
             marks.mark(p.pid, p.start, || environ(p))
@@ -212,12 +307,13 @@ impl Source for Live {
                 r.memory = f;
             }
         }
+        self.marked = readings.iter().map(|r| r.pid).collect();
         self.marks.keep(&live);
         Sample {
             readings,
             ram: self.system.total_memory(),
             level: pressure(),
-            live: (self.live)(),
+            live: live_agents,
             helpers,
         }
     }
@@ -278,14 +374,6 @@ fn lock_memory() {
 #[cfg(not(target_os = "linux"))]
 fn lock_memory() {}
 
-/// A tick that waits one second and never stops.
-pub fn every_second() -> impl FnMut() -> bool + Send + 'static {
-    || {
-        std::thread::sleep(TICK);
-        true
-    }
-}
-
 /// ISE8838e: how the sampler sleeps while no Agent has a program, holding no timer. A start calls
 /// `wake`; the flag keeps a wake that lands before `wait` from being lost.
 #[derive(Clone, Default)]
@@ -309,24 +397,24 @@ impl Park {
 }
 
 /// `tick`, but while no Agent has a program and `busy` (an ended Agent's process was left at the
-/// last reading, AMG9) is false, the thread first parks until `park` wakes it. Each wake earns one
+/// last reading, AMG10) is false, the thread first parks until `park` wakes it. Each wake earns one
 /// reading, so an Agent's end is read even when its program was the last.
 pub fn parked_without_program(
     park: Park,
     has_program: impl Fn() -> bool + Send + 'static,
-    mut tick: impl FnMut() -> bool + Send + 'static,
+    mut tick: impl FnMut(bool) -> bool + Send + 'static,
 ) -> impl FnMut(bool) -> bool + Send + 'static {
     move |busy| {
         if !busy && !has_program() {
             park.wait();
         }
-        tick()
+        tick(busy)
     }
 }
 
 /// AMG4: the sampler on its own thread. Per tick it reads once, decides, ends with SIGKILL and
 /// reports each end to `told`; it stops when `tick`, given the reaper's `busy`, returns false. `budget` is the sum Agents may
-/// hold, half the machine's RAM when `None`. `lock` pins the Daemon's memory first. AMG9: on the
+/// hold, half the machine's RAM when `None`. `lock` pins the Daemon's memory first. AMG10: on the
 /// same reading it reaps what ended Agents left, and reports each finished Agent to `reaped`.
 pub fn spawn(
     mut source: impl Source,
@@ -387,6 +475,7 @@ pub fn spawn(
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     pub(super) const GB: u64 = 1 << 30;
 
@@ -504,5 +593,107 @@ mod tests {
         let seen = seen.lock().unwrap();
         assert_eq!(seen.0, 3, "one reading per tick");
         assert!(seen.1.iter().all(|id| *id != std::thread::current().id()));
+    }
+
+    #[test]
+    fn ic8900a_an_idle_daemon_reads_no_process() {
+        let readings = Arc::new(Mutex::new(0));
+        let present = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let park = Park::default();
+        let mut ticks = 0;
+        let tick = parked_without_program(
+            park.clone(),
+            {
+                let present = Arc::clone(&present);
+                move || present.load(std::sync::atomic::Ordering::SeqCst)
+            },
+            move |_| {
+                ticks += 1;
+                ticks <= 1
+            },
+        );
+        struct Count(Arc<Mutex<usize>>);
+        impl Source for Count {
+            fn sample(&mut self) -> Sample {
+                *self.0.lock().unwrap() += 1;
+                Sample {
+                    readings: vec![],
+                    ram: 64 * GB,
+                    level: 1,
+                    live: HashSet::new(),
+                    helpers: vec![],
+                }
+            }
+            fn end(&mut self, _: u32, _: Kill) {}
+        }
+        spawn(
+            Count(Arc::clone(&readings)),
+            None,
+            false,
+            tick,
+            drop,
+            |_, _| {},
+        )
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(*readings.lock().unwrap(), 0, "no Agent program, no reading");
+        present.store(true, std::sync::atomic::Ordering::SeqCst);
+        park.wake();
+        let start = std::time::Instant::now();
+        while *readings.lock().unwrap() == 0 {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "a start wakes a reading"
+            );
+            std::thread::yield_now();
+        }
+    }
+
+    /// A table of parents that records each pid asked.
+    struct Fake {
+        parents: Vec<(u32, u32)>,
+        asked: Vec<u32>,
+        read: Vec<u32>,
+    }
+
+    impl Table for Fake {
+        fn children(&mut self, pid: u32) -> Vec<u32> {
+            self.asked.push(pid);
+            self.parents
+                .iter()
+                .filter(|(_, p)| *p == pid)
+                .map(|(c, _)| *c)
+                .collect()
+        }
+        fn proc(&mut self, pid: u32) -> Option<Proc> {
+            self.read.push(pid);
+            Some(Proc {
+                pid,
+                parent: None,
+                start: 1,
+                name: "p".into(),
+                memory: 1,
+                exe: None,
+                args: vec![],
+                age: 0,
+            })
+        }
+    }
+
+    #[test]
+    fn ic8900b_the_guard_reads_only_the_agents_trees() {
+        let mut table = Fake {
+            parents: vec![(11, 10), (12, 11), (21, 20), (31, 30), (99, 1)],
+            asked: vec![],
+            read: vec![],
+        };
+        let found = trees(&mut table, &HashSet::from([10, 20]));
+        let mut read = table.read.clone();
+        read.sort_unstable();
+        assert_eq!(read, vec![10, 11, 12, 20, 21], "each tree process once");
+        let mut asked = table.asked.clone();
+        asked.sort_unstable();
+        assert_eq!(asked, read, "children asked only of tree pids");
+        assert_eq!(found.len(), 5);
     }
 }

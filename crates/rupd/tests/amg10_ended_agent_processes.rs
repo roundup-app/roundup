@@ -1,4 +1,4 @@
-//! AMG9: stopping an Agent ends a process it left in its own process group and re-parented to
+//! AMG10: stopping an Agent ends a process it left in its own process group and re-parented to
 //! the init process, within 5 s, through a real Daemon; a live Agent's process and an unmarked one
 //! keep running.
 #![allow(
@@ -11,7 +11,6 @@
 #[path = "support/rupd_harness.rs"]
 mod rupd_harness;
 
-use std::io::{BufRead, BufReader};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -57,7 +56,7 @@ impl Drop for Left {
 }
 
 #[tokio::test]
-async fn amg9_stopping_an_agent_ends_the_process_it_left() {
+async fn amg10_stopping_an_agent_ends_the_process_it_left() {
     let dir = tempfile::tempdir().unwrap();
     let bin = PathBuf::from(env!("CARGO_BIN_EXE_rupd"));
     let rup = bin.with_file_name("rup");
@@ -72,13 +71,9 @@ async fn amg9_stopping_an_agent_ends_the_process_it_left() {
             .env("FAKE_CLAUDE_LAUNCH_LOG", dir.path().join("launches"))
             .env("FAKE_CLAUDE_INPUT_LOG", dir.path().join("inputs"));
     });
-    let (lines, logged) = std::sync::mpsc::channel();
     let stderr = daemon.stderr.take().unwrap();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            let _ = lines.send(line);
-        }
-    });
+    std::thread::spawn(move || std::io::copy(&mut { stderr }, &mut std::io::sink()));
+    let log = daemon.data.as_ref().unwrap().path().join("rupd.log");
     let user = Client::connect(&daemon.socket).await.unwrap();
     let door = user
         .request("rail.createWorkstream", json!({"name": "work"}))
@@ -118,15 +113,18 @@ async fn amg9_stopping_an_agent_ends_the_process_it_left() {
         .await
         .unwrap();
     // The Daemon logs the count once every left process is gone, so the line is the event.
-    let line = format!("rupd: ended 1 processes left by Agent {agent}");
+    let line = format!("memory guard: ended 1 processes left by Agent {agent}");
     let until = Instant::now() + Duration::from_secs(5);
-    let seen = std::iter::from_fn(|| {
-        logged
-            .recv_timeout(until.saturating_duration_since(Instant::now()))
-            .ok()
-    })
-    .any(|l| l == line);
-    assert!(seen, "the Daemon logs {line:?} within 5 s of the stop");
+    let logged = || {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .any(|l| l.ends_with(&line))
+    };
+    while !logged() && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(logged(), "the Daemon logs {line:?} within 5 s of the stop");
     assert!(
         !orphan.runs(),
         "the stopped Agent's left process ends within 5 s"
