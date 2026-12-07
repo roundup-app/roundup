@@ -920,5 +920,10 @@
     "cleanup": "Reads source files only; starts no process.",
     "data": "Greps committed rupd sources for method-name calls; no Daemon launch.",
     "kind": "reference"
+  },
+  "crates/rupd/tests/tf8931e_binary_output.rs": {
+    "cleanup": "Launch owner above supplies cleanup; this caller launches no executable itself.",
+    "data": "In-memory transports only; no Daemon process, PTY or claude.",
+    "kind": "reference"
   }
 }
