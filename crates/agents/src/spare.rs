@@ -45,7 +45,7 @@ struct Shell;
 impl RunsSetup for Shell {
     async fn run(&self, dir: &Path, command: &str) -> i32 {
         // ISE8838e: a run dropped with its Agent ends the command's whole group, not only its shell.
-        let Ok(mut child) = tokio::process::Command::new("/bin/sh")
+        let Ok(mut child) = rpc::busy::async_command("/bin/sh")
             .arg("-c")
             .arg(command)
             .current_dir(dir)

@@ -14,6 +14,6 @@ export const FloatingLine = (props: Shared & ({ status: string | null | false | 
 
   return <Show when={local.message || local.status}>{text => <div {...rest} class={`floating-line${local.class ? ` ${local.class}` : ""}`} role={local.message ? undefined : "status"}>
     <Show when={local.message} fallback={<span class="floating-status">{text()}</span>}>{message => <ErrorLine message={message()} />}</Show>
-    <div class="floating-actions">{local.children}{local.action}<Show when={local.message}><RecoveryButtons recover={local.recover} dismiss={local.dismiss} /></Show></div>
+    <div class="floating-actions">{local.children}{local.action}<Show when={local.message}><RecoveryButtons recover={local.recover} dismiss={local.dismiss} report={local.message} /></Show></div>
   </div>}</Show>;
 };

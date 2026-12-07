@@ -8,9 +8,10 @@ export const copy = {
   noCapture:
     "Capture unavailable. Allow Screen Recording for roundup in macOS Privacy settings.",
   oldGh: "This gh is older than 2.103, so the screenshot is not sent.",
-  noGh: "gh is not installed, so roundup cannot send this. Copy it and file it yourself.",
+  noGh: "gh is not installed, so Send opens GitHub in your browser.",
   signedOut:
-    "gh is signed out, so roundup cannot send this. Copy it, or run gh auth login.",
+    "gh is signed out, so Send opens GitHub in your browser. Run gh auth login to send from here.",
+  browserNoShot: "The screenshot is not sent.",
   checking: "Checking gh…",
   /** @prose */
   needsText: "Write what happened first.",
@@ -18,7 +19,6 @@ export const copy = {
   unknown: "unknown",
   send: "Send",
   sending: sharedCopy.sending,
-  copy: sharedCopy.copy,
   close: sharedCopy.close,
   /** @prose */
   filed: (number: number) => `Feedback sent as Issue #${number}`,
