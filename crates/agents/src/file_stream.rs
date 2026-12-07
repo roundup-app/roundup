@@ -274,7 +274,7 @@ impl Inner {
             .collect()
     }
 
-    fn route(self: &Arc<Self>, raw: Raw) {
+    fn route(&self, raw: Raw) {
         if let Some(id) = raw.id {
             self.last.fetch_max(id, Ordering::Relaxed);
         }
@@ -291,21 +291,9 @@ impl Inner {
                 .collect();
             (owner_of(&table, &raw.path), rescans)
         };
-        let planned = !self
-            .table
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .pending
-            .is_empty();
-        if planned || !rescans.is_empty() {
-            // This is the watcher's event thread, which a backend call waits on: hand it off.
-            let inner = Arc::clone(self);
-            std::thread::spawn(move || {
-                inner.apply();
-                for (deliver, path) in rescans {
-                    deliver(&Change { path, rescan: true });
-                }
-            });
+        self.apply();
+        for (deliver, path) in rescans {
+            deliver(&Change { path, rescan: true });
         }
         if target.is_empty() {
             return;
@@ -395,6 +383,9 @@ struct Notify(Mutex<Option<notify::RecommendedWatcher>>);
 impl Backend for Notify {
     /// The `notify` crate reports no event ids, so it always starts from now.
     fn start(&self, _since: Option<u64>, sink: Sink) -> bool {
+        // A watch or unwatch waits on the watcher's event thread, so that thread only queues: the
+        // routing, its backend calls and the owners' callbacks run on this one.
+        let (queue, events) = std::sync::mpsc::channel();
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             let Ok(event) = event else { return };
             if event.kind.is_access() {
@@ -402,11 +393,16 @@ impl Backend for Notify {
             }
             let rescan = event.need_rescan();
             for path in event.paths {
-                sink(Raw {
+                let _ = queue.send(Raw {
                     path,
                     rescan,
                     id: None,
                 });
+            }
+        });
+        std::thread::spawn(move || {
+            for raw in events {
+                sink(raw);
             }
         });
         match watcher {
