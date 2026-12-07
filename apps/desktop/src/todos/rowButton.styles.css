@@ -86,36 +86,33 @@ input.todo-tick {
   stroke-linejoin: round;
 }
 
-.todo-tick-mark path {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-}
+.todo-tick-mark path { clip-path: inset(0 100% 0 0); }
 
-.todo-tick-mark[data-checked="true"] path { stroke-dashoffset: 0; }
+.todo-tick-mark[data-checked="true"] path { clip-path: inset(0); }
 
 /* U3769: a separate decorative layer strikes each wrapped line without painting behind the readable title (D5). */
 .todo-row .shelf-title { position: relative; }
-.todo-row .todo-strike { position: absolute; inset: 0; pointer-events: none; }
+.todo-row .todo-strike { position: absolute; inset: 0; pointer-events: none; clip-path: inset(0 100% 0 0); }
 .todo-row .todo-strike::after {
   content: attr(data-title);
   color: var(--transparent);
   background-image: linear-gradient(var(--grey), var(--grey));
   background-repeat: no-repeat;
   background-position: left var(--strike-offset);
-  background-size: 0 var(--strike-thickness);
+  background-size: 100% var(--strike-thickness);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
 
-.todo-row[data-group-complete="true"] .todo-strike::after,
-.todo-row:not([data-group-complete]):has(.todo-tick:checked) .todo-strike::after { background-size: 100% var(--strike-thickness); }
+.todo-row[data-group-complete="true"] .todo-strike,
+.todo-row:not([data-group-complete]):has(.todo-tick:checked) .todo-strike { clip-path: inset(0); }
 
 /* U3770: a finish plays the tick, ring and strike once; nothing carries `data-motion` at rest. Unchecking runs forward keyframes from drawn to hidden, with the same ease-out. */
-@keyframes todo-tick-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes todo-tick-erase { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 1; } }
+@keyframes todo-tick-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes todo-tick-erase { from { clip-path: inset(0); } to { clip-path: inset(0 100% 0 0); } }
 @keyframes todo-ring-pop { 0% { transform: scale(0.9); } 55% { transform: scale(1.06); } 100% { transform: scale(1); } }
-@keyframes todo-strike-grow { from { background-size: 0 var(--strike-thickness); } to { background-size: 100% var(--strike-thickness); } }
-@keyframes todo-strike-clear { from { background-size: 100% var(--strike-thickness); } to { background-size: 0 var(--strike-thickness); } }
+@keyframes todo-strike-grow { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes todo-strike-clear { from { clip-path: inset(0); } to { clip-path: inset(0 100% 0 0); } }
 
 @media (prefers-reduced-motion: no-preference) {
  .todo-row[data-motion="play"] .todo-tick::before {
@@ -140,13 +137,13 @@ input.todo-tick {
 }
 
 @media (prefers-reduced-motion: no-preference) {
- .todo-row[data-motion="play"]:not([data-group-complete]):has(.todo-tick:checked) .todo-strike::after {
+ .todo-row[data-motion="play"]:not([data-group-complete]):has(.todo-tick:checked) .todo-strike {
     animation: todo-strike-grow var(--duration-strike) var(--ease-todo) var(--delay-strike) both;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
- .todo-row[data-motion="play"]:not([data-group-complete]):not(:has(.todo-tick:checked)) .todo-strike::after {
+ .todo-row[data-motion="play"]:not([data-group-complete]):not(:has(.todo-tick:checked)) .todo-strike {
     animation: todo-strike-clear var(--duration-strike) var(--ease-todo) both;
   }
 }
@@ -287,12 +284,12 @@ input.todo-tick {
 .todo-list .todo-dependency[data-level="1"]:not(:first-child) { margin-top: 0; }
 
 @media (prefers-reduced-motion: no-preference) {
- .todo-row[data-aggregate-motion="play"][data-group-complete="true"] .todo-strike::after {
+ .todo-row[data-aggregate-motion="play"][data-group-complete="true"] .todo-strike {
     animation: todo-strike-grow var(--duration-strike) var(--ease-todo) var(--delay-strike) both;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
- .todo-row[data-aggregate-motion="play"][data-group-complete="false"] .todo-strike::after {
+ .todo-row[data-aggregate-motion="play"][data-group-complete="false"] .todo-strike {
     animation: todo-strike-clear var(--duration-strike) var(--ease-todo) both;
   }
 }

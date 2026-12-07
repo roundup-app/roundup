@@ -400,32 +400,6 @@
   padding: 0 var(--space-2);
 }
 
-.call-fold[data-open] {
-  animation: call-fold-open var(--duration-todo) var(--easing-out);
-}
-
-.call-fold[data-closed] {
-  animation: call-fold-close var(--duration-todo) var(--easing-out);
-}
-
-.call[data-reduced-motion="true"] .call-fold {
-  animation-name: none;
-}
-
-@keyframes call-fold-open {
- from { height: 0; }
- to { height: var(--height); }
-}
-
-@keyframes call-fold-close {
- from { height: var(--height); }
- to { height: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
- .call-fold { animation-name: none; }
-}
-
 .call-payload-head {
   display: flex;
   align-items: center;

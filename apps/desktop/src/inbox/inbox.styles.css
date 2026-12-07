@@ -19,8 +19,7 @@
 }
 .inbox-row .kind-mark { width: var(--space-3); height: var(--space-3); }
 .inbox-row-name { font-weight: 500; flex-shrink: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inbox-item [data-slot="collapsible-panel"] { overflow: hidden; height: var(--collapsible-panel-height); transition: height var(--duration-todo) var(--easing-out); }
-.inbox-item [data-slot="collapsible-panel"]:is([data-starting-style], [data-ending-style]) { height: 0; }
+.inbox-item [data-slot="collapsible-panel"] { overflow: hidden; }
 .inbox-actions { display: flex; gap: var(--space-2); flex-shrink: 0; margin-inline-start: var(--space-3); }
 .inbox-body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-1) 0 var(--space-2) var(--space-5); }
 .inbox-step { margin: 0; }
@@ -29,7 +28,6 @@
 @keyframes inbox-arrive { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
  .inbox-item[data-arrived] { animation-name: none; animation-duration: var(--duration-instant); }
- .inbox-item [data-slot="collapsible-panel"] { transition-duration: var(--duration-instant); }
 }
 
 .inbox-row[data-button]:hover { color: var(--ink-rest-selected); }
