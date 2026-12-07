@@ -148,12 +148,13 @@ pub struct Ping {
     pub contract: ContractFingerprint,
 }
 
-/// Whether a `daemon.busy` row counts an RPC method or a periodic pass.
+/// Whether a `daemon.busy` row counts an RPC method, a periodic pass or a child process kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum BusyKind {
     Method,
     Pass,
+    Spawn,
 }
 
 /// One row of `daemon.busy`: what a method or pass did since the Daemon started. `wall_ms` is wall-clock

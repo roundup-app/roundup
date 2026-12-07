@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::{Future, poll_fn};
 use std::io::{self, Read};
+use std::path::Path;
 use std::pin::pin;
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -114,9 +115,33 @@ fn record(counter: &Counter, began: Instant) {
     counter.nanos.fetch_add(nanos.max(1), Ordering::Relaxed);
 }
 
+/// The kind a child is counted under: its program and first subcommand (`git status`, `wt list`, `ps`).
+fn spawn_kind(command: &Command) -> String {
+    let program = Path::new(command.get_program())
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let sub = command.get_args().map(|a| a.to_string_lossy()).find(|a| {
+        a.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+            && !a.contains(['/', '=', '.', ' '])
+    });
+    match sub {
+        Some(sub) => format!("{program} {sub}"),
+        None => program,
+    }
+}
+
 /// Run `command` to its end like `Command::output`, and add the child's user and system CPU time
-/// (`wait4` rusage) to the scoped call that is running it. Every spawn site that waits goes through here.
+/// (`wait4` rusage) to the scoped call that is running it and to the `spawn` row of its kind. Every
+/// spawn site that waits goes through here; a child that fails to start or exits non-zero still counts.
 pub fn output(command: &mut Command) -> io::Result<Output> {
+    let row = counter(BusyKind::Spawn, &spawn_kind(command));
+    let began = Instant::now();
+    let out = run(command, &row);
+    record(&row, began);
+    out
+}
+
+fn run(command: &mut Command, row: &Counter) -> io::Result<Output> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -135,10 +160,11 @@ pub fn output(command: &mut Command) -> io::Result<Output> {
         pipe.read_to_end(&mut stdout)?;
     }
     let used = child.wait4()?;
+    let cpu = used.rusage.utime + used.rusage.stime;
+    let nanos = u64::try_from(cpu.as_nanos()).unwrap_or(u64::MAX);
+    row.cpu_nanos.fetch_add(nanos, Ordering::Relaxed);
     CURRENT.with_borrow(|current| {
         if let Some(counter) = current {
-            let cpu = used.rusage.utime + used.rusage.stime;
-            let nanos = u64::try_from(cpu.as_nanos()).unwrap_or(u64::MAX);
             counter.cpu_nanos.fetch_add(nanos, Ordering::Relaxed);
         }
     });
@@ -210,6 +236,42 @@ mod tests {
         let (spun, slept) = (cpu_ms("cb8787b_spin"), cpu_ms("cb8787b_sleep"));
         assert!(spun >= 160.0, "a spinning child adds {spun} ms");
         assert!(slept < 5.0, "a sleeping child adds {slept} ms");
+    }
+
+    fn spawn_row(name: &str) -> BusyRow {
+        snapshot()
+            .into_iter()
+            .find(|r| r.kind == BusyKind::Spawn && r.name == name)
+            .unwrap()
+    }
+
+    #[test]
+    fn cs8908a_spawn_row_counts_calls_wall_and_child_cpu() {
+        let spin =
+            "import time\nt = time.process_time()\nwhile time.process_time() - t < 0.2: pass";
+        output(Command::new("python3").args(["-c", spin])).unwrap();
+        output(Command::new("sleep").arg("0.2")).unwrap();
+        let (spun, slept) = (spawn_row("python3"), spawn_row("sleep"));
+        assert_eq!((spun.calls, slept.calls), (1, 1));
+        assert!(spun.cpu_ms >= 160.0, "a spinning child adds {} ms", spun.cpu_ms);
+        assert!(slept.cpu_ms < 5.0, "a sleeping child adds {} ms", slept.cpu_ms);
+        assert!(slept.wall_ms >= 190.0);
+    }
+
+    #[test]
+    fn cs8908a_spawn_row_counts_a_child_that_fails() {
+        assert!(output(&mut Command::new("cs8908a-no-such-program")).is_err());
+        assert_eq!(spawn_row("cs8908a-no-such-program").calls, 1);
+        output(Command::new("sh").args(["-c", "exit 3"])).unwrap();
+        assert_eq!(spawn_row("sh").calls, 1);
+    }
+
+    #[test]
+    fn a_child_is_named_by_program_and_subcommand() {
+        let mut git = Command::new("/usr/bin/git");
+        git.args(["-C", "/tmp/x", "-c", "a=b", "status", "--porcelain"]);
+        assert_eq!(spawn_kind(&git), "git status");
+        assert_eq!(spawn_kind(&Command::new("ps")), "ps");
     }
 
     #[test]
