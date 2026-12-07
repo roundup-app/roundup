@@ -47,6 +47,27 @@ impl Shared {
         }
     }
 
+    /// SF8878a: tell `git` which folders another live Agent's run records, so a release, removal
+    /// or sweep leaves them. `except` is the Agent being released.
+    pub(super) fn refresh_occupied(&self, except: &str) {
+        let Ok(nodes) = self.rail().tree() else {
+            return;
+        };
+        let runs = self.runs();
+        let occupied: Vec<_> = nodes
+            .into_iter()
+            .filter(|node| node.id != except)
+            .filter(|node| match runs.slot(&node.id) {
+                None => false,
+                Some(Slot::Running(run)) => !run.ended(),
+                Some(_) => true,
+            })
+            .filter_map(|node| node.worktree())
+            .map(|folder| std::path::PathBuf::from(&folder.path))
+            .collect();
+        self.git.set_occupied(&occupied);
+    }
+
     /// AF8717e: save and delete an ended Agent's folder after the end is recorded; a failure
     /// leaves the folder, which a later removal or the low-disk sweep takes.
     pub(super) fn spawn_release_ended(&self, id: &str, worktree: worktree::Worktree) {
@@ -54,8 +75,13 @@ impl Shared {
             return;
         };
         let (git, project, id) = (self.git.bounded(), self.project_dir.clone(), id.to_owned());
+        let me = self.me.clone();
         runtime.spawn_blocking(move || {
             let _turn = FOLDER_TURN.lock().unwrap_or_else(|e| e.into_inner());
+            // Read on the blocking thread: the end that spawned this still holds the locks.
+            let Some(shared) = me.upgrade() else { return };
+            shared.refresh_occupied(&id);
+            drop(shared);
             match git.release_ended(&project, &worktree) {
                 Ok(Some(aside)) => {
                     if let Err(err) = worktree::delete_aside(&aside) {
@@ -110,8 +136,9 @@ impl Shared {
                 return;
             }
             let (git, project) = (shared.git.bounded(), shared.project_dir.clone());
-            drop(shared);
             let _turn = FOLDER_TURN.lock().unwrap_or_else(|e| e.into_inner());
+            shared.refresh_occupied("");
+            drop(shared);
             let volume = worktree::PathVolume(project.clone());
             let (_, failed) = git.sweep_low_disk(&project, &volume, worktree::DISK_FLOOR, entries);
             for failure in failed {
@@ -276,6 +303,7 @@ impl Shared {
             let git = self.git.bounded();
             let project = self.project_dir.clone();
             let worktree = worktree::Worktree::from(&worktree);
+            self.refresh_occupied(id);
             let removed = tokio::task::spawn_blocking(move || {
                 if ending == Ending::Discard {
                     git.discard(&project, &worktree)

@@ -47,6 +47,7 @@ pub(crate) mod resume;
 mod rq1;
 mod rq2;
 mod runs;
+mod sf8878;
 mod signal;
 mod spawn;
 mod start_attribution;
