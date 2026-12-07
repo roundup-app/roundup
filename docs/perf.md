@@ -635,6 +635,15 @@ The Linux runner spawns a process in about 1 ms, so the cut there (29%) understa
 
 ## R8935d page start and first opens (web harness on CI)
 
-`apps/desktop/src/perf/r8935d_start_browser.test.ts` builds the harness page, serves it and drives it in Playwright's Chromium with the fake Daemon (`src/perf/startRun.ts`, judged by `src/perf/startMeasure.ts`). Per page start it records the time to the first `.rail-row` and, once the page is idle, the click-to-first-layout of one Pad, Todo or Changes open; the Rail row is judged on its median (limit 300 ms) and each open on its p95 (limit 16 ms). A stage with no reading is exit 2 (`scenarios/perf.md` R7). The report is written to `target/start-measure.json`. The Mac window timing is no CI gate.
+`apps/desktop/src/perf/r8935d_start_browser.test.ts` builds the harness page, serves it and drives it in Playwright's Chromium with the fake Daemon (`src/perf/startRun.ts`, judged by `src/perf/startMeasure.ts`). Per page start it records the time to the first `.rail-row` and, once the page is idle, the click-to-first-layout of one Pad, Todo or Changes open; the Rail row is judged on its median and each open on its p95. The gate fails a stage more than 10% over its baseline below (`apps/desktop/budgets/start-baseline.json`), as `just perf` does for AGENTS.md rule 7. The target stays 300 ms for the first Rail row and 16 ms p95 for each open; the report lists every stage over it under `overTarget`. #8935 works toward the Rail row, #9119 toward the three opens. A stage with no reading is exit 2 (`scenarios/perf.md` R7). The report is written to `target/start-measure.json`. The Mac window timing is no CI gate.
 
 `entryGzipBytes` in `apps/desktop/budgets/startup.json` is 656393: the entry graph of `pnpm --filter desktop build` at `f8eb6645a` is 625136 gzip bytes (1809617 raw), plus 5%. `check:startup` exits 0 against it.
+
+Baseline, measured on the GitHub-hosted 4-CPU `check.yml` web lane at `f8eb6645a` (production build of the harness, Chromium, fake Daemon, 8 page starts per surface). A PR that speeds a stage lowers its baseline here and in `start-baseline.json`; none raises one to pass.
+
+| Stage | Baseline | Target |
+|---|---|---|
+| Page start to first Rail row (median) | 840 ms | 300 ms |
+| Pad click to layout (p95) | 170 ms | 16 ms |
+| Todo click to layout (p95) | 105 ms | 16 ms |
+| Changes click to layout (p95) | 530 ms | 16 ms |
