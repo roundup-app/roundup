@@ -3,6 +3,7 @@
 import type * as Status from "../Status";
 import type * as agent$Channel from "./Channel";
 import type * as agent$ConversationOverview from "./ConversationOverview";
+import type * as agent$EndedBy from "./EndedBy";
 import type * as agent$FinalText from "./FinalText";
 import type * as agent$Inbox from "./Inbox";
 import type * as agent$Order from "./Order";
@@ -55,10 +56,14 @@ export type DoorFacts = {
 	tool_call?: agent$ToolCall.ToolCall,
 	/**  DCL1: why Messages to this Agent, or to a Workstream's Door, have not reached it (`inbox write failed`); absent when none is failing. */
 	unreachable?: string,
+	/**  R8883b: why the Agent's order or last instruction was never written to its session, once its tries are spent; absent when none is undelivered. */
+	undelivered?: string,
 	/**  U6248b: the Agent's turn ended on a Claude service error and roundup resumes it; absent when none does. */
 	resume?: agent$ResumeWait.ResumeWait,
 	/**  A2681a: available conversation parts, only after the Agent's program exits. */
 	overview?: agent$ConversationOverview.ConversationOverview,
 	/**  A5765e: captured foreign source identity, descriptive only; absent for ordinary Add. */
 	start_attribution?: agent$StartAttribution.StartAttribution,
+	/**  U8825a: who ended the Attempt that has ended; absent while it runs or when no end was recorded. */
+	ended_by?: agent$EndedBy.EndedBy,
 };

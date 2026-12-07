@@ -56,6 +56,8 @@ export const mountSwitcher = async (selected: string | null = null, tree: RailNo
   app.handlers["terminal.snapshot"] = () => ({ cols: 100, rows: 30, after: 0, data: "" });
 
   const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0, daemonExit);
+
+  await connected.rail.settled();
   connected.showView("terminal-tabs");
   const emulators = fakeEmulators();
   const failures: (string | null)[] = [];

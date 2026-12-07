@@ -1,0 +1,21 @@
+# A waiting Message costs no pass until it is due (CB8837)
+
+Module: `crates/messages` (`src/delivery.rs`, `src/failure.rs`, `tests/`), `crates/rupd` (`src/cb8787_tests.rs`). Ids: CB8837a–CB8837d. Work order: [#8837](https://github.com/roundup-app/roundup/issues/8837) (extends CB8787f, OC8721a, B22). Terms: Daemon, Agent, Message (`GLOSSARY.md`). Principles: P10 (one idle batch). Rule 7 holds.
+
+The owner, 2026-12-06: "my machine is dying roundup is making it so slow". On a Daemon 34 min old, `rup busy` counted 3790 `sweep` passes (69.9 s of CPU, 93% of the 4080 half-second ticks), because `spawn_push_clock` ticks every 500 ms while one Message stays `pending`. The Bar is CB8787's: all roundup processes together under 1% CPU with 10 idle Agents in 3 Projects.
+
+**CB8837a the push clock sleeps until the earliest due moment.** Given a Daemon whose only work is a `pending` Message to an Agent whose Kind is `working`, or a digest window (B22) that ends at `t`, when the clock is idle, then no `sweep` or `push_flush` pass runs between the last event and the earliest due moment: a `pending` Message's next retry by `wait_ms`'s schedule (`crates/messages/src/failure.rs`), or the end of a digest window, whichever is first. A new Message, a Rail event the sweep reads (`rail_changed`), a changed Kind and a changed push wake the clock early; none delays a Message past the moment its receiver turns idle (B2), and the due moment never moves a Message's delivery later than B22's window end. Test: `cb8837a_a_waiting_message_costs_no_pass_before_it_is_due` (`crates/messages/tests`, fake clock, counting `busy` passes; red on `main` where the clock ticks every 500 ms).
+
+**CB8837b a Message that stays pending is retried on a growing schedule with a cap.** Given a Message `pending` to an Agent that is idle and never acknowledges, when 10 minutes of the fake clock pass, then its inbox writes follow `wait_ms`'s schedule (30 s, doubling, capped at 8 min, with its jitter) and the count of `sweep` passes is no higher than that schedule's attempts in 10 minutes plus the passes events cause, never 1200. B9 is the only rule that drops it: the Message stays `pending` the whole time, and it is `dropped` with the reason `receiver gone` only when its Agent turns `done` or its Attempt ends. Test: `cb8837b_a_never_acknowledged_message_is_swept_no_more_than_its_schedule_allows` (`crates/messages/tests`, fake clock advanced 600 s; asserts the pass count no higher than the attempts the schedule yields, and the Message `pending`).
+
+**CB8837c a receiver that turns idle gets its Message at once.** Given a Message `pending` to a `working` Agent with the clock asleep until a distant due moment, when the Agent's Kind becomes `idle`, then the Message is written in that event's own delivery (B2, B30), with no wait for the due moment. Test: `cb8837c_a_sleeping_clock_never_delays_delivery_past_idle` (`crates/messages/tests`, fake clock).
+
+**CB8837d every unguarded pass wakes on a change or due time, or its list entry says why not.** Given the `UNGUARDED` list of `crates/rupd/src/cb8787_tests.rs` (`ci_tap`, `github_poll`, `lease_tick`, `machines_list`, `program_status_due`, `push_flush`, `resume_turn`, `sweep`), when the PR lands, then `sweep` and `push_flush` move to `GUARDED` and `cb8787f_a_tick_costs_the_same_at_100x_the_store` drives them; each other pass either wakes only on a change or a due time and joins `GUARDED`, or stays in `UNGUARDED` with a one-line reason beside its name that the PR body also lists (an external poll that has no change signal, for example). A pass absent from both lists still fails `cb8787f_every_listed_pass_has_a_scaling_guard`. Tests: `cb8787f_a_tick_costs_the_same_at_100x_the_store` (amended: `sweep` and `push_flush` rows) and `cb8787f_every_listed_pass_has_a_scaling_guard`.
+
+## Verification
+
+| Command | Pass | Failure row, one per failure |
+|---|---|---|
+| `cargo nextest run -p messages -p rupd -E 'test(cb8837) \| test(cb8787f)'` | exit 0, CB8837a–d selected | command, exit code, failed test or missing selection |
+| `loop/rules.sh scenario-ids` | exit 0 | command, exit code, duplicate heading |
+| `loop/rules.sh vocab` | exit 0 | command, exit code, offending name |

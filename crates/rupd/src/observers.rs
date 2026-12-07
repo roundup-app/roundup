@@ -15,6 +15,8 @@ pub struct Observers {
     pub(crate) messages_observer: Option<PathBuf>,
     pub(crate) messages_fault_file: Option<PathBuf>,
     pub(crate) order_effect_gate: Option<PathBuf>,
+    /// R8883a: the pause between an instruction's write tries, from `RUPD_ORDER_PAUSE_MS`.
+    pub(crate) order_pause: Option<std::time::Duration>,
     pub(crate) resume_effect_gate: Option<PathBuf>,
     pub(crate) overview_read_gate: Option<PathBuf>,
     pub(crate) terminal_exit_gate: Option<PathBuf>,
@@ -64,6 +66,10 @@ impl Observers {
             messages_observer: path("RUPD_MESSAGES_OBSERVER"),
             messages_fault_file: path("RUPD_MESSAGES_FAULT_FILE"),
             order_effect_gate: path("RUPD_ORDER_EFFECT_GATE"),
+            order_pause: std::env::var("RUPD_ORDER_PAUSE_MS")
+                .ok()
+                .and_then(|millis| millis.parse().ok())
+                .map(std::time::Duration::from_millis),
             resume_effect_gate: path("RUPD_RESUME_EFFECT_GATE"),
             overview_read_gate: path("RUPD_OVERVIEW_READ_GATE"),
             terminal_exit_gate: path("RUPD_TERMINAL_EXIT_GATE"),
@@ -98,15 +104,14 @@ pub(crate) fn wait_for_gate(
     timeout: std::time::Duration,
     mut done: impl FnMut() -> bool,
 ) -> Result<bool, String> {
-    use notify::Watcher;
     let (tx, events) = std::sync::mpsc::channel();
-    let mut watcher = notify::recommended_watcher(move |_| {
-        let _ = tx.send(());
-    })
-    .map_err(|err| err.to_string())?;
-    watcher
-        .watch(dir, notify::RecursiveMode::NonRecursive)
-        .map_err(|err| err.to_string())?;
+    let _watch = agents::file_stream::shared().register(
+        dir,
+        agents::file_stream::Scope::Folder,
+        move |_| {
+            let _ = tx.send(());
+        },
+    );
     let deadline = std::time::Instant::now() + timeout;
     loop {
         if done() {

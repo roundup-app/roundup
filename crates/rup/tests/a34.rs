@@ -533,8 +533,11 @@ async fn failed_worktree_removal(failure: &str) {
             changed.display()
         ),
         "directory" => format!(
-            "[ \"$1\" = worktree ] && [ \"$2\" = remove ] && [ \"$3\" = '{}' ]",
-            second.path
+            "[ \"$1\" = worktree ] && [ \"$2\" = remove ] && for last; do :; done && case \"$last\" in */'{}') true;; *) false;; esac",
+            std::path::Path::new(&second.path)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
         ),
         "branch" => format!(
             "[ \"$1\" = update-ref ] && [ \"$2\" = -d ] && [ \"$3\" = 'refs/heads/{}' ]",

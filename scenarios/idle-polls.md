@@ -1,0 +1,33 @@
+# A Daemon with nothing to do reads nothing (IC8900)
+
+Module: `crates/agents` (`src/guard.rs`), `crates/rupd` (`src/memory_guard.rs`, `src/drain.rs`, `src/phone/mod.rs`, `src/ci.rs`, `tests/`), `crates/rpc` (`src/spool.rs`). Ids: IC8900a–IC8900g. Work order: [#8900](https://github.com/roundup-app/roundup/issues/8900); amends AMG4 (the full process list every second) and the Spool poll of SP8684; phone desk ticks on `rail.changed` (#8881); extends CB8787 and IP7168. Terms: Daemon, Agent, Spool, Rail (`GLOSSARY.md`). Rule 7 holds.
+
+Each Daemon polls on a timer with nothing changed: an idle Daemon with no Agent, no phone and no CI step scans the machine's process table once a second and its Spool folder ten times a second, and three Daemons run. A poll runs only while its owner exists and reads on a change signal; a long timer stays only as repair. The bar is under 1% CPU for all of roundup with 10 idle Agents (CB8787h). Tests read through a counting source and a paused clock, and start no process.
+
+## Checks on main
+
+1. `crates/agents/src/guard.rs`, `every_second` and `spawn`: the sampler sleeps one second and reads the whole process list each tick, with or without an Agent.
+2. `crates/rupd/src/drain.rs`, `run`: a 100 ms `interval` calls `drain_once`, which reads the queue folder through `rpc::spool::pending`.
+3. `crates/rupd/src/phone/mod.rs` and `crates/rupd/src/ci.rs`: each holds a timer that runs while its owner (a paired phone, a running CI step) exists.
+
+**IC8900a an idle Daemon reads no process.** Given a Daemon with no running Agent and the guard's counting reader on a paused clock, when 60 s pass, then the reader is called 0 times; given an Agent starts, then the next reading happens within 1 s of the start; given the last Agent ends, then readings stop within one tick and stay at 0 for the next 60 s. Test: `ic8900a_an_idle_daemon_reads_no_process` (`crates/agents/src/guard.rs`, red on `main`, where 60 readings happen).
+
+**IC8900b a Daemon with Agents reads only their trees.** Given a Daemon with Agents A and B whose pids have children, and a process table that also holds an unrelated process, when the guard reads, then the counting source is asked for the children of A's and B's pids and of those children recursively, and for no other pid; the unrelated process is never read, never listed and never returned by the decision. A process an Agent's tree holds is read once per tick. `decide` and the budget of AMG2, the marker of AMG1, AMG5 and AMG6 and the 1 s bound on a memory spike stay as `guard.rs` has them. Test: `ic8900b_the_guard_reads_only_the_agents_trees` (`crates/agents/src/guard.rs`; the table is a fake source that records each pid asked, so the test starts no process).
+
+**IC8900c a Spool item is applied within 100 ms by an event, not a scan.** Given a Daemon with an idle Spool and a counting queue reader on a paused clock, when 60 s pass with no item, then the queue is read 2 times at most (the 30 s repair pass); given an item lands in the queue folder, then the filesystem event wakes the drain and the item is applied and acked within 100 ms. An item is applied once, never twice, and a line the Daemon refuses stays as A8535 and A8473b hold. Given the event stream drops an event, when the repair pass runs, then the item is applied by it, at most 30 s after it landed. Tests: `ic8900c_an_idle_spool_is_not_scanned` and `ic8900c_an_item_is_applied_within_100_ms_and_once` (`crates/rupd/tests`; the second uses a real folder and a real filesystem event, runs under 5 s), `ic8900c_a_dropped_event_is_repaired_in_30_s` (paused clock).
+
+**IC8900d the phone desk and the CI step tick on a signal.** Given a Daemon with no paired phone and no running CI step, when 60 s pass on a paused clock, then neither reads the Rail, the `tap` or `commands`: 0 reads. Given a paired phone, then the desk rebuilds a view on a `rail.changed` event and on no timer shorter than its repair pass, and a Rail with no change reads the Rail 0 times. Given a running CI step, then it reads `tap` and `commands` when the step's output changes, with a repair pass no shorter than 5 s. Test: `ic8900d_phone_desk_and_ci_step_read_only_on_a_signal` (`crates/rupd/tests`, counting readers; the phone half proves the tick on `rail.changed` of #8881 and is blocked on it).
+
+**IC8900g a running CI step reads `tap` and `commands` on an output change.** Given a running CI step whose Terminals print nothing and a counting `tap` and `commands` reader on a paused clock, when 60 s pass, then each reader is called 12 times at most (the 5 s repair pass), against 120 on `main`; given a Terminal prints, then `tap` reads it within 500 ms of the output and the bytes reach the outbox once, in order, with no gap. The step's end still reads `tap` once after the last output, as `run` does today. The repair pass keeps a read the signal missed within 5 s. Test: `ic8900g_a_running_ci_step_reads_on_an_output_change` (`crates/rupd/src/ci.rs`, counting readers and a paused clock, red on `main`, where the 500 ms `TAP_EVERY` interval reads 120 times; it starts no process). The phone half of IC8900d stays blocked on #8881; this clause is not.
+
+**IC8900e every timer loop is listed with its period and its wake.** Given the source of `crates/rupd`, `crates/agents`, `crates/messages` and `crates/terminal`, when the lint test scans it for `interval(`, `thread::sleep(` and `sleep(` outside test code, then each hit appears in `docs/timers.md` as a row with its file, period and what wakes it instead (or `none: <why a timer is the signal>`), and a hit with no row, or a row with no hit, fails naming the file. The lint reads source text and runs in under 1 s. Test: `ic8900e_every_timer_loop_is_listed` (`crates/rupd/tests`, red on `main` until the list exists; the list holds the five polls of the work order with their new wake, and `tell_changes` 30 s, `repair` 30 s, lease 5 s and idle end 15 s as they stand).
+
+**IC8900f an idle Daemon's CPU is measured (observer).** Given a promoted build with 3 Daemons and 0 Agents, when `ps` CPU time is read at the start and after 5 min, then the PR body states each Daemon's CPU seconds before and after this change, and which of the five polls changed. Observer: the user on the Mac (L46), reading the table the PR states; policy.
+
+## Verification
+
+| Command | Pass | Failure row, one per failure |
+|---|---|---|
+| `cargo nextest run -p agents -p rupd -E 'test(ic8900)'` | exit 0, IC8900a–e and g selected | command, exit code, failed test or missing selection |
+| `loop/rules.sh scenario-ids` | exit 0 | command, exit code, duplicate heading |
+| `loop/rules.sh vocab` | exit 0 | command, exit code, offending name |

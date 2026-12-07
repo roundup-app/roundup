@@ -34,17 +34,18 @@ import { PadsControl } from "./pads/AgentPads";
 import { ChangesIcon } from "../changes/ChangesIcon";
 import { activationSource } from "../keys/registry";
 import { PinPanel, openPin, setOpenPin } from "./PinPanel";
+import { pinNeeds } from "./pinFacts";
+import type { Pin } from "@contracts/agent/Pin";
 import { createRowReveal } from "../ui/rowReveal";
 
 const NameField = (props: { node: RailNode; onCommit: (name: string) => Promise<void>; onFailure: (message: string) => void; onCancel: (restore?: boolean) => void }) =>
   <NameFieldShared object={props.node.id} name={props.node.name} surface="rail-name" plain
     commit={text => props.onCommit(text)} close={props.onCancel} fail={message => { if (message !== null) props.onFailure(copy.failed(copy.rename, message)); }} />;
 
-/** The worktree facts a row carries: ahead count, CI, pull request, or that they are unavailable. */
+/** The worktree facts a row carries: CI and pull request. */
 const WorktreeChips = (props: { id: string }) => {
   const connected = useConnectedProject();
   const read = () => connected.worktrees.read(props.id);
-  const worktreeFailure = () => read()?.failure;
 
   const facts = () => {
     const current = read();
@@ -53,10 +54,8 @@ const WorktreeChips = (props: { id: string }) => {
   };
 
   return <span class="worktree-chips row-secondary" data-no-drag="">
-        <Show when={(facts()?.ahead ?? 0) > 0}><span class="worktree-chip" role="img" data-state="ahead" aria-label={copy.worktreeAheadState(facts()!.ahead)}>{copy.worktreeAhead(facts()!.ahead)}</span></Show>
         <Show when={facts()?.ci}>{ci => <span class="worktree-chip" role="img" data-state={ci().state} data-stale={String(ci().stale)} aria-label={copy.worktreeCiText(ci().state, ci().stale, true)}>{copy.worktreeCiGlyph(ci().state)} {copy.ci}<Show when={ci().stale}><span class="worktree-stale">{copy.worktreeStale}</span></Show></span>}</Show>
         <Show when={facts()?.pr}>{pr => <span class="worktree-chip" role="img" data-state={pr().draft === undefined ? "pr" : pr().draft ? "draft" : "open"} data-stale={String(pr().stale)} aria-label={pr().draft === undefined ? copy.worktreePrState(pr().number, pr().stale) : [copy.worktreePrState(pr().number, pr().stale), copy.worktreePrKind(pr().draft!)].join(copy.comma)}>{copy.worktreePrText(pr().number, false)}<Show when={pr().draft !== undefined}> {copy.worktreePrKind(pr().draft!)}</Show><Show when={pr().stale}><span class="worktree-stale">{copy.worktreeStale}</span></Show></span>}</Show>
-        <Show when={worktreeFailure()}><span class="worktree-chip" data-state="unavailable" role="img" aria-label={copy.worktreeUnavailable}>{copy.worktreeUnavailableMark}</span></Show>
   </span>;
 };
 
@@ -152,13 +151,15 @@ const RemovalFailure = (props: { node: RailNode; onRetry: () => void }) => {
   </span>}</Show>;
 };
 
-/** A8654a: 📌 and the pin's fact count on an Agent's row; a click opens the pin panel in the Drawer, a second click closes it. */
+/** A8654a, A8829a: 📌 and the count of the pin's facts that need the user on an Agent's row; a click opens the pin panel in the Drawer, a second click closes it. */
 const PinMark = (props: { node: RailNode }) => {
   const connected = useConnectedProject();
   const pin = () => props.node.kind === "agent" ? props.node.pin : undefined;
   const open = () => connected.drawer.surface()?.kind === "pin" && connected.drawer.content() !== null && openPin() === props.node.id;
 
-  return <Show when={pin()}>{each => <IconButton bare {...ownKeys} class="pin-mark" aria-label={copy.pinMark(each().facts.length)}
+  const needs = (each: Pin) => pinNeeds(each, props.node.kind === "agent" ? props.node.pin_checks : undefined);
+
+  return <Show when={pin()}>{each => <IconButton bare {...ownKeys} class="pin-mark" aria-label={copy.pinMark(needs(each()))}
     onClick={event => {
       event.stopPropagation();
 
@@ -171,8 +172,11 @@ const PinMark = (props: { node: RailNode }) => {
       const id = props.node.id;
       setOpenPin(id);
       connected.drawer.open(() => <PinPanel id={id} />, activationSource(event), { kind: "pin", project: connected.project.path });
-    }}><span aria-hidden="true">{copy.pinGlyph(each().facts.length)}</span></IconButton>}</Show>;
+    }}><span aria-hidden="true">{copy.pinGlyph(needs(each()))}</span></IconButton>}</Show>;
 };
+
+// ISE8838c: the Status label the Daemon gives a Job it ended after ten idle minutes (`IDLE_END_LABEL`).
+const idleEnd = (status: { label: string } | null | undefined) => status?.label === "exited by signal: ended by idleness" ? copy.endedByIdleness : "";
 
 export const RailRowView = (props: {
   actions: RowActions; doorAction?: JSX.Element; onRetryRemoval: () => void;
@@ -227,10 +231,10 @@ export const RailRowView = (props: {
   const statusLabel = () => {
     const status = doorStatus();
 
-    return status?.kind === "error" && connected.rail.dismissed(props.row.node) ? copy.dismissedFailure(status.label) : status?.label ?? "";
+    return idleEnd(status) || (status?.kind === "error" && connected.rail.dismissed(props.row.node) ? copy.dismissedFailure(status.label) : status?.label ?? "");
   };
 
-  /** U7205a, U7205b: the reasons that once took a second line (waiting Door, unreachable Agent, resume wait, Door failure) as Tooltip words. */
+  /** U7205a, U7205b: the reasons that once took a second line (waiting Door, unreachable Agent, undelivered order, resume wait, Door failure) as Tooltip words. */
   const reasons = (): string[] => {
     const count = workstream() && !connected.rail.launching(props.row.node.id) ? waiting() : undefined;
     const reached = unreachable();
@@ -240,9 +244,9 @@ export const RailRowView = (props: {
     return [
       count ? copy.doorStoppedWaiting(count) : "",
       reached ? copy.cantReach(reached.name, reached.unreachable!) : "",
+      copy.orderNotDelivered(door()?.undelivered),
       resume?.at ? copy.resumesAt(doorStatus()?.label ?? "", resume.at) : "",
-      failure || "",
-    ].filter(Boolean);
+      failure || ""].filter(Boolean);
   };
 
   // U7205a: the glyph's Tooltip and accessible name carry the status words, an error's reason included; the row shows none.

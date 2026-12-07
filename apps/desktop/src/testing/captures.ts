@@ -78,7 +78,7 @@ const observerTable = {
   "src/changes/u7700_rendered.test.ts": ["U7700g"],
   "src/changes/u7702_rendered.test.ts": ["U7702g"],
   "src/changes/u7689_rendered.test.ts": ["U7689g"],
-  "src/changes/u7680_rendered.test.ts": ["U7680f"],
+  "src/changes/cvf1e_rendered.test.ts": ["CVF1e"],
   "src/changes/u7690_rendered.test.ts": ["U7690d"],
   "src/changes/u7695_rendered.test.ts": ["U7695d", "U8032d"],
   "src/changes/u7691_rendered.test.ts": ["U7691e"],

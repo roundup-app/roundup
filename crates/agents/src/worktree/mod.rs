@@ -38,6 +38,20 @@ impl Provision {
     }
 }
 
+impl Worktree {
+    /// The Agent id the folder belongs to: its folder is `agent-<id>` (`worktree_path`), whatever
+    /// branch the record follows; the branch's `roundup/agent-<id>` name stands in for any other
+    /// folder name.
+    pub(crate) fn agent_key(&self) -> String {
+        self.path
+            .file_name()
+            .and_then(|name| name.to_str()?.strip_prefix("agent-"))
+            .or_else(|| self.branch.strip_prefix("roundup/agent-"))
+            .unwrap_or(&self.branch)
+            .to_owned()
+    }
+}
+
 impl From<&contracts::agent::Worktree> for Worktree {
     fn from(record: &contracts::agent::Worktree) -> Self {
         Self {
@@ -62,6 +76,7 @@ pub struct Git {
     lock: Arc<(Mutex<bool>, Condvar)>,
     /// G2542: canonical paths of enrolled directories; removal and recovery retain them.
     enrolled: Arc<RwLock<Vec<PathBuf>>>,
+    occupied: Arc<RwLock<Vec<PathBuf>>>,
     /// G2542c: directories a preparation is running in.
     busy: Arc<Mutex<Vec<PathBuf>>>,
     deadline: Option<Instant>,
@@ -84,6 +99,8 @@ pub struct Git {
     /// WL8772a: where a new Worktree on this Mac goes, `<data>/worktrees`; `None` keeps it inside
     /// the Project folder.
     worktree_root: Option<PathBuf>,
+    /// RWM1a: what each checkout's last `state_of` read answered.
+    reads: Arc<reads::Reads>,
 }
 
 /// One worktree as git lists it: its folder, its branch's short name, and its HEAD commit.
@@ -91,6 +108,8 @@ pub(super) struct Listed {
     pub(super) path: PathBuf,
     pub(super) branch: Option<String>,
     pub(super) head: Option<String>,
+    /// The lock's reason, empty when it has none; `None` when the folder is not locked.
+    pub(super) locked: Option<String>,
 }
 
 impl Git {
@@ -103,6 +122,7 @@ impl Git {
             path: path.into(),
             lock: Arc::new((Mutex::new(false), Condvar::new())),
             enrolled: Arc::new(RwLock::new(Vec::new())),
+            occupied: Arc::new(RwLock::new(Vec::new())),
             busy: Arc::new(Mutex::new(Vec::new())),
             deadline: None,
             bound: BOUND,
@@ -115,6 +135,7 @@ impl Git {
             network_limit: None,
             bases: Arc::default(),
             worktree_root: None,
+            reads: Arc::default(),
         }
     }
 
@@ -182,6 +203,7 @@ impl Git {
             scan_reads: self.scan_reads.clone(),
             bases: self.bases.clone(),
             worktree_root: self.worktree_root.clone(),
+            reads: self.reads.clone(),
             ..Self::with_path(self.path.clone())
         }
     }
@@ -191,6 +213,15 @@ impl Git {
         Self {
             deadline: Some(Instant::now() + self.bound),
             ..self.clone()
+        }
+    }
+
+    /// G2a: a bounded operation's fresh budget for the steps after a command that ran past it.
+    fn renewed(&self) -> Self {
+        if self.deadline.is_some() {
+            self.bounded()
+        } else {
+            self.clone()
         }
     }
 
@@ -310,10 +341,17 @@ impl Git {
             plan.owner, plan.commit
         );
         self.update_refs(project, &input)?;
+        if !plan.keeps_branch() {
+            self.record_made(
+                project,
+                &plan.worktree,
+                &format!("refs/heads/{}", plan.worktree.branch),
+            )?;
+        }
         let result = (|| {
             match spare {
                 None => self
-                    .run(
+                    .run_while_changing(
                         project,
                         &[
                             "worktree",
@@ -321,25 +359,23 @@ impl Git {
                             &plan.worktree.path.to_string_lossy(),
                             &plan.worktree.branch,
                         ],
+                        &plan.worktree.path,
                     )
                     .map(drop),
-                Some(spare) => self.take_spare(project, plan, spare),
+                Some(_) => self.take_spare(plan),
             }
             .map_err(failed)?;
-            let exclude = self
+            let after = self.renewed();
+            let exclude = after
                 .run(project, &["rev-parse", "--git-path", "info/exclude"])
                 .map_err(failed)?;
             if plan.worktree.path.starts_with(project) {
-                exclude_worktrees(self, &project.join(exclude)).map_err(failed)?;
+                exclude_worktrees(&after, &project.join(exclude)).map_err(failed)?;
             }
             Ok(plan.worktree.clone())
         })();
         if result.is_err() {
-            if self.deadline.is_some() {
-                self.bounded().recover(project, plan)?;
-            } else {
-                self.recover(project, plan)?;
-            }
+            self.renewed().recover(project, plan)?;
         }
         result
     }
@@ -410,65 +446,174 @@ impl Git {
             ));
         }
         let expected_path = self.listed_path(&plan.worktree.path);
-        let mut registered = false;
-        for (path, reference) in self.registered_worktrees(project)? {
-            if path == expected_path {
+        let mut registered = None;
+        for entry in self.listed(project)? {
+            let reference = entry.branch.map(|b| format!("refs/heads/{b}"));
+            if entry.path == expected_path {
                 if reference.as_deref() != Some(&branch_ref) {
                     return Err(failed("provisioning path belongs to another branch"));
                 }
-                registered = true;
+                registered = Some(entry.locked);
             } else if reference.as_deref() == Some(&branch_ref) {
                 return Err(failed("provisioning branch belongs to another path"));
             }
         }
+        let path = plan.worktree.path.to_string_lossy();
+        let mut cut_short = false;
         if self.exists(&plan.worktree.path) {
-            if !registered {
+            if registered.is_none() {
                 return Err(failed("provisioning path is not its registered Worktree"));
             }
-            if !self
-                .run(&plan.worktree.path, &["status", "--porcelain"])
-                .map_err(failed)?
-                .is_empty()
-            {
-                return Err(failed("unfinished Worktree has edits; preserving it"));
+            cut_short = self.unfinished_checkout(plan)?;
+        }
+        if let Some(locked) = registered {
+            // G2b: git locks a folder `initializing` until its checkout ends.
+            if locked.as_deref() == Some("initializing") {
+                self.run(project, &["worktree", "unlock", &path])
+                    .map_err(failed)?;
             }
-        }
-        if registered {
-            self.run(
-                project,
-                &["worktree", "remove", &plan.worktree.path.to_string_lossy()],
-            )
-            .map_err(failed)?;
-        }
-        if branch.is_some() && !plan.keeps_branch() {
-            self.run(project, &["update-ref", "-d", &branch_ref, &plan.commit])
+            let mut remove = vec!["worktree", "remove"];
+            if cut_short {
+                remove.push("--force");
+            }
+            remove.push(&path);
+            self.run_while_changing(project, &remove, &plan.worktree.path)
                 .map_err(failed)?;
         }
-        self.finish(project, plan)
+        let after = self.renewed();
+        if branch.is_some() && !plan.keeps_branch() {
+            after
+                .run(project, &["update-ref", "-d", &branch_ref, &plan.commit])
+                .map_err(failed)?;
+            after.forget_made(project, &plan.worktree)?;
+        }
+        after.finish(project, plan)
     }
 
-    /// A22: the saved Worktree still names a real directory on its saved branch, checked against
-    /// Git itself rather than trusted from the record. The directory's cleanliness is not this
-    /// check's concern (resume never cares whether it is landed).
-    pub fn verify_resumable(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
+    /// G2b: whether the plan's folder is a checkout cut short, holding only files of the plan's
+    /// commit with some missing; a complete clean checkout is not. Any other change refuses.
+    fn unfinished_checkout(&self, plan: &Provision) -> Result<bool, RpcError> {
+        let folder = &plan.worktree.path;
+        let status = || {
+            self.run_raw(folder, &["status", "--porcelain"])
+                .map_err(failed)
+        };
+        if status()?.is_empty() {
+            return Ok(false);
+        }
+        // git writes the index last; with none, nobody staged anything there to lose.
+        if !self.run(folder, &["ls-files"]).map_err(failed)?.is_empty() {
+            return Err(failed("unfinished Worktree has edits; preserving it"));
+        }
+        self.run(folder, &["read-tree", &plan.commit])
+            .map_err(failed)?;
+        if status()?.lines().all(|line| line.starts_with(" D ")) {
+            Ok(true)
+        } else {
+            Err(failed("unfinished Worktree has edits; preserving it"))
+        }
+    }
+
+    /// A22, AF8717i: the folder the Agent resumes in. Whatever the folder holds or whichever
+    /// branch it is on, it resumes as it is; the branch it is on is returned for the record when
+    /// it differs (RB8811). A folder git lost track of is registered again, touching no working
+    /// file; an adopted one (G12) never is. Only a folder that is gone refuses, after
+    /// `make_again` had its turn: an adopted one's.
+    pub fn verify_resumable(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+    ) -> Result<Option<String>, RpcError> {
         if !self.is_dir(&worktree.path) {
-            return Err(WorktreeError::Missing(worktree.path.display().to_string()).into());
+            return Err(WorktreeError::Gone(worktree.path.display().to_string()).into());
         }
-        let branch_ref = format!("refs/heads/{}", worktree.branch);
-        if self.reference(project, &branch_ref)?.is_none() {
-            return Err(WorktreeError::BranchMissing(worktree.branch.clone()).into());
-        }
-        let expected_path = self.listed_path(&worktree.path);
-        match self
-            .registered_worktrees(project)?
+        let entry = match self.listed_at(project, &worktree.path)? {
+            Some(entry) => entry,
+            None if worktree.adopted => return Ok(None),
+            None => {
+                self.repair_registration(project, worktree)?;
+                self.listed_at(project, &worktree.path)?
+                    .ok_or_else(|| failed("the folder is still not registered"))?
+            }
+        };
+        Ok(entry.branch.filter(|branch| *branch != worktree.branch))
+    }
+
+    /// The worktree git lists at `path`, if any.
+    pub(super) fn listed_at(
+        &self,
+        project: &Path,
+        path: &Path,
+    ) -> Result<Option<Listed>, RpcError> {
+        let path = self.listed_path(path);
+        Ok(self
+            .listed(project)?
             .into_iter()
-            .find(|(path, _)| *path == expected_path)
-        {
-            Some((_, Some(reference))) if reference == branch_ref => Ok(()),
-            Some((_, Some(_))) => Err(WorktreeError::Mismatched.into()),
-            Some((_, None)) => Err(WorktreeError::Detached.into()),
-            None => Err(WorktreeError::Unregistered.into()),
+            .find(|entry| entry.path == path))
+    }
+
+    /// AF8717i: give a folder git no longer lists its registration back, as `git worktree
+    /// repair` does for a moved one: a new administrative entry at a scratch path, its pointer
+    /// written into the folder, then repaired to the folder. HEAD is the recorded branch, else the
+    /// branch roundup made, else the Base; the index is read from HEAD. No working file changes.
+    fn repair_registration(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
+        self.refuse_in_fork()?;
+        let recorded = format!("refs/heads/{}", worktree.branch);
+        let own = self.made_branch(project, worktree)?;
+        let checked_out: Vec<String> = self
+            .listed(project)?
+            .into_iter()
+            .filter_map(|entry| entry.branch.map(|b| format!("refs/heads/{b}")))
+            .collect();
+        let mut branch = None;
+        for name in std::iter::once(&recorded).chain(own.as_ref()) {
+            if !checked_out.contains(name) && self.reference(project, name)?.is_some() {
+                branch = Some(name.clone());
+                break;
+            }
         }
+        let start = match &branch {
+            Some(name) => name.clone(),
+            None => self
+                .commit(project, &worktree.base)?
+                .ok_or_else(|| failed("no commit to register the folder at"))?,
+        };
+        let scratch = tempfile::Builder::new()
+            .prefix(".roundup-repair-")
+            .tempdir_in(
+                worktree
+                    .path
+                    .parent()
+                    .ok_or_else(|| failed("Worktree has no parent"))?,
+            )
+            .map_err(failed)?;
+        let staging = scratch.path().join("agent");
+        self.run(
+            project,
+            &[
+                "worktree",
+                "add",
+                "--no-checkout",
+                "--detach",
+                &staging.to_string_lossy(),
+                &start,
+            ],
+        )
+        .map_err(failed)?;
+        let pointer = std::fs::read(staging.join(".git")).map_err(failed)?;
+        std::fs::write(worktree.path.join(".git"), pointer).map_err(failed)?;
+        self.run(
+            project,
+            &["worktree", "repair", &worktree.path.to_string_lossy()],
+        )
+        .map_err(failed)?;
+        drop(scratch);
+        if let Some(name) = &branch {
+            self.run(&worktree.path, &["symbolic-ref", "HEAD", name])
+                .map_err(failed)?;
+        }
+        self.run(&worktree.path, &["reset", "-q"]).map_err(failed)?;
+        Ok(())
     }
 
     /// G3: `ahead` and `behind` between the Worktree's work and its Base, and whether the Worktree has
@@ -521,14 +666,7 @@ impl Git {
     /// HEAD still counts its commits; a Base that is gone leaves every other branch, tag and remote
     /// as what the work is measured against. Nothing left to count is none.
     fn commits(&self, project: &Path, worktree: &Worktree) -> Result<(u32, u32), RpcError> {
-        let branch = self.reference(project, &format!("refs/heads/{}", worktree.branch))?;
-        let folder = self.listed_path(&worktree.path);
-        let head = self
-            .listed(project)?
-            .into_iter()
-            .find_map(|entry| (entry.path == folder).then_some(entry.head).flatten());
-        let mut tips: Vec<String> = branch.into_iter().chain(head).collect();
-        tips.dedup();
+        let tips = self.tips(project, worktree)?;
         if tips.is_empty() {
             return Ok((0, 0));
         }
@@ -573,6 +711,30 @@ impl Git {
                 Ok((0, count(ahead)?))
             }
         }
+    }
+
+    /// The commits the folder's work ends at: its recorded branch, the branch roundup made and the
+    /// folder's HEAD as git lists it, each once.
+    pub(super) fn tips(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+    ) -> Result<Vec<String>, RpcError> {
+        let mut tips = Vec::new();
+        let named = [
+            Some(format!("refs/heads/{}", worktree.branch)),
+            self.made_branch(project, worktree)?,
+        ];
+        for name in named.iter().flatten() {
+            tips.extend(self.reference(project, name)?);
+        }
+        tips.extend(
+            self.listed_at(project, &worktree.path)?
+                .and_then(|entry| entry.head),
+        );
+        let mut seen = std::collections::HashSet::new();
+        tips.retain(|tip| seen.insert(tip.clone()));
+        Ok(tips)
     }
 
     /// The commit `name` names, or nothing when git cannot resolve it.
@@ -640,66 +802,33 @@ impl Git {
     /// The entries the Worktree's directory changed, and the commits its work holds that the Base
     /// lacks. A directory already gone has no entries.
     pub fn unlanded(&self, project: &Path, worktree: &Worktree) -> Result<(usize, u64), RpcError> {
-        let dirty = if self.exists(&worktree.path) {
+        // A folder git no longer lists cannot be read; its files count as work to keep.
+        let dirty = if !self.exists(&worktree.path) {
+            0
+        } else if self.listed_at(project, &worktree.path)?.is_some() {
             self.leftovers(project, worktree, false)?.0
         } else {
-            0
+            1
         };
         let (_, ahead) = self.commits(project, worktree)?;
         Ok((dirty, u64::from(ahead)))
     }
 
-    pub fn require_landed(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
-        if worktree.adopted {
-            return Ok(());
-        }
-        let (dirty, ahead) = self.unlanded(project, worktree)?;
-        if dirty != 0 || ahead != 0 {
-            return Err(WorktreeError::Unlanded { dirty, ahead }.into());
-        }
-        Ok(())
-    }
-
-    /// G5: delete the Worktree's directory and branch whatever their state; a directory already
-    /// gone is not an error, and only git's record of it is removed.
+    /// G5, AF8717j: delete the Worktree's directory and the branch roundup made, whatever the
+    /// folder holds or which branch it is on; a directory already gone is not an error, and only
+    /// git's record of it is removed.
     pub fn discard(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
         self.refuse_in_fork()?;
-        if worktree.adopted {
+        if worktree.adopted || self.is_occupied(&worktree.path) {
             return Ok(());
         }
         if self.is_enrolled(&worktree.path) {
             return self.discard_prepared(project, worktree);
         }
-        let reference = format!("refs/heads/{}", worktree.branch);
-        let path = self.listed_path(&worktree.path);
-        let registered = self
-            .registered_worktrees(project)?
-            .into_iter()
-            .find(|(entry, _)| *entry == path);
-        match registered {
-            Some((_, branch)) if branch.is_none() || branch.as_deref() == Some(&reference) => {
-                self.run(
-                    project,
-                    &[
-                        "worktree",
-                        "remove",
-                        "--force",
-                        &worktree.path.to_string_lossy(),
-                    ],
-                )
-                .map_err(failed)?;
-            }
-            Some(_) => return Err(failed("recorded Worktree path belongs to another branch")),
-            None if self.exists(&worktree.path) => {
-                return Err(failed("recorded Worktree path is unregistered"));
-            }
-            None => {}
-        }
-        if let Some(head) = self.reference(project, &reference)? {
-            self.run(project, &["update-ref", "-d", &reference, &head])
-                .map_err(failed)?;
-        }
-        Ok(())
+        let tip = self.made_tip(project, worktree)?;
+        let (entry, made) = self.listing(project, worktree)?;
+        self.drop_worktree(project, &worktree.path, entry.as_ref())?;
+        self.delete_made(project, made.as_deref(), tip.as_deref())
     }
 
     pub(super) fn registered_worktrees(
@@ -731,6 +860,11 @@ impl Git {
                     path: self.listed_path(Path::new(&field("worktree ")?)),
                     branch: field("branch refs/heads/"),
                     head: field("HEAD "),
+                    locked: record.split('\0').find_map(|value| {
+                        (value == "locked")
+                            .then(String::new)
+                            .or_else(|| value.strip_prefix("locked ").map(str::to_owned))
+                    }),
                 })
             })
             .collect())
@@ -750,24 +884,28 @@ pub(crate) fn canonical_path(path: &Path) -> PathBuf {
 }
 
 impl Git {
-    fn worktree_path(&self, project: &Path, id: &str) -> PathBuf {
+    /// WL8772a: `<root>/<project name>-<short hash>`, the folder of a local Project's new
+    /// Worktrees and Spare Worktrees (WL8847a); `None` with no root or for a Project on a Machine.
+    pub(crate) fn worktree_parent(&self, project: &Path) -> Option<PathBuf> {
         let local = self
             .machine
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .is_none();
-        match &self.worktree_root {
-            Some(root) if local => {
-                let canonical = canonical_path(project);
-                let digest = sha2::Sha256::digest(canonical.as_os_str().as_encoded_bytes());
-                let hash: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
-                let name = canonical
-                    .file_name()
-                    .map_or_else(|| "root".into(), |name| name.to_string_lossy());
-                root.join(format!("{name}-{hash}"))
-                    .join(format!("agent-{id}"))
-            }
-            _ => project
+        let root = self.worktree_root.as_ref().filter(|_| local)?;
+        let canonical = canonical_path(project);
+        let digest = sha2::Sha256::digest(canonical.as_os_str().as_encoded_bytes());
+        let hash: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+        let name = canonical
+            .file_name()
+            .map_or_else(|| "root".into(), |name| name.to_string_lossy());
+        Some(root.join(format!("{name}-{hash}")))
+    }
+
+    fn worktree_path(&self, project: &Path, id: &str) -> PathBuf {
+        match self.worktree_parent(project) {
+            Some(parent) => parent.join(format!("agent-{id}")),
+            None => project
                 .join(".roundup")
                 .join("worktrees")
                 .join(format!("agent-{id}")),
@@ -805,8 +943,13 @@ mod landed;
 mod landing;
 
 mod prepared;
+mod reads;
 mod removal;
+mod saved;
+mod sweep;
 pub use removal::delete_aside;
+pub use saved::saved_ref;
+pub(crate) use sweep::{DISK_FLOOR, Entry, PathVolume};
 mod spare;
 
 mod call_paths;

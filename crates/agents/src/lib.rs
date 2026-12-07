@@ -21,8 +21,7 @@ use contracts::agent::{
     ChangedFiles, Channel, ChannelEvent, CreateWorkstreamParams, ExtrasAddParams, KeptItem,
     KeptReason, Landed, MoveParams, NodeId, NodeKind, Order, PromptParams, RailNode, Removal,
     RemovalKind, RemoveScope, RemovedItem, RenameParams, RunParams, SetModelParams, SetOrderParams,
-    SignalOutcome, SignalParams, SpawnParams, StartDoorParams, Stray, StrayEvent, WorktreeFate,
-    WorktreeState,
+    SignalOutcome, SignalParams, SpawnParams, StartDoorParams, Stray, StrayEvent, WorktreeState,
 };
 use contracts::project::{Mcp, PrepareParams, ProjectModels, ProjectSettings, Worktrees};
 use contracts::terminal::{OpenParams, Opened, SpawnParams as TerminalSpawn};
@@ -46,6 +45,7 @@ pub use rail::CiLink;
 pub(crate) mod agy;
 pub(crate) mod codex;
 mod convert;
+pub mod file_stream;
 pub mod guard;
 mod hooks;
 pub use hooks::cut_payload;
@@ -245,6 +245,7 @@ struct Shared {
     /// A7498a: how long a first prompt waits for its receipt after its one Enter.
     receipt_bound: Duration,
     first_prompt_bound: Duration,
+    order_pause: Duration,
     /// A7498a: how long a Mode waits to take its first prompt before anything is typed.
     ready_bound: Duration,
     steer: SteerSettings,
@@ -255,6 +256,8 @@ struct Shared {
     resume_effect: Option<ResumeEffect>,
     /// HU83: the Spare Worktrees a spawn takes.
     spares: spare::Spares,
+    /// OC8788a: each Agent's Worktree state, recomputed only when its Worktree changes.
+    worktree_holds: worktree_hold::Holds,
 }
 
 /// What kills a Terminal's program; real `Terminals` in production, a fake where a test needs a
@@ -312,6 +315,13 @@ pub const RECEIPT_BOUND: Duration = Duration::from_secs(60);
 /// U7946a: how long a spawn's first prompt may stay `prepared` before it leaves for `uncertain`
 /// with a cause; apart from `STEER_BOUND`.
 pub const FIRST_PROMPT_BOUND: Duration = Duration::from_secs(60);
+
+/// R8883a: how many times an instruction's Terminal write may fail, known not to have reached the
+/// session, before its delivery is `refused`.
+pub const ORDER_RETRIES: u32 = 5;
+
+/// R8883a: the pause between those tries.
+pub const ORDER_PAUSE: Duration = Duration::from_secs(2);
 
 /// A7498a: how long a Mode waits to be idle after `SessionStart`, before anything is typed.
 pub const MODE_READY_BOUND: Duration = Duration::from_secs(15);
@@ -419,7 +429,7 @@ mod handoff;
 pub use handoff::note_ask;
 mod import_work;
 mod jobs;
-pub use jobs::{JobStop, OpenJob};
+pub use jobs::{IDLE_END_AFTER, IdleWatch, JobStop, OpenJob};
 mod clear;
 mod model_wiring;
 mod offshoot;
@@ -430,9 +440,11 @@ mod removal;
 mod resume_wait;
 pub use resume_wait::RESUME_BODY;
 mod branch_worktree;
+mod order_retry;
 mod printed_run;
 mod remote_wiring;
 mod resume;
+mod resume_fresh;
 mod retry_stop;
 mod session_commands;
 mod spare;
@@ -441,6 +453,7 @@ mod spots;
 mod steer;
 mod store;
 mod wiring;
+mod worktree_hold;
 mod worktree_wiring;
 pub use spare::RunsSetup;
 #[cfg(any(test, feature = "test-support"))]
@@ -488,6 +501,11 @@ struct SteerSettings {
 use store::tests;
 
 impl Agents {
+    /// AMG6: the program the Daemon launches as Claude Code, which the memory guard never ends.
+    pub fn claude_program(&self) -> Option<PathBuf> {
+        self.launcher.program()
+    }
+
     /// HU20a: Agent `id`'s saved conversation: its session id and the complete records of the file
     /// the Adapter resumes from; `None` before the Agent's session started.
     pub fn saved_conversation(&self, id: &str) -> Result<Option<(String, Vec<u8>)>, RpcError> {
@@ -530,6 +548,24 @@ impl Agents {
             let clock = Arc::clone(&self.shared.clock);
             run.replace_fold(claude_code::hookless(move || clock()));
         }
+    }
+
+    /// H8790: a Message reached Agent `id`'s inbox, as `inbox_write` reads it, with no socket.
+    pub fn deliver_for_test(&self, id: &str) -> Result<(), RpcError> {
+        let attempt = self
+            .shared
+            .runs()
+            .slot(id)
+            .map(|slot| slot.attempt().to_string())
+            .ok_or_else(|| RpcError::internal("no running Agent"))?;
+        self.shared
+            .observe(
+                contracts::Actor::daemon(),
+                id,
+                &attempt,
+                Observation::Delivered,
+            )
+            .map(drop)
     }
 
     /// X6570b: run `save_owner` for Agent `id`'s Terminal `terminal_id`.

@@ -161,6 +161,7 @@ impl NodeRow {
             yolo: false,
             channel: None,
             work,
+            undelivered: None,
             stray: Vec::new(),
             engine: self.engine,
             model: self.model,
@@ -171,6 +172,7 @@ impl NodeRow {
             resume: None,
             overview: None,
             start_attribution: self.start_attribution,
+            ended_by: None,
         };
         let role = match self.kind {
             // An Extension's node is built by the Daemon, never stored.

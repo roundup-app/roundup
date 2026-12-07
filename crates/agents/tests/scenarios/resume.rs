@@ -671,6 +671,9 @@ use door::{exited_door, start_door};
 #[path = "resume/history.rs"]
 mod history;
 
+#[path = "resume/fresh.rs"]
+mod fresh;
+
 #[path = "resume/conversion.rs"]
 mod conversion;
 

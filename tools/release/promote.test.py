@@ -470,5 +470,35 @@ class Symbolize(unittest.TestCase):
             self.assertEqual(tar.extractfile(member).read(), b"dwarf")
 
 
+class SoakTests(unittest.TestCase):
+    def test_cb8787h_soak_fails_above_the_bar(self):
+        sys.path.insert(0, str(HERE))
+        import soak
+
+        def ps(*rows):
+            return "\n".join(f"{pid} 1 {time} /Applications/{name}" for pid, time, name in rows)
+
+        window = 30 * 60
+        start = soak.read(ps((10, "1:00.00", "roundup"), (11, "2-00:10:00", "rupd"), (12, "0:01", "zsh")))
+        self.assertEqual(sorted(start), [10, 11])
+        self.assertEqual(start[11][1], 2 * 86400 + 600)
+
+        def run(app, daemon, build=False):
+            end = soak.read(ps((10, app, "roundup"), (11, daemon, "rupd")))
+            return soak.judge(start, end, window, build)
+
+        code, lines = run("1:10.00", "2-00:10:05")
+        self.assertEqual(code, 0, lines)
+        self.assertIn("total 15.0 s of 18.0 s allowed in 1800 s", lines)
+        code, lines = run("1:10.00", "2-00:10:30")
+        self.assertEqual(code, 1)
+        self.assertIn("most CPU: rupd 11", lines)
+        self.assertEqual(run("1:20.00", "2-00:11:00", build=True)[0], 0)
+        self.assertEqual(run("1:40.00", "2-00:20:00", build=True)[0], 1)
+        end = soak.read(ps((10, "1:10.00", "roundup")))
+        code, lines = soak.judge(start, end, window)
+        self.assertEqual((code, lines), (2, ["rupd 11 exited during the window"]))
+
+
 if __name__ == "__main__":
     unittest.main()

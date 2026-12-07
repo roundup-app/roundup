@@ -13,6 +13,8 @@ import type { Message } from "./message/Message";
 import type { NodeId } from "./agent/NodeId";
 import type { PadName } from "./pad/PadName";
 import type { PrCheck } from "./todo/PrCheck";
+import type { PrintedCommandsEvent } from "./agent/PrintedCommandsEvent";
+import type { RailNode } from "./agent/RailNode";
 import type { Requested } from "./project/Requested";
 import type { Route } from "./message/Route";
 import type { StatusEvent } from "./agent/StatusEvent";
@@ -23,6 +25,7 @@ import type { TitleEvent } from "./terminal/TitleEvent";
 import type { Todo } from "./todo/Todo";
 import type { TodoId } from "./todo/TodoId";
 import type { ToolCallEvent } from "./agent/ToolCallEvent";
+import type { WorktreeStateEvent } from "./agent/WorktreeStateEvent";
 
 /**  Pushed to subscribers as a JSON-RPC notification: `{"method":"event","params":<Event>}`. */
 export type EventData = { "name": "workstream.updated", "data": AutoParams } | { "name": "ask.changed", "data": {
@@ -59,6 +62,10 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 } } | { "name": "pad.deleted", "data": PadName } | { "name": "message.sent", "data": Message } | { "name": "message.delivered", "data": Message } | { "name": "message.dropped", "data": Message } | { "name": "route.changed", "data": Route } | { "name": "agent.status", "data": StatusEvent } | { "name": "agent.channel", "data": ChannelEvent } | { "name": "agent.stray", "data": StrayEvent } | { "name": "agent.toolCall", "data": ToolCallEvent } | 
 /**  LH4: the Agent's link set changed; read `agent.links`. */
 { "name": "agent.links", "data": LinksEvent } | 
+/**  OC8788a: the Agent's Worktree state changed; the Daemon holds it, so the App never asks on a timer. */
+{ "name": "agent.worktreeState", "data": WorktreeStateEvent } | 
+/**  OC8788e: the Agent's printed commands changed; the Daemon reads the record on from its last byte, so the App never asks per frame. */
+{ "name": "agent.printedCommands", "data": PrintedCommandsEvent } | 
 /**  LH20: what the Agent made for the user changed; read `agent.made`. */
 { "name": "agent.made", "data": NodeId } | 
 /**  U504: a matched completed turn, independent of Kind or final text contents. */
@@ -74,6 +81,8 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
  *  Older stored invalidations carry no historical publication evidence.
  */
 { "name": "deliverable.changed" } | { "name": "rail.changed" } | 
+/**  RT8881b: derived values moved on these rows (a Workstream's state, a Door's reach); each is the row as `rail.tree` presents it, so a client applies it and reads nothing. */
+{ "name": "rail.nodesChanged", "data": RailNode[] } | 
 /**
  *  A2741a: the exact destination and name committed under the Rail mutation lock.
  *  RF8741a: a removal's stop or delete failed after its reply; the rows are back on the Rail.

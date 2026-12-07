@@ -73,48 +73,19 @@ impl Config {
         daemon.config.write_agents_md();
         tokio::spawn(async move {
             let (changes, mut changed) = mpsc::unbounded_channel();
-            let mut watcher = daemon.config.watcher(changes);
-            let mut inside = daemon.config.watch_dir(watcher.as_mut(), true);
+            let _watch = agents::file_stream::shared().register(
+                &daemon.config.dir,
+                agents::file_stream::Scope::Folder,
+                move |_| {
+                    let _ = changes.send(());
+                },
+            );
             daemon.config.reload(&daemon);
             while changed.recv().await.is_some() {
                 while let Ok(Some(())) = tokio::time::timeout(SETTLE, changed.recv()).await {}
-                if !inside {
-                    inside = daemon.config.watch_dir(watcher.as_mut(), false);
-                }
                 daemon.config.reload(&daemon);
             }
         });
-    }
-
-    fn watcher(&self, changes: mpsc::UnboundedSender<()>) -> Option<notify::RecommendedWatcher> {
-        notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            if event.is_ok() {
-                let _ = changes.send(());
-            }
-        })
-        .ok()
-    }
-
-    /// Watches the folder; when it does not exist yet (and `fallback`), its nearest existing parent
-    /// instead. Returns whether the folder itself is watched.
-    fn watch_dir(&self, watcher: Option<&mut notify::RecommendedWatcher>, fallback: bool) -> bool {
-        use notify::Watcher;
-        let Some(watcher) = watcher else {
-            return true;
-        };
-        if watcher
-            .watch(&self.dir, notify::RecursiveMode::NonRecursive)
-            .is_ok()
-        {
-            return true;
-        }
-        if let Some(parent) = fallback
-            .then(|| self.dir.ancestors().skip(1).find(|p| p.is_dir()))
-            .flatten()
-        {
-            let _ = watcher.watch(parent, notify::RecursiveMode::NonRecursive);
-        }
-        false
     }
 
     fn reload(&self, daemon: &Daemon) {

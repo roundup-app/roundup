@@ -1,12 +1,14 @@
 // fallow-ignore-file duplicate-export -- press supplies Ask slash-key codes; switcherFixture supplies letter-key codes. Tests import each directly.
-import { flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { expect } from "vitest";
+import { makeEventListener } from "@solid-primitives/event-listener";
 import { render, waitFor } from "@solidjs/testing-library";
 import type { Ask } from "@contracts/ask/Ask";
 import type { RailNode } from "@contracts/agent/RailNode";
 import { DrawerHost } from "../drawer/DrawerHost";
 import type { AskRouting } from "../state/asks";
 import { ConnectedProjectContext, connectProject } from "../state/connectedProject";
+import { createNow, DisplayClockContext } from "../state/clock";
 import { createFakeApp } from "../testing/fakeApp";
 import { shownText } from "../testing/rowTip";
 import { ToastHost } from "../testing/toastHost";
@@ -34,6 +36,7 @@ export const mountAskBar = async (asks: Ask[] = [], selected: string | null = nu
   app.handlers["terminal.resize"] = () => null;
   const { factory } = fakeEmulators();
   const connected = await connectProject(app, { name: "p", path }, () => reducedMotion, () => 0, undefined, undefined, undefined, viewing, undefined, routing);
+  await connected.rail.settled();
 
   connected.showView("workstreams");
 
@@ -45,17 +48,19 @@ export const mountAskBar = async (asks: Ask[] = [], selected: string | null = nu
 
   if (selected !== null) connected.rail.select(selected);
 
-  const view = render(() => (
-    <ToastHost><ConnectedProjectContext value={connected}>
+  const view = render(() => {
+    const [visible, setVisible] = createSignal(document.visibilityState !== "hidden");
+
+    makeEventListener(document, "visibilitychange", () => setVisible(document.visibilityState !== "hidden"));
+
+    return <DisplayClockContext value={createNow(() => Date.now(), () => false, visible).subscribe}><ToastHost><ConnectedProjectContext value={connected}>
       <DrawerHost drawer={connected.drawer} reducedMotion={() => true} />
       <button type="button" class="outside">outside</button>
       <div class="centre-stack">{pane && <Pane createEmulator={factory} notice={connected.rail.failure()} retryNotice={() => void connected.rail.refresh({ terminals: true })} />}<AskBar /></div>
-    </ConnectedProjectContext></ToastHost>
-  ));
+    </ConnectedProjectContext></ToastHost></DisplayClockContext>;
+  });
 
   await connected.rail.settled();
-
-
 
 
   return { app, connected, unmount: view.unmount };

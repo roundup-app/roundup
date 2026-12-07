@@ -8,36 +8,10 @@ use super::*;
 /// `agent.status` fired between `open` and this first poll is lost.
 pub(super) fn start_listener(inner: &Arc<Inner>) {
     inner.listener_started.call_once(|| {
-        spawn_push_clock(Arc::downgrade(inner), Arc::clone(&inner.work));
+        crate::clock::spawn_push_clock(Arc::downgrade(inner), Arc::clone(&inner.work));
         // Taken at most once, here, inside the `Once`.
         if let Some(events) = lock(&inner.events).take() {
             spawn_status_listener(Arc::clone(inner), events);
-        }
-    });
-}
-
-/// B22: every half second, sends the pushed digests whose window ended by the Daemon's clock, and
-/// retries the Messages whose receipt is overdue. It runs only while a push waits or a Message is
-/// `pending`; otherwise it sleeps on `Inner::work` and neither reads nor writes the store.
-fn spawn_push_clock(inner: std::sync::Weak<Inner>, work: Arc<tokio::sync::Notify>) {
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(std::time::Duration::from_millis(500));
-        // A stalled clock (a suspended host, a paused test clock) owes one pass, not one per missed tick.
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            tick.tick().await;
-            let Some(inner) = inner.upgrade() else {
-                break;
-            };
-            let pushing = pushes::flush(&inner).await;
-            let pending = failure::sweep(&inner).await;
-            #[cfg(test)]
-            let _ = inner.completed.send("clock");
-            drop(inner);
-            if !(pushing || pending) {
-                work.notified().await;
-                tick.reset();
-            }
         }
     });
 }
@@ -48,10 +22,7 @@ fn spawn_push_clock(inner: std::sync::Weak<Inner>, work: Arc<tokio::sync::Notify
 /// `receiver gone` (B9). A `Lagged` receiver may have missed one of those, so it resyncs from
 /// the Rail instead of guessing what it lost (B9), and tries again on its next event while the
 /// Rail cannot answer.
-fn spawn_status_listener(
-    inner: Arc<Inner>,
-    mut events: tokio::sync::broadcast::Receiver<contracts::Event>,
-) {
+fn spawn_status_listener(inner: Arc<Inner>, mut events: rpc::Live) {
     tokio::spawn(async move {
         let mut resync_due = !resync(&inner).await;
         #[cfg(test)]

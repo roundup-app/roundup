@@ -309,6 +309,10 @@ pub struct DoorFacts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub unreachable: Option<String>,
+    /// R8883b: why the Agent's order or last instruction was never written to its session, once its tries are spent; absent when none is undelivered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub undelivered: Option<String>,
     /// U6248b: the Agent's turn ended on a Claude service error and roundup resumes it; absent when none does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = ResumeWait)]
@@ -321,6 +325,10 @@ pub struct DoorFacts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = StartAttribution)]
     pub start_attribution: Option<StartAttribution>,
+    /// U8825a: who ended the Attempt that has ended; absent while it runs or when no end was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = EndedBy)]
+    pub ended_by: Option<EndedBy>,
 }
 
 /// RO5: a Workstream; its Door's facts stay on it.

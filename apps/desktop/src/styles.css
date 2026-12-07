@@ -150,6 +150,9 @@ p {
 
 .rail[data-slide="fade"] { --rail-slide-duration: var(--duration-reduced); }
 
+/* CF1c: a key fold settles in the cut frame; without this the strip would fall back to the drawer duration. */
+.rail[data-slide="none"] .rail-body { transition: none; }
+
 .rail[data-slide="fade"][data-collapsed] .rail-body {
   opacity: 0;
   transform: none;
@@ -360,12 +363,10 @@ p {
 }
 .window[data-rail="closed"] { --fill-rail: 0rem; }
 .window[data-shelf-mode="reserved"][data-shelf-shown="true"]:not([data-shelf-maximised="true"]) { --fill-reserve: var(--shelf-span); }
-/* U7192: a shown Shelf holds the top right under the window bar, so the Toast stack ends at its leading edge, clear of its header controls. */
-.window[data-shelf-shown="true"] { --toast-inset: var(--shelf-span); }
 /* U7314b: a Pane keeps its three controls at the top right under the window bar, so the Toast stack starts below that row and never covers a control while a Terminal failure shows. */
 .window:has(.pane) { --toast-top: var(--space-5); }
-/* U7310d: a Drawer at its default size holds the right edge, so the Toast stack sits left of it, clear of every Drawer control. */
-.window:has(.drawer[data-open="true"]:not([data-fill="true"])) { --toast-inset: var(--drawer-span); }
+/* U8910a: a shown Shelf and an open Drawer keep their head controls at the top right, so the stack, now at the window corner, starts below those rows and covers no control. */
+.window[data-shelf-shown="true"], .window:has(.drawer[data-open="true"]:not([data-fill="true"])) { --toast-top: calc(var(--space-6) * 4 + var(--space-2)); }
 /* A filled Drawer has no free column: the stack holds its bottom-right corner above the Rail actions bar, and the Drawer's scroll end keeps a stack's height free while a Toast shows, so the Activity and comment block stay clear. */
 .window:has(.drawer[data-fill="true"]) .app-toasts { top: auto; bottom: calc(var(--rail-actions-height) + var(--space-3)); }
 .window:has(.app-toast) .drawer[data-fill="true"] { padding-bottom: calc(var(--space-6) * 6); }
@@ -544,3 +545,10 @@ code {
 .window[data-shelf-maximised="true"]:has(.drawer[data-open="true"][data-maximised="true"]) .shelf { content-visibility: hidden; }
 .window:has(.drawer[data-open="true"][data-maximised="true"]:not([data-fill="true"])) .shelf-edge-slot,
 .window[data-shelf-maximised="true"]:has(.drawer[data-open="true"][data-maximised="true"]) .shelf-edge-slot { visibility: hidden; }
+
+/* CF1b: the first frame after the hold cuts once and only the sidebars slide, on the live page; the transition's own cross-fade would repaint the centre. */
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-name: none;
+}

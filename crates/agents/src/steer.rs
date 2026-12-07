@@ -48,20 +48,20 @@ impl Shared {
                 shared.type_first_prompt(&id, &attempt, &prompt).await
             } else {
                 shared
-                    .coordinate(Actor::daemon(), &id, Some(&attempt), prompt)
+                    .coordinate_with_retries(&id, &attempt, &prompt, delivery.as_deref())
                     .await
             };
             if let Some(delivery) = &delivery {
-                let state = match &result {
-                    Ok(()) => Some(contracts::agent::InstructionState::Submitted),
-                    Err(SteerError::Refused(_)) => {
-                        Some(contracts::agent::InstructionState::Refused)
+                let saved = match &result {
+                    Ok(()) => shared
+                        .rail()
+                        .instruction_state(delivery, contracts::agent::InstructionState::Submitted),
+                    Err(SteerError::Refused(err)) => {
+                        shared.rail().refuse_instruction(delivery, &err.to_string())
                     }
-                    Err(SteerError::Uncertain(_)) => None,
+                    Err(SteerError::Uncertain(_)) => Ok(()),
                 };
-                if let Some(state) = state
-                    && let Err(err) = shared.rail().instruction_state(delivery, state)
-                {
+                if let Err(err) = saved {
                     eprintln!("agents: delivery state of {id} not saved: {err}");
                 }
             }
@@ -493,6 +493,11 @@ impl Shared {
                     .status
                     .as_ref()
                     .map_or(Kind::Working, |status| status.kind);
+                let answers_text = run
+                    .view()
+                    .status
+                    .as_ref()
+                    .is_some_and(|status| crate::stop_asks(status.kind, &status.label));
                 if let Some(attempt) = record.as_ref().and_then(|record| record.attempt.as_deref())
                 {
                     if run.attempt() != attempt {
@@ -526,7 +531,7 @@ impl Shared {
                     completion
                 } else {
                     if ahead
-                        || !matches!(kind, Kind::Idle | Kind::Error)
+                        || !(matches!(kind, Kind::Idle | Kind::Error) || answers_text)
                         || run
                             .steer()
                             .is_some_and(|steer| !steer.submitted.is_closed())
@@ -590,34 +595,54 @@ impl Shared {
         let agent = id.to_owned();
         // B6: await the physical effect before starting the submit timeout. An enqueue
         // acknowledgement could otherwise leave bytes to execute after completion.
-        let effect = self
-            .terminals
-            .write_with(&terminal_id, move |writer| {
-                if let Some(before) = before {
-                    before(&agent)?;
-                }
-                if let (Some(shared), Some(delivery)) = (&retaining, &retained_delivery) {
-                    shared.rail().instruction_state(
-                        delivery,
-                        contracts::agent::InstructionState::Uncertain,
-                    )?;
-                }
-                claude_code::write_submitted(writer, &bytes, slash_written.as_deref()).map_err(
-                    |err| {
-                        RpcError::unknown_outcome(format!(
-                            "Steer bytes may have been written: {err}"
-                        ))
-                    },
-                )
-            })
-            .await;
-        if let (Some(delivery), Err(error)) = (&delivery, &effect)
-            && error.code != code::UNKNOWN_OUTCOME
-        {
-            self.rail()
-                .instruction_state(delivery, contracts::agent::InstructionState::Refused)
-                .map_err(|error| SteerError::Refused(PromptError::Rail(error.into())))?;
-        }
+        let effect = loop {
+            let write = {
+                let (before, agent, bytes) = (before.clone(), agent.clone(), bytes.clone());
+                let (retaining, retained_delivery) = (retaining.clone(), retained_delivery.clone());
+                let slash_written = slash_written.clone();
+                self.terminals
+                    .write_with(&terminal_id, move |writer| {
+                        if let Some(before) = before {
+                            before(&agent)?;
+                        }
+                        if let (Some(shared), Some(delivery)) = (&retaining, &retained_delivery) {
+                            shared.rail().instruction_state(
+                                delivery,
+                                contracts::agent::InstructionState::Uncertain,
+                            )?;
+                        }
+                        claude_code::write_submitted(writer, &bytes, slash_written.as_deref())
+                            .map_err(|err| {
+                                RpcError::unknown_outcome(format!(
+                                    "Steer bytes may have been written: {err}"
+                                ))
+                            })
+                    })
+                    .await
+            };
+            let (Err(error), Some(delivery)) = (&write, &delivery) else {
+                break write;
+            };
+            if error.code == code::UNKNOWN_OUTCOME {
+                break write;
+            }
+            // R8883a: a write known not to have reached the session is made again; R8883b: the
+            // last cause is kept for the parent to read.
+            let tries = if error.code == code::NOT_FOUND {
+                crate::ORDER_RETRIES
+            } else {
+                self.rail()
+                    .note_instruction_try(delivery)
+                    .map_err(|error| SteerError::Refused(PromptError::Rail(error.into())))?
+            };
+            if tries >= crate::ORDER_RETRIES {
+                self.rail()
+                    .refuse_instruction(delivery, &error.message)
+                    .map_err(|error| SteerError::Refused(PromptError::Rail(error.into())))?;
+                break write;
+            }
+            self.pause_between_tries().await;
+        };
         let failure = match effect {
             Err(err) if err.code == code::NOT_FOUND => {
                 let name = self

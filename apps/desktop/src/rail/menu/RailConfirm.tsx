@@ -10,27 +10,16 @@ type Selection = Extract<Confirming, { kind: "remove-selection" }>;
 
 type Removing = Extract<Confirming, { kind: "remove" }>;
 
-const selectionQuestion = (confirming: Selection) =>
-  confirming.unlanded
-    ? { title: copy.removeSelectionQuestion, message: confirming.summary, thisLabel: copy.keepBranch, allLabel: copy.discardWork, cancelLabel: copy.keep }
-    : { title: copy.removeSelectionQuestion, message: confirming.summary, okLabel: copy.removeAll, cancelLabel: copy.keep };
+const selectionQuestion = (confirming: Selection) => ({ title: copy.removeSelectionQuestion, message: confirming.summary, okLabel: copy.removeAll, cancelLabel: copy.keep });
 
-/** `null` while a removal's consequences are read. */
+/** `null` while a removal's consequences are read; only a Workstream or a terminal asks (AF8717a). */
 const removeQuestion = (confirming: Removing) => {
   if (confirming.removal === "reading") return null;
-
-  if (confirming.unlanded?.length && confirming.removal !== null) {
-    const { title, message } = removalQuestion(confirming.removal, confirming.node.name);
-
-    return { title, message: [message, ...confirming.unlanded, copy.removeKeepsBranch].filter(Boolean).join("\n"), thisLabel: copy.removeThis, allLabel: copy.removeAll, cancelLabel: copy.keep };
-  }
-
-  if (confirming.unlanded?.length) return { title: copy.removeUnlandedQuestion(confirming.node.name), message: confirming.unlanded.join("\n"), thisLabel: copy.keepBranch, allLabel: copy.discardWork, cancelLabel: copy.keep };
 
   if (confirming.removal !== null) return removalQuestion(confirming.removal, confirming.node.name);
 
   return {
-    title: confirming.node.kind === "workstream" || confirming.exit !== null ? copy.removeQuestion(confirming.node.name) : copy.stopAndRemoveQuestion(confirming.node.name),
+    title: copy.removeQuestion(confirming.node.name),
     message: confirming.losses.join("\n"),
     okLabel: copy.remove,
     cancelLabel: copy.keep,

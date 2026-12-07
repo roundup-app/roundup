@@ -8,10 +8,12 @@ The owner: "prevent it from happening again or any kind of that cluster of issue
 
 **OC8721b a change wakes the sweep's read.** Given the sweep of OC8721a, when the receiver's Status changes to idle, or a Message to it is added or leaves `pending`, then the next pass reads the Rail and decides as before: the receiver's cause is shown and its batch written again once the schedule of its last write has run. Test: `oc8721b_a_changed_receiver_is_read_and_delivered` (`crates/messages`).
 
+**OC8721c the user's first input wakes the sweep's read.** Given the sweep of OC8721a and an automatic Message `pending` to an idle receiver whose first input has not come (`admits` is false, A5556b), when the user's input reaches the receiver (`submitted`, `admit_input`) and sends no Rail event, so the receiver stays idle, then the next pass reads the Rail and writes the Message once, without a Rail event or a pending change. Before the input, the pass of OC8721a still reads nothing and the Message stays held. Test: `oc8721c_a_first_input_wakes_the_sweep_for_a_waiting_message` (`crates/messages`, fake clock, no `claude`: it fails where `submitted` leaves the cache unchanged).
+
 ## Verification
 
 | Command | Pass | Failure row, one per failure |
 |---|---|---|
-| `cargo nextest run -p messages -E 'test(oc8721)'` | exit 0, OC8721a–b selected | command, exit code, failed test or missing selection |
+| `cargo nextest run -p messages -E 'test(oc8721)'` | exit 0, OC8721a–c selected | command, exit code, failed test or missing selection |
 | `loop/rules.sh scenario-ids` | exit 0 | command, exit code, duplicate heading |
 | `loop/rules.sh vocab` | exit 0 | command, exit code, offending name |

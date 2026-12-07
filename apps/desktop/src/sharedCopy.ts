@@ -28,8 +28,10 @@ export type CopyValue = string | number | undefined;
 
 export const labels = new Map([
   ["held", "held alerts"], ["open-tab", "the selected Project"], ["tab-order", "the Project tab order"], ["project-alerts", "Project alert levels"], ["unseen", "read markers"], ["drafts", "unfinished work"],
-  ["import", "imported work"], ["rail", "Rail layout"], ["app-settings", "settings"], ["updates-told", "update notices"],
-  ["viewer", "panel layout"],
+  ["import", "imported work"], ["rail", "Rail layout"], ["app-settings", "settings"], ["updates-told", "update notices"], ["changes-folds", "Changes folds"],
+  ["viewer", "panel layout"], ["dismissed", "dismissed items"], ["resumed", "resumed Agents"],
+  ["ask-acknowledged", "answered asks"], ["finish-times", "read markers"], ["seen-publications", "read markers"], ["pad-read", "read markers"],
+  ["pad-read-text", "read markers"], ["walk", "Pad walk places"],
  ]);
 
 export const copy = {
@@ -37,6 +39,7 @@ export const copy = {
   ageNow: "now",
   ageSeconds: (value: number) => `${value}s`,
   surfaceLoading: (label: string) => `Loading ${label}…`,
+  surfaceLoadFailed: (label: string) => `${label} could not load; retry.`,
   workstream: word.workstream,
   githubCi: word.githubCi,
   defaultChoice: "Default",

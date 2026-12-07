@@ -1,6 +1,7 @@
 import { copy as sharedCopy } from "../sharedCopy";
 
 export const copy = {
+  alertActionLog: "Alert action failed",
   confirming: "Confirming…",
   removing: sharedCopy.removing,
   copying: sharedCopy.copying,
@@ -16,7 +17,7 @@ export const copy = {
   newAgent: sharedCopy.newAgent,
   nativeRemovalAlertUnavailable: "The removal alert is unavailable. Retry.",
   copied: sharedCopy.copied,
-  surfaceLoadFailed: (label: string) => `${label} could not load; retry.`,
+  surfaceLoadFailed: sharedCopy.surfaceLoadFailed,
   surfaceLoading: sharedCopy.surfaceLoading,
   retry: sharedCopy.retry,
   name: sharedCopy.name,

@@ -137,6 +137,7 @@ fix:
 lint-web:
     & just packages typecheck
     loop/rules.sh scenario-ids
+    loop/rules.sh principle-gates
     test -z "$(find .claude/skills -xtype l)"
     pnpm lint
     pnpm lint:styles
@@ -306,6 +307,10 @@ app-bundle channel="source" n="":
 # DF7078d-f: ship the Stable bundle built with Dev build <dev version> (`0.1.0-dev.<n>`) to the alpha feed, with the owner's gh and no rebuild.
 promote dev_version:
     python3 tools/release/promote.py {{quote(dev_version)}}
+
+# CB8787h: read the CPU time of the App and every rupd for 30 min; exit 1 above the Bar, 2 when a process vanished. `--build` allows the 5% of a `cargo build`.
+soak *args:
+    python3 tools/release/soak.py {{args}}
 
 # Observe an already-built App after extraction, including the existing recovery and shutdown proofs.
 [positional-arguments]

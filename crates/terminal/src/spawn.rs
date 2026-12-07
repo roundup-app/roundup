@@ -383,7 +383,10 @@ impl Terminals {
         let input_clock = Arc::clone(&self.shared.clock);
         std::thread::Builder::new()
             .name(format!("terminal-{number}-input"))
-            .spawn(move || stream::type_queued(number, queued, writer, input_clock))
+            .spawn(move || {
+                crate::prefer_current_thread();
+                stream::type_queued(number, queued, writer, input_clock)
+            })
             .map_err(Error::internal)?;
         let shared = Arc::clone(&self.shared);
         let exit_hold = self.exit_hold.clone();
@@ -403,6 +406,7 @@ impl Terminals {
         std::thread::Builder::new()
             .name(format!("terminal-{number}"))
             .spawn(move || {
+                crate::prefer_current_thread();
                 let closed = host::feed(
                     &shared,
                     number,

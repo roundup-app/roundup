@@ -57,6 +57,9 @@ pub type InboxObserver = Arc<dyn Fn(&str, &[u32]) + Send + Sync>;
 
 type ReadCursor = (PathBuf, Arc<Mutex<u64>>);
 
+/// Told an Agent's id and its transcript path.
+pub(super) type GrownObserver = Arc<dyn Fn(&str, &Path) + Send + Sync>;
+
 #[derive(Default)]
 pub(super) struct InboxState {
     /// B51: the latest check of each Agent's inbox, the Rail fact `inbox`.
@@ -65,8 +68,10 @@ pub(super) struct InboxState {
     pub(super) transcripts: Mutex<HashMap<String, ReadCursor>>,
     /// B50(c): a watch on the folder of each Agent's transcript; the file system says when the file
     /// grew, so no timer decides `delivered`.
-    watches: Mutex<HashMap<String, notify::RecommendedWatcher>>,
+    watches: Mutex<HashMap<String, crate::file_stream::Handle>>,
     pub(super) observer: std::sync::OnceLock<InboxObserver>,
+    /// OC8788d: told an Agent's transcript path each time the watch or a Signal finds it changed.
+    pub(super) grown: std::sync::OnceLock<GrownObserver>,
 }
 
 impl InboxState {
@@ -125,7 +130,6 @@ impl InboxState {
     /// message after the hook that follows its turn, so a Signal alone can come too early. The
     /// file is made after `SessionStart`, so the watch starts at the first scan that finds it.
     fn watch(self: &Arc<Self>, agent: &str, path: &Path) {
-        use notify::Watcher;
         let watching = self
             .watches
             .lock()
@@ -138,27 +142,18 @@ impl InboxState {
         if watching {
             return;
         }
-        let folder = file.parent().unwrap_or(&file).to_owned();
         let (state, name) = (Arc::downgrade(self), agent.to_owned());
-        let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            if event.is_ok_and(|event| {
-                (event.kind.is_modify() || event.kind.is_create()) && event.paths.contains(&file)
-            }) && let Some(state) = state.upgrade()
-            {
-                state.scan(&name, &serde_json::Value::Null);
-            }
-        })
-        .and_then(|mut watcher| {
-            watcher.watch(&folder, notify::RecursiveMode::NonRecursive)?;
-            Ok(watcher)
-        });
-        match watcher {
-            Ok(watcher) => {
-                let mut watches = self.watches.lock().unwrap_or_else(|e| e.into_inner());
-                watches.insert(agent.to_owned(), watcher);
-            }
-            Err(err) => eprintln!("inbox: cannot watch {}: {err}", folder.display()),
-        }
+        let handle = crate::file_stream::shared().register(
+            &file,
+            crate::file_stream::Scope::File,
+            move |_| {
+                if let Some(state) = state.upgrade() {
+                    state.scan(&name, &serde_json::Value::Null);
+                }
+            },
+        );
+        let mut watches = self.watches.lock().unwrap_or_else(|e| e.into_inner());
+        watches.insert(agent.to_owned(), handle);
     }
 
     /// B50(c): on an Agent's Signal, tell the observer the ids its transcript newly records.
@@ -172,9 +167,6 @@ impl InboxState {
         payload: &serde_json::Value,
         read: impl FnOnce(&Path, u64) -> (Vec<u32>, u64),
     ) {
-        let Some(observer) = self.observer.get() else {
-            return;
-        };
         let file = {
             let mut files = self.transcripts.lock().unwrap_or_else(|e| e.into_inner());
             // Each transcript owns its I/O lock; the registry never waits for a scan.
@@ -193,13 +185,18 @@ impl InboxState {
         let Some((path, offset)) = file else { return };
         let mut offset = offset.lock().unwrap_or_else(|e| e.into_inner());
         self.watch(agent, &path);
-        let (ids, next) = read(&path, *offset);
-        *offset = next;
         // The report stays under the transcript's lock, so a scan that reads later ids cannot
         // report them first: receipts reach the observer, and `message.delivered` the Bus, in
         // the order Claude Code recorded them (B3563c).
-        if !ids.is_empty() {
-            observer(agent, &ids);
+        if let Some(observer) = self.observer.get() {
+            let (ids, next) = read(&path, *offset);
+            *offset = next;
+            if !ids.is_empty() {
+                observer(agent, &ids);
+            }
+        }
+        if let Some(grown) = self.grown.get() {
+            grown(agent, &path);
         }
     }
 }
@@ -214,6 +211,14 @@ impl Shared {
             .slot(id)
             .is_some_and(|slot| !matches!(slot, Slot::Gone));
         if accepted {
+            let me = self.me.clone();
+            self.events.inbox.grown.get_or_init(|| {
+                Arc::new(move |agent, path| {
+                    if let Some(shared) = me.upgrade() {
+                        shared.publish_printed(agent, path);
+                    }
+                })
+            });
             self.events.inbox.scan(id, payload);
             self.read_links(id, payload);
         }
@@ -482,6 +487,9 @@ impl Shared {
         if claude_code::toolcall::fold(&mut agent_facts.tool_call, payload, cwd, (self.clock)())
             && let Some(tracked) = &agent_facts.tool_call
         {
+            if claude_code::toolcall::changes_checkout(&tracked.call.tool) {
+                self.git.note_tool_call(id);
+            }
             self.bus.emit(
                 actor.clone(),
                 EventData::AgentToolCall(Box::new(contracts::agent::ToolCallEvent {
@@ -546,7 +554,18 @@ impl Shared {
             Effect::Exit => {
                 run.exit();
                 if let Some(rail) = rail {
-                    rail.detach_terminal(crate::rail::agent_id(id)?)?;
+                    let agent = crate::rail::agent_id(id)?;
+                    rail.detach_terminal(agent)?;
+                    if let Some(end) = run.end() {
+                        rail.record_run_end(agent, run.attempt(), end)?;
+                    }
+                    // A removal in flight owns the folder; AF8717e releases only an ended Agent's.
+                    if !run.closing()
+                        && let Some(worktree) = rail.node(agent)?.worktree()
+                    {
+                        self.spawn_release_ended(id, worktree::Worktree::from(&worktree));
+                    }
+                    self.spawn_sweep();
                 }
             }
             Effect::SaveBackground(background) => {
@@ -788,7 +807,7 @@ fn tick_after(shared: &Shared, tick_at: Option<i64>) -> Option<Instant> {
 }
 
 #[cfg(test)]
-mod a7180_tests;
+pub(crate) mod a7180_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

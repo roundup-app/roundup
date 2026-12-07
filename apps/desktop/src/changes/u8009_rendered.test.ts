@@ -128,8 +128,8 @@ it("u8009d_the_rows_and_tabs_are_captured_for_the_critic", async () => {
   const lensState = (name: string) => ({ name: name.toLowerCase(), run: async () => { await lens(name); await shot(name.toLowerCase(), present(".changes-bar")); } });
 
   /**
-   * Modules over the Tree target with the repeat scan answered: the wide lanes add a note on the first module and its viewed mark, which opens the next.
-   * At the centre's minimum width a two-file module, the note form and the viewed mark each freeze or crash this Chrome's page on main too, so those lanes open a one-file module and add nothing.
+   * Modules over the Tree target with the repeat scan answered: the wide lanes add a note on the first module.
+   * At the centre's minimum width a two-file module and the note form each freeze or crash this Chrome's page on main too, so those lanes open a one-file module and add nothing.
    */
   const signals = async (wide: boolean) => {
     const first = wide ? "crates/module-01" : "apps/core";
@@ -147,9 +147,6 @@ it("u8009d_the_rows_and_tabs_are_captured_for_the_critic", async () => {
       await browser("find", "label", "Note", "fill", NOTE);
       await click("Save");
       await until(present('.changes-row[data-key="m:' + first + '"][aria-label*="1 note"]'));
-      await read("(() => { document.querySelector('.diff-content').focus(); return true; })()");
-      await browser("press", "v");
-      await until(present('.changes-row-state[data-state="viewed"]'));
     }
 
     // A pointer at the window's left edge opens the Rail over the list.

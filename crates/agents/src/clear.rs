@@ -47,7 +47,7 @@ impl Agents {
                 )
                 .await?;
         }
-        self.retain_with(actor, ids, operation, true, None, apply)
+        self.retain_with(actor, ids, operation, true, false, apply)
             .await
             .map(|(removal, out, _)| (removal, out))
     }

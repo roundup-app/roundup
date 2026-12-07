@@ -1,0 +1,34 @@
+# A Daemon's child processes are counted and start on a change (CS8908)
+
+Module: `crates/rpc` (`src/busy.rs`, the spawn helper), `crates/contracts` (`BusyKind`), `crates/agents`, `crates/rupd`, `crates/messages`, `crates/terminal`, `crates/todos` (spawn sites, a source lint test) and `scenarios/` only for this specification. Ids: CS8908a–CS8908f. Work order: [#8908](https://github.com/roundup-app/roundup/issues/8908) (extends CB8787b; needs [#8927](https://github.com/roundup-app/roundup/issues/8927) and [#8928](https://github.com/roundup-app/roundup/issues/8928) for CS8908d–CS8908f). Terms: Daemon, Worktree, Agent, Rail, Busy counters (`GLOSSARY.md`).
+
+A meta-harness Daemon with 11 Terminals and about 12 Worktree Agents used 24–45% of a core with the App in the background; `rup busy` named 24% of its CPU. The rest ran in child processes (`git`, `wt`, `gh`, `ps`) that rupd starts on reads and timers, which no row counts. The Bench adds no Daemon read, so no clause below touches it except CS8908e's equality. Not in scope: `rail.tree` (#8881), the memory guard, timers (#8900) and the cost of `todo.list` (#8901).
+
+## Checks on main
+
+1. `scenarios/cpu-budget.md`, CB8787b and `crates/rpc/src/busy.rs`, `output`: a child the call waits for adds its CPU (`wait4` rusage) to the scoped call's row.
+2. `crates/agents/src/worktrunk.rs`, `crates/agents/src/worktree/mod.rs`, `crates/agents/src/scan.rs`, `crates/agents/src/pr_checks.rs`: today's spawn sites for `wt`, `git`, `ps` and `gh`.
+3. `PRINCIPLES.md`, P10: one idle batch.
+
+**CS8908a one helper starts every child and counts it by kind.** Given a Daemon crate starts a child (`git status`, `wt list`, `gh pr checks`, `ps`, any other), when it runs, then it goes through one helper in `crates/rpc/src/busy.rs`, which names the child by kind and adds a row of `BusyKind::Spawn` named for that kind to `daemon.busy` with calls, wall ms and the child's user and system CPU ms from `wait4` rusage. A child that exits non-zero, fails to start or is killed still counts its call; the CPU of a child the helper does not wait for is zero (policy). The row counts in the kind's row whether or not a scoped RPC call is running, so a timer's children appear. Tests: `cs8908a_spawn_row_counts_calls_wall_and_child_cpu` (a child that spins 200 ms: `cpu_ms` at least 160; a child that sleeps 200 ms: under 5), `cs8908a_spawn_row_counts_a_child_that_fails` (missing program and non-zero exit each add one call), in `busy.rs`. `contracts/generated/` is regenerated from `crates/contracts`, never edited, and `BusyKind::Spawn` is in `GLOSSARY.md` beside Busy counters; `rup busy` prints the new rows like the others (CB8787c).
+
+**CS8908b a new spawn site outside the helper fails CI.** Given the crates `agents`, `rupd`, `messages`, `terminal` and `todos`, when a source lint test reads their text, then `Command::new` and `std::process::Command` appear only in the helper's file, and each other site fails with its path and line. The test reads text only and runs under 1 s. Tests: `cs8908b_command_is_spawned_only_by_the_helper`, in `crates/rpc/src/busy.rs` tests (policy: the allowed file list is the helper alone, so a new exemption is a reviewed diff). Test code under `#[cfg(test)]` and `tests/` is not scanned.
+
+**CS8908c an idle Daemon starts no child.** Given 10 Worktree identities and no change in any of them, when 300 s pass on a paused clock, then the helper counts zero spawns after each Worktree's first read. Test: `cs8908c_ten_idle_worktrees_start_no_child_in_300_s`, in `crates/agents`, a unit test with `tokio::time::pause`, counting at the helper; it fails while any timer or `agent.worktreeState` read starts a child for a Worktree that did not change (policy: independent review traces `agent.worktreeState` and each timer to the cache). `agent.worktreeState` returns the stored state and starts nothing; a landing, a removal and Changes still run their own git calls at once when the user acts (their own clauses hold, and their tests stay).
+
+**CS8908d state is read on a change, and a mark is not stale.** Given the stored Worktree, CI and PR state folds from the change stream of #8927 and #8928, when a head moves, a file changes in that Worktree, a push lands, a `gh` event arrives, or the 60 s forge lane fires for a branch with an open PR, then the state is read once for that cause and the mark updates within the time it does today after a commit, a push or a CI end. The `wt list` 5 s and `--full` 60 s lanes are deleted by #8928, not cached here, and a Worktree another tool made is not read (policy; the clause is met when #8928 merges and CS8908c passes). Tests: `cs8908d_a_head_move_reads_that_worktree_once`, `cs8908d_a_worktree_of_another_tool_is_never_read`, in `crates/agents`.
+
+**CS8908e one edit starts one `git status`, and the Bench adds no call.** Given one file edit in one Worktree, when the Daemon reacts, then it starts at most one `git status` for that Worktree and none for the others. Given the Bench open and closed, when 60 s pass with nothing changing, then every method's `daemon.busy` call count is equal (±1). Tests: `cs8908e_one_edit_starts_one_git_status_for_that_worktree`, in `crates/agents`; `cs8908e_bench_open_and_closed_call_the_same_methods`, in `apps/desktop/src/` (call counts at the RPC client, not timing).
+
+**CS8908f the Daemon's idle cost is measured by process CPU time.** Given a meta-harness Daemon with at least 10 Agents holding Worktrees, none working and no file changing, when 300 s pass (`ps -o time= -p <rupd pid>` before and after), then rupd uses under 3 s of CPU, starts 0 children after each Worktree's first read (the `spawn` rows), and the sum of `rup busy` CPU rows is at least 90% of its `ps` CPU delta. The PR that completes the work states the before and after numbers, measured the same way, and the 30 min figure of every roundup process and its children by CPU-time deltas, never `ps` %CPU or `rup busy` alone. Observer: a Mac or Linux soak (policy; no unit test asserts it, so a missing observation is not a pass). A 10-minute soak with nothing changing shows 0 `git`, `wt`, `gh` and `ps` spawns.
+
+## Verification
+
+Policy: new tests use in-memory fixtures and the helper's counter, no real `claude`, browser or PTY; the two helper tests start `sh` children only. Names are implementation acceptance, not claims that tests exist.
+
+| Command | Pass | Failure row, one per failure |
+|---|---|---|
+| `cargo nextest run -p rpc -p agents -E 'test(cs8908)'` | exit 0, elapsed < 300 s, every named test selected | command, exit code, failed or missing test |
+| `loop/rules.sh vocab` | exit 0 | command, exit code, offending name |
+| `loop/rules.sh scenario-ids` | exit 0 | command, exit code, duplicate heading |
+| `python3 loop/orders.py check <issue-body-file>` | exit 0 before editing the Issue | command, exit code, invalid field |

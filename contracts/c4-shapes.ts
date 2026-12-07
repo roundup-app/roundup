@@ -263,6 +263,8 @@ type AutomaticChanges = { name: "deliverable.changed" }
   // PU3 adds the call-it-a-day event.
   | { name: "agent.callItADay"; data: import("./generated/agent/DayEnded").DayEnded }
   // LH20 adds the made-items event.
+  | { name: "agent.worktreeState"; data: import("./generated/agent/WorktreeStateEvent").WorktreeStateEvent }
+  | { name: "agent.printedCommands"; data: import("./generated/agent/PrintedCommandsEvent").PrintedCommandsEvent }
   | { name: "agent.made"; data: import("./generated/agent/NodeId").NodeId }
   // T7708b adds the pull request read.
   | { name: "todo.prChecked"; data: import("./generated/todo/PrCheck").PrCheck }
@@ -271,7 +273,9 @@ type AutomaticChanges = { name: "deliverable.changed" }
   | { name: "config.changed" }
   | { name: "config.problem"; data: { file: string; cause: string } }
   // RF8741a adds the removal-failed event.
-  | { name: "rail.removalFailed"; data: { operation: string; ids: string[]; text: string } };
+  | { name: "rail.removalFailed"; data: { operation: string; ids: string[]; text: string } }
+  // RT8881b adds the rows-moved event.
+  | { name: "rail.nodesChanged"; data: import("./generated/agent/RailNode").RailNode[] };
 
 // A5765b removes only open Events and replaces open's null result with completion.
 type RenameRequest = Extract<Before["project/Requested"], { kind: "rename" }>;

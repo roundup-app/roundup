@@ -1,5 +1,5 @@
 import { isDoor } from "./doorNode";
-import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { Accessor } from "solid-js";
 import type { Worktree } from "@contracts/agent/Worktree";
 import type { WorktreeState } from "@contracts/agent/WorktreeState";
@@ -7,14 +7,14 @@ import type { AppSeam, DaemonExit } from "../app/seam";
 import { copy } from "./copy";
 import { failureOf } from "../app/failureOf";
 import type { RailState } from "./rail";
-import { NOW_TICK_MS } from "./clock";
+import type { Events } from "../app/events";
 
 type Read = { failure: null; state: WorktreeState } | { failure: string };
 
-type Entry = { identity: Worktree; read: Accessor<Read | undefined>; loading: () => boolean; refresh: () => Promise<Read>; attempted: number };
+type Entry = { identity: Worktree; read: Accessor<Read | undefined>; loading: () => boolean; refresh: () => Promise<Read>; apply: (state: WorktreeState) => void };
 
-/** One visible Project owner; neither consumer can retain an entry across a recorded identity change. */
-export const createWorktreeState = (app: AppSeam, rail: RailState, now: Accessor<number>, daemonExit: Accessor<DaemonExit | null>) => {
+/** One visible Project owner; neither consumer can retain an entry across a recorded identity change. OC8788b: the Daemon holds each state and sends it as an `agent.worktreeState` event; the App asks once on first sight and never on a timer. */
+export const createWorktreeState = (app: AppSeam, rail: RailState, events: Events, daemonExit: Accessor<DaemonExit | null>) => {
   const entries = new Map<string, Entry>();
   const [revision, changed] = createSignal(0);
 
@@ -47,7 +47,7 @@ export const createWorktreeState = (app: AppSeam, rail: RailState, now: Accessor
 
     load();
 
-    return { identity, read, loading: () => loading, attempted: untrack(now) + NOW_TICK_MS, refresh: () => {
+    return { identity, read, loading: () => loading, apply: state => setRead({ failure: null, state }), refresh: () => {
       // Keep the request outcome available to its caller even after the entry is dropped.
       if (!loading) load();
 
@@ -73,12 +73,9 @@ export const createWorktreeState = (app: AppSeam, rail: RailState, now: Accessor
 
       if (!entry) return Promise.resolve({ failure: copy.worktreeReadUnavailable });
 
-      // A view can open just before a coarse tick; skip that tick rather than poll twice within five seconds.
-      if (!entry.loading()) entry.attempted = untrack(now) + NOW_TICK_MS;
-
       return entry.refresh();
     },
-    /** Called once by the connected Project's rendered owner. Uses the App's coarse tick, never a second timer. */
+    /** Called once by the connected Project's rendered owner. */
     watch: (visible: Accessor<boolean>) => {
       // U5643c: Rail ownership changes independently of the coarse polling clock.
       // Only these fields are tracked; name/Status changes leave resources alone.
@@ -107,13 +104,9 @@ export const createWorktreeState = (app: AppSeam, rail: RailState, now: Accessor
 
         if (replaced) changed(value => value + 1);
       });
-      createEffect(now, time => {
-        for (const entry of entries.values()) {
-          if (time - entry.attempted < 5_000) continue;
-          entry.attempted = time;
-          void entry.refresh();
-        }
-      });
+      onCleanup(events.subscribe(event => {
+        if (event.name === "agent.worktreeState") entries.get(event.data.id)?.apply(event.data.state);
+      }));
       onCleanup(clear);
     },
   };

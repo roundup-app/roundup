@@ -1,5 +1,6 @@
-//! HU83: Spare Worktrees, kept ready by the Project's `.roundup/spare.json` and taken by a spawn.
-//! A Spare Worktree is `.roundup/spares/<name>`; `<name>.ready` holds the commit it was made
+//! HU83: Spare Worktrees, kept ready by the Project's `spare.json` in its data folder (WL8847b) and
+//! taken by a spawn. A Spare Worktree is `spare-<n>` in the Project's folder of the data folder's
+//! `worktrees` (WL8847a), and stays there as the Agent's folder; `<name>.ready` holds the commit it was made
 //! ready at, and exists only while it is idle and every command succeeded. A taker removes the
 //! file's claim in `busy` first, so a spawn, a refresh and a fill never touch one together.
 
@@ -43,12 +44,25 @@ struct Shell;
 #[async_trait]
 impl RunsSetup for Shell {
     async fn run(&self, dir: &Path, command: &str) -> i32 {
-        tokio::process::Command::new("/bin/sh")
+        // ISE8838e: a run dropped with its Agent ends the command's whole group, not only its shell.
+        let Ok(mut child) = tokio::process::Command::new("/bin/sh")
             .arg("-c")
             .arg(command)
             .current_dir(dir)
             .stdin(std::process::Stdio::null())
-            .status()
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+        else {
+            return -1;
+        };
+        let _group = child
+            .id()
+            .and_then(|pid| i32::try_from(pid).ok())
+            .and_then(rustix::process::Pid::from_raw)
+            .map(crate::prepared::Group);
+        child
+            .wait()
             .await
             .ok()
             .and_then(|status| status.code())
@@ -62,7 +76,7 @@ pub(crate) struct Spares {
     gate: tokio::sync::Mutex<()>,
     busy: Mutex<HashSet<PathBuf>>,
     failure: Mutex<Option<String>>,
-    watch: Mutex<Option<notify::RecommendedWatcher>>,
+    watch: Mutex<Option<crate::file_stream::Handle>>,
 }
 
 impl Default for Spares {
@@ -95,15 +109,9 @@ impl Spares {
     }
 }
 
-fn settings(project: &Path) -> Settings {
-    std::fs::read(project.join(".roundup").join("spare.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
-}
-
-fn folder(project: &Path) -> PathBuf {
-    project.join(".roundup").join("spares")
+fn is_spare(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("spare-"))
 }
 
 fn marker(path: &Path) -> PathBuf {
@@ -111,13 +119,29 @@ fn marker(path: &Path) -> PathBuf {
 }
 
 impl Shared {
+    /// WL8847b: the Project's spare settings, in its folder of roundup's data folder.
+    fn spare_settings(&self) -> Settings {
+        std::fs::read(self.rail_view.data_dir.join("spare.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// WL8847a: the folder WL8772a's Agent folders are in; with no data folder root, the Project's
+    /// data folder.
+    fn spare_folder(&self) -> PathBuf {
+        self.git
+            .worktree_parent(&self.project_dir)
+            .unwrap_or_else(|| self.rail_view.data_dir.join("spares"))
+    }
+
     fn idle_spares(&self) -> Vec<PathBuf> {
-        let mut found: Vec<PathBuf> = std::fs::read_dir(folder(&self.project_dir))
+        let mut found: Vec<PathBuf> = std::fs::read_dir(self.spare_folder())
             .into_iter()
             .flatten()
             .flatten()
             .map(|entry| entry.path())
-            .filter(|path| path.is_dir())
+            .filter(|path| path.is_dir() && is_spare(path))
             .collect();
         found.sort();
         found
@@ -125,7 +149,7 @@ impl Shared {
 
     /// An idle, ready Spare Worktree, now claimed by the caller until `release_spare`.
     pub(crate) fn claim_spare(&self) -> Option<PathBuf> {
-        if settings(&self.project_dir).count == 0 || !self.git.keeps_spares() {
+        if self.spare_settings().count == 0 || !self.git.keeps_spares() {
             return None;
         }
         let mut busy = self.spares.busy();
@@ -142,6 +166,12 @@ impl Shared {
         self.spares.busy().remove(spare);
     }
 
+    /// The spare became an Agent's folder, or was lost trying: it is no longer ready.
+    pub(crate) fn consume_spare(&self, spare: &Path) {
+        let _ = std::fs::remove_file(marker(spare));
+        self.release_spare(spare);
+    }
+
     /// Prepare the next Spare Worktrees on a task of its own.
     pub(crate) fn keep_spares_later(&self) {
         if let Some(shared) = self.me.upgrade() {
@@ -155,7 +185,8 @@ impl Shared {
             return;
         }
         let _one = self.spares.gate.lock().await;
-        let settings = settings(&self.project_dir);
+        self.git.retire_old_spares(&self.project_dir);
+        let settings = self.spare_settings();
         self.refresh_spares(&settings).await;
         self.fill_spares(&settings).await;
     }
@@ -214,7 +245,10 @@ impl Shared {
         }
         // A folder with no ready file is a preparation a crash cut short.
         for spare in self.idle_spares() {
-            if !marker(&spare).is_file() && !self.spares.busy().contains(&spare) {
+            if !marker(&spare).is_file()
+                && !self.spares.busy().contains(&spare)
+                && self.git.is_detached(&spare)
+            {
                 self.drop_spare(&spare);
             }
         }
@@ -226,7 +260,7 @@ impl Shared {
         let mut n = 0;
         while idle < settings.count {
             n += 1;
-            let path = folder(&self.project_dir).join(format!("spare-{n}"));
+            let path = self.spare_folder().join(format!("spare-{n}"));
             if path.exists() {
                 continue;
             }
@@ -284,19 +318,14 @@ impl Shared {
             return;
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let Ok(mut watcher) = notify::recommended_watcher(move |_| {
-            let _ = tx.send(());
-        }) else {
-            return;
-        };
-        use notify::Watcher;
-        if watcher
-            .watch(&logs, notify::RecursiveMode::NonRecursive)
-            .is_err()
-        {
-            return;
-        }
-        *self.spares.watch.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher);
+        let handle = crate::file_stream::shared().register(
+            &logs,
+            crate::file_stream::Scope::Folder,
+            move |_| {
+                let _ = tx.send(());
+            },
+        );
+        *self.spares.watch.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
         let shared = self.me.clone();
         tokio::spawn(async move {
             while rx.recv().await.is_some() {
@@ -333,5 +362,44 @@ impl Agents {
     #[must_use]
     pub fn with_spare_runner(self, runner: impl RunsSetup + 'static) -> Self {
         self.configure(|shared| shared.spares = Spares::with_runner(Arc::new(runner)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn ise8838e_a_removed_agents_launch_command_leaves_no_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        let command = "sleep 300 & echo $! > pid; wait";
+        let mut run = Box::pin(Shell.run(dir.path(), command));
+        let pid = loop {
+            tokio::select! {
+                _ = &mut run => panic!("the command ended by itself"),
+                _ = tokio::time::sleep(Duration::from_millis(20)) => {
+                    if let Ok(text) = std::fs::read_to_string(&pid_file) && !text.trim().is_empty() {
+                        break text.trim().to_owned();
+                    }
+                }
+            }
+        };
+        drop(run);
+        let gone = || {
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+                stat.rsplit(')')
+                    .next()
+                    .is_some_and(|rest| rest.trim_start().starts_with('Z'))
+            })
+        };
+        let mut tick = tokio::time::interval(Duration::from_millis(20));
+        for _ in 0..200 {
+            tick.tick().await;
+            if gone() {
+                return;
+            }
+        }
+        panic!("the launch command's child {pid} outlived its run");
     }
 }

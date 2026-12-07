@@ -148,16 +148,22 @@ pub struct Ping {
     pub contract: ContractFingerprint,
 }
 
-/// Whether a `daemon.busy` row counts an RPC method or a periodic pass.
+/// What a `daemon.busy` row counts: an RPC method, a periodic pass, or (FC8936a) the CPU of the threads of one kind (`runtime`, `watcher`, `blocking`) and of waited children (`child`), or one child process kind (`spawn`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum BusyKind {
     Method,
     Pass,
+    Spawn,
+    Runtime,
+    Watcher,
+    Blocking,
+    Child,
 }
 
 /// One row of `daemon.busy`: what a method or pass did since the Daemon started. `wall_ms` is wall-clock
-/// time from entry to return, waits included, never CPU time.
+/// time from entry to return, waits included; `cpu_ms` is the CPU the call used, the CPU of the threads
+/// that ran it plus that of the children it waited for.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct BusyRow {
     pub name: String,
@@ -165,6 +171,7 @@ pub struct BusyRow {
     #[specta(type = specta_typescript::Number)]
     pub calls: u64,
     pub wall_ms: f64,
+    pub cpu_ms: f64,
 }
 
 #[derive(Serialize, Deserialize, Type, JsonSchema)]

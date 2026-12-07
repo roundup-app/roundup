@@ -2,6 +2,7 @@
 //! Builder. Stores Messages and Routes, answers the user's and an Actor's calls, and on an `idle`
 //! writes it to the receiving Agent's Claude inbox.
 
+mod clock;
 pub mod continuation;
 mod delivery;
 pub mod digest;

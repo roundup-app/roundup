@@ -185,6 +185,44 @@ impl Rail {
         Ok(json.as_deref().map(serde_json::from_str).transpose()?)
     }
 
+    /// RS8854: keep the cause `id`'s Attempt `attempt` ended with.
+    pub fn record_run_end(
+        &mut self,
+        id: AgentId,
+        attempt: &str,
+        end: &contracts::agent::RunEnd,
+    ) -> Result<(), StoreError> {
+        let stored = serde_json::json!({"attempt": attempt, "end": end});
+        self.db.execute(
+            "UPDATE nodes SET run_end = ? WHERE id = ?",
+            params![stored.to_string(), id.get()],
+        )?;
+        Ok(())
+    }
+
+    /// RS8854: the cause the current Attempt of `id` ended with, `None` before an end or when
+    /// the stored one belongs to an earlier Attempt.
+    pub fn run_end(&self, id: AgentId) -> Result<Option<contracts::agent::RunEnd>, StoreError> {
+        let node = self.node(id)?;
+        let json: Option<String> = self.db.query_row(
+            "SELECT run_end FROM nodes WHERE id = ?",
+            params![id.get()],
+            |row| row.get(0),
+        )?;
+        #[derive(serde::Deserialize)]
+        struct Kept {
+            attempt: String,
+            end: contracts::agent::RunEnd,
+        }
+        let kept: Option<Kept> = json.as_deref().map(serde_json::from_str).transpose()?;
+        Ok(kept
+            .filter(|kept| {
+                node.attempt()
+                    .is_some_and(|now| now == kept.attempt.as_str())
+            })
+            .map(|kept| kept.end))
+    }
+
     /// A8646a: keep each verdict as the latest for its fact number, replacing an earlier one, in
     /// fact order; one transaction.
     pub fn record_pin_checks(
@@ -342,7 +380,9 @@ impl Rail {
     pub(super) fn undelivered_prompts(&self) -> Result<Vec<(String, String)>, StoreError> {
         let mut query = self.db.prepare(
             "SELECT r.agent,d.cause FROM instruction_deliveries d JOIN instruction_revisions r ON r.revision=d.revision
-             WHERE d.first=1 AND d.state IN ('refused','uncertain') AND d.cause IS NOT NULL ORDER BY d.id",
+             WHERE d.state IN ('refused','uncertain') AND d.cause IS NOT NULL
+             AND d.id=(SELECT MAX(l.id) FROM instruction_deliveries l JOIN instruction_revisions q ON q.revision=l.revision WHERE q.agent=r.agent)
+             ORDER BY d.id",
         )?;
         let rows = query
             .query_map([], |row| {
@@ -350,6 +390,47 @@ impl Rail {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
+    }
+
+    /// R8883a: count one more write try of `delivery` and return how many it has had.
+    pub(super) fn note_instruction_try(&mut self, delivery: &str) -> Result<u32, StoreError> {
+        self.db.execute(
+            "UPDATE instruction_deliveries SET tries=tries+1 WHERE id=?",
+            [delivery],
+        )?;
+        Ok(self.db.query_row(
+            "SELECT tries FROM instruction_deliveries WHERE id=?",
+            [delivery],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// R8883a: every first delivery still `prepared` after a refused write, as Rail id, Attempt and
+    /// text, for a reopen to write again.
+    pub(super) fn retrying_first_instructions(
+        &self,
+    ) -> Result<Vec<(String, String, String)>, StoreError> {
+        let mut query = self.db.prepare(
+            "SELECT r.agent,d.attempt,d.text FROM instruction_deliveries d JOIN instruction_revisions r ON r.revision=d.revision
+             WHERE d.first=1 AND d.state='prepared' AND d.tries>0 ORDER BY d.id",
+        )?;
+        let rows = query
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// R8883b: the delivery is `refused` with `cause`, which `undelivered_prompts` reads.
+    pub(super) fn refuse_instruction(
+        &mut self,
+        delivery: &str,
+        cause: &str,
+    ) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE instruction_deliveries SET state='refused', cause=COALESCE(cause,?) WHERE id=? AND state IN ('prepared','refused')",
+            params![cause, delivery],
+        )?;
+        Ok(())
     }
 
     pub(super) fn instruction_state(
@@ -618,7 +699,7 @@ impl Rail {
     }
 
     pub fn node(&self, id: AgentId) -> Result<RailNode, StoreError> {
-        find(&load(&self.db)?, id).cloned()
+        view::load_one(&self.db, id.get())?.ok_or_else(|| StoreError::not_found(GONE_AGENT))
     }
 
     pub fn mark_worktree_provisioning(
@@ -684,6 +765,15 @@ impl Rail {
                 worktree.adopted,
                 id.get()
             ],
+        )?;
+        Ok(())
+    }
+
+    /// RB8811: the Agent's own folder is on `branch` now; the record follows it.
+    pub fn follow_worktree_branch(&mut self, id: AgentId, branch: &str) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE nodes SET worktree_branch = ? WHERE id = ?",
+            params![branch, id.get()],
         )?;
         Ok(())
     }

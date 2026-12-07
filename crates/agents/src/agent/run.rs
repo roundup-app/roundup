@@ -519,9 +519,13 @@ impl Run {
                 EndedBy::UserStop => "stopped by you",
                 EndedBy::Guard if end.cause.is_none() => "ended by the memory guard",
                 EndedBy::Guard => "ended by roundup",
-                EndedBy::AgentExit | EndedBy::HostDied => "host died",
+                EndedBy::Idle => "ended by idleness",
+                EndedBy::AgentExit | EndedBy::HostDied => "not sent by roundup",
             };
             let label = format!("exited by signal: {by}");
+            debug_assert!(
+                end.ended_by != EndedBy::Idle || label == contracts::agent::IDLE_END_LABEL
+            );
             for shown in status.iter_mut().chain(self.fold.view.status.as_mut()) {
                 shown.label.clone_from(&label);
             }
@@ -532,6 +536,10 @@ impl Run {
     /// A8473e: `by` is ending this run; the first cause named stands.
     pub(crate) fn note_end(&mut self, by: EndedBy, cause: Option<String>) {
         self.end_hint.get_or_insert((by, cause));
+    }
+
+    pub(crate) fn end(&self) -> Option<&RunEnd> {
+        self.end.as_ref()
     }
 
     /// A sender of the end is under way, so a stream end is no news.
@@ -584,6 +592,14 @@ impl Run {
     /// The program is gone.
     pub(crate) fn ended(&self) -> bool {
         self.life.ended()
+    }
+
+    /// U8825a: who ended the program, once it has ended and the end was recorded.
+    pub(crate) fn ended_by(&self) -> Option<EndedBy> {
+        self.end
+            .as_ref()
+            .filter(|_| self.ended())
+            .map(|end| end.ended_by)
     }
 
     /// A stop begins; `false` when one is already under way.

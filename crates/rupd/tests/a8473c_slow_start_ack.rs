@@ -32,6 +32,9 @@ if resumed:
     while not os.path.exists('@DIR@' + '/held'):
         time.sleep(0.02)
 settings = json.load(open(sys.argv[sys.argv.index('--settings')+1]))
+saved = os.path.join('@DIR@', 'config', 'projects', '-fixture')
+os.makedirs(saved, exist_ok=True)
+open(os.path.join(saved, '11111111-1111-4111-8111-111111111111.jsonl'), 'w').close()
 payload = json.dumps({'hook_event_name':'SessionStart','source':'resume' if resumed else 'startup','session_id':'11111111-1111-4111-8111-111111111111'})
 for group in settings['hooks']['SessionStart']:
     for hook in group['hooks']:

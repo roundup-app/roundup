@@ -1,7 +1,8 @@
+import { PadHost } from "../pads/PadDrawer";
 import "./styles.css";
 import ChevronDown from "@lucide/solid/icons/chevron-down";
 import ChevronUp from "@lucide/solid/icons/chevron-up";
-import { createMemo, createSignal, lazy, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { usePadList } from "../pads/padList";
 import { usePadRead } from "../pads/padRead";
 import { isDoor } from "../state/doorNode";
@@ -10,8 +11,8 @@ import { useConnectedProject } from "../state/connectedProject";
 import { IconButton } from "../ui/IconButton";
 import { inlineFor, LinksView, specOf } from "./catalogue";
 import { copy } from "./copy";
+import { logFailureAs } from "../app/log";
 
-const PadHost = lazy(() => import("../pads/PadDrawer").then(module => ({ default: module.PadHost })));
 
 /**
  * LH6 to LH10: the links header, laid over the top edge of the shown Agent's Terminal (Pane's `header`), out of the layout flow, so it
@@ -74,7 +75,7 @@ export const LinksHeader = (props: { active: () => boolean }) => {
     editor: () => {
       const id = door()?.id;
 
-      if (id) void app.rpc("agent.dir", { id }).then(({ path }) => app.openInEditor(path)).catch(error => console.error(error));
+      if (id) void app.rpc("agent.dir", { id }).then(({ path }) => app.openInEditor(path)).catch(logFailureAs(copy.openAgentDirectoryLog, undefined));
     },
     terminal: () => {
       const id = door()?.id;
@@ -86,11 +87,11 @@ export const LinksHeader = (props: { active: () => boolean }) => {
 
       if (item.kind === "pad") drawer.open(() => <PadHost name={item.id} />, "pointer", { kind: "pad", project: project.path });
       // LH22: a file opens as Made opens a Deliverable (DV5); a gone one shows no error and the list is read again.
-      else void openDeliverable(app, project.path, item.id).then(cause => { if (cause && agent) made.refresh(agent); }, error => console.error(error));
+      else void openDeliverable(app, project.path, item.id).then(cause => { if (cause && agent) made.refresh(agent); }, logFailureAs(copy.openDeliverableLog, undefined));
     },
     // LH28: the path is the Daemon's resolved one; the editor opens at its line as the Changes view's E key does.
-    file: (path: string, line?: number) => void app.openInEditor(path, line).catch(error => console.error(error)),
-    open: (url: string) => void app.openTarget({ kind: "url", url }).catch(error => console.error(error)),
+    file: (path: string, line?: number) => void app.openInEditor(path, line).catch(logFailureAs(copy.openFileLog, undefined)),
+    open: (url: string) => void app.openTarget({ kind: "url", url }).catch(logFailureAs(copy.openLinkLog, undefined)),
   };
 
   return (

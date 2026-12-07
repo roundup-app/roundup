@@ -26,7 +26,7 @@ pub(super) struct Inner {
     pub(super) listener_started: std::sync::Once,
     /// Subscribed at `open`, before any runtime may exist, so no `agent.status` fires between
     /// `open` and the listener's first poll; `start_listener` takes it out at most once.
-    pub(super) events: Mutex<Option<tokio::sync::broadcast::Receiver<contracts::Event>>>,
+    pub(super) events: Mutex<Option<rpc::Live>>,
     /// A `Ctx` for the calls the listener makes on its own behalf (B9's resync), and where the
     /// Touches of the Messages the Daemon makes (B17) are logged.
     pub(super) touches: Arc<provenance::Touches>,
@@ -139,6 +139,14 @@ impl Messages {
         if tokio::runtime::Handle::try_current().is_ok() {
             start_listener(&self.inner);
         }
+    }
+
+    /// One pass of the push clock: the digests whose window ended, then the overdue retries.
+    /// Returns when the next is due, `None` when only an event can change what a pass does.
+    pub async fn clock_pass(&self) -> Option<i64> {
+        let pushing = crate::pushes::flush(&self.inner).await;
+        let retrying = crate::failure::sweep(&self.inner).await;
+        pushing.into_iter().chain(retrying).min()
     }
 
     pub(super) fn store(&self) -> Result<MutexGuard<'_, Store>, Error> {

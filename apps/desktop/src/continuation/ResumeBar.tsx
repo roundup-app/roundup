@@ -1,5 +1,5 @@
 import "./styles.css";
-import { createEffect, Show, untrack } from "solid-js";
+import { createEffect, createMemo, Show, untrack } from "solid-js";
 import { unknownOutcomeLine } from "../app/failureOf";
 import { dismissable, RecoveryButtons } from "../ink/recovery";
 import { FloatingLine } from "../ink/FloatingLine";
@@ -8,9 +8,12 @@ import { createMessageToast } from "../ink/messageToast";
 import { LEADER } from "../keys/chords";
 import { registerKeys } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
+import type { ConnectedProject } from "../state/connectedProject";
+import { sum } from "../state/continuation";
 import type { Tally } from "../state/continuation";
 import type { ToastQueue } from "../toasts/queue";
 import { copy } from "./copy";
+import { endedOutside, resumeEndedOutside } from "./resumeEnded";
 
 const lineOf = ({ resumed, failed }: Tally): string => {
   if (failed > 0) return copy.resumedSome(resumed, resumed + failed);
@@ -22,10 +25,10 @@ const lineOf = ({ resumed, failed }: Tally): string => {
  * U7211a to U7211c: the one slim line in the Terminal's top inset (Pane's `over`). It says so when the shown Project's
  * selected Agent has unfinished work the user has not dismissed, with Resume and Dismiss, and stays empty and hidden otherwise; showing it
  * resizes nothing (U3807, U4590) and lies within the inset, off every row (LH12). It never resumes by itself. `⌘K U` and the command
- * list resume every Agent's, while one has some, and a Toast says how many resumed. A failed resume, or a failed read of
+ * list resume every Agent's, while one has some, and every Agent an outside signal ended, in every open Project (U8825a), and a Toast says how many resumed. A failed resume, or a failed read of
  * unfinished work, shows as a Toast with its retry and Dismiss (U7314g); the line is only the notice and holds no failure.
  */
-export const ResumeBar = (props: { notify: ToastQueue["notify"]; active: () => boolean }) => {
+export const ResumeBar = (props: { notify: ToastQueue["notify"]; active: () => boolean; projects: () => readonly ConnectedProject[] }) => {
   const { rail, continuation: work, project } = useConnectedProject();
   const id = () => rail.selected() ?? "";
 
@@ -50,7 +53,12 @@ export const ResumeBar = (props: { notify: ToastQueue["notify"]; active: () => b
 
   const report = (tally: Tally) => props.notify({ key: `resume:${project.path}`, item: `resume:${project.path}`, project: project.path, selected: false, kind: tally.failed > 0 ? "error" : "done", name: copy.title, line: lineOf(tally), open: () => null });
 
-  registerKeys({ kind: "leader" }, [{ action: LEADER["leader.resume"], capture: () => ({ available: () => props.active() && work.count() > 0, invoke: () => void work.resumeAll().then(report) }) }]);
+  /** U8825a: the U7211d work and every Agent an outside signal ended, in every open Project. */
+  const everyProject = async (): Promise<Tally> => sum(await Promise.all(props.projects().flatMap(connected => [connected.continuation.resumeAll(), resumeEndedOutside(connected)])));
+
+  const endedOutsideAny = createMemo(() => props.projects().some(connected => endedOutside(connected.rail.nodes).length > 0));
+
+  registerKeys({ kind: "leader" }, [{ action: LEADER["leader.resume"], capture: () => ({ available: () => props.active() && (endedOutsideAny() || props.projects().some(connected => connected.continuation.count() > 0)), invoke: () => void everyProject().then(report) }) }]);
 
   createEffect(visible, (now, was) => {
     if (untrack(props.active) && was && !now && document.activeElement === document.body) queueFocus(() => void focusCentre());

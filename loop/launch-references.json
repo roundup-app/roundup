@@ -721,7 +721,7 @@
     "data": "Calls the audited support/rupd_harness.rs with an explicit ROUNDUP_DATA_DIR in the test TempDir; no fallback data resolver.",
     "kind": "reference"
   },
-  "crates/rupd/tests/ia8643f_refusal_names_the_field.rs": {
+  "crates/rupd/tests/af8717_agent_folders.rs": {
     "cleanup": "Launch owner above supplies cleanup; this caller launches no executable itself.",
     "data": "Uses audited desktop fixture or a fake/client reference; no separate built-Daemon launch.",
     "kind": "reference"
@@ -901,6 +901,11 @@
     "data": "Uses audited desktop fixture or a fake/client reference; no separate built-Daemon launch.",
     "kind": "reference"
   },
+  "tools/release/soak.py": {
+    "cleanup": "Reads ps output only; starts no executable.",
+    "data": "Reads process CPU time; no separate built-Daemon launch.",
+    "kind": "reference"
+  },
   "tools/release/symbolize.py": {
     "cleanup": "Launch owner above supplies cleanup; this caller launches no executable itself.",
     "data": "Uses audited desktop fixture or a fake/client reference; no separate built-Daemon launch.",
@@ -914,6 +919,16 @@
   "tools/typed-calls/guard.sh": {
     "cleanup": "Reads source files only; starts no process.",
     "data": "Greps committed rupd sources for method-name calls; no Daemon launch.",
+    "kind": "reference"
+  },
+  "crates/rupd/tests/r8883_refused_orders.rs": {
+    "cleanup": "No separate built-Daemon launch site.",
+    "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
+    "kind": "reference"
+  },
+  "crates/rpc/tests/hl8977.rs": {
+    "cleanup": "No separate built-Daemon launch site.",
+    "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
     "kind": "reference"
   }
 }

@@ -1,4 +1,5 @@
 import { appDark, followAppAppearance } from "../settings/preferences";
+import { boxesOf, boxTargets, drawnSource } from "./boxLines";
 import { copy } from "./copy";
 import { createElement } from "react";
 import type { ComponentType } from "react";
@@ -6,7 +7,10 @@ import { createRoot } from "react-dom/client";
 import * as v from "valibot";
 import type { VisualMount } from "./visualBlocks";
 
-export type CanvasElement = { id: string; version: number; isDeleted?: boolean };
+export type CanvasElement = { id: string; version: number; isDeleted?: boolean; x?: number; y?: number; width?: number; height?: number };
+
+/** Where the canvas shows the scene: a scene point is at `(point + scroll) * zoom` from the canvas corner. */
+export type CanvasView = { scrollX: number; scrollY: number; zoom: { value: number } };
 
 export type CanvasProps = {
   initialData: { elements: CanvasElement[]; scrollToContent: boolean };
@@ -14,7 +18,7 @@ export type CanvasProps = {
   zenModeEnabled: boolean;
   theme: "light" | "dark";
   UIOptions: { canvasActions: Record<string, boolean> };
-  onChange(elements: readonly CanvasElement[]): void;
+  onChange(elements: readonly CanvasElement[], view?: CanvasView): void;
   /** Called once with the canvas handle; the Pad fits the scene to the canvas through it. */
   excalidrawAPI(api: { scrollToContent(target: readonly CanvasElement[], options: { fitToViewport: boolean; viewportZoomFactor: number }): void }): void;
 };
@@ -60,7 +64,7 @@ const sceneElements = (canvas: CanvasApi, text: string) => {
 
 /** U7415a: a Drawing's scene, or its Mermaid source laid out as one, as an SVG document; rejects when the text is neither. */
 export const exportDrawing = async (canvas: CanvasApi, text: string) => {
-  const elements = isScene(text) ? sceneElements(canvas, text) : await canvas.fromMermaid(text);
+  const elements = isScene(text) ? sceneElements(canvas, text) : await canvas.fromMermaid(drawnSource(text));
 
   return canvas.exportToSvg(elements.filter((element) => !element.isDeleted));
 };
@@ -75,8 +79,12 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
   let editing = false;
   let render = () => {};
 
+  const frame = document.createElement("div");
   const surface = document.createElement("div");
+
+  frame.className = "visual-drawing-frame";
   surface.className = "visual-drawing-surface";
+  frame.append(surface);
   const edit = document.createElement("button");
 
   const setEditing = (next: boolean) => {
@@ -124,9 +132,9 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
   edit.hidden = readonly;
   // listener-owner: the mount's release function removes it
   edit.addEventListener("click", () => setEditing(true));
-  host.append(surface);
+  host.append(frame);
 
-  if (!readonly) host.append(edit);
+  if (!readonly) frame.append(edit);
 
   const fail = () => {
     const source = document.createElement("pre");
@@ -142,6 +150,7 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
   const show = (elements: CanvasElement[]) => {
     let last = signature(elements);
     let fitted = false;
+    let view: CanvasView = { scrollX: 0, scrollY: 0, zoom: { value: 1 } };
     let handle: Parameters<CanvasProps["excalidrawAPI"]>[0] | undefined;
 
     const initialData = { elements, scrollToContent: true };
@@ -156,7 +165,7 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
         theme: appDark() ? "dark" : "light",
         UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false } },
         excalidrawAPI: (api) => (handle ??= fitted ? undefined : api),
-        onChange: (current) => {
+        onChange: (current, next) => {
           // Excalidraw's constructor-time scroll is lost and measures the window; fit once the canvas has mounted and been measured.
           // The scene fills 60% of the canvas. The canvas is a fixed 360 px, so the 20% left above and below is 72 px, clear of Excalidraw's 57 px footer and its toolbar.
           if (handle) {
@@ -164,6 +173,9 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
             handle = undefined;
             fitted = true;
           }
+
+          if (next) view = next;
+          mark();
 
           if (readonly) return;
 
@@ -182,6 +194,8 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
       }),
     );
 
+    const { mark } = boxTargets({ host, surface, elements, boxes: isScene(text) ? new Map() : boxesOf(text), view: () => view, editing: () => editing });
+
     render();
     stopAppearance = followAppAppearance(render);
   };
@@ -193,7 +207,7 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
       fail();
     }
   } else {
-    canvas.fromMermaid(text).then(
+    canvas.fromMermaid(drawnSource(text)).then(
       (elements) => {
         if (live) show(elements);
       },

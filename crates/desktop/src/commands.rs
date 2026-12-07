@@ -63,7 +63,7 @@ pub(crate) fn invoke_handler<R: Runtime>()
     handler
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn recent_projects(state: State<'_, AppState>) -> Result<Vec<String>, RpcError> {
     state.recent_projects()
 }
@@ -82,7 +82,7 @@ async fn opencode_binary(
     Ok(state.opencode_binary().await)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn projects(state: State<'_, AppState>) -> Result<Vec<Listed>, RpcError> {
     state.projects()
 }
@@ -96,7 +96,7 @@ async fn open_project<R: Runtime>(
     state.open_project(&app, Path::new(&path)).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn canonical_project_path(path: String) -> Result<String, RpcError> {
     Path::new(&path)
         .canonicalize()
@@ -109,7 +109,7 @@ fn canonical_project_path(path: String) -> Result<String, RpcError> {
         })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn close_project(state: State<'_, AppState>, path: String) -> Result<(), RpcError> {
     state.close_project(&path)
 }
@@ -268,7 +268,7 @@ async fn fork_make(
         .map_err(RpcError::internal)?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_project(
     state: State<'_, AppState>,
     path: String,
@@ -382,7 +382,7 @@ async fn open_in_editor(
 }
 
 /// The image's bytes are the request body and its media type the `type` header, so no byte list crosses as JSON.
-#[tauri::command]
+#[tauri::command(async)]
 fn save_pasted_image(request: tauri::ipc::Request<'_>) -> Result<String, RpcError> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(RpcError::new(
@@ -400,7 +400,7 @@ fn save_pasted_image(request: tauri::ipc::Request<'_>) -> Result<String, RpcErro
 }
 
 /// Copies a dropped image file into the pasted-image folder, since only this App may open a dragged screenshot thumbnail (U7659a).
-#[tauri::command]
+#[tauri::command(async)]
 fn save_dropped_image(path: String) -> Result<String, RpcError> {
     paste::save_dropped_in_cache(std::path::Path::new(&path)).map(|copy| copy.display().to_string())
 }

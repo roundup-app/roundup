@@ -109,7 +109,7 @@
   background: var(--sunken);
 }
 
-/* The only control drawn above the diff: Close, and Send notes when notes wait, in the top-right corner of the diff's first row. */
+/* The only control drawn above the diff: Close, in the top-right corner of the diff's first row. */
 .changes-corner {
   position: absolute;
   inset-block-start: 0;
@@ -124,10 +124,10 @@
 /* The corner stands over the diff's first row, whose own buttons stop short of it. */
 .changes-view .module-head { flex: none; box-sizing: border-box; block-size: var(--changes-row); }
 .changes-view .module-head::after { content: ""; flex: none; width: calc(var(--space-5) + var(--space-3)); }
-.changes-view:has(.changes-send) .module-head::after { width: calc(var(--space-5) * 2 + var(--space-3)); }
+.changes-view[hidden] { display: none; }
 .changes-view .changes-overview { margin-block-start: var(--changes-row); }
 
-/* The list's first row: the lens tabs, then the toggle that shows viewed items. */
+/* The list's first row: the lens tabs. */
 .changes-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); block-size: var(--changes-row); box-sizing: border-box; padding-inline-end: var(--space-2); }
 
 .changes-remote {
@@ -178,20 +178,28 @@
 .image-pane { flex: 1; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--space-3); }
 .image-version { margin: 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .image-version figcaption { margin: 0; color: var(--text); font: var(--text-small) var(--font-ui); }
-.image-note { margin: 0; color: var(--grey); font: var(--text-small) var(--font-ui); }
+.image-note { margin: 0; min-block-size: 1lh; color: var(--grey); font: var(--text-small) var(--font-ui); }
 .image-version img { max-width: 100%; height: auto; align-self: flex-start; background: var(--sunken); }
 .image-failed { margin: 0; color: var(--text); font: var(--text-small) var(--font-ui); }
 
-/* U7680a: the open module's header holds the Viewed button and, after a change, its words. */
+/* The open module's header holds its path and counts, and the note button. */
 .module-head { display: flex; align-items: center; gap: var(--space-3); padding-inline: var(--space-3); }
 .module-identity { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--space-3); }
 .module-identity p { margin: 0; }
 .module-identity .diff-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .module-identity .diff-counts { flex: none; color: var(--grey); }
-.module-changed { flex: none; color: var(--text); font: var(--text-small) var(--font-ui); }
+/* CVF1b, CVF1c: a file's name line: chevron, path, +a −r and a dot slot that keeps its width, so the dot appearing moves nothing. */
+.file-line { display: flex; align-items: center; gap: var(--space-2); inline-size: 100%; min-block-size: var(--changes-row); padding-inline: var(--space-3); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.file-line .diff-path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-line .diff-counts { flex: none; color: var(--grey); }
+.file-line-dot { flex: none; display: inline-flex; align-items: center; justify-content: center; inline-size: var(--space-4); block-size: var(--space-4); }
+.file-line-chevron { display: inline-flex; flex: none; color: var(--grey); }
+.file-line:hover .file-line-chevron, .file-line:focus-visible .file-line-chevron { color: var(--text); }
+.file-line-mark { inline-size: var(--space-2); block-size: var(--space-2); border-radius: var(--radius-round); background: var(--accent); }
+.module-identity .file-line { padding-inline: 0; }
 .module-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 /* U7543c: no `position` here; the scroll bars' sheet makes this host the offset parent of its files, which DiffReader reads as `offsetTop`. */
-.module-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; }
+.module-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; scroll-padding-block-start: var(--changes-row); overscroll-behavior: contain; }
 .module-file { display: flex; flex-direction: column; border-block-end: var(--hairline-width) solid var(--hairline); }
 .module-file .diff-reader { flex: none; }
 /* U8031b: a waiting file's block is the library's own ground (white, not --diff-ground), so the ground does not change when its lines arrive; no text sits on it. */
@@ -205,22 +213,20 @@
 .changes-tree { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding-inline-end: var(--space-2); }
 .change-map { position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: var(--space-2); display: flex; flex-direction: column; gap: calc(var(--space-1) / 2); padding: 0; margin: 0; }
 .change-map-block { position: relative; flex: 0 1 0; min-block-size: var(--space-1); border-radius: var(--radius-scrollbar); background: var(--scrollbar-thumb); }
-.change-map-block:has([data-viewed]) { background: var(--grey); }
 .change-map-block:has([data-open]) { background: var(--accent); }
 .change-map-block:not(:has([data-open])):has(.change-map-hit:hover) { background: var(--text); }
 /* U8012c: the button covers its block and half the gap on each side, so neighbours' targets meet and never overlap. */
 .change-map-hit { position: absolute; inset-inline: 0; inset-block: calc(var(--space-1) / -4); padding: 0; border: 0; background: none; cursor: pointer; }
 .changes-tree .changes-row { align-items: baseline; min-height: var(--space-5); padding: var(--space-1) var(--space-3); font: var(--text-small) var(--font-ui); text-align: start; }
-/* U8009a: a file row sits one indent step inside its module's name, which starts after the row padding, the mark and the gap: 8 + 12 + 4 px. */
-.changes-tree .changes-row[data-level="2"] { padding-inline-start: var(--space-6); }
+/* U8009a: a file row sits one indent step inside its module's name, which starts 8 px past the open row accent bar's inner edge. */
+.changes-tree .changes-row[data-level="2"] { padding-inline-start: calc(var(--row-inset) + var(--space-1) + var(--space-2) * 2); }
 .changes-tree .changes-noise { color: var(--grey); }
 .changes-row-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* U8009a: a module row is a mark, a name, a length bar and one icon; the open row adds its exact counts on a solid ground and a left accent bar. */
-.changes-tree .changes-row[data-row="module"] { align-items: center; gap: var(--space-1); padding-inline-start: var(--space-2); }
+.changes-tree .changes-row[data-row="module"] { align-items: center; gap: var(--space-1); padding-inline-start: calc(var(--row-inset) + var(--space-1) + var(--space-2)); }
 .changes-row-bar, .changes-row-slot { margin-inline-start: var(--space-1); }
 .changes-row-text { flex: 1; min-width: 0; display: flex; align-items: baseline; }
 .changes-row[data-row="module"] .changes-row-name { flex: 0 1 auto; font-weight: 500; }
-.changes-row-mark { flex: none; inline-size: var(--space-3); block-size: var(--space-3); }
 .changes-row-folder { flex: 0 1 auto; min-width: 0; max-inline-size: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); font: var(--text-small) var(--font-ui); }
 .changes-tree .changes-row.row-wash[data-open="true"] { --row-wash: var(--row-open-wash); position: relative; }
 .changes-row[data-open="true"]::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: var(--row-inset); inline-size: var(--space-1); border-start-start-radius: var(--radius-control); border-end-start-radius: var(--radius-control); background: var(--accent); }
@@ -235,9 +241,6 @@
 .changes-row-icon svg { inline-size: var(--space-3); block-size: var(--space-3); }
 .changes-row-icon[data-signal="repeat"] { color: var(--amber); }
 .changes-row-files, .changes-row-counts, .changes-row-status { flex: none; color: var(--grey); }
-/* U7680a, U7680d: a module row's state is a glyph in its mark; the row's accessible name says it in words. */
-.changes-row-state { flex: none; align-self: center; width: var(--space-3); height: var(--space-3); color: var(--grey); }
-.changes-row-state[data-state="changed"] { color: var(--text); }
 .module-slot { flex: 1; display: flex; min-width: 0; min-height: 0; }
 /* U7679a, U7679d: the lens switch and the find sit above the list; the no-match line takes the list's place. */
 .changes-side .app-segments, .changes-find { flex: none; margin-inline: var(--space-3); }

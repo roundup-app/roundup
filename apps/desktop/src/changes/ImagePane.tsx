@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { copy } from "./copy";
 import { sizeText } from "../resources/format";
 import { sizeChange, type Picture, type Side } from "./images";
@@ -10,35 +10,60 @@ const blobUrl = (picture: Picture): string => {
   return URL.createObjectURL(new Blob([bytes], { type: picture.mime }));
 };
 
-const Version = (props: Side & { decoded: (size: [number, number] | undefined) => void }) => {
-  const [failed, setFailed] = createSignal(false);
+type Size = [number, number] | undefined;
 
-  const url = createMemo(() => {
-    const made = blobUrl(props.picture);
+/** U8891a: a detached decode of the picture's bytes, answering its pixel size, or undefined when it does not decode. */
+const decodeSize = (url: string, answer: (size: Size) => void): (() => void) => {
+  const probe = new Image();
 
-    onCleanup(() => URL.revokeObjectURL(made));
+  probe.onload = () => answer([probe.naturalWidth, probe.naturalHeight]);
+  probe.onerror = () => answer(undefined);
+  probe.src = url;
+
+  return () => { probe.onload = null; probe.onerror = null; };
+};
+
+const Version = (props: Side & { url: string; size: Size }) => <figure class="image-version">
+  <figcaption>{props.label}</figcaption>
+  <Show when={props.size} fallback={<p class="image-failed">{copy.withSizes(copy.imageFailed, sizeText(props.picture.size))}</p>}>
+    {size => <img src={props.url} alt={props.label} width={size()[0]} height={size()[1]} />}
+  </Show>
+</figure>;
+
+/** U7694b: a changed image's old version above its new, and under them the size change; U8891a: no picture mounts before every shown side has a pixel size. */
+export const ImagePane = (props: { sides: Side[] }) => {
+  const [sizes, setSizes] = createSignal<Record<string, Size> | null>(null);
+
+  const urls = createMemo(() => {
+    const made = props.sides.map(each => ({ ...each, url: blobUrl(each.picture) }));
+
+    onCleanup(() => made.forEach(({ url }) => URL.revokeObjectURL(url)));
 
     return made;
   });
 
-  const fail = () => { setFailed(true); props.decoded(undefined); };
+  createEffect(urls, list => {
+    const found: Record<string, Size> = {};
+    let waiting = list.length;
 
-  return <figure class="image-version">
-    <figcaption>{props.label}</figcaption>
-    <Show when={!failed()} fallback={<p class="image-failed">{copy.withSizes(copy.imageFailed, sizeText(props.picture.size))}</p>}>
-      <img src={url()} alt={props.label} onLoad={event => props.decoded([event.currentTarget.naturalWidth, event.currentTarget.naturalHeight])} onError={fail} />
-    </Show>
-  </figure>;
-};
+    const stops = list.map(({ url, side }) => decodeSize(url, size => {
+      found[side] = size;
+      waiting -= 1;
 
-/** U7694b: a changed image's old version above its new, and under them the size change. */
-export const ImagePane = (props: { sides: Side[] }) => {
-  const [sizes, setSizes] = createSignal<Record<string, [number, number] | undefined>>({});
+      if (waiting === 0) setSizes(found);
+    }));
 
-  const note = () => sizeChange(props.sides.map(({ picture }) => picture.size), props.sides.map(({ side }) => sizes()[side]));
+    return () => stops.forEach(stop => stop());
+  });
+
+  const note = () => {
+    const read = sizes();
+
+    return read ? sizeChange(props.sides.map(({ picture }) => picture.size), props.sides.map(({ side }) => read[side])) : "";
+  };
 
   return <div class="image-pane">
-    <For each={props.sides}>{each => <Version {...each} decoded={size => setSizes(previous => ({ ...previous, [each.side]: size }))} />}</For>
+    <Show when={sizes()}>{read => <For each={props.sides}>{(each, index) => <Version {...each} url={urls()[index()]?.url ?? ""} size={read()[each.side]} />}</For>}</Show>
     <p class="image-note">{note()}</p>
   </div>;
 };

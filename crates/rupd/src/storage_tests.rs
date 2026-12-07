@@ -36,6 +36,7 @@ fn standalone_messages(current: &mut Connection, digest: bool) {
             include_str!("../../messages/migrations/009/up.sql"),
             include_str!("../../messages/migrations/010/up.sql"),
             include_str!("../../messages/migrations/012/up.sql"),
+            include_str!("../../storage/migrations/project/0078-pending-messages.sql"),
         ]
     };
     for step in sql {
@@ -230,7 +231,8 @@ async fn n16_all_stores_share_one_project_database() {
     retention
         .execute_batch(
             "ALTER TABLE instruction_deliveries DROP COLUMN cause;
-             ALTER TABLE instruction_deliveries DROP COLUMN started",
+             ALTER TABLE instruction_deliveries DROP COLUMN started;
+             ALTER TABLE instruction_deliveries DROP COLUMN tries",
         )
         .unwrap();
     retention
@@ -262,6 +264,11 @@ async fn n16_all_stores_share_one_project_database() {
     retention
         .execute_batch(include_str!(
             "../../storage/migrations/project/0066-instruction-delivery-started.sql"
+        ))
+        .unwrap();
+    retention
+        .execute_batch(include_str!(
+            "../../storage/migrations/project/0082-instruction-delivery-tries.sql"
         ))
         .unwrap();
     expected.extend(
@@ -311,6 +318,8 @@ async fn n16_all_stores_share_one_project_database() {
     actual.remove("marks");
     // MC20: the report Marks are the Daemon's own; they are proved through its RPC.
     actual.remove("report_marks");
+    // SCL8775: a clear's pad count is the Daemon's own; the SCL8775 test proves it through `link.read`.
+    actual.remove("clear_pads");
     // C7707c: the search index and its triggers are the Project's own; `search.find` proves them through the Daemon.
     actual.retain(|name, _| {
         !["todos_fts", "messages_fts", "pads_fts"]
@@ -631,6 +640,7 @@ fn todos_schema(db: &mut Connection, _: &Path) -> rusqlite::Result<()> {
         include_str!("../../todos/migrations/011/up.sql"),
         // T7708a: the Project's own migration adds the columns the Todos crate now reads.
         include_str!("../../storage/migrations/project/0060-todo-pr.sql"),
+        include_str!("../../storage/migrations/project/0081-todo-owner-change.sql"),
     ] {
         db.execute_batch(sql)?;
     }

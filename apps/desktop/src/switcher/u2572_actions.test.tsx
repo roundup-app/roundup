@@ -153,8 +153,9 @@ it.each([false, true])("u2572b_actions_share_key_behavior_in_the_opening_view: A
 });
 
 it.each([false, true])("u2572b_actions_share_key_behavior_in_the_opening_view: Remove cancellation %s", async (byAction) => {
-  const { app, connected } = await mountSwitcher("ann");
-  const row = document.querySelector<HTMLElement>('[data-id="ann"][role="treeitem"]')!;
+  // AF8717a: an Agent's removal asks nothing; a Workstream with a running Terminal still asks.
+  const { app, connected } = await mountSwitcher("ops");
+  const row = document.querySelector<HTMLElement>('[data-id="ops"][role="treeitem"]')!;
   row.focus();
 
   if (byAction) { await show(); await chooseAction("Remove", "enter"); }
@@ -162,7 +163,7 @@ it.each([false, true])("u2572b_actions_share_key_behavior_in_the_opening_view: R
   await questionDialog();
   await answerQuestion(false);
   expect(app.calls.filter((call) => call.method === "rail.remove")).toEqual([]);
-  expect(connected.rail.selected()).toBe("ann");
+  expect(connected.rail.selected()).toBe("ops");
 });
 
 it.each([false, true])("u2572b_actions_share_key_behavior_in_the_opening_view: attention %s", async (byAction) => {

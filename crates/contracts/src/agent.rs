@@ -135,16 +135,6 @@ pub enum RemoveScope {
     All,
 }
 
-/// What removing an Agent does with a Worktree that holds work not landed on the Base.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum WorktreeFate {
-    /// Delete the Worktree directory and its branch with the work in them.
-    Discard,
-    /// Leave the Worktree directory and its branch as they are.
-    Keep,
-}
-
 /// A client's retry key for the deletion ledger (R30, P9a, T6a): 1 to 256 bytes, refused at parse.
 /// Rail removal still checks 96 bytes of it until the agents slice.
 pub type OperationKey = crate::Text<256, { crate::text::NONEMPTY }>;
@@ -159,10 +149,6 @@ pub struct RemoveParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub operation: Option<OperationKey>,
-    /// An Agent's unlanded Worktree: omitted, removal refuses; `discard` or `keep` removes the Agent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional)]
-    pub worktree: Option<WorktreeFate>,
 }
 
 /// Captured selection; every target uses its default removal scope. A key requests data-only retention.
@@ -172,10 +158,6 @@ pub struct RemoveSelectionParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub operation: Option<OperationKey>,
-    /// What to do with each selected Agent's unlanded Worktree, as in `RemoveParams`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional)]
-    pub worktree: Option<WorktreeFate>,
 }
 
 /// Authority is retained by the Project, never supplied as a replacement graph.
@@ -232,6 +214,13 @@ pub struct WorktreeState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = WorktreeEvidence)]
     pub evidence: Option<WorktreeEvidence>,
+}
+
+/// OC8788a: the Worktree state of one Agent, sent when it changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct WorktreeStateEvent {
+    pub id: String,
+    pub state: WorktreeState,
 }
 
 /// NR10: only `Complete` carries a concluded required-check set; every other state keeps
@@ -672,11 +661,29 @@ pub struct PrintedCommands {
     pub commands: Vec<String>,
 }
 
+/// OC8788e: the printed commands of one Agent, sent when the list changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PrintedCommandsEvent {
+    pub id: String,
+    pub commands: Vec<String>,
+}
+
 /// U7889c: run one of `id`'s printed commands in a shell the Agent owns.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct RunPrintedParams {
     pub id: String,
     pub command: String,
+}
+
+/// What `agent.worktreeState` takes: the Agent, and whether the Daemon runs git whatever moved
+/// since its last read (RWM1b). Removal sets it.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorktreeStateParams {
+    pub id: String,
+    #[serde(default)]
+    #[specta(optional)]
+    pub fresh: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
@@ -850,6 +857,9 @@ pub struct RenameParams {
     pub name: String,
 }
 
+/// ISE8838c: the Status label of a Job whose session the Daemon ended after ten idle minutes.
+pub const IDLE_END_LABEL: &str = "exited by signal: ended by idleness";
+
 /// A8473e: who ended a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -858,6 +868,8 @@ pub enum EndedBy {
     AgentExit,
     Guard,
     HostDied,
+    /// ISE8838a: the Daemon ended a reported Job's session after ten idle minutes.
+    Idle,
 }
 
 /// A8473e: the cause an Attempt's end record names. `exit_code` is Claude Code's, for

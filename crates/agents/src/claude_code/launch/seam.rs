@@ -41,6 +41,10 @@ impl Launcher {
             command.env_remove(super::super::models::EFFORT_VARIABLE);
         }
         command.env("ROUNDUP_AGENT", id);
+        // AMG7: the guard marks an Agent's processes by its Daemon's socket, set or default.
+        if let Ok(socket) = rpc::socket_path() {
+            command.env("RUPD_SOCKET", socket);
+        }
         if request.role != Role::Door
             && lean_of(request.role, request.facts).is_some()
             && !self.user_defaults.contains(SUBAGENT_CACHE_TTL)

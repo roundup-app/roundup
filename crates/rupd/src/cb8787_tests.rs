@@ -1,0 +1,318 @@
+//! CB8787: the Daemon counts the CPU it uses.
+use std::time::{Duration, Instant};
+
+fn row(name: &str) -> contracts::BusyRow {
+    rpc::busy::snapshot()
+        .into_iter()
+        .find(|row| row.name == name)
+        .unwrap()
+}
+
+fn spin(cpu: Duration) {
+    let began = Instant::now();
+    while began.elapsed() < cpu {
+        std::hint::black_box(0);
+    }
+}
+
+#[test]
+fn cb8787a_a_spinning_pass_shows_its_cpu_and_a_sleeping_pass_shows_none() {
+    let pass = rpc::busy::pass("cb8787a_spin");
+    spin(Duration::from_millis(50));
+    drop(pass);
+    let pass = rpc::busy::pass("cb8787a_sleep");
+    std::thread::sleep(Duration::from_millis(50));
+    drop(pass);
+    let (spun, slept) = (row("cb8787a_spin"), row("cb8787a_sleep"));
+    assert!(spun.cpu_ms >= 40.0, "{spun:?}");
+    assert!(slept.cpu_ms < 5.0 && slept.wall_ms >= 50.0, "{slept:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cb8787a_a_method_counts_each_stretch_on_the_thread_that_ran_it() {
+    rpc::busy::method_scope("cb8787a_method", async {
+        spin(Duration::from_millis(25));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        spin(Duration::from_millis(25));
+    })
+    .await;
+    let got = row("cb8787a_method");
+    assert!(got.cpu_ms >= 40.0 && got.wall_ms >= 70.0, "{got:?}");
+}
+
+mod scaling {
+    //! CB8787f: a periodic pass over an unchanged store costs the same at 100x the store.
+    use std::sync::Arc;
+
+    use crate::facts::Facts;
+    use crate::oc8734_tests::{Fixture, allocated, fixture_of};
+    use crate::workstream_state::Tell;
+
+    /// One tick over an unchanged store: the reads it makes and the bytes it allocates.
+    type Tick = fn(Arc<Fixture>) -> (usize, u64);
+
+    fn digest(f: Arc<Fixture>) -> (usize, u64) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (mut facts, mut last) = (Facts::default(), None);
+        runtime.block_on(f.digest(&mut facts, &mut last));
+        let before = f.read_count();
+        let bytes = allocated(f.digest(&mut facts, &mut last));
+        (f.read_count() - before, bytes)
+    }
+
+    fn tell(f: Arc<Fixture>) -> (usize, u64) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (tell, mut last) = (Tell::default(), None);
+        runtime.block_on(f.state(&tell, &mut last));
+        let before = f.read_count();
+        let bytes = allocated(f.state(&tell, &mut last));
+        (f.read_count() - before, bytes)
+    }
+
+    /// A pass of the push clock (`push_flush` then `sweep`) of a Messages runtime over the store's Rail.
+    fn clock(f: Arc<Fixture>) -> (usize, u64) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let messages =
+            ::messages::Messages::open(dir.path(), rpc::Bus::new(), f.rail_module()).unwrap();
+        runtime.block_on(messages.clock_pass());
+        let before = f.read_count();
+        let bytes = allocated(async {
+            messages.clock_pass().await;
+        });
+        (f.read_count() - before, bytes)
+    }
+
+    /// Each pass `daemon.busy` names, with the tick that guards it.
+    const GUARDED: &[(&str, Tick)] = &[
+        ("push_flush", clock),
+        ("push_once", digest),
+        ("sweep", clock),
+        ("tell_changes", tell),
+    ];
+
+    /// Passes that stay unguarded, each with why; a pass absent from both lists fails.
+    const UNGUARDED: &[&str] = &[
+        // An external poll of CI runs on a fixed interval; CI has no change signal.
+        "ci_tap",
+        // An external poll of GitHub, only while a hold is unfinished; GitHub has no change signal here.
+        "github_poll",
+        // A timer over the in-memory lease table, whose cost follows the live leases, not the store.
+        "lease_tick",
+        // A once-a-minute read of external Machines; a list revision already skips an unchanged read (OC8734b).
+        "machines_list",
+        // Already sleeps until the earliest due time; no tick over an unchanged store exists to drive.
+        "program_status_due",
+        // Wakes on a Bus event only and does nothing between events.
+        "resume_turn",
+    ];
+
+    #[test]
+    fn cb8787f_a_tick_costs_the_same_at_100x_the_store() {
+        for (name, tick) in GUARDED {
+            let (small_reads, small) = tick(Arc::new(fixture_of(10, 50, 10)));
+            let (big_reads, big) = tick(Arc::new(fixture_of(100, 5_000, 1_000)));
+            assert_eq!(small_reads, big_reads, "{name} reads more at 100x");
+            assert!(big < 1_000_000, "{name} allocated {big} bytes at 100x");
+            assert!(
+                big.abs_diff(small) * 10 <= small.max(1),
+                "{name} allocated {small} bytes at 1x and {big} at 100x"
+            );
+        }
+    }
+
+    #[test]
+    fn cb8787f_every_listed_pass_has_a_scaling_guard() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut named = std::collections::BTreeSet::new();
+        for krate in [env!("CARGO_PKG_NAME"), "messages"] {
+            let mut dirs = vec![root.join(krate).join("src")];
+            while let Some(dir) = dirs.pop() {
+                for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        dirs.push(path);
+                    } else if path.extension().is_some_and(|e| e == "rs") {
+                        let text = std::fs::read_to_string(&path).unwrap();
+                        for part in text.split("busy::pass(\"").skip(1) {
+                            if let Some((name, _)) = part.split_once('"')
+                                && !name.starts_with("cb8787")
+                            {
+                                named.insert(name.to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let listed: std::collections::BTreeSet<String> = GUARDED
+            .iter()
+            .map(|(name, _)| *name)
+            .chain(UNGUARDED.iter().copied())
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(
+            named, listed,
+            "a pass is named in the source or the guards only"
+        );
+    }
+}
+
+mod reads {
+    //! CB8787g: each read the App repeats on a timer or an event costs the same at 100x the store.
+    use serde_json::{Value, json};
+
+    use crate::auto_tests::call;
+    use crate::oc8734_tests::allocated;
+
+    /// A read the App makes from an interval or a store subscription, `cb8787g_every_timed_app_read_has_a_guard`
+    /// in `apps/desktop/src` holds the same names. `grows` is the payload field that grows with the Rail's rows.
+    const GUARDED: &[(&str, Option<&str>)] = &[
+        ("rail.tree", Some("one node per Rail row")),
+        ("terminal.list", None),
+        ("project.resources", Some("one Rail row read per Rail row")),
+        ("agent.worktreeState", Some("one Rail load per node lookup")),
+        ("agent.signal", None),
+    ];
+
+    async fn store(
+        workstreams: usize,
+        todos: usize,
+    ) -> (tempfile::TempDir, crate::Daemon, String, Value) {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = crate::auto_tests::running_daemon(dir.path());
+        let mut first = String::new();
+        for index in 0..workstreams {
+            let node = call(
+                &daemon,
+                "rail.createWorkstream",
+                json!({"name": format!("w{index}")}),
+            )
+            .await;
+            if index == 0 {
+                first = node["id"].as_str().unwrap().into();
+            }
+        }
+        for index in 0..todos {
+            call(
+                &daemon,
+                "todo.create",
+                json!({"title": format!("t{index}"), "owner": Value::Null}),
+            )
+            .await;
+        }
+        let agent = crate::auto_tests::door(&daemon).await;
+        let node = call(&daemon, "rail.tree", Value::Null)
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|node| node["id"] == agent)
+            .unwrap()
+            .clone();
+        let signal =
+            json!({"id":agent,"attempt":node["attempt"],"payload":{"hook_event_name":"Stop"}});
+        (dir, daemon, first, signal)
+    }
+
+    /// The bytes one answer allocates, per method, over a store of this size.
+    async fn bytes(workstreams: usize, todos: usize) -> Vec<u64> {
+        let (_dir, daemon, id, signal) = store(workstreams, todos).await;
+        let daemon = std::sync::Arc::new(daemon);
+        let mut sizes = Vec::new();
+        for (method, _) in GUARDED {
+            let params = match *method {
+                "agent.worktreeState" => json!({"id": id}),
+                "agent.signal" => signal.clone(),
+                _ => Value::Null,
+            };
+            let request = json!({"id":1,"method":method,"params":params}).to_string();
+            let _ = crate::tests::ask(&daemon, &request).await;
+            let daemon = daemon.clone();
+            sizes.push(
+                tokio::task::spawn_blocking(move || {
+                    allocated(async move {
+                        let _ = crate::tests::ask(&daemon, &request).await;
+                    })
+                })
+                .await
+                .unwrap(),
+            );
+        }
+        sizes
+    }
+
+    /// Daemon methods a hook event triggers that `GUARDED` leaves out, each with why and the test that guards it.
+    const EVENT_TRIGGERED: &[(&str, &str, &str)] = &[];
+
+    #[test]
+    fn rt8881d_every_event_triggered_method_is_guarded_or_named() {
+        let state =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src/state");
+        for file in ["rail.ts", "worktrees.ts"] {
+            let text = std::fs::read_to_string(state.join(file)).unwrap();
+            for name in text
+                .split(".rpc(\"")
+                .skip(1)
+                .filter_map(|rest| rest.split('"').next())
+            {
+                let is_read = ["tree", "list", "resources", "worktreeState"]
+                    .iter()
+                    .any(|end| name.ends_with(&format!(".{end}")));
+                assert!(
+                    !is_read || GUARDED.iter().any(|(method, _)| *method == name),
+                    "{file} reads {name} on an event with no guard"
+                );
+            }
+        }
+        for (method, reason, test) in EVENT_TRIGGERED {
+            assert!(!reason.is_empty(), "{method} names no reason");
+            let source =
+                include_str!("rt8881_tests.rs").to_string() + include_str!("cb8787_tests.rs");
+            assert!(
+                source.contains(&format!("fn {test}")),
+                "{method} names a missing test {test}"
+            );
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cb8787g_an_app_read_costs_the_same_at_100x_the_store() {
+        let (small, big) = (bytes(10, 20).await, bytes(100, 2_000).await);
+        for (((method, grows), small), big) in GUARDED.iter().zip(small).zip(big) {
+            let allowed = if grows.is_some() {
+                small * 10 * 11 / 10
+            } else {
+                small + small / 10
+            };
+            assert!(
+                big <= allowed,
+                "{method} allocated {small} bytes at 1x and {big} at 100x ({grows:?})"
+            );
+        }
+    }
+}
+
+#[test]
+fn fc8936a_rows_cover_ninety_percent_of_process_cpu() {
+    use rpc::busy::{ThreadReading, covers_ninety_percent, thread_rows};
+    let thread = |name: &str, cpu_ms| ThreadReading {
+        name: name.into(),
+        cpu_ms,
+    };
+    let threads = [
+        thread("daemon-runtime-1", 400.0),
+        thread("daemon-runtime-2", 300.0),
+        thread("daemon-watcher", 120.0),
+        thread("daemon-blocking-1", 80.0),
+    ];
+    let rows = thread_rows(&threads, 100.0, 950.0);
+    let cpu = |kind| rows.iter().find(|row| row.kind == kind).unwrap().cpu_ms;
+
+    assert_eq!(cpu(contracts::BusyKind::Runtime), 750.0);
+    assert_eq!(cpu(contracts::BusyKind::Watcher), 120.0);
+    assert_eq!(cpu(contracts::BusyKind::Blocking), 80.0);
+    assert_eq!(cpu(contracts::BusyKind::Child), 100.0);
+    assert!(covers_ninety_percent(&rows, 1100.0));
+    assert!(!covers_ninety_percent(&rows, 1200.0));
+}

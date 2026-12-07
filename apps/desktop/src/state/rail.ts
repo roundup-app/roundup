@@ -15,6 +15,7 @@ import type { RailNode } from "@contracts/agent/RailNode";
 import type { StatusEvent } from "@contracts/agent/StatusEvent";
 import type { TerminalInfo } from "@contracts/terminal/TerminalInfo";
 import { attemptAfter, doorAttempt, doorTerminalId, isDoor, type DoorNode } from "./doorNode";
+import { applyDerived } from "./railDerived";
 import { defaultWorkstreamName } from "./defaultName";
 import { ancestorsOf, isFoldable, isWorkstream, railTopology, type RailTopology } from "./railTopology";
 import type { RailSection, RailStorage, ResumptionStorage } from "./railStorage";
@@ -138,6 +139,8 @@ export type RailState = {
   failure(): string | null;
   /** Fetches the current tree after a write found that its row had already gone; `terminals` also refetches `terminal.list`, so a missed exit shows. Resolves once that fetch and the Events queued before it applied. */
   refresh(options?: { terminals?: boolean }): Promise<void>;
+  /** Resolves once the first `rail.tree` call has answered or failed, so the Rail rows can paint before the Project settles. */
+  painted(): Promise<void>;
   /** Resolves once the Rail shows only what the Daemon holds: no fetch is in flight, no Event waits to apply and no pending change waits on its call. */
   settled(): Promise<void>;
 };
@@ -348,10 +351,7 @@ const deliveryActions = (app: AppSeam) => ({
 });
 
 export const createRailState = (app: AppSeam, events: Events, storage?: RailStorage, dismissals?: DismissalStorage, resumptions?: ResumptionStorage): RailState => {
-  const [model, setModel] = createStore<{ tree: RailNode[]; exited: Record<string, number | null> }>({
-    tree: [],
-    exited: {},
-  });
+  const [model, setModel] = createStore<{ tree: RailNode[]; exited: Record<string, number | null> }>({ tree: [], exited: {} });
 
   // U5991a, U6000a: what Rail actions show before their calls answer; each lift takes its own change off.
   const [pending, setPending] = createSignal<readonly Pending[]>([]);
@@ -559,10 +559,9 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
 
   const handlers: EventHandlers = {
     "rail.changed": () => void fetching(fetchTree),
+    "rail.nodesChanged": ({ data }) => data.some(row => !model.tree.some(node => node.id === row.id)) ? void fetching(fetchTree) : setModel(draft => applyDerived(draft.tree, data)),
     "rail.renamed": ({ data }) => {
-      const row = model.tree.find(node => node.id === data.id);
-
-      if (row !== undefined) reconcileAsked([{ ...row, name: data.name }]);
+      reconcileAsked(model.tree.filter(node => node.id === data.id).map(node => ({ ...node, name: data.name })));
       setModel(draft => { for (const node of draft.tree) if (node.id === data.id) node.name = data.name; });
     },
     "agent.status": ({ data }) => {
@@ -679,7 +678,8 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     if (queue.size + queue.pending === 0) handleEvent(handlers, event);
     else void queue.add(() => handleEvent(handlers, event));
   }));
-  const fetchAll = async (): Promise<void> => { await Promise.all([fetchTree(), fetchTerminals()]); };
+  const { promise: painted, resolve: paint } = Promise.withResolvers<void>();
+  const fetchAll = async (): Promise<void> => { await Promise.all([fetchTree().finally(paint), fetchTerminals()]); };
 
   void untrack(() => fetching(fetchAll));
 
@@ -835,6 +835,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
         : actor.kind === "agent"
           ? (model.tree.find((node) => node.id === actor.id)?.name ?? actor.id)
           : actor.id,
+    painted: () => painted,
     settled: async () => {
       await queue.onIdle();
       await new Promise<void>(resolve => createRoot(done => createEffect(() => fetchingNow() || pending().length > 0, busy => {

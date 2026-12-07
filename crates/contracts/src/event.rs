@@ -88,6 +88,12 @@ pub enum EventData {
     /// LH4: the Agent's link set changed; read `agent.links`.
     #[serde(rename = "agent.links")]
     AgentLinks(Box<crate::links::LinksEvent>),
+    /// OC8788a: the Agent's Worktree state changed; the Daemon holds it, so the App never asks on a timer.
+    #[serde(rename = "agent.worktreeState")]
+    AgentWorktreeState(Box<agent::WorktreeStateEvent>),
+    /// OC8788e: the Agent's printed commands changed; the Daemon reads the record on from its last byte, so the App never asks per frame.
+    #[serde(rename = "agent.printedCommands")]
+    AgentPrintedCommands(Box<agent::PrintedCommandsEvent>),
     /// LH20: what the Agent made for the user changed; read `agent.made`.
     #[serde(rename = "agent.made")]
     AgentMade(agent::NodeId),
@@ -107,6 +113,9 @@ pub enum EventData {
     DeliverableChanged,
     #[serde(rename = "rail.changed")]
     RailChanged,
+    /// RT8881b: derived values moved on these rows (a Workstream's state, a Door's reach); each is the row as `rail.tree` presents it, so a client applies it and reads nothing.
+    #[serde(rename = "rail.nodesChanged")]
+    RailNodesChanged(Vec<agent::RailNode>),
     /// A2741a: the exact destination and name committed under the Rail mutation lock.
     /// RF8741a: a removal's stop or delete failed after its reply; the rows are back on the Rail.
     /// `text` is one line the App shows beside them.

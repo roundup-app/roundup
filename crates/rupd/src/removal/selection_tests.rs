@@ -199,7 +199,7 @@ async fn u5690d_selection_removal_preserves_unselected_work() {
         "-m",
         "base",
     ]);
-    let chosen = dir.path().join("chosen");
+    let chosen = dir.path().join("agent-5");
     let unfinished = dir.path().join("unfinished");
     let other = dir.path().join("other");
     for (branch, path) in [
@@ -216,6 +216,8 @@ async fn u5690d_selection_removal_preserves_unselected_work() {
             "base",
         ]);
     }
+    // AF8717j: roundup made "chosen" for Agent 5 and recorded it, as `agent.spawn` does.
+    git(&["symbolic-ref", "refs/roundup/made/5", "refs/heads/chosen"]);
     std::fs::write(unfinished.join("draft"), "unlanded bytes").unwrap();
     std::fs::write(other.join("other"), "unselected bytes").unwrap();
     let daemon = crate::test_daemon_with_agents(&project, |agents| agents).unwrap();
