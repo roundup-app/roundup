@@ -82,6 +82,8 @@ mod ssh_hosts;
 mod storage_tests;
 #[cfg(test)]
 mod u6243_tests;
+#[cfg(test)]
+mod rt8881_tests;
 
 mod resume_turn;
 mod rewind;

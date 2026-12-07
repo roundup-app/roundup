@@ -559,6 +559,37 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
 
   const handlers: EventHandlers = {
     "rail.changed": () => void fetching(fetchTree),
+    // RT8881b: the rows the event carries replace theirs; a row this Rail lacks means it missed the shape, so it reads the tree once.
+    "rail.nodesChanged": ({ data }) => {
+      if (data.some(row => !model.tree.some(node => node.id === row.id))) return void fetching(fetchTree);
+
+      setModel(draft => {
+        for (const row of data) {
+          const shown = draft.tree.find(node => node.id === row.id)!;
+
+          // A Door's status comes by its own events, and an unconfirmed rename or move stands until the Daemon answers it.
+          if (isDoor(shown) && isDoor(row)) {
+            if (row.unreachable === undefined) delete shown.unreachable;
+            else shown.unreachable = row.unreachable;
+
+            if (shown.kind === "workstream" && row.kind === "workstream") {
+              if (row.workstream_state === undefined) delete shown.workstream_state;
+              else shown.workstream_state = row.workstream_state;
+
+              if (row.waiting === undefined) delete shown.waiting;
+              else shown.waiting = row.waiting;
+
+              if (shown.status && (row.status?.label === "stalled") !== (shown.status.label === "stalled")) shown.status.label = row.status?.label ?? "";
+            }
+          }
+          else {
+            const { name: _name, parent: _parent, order: _order, ...derived } = row;
+
+            Object.assign(shown, derived);
+          }
+        }
+      });
+    },
     "rail.renamed": ({ data }) => {
       const row = model.tree.find(node => node.id === data.id);
 

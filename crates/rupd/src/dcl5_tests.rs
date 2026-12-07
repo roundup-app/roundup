@@ -28,6 +28,15 @@ pub(crate) async fn call(daemon: &Daemon, method: &str, params: Value) -> Value 
 
 impl Run {
     pub(crate) async fn start() -> Self {
+        Self::open(false).await
+    }
+
+    /// RT8881: the Agents are the Daemon's own, so their events reach the Daemon's Bus.
+    pub(crate) async fn start_wired() -> Self {
+        Self::open(true).await
+    }
+
+    async fn open(wired: bool) -> Self {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path();
@@ -46,7 +55,10 @@ impl Run {
         let clock = Arc::clone(&now);
         let data = project.join("data");
         let (daemon, watchers) =
-            Daemon::open_stores(project, &data, crate::Observers::from_env(), |_| {
+            Daemon::open_stores(project, &data, crate::Observers::from_env(), |own| {
+                if wired {
+                    return own.with_launcher_for_test(launcher).with_clock(move || clock.load(Ordering::SeqCst));
+                }
                 let bus = Bus::new();
                 let terminals = Arc::new(terminal::Terminals::open(&data, bus.clone()).unwrap());
                 agents::Agents::open_in(
