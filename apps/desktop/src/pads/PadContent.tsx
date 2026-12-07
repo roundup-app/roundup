@@ -115,11 +115,6 @@ const PadBody = (props: {
 }) => {
   const connected = useConnectedProject();
   const list = usePadList();
-  const padRead = usePadRead();
-
-  // U7499b: opening on the Pad reads it, and that one read also keeps its text.
-  createEffect(() => props.initial, initial => { padRead.record(initial); });
-
   const maximised = useContext(DrawerMaximisedContext), changes = usePadChanges(list, props.initial, () => props.pads(), message => actionFailure.show(message));
   const [width, setWidth] = createSignal(untrack(() => appSettings().padWidth));
   // The body opens on the Pad as it is now, read once.
@@ -574,7 +569,9 @@ export const PadDrawer = (props: {
   return (
     <ItemDrawer
       item={`pad:${props.name}`}
-      read={() => connected.app.rpc("pad.read", { name: props.name })}
+      read={() => connected.app.rpc("pad.read", { name: props.name }).then(pad => { padRead.record(pad);
+
+ return pad; })}
       sentence
       touchedBy={(event) => (event.name === "pad.changed" || event.name === "pad.deleted") && event.data.name === props.name}
     >
