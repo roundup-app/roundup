@@ -110,7 +110,13 @@ impl Reader {
                     writeln!(file, "{}", json!({"nodes":world.nodes,"todos":world.todos}))
                 });
             match written {
-                Ok(()) => log::warn!("rupd: digest comparison complete"),
+                Ok(()) => {
+                    // The count keeps the log's repeat collapsing from merging acknowledgements.
+                    static COMPLETED: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(0);
+                    let n = COMPLETED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    log::warn!("rupd: digest comparison #{n} complete");
+                }
                 Err(err) => log::warn!("rupd: digest comparison was not acknowledged: {err}"),
             }
         }
