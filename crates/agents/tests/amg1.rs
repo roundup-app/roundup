@@ -13,14 +13,15 @@ use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 
 #[test]
-fn amg1_a_child_in_its_own_session_is_marked_by_its_environment() {
+fn amg1_reparented_child_is_marked_by_its_environment() {
     let mut shell = Command::new("sh")
         .args([
             "-c",
-            "setsid sleep 30 >/dev/null 2>&1 </dev/null & echo $!; wait",
+            "setsid sleep 30 >/dev/null 2>&1 </dev/null & echo $!; read _",
         ])
         .env("ROUNDUP_AGENT", "amg1-agent")
         .env("RUPD_SOCKET", "/amg1/own.sock")
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -29,17 +30,22 @@ fn amg1_a_child_in_its_own_session_is_marked_by_its_environment() {
     BufReader::new(shell.stdout.take().unwrap())
         .read_line(&mut line)
         .unwrap();
+    let child: u32 = line.trim().parse().unwrap();
     let mut live = Live::new("/amg1/own.sock", None, move || HashSet::from([root]));
+    let first = live.sample().readings;
+    assert!(
+        first.iter().any(|r| r.pid == child),
+        "the child is read in its tree"
+    );
+    drop(shell.stdin.take());
+    shell.wait().unwrap();
     let found = live.sample().readings;
     for r in &found {
         live.end(r.pid);
     }
-    let _ = shell.kill();
-    let _ = shell.wait();
-    assert!(found.iter().any(|r| r.pid != root), "the child is read");
-    assert!(
-        found
-            .iter()
-            .all(|r| r.agent.as_deref() == Some("amg1-agent"))
-    );
+    let r = found
+        .iter()
+        .find(|r| r.pid == child)
+        .expect("the reparented sleep is read");
+    assert_eq!(r.agent.as_deref(), Some("amg1-agent"));
 }

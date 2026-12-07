@@ -243,6 +243,9 @@ pub struct Live {
     claude_exe: Option<PathBuf>,
     /// The pids of the Agents' `claude` programs, asked afresh at each reading.
     claudes: Box<dyn Fn() -> HashSet<u32> + Send>,
+    /// AMG1: the pids a reading marked, kept as roots so one that reparents to init after its
+    /// parent exits stays the Agent's.
+    marked: HashSet<u32>,
 }
 
 impl Live {
@@ -257,6 +260,7 @@ impl Live {
             marks: Marks::new(socket),
             claude_exe,
             claudes: Box::new(claudes),
+            marked: HashSet::new(),
         }
     }
 }
@@ -318,7 +322,8 @@ impl Source for Live {
         self.system.refresh_memory();
         let claudes = (self.claudes)();
         let own = std::process::id();
-        let found = trees(self, &claudes);
+        let roots: HashSet<u32> = claudes.union(&self.marked).copied().collect();
+        let found = trees(self, &roots);
         let live: HashSet<(u32, u64)> = found.iter().map(|p| (p.pid, p.start)).collect();
         let marks = &mut self.marks;
         let system = &mut self.system;
@@ -341,6 +346,7 @@ impl Source for Live {
                 r.memory = f;
             }
         }
+        self.marked = readings.iter().map(|r| r.pid).collect();
         self.marks.keep(&live);
         Sample {
             readings,
