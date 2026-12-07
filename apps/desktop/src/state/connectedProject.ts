@@ -244,9 +244,8 @@ export const connectProject = async (
 
   const closed = () => new Error(copy.projectClosedDuringSetup(project.path));
 
-  const contractNotice = await checkContract(app);
   // Issued before the subscription, so a seed that arms a failure after it never meets this call, and awaited beside it, so connecting takes no longer.
-  const [terminalScheme, events, { createUnseen, unseenStorage }, { createQueue }] = await Promise.all([syncTerminalScheme(app), connectEvents(app), import("./unseen"), import("./queue")]);
+  const [contractNotice, terminalScheme, events, { createUnseen, unseenStorage }, { createQueue }] = await Promise.all([checkContract(app), syncTerminalScheme(app), connectEvents(app), import("./unseen"), import("./queue")]);
 
   if (ended) {
     terminalScheme.stop();

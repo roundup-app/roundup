@@ -1,0 +1,40 @@
+import { lazy, untrack, type Component } from "solid-js";
+
+type Chunk = { load: () => Promise<Component<any>>; component: Component<any> | null; started: Promise<void> | null };
+
+const chunks = new Map<string, Chunk>();
+
+let idled = false;
+
+const start = (chunk: Chunk) => chunk.started ??= chunk.load().then(component => { chunk.component = component; }, () => { chunk.started = null; });
+
+/** R8935b: a surface's chunk is fetched once, on idle, by key; once it is in, a first open mounts it in place with no Loading frame. */
+export const lazyOnIdle = <P extends Record<string, any>>(key: string, load: () => Promise<Component<P>>): Component<P> => {
+  const chunk: Chunk = chunks.get(key) ?? { load, component: null, started: null };
+
+  const pending = lazy(async () => {
+    await start(chunk);
+
+    return { default: chunk.component ?? await load() };
+  });
+
+  chunks.set(key, chunk);
+
+  if (idled) void start(chunk);
+
+  return props => {
+    const ready = chunk.component;
+
+    return ready ? untrack(() => ready(props)) : pending(props);
+  };
+};
+
+/** R8935b: after the first paint, when the webview goes idle, loads every registered chunk once; a later call loads none. */
+export const loadChunksOnIdle = (whenIdle: (run: () => void) => void = run => "requestIdleCallback" in window ? requestIdleCallback(run) : setTimeout(run, 200)): void =>
+  whenIdle(() => {
+    idled = true;
+
+    for (const chunk of chunks.values()) void start(chunk);
+  });
+
+export const chunkKeys = (): string[] => [...chunks.keys()];

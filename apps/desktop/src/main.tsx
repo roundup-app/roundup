@@ -5,6 +5,7 @@ import { createRoot } from "solid-js";
 import { render } from "@solidjs/web";
 import { CapturePanel } from "./todos/CapturePanel";
 import { App } from "./App";
+import { loadChunksOnIdle } from "./app/idleChunks";
 import { createReducedMotion } from "./app/reducedMotion";
 import { createTauriApp, followMaterial } from "./app/tauri";
 import { trackScrollbars } from "./scrollHover";
@@ -22,14 +23,12 @@ if (!root) throw new Error("index.html has no #root element");
 const tauri = createTauriApp();
 
 // Native preferences must open before any ordinary App surface or editor mounts.
-if (!new URLSearchParams(location.search).has("capture")) await tauri.projects();
+const capturing = new URLSearchParams(location.search).has("capture");
 
-if (!new URLSearchParams(location.search).has("capture")) {
-  void followMaterial(document.documentElement).catch(error => console.error(error));
-}
+if (!capturing) void followMaterial(document.documentElement).catch(error => console.error(error));
 
-// U6044a: the root wears the Fork colour before the first view mounts.
-await applyForkColour(tauri, document.documentElement);
+// U6044a: the root wears the Fork colour before the first view mounts; it and the Project read share no input, so they start together.
+await Promise.all([capturing ? null : tauri.projects(), applyForkColour(tauri, document.documentElement)]);
 
 const reducedMotion = createRoot(() => createReducedMotion((query) => window.matchMedia(query)));
 
@@ -77,3 +76,5 @@ if (new URLSearchParams(location.search).has("capture") && tauri.capture) {
 </StorageRecovery>, root);
 
 void keystrokes?.start();
+
+loadChunksOnIdle();

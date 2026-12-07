@@ -2,7 +2,8 @@ import { provideFocusTarget } from "../keys/focus";
 import { activationSource } from "../keys/registry";
 import type { ActivationSource } from "../keys/registry";
 import { copy } from "./copy";
-import { createMemo, createSignal, For, lazy, Loading, onSettled, Show, type Accessor } from "solid-js";
+import { lazyOnIdle } from "../app/idleChunks";
+import { createMemo, createSignal, For, Loading, onSettled, Show, type Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Tabs, useTabs, useTabsContext } from "../ui/Tabs";
 
@@ -25,7 +26,7 @@ const ariaState = (on: boolean) => on ? "true" : "false";
 
 const Pads = () => <Deferred load={() => import("../pads/Pads")} label={copy.pads}>{module => <module.Pads />}</Deferred>;
 
-const Todos = lazy(() => import("../todos/Todos").then(module => ({ default: module.Todos })));
+const Todos = lazyOnIdle("todo.list", () => import("../todos/Todos").then(module => module.Todos));
 
 /** U373: one Tabs state connects the window bar's triggers to the Shelf's panels. */
 export const createShelfTabs = (frame: ShelfFrame) => useTabs(() => ({
