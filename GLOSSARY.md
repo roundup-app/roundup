@@ -154,6 +154,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | App Settings | same | — |
 | File drop | same | — |
 | Feedback report (`feedback.send`, `feedback.check`) | Send feedback… | — |
+| Feedback draft (`feedback::draft`, `feedback.draft`, `feedback.draftGet`, `feedback.draftDiscard`, `feedback.drafted`, `DoorFacts.feedback_draft`: the one report an Agent saved about a roundup failure, kept until the user sends or discards it) | Report | — |
 | Window bar | same | — |
 | Project tab | same | — |
 | Tab mark | same | — |
