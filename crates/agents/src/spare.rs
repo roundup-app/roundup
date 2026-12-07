@@ -398,11 +398,12 @@ mod tests {
                     .is_some_and(|rest| rest.trim_start().starts_with('Z'))
             })
         };
+        let mut tick = tokio::time::interval(Duration::from_millis(20));
         for _ in 0..200 {
+            tick.tick().await;
             if gone() {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("the launch command's child {pid} outlived its run");
     }
