@@ -639,9 +639,9 @@ mod tests {
     async fn tl8932a_the_daemon_keeps_no_second_log() {
         use contracts::terminal::{CatchUp, CatchUpParams};
 
-        // `Port` is its sender and its selections: no byte buffer to hold a second log.
+        // `Port` is its queue sender and its selections: no byte buffer to hold a second log.
         let Port {
-            frames: _,
+            queues: _,
             selected,
         } = Port::new().0;
         let Selected {

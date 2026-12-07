@@ -12,6 +12,8 @@ import { measureStart } from "./startRun";
 
 const LOADS = 8;
 
+const HARNESS = "/harness.html";
+
 it("r8935d_the_first_rail_row_and_first_opens_stay_within_10_percent_of_their_baseline_in_chromium", async () => {
   const found = chromePath();
 
@@ -22,7 +24,7 @@ it("r8935d_the_first_rail_row_and_first_opens_stay_within_10_percent_of_their_ba
   let server: Awaited<ReturnType<typeof preview>> | undefined;
 
   try {
-    await build({ configFile: join(process.cwd(), "vite.config.ts"), root: process.cwd(), logLevel: "silent", build: { outDir: dist, emptyOutDir: true, rolldownOptions: { input: { harness: join(process.cwd(), "harness.html") } } } });
+    await build({ configFile: join(process.cwd(), "vite.config.ts"), root: process.cwd(), logLevel: "silent", build: { outDir: dist, emptyOutDir: true, rolldownOptions: { input: { harness: join(process.cwd(), HARNESS) } } } });
     server = await preview({ root: process.cwd(), configFile: false, logLevel: "silent", build: { outDir: dist }, preview: { port: 0, host: "127.0.0.1" } });
     browser = await chromium.launch({ executablePath: found });
 
