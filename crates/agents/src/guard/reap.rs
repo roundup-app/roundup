@@ -24,7 +24,7 @@ pub struct Reaper {
     termed: HashMap<(u32, u64), (String, Instant)>,
     /// Processes signalled per Agent whose reaping is not over.
     counts: HashMap<String, usize>,
-    /// The last reading held a process of an Agent that is not live.
+    /// The last reading found a process of an Agent that is not live.
     busy: bool,
 }
 
