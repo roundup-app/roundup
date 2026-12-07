@@ -166,14 +166,109 @@ mod reads {
     use crate::oc8734_tests::allocated;
 
     /// A read the App makes from an interval or a store subscription, `cb8787g_every_timed_app_read_has_a_guard`
-    /// in `apps/desktop/src` holds the same names. `grows` is the payload field that grows with the Rail's rows.
-    const GUARDED: &[(&str, Option<&str>)] = &[
-        ("rail.tree", Some("one node per Rail row")),
+    /// in `apps/desktop/src` holds the same names. `grows` is what the payload grows with and by how much the store scales it: 10x the Rail rows, 100x the Todos.
+    const GUARDED: &[(&str, Option<(&str, u64)>)] = &[
+        ("rail.tree", Some(("one node per Rail row", 10))),
         ("terminal.list", None),
-        ("project.resources", Some("one Rail row read per Rail row")),
-        ("agent.worktreeState", Some("one Rail load per node lookup")),
+        (
+            "project.resources",
+            Some(("one Rail row read per Rail row", 10)),
+        ),
+        (
+            "agent.worktreeState",
+            Some(("one Rail load per node lookup", 10)),
+        ),
         ("agent.signal", None),
+        ("todo.list", Some(("one Todo per row", 100))),
+        (
+            "todo.listHanded",
+            Some(("one Hand-off per handed Todo", 100)),
+        ),
+        ("agent.made", None),
+        ("import.list", None),
     ];
+
+    /// Reads left out of `GUARDED`, each with why; a read method in neither fails
+    /// `rc8901g_every_read_method_is_guarded`.
+    const EXEMPT: &[(&str, &str)] = &[
+        (
+            "action.list",
+            "unmeasured: returns the Actions the caller may run",
+        ),
+        (
+            "api.list",
+            "unmeasured: returns the API's static method table",
+        ),
+        ("ask.list", "payload grows by design: one row per open ask"),
+        ("config.read", "unmeasured: returns one config record"),
+        (
+            "deliverable.list",
+            "payload grows by design: one row per deliverable",
+        ),
+        (
+            "link.read",
+            "unmeasured: returns the one link the caller names",
+        ),
+        (
+            "machine.list",
+            "unmeasured: reads external Machines, not the store",
+        ),
+        (
+            "message.list",
+            "payload grows by design: one row per Message returned",
+        ),
+        (
+            "models.list",
+            "unmeasured: returns the Model table, not the store",
+        ),
+        ("pad.list", "payload grows by design: one row per Pad"),
+        (
+            "pad.read",
+            "unmeasured: returns the one Pad the caller names",
+        ),
+        (
+            "panel.read",
+            "unmeasured: returns the one panel the caller names",
+        ),
+        (
+            "phone.list",
+            "unmeasured: reads paired phones, not the store",
+        ),
+        ("route.list", "payload grows by design: one row per Route"),
+        (
+            "terminal.read",
+            "unmeasured: returns the one terminal's screen",
+        ),
+    ];
+
+    #[test]
+    fn rc8901g_every_read_method_is_guarded() {
+        let is_read = |name: &str| {
+            let last = name.rsplit('.').next().unwrap_or(name);
+            ["list", "listHanded", "read", "tree", "made"].contains(&last)
+                || last.starts_with("waiting_")
+        };
+        for (method, reason) in EXEMPT {
+            assert!(!reason.is_empty(), "{method} names no reason");
+            assert!(
+                !GUARDED.iter().any(|(guarded, _)| guarded == method),
+                "{method} is guarded and exempt"
+            );
+        }
+        let missing: Vec<&str> = contracts::methods::METHODS
+            .iter()
+            .map(|method| method.name)
+            .filter(|name| is_read(name))
+            .filter(|name| {
+                !GUARDED.iter().any(|(guarded, _)| guarded == name)
+                    && !EXEMPT.iter().any(|(exempt, _)| exempt == name)
+            })
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "a read method has no scaling guard: {missing:?}"
+        );
+    }
 
     async fn store(
         workstreams: usize,
@@ -201,6 +296,14 @@ mod reads {
             )
             .await;
         }
+        for index in 0..todos / 10 {
+            call(
+                &daemon,
+                "pad.create",
+                json!({"name": format!("p{index}"), "text": "x"}),
+            )
+            .await;
+        }
         let agent = crate::auto_tests::door(&daemon).await;
         let node = call(&daemon, "rail.tree", Value::Null)
             .await
@@ -224,6 +327,8 @@ mod reads {
             let params = match *method {
                 "agent.worktreeState" => json!({"id": id}),
                 "agent.signal" => signal.clone(),
+                "agent.made" => json!({"id": id}),
+                "import.list" => json!({"period": "day"}),
                 _ => Value::Null,
             };
             let request = json!({"id":1,"method":method,"params":params}).to_string();
@@ -280,10 +385,9 @@ mod reads {
     async fn cb8787g_an_app_read_costs_the_same_at_100x_the_store() {
         let (small, big) = (bytes(10, 20).await, bytes(100, 2_000).await);
         for (((method, grows), small), big) in GUARDED.iter().zip(small).zip(big) {
-            let allowed = if grows.is_some() {
-                small * 10 * 11 / 10
-            } else {
-                small + small / 10
+            let allowed = match grows {
+                Some((_, factor)) => small * factor * 11 / 10,
+                None => small + small / 10,
             };
             assert!(
                 big <= allowed,

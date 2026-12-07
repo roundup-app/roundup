@@ -40,69 +40,91 @@ impl Write for EndWatch<'_> {
     }
 }
 
-/// Feed queued writes to the core. It blocks on a program that does not read, which is why it has a
-/// thread of its own instead of one from the pool `kill` also needs.
-pub(super) fn type_queued(
+/// Feed queued writes to the core as one task of the runtime. Each input runs on the blocking pool:
+/// an effect may wait on the program, and must never hold a runtime worker.
+pub(super) async fn type_queued(
     number: u64,
-    queued: mpsc::Receiver<Input>,
-    mut writer: Box<dyn Write + Send>,
+    mut queued: tokio::sync::mpsc::Receiver<Input>,
+    writer: Box<dyn Write + Send>,
     clock: Arc<dyn Fn() -> f64 + Send + Sync>,
 ) {
-    for input in queued {
-        match input {
-            Input::Bytes(bytes, samples) => {
-                if let Err(err) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
-                    log::warn!("terminal {number}: input stopped: {err}");
-                    return;
-                }
-                let written = if samples.is_empty() {
-                    None
-                } else {
-                    Some(clock())
-                };
-                for sample in samples {
-                    match sample.locked("sample lock") {
-                        Ok(mut sample) => sample.written = written,
-                        Err(err) => {
-                            log::warn!("terminal {number}: input stopped: {err}");
-                            return;
-                        }
-                    }
-                }
-            }
-            Input::Effect(effect, completed) => {
-                if !completed.is_closed() {
-                    let mut watch = EndWatch {
-                        inner: &mut *writer,
-                        ended: false,
-                    };
-                    let result = effect(&mut watch);
-                    if watch.ended {
-                        return;
-                    }
-                    let _ = completed.send(result);
-                }
-            }
+    let mut writer = Some(writer);
+    while let Some(input) = queued.recv().await {
+        let Some(mut sink) = writer.take() else {
+            return;
+        };
+        let clock = Arc::clone(&clock);
+        let Ok((sink, go_on)) = tokio::task::spawn_blocking(move || {
+            let go_on = type_one(number, input, &mut *sink, &*clock);
+            (sink, go_on)
+        })
+        .await
+        else {
+            return;
+        };
+        if !go_on {
+            return;
         }
+        writer = Some(sink);
     }
 }
 
-/// Read until the stream closes, publishing every chunk before the reader reports the exit.
-pub(super) fn read(
+/// Type one queued input; false once the writer can take no more.
+fn type_one(
+    number: u64,
+    input: Input,
+    writer: &mut (dyn Write + Send),
+    clock: &(dyn Fn() -> f64 + Send + Sync),
+) -> bool {
+    match input {
+        Input::Bytes(bytes, samples) => {
+            if let Err(err) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
+                log::warn!("terminal {number}: input stopped: {err}");
+                return false;
+            }
+            let written = if samples.is_empty() {
+                None
+            } else {
+                Some(clock())
+            };
+            for sample in samples {
+                match sample.locked("sample lock") {
+                    Ok(mut sample) => sample.written = written,
+                    Err(err) => {
+                        log::warn!("terminal {number}: input stopped: {err}");
+                        return false;
+                    }
+                }
+            }
+        }
+        Input::Effect(effect, completed) => {
+            if !completed.is_closed() {
+                let mut watch = EndWatch {
+                    inner: writer,
+                    ended: false,
+                };
+                let result = effect(&mut watch);
+                if watch.ended {
+                    return false;
+                }
+                let _ = completed.send(result);
+            }
+        }
+    }
+    true
+}
+
+/// Publish one chunk of output to the recorder, screen, log, status records and listeners.
+pub(super) fn publish(
     shared: &Shared,
     number: u64,
-    mut reader: Box<dyn Read + Send>,
+    data: &[u8],
     recorder: &OnceLock<Mutex<recorder::Recording>>,
     screen: &Mutex<ScreenState>,
     output: &broadcast::Sender<Chunk>,
 ) -> Result<(), Error> {
-    let mut chunk = [0u8; READ_CHUNK];
-    // Linux reports the closed PTY as an error, macOS as end of file: both mean "no more output".
-    while let Ok(read) = reader.read(&mut chunk) {
-        if read == 0 {
-            break;
-        }
-        let data = within(&chunk, ..read);
+    let read = data.len();
+    {
         if let Some(recorder) = recorder.get() {
             let at = (shared.clock)();
             recorder.locked("recorder lock")?.read(data, at)?;
