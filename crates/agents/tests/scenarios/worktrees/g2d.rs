@@ -1,0 +1,287 @@
+//! G2d a new Agent starts within 300 ms when a Spare Worktree is free (`scenarios/worktrees.md`).
+
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use super::g2c::Remote;
+use super::spare::{kept, ready};
+use crate::common::{PATIENCE, log_to_stderr, logged};
+
+use super::*;
+
+fn now_ns() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos()
+}
+
+fn lines(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + PATIENCE;
+    while !done() {
+        assert!(Instant::now() < end, "never: {what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// A bare `origin` for the Fixture's Project, with the Base tracking it.
+fn with_origin(f: &Fixture) -> tempfile::TempDir {
+    let origin = tempfile::tempdir().unwrap();
+    git_output(origin.path(), &["init", "-q", "--bare"]);
+    let project = f.dir.path();
+    let url = origin.path().to_string_lossy().into_owned();
+    git_output(project, &["remote", "add", "origin", &url]);
+    git_output(project, &["push", "-q", "-u", "origin", "HEAD"]);
+    origin
+}
+
+fn refs(project: &Path) -> String {
+    git_output(project, &["for-each-ref", "refs/remotes"])
+}
+
+#[tokio::test]
+async fn g2d_the_refresh_runs_on_open_on_turn_on_and_every_two_minutes() {
+    let tools = tempfile::tempdir().unwrap();
+    let fetches = tools.path().join("fetches");
+    let git = wrapped_git(
+        tools.path(),
+        &format!(
+            "[ \"$1\" = fetch ] && echo fetch >> '{}'\nexec \"$REAL\" \"$@\"",
+            fetches.display()
+        ),
+    );
+    let f = Fixture::in_git_project("sleep 30", git);
+    std::fs::remove_file(f.dir.path().join(".roundup/spare.json")).unwrap();
+    let _origin = with_origin(&f);
+
+    f.agents.keep_fresh();
+    until("the refresh on open", || lines(&fetches).len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(lines(&fetches).len(), 1, "off: no refresh but the first");
+
+    set_worktrees(&f, true, None).await;
+    until("the refresh on turn on", || lines(&fetches).len() == 2).await;
+
+    f.agents.keep_fresh_every(Duration::from_millis(50));
+    until("periodic refreshes while on", || lines(&fetches).len() >= 5).await;
+}
+
+#[test]
+fn g2d_an_unreachable_remote_leaves_the_refs_and_logs_one_line() {
+    let r = Remote::new();
+    r.push_commit("main");
+    let before = refs(&r.project);
+    let tools = tempfile::tempdir().unwrap();
+    let git = wrapped_git(
+        tools.path(),
+        "if [ \"$1\" = fetch ]; then sleep 30; fi\nexec \"$REAL\" \"$@\"",
+    )
+    .with_network_limit(Duration::from_millis(300));
+
+    let started = Instant::now();
+    let line = git.refresh(&r.project).unwrap_err();
+
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(line.contains("did not answer"), "{line}");
+    assert_eq!(refs(&r.project), before);
+}
+
+#[test]
+fn g2d_planning_runs_no_fetch() {
+    let r = Remote::new();
+    r.push_commit("main");
+    let tools = tempfile::tempdir().unwrap();
+    let ran = tools.path().join("ran");
+    let git = wrapped_git(
+        tools.path(),
+        &format!(
+            "case \"$1\" in fetch|ls-remote) touch '{}';; esac\nexec \"$REAL\" \"$@\"",
+            ran.display()
+        ),
+    );
+
+    let plan = git.plan_on(&r.project, "1", Some("other")).unwrap();
+
+    assert!(!ran.exists());
+    assert_eq!(plan.commit, r.head());
+}
+
+#[test]
+fn g2d_a_spawn_starts_at_the_last_fetched_tip() {
+    let r = Remote::new();
+    let fetched = r.push_commit("main");
+    let git = Git::from_env();
+    git.refresh(&r.project).unwrap();
+    r.push_commit("main");
+
+    assert_eq!(git.plan_on(&r.project, "1", None).unwrap().commit, fetched);
+}
+
+#[tokio::test]
+async fn g2d_no_setting_keeps_one_bare_spare() {
+    let (f, log) = kept(None, None);
+
+    f.agents.keep_spares().await;
+
+    assert_eq!(ready(&f).len(), 1);
+    assert!(log.lock().unwrap().is_empty(), "no prepare, no refresh");
+}
+
+#[tokio::test]
+async fn g2d_a_count_of_zero_keeps_none() {
+    let (f, _) = kept(Some(r#"{"count": 0}"#), None);
+
+    f.agents.keep_spares().await;
+
+    assert!(!f.dir.path().join(".roundup/spares").exists());
+}
+
+/// A Project of 6,000 files whose fake `claude` stamps the time it starts and exits.
+fn big_project(script: &str, git: Git) -> Fixture {
+    let f = Fixture::in_git_project(script, git);
+    std::fs::remove_file(f.dir.path().join(".roundup/spare.json")).unwrap();
+    let files = f.dir.path().join("files");
+    std::fs::create_dir(&files).unwrap();
+    for n in 0..6000 {
+        std::fs::write(files.join(format!("f{n}.txt")), format!("{n}\n")).unwrap();
+    }
+    git_output(f.dir.path(), &["add", "."]);
+    git_output(f.dir.path(), &["commit", "-qm", "many files"]);
+    f
+}
+
+/// A `git` that stamps each `worktree add` into `adds` and, once `slow` exists, holds a Spare's
+/// checkout for 2 s.
+fn stamping_git(tools: &Path, adds: &Path, slow: &Path, slow_began: &Path) -> Git {
+    wrapped_git(
+        tools,
+        &format!(
+            "if [ \"$1\" = worktree ] && [ \"$2\" = add ]; then date +%s%N >> '{adds}'; fi\n\
+             if [ \"$1\" = checkout ] && [ \"$2\" = --force ] && [ -e '{slow}' ]; then date +%s%N >> '{began}'; sleep 2; fi\n\
+             exec \"$REAL\" \"$@\"",
+            adds = adds.display(),
+            slow = slow.display(),
+            began = slow_began.display()
+        ),
+    )
+}
+
+#[tokio::test]
+async fn g2d_a_spawn_with_a_free_spare_starts_claude_within_300_ms() {
+    let tools = tempfile::tempdir().unwrap();
+    let (adds, started) = (tools.path().join("adds"), tools.path().join("started"));
+    let git = stamping_git(
+        tools.path(),
+        &adds,
+        &tools.path().join("slow"),
+        &tools.path().join("began"),
+    );
+    let f = big_project(
+        &format!("date +%s%N > '{}'; exit 0", started.display()),
+        git,
+    );
+    set_worktrees(&f, true, None).await;
+    f.agents.keep_spares().await;
+    assert_eq!(ready(&f).len(), 1);
+    std::fs::remove_file(&adds).unwrap();
+
+    let called = now_ns();
+    spawn_in(&f, f.dir.path(), None).await.unwrap();
+    until("claude started", || started.exists()).await;
+
+    let ms = (lines(&started)[0].parse::<u128>().unwrap() - called) / 1_000_000;
+    assert!(ms < 300, "claude started {ms} ms after the call");
+    let began = lines(&started)[0].parse::<u128>().unwrap();
+    assert!(
+        lines(&adds)
+            .iter()
+            .all(|at| at.parse::<u128>().unwrap() > began),
+        "no `git worktree add` before the exec"
+    );
+}
+
+#[tokio::test]
+async fn g2d_the_spare_refills_after_the_exec_without_a_lock() {
+    let tools = tempfile::tempdir().unwrap();
+    let (adds, slow, began) = (
+        tools.path().join("adds"),
+        tools.path().join("slow"),
+        tools.path().join("began"),
+    );
+    let git = stamping_git(tools.path(), &adds, &slow, &began);
+    let f = Fixture::in_git_project("sleep 30", git);
+    std::fs::remove_file(f.dir.path().join(".roundup/spare.json")).unwrap();
+    set_worktrees(&f, true, None).await;
+    f.agents.keep_spares().await;
+    std::fs::write(&slow, "").unwrap();
+    std::fs::remove_file(&adds).unwrap();
+
+    let first = spawn_in(&f, f.dir.path(), None).await.unwrap();
+    until("the refill's checkout began", || began.exists()).await;
+    assert!(ready(&f).is_empty(), "the next Spare is not ready yet");
+
+    let at = Instant::now();
+    let second = spawn_in(&f, f.dir.path(), None).await.unwrap();
+    assert!(
+        at.elapsed() < Duration::from_millis(1500),
+        "a spawn waited on the refill's checkout"
+    );
+    assert_ne!(
+        first.worktree().unwrap().path,
+        second.worktree().unwrap().path
+    );
+    assert!(PathBuf::from(second.worktree().unwrap().path).is_dir());
+    until("the refill ended", || ready(&f).len() == 1).await;
+}
+
+#[tokio::test]
+async fn g2d_a_spawn_during_the_refill_falls_back_to_g2() {
+    let tools = tempfile::tempdir().unwrap();
+    let (adds, slow, began) = (
+        tools.path().join("adds"),
+        tools.path().join("slow"),
+        tools.path().join("began"),
+    );
+    let git = stamping_git(tools.path(), &adds, &slow, &began);
+    let f = Fixture::in_git_project("sleep 30", git);
+    std::fs::remove_file(f.dir.path().join(".roundup/spare.json")).unwrap();
+    set_worktrees(&f, true, None).await;
+    f.agents.keep_spares().await;
+    std::fs::write(&slow, "").unwrap();
+    spawn_in(&f, f.dir.path(), None).await.unwrap();
+    until("the refill's checkout began", || began.exists()).await;
+    std::fs::remove_file(&adds).ok();
+
+    let node = spawn_in(&f, f.dir.path(), None).await.unwrap();
+
+    let path = PathBuf::from(node.worktree().unwrap().path);
+    assert!(path.join("a.txt").is_file() || path.read_dir().unwrap().next().is_some());
+    assert_eq!(lines(&adds).len(), 1, "the fallback ran `git worktree add`");
+}
+
+#[tokio::test]
+async fn g2d_each_stage_logs_a_spawn_trace_line() {
+    log_to_stderr();
+    let (f, _) = kept(None, None);
+    set_worktrees(&f, true, None).await;
+    f.agents.keep_spares().await;
+
+    let node = spawn_in(&f, f.dir.path(), None).await.unwrap();
+
+    let mine = format!("spawn_trace id={} stage=", node.id);
+    let seen = logged();
+    for stage in ["plan", "branch", "take", "exec"] {
+        let n = seen
+            .iter()
+            .filter(|line| line.contains(&format!("{mine}{stage} ms=")))
+            .count();
+        assert_eq!(n, 1, "{stage}: {seen:?}");
+    }
+}

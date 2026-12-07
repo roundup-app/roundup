@@ -12,7 +12,7 @@ use terminal::Terminals;
 
 use super::*;
 
-type Log = Arc<Mutex<Vec<(PathBuf, String)>>>;
+pub(super) type Log = Arc<Mutex<Vec<(PathBuf, String)>>>;
 
 /// Records each command with the folder it ran in; `install` leaves a file there, and the command
 /// named in `fails` exits with its code.
@@ -38,10 +38,12 @@ impl RunsSetup for Setup {
     }
 }
 
-fn kept(spare_json: Option<&str>, fails: Option<(&'static str, i32)>) -> (Fixture, Log) {
+pub(super) fn kept(spare_json: Option<&str>, fails: Option<(&'static str, i32)>) -> (Fixture, Log) {
     let f = Fixture::in_git_project("sleep 30", Git::from_env());
-    if let Some(json) = spare_json {
-        std::fs::write(f.dir.path().join(".roundup/spare.json"), json).unwrap();
+    let file = f.dir.path().join(".roundup/spare.json");
+    match spare_json {
+        Some(json) => std::fs::write(file, json).unwrap(),
+        None => std::fs::remove_file(file).unwrap(),
     }
     let log = Log::default();
     let setup = Setup {
@@ -72,7 +74,7 @@ const TWO: &str = r#"{"count": 2, "prepare": ["install", "build"],
     "refresh": [{"run": "reinstall", "when": "lock.txt-changed"},
                 {"run": "rebuild", "when": "other.txt-changed"}]}"#;
 
-fn ready(f: &Fixture) -> Vec<PathBuf> {
+pub(super) fn ready(f: &Fixture) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(f.dir.path().join(".roundup/spares"))
         .into_iter()
         .flatten()
@@ -101,18 +103,6 @@ fn ran(log: &Log, command: &str) -> usize {
         .iter()
         .filter(|(_, ran)| ran == command)
         .count()
-}
-
-#[tokio::test]
-async fn hu83_no_spare_setting_keeps_none() {
-    let (f, log) = kept(None, None);
-
-    f.agents.keep_spares().await;
-    let node = spawn_on(&f, "step-1").await;
-
-    assert!(!f.dir.path().join(".roundup/spares").exists());
-    assert!(log.lock().unwrap().is_empty());
-    assert_eq!(node.worktree().unwrap().branch, "step-1");
 }
 
 #[tokio::test]
@@ -377,9 +367,10 @@ async fn wl8847b_spare_settings_come_from_the_data_folder_not_the_project() {
     std::fs::create_dir_all(&roundup).unwrap();
     std::fs::write(roundup.join("spare.json"), r#"{"count": 2}"#).unwrap();
     f.agents.keep_spares().await;
-    assert!(
-        spare_folders(data.path()).is_empty(),
-        "the Project's file is ignored"
+    assert_eq!(
+        spare_folders(data.path()).len(),
+        1,
+        "the Project's file is ignored: only the default Spare"
     );
 
     std::fs::write(
@@ -391,7 +382,7 @@ async fn wl8847b_spare_settings_come_from_the_data_folder_not_the_project() {
 
     let spares = spare_folders(data.path());
     assert_eq!(spares.len(), 2);
-    assert!(spares.iter().all(|spare| spare.join("installed").is_file()));
+    assert!(spares.iter().any(|spare| spare.join("installed").is_file()));
     assert_eq!(
         std::fs::read_to_string(roundup.join("spare.json")).unwrap(),
         r#"{"count": 2}"#

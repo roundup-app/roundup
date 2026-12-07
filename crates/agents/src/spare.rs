@@ -7,7 +7,7 @@
 use super::*;
 use std::collections::HashSet;
 
-#[derive(Default, serde::Deserialize)]
+#[derive(serde::Deserialize)]
 struct Settings {
     #[serde(default)]
     count: usize,
@@ -15,6 +15,17 @@ struct Settings {
     prepare: Vec<String>,
     #[serde(default)]
     refresh: Vec<Refresh>,
+}
+
+impl Default for Settings {
+    /// G2d: with no setting the pool holds one bare Spare Worktree.
+    fn default() -> Self {
+        Self {
+            count: 1,
+            prepare: Vec::new(),
+            refresh: Vec::new(),
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -32,6 +43,9 @@ impl Refresh {
         }
     }
 }
+
+/// G2d: how often the Project's remote is fetched while `worktrees` is on.
+const REFRESH_EVERY: Duration = Duration::from_secs(120);
 
 /// Runs one command of `prepare` or `refresh` in a Spare Worktree and answers its exit code.
 #[async_trait]
@@ -170,6 +184,24 @@ impl Shared {
     pub(crate) fn consume_spare(&self, spare: &Path) {
         let _ = std::fs::remove_file(marker(spare));
         self.release_spare(spare);
+    }
+
+    /// G2d: fetch the Project's remote, outside every spawn. A remote that does not answer within
+    /// the budget logs one line and leaves the refs as they were.
+    pub(crate) async fn refresh_remote(&self) {
+        let (git, project) = (self.git.clone(), self.project_dir.clone());
+        match tokio::task::spawn_blocking(move || git.refresh(&project)).await {
+            Ok(Err(line)) => {
+                log::warn!("agents: refresh: refs left as they were, the fetch failed: {line}");
+            }
+            Ok(Ok(())) | Err(_) => {}
+        }
+    }
+
+    pub(crate) fn refresh_remote_later(&self) {
+        if let Some(shared) = self.me.upgrade() {
+            tokio::spawn(async move { shared.refresh_remote().await });
+        }
     }
 
     /// Prepare the next Spare Worktrees on a task of its own.
@@ -345,6 +377,32 @@ impl Agents {
     pub async fn keep_spares(&self) {
         self.shared.watch_head();
         self.shared.keep_spares().await;
+    }
+
+    /// G2d: refresh the Project's remote refs now and every two minutes while `worktrees` is on.
+    /// Call once after `Agents::open`.
+    pub fn keep_fresh(&self) {
+        self.keep_fresh_every(REFRESH_EVERY);
+    }
+
+    /// `keep_fresh` on the period `every`, which a test shortens to watch several rounds.
+    pub fn keep_fresh_every(&self, every: Duration) {
+        let shared = self.shared.me.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(every);
+            let mut opened = true;
+            loop {
+                tick.tick().await;
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                let on = shared.rail().get_worktrees().is_ok_and(|w| w.on);
+                if opened || on {
+                    shared.refresh_remote().await;
+                }
+                opened = false;
+            }
+        });
     }
 
     /// The command and exit code the last failed `prepare` or `refresh` named.

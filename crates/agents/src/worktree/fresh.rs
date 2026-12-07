@@ -1,4 +1,4 @@
-//! G2c: where a new branch starts. Refs are fetched into `refs/remotes/` alone, so the Project's
+//! G2c, G2d: where a new branch starts, read from refs a background refresh fetched into `refs/remotes/` alone, so the Project's
 //! `HEAD`, branch, index and files stay as they were.
 
 use std::path::Path;
@@ -9,8 +9,9 @@ use super::Git;
 const FETCH_BUDGET: Duration = Duration::from_secs(5);
 
 impl Git {
-    /// The commit a new branch starts at: `existing`, the branch's own tip, else `branch`'s tip on `origin` when the spawn names one
-    /// there, else the Base's upstream tip when `head` is behind it, else `head`.
+    /// The commit a new branch starts at, read from the refs the last `refresh` fetched and never
+    /// from the network: `existing`, the branch's own tip, else `branch`'s tip on `origin`, else the
+    /// Base's upstream tip when `head` is behind it, else `head`.
     pub(super) fn start_commit(
         &self,
         project: &Path,
@@ -19,69 +20,39 @@ impl Git {
         existing: Option<String>,
         head: String,
     ) -> String {
-        if let Some(tip) = existing {
-            return tip;
-        }
-        let head = head.as_str();
-        let end = Instant::now() + FETCH_BUDGET;
-        match self.fresh_tip(project, base, branch, head, end) {
-            Ok(Some(tip)) => tip,
-            Ok(None) => head.to_owned(),
-            Err(err) => {
-                eprintln!(
-                    "agents: the remote did not answer, starting from the last fetched refs: {err}"
-                );
-                self.last_fetched_tip(project, base, branch, head)
-                    .unwrap_or_else(|| head.to_owned())
-            }
-        }
+        existing
+            .or_else(|| self.last_fetched_tip(project, base, branch, &head))
+            .unwrap_or(head)
     }
 
-    fn fresh_tip(
-        &self,
-        project: &Path,
-        base: &str,
-        branch: Option<&str>,
-        head: &str,
-        end: Instant,
-    ) -> Result<Option<String>, String> {
-        if let Some(branch) = branch
-            && self.has_remote(project, "origin")
-        {
-            let name = format!("refs/heads/{branch}");
-            let listed =
-                self.fetch_within(project, &["ls-remote", "--heads", "origin", &name], end)?;
-            if !listed.trim().is_empty() {
-                let tracking = format!("refs/remotes/origin/{branch}");
-                self.fetch_within(
-                    project,
-                    &[
-                        "fetch",
-                        "--no-tags",
-                        "--no-write-fetch-head",
-                        "origin",
-                        &format!("+{name}:{tracking}"),
-                    ],
-                    end,
-                )?;
-                return Ok(self.read(project, &tracking));
-            }
+    /// G2d: fetch the Project's remotes into `refs/remotes/`, within 5 s in all. The Project's
+    /// `HEAD`, branch, index and files stay as they were.
+    pub fn refresh(&self, project: &Path) -> Result<(), String> {
+        let end = Instant::now() + FETCH_BUDGET;
+        let mut remotes = Vec::new();
+        if self.has_remote(project, "origin") {
+            remotes.push("origin".to_owned());
         }
-        let Some((remote, merge, tracking)) = self.upstream_of(project, base) else {
-            return Ok(None);
-        };
-        self.fetch_within(
-            project,
-            &[
-                "fetch",
-                "--no-tags",
-                "--no-write-fetch-head",
-                &remote,
-                &format!("+{merge}:{tracking}"),
-            ],
-            end,
-        )?;
-        Ok(self.behind_tip(project, &tracking, head))
+        if let Ok(base) = self.run(project, &["symbolic-ref", "--short", "HEAD"])
+            && let Some((remote, _, _)) = self.upstream_of(project, &base)
+            && !remotes.contains(&remote)
+        {
+            remotes.push(remote);
+        }
+        for remote in remotes {
+            self.fetch_within(
+                project,
+                &[
+                    "fetch",
+                    "--no-tags",
+                    "--no-write-fetch-head",
+                    &remote,
+                    &format!("+refs/heads/*:refs/remotes/{remote}/*"),
+                ],
+                end,
+            )?;
+        }
+        Ok(())
     }
 
     fn last_fetched_tip(

@@ -1,19 +1,17 @@
 //! G2c a new Worktree starts from the newest code (`scenarios/worktrees.md`).
 
-use std::time::{Duration, Instant};
-
 use crate::common::init_repo;
 
 use super::*;
 
-struct Remote {
+pub(super) struct Remote {
     _dir: tempfile::TempDir,
     root: PathBuf,
-    project: PathBuf,
+    pub(super) project: PathBuf,
 }
 
 impl Remote {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         let seed = root.join("seed");
@@ -32,7 +30,7 @@ impl Remote {
     }
 
     /// A commit on `branch` in the remote, pushed from another clone.
-    fn push_commit(&self, branch: &str) -> String {
+    pub(super) fn push_commit(&self, branch: &str) -> String {
         let other = self.root.join("other");
         if !other.exists() {
             git_output(&self.root, &["clone", "-q", "origin.git", "other"]);
@@ -60,17 +58,17 @@ impl Remote {
         git_output(&other, &["rev-parse", "HEAD"]).trim().to_owned()
     }
 
-    fn head(&self) -> String {
+    pub(super) fn head(&self) -> String {
         git_output(&self.project, &["rev-parse", "HEAD"])
             .trim()
             .to_owned()
     }
 
+    /// The commit a plan starts at, read from the refs a refresh fetched first (G2d).
     fn plan(&self, branch: Option<&str>) -> String {
-        Git::with_path(std::env::var("PATH").unwrap())
-            .plan_on(&self.project, "1", branch)
-            .unwrap()
-            .commit
+        let git = Git::with_path(std::env::var("PATH").unwrap());
+        git.refresh(&self.project).unwrap();
+        git.plan_on(&self.project, "1", branch).unwrap().commit
     }
 }
 
@@ -119,26 +117,6 @@ fn g2c_a_checkout_ahead_of_its_upstream_starts_at_head() {
     assert_eq!(r.plan(None), r.head());
     git_output(&r.project, &["remote", "remove", "origin"]);
     assert_eq!(r.plan(None), r.head());
-}
-
-#[test]
-fn g2c_an_unreachable_remote_starts_from_the_last_fetched_refs() {
-    let r = Remote::new();
-    r.push_commit("main");
-    git_output(&r.project, &["fetch", "-q"]);
-    let fetched = git_output(&r.project, &["rev-parse", "origin/main"])
-        .trim()
-        .to_owned();
-    let tools = tempfile::tempdir().unwrap();
-    let git = wrapped_git(
-        tools.path(),
-        "if [ \"$1\" = fetch ] || [ \"$1\" = ls-remote ]; then sleep 30; fi\nexec \"$REAL\" \"$@\"",
-    )
-    .with_network_limit(Duration::from_millis(300));
-    let started = Instant::now();
-    let plan = git.plan_on(&r.project, "1", None).unwrap();
-    assert!(started.elapsed() < Duration::from_secs(5));
-    assert_eq!(plan.commit, fetched);
 }
 
 #[test]
