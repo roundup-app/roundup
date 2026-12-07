@@ -116,6 +116,7 @@ fn hl8977b_one_info_line_names_the_count() {
 #[test]
 fn hl8977c_helpers_start_only_through_the_registry() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let starts = ["\"dns-sd\",", "Conn::spawn(", "connect_local("];
     let mut bad = Vec::new();
     for krate in ["terminal", "rupd"] {
         let mut stack = vec![root.join(krate).join("src")];
@@ -123,19 +124,35 @@ fn hl8977c_helpers_start_only_through_the_registry() {
             for path in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
                 if path.is_dir() {
                     stack.push(path);
-                } else if path.extension().is_some_and(|e| e == "rs") {
-                    let text = std::fs::read_to_string(&path).unwrap();
-                    let lines: Vec<&str> = text.lines().collect();
-                    for (n, line) in lines.iter().enumerate() {
-                        if line.contains("#[cfg(test)]") {
-                            break;
-                        }
-                        let start =
-                            line.contains("\"dns-sd\",") || line.contains("herdr::Conn::spawn(");
-                        let near = &lines[n.saturating_sub(8)..(n + 7).min(lines.len())];
-                        if start && !near.iter().any(|l| l.contains("helper::")) {
-                            bad.push(format!("{}:{}", path.display(), n + 1));
-                        }
+                    continue;
+                }
+                if path.extension().is_none_or(|e| e != "rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                let lines: Vec<&str> = text
+                    .lines()
+                    .take_while(|l| !l.contains("#[cfg(test)]"))
+                    .collect();
+                for (n, line) in lines.iter().enumerate() {
+                    if !starts.iter().any(|start| line.contains(start)) {
+                        continue;
+                    }
+                    let is_fn = |l: &&str| {
+                        l.trim_start().contains("fn ") && l.trim_end().ends_with('{')
+                            || l.trim_end().ends_with("-> Result<Self> {")
+                    };
+                    let from = lines[..n].iter().rposition(&is_fn).unwrap_or(0);
+                    let to = lines[n + 1..]
+                        .iter()
+                        .position(is_fn)
+                        .map_or(lines.len(), |p| n + 1 + p);
+                    let owner = &lines[from..to];
+                    if !owner
+                        .iter()
+                        .any(|l| l.contains("registry.start(") || l.contains("record_core("))
+                    {
+                        bad.push(format!("{}:{}", path.display(), n + 1));
                     }
                 }
             }

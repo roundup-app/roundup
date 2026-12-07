@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 
 const GRACE: Duration = Duration::from_secs(2);
 
@@ -20,11 +20,12 @@ impl Registry {
         Self { dir: dir.into() }
     }
 
-    /// `~/.roundup/helpers`, shared by every Daemon and the App of this account.
+    /// The folder beside the Daemon socket (`crate::socket_path`), so a test or sandbox socket
+    /// has its own registry and the Daemons and App on one socket share one.
     pub fn shared() -> io::Result<Self> {
-        let home = std::env::var_os("HOME")
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
-        Ok(Self::new(PathBuf::from(home).join(".roundup/helpers")))
+        let mut dir = crate::socket_path()?.into_os_string();
+        dir.push(".helpers");
+        Ok(Self::new(dir))
     }
 
     /// HL8977a: `user` needs the helper named `key`. A live helper of that name gains `user` and
@@ -110,13 +111,26 @@ fn signal(pid: u32, signal: Signal) {
 
 /// Running, and not a zombie awaiting its parent's `wait`.
 fn alive(pid: u32) -> bool {
+    let Some(raw) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
+        return false;
+    };
+    if test_kill_process(raw).is_err() {
+        return false;
+    }
+    !std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .map(|stat| {
+            stat.rsplit(')')
+                .next()
+                .is_some_and(|rest| rest.trim_start().starts_with('Z'))
+        })
+        .unwrap_or_else(|_| zombie_by_ps(pid))
+}
+
+fn zombie_by_ps(pid: u32) -> bool {
     Command::new("ps")
         .args(["-o", "stat=", "-p", &pid.to_string()])
         .stderr(Stdio::null())
         .output()
-        .map(|out| {
-            let stat = String::from_utf8_lossy(&out.stdout);
-            out.status.success() && !stat.trim().is_empty() && !stat.trim().starts_with('Z')
-        })
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().starts_with('Z'))
         .unwrap_or(false)
 }

@@ -41,7 +41,7 @@ impl Bonjour {
         let registry = rpc::helper::Registry::shared()?;
         let user = std::process::id();
         let mut child = None;
-        registry.start(&format!("dns-sd-{user}"), user, || {
+        registry.start(&format!("dns-sd-{host}-{port}"), user, || {
             let made = Self::spawn(
                 "dns-sd",
                 ["-P", "roundup", "_https._tcp", "local"],
@@ -51,7 +51,7 @@ impl Bonjour {
             child = Some(made);
             Ok(pid)
         })?;
-        child.ok_or_else(|| std::io::Error::other("a helper of this Daemon already answers"))
+        child.ok_or_else(|| std::io::Error::other("another process already publishes this name"))
     }
 
     fn spawn<const N: usize>(
