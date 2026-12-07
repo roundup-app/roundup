@@ -1,5 +1,4 @@
 import { throttle } from "@solid-primitives/scheduled";
-import { forgetScrollback } from "./scrollback";
 import { createRelease, HIDDEN_RELEASE_MS } from "./release";
 import { createEffect, createSignal, getOwner, runWithOwner, useContext, type Accessor } from "solid-js";
 import { WritingContext } from "../state/writing";
@@ -59,8 +58,8 @@ export type Screens = {
   dispose(): void;
 };
 
-
 export { HIDDEN_RELEASE_MS };
+
 /** U8892c: at most this many emulators live at once. */
 export const MAX_LIVE_EMULATORS = 4;
 
@@ -97,6 +96,19 @@ const newView = (): View => {
   const [rows, setRows] = createSignal<ViewRows | null>(null);
 
   return { atBottom, setAtBottom, rows, setRows };
+};
+
+const discardWhenGone = (rail: ConnectedProject["rail"], exited: (id: string) => boolean, id: string, holder: { current: () => boolean; shown: () => boolean }, discard: (id: string, forget: boolean) => void): void => {
+  let seen = false;
+
+  createEffect(() => ({ here: present(rail, id), gone: exited(id) }), ({ here, gone }) => {
+    if (here) seen = true;
+
+    if (!holder.current()) return;
+
+    if (seen && !here) discard(id, true);
+    else if (gone && !holder.shown()) discard(id, true);
+  });
 };
 
 const oldestHidden = (holders: Map<string, Holder>, except: string): string | null => {
@@ -216,18 +228,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     holders.set(id, holder);
     scheduleRelease(id, holder);
 
-    if (emulatorOwner) runWithOwner(emulatorOwner, () => {
-      let seen = false;
-
-      createEffect(() => ({ here: present(rail, id), gone: exited(id) }), ({ here, gone }) => {
-        if (here) seen = true;
-
-        if (holders.get(id) !== holder) return;
-
-        if (seen && !here) discard(id, true);
-        else if (gone && !holder.host) discard(id, true);
-      });
-    });
+    if (emulatorOwner) runWithOwner(emulatorOwner, () => discardWhenGone(rail, exited, id, { current: () => holders.get(id) === holder, shown: () => holder.host !== null }, discard));
     emulator.onResize?.((size) => {
       if (holder.stream) resize(id, size);
     });
