@@ -8,6 +8,8 @@ mod deletion_keys;
 mod export_images;
 #[path = "pads/homes.rs"]
 mod homes;
+#[path = "pads/list_rows.rs"]
+mod list_rows;
 #[path = "pads/sections.rs"]
 mod sections;
 #[path = "pads/visibility.rs"]
@@ -273,7 +275,6 @@ async fn p7_pads_keep_home_and_text_after_reopening() {
 
     let pads = listed.as_array().unwrap();
     let names: Vec<_> = pads.iter().map(|p| p["name"].as_str().unwrap()).collect();
-    let texts: Vec<_> = pads.iter().map(|p| p["text"].as_str().unwrap()).collect();
     assert_eq!(names, ["notes", "plan"]);
     assert_eq!(
         pads.iter()
@@ -281,7 +282,16 @@ async fn p7_pads_keep_home_and_text_after_reopening() {
             .collect::<Vec<_>>(),
         [json!("home"), Value::Null]
     );
-    assert_eq!(texts, ["n1", "n2"]);
+    for (name, text) in [("notes", "n1"), ("plan", "n2")] {
+        let read = call(
+            Pads::open(dir.path(), Bus::new()).unwrap(),
+            a.clone(),
+            "pad.read",
+            json!({"name": name}),
+        )
+        .await;
+        assert_eq!(read["text"], text);
+    }
 }
 
 #[tokio::test]
@@ -964,38 +974,5 @@ async fn p9a_replay_returns_the_first_receipt_and_another_request_conflicts() {
     assert_eq!(
         rig.fail(&b, "pad.delete", other).await.code,
         code::FORBIDDEN
-    );
-}
-
-async fn listed_with_text_of(len: usize) -> String {
-    let rig = Rig::new();
-    rig.create("big", &"x".repeat(len)).await;
-    let list = rig.ok(&agent("a"), "pad.list", json!(null)).await;
-    let row = &list[0];
-    assert!(row.get("text").is_none() && row.get("body").is_none());
-    for field in [
-        "name",
-        "incarnation",
-        "revision",
-        "home",
-        "visibility",
-        "creator",
-        "updated_at",
-    ] {
-        assert!(row.get(field).is_some(), "{field}");
-    }
-    list.to_string()
-}
-
-#[tokio::test]
-async fn re8934b_a_pad_list_payload_is_the_same_size_for_1_kb_and_1_mb() {
-    let small = listed_with_text_of(1024).await;
-    let large = listed_with_text_of(1024 * 1024).await;
-    // `updated_at` and `incarnation` differ per run; their digits are the only slack.
-    assert!(
-        small.len().abs_diff(large.len()) * 100 <= small.len(),
-        "{} vs {}",
-        small.len(),
-        large.len()
     );
 }

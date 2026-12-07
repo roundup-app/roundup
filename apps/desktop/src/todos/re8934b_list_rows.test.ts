@@ -9,6 +9,7 @@ import { padHandlers, todoHandlers } from "../testing/stores";
 import type { TodosState } from "./state";
 
 const todoOf = (body: string): Todo => ({ id: 1, title: "t", body, done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home: null, owner: null, refs: [], priority: null, pr: null });
+
 const padOf = (text: string): Pad => ({ incarnation: "i", name: "p", text, updated_at: 0, revision: 1, home: null, visibility: "shown", creator: USER });
 
 describe("re8934b a list carries titles and flags, never text", () => {
@@ -23,10 +24,16 @@ describe("re8934b a list carries titles and flags, never text", () => {
 
     for (const length of [1_000, 1_000_000]) {
       const body = "x".repeat(length);
-      const todos = await todoHandlers({ todos: [todoOf(body)] }, () => {})["todo.list"]!(null);
-      const pads = await padHandlers({ pads: [padOf(body)], history: [] }, () => {})["pad.list"]!(null);
+      const todoList = todoHandlers({ todos: [todoOf(body)] }, () => {})["todo.list"];
+      const padList = padHandlers({ pads: [padOf(body)], history: [] }, () => {})["pad.list"];
 
-      for (const row of [...todos as object[], ...pads as object[]]) {
+      if (!todoList || !padList) throw new Error("list handlers missing");
+
+      const todos = await todoList(null);
+      const pads = await padList(null);
+
+      // SAFETY: both lists answer an array of row objects.
+      for (const row of [...(todos as object[]), ...(pads as object[])]) {
         expect(Object.keys(row)).not.toContain("body");
         expect(Object.keys(row)).not.toContain("text");
       }
@@ -34,6 +41,10 @@ describe("re8934b a list carries titles and flags, never text", () => {
       sizes.push([JSON.stringify(todos).length, JSON.stringify(pads).length]);
     }
 
-    for (const kind of [0, 1] as const) expect(Math.abs(sizes[1]![kind] - sizes[0]![kind]) / sizes[0]![kind]).toBeLessThan(0.01);
+    const [small, large] = sizes;
+
+    if (!small || !large) throw new Error("sizes missing");
+
+    for (const kind of [0, 1] as const) expect(Math.abs(large[kind] - small[kind]) / small[kind]).toBeLessThan(0.01);
   });
 });

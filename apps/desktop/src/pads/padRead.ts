@@ -104,7 +104,7 @@ const make = (path: string, fetch: (name: string) => Promise<Pad>): Shared => {
     },
     kept: pad => revisions()[pad.incarnation] === undefined ? null : texts()[pad.incarnation] ?? null,
     record: pad => {
-      const text = "text" in pad && typeof pad.text === "string" ? pad.text : null;
+      const text = "text" in pad ? pad.text : null;
 
       if (revisions()[pad.incarnation] === String(pad.revision) && (texts()[pad.incarnation] !== undefined || (text !== null && text.length > keptTextCap))) return;
 

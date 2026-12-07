@@ -489,7 +489,7 @@ async fn t4902_todo_values_and_history_have_no_duration() {
     assert_eq!(got["home"], "1");
     assert_eq!(got["owner"], json!(agent("7")));
     let listed = h.call("todo.list", json!({})).await.unwrap();
-    assert_eq!(listed, json!([got]));
+    assert_eq!(listed, json!([row_of(&got)]));
     let history = changes(&h, 1).await;
     assert!(
         !history.to_string().contains("estimate_minutes"),

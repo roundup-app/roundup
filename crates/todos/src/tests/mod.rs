@@ -127,6 +127,13 @@ fn owner_of(actor: &Actor) -> Value {
     serde_json::to_value(actor).unwrap()
 }
 
+/// A list row is the full record without its body.
+fn row_of(full: &Value) -> Value {
+    let mut row = full.clone();
+    row.as_object_mut().unwrap().remove("body");
+    row
+}
+
 async fn made(h: &Harness, params: Value) -> Value {
     h.call("todo.create", params).await.unwrap()
 }

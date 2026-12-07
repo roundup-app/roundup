@@ -37,9 +37,10 @@ const PadChanges = (props: { before: string | null; after: string }) => {
 export const usePadChanges = (list: PadList, initial: Pick<PadRow, "incarnation" | "revision">, pads: Accessor<readonly PadRow[]>) => {
   const padRead = usePadRead(list);
   const connected = useConnectedProject();
+
   const [after, setAfter] = createSignal<string | null>(null);
   const [diffing, setDiffing] = createSignal(false);
-  
+
   // A list that still holds the Revision the Drawer opened on is behind the user's own save, not changed by another Actor.
   const changed = () => {
     const pad = pads().find(one => one.incarnation === initial.incarnation);
@@ -51,7 +52,11 @@ export const usePadChanges = (list: PadList, initial: Pick<PadRow, "incarnation"
 
   // A list row carries no text, so the changed Pad is read when the changes are asked for.
   createEffect(() => diffing() ? changed() : null, pad => {
-    if (!pad) { setAfter(null); return; }
+    if (!pad) {
+      setAfter(null);
+
+      return;
+    }
 
     void connected.app.rpc("pad.read", { name: pad.name }).then(full => { setAfter(full.text); }, () => {});
   });
