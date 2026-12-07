@@ -56,6 +56,8 @@ export type DoorFacts = {
 	tool_call?: agent$ToolCall.ToolCall,
 	/**  DCL1: why Messages to this Agent, or to a Workstream's Door, have not reached it (`inbox write failed`); absent when none is failing. */
 	unreachable?: string,
+	/**  R8883b: why the Agent's order or last instruction was never written to its session, once its tries are spent; absent when none is undelivered. */
+	undelivered?: string,
 	/**  U6248b: the Agent's turn ended on a Claude service error and roundup resumes it; absent when none does. */
 	resume?: agent$ResumeWait.ResumeWait,
 	/**  A2681a: available conversation parts, only after the Agent's program exits. */

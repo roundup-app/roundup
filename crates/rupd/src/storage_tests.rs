@@ -231,7 +231,8 @@ async fn n16_all_stores_share_one_project_database() {
     retention
         .execute_batch(
             "ALTER TABLE instruction_deliveries DROP COLUMN cause;
-             ALTER TABLE instruction_deliveries DROP COLUMN started",
+             ALTER TABLE instruction_deliveries DROP COLUMN started;
+             ALTER TABLE instruction_deliveries DROP COLUMN tries",
         )
         .unwrap();
     retention
@@ -263,6 +264,11 @@ async fn n16_all_stores_share_one_project_database() {
     retention
         .execute_batch(include_str!(
             "../../storage/migrations/project/0066-instruction-delivery-started.sql"
+        ))
+        .unwrap();
+    retention
+        .execute_batch(include_str!(
+            "../../storage/migrations/project/0082-instruction-delivery-tries.sql"
         ))
         .unwrap();
     expected.extend(

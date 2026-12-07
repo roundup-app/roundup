@@ -227,10 +227,13 @@ impl Daemon {
             rpc::Reply::Json(json) => serde_json::from_str(&json),
         }
         .map_err(RpcError::internal)?;
+        let undelivered = self.agents.undelivered_prompts();
         for node in &mut nodes {
             let wait = self.agents.resume_wait(&node.base.id);
+            let cause = undelivered.get(&node.base.id).cloned();
             if let Some(door) = node.door_mut() {
                 door.resume = wait;
+                door.undelivered = cause;
             }
         }
         crate::workstream_state::present(&mut nodes, &counts, &stalled, self.sender.get());
