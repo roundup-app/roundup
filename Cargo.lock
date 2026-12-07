@@ -6026,6 +6026,7 @@ dependencies = [
  "regex",
  "rpc",
  "serde_json",
+ "smallvec",
  "stats_alloc",
  "tempfile",
  "terminal",
