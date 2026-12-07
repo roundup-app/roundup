@@ -14,5 +14,5 @@ Policy amendment: U8909a replaces U3791a's one repeat of a local write (`scenari
 
 ## Not here
 
-- Terminal history in `work.json` (`roundup:terminal-scrollback`, 599 keys, most of the 3.87 MB): #8896 moves it out; Terminals reopen from the Daemon's catch-up.
+- Terminal history in `work.json` (`roundup:terminal-scrollback`, 599 keys, most of the 3.87 MB): #8896 removed it; Terminals reopen from the Daemon's catch-up.
 - The Rail command notice still prints a failed Rail save's cause; it is the Rail's own line, not the save toast.

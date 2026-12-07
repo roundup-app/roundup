@@ -344,6 +344,7 @@ fn moves_an_entry(data: &EventData) -> bool {
             | EventData::PadChanged(_)
             | EventData::PadDeleted(_)
             | EventData::RailChanged
+            | EventData::RailNodesChanged(_)
     )
 }
 

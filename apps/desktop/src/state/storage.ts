@@ -126,6 +126,30 @@ export const initializeStorage = async (): Promise<null | { status: "incompatibl
   }
 };
 
+/** One pass over the saved keys beginning with `prefix`; every other key stays as it is. */
+export const removeStoredKeys = (prefix: string): Promise<string | null> => queue.add(async () => {
+  try {
+    if (browser) {
+      const found = Array.from({ length: browser.length }, (_, index) => browser!.key(index)).filter((each): each is string => each?.startsWith(prefix) === true);
+
+      for (const key of found) browser.removeItem(key);
+
+      return null;
+    }
+
+    const keys = [...restored.keys()].filter(each => each.startsWith(prefix));
+
+    if (!plugin || keys.length === 0) return null;
+
+    for (const key of keys) await plugin.delete(key);
+    await plugin.save();
+
+    for (const key of keys) restored.delete(key);
+
+    return null;
+  } catch (error) { return error instanceof Error ? error.message : String(error); }
+});
+
 /** One try of a save: its failure, if any, and the base a later Retry rebases to. */
 type SaveOutcome<T> = { failure: string | null; base: T | null };
 

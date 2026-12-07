@@ -229,17 +229,17 @@ it("u8909b_a_save_that_fails_every_try_shows_one_plain_toast_and_logs_the_cause"
   expect(await initializeStorage()).toBeNull();
   vi.useFakeTimers({ toFake: ["setTimeout"] });
   failEverySave(eperm);
-  const written = storedValue("roundup:terminal-scrollback:/project:1", v.unknown()).write({ cols: 80, rows: 24, after: 0, data: "" });
+  const written = storedValue("roundup:dismissed:/project", v.unknown()).write(["a"]);
   await vi.runAllTimersAsync();
   expect(await written).toBe(eperm);
   expect(save).toHaveBeenCalledTimes(4);
   expect(storageProblems()).toHaveLength(1);
   const toast = appStorageCopy.failure(storageProblems());
-  expect(toast).toContain("Terminal history");
+  expect(toast).toContain("dismissed items");
   expect(toast).not.toMatch(/\/|os error|saved work/i);
   expect(logged).toEqual([expect.stringContaining(eperm)]);
   landEverySave();
-  expect(await storedValue("roundup:terminal-scrollback:/project:1", v.unknown()).write({ cols: 80, rows: 24, after: 1, data: "" })).toBeNull();
+  expect(await storedValue("roundup:dismissed:/project", v.unknown()).write(["a", "b"])).toBeNull();
   expect(storageProblems()).toEqual([]);
 });
 

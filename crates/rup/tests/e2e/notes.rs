@@ -259,6 +259,7 @@ async fn b47_a_replay_of_status_flips_starts_no_door_turn() {
             .map(|_| ())
     })
     .await;
+    project.spool_drained().await; // the Idle came from the title; SessionStart may still be spooled
     let as_child = client_as(&project, actor(ActorKind::Agent, &child)).await;
     as_child
         .request(
