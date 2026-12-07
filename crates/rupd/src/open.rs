@@ -81,6 +81,7 @@ impl Daemon {
             touches: Arc::clone(&touches),
         });
         let base_at = begun.elapsed();
+        let order_pause = observers.order_pause;
         let agents = Arc::new(
             configure(agents::Agents::open(
                 project,
@@ -90,6 +91,7 @@ impl Daemon {
                 Arc::clone(&wiring) as Arc<dyn agents::Wiring>,
             )?)
             .with_wiring(wiring)
+            .with_order_pause(order_pause.unwrap_or(agents::ORDER_PAUSE))
             .with_steer_effect(steer_effect_observer(&observers))
             .with_resume_effect(resume_effect_observer(&observers))
             .with_overview_hold(overview_read_observer(&observers)),

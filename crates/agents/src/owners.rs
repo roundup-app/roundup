@@ -136,6 +136,7 @@ impl Agents {
             }
         }
         self.shared.rearm_first_prompt_bounds();
+        self.shared.resume_order_retries();
         kept
     }
 

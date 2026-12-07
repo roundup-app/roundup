@@ -931,6 +931,11 @@
     "data": "Daemon data is the harness's temporary folder; the log tests write to tempdirs.",
     "kind": "reference"
   },
+  "crates/rupd/tests/r8883_refused_orders.rs": {
+    "cleanup": "No separate built-Daemon launch site.",
+    "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
+    "kind": "reference"
+  },
   "crates/rpc/tests/hl8977.rs": {
     "cleanup": "No separate built-Daemon launch site.",
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
