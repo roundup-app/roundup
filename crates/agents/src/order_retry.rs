@@ -40,7 +40,7 @@ impl Shared {
         let retrying = match self.rail().retrying_first_instructions() {
             Ok(retrying) => retrying,
             Err(err) => {
-                eprintln!("agents: order retries not resumed: {err}");
+                log::warn!("agents: order retries not resumed: {err}");
                 return;
             }
         };

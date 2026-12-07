@@ -276,7 +276,7 @@ impl Agents {
         let pending = match self.shared.rail().provisioning() {
             Ok(records) => records.into_iter().find(|(node, _, _)| node.id == id),
             Err(err) => {
-                eprintln!("agents: could not read Worktree ownership for {id}: {err}");
+                log::warn!("agents: could not read Worktree ownership for {id}: {err}");
                 return;
             }
         };
@@ -293,7 +293,7 @@ impl Agents {
                 "clear the Agent's worktree",
                 crate::rail::agent_id(id).and_then(|id| self.shared.rail().clear_worktree(id)),
             ),
-            Err(err) => eprintln!("agents: could not undo Worktree for {id}: {err}"),
+            Err(err) => log::warn!("agents: could not undo Worktree for {id}: {err}"),
         }
     }
 }
@@ -346,7 +346,7 @@ pub(super) fn reconcile_closed(
 /// reported.
 pub(super) fn report_undo<E: std::fmt::Display>(what: &str, undone: Result<(), E>) {
     if let Err(err) = undone {
-        eprintln!("agents: could not {what}: {err}");
+        log::warn!("agents: could not {what}: {err}");
     }
 }
 

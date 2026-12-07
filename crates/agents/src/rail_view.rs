@@ -114,7 +114,7 @@ impl Shared {
                 continue;
             }
             if let Err(err) = run.publish(&self.bus, Actor::daemon(), &id.to_string(), after) {
-                eprintln!("agents: could not announce {id}'s wait: {err}");
+                log::warn!("agents: could not announce {id}'s wait: {err}");
             }
         }
     }
@@ -593,7 +593,7 @@ impl Agents {
                     error.message = format!("Order stored; not sent: {}", error.message);
                     return Err(error);
                 }
-                eprintln!("agents: the new order of {id} was not sent: {err}");
+                log::warn!("agents: the new order of {id} was not sent: {err}");
             }
         }
         self.shared.node(&node.id)

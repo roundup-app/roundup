@@ -178,11 +178,11 @@ impl Host {
         skills::bind(daemon);
         match Renders::open(&daemon.data_dir.join("project.db")) {
             Ok(renders) => *self.renders.lock() = Some(renders),
-            Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),
+            Err(err) => log::warn!("panel render counter not opened, panels refused: {err}"),
         }
         match store::Store::open(&daemon.data_dir.join("project.db")) {
             Ok(opened) => *self.store.lock() = Some(opened),
-            Err(err) => eprintln!("extension store not opened, $.store.set refused: {err}"),
+            Err(err) => log::warn!("extension store not opened, $.store.set refused: {err}"),
         }
         Self::run_leases(Arc::clone(daemon));
         Self::run_owed_ci(Arc::clone(daemon));
@@ -264,7 +264,7 @@ impl Host {
                 if let Some(kept) = &*self.store.lock()
                     && let Err(err) = kept.forget(&folder)
                 {
-                    eprintln!("extension store of {folder} not deleted: {err}");
+                    log::warn!("extension store not deleted: {err}");
                 }
                 removed = true;
             }

@@ -109,7 +109,7 @@ impl SqliteLog {
                 let dropped: Vec<u64> =
                     kept.unwritten.drain(..excess).map(|(seq, _)| seq).collect();
                 if let (Some(first), Some(last)) = (dropped.first(), dropped.last()) {
-                    eprintln!(
+                    log::warn!(
                         "event log write keeps failing; dropped unwritten Events {first}..={last} ({excess} Events)"
                     );
                 }
@@ -123,7 +123,7 @@ impl SqliteLog {
 impl Drop for SqliteLog {
     fn drop(&mut self) {
         if let Err(err) = self.write() {
-            eprintln!("event log not written on close: {}", err.message);
+            log::warn!("event log not written on close: {}", err.message);
         }
     }
 }

@@ -218,7 +218,7 @@ impl Agents {
                 .await;
             match end {
                 Ok(()) => ended.push(id),
-                Err(err) => eprintln!("agents: could not end idle {id}: {err}"),
+                Err(err) => log::warn!("agents: could not end idle {id}: {err}"),
             }
         }
         Ok(ended)

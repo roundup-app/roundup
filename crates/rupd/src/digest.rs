@@ -110,8 +110,14 @@ impl Reader {
                     writeln!(file, "{}", json!({"nodes":world.nodes,"todos":world.todos}))
                 });
             match written {
-                Ok(()) => eprintln!("rupd: digest comparison complete"),
-                Err(err) => eprintln!("rupd: digest comparison was not acknowledged: {err}"),
+                Ok(()) => {
+                    // The count keeps the log's repeat collapsing from merging acknowledgements.
+                    static COMPLETED: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(0);
+                    let n = COMPLETED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    log::warn!("rupd: digest comparison #{n} complete");
+                }
+                Err(err) => log::warn!("rupd: digest comparison was not acknowledged: {err}"),
             }
         }
     }
@@ -384,7 +390,7 @@ pub async fn push_changes(
         )
         .await
         {
-            eprintln!("rupd: digest push failed: {err}");
+            log::warn!("rupd: digest push failed: {err}");
         }
     } else if let Ok(world) = reader.world().await {
         seen.baseline(&world.sources());
@@ -419,7 +425,7 @@ pub async fn push_changes(
         .await
         {
             Ok(wait) => quiet = wait,
-            Err(err) => eprintln!("rupd: digest push failed: {err}"),
+            Err(err) => log::warn!("rupd: digest push failed: {err}"),
         }
         // U6243a: a push moves a waiting count and sends no event, so the pass that read the
         // count before it lands is asked to read again.

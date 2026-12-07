@@ -220,7 +220,7 @@ impl Facts {
                 Ok(_) => {
                     self.stalled.insert(fact.child);
                 }
-                Err(err) => eprintln!("rupd: fact for {} not sent: {err}", fact.door),
+                Err(err) => log::warn!("rupd: fact for {} not sent: {err}", fact.door),
             }
         }
     }

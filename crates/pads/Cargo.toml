@@ -5,6 +5,7 @@ license.workspace = true
 version.workspace = true
 
 [dependencies]
+log = "0.4"
 async-trait.workspace = true
 caseless = "0.2"
 contracts = { path = "../contracts" }

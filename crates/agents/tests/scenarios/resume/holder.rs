@@ -88,9 +88,17 @@ async fn rlh3_resume_failure_names_the_step_and_cause() {
     let settings = settings_of(&f, &node.id);
     job_naming(&f, &settings);
     let mut holder = outside_holder(&settings, "trap '' TERM");
-    // The bounds run on the paused clock; the process work around them needs the real one.
+    let f = Arc::new(f);
+    let old = node.attempt().unwrap();
+    let resuming = {
+        let (f, id) = (Arc::clone(&f), node.id.clone());
+        tokio::spawn(async move { f.resume(&id).await })
+    };
+    // The bounds run on the paused clock; the process work before the Attempt, the transcript
+    // lookup, needs the real one.
+    f.until_attempt_changed(&node.id, &old).await;
     tokio::time::pause();
-    let err = f.resume(&node.id).await.unwrap_err();
+    let err = resuming.await.unwrap().unwrap_err();
 
     assert!(
         err.message.contains("stop outside holder failed") && err.message.contains("still runs"),

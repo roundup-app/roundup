@@ -38,6 +38,7 @@ dependencies = [
  "git2",
  "imagesize",
  "libproc",
+ "log",
  "lsp-server",
  "messages",
  "nix",
@@ -1440,6 +1441,16 @@ checksum = "38e2275cc4e4fc009b0669731a1e5ab7ebf11f469eaede2bab9309a5b4d6057f"
 dependencies = [
  "memoffset",
  "rustc_version",
+]
+
+[[package]]
+name = "file-rotate"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e8e2fa049328a1f3295991407a88585805d126dfaadf74b9fe8c194c730aafc"
+dependencies = [
+ "chrono",
+ "flate2",
 ]
 
 [[package]]
@@ -3039,6 +3050,7 @@ dependencies = [
  "async-trait",
  "backon",
  "contracts",
+ "log",
  "provenance",
  "rpc",
  "rusqlite",
@@ -3700,6 +3712,7 @@ dependencies = [
  "caseless",
  "contracts",
  "libc",
+ "log",
  "percent-encoding",
  "provenance",
  "pulldown-cmark",
@@ -3792,6 +3805,8 @@ dependencies = [
  "base64 0.23.1",
  "clap",
  "contracts",
+ "fern",
+ "log",
  "notify",
  "rpc",
  "rupd",
@@ -4408,6 +4423,7 @@ dependencies = [
  "contracts",
  "insta",
  "libproc",
+ "log",
  "proptest",
  "provenance",
  "rustix",
@@ -4469,6 +4485,7 @@ dependencies = [
  "cap-std",
  "contracts",
  "fd-lock",
+ "file-rotate",
  "findshlibs",
  "getrandom 0.3.4",
  "herdr",
@@ -4477,6 +4494,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "jsonschema",
+ "log",
  "memchr",
  "messages",
  "notify",
@@ -5998,6 +6016,7 @@ dependencies = [
  "getrandom 0.3.4",
  "herdr",
  "jsonschema",
+ "log",
  "nix",
  "portable-pty",
  "provenance",

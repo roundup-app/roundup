@@ -247,7 +247,7 @@ async fn read_loop(
             Ok(Incoming::Closed) | Err(_) => break,
         }
         let Ok(frame::Parsed(mut frame)) = serde_json::from_slice::<frame::Parsed>(&line) else {
-            eprintln!("rpc: dropped a frame that is not JSON");
+            log::warn!("rpc: dropped a frame that is not JSON");
             continue;
         };
         let method = frame.get("method");
@@ -285,7 +285,7 @@ async fn read_loop(
                     }
                 }
                 Err(err) => {
-                    eprintln!("rpc: dropped output that does not match the contract: {err}")
+                    log::warn!("rpc: dropped output that does not match the contract: {err}")
                 }
             }
             // R21: parsing a ready socket's flood must not monopolize the App runtime.
@@ -300,7 +300,7 @@ async fn read_loop(
                     let _ = events.send(event);
                 }
                 Err(err) => {
-                    eprintln!("rpc: dropped an event that does not match the contract: {err}")
+                    log::warn!("rpc: dropped an event that does not match the contract: {err}")
                 }
             }
             continue;

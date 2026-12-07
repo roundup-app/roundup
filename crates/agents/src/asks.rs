@@ -124,12 +124,12 @@ impl Intake {
                     Ok(Some(ask)) => ask,
                     Ok(None) => return,
                     Err(err) => {
-                        eprintln!("agents: Ask placement worker: {err}");
+                        log::warn!("agents: Ask placement worker: {err}");
                         return;
                     }
                 };
                 if let Err(err) = shared.clone().place(user_ctx(&ctx), ask).await {
-                    eprintln!("agents: Ask placement worker: {err}");
+                    log::warn!("agents: Ask placement worker: {err}");
                     return;
                 }
             }
@@ -291,7 +291,7 @@ impl Intake {
                 fixed.as_deref(),
                 marked.as_ref(),
             );
-            let log = |id: &str, cause: &str| eprintln!("agents: Ask {id}: {cause}");
+            let log = |id: &str, cause: &str| log::warn!("agents: Ask {id}: {cause}");
             match &marked {
                 Some(read) => {
                     let assigning = tokens::Assigning {
@@ -336,7 +336,7 @@ impl Intake {
         let id = id.to_owned();
         tokio::spawn(async move {
             if let Err(err) = shared.new_part(&ctx, &id, ord).await {
-                eprintln!("agents: Ask {id} creation worker: {err}");
+                log::warn!("agents: Ask {id} creation worker: {err}");
             }
         });
     }
@@ -515,7 +515,7 @@ impl Intake {
         let workstream = workstream.to_owned();
         tokio::spawn(async move {
             if let Err(err) = shared.deliver(&ctx, &workstream).await {
-                eprintln!("agents: Ask Door worker {workstream}: {err}");
+                log::warn!("agents: Ask Door worker {workstream}: {err}");
             }
         });
         Ok(())
@@ -821,7 +821,7 @@ impl Asks {
         );
         let id = format!("place-{}", (shared.agents.shared.clock)());
         let parts = placement::place(shared.placement.as_ref(), &id, &request, |id, cause| {
-            eprintln!("agents: Ask {id}: {cause}")
+            log::warn!("agents: Ask {id}: {cause}")
         })
         .await;
         let placed: Vec<_> = parts

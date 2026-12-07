@@ -144,7 +144,7 @@ impl Agents {
             if key == source {
                 match self.launcher.finish_conversation(&ownership) {
                     Ok(()) => self.shared.rail().release_closed_copy(source)?,
-                    Err(error) => eprintln!(
+                    Err(error) => log::warn!(
                         "agents: {source}: copy ownership release deferred: {}",
                         error.message
                     ),
@@ -154,9 +154,10 @@ impl Agents {
         // Publication already committed: a release failure must never turn success into a
         // reclaimable preparation. open_in retries this idempotent release after restart.
         if let Err(error) = self.retain_worktree(&ids.1).await {
-            eprintln!(
+            log::warn!(
                 "agents: {}: ownership release deferred: {}",
-                ids.1, error.message
+                ids.1,
+                error.message
             );
         }
         // Keep the publication lock through the automatic launch: a concurrent commit
