@@ -13,6 +13,7 @@ curl -fsSL https://raw.githubusercontent.com/roundup-app/roundup/main/install.sh
 Needs macOS on Apple Silicon and Claude Code; the script installs herdr-core.
 
 - Local only: no accounts, sync or telemetry.
+- Claude Code Agents come with the [moo.md](https://github.com/saadshahd/moo.md) plugins hope, hunch and hold.
 - Update from Settings › Updates.
 - Public beta: expect rough edges.
 - License: MIT.
