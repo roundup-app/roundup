@@ -930,17 +930,7 @@ pub fn interrupt_bytes() -> Vec<u8> {
     vec![0x1b]
 }
 
-/// `8-4-4-4-12` lowercase or uppercase hex, dashes at those exact positions; no other form (no
-/// braces, no `urn:uuid:`) is accepted as a conversation id.
-pub(super) fn is_uuid(id: &str) -> bool {
-    let bytes = id.as_bytes();
-    bytes.len() == 36
-        && [8, 13, 18, 23].iter().all(|&i| bytes.get(i) == Some(&b'-'))
-        && bytes
-            .iter()
-            .enumerate()
-            .all(|(i, b)| matches!(i, 8 | 13 | 18 | 23) || b.is_ascii_hexdigit())
-}
+pub(super) use crate::id::is_uuid;
 
 #[cfg(test)]
 mod commands_tests;

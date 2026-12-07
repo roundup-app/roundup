@@ -132,6 +132,10 @@ fn launch(
                 "ROUNDUP_CODEX_BIN",
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/e2e/fake_codex.py"),
             )
+            .env(
+                "ROUNDUP_AGY_BIN",
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/e2e/fake_agy.py"),
+            )
             .env_remove("CODEX_HOME")
             // A fake `claude` starts no `rup mcp`, so no first prompt may wait for its Channel (A26b);
             // `start_real` turns the wait back on.
