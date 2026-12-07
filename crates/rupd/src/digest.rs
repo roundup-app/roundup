@@ -356,7 +356,7 @@ pub async fn push_changes(
     seen: Arc<messages::digest::Seen>,
     settlements: Arc<crate::settlement::Settlements>,
     tell: Option<Arc<crate::workstream_state::Tell>>,
-    mut events: tokio::sync::broadcast::Receiver<contracts::Event>,
+    mut events: rpc::Live,
 ) {
     // DCL4: a change told before the Daemon ended and never queued is queued now, once; the
     // ledger's write removes its intent.

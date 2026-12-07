@@ -497,7 +497,7 @@ pub(super) mod tests {
     use async_trait::async_trait;
     use contracts::agent::NodeKind;
     use contracts::terminal::TitleEvent;
-    use contracts::{Actor, Event, EventData, Kind};
+    use contracts::{Actor, EventData, Kind};
     use rpc::Bus;
     use serde_json::json;
     use terminal::Terminals;
@@ -516,7 +516,7 @@ pub(super) mod tests {
         pub(crate) _dir: tempfile::TempDir,
         pub(crate) shared: Arc<Shared>,
         pub(crate) terminal: broadcast::Sender<Arc<EventData>>,
-        pub(crate) events: broadcast::Receiver<Event>,
+        pub(crate) events: rpc::Live,
         pub(crate) watcher: JoinHandle<()>,
     }
 

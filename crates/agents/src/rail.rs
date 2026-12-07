@@ -699,7 +699,7 @@ impl Rail {
     }
 
     pub fn node(&self, id: AgentId) -> Result<RailNode, StoreError> {
-        find(&load(&self.db)?, id).cloned()
+        view::load_one(&self.db, id.get())?.ok_or_else(|| StoreError::not_found(GONE_AGENT))
     }
 
     pub fn mark_worktree_provisioning(

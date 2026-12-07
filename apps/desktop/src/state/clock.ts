@@ -1,22 +1,26 @@
-import { createContext, createEffect, createMemo, createSignal, useContext, type Accessor } from "solid-js";
+import { createContext, createEffect, createMemo, createSignal, createStore, useContext, type Accessor } from "solid-js";
 
 export type Clock = () => number;
 
 /** Elapsed times read in whole minutes (`elapsed`), so a coarse tick is enough. */
 export const NOW_TICK_MS = 15_000;
 
-type Subscribe = (active: Accessor<boolean>) => Accessor<number>;
+/** `seconds` asks for the 1 s tick of a running time; the default is the coarse tick. */
+type Subscribe = (active: Accessor<boolean>, seconds?: boolean) => Accessor<number>;
 
 /** Outside the App's provider (a row mounted alone) the age is a one-off read of the wall clock that never ticks. */
 export const DisplayClockContext = createContext<Subscribe>(() => () => Date.now());
 
 /** Call inside the App's Solid owner. Demand lasts while active; disposal releases it automatically. */
-export const useDisplayNow = (active: Accessor<boolean>): Accessor<number> => useContext(DisplayClockContext)(active);
+export const useDisplayNow = (active: Accessor<boolean>, seconds = false): Accessor<number> => useContext(DisplayClockContext)(active, seconds);
 
 /** One shared timer for the whole app; the injected `clock` is the only source of time. */
 export const createNow = (clock: Clock, isLive: Accessor<boolean> = () => true, visible: Accessor<boolean> = () => true): Accessor<number> & { subscribe: Subscribe } => {
   const [now, setNow] = createSignal(clock());
   const [demands, setDemands] = createSignal(0);
+  // Its own signal: the Worktree cadence follows `now`, and a 1 s read must not speed it up.
+  const [fine, setFine] = createSignal(clock());
+  const [fineDemand, setFineDemand] = createStore({ count: 0 });
   createEffect(createMemo(() => visible() && (isLive() || demands() > 0)), (live) => {
     if (!live) return;
 
@@ -26,16 +30,31 @@ export const createNow = (clock: Clock, isLive: Accessor<boolean> = () => true, 
     return () => clearInterval(timer);
   });
 
-  const subscribe: Subscribe = (active) => {
+  createEffect(createMemo(() => visible() && fineDemand.count > 0), (live) => {
+    if (!live) return;
+
+    setFine(clock());
+    const timer = setInterval(() => setFine(clock()), 1000);
+
+    return () => clearInterval(timer);
+  });
+
+  const subscribe: Subscribe = (active, seconds = false) => {
     createEffect(active, (live) => {
       if (!live) return;
+
+      if (seconds) {
+        setFineDemand((demand) => { demand.count += 1; });
+
+        return () => setFineDemand((demand) => { demand.count -= 1; });
+      }
 
       setDemands((count) => count + 1);
 
       return () => setDemands((count) => count - 1);
     });
 
-    return now;
+    return seconds ? fine : now;
   };
 
   return Object.assign(now, { subscribe });
