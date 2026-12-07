@@ -10,7 +10,7 @@ Module: `crates/rupd`, with `crates/agents`, `crates/terminal` and the other Dae
 
 **S8888d no content in the log.** Given an Agent turn with a prompt, a Project name and a path, when the Daemon logs any line for it, then `rupd.log` holds none of that prompt, name or path text; a line names the Agent or Project by its id. Asserted by planned test `s8888d_log_holds_ids_never_prompt_name_or_path` in `crates/rupd/tests/daemon_log.rs`.
 
-**S8888e `eprintln!` cannot return.** Given the workspace, when `just check` runs, then `clippy::print_stderr` is denied in every crate except `crates/rup` (its output is the CLI's), no Daemon crate calls `eprintln!` outside tests, and a PR that adds one fails `lint-rust`. Asserted by planned test `s8888e_an_eprintln_in_a_daemon_crate_fails_clippy` in `loop/rules.test.sh` (a temp crate under the workspace lints). Policy: the existing 239 call sites move to the facade at the level S8888b names; `rup`'s stdout and stderr stay byte for byte.
+**S8888e `eprintln!` cannot return.** Given the workspace, when `just check` runs, then `clippy::print_stderr` is denied in every crate except `crates/rup` (its output is the CLI's) and `crates/perf` (a benchmark CLI whose stderr is its report), no Daemon crate calls `eprintln!` outside tests, and a PR that adds one fails `lint-rust`. Asserted by planned test `s8888e_every_crate_but_rup_and_perf_denies_print_stderr` in `crates/rupd/tests/daemon_log.rs`, which reads each crate's manifest, with `lint-rust` failing the call site. Policy: the existing 239 call sites move to the facade at the level S8888b names; `rup`'s stdout and stderr stay byte for byte.
 
 ## Checks on main
 
