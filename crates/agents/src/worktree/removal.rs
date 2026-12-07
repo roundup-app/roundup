@@ -223,7 +223,7 @@ impl Git {
                 &["merge-base", "--is-ancestor", &tip, &worktree.base],
             )
             .is_ok();
-        let held = match self.reference(project, &saved_ref(&id))? {
+        let pinned = match self.reference(project, &saved_ref(&id))? {
             Some(saved) => {
                 let subject = self
                     .run(project, &["log", "-1", "--format=%s", &saved])
@@ -240,7 +240,7 @@ impl Git {
             }
             None => false,
         };
-        Ok((on_base || held).then_some(name))
+        Ok((on_base || pinned).then_some(name))
     }
 
     /// The tip `delete_made` deletes at: the recorded one, else an unrecorded branch's tip now.
