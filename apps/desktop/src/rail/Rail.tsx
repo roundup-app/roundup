@@ -9,8 +9,8 @@ import { captureFocus, provideFocusTarget, returnFocus } from "../keys/focus";
 import { type createCopyFeedback } from "../ui/CopyButton";
 import * as v from "valibot";
 import { copy } from "./copy";
-import { createEffect, createMemo, createRoot, createSignal, flush, For, onCleanup, onSettled, Show, untrack } from "solid-js";
-import { holdPlace } from "../ui/holdPlace";
+import { createEffect, createMemo, createRoot, createSignal, flush, For, onCleanup, Show, untrack } from "solid-js";
+import { holdingPlace } from "../ui/holdPlace";
 import { StatusNote } from "../ink/MountedLine";
 import { SectionHead } from "../ink/SectionHead";
 import { KindGlyph } from "../ink/KindGlyph";
@@ -239,8 +239,6 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
   const keepDraft = (text: string, selection = task()?.selection ?? null) =>
     compose().keep({ text, parent: taskParent(), model: null, effort: null, action: taskAction() }, selection);
 
-  let scroller: HTMLElement | undefined;
-  onSettled(() => scroller ? holdPlace(scroller) : undefined);
   let composeOpener: Element | null = null;
 
   const openCompose = (prompt?: ActionValue) => {
@@ -658,7 +656,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
     <>
     <MovePicker replacement={rowElement} target={moveAgent.target()} destinations={moveAgent.destinations()} close={moveAgent.close} choose={(id, parent) => { void moveAgent.move({ id, parent, index: siblingsOf(topology(), parent).length }); }} />
     <Show when={isEmpty()}><EmptyRail onNew={() => captureActions(document.activeElement).find(action => action.value === "action:chord:⌘N")?.run()} onWorkstream={() => captureActions(document.activeElement).find(action => action.value === "action:chord:⇧⌘N")?.run()} available={canSpawn()} /></Show>
-    <div class="rail-scroll" ref={element => { scroller = element; }}>
+    <div class="rail-scroll" ref={holdingPlace()}>
     <div class="rail-tree" data-history-region="rail" tabindex="-1" ref={element => { setContainer(element); guardCtrlClick(element); rowKeys(element, () => ({ rows: treeRows(), ...dropRules }), moveTo); trackFocus(element, setFocused); }}>
       <Show when={composing()}>
         <StatusNote text={task() && taskParent() !== parent() ? (copy.railDraftTaskTarget(taskParent() === null ? project.name : destinationName(taskParent()!))) : null} />

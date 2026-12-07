@@ -1,3 +1,5 @@
+import { onCleanup } from "solid-js";
+
 /** The nearest ancestor whose overflow-y scrolls, whether or not it overflows yet. */
 export const scrollingParent = (element: Element): HTMLElement | null => {
   for (let node = element.parentElement; node; node = node.parentElement) if (/auto|scroll/.test(getComputedStyle(node).overflowY)) return node;
@@ -43,4 +45,9 @@ export const holdPlace = (host: Element, scroller: () => Element | null = () => 
   host.addEventListener("scroll", record, { capture: true, passive: true });
 
   return () => { watch.disconnect(); host.removeEventListener("scroll", record, { capture: true }); };
+};
+
+/** `holdPlace` as a `ref`: it stops with the owner of the element. `scroller` names the scrolling element from the host, resolved at each change. */
+export const holdingPlace = (scroller?: (host: HTMLElement) => Element | null) => (host: HTMLElement): void => {
+  onCleanup(holdPlace(host, scroller && (() => scroller(host))));
 };
