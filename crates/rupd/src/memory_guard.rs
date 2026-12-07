@@ -98,7 +98,7 @@ async fn tell(reader: &Reader, end: &End) {
             )
             .await;
         if let Err(err) = sent {
-            eprintln!("memory guard: note to {to} not sent: {err}");
+            log::warn!("memory guard: note to {to} not sent: {err}");
         }
     }
 }

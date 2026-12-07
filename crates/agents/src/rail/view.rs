@@ -288,7 +288,7 @@ mod tests {
                     .get_status(StatementStatus::VmStep)
             })
             .sum();
-        eprintln!("forty Workstreams: {steps} SQLite instructions");
+        log::warn!("forty Workstreams: {steps} SQLite instructions");
         // Start attribution, the Machine, the adopted flag, the CI link, the Engine and the pin checks each add
         // one projected column: one instruction per row.
         assert!(
@@ -333,7 +333,7 @@ mod tests {
                 let prepared = region.change();
                 let out = walk(flat, topology, &mut |node, _| Ok(node)).unwrap();
                 let total = region.change();
-                eprintln!(
+                log::warn!(
                     "RAIL count={count} branching={branching} prep={prepared:?} walk={:?} total={total:?}",
                     total - prepared
                 );

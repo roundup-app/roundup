@@ -1,4 +1,4 @@
-//! B28 through a real `rupd`: a failed Messages operation is one stderr line and one `INTERNAL`.
+//! B28 through a real `rupd`: a failed Messages operation is one log line and one `INTERNAL`.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -9,7 +9,6 @@
 #[path = "support/rupd_harness.rs"]
 mod rupd_harness;
 
-use std::io::Read;
 use std::path::Path;
 
 #[tokio::test]
@@ -20,7 +19,9 @@ async fn b28_through_rupd_the_stderr_line_and_the_callers_error() {
         dir.path(),
         true,
         |command| {
-            command.env("RUPD_MESSAGES_FAULT", "route.list");
+            command
+                .env("RUPD_MESSAGES_FAULT", "route.list")
+                .env("ROUNDUP_DATA_DIR", dir.path().join("data"));
         },
     );
     let client = rpc::Client::connect(&daemon.socket).await.unwrap();
@@ -30,14 +31,15 @@ async fn b28_through_rupd_the_stderr_line_and_the_callers_error() {
     assert!(err.to_string().contains(&rpc::code::INTERNAL.to_string()));
     client.request("route.list", ()).await.unwrap();
 
-    let mut stderr = daemon.stderr.take().unwrap();
     daemon.child.kill().unwrap();
     daemon.child.wait().unwrap();
-    let mut log = String::new();
-    stderr.read_to_string(&mut log).unwrap();
+    let log = std::fs::read_to_string(dir.path().join("data/rupd.log")).unwrap();
     let lines: Vec<_> = log.lines().filter(|l| l.contains("failed")).collect();
-    assert_eq!(
-        lines,
-        ["rupd: messages: route.list failed: injected failure in route.list"]
+    assert_eq!(lines.len(), 1, "{log}");
+    assert!(
+        lines[0].contains(" WARN ")
+            && lines[0]
+                .ends_with("rupd: messages: route.list failed: injected failure in route.list"),
+        "{log}"
     );
 }

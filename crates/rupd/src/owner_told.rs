@@ -282,7 +282,7 @@ async fn flush(told: &mut Told, reader: &Reader) {
             )
             .await;
         if let Err(err) = sent {
-            eprintln!("owner told: Todo changes for {id} not sent: {err}");
+            log::warn!("owner told: Todo changes for {id} not sent: {err}");
         }
     }
 }
@@ -314,7 +314,7 @@ async fn hand_off(told: &mut Told, reader: &Reader) {
             Ok(Some(todo)) => todo,
             Ok(None) => continue,
             Err(err) => {
-                eprintln!("owner told: hand-off to {id} not recorded: {err}");
+                log::warn!("owner told: hand-off to {id} not recorded: {err}");
                 continue;
             }
         };
@@ -329,7 +329,7 @@ async fn hand_off(told: &mut Told, reader: &Reader) {
             )
             .await;
         if let Err(err) = sent {
-            eprintln!("owner told: hand-off to {id} not sent: {err}");
+            log::warn!("owner told: hand-off to {id} not sent: {err}");
         }
     }
 }
@@ -349,7 +349,7 @@ async fn read(told: &mut Told, reader: &Reader, event: &Event) {
         .await;
     match thread {
         Ok(thread) => told.commented(todo.id, &thread),
-        Err(err) => eprintln!("owner told: comments of Todo {} not read: {err}", todo.id),
+        Err(err) => log::warn!("owner told: comments of Todo {} not read: {err}", todo.id),
     }
 }
 

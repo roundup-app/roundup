@@ -78,10 +78,7 @@ impl Drop for MirrorRename {
             // RemovalFiles restores the old path after this destination is removed, including
             // on a case-insensitive filesystem. Its backup remains recoverable if removal fails.
             if let Err(error) = std::fs::remove_file(path) {
-                eprintln!(
-                    "cannot remove rejected Pad mirror {}: {error}",
-                    path.display()
-                );
+                log::warn!("cannot remove rejected Pad mirror: {error}");
             }
         }
     }

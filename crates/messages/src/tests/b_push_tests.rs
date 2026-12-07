@@ -693,6 +693,7 @@ async fn b21_removed_door_discards_unsent_entries_even_inside_the_cap_window() {
 
 #[tokio::test]
 async fn b21_live_door_refusal_keeps_entries_eligible_for_retry() {
+    log_to_stderr();
     let dir = tempfile::tempdir().unwrap();
     let h = Pushes::new(dir.path());
     h.refuse.store(true, Ordering::SeqCst);
@@ -913,3 +914,25 @@ async fn b6506_a_user_note_that_starts_with_digest_is_a_note() {
 
 #[path = "dtc2_tests.rs"]
 mod dtc2_tests;
+
+struct StderrLog;
+
+impl log::Log for StderrLog {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "{} {}", record.level(), record.args());
+    }
+
+    fn flush(&self) {}
+}
+
+/// Child-process tests read the facade's lines from their own stderr.
+fn log_to_stderr() {
+    if log::set_logger(&StderrLog).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
+}
