@@ -44,6 +44,37 @@ export const TodoDrawer = (props: DrawerProps) => <Show when={props.id} keyed>{i
 const RestorePending = (props: { refusal: string | null; uncertain: boolean; press: number }) =>
   <Show when={!props.uncertain && props.refusal}>{refusal => <StatusNote class="todo-delete-feedback" live="polite" text={refusal()} content={<Show when={props.press} keyed>{press => <span>{press > 0 && refusal()}</span>}</Show>} />}</Show>;
 
+type Connected = ReturnType<typeof useConnectedProject>;
+
+/** The list carries no body, so the body comes from one read and then from this Todo's own Events. */
+const createFullTodo = ({ app, events }: Connected, id: () => number) => {
+  const [full, setFull] = createSignal<Todo | null>(null);
+
+  void failureOf(async () => { const read = await app.rpc("todo.get", { id: id() }); setFull(held => held ?? read); });
+  onCleanup(events.subscribe(event => { if ((event.name === "todo.created" || event.name === "todo.updated") && event.data.id === id()) setFull(event.data); }));
+
+  return full;
+};
+
+const readTodo = (app: Connected["app"], id: number, onFailure: (message: string) => void, onRead: (todo: Todo) => void) => {
+  let read: Todo | undefined;
+
+  void failureOf(async () => { read = await app.rpc("todo.get", { id }); }).then(message => {
+    if (message !== null) onFailure(message);
+    else if (read) onRead(read);
+  });
+};
+
+const blockerDrafts = (base: Todo, original: Todo, action: "add" | "remove", blocker: number, expected: number | null, next: (blockers: number[]) => number[]) => {
+  const origin = { home: base.home, originalTitle: original.title, originalBody: original.body, originalDone: original.done,
+    originalBlockers: original.blockers.map(String), originalChange: expected, action, blocker };
+
+  const waiting = { ...origin, title: original.title, body: original.body, done: original.done,
+    blockers: next(original.blockers).map(String), baseBlockers: original.blockers.map(String), expected_change: expected };
+
+  return { origin, waiting };
+};
+
 /** `navigation` names the header button that had focus when the body was replaced, so the new body returns focus to it. */
 const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
   const connected = useConnectedProject();
@@ -98,12 +129,7 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
   };
 
   const todo = () => props.todos.byId().get(props.id);
-
-  // The list carries no body, so the body comes from one read and then from this Todo's own Events.
-  const [full, setFull] = createSignal<Todo | null>(null);
-  void failureOf(async () => { const read = await app.rpc("todo.get", { id: props.id }); setFull(held => held ?? read); });
-  onCleanup(events.subscribe(event => { if ((event.name === "todo.created" || event.name === "todo.updated") && event.data.id === props.id) setFull(event.data); }));
-
+  const full = createFullTodo(connected, () => props.id);
   createEffect(createMemo(() => props.todos.isLoaded() && !todo() && !removedByMe() && !deleting() && !keptText()), gone => {
     if (gone) drawer.close("key");
   });
@@ -132,29 +158,15 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
   const blockerBase = () => answered() ?? todo();
 
   const changeBlockers = (action: "add" | "remove", blocker: number, target?: TodoRow) => {
-    if (target && target.id !== props.id) {
-      let read: Todo | undefined;
+    if (target && target.id !== props.id) return readTodo(app, target.id, setFailure, read => startChange(action, blocker, read, true));
 
-      void failureOf(async () => { read = await app.rpc("todo.get", { id: target.id }); }).then(message => {
-        if (message !== null) setFailure(message);
-        else if (read) startChange(action, blocker, read, true);
-      });
+    const row = target ?? blockerBase(), body = answered()?.body ?? full()?.body;
 
-      return;
-    }
-
-    const row = target ?? blockerBase();
-    const body = answered()?.body ?? full()?.body;
-
-    if (!row || body === undefined) return;
-
-    startChange(action, blocker, { ...row, body }, target !== undefined);
+    if (row && body !== undefined) startChange(action, blocker, { ...row, body }, target !== undefined);
   };
 
   const startChange = (action: "add" | "remove", blocker: number, base: Todo, targeted: boolean) => {
-    const targetId = base.id;
-    const capture = targeted ? undefined : captured();
-    const original = capture?.after ?? base;
+    const targetId = base.id, capture = targeted ? undefined : captured(), original = capture?.after ?? base;
 
     const next = (blockers: number[]) => action === "add"
       ? [...new Set([...blockers, blocker])] : blockers.filter(id => id !== blocker);
@@ -163,11 +175,7 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
     const destination = { surface: "todos", object: String(base.id), recipient: `blockers:${crypto.randomUUID()}` };
     const expected = capture?.seq ?? null;
 
-    const origin = { home: base.home, originalTitle: original.title, originalBody: original.body, originalDone: original.done,
-      originalBlockers: original.blockers.map(String), originalChange: expected, action, blocker };
-
-    const waiting = { ...origin, title: original.title, body: original.body, done: original.done,
-      blockers: next(original.blockers).map(String), baseBlockers: original.blockers.map(String), expected_change: expected };
+    const { origin, waiting } = blockerDrafts(base, original, action, blocker, expected, next);
 
     // Each pick owns its field for as long as it runs.
     const [choice, dispose] = createRoot(done => [createDraftField(drafts, destination, blockerSchema), done] as const);

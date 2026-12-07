@@ -259,14 +259,8 @@ const PadBody = (props: {
 
         if (sending.kind === "sending" && actor?.kind === "user" && full.text === sending.text) return;
 
-        if (currentDraft() === origin()) {
-          settle(full);
-
-          return;
-        }
-
-        saveAfterPause.clear();
-        cycle.send({ kind: "external", actor: actor ?? conflictActor() ?? "unknown", version: cycle.next() });
+        if (currentDraft() === origin()) settle(full);
+        else { saveAfterPause.clear(); cycle.send({ kind: "external", actor: actor ?? conflictActor() ?? "unknown", version: cycle.next() }); }
       }, () => {});
     }),
     { defer: true },
