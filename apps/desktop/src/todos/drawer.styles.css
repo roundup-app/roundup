@@ -101,7 +101,7 @@ p.todo-comment-body { white-space: pre-wrap; }
 /* U7310b: the title is 24/600 on whole pixels. */
 .todo-detail-title { padding-top: var(--space-6); }
 .todo-detail-title .todo-editable { width: 100%; text-wrap: pretty; }
-.todo-title-fallback { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.4em; }
+.todo-title-fallback { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1lh; }
 .todo-detail :is(.todo-detail-title, .todo-meta, .todo-detail-body, .todo-pr, .todo-refs, .todo-comments, .todo-history, .todo-delete-feedback) { box-sizing: border-box; width: 100%; max-width: var(--reading-width); padding-inline: var(--reading-gutter); margin-inline: 0; }
 /* U7310c: the meta row wraps instead of scrolling; a long name shrinks to its "…" and the rest keep their width. */
 .todo-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); flex-shrink: 0; color: var(--grey); }

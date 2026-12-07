@@ -64,8 +64,8 @@ it("p2544d_stale_write_without_event_keeps_draft", async () => {
       { method: "pad.write", params: { name: "notes", text: "my draft", expectedRevision: 2, expectedIncarnation: pad.incarnation } },
       { method: "pad.write", params: { name: "notes", text: "after choice", expectedRevision: 3, expectedIncarnation: pad.incarnation } },
     ]));
-    // A list row carries no text: the open, the kept text of the read Pad, and each changed Revision (remote, intervening) are each one read.
-    expect(calls.filter((call) => call.method === "pad.read")).toHaveLength(4);
+    // A list row carries no text: the open and each changed Revision (remote, intervening) are each one read.
+    expect(calls.filter((call) => call.method === "pad.read")).toHaveLength(3);
   } finally {
     cleanup();
   }

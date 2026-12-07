@@ -21,6 +21,7 @@ import { createOwnerShown } from "./extensionOwners";
 import { EditableText, useTodoDraftFailure, todoDraftSchema, blockerSchema, sentFailure } from "./EditableText";
 import { doesClearTodoFailure, failureOf } from "../app/failureOf";
 import type { TodosState } from "./state";
+import { holdingPlace } from "../ui/holdPlace";
 
 type DrawerProps = {
   id: number;
@@ -279,7 +280,7 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
 
   return (
     <>
-      <div class="todo-detail" tabindex={-1} ref={detail} data-history-region={`todo:${props.id}`}>
+      <div class="todo-detail" tabindex={-1} ref={element => { detail = element; holdingPlace()(element); }} data-history-region={`todo:${props.id}`}>
         <Show when={todo()}>{current => <TodoHeader navigation={props.navigation} todo={current()} order={order()} navigate={navigate} remove={remove} deleting={deleting()} fail={setFailure} registerOwner={open => { openOwner = open; }} />}</Show>
         <RestorePending refusal={deletionRefusal()} uncertain={drafts.undo.uncertain()} press={deleteRefused()} />
           <Show

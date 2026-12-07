@@ -115,6 +115,11 @@ const PadBody = (props: {
 }) => {
   const connected = useConnectedProject();
   const list = usePadList();
+  const padRead = usePadRead();
+
+  // U7499b: opening on the Pad reads it, and that one read also keeps its text.
+  createEffect(() => props.initial, initial => { padRead.record(initial); });
+
   const maximised = useContext(DrawerMaximisedContext), changes = usePadChanges(list, props.initial, () => props.pads(), message => actionFailure.show(message));
   const [width, setWidth] = createSignal(untrack(() => appSettings().padWidth));
   // The body opens on the Pad as it is now, read once.
@@ -556,10 +561,6 @@ export const PadDrawer = (props: {
 
   createEffect(() => props.name, name => {
     padRead.setOpen(name);
-
-    const pad = seen();
-
-    if (pad) padRead.record(pad);
 
     return () => {
       const left = seen();
