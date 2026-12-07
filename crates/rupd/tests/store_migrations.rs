@@ -82,8 +82,8 @@ async fn n20_current_store_opens() {
             json!({"name":"kept","text":"payload"}),
             "pad.list",
             Value::Null,
-            "text",
-            "payload",
+            "name",
+            "kept",
         ),
         (
             "messages",
