@@ -30,9 +30,12 @@ impl Agents {
         let node = self.shared.rail().node(crate::rail::agent_id(id)?)?;
         let adapter = models::adapter(node.engine().as_deref())?;
         if adapter != models::Adapter::ClaudeCode {
-            return self
-                .start_tui(adapter, &node, launch, resume.is_some())
-                .await;
+            if forking {
+                return Err(RpcError::conflict(
+                    "only Claude Code continues a conversation as a new session",
+                ));
+            }
+            return self.start_tui(adapter, &node, launch, resume).await;
         }
         let launcher = launcher.on_machine(
             node.machine().as_deref(),
@@ -97,14 +100,15 @@ impl Agents {
         Ok(spawned)
     }
 
-    /// OA2, CA2: start a TUI Adapter's program as `launch` says. Its launch carries the opening
-    /// prompt, and the vendor offers no resume, permission mode or Machine seam to pass on.
+    /// OA2, CA2, AY2: start a TUI Adapter's program as `launch` says. Its launch carries the
+    /// opening prompt, and the vendor offers no permission mode or Machine seam to pass on;
+    /// only agy takes a saved conversation to resume.
     async fn start_tui(
         &self,
         adapter: models::Adapter,
         node: &RailNode,
         launch: Launch<'_>,
-        resume: bool,
+        resume: Option<&str>,
     ) -> Result<terminal::Spawned, RpcError> {
         let Launch {
             id,
@@ -120,10 +124,26 @@ impl Agents {
             self.shared.rail().get_mcp()?.on,
         );
         let (data, id_text, cwd_path) = (self.dir.clone(), id.to_owned(), cwd.to_owned());
+        let (attempt_text, resume_id) = (attempt.to_string(), resume.map(str::to_owned));
         let (prompt, machine) = (prompt.map(str::to_owned), node.machine());
         let (model, effort) = (node.model(), node.effort());
         let rup = self.launcher.rup().to_owned();
+        let resume = resume.is_some();
         let (argv, env) = tokio::task::spawn_blocking(move || {
+            if adapter == models::Adapter::Agy {
+                return agy::launch(&agy::Request {
+                    data: &data,
+                    id: &id_text,
+                    attempt: &attempt_text,
+                    cwd: &cwd_path,
+                    prompt: prompt.as_deref(),
+                    model: model.as_deref(),
+                    mcp,
+                    rup: &rup,
+                    resume: resume_id.as_deref(),
+                    machine: machine.as_deref(),
+                });
+            }
             if adapter == models::Adapter::Codex {
                 return codex::launch(&codex::Request {
                     id: &id_text,

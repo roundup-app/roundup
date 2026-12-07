@@ -741,7 +741,7 @@ const restoring = async () => {
 
 it("u3787h_a_drawer_delete_explains_the_pending_restore", async () => {
   const { app, daemon, connected, opening, drawer, button, field } = await restoring();
-  const progress = await within(drawer).findByText("Restoration is in progress. Wait for it to finish, then try Delete again.");
+  const progress = await within(drawer).findByLabelText("Restoration is in progress. Wait for it to finish, then try Delete again.");
   expect(within(drawer).queryByRole("alert")).toBe(null);
   expect(progress.closest('[role="status"]')?.getAttribute("aria-live")).toBe("polite");
   expect(connected.drawer.content()).toBe(opening);
@@ -756,10 +756,10 @@ it("u3787h_a_drawer_delete_explains_the_pending_restore", async () => {
 
 it("u3787h_restore_completion_requires_a_new_delete", async () => {
   const { daemon, finish, connected, opening, drawer, button, field } = await restoring();
-  await within(drawer).findByText("Restoration is in progress. Wait for it to finish, then try Delete again.");
+  await within(drawer).findByLabelText("Restoration is in progress. Wait for it to finish, then try Delete again.");
   const operation = deletions(daemon)[0]!.operation;
   finish({ operation, deleted: [5], missing: [], state: "restored" });
-  await waitFor(() => expect(within(drawer).queryByText("Restoration is in progress. Wait for it to finish, then try Delete again.")).toBe(null));
+  await waitFor(() => expect(within(drawer).queryByLabelText("Restoration is in progress. Wait for it to finish, then try Delete again.")).toBe(null));
   expect(connected.drawer.content()).toBe(opening);
   expect(field.value).toBe(draftBytes);
   expect(document.activeElement).toBe(button);

@@ -170,7 +170,7 @@ it("u2540b_refresh_keeps_original_context", async () => {
   expect(app.calls.filter(call => call.method === "message.send")).toHaveLength(0);
   leaveNote();
   await openBatch();
-  await within(screen.getByRole("list", { name: "Notes" })).findByRole("status");
+  await within(screen.getByRole("list", { name: "Notes" })).findByText(/Original context/);
   await openBatch();
   fireEvent.click(screen.getByRole("button", { name: "Edit note 1" }));
   expect(screen.getByRole("textbox", { name: "Note" })).toHaveProperty("value", "original");

@@ -36,17 +36,17 @@ describe("o11 the Door writes the order for a prompt the user types", () => {
 
     await waitFor(() => expect(railCallsTo(mounted.app, "message.send")).toEqual([{ to: "g", kind: "note", body: "fix the build", replyTo: null }]));
     expect(railCallsTo(mounted.app, "agent.spawn")).toEqual([]);
-    expect(screen.queryByText(copy.askingTheDoor)).toBeNull();
+    expect(screen.queryByLabelText(copy.askingTheDoor)).toBeNull();
 
 
-    await waitFor(() => expect(screen.getByText(copy.askingTheDoor)).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText(copy.askingTheDoor)).toBeTruthy());
 
 
     const rows = screen.getAllByRole("treeitem").length;
 
     settle();
     await waitFor(() => expect(screen.queryByLabelText(copy.task)).toBeNull());
-    expect(screen.queryByText(copy.askingTheDoor)).toBeNull();
+    expect(screen.queryByLabelText(copy.askingTheDoor)).toBeNull();
     expect(screen.getAllByRole("treeitem").length).toBe(rows);
     expect(mounted.rail.selected()).toBe("g");
   });

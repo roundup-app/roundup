@@ -356,7 +356,12 @@ def log_launch():
 
 
 def play_session():
-    """A36, A37: SessionStart, so the Daemon saves the conversation (A21), then record what is typed."""
+    """A36, A37: SessionStart, so the Daemon saves the conversation (A21), then record what is typed.
+    FAKE_CLAUDE_SESSION_HOLD, a file path: a `--resume` start waits for the file before SessionStart, so a
+    caller can send its signal first, as a real Agent does inside its turn before the Idle that ends it."""
+    hold = os.environ.get("FAKE_CLAUDE_SESSION_HOLD")
+    while hold and "--resume" in sys.argv and not os.path.exists(hold):
+        time.sleep(0.02)
     if "--resume" in sys.argv:
         hook("SessionStart", {"session_id": flag("--resume"), "source": "resume"})
     else:
