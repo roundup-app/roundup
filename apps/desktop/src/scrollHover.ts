@@ -99,7 +99,9 @@ export const trackScrollbars = (doc: Document): void => {
   });
 
   const discover = (root: ParentNode) => {
-    for (const element of root.querySelectorAll<HTMLElement>("*")) {
+    const candidates = root instanceof HTMLElement ? [root, ...root.querySelectorAll<HTMLElement>("*")] : root.querySelectorAll<HTMLElement>("*");
+
+    for (const element of candidates) {
       if (element.closest(".scrollbar-slot, .os-size-observer, .os-trinsic-observer, .xterm")) continue;
 
       if (element.shadowRoot) observe(element.shadowRoot);
@@ -149,10 +151,15 @@ export const trackScrollbars = (doc: Document): void => {
     }
   };
 
-  const flush = () => {
+  /** Places the bars a change at `changed` can move: a host whose parent holds the change, or sits inside it. Every bar when `changed` is empty. */
+  const flush = (changed: readonly Node[] = []) => {
     prune();
 
-    for (const [element, { slot }] of entries) place(element, slot);
+    for (const [element, { slot }] of entries) {
+      const parent = element.parentNode;
+
+      if (!changed.length || (parent && changed.some((node) => parent.contains(node) || node.contains(parent)))) place(element, slot);
+    }
   };
 
   const observe = (root: Document | ShadowRoot) => {
@@ -166,35 +173,35 @@ export const trackScrollbars = (doc: Document): void => {
     }
 
     // U3800g: a drop's task only records what changed; the rescan runs at the next frame, once for every record that landed before it.
-    const parents = new Set<Element | Document | ShadowRoot>();
-    let outside = false;
+    const added = new Set<Element>();
+    const changed = new Set<Node>();
     let scanning = 0;
 
     const scan = () => {
       scanning = 0;
-      const mounted = [...parents];
-      const moved = outside;
+      const mounted = [...added];
+      const moved = [...changed];
 
-      parents.clear();
-      outside = false;
+      added.clear();
+      changed.clear();
 
-      for (const parent of mounted) if (parent === root || parent.isConnected) discover(parent);
+      for (const node of mounted) if (node.isConnected) discover(node);
 
-      // U6283a: records from inside a Terminal move no tracked bar, so they place nothing.
-      if (moved) flush();
+      // U6283a: records from inside a Terminal move no tracked bar, so they place nothing. U8893a: a bar re-places only when the change is in or around its host's parent.
+      if (moved.length) flush(moved);
     };
 
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         if (record.target instanceof Element && record.target.closest(".scrollbar-slot, .os-size-observer, .os-trinsic-observer, .xterm")) continue;
 
-        outside = true;
+        changed.add(record.target);
 
-        // Inspect the parent too: a newly mounted node can itself be the viewport.
-        if (record.type === "childList" && (record.target instanceof Element || record.target instanceof Document || record.target instanceof ShadowRoot)) parents.add(record.target);
+        // A newly mounted node can itself be the viewport.
+        for (const node of record.addedNodes) if (node instanceof Element) added.add(node);
       }
 
-      if (!outside) return;
+      if (!changed.size) return;
 
       // U2580a: a closed layer leaves no slot of its bars for a frame; only the rescan waits.
       prune();

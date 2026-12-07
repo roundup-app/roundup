@@ -167,12 +167,12 @@ fn inputs(
     })
 }
 
-/// U6243a: the Rail as `rail.tree` presents it, reduced to its derived values.
-async fn derived_now(
+/// U6243a: the Rail as `rail.tree` presents it.
+async fn presented_now(
     reader: &crate::digest::Reader,
     messages: &OnceLock<Arc<messages::Messages>>,
     agents: &agents::Agents,
-) -> Option<Told> {
+) -> Option<Vec<RailNode>> {
     let mut nodes = reader.rail().await.ok()?;
     let counts = match messages.get() {
         Some(messages) => messages.waiting_counts().await.ok()?,
@@ -184,10 +184,20 @@ async fn derived_now(
         &agents.stalled(crate::facts::STALL_MS),
         messages.get(),
     );
-    Some(told_of(&nodes))
+    Some(nodes)
 }
 
-/// U6243a: emit `rail.changed` when, and only when, a derived value differs from the last told one
+async fn derived_now(
+    reader: &crate::digest::Reader,
+    messages: &OnceLock<Arc<messages::Messages>>,
+    agents: &agents::Agents,
+) -> Option<Told> {
+    presented_now(reader, messages, agents)
+        .await
+        .map(|nodes| told_of(&nodes))
+}
+
+/// U6243a: emit `rail.nodesChanged`, the rows that moved, when, and only when, a derived value differs from the last told one
 /// (kept in `tell`). A pass also runs each `TELL_PERIOD`, since a stall bound or a delivery
 /// failure can pass with no event. Runs until the Bus closes.
 pub(crate) async fn tell_changes(
@@ -237,21 +247,27 @@ pub(crate) async fn tell_once(
         return;
     }
     *last = read;
-    let Some(now) = derived_now(reader, messages, agents).await else {
+    let Some(nodes) = presented_now(reader, messages, agents).await else {
         *last = None;
         return;
     };
-    let changed = {
+    let now = told_of(&nodes);
+    let changed: Vec<RailNode> = {
         let mut told = tell.told.lock();
         // A row that came or went is the Rail's shape, which `rail.changed` already told.
-        let changed = now
+        let changed = nodes
             .iter()
-            .any(|(id, value)| told.get(id).is_some_and(|v| v != value));
+            .filter(|node| {
+                told.get(&node.id)
+                    .is_some_and(|v| Some(v) != now.get(&node.id))
+            })
+            .cloned()
+            .collect();
         *told = now;
         changed
     };
-    if changed {
-        bus.emit(Actor::daemon(), EventData::RailChanged);
+    if !changed.is_empty() {
+        bus.emit(Actor::daemon(), EventData::RailNodesChanged(changed));
     }
 }
 

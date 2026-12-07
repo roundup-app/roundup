@@ -72,7 +72,10 @@ async fn settle() {
 fn tells(events: &mut tokio::sync::broadcast::Receiver<contracts::Event>) -> usize {
     let mut count = 0;
     while let Ok(event) = events.try_recv() {
-        count += usize::from(matches!(event.data, contracts::EventData::RailChanged));
+        count += usize::from(matches!(
+            event.data,
+            contracts::EventData::RailChanged | contracts::EventData::RailNodesChanged(_)
+        ));
     }
     count
 }
