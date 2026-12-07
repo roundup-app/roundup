@@ -543,6 +543,8 @@ impl Shared {
         if let Some(worktree) = end.worktree {
             let git = self.git.bounded();
             let project = self.project_dir.clone();
+            // SF8922a: another Agent may have taken the folder since the last refresh.
+            self.refresh_occupied(&end.id);
             // AF8717b: the work is saved before the directory is set aside.
             let aside =
                 tokio::task::spawn_blocking(move || git.remove_aside(&project, &worktree, false))

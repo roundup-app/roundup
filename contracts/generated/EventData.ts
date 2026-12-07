@@ -15,6 +15,7 @@ import type { NodeId } from "./agent/NodeId";
 import type { PadName } from "./pad/PadName";
 import type { PrCheck } from "./todo/PrCheck";
 import type { PrintedCommandsEvent } from "./agent/PrintedCommandsEvent";
+import type { RailNode } from "./agent/RailNode";
 import type { Requested } from "./project/Requested";
 import type { Route } from "./message/Route";
 import type { StatusEvent } from "./agent/StatusEvent";
@@ -81,6 +82,8 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
  *  Older stored invalidations carry no historical publication evidence.
  */
 { "name": "deliverable.changed" } | { "name": "rail.changed" } | 
+/**  RT8881b: derived values moved on these rows (a Workstream's state, a Door's reach); each is the row as `rail.tree` presents it, so a client applies it and reads nothing. */
+{ "name": "rail.nodesChanged", "data": RailNode[] } | 
 /**
  *  A2741a: the exact destination and name committed under the Rail mutation lock.
  *  RF8741a: a removal's stop or delete failed after its reply; the rows are back on the Rail.

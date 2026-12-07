@@ -48,7 +48,6 @@ export const copy = {
   openFailed: (target: string) => `Opening ${target} failed.\nClick the link again to retry.`,
   terminalOutputStopped: (cause: string) => `Terminal output stopped.\n${cause}`,
   /** @prose */
-  terminalOutputNotKept: (cause: string) => `Terminal output not kept: ${cause}`,
   /** @prose */
   terminalZoomNotKept: (cause: string) => `Terminal text size not kept: ${cause}`,
   /** @prose */

@@ -113,6 +113,9 @@ pub enum EventData {
     DeliverableChanged,
     #[serde(rename = "rail.changed")]
     RailChanged,
+    /// RT8881b: derived values moved on these rows (a Workstream's state, a Door's reach); each is the row as `rail.tree` presents it, so a client applies it and reads nothing.
+    #[serde(rename = "rail.nodesChanged")]
+    RailNodesChanged(Vec<agent::RailNode>),
     /// A2741a: the exact destination and name committed under the Rail mutation lock.
     /// RF8741a: a removal's stop or delete failed after its reply; the rows are back on the Rail.
     /// `text` is one line the App shows beside them.

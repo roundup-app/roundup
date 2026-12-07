@@ -15,6 +15,7 @@ import type { RailNode } from "@contracts/agent/RailNode";
 import type { StatusEvent } from "@contracts/agent/StatusEvent";
 import type { TerminalInfo } from "@contracts/terminal/TerminalInfo";
 import { attemptAfter, doorAttempt, doorTerminalId, isDoor, type DoorNode } from "./doorNode";
+import { applyDerived } from "./railDerived";
 import { defaultWorkstreamName } from "./defaultName";
 import { ancestorsOf, isFoldable, isWorkstream, railTopology, type RailTopology } from "./railTopology";
 import type { RailSection, RailStorage, ResumptionStorage } from "./railStorage";
@@ -561,10 +562,9 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     "rail.changed": () => void fetching(fetchTree),
     // AF2: a draft saved or gone changes the Row's mark.
     "feedback.drafted": () => void fetching(fetchTree),
+    "rail.nodesChanged": ({ data }) => data.some(row => !model.tree.some(node => node.id === row.id)) ? void fetching(fetchTree) : setModel(draft => applyDerived(draft.tree, data)),
     "rail.renamed": ({ data }) => {
-      const row = model.tree.find(node => node.id === data.id);
-
-      if (row !== undefined) reconcileAsked([{ ...row, name: data.name }]);
+      reconcileAsked(model.tree.filter(node => node.id === data.id).map(node => ({ ...node, name: data.name })));
       setModel(draft => { for (const node of draft.tree) if (node.id === data.id) node.name = data.name; });
     },
     "agent.status": ({ data }) => {
