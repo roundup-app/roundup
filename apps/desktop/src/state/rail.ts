@@ -196,13 +196,15 @@ let provisionalCount = 0;
 
 const PROVISIONAL = "provisional-";
 
+const nextProvisionalId = () => `${PROVISIONAL}${++provisionalCount}`;
+
 /** U5991a: whether `node` is a drawn Row that the Daemon does not hold yet. */
 export const isProvisional = (node: RailNode): boolean => node.id.startsWith(PROVISIONAL);
 
 /** U5991a: the Row a new Agent or Workstream shows until the Daemon's own arrives; it carries no Terminal. */
-const provisionalRow = (tree: readonly RailNode[], kind: "agent" | "workstream", name: string, parent: string | null): DoorNode => {
+const provisionalRow = (tree: readonly RailNode[], kind: "agent" | "workstream", name: string, parent: string | null, id = nextProvisionalId()): DoorNode => {
   const door = {
-    id: `${PROVISIONAL}${++provisionalCount}`,
+    id,
     name,
     parent,
     order: tree.reduce((next, each) => each.parent === parent ? Math.max(next, each.order + 1) : next, 0),
@@ -475,7 +477,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
   const reselect = (tree: readonly RailNode[], before: readonly Pick<RailNode, "id" | "kind" | "parent">[]) => {
     const id = selected();
 
-    if (id === null || tree.some((node) => node.id === id)) return;
+    if (id === null || id.startsWith(PROVISIONAL) || tree.some((node) => node.id === id)) return;
 
     const taker = handoffTaker(before, tree, id, seenAtSelect);
 
@@ -504,6 +506,35 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
         save({ selected: chosen, collapsed: [...reveal(chosen)] });
       }
     } else reselect(tree, before);
+  };
+
+  /** Where each drawn Row's selection went when its change ended: the Daemon's Row it became, or the Row selected before it. */
+  const drawnEnds = new Map<string, string | null>();
+
+  /** U6000f: the click selects the drawn Agent Row. When its change ends, the selection moves to the Daemon's Row in the same step, or returns to where it was; a Row the user picked meanwhile stays selected. */
+  const selectDrawn = (id: string, parent: string | null, lift: () => void): (() => void) => {
+    const known = new Set(model.tree.map(node => node.id));
+    const focus = captureFocus(true);
+    const initialSelection = selected();
+
+    setTerminalFocus(() => focus);
+    setSelectionIntent("select");
+    setRestored(false);
+    setSelected(id);
+
+    return () => {
+      lift();
+
+      if (selected() !== id) return;
+      const landed = model.tree.find(node => !known.has(node.id) && node.kind === "agent" && node.parent === parent);
+
+      const previous = initialSelection !== null && initialSelection.startsWith(PROVISIONAL) ? drawnEnds.get(initialSelection) ?? initialSelection : initialSelection;
+
+      drawnEnds.set(id, landed?.id ?? previous);
+
+      if (landed) select(landed.id, focus);
+      else setSelected(previous);
+    };
   };
 
   /** U7916: the one step every user add goes through. */
@@ -734,7 +765,12 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
         try { await state.refresh(); } finally { lift(); }
       };
     },
-    drawNew: (kind, name, parent) => state.draw(tree => [...tree, provisionalRow(tree, kind, name, parent)], { kind, parent }),
+    drawNew: (kind, name, parent) => {
+      const id = nextProvisionalId();
+      const lift = state.draw(tree => [...tree, provisionalRow(tree, kind, name, parent, id)], { kind, parent });
+
+      return kind === "agent" ? selectDrawn(id, parent, lift) : lift;
+    },
     drawGroup: (ids, name) => state.draw(tree => {
       const first = tree.find(each => ids.includes(each.id));
       const row = { ...provisionalRow(tree, "workstream", name, first?.parent ?? null), order: first?.order ?? 0 };

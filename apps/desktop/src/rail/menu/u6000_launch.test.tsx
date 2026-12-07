@@ -6,6 +6,7 @@ import { mountRailAndPane } from "../../terminal/paneHarness";
 import { copy } from "../copy";
 import { chooseAction, chooseFooter, itemOf, mountRail, railCallsTo, resumeRow, rowOf, settled } from "../railFixture";
 import { notices } from "../../testing/notices";
+import type { RailNode } from "@contracts/agent/RailNode";
 
 afterEach(cleanup);
 
@@ -190,4 +191,59 @@ it("u6000a_a_launching_row_shows_starting_in_the_pane_and_for_a_workstream_that_
 
   await screen.findByText(copy.startingDoor("ws"));
   expect(doorOf(connected.rail.nodes.find(node => node.id === "other"))?.status?.label).toBe("starting");
+});
+
+/** A Project on a fake Daemon whose `agent.spawn` waits for the test; `rail.tree` shows the made Agent once `reply` ran. */
+const spawning = async () => {
+  const keep = agent("keep", "idle", "");
+  const other = agent("other", "idle", "");
+  const made = agent("made", "idle", "", { terminal_id: null });
+  const { app, rail } = await mountRail([keep, other]);
+  let nodes = [keep, other];
+  let settle!: (answer: () => RailNode) => void;
+
+  app.handlers["rail.tree"] = () => nodes;
+  app.handlers["agent.spawn"] = () => new Promise<RailNode>((resolve, reject) => { settle = answer => { try { resolve(answer()); } catch (error) { reject(error); } }; });
+  rail.select("keep");
+  await settled();
+
+  const sent = () => waitFor(() => expect(railCallsTo(app, "agent.spawn")).toHaveLength(1));
+
+  return {
+    rail,
+    reply: async () => { await sent(); nodes = [keep, other, made]; settle(() => made); },
+    refuse: async () => { await sent(); settle(() => { throw new RpcError(-32602, "refused"); }); },
+  };
+};
+
+const startingRow = (rail: { nodes: readonly RailNode[]; selected(): string | null }) =>
+  rail.nodes.find(node => node.id === rail.selected() && doorOf(node)?.status?.label === "starting");
+
+it("u6000f_new_agent_selects_its_starting_row_then_the_daemons_row_on_the_reply", async () => {
+  const { rail, reply } = await spawning();
+
+  chord("n");
+  expect(startingRow(rail)).toBeDefined();
+  await reply();
+  await waitFor(() => expect(rail.selected()).toBe("made"));
+});
+
+it("u6000f_a_refused_new_agent_returns_the_selection_to_the_row_it_left", async () => {
+  const { rail, refuse } = await spawning();
+
+  chord("n");
+  expect(startingRow(rail)).toBeDefined();
+  await refuse();
+  await screen.findByText(/refused/);
+  expect(rail.selected()).toBe("keep");
+});
+
+it("u6000f_a_row_picked_while_the_new_agent_starts_stays_selected", async () => {
+  const { rail, reply } = await spawning();
+
+  chord("n");
+  rail.select("other");
+  await reply();
+  await settled();
+  expect(rail.selected()).toBe("other");
 });
