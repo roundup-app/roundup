@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use agents::guard::{self, End, Live};
-use contracts::{Actor, EventData};
 use contracts::agent::NodeKind;
+use contracts::{Actor, EventData};
 use serde_json::json;
 
 use crate::Daemon;
@@ -39,7 +39,11 @@ impl Daemon {
         tokio::spawn(async move {
             loop {
                 match events.recv().await {
-                    Ok(event) if !matches!(*event, EventData::TerminalChanged | EventData::AgentStatus(_)) => {}
+                    Ok(event)
+                        if !matches!(
+                            *event,
+                            EventData::TerminalChanged | EventData::AgentStatus(_)
+                        ) => {}
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                         park.wake();
                     }
