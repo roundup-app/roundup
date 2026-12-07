@@ -4,6 +4,7 @@ import { copy } from "./copy";
 import { BusyButton } from "../ui/BusyButton";
 import { Field } from "../ui/Field";
 import { createMessageToast } from "../ink/messageToast";
+import { StateMark } from "../ink/StateMark";
 import { useConnectedProject } from "../state/connectedProject";
 import { changeFailureOf, doesClearTodoFailure, failureOf } from "../app/failureOf";
 
@@ -17,6 +18,12 @@ export const TodoPr = (props: { id: number; pr: number | null; done: boolean; on
   const [failure, setFailure] = createSignal<string | null>(null);
   // An answer for a link the Todo no longer has is not shown.
   const shown = () => (read()?.pr === props.pr ? read() : null);
+
+  const stateText = () => {
+    const current = shown();
+
+    return current ? stateLabel(current) : null;
+  };
 
   const check = async (todo: number, pr: number) => {
     const message = await failureOf(async () => { setRead(await app.rpc("todo.checkPr", { id: todo })); });
@@ -98,14 +105,13 @@ export const TodoPr = (props: { id: number; pr: number | null; done: boolean; on
     }>
       {linked => <><div class="todo-pr-row">
         <span class="todo-pr-number">{copy.prLabel(linked())}</span>
-        <BusyButton kind="quiet" class="word todo-pr-clear" busyLabel={copy.prUnlinking} onClick={() => save(null)}>{copy.prUnlink}</BusyButton>
-      </div>
-      <Show when={shown()}>{current => <div class="todo-pr-state-line">
-        <p class="todo-pr-state" data-state={current().state} role="status">{stateLabel(current())}</p>
-        <Show when={current().state === "unknown"}>
+        <StateMark class="todo-pr-state" text={stateText()} />
+        <Show when={shown()?.state === "unknown"}>
           <BusyButton kind="quiet" class="word" busyLabel={copy.prReading} onClick={() => check(props.id, linked())}>{copy.prReread}</BusyButton>
         </Show>
-      </div>}</Show></>}
+        <BusyButton kind="quiet" class="word todo-pr-clear" busyLabel={copy.prUnlinking} onClick={() => save(null)}>{copy.prUnlink}</BusyButton>
+      </div>
+      </>}
     </Show>
   </section>;
 };

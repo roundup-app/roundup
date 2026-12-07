@@ -9,3 +9,9 @@
 .state-mark[data-state="on"] {
   background: var(--grey);
 }
+
+.state-mark-float {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: calc(var(--space-5) + var(--space-3));
+}

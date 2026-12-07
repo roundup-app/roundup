@@ -7,7 +7,7 @@ import { openDeliverable } from "./openDeliverable";
 import { Icon } from "../ink/Icon";
 import { dismissable } from "../ink/recovery";
 import { createMessageToast, createMessageToasts } from "../ink/messageToast";
-import { StatusNote } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import { registerKeys } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
 import { createCopyLabels } from "../ui/CopyButton";
@@ -156,7 +156,7 @@ export const Deliverables = (props: { state: ReturnType<typeof createDeliverable
     makeEventListener(element, "keydown", rowKey, true);
   }} class="made" aria-label={copy.deliverables} aria-busy={pending() !== null || props.state.loading() ? "true" : "false"}>
       <Combobox.Picker label={copy.deliverablesFilter} value={filter()} items={choices()} onSelect={setFilter} />
-      <StatusNote text={props.state.loading() ? copy.deliverablesLoading : null} />
+      <StateMark text={props.state.loading() ? copy.deliverablesLoading : null} />
       <Show when={!props.state.loading() && props.state.failure() === null && records().length === 0}><p class="overview-quiet">{copy.deliverablesEmpty}</p></Show>
       <ul class="made-list"><For each={records()}>{record => <li class="made-row" data-deliverable={record.id} data-overview-item={record.id} data-selected={String(content.selection.isEmpty() ? selected() === record.id : content.selection.isSelected(record.id))}
         onContextMenu={event => openOnRelease(event, (x, y) => openMenu(record, x, y))}>
