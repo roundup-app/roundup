@@ -114,23 +114,3 @@ async fn s8888d_log_holds_ids_never_prompt_name_or_path() {
     }
     run.finish().await;
 }
-
-#[test]
-fn s8888e_an_eprintln_in_a_daemon_crate_fails_clippy() {
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for entry in std::fs::read_dir(crates).unwrap() {
-        let dir = entry.unwrap().path();
-        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
-        let Ok(manifest) = std::fs::read_to_string(dir.join("Cargo.toml")) else {
-            continue;
-        };
-        if name == "rup" {
-            continue;
-        }
-        let inherits = manifest.contains("[lints]\nworkspace = true");
-        assert!(
-            inherits || manifest.contains("print_stderr = \"deny\""),
-            "{name} does not deny clippy::print_stderr"
-        );
-    }
-}

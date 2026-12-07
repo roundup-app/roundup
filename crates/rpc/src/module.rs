@@ -216,7 +216,7 @@ impl Bus {
         {
             while self.shared.dirty.swap(false, Ordering::SeqCst) {
                 if let Err(err) = log.flush() {
-                    log::error!("rpc: events were not written: {}", err.message);
+                    log::warn!("rpc: events were not written: {}", err.message);
                 }
             }
             self.shared.flushing.store(false, Ordering::SeqCst);

@@ -215,7 +215,7 @@ impl Inner {
                 table.waiting.insert(path.clone(), parent.to_owned());
                 table.pending.push(Op::Watch(parent.to_owned(), false));
             } else {
-                log::warn!("file stream: cannot watch {}: not found", path.display());
+                log::warn!("file stream: cannot watch a path: not found");
             }
         }
         table.active = wanted;
@@ -234,7 +234,7 @@ impl Inner {
                 match op {
                     Op::Watch(path, recursive) => {
                         if let Err(err) = self.backend.watch(&path, recursive) {
-                            log::warn!("file stream: cannot watch {}: {err}", path.display());
+                            log::warn!("file stream: cannot watch a path: {err}");
                         }
                     }
                     Op::Unwatch(path) => self.backend.unwatch(&path),
