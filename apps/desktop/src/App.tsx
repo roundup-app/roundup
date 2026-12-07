@@ -142,6 +142,11 @@ const documentMotion = (reducedMotion: Accessor<boolean>) => {
   return () => void fold.then(stop => stop());
 };
 
+const documentInput = () => {
+  pressFeedback(document);
+  inputSource(document);
+};
+
 export const App = (props: {
   app: AppCalls;
   reducedMotion: Accessor<boolean>;
@@ -175,8 +180,7 @@ export const App = (props: {
     if (!textTarget(event.target)) event.preventDefault();
   };
 
-  pressFeedback(document);
-  inputSource(document);
+  documentInput();
   onSettled(() => documentMotion(props.reducedMotion));
   makeEventListener(window, "contextmenu", suppressBrowserMenu);
   makeEventListener(window, "pointerdown", clearBrowserSelection, true);
