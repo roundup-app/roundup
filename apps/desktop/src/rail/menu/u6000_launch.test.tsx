@@ -191,3 +191,47 @@ it("u6000a_a_launching_row_shows_starting_in_the_pane_and_for_a_workstream_that_
   await screen.findByText(copy.startingDoor("ws"));
   expect(doorOf(connected.rail.nodes.find(node => node.id === "other"))?.status?.label).toBe("starting");
 });
+
+const selectedName = (mounted: Mounted) => mounted.rail.nodes.find(node => node.id === mounted.rail.selected())?.name;
+
+it("u6000f_new_agent_selects_the_drawn_row_before_spawn_answers", async () => {
+  const mounted = await mountRail([agent("old", "idle", "old")]);
+  mounted.app.handlers["agent.spawn"] = never;
+  await settled();
+  mounted.rail.select("old");
+  chord("n");
+
+  await waitFor(() => expect(selectedName(mounted)).toBe(copy.newAgent));
+  expect(mounted.rail.selected()).not.toBe("old");
+});
+
+it("u6000f_the_selection_moves_to_the_daemon_id_without_a_gap", async () => {
+  const tree = [agent("old", "idle", "old")];
+  const mounted = await mountRail(tree);
+  const fresh = agent("new", "working", "starting", { terminal_id: "t-new" });
+  let answer!: () => void;
+
+  mounted.app.handlers["agent.spawn"] = () => new Promise(resolve => { answer = () => { tree.push(fresh); resolve(fresh); }; });
+  await settled();
+  mounted.rail.select("old");
+  const reads: (string | undefined)[] = [];
+  const stop = setInterval(() => reads.push(selectedName(mounted)), 0);
+
+  chord("n");
+  await waitFor(() => expect(selectedName(mounted)).toBe(copy.newAgent));
+  answer();
+  await waitFor(() => expect(mounted.rail.selected()).toBe("new"));
+  clearInterval(stop);
+  expect(reads.every(name => name === copy.newAgent || name === fresh.name)).toBe(true);
+});
+
+it("u6000f_a_failed_spawn_returns_the_selection_to_the_previous_row", async () => {
+  const mounted = await mountRail([agent("old", "idle", "old")]);
+  mounted.app.handlers["agent.spawn"] = () => { throw new RpcError(-32000, "no"); };
+  await settled();
+  mounted.rail.select("old");
+  chord("n");
+
+  await waitFor(() => expect(railCallsTo(mounted.app, "agent.spawn")).toHaveLength(1));
+  await waitFor(() => expect(mounted.rail.selected()).toBe("old"));
+});

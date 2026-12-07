@@ -465,9 +465,28 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
   const spawnAgent = () => {
     if (!canSpawn()) return;
     const added = rail.adding();
+    const launching = spawn(null);
+    let restore = () => undefined as void;
 
-    void railCommand(rail, { ...spawn(null), label: copy.newAgent, retry: spawnAgent }).then(outcome => {
-      if (outcome.kind === "applied") added(outcome.value);
+    void railCommand(rail, {
+      draw: () => {
+        const opened = rail.openNew(copy.newAgent, null);
+
+        restore = opened.restore;
+
+        return opened.lift;
+      },
+      call: async () => {
+        const id = await launching.call();
+
+        added(id);
+
+        return id;
+      },
+      label: copy.newAgent,
+      retry: spawnAgent,
+    }).then(outcome => {
+      if (outcome.kind !== "applied") restore();
     });
   };
 

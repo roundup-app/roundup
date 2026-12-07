@@ -67,6 +67,8 @@ export type RailState = {
   drawExit(id: string, exit: ExitState | null): () => void;
   /** U5991a: show a new Row of `kind` named `name` under `parent` at once; the returned call lifts it once the refreshed tree holds the Daemon's Row. */
   drawNew(kind: "agent" | "workstream", name: string, parent: string | null): () => void;
+  /** U6000f: `drawNew` for an Agent, with the drawn Row selected at once; `restore` returns the selection to where it was unless the user picked another Row since. */
+  openNew(name: string, parent: string | null): { lift: () => void; restore: () => void };
   /** U5991a: show Rows `ids` grouped under a new Workstream at the first one's place at once. */
   drawGroup(ids: readonly string[], name: string): () => void;
   /** U5991a: remember the Rows `ids` that a removal took, as they stood, for the undo that returns them. */
@@ -200,9 +202,9 @@ const PROVISIONAL = "provisional-";
 export const isProvisional = (node: RailNode): boolean => node.id.startsWith(PROVISIONAL);
 
 /** U5991a: the Row a new Agent or Workstream shows until the Daemon's own arrives; it carries no Terminal. */
-const provisionalRow = (tree: readonly RailNode[], kind: "agent" | "workstream", name: string, parent: string | null): DoorNode => {
+const provisionalRow = (tree: readonly RailNode[], kind: "agent" | "workstream", name: string, parent: string | null, id = `${PROVISIONAL}${++provisionalCount}`): DoorNode => {
   const door = {
-    id: `${PROVISIONAL}${++provisionalCount}`,
+    id,
     name,
     parent,
     order: tree.reduce((next, each) => each.parent === parent ? Math.max(next, each.order + 1) : next, 0),
@@ -475,7 +477,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
   const reselect = (tree: readonly RailNode[], before: readonly Pick<RailNode, "id" | "kind" | "parent">[]) => {
     const id = selected();
 
-    if (id === null || tree.some((node) => node.id === id)) return;
+    if (id === null || id.startsWith(PROVISIONAL) || tree.some((node) => node.id === id)) return;
 
     const taker = handoffTaker(before, tree, id, seenAtSelect);
 
@@ -735,6 +737,17 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
       };
     },
     drawNew: (kind, name, parent) => state.draw(tree => [...tree, provisionalRow(tree, kind, name, parent)], { kind, parent }),
+    openNew: (name, parent) => {
+      const id = `${PROVISIONAL}${++provisionalCount}`;
+      const before = selected();
+      const lift = state.draw(tree => [...tree, provisionalRow(tree, "agent", name, parent, id)], { kind: "agent", parent });
+
+      setTerminalFocus(() => captureFocus(true));
+      setRestored(false);
+      setSelected(id);
+
+      return { lift, restore: () => { if (selected() === id) setSelected(before); } };
+    },
     drawGroup: (ids, name) => state.draw(tree => {
       const first = tree.find(each => ids.includes(each.id));
       const row = { ...provisionalRow(tree, "workstream", name, first?.parent ?? null), order: first?.order ?? 0 };
