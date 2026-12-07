@@ -13,7 +13,7 @@ const at = (name: string, revision: number, text = `text of ${name}`): Pad => ({
 /** Holds every `pad.read` reply until released, answering with `answer`'s Pad. */
 type Fake = Parameters<NonNullable<NonNullable<Parameters<typeof openShelf>[4]>["wrap"]>>[0];
 
-const held = (answer: (name: string) => Pad) => {
+const gated = (answer: (name: string) => Pad) => {
   const gate = { inflight: 0, peak: 0, waiting: new Array<() => void>() };
 
   const wrap = (app: Fake) => {
@@ -37,7 +37,7 @@ const held = (answer: (name: string) => Pad) => {
 describe("u7706b the first Pads list reads each Pad's text in a bounded burst", () => {
   it("u7706b_the_first_list_reads_at_most_four_pads_at_a_time", async () => {
     const pads = Array.from({ length: 40 }, (_, at_) => at(`pad-${at_}`, 2));
-    const hold = held(name => pads.find(pad => pad.name === name) ?? at(name, 2));
+    const hold = gated(name => pads.find(pad => pad.name === name) ?? at(name, 2));
 
     padReadTextStorage("/p").write({});
     await openShelf(pads, false, false, "/p", { read: null, wrap: hold.wrap });
@@ -49,7 +49,7 @@ describe("u7706b the first Pads list reads each Pad's text in a bounded burst", 
   });
 
   it("u7706b_a_read_newer_than_the_list_keeps_its_own_revision", async () => {
-    const hold = held(name => at(name, 5, "newer"));
+    const hold = gated(name => at(name, 5, "newer"));
 
     padReadTextStorage("/p").write({});
     await openShelf([at("plan", 4, "")], false, false, "/p", { read: null, wrap: hold.wrap });
@@ -60,7 +60,7 @@ describe("u7706b the first Pads list reads each Pad's text in a bounded burst", 
   });
 
   it("u7706b_a_stale_read_changes_nothing", async () => {
-    const hold = held(name => at(name, 3, "older"));
+    const hold = gated(name => at(name, 3, "older"));
 
     padReadTextStorage("/p").write({ "fixture-plan": "mine" });
     await openShelf([at("plan", 4, "")], false, false, "/p", { read: null, wrap: hold.wrap });
