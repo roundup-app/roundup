@@ -84,6 +84,7 @@ describe("RowCollection", () => {
     const focused: string[] = [];
     const rows = createRoot(() => createRowCollection(items, { onActivate: () => {}, onFocus: value => focused.push(value) }));
     const buttons = new Map<string, HTMLButtonElement>();
+
     const at = (value: string) => {
       const found = buttons.get(value);
 
@@ -91,6 +92,7 @@ describe("RowCollection", () => {
 
       return found;
     };
+
     flush();
 
     for (const { value } of all) {
@@ -112,6 +114,7 @@ describe("RowCollection", () => {
     const [items, setItems] = createSignal(all);
     const rows = createRoot(() => createRowCollection(items, { onActivate: () => {}, onFocus: () => {} }));
     const buttons = new Map<string, HTMLButtonElement>();
+
     const at = (value: string) => {
       const found = buttons.get(value);
 
@@ -119,6 +122,7 @@ describe("RowCollection", () => {
 
       return found;
     };
+
     flush();
 
     for (const { value } of all) {
