@@ -214,14 +214,6 @@ async fn dcl7_restart_resumes_only_jobs_selected_by_door() {
     let (job_before, consult_before) = (node(&tree, &job), node(&tree, &consult));
     // (c) Nothing is launched or resumed by the restart itself.
     assert!(job_before.terminal_id().is_none() && consult_before.terminal_id().is_none());
-    {
-        let j = project.model.as_ref().unwrap().journal();
-        eprintln!("DBGBEFORE {before}");
-        for (idx, e) in j.iter().enumerate() {
-            let m = e["body"]["messages"].as_array().unwrap();
-            eprintln!("DBGEXTRA idx={idx} n={} last={}", m.len(), m.last().unwrap().to_string().chars().take(160).collect::<String>());
-        }
-    }
     assert_eq!(project.model.as_ref().unwrap().journal().len(), before);
 
     start_door_again(&user, &door).await;
