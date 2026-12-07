@@ -144,16 +144,9 @@ impl Launcher {
         Ok((argv, env, unset))
     }
 
-    /// The bundled plugins of this Mac, which a launch here adds to its argv and environment.
-    async fn bundle(
-        &self,
-        folders: Folders<'_>,
-        role: Role,
-        bundled: &[&str],
-        argv: &mut Vec<String>,
-        env: &mut BTreeMap<String, String>,
-    ) -> Result<(), RpcError> {
-        let data = folders.data.canonicalize().map_err(RpcError::internal)?;
+    /// The bundled plugins and the probed runtime, made once per Launcher.
+    async fn delivery(&self, data: &Path) -> Result<&Delivery, RpcError> {
+        let data = data.canonicalize().map_err(RpcError::internal)?;
         let delivery = self
             .plugins
             .get_or_try_init(|| async {
@@ -179,6 +172,25 @@ impl Launcher {
                 "Q11 Launcher belongs to another Project data directory",
             ));
         }
+        Ok(delivery)
+    }
+
+    /// G2d: make the delivery now, so the first Agent's launch does not wait for the probe of
+    /// Claude Code's executable.
+    pub async fn warm(&self, data: &Path) -> Result<(), RpcError> {
+        self.delivery(data).await.map(drop)
+    }
+
+    /// The bundled plugins of this Mac, which a launch here adds to its argv and environment.
+    async fn bundle(
+        &self,
+        folders: Folders<'_>,
+        role: Role,
+        bundled: &[&str],
+        argv: &mut Vec<String>,
+        env: &mut BTreeMap<String, String>,
+    ) -> Result<(), RpcError> {
+        let delivery = self.delivery(folders.data).await?;
         let command = delivery
             .runtime
             .command(&delivery.plugins)

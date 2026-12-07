@@ -1,16 +1,19 @@
-//! G2c: where a new branch starts. Refs are fetched into `refs/remotes/` alone, so the Project's
-//! `HEAD`, branch, index and files stay as they were.
+//! G2c, G2d: where a new branch starts, and the fetch that keeps that place current. A spawn reads
+//! refs the repository already holds and runs no network git; `refresh` fetches them into
+//! `refs/remotes/` alone on its own schedule, so the Project's `HEAD`, branch, index and files stay
+//! as they were.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+
+use rpc::RpcError;
 
 use super::Git;
-
-const FETCH_BUDGET: Duration = Duration::from_secs(5);
+use super::remote_main::FETCH_LIMIT;
 
 impl Git {
-    /// The commit a new branch starts at: `existing`, the branch's own tip, else `branch`'s tip on `origin` when the spawn names one
-    /// there, else the Base's upstream tip when `head` is behind it, else `head`.
+    /// The commit a new branch starts at: `existing`, the branch's own tip, else the tip last
+    /// fetched of `branch` on `origin` when the spawn names one there, else the Base's upstream tip
+    /// last fetched when `head` is behind it, else `head`. Local reads only.
     pub(super) fn start_commit(
         &self,
         project: &Path,
@@ -19,69 +22,46 @@ impl Git {
         existing: Option<String>,
         head: String,
     ) -> String {
-        if let Some(tip) = existing {
-            return tip;
-        }
-        let head = head.as_str();
-        let end = Instant::now() + FETCH_BUDGET;
-        match self.fresh_tip(project, base, branch, head, end) {
-            Ok(Some(tip)) => tip,
-            Ok(None) => head.to_owned(),
-            Err(err) => {
-                eprintln!(
-                    "agents: the remote did not answer, starting from the last fetched refs: {err}"
-                );
-                self.last_fetched_tip(project, base, branch, head)
-                    .unwrap_or_else(|| head.to_owned())
-            }
-        }
+        existing
+            .or_else(|| self.last_fetched_tip(project, base, branch, &head))
+            .unwrap_or(head)
     }
 
-    fn fresh_tip(
-        &self,
-        project: &Path,
-        base: &str,
-        branch: Option<&str>,
-        head: &str,
-        end: Instant,
-    ) -> Result<Option<String>, String> {
-        if let Some(branch) = branch
-            && self.has_remote(project, "origin")
+    /// Fetch what `start_commit` reads: every branch of `origin`, and the Base's upstream when that
+    /// is another remote. Each remote is tried on its own; the first failure is returned after the
+    /// rest ran.
+    pub fn refresh(&self, project: &Path, base: &str) -> Result<(), RpcError> {
+        let mut remotes = Vec::new();
+        if self.has_remote(project, "origin") {
+            remotes.push("origin".to_owned());
+        }
+        if let Some(remote) = self.upstream_remote(project, base)
+            && !remotes.contains(&remote)
         {
-            let name = format!("refs/heads/{branch}");
-            let listed =
-                self.fetch_within(project, &["ls-remote", "--heads", "origin", &name], end)?;
-            if !listed.trim().is_empty() {
-                let tracking = format!("refs/remotes/origin/{branch}");
-                self.fetch_within(
-                    project,
-                    &[
-                        "fetch",
-                        "--no-tags",
-                        "--no-write-fetch-head",
-                        "origin",
-                        &format!("+{name}:{tracking}"),
-                    ],
-                    end,
-                )?;
-                return Ok(self.read(project, &tracking));
+            remotes.push(remote);
+        }
+        let mut failed = Ok(());
+        for remote in remotes {
+            let fetched = self.network(
+                project,
+                &[
+                    "-c",
+                    "gc.auto=0",
+                    "-c",
+                    "maintenance.auto=false",
+                    "fetch",
+                    "--no-tags",
+                    "--no-write-fetch-head",
+                    "--no-recurse-submodules",
+                    &remote,
+                ],
+                FETCH_LIMIT,
+            );
+            if failed.is_ok() {
+                failed = fetched.map(drop);
             }
         }
-        let Some((remote, merge, tracking)) = self.upstream_of(project, base) else {
-            return Ok(None);
-        };
-        self.fetch_within(
-            project,
-            &[
-                "fetch",
-                "--no-tags",
-                "--no-write-fetch-head",
-                &remote,
-                &format!("+{merge}:{tracking}"),
-            ],
-            end,
-        )?;
-        Ok(self.behind_tip(project, &tracking, head))
+        failed
     }
 
     fn last_fetched_tip(
@@ -96,7 +76,7 @@ impl Git {
         {
             return Some(tip);
         }
-        let (_, _, tracking) = self.upstream_of(project, base)?;
+        let tracking = self.tracking_of(project, base)?;
         self.behind_tip(project, &tracking, head)
     }
 
@@ -129,41 +109,27 @@ impl Git {
         .is_ok()
     }
 
-    /// The remote, the branch ref on it and the local ref that tracks it, for `base`.
-    fn upstream_of(&self, project: &Path, base: &str) -> Option<(String, String, String)> {
-        let remote = self
-            .run(
-                project,
-                &["config", "--get", &format!("branch.{base}.remote")],
-            )
-            .ok()?;
-        let merge = self
-            .run(
-                project,
-                &["config", "--get", &format!("branch.{base}.merge")],
-            )
-            .ok()?;
-        if remote == "." {
-            return None;
-        }
-        let tracking = self
-            .run(
-                project,
-                &[
-                    "rev-parse",
-                    "--symbolic-full-name",
-                    &format!("{base}@{{upstream}}"),
-                ],
-            )
-            .ok()?;
-        Some((remote, merge, tracking))
+    /// The remote `base` tracks; `None` when it tracks no remote or a local branch.
+    fn upstream_remote(&self, project: &Path, base: &str) -> Option<String> {
+        self.run(
+            project,
+            &["config", "--get", &format!("branch.{base}.remote")],
+        )
+        .ok()
+        .filter(|remote| remote != ".")
     }
 
-    fn fetch_within(&self, project: &Path, args: &[&str], end: Instant) -> Result<String, String> {
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err("the 5 s budget is spent".to_owned());
-        }
-        self.network(project, args, left).map_err(|err| err.message)
+    /// The local ref that tracks `base`'s upstream, when that is a remote branch.
+    fn tracking_of(&self, project: &Path, base: &str) -> Option<String> {
+        self.run(
+            project,
+            &[
+                "rev-parse",
+                "--symbolic-full-name",
+                &format!("{base}@{{upstream}}"),
+            ],
+        )
+        .ok()
+        .filter(|name| name.starts_with("refs/remotes/"))
     }
 }

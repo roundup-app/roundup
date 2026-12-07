@@ -365,11 +365,11 @@ impl Git {
                 Some(_) => self.take_spare(plan),
             }
             .map_err(failed)?;
-            let after = self.renewed();
-            let exclude = after
-                .run(project, &["rev-parse", "--git-path", "info/exclude"])
-                .map_err(failed)?;
             if plan.worktree.path.starts_with(project) {
+                let after = self.renewed();
+                let exclude = after
+                    .run(project, &["rev-parse", "--git-path", "info/exclude"])
+                    .map_err(failed)?;
                 exclude_worktrees(&after, &project.join(exclude)).map_err(failed)?;
             }
             Ok(plan.worktree.clone())

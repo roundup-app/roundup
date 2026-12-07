@@ -178,6 +178,9 @@ impl Fixture {
         init_repo(project.path());
         let roundup = project.path().join(".roundup");
         std::fs::create_dir_all(&roundup).unwrap();
+        // G2d keeps one Spare Worktree when no setting says otherwise; a test that is not about
+        // Spare Worktrees keeps none, so its `git worktree list` is its own.
+        std::fs::write(roundup.join("spare.json"), r#"{"count": 0}"#).unwrap();
         let bin = fake_claude(project.path(), script);
         let bus = Bus::new();
         let events = bus.subscribe();

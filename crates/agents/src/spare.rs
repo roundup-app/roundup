@@ -7,6 +7,9 @@
 use super::*;
 use std::collections::HashSet;
 
+/// G2d: how many Spare Worktrees a Project with `worktrees` on keeps when its `spare.json` is absent.
+const DEFAULT_COUNT: usize = 1;
+
 #[derive(Default, serde::Deserialize)]
 struct Settings {
     #[serde(default)]
@@ -121,10 +124,23 @@ fn marker(path: &Path) -> PathBuf {
 impl Shared {
     /// WL8847b: the Project's spare settings, in its folder of roundup's data folder.
     fn spare_settings(&self) -> Settings {
-        std::fs::read(self.rail_view.data_dir.join("spare.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        match std::fs::read(self.rail_view.data_dir.join("spare.json")) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+            Err(_) => Settings {
+                count: if self.worktrees_on() {
+                    DEFAULT_COUNT
+                } else {
+                    0
+                },
+                ..Settings::default()
+            },
+        }
+    }
+
+    pub(crate) fn worktrees_on(&self) -> bool {
+        self.rail()
+            .get_worktrees()
+            .is_ok_and(|worktrees| worktrees.on)
     }
 
     /// WL8847a: the folder WL8772a's Agent folders are in; with no data folder root, the Project's
@@ -192,7 +208,7 @@ impl Shared {
     }
 
     async fn refresh_spares(&self, settings: &Settings) {
-        let Ok(head) = self.git.head(&self.project_dir) else {
+        let Ok(target) = self.git.spare_target(&self.project_dir) else {
             return;
         };
         for spare in self.idle_spares() {
@@ -201,10 +217,10 @@ impl Shared {
                 continue;
             };
             let made_at = made_at.trim().to_owned();
-            if made_at == head || !self.spares.busy().insert(spare.clone()) {
+            if made_at == target || !self.spares.busy().insert(spare.clone()) {
                 continue;
             }
-            let kept = self.refresh_one(settings, &spare, &made_at, &head).await;
+            let kept = self.refresh_one(settings, &spare, &made_at, &target).await;
             if !kept {
                 self.drop_spare(&spare);
             }
@@ -212,9 +228,15 @@ impl Shared {
         }
     }
 
-    async fn refresh_one(&self, settings: &Settings, spare: &Path, from: &str, head: &str) -> bool {
-        let changed = self.git.spare_changes(&self.project_dir, from, head);
-        if self.git.sync_spare(spare, head).is_err() {
+    async fn refresh_one(
+        &self,
+        settings: &Settings,
+        spare: &Path,
+        from: &str,
+        target: &str,
+    ) -> bool {
+        let changed = self.git.spare_changes(&self.project_dir, from, target);
+        if self.git.sync_spare(spare, target).is_err() {
             return false;
         }
         for entry in settings
@@ -229,7 +251,7 @@ impl Shared {
                 return false;
             }
         }
-        std::fs::write(marker(spare), head).is_ok()
+        std::fs::write(marker(spare), target).is_ok()
     }
 
     fn drop_spare(&self, spare: &Path) {

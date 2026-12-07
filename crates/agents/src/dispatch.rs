@@ -710,6 +710,9 @@ impl Agents {
                 ));
             }
             shared.rail().set_worktrees(&Worktrees { on, check })?;
+            if on {
+                shared.refresh_refs_later();
+            }
             Ok(())
         }
     }

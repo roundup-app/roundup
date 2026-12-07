@@ -273,6 +273,11 @@ impl Daemon {
         tokio::spawn(async move { agents.keep_spares().await });
     }
 
+    /// G2d: fetch the remote now and every two minutes, off any spawn's path.
+    pub fn keep_fresh(&self) {
+        self.agents.keep_fresh();
+    }
+
     /// Attach the Terminal owners that outlived the previous Daemon (A12a) and return the
     /// sockets their programs still call, for the caller to serve beside its own.
     pub async fn reattach_owners(&self) -> Result<Vec<std::path::PathBuf>, RpcError> {

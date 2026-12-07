@@ -230,6 +230,9 @@ async fn u7693a_no_call_prompts_or_blocks_another_git_read() {
         .log()
         .lines()
         .filter(|line| line.contains("ls-remote origin") || line.contains(" fetch "))
+        // G2d: turning `worktrees` on starts the background refresh, which names no refspec; it
+        // is not one of the two calls under test.
+        .filter(|line| !line.ends_with("--no-recurse-submodules origin"))
         .map(str::to_owned)
         .collect();
     assert_eq!(network.len(), 2, "{network:?}");

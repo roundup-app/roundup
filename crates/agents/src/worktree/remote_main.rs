@@ -17,7 +17,7 @@ use super::error::WorktreeError;
 use super::remote::argv;
 
 const READ_LIMIT: Duration = Duration::from_secs(5);
-const FETCH_LIMIT: Duration = Duration::from_secs(60);
+pub(super) const FETCH_LIMIT: Duration = Duration::from_secs(60);
 
 /// Never a prompt: git asks nothing on a terminal and ssh runs in batch mode, on top of the
 /// owner's own ssh command (`GIT_SSH_COMMAND`, else `core.sshCommand`, else `ssh`).

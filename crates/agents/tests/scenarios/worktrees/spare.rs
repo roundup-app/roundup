@@ -40,8 +40,10 @@ impl RunsSetup for Setup {
 
 fn kept(spare_json: Option<&str>, fails: Option<(&'static str, i32)>) -> (Fixture, Log) {
     let f = Fixture::in_git_project("sleep 30", Git::from_env());
-    if let Some(json) = spare_json {
-        std::fs::write(f.dir.path().join(".roundup/spare.json"), json).unwrap();
+    let setting = f.dir.path().join(".roundup/spare.json");
+    match spare_json {
+        Some(json) => std::fs::write(setting, json).unwrap(),
+        None => std::fs::remove_file(setting).unwrap(),
     }
     let log = Log::default();
     let setup = Setup {
@@ -104,8 +106,8 @@ fn ran(log: &Log, command: &str) -> usize {
 }
 
 #[tokio::test]
-async fn hu83_no_spare_setting_keeps_none() {
-    let (f, log) = kept(None, None);
+async fn hu83_count_0_keeps_none() {
+    let (f, log) = kept(Some(r#"{"count": 0}"#), None);
 
     f.agents.keep_spares().await;
     let node = spawn_on(&f, "step-1").await;
@@ -113,6 +115,16 @@ async fn hu83_no_spare_setting_keeps_none() {
     assert!(!f.dir.path().join(".roundup/spares").exists());
     assert!(log.lock().unwrap().is_empty());
     assert_eq!(node.worktree().unwrap().branch, "step-1");
+}
+
+#[tokio::test]
+async fn hu83_no_spare_setting_keeps_one_bare_spare_when_worktrees_are_on() {
+    let (f, log) = kept(None, None);
+    set_worktrees(&f, true, None).await;
+
+    until_ready(&f, 1).await;
+
+    assert!(log.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

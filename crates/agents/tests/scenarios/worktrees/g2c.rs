@@ -66,6 +66,13 @@ impl Remote {
             .to_owned()
     }
 
+    /// The fetch that runs off the spawn path (G2d).
+    fn refresh(&self) {
+        Git::with_path(std::env::var("PATH").unwrap())
+            .refresh(&self.project, "main")
+            .unwrap();
+    }
+
     fn plan(&self, branch: Option<&str>) -> String {
         Git::with_path(std::env::var("PATH").unwrap())
             .plan_on(&self.project, "1", branch)
@@ -96,6 +103,7 @@ fn g2c_a_named_branch_on_origin_starts_at_origin_tip() {
     let r = Remote::new();
     let tip = r.push_commit("feature");
     assert_ne!(tip, r.head());
+    r.refresh();
     assert_eq!(r.plan(Some("feature")), tip);
 }
 
@@ -103,6 +111,7 @@ fn g2c_a_named_branch_on_origin_starts_at_origin_tip() {
 fn g2c_a_checkout_behind_its_upstream_starts_at_the_upstream_tip() {
     let r = Remote::new();
     let tip = r.push_commit("main");
+    r.refresh();
     assert_eq!(r.plan(None), tip);
     assert_eq!(r.plan(Some("fresh-name")), tip);
 }
@@ -122,23 +131,43 @@ fn g2c_a_checkout_ahead_of_its_upstream_starts_at_head() {
 }
 
 #[test]
-fn g2c_an_unreachable_remote_starts_from_the_last_fetched_refs() {
+fn g2c_an_unreachable_remote_leaves_the_last_fetched_refs_to_start_from() {
     let r = Remote::new();
     r.push_commit("main");
     git_output(&r.project, &["fetch", "-q"]);
     let fetched = git_output(&r.project, &["rev-parse", "origin/main"])
         .trim()
         .to_owned();
+    r.push_commit("main");
     let tools = tempfile::tempdir().unwrap();
     let git = wrapped_git(
         tools.path(),
-        "if [ \"$1\" = fetch ] || [ \"$1\" = ls-remote ]; then sleep 30; fi\nexec \"$REAL\" \"$@\"",
+        "for arg in \"$@\"; do if [ \"$arg\" = fetch ]; then sleep 30; fi; done\nexec \"$REAL\" \"$@\"",
     )
     .with_network_limit(Duration::from_millis(300));
     let started = Instant::now();
-    let plan = git.plan_on(&r.project, "1", None).unwrap();
+    assert!(git.refresh(&r.project, "main").is_err());
     assert!(started.elapsed() < Duration::from_secs(5));
-    assert_eq!(plan.commit, fetched);
+    assert_eq!(git.plan_on(&r.project, "1", None).unwrap().commit, fetched);
+}
+
+#[test]
+fn g2d_planning_runs_no_network_git() {
+    let r = Remote::new();
+    r.push_commit("main");
+    r.refresh();
+    let tools = tempfile::tempdir().unwrap();
+    let seen = tools.path().join("network-call");
+    let git = wrapped_git(
+        tools.path(),
+        &format!(
+            "for arg in \"$@\"; do case \"$arg\" in fetch|ls-remote|pull|push|clone) touch '{}';; esac; done\nexec \"$REAL\" \"$@\"",
+            seen.display()
+        ),
+    );
+    git.plan_on(&r.project, "1", Some("fresh-name")).unwrap();
+    git.plan_on(&r.project, "2", None).unwrap();
+    assert!(!seen.exists());
 }
 
 #[test]

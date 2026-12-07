@@ -559,6 +559,34 @@ impl Agents {
         models::adapter(node.engine().as_deref())
     }
 
+    /// The node `id` and the first input its start carries; an order's input is stamped delivered.
+    fn opening(
+        &self,
+        id: &str,
+        first: Option<String>,
+        attempt: &Ordinal,
+    ) -> Result<(RailNode, Option<String>), RpcError> {
+        let mut rail = self.shared.rail();
+        let node = rail.node(crate::rail::agent_id(id)?)?;
+        // O2, O3: the first Steer is the node's order, whichever way it was set.
+        let spawn_prompt = rail.spawn_prompt(crate::rail::agent_id(id)?)?;
+        let prompt = order::first_input(
+            first,
+            node.work().as_ref(),
+            spawn_prompt.as_deref(),
+            rail.pin(crate::rail::agent_id(id)?)?.as_ref(),
+            rail.order_revision(crate::rail::agent_id(id)?)?.is_some(),
+            attempt,
+        );
+        if let (Some(text), Some(revision)) =
+            (&prompt, rail.order_revision(crate::rail::agent_id(id)?)?)
+        {
+            let delivery = rail.prepare_instruction(&revision, attempt, text, true)?;
+            rail.stamp_instruction(&delivery, (self.shared.clock)())?;
+        }
+        Ok((node, prompt))
+    }
+
     /// Start Claude Code for node `id`, marked as starting, in a Terminal recorded in the Rail,
     /// then register and watch it; returns the Terminal's id. Failed cleanup keeps its Worktree
     /// ownership record so reopening can recover it without deleting unrelated work.
@@ -570,28 +598,7 @@ impl Agents {
     ) -> Result<String, RpcError> {
         let (id, attempt, cwd) = (launch.id, launch.attempt, launch.cwd);
         let adapter = self.adapter_of(id)?;
-        let (node, prompt) = {
-            let mut rail = self.shared.rail();
-            let node = rail.node(crate::rail::agent_id(id)?)?;
-            // O2, O3: the first Steer is the node's order, whichever way it was set.
-            let spawn_prompt = rail.spawn_prompt(crate::rail::agent_id(id)?)?;
-            let prompt = order::first_input(
-                first,
-                node.work().as_ref(),
-                spawn_prompt.as_deref(),
-                rail.pin(crate::rail::agent_id(id)?)?.as_ref(),
-                rail.order_revision(crate::rail::agent_id(id)?)?.is_some(),
-                attempt,
-            );
-
-            if let (Some(text), Some(revision)) =
-                (&prompt, rail.order_revision(crate::rail::agent_id(id)?)?)
-            {
-                let delivery = rail.prepare_instruction(&revision, attempt, text, true)?;
-                rail.stamp_instruction(&delivery, (self.shared.clock)())?;
-            }
-            (node, prompt)
-        };
+        let (node, prompt) = self.opening(id, first, attempt)?;
 
         let mut retained = node.worktree().map(|w| PathBuf::from(w.path));
         if let Some(path) = &retained
@@ -636,6 +643,10 @@ impl Agents {
                 return Err(err);
             }
         };
+        if provisioned.is_some() {
+            // G2d: the next Spare Worktree is made once this Agent's Claude Code runs, not before.
+            self.shared.keep_spares_later();
+        }
         let prompts = self.shared.finish_starting(id, attempt, |named| {
             Run::starting(
                 adapter,

@@ -12,25 +12,46 @@ impl Git {
         !self.is_forked() && matches!(self.remote(), Ok(None))
     }
 
-    /// The commit a new Spare Worktree at `path` starts on: the Project's `HEAD`, detached.
+    /// The commit a new Spare Worktree starts on, and the commit a spawn's new branch would start
+    /// on (G2c, G2d): the Project's `HEAD`, or the Base's upstream tip last fetched when `HEAD` is
+    /// behind it. A Spare Worktree made there takes a branch at the same commit with no file written.
+    pub(crate) fn spare_target(&self, project: &Path) -> Result<String, RpcError> {
+        let head = self.head(project)?;
+        let base = self.base(project)?;
+        Ok(self.start_commit(project, &base, None, None, head))
+    }
+
+    /// A new detached Spare Worktree at `path`, on `spare_target`. Registering it takes the
+    /// repository's lock for an instant; writing its files, which takes seconds, does not, so a
+    /// spawn's own git commands never queue behind it.
     pub(crate) fn add_spare(&self, project: &Path, path: &Path) -> Result<String, RpcError> {
-        let commit = self.head(project)?;
+        let commit = self.spare_target(project)?;
         self.run(
             project,
             &[
                 "worktree",
                 "add",
                 "--detach",
+                "--no-checkout",
                 &path.to_string_lossy(),
                 &commit,
             ],
         )
         .map_err(failed)?;
+        self.reader()
+            .run(path, &["checkout", "--force", "--detach", &commit])
+            .map_err(failed)?;
         Ok(commit)
     }
 
     pub(crate) fn git_path(&self, project: &Path, name: &str) -> Result<String, RpcError> {
         self.run(project, &["rev-parse", "--git-path", name])
+            .map_err(failed)
+    }
+
+    /// The branch checked out in the Project: the Base (G2).
+    pub(crate) fn base(&self, project: &Path) -> Result<String, RpcError> {
+        self.run(project, &["symbolic-ref", "--short", "HEAD"])
             .map_err(failed)
     }
 
@@ -49,7 +70,8 @@ impl Git {
 
     /// Check the Spare Worktree out at `commit`, still detached.
     pub(crate) fn sync_spare(&self, path: &Path, commit: &str) -> Result<(), RpcError> {
-        self.run(path, &["checkout", "--detach", commit])
+        self.reader()
+            .run(path, &["checkout", "--detach", commit])
             .map(drop)
             .map_err(failed)
     }
@@ -75,8 +97,17 @@ impl Git {
     }
 
     /// Put the plan's branch on the Spare Worktree, which the plan names as its path (WL8847a).
+    /// A branch at the commit the Spare Worktree holds is entered by pointing `HEAD` at it: no
+    /// file is read or written. Any other commit takes a `checkout`.
     pub(super) fn take_spare(&self, plan: &Provision) -> Result<(), String> {
-        self.run(&plan.worktree.path, &["checkout", &plan.worktree.branch])
+        let spare = &plan.worktree.path;
+        let branch = format!("refs/heads/{}", plan.worktree.branch);
+        if self.run(spare, &["rev-parse", "HEAD"]).as_deref() == Ok(plan.commit.as_str()) {
+            return self
+                .run(spare, &["symbolic-ref", "HEAD", &branch])
+                .map(drop);
+        }
+        self.run(spare, &["checkout", &plan.worktree.branch])
             .map(drop)
     }
 

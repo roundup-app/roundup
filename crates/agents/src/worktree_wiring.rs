@@ -197,7 +197,6 @@ impl Agents {
             Ok(made) => {
                 if let Some(spare) = &spare {
                     self.shared.consume_spare(spare);
-                    self.shared.keep_spares_later();
                 }
                 made
             }
