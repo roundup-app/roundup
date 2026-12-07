@@ -38,7 +38,7 @@ async fn rt8881b_a_hook_storm_makes_no_rail_tree_call_beyond_the_start() {
             )
             .await;
             if n % 10 == 9 {
-                tokio::time::sleep(Duration::from_millis(20)).await;
+                tokio::task::yield_now().await;
             }
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
