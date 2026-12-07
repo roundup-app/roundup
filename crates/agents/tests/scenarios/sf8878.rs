@@ -110,3 +110,36 @@ async fn sf8878c_a_signalled_exit_and_resume_keep_the_second_agents_files() {
     }
     assert!(git(f.dir.path(), &["worktree", "list"]).contains(folder.to_str().unwrap()));
 }
+
+#[tokio::test]
+async fn sf8922a_a_deferred_removal_leaves_a_folder_taken_after_the_last_refresh() {
+    let (f, a, _b, folder) = sharing().await;
+
+    let db = rusqlite::Connection::open(f.dir.path().join(".roundup/agents.db")).unwrap();
+    db.execute_batch(include_str!(
+        "../../../storage/migrations/project/0027-rail-deletions.sql"
+    ))
+    .unwrap();
+    db.execute_batch(
+        "CREATE TABLE deliverable_project (id TEXT); INSERT INTO deliverable_project VALUES ('p');",
+    )
+    .unwrap();
+    drop(db);
+    let (_, _, deferred) = f
+        .agents
+        .remove_deferred_with(
+            contracts::Actor::user(),
+            vec![a.id.clone()],
+            "remove",
+            |_, _| Ok(()),
+        )
+        .await
+        .unwrap();
+    deferred.finish().await.unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(folder.join("untracked")).unwrap(),
+        "mine\n"
+    );
+    assert!(git(f.dir.path(), &["for-each-ref", "refs/roundup/saved"]).is_empty());
+}

@@ -1,6 +1,6 @@
 # Perf
 
-Rule 7's budgets and what measures each. Linux VM numbers are Linux numbers. The macOS baseline was recorded on a laptop in ordinary use (load 4 to 7 on 16 cores, 0.25 to 0.45 per core), not an idle one, so it is a baseline for that machine under that load.
+Rule 7's budgets and what measures each. PRINCIPLES.md P17 holds the user-facing numbers below (the Gates and Observers `scenarios/perf-principle.md` cites): typing echo p95 at most 2 ms above a plain terminal (`probe.py N pty` against `probe.py N daemon`, ten Agents working), web view memory at most 400 MB (`footprint` of the WebKit content process, 10 Agents and 10 Terminals opened once), and idle CPU under 1% of a core over 30 minutes for every roundup process and its children. The 16 ms keystroke row and the 5% idle row are the limits `just perf-keystroke` and `just perf` enforce; P17's numbers are the bar a performance PR meets. Linux VM numbers are Linux numbers. The macOS baseline was recorded on a laptop in ordinary use (load 4 to 7 on 16 cores, 0.25 to 0.45 per core), not an idle one, so it is a baseline for that machine under that load.
 
 | Budget | Measured by | Where |
 |---|---|---|
