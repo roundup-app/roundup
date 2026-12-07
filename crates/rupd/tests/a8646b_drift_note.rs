@@ -91,6 +91,14 @@ impl Run {
             .collect()
     }
 
+    fn stored_checks(&self) -> Value {
+        let db = rusqlite::Connection::open(self._dir.path().join("project.db")).unwrap();
+        let stored: Option<String> = db
+            .query_row("SELECT pin_checks FROM nodes WHERE id = 2", [], |row| row.get(0))
+            .unwrap();
+        stored.map_or(Value::Null, |json| serde_json::from_str(&json).unwrap())
+    }
+
     async fn tree(&self) -> Value {
         self.user.request("rail.tree", json!({})).await.unwrap()
     }
@@ -99,7 +107,6 @@ impl Run {
 fn without_checks(mut tree: Value) -> Value {
     for node in tree.as_array_mut().unwrap() {
         let node = node.as_object_mut().unwrap();
-        node.remove("pin_checks");
         // The child has no live Claude Code here, so a sent note makes its inbox read missing.
         node.remove("inbox");
     }
@@ -107,25 +114,17 @@ fn without_checks(mut tree: Value) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a8646a_rail_tree_carries_pin_checks_over_a_real_daemon() {
+async fn a8646a_the_daemon_keeps_pin_checks_on_the_child_row() {
     let run = start().await;
-    let before = run.tree().await;
-    assert!(before[1].get("pin_checks").is_none());
+    assert_eq!(run.stored_checks(), Value::Null);
     run.check(json!([
         {"fact": 2, "kind": "drifted", "note": "the step column is 60ch"},
         {"fact": 1, "kind": "held"},
     ]))
     .await;
     run.check(json!([{"fact": 2, "kind": "held"}])).await;
-    let tree = run.tree().await;
-    let child = tree
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|node| node["id"] == "2")
-        .unwrap();
     assert_eq!(
-        child["pin_checks"],
+        run.stored_checks(),
         json!([{"fact": 1, "kind": "held"}, {"fact": 2, "kind": "held", "note": "the step column is 60ch", "fixed": true}])
     );
 }
@@ -178,9 +177,9 @@ async fn a8646b_a_drift_raises_no_attention_and_changes_no_status() {
     assert_eq!(without_checks(run.tree().await), without_checks(before));
 }
 
-/// A8654a: `rail.tree`'s Agent node carries the pin, with the facts in order, and no field without one.
+/// A9141b: `rail.tree`'s Agent node carries neither the pin nor its checks.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a8654a_the_pin_reaches_the_rail_node_over_a_real_daemon() {
+async fn a9141b_rail_tree_nodes_carry_no_pin_fields() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("rupd.sock");
     let (daemon, watchers) = rupd::Daemon::open(dir.path()).unwrap();
@@ -209,8 +208,10 @@ async fn a8654a_the_pin_reaches_the_rail_node_over_a_real_daemon() {
             .unwrap()
             .clone()
     };
-    assert_eq!(node("2")["pin"], json!({"facts": ["b", "a"], "draft": "d"}));
-    assert!(node("1").get("pin").is_none());
+    for id in ["1", "2"] {
+        assert!(node(id).get("pin").is_none());
+        assert!(node(id).get("pin_checks").is_none());
+    }
     server.abort();
 }
 
