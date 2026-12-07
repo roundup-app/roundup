@@ -6,4 +6,6 @@ export type SendParams = {
 	shot?: string,
 	/**  The versions line: roundup, herdr-core and macOS. */
 	versions: string,
+	/**  AF4: the open Issue a draft matched; the text is posted there as a comment. */
+	issue?: number | null,
 };

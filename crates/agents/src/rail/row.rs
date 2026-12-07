@@ -159,6 +159,7 @@ impl NodeRow {
             can_resume: self.can_resume,
             has_conversation: self.can_resume,
             yolo: false,
+            feedback_draft: false,
             channel: None,
             work,
             undelivered: None,
