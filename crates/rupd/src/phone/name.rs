@@ -38,11 +38,20 @@ const WATCH: &str = r#""$@" & c=$!; cat >/dev/null; kill "$c""#;
 
 impl Bonjour {
     pub(crate) fn publish(host: &str, ip: IpAddr, port: u16) -> std::io::Result<Self> {
-        Self::spawn(
-            "dns-sd",
-            ["-P", "roundup", "_https._tcp", "local"],
-            &[port.to_string(), host.to_owned(), ip.to_string()],
-        )
+        let registry = rpc::helper::Registry::shared()?;
+        let user = std::process::id();
+        let mut child = None;
+        registry.start(&format!("dns-sd-{host}-{port}"), user, || {
+            let made = Self::spawn(
+                "dns-sd",
+                ["-P", "roundup", "_https._tcp", "local"],
+                &[port.to_string(), host.to_owned(), ip.to_string()],
+            )?;
+            let pid = made.0.id();
+            child = Some(made);
+            Ok(pid)
+        })?;
+        child.ok_or_else(|| std::io::Error::other("another process already publishes this name"))
     }
 
     fn spawn<const N: usize>(

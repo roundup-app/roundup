@@ -64,7 +64,9 @@ impl World {
         (id, client)
     }
 
+    /// The Daemon folds each event as it arrives, so a read waits a beat for the one just sent.
     async fn made(&self, id: &str) -> Vec<Value> {
+        tokio::time::sleep(Duration::from_millis(100)).await;
         let list = self
             .user
             .request("agent.made", json!({"id":id}))

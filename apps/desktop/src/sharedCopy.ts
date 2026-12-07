@@ -39,6 +39,7 @@ export const copy = {
   ageNow: "now",
   ageSeconds: (value: number) => `${value}s`,
   surfaceLoading: (label: string) => `Loading ${label}…`,
+  surfaceLoadFailed: (label: string) => `${label} could not load; retry.`,
   workstream: word.workstream,
   githubCi: word.githubCi,
   defaultChoice: "Default",
