@@ -206,7 +206,7 @@ async fn lh4_a_turn_without_a_call_keeps_the_set_and_emits_nothing() {
     let mut run = Run::start(false).await;
     run.turn(&format!("opened {PR}")).await;
     let kept = run.event().await;
-    // Plain prose runs no call; a failed call changes nothing and emits nothing.
+    // Plain prose runs no call; a failed call is retried once, then changes nothing and emits nothing.
     run.turn("done, nothing more to say").await;
     assert!(run.quiet().await);
     assert_eq!(run.calls.load(Ordering::SeqCst), 1);
@@ -215,7 +215,7 @@ async fn lh4_a_turn_without_a_call_keeps_the_set_and_emits_nothing() {
     let mut failing = Run::start(true).await;
     failing.turn(&format!("opened {PR}")).await;
     assert!(failing.quiet().await);
-    assert_eq!(failing.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(failing.calls.load(Ordering::SeqCst), 2);
     assert!(failing.links().await.entries.is_empty());
 }
 
