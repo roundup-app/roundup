@@ -7,7 +7,7 @@ import { Mentions } from "../ui/Mentions";
 import { isSlashRow, SlashRowView } from "../ui/SlashRow";
 import { createSessionCommands } from "../state/sessionCommands";
 import { createSlashField } from "../ask/slashField";
-import { StatusNote } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import { useConnectedProject } from "../state/connectedProject";
 import { copy } from "./copy";
 import { lastWriter, padNotesOf } from "./unsentNotes";
@@ -115,7 +115,7 @@ export const PadNotes = (props: { name: string; revision: () => number; selectio
       <div class="pad-note-list"><For each={store.list(name)}>{note => <article class="pad-note">
         <blockquote class="pad-note-quote" tabindex="0">{note.quote}</blockquote>
         <p class="note-text">{note.text}</p>
-        <StatusNote text={failure(note)} />
+        <StateMark text={failure(note)} />
         <div class="diff-actions">
           <button type="button" data-button="quiet" aria-label={copy.removeNote} onClick={() => store.remove(name, note.id)}>{copy.removeNote}</button>
           <Show when={receiver()} fallback={<Combobox.Picker quiet label={copy.pickReceiver} value="" savedLabel={copy.sendNote} items={agents().map(node => ({ value: node.id, label: node.name }))} onSelect={to => { void deliver(note, to); }} />}>{node =>

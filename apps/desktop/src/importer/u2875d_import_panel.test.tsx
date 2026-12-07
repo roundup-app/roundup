@@ -117,7 +117,7 @@ it("u2875a_discovery_exclusions_remain_visible_after_partial_failure", async () 
   fireEvent.click(await screen.findByRole("button", { name: "Import 1" }));
   fireEvent.click(await screen.findByRole("button", { name: "1 not importable" }));
   await waitFor(() => expect(screen.getByText(/No working directory was recorded/)).toBeTruthy());
-  expect(screen.getByText(/The saved conversation changed/)).toBeTruthy();
+  expect(screen.getByRole("status", { name: /The saved conversation changed/ })).toBeTruthy();
   await connected.importing.refresh();
   await waitFor(() => expect(calls(app, "project.importDiscover")).toHaveLength(3));
 });
@@ -287,7 +287,7 @@ it("u3083c_failed_import_preserves_failed_row", async () => {
   await open();
   fireEvent.click(screen.getByText("first"));
   fireEvent.click(await screen.findByRole("button", { name: "Import 1" }));
-  const alert = await screen.findByText(/The saved conversation changed/);
+  const alert = await screen.findByRole("status", { name: /The saved conversation changed/ });
 
   expect(alert.closest("label")).toBe(screen.getByRole("checkbox", { name: /first/ }).closest("label"));
 });
@@ -612,8 +612,8 @@ it("u3791b_copy_depends_on_codes_not_messages_import_refusals", async () => {
     fireEvent.click(within(row).getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(JSON.parse(app.clipboardWrites.at(-1)!).error.message).toBe(message));
 
-    // A row refusal is status text on its row; an uncertain outcome is the panel's failure line.
-    return (within(row).queryByRole("status") ?? notice("alert")).textContent;
+    // A row refusal is a mark on its row, named by its text; an uncertain outcome is the panel's failure line.
+    return within(row).queryByRole("status")?.getAttribute("aria-label") ?? notice("alert").textContent;
   };
 
   const refusal = await submit();

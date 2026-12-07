@@ -68,10 +68,10 @@ it("u7693c_opening_reads_once_waits_for_no_key_and_a_late_answer_never_crosses_a
   await waitFor(() => expect(mounted.calls("agent.remoteMain")).toBe(2));
   first.resolve({ kind: "moved" });
   await new Promise(resolve => setTimeout(resolve, 50));
-  expect(screen.queryByText(copy.remoteMoved)).toBeNull();
+  expect(screen.queryByLabelText(copy.remoteMoved)).toBeNull();
   second.resolve({ kind: "current" });
   await new Promise(resolve => setTimeout(resolve, 50));
-  expect(screen.queryByText(copy.remoteMoved)).toBeNull();
+  expect(screen.queryByLabelText(copy.remoteMoved)).toBeNull();
 });
 
 it("u8333c_the_remote_line_shows_for_moved_fetching_and_failed_only", async () => {
@@ -80,23 +80,23 @@ it("u8333c_the_remote_line_shows_for_moved_fetching_and_failed_only", async () =
   const mounted = await open(() => read.promise, () => fetch.promise);
 
   // Checking: no line, and the Fetch button is not there yet.
-  expect(screen.queryByText(copy.checkingRemote)).toBeNull();
+  expect(screen.queryByLabelText(copy.checkingRemote)).toBeNull();
   expect(screen.queryByRole("button", { name: copy.fetch })).toBeNull();
   read.resolve({ kind: "moved" });
-  await screen.findByText(copy.remoteMoved);
+  await screen.findByLabelText(copy.remoteMoved);
   fireEvent.click(screen.getByRole("button", { name: copy.fetch }));
-  await screen.findByText(copy.fetching);
+  await screen.findByLabelText(copy.fetching);
   expect(screen.queryByRole("button", { name: copy.fetch })).toBeNull();
   fetch.resolve({ commits: 2 });
-  await waitFor(() => expect(screen.queryByText(copy.fetching)).toBeNull());
-  expect(screen.queryByText(copy.fetched(2))).toBeNull();
-  expect(screen.queryByText(copy.remoteMoved)).toBeNull();
+  await waitFor(() => expect(screen.queryByLabelText(copy.fetching)).toBeNull());
+  expect(screen.queryByLabelText(copy.fetched(2))).toBeNull();
+  expect(screen.queryByLabelText(copy.remoteMoved)).toBeNull();
   expect(mounted.calls("agent.fetchRemoteMain")).toBe(1);
   cleanup();
 
   // Failed: the cause in full and Retry; the other states (current, none) show no line.
   await open(() => Promise.reject(new RpcError(-32603, "remote_unreachable: ssh: Could not resolve hostname origin.example")));
-  await screen.findByText("ssh: Could not resolve hostname origin.example", { exact: false });
+  await screen.findByLabelText("ssh: Could not resolve hostname origin.example", { exact: false });
   screen.getByRole("button", { name: copy.retry });
   cleanup();
 
@@ -106,7 +106,7 @@ it("u8333c_the_remote_line_shows_for_moved_fetching_and_failed_only", async () =
     await waitFor(() => expect(quiet.calls("agent.remoteMain")).toBe(1));
     await new Promise(resolve => setTimeout(resolve, 200));
     expect(screen.queryByRole("button", { name: copy.fetch })).toBeNull();
-    expect(screen.queryByText(copy.checkingRemote)).toBeNull();
+    expect(screen.queryByLabelText(copy.checkingRemote)).toBeNull();
     cleanup();
   }
 });
@@ -116,13 +116,13 @@ it("u7693c_a_failed_read_shows_its_cause_and_retry_repeats_the_call_that_failed"
   // The connection retries a failed read by itself, so the remote fails every time until the test lets it answer.
   const mounted = await open(() => reachable ? Promise.resolve({ kind: "moved" }) : Promise.reject(new RpcError(-32603, "remote_unreachable: ssh: Could not resolve hostname origin.example")));
 
-  await screen.findByText(copy.remoteUnreachable, { exact: false });
-  await screen.findByText("ssh: Could not resolve hostname origin.example", { exact: false });
+  await screen.findByLabelText(copy.remoteUnreachable, { exact: false });
+  await screen.findByLabelText("ssh: Could not resolve hostname origin.example", { exact: false });
   const reads = mounted.calls("agent.remoteMain");
 
   reachable = true;
   fireEvent.click(screen.getByRole("button", { name: copy.retry }));
-  await screen.findByText(copy.remoteMoved);
+  await screen.findByLabelText(copy.remoteMoved);
   expect(mounted.calls("agent.remoteMain")).toBeGreaterThan(reads);
   expect(mounted.calls("agent.fetchRemoteMain")).toBe(0);
 });
@@ -130,7 +130,7 @@ it("u7693c_a_failed_read_shows_its_cause_and_retry_repeats_the_call_that_failed"
 it("u7693c_only_the_click_fetches_and_opening_reads_once", async () => {
   const mounted = await open(() => Promise.resolve({ kind: "moved" }));
 
-  await screen.findByText(copy.remoteMoved);
+  await screen.findByLabelText(copy.remoteMoved);
   vi.useFakeTimers();
   // A key, an Agent's write refresh and ten minutes of timers fetch nothing and read nothing again.
   fireEvent.keyDown(screen.getByRole("region", { name: copy.changes }), { key: "j" });
@@ -146,7 +146,7 @@ it("u7693c_only_the_click_fetches_and_opening_reads_once", async () => {
 it("u7693c_a_fetch_lists_again_and_reads_the_open_file_once", async () => {
   const mounted = await open(() => Promise.resolve({ kind: "moved" }), () => Promise.resolve({ commits: 1 }));
 
-  await screen.findByText(copy.remoteMoved);
+  await screen.findByLabelText(copy.remoteMoved);
   const before = { listed: mounted.calls("agent.ownedChanges"), read: mounted.calls("agent.compareFile") };
 
   fireEvent.click(screen.getByRole("button", { name: copy.fetch }));
@@ -158,7 +158,7 @@ it("u7693c_a_fetch_lists_again_and_reads_the_open_file_once", async () => {
 
 it("u7693c_fetch_is_reachable_by_tab", async () => {
   await open(() => Promise.resolve({ kind: "moved" }));
-  await screen.findByText(copy.remoteMoved);
+  await screen.findByLabelText(copy.remoteMoved);
   const user = userEvent.setup();
 
   screen.getByRole("region", { name: copy.changes }).focus();

@@ -43,3 +43,34 @@ it("u7314h_no_failure_renders_outside_a_toast", () => {
 
   expect(failures).toEqual([]);
 });
+
+/** U8889d: each file below renders a status line only after the user's own key, click or submit, or is a dialog, startup gate or fixture whose view the line belongs to. */
+const USER_RAISED = new Set([
+  "ask/AskBar.tsx", "changes/NoteForm.tsx", "feedback/Feedback.tsx", "rail/Rail.tsx", "settings/SettingsShell.tsx", "settings/ShortcutSetting.tsx",
+  "switcher/Switcher.tsx", "switcher/foundHits.tsx", "terminal/Find.tsx", "ui/NativeAlert.tsx", "ui/u4382aFixture.tsx", "window/StorageRecovery.tsx",
+]);
+
+it("u8889d_no_pushed_note_renders_in_the_flow", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const flowing = new Set(["StatusNote", "MountedStatus", "InlineStatus"]);
+  const found: string[] = [];
+
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !/\.tsx?$/.test(entry.name) || /\.test\./.test(entry.name)) continue;
+    const name = relative(root, join(entry.parentPath, entry.name)).replaceAll("\\", "/");
+
+    if (name === "ink/MountedLine.tsx") continue;
+    const tree = parse(readFileSync(join(entry.parentPath, entry.name), "utf8"), { sourceType: "module", plugins: ["typescript", "jsx"] });
+
+    traverseFast(tree, node => {
+      if (node.type !== "ImportDeclaration" || !node.source.value.endsWith("/MountedLine")) return;
+
+      for (const specifier of node.specifiers) {
+        if (specifier.type === "ImportSpecifier" && specifier.imported.type === "Identifier" && flowing.has(specifier.imported.name)) found.push(name);
+      }
+    });
+  }
+
+  expect([...new Set(found)].filter(name => !USER_RAISED.has(name))).toEqual([]);
+  expect([...USER_RAISED].filter(name => !found.includes(name))).toEqual([]);
+});

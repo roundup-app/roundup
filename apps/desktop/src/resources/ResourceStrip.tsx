@@ -1,5 +1,5 @@
 import { makeEventListener } from "@solid-primitives/event-listener";
-import { StatusNote } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import { copy } from "./copy";
 import { createRestartable } from "../ink/restartable";
 import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js";
@@ -129,9 +129,9 @@ export const ResourceStrip = () => {
   return (<>
     <Show when={hasView("resources") && own() !== null}><section class="resource-inspection" aria-label={copy.resources} aria-busy={loading() ? "true" : "false"}>
       <div class="resource-values"><Values memory={sizeText(mine()?.memory_bytes)} cpu={cpuText(mine()?.cpu_percent)} disk={sizeText(mine()?.disk_bytes)} />
-        <StatusNote text={unmeasured() ? (result() === null && live() ? copy.resourcesLoading : copy.resourcesEmpty) : null} />
+        <StateMark text={unmeasured() ? (result() === null && live() ? copy.resourcesLoading : copy.resourcesEmpty) : null} />
       </div>
-      <StatusNote class="resource-stale" live="off" text={own() !== null && failed() ? copy.notUpdating : null} />
+      <StateMark class="resource-stale" live="off" text={own() !== null && failed() ? copy.notUpdating : null} />
       <button type="button" data-button="quiet" onClick={() => hideView("resources")}>{copy.close}</button>
     </section></Show>
     <div class="resource-strip" aria-live="off">

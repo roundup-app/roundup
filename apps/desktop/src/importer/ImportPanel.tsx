@@ -1,9 +1,7 @@
 import { plainFailure } from "../app/refusalCopy";
-import { doorStatus } from "../state/doorNode";
-import { KindGlyph } from "../ink/KindGlyph";
 import { CopyButton } from "../ui/CopyButton";
 import { dismissable } from "../ink/recovery";
-import { StatusNote } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import { createMessageToast } from "../ink/messageToast";
 import "./import.css";
 import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
@@ -37,6 +35,10 @@ export const ImportPanel = (props: { onClose: () => void }) => {
   const failure = state.failure;
   const refused = state.failed;
   const uncertain = () => !state.verified() && [...refused().values()].some(failure => copy.importRowRefusal(failure) === null);
+  const [restoredDismissed, setRestoredDismissed] = createSignal(false);
+
+  createMessageToast({ started: true, notice: true, get message() { return !restoredDismissed() && !state.hasConflict() && !state.verified() && wanted().size > 0 ? copy.importRestored(wanted().size) : null; }, dismiss: () => setRestoredDismissed(true) });
+
   const line = dismissable(() => failure() ?? (state.restoreFailure() || state.retentionFailure() ? `${state.restoreFailure() ? copy.importRestoreFailure : copy.importRetentionFailure} ${copy.importRetentionRecovery}` : null) ?? (uncertain() ? copy.importUnconfirmed : null));
   const pending = state.pending;
 
@@ -106,10 +108,7 @@ export const ImportPanel = (props: { onClose: () => void }) => {
           </div>
       </SettingsGroup>
       <SettingsGroup name={copy.importResults}><div class="import-panel">
-          <Show when={state.listingAgent() && !found()?.candidates.length}>
-            <span class="import-listing"><KindGlyph kind={doorStatus(listing())?.kind ?? "working"} /><StatusNote text={copy.importListing(listing()?.name ?? copy.importAgentName)} /></span>
-          </Show>
-          <StatusNote text={line.message() || state.hasConflict() ? null : !state.verified() && wanted().size > 0 ? copy.importRestored(wanted().size) : state.loading() ? copy.importLooking : found()?.candidates.length === 0 ? copy.importNone : null} />
+          <StateMark text={state.listingAgent() && !found()?.candidates.length ? copy.importListing(listing()?.name ?? copy.importAgentName) : line.message() || state.hasConflict() || (!state.verified() && wanted().size > 0) ? null : state.loading() ? copy.importLooking : found()?.candidates.length === 0 ? copy.importNone : null} />
           <Show when={state.hasConflict()}>
             <section class="import-recovery" aria-label={copy.importChoices}>
               <For each={state.choices()}>{(choice, at) => (
@@ -143,14 +142,14 @@ export const ImportPanel = (props: { onClose: () => void }) => {
                       <span class="import-meta">
                         <span class="import-cwd"><bdi>{copy.importLocation(candidate.cwd, project.name)}</bdi></span>
                         <time datetime={new Date(Number(candidate.last_activity_ms)).toISOString()}>{copy.importAge(Math.max(0, Math.floor((now() - Number(candidate.last_activity_ms)) / 60000)))}</time>
-                        <StatusNote text={refused().get(candidate.source) ? (copy.importRowRefusal((refused().get(candidate.source))!)) : null} />
+                        <StateMark text={refused().get(candidate.source) ? (copy.importRowRefusal((refused().get(candidate.source))!)) : null} />
                       </span>
                     </Checkbox>
                     <CopyButton app={app} text={JSON.stringify({ ...candidate, error: refused().get(candidate.source) ?? null, last_activity_ms: candidate.last_activity_ms.toString() }, null, 2)} onSuccess={() => failCopy(null)} onFailure={error => failCopy(copy.copyDraftFailure(error instanceof Error ? plainFailure(error) : String(error)))}>{copy.copy}</CopyButton>
                   </li>
                   );
                 }}</For>
-                <For each={[...refused()].filter(([source]) => !result().candidates.some((candidate) => candidate.source === source))}>{([source, reason]) => <li class="import-candidate"><div class="import-text"><span class="import-title">{wanted().get(source)?.title ?? copy.importUnnamed}</span><StatusNote text={copy.importRowRefusal(reason)} /></div><CopyButton app={app} text={JSON.stringify({ source, error: reason }, null, 2)} onSuccess={() => failCopy(null)} onFailure={error => failCopy(copy.copyDraftFailure(error instanceof Error ? plainFailure(error) : String(error)))}>{copy.copy}</CopyButton></li>}</For>
+                <For each={[...refused()].filter(([source]) => !result().candidates.some((candidate) => candidate.source === source))}>{([source, reason]) => <li class="import-candidate"><div class="import-text"><span class="import-title">{wanted().get(source)?.title ?? copy.importUnnamed}</span><StateMark text={copy.importRowRefusal(reason)} /></div><CopyButton app={app} text={JSON.stringify({ source, error: reason }, null, 2)} onSuccess={() => failCopy(null)} onFailure={error => failCopy(copy.copyDraftFailure(error instanceof Error ? plainFailure(error) : String(error)))}>{copy.copy}</CopyButton></li>}</For>
               </ul>
               <Show when={result().excluded.length > 0}>
                 <Disclosure class="import-excluded" label={copy.importNotImportable(result().excluded.length)}>
