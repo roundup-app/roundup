@@ -77,13 +77,67 @@ impl Links {
 /// LH17: the most lines `links.log` keeps.
 const LOG_LINES: usize = 200;
 
-/// LH17: append `line` to the file at `path`, keeping its last `keep` lines.
-pub(crate) fn append_log(path: &Path, line: &str, keep: usize) -> std::io::Result<()> {
+/// SN3: the cause a line names: the child's first stderr line, never an exit status alone. `None`
+/// for an empty cause, which is no failure.
+fn named_cause(cause: &str) -> Option<String> {
+    let cause = cause.split_whitespace().collect::<Vec<_>>().join(" ");
+    if cause.is_empty() {
+        return None;
+    }
+    let status = cause.strip_prefix("exit: ").and_then(|rest| {
+        rest.strip_prefix("exit status")
+            .or_else(|| rest.strip_prefix("signal"))
+    });
+    let alone = status.is_some_and(|rest| {
+        rest.chars()
+            .all(|c| c.is_ascii_digit() || ":()_ ".contains(c) || c.is_ascii_uppercase())
+    });
+    Some(if alone {
+        "no cause: the call exited without output".to_owned()
+    } else {
+        cause
+    })
+}
+
+/// The `x<n>` count a line ends with, and the line without it.
+fn counted(line: &str) -> (&str, usize) {
+    line.rsplit_once(" x")
+        .and_then(|(rest, n)| Some((rest, n.parse().ok()?)))
+        .unwrap_or((line, 1))
+}
+
+/// SN2, SN3: log one failure of `id` as a line of the log at `path`, on stderr too. The same cause
+/// as the log's last line, for the same Agent, rewrites that line with a count and the latest time.
+pub(crate) fn log_failure(path: &Path, id: &str, name: &str, effect: &str, cause: &str) {
+    let Some(cause) = named_cause(cause) else {
+        return;
+    };
+    let now = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default();
+    let body = format!("agent {id} ({name}): {effect}: {cause}");
     let old = std::fs::read_to_string(path).unwrap_or_default();
     let mut lines: Vec<&str> = old.lines().collect();
-    lines.push(line);
-    let kept = lines.split_at(lines.len().saturating_sub(keep)).1;
-    std::fs::write(path, format!("{}\n", kept.join("\n")))
+    let mut count = 1;
+    if let Some(last) = lines.last().copied() {
+        let (rest, n) = counted(last);
+        if rest.split_once(' ').is_some_and(|(_, tail)| tail == body) {
+            count = n + 1;
+            lines.pop();
+        }
+    }
+    let line = if count > 1 {
+        format!("{now} {body} x{count}")
+    } else {
+        format!("{now} {body}")
+    };
+    eprintln!("agents: {line}");
+    let kept = lines.split_at(lines.len().saturating_sub(LOG_LINES - 1)).1;
+    let mut text = kept.join("\n");
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    let _ = std::fs::write(path, format!("{text}{line}\n"));
 }
 
 impl Shared {
@@ -141,16 +195,14 @@ impl Shared {
 impl Shared {
     /// LH17: the failed call's time, the Agent's id and name and the cause, on stderr and as a
     /// line of `links.log` in the state directory. None of the turn text is in it.
-    fn log_links_failure(&self, id: &str, cause: &str) {
+    pub(crate) fn log_links_failure(&self, id: &str, cause: &str) {
         let name = self.rail().name_or_gone(id).unwrap_or_default();
-        let cause = cause.replace('\n', " ");
-        let line = format!(
-            "{} agent {id} ({name}): its links stay as they were: {cause}",
-            time::OffsetDateTime::now_utc()
-                .format(&time::format_description::well_known::Rfc3339)
-                .unwrap_or_default()
+        log_failure(
+            &self.rail_view.data_dir.join("links.log"),
+            id,
+            &name,
+            "its links stay as they were",
+            cause,
         );
-        eprintln!("agents: {line}");
-        let _ = append_log(&self.rail_view.data_dir.join("links.log"), &line, LOG_LINES);
     }
 }

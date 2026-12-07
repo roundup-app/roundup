@@ -1,0 +1,36 @@
+# Terminal output as binary frames
+
+Module: `crates/herdr`, `crates/rupd` (`output.rs`), `crates/rpc` (`client.rs`) and `crates/desktop` (`projects.rs`). Ids: TF8931a–TF8931e. Work order: [#8931](https://github.com/roundup-app/roundup/issues/8931); #8932 removes the copies inside `crates/terminal` and is not part of these ids. Terms: Terminal, Daemon, Agent (`GLOSSARY.md`).
+
+Terminal output crosses herdr, the Daemon, the shell and the App. Today each 8 KiB chunk is base64-encoded inside a JSON `terminal.output` notification on the Daemon, parsed and decoded again in `rpc`, and decoded a third time in the shell. Output instead travels as binary frames of length, Terminal handle and bytes, parsed once. Control traffic (requests, replies, events, `terminal.gap`) stays JSON. Neither the on-screen output nor a byte changes, and no contract in `contracts/` changes except the output subscription's framing; the implementation names any new term in `GLOSSARY.md` in the same PR (Contract recipe).
+
+## Checks on main
+
+1. Per-chunk base64 and JSON on the Daemon: `crates/rupd/src/output.rs`, `forward`, `frame`, `PENDING_FRAMES`.
+2. Parse and decode on the client: `crates/rpc/src/client.rs`, `read_loop`, `OutputFrame`, `Client::take_output`.
+3. Decode on the shell: `crates/desktop/src/projects.rs`, `AppState::terminal_output`.
+4. Credit on arrival and a zeroed Vec per frame: `crates/herdr/src/conn.rs` (the reader task that calls `deliver` and sends `CREDIT`), `crates/herdr/src/wire.rs`, `read_frame`, `frame`.
+5. Output belongs to one Terminal and a gap recovers: `scenarios/terminal-stream.md`, X14.
+6. Reply priority and the 64-frame queue: `scenarios/terminal-socket-allocations.md`, R5638f.
+
+## Acceptance
+
+**TF8931a output bytes travel as binary frames, parsed once.** Given a Terminal whose program writes chunks of up to 8 KiB holding every byte value, NUL, ESC, invalid UTF-8 and split multibyte UTF-8, when its output reaches the App through herdr, the Daemon and the shell, then each hop carries the chunk as one frame of length, Terminal handle and bytes, with no base64 and no JSON around the bytes, and the Terminal's `terminal.gap` and every request and reply remain JSON lines. Test: `tf8931a_output_frame_round_trips_every_byte_value`, in `crates/rpc/src/client.rs`'s tests, writes the frame the Daemon's encoder produces and asserts the client yields the identical bytes, handle and offset; `tf8931a_json_notifications_carry_no_output_bytes`, in `crates/rupd/src/output.rs`'s tests, asserts the Daemon writes no `terminal.output` JSON line for a byte chunk.
+
+**TF8931b one frame is allocated and copied at most as the bar allows.** Given a prepared 8 KiB chunk and a reused frame buffer, when allocation counting encloses one chunk's path through each layer (herdr read, Daemon forward, client intake, shell hand-off), then the layer makes at most 1 allocation and copies at most 2 × 8 KiB, and the layer's next frame reuses the same buffer without zeroing it. Tests: `tf8931b_herdr_frame_reuses_one_buffer`, in `crates/herdr/src/tests.rs`, `tf8931b_daemon_forward_allocates_at_most_once_per_chunk`, in `crates/rupd/src/output.rs`'s tests, and `tf8931b_client_intake_allocates_at_most_once_per_chunk`, in `crates/rpc/src/client.rs`'s tests, each counting allocations with a counting global allocator isolated from other tests, and bytes copied through a counting reader or writer, with fixtures built before the counted region. The shell's hand-off to the App is the same bytes moved into the App's channel: its count is asserted by `tf8931b_shell_hands_the_frame_on_without_copying`, in `crates/desktop/src/projects.rs`'s tests.
+
+**TF8931c credit returns when the App has consumed a frame, over a bounded channel.** Given herdr credit for a Terminal and an App that stops reading, when output keeps arriving, then credit is not returned for a frame until the App has taken it, the channel that carries frames and credit holds a fixed number of entries, and the sender waits rather than growing it. Given the App then reads, then credit returns frame by frame and output resumes. Test: `tf8931c_credit_waits_for_the_consumer_and_the_channel_is_bounded`, in `crates/herdr/src/tests.rs`, with an in-memory duplex and a consumer held back, asserting the credit frames written and the queue length never above its bound.
+
+**TF8931d a flood in one Terminal keeps the bytes in order and the others live.** Given a flood into one Terminal and a keystroke echoed by a second Terminal on the same Daemon, when both run through the three layers on an in-memory transport, then the second Terminal's echo arrives while the flood is still in flight, and the flood's bytes stay in order. Test: `tf8931d_flood_does_not_starve_another_terminal`, in `crates/rupd/src/output.rs`'s tests, which asserts the echo is delivered before the flood's last frame, not a duration.
+
+**TF8931e bytes out equal bytes in through all three layers.** Given a 100 MB pseudo-random stream (fixed seed) written into one Terminal's output, when it passes herdr, the Daemon, the shell and the App's channel, then the concatenation of the bytes the App receives equals the stream, in order, with no gap and no duplicate. Test: `tf8931e_hundred_megabytes_arrive_unchanged`, in `crates/rupd/tests/`, over in-memory transports with no PTY and no `claude`, running under the 5 s of rule 10 on a release-profile CI lane or, when it cannot, with the stream cut to 16 MiB and the test named `tf8931e_` still asserting the same equality; the 100 MB run is the Mac observer below.
+
+Policy: a frame carries a Terminal handle, never the Terminal's string id, so the shell maps handle to id once when the subscription starts. The binary framing is private to the Daemon's socket, the shell and the App's channel; `rup` and any other client keep the JSON subscription through a negotiated fallback, and a client that does not negotiate receives no binary frame. Review the diff for these structural points rather than a test that rereads source.
+
+## Observer
+
+Policy (the user's Mac, once; no test can stand in, since only real load and a real scheduler show the delay). With 10 Agents working, `~/.claude/scripts/echo-probe/probe.py N pty` (a plain PTY running `cat`) and `probe.py N daemon` run in alternating rounds on base (`main`) and head. Head's typing echo p95 is at most 2 ms above the plain PTY's in every round, including while a 100 MB flood runs in one Terminal and the probe types in another (Bar 1 and 3). The PR body holds each round's p50, p95 and max, and the load average. The probe is not on a Linux CI runner, so the implementation PR asks for this observation with `flag:needs-mac` and its tests above close on the Linux lane.
+
+Existing rule 7 budgets (`docs/perf.md`) hold unchanged; no visual Check, Token or App seam command changes.
+
+Progress and engineering questions live on #8931.
