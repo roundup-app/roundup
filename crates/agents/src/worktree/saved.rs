@@ -1,7 +1,7 @@
 //! AF8717b: the work of an Agent's folder, kept as a ref outside `refs/heads/` before the folder goes.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use rpc::RpcError;
 
@@ -164,7 +164,7 @@ impl Git {
         index: Option<&Path>,
         args: &[&str],
     ) -> Result<String, RpcError> {
-        let mut command = Command::new("git");
+        let mut command = rpc::busy::command("git");
         command
             .current_dir(dir)
             .env("PATH", &self.path)
@@ -355,6 +355,7 @@ impl Git {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn git(dir: &Path, args: &[&str]) -> String {
         let out = Command::new("git")

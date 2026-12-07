@@ -12,7 +12,7 @@ use contracts::extension::{
 };
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{ChildStdin, Command};
+use tokio::process::ChildStdin;
 use tokio::sync::{Notify, mpsc, oneshot};
 
 pub(super) const RUNNER: &str = include_str!("runner.js");
@@ -81,7 +81,7 @@ impl Child {
         granted: Vec<Capability>,
         log: Option<&Path>,
     ) -> std::io::Result<Started> {
-        let mut process = Command::new(node)
+        let mut process = rpc::busy::async_command(node)
             .arg("--disable-sigusr1")
             .arg("-e")
             .arg(RUNNER)

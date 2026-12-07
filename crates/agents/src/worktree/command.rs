@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 use wait_timeout::ChildExt;
 
@@ -138,7 +138,7 @@ impl Git {
             }
             None => Stdio::null(),
         };
-        let mut command = Command::new("git");
+        let mut command = rpc::busy::command("git");
         command
             .current_dir(project)
             .env("PATH", &self.path)
