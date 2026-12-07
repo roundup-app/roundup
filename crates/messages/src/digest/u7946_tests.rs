@@ -10,7 +10,7 @@ fn u7946b_an_undelivered_prompt_shows_in_the_parents_digest_and_messages() {
         DigestItem::Child(entry) => entry.last.clone(),
         DigestItem::More { .. } => unreachable!("one child"),
     };
-    assert!(!last(&from).starts_with("prompt not delivered"));
+    assert!(!last(&from).starts_with("order not delivered"));
     from.undelivered.insert("a".into(), "no receipt".into());
-    assert_eq!(last(&from), "prompt not delivered: no receipt");
+    assert_eq!(last(&from), "order not delivered: no receipt");
 }

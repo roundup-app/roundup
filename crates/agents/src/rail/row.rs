@@ -161,6 +161,7 @@ impl NodeRow {
             yolo: false,
             channel: None,
             work,
+            undelivered: None,
             stray: Vec::new(),
             engine: self.engine,
             model: self.model,
