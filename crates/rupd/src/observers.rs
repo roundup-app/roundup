@@ -98,15 +98,14 @@ pub(crate) fn wait_for_gate(
     timeout: std::time::Duration,
     mut done: impl FnMut() -> bool,
 ) -> Result<bool, String> {
-    use notify::Watcher;
     let (tx, events) = std::sync::mpsc::channel();
-    let mut watcher = notify::recommended_watcher(move |_| {
-        let _ = tx.send(());
-    })
-    .map_err(|err| err.to_string())?;
-    watcher
-        .watch(dir, notify::RecursiveMode::NonRecursive)
-        .map_err(|err| err.to_string())?;
+    let _watch = agents::file_stream::shared().register(
+        dir,
+        agents::file_stream::Scope::Folder,
+        move |_| {
+            let _ = tx.send(());
+        },
+    );
     let deadline = std::time::Instant::now() + timeout;
     loop {
         if done() {
