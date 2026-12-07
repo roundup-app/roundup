@@ -103,8 +103,9 @@ async fn amg3_an_end_notes_the_agent_and_its_door() {
         .unwrap();
 
     tokio::time::timeout(Duration::from_secs(15), async {
+        let mut tick = tokio::time::interval(Duration::from_millis(100));
         while inbox(&user, &agent).await.is_empty() || inbox(&user, &door).await.is_empty() {
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            tick.tick().await;
         }
     })
     .await
