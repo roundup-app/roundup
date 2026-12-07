@@ -1,122 +1,13 @@
-//! AMG9: the platform's notices of a change the guard reads on: a process starting or ending in an
-//! Agent's tree, and the memory pressure level changing.
+//! AMG9: the platform's notices of a change the guard reads on: a process forking, executing or
+//! exiting in an Agent's tree (macOS kqueue `EVFILT_PROC`, through `nix`'s safe `Kqueue`).
 
 use std::collections::HashSet;
 
-/// Tells `notify` of each change in the trees under the pids given to `track`.
+/// Tells `notify` of each change in the trees under the pids given to `track`. Dropping it ends
+/// its thread.
 pub struct Notifier {
     #[cfg(target_vendor = "apple")]
-    kq: std::sync::Arc<std::os::fd::OwnedFd>,
-}
-
-#[cfg(target_vendor = "apple")]
-mod kq {
-    use super::*;
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::sync::Arc;
-
-    fn event(ident: usize, filter: i16, fflags: u32) -> libc::kevent {
-        libc::kevent {
-            ident,
-            filter,
-            flags: libc::EV_ADD | libc::EV_CLEAR,
-            fflags,
-            data: 0,
-            udata: std::ptr::null_mut(),
-        }
-    }
-
-    fn register(kq: &OwnedFd, events: &[libc::kevent]) {
-        // A pid that already exited fails with ESRCH; that exit is itself a change.
-        for e in events {
-            unsafe {
-                libc::kevent(
-                    kq.as_raw_fd(),
-                    e,
-                    1,
-                    std::ptr::null_mut(),
-                    0,
-                    std::ptr::null(),
-                );
-            }
-        }
-    }
-
-    fn proc_event(pid: u32) -> libc::kevent {
-        event(
-            pid as usize,
-            libc::EVFILT_PROC,
-            libc::NOTE_FORK | libc::NOTE_EXEC | libc::NOTE_EXIT,
-        )
-    }
-
-    pub fn start(notify: impl Fn() + Send + 'static) -> std::io::Result<Notifier> {
-        let fd = unsafe { libc::kqueue() };
-        if fd < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let kq = Arc::new(unsafe { OwnedFd::from_raw_fd(fd) });
-        register(&kq, &[event(0, libc::EVFILT_VM, libc::NOTE_VM_PRESSURE)]);
-        let waiting = Arc::clone(&kq);
-        std::thread::Builder::new()
-            .name("guard-notices".into())
-            .spawn(move || {
-                let mut out = [event(0, 0, 0)];
-                loop {
-                    let n = unsafe {
-                        libc::kevent(
-                            waiting.as_raw_fd(),
-                            std::ptr::null(),
-                            0,
-                            out.as_mut_ptr(),
-                            1,
-                            std::ptr::null(),
-                        )
-                    };
-                    if n < 0
-                        && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
-                    {
-                        break;
-                    }
-                    if n == 1 {
-                        if out[0].filter == libc::EVFILT_PROC
-                            && out[0].fflags & libc::NOTE_EXIT == 0
-                        {
-                            // A fork or exec: the new children are in the tree now.
-                            let mut seen = HashSet::new();
-                            watch_tree(&waiting, out[0].ident as u32, &mut seen);
-                        }
-                        notify();
-                    }
-                }
-            })?;
-        Ok(Notifier { kq })
-    }
-
-    pub fn watch_tree(kq: &OwnedFd, pid: u32, seen: &mut HashSet<u32>) {
-        if !seen.insert(pid) {
-            return;
-        }
-        register(kq, &[proc_event(pid)]);
-        for child in crate::guard::children_of(pid) {
-            watch_tree(kq, child, seen);
-        }
-    }
-
-    impl Notifier {
-        pub fn track(&self, roots: &HashSet<u32>) {
-            let mut seen = HashSet::new();
-            for &pid in roots {
-                watch_tree(&self.kq, pid, &mut seen);
-            }
-        }
-    }
-}
-
-#[cfg(not(target_vendor = "apple"))]
-impl Notifier {
-    /// Linux has no notice for a process in a tree starting or ending; the 30 s repair timer reads.
-    pub fn track(&self, _roots: &HashSet<u32>) {}
+    kq: std::sync::Arc<nix::sys::event::Kqueue>,
 }
 
 /// Start the platform's notices; `notify` runs on a thread of its own at each one.
@@ -127,5 +18,144 @@ pub fn notices(notify: impl Fn() + Send + 'static) -> std::io::Result<Notifier> 
     {
         let _ = notify;
         Ok(Notifier {})
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+mod kq {
+    use super::*;
+    use nix::errno::Errno;
+    use nix::sys::event::{EventFilter, EventFlag, FilterFlag, KEvent, Kqueue};
+    use std::sync::Arc;
+
+    /// The `EVFILT_USER` ident whose trigger ends the thread.
+    const STOP: usize = 0;
+
+    fn change(ident: usize, filter: EventFilter, flags: EventFlag, fflags: FilterFlag) -> KEvent {
+        KEvent::new(ident, filter, flags, fflags, 0, 0)
+    }
+
+    fn register(kq: &Kqueue, event: KEvent) {
+        // A pid that already exited fails with ESRCH; that exit was itself a change.
+        match kq.kevent(&[event], &mut [], None) {
+            Ok(_) | Err(Errno::ESRCH) => {}
+            Err(err) => log::warn!("memory guard: a process notice was not registered: {err}"),
+        }
+    }
+
+    fn watch_tree(kq: &Kqueue, pid: u32, seen: &mut HashSet<u32>) {
+        if !seen.insert(pid) {
+            return;
+        }
+        register(
+            kq,
+            change(
+                pid as usize,
+                EventFilter::EVFILT_PROC,
+                EventFlag::EV_ADD | EventFlag::EV_CLEAR,
+                FilterFlag::NOTE_FORK | FilterFlag::NOTE_EXEC | FilterFlag::NOTE_EXIT,
+            ),
+        );
+        for child in crate::guard::children_of(pid) {
+            watch_tree(kq, child, seen);
+        }
+    }
+
+    pub(super) fn start(notify: impl Fn() + Send + 'static) -> std::io::Result<Notifier> {
+        let kq = Arc::new(Kqueue::new()?);
+        kq.kevent(
+            &[change(
+                STOP,
+                EventFilter::EVFILT_USER,
+                EventFlag::EV_ADD | EventFlag::EV_CLEAR,
+                FilterFlag::empty(),
+            )],
+            &mut [],
+            None,
+        )?;
+        let waiting = Arc::clone(&kq);
+        std::thread::Builder::new()
+            .name("guard-notices".into())
+            .spawn(move || {
+                let mut out = [change(
+                    STOP,
+                    EventFilter::EVFILT_USER,
+                    EventFlag::empty(),
+                    FilterFlag::empty(),
+                )];
+                loop {
+                    match waiting.kevent(&[], &mut out, None) {
+                        Ok(0) | Err(Errno::EINTR) => {}
+                        Ok(_) => {
+                            let [event] = &out;
+                            if event.filter() == Ok(EventFilter::EVFILT_USER) {
+                                break;
+                            }
+                            if event.fflags().contains(FilterFlag::NOTE_FORK) {
+                                // A fork: the new child is in the tree now; NOTE_TRACK does not
+                                // work on macOS, so the parent's children are listed again.
+                                watch_tree(&waiting, event.ident() as u32, &mut HashSet::new());
+                            }
+                            notify();
+                        }
+                        Err(err) => {
+                            log::warn!("memory guard: process notices stopped: {err}");
+                            break;
+                        }
+                    }
+                }
+            })?;
+        Ok(Notifier { kq })
+    }
+
+    impl Notifier {
+        /// Watch each process in the trees under `roots`; a pid already watched is kept.
+        pub fn track(&self, roots: &HashSet<u32>) {
+            let mut seen = HashSet::new();
+            for &pid in roots {
+                watch_tree(&self.kq, pid, &mut seen);
+            }
+        }
+    }
+
+    impl Drop for Notifier {
+        fn drop(&mut self) {
+            register(
+                &self.kq,
+                change(
+                    STOP,
+                    EventFilter::EVFILT_USER,
+                    EventFlag::empty(),
+                    FilterFlag::NOTE_TRIGGER,
+                ),
+            );
+        }
+    }
+}
+
+#[cfg(not(target_vendor = "apple"))]
+impl Notifier {
+    /// Linux has no notice for a process in a tree starting or ending; the 30 s repair timer reads.
+    pub fn track(&self, _roots: &HashSet<u32>) {}
+}
+
+#[cfg(all(test, target_vendor = "apple"))]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// AMG9: a process starting in a tracked tree is a platform notice, within 1 s.
+    #[test]
+    fn amg9_a_process_start_in_a_tracked_tree_is_noticed_within_1_s() {
+        let (tx, rx) = mpsc::channel();
+        let notifier = notices(move || {
+            let _ = tx.send(());
+        })
+        .unwrap();
+        notifier.track(&HashSet::from([std::process::id()]));
+        let mut child = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        assert!(rx.recv_timeout(Duration::from_secs(1)).is_ok());
+        child.wait().unwrap();
     }
 }

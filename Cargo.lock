@@ -37,7 +37,6 @@ dependencies = [
  "getrandom 0.3.4",
  "git2",
  "imagesize",
- "libc",
  "libproc",
  "log",
  "lsp-server",

@@ -42,9 +42,9 @@ lsp-server = "0.10.0"
 nix = { version = "0.28", default-features = false, features = ["signal"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
-libc = "0.2"
 libproc = "0.15"
 sysctl = "0.7"
+nix = { version = "0.28", default-features = false, features = ["event"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "0.28", default-features = false, features = ["mman"] }
