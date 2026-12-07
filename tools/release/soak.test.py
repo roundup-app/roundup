@@ -37,6 +37,11 @@ class Soak(unittest.TestCase):
         code, lines = soak.judge(start, vanished, 60)
         self.assertEqual((code, lines[0]), (2, "git 400 exited during the window"))
 
+    def test_fc8936b_another_apps_web_content_process_is_not_the_web_view(self):
+        ps = PS_START + " 700     1  5:00.00 com.apple.WebKit.WebContent\n"
+        found = soak.read(ps, owns_webview=lambda pid: pid == 300)
+        self.assertEqual(sorted(found), [100, 200, 300, 400, 600])
+
     def test_fc8936c_soak_sums_children_with_their_parent(self):
         window = 1800
         start = soak.read(PS_START)

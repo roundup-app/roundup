@@ -257,10 +257,10 @@ fn fc8936a_rows_cover_ninety_percent_of_process_cpu() {
         thread("daemon-watcher", 120.0),
         thread("daemon-blocking-1", 80.0),
     ];
-    let rows = thread_rows(&threads, 100.0);
+    let rows = thread_rows(&threads, 100.0, 950.0);
     let cpu = |kind| rows.iter().find(|row| row.kind == kind).unwrap().cpu_ms;
 
-    assert_eq!(cpu(contracts::BusyKind::Runtime), 700.0);
+    assert_eq!(cpu(contracts::BusyKind::Worker), 750.0);
     assert_eq!(cpu(contracts::BusyKind::Watcher), 120.0);
     assert_eq!(cpu(contracts::BusyKind::Blocking), 80.0);
     assert_eq!(cpu(contracts::BusyKind::Child), 100.0);

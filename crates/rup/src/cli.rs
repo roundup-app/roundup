@@ -966,7 +966,7 @@ mod tests {
     #[test]
     fn fc8936a_rup_busy_prints_the_thread_kind() {
         let reply = json!([
-            {"name": "runtime", "kind": "runtime", "calls": 2, "wall_ms": 0.0, "cpu_ms": 700.0},
+            {"name": "worker", "kind": "worker", "calls": 2, "wall_ms": 0.0, "cpu_ms": 700.0},
             {"name": "child", "kind": "child", "calls": 0, "wall_ms": 0.0, "cpu_ms": 100.0},
         ]);
         let table = busy_table(&reply);
@@ -977,7 +977,7 @@ mod tests {
             .map(|line| line.split_whitespace().nth(3).unwrap())
             .collect();
 
-        assert_eq!(kinds, ["child", "runtime"]);
+        assert_eq!(kinds, ["child", "worker"]);
     }
 
     #[test]

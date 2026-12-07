@@ -25,10 +25,11 @@ def cpu_seconds(text):
 
 ROOTS = ("rupd", "roundup")
 WEBVIEW = "com.apple.WebKit.WebContent"
+BUNDLE_ID = "dev.roundup.app"
 
 
-def read(ps_output):
-    """`ps -axo pid=,ppid=,time=,comm=` text as {pid: (name, cpu seconds)}: the App, each rupd, the web view's content process and every descendant of the App or a rupd (the helpers and children they start)."""
+def read(ps_output, owns_webview=lambda pid: True):
+    """`ps -axo pid=,ppid=,time=,comm=` text as {pid: (name, cpu seconds)}: the App, each rupd, the web view's content process (the one `owns_webview` accepts, since Safari and other apps run WebContent too) and every descendant of the App or a rupd (the helpers and children they start)."""
     table = {}
     for line in ps_output.splitlines():
         fields = line.split(None, 3)
@@ -39,7 +40,8 @@ def read(ps_output):
     found = {}
     for pid, (parent, name, cpu) in table.items():
         if name == WEBVIEW:
-            found[pid] = ("webview", cpu)
+            if owns_webview(pid):
+                found[pid] = ("webview", cpu)
             continue
         ancestor = pid
         for _ in range(64):
@@ -99,11 +101,17 @@ def thread_count(pid):
     return max(len(out.stdout.splitlines()) - 1, 0) if out.returncode == 0 else None
 
 
+def uses_app_data(pid):
+    """Whether the process has a file open under a directory named for the App's bundle id."""
+    out = subprocess.run(["lsof", "-p", str(pid), "-Fn"], capture_output=True, text=True)
+    return BUNDLE_ID in out.stdout
+
+
 def snapshot():
     out = subprocess.run(
         ["ps", "-axo", "pid=,ppid=,time=,comm="], capture_output=True, text=True, check=True
     )
-    return read(out.stdout)
+    return read(out.stdout, uses_app_data)
 
 
 def main(argv):
