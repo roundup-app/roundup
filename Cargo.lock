@@ -4405,6 +4405,7 @@ dependencies = [
  "bytes",
  "contracts",
  "insta",
+ "libproc",
  "proptest",
  "provenance",
  "rustix",
