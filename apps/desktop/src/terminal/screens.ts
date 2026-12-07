@@ -13,6 +13,7 @@ import { createPump, createStream } from "./stream";
 import type { Stream } from "./stream";
 import type { Emulator, EmulatorFactory, Size, TerminalPreparation, ViewRows } from "./emulator";
 import { isDoor } from "../state/doorNode";
+import { logFailureAs } from "../app/log";
 import { refusedForNoId } from "./callId";
 import { readOnlyIn } from "./ReadOnlyMark";
 
@@ -218,7 +219,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
       holder.ready = true;
 
       if (holder.shownSize && holder.stream) resize(id, holder.emulator.fit());
-    }).catch(console.error);
+    }).catch(logFailureAs(appCopy.emulatorReadyLog, undefined));
 
     return holder;
   };

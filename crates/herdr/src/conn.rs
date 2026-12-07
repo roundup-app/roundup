@@ -10,9 +10,9 @@ use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::error::{Error, Result, RpcError};
-use crate::stream::{Stream, Streams, deliver, streams};
+use crate::stream::{CHANNEL_QUEUE, Stream, Streams, deliver, streams};
 use crate::types::{Ev, Event, Hello, Machine};
-use crate::wire::{CLOSE, CREDIT, DATA, RESIZE, frame, read_frame};
+use crate::wire::{CLOSE, DATA, RESIZE, frame, read_frame};
 
 /// The protocol generation roundup speaks and pins.
 pub const GENERATION: u64 = 1;
@@ -29,7 +29,7 @@ struct Waiting {
     closed: bool,
     calls: HashMap<u64, oneshot::Sender<Value>>,
     /// Attach calls: the reader opens the reply's channel for the sender before any later frame.
-    claims: HashMap<u64, mpsc::UnboundedSender<Ev>>,
+    claims: HashMap<u64, mpsc::Sender<Ev>>,
 }
 
 type Pending = Arc<Mutex<Waiting>>;
@@ -211,14 +211,13 @@ impl Conn {
         let routed = channels.clone();
         let credit = out.clone();
         tokio::spawn(async move {
-            while let Ok((channel, kind, payload)) = read_frame(&mut reader).await {
+            let mut payload = Vec::new();
+            while let Ok((channel, kind)) = read_frame(&mut reader, &mut payload).await {
                 if channel != 0 {
                     match kind {
                         DATA => {
-                            let len = payload.len() as u32;
-                            deliver(&routed, channel, Ev::Data(payload));
-                            // Consumed on arrival: hand the credit back.
-                            let _ = credit.send(frame(channel, CREDIT, &len.to_le_bytes()));
+                            // The credit goes back when the viewer takes the frame (TF8931c).
+                            deliver(&routed, channel, Ev::Data(payload.to_vec()), &credit).await;
                         }
                         RESIZE => {
                             if let [c0, c1, r0, r1] = payload[..] {
@@ -229,12 +228,14 @@ impl Conn {
                                         u16::from_le_bytes([c0, c1]),
                                         u16::from_le_bytes([r0, r1]),
                                     ),
-                                );
+                                    &credit,
+                                )
+                                .await;
                             }
                         }
                         CLOSE => {
                             let reason = serde_json::from_slice(&payload).unwrap_or(Value::Null);
-                            deliver(&routed, channel, Ev::Close(reason));
+                            deliver(&routed, channel, Ev::Close(reason), &credit).await;
                         }
                         _ => {}
                     }
@@ -283,7 +284,10 @@ impl Conn {
             state.orphans.clear();
             state.orphan_bytes = 0;
             for (_, tx) in state.live.drain() {
-                let _ = tx.send(Ev::Close(gone.clone()));
+                let gone = gone.clone();
+                tokio::spawn(async move {
+                    let _ = tx.send(Ev::Close(gone)).await;
+                });
             }
         });
         Ok(Conn {
@@ -325,7 +329,7 @@ impl Conn {
         &self,
         method: &str,
         params: Value,
-        claim: Option<mpsc::UnboundedSender<Ev>>,
+        claim: Option<mpsc::Sender<Ev>>,
     ) -> Result<Value> {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let body = serde_json::to_vec(&request(id, method, params)?)
@@ -365,7 +369,7 @@ impl Conn {
         rows: u16,
         history: u32,
     ) -> Result<Stream> {
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel(CHANNEL_QUEUE);
         let reply = self
             .call_claiming(
                 "terminal.attach",

@@ -744,3 +744,13 @@ fn t5642b_narrow_history_matches_actor_semantics() {
         );
     }
 }
+
+#[test]
+fn rc8901a_list_reads_no_change_rows() {
+    let store = hand_fixture();
+    let handed = store.list_handed().unwrap();
+    let todos = store.list().unwrap();
+    store.db.execute_batch("DROP TABLE changes").unwrap();
+    assert_eq!(store.list_handed().unwrap().len(), handed.len());
+    assert_eq!(store.list().unwrap().len(), todos.len());
+}

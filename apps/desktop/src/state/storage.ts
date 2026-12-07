@@ -1,8 +1,10 @@
 import { storageCopy } from "./copy";
 import { createSignal } from "solid-js";
 import PQueue from "p-queue";
+import pRetry from "p-retry";
 import * as v from "valibot";
 import { webviewDataPath } from "../app/tauri";
+import { logFailure } from "../app/log";
 import { load } from "@tauri-apps/plugin-store";
 
 const schemas = new Map<string, v.GenericSchema>();
@@ -33,8 +35,20 @@ let initialized = false;
 
 let adapterRevision = 0;
 
+/** U8909a: a failed save retries 3 times, waiting 250 ms doubling, randomised, as U6249b's reads do; an overloaded Mac refuses a file for a moment. */
+const saveRetry = { retries: 3, minTimeout: 250, maxTimeout: 4000, factor: 2, randomize: true };
+
 // Holders for one key are created repeatedly, so writes stay in order across all holders.
 const queue = new PQueue({ concurrency: 1 });
+
+/** The newest save of each key; an older save's retry never overwrites it, and answers with the newest one's outcome. */
+const latest = new Map<string, Promise<string | null>>();
+
+/** Saves not yet settled, quiet retries included. */
+const inflight = new Set<Promise<string | null>>();
+
+/** U8909c: the values of each key's unsettled saves; a later save based on the same read accepts them as its base. */
+const unsettled = new Map<string, string[]>();
 
 // A fresh identity each time the backing store is replaced or reopened, so memos over saved records re-read.
 const [opened, setOpened] = createSignal<object>({});
@@ -68,7 +82,10 @@ export const useBrowserStorage = (adapter: Storage) => {
 };
 
 /** Resolves once every save queued so far has landed, so a test that resets the browser storage resets it after the last write, not before it. */
-export const storageIdle = (): Promise<void> => queue.onIdle();
+export const storageIdle = async (): Promise<void> => {
+  while (inflight.size > 0) await Promise.allSettled(inflight);
+  await queue.onIdle();
+};
 
 /** U6249d C6: the user's own choice to start fresh removes every `roundup:` key obsolete saved work left in the browser. */
 export const deleteSavedWork = () => {
@@ -133,6 +150,9 @@ export const removeStoredKeys = (prefix: string): Promise<string | null> => queu
   } catch (error) { return error instanceof Error ? error.message : String(error); }
 });
 
+/** One try of a save: its failure, if any, and the base a later Retry rebases to. */
+type SaveOutcome<T> = { failure: string | null; base: T | null };
+
 type Restore<T> =
   | { status: "missing" }
   | { status: "restored"; value: T }
@@ -172,32 +192,38 @@ export const storedValue = <T>(key: string, schema: v.GenericSchema<unknown, T>,
     }
   };
 
-  const commit = (value: T | null, remove: boolean, expected?: T | null): Promise<string | null> => {
+  // U8909d: this App is the store's only writer, so a save checks the records it holds; only an explicit Retry re-reads the file.
+  const commit = (value: T | null, remove: boolean, expected?: T | null, reread = false): Promise<string | null> => {
     const revision = adapterRevision;
 
     // Capture before queuing; a caller's later mutation must never alter an older save.
     let bytes: string;
     let record: string;
+    // U8909c: the value as a read returns it, so a save that landed compares equal to itself.
+    let read: string;
 
     try {
       bytes = JSON.stringify(value);
-
-      if (!remove) v.parse(schema, JSON.parse(bytes));
+      read = remove ? "null" : JSON.stringify(v.parse(schema, JSON.parse(bytes)));
       record = JSON.stringify(remove ? { version: 1, removed: true } : { version: 1, value: JSON.parse(bytes) });
     } catch (error) { return Promise.resolve((error instanceof Error ? error.message : String(error))); }
+
+    // A save of this key queued earlier may land first; its value is this App's own work, never a conflict.
+    const earlier = new Set(unsettled.get(key));
+    unsettled.set(key, [...unsettled.get(key) ?? [], read]);
 
     // The job's base is what a retry rebases to: the saved record, or the caller's expectation.
     const verify = async (): Promise<T | null> => {
       if (!initialized) throw new Error(storageCopy.notRestored);
 
-      if (!browser) await reopen();
+      if (!browser && reread) await reopen();
       const current = restore();
 
       if (current.status === "failed" && (current.cause === "unreadable" || expected !== undefined)) throw new Error(storageCopy.readFailure(current.cause));
       const saved = current.status === "restored" ? current.value : null;
 
       if (expected !== undefined && JSON.stringify(saved) !== JSON.stringify(expected)
-        && JSON.stringify(saved) !== bytes) throw new Error(storageCopy.changed);
+        && JSON.stringify(saved) !== read && !earlier.has(JSON.stringify(saved))) throw new Error(storageCopy.changed);
 
       return expected === undefined ? saved : expected;
     };
@@ -212,37 +238,65 @@ export const storedValue = <T>(key: string, schema: v.GenericSchema<unknown, T>,
         return;
       }
 
-      for (let attempt = 0; ; attempt++) {
-        try {
-          if (remove) browser.removeItem(key); else browser.setItem(key, bytes);
-
-          return;
-        } catch (error) { if (attempt === 1) throw error; }
-      }
+      if (remove) browser.removeItem(key); else browser.setItem(key, bytes);
     };
 
-    const pending = queue.add(async () => {
+    // Check and write are one job, so no other save lands between them.
+    const attempt = () => queue.add(async (): Promise<SaveOutcome<T>> => {
       // PQueue starts an idle job synchronously; callers rely on the commit settling a tick later, as the promise chain did.
       await Promise.resolve();
 
-      if (revision !== adapterRevision) return storageCopy.replaced;
+      if (revision !== adapterRevision) return { failure: storageCopy.replaced, base: null };
       let base: T | null = expected ?? null;
-      let failure: string | null = null;
 
       try {
         base = await verify();
         await apply();
-      } catch (error) { failure = (error instanceof Error ? error.message : String(error)); }
 
+        return { failure: null, base };
+      } catch (error) { return { failure: error instanceof Error ? error.message : String(error), base }; }
+    });
+
+    const superseded = () => latest.get(key) !== pending;
+
+    const settle = async (): Promise<string | null> => {
+      let outcome: SaveOutcome<T> = { failure: storageCopy.replaced, base: null };
+      const ended = () => revision !== adapterRevision || superseded();
+
+      // U8909a: a failed save retries quietly outside the queue, so other saves go on; a conflict, a replaced store or a newer save of this key ends the retries.
+      await pRetry(async attemptNumber => {
+        if (attemptNumber > 1 && ended()) return;
+        outcome = await attempt();
+
+        if (outcome.failure !== null) throw new Error(outcome.failure);
+      }, { ...saveRetry, shouldRetry: () => outcome.failure !== storageCopy.changed && !ended() }).catch(() => {
+        // The cause goes to the App log; the toast names only what is unsaved (U8909b).
+        if (!ended()) logFailure(key, outcome.failure);
+      });
+
+      const { failure, base } = outcome;
+
+      // A replaced store, or a newer save of this key, owns what the user sees.
       if (revision !== adapterRevision) return failure;
+
+      if (superseded()) return latest.get(key)!;
 
       if (failure === null) onRetained?.();
       setFailures(previous => [
         ...previous.filter(entry => entry.key !== key),
-        ...(failure === null ? [] : [{ key, cause: failure, retry: () => commit(remove ? null : v.parse(schema, JSON.parse(bytes)), remove, base) }]),
+        ...(failure === null ? [] : [{ key, cause: failure, retry: () => commit(remove ? null : v.parse(schema, JSON.parse(bytes)), remove, base, true) }]),
       ]);
 
       return failure;
+    };
+
+    const pending: Promise<string | null> = settle();
+    latest.set(key, pending);
+    inflight.add(pending);
+    void pending.finally(() => {
+      inflight.delete(pending);
+      const queued = unsettled.get(key) ?? [];
+      queued.splice(queued.indexOf(read), 1);
     });
 
     return pending;
@@ -379,7 +433,7 @@ export const draftStorage = (project: string) => {
 
   // A surface opens an editor from its body as well as from effects.
   const [editors, setEditors] = createSignal<Destination[]>([], { ownedWrite: true });
-  let baseline = "";
+  let accepted = new Set([""]); // U8909c: the drafts last saved, plus each failed save's since, which may have landed; never a conflict.
   const schemas = new Map<string, v.GenericSchema>();
   let incompatible = false;
   const removed = new Set<string>();
@@ -410,7 +464,7 @@ export const draftStorage = (project: string) => {
     if (!validateSaved(saved)) return false;
 
     incompatible = false;
-    baseline = JSON.stringify(saved);
+    accepted = new Set([JSON.stringify(saved)]);
 
     for (const draft of unshown(saved, project)) removed.add(draft.revision);
 
@@ -445,7 +499,7 @@ export const draftStorage = (project: string) => {
 
     if (!validateSaved(saved)) return reported;
 
-    if (JSON.stringify(saved) !== baseline) return refuse({ operation: "retain", cause: "changed" });
+    if (!accepted.has(JSON.stringify(saved))) return refuse({ operation: "retain", cause: "changed" });
 
     if (!validateSaved(ordinary)) return reported;
 
@@ -454,6 +508,7 @@ export const draftStorage = (project: string) => {
     if (new TextEncoder().encode(JSON.stringify(value)).byteLength > 10 * 1024 * 1024) return refuse({ operation: "retain", cause: "capacity" });
 
     const failure = await storage.write(value, result.status === "restored" ? result.value : null);
+    accepted = (failure === null ? new Set<string>() : accepted).add(JSON.stringify(v.parse(draftsSchema, value).drafts));
 
     if (failure !== null) {
       setFailures(previous => previous.map(entry => entry.key === `roundup:drafts:${project}`
@@ -461,8 +516,6 @@ export const draftStorage = (project: string) => {
 
       return refuse({ operation: "retain", cause: failure === storageCopy.changed ? "changed" : "write" });
     }
-
-    baseline = JSON.stringify(v.parse(draftsSchema, value).drafts);
 
     for (const revision of discarded) removed.delete(revision);
     report(null);
