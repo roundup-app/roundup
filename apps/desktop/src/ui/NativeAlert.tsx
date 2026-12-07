@@ -9,6 +9,7 @@ import { StatusNote } from "../ink/MountedLine";
 import { Checkbox } from "./Checkbox";
 import { isSuppressed, suppressQuestion } from "../settings/warnings";
 import type { QuestionKey } from "../settings/preferences";
+import { logFailure } from "../app/log";
 
 const askNative = (app: Pick<App, "ask"> & Partial<Pick<App, "askRemoval">>, question: NativeQuestion | RemovalQuestion): Promise<NativeAnswer | RemovalAnswer> => {
   if (!("thisLabel" in question)) return app.ask(question);
@@ -90,7 +91,7 @@ export const NativeAlert = (props: {
       if (!(error instanceof Error)) throw error;
 
       if (mine === generation && props.open) {
-        console.error(error.message);
+        logFailure(copy.alertActionLog, error);
         setFailure(plainFailure(error));
         queueMicrotask(() => focus(() => line?.querySelector("button")?.focus()));
       }

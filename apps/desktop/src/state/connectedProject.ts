@@ -44,6 +44,7 @@ import { createProjectView } from "./projectView";
 import type { ProjectView, ShelfRequest } from "./projectView";
 import type { RailStorage } from "./railStorage";
 import type { RailState } from "./rail";
+import { logFailure } from "../app/log";
 
 type Drafts = ReturnType<typeof draftStorage>;
 
@@ -256,7 +257,7 @@ export const connectProject = async (
   }
 
   // NA6: from here the Daemon can relay `action.list` and `action.run` to this window.
-  serveActions(app).catch(error => console.error(copy.actionsUnregistered, error));
+  serveActions(app).catch(error => logFailure(copy.actionsUnregistered, error));
 
   // U7956a: the notes the Agent has not yet been given turn Sent as their Messages land.
   inChildren(() => { const stop = notesFor(app, project.path, drafts).follow(events);
@@ -280,7 +281,7 @@ export const connectProject = async (
   }
 
   // U6249d A13: held alerts are best-effort; a failed write goes to the log.
-  const held = createHeld(project.path, cause => console.error(cause));
+  const held = createHeld(project.path, cause => logFailure(copy.alertWriteLog, cause));
   const settingsView = drafts.settingsView;
 
   const unseen = inChildren(() => createUnseen(() => rail.nodes, rail.selected, () => viewing() && !settingsView.open(), unseenStorage(project.path), { app, events, path: project.path, observedAt: clock() }));
