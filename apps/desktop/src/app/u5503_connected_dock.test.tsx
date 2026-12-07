@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openTabs, path, tab } from "../header/stripFixture";
+import * as tauri from "../app/tauri";
 import { agent, door, event, workstream } from "../testing/nodes";
 import type { FakeApp } from "../testing/fakeApp";
 import { notices } from "../testing/notices";
@@ -85,9 +86,9 @@ it("u5503_only_an_agent_action_opens_and_acknowledges", async () => {
   const show = vi.spyOn(app, "showWindow");
   const calls = app.of(path("api")).calls.length;
   expect(show).not.toHaveBeenCalled();
-  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const log = vi.spyOn(tauri, "writeAppLog").mockResolvedValue(undefined);
   app.menuBarAction({ kind: "failure", message: "Dock section could not be refreshed" });
-  expect(log).toHaveBeenCalledWith("Dock section could not be refreshed");
+  expect(log).toHaveBeenCalledWith(4, "OS integration failed: Dock section could not be refreshed");
   expect(notices("alert")).toEqual([]);
   log.mockRestore();
   expect(show).not.toHaveBeenCalled();
@@ -132,9 +133,9 @@ it("u5503_an_unavailable_dock_menu_logs_its_cause", async () => {
   const { app } = await openTabs({ api: [agent("a", "working", "live")] });
   const install = vi.spyOn(app, "setMenuBar").mockRejectedValueOnce(new Error("Dock callback installation refused"));
   const show = vi.spyOn(app, "showWindow");
-  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const log = vi.spyOn(tauri, "writeAppLog").mockResolvedValue(undefined);
   finish(app, "api", "a");
-  await waitFor(() => expect(log).toHaveBeenCalledWith("Error: Dock callback installation refused"));
+  await waitFor(() => expect(log).toHaveBeenCalledWith(4, "OS integration failed: Error: Dock callback installation refused"));
   expect(notices("alert")).toEqual([]);
   expect(install).toHaveBeenCalled();
   expect(log).toHaveBeenCalledOnce();

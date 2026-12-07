@@ -8,7 +8,7 @@ use contracts::extension::{AgentEvent, AgentResult, Capability, ToExtension, Tod
 use contracts::{EventData, Kind};
 use serde_json::json;
 use todos::Notice;
-use tokio::sync::broadcast::{Receiver, error::RecvError};
+use tokio::sync::broadcast::error::RecvError;
 
 use super::Host;
 use super::child::Child;
@@ -91,7 +91,7 @@ impl Host {
 }
 
 /// HU4b: tells each Extension that started an Agent when it ends, until the Bus closes.
-pub(super) async fn hear_agents_end(mut events: Receiver<contracts::Event>, daemon: Weak<Daemon>) {
+pub(super) async fn hear_agents_end(mut events: rpc::Live, daemon: Weak<Daemon>) {
     loop {
         match events.recv().await {
             Ok(event) => {

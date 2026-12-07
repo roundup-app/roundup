@@ -1,11 +1,10 @@
 // T4902 retires T29 duration setup; all non-duration scenario proofs below remain.
 use std::sync::Arc;
 
-use contracts::{Actor, ActorKind, Event, Verb};
+use contracts::{Actor, ActorKind, Verb};
 use provenance::Touches;
 use rpc::code;
 use serde_json::json;
-use tokio::sync::broadcast::Receiver;
 
 use super::*;
 
@@ -27,7 +26,7 @@ mod values;
 struct Harness {
     todos: Todos,
     ctx: Ctx,
-    events: Receiver<Event>,
+    events: rpc::Live,
 }
 
 impl Harness {

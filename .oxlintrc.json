@@ -652,6 +652,31 @@
       "rules": {
         "typescript/no-non-null-assertion": "off"
       }
+    },
+    {
+      "files": [
+        "apps/desktop/src/**"
+      ],
+      "rules": {
+        "no-console": [
+          "error",
+          {
+            "allow": [
+              "warn",
+              "log"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/desktop/src/**/*.test.ts",
+        "apps/desktop/src/**/*.test.tsx"
+      ],
+      "rules": {
+        "no-console": "off"
+      }
     }
   ]
 }

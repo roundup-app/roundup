@@ -166,7 +166,7 @@ it("z3788a_osc52_copies_once_and_logs_failure", async () => {
   expect(app.clipboardWrites).toEqual(["café 世界"]);
   app.clipboardWrite = async () => { throw new Error("pasteboard unavailable"); };
 
-  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const logged = vi.spyOn(console, "warn").mockImplementation(() => {});
 
   await output();
   await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining("pasteboard unavailable")));

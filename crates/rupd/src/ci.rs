@@ -394,7 +394,7 @@ async fn resume(
 /// Waits for the step's Agent to finish or to need the user, whichever comes first, and queues a
 /// report for each effect on the way. The step's last report goes in last.
 async fn wait_for_end(
-    mut events: tokio::sync::broadcast::Receiver<contracts::Event>,
+    mut events: rpc::Live,
     daemon: &Daemon,
     payload: &CiPayload,
     scratch_todo: u64,
