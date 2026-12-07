@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::Todos;
 use crate::error::Error;
-use contracts::todo::{Handed, Todo};
+use contracts::todo::{Handed, TodoRow};
 
 impl Todos {
     pub(super) async fn dispatch(
@@ -16,8 +16,8 @@ impl Todos {
         contracts::todos_methods!(rpc::dispatch_methods, Todos, self, ctx, method, value)
     }
 
-    async fn list(&self, _ctx: &Ctx) -> Result<Vec<Todo>, Error> {
-        self.store()?.list()
+    async fn list(&self, _ctx: &Ctx) -> Result<Vec<TodoRow>, Error> {
+        Ok(self.store()?.list()?.into_iter().map(Into::into).collect())
     }
 
     async fn list_handed(&self, _ctx: &Ctx) -> Result<Vec<Handed>, Error> {

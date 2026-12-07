@@ -101,9 +101,11 @@ async fn dv2_source_incarnation_survives_edits_home_and_restart() {
         .unwrap();
     assert_eq!(read["incarnation"], created["incarnation"]);
     assert_eq!(read["incarnation"], first.incarnation.to_string());
+    let mut row = read.clone();
+    row.as_object_mut().unwrap().remove("text");
     assert_eq!(
         client.request("pad.list", json!(null)).await.unwrap()[0],
-        read
+        row
     );
     assert_eq!(current.incarnation, first.incarnation);
     assert_eq!(current.pad.text, "two!");

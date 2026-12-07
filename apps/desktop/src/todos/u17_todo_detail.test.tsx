@@ -77,12 +77,13 @@ describe("u17 Todo detail", () => {
 
   it("u17_a_background_refresh_never_calls_todo_get_again", async () => {
     const { app, store } = await openDrawerOf(/#5/);
+    const reads = callsTo(app, "todo.get").length;
     store.todos = shelf().map((each) => (each.id === 5 ? { ...each, title: "renamed" } : each));
 
-    app.emit(todoEvent("todo.updated", blocked()));
+    app.emit(todoEvent("todo.updated", { ...blocked(), title: "renamed" }));
     await within(drawer()).findByText("renamed", { selector: ":not(.todo-breadcrumb-title)" });
 
-    expect(callsTo(app, "todo.get")).toHaveLength(0);
+    expect(callsTo(app, "todo.get")).toHaveLength(reads);
   });
 
   it("u17_an_event_changes_what_the_open_drawer_shows", async () => {
@@ -188,7 +189,7 @@ describe("u17 Todo detail", () => {
     fireEvent.dblClick(within(drawer()).getByText("session store", { selector: ":not(.todo-breadcrumb-title)" }));
     await within(drawer()).findByRole("textbox", { name: "Title" });
     store.todos = shelf().map((each) => (each.id === 5 ? { ...each, title: "their title" } : each));
-    app.emit(todoEvent("todo.updated", todo(5)));
+    app.emit(todoEvent("todo.updated", { ...todo(5), title: "their title" }));
     await screen.findByRole("button", { name: /^Blocked #5 their title/ });
 
     await leaveTitle();

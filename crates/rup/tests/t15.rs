@@ -86,6 +86,8 @@ async fn t15_list_and_rail_do_not_load_history() {
             .await
             .unwrap();
     }
+    let second = client.request("todo.get", json!({"id": 2})).await.unwrap();
+    assert_eq!(second["body"], "999");
     // A broken history table makes any query to it fail; both list paths must still answer.
     let db = rusqlite::Connection::open(project.data_dir().join("project.db")).unwrap();
     db.execute_batch("ALTER TABLE changes RENAME TO unavailable_changes")
@@ -95,7 +97,8 @@ async fn t15_list_and_rail_do_not_load_history() {
         .await
         .unwrap();
     assert_eq!(list[0]["title"], "Zero changes");
-    assert_eq!(list[1]["body"], "999");
+    assert_eq!(list[1]["id"], 2);
+    assert!(list[1].get("body").is_none());
     assert!(list[0].get("changes").is_none());
     assert_eq!(
         client
@@ -381,10 +384,11 @@ async fn u2773c_removed_original_is_not_recreated_or_retargeted() {
             .request("todo.delete", json!({"operation": "delete-1", "ids": [1]}))
             .await
             .unwrap();
-        let replacement = client
+        let mut replacement = client
             .request("todo.create", json!({"title":"original"}))
             .await
             .unwrap();
+        replacement.as_object_mut().unwrap().remove("body");
         assert_ne!(replacement["id"], 1);
         let touches = client
             .request("provenance.history", json!({"item":"todo:1"}))

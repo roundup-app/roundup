@@ -657,9 +657,10 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let kept = call(&daemon, "pad.read", json!({"name":"other"}))
+        let mut kept = call(&daemon, "pad.read", json!({"name":"other"}))
             .await
             .unwrap();
+        kept.as_object_mut().unwrap().remove("text");
         let mut events = daemon.bus.subscribe();
         call(&daemon, "rail.remove", json!({"id":r1}))
             .await

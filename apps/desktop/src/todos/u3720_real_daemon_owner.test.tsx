@@ -73,7 +73,8 @@ it.skipIf(Boolean(captureDir("U4698e")) && !captureDir("U3311"))("u3311_real_dae
 
   const observe = async (id: number, to: string) => {
     await lane.until(`document.querySelector('${row(id)}')?.closest('[data-shelf-group]')?.dataset.shelfGroup === ${JSON.stringify(to)}`);
-    expect((await app.rpc("todo.list", null)).find(todo => todo.id === id)).toMatchObject({ id, home: homeId, title: saved.get(id)?.title, body: saved.get(id)?.body, owner: to === "me" ? me : actor(to) });
+    expect((await app.rpc("todo.list", null)).find(todo => todo.id === id)).toMatchObject({ id, home: homeId, title: saved.get(id)?.title, owner: to === "me" ? me : actor(to) });
+    expect((await app.rpc("todo.get", { id })).body).toBe(saved.get(id)?.body);
 
     if (await lane.evaluate("document.activeElement === document.body")) lostFocus.push(id);
 

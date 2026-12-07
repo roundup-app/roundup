@@ -53,7 +53,11 @@ async fn u3800a_reorder_survives_refetch_and_restart_without_editing_content() {
     let pads = Pads::open(dir.path(), bus).unwrap();
     assert_eq!(
         pads.call(&ctx, "pad.list", json!(null)).await.unwrap(),
-        json!([originals[1], originals[0], originals[2]])
+        json!([&originals[1], &originals[0], &originals[2]].map(|full| {
+            let mut row = full.clone();
+            row.as_object_mut().unwrap().remove("text");
+            row
+        }))
     );
 }
 

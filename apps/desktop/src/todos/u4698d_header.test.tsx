@@ -8,6 +8,13 @@ afterEach(cleanup);
 
 stubDialogLayout();
 
+/** The title is a plain line until the Todo's body is read, so the edit starts once the field answers. */
+const editTitle = (panel: HTMLElement, title: string) => waitFor(() => {
+  fireEvent.dblClick(within(panel).getByText(title, { selector: "p" }));
+
+  return within(panel).getByRole("textbox", { name: "Title" });
+});
+
 it("u4698d_header_navigates_the_visible_order_without_mutating", async () => {
   const { app, store, todos } = await mountTodos([todo(7), todo(3), todo(9), todo(4, { done: true })]);
   store.todos = [store.todos.find(todo => todo.id === 7)!, store.todos.find(todo => todo.id === 3)!, store.todos.find(todo => todo.id === 9)!, store.todos.find(todo => todo.id === 4)!];
@@ -23,7 +30,7 @@ it("u4698d_header_navigates_the_visible_order_without_mutating", async () => {
   fireEvent.click(within(panel).getByRole("button", { name: "Next Todo" }));
   await within(panel).findByRole("checkbox", { name: "Complete todo 9" });
   expect(within(panel).getByRole<HTMLButtonElement>("button", { name: "Next Todo" }).disabled).toBe(true);
-  expect(todoCallsTo(app, "todo.get").map(call => call.params)).toEqual([{ id: 7 }, { id: 3 }, { id: 9 }]);
+  expect(todoCallsTo(app, "todo.get").map(call => call.params)).toEqual([{ id: 3 }, { id: 7 }, { id: 7 }, { id: 3 }, { id: 3 }, { id: 9 }, { id: 9 }]);
   expect(todoCallsTo(app, "todo.update")).toEqual([]);
   expect(todoCallsTo(app, "todo.assign")).toEqual([]);
 });
@@ -77,8 +84,7 @@ it("u2773a_todos_header_navigation_keeps_the_exact_title_draft", async () => {
   { const row = await screen.findByRole("button", { name: "Idle #1 todo 1" }); row.focus(); fireEvent.keyDown(row, { key: "Enter", code: "Enter" }); }
 
   const panel = screen.getByRole("complementary", { name: "Drawer" });
-  fireEvent.dblClick(await within(panel).findByText("todo 1", { selector: "p" }));
-  const field = await within(panel).findByRole("textbox", { name: "Title" });
+  const field = await editTitle(panel, "todo 1");
   const text = "  unfinished e\u0301 🧭  ";
   fireEvent.input(field, { target: { value: text } });
   const drafts = connected.drafts.list();
@@ -87,11 +93,10 @@ it("u2773a_todos_header_navigation_keeps_the_exact_title_draft", async () => {
   fireEvent.click(next);
   await within(panel).findByRole("checkbox", { name: "Complete todo 2" });
   fireEvent.click(within(panel).getByRole("button", { name: "Previous Todo" }));
-  fireEvent.dblClick(await within(panel).findByText("todo 1", { selector: "p" }));
-  expect(await within(panel).findByRole("textbox", { name: "Title" })).toHaveProperty("value", text);
+  expect(await editTitle(panel, "todo 1")).toHaveProperty("value", text);
   expect(connected.drafts.list()).toEqual(drafts);
   expect(todoCallsTo(app, "todo.update")).toEqual([]);
-  expect(todoCallsTo(app, "todo.get").map(call => call.params)).toEqual([{ id: 2 }, { id: 1 }]);
+  expect(todoCallsTo(app, "todo.get").map(call => call.params)).toEqual([{ id: 1 }, { id: 2 }, { id: 2 }, { id: 1 }, { id: 1 }]);
 });
 
 
@@ -101,7 +106,7 @@ it("u4698d_header_without_a_list_navigates_only_the_current_home", async () => {
   const panel = screen.getByRole("complementary", { name: "Drawer" });
   fireEvent.click(await within(panel).findByRole("button", { name: "Next Todo" }));
   await within(panel).findByRole("checkbox", { name: "Complete todo 3" });
-  expect(todoCallsTo(app, "todo.get").map(call => call.params)).toEqual([{ id: 3 }]);
+  expect(todoCallsTo(app, "todo.get").map(call => call.params)).toEqual([{ id: 1 }, { id: 3 }, { id: 3 }]);
   expect(app.calls.filter(call => ["todo.update", "todo.assign", "todo.move", "agent.spawn", "terminal.spawn", "agent.prompt"].includes(call.method))).toEqual([]);
 });
 

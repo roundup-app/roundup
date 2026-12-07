@@ -127,7 +127,7 @@ impl Daemon {
         }
 
         let all_todos = world.todos();
-        let open = |t: &&contracts::todo::Todo| !t.done;
+        let open = |t: &&contracts::todo::TodoRow| !t.done;
         let mut clear_todos = Vec::new();
         let mut seen_todos = HashSet::new();
         for wanted in todos.iter().filter(|w| seen_todos.insert(**w)) {
