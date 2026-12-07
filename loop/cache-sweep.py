@@ -24,7 +24,7 @@ def pull_number(ref):
 
 
 def plan(entries, open_prs):
-    """The entries to delete: `main`'s superseded ones, and every entry of a PR not in `open_prs`."""
+    """The entries to delete: `main`'s superseded ones, every entry of a PR not in `open_prs`, then the stalest-read non-`main` entries until the total fits the limit."""
     newest = {}
     for entry in entries:
         if entry["ref"] == MAIN:
@@ -39,6 +39,15 @@ def plan(entries, open_prs):
                 doomed.append(entry)
         elif number is not None and number not in open_prs:
             doomed.append(entry)
+    # Open PRs' caches stay unless the total is still over the limit: then the stalest-read non-`main` ones go,
+    # since only their own PR restores them and `main`'s caches serve every PR.
+    gone = {entry["id"] for entry in doomed}
+    total = sum(entry["sizeInBytes"] for entry in entries if entry["id"] not in gone)
+    for entry in sorted((e for e in entries if e["ref"] != MAIN and e["id"] not in gone), key=lambda e: e["lastAccessedAt"]):
+        if total <= LIMIT:
+            break
+        doomed.append(entry)
+        total -= entry["sizeInBytes"]
     return doomed
 
 
@@ -72,7 +81,7 @@ def gh(*args):
 
 
 def listing():
-    return json.loads(gh("cache", "list", "--limit", "1000", "--json", "id,key,ref,sizeInBytes,createdAt"))
+    return json.loads(gh("cache", "list", "--limit", "1000", "--json", "id,key,ref,sizeInBytes,createdAt,lastAccessedAt"))
 
 
 def main():
