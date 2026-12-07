@@ -2,9 +2,10 @@
 
 use std::cell::RefCell;
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rpc::helper::Registry;
+use wait_timeout::ChildExt;
 
 fn sleeper() -> Child {
     Command::new("sleep")
@@ -15,14 +16,7 @@ fn sleeper() -> Child {
 }
 
 fn gone(child: &mut Child, within: Duration) -> bool {
-    let start = Instant::now();
-    while start.elapsed() < within {
-        if child.try_wait().unwrap().is_some() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    false
+    child.wait_timeout(within).unwrap().is_some()
 }
 
 fn end(mut child: Child) {

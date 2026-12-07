@@ -19,6 +19,7 @@ wait4 = "0.2"
 insta = { version = "1.49.0", default-features = false }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tempfile.workspace = true
+wait-timeout = "0.2.1"
 
 [lints]
 workspace = true

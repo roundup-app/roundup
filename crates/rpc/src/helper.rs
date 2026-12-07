@@ -4,12 +4,11 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rustix::process::{Pid, Signal, kill_process};
 
 const GRACE: Duration = Duration::from_secs(2);
-const POLL: Duration = Duration::from_millis(25);
 
 /// A directory of one record per helper: its pid, then the pid of each process that needs it.
 pub struct Registry {
@@ -68,9 +67,8 @@ impl Registry {
             }
             drop(std::fs::remove_file(&path));
         }
-        let deadline = Instant::now() + GRACE;
-        while ended.iter().any(|pid| alive(*pid)) && Instant::now() < deadline {
-            std::thread::sleep(POLL);
+        if !ended.is_empty() {
+            std::thread::sleep(GRACE);
         }
         for pid in ended.iter().filter(|pid| alive(**pid)) {
             signal(*pid, Signal::KILL);
