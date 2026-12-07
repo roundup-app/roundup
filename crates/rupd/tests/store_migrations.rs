@@ -80,8 +80,8 @@ async fn n20_current_store_opens() {
             "pads",
             "pad.create",
             json!({"name":"kept","text":"payload"}),
-            "pad.list",
-            Value::Null,
+            "pad.read",
+            json!({"name":"kept"}),
             "text",
             "payload",
         ),
@@ -116,7 +116,10 @@ async fn n20_current_store_opens() {
         }
         drop(store);
         let reopened = module(name, dir.path(), &ctx);
-        let result = reopened.call(&ctx, read, params).await.unwrap();
+        let mut result = reopened.call(&ctx, read, params).await.unwrap();
+        if read == "pad.read" {
+            result = json!([result]);
+        }
         assert_eq!(result[0][field], expected, "{name}");
         if name == "agents" {
             let db = rusqlite::Connection::open(dir.path().join("agents.db")).unwrap();

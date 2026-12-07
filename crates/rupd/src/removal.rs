@@ -688,9 +688,11 @@ mod tests {
                 rpc::code::NOT_FOUND
             );
         }
+        let mut row = kept.clone();
+        row.as_object_mut().unwrap().remove("text");
         assert_eq!(
             call(&daemon, "pad.list", Value::Null).await.unwrap(),
-            json!([kept])
+            json!([row])
         );
     }
 

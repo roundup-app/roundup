@@ -300,6 +300,7 @@ describe("db3 a box with no line and no link behaves as today", () => {
     await waitForReload(opened.app, 1);
     fireEvent.click(await screen.findByRole("button", { name: copy.changesSince }));
 
+    await waitFor(() => expect(document.querySelector(".pad-changes")).not.toBeNull());
     const changes = must(document.querySelector(".pad-changes"));
 
     expect(changes.querySelector(".visual-block, .box-place, svg")).toBeNull();

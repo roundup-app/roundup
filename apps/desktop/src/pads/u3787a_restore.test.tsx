@@ -311,7 +311,7 @@ it("u3787a_unknown_delete_keeps_its_region_on_reconciliation", async () => {
     expect(undo.available(`todo:${todo.id}`)).toBe(true);
     expect(undo.available("todos")).toBe(false);
     await undo.undo(`todo:${todo.id}`);
-    expect((await app.rpc("todo.list", null)).find(row => row.id === todo.id)).toEqual(todo);
+    expect(await app.rpc("todo.get", { id: todo.id })).toEqual(todo);
   } finally { connected.stopTerminalScheme(); }
 }, 120_000);
 
@@ -341,7 +341,7 @@ it.each(["todos", "pads"] as const)("u3787a_drawer_handoff_shares_one_operation_
     await undo.undo(region);
     expect(restores).toBe(1);
 
-    if (kind === "todos") expect((await app.rpc("todo.list", null)).find(row => row.id === todo.id)).toEqual(todo);
+    if (kind === "todos") expect(await app.rpc("todo.get", { id: todo.id })).toEqual(todo);
     else expect(await app.rpc("pad.read", { name: pad.name })).toEqual(pad);
     await undo.redo(region);
 

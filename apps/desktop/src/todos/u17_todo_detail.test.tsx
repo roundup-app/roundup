@@ -37,6 +37,7 @@ const openDrawerOf = async (title: RegExp, todos = shelf(), reducedMotion = true
   await within(drawer()).findByRole("button", { name: /^Blocked by/ });
   await within(drawer()).findByRole("region", { name: "Activity" });
   await historyLoaded(mounted.app);
+  await waitFor(() => expect(drawer().querySelector(".todo-detail-body")).not.toBeNull());
 
   return mounted;
 };
@@ -79,10 +80,10 @@ describe("u17 Todo detail", () => {
     const { app, store } = await openDrawerOf(/#5/);
     store.todos = shelf().map((each) => (each.id === 5 ? { ...each, title: "renamed" } : each));
 
-    app.emit(todoEvent("todo.updated", blocked()));
+    app.emit(todoEvent("todo.updated", { ...blocked(), title: "renamed" }));
     await within(drawer()).findByText("renamed", { selector: ":not(.todo-breadcrumb-title)" });
 
-    expect(callsTo(app, "todo.get")).toHaveLength(0);
+    expect(callsTo(app, "todo.get")).toEqual([{ method: "todo.get", params: { id: 5 } }]);
   });
 
   it("u17_an_event_changes_what_the_open_drawer_shows", async () => {
@@ -188,7 +189,7 @@ describe("u17 Todo detail", () => {
     fireEvent.dblClick(within(drawer()).getByText("session store", { selector: ":not(.todo-breadcrumb-title)" }));
     await within(drawer()).findByRole("textbox", { name: "Title" });
     store.todos = shelf().map((each) => (each.id === 5 ? { ...each, title: "their title" } : each));
-    app.emit(todoEvent("todo.updated", todo(5)));
+    app.emit(todoEvent("todo.updated", { ...blocked(), title: "their title" }));
     await screen.findByRole("button", { name: /^Blocked #5 their title/ });
 
     await leaveTitle();

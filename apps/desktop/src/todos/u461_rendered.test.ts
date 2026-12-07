@@ -217,8 +217,10 @@ describe("u3789a connected browser rows", () => {
 
       const renamedTodo = (await app.rpc("todo.list", null)).find(item => item.id === todo.id);
       const renamedPad = (await app.rpc("pad.list", null)).find(item => item.incarnation === pad.incarnation);
-      expect(renamedTodo).toMatchObject({ title: "renamed todo", body: "keep body", home: home.id, creator: todo.creator });
-      expect(renamedPad).toMatchObject({ name: "renamed pad", text: "keep text", home: home.id, revision: pad.revision });
+      expect(renamedTodo).toMatchObject({ title: "renamed todo", home: home.id, creator: todo.creator });
+      expect(renamedPad).toMatchObject({ name: "renamed pad", home: home.id, revision: pad.revision });
+      expect((await app.rpc("todo.get", { id: todo.id })).body).toBe("keep body");
+      expect((await app.rpc("pad.read", { name: "renamed pad" })).text).toBe("keep text");
       // SAFETY: the created Door is a DoorNode, narrowed by the rail.tree filter.
       expect((await app.rpc("rail.tree", null)).filter(isDoor).find(node => node.id === home.id)?.attempt).toBe((door as DoorNode).attempt);
     } catch (error) {

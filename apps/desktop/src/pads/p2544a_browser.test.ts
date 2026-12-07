@@ -109,7 +109,7 @@ it("p2544a_drag_reorders_and_saves", async () => {
   ]);
   await browser("click", ".pad-head-name");
   await browser("wait", "--fn", "window.__fake.app.calls.some(c => c.method === 'pad.write')");
-  expect(await evaluate("window.__fake.app.rpc('pad.list').then(pads => pads.find(p => p.name === 'pad-3').text)")).toBe(
+  expect(await evaluate("window.__fake.app.rpc('pad.read', {name: 'pad-3'}).then(pad => pad.text)")).toBe(
     "First paragraph\n\nThird paragraph\n\nSecond paragraph\n",
   );
 }, 180_000);

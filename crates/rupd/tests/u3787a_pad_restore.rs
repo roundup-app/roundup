@@ -615,7 +615,9 @@ async fn u3787a_consumed_restore_does_not_reverse_a_later_rename() {
     .await;
     call(&w, "pad.restore", deletion_id(&receipt)).await;
     assert_eq!(call(&w, "pad.read", json!({"name":"Moved"})).await, renamed);
-    assert_eq!(call(&w, "pad.list", Value::Null).await, json!([renamed]));
+    let mut row = renamed;
+    row.as_object_mut().unwrap().remove("text");
+    assert_eq!(call(&w, "pad.list", Value::Null).await, json!([row]));
 }
 
 #[tokio::test]

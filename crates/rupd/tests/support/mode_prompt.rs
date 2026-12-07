@@ -114,8 +114,14 @@ async fn u4547d_restart_uses_the_saved_prompt_and_preserves_contents() {
         pads.as_array()
             .unwrap()
             .iter()
-            .any(|p| p["name"] == pad["name"] && p["text"] == "unchanged")
+            .any(|p| p["name"] == pad["name"])
     );
+    let read = run
+        .user
+        .request("pad.read", json!({"name":pad["name"]}))
+        .await
+        .unwrap();
+    assert_eq!(read["text"], "unchanged");
     let retried = restart(&mut run, "fresh-1").await.unwrap();
     assert_eq!(retried["attempt"], node["attempt"]);
     assert_eq!(recorded_bytes(&run).await, expected);
