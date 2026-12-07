@@ -517,7 +517,7 @@ async fn read_resolution(
 async fn fetch_receipt(url: &str) -> Result<Vec<u8>, String> {
     use tokio::io::AsyncReadExt;
     const LIMIT: usize = 65536;
-    let mut child = tokio::process::Command::new("curl")
+    let mut child = rpc::busy::async_command("curl")
         .args([
             "-q",
             "--silent",

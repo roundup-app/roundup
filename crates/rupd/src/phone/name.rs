@@ -59,7 +59,7 @@ impl Bonjour {
         head: [&str; N],
         tail: &[String],
     ) -> std::io::Result<Self> {
-        std::process::Command::new("sh")
+        rpc::busy::command("sh")
             .args(["-c", WATCH, "sh", program])
             .args(head)
             .args(tail)
@@ -99,17 +99,13 @@ fn strays(listing: &str) -> Vec<u32> {
 
 /// PH18: ends the helpers a killed Daemon left, before this one publishes.
 pub(crate) fn reap_strays() {
-    let listing = std::process::Command::new("ps")
+    let listing = rpc::busy::command("ps")
         .args(["-axo", "pid=,ppid=,command="])
         .output()
         .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
         .unwrap_or_default();
     for pid in strays(&listing) {
-        drop(
-            std::process::Command::new("kill")
-                .arg(pid.to_string())
-                .status(),
-        );
+        drop(rpc::busy::command("kill").arg(pid.to_string()).status());
     }
 }
 

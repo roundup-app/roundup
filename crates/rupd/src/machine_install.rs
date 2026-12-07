@@ -10,7 +10,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 
 /// What `rup --version` prints on the Mac, and so on a machine that can talk to it.
 pub(crate) const VERSION: &str = concat!("rup ", env!("CARGO_PKG_VERSION"));
@@ -41,7 +40,7 @@ impl Setup {
             .unwrap_or_default();
         Self::new(artifacts, |host, script, stdin| {
             Box::pin(async move {
-                let mut child = Command::new("ssh")
+                let mut child = rpc::busy::async_command("ssh")
                     .args(["-T", "-o", "BatchMode=yes", "--", &host, &script])
                     .stdin(std::process::Stdio::piped())
                     .stdout(std::process::Stdio::piped())

@@ -69,7 +69,7 @@ impl Default for Bridges {
 /// The user's own `ssh`; the remote shell expands `$HOME`, as `rup` does for its default socket.
 fn ssh(host: String) -> Pin<Box<dyn Future<Output = io::Result<Link>> + Send>> {
     Box::pin(async move {
-        let mut child = tokio::process::Command::new("ssh")
+        let mut child = rpc::busy::async_command("ssh")
             .args([
                 "-T",
                 "-o",
