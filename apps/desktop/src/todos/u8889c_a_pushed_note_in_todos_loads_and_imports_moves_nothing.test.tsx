@@ -2,7 +2,14 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { afterEach, expect, it } from "vitest";
 import { stubDialogLayout } from "../shelf/bulkQuestionHarness";
 import { Deferred } from "../ui/Deferred";
-import { event } from "../testing/nodes";
+import { event, workstream } from "../testing/nodes";
+import { connectFakeProject } from "../terminal/paneHarness";
+import { ToastHost } from "../testing/toastHost";
+import { ConnectedProjectContext } from "../state/connectedProject";
+import { Rail } from "../rail/Rail";
+import { ProjectSettingsView } from "../rail/ProjectSettings";
+import { openProjectPage } from "../testing/menuProbe";
+import { copy as importerCopy } from "../importer/copy";
 import { mountTodos, todo } from "./testHarness";
 
 afterEach(cleanup);
@@ -44,4 +51,22 @@ it("u8889c_a_pushed_note_in_todos_loads_and_imports_moves_nothing: a load shows 
   expect(view.container.querySelector(".mounted-line [role=status]:not(.state-mark)")).toBeNull();
   release("pad");
   await screen.findByRole("textbox");
+});
+
+it("u8889c_a_pushed_note_in_todos_loads_and_imports_moves_nothing: the import listing shows a mark that ends as attributes", async () => {
+  let land: (found: { candidates: { source: string; title: string; cwd: string; last_activity_ms: bigint; revision: string }[]; excluded: [] }) => void = () => {};
+
+  const { app, connected } = await connectFakeProject([workstream("ws", { name: "ws" })]);
+
+  app.handlers["project.importDiscover"] = () => new Promise(resolve => { land = resolve; });
+  render(() => <ToastHost><ConnectedProjectContext value={connected}><Rail /><ProjectSettingsView /></ConnectedProjectContext></ToastHost>);
+  openProjectPage("import-work");
+  const mark = await screen.findByRole("status", { name: importerCopy.importLooking });
+
+  expect(mark.textContent).toBe("");
+  expect(screen.queryByText(importerCopy.importLooking)).toBeNull();
+  land({ candidates: [{ source: "s1", title: "first", cwd: "", last_activity_ms: 2n, revision: "r1" }], excluded: [] });
+  await screen.findByRole("checkbox", { name: /first/ });
+  expect(mark.isConnected).toBe(true);
+  expect(mark.getAttribute("aria-label")).toBeNull();
 });
