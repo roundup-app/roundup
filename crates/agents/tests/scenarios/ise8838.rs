@@ -150,6 +150,21 @@ async fn ise8838b_a_session_in_use_is_kept() {
     pass(&f, &mut watch, &job, t0).await;
     pass(&f, &mut watch, &job, t0 + IDLE_END_AFTER * 2).await;
     assert!(alive(&pid), "(d) a working Job");
+
+    let f = Fixture::running("echo $$ > pid; printf '│ > half a sentence'; sleep 300");
+    let (job, pid) = idle_job(&f, "job").await;
+    let terminal = f.tree().await.into_iter().find(|n| n.id == job).unwrap();
+    let terminal = terminal.terminal_id().unwrap().to_owned();
+    until_holds("the draft is on screen", || {
+        f.terminals
+            .read_screen(&terminal, None)
+            .is_ok_and(|screen| screen.lines.join("\n").contains("half a sentence"))
+    })
+    .await;
+    let mut watch = IdleWatch::default();
+    pass(&f, &mut watch, &job, t0).await;
+    pass(&f, &mut watch, &job, t0 + IDLE_END_AFTER * 2).await;
+    assert!(alive(&pid), "(d) unsent input in the prompt");
 }
 
 #[tokio::test]

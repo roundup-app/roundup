@@ -566,6 +566,9 @@ impl Shared {
                 if let Some(rail) = rail {
                     let agent = crate::rail::agent_id(id)?;
                     rail.detach_terminal(agent)?;
+                    if let Some(end) = run.end() {
+                        rail.record_run_end(agent, run.attempt(), end)?;
+                    }
                     // A removal in flight owns the folder; AF8717e releases only an ended Agent's.
                     if !run.closing()
                         && let Some(worktree) = rail.node(agent)?.worktree()
