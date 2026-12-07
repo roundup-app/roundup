@@ -128,6 +128,13 @@ pub enum EventData {
         ids: Vec<String>,
         text: String,
     },
+    /// AF1, AF2: an Agent's draft report was saved (`draft` set) or discarded (`draft` absent).
+    #[serde(rename = "feedback.drafted")]
+    FeedbackDrafted {
+        agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft: Option<crate::feedback::Draft>,
+    },
     #[serde(rename = "rail.renamed")]
     RailRenamed { id: String, name: String },
     #[serde(rename = "project.requested")]

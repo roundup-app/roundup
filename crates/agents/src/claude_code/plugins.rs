@@ -9,9 +9,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
+use rpc::busy::AsyncCommand as Command;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use tokio::process::Command;
 
 const PIN: &str = "d0c2fd37c7a2ecca8256fc8cfb2c1e37fcb9815b";
 const PACKED: &[u8] = include_bytes!("../../assets/plugins/moo.json.gz");
@@ -198,7 +198,7 @@ impl Plugins {
         let executable = executable
             .canonicalize()
             .map_err(|e| Error::UnsupportedRuntime(e.to_string()))?;
-        let mut command = Command::new(&executable);
+        let mut command = rpc::busy::async_command(&executable);
         command
             .args(["plugin", "test"])
             .arg(probe.path())
@@ -240,7 +240,7 @@ impl Runtime {
     /// and the function-hook flag are inseparable; the caller adds its Agent-specific args.
     pub fn command(&self, plugins: &Plugins) -> Result<Command, Error> {
         plugins.validate()?;
-        let mut command = Command::new(&self.executable);
+        let mut command = rpc::busy::async_command(&self.executable);
         command.env("CLAUDE_CODE_ENABLE_FUNCTION_HOOKS", "1");
         // Directory-development mode writes unpinned types/tsconfig into plugin roots,
         // poisoning exact inventory checks on subsequent launch, resume and clear.

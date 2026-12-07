@@ -276,7 +276,9 @@ type AutomaticChanges = { name: "deliverable.changed" }
   // RF8741a adds the removal-failed event.
   | { name: "rail.removalFailed"; data: { operation: string; ids: string[]; text: string } }
   // RT8881b adds the rows-moved event.
-  | { name: "rail.nodesChanged"; data: import("./generated/agent/RailNode").RailNode[] };
+  | { name: "rail.nodesChanged"; data: import("./generated/agent/RailNode").RailNode[] }
+  // AF1 adds the draft-saved-or-gone event.
+  | { name: "feedback.drafted"; data: { agent: string; draft?: import("./generated/feedback/Draft").Draft | null } };
 
 // A5765b removes only open Events and replaces open's null result with completion.
 type RenameRequest = Extract<Before["project/Requested"], { kind: "rename" }>;

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -355,7 +355,7 @@ fn commit(repo: &PathBuf, text: &str, parent: Option<&str>) -> io::Result<String
 }
 
 pub(super) fn git_in(repo: &PathBuf, args: &[&str], input: Option<&str>) -> io::Result<String> {
-    let mut child = Command::new("git")
+    let mut child = rpc::busy::command("git")
         .args(args)
         .current_dir(repo)
         .stdin(Stdio::piped())

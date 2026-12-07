@@ -2,7 +2,6 @@
 //! reads as one that speaks `--lsp` and its initialize answer advertises call hierarchy.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use contracts::agent::{CallPathCause, ServerLookup};
 
@@ -141,7 +140,7 @@ pub(super) fn find(
         return Err(cause("notInstalled", row.not_installed.into()));
     };
     // A rustup proxy exists when its component does not: the failed read says so.
-    let out = Command::new(&program)
+    let out = rpc::busy::command(&program)
         .arg("--version")
         .current_dir(root)
         .output()
