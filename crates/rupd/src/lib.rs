@@ -284,6 +284,29 @@ impl Daemon {
         &self,
         _conn: &mut Conn,
     ) -> Result<contracts::project::Resources, RpcError> {
+        let now = self.sample_resources().await?;
+        self.resources.changed(&now);
+        Ok(now)
+    }
+
+    /// RE9023: sample, then push `agent.resourcesChanged` for each Agent whose numbers moved
+    /// since last seen. Runs only while an Agent's program is running.
+    pub(crate) async fn push_resource_changes(&self) {
+        if self.agents.running_programs().is_empty() {
+            return;
+        }
+        let Ok(now) = self.sample_resources().await else {
+            return;
+        };
+        for id in self.resources.changed(&now) {
+            self.bus.emit(
+                contracts::Actor::daemon(),
+                contracts::EventData::AgentResourcesChanged(contracts::agent::NodeId { id }),
+            );
+        }
+    }
+
+    async fn sample_resources(&self) -> Result<contracts::project::Resources, RpcError> {
         let worktrees = self
             .rail()
             .await?

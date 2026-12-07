@@ -104,6 +104,9 @@ import type { SetSettingParams as extension_SetSettingParams } from "./extension
 import type { SettingsRead as extension_SettingsRead } from "./extension/SettingsRead";
 import type { SupervisionParams as extension_SupervisionParams } from "./extension/SupervisionParams";
 import type { Check as feedback_Check } from "./feedback/Check";
+import type { Draft as feedback_Draft } from "./feedback/Draft";
+import type { DraftOf as feedback_DraftOf } from "./feedback/DraftOf";
+import type { DraftParams as feedback_DraftParams } from "./feedback/DraftParams";
 import type { Filed as feedback_Filed } from "./feedback/Filed";
 import type { SendParams as feedback_SendParams } from "./feedback/SendParams";
 import type { BranchParams as github_BranchParams } from "./github/BranchParams";
@@ -417,6 +420,9 @@ export type RpcMethods = {
   "github.prCreate": { params: github_PrCreateParams; result: github_Pr };
   "github.branchRules": { params: github_BranchParams; result: github_BranchRules };
   "feedback.send": { params: feedback_SendParams; result: feedback_Filed };
+  "feedback.draft": { params: feedback_DraftParams; result: null };
+  "feedback.draftGet": { params: feedback_DraftOf; result: feedback_Draft | null };
+  "feedback.draftDiscard": { params: feedback_DraftOf; result: null };
   "feedback.check": { params: null; result: feedback_Check };
   "project.open": { params: project_OpenParams; result: project_Opened };
   "project.start": { params: project_StartParams; result: project_StartedRow };

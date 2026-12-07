@@ -599,13 +599,20 @@ fn execute_until(
     if full {
         command.arg("--full");
     }
+    command.stdout(Stdio::piped()).process_group(0);
+    rpc::busy::counted(&mut command, |command| {
+        wait_for(command, cancelled, deadline)
+    })
+}
+
+fn wait_for(
+    command: &mut Command,
+    cancelled: &AtomicBool,
+    deadline: Instant,
+) -> Result<Vec<u8>, String> {
     // Reuse Git::output's owned process group. A nonblocking pipe caps memory
     // without an unbounded temporary file or a descendant holding EOF hostage.
-    let mut child = command
-        .stdout(Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .map_err(|err| err.to_string())?;
+    let mut child = command.spawn().map_err(|err| err.to_string())?;
     let Some(mut stdout) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();
