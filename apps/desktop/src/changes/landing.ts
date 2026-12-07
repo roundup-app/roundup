@@ -6,23 +6,21 @@ type Landing = {
   signature: () => string;
   rows: () => readonly string[];
   modules: () => readonly { name: string }[];
-  viewedKeys: () => ReadonlySet<string>;
   picked: () => string | undefined;
   setPicked: (key: string) => void;
 };
 
-// U8010a: with no item chosen, the landing is the first item not viewed, else the first item, else the lens's empty state (the Overview pane); it follows the marks until an item is chosen, and a chosen item wins over it.
+// U8010a, CVF1a: with no item chosen, the landing is the first item, else the lens's empty state (the Overview pane); a chosen item wins over it.
 export const createLanding = (input: Landing) => {
   const landed = createMemo(() => {
     input.signature();
-    const viewed = input.viewedKeys();
 
     return untrack(() => {
       if (input.rows().length === 0) return undefined;
 
       const keys = input.modules().map(module => moduleKey(module.name));
 
-      return keys.find(key => !viewed.has(key)) ?? keys[0] ?? OVERVIEW;
+      return keys[0] ?? OVERVIEW;
     });
   });
 

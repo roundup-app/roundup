@@ -15,7 +15,7 @@ fn without_max_length(value: &mut Value) {
 
 #[test]
 fn c4_declarations_preserve_mcp_policy() {
-    // Captured from main 09f5f6611, plus D11's `kept` and U7287's report `confidence` and `caveats` and PW2's `walk` link kind and T21's For Agents fold and P7499a's Pad `visibility` and ST1's `settings` and HU8's `worktree` and IA8643f's `worktree` fate on `rail.remove` and A8645e's `pin` and SCL8683's `restore` link kind: descriptions, names, schemas, reshaping, injection and role sets.
+    // Captured from main 09f5f6611, plus D11's `kept` and U7287's report `confidence` and `caveats` and PW2's `walk` link kind and T21's For Agents fold and P7499a's Pad `visibility` and ST1's `settings` and HU8's `worktree` and IA8643f's `worktree` fate on `rail.remove` and A8645e's `pin` and SCL8683's `restore` link kind and RWM1b's `fresh` on `agent.worktreeState`: descriptions, names, schemas, reshaping, injection and role sets.
     let before: Value = serde_json::from_str(include_str!("fixtures/c4-before.json")).unwrap();
     let rows: BTreeMap<_, _> = commands(true)
         .into_iter()
@@ -73,28 +73,13 @@ fn a5168a_only_a_door_is_offered_the_tools() {
 }
 
 #[test]
-fn ia8643f_the_mcp_remove_tool_takes_a_worktree_fate() {
+fn af8717a_the_mcp_remove_tools_take_no_worktree_field() {
+    // `rail.removeSelection` is the user's alone and is no tool.
     let offer = commands(true)
         .into_iter()
         .find(|offer| offer.method == "rail.remove")
         .unwrap();
     let schema = Value::Object((*offer.tool.input_schema).clone());
-    assert!(schema["properties"]["worktree"].is_object());
-    let fates: Vec<_> = schema["$defs"]["WorktreeFate"]["oneOf"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|fate| fate["const"].as_str().unwrap())
-        .collect();
-    assert_eq!(fates, ["discard", "keep"]);
-    for fate in ["discard", "keep"] {
-        let params = offer.params(
-            "fixture-agent",
-            Some(JsonObject::from_iter([
-                ("id".into(), "supplied-id".into()),
-                ("worktree".into(), fate.into()),
-            ])),
-        );
-        assert_eq!(params["worktree"], fate);
-    }
+    assert!(schema["properties"]["worktree"].is_null());
+    assert!(schema["$defs"]["WorktreeFate"].is_null());
 }

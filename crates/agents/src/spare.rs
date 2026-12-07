@@ -1,5 +1,6 @@
-//! HU83: Spare Worktrees, kept ready by the Project's `.roundup/spare.json` and taken by a spawn.
-//! A Spare Worktree is `.roundup/spares/<name>`; `<name>.ready` holds the commit it was made
+//! HU83: Spare Worktrees, kept ready by the Project's `spare.json` in its data folder (WL8847b) and
+//! taken by a spawn. A Spare Worktree is `spare-<n>` in the Project's folder of the data folder's
+//! `worktrees` (WL8847a), and stays there as the Agent's folder; `<name>.ready` holds the commit it was made
 //! ready at, and exists only while it is idle and every command succeeded. A taker removes the
 //! file's claim in `busy` first, so a spawn, a refresh and a fill never touch one together.
 
@@ -95,15 +96,9 @@ impl Spares {
     }
 }
 
-fn settings(project: &Path) -> Settings {
-    std::fs::read(project.join(".roundup").join("spare.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
-}
-
-fn folder(project: &Path) -> PathBuf {
-    project.join(".roundup").join("spares")
+fn is_spare(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("spare-"))
 }
 
 fn marker(path: &Path) -> PathBuf {
@@ -111,13 +106,29 @@ fn marker(path: &Path) -> PathBuf {
 }
 
 impl Shared {
+    /// WL8847b: the Project's spare settings, in its folder of roundup's data folder.
+    fn spare_settings(&self) -> Settings {
+        std::fs::read(self.rail_view.data_dir.join("spare.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// WL8847a: the folder WL8772a's Agent folders are in; with no data folder root, the Project's
+    /// data folder.
+    fn spare_folder(&self) -> PathBuf {
+        self.git
+            .worktree_parent(&self.project_dir)
+            .unwrap_or_else(|| self.rail_view.data_dir.join("spares"))
+    }
+
     fn idle_spares(&self) -> Vec<PathBuf> {
-        let mut found: Vec<PathBuf> = std::fs::read_dir(folder(&self.project_dir))
+        let mut found: Vec<PathBuf> = std::fs::read_dir(self.spare_folder())
             .into_iter()
             .flatten()
             .flatten()
             .map(|entry| entry.path())
-            .filter(|path| path.is_dir())
+            .filter(|path| path.is_dir() && is_spare(path))
             .collect();
         found.sort();
         found
@@ -125,7 +136,7 @@ impl Shared {
 
     /// An idle, ready Spare Worktree, now claimed by the caller until `release_spare`.
     pub(crate) fn claim_spare(&self) -> Option<PathBuf> {
-        if settings(&self.project_dir).count == 0 || !self.git.keeps_spares() {
+        if self.spare_settings().count == 0 || !self.git.keeps_spares() {
             return None;
         }
         let mut busy = self.spares.busy();
@@ -142,6 +153,12 @@ impl Shared {
         self.spares.busy().remove(spare);
     }
 
+    /// The spare became an Agent's folder, or was lost trying: it is no longer ready.
+    pub(crate) fn consume_spare(&self, spare: &Path) {
+        let _ = std::fs::remove_file(marker(spare));
+        self.release_spare(spare);
+    }
+
     /// Prepare the next Spare Worktrees on a task of its own.
     pub(crate) fn keep_spares_later(&self) {
         if let Some(shared) = self.me.upgrade() {
@@ -155,7 +172,8 @@ impl Shared {
             return;
         }
         let _one = self.spares.gate.lock().await;
-        let settings = settings(&self.project_dir);
+        self.git.retire_old_spares(&self.project_dir);
+        let settings = self.spare_settings();
         self.refresh_spares(&settings).await;
         self.fill_spares(&settings).await;
     }
@@ -214,7 +232,10 @@ impl Shared {
         }
         // A folder with no ready file is a preparation a crash cut short.
         for spare in self.idle_spares() {
-            if !marker(&spare).is_file() && !self.spares.busy().contains(&spare) {
+            if !marker(&spare).is_file()
+                && !self.spares.busy().contains(&spare)
+                && self.git.is_detached(&spare)
+            {
                 self.drop_spare(&spare);
             }
         }
@@ -226,7 +247,7 @@ impl Shared {
         let mut n = 0;
         while idle < settings.count {
             n += 1;
-            let path = folder(&self.project_dir).join(format!("spare-{n}"));
+            let path = self.spare_folder().join(format!("spare-{n}"));
             if path.exists() {
                 continue;
             }

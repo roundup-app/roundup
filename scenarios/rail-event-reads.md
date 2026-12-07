@@ -1,0 +1,25 @@
+# Each part pays only for what it owns, only when it changes (RT8881)
+
+Module: `crates/rupd` (`tests/`, `src/cb8787_tests.rs`), `crates/agents` (`src/dispatch.rs`, `src/rail_view.rs`), `crates/contracts` (`src/event.rs`, only if a Rail change event gains a payload), `apps/desktop/src` (`state/rail.ts`, `state/cb8787g.test.ts`). Ids: RT8881a–RT8881e. Work order: [#8881](https://github.com/roundup-app/roundup/issues/8881) (extends CB8787f, CB8787g, RO1; follows #8851). Terms: Rail, Agent, Daemon, Project (`GLOSSARY.md`). Principles: P10 (one idle batch). Rule 7 holds.
+
+The owner (2026-12-06): each part pays only for what it owns, only when it changes; never a whole-store re-read, never timer-only. Measured on Stable 0.1.0-alpha.27910: with about four Agents working, one Daemon answered `rail.tree` 5.3 times a second (64.9 s of CPU in 35 min), beside `agent.signal` 5.8 a second and `tell_changes` 3.5 a second. The App's `rail.changed` handler (`state/rail.ts`) calls `rail.tree` on each event, and `rail.changed` carries no payload; that the hook signals cause those events is to be confirmed by the first test below.
+
+**RT8881a every caller of `rail.tree` is named.** Given the App, the MCP tools, the CLI, the plugin and the hooks, when the PR lands, then its body lists every caller of `rail.tree` with how often it calls (on start, on an event, on a timer, on a user's action), and `rail.tree` runs from a client only on its start, on a resync after a lag, or on a user's explicit refresh. Policy (the PR body is the record); RT8881b proves the event path.
+
+**RT8881b an event never makes a client re-read the whole Rail.** Given a real Daemon with the App's Rail store attached to it and 10 Agents, when 1000 `agent.signal` hook signals arrive for them, then the Daemon counts at most 1 `rail.tree` call (the store's start) plus 1 per resync, and a client that gets a Rail change applies what the event carries, or reads only the node that changed. After the storm the App's Rail equals a fresh `rail.tree` (no update is lost: ids, order, parents and every node's fields). Given a lag that drops events, when the client resyncs, then it calls `rail.tree` once and the Rail is equal again. Tests: `rt8881b_a_hook_storm_makes_no_rail_tree_call_beyond_the_start` (`crates/rupd/tests`, real Daemon, the App's store over the real client, counting `rail.tree` calls through `daemon.busy`; red on `main`) and `rt8881b_a_lag_resyncs_once` (the same harness). Amends the `rail.changed` handling of the Rail store only; the Rail's rows, order and U-scenarios stay as `main` holds them.
+
+**RT8881c a hook signal and a change pass cost the same at 100x the Rail.** Given `agent.signal` and the `tell_changes` pass (HD8493b), when each runs over a Rail of 100x the owner's size and 10x the Agents with one Agent's state changed, then it allocates and reads the same, within 10%, as over 1x, and under 1 MB. Tests: rows `agent.signal` and `tell_changes` in `GUARDED` of `cb8787_tests.rs` (`crates/rupd/src`), selected by `cb8787f_a_tick_costs_the_same_at_100x_the_store` and `cb8787g_an_app_read_costs_the_same_at_100x_the_store`; the fix under them: neither reads the whole Rail to apply one change.
+
+**RT8881d every read an event can trigger is guarded.** Given every App read on an interval or a store subscription, when `cb8787g_every_timed_app_read_has_a_guard` runs, then each has a guard, and given every Daemon method an event can trigger, when `crates/rupd`'s guard suite lists them, then each is in `GUARDED` or named in the PR with the reason it is not (the reason is a payload that grows by design, or no event reaches it). A method added later fails the same test. Tests: `rt8881d_every_event_triggered_method_is_guarded_or_named` (`crates/rupd/src/cb8787_tests.rs`, compares the methods the App's store handlers call with `GUARDED` and an explicit exempt list that names each reason) and the existing `cb8787g_every_timed_app_read_has_a_guard`, whose `SUBSCRIBED` list gains every file that calls a read in an event handler.
+
+**RT8881e the saving is measured (observer).** Given the build after RT8881b, when the owner reads `rup busy` on a Daemon after 35 min with about four Agents working, then `rail.tree` shows under 1% of the calls it showed in the table above (11248), and the sum of roundup's CPU is under the Bar of CB8787h. Observer: the user on the Mac (L46), reading `rup busy`; policy.
+
+## Verification
+
+| Command | Pass | Failure row, one per failure |
+|---|---|---|
+| `cargo nextest run -p rupd -E 'test(rt8881)'` | exit 0, RT8881b and RT8881d selected | command, exit code, failed test or missing selection |
+| `cargo nextest run -p rupd -E 'test(cb8787)'` | exit 0, `agent.signal` and `tell_changes` rows in | command, exit code, failed test |
+| `pnpm --filter desktop exec vitest run -t cb8787g` | exit 0 | command, exit code, failed test |
+| `loop/rules.sh scenario-ids` | exit 0 | command, exit code, duplicate heading |
+| `loop/rules.sh vocab` | exit 0 | command, exit code, offending name |

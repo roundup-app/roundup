@@ -9,6 +9,7 @@ import { InProject } from "./window/InProject";
 import { ProjectCentre } from "./window/ProjectCentre";
 import { ReducedMotionContext } from "./app/reducedMotion";
 import { pressFeedback } from "./ui/pressFeedback";
+import { inputSource } from "./ui/inputSource";
 import { storageCopy } from "./app/copy";
 import { storageProblems } from "./state/storage";
 import "./state/storage.css";
@@ -141,6 +142,11 @@ const documentMotion = (reducedMotion: Accessor<boolean>) => {
   return () => void fold.then(stop => stop());
 };
 
+const documentInput = () => {
+  pressFeedback(document);
+  inputSource(document);
+};
+
 export const App = (props: {
   app: AppCalls;
   reducedMotion: Accessor<boolean>;
@@ -174,7 +180,7 @@ export const App = (props: {
     if (!textTarget(event.target)) event.preventDefault();
   };
 
-  pressFeedback(document);
+  documentInput();
   onSettled(() => documentMotion(props.reducedMotion));
   makeEventListener(window, "contextmenu", suppressBrowserMenu);
   makeEventListener(window, "pointerdown", clearBrowserSelection, true);
@@ -444,7 +450,7 @@ export const App = (props: {
 
   const panes = createProjectPanes({
     toasts, active: projects.active, connectionOf, createEmulator: () => props.createEmulator ?? lazyXtermEmulators(), observeTerminal: (path, id) => props.observeTerminal?.(path, id),
-    arrival: projects.arrival, focusPane, notice: jumpFailure, openObject: (url, surface) => routeNativeOpen({ kind: "link", url, surface }), over: active => <ResumeBar notify={toasts.notify} active={active} />, header: active => <LinksHeader active={active} />,
+    arrival: projects.arrival, focusPane, notice: jumpFailure, openObject: (url, surface) => routeNativeOpen({ kind: "link", url, surface }), over: active => <ResumeBar notify={toasts.notify} active={active} projects={() => connectedEntries(connections()).map(([, connection]) => connection)} />, header: active => <LinksHeader active={active} />,
   });
 
   // U7314g: the window's failures show in the Toast queue this component provides, so the queue is passed, not read from context.

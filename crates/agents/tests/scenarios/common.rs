@@ -313,7 +313,34 @@ impl Fixture {
     }
 
     pub async fn call(&self, method: &str, params: Value) -> Result<Value, RpcError> {
+        if method == "agent.signal"
+            && let Some(conversation) = params["payload"]["session_id"].as_str()
+            && params["payload"]["hook_event_name"] == "SessionStart"
+        {
+            self.save_transcript(conversation);
+        }
         self.agents.call(&self.ctx(), method, params).await
+    }
+
+    /// The transcript Claude Code saves once a conversation has had its first prompt; the fake
+    /// `claude` stands in for it by saving one with every `SessionStart` a test sends.
+    fn save_transcript(&self, conversation: &str) {
+        let config = self.dir.path().join(".roundup");
+        let cwd = self.dir.path().canonicalize().unwrap();
+        let folder: String = cwd
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        save_transcript_in(
+            if config.is_dir() {
+                &config
+            } else {
+                self.dir.path()
+            },
+            &folder,
+            conversation,
+        );
     }
 
     /// A call from the user.
@@ -403,16 +430,38 @@ impl Fixture {
     }
 }
 
+/// Save the transcript of `conversation` in project folder `folder` of Claude's config folder `config`, unless one exists.
+pub fn save_transcript_in(config: &Path, folder: &str, conversation: &str) {
+    let projects = config.join("projects");
+    let name = format!("{conversation}.jsonl");
+    let saved = std::fs::read_dir(&projects).is_ok_and(|folders| {
+        folders
+            .flatten()
+            .any(|folder| folder.path().join(&name).exists())
+    });
+    if !saved {
+        let folder = projects.join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(name), "{}\n").unwrap();
+    }
+}
+
 pub async fn until_file(path: &Path) -> String {
+    until_holds(&format!("{} is written", path.display()), || {
+        std::fs::read_to_string(path).is_ok_and(|text| !text.is_empty())
+    })
+    .await;
+    std::fs::read_to_string(path).unwrap()
+}
+
+pub async fn until_holds(what: &str, holds: impl Fn() -> bool) {
     for _ in 0..500 {
-        if let Ok(text) = std::fs::read_to_string(path)
-            && !text.is_empty()
-        {
-            return text;
+        if holds() {
+            return;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("{} was never written", path.display());
+    panic!("never held: {what}");
 }
 
 pub fn status_of<'a>(tree: &'a [RailNode], id: &str) -> &'a Status {

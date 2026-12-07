@@ -147,6 +147,8 @@ pub struct ClaudeCode {
     delivered: bool,
     /// TS5: when the latest ◐/◑ title of a Message-started turn came.
     spun_at: Option<i64>,
+    /// H8790: this Daemon wrote an Esc and no title has followed: the next star is its answer.
+    interrupted: bool,
     /// TS1: between `PreCompact` and `PostCompact` the vendor shows a star with the turn running.
     compacting: bool,
     /// DCL3: work still running after the foreground turn.
@@ -191,6 +193,7 @@ impl ClaudeCode {
             prompted: false,
             delivered: false,
             spun_at: None,
+            interrupted: false,
             compacting: false,
             background: Box::default(),
             compactions: 0,
@@ -254,6 +257,10 @@ impl ClaudeCode {
                 self.prompt_id = None;
             }
         }
+        // NY4: every `needs-you` carries a question the user can read, or the Status stays.
+        if kind == Kind::NeedsYou && !stop_judge::readable_label(&label) {
+            return None;
+        }
         let since = match &self.status {
             Some(current) if current.kind == kind => current.since,
             _ => (self.clock)(),
@@ -299,12 +306,14 @@ impl ClaudeCode {
         let kind = self.status.as_ref().map(|status| status.kind);
         let first = title.chars().next()?;
         let mut esc = false;
+        let interrupted = self.interrupted;
         if first == '✳' {
             self.spinner_at = None;
-            esc = self
-                .spun_at
-                .take()
-                .is_some_and(|at| (self.clock)() - at < SPINNER_HOLD);
+            esc = std::mem::take(&mut self.interrupted)
+                || self
+                    .spun_at
+                    .take()
+                    .is_some_and(|at| (self.clock)() - at < SPINNER_HOLD);
         }
         match first {
             '◐' | '◑' => {
@@ -323,7 +332,7 @@ impl ClaudeCode {
             '✳' if kind == Some(Kind::Working) && (self.compacting || (self.delivered && !esc)) => {
                 None
             }
-            '✳' if kind == Some(Kind::Working) && self.after_pre_tool_use => {
+            '✳' if kind == Some(Kind::Working) && self.after_pre_tool_use && !interrupted => {
                 let now = (self.clock)();
                 self.star_parked_since.get_or_insert(now);
                 None
@@ -391,6 +400,7 @@ impl ClaudeCode {
         if event == Some("UserPromptSubmit") {
             self.background.stopped = false;
             self.turn_started = (self.clock)();
+            self.interrupted = false;
             self.final_text = FinalTextKind::Unknown;
             self.asking = None;
             self.unclear = None;
@@ -579,6 +589,7 @@ impl ClaudeCode {
         self.star_parked_since = None;
         self.spinner_at = None;
         self.spun_at = None;
+        self.interrupted = false;
         self.asking = None;
         self.unclear = None;
         self.settle(Kind::Working, "working".into())
@@ -602,7 +613,7 @@ impl ClaudeCode {
     fn judged(&mut self, turn: &str, started: i64, question: &str) -> Option<Status> {
         self.unclear
             .take_if(|stop| stop.0 == turn && stop.1 == started)?;
-        let label = stop_judge::label(&stop_judge::label_of(question)?);
+        let label = stop_judge::label(&stop_judge::readable(question)?);
         self.asking = Some(label.clone());
         let idle = self.status.as_ref().is_some_and(|s| s.kind == Kind::Idle);
         idle.then(|| self.settle(Kind::NeedsYou, label)).flatten()
@@ -703,6 +714,7 @@ impl ClaudeCode {
                 self.waiting = None;
                 self.delivered = false;
                 self.compacting = false;
+                self.interrupted = true;
                 None
             }
             Observation::Finished(finished) => {

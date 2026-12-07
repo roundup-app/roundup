@@ -1,7 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { Dynamic, type JSX } from "@solidjs/web";
-import Check from "@lucide/solid/icons/check";
-import RotateCcw from "@lucide/solid/icons/rotate-ccw";
 import Copy from "@lucide/solid/icons/copy";
 import MessageSquare from "@lucide/solid/icons/message-square";
 import { createTreeController, TreeItem, type TreeItemData } from "@ui-sdk/solid/tree";
@@ -109,7 +107,7 @@ const focusedValue = (): string | undefined => {
 };
 
 /** U7678a, U7678b, U7679c: the lens's modules in path order, each folded to its files, and a quiet row for each noise kind; a row that takes focus is chosen, a file row chooses its module at that file, and Enter or a double click on a file edits it (U2539d). `finding` is U7679d: the rows of a narrowed list, each unfolded, narrowed to the matches. */
-export const ChangedTree = (props: { grouped: Grouped; lens: Lens; finding: boolean; selected: string | undefined; onChoose: (key: string, file?: string) => void; onEdit: (path: string) => void; /** U8011c: a click on a row's dot opens its item at its first flagged line. */ onDot: (key: string) => void; /** U7691d: the item notes each row counts. */ itemNotes: readonly ItemNote[]; viewed: ReadonlySet<string>; changed: ReadonlySet<string>; /** U7685c: each item's repeats, by its name. */ repeats?: ReadonlyMap<string, number> | undefined; /** U7704c: each item's tool spots, by its name, one entry for each source. */ sources?: ReadonlyMap<string, readonly (readonly [string, number])[]> | undefined; /** U8032a, U8032c: the rows the open item unfolds into, and the lines above them; none for an item that is not open. */ unfolded?: ((module: ModuleGroup) => readonly Unfold[]) | undefined; states?: ((module: ModuleGroup) => JSX.Element) | undefined; onAim?: ((aim: Aim) => void) | undefined; controls?: (controls: { focus: (key: string) => void; focused: () => string | undefined }) => void }) => {
+export const ChangedTree = (props: { grouped: Grouped; lens: Lens; finding: boolean; selected: string | undefined; onChoose: (key: string, file?: string) => void; onEdit: (path: string) => void; /** U8011c: a click on a row's dot opens its item at its first flagged line. */ onDot: (key: string) => void; /** U7691d: the item notes each row counts. */ itemNotes: readonly ItemNote[]; /** U7685c: each item's repeats, by its name. */ repeats?: ReadonlyMap<string, number> | undefined; /** U7704c: each item's tool spots, by its name, one entry for each source. */ sources?: ReadonlyMap<string, readonly (readonly [string, number])[]> | undefined; /** U8032a, U8032c: the rows the open item unfolds into, and the lines above them; none for an item that is not open. */ unfolded?: ((module: ModuleGroup) => readonly Unfold[]) | undefined; states?: ((module: ModuleGroup) => JSX.Element) | undefined; onAim?: ((aim: Aim) => void) | undefined; controls?: (controls: { focus: (key: string) => void; focused: () => string | undefined }) => void }) => {
   const controller = createTreeController();
   const [expanded, setExpanded] = createSignal<string[]>([]);
   const [folded, setFolded] = createSignal<string[]>([]);
@@ -134,8 +132,8 @@ export const ChangedTree = (props: { grouped: Grouped; lens: Lens; finding: bool
 
   const notesOf = (item: ModuleGroup) => countFor(props.itemNotes, item);
 
-  /** U7680a, U7680d: a module row's name adds the words it shows: Viewed, and Changed since you viewed it. */
-  const label = (text: string, files: readonly ChangedFile[], key?: string, item?: ModuleGroup) => [item !== undefined && notesOf(item) > 0 ? copy.noteCount(notesOf(item)) : "", ...countWords(key), key !== undefined && props.viewed.has(key) ? copy.viewed : "", key !== undefined && props.changed.has(key) ? copy.changedSinceViewed : ""].filter(Boolean).reduce(copy.rowLabel, text);
+  /** A module row's name adds the words it shows: its notes, repeats and tool spots. */
+  const label = (text: string, key?: string, item?: ModuleGroup) => [item !== undefined && notesOf(item) > 0 ? copy.noteCount(notesOf(item)) : "", ...countWords(key)].filter(Boolean).reduce(copy.rowLabel, text);
 
   /** U8009a: the longest change among the list's modules; each bar is drawn against it. */
   const longest = createMemo(() => Math.max(1, ...props.grouped.modules.map(module => module.added + module.removed)));
@@ -223,11 +221,7 @@ export const ChangedTree = (props: { grouped: Grouped; lens: Lens; finding: bool
     if (!props.finding) setExpanded(next.filter(value => !value.startsWith("c:") && (expanded().includes(value) || !unfoldedRows().some(([key]) => key === value))));
   }} value={props.selected === OVERVIEW ? null : props.selected ?? null} onValueChange={choose}>
     <For each={props.grouped.modules} keyed={each => each.name}>{module => <>
-      <TreeItem value={moduleKey(module().name)} class="changes-row row-wash" data-row="module" data-key={moduleKey(module().name)} data-open={props.selected === moduleKey(module().name) ? "true" : undefined} aria-label={label(copy.rowLabel(copy.rowLabel(module().name, copy.filesCount(module().total)), module().counted ? `${copy.addedLines(module().added)} ${copy.removedLines(module().removed)}` : ""), module().files, moduleKey(module().name), module())}>
-        <span class="changes-row-mark">
-          <Show when={props.viewed.has(moduleKey(module().name))}><Check class="changes-row-state" data-state="viewed" aria-hidden="true" /></Show>
-          <Show when={props.changed.has(moduleKey(module().name))}><RotateCcw class="changes-row-state" data-state="changed" aria-hidden="true" /></Show>
-        </span>
+      <TreeItem value={moduleKey(module().name)} class="changes-row row-wash" data-row="module" data-key={moduleKey(module().name)} data-open={props.selected === moduleKey(module().name) ? "true" : undefined} aria-label={label(copy.rowLabel(copy.rowLabel(module().name, copy.filesCount(module().total)), module().counted ? `${copy.addedLines(module().added)} ${copy.removedLines(module().removed)}` : ""), moduleKey(module().name), module())}>
         <span class="changes-row-text">
           <Show when={folderOf(module(), shared())}>{folder => <span class="changes-row-folder">{folder()}</span>}</Show>
           <Name text={leafOf(module())} />
@@ -249,7 +243,7 @@ export const ChangedTree = (props: { grouped: Grouped; lens: Lens; finding: bool
       </Show>
     </>}</For>
     <For each={props.grouped.noise}>{noise => <>
-      <TreeItem value={kindValue(noise.kind)} class="changes-row changes-noise row-wash row-wash-inert" data-row="noise" data-key={kindValue(noise.kind)} aria-label={label(copy.noiseRow(noiseName[noise.kind], noise.total), noise.files)}>
+      <TreeItem value={kindValue(noise.kind)} class="changes-row changes-noise row-wash row-wash-inert" data-row="noise" data-key={kindValue(noise.kind)} aria-label={label(copy.noiseRow(noiseName[noise.kind], noise.total))}>
         <Name text={copy.noiseRow(noiseName[noise.kind], noise.total)} />
       </TreeItem>
       <Show when={open(kindValue(noise.kind))}>

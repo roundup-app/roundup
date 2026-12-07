@@ -217,6 +217,18 @@ impl Daemon {
             ))
             .await?;
         }
+        if !clear_pads.is_empty() {
+            let (path, operation, pads) = (
+                self.data_dir.join("project.db"),
+                key.clone(),
+                clear_pads.len(),
+            );
+            crate::data::blocking(path, move |db| {
+                crate::data::write_clear_pads(db, &operation, pads)
+            })
+            .await
+            .map_err(RpcError::internal)?;
+        }
         for (at, name) in clear_pads.iter().enumerate() {
             Box::pin(self.route(
                 &mut user,

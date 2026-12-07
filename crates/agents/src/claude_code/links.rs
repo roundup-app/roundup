@@ -80,9 +80,15 @@ pub(crate) async fn answer(
         return Ok(None);
     }
     let text = bounded(text);
-    let raw = tokio::time::timeout(BOUND + GRACE, model.links(text, last))
-        .await
-        .map_err(|_| format!("timed out after {} s", BOUND.as_secs()))??;
+    let call = || async {
+        tokio::time::timeout(BOUND + GRACE, model.links(text, last))
+            .await
+            .map_err(|_| format!("timed out after {} s", BOUND.as_secs()))?
+    };
+    let raw = match call().await {
+        Err(_) => call().await?,
+        Ok(raw) => raw,
+    };
     Ok(Some(accept(raw, text, last, dir)))
 }
 

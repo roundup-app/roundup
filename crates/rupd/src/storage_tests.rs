@@ -36,6 +36,7 @@ fn standalone_messages(current: &mut Connection, digest: bool) {
             include_str!("../../messages/migrations/009/up.sql"),
             include_str!("../../messages/migrations/010/up.sql"),
             include_str!("../../messages/migrations/012/up.sql"),
+            include_str!("../../storage/migrations/project/0078-pending-messages.sql"),
         ]
     };
     for step in sql {
@@ -311,6 +312,8 @@ async fn n16_all_stores_share_one_project_database() {
     actual.remove("marks");
     // MC20: the report Marks are the Daemon's own; they are proved through its RPC.
     actual.remove("report_marks");
+    // SCL8775: a clear's pad count is the Daemon's own; the SCL8775 test proves it through `link.read`.
+    actual.remove("clear_pads");
     // C7707c: the search index and its triggers are the Project's own; `search.find` proves them through the Daemon.
     actual.retain(|name, _| {
         !["todos_fts", "messages_fts", "pads_fts"]

@@ -1,5 +1,6 @@
-//! AMG3: a guard end of a fake Agent's `sleep` under a test budget sends one note to the Agent and
-//! one to its Door, through a real Daemon and its Message store.
+//! AMG3, AMG6: a guard end of a fake Agent's `sleep` under a test budget sends one note to the Agent and
+//! one to its Door, through a real Daemon and its Message store; a process with the Agent's marker and
+//! another socket is left running.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -86,6 +87,15 @@ async fn amg3_an_end_notes_the_agent_and_its_door() {
     let mut sleep = std::process::Command::new("sleep")
         .arg("30")
         .env("ROUNDUP_AGENT", &agent)
+        .env("RUPD_SOCKET", &daemon.socket)
+        .spawn()
+        .unwrap();
+
+    // AMG6: the same Agent's marker with another Daemon's socket is not this guard's.
+    let mut sentinel = std::process::Command::new("sleep")
+        .arg("30")
+        .env("ROUNDUP_AGENT", &agent)
+        .env("RUPD_SOCKET", dir.path().join("another.sock"))
         .spawn()
         .unwrap();
 
@@ -103,6 +113,12 @@ async fn amg3_an_end_notes_the_agent_and_its_door() {
 
     let status = sleep.wait().unwrap();
     assert!(!status.success(), "the ended command fails");
+    assert!(
+        sentinel.try_wait().unwrap().is_none(),
+        "another Daemon's Agent process outlives the guard"
+    );
+    sentinel.kill().unwrap();
+    sentinel.wait().unwrap();
     let to_agent = inbox(&user, &agent).await;
     let to_door = inbox(&user, &door).await;
     assert_eq!(to_agent.len(), 1, "one note to the Agent");

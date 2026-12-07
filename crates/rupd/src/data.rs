@@ -182,6 +182,34 @@ pub(crate) async fn blocking<T: Send + 'static>(
     .unwrap_or_else(|err| Err(rusqlite::Error::ToSqlConversionFailure(Box::new(err))))
 }
 
+/// SCL8775: the number of pads the clear `operation` removed, none when it recorded no count.
+pub(crate) fn read_clear_pads(
+    db: &rusqlite::Connection,
+    operation: &str,
+) -> rusqlite::Result<usize> {
+    use rusqlite::OptionalExtension;
+    db.query_row(
+        "SELECT pads FROM clear_pads WHERE operation = ?1",
+        [operation],
+        |row| row.get::<_, i64>(0),
+    )
+    .optional()
+    .map(|pads| pads.unwrap_or_default().unsigned_abs() as usize)
+}
+
+/// SCL8775: record that the clear `operation` removed `pads` pads.
+pub(crate) fn write_clear_pads(
+    db: &rusqlite::Connection,
+    operation: &str,
+    pads: usize,
+) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO clear_pads VALUES (?1, ?2) ON CONFLICT(operation) DO UPDATE SET pads = excluded.pads",
+        rusqlite::params![operation, pads as i64],
+    )
+    .map(drop)
+}
+
 /// MC20: the Mark of `agent`, 0 when it has reported nothing.
 pub(crate) fn read_mark(db: &rusqlite::Connection, agent: &str) -> rusqlite::Result<u64> {
     use rusqlite::OptionalExtension;

@@ -13,9 +13,9 @@ use serde_json::{Value, json};
 use crate::common::{Fixture, GATED, PATIENCE, star, status_of, until_file};
 
 const RECORD: &str = GATED;
-const BOUND: Duration = Duration::from_millis(400);
+pub(crate) const BOUND: Duration = Duration::from_millis(400);
 
-fn paste(text: &str) -> String {
+pub(crate) fn paste(text: &str) -> String {
     format!("{}\x1b[200~{text}\x1b[201~\r", agents::claude_code::LEAD_IN)
 }
 
@@ -30,7 +30,7 @@ fn frozen(f: Fixture, bound: Duration) -> Fixture {
     f
 }
 
-async fn signal(f: &Fixture, id: &str, event: &str) {
+pub(crate) async fn signal(f: &Fixture, id: &str, event: &str) {
     let payload = json!({"hook_event_name": event, "prompt": "typed by the user"});
     let attempt = f.attempt(id).await;
     f.call(
@@ -41,18 +41,18 @@ async fn signal(f: &Fixture, id: &str, event: &str) {
     .unwrap();
 }
 
-fn typed(f: &Fixture) -> PathBuf {
+pub(crate) fn typed(f: &Fixture) -> PathBuf {
     f.dir.path().join("typed")
 }
 
-fn read(path: &Path) -> String {
+pub(crate) fn read(path: &Path) -> String {
     std::fs::read(path)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .unwrap_or_default()
 }
 
 /// The recorded bytes, once there are `len` of them.
-async fn until_typed(f: &Fixture, len: usize) -> String {
+pub(crate) async fn until_typed(f: &Fixture, len: usize) -> String {
     for _ in 0..500 {
         let text = read(&typed(f));
         if text.len() >= len {
@@ -75,7 +75,7 @@ async fn start(f: &Fixture, id: &str) {
 }
 
 /// An Agent that has started, so it is `idle`.
-async fn idle(bound: Duration) -> (Arc<Fixture>, String) {
+pub(crate) async fn idle(bound: Duration) -> (Arc<Fixture>, String) {
     let f = Arc::new(frozen(Fixture::running(RECORD), bound));
     let node = f.spawn(None, None).await.unwrap();
     until_file(&f.dir.path().join("ready")).await;
@@ -84,7 +84,7 @@ async fn idle(bound: Duration) -> (Arc<Fixture>, String) {
     (f, node.base.id)
 }
 
-fn steer(
+pub(crate) fn steer(
     f: &Arc<Fixture>,
     id: &str,
     text: &str,

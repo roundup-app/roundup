@@ -120,6 +120,35 @@ test("t7331c_push_ignores_a_lint_error_on_a_line_it_does_not_add", t => {
   assert.equal(remoteHasFeature(remote), true);
 });
 
+// The branch is on the remote, then main gains an error line and the branch merges it.
+function mergedMain(t) {
+  const { cwd, remote } = fixture(t);
+  commit(cwd, "src/old.ts", lintError + "\nexport const tail = 3;\n");
+  git(cwd, "push", "--quiet", "--no-verify", "origin", "feature");
+  git(cwd, "checkout", "--quiet", "main");
+  commit(cwd, "src/clean.ts", clean + lintError.replace("bad", "held"));
+  git(cwd, "push", "--quiet", "--no-verify", "origin", "main");
+  git(cwd, "checkout", "--quiet", "feature");
+  git(cwd, "merge", "--quiet", "--no-verify", "-m", "Merge main", "main");
+
+  return { cwd, remote };
+}
+
+test("t8871a_push_that_merges_main_ignores_an_error_on_a_line_main_holds", t => {
+  const { cwd } = mergedMain(t);
+  const pushed = push(cwd);
+  assert.equal(pushed.status, 0, pushed.stdout + pushed.stderr);
+});
+
+test("t8871a_push_that_merges_main_fails_on_an_error_on_its_own_line", t => {
+  const { cwd, remote } = mergedMain(t);
+  commit(cwd, "src/own.ts", lintError.replace("bad", "mine"));
+  const pushed = push(cwd);
+  assert.equal(pushed.status, 1, pushed.stdout + pushed.stderr);
+  assert.match(pushed.stderr, /own\.ts:1/);
+  assert.equal(run(remote, "git", ["rev-parse", "--verify", "--quiet", "refs/heads/feature"]).status, 0);
+});
+
 test("t7331d_push_hook_leaves_the_tree_as_it_was", t => {
   const { cwd } = fixture(t);
   // The spacing fix is safe to apply, so a hook that ran --fix would rewrite this file.

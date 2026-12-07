@@ -72,7 +72,10 @@ async fn settle() {
 fn tells(events: &mut tokio::sync::broadcast::Receiver<contracts::Event>) -> usize {
     let mut count = 0;
     while let Ok(event) = events.try_recv() {
-        count += usize::from(matches!(event.data, contracts::EventData::RailChanged));
+        count += usize::from(matches!(
+            event.data,
+            contracts::EventData::RailChanged | contracts::EventData::RailNodesChanged(_)
+        ));
     }
     count
 }
@@ -175,6 +178,22 @@ impl Peer {
     }
 }
 
+/// Each move of a derived value is told once, and nothing is told when nothing moved.
+async fn audit(
+    run: &Run,
+    events: &mut tokio::sync::broadcast::Receiver<contracts::Event>,
+    last: &mut Told,
+    step: &Step,
+) {
+    let now = fresh(run).await;
+    let count = tells(events);
+    // A step may move two values in turn (a status, then the push it queues): each is told
+    // once, and nothing is told when nothing moved.
+    assert_eq!(count > 0, now != *last, "{step:?}");
+    assert_eq!(told(run), now, "{step:?}");
+    *last = now;
+}
+
 async fn walk(steps: Vec<Step>) -> Told {
     let run = Run::start().await;
     let kids = [run.spawn("one").await, run.spawn("two").await];
@@ -245,8 +264,12 @@ async fn walk(steps: Vec<Step>) -> Told {
                 .await;
                 settle().await;
                 if matches!(step, Step::DeliveryLands) {
+                    // The note moves the Agent to working and the Stop that follows moves it back:
+                    // each is a change, so each is audited, not their net of nothing.
+                    audit(&run, &mut events, &mut last, &step).await;
                     // The transcript changed: the Agent's next hook is when the receipt is read.
                     run.signal(&ids[1], "Stop").await;
+                    settle().await;
                 }
             }
             Step::Clock => {
@@ -255,13 +278,7 @@ async fn walk(steps: Vec<Step>) -> Told {
             }
         }
         settle().await;
-        let now = fresh(&run).await;
-        let count = tells(&mut events);
-        // A step may move two values in turn (a status, then the push it queues): each is told
-        // once, and nothing is told when nothing moved.
-        assert_eq!(count > 0, now != last, "{step:?}");
-        assert_eq!(told(&run), now, "{step:?}");
-        last = now;
+        audit(&run, &mut events, &mut last, &step).await;
     }
     run.daemon.stop_terminals().await.unwrap();
     last
@@ -306,4 +323,11 @@ fn u6243a_a_refused_note_is_told_and_a_received_one_is_told_again() {
         Step::DeliveryFails,
         Step::DeliveryLands,
     ])));
+}
+
+/// A note that wakes an idle Agent and a Stop that idles it again move the Workstream twice with
+/// no net change: each is told.
+#[test]
+fn u6243a_a_value_that_moves_out_and_back_in_one_step_is_told_each_way() {
+    on_paused_clock(vec![Step::Hook(1, "Stop"), Step::DeliveryLands]);
 }

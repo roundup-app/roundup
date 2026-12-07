@@ -70,16 +70,24 @@ pub(crate) fn first_input(
 ) -> Option<String> {
     match first {
         Some(text) => (!text.is_empty()).then_some(text),
-        None => work
-            .filter(|_| has_order_revision && attempt == "1")
-            .map(|work| {
-                let mut text = steer(work, details);
-                if let Some(line) = pin.and_then(pin_line) {
-                    text.push_str(&format!("\n\n{line}"));
-                }
-                text
-            }),
+        None => opening(work, details, pin, has_order_revision).filter(|_| attempt == "1"),
     }
+}
+
+/// An explicit order's first Steer, as the node's first Attempt sent it.
+pub(crate) fn opening(
+    work: Option<&Order>,
+    details: Option<&str>,
+    pin: Option<&Pin>,
+    has_order_revision: bool,
+) -> Option<String> {
+    work.filter(|_| has_order_revision).map(|work| {
+        let mut text = steer(work, details);
+        if let Some(line) = pin.and_then(pin_line) {
+            text.push_str(&format!("\n\n{line}"));
+        }
+        text
+    })
 }
 
 /// DCL9: an Agent's spawn names Job, Consult or Mode; the user's names none.

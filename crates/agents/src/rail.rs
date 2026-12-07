@@ -185,6 +185,44 @@ impl Rail {
         Ok(json.as_deref().map(serde_json::from_str).transpose()?)
     }
 
+    /// RS8854: keep the cause `id`'s Attempt `attempt` ended with.
+    pub fn record_run_end(
+        &mut self,
+        id: AgentId,
+        attempt: &str,
+        end: &contracts::agent::RunEnd,
+    ) -> Result<(), StoreError> {
+        let stored = serde_json::json!({"attempt": attempt, "end": end});
+        self.db.execute(
+            "UPDATE nodes SET run_end = ? WHERE id = ?",
+            params![stored.to_string(), id.get()],
+        )?;
+        Ok(())
+    }
+
+    /// RS8854: the cause the current Attempt of `id` ended with, `None` before an end or when
+    /// the stored one belongs to an earlier Attempt.
+    pub fn run_end(&self, id: AgentId) -> Result<Option<contracts::agent::RunEnd>, StoreError> {
+        let node = self.node(id)?;
+        let json: Option<String> = self.db.query_row(
+            "SELECT run_end FROM nodes WHERE id = ?",
+            params![id.get()],
+            |row| row.get(0),
+        )?;
+        #[derive(serde::Deserialize)]
+        struct Kept {
+            attempt: String,
+            end: contracts::agent::RunEnd,
+        }
+        let kept: Option<Kept> = json.as_deref().map(serde_json::from_str).transpose()?;
+        Ok(kept
+            .filter(|kept| {
+                node.attempt()
+                    .is_some_and(|now| now == kept.attempt.as_str())
+            })
+            .map(|kept| kept.end))
+    }
+
     /// A8646a: keep each verdict as the latest for its fact number, replacing an earlier one, in
     /// fact order; one transaction.
     pub fn record_pin_checks(
@@ -684,6 +722,15 @@ impl Rail {
                 worktree.adopted,
                 id.get()
             ],
+        )?;
+        Ok(())
+    }
+
+    /// RB8811: the Agent's own folder is on `branch` now; the record follows it.
+    pub fn follow_worktree_branch(&mut self, id: AgentId, branch: &str) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE nodes SET worktree_branch = ? WHERE id = ?",
+            params![branch, id.get()],
         )?;
         Ok(())
     }

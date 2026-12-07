@@ -110,7 +110,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Status revision | same | — |
 | Ordinal (`Ordinal`; an Attempt or Status revision on the wire: a canonical positive decimal string) | same | — |
 | Finish count (`Status.finished`, `finished`) | same | — |
-| End cause (`EndedBy`, `RunEnd`, `StatusEvent.end`, `ended_by`: why a run ended: `user_stop`, `agent_exit`, `guard`, `host_died`) | same | — |
+| End cause (`EndedBy`, `RunEnd`, `StatusEvent.end`, `ended_by`: why a run ended: `user_stop`, `agent_exit`, `guard`, `host_died`, `idle`) | same | — |
 | Unseen (`unseen`, `UnseenState`) | Unread result | — |
 | Resume (`ResumeParams`, `ResumeMode`) | same | — |
 | Conversation fact (`RailNode.has_conversation`) | same | — |
@@ -126,7 +126,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Adopted Worktree (`agent.adopt`, `agent.adoptable`, `Worktree.adopted`) | same | — |
 | Spawn Worktree (`SpawnParams.worktree {branch}`) | same | — |
 | Prepared directory | same | — |
-| Spare Worktree (a roundup Worktree on no Agent's branch, made ready by the Project's `.roundup/spare.json` `prepare`; `agent.spawn {worktree: {branch}}` takes one) | same | — |
+| Spare Worktree (a roundup Worktree on no Agent's branch, kept in the data folder beside the Agent folders and made ready by the Project's `spare.json` `prepare`; `agent.spawn {worktree: {branch}}` takes one) | same | — |
 | Worktree state | none (the Rail's change count shows it; the App names no state of a folder) | — |
 | Saved work (`refs/roundup/saved/<agent id>`: the commits the Base lacks and one commit of the staged, unstaged and untracked-not-ignored files, kept when an Agent's Worktree is deleted; `rail.restore` and `agent.resume` bring it back) | none | — |
 | Disk floor (20 GB free on the volume holding the Project's Agent folders, below which ended Agents' Worktrees are saved and deleted, least recently active first) | none | — |
@@ -301,7 +301,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Module (`changes/modules.ts`: a changed file's directory without trailing source and test segments, read from its path) | Modules | — |
 | Lens (`changes/lens.ts`, `Lens`: what the Changes list shows: the flows, every module, the modules' logic only or their tests only) | Flows, Modules, Logic, Tests | — |
 | Changes overview (`changes/Overview.tsx`, `OVERVIEW`: the first row and pane of every lens, the lens's modules with their counts; not the Rail's `ConversationOverview`) | Overview | — |
-| Viewed mark (`changes/viewed.ts`, `Seen`: the blob a file had when the user marked it viewed, kept for the connection's session and for one comparison; a module is viewed when every file it lists holds its mark) | Viewed | — |
+| Fold (`changes/folds.ts`: a file the user folded on its name line, kept by the App under the Agent, the file's path and its `blob` when folded, in the App family `roundup:changes-folds`; the Viewed mark it replaces is retired by CVF1a) | Fold, "Changed since you folded it" | — |
 | Reason (`InboxRepeat`: equal to the last entry in the receiving inbox session) | same | — |
 | Card | same | popup |
 | Markdown | same | — |

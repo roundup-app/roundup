@@ -146,7 +146,8 @@ export const HintLine = () => {
   createEffect(
     () => [hints(), actions()],
     () => {
-      queueMicrotask(fit);
+      // CF1a: fitting reads layout, so it waits for the frame instead of lengthening the task that holds a cut.
+      requestAnimationFrame(fit);
     },
   );
 

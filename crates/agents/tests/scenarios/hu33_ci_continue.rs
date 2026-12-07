@@ -145,7 +145,9 @@ async fn hu33_the_button_cancels_fetches_and_resumes_in_a_worktree() {
             .unwrap();
         // The Worktree shows before the Attempt does: the start waits until the resume has one.
         for _ in 0..200 {
-            if f.session_start(&resumed.id, SESSION, "resume")
+            if
+            // The conversation is on the runner's branch only: continuing imports its transcript.
+            f.unprompted_session_start(&resumed.id, SESSION, "resume")
                 .await
                 .is_ok()
             {

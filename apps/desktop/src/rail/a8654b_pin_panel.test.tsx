@@ -2,7 +2,8 @@ import { cleanup, fireEvent, within } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
 import type { PinCheck } from "@contracts/agent/PinCheck";
 import { agent } from "../testing/nodes";
-import { cutSaid, parseFact, pinReading } from "./pinFacts";
+import { copy } from "./copy";
+import { cutSaid, parseFact } from "./pinFacts";
 import { mountRail, rowOf, settled } from "./railFixture";
 
 afterEach(cleanup);
@@ -78,6 +79,5 @@ it("a8654b_the_panel_shows_no_date_time_or_subtitle", async () => {
 it("a8654b_a_panel_with_no_failed_fact_shows_only_the_held_line", async () => {
   const drawer = await open([{ fact: 1, kind: "held" }, { fact: 2, kind: "held" }]);
   expect(drawer.querySelector("table")).toBeNull();
-  expect(drawer.querySelectorAll(".pin-rest")).toHaveLength(1);
-  expect(pinReading({ facts: ["x"] }, undefined)).toEqual({ rows: [], rest: [] });
+  expect(drawer.querySelector(".pin-counts")?.textContent).toBe(copy.pinCounts(3, 2));
 });

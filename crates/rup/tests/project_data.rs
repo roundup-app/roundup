@@ -608,3 +608,81 @@ async fn wl8772d_existing_worktrees_stay_where_they_are() {
     assert!(!fresh.starts_with(project.dir.path().canonicalize().unwrap()));
     assert!(fresh.starts_with(project.data.path().canonicalize().unwrap()));
 }
+
+fn project_data_folder(data: &Path, project: &Path) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let canonical = project.canonicalize().unwrap();
+    let hex: String = Sha256::digest(canonical.as_os_str().as_encoded_bytes())
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let name = canonical
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    data.join("projects").join(format!("{name}-{hex}"))
+}
+
+fn ready_spares(data: &Path) -> usize {
+    glob_ready(&data.join("worktrees"))
+}
+
+fn glob_ready(root: &Path) -> usize {
+    std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|parent| std::fs::read_dir(parent.path()).ok())
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "ready"))
+        .count()
+}
+
+#[tokio::test]
+async fn n2_wl8847e_spares_leave_the_project_folder_as_it_was() {
+    let dir = repository();
+    let data = tempfile::tempdir().unwrap();
+    let settings = project_data_folder(data.path(), dir.path());
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("spare.json"), r#"{"count": 1}"#).unwrap();
+    let exclude = dir.path().join(".git/info/exclude");
+    let (list, status, excluded) = (
+        listing(dir.path()),
+        git(dir.path(), &["status", "--porcelain"]),
+        std::fs::read(&exclude).ok(),
+    );
+    let outside_git = |paths: BTreeSet<PathBuf>| -> BTreeSet<PathBuf> {
+        paths
+            .into_iter()
+            .filter(|path| !path.starts_with(".git"))
+            .collect()
+    };
+    let data_path = data.path().to_owned();
+    let project = open(dir, data);
+    worktrees_on(&project).await;
+    daemon::poll_until("a ready spare", async || {
+        (ready_spares(&data_path) >= 1).then_some(())
+    })
+    .await;
+
+    let client = project.client().await;
+    let node = project.spawn_agent(&client).await;
+    let worktree = worktree_of(&client, &node.base.id).await;
+
+    assert!(worktree.starts_with(data_path.join("worktrees")));
+    assert!(
+        worktree
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("spare-")
+    );
+    let root = project.dir.path();
+    assert_eq!(outside_git(listing(root)), outside_git(list));
+    assert_eq!(git(root, &["status", "--porcelain"]), status);
+    assert!(!root.join(".roundup").exists());
+    assert_eq!(std::fs::read(&exclude).ok(), excluded);
+}

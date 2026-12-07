@@ -4,13 +4,8 @@ import { failureDetails, plainFailure, refusalCopy } from "../app/refusalCopy";
 const CODE_LEAK = /worktree_|no_worktree|remote_unreachable|\bdirty \d|\bahead \d/;
 
 it.each([
-  ["worktree_missing: /tmp/w", "discard"],
-  ["worktree_branch_missing: roundup/agent-1", "remove-by-hand"],
-  ["worktree_mismatched: expected a, found b", "remove-by-hand"],
-  ["worktree_detached: /tmp/w", "remove-by-hand"],
-  ["worktree_unregistered: /tmp/w", "remove-by-hand"],
-  ["worktree_unlanded: dirty 1, ahead 0", "land-or-discard"],
-  ["worktree_dirty: dirty 2", "land-or-discard"],
+  ["worktree_missing: /tmp/w", "retry"],
+  ["worktree_gone: /tmp/w", "remove"],
   ["worktree_failed: git exploded", "retry"],
   ["no_worktree", "retry"],
   ["remote_unreachable: fatal: could not resolve host", "retry-when-remote-answers"],
@@ -20,10 +15,6 @@ it.each([
   expect(found.text).not.toMatch(CODE_LEAK);
   expect(found.action).toBe(action);
   expect(plainFailure(new Error(message))).toBe(found.text);
-});
-
-it("g16_unlanded_counts_read_in_words_and_offer_land_or_discard", () => {
-  expect(refusalCopy("worktree_unlanded: dirty 1, ahead 2").text).toBe("This Agent has 1 unsaved change and 2 commits not landed. Land it to keep the work, or Discard it.");
 });
 
 it("g16_remote_unreachable_keeps_git_cause_in_details", () => {
@@ -40,4 +31,12 @@ it("g16_the_headline_is_one_line_and_git_cause_is_its_own_field", () => {
 it("g16_unknown_code_falls_back_to_retry", () => {
   expect(plainFailure(new Error("worktree_exotic: x"))).toBe("That did not work. Retry it.");
   expect(plainFailure(new Error("Cannot remove: stop the process and retry"))).toBe("Cannot remove: stop the process and retry");
+});
+
+it("af8717k_resume_of_a_gone_adopted_folder_names_remove", () => {
+  const found = refusalCopy("worktree_gone: /Users/me/mine");
+
+  expect(found.text).toMatch(/\bRemove\b/);
+  expect(found.text).not.toMatch(/worktree|folder|branch|\bgit\b|\/Users/i);
+  expect(found.action).toBe("remove");
 });

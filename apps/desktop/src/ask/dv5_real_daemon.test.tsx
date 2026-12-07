@@ -444,7 +444,7 @@ it("u5558a_removal_disappears_without_input", async () => {
 it("u504_changes_survive_app_disconnection", async () => {
   const logs = await mkdtemp(join(tmpdir(), "u504-evidence-"));
   const log = join(logs, "prompts.jsonl");
-  const source = await startRealDaemon({ FAKE_CLAUDE_PROMPT_LOG: log });
+  const source = await startRealDaemon({ FAKE_CLAUDE_PROMPT_LOG: log, FAKE_CLAUDE_NO_TRANSCRIPT: "1" });
   const app = createServedApp(source.base);
 
   try {

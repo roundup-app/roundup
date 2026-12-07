@@ -1,4 +1,5 @@
-//! IA8643f: refusing an unlanded Worktree's removal names the `worktree` field and its values.
+//! AF8717a, AF8717c, AF8717d, AF8717h: removing an Agent holding unsaved work refuses nothing,
+//! answers before the stop and the delete, and `rail.restore` returns the work.
 //! IA8643d, IA8643e: `rail.remove` answers before the stop and the delete.
 #![allow(
     clippy::unwrap_used,
@@ -11,6 +12,9 @@ mod child_run;
 #[allow(dead_code)]
 #[path = "support/door_terminals.rs"]
 mod door_terminals;
+/// AF8717i, AF8717j: Resume and Remove over nine folder states.
+#[path = "af8717_agent_folders/folder_states.rs"]
+mod folder_states;
 #[path = "support/rupd_harness.rs"]
 mod rupd_harness;
 
@@ -48,56 +52,134 @@ fn repository(dir: &Path) {
     );
 }
 
-#[tokio::test]
-async fn ia8643f_the_refusal_names_the_field_and_its_values() {
-    let run = Run::start_with(repository).await;
-    run.user
-        .request("project.setWorktrees", json!({"on": true, "check": null}))
-        .await
+fn git_out(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(args)
+        .output()
         .unwrap();
-    let door = run
-        .user
-        .request(
-            "rail.createWorkstream",
-            json!({"name":"team","parent":null}),
-        )
-        .await
-        .unwrap();
-    let caller = Client::connect(&run.daemon.socket).await.unwrap();
-    caller
-        .request(
-            "daemon.identify",
-            json!({"actor":{"kind":"agent","id":door["id"]}}),
-        )
-        .await
-        .unwrap();
-    let node = caller
-        .request(
-            "agent.spawn",
-            json!({"name":"builder","cwd":run.dir.path(),"role":"job"}),
-        )
-        .await
-        .unwrap();
-    let id = node["id"].as_str().unwrap();
-    std::fs::write(
-        Path::new(node["worktree"]["path"].as_str().unwrap()).join("loose.txt"),
-        "x",
-    )
-    .unwrap();
+    assert!(out.status.success(), "git {args:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
 
-    let refusal = run
-        .user
+/// An unpushed commit, a staged edit, an unstaged edit and a new file, in an Agent's folder.
+fn unsaved_work(folder: &Path) {
+    std::fs::write(folder.join("kept.txt"), "one").unwrap();
+    git(folder, &["add", "kept.txt"]);
+    git(
+        folder,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "-m",
+            "ahead",
+        ],
+    );
+    std::fs::write(folder.join("kept.txt"), "unstaged edit").unwrap();
+    std::fs::write(folder.join("staged.txt"), "staged").unwrap();
+    git(folder, &["add", "staged.txt"]);
+    std::fs::write(folder.join("fresh.txt"), "new file").unwrap();
+}
+
+fn picture(folder: &Path) -> (String, String, Vec<String>) {
+    let bytes = ["kept.txt", "staged.txt", "fresh.txt"]
+        .map(|name| std::fs::read_to_string(folder.join(name)).unwrap())
+        .to_vec();
+    (
+        git_out(folder, &["status", "--porcelain"]),
+        git_out(folder, &["log", "--format=%s", "main..HEAD"]),
+        bytes,
+    )
+}
+
+#[tokio::test]
+async fn af8717a_remove_never_refuses_for_unlanded_work() {
+    let run = Run::start_with(repository).await;
+    let node = agents(&run, 1).await.remove(0);
+    let id = node["id"].as_str().unwrap();
+    unsaved_work(Path::new(node["worktree"]["path"].as_str().unwrap()));
+
+    run.user
         .request("rail.remove", json!({"id": id}))
         .await
-        .unwrap_err();
+        .unwrap();
 
-    assert!(
-        refusal
-            .message
-            .contains("\"worktree\": \"discard\" or \"keep\""),
-        "{}",
-        refusal.message
-    );
+    assert!(!rail_ids(&run).await.contains(&id.to_owned()));
+}
+
+#[tokio::test]
+async fn af8717d_the_folder_and_its_build_output_go_after_the_reply() {
+    let run = Run::start_with(|dir| {
+        repository(dir);
+        std::fs::write(dir.join(".git/info/exclude"), "target\n").unwrap();
+    })
+    .await;
+    let node = agents(&run, 1).await.remove(0);
+    let id = node["id"].as_str().unwrap();
+    let folder = Path::new(node["worktree"]["path"].as_str().unwrap()).to_owned();
+    large(&node);
+
+    let asked = Instant::now();
+    run.user
+        .request("rail.remove", json!({"id": id}))
+        .await
+        .unwrap();
+
+    assert!(asked.elapsed() < Duration::from_millis(500));
+    assert!(!rail_ids(&run).await.contains(&id.to_owned()));
+    wait_gone(&[folder], Duration::from_secs(10)).await;
+}
+
+#[tokio::test]
+async fn af8717c_restore_returns_the_same_files_after_the_delete() {
+    let run = Run::start_with(repository).await;
+    let node = agents(&run, 1).await.remove(0);
+    let id = node["id"].as_str().unwrap();
+    let folder = Path::new(node["worktree"]["path"].as_str().unwrap()).to_owned();
+    unsaved_work(&folder);
+    let before = picture(&folder);
+
+    let removed = run
+        .user
+        .request("rail.remove", json!({"id": id, "operation": "chosen"}))
+        .await
+        .unwrap();
+    wait_gone(std::slice::from_ref(&folder), Duration::from_secs(10)).await;
+    run.user
+        .request("rail.restore", removed["deletion"].clone())
+        .await
+        .unwrap();
+
+    assert!(rail_ids(&run).await.contains(&id.to_owned()));
+    assert_eq!(picture(&folder), before);
+}
+
+#[tokio::test]
+async fn af8717h_removing_unsaved_work_shows_nothing_and_undo_returns_it() {
+    let run = Run::start_with(repository).await;
+    let node = agents(&run, 1).await.remove(0);
+    let id = node["id"].as_str().unwrap();
+    let folder = Path::new(node["worktree"]["path"].as_str().unwrap()).to_owned();
+    unsaved_work(&folder);
+    let before = picture(&folder);
+
+    let removed = run
+        .user
+        .request("rail.remove", json!({"id": id, "operation": "chosen"}))
+        .await
+        .unwrap();
+    assert!(!rail_ids(&run).await.contains(&id.to_owned()));
+    wait_gone(std::slice::from_ref(&folder), Duration::from_secs(10)).await;
+    run.user
+        .request("rail.restore", removed["deletion"].clone())
+        .await
+        .unwrap();
+
+    assert_eq!(picture(&folder), before);
 }
 
 async fn agents(run: &Run, count: usize) -> Vec<Value> {
@@ -219,10 +301,7 @@ async fn ia8643d_removal_answers_before_the_stop_and_the_delete() {
 
     let asked = Instant::now();
     run.user
-        .request(
-            "rail.remove",
-            json!({"id": id, "operation": "ia8643d-1", "worktree": "discard"}),
-        )
+        .request("rail.remove", json!({"id": id, "operation": "ia8643d-1"}))
         .await
         .unwrap();
     assert!(asked.elapsed() < Duration::from_millis(500));
@@ -284,7 +363,7 @@ async fn ia8643e_a_selection_stops_its_agents_together() {
     run.user
         .request(
             "rail.removeSelection",
-            json!({"ids": ids, "operation": "ia8643e-1", "worktree": "discard"}),
+            json!({"ids": ids, "operation": "ia8643e-1"}),
         )
         .await
         .unwrap();

@@ -324,3 +324,56 @@ fn b6506_a_pending_digest_is_never_stored_as_note() {
     // B1 counts only the Messages that are neither a Digest nor a Wake.
     assert_eq!(count("json_extract(payload, '$.Digest') IS NULL"), 1);
 }
+
+/// ES8859a: the push clock and the failure sweep read the `pending` Messages without walking the
+/// delivered history, so a long-lived Project's Daemon answers a keystroke as a new one does.
+#[test]
+fn es8859a_pending_reads_skip_the_delivered_history() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(dir.path());
+    let first = put(&store, MessageStatus::Delivered, None);
+    store
+        .db
+        .execute(
+            "INSERT INTO messages (from_actor, to_id, kind, body, status, at)
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+             SELECT from_actor, to_id, kind, body, status, at FROM messages, n WHERE id = ?1",
+            [first],
+        )
+        .unwrap();
+    let pending = [
+        put(&store, MessageStatus::Pending, None),
+        put(&store, MessageStatus::Pending, None),
+    ];
+    let thousands = Arc::new(AtomicU32::new(0));
+    let counter = Arc::clone(&thousands);
+    store
+        .db
+        .progress_handler(
+            1000,
+            Some(move || {
+                counter.fetch_add(1, Ordering::Relaxed);
+                false
+            }),
+        )
+        .unwrap();
+
+    let stamp = store.pending_stamp().unwrap();
+    let receivers = store.pending_receivers().unwrap();
+    let queue = store.list_pending_to("b").unwrap();
+    let all = store.pending_all().unwrap();
+
+    store.db.progress_handler(0, None::<fn() -> bool>).unwrap();
+    assert_eq!(stamp, (2, i64::from(pending[0] + pending[1])));
+    assert_eq!(receivers, vec!["b".to_owned()]);
+    assert_eq!(queue.iter().map(|m| m.id).collect::<Vec<_>>(), pending);
+    assert_eq!(all.iter().map(|m| m.id).collect::<Vec<_>>(), pending);
+    assert_eq!(
+        thousands.load(Ordering::Relaxed),
+        0,
+        "the four reads ran thousands of SQLite steps over 20,001 delivered Messages"
+    );
+}

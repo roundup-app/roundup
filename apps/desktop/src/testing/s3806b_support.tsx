@@ -48,7 +48,7 @@ type Row = {
   selected: string;
   origin: string;
   method: string;
-  params: SpawnParams | OpenParams | { name: string; parent: null } | { id: string } | undefined;
+  params: SpawnParams | OpenParams | { name: string; parent: null } | { id: string; operation?: string } | undefined;
   /** Installs the pending handler for this row's method; `entered` runs as the call arrives. */
   hold: (app: FakeApp, entered: () => void) => Pending;
   confirms: boolean;
@@ -75,8 +75,9 @@ const ROWS: Row[] = [
 
       return gate;
     } },
-  { owner: "Rail", label: "Remove", selected: "ann", origin: '[data-id="ann"][role="treeitem"]', method: "rail.remove", confirms: true, removes: "bob",
-    params: { id: "ann" },
+  { owner: "Rail", label: "Remove", selected: "ann", origin: '[data-id="ann"][role="treeitem"]', method: "rail.remove", confirms: false, removes: "bob",
+    // AF8717a: an Agent's removal asks nothing; U5991a's call carries its Undo operation.
+    params: { id: "ann", operation: expect.any(String) },
     hold: (app, entered) => {
       const { handler, gate } = pending(entered, null);
 

@@ -119,7 +119,7 @@ impl Agents {
                 eprintln!("agents: {}: {}; kept", node.id, error.message);
             }
         }
-        Ok(Self {
+        let agents = Self {
             shared: Arc::new_cyclic(|me| Shared {
                 worktrunk: crate::worktrunk::Collector::default(),
                 git,
@@ -152,6 +152,7 @@ impl Agents {
                 me: me.clone(),
                 resume_effect: None,
                 spares: Default::default(),
+                worktree_holds: Default::default(),
                 steer_bound: STEER_BOUND,
                 receipt_bound: crate::RECEIPT_BOUND,
                 first_prompt_bound: crate::FIRST_PROMPT_BOUND,
@@ -177,7 +178,9 @@ impl Agents {
             launcher,
             forked,
             misconfigured: false,
-        })
+        };
+        agents.shared.start_sweeping();
+        Ok(agents)
     }
 
     /// Supply the Terminal shutdown dependency before any Agents are shared.
@@ -666,6 +669,7 @@ pub(super) mod tests {
             me: std::sync::Weak::new(),
             resume_effect: None,
             spares: Default::default(),
+            worktree_holds: Default::default(),
             steer_bound: crate::STEER_BOUND,
             receipt_bound: crate::RECEIPT_BOUND,
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
@@ -777,6 +781,7 @@ pub(super) mod tests {
             me: std::sync::Weak::new(),
             resume_effect: None,
             spares: Default::default(),
+            worktree_holds: Default::default(),
             steer_bound: crate::STEER_BOUND,
             receipt_bound: crate::RECEIPT_BOUND,
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
@@ -880,6 +885,7 @@ pub(super) mod tests {
             me: std::sync::Weak::new(),
             resume_effect: None,
             spares: Default::default(),
+            worktree_holds: Default::default(),
             steer_bound: crate::STEER_BOUND,
             receipt_bound: crate::RECEIPT_BOUND,
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,

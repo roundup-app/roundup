@@ -1,20 +1,10 @@
 use super::*;
 
 impl Shared {
-    /// A16, A32: stop the Agent and delete its node. Unlanded work in its Worktree refuses the
-    /// removal unless `unlanded` says what becomes of it: discarded, or kept with its branch.
-    pub(super) async fn remove(
-        &self,
-        actor: Actor,
-        id: &str,
-        unlanded: Option<WorktreeFate>,
-    ) -> Result<(), RpcError> {
-        let ending = match unlanded {
-            None => Ending::Remove,
-            Some(WorktreeFate::Discard) => Ending::Discard,
-            Some(WorktreeFate::Keep) => Ending::Retire,
-        };
-        self.end_with(actor, id, ending, RailPublication::Immediate)
+    /// A16, A32, AF8717a: stop the Agent and delete its node; its work is saved before its
+    /// folder goes, so no removal refuses for unlanded work.
+    pub(super) async fn remove(&self, actor: Actor, id: &str) -> Result<(), RpcError> {
+        self.end_with(actor, id, Ending::Remove, RailPublication::Immediate)
             .await
     }
 
@@ -25,9 +15,8 @@ impl Shared {
         actor: Actor,
         id: &str,
         scope: RemoveScope,
-        door_fate: Option<WorktreeFate>,
     ) -> Result<Removal, RpcError> {
-        self.remove_workstream_with(actor, id, scope, door_fate, |_, _| Ok(()))
+        self.remove_workstream_with(actor, id, scope, |_, _| Ok(()))
             .await
             .map(|(r, ())| r)
     }
@@ -37,22 +26,10 @@ impl Shared {
         actor: Actor,
         id: &str,
         scope: RemoveScope,
-        door_fate: Option<WorktreeFate>,
         apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
     ) -> Result<(Removal, T), RpcError> {
         let _lifecycle = self.door_lifecycle.write().await;
         let door = self.rail().node(crate::rail::agent_id(id)?)?;
-        if scope == RemoveScope::This
-            && door_fate.is_none()
-            && let Some(worktree) = &door.worktree()
-        {
-            let git = self.git.bounded();
-            let project = self.project_dir.clone();
-            let worktree = worktree::Worktree::from(worktree);
-            tokio::task::spawn_blocking(move || git.require_landed(&project, &worktree))
-                .await
-                .map_err(RpcError::internal)??;
-        }
         let mut stopped_live = false;
         let result = async {
             self.end_with(
@@ -128,18 +105,9 @@ impl Shared {
                     }
                 }
             }
-            if door_fate != Some(WorktreeFate::Keep)
-                && let Some(worktree) = &door.worktree()
-            {
+            if let Some(worktree) = &door.worktree() {
                 worktrees.push(worktree::Worktree::from(worktree));
             }
-            // `discard` is the user's word on the Door's unlanded work; the Agents judged
-            // above are removable, so none of them needs the landed check.
-            let git_scope = if door_fate == Some(WorktreeFate::Discard) {
-                RemoveScope::All
-            } else {
-                scope
-            };
             let git = self.git.bounded();
             let project = self.project_dir.clone();
             let id_owned = id.to_owned();
@@ -147,7 +115,7 @@ impl Shared {
             // storage transaction is open.
             let shared = Arc::clone(self);
             let (removal, out) = tokio::task::spawn_blocking(move || {
-                let mut undo = git.prepare_removal(&project, &worktrees, git_scope)?;
+                let mut undo = git.prepare_removal(&project, &worktrees)?;
                 let mut rail = shared.rail();
                 // Recheck the judged tree: a spawn or move during the judgement must be retried.
                 let current = rail.tree()?;
@@ -291,12 +259,11 @@ impl Agents {
         actor: Actor,
         id: &str,
         scope: RemoveScope,
-        door_fate: Option<WorktreeFate>,
         apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
     ) -> Result<(Removal, T), RpcError> {
         self.shared.guard_reach(&actor, id, false)?;
         self.shared
-            .remove_workstream_with(actor, id, scope, door_fate, apply)
+            .remove_workstream_with(actor, id, scope, apply)
             .await
     }
 }
@@ -346,7 +313,7 @@ impl Agents {
         operation: &str,
         apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
     ) -> Result<(Removal, T), RpcError> {
-        self.retain_with(actor, ids, operation, false, None, apply)
+        self.retain_with(actor, ids, operation, false, false, apply)
             .await
             .map(|(removal, out, _)| (removal, out))
     }
@@ -359,11 +326,10 @@ impl Agents {
         actor: Actor,
         ids: Vec<String>,
         operation: &str,
-        fate: WorktreeFate,
         apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
     ) -> Result<(Removal, T, Deferred), RpcError> {
         let (removal, out, ends) = self
-            .retain_with(actor, ids, operation, false, Some(fate), apply)
+            .retain_with(actor, ids, operation, false, true, apply)
             .await?;
         Ok((
             removal,
@@ -371,7 +337,6 @@ impl Agents {
             Deferred {
                 shared: Arc::clone(&self.shared),
                 ends,
-                fate,
             },
         ))
     }
@@ -382,7 +347,7 @@ impl Agents {
         ids: Vec<String>,
         operation: &str,
         keeps_worktree: bool,
-        deferred: Option<WorktreeFate>,
+        deferred: bool,
         apply: impl FnOnce(&rusqlite::Transaction, &mut Removal) -> Result<T, RpcError> + Send + 'static,
     ) -> Result<(Removal, T, Vec<DeferredEnd>), RpcError> {
         let shared = &self.shared;
@@ -456,7 +421,7 @@ impl Agents {
             let selected = |n: &&RailNode| n.id == id || removal.removed.iter().any(|i| i.kind==RemovalKind::Agent && i.id==n.id);
             let mut ends = Vec::new();
             for node in tree.iter().filter(selected) {
-                if deferred.is_some() {
+                if deferred {
                     match runs.slot_mut(&node.id) {
                         Some(Slot::Running(run)) if !run.ended() => {
                             if !run.begin_closing() {
@@ -492,7 +457,7 @@ impl Agents {
                 if (node.worktree().is_some() && !keeps_worktree)
                     || runs.slot(&node.id).is_some_and(|slot| !matches!(slot, Slot::Running(run) if run.ended() && !run.closing()))
                     || listed.iter().any(|t| t.running && (t.owner.as_deref()==Some(&node.id) || node.terminal_id().as_ref()==Some(&t.id))) {
-                    return Err(RpcError::conflict("removal_needs_choice: removing this item would stop a running process or discard its Worktree; send \"worktree\": \"discard\" or \"keep\""));
+                    return Err(RpcError::conflict("removing this item would stop a running process or delete its folder; remove it from the Rail instead"));
                 }
             }
             drop(runs);
@@ -529,7 +494,6 @@ pub(super) struct DeferredEnd {
 pub struct Deferred {
     shared: Arc<Shared>,
     ends: Vec<DeferredEnd>,
-    fate: WorktreeFate,
 }
 
 impl Deferred {
@@ -542,11 +506,10 @@ impl Deferred {
         let mut closing = Vec::new();
         for end in self.ends {
             let shared = Arc::clone(&self.shared);
-            let fate = self.fate;
             closing.push((end.id.clone(), end.closing));
             ends.spawn(async move {
                 let id = end.id.clone();
-                (id, shared.finish_deferred(end, fate).await)
+                (id, shared.finish_deferred(end).await)
             });
         }
         while let Some(result) = ends.join_next().await {
@@ -570,19 +533,17 @@ impl Deferred {
 }
 
 impl Shared {
-    async fn finish_deferred(&self, end: DeferredEnd, fate: WorktreeFate) -> Result<(), RpcError> {
+    async fn finish_deferred(&self, end: DeferredEnd) -> Result<(), RpcError> {
         if let Some(terminal) = &end.terminal {
             crate::ending::kill_or_already_gone(&*self.ending.kill, &self.terminals, terminal)
                 .await?;
         }
-        if let Some(worktree) = end.worktree
-            && fate != WorktreeFate::Keep
-        {
+        if let Some(worktree) = end.worktree {
             let git = self.git.bounded();
             let project = self.project_dir.clone();
-            let discard = fate == WorktreeFate::Discard;
+            // AF8717b: the work is saved before the directory is set aside.
             let aside =
-                tokio::task::spawn_blocking(move || git.remove_aside(&project, &worktree, discard))
+                tokio::task::spawn_blocking(move || git.remove_aside(&project, &worktree, false))
                     .await
                     .map_err(RpcError::internal)??;
             if let Some(aside) = aside {
@@ -621,6 +582,41 @@ impl Agents {
             let result = apply()?;
             shared.bus.emit(actor, EventData::RailChanged);
             Ok(result)
+        })
+        .await
+        .map_err(RpcError::internal)?
+    }
+
+    /// AF8717c: the Worktrees of the Agents under a restored node (the node itself included) are
+    /// made again at their recorded paths from their saved work.
+    pub async fn remake_worktrees(&self, root: &str) -> Result<(), RpcError> {
+        let (git, project) = (self.shared.git.bounded(), self.shared.project_dir.clone());
+        let nodes = self.shared.rail().tree()?;
+        let mut under = vec![root.to_owned()];
+        loop {
+            let more: Vec<_> = nodes
+                .iter()
+                .filter(|node| {
+                    !under.contains(&node.id)
+                        && node.parent.as_ref().is_some_and(|p| under.contains(p))
+                })
+                .map(|node| node.id.clone())
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            under.extend(more);
+        }
+        let folders: Vec<_> = nodes
+            .iter()
+            .filter(|node| under.contains(&node.id))
+            .filter_map(|node| node.worktree())
+            .map(|folder| crate::worktree::Worktree::from(&folder))
+            .collect();
+        tokio::task::spawn_blocking(move || {
+            folders
+                .iter()
+                .try_for_each(|folder| git.make_again(&project, folder))
         })
         .await
         .map_err(RpcError::internal)?

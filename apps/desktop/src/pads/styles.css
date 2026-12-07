@@ -208,6 +208,9 @@
 
 .visual-drawing {
   width: 100%;
+}
+
+.visual-drawing-frame {
   height: var(--pad-editor-height);
   border: var(--hairline-width) solid var(--hairline);
   border-radius: var(--radius-control);
@@ -219,6 +222,95 @@
 .visual-drawing-surface {
   height: 100%;
   isolation: isolate;
+  position: relative;
+}
+
+/* DB2: the clicked box on the canvas, in the existing selected tint. */
+.visual-drawing .box-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.visual-drawing .box-selected {
+  position: absolute;
+  background: var(--selected);
+  pointer-events: none;
+}
+
+.visual-drawing .box-target {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* D6: Excalidraw's interactive canvas is z-index 2, so its stack is closed and the box buttons sit above it. The box answers pointer and keyboard in region paint. */
+.visual-drawing-surface .excalidraw {
+  position: relative;
+  z-index: 0;
+}
+
+.visual-drawing .box-target:hover {
+  background: var(--hover);
+}
+
+.visual-drawing .box-target:focus-visible {
+  background: var(--selected-hover);
+}
+
+/* DB2: a Mermaid box with a line answers like a quiet button: the pointer, and ink only. */
+.mermaid-box {
+  cursor: pointer;
+  outline: 0;
+}
+
+.mermaid-box .box-ground {
+  opacity: 0;
+}
+
+.mermaid-box:hover,
+.mermaid-box:focus-visible {
+  --box-ink: var(--text);
+}
+
+.mermaid-box:hover {
+  color: var(--hover);
+}
+
+.mermaid-box:focus-visible {
+  color: var(--selected-hover);
+}
+
+.mermaid-box:hover .box-ground,
+.mermaid-box:focus-visible .box-ground {
+  opacity: 1;
+}
+
+.mermaid-box:hover :is(text, .nodeLabel, .label),
+.mermaid-box:focus-visible :is(text, .nodeLabel, .label) {
+  color: var(--box-ink);
+}
+
+/* DB2: the clicked box's line and its link, under the drawing. */
+.box-place {
+  margin-top: var(--space-2);
+  font-size: var(--text-body);
+  overflow-wrap: anywhere;
+}
+
+.box-place .box-line {
+  margin: 0;
+  color: var(--text);
+}
+
+.box-place .box-link {
+  color: var(--grey);
+  font-size: var(--text-small);
 }
 
 /* U7414c: view and zen mode leave the compact layout's bottom bar and ≡ menu, which Excalidraw 0.18.1 renders for any canvas under 500 px high and offers no prop to drop. */
@@ -241,11 +333,6 @@
 
 .visual-drawing .visual-drawing-edit:is(:hover, :focus-visible) {
   color: var(--text);
-}
-
-.visual-drawing:has(.visual-error) {
-  height: auto;
-  border: 0;
 }
 
 /* P2544a: the library owns block interactions; the Pad supplies its gutter and ink. */

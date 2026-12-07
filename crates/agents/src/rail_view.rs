@@ -264,6 +264,10 @@ impl Shared {
             ) => false,
             None | Some(Slot::Gone) => true,
         };
+        door.ended_by = match slot {
+            Some(Slot::Running(run)) => run.ended_by(),
+            _ => None,
+        };
         door.has_conversation = door.can_resume;
         door.can_resume &= exited;
         door.yolo = match slot {
@@ -348,6 +352,11 @@ impl Agents {
     /// A8645g: the pin kept for Agent `wire`, `None` when it has none.
     pub fn pin(&self, wire: &str) -> Result<Option<contracts::agent::Pin>, RpcError> {
         Ok(self.shared.rail().pin(crate::rail::agent_id(wire)?)?)
+    }
+
+    /// RS8854: the cause Agent `wire`'s current Attempt ended with, kept across a Daemon restart.
+    pub fn run_end(&self, wire: &str) -> Result<Option<contracts::agent::RunEnd>, RpcError> {
+        Ok(self.shared.rail().run_end(crate::rail::agent_id(wire)?)?)
     }
 
     /// Resolve an Agent's current Rail name for prose, preserving storage failures.

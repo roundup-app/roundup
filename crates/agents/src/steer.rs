@@ -493,6 +493,11 @@ impl Shared {
                     .status
                     .as_ref()
                     .map_or(Kind::Working, |status| status.kind);
+                let answers_text = run
+                    .view()
+                    .status
+                    .as_ref()
+                    .is_some_and(|status| crate::stop_asks(status.kind, &status.label));
                 if let Some(attempt) = record.as_ref().and_then(|record| record.attempt.as_deref())
                 {
                     if run.attempt() != attempt {
@@ -526,7 +531,7 @@ impl Shared {
                     completion
                 } else {
                     if ahead
-                        || !matches!(kind, Kind::Idle | Kind::Error)
+                        || !(matches!(kind, Kind::Idle | Kind::Error) || answers_text)
                         || run
                             .steer()
                             .is_some_and(|steer| !steer.submitted.is_closed())

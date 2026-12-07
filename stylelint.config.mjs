@@ -98,8 +98,32 @@ const containerTokenThreshold = stylelint.createPlugin(containerRule, () => asyn
   }
 });
 
+const motionRule = 'roundup/compositor-only-motion';
+
+const layoutProps = /^(?:height|width|max-height|top|left|margin(?:-.+)?|padding(?:-.+)?|background-size|stroke-dashoffset)$/i;
+
+// M11: only transform and opacity interpolate, so a keyframe or a transition never names a layout or paint property.
+const compositorOnlyMotion = stylelint.createPlugin(motionRule, () => (root, result) => {
+  root.walkDecls((declaration) => {
+    const prop = declaration.prop.toLowerCase();
+    let named = null;
+
+    if (declaration.parent?.type === 'rule' && declaration.parent.parent?.type === 'atrule' && /keyframes$/i.test(declaration.parent.parent.name)) {
+      if (layoutProps.test(prop)) named = prop;
+    } else if (prop === 'transition' || prop === 'transition-property') {
+      named = declaration.value.split(/[\s,]+/).find(word => layoutProps.test(word)) ?? null;
+    }
+
+    if (!named) return;
+    stylelint.utils.report({
+      ruleName: motionRule, result, node: declaration,
+      message: `${named} must not be animated; only transform and opacity interpolate (M11)`,
+    });
+  });
+});
+
 export default {
-  plugins: ['stylelint-declaration-strict-value', noFocusRing, scrollDeclaresOverscroll, tokenElevation, containerTokenThreshold],
+  plugins: ['stylelint-declaration-strict-value', noFocusRing, compositorOnlyMotion, scrollDeclaresOverscroll, tokenElevation, containerTokenThreshold],
   overrides: [{ files: ['**/tokens.css'], rules: {
     'unit-disallowed-list': null,
     'color-no-hex': null,
@@ -119,6 +143,7 @@ export default {
     },
     [containerRule]: true,
     [focusRingRule]: true,
+    [motionRule]: true,
     [elevationRule]: true,
     'declaration-property-value-allowed-list': {
       '/^z-index$/i': ['-1', '0', '1', /^var\(--layer-(?:drawer|popover|dialog|menu|tooltip|toast)\)$/],

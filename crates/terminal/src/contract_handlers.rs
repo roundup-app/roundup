@@ -28,6 +28,9 @@ impl Terminals {
         if ctx.actor.kind == contracts::ActorKind::Agent {
             self.write_completed(&id, bytes).await
         } else {
+            if ctx.actor.kind == contracts::ActorKind::User {
+                self.note_user_input(&id);
+            }
             Ok(self.write_at(&id, &bytes, received)?)
         }
     }

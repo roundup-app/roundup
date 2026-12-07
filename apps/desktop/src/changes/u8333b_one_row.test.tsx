@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { screen, waitFor, within } from "@solidjs/testing-library";
 import { expect, it } from "vitest";
 import { copy } from "./copy";
 import { closeButton, counted, landed, lensGroup, moduleRow, openPaths, region, setUpView, showing, there } from "./viewHarness";
@@ -14,7 +14,7 @@ const head = () => there(region().querySelector<HTMLElement>(".module-head"));
 
 const pathRows = () => region().querySelectorAll(".diff-header");
 
-it("u8333b_the_list_starts_with_its_tabs_and_the_viewed_toggle_ends_that_row", async () => {
+it("u8333b_the_list_starts_with_its_tabs", async () => {
   await landed(() => ({ files: FILES }));
   await showing("crates/a/src/x.rs");
 
@@ -23,20 +23,9 @@ it("u8333b_the_list_starts_with_its_tabs_and_the_viewed_toggle_ends_that_row", a
 
   expect(side.firstElementChild).toBe(bar);
   expect(bar.contains(lensGroup().getByRole("radio", { name: /^Modules \d+$/ }))).toBe(true);
-  expect(within(bar).queryByRole("button", { name: copy.showViewed })).toBeNull();
-
-  fireEvent.keyDown(region(), { key: "v" });
-  const toggle = await within(bar).findByRole("button", { name: copy.showViewed });
-
-  expect(bar.contains(toggle)).toBe(true);
-  expect(there(bar.querySelector<HTMLElement>("[role=radiogroup]")).compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(toggle.getAttribute("aria-pressed")).toBe("false");
-  expect(region().querySelector('[data-key="m:crates/a"]')).toBeNull();
-  fireEvent.click(toggle);
-  await waitFor(() => expect(region().querySelector('[data-key="m:crates/a"]')).not.toBeNull());
 });
 
-it("u8333b_the_first_row_holds_path_counts_viewed_note_and_close", async () => {
+it("cvf1a_the_first_row_holds_path_counts_and_close", async () => {
   await landed(() => ({ files: FILES }));
   take(moduleRow("crates/b"));
   await showing("crates/b/src/z.rs");
@@ -44,7 +33,7 @@ it("u8333b_the_first_row_holds_path_counts_viewed_note_and_close", async () => {
   const row = within(head());
 
   expect(head().textContent).toMatch(/\+4.*-2/);
-  row.getByRole("button", { name: copy.viewed });
+  expect(row.queryByRole("button", { name: /^Send notes/ })).toBeNull();
   row.getByRole("button", { name: /^Note on / });
   expect(screen.getAllByRole("button", { name: copy.closeChanges })).toHaveLength(1);
   expect(closeButton()).toBeTruthy();
