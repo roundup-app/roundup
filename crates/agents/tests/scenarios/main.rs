@@ -48,6 +48,7 @@ mod rq1;
 mod rq2;
 mod rs8854;
 mod runs;
+mod sf8878;
 mod signal;
 mod spawn;
 mod start_attribution;

@@ -14,9 +14,6 @@ use crate::{Observation, Shared};
 /// real call takes 5.5 to 10 s wall on the owner's Mac.
 pub(crate) const MODEL_BOUND: Duration = Duration::from_secs(20);
 
-/// A7180b: the most lines `stop-check.log` keeps.
-const LOG_LINES: usize = 200;
-
 /// The longest question a label holds.
 const MAX_LABEL: usize = 120;
 
@@ -83,9 +80,17 @@ impl Shared {
         let (id, attempt, stop) = (id.to_owned(), attempt.to_owned(), Arc::clone(stop));
         tokio::spawn(async move {
             let (turn, started, text) = (&stop.0, stop.1, &stop.2);
-            let answer = tokio::time::timeout(MODEL_BOUND, shared.events.stop_model.question(text))
-                .await
-                .unwrap_or_else(|_| Err(format!("no answer in {} seconds", MODEL_BOUND.as_secs())));
+            let call = || async {
+                tokio::time::timeout(MODEL_BOUND, shared.events.stop_model.question(text))
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err(format!("no answer in {} seconds", MODEL_BOUND.as_secs()))
+                    })
+            };
+            let answer = match call().await {
+                Err(_) => call().await,
+                answer => answer,
+            };
             let question = match answer {
                 Ok(Some(question)) => match readable(&question) {
                     Some(question) => question,
@@ -111,20 +116,14 @@ impl Shared {
 impl Shared {
     /// A7180b: the failed call's time, the Agent's id and name and the cause, on stderr and as a
     /// line of `stop-check.log` in the state directory. None of the message is in it.
-    fn log_stop_failure(&self, id: &str, cause: &str) {
+    pub(crate) fn log_stop_failure(&self, id: &str, cause: &str) {
         let name = self.rail().name_or_gone(id).unwrap_or_default();
-        let line = format!(
-            "{} agent {id} ({name}): its stop stays idle, unread by the model: {}",
-            time::OffsetDateTime::now_utc()
-                .format(&time::format_description::well_known::Rfc3339)
-                .unwrap_or_default(),
-            cause.replace('\n', " ")
-        );
-        log::warn!("agents: {line}");
-        let _ = crate::links::append_log(
+        crate::links::log_failure(
             &self.rail_view.data_dir.join("stop-check.log"),
-            &line,
-            LOG_LINES,
+            id,
+            &name,
+            "its stop stays idle, unread by the model",
+            cause,
         );
     }
 }
@@ -499,6 +498,73 @@ mod tests {
 
     use crate::events::a7180_tests::fixture;
     use std::sync::atomic::Ordering;
+
+    fn stop_log(fixture: &crate::events::a7180_tests::Fixture) -> String {
+        std::fs::read_to_string(fixture.shared.rail_view.data_dir.join("stop-check.log"))
+            .unwrap_or_default()
+    }
+
+    /// SN1: a failed call runs once more and logs only the second failure.
+    #[tokio::test]
+    async fn sn1_a_failed_call_retries_once_and_logs_only_the_second_failure() {
+        let fixture = fixture(Err("exit: exit status: 1: boom"), None);
+        fixture.turn("Here is what you asked for.");
+        fixture.settle(2).await;
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(fixture.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(stop_log(&fixture).lines().count(), 1);
+        assert_eq!(fixture.status()["kind"], "idle");
+    }
+
+    #[tokio::test]
+    async fn sn1_a_retry_that_answers_writes_no_line() {
+        let fixture = fixture(Ok(None), None);
+        fixture.fail_first.store(true, Ordering::SeqCst);
+        fixture.turn("Here is what you asked for.");
+        fixture.settle(2).await;
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(fixture.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(stop_log(&fixture), "");
+    }
+
+    #[test]
+    fn sn2_the_same_cause_five_times_is_one_line_x5() {
+        let fixture = fixture(Ok(None), None);
+        for _ in 0..5 {
+            fixture.shared.log_stop_failure(&fixture.id, "boom");
+        }
+        let log = stop_log(&fixture);
+        assert_eq!(log.lines().count(), 1, "{log}");
+        assert!(log.trim_end().ends_with("boom x5"), "{log}");
+        fixture.shared.log_stop_failure(&fixture.id, "other");
+        fixture.shared.log_stop_failure("agent-other", "other");
+        assert_eq!(stop_log(&fixture).lines().count(), 3);
+    }
+
+    #[test]
+    fn sn3_an_empty_cause_is_refused() {
+        let fixture = fixture(Ok(None), None);
+        fixture.shared.log_stop_failure(&fixture.id, " \n ");
+        assert_eq!(stop_log(&fixture), "");
+    }
+
+    #[test]
+    fn sn3_an_exit_status_alone_is_never_the_line() {
+        let fixture = fixture(Ok(None), None);
+        fixture
+            .shared
+            .log_stop_failure(&fixture.id, "exit: exit status: 1");
+        let log = stop_log(&fixture);
+        assert!(
+            log.contains("no cause: the call exited without output"),
+            "{log}"
+        );
+        assert!(!log.contains("exit status"), "{log}");
+    }
 
     const OWN_WORK_STOP: &str = "Waiting for the check run to finish so its log can be read.";
 
