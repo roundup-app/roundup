@@ -12,6 +12,9 @@ export const storageCopy = {
 const pluralSuffix = (count: number) => count === 1 ? "" : "s";
 
 export const copy = {
+  alertWriteLog: "Alert write failed",
+  agentLinksLog: "agent.links failed",
+  agentMadeLog: "agent.made failed",
   resumeNote: "Your last turn was cut off by a Claude service error. Please continue where you left off.",
   actionsUnregistered: "The App could not register its actions.",
   projectNoLongerOpen: "Project is closed.",

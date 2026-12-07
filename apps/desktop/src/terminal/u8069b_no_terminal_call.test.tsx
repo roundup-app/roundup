@@ -1,6 +1,7 @@
 import { cleanup, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RailNode } from "@contracts/agent/RailNode";
+import * as tauri from "../app/tauri";
 import { info } from "../testing/nodes";
 import { mountCentre } from "../testing/centreFixture";
 import { connectFakeProject, mountPane } from "./paneHarness";
@@ -24,31 +25,31 @@ describe("U8069b", () => {
   });
 
   it("u8069b_a_terminal_call_without_an_id_is_refused_and_logs_the_missing_id", async () => {
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logged = vi.spyOn(tauri, "writeAppLog").mockResolvedValue(undefined);
     const { app, screens } = await mountPane([]);
 
     screens().resize("", { cols: 80, rows: 24 });
 
     expect(app.calls.filter((call) => call.method === "terminal.resize")).toEqual([]);
-    expect(logged.mock.calls.map(([line]) => line)).toEqual(["terminal.resize: missing terminal id"]);
+    expect(logged.mock.calls.map(([, line]) => line)).toEqual(["terminal.resize: missing terminal id"]);
   });
 
   it("u8069b_catch_up_and_output_calls_without_an_id_are_refused_and_log_the_missing_id", async () => {
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logged = vi.spyOn(tauri, "writeAppLog").mockResolvedValue(undefined);
     const { app, connected } = await connectFakeProject([]);
 
     // SAFETY: the guard returns before the emulator is touched, so no Emulator member is read.
-    const restored = await restoreScrollback(connected, "", "inc", {} as Emulator, true, 0, () => true, () => {});
+    const restored = await restoreScrollback(connected, "", "inc", {} as Emulator, true, 0, () => true);
     const watched = await createWatches({ connected, exited: () => false, streaming: () => false, shownTo: new Map(), disposed: () => false }).subscribe("", () => {}, () => true);
 
     expect([restored, watched]).toEqual([null, null]);
     expect(app.calls.filter((call) => call.method === "terminal.catchUp")).toEqual([]);
     expect(app.outputSubscriptions).toEqual([]);
-    expect(logged.mock.calls.map(([line]) => line)).toEqual(["terminal.catchUp: missing terminal id", "terminal.output: missing terminal id"]);
+    expect(logged.mock.calls.map(([, line]) => line)).toEqual(["terminal.catchUp: missing terminal id", "terminal.output: missing terminal id"]);
   });
 
   it("u8069c_typing_into_a_terminal_without_an_id_sends_no_write_and_logs_the_missing_id", async () => {
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logged = vi.spyOn(tauri, "writeAppLog").mockResolvedValue(undefined);
     const { app, emulators, screens } = await mountPane([]);
     const host = document.body.appendChild(document.createElement("div"));
     const field = host.appendChild(document.createElement("textarea"));
@@ -60,17 +61,17 @@ describe("U8069b", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(app.calls.filter((call) => call.method === "terminal.write")).toEqual([]);
-    expect(logged.mock.calls.map(([line]) => line)).toContain("terminal.write: missing terminal id");
+    expect(logged.mock.calls.map(([, line]) => line)).toContain("terminal.write: missing terminal id");
   });
 
   it("u8069c_loading_a_snapshot_without_an_id_sends_no_snapshot_and_logs_the_missing_id", async () => {
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logged = vi.spyOn(tauri, "writeAppLog").mockResolvedValue(undefined);
     const { app, screens } = await mountPane([], [info("", { running: false, exit_code: 0 })]);
 
     screens().show("", document.body.appendChild(document.createElement("div")));
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(app.calls.filter((call) => call.method === "terminal.snapshot")).toEqual([]);
-    expect(logged.mock.calls.map(([line]) => line)).toContain("terminal.snapshot: missing terminal id");
+    expect(logged.mock.calls.map(([, line]) => line)).toContain("terminal.snapshot: missing terminal id");
   });
 });

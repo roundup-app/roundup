@@ -1,6 +1,7 @@
 import { copy as sharedCopy, type CopyValue } from "../sharedCopy";
 
 export const copy = {
+  checkPrsLog: "todo.checkPrs failed",
   copying: sharedCopy.copying,
   discarding: sharedCopy.discarding,
   closing: "Closing…",
