@@ -471,4 +471,52 @@ mod tests {
             "the echo arrived before the flood's last frame"
         );
     }
+
+    #[tokio::test]
+    async fn tl8932a_the_daemon_keeps_no_second_log() {
+        use contracts::terminal::{CatchUp, CatchUpParams};
+
+        // `Port` is its sender and its selections: no byte buffer to hold a second log.
+        let Port {
+            frames: _,
+            selected,
+        } = Port::new().0;
+        let Selected {
+            tasks: _,
+            next_handle: _,
+        } = &*selected;
+
+        const LOG_BYTES: usize = 1_048_576;
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = terminal::Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
+        let id = terminals.open_read_only("8932", 80, 24).unwrap();
+        let mut seed = 0x8932_u64;
+        let input: Vec<u8> = (0..3 << 20)
+            .map(|_| {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                (seed >> 56) as u8
+            })
+            .collect();
+        for chunk in input.chunks(8192) {
+            terminals.append(&id, chunk).unwrap();
+        }
+        let incarnation = terminals.list().await.remove(0).incarnation;
+        let oldest = (input.len() - LOG_BYTES) as u64;
+        let reply = |after| {
+            terminals.catch_up(&CatchUpParams {
+                id: id.clone(),
+                incarnation: incarnation.clone(),
+                after,
+            })
+        };
+        let CatchUp::Contiguous { data, after, .. } = reply(oldest).unwrap() else {
+            panic!("the oldest retained offset is a gap")
+        };
+        assert_eq!(after, input.len() as u64);
+        assert_eq!(
+            STANDARD.decode(data).unwrap(),
+            input[input.len() - LOG_BYTES..]
+        );
+        assert!(matches!(reply(oldest - 1).unwrap(), CatchUp::Gap { from, .. } if from == oldest));
+    }
 }
