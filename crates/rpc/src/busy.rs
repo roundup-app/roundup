@@ -174,7 +174,7 @@ pub struct ThreadReading {
 /// The thread kind a thread's name says: the runtime's workers, the watchers and the blocking pool.
 pub fn thread_kind(name: &str) -> Option<BusyKind> {
     [
-        ("worker", BusyKind::Worker),
+        ("worker", BusyKind::Runtime),
         ("watch", BusyKind::Watcher),
         ("notify", BusyKind::Watcher),
         ("blocking", BusyKind::Blocking),
@@ -187,7 +187,7 @@ pub fn thread_kind(name: &str) -> Option<BusyKind> {
 /// FC8936a: one row per thread kind, each thread's CPU counted in the kind that ran it, and `child` from `wait4` rusage. A thread of no known kind is counted as `runtime`, so no CPU sits in no row.
 pub fn thread_rows(threads: &[ThreadReading], child_cpu_ms: f64, self_cpu_ms: f64) -> Vec<BusyRow> {
     let mut rows: Vec<BusyRow> = [
-        BusyKind::Worker,
+        BusyKind::Runtime,
         BusyKind::Watcher,
         BusyKind::Blocking,
         BusyKind::Child,
@@ -206,7 +206,7 @@ pub fn thread_rows(threads: &[ThreadReading], child_cpu_ms: f64, self_cpu_ms: f6
     })
     .collect();
     for thread in threads {
-        let kind = thread_kind(&thread.name).unwrap_or(BusyKind::Worker);
+        let kind = thread_kind(&thread.name).unwrap_or(BusyKind::Runtime);
         if let Some(row) = rows.iter_mut().find(|row| row.kind == kind) {
             row.cpu_ms += thread.cpu_ms;
             row.calls += 1;
@@ -214,7 +214,7 @@ pub fn thread_rows(threads: &[ThreadReading], child_cpu_ms: f64, self_cpu_ms: f6
     }
     // CPU of threads that have exited, or that the OS cannot list, is no thread's: the workers own it.
     let listed: f64 = threads.iter().map(|thread| thread.cpu_ms).sum();
-    if let Some(row) = rows.iter_mut().find(|row| row.kind == BusyKind::Worker) {
+    if let Some(row) = rows.iter_mut().find(|row| row.kind == BusyKind::Runtime) {
         row.cpu_ms += (self_cpu_ms - listed).max(0.0);
     }
     rows
@@ -323,7 +323,7 @@ mod tests {
         while spin.elapsed().as_millis() < 100 {}
         let rows = snapshot();
         for kind in [
-            BusyKind::Worker,
+            BusyKind::Runtime,
             BusyKind::Watcher,
             BusyKind::Blocking,
             BusyKind::Child,
