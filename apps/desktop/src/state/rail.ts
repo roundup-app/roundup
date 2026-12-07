@@ -775,8 +775,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
       const result = await applying(() => app.rpc("rail.rename", { id, name }));
 
       // The read holds the Daemon's name before the pending change lifts, so the row never shows the old one between them.
-      if (result.kind === "applied") await state.refresh();
-      else if (result.kind === "pending") state.keepAsked(id, { kind: "rename", asked: name, base });
+      await (result.kind === "applied" ? state.refresh() : result.kind === "pending" && state.keepAsked(id, { kind: "rename", asked: name, base }));
       lift();
 
       if (renaming.get(id) === lift) renaming.delete(id);
