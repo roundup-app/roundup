@@ -1,6 +1,7 @@
 import { copy as sharedCopy } from "../sharedCopy";
 
 export const copy = {
+  emulatorReadyLog: "Emulator start failed",
   starting: sharedCopy.starting,
   runPrinted: (command: string) => `Run ${command}`,
   terminalFocusChanged: "Terminal focus changed",
