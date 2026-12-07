@@ -59,7 +59,7 @@ export const usePadChanges = (list: PadList, initial: Pick<PadRow, "incarnation"
       return;
     }
 
-    void failureOf(async () => { setAfter((await connected.app.rpc("pad.read", { name: pad.name })).text); }).then(message => {
+    void failureOf(async () => { setAfter((await connected.app.rpc("pad.peek", { name: pad.name })).text); }).then(message => {
       if (message !== null) { setDiffing(false); onFailure(message); }
     });
   });

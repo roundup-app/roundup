@@ -16,6 +16,7 @@ it("p2544d_stale_write_without_event_keeps_draft", async () => {
   const remote = { ...pad, text: "original remote", revision: 2 };
   const intervening = { ...pad, text: "original remote intervening", revision: 3 };
   app.handlers["pad.list"] = () => [pad];
+  app.handlers["pad.peek"] = () => pad;
   app.handlers["pad.read"] = () => pad;
   // Replies are supplied facts. Rust's p2544d_write_revision_guard owns atomic storage refusal.
   app.handlers["pad.write"] = () => { throw new RpcError(-32003, "pad notes is at revision 2"); };
@@ -27,6 +28,7 @@ it("p2544d_stale_write_without_event_keeps_draft", async () => {
 
     // No pad.changed Event precedes either stale reply.
     app.handlers["pad.list"] = () => [remote];
+    app.handlers["pad.peek"] = () => remote;
     fireEvent.input(field, { target: { value: "my draft" } });
     flush();
     fireEvent.focusOut(field);
@@ -38,6 +40,7 @@ it("p2544d_stale_write_without_event_keeps_draft", async () => {
       { method: "pad.write", params: { name: "notes", text: "my draft", expectedRevision: 1, expectedIncarnation: pad.incarnation } },
     ]);
     app.handlers["pad.list"] = () => [intervening];
+    app.handlers["pad.peek"] = () => intervening;
     app.handlers["pad.write"] = () => { throw new RpcError(-32003, "pad notes is at revision 3"); };
 
     fireEvent.click(screen.getByText("Keep mine"));
@@ -104,7 +107,7 @@ it("p2544e_reopen_saved_agent_work", async () => {
       order: { kind: "work", ask: "Produce the review Pad", limits: [] },
     });
 
-    await expect.poll(() => app.rpc("pad.list", null), { timeout: 30_000 }).toMatchObject([
+    await expect.poll(async () => [await app.rpc("pad.read", { name: "agent-work" })], { timeout: 30_000 }).toMatchObject([
       { name: "agent-work", home: home.id, text: visualSource, revision: 1 },
     ]);
 

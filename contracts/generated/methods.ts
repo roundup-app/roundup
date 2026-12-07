@@ -338,6 +338,7 @@ export type RpcMethods = {
   "todo.removeRef": { params: todo_RefParams; result: todo_Todo };
   "pad.create": { params: pad_CreateParams; result: pad_Pad };
   "pad.read": { params: pad_PadName; result: pad_Pad };
+  "pad.peek": { params: pad_PadName; result: pad_Pad };
   "pad.list": { params: null; result: pad_PadRow[] };
   "pad.rename": { params: pad_RenameParams; result: pad_Pad };
   "pad.write": { params: pad_WriteParams; result: pad_Pad };

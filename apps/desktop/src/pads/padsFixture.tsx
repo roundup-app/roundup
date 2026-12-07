@@ -265,7 +265,7 @@ export const waitForReload = async (app: FakeApp, atLeast = 1) => {
 
   if (!settled) throw new Error("No mounted Pad list owns this read");
   await settled();
-  // A changed Revision is then read with `pad.read`, which settles a macrotask after the list does.
+  // A changed Revision is then read with `pad.peek`, which settles a macrotask after the list does.
   await new Promise(resolve => setTimeout(resolve, 0));
   flush();
 };

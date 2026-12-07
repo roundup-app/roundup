@@ -253,7 +253,7 @@ const PadBody = (props: {
       if (current.revision === pad().revision) return;
 
       // A list row carries no text, so a Revision this Drawer has not seen is read.
-      void connected.app.rpc("pad.read", { name }).then(full => {
+      void connected.app.rpc("pad.peek", { name }).then(full => {
         if (closed || sameContent(full, pad())) return;
 
         setPad({ ...full });

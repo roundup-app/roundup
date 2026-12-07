@@ -195,6 +195,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Pad rename (`pad.rename`, `RenameParams`, `new_name`, `newName`, `PadRenamed`, `previous_name`) | same | — |
 | Pad source state (`PadSourceState`, `source_state`) | same | — |
 | List row (`PadRow`, `TodoRow` in `contracts::pad`, `contracts::todo`: a Pad or Todo without its `text` or `body`, what `pad.list` and `todo.list` answer) | none | — |
+| Peek (`pad.peek`: one Pad's text read without logging a Touch, for the App's open Drawer) | none | — |
 | Pad deletion (`PadDeletion`) | same | — |
 | Pad (`ExportParams.text`, `ExportParams.images`, `ExportImage`) | same | scratchpad |
 | Shortcut file (`ShortcutFileExport`, `shortcuts.export`) | Save to file… | — |

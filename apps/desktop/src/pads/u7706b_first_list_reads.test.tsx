@@ -10,14 +10,14 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); });
 
 const at = (name: string, revision: number, text = `text of ${name}`): Pad => ({ ...padOf(name, AGENT, text), revision });
 
-/** Holds every `pad.read` reply until released, answering with `answer`'s Pad. */
+/** Holds every `pad.peek` reply until released, answering with `answer`'s Pad. */
 type Fake = Parameters<NonNullable<NonNullable<Parameters<typeof openShelf>[4]>["wrap"]>>[0];
 
 const gated = (answer: (name: string) => Pad) => {
   const gate = { inflight: 0, peak: 0, waiting: new Array<() => void>() };
 
   const wrap = (app: Fake) => {
-    app.handlers["pad.read"] = ({ name }) => new Promise(resolve => {
+    app.handlers["pad.peek"] = ({ name }) => new Promise(resolve => {
       gate.inflight += 1;
       gate.peak = Math.max(gate.peak, gate.inflight);
       gate.waiting.push(() => { gate.inflight -= 1; resolve(answer(name)); });

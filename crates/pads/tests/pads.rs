@@ -164,6 +164,24 @@ async fn p2_any_actor_rewrites_and_appends() {
 }
 
 #[tokio::test]
+async fn re8934b_peek_returns_the_text_and_logs_no_touch() {
+    let rig = Rig::new();
+    let a = agent("a");
+    rig.ok(&a, "pad.create", json!({"name": "a", "text": "body"}))
+        .await;
+    let peeked = rig.ok(&a, "pad.peek", json!({"name": "a"})).await;
+    assert_eq!(peeked["text"], "body");
+    let verbs: Vec<_> = rig
+        .touches
+        .history("pad:a")
+        .unwrap()
+        .iter()
+        .map(|t| t.verb)
+        .collect();
+    assert_eq!(verbs, [Verb::Wrote]);
+}
+
+#[tokio::test]
 async fn p3_list_is_ordered_and_read_is_logged() {
     let rig = Rig::new();
     let a = agent("a");

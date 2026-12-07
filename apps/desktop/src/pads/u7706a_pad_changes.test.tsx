@@ -151,6 +151,6 @@ describe("u7706a a Pad changed since the user read it shows what changed", () =>
     fireEvent.click(await screen.findByRole("button", { name: copy.changesSince }));
     await waitFor(() => expect(diffs()).toBe(1));
     fireEvent.click(screen.getByRole("button", { name: copy.changesSince }));
-    expect(opened.calls().slice(before)).toEqual(["pad.read"]);
+    expect(opened.calls().slice(before)).toEqual(["pad.peek"]);
   });
 });

@@ -126,6 +126,7 @@ export const CONTRACT = {
     "pad.getDeletion": "36b304246f1fd0cc",
     "pad.list": "fd3c43a30827ef36",
     "pad.move": "3267de2480a7fba3",
+    "pad.peek": "a0aa27621c14eff0",
     "pad.read": "6af43b9b9049f4f9",
     "pad.redoDelete": "5e0f9589dbdbc45a",
     "pad.rename": "c0659e846afb4351",

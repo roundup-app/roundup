@@ -345,6 +345,7 @@ export const padHandlers = (store: PadStore, announce: Announce, actor: () => Ac
 
  return row; }),
     "pad.read": ({ name }) => revised(find(store.pads, (pad) => padKey(pad.name) === padKey(name), `pad ${name}`)),
+    "pad.peek": ({ name }) => revised(find(store.pads, (pad) => padKey(pad.name) === padKey(name), `pad ${name}`)),
     "pad.create": ({ name, text }) => {
       if (name.trim() === "") throw new RpcError(INVALID_PARAMS, "a Pad needs a name");
 
