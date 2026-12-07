@@ -12,7 +12,8 @@ import { debounce } from "@solid-primitives/scheduled";
 import { copy } from "./copy";
 import { BusyButton } from "../ui/BusyButton";
 import { Icon } from "../ink/Icon";
-import { createEffect, createMemo, createSignal, flush as commitWrites, lazy, Loading, onCleanup, Show, useContext, untrack, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, flush as commitWrites, lazy, Loading, onCleanup, onSettled, Show, useContext, untrack, type Accessor } from "solid-js";
+import { holdPlace } from "../ui/holdPlace";
 import type { Actor } from "@contracts/Actor";
 import type { Pad } from "@contracts/pad/Pad";
 import { ItemDrawer } from "../drawer/ItemDrawer";
@@ -110,6 +111,8 @@ const PadBody = (props: {
   /** The Pad took this name from its own title (U7641a); a Drawer keyed by name reopens on it. */
   onRenamed?: ((name: string) => void) | undefined;
 }) => {
+  let body: HTMLElement | undefined;
+  onSettled(() => body ? holdPlace(body, () => body!.querySelector(".pad-editor")) : undefined);
   const connected = useConnectedProject();
   const list = usePadList();
   const maximised = useContext(DrawerMaximisedContext), changes = usePadChanges(list, props.initial, () => props.pads());
@@ -490,7 +493,7 @@ const PadBody = (props: {
       </>; } });
 
   return (
-    <div class="pad-body" data-pad-width={maximised() ? width() : undefined} data-history-region={`pad:${destination.object}`}>
+    <div class="pad-body" ref={element => { body = element; }} data-pad-width={maximised() ? width() : undefined} data-history-region={`pad:${destination.object}`}>
       <div class="pad-head">
         <span class="pad-head-title">
           <Show when={reading()} fallback={<PadTitle name={name} incarnation={destination.object} onRenamed={props.onRenamed} locked={deleted()} reload={list.reload} returnFocus={() => editor?.focus()} fail={message => { if (message === null) actionFailure.clear(); else actionFailure.show(message); }} />}><span class="pad-head-name">{name}</span></Show>

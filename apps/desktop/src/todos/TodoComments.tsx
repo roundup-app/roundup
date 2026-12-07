@@ -2,7 +2,8 @@ import { plainFailure } from "../app/refusalCopy";
 import { isDoor } from "../state/doorNode";
 import { applying } from "../app/pending";
 import { captureFocus } from "../keys/focus";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, createStore, reconcile } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack, createStore, reconcile } from "solid-js";
+import { holdPlace, scrollingParent } from "../ui/holdPlace";
 import type { Change } from "@contracts/todo/Change";
 import { createTodoHistory } from "./TodoHistory";
 import { createReply } from "../state/read";
@@ -218,6 +219,8 @@ export const TodoComments = (props: { id: number; onSent?: ((focus: ReturnType<t
   createMessageToast({ started: true, get message() { return failure(); }, dismiss: () => dismiss(loaded()), recover: { run: () => refetch(), label: copy.commentRetry } });
   createMessageToast({ started: true, get message() { return sendFailure(); }, dismiss: () => setSendFailure(null) });
   createMessageToast({ started: true, get message() { return copyFailure(); }, dismiss: () => setCopyFailure(null) });
+
+  onSettled(() => section ? holdPlace(section, () => scrollingParent(section!)) : undefined);
 
   return <section class="todo-comments" aria-label={copy.activity} ref={section} onContextMenu={commentMenu}>
     <div class="todo-activity-head"><h3>{copy.activity}</h3>{history.copy}</div>
