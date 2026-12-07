@@ -2,7 +2,7 @@
 export const refusedForNoId = (method: string, id: string | null | undefined): boolean => {
   if (id) return false;
 
-  console.error(`${method}: missing terminal id`);
+  logBug(`${method}: missing terminal id`);
 
   return true;
 };

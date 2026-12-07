@@ -87,6 +87,7 @@ import { createEdgePeek } from "./ui/edgePeek";
 import { createWidths } from "./resize/widths";
 import { RailStrip } from "./rail/RailStrip";
 import { isDoor } from "./state/doorNode";
+import { logFailure } from "./app/log";
 
 const ForkSheet = lazy(() => import("./fork/ForkSheet").then(module => ({ default: module.ForkSheet })));
 
@@ -205,7 +206,7 @@ export const App = (props: {
   const inFront = () => document.hasFocus() && document.visibilityState === "visible";
   const toasts = createToastQueue(inFront, untrack(() => props.chime) ?? webChime()), writing = createWriting(inFront);
   /** U6249d: a failure of OS integration (Dock badge, State alert, menu bar) is not the user's to act on; the log holds its cause and the screen shows nothing. */
-  const hide = (cause: string) => console.error(cause);
+  const hide = (cause: string) => logFailure("OS integration failed", cause);
   const alerts = createStateAlerts(alert => props.app.stateAlert(alert), inFront, cause => { if (cause !== null) hide(cause); });
   const projectAlerts = createProjectAlerts();
   // U348: a drag of files over the window; the Projects' regions hear the drops it lets through.
