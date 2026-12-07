@@ -248,6 +248,7 @@ fn start_with(
             let script = script
                 .replace("{FAKE}", &fake.display().to_string())
                 .replace("{CONV}", &writes_conversation(&base))
+                .replace("{HOLD}", &base.join("session-hold").display().to_string())
                 .replace("{CMDS}", &cmds.display().to_string())
                 .replace("{HANDSHAKE}", &sidecar().join("fake-claude.mjs").display().to_string());
             format!("#!/bin/sh\n{script}\n")
@@ -650,9 +651,15 @@ async fn hu20a_a_resume_ends_at_once_on_a_stop_ref() {
     assert!(!run.path("launches").exists());
 }
 
+/// The fake `claude`, its `--resume` start held before SessionStart until `{HOLD}` exists.
+const RESUME_HELD: &str =
+    "{CONV}export FAKE_CLAUDE_SESSION_HOLD={HOLD}\nprintf 'AGENT-SCREEN-8830 '\nexec {FAKE} \"$@\"";
+
 #[tokio::test]
 async fn hu20a_the_resume_runs_agent_resume_from_the_saved_conversation() {
-    let mut run = start_with(false, true, Some("k0"), true, None);
+    // A real Agent signals inside its turn, before the Idle that ends it, so the fake holds its
+    // SessionStart (and the Idle it brings) until the signal is sent.
+    let mut run = start_with(false, true, Some("k0"), true, Some(RESUME_HELD));
     let launch = until("the fake claude to start", || {
         std::fs::read_to_string(run.path("launches"))
             .ok()
@@ -662,6 +669,7 @@ async fn hu20a_the_resume_runs_agent_resume_from_the_saved_conversation() {
     assert!(launch.contains("--resume"), "{launch}");
     assert!(run.seen().is_none(), "a resume starts no new step");
     needs_you(&run).await;
+    std::fs::write(run.path("session-hold"), "").unwrap();
     until("the run to end", || run.child.try_wait().unwrap()).await;
     let (_, reports) = outbox(&run);
     assert_eq!(types(&reports).last(), Some(&"question"));
