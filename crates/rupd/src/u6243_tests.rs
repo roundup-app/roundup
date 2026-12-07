@@ -69,7 +69,7 @@ async fn settle() {
         .unwrap();
 }
 
-fn tells(events: &mut tokio::sync::broadcast::Receiver<contracts::Event>) -> usize {
+fn tells(events: &mut rpc::Live) -> usize {
     let mut count = 0;
     while let Ok(event) = events.try_recv() {
         count += usize::from(matches!(
@@ -179,12 +179,7 @@ impl Peer {
 }
 
 /// Each move of a derived value is told once, and nothing is told when nothing moved.
-async fn audit(
-    run: &Run,
-    events: &mut tokio::sync::broadcast::Receiver<contracts::Event>,
-    last: &mut Told,
-    step: &Step,
-) {
+async fn audit(run: &Run, events: &mut rpc::Live, last: &mut Told, step: &Step) {
     let now = fresh(run).await;
     let count = tells(events);
     // A step may move two values in turn (a status, then the push it queues): each is told

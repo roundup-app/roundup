@@ -11,6 +11,7 @@ pub(crate) enum Frame {
     /// TF8931a: a Terminal's bytes, the header and the chunk the Terminal already holds, written
     /// as they are.
     Output([u8; rpc::output_frame::HEAD], Arc<[u8]>),
+    Shared(bytes::Bytes),
 }
 
 impl From<Value> for Frame {
@@ -26,17 +27,19 @@ impl Frame {
             Self::Value(value) => Ok(value),
             Self::Json(text) => serde_json::from_str(&text),
             Self::Output(..) => Err(serde::de::Error::custom("a binary output frame is not JSON")),
+            Self::Shared(line) => serde_json::from_slice(&line),
         }
     }
 
-    pub(super) fn into_line(self) -> io::Result<Vec<u8>> {
+    pub(super) fn into_line(self) -> io::Result<bytes::Bytes> {
         let mut bytes = match self {
+            Self::Shared(line) => return Ok(line),
             Self::Value(value) => serde_json::to_vec(&value).map_err(io::Error::other)?,
             Self::Json(text) => text.into_bytes(),
             Self::Output(head, bytes) => [&head[..], &bytes].concat(),
         };
         bytes.push(b'\n');
-        Ok(bytes)
+        Ok(bytes.into())
     }
 }
 

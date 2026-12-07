@@ -4404,6 +4404,7 @@ version = "0.0.0"
 dependencies = [
  "allocation-counter",
  "async-trait",
+ "bytes",
  "contracts",
  "insta",
  "proptest",
