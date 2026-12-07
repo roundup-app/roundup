@@ -2,16 +2,19 @@ import { labels, copy as sharedCopy, type CopyValue } from "../sharedCopy";
 
 export const storageCopy = {
   saveRetry: "Retry saving",
+  // U8909b: names what is unsaved and what to do; the cause goes to the App log, never here.
   /** @prose */
-  failure: (problems: readonly { key: string; cause: string }[]) => {
-    const work = [...new Set(problems.map(problem => labels.get(problem.key.split(":")[1] ?? "") ?? "saved work"))];
-    const causes = [...new Set(problems.map(problem => problem.cause))];
+  failure: (problems: readonly { key: string }[]) => {
+    const work = [...new Set(problems.map(problem => labels.get(problem.key.split(":")[1] ?? "") ?? "your changes"))];
 
-    return `Could not save ${work.join(", ")}: ${causes.join("; ")}. Retry saving.`;
+    return `Could not save ${work.join(", ")}. Retry before you quit, or these changes are lost.`;
   },
 } as const;
 
 export const copy = {
+  osIntegrationLog: "OS integration failed",
+  materialFollowLog: "Material follow failed",
+  openLinkLog: "Link open failed",
   retrying: sharedCopy.retrying,
   rpcFailure: sharedCopy.rpcFailure,
   captureOff: (cause: string) => `Quick capture could not start. ${cause}`,

@@ -43,7 +43,6 @@ export type Stream = Backlog & {
 
 /** What the pump reads and writes of a displayed Terminal. */
 export type PumpHolder = {
-  retain: () => void;
   incarnation: string | undefined;
   emulator: Emulator;
   stream: Stream | null;
@@ -128,7 +127,6 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
 
       try {
         holder.emulator.write(bytes, () => {
-          holder.retain();
 
           const took = performance.now() - started;
 
@@ -166,13 +164,12 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
     const retained = await restoreScrollback(
       connected, id, holder.incarnation, holder.emulator, holder.complete, shownTo.get(id),
       () => isOpen(stream) && stream.after === null && !stream.lost,
-      cause => console.warn(appCopy.terminalOutputNotKept(cause)),
     );
 
     if (!isOpen(stream) || refusedForNoId("terminal.snapshot", id)) return false;
 
     if (retained !== null) {
-      // The restored size came from saved scrollback, not from the PTY.
+      // The emulator kept its own size, not the PTY's.
       holder.resizeSize = null;
       stream.after = retained;
       requestAnimationFrame(() => reflow(id, holder));
@@ -225,7 +222,6 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
       if (!(await load(id, holder, stream))) return;
 
       holder.complete = true;
-      holder.retain();
       failures.set(id, "snapshot", null);
       acknowledgeSelected(id);
     } catch (thrown) {

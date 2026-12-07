@@ -13,6 +13,8 @@ import { routeWebLinks } from "./app/webLinks";
 import { setLinkOpener } from "./pads/boxLines";
 import { boxLinkOpener } from "./terminal/boxLink";
 import { applyForkColour } from "./app/forkColour";
+import { logFailure } from "./app/log";
+import { copy } from "./app/copy";
 
 trackScrollbars(document);
 
@@ -25,7 +27,9 @@ const tauri = createTauriApp();
 // Native preferences must open before any ordinary App surface or editor mounts.
 const capturing = new URLSearchParams(location.search).has("capture");
 
-if (!capturing) void followMaterial(document.documentElement).catch(error => console.error(error));
+if (!capturing) {
+  void followMaterial(document.documentElement).catch(error => logFailure(copy.materialFollowLog, error));
+}
 
 // U6044a: the root wears the Fork colour before the first view mounts; it and the Project read share no input, so they start together.
 await Promise.all([capturing ? null : tauri.projects(), applyForkColour(tauri, document.documentElement)]);
