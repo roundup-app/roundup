@@ -217,9 +217,9 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
         if (!created && !untrack(() => store.rows.some(todo => todo.id === id))) return await reload();
 
         setStore(draft => {
-          const held = draft.rows.find(todo => todo.id === id);
+          const current = draft.rows.find(todo => todo.id === id);
 
-          if (held) reconcile(row, "id")(held);
+          if (current) reconcile(row, "id")(current);
           else draft.rows.push(row);
         });
         setRows(() => store.rows);
@@ -234,7 +234,7 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
   };
 
   onCleanup(
-    events.subscribe((event) => {
+    events.subscribe((event) => untrack(() => {
       if (event.name === "todo.deleted") {
         setStore(draft => { reconcile(draft.rows.filter(todo => todo.id !== event.data.id), "id")(draft.rows); });
         setRows(() => store.rows);
@@ -242,7 +242,7 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
       } else if (event.name === "todo.created" || event.name === "todo.updated" || event.name === "todo.restored" || event.name === "todo.unblocked") {
         patch(event.data.id, event.name === "todo.created");
       }
-    }),
+    })),
   );
 
   const [shown, setShown] = createSignal<readonly { todo: TodoRow; known: ReadonlySet<number> }[]>([]);
