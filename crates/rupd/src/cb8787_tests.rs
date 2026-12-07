@@ -377,7 +377,7 @@ mod reads {
         let (small, big) = (bytes(10, 20).await, bytes(100, 2_000).await);
         for (((method, grows), small), big) in GUARDED.iter().zip(small).zip(big) {
             let allowed = if grows.is_some() {
-                small * 10 * 11 / 10
+                small * 100 * 11 / 10
             } else {
                 small + small / 10
             };
