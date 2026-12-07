@@ -210,22 +210,15 @@ impl Host {
     fn watch(
         &self,
         changes: mpsc::UnboundedSender<BTreeSet<String>>,
-    ) -> Option<notify::RecommendedWatcher> {
-        use notify::Watcher;
+    ) -> agents::file_stream::Handle {
         let dir = self.dir.clone();
-        let mut watcher =
-            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                if let Ok(event) = event
-                    && !event.kind.is_access()
-                {
-                    let _ = changes.send(touched(&dir, &event.paths));
-                }
-            })
-            .ok()?;
-        watcher
-            .watch(&self.dir, notify::RecursiveMode::Recursive)
-            .ok()?;
-        Some(watcher)
+        agents::file_stream::shared().register(
+            &self.dir,
+            agents::file_stream::Scope::Tree,
+            move |change| {
+                let _ = changes.send(touched(&dir, std::slice::from_ref(&change.path)));
+            },
+        )
     }
 
     /// Loads what changed since the last scan: a new or saved Extension, a removed one.
