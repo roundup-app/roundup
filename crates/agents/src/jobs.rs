@@ -31,7 +31,34 @@ pub struct JobStop {
     pub attempt: String,
 }
 
+/// ISE8838b(d): whether the last prompt row of a Claude Code screen holds text the user has not
+/// sent. A row is the prompt when, past its box border, it opens with `>` or `❯`.
+fn prompt_holds_text(lines: &[String]) -> bool {
+    lines
+        .iter()
+        .rev()
+        .find_map(|line| {
+            let row = line.trim_start_matches(['│', ' ']);
+            row.strip_prefix(['>', '❯']).map(|typed| {
+                typed
+                    .trim_end_matches(['│', ' '])
+                    .chars()
+                    .any(|c| !c.is_whitespace())
+            })
+        })
+        .unwrap_or(false)
+}
+
 impl Agents {
+    /// ISE8838b(d): the Daemon reads the Terminal's prompt row; a screen it cannot read counts as
+    /// unsent input, since ending the session would lose it.
+    fn holds_unsent_input(&self, terminal: &str) -> bool {
+        self.shared
+            .terminals
+            .read_screen(terminal, None)
+            .map_or(true, |screen| prompt_holds_text(&screen.lines))
+    }
+
     /// DCL8: whether `id` is a Door (a Workstream), the one receiver whose Start carries the snapshot.
     pub fn is_door(&self, id: &str) -> bool {
         crate::rail::agent_id(id)
@@ -171,6 +198,10 @@ impl Agents {
                 .last_user_input(&terminal)
                 .map_or(from, |typed| typed.max(from));
             if now.duration_since(from) >= IDLE_END_AFTER {
+                if self.holds_unsent_input(&terminal) {
+                    watch.seen.insert(id, (since, now));
+                    continue;
+                }
                 due.push(id);
             }
         }
