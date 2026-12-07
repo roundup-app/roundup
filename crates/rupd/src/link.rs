@@ -271,10 +271,12 @@ impl Daemon {
                 restorable,
             }));
         }
-        // An expired receipt is a gap, not the end: the clear ends after `PAD_GAP` receipts in a row are missing.
-        const PAD_GAP: usize = 32;
-        let mut gone = Vec::new();
-        for at in 0.. {
+        let (path, operation) = (self.data_dir.join("project.db"), id.clone());
+        let pads =
+            crate::data::blocking(path, move |db| crate::data::read_clear_pads(db, &operation))
+                .await
+                .map_err(RpcError::internal)?;
+        for at in 0..pads {
             let operation = format!("{id}-pad-{at}");
             let receipt: Result<pad::Deletion, RpcError> = self
                 .read_as(
@@ -285,31 +287,23 @@ impl Daemon {
                     json!({ "operation": operation }),
                 )
                 .await;
-            match receipt {
-                Ok(receipt) => {
-                    items.append(&mut gone);
-                    items.push(link::RestoreItem {
-                        kind: ClearKind::Pad,
-                        id: receipt.pad.name.clone(),
-                        name: receipt.pad.name,
-                        operation,
-                        restorable: !receipt.restored,
-                    });
-                }
-                Err(err) if err.code == code::NOT_FOUND => {
-                    gone.push(link::RestoreItem {
-                        kind: ClearKind::Pad,
-                        id: operation.clone(),
-                        name: format!("Pad {at}"),
-                        operation,
-                        restorable: false,
-                    });
-                    if gone.len() == PAD_GAP {
-                        break;
-                    }
-                }
+            items.push(match receipt {
+                Ok(receipt) => link::RestoreItem {
+                    kind: ClearKind::Pad,
+                    id: receipt.pad.name.clone(),
+                    name: receipt.pad.name,
+                    operation,
+                    restorable: !receipt.restored,
+                },
+                Err(err) if err.code == code::NOT_FOUND => link::RestoreItem {
+                    kind: ClearKind::Pad,
+                    id: operation.clone(),
+                    name: format!("Pad {at}"),
+                    operation,
+                    restorable: false,
+                },
                 Err(err) => return Err(err),
-            }
+            });
         }
         if items.is_empty() {
             return Err(RpcError::new(

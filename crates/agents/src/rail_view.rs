@@ -264,6 +264,10 @@ impl Shared {
             ) => false,
             None | Some(Slot::Gone) => true,
         };
+        door.ended_by = match slot {
+            Some(Slot::Running(run)) => run.ended_by(),
+            _ => None,
+        };
         door.has_conversation = door.can_resume;
         door.can_resume &= exited;
         door.yolo = match slot {

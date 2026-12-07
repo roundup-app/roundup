@@ -383,7 +383,9 @@ impl Agents {
                 permission_mode,
             } = p;
             shared.guard_reach(&ctx.actor, &id, false)?;
-            let node = self.resume(ctx, &id, mode, permission_mode).await?;
+            let node = self
+                .resume_or_start_fresh(ctx, &id, mode, permission_mode)
+                .await?;
             Self::touch_rail(ctx, &id)?;
             Ok(node)
         }

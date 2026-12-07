@@ -45,12 +45,50 @@ async fn a8473e_every_run_end_holds_a_named_cause() {
 
     let mut killed = Fixture::running("kill -9 $$");
     let node = killed.spawn(None, None).await.unwrap();
-    let (end, label) = end_of(&mut killed, &node.id).await;
+    let (end, _) = end_of(&mut killed, &node.id).await;
     assert_eq!(end.ended_by, EndedBy::HostDied);
-    assert!(
-        label.contains("signal") && label.contains("host died"),
-        "{label}"
+}
+
+#[tokio::test]
+async fn u8825c_an_outside_signal_is_named_as_one() {
+    let mut f = Fixture::running("kill -9 $$");
+    let node = f.spawn(None, None).await.unwrap();
+
+    let (_, label) = end_of(&mut f, &node.id).await;
+
+    assert_eq!(label, "exited by signal: not sent by roundup");
+}
+
+#[tokio::test]
+async fn u8825a_an_ended_agent_node_names_who_ended_it() {
+    let mut killed = Fixture::running("kill -9 $$");
+    let node = killed.spawn(None, None).await.unwrap();
+    end_of(&mut killed, &node.id).await;
+
+    let mut stopped = Fixture::running("sleep 30");
+    let kept = stopped.spawn(None, None).await.unwrap();
+    let live = stopped.spawn(None, None).await.unwrap();
+    stopped
+        .call("agent.stop", json!({"id": kept.id}))
+        .await
+        .unwrap();
+    end_of(&mut stopped, &kept.id).await;
+
+    let ended_by = |tree: &[contracts::agent::RailNode], id: &str| {
+        tree.iter()
+            .find(|n| n.id == id)
+            .unwrap()
+            .door()
+            .unwrap()
+            .ended_by
+    };
+    assert_eq!(
+        ended_by(&killed.tree().await, &node.id),
+        Some(EndedBy::HostDied)
     );
+    let tree = stopped.tree().await;
+    assert_eq!(ended_by(&tree, &kept.id), Some(EndedBy::UserStop));
+    assert_eq!(ended_by(&tree, &live.id), None);
 }
 
 #[tokio::test]

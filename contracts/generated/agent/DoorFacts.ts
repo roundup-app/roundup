@@ -3,6 +3,7 @@
 import type * as Status from "../Status";
 import type * as agent$Channel from "./Channel";
 import type * as agent$ConversationOverview from "./ConversationOverview";
+import type * as agent$EndedBy from "./EndedBy";
 import type * as agent$FinalText from "./FinalText";
 import type * as agent$Inbox from "./Inbox";
 import type * as agent$Order from "./Order";
@@ -61,4 +62,6 @@ export type DoorFacts = {
 	overview?: agent$ConversationOverview.ConversationOverview,
 	/**  A5765e: captured foreign source identity, descriptive only; absent for ordinary Add. */
 	start_attribution?: agent$StartAttribution.StartAttribution,
+	/**  U8825a: who ended the Attempt that has ended; absent while it runs or when no end was recorded. */
+	ended_by?: agent$EndedBy.EndedBy,
 };
