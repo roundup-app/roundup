@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 
 /// How many routed events pass between writes of the last event id.
 const PERSIST_EVERY: u64 = 64;
@@ -378,7 +378,12 @@ fn real(path: &Path) -> PathBuf {
     }
 }
 
-struct Notify(Mutex<Option<notify::RecommendedWatcher>>);
+#[derive(Default)]
+struct Notify {
+    watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    /// The watched roots, which the watcher's callback reads to drop build noise before queueing.
+    roots: Arc<RwLock<BTreeSet<PathBuf>>>,
+}
 
 impl Backend for Notify {
     /// The `notify` crate reports no event ids, so it always starts from now.
@@ -386,6 +391,7 @@ impl Backend for Notify {
         // A watch or unwatch waits on the watcher's event thread, so that thread only queues: the
         // routing, its backend calls and the owners' callbacks run on this one.
         let (queue, events) = std::sync::mpsc::channel();
+        let roots = Arc::clone(&self.roots);
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             let Ok(event) = event else { return };
             if event.kind.is_access() {
@@ -393,6 +399,12 @@ impl Backend for Notify {
             }
             let rescan = event.need_rescan();
             for path in event.paths {
+                let roots = roots.read().unwrap_or_else(|e| e.into_inner());
+                let covering = path.ancestors().find(|root| roots.contains(*root));
+                if covering.is_some_and(|root| noise(&path, root)) {
+                    continue;
+                }
+                drop(roots);
                 let _ = queue.send(Raw {
                     path,
                     rescan,
@@ -406,7 +418,7 @@ impl Backend for Notify {
             }
         });
         match watcher {
-            Ok(watcher) => *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher),
+            Ok(watcher) => *self.watcher.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher),
             Err(err) => eprintln!("file stream: no watcher: {err}"),
         }
         false
@@ -414,7 +426,7 @@ impl Backend for Notify {
 
     fn watch(&self, path: &Path, recursive: bool) -> io::Result<()> {
         use notify::Watcher;
-        let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.watcher.lock().unwrap_or_else(|e| e.into_inner());
         let watcher = guard
             .as_mut()
             .ok_or_else(|| io::Error::other("no watcher"))?;
@@ -423,12 +435,26 @@ impl Backend for Notify {
         } else {
             notify::RecursiveMode::NonRecursive
         };
-        watcher.watch(path, mode).map_err(io::Error::other)
+        watcher.watch(path, mode).map_err(io::Error::other)?;
+        self.roots
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(path.to_owned());
+        Ok(())
     }
 
     fn unwatch(&self, path: &Path) {
         use notify::Watcher;
-        if let Some(watcher) = self.0.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        self.roots
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(path);
+        if let Some(watcher) = self
+            .watcher
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+        {
             let _ = watcher.unwatch(path);
         }
     }
@@ -438,12 +464,12 @@ static SHARED: OnceLock<Stream> = OnceLock::new();
 
 /// Starts the Daemon's stream, keeping its last event id in `store`. The first call wins.
 pub fn open(store: PathBuf) -> &'static Stream {
-    SHARED.get_or_init(|| Stream::new(Box::new(Notify(Mutex::new(None))), Some(store)))
+    SHARED.get_or_init(|| Stream::new(Box::new(Notify::default()), Some(store)))
 }
 
 /// The Daemon's stream, started without a stored id when nothing opened it first.
 pub fn shared() -> &'static Stream {
-    SHARED.get_or_init(|| Stream::new(Box::new(Notify(Mutex::new(None))), None))
+    SHARED.get_or_init(|| Stream::new(Box::new(Notify::default()), None))
 }
 
 #[cfg(test)]
@@ -568,6 +594,38 @@ mod tests {
         assert_eq!(inner.lock().unwrap().len(), 1);
         assert_eq!(outer.lock().unwrap().len(), 2);
         assert_eq!(fake.started.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn fe8927c_real_watcher_drops_noise_before_its_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = real(dir.path());
+        std::fs::create_dir_all(root.join("target")).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+        let log = Arc::clone(&seen);
+        let backend = Notify::default();
+        backend.start(
+            None,
+            Arc::new(move |raw| log.lock().unwrap().push(raw.path)),
+        );
+        backend.watch(&root, true).unwrap();
+        std::fs::write(root.join("target/out.o"), "x").unwrap();
+        std::fs::write(root.join("kept.txt"), "x").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !seen.lock().unwrap().iter().any(|p| p.ends_with("kept.txt")) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no event for kept.txt"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(
+            !seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|p| p.starts_with(root.join("target")))
+        );
     }
 
     #[test]
