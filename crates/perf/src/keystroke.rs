@@ -44,6 +44,9 @@ struct Args {
     /// Measure beside a separate run-owned yes Terminal; requires a matching flood build.
     #[arg(long, conflicts_with = "frames")]
     flood: bool,
+    /// p95 in ms of `probe.py N pty` (a plain PTY running `cat`) on this Mac; `keystroke_p95_ms` is the difference to it (FC8936d).
+    #[arg(long, default_value_t = 0.0)]
+    plain_p95_ms: f64,
 }
 
 /// The run opens a window over the user's screen and types into it; it starts only when this is `1`, set by someone the user asked to run it.
@@ -278,8 +281,8 @@ async fn run(args: &Args) -> Result<u8, Box<dyn std::error::Error>> {
         .get("keystroke_p95_ms")
         .and_then(|budget| budget.limit)
         .ok_or_else(|| failure("no keystroke_p95_ms limit in the budgets file"))?;
-    // An alternate budget file may tighten, but never relax, R21's absolute rule.
-    let limit = limit.min(16.0);
+    // FC8936d: the budget is the difference to a plain terminal; an alternate budget file may tighten, but never relax, R21's absolute rule.
+    let limit = (args.plain_p95_ms + limit).min(16.0);
     if args.runs == 0 {
         return Err(failure("no keystroke runs requested").into());
     }

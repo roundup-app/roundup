@@ -930,5 +930,10 @@
     "cleanup": "Reads the log of the harness-owned Daemon and drops the temporary folder with the test.",
     "data": "Daemon data is the harness's temporary folder; the log tests write to tempdirs.",
     "kind": "reference"
+  },
+  "crates/rpc/tests/hl8977.rs": {
+    "cleanup": "No separate built-Daemon launch site.",
+    "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
+    "kind": "reference"
   }
 }

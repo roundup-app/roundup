@@ -9,7 +9,7 @@ mod error;
 use error::Locked;
 pub use error::{Error, FileError};
 mod host;
-pub use host::MachineLoad;
+pub use host::{MachineLoad, record_core};
 mod input;
 mod integration;
 mod output;

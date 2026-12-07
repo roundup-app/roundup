@@ -141,6 +141,7 @@ impl Daemon {
             made: Arc::new(crate::made::Made::new(
                 Arc::clone(&pads),
                 Arc::clone(&publications),
+                bus.clone(),
             )),
             publications,
             prompt_effect_gate: observers.prompt_effect_gate.clone(),
@@ -328,7 +329,7 @@ impl Watchers {
             self.resumes,
         ));
         set.spawn(owner_told::tell_owners(daemon.reader(), self.owners));
-        set.spawn(Arc::clone(&daemon.made).watch(self.made, daemon.bus.clone()));
+        set.spawn(Arc::clone(&daemon.made).watch(self.made));
         if let Some(waker) = daemon.waker() {
             set.spawn(waker.run(self.wakes));
         }
