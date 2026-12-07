@@ -1,6 +1,7 @@
+import { PadHost } from "../pads/PadDrawer";
 import { captureFocus } from "../keys/focus";
 import { createMessageToast } from "../ink/messageToast";
-import { lazy, createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 import type { Ref } from "@contracts/todo/Ref";
 import { copy } from "./copy";
 import { BusyButton } from "../ui/BusyButton";
@@ -13,7 +14,6 @@ import { createCutTitle } from "../ui/cutTitle";
 import { changeFailureOf, doesClearTodoFailure, failureOf } from "../app/failureOf";
 import { refTarget } from "./refTarget";
 
-const PadHost = lazy(() => import("../pads/PadDrawer").then(module => ({ default: module.PadHost })));
 
 /** U3760: the Todo's Pad links in the order added. An `ok` one opens its Pad; a `missing` one is text. An Agent's change shows without reopening. */
 export const TodoRefs = (props: { id: number; saved?: () => number; onSaved?: () => void }) => {

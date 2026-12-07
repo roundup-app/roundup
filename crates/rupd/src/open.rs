@@ -140,6 +140,7 @@ impl Daemon {
             made: Arc::new(crate::made::Made::new(
                 Arc::clone(&pads),
                 Arc::clone(&publications),
+                bus.clone(),
             )),
             publications,
             prompt_effect_gate: observers.prompt_effect_gate.clone(),
@@ -285,15 +286,15 @@ impl Daemon {
 /// Each owns the receiver it was subscribed with at `open`.
 pub struct Watchers {
     programs: tokio::sync::broadcast::Receiver<Arc<terminal::Change>>,
-    waits: tokio::sync::broadcast::Receiver<contracts::Event>,
-    pushes: tokio::sync::broadcast::Receiver<contracts::Event>,
+    waits: rpc::Live,
+    pushes: rpc::Live,
     owners: rpc::Subscription,
-    wakes: tokio::sync::broadcast::Receiver<contracts::Event>,
-    resumes: tokio::sync::broadcast::Receiver<contracts::Event>,
-    auto: tokio::sync::broadcast::Receiver<contracts::Event>,
-    queue: tokio::sync::broadcast::Receiver<contracts::Event>,
-    rail: tokio::sync::broadcast::Receiver<contracts::Event>,
-    made: tokio::sync::broadcast::Receiver<contracts::Event>,
+    wakes: rpc::Live,
+    resumes: rpc::Live,
+    auto: rpc::Live,
+    queue: rpc::Live,
+    rail: rpc::Live,
+    made: rpc::Live,
     #[cfg(test)]
     extra: Vec<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>>,
 }
@@ -326,7 +327,7 @@ impl Watchers {
             self.resumes,
         ));
         set.spawn(owner_told::tell_owners(daemon.reader(), self.owners));
-        set.spawn(Arc::clone(&daemon.made).watch(self.made, daemon.bus.clone()));
+        set.spawn(Arc::clone(&daemon.made).watch(self.made));
         if let Some(waker) = daemon.waker() {
             set.spawn(waker.run(self.wakes));
         }

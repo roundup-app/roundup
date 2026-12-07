@@ -200,3 +200,15 @@ const mountAskBar = async (...args: Parameters<typeof mountQuietAskBar>) => {
 
   return mounted;
 };
+
+it("re8934d_a_finished_call_registers_no_timer_over_60_s", async () => {
+  const { unmount } = await mountAskBar([], null, tree({ ann: call({ state: "done", duration_ms: 3200, result: "ok" }) }));
+  const every = vi.spyOn(globalThis, "setInterval");
+  const once = vi.spyOn(globalThis, "setTimeout");
+
+  vi.advanceTimersByTime(60_000);
+  flush();
+  expect(every).not.toHaveBeenCalled();
+  expect(once).not.toHaveBeenCalled();
+  unmount();
+});

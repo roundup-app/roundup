@@ -44,12 +44,25 @@ struct Shell;
 #[async_trait]
 impl RunsSetup for Shell {
     async fn run(&self, dir: &Path, command: &str) -> i32 {
-        tokio::process::Command::new("/bin/sh")
+        // ISE8838e: a run dropped with its Agent ends the command's whole group, not only its shell.
+        let Ok(mut child) = tokio::process::Command::new("/bin/sh")
             .arg("-c")
             .arg(command)
             .current_dir(dir)
             .stdin(std::process::Stdio::null())
-            .status()
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+        else {
+            return -1;
+        };
+        let _group = child
+            .id()
+            .and_then(|pid| i32::try_from(pid).ok())
+            .and_then(rustix::process::Pid::from_raw)
+            .map(crate::prepared::Group);
+        child
+            .wait()
             .await
             .ok()
             .and_then(|status| status.code())
@@ -63,7 +76,7 @@ pub(crate) struct Spares {
     gate: tokio::sync::Mutex<()>,
     busy: Mutex<HashSet<PathBuf>>,
     failure: Mutex<Option<String>>,
-    watch: Mutex<Option<notify::RecommendedWatcher>>,
+    watch: Mutex<Option<crate::file_stream::Handle>>,
 }
 
 impl Default for Spares {
@@ -305,19 +318,14 @@ impl Shared {
             return;
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let Ok(mut watcher) = notify::recommended_watcher(move |_| {
-            let _ = tx.send(());
-        }) else {
-            return;
-        };
-        use notify::Watcher;
-        if watcher
-            .watch(&logs, notify::RecursiveMode::NonRecursive)
-            .is_err()
-        {
-            return;
-        }
-        *self.spares.watch.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher);
+        let handle = crate::file_stream::shared().register(
+            &logs,
+            crate::file_stream::Scope::Folder,
+            move |_| {
+                let _ = tx.send(());
+            },
+        );
+        *self.spares.watch.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
         let shared = self.me.clone();
         tokio::spawn(async move {
             while rx.recv().await.is_some() {
@@ -354,5 +362,44 @@ impl Agents {
     #[must_use]
     pub fn with_spare_runner(self, runner: impl RunsSetup + 'static) -> Self {
         self.configure(|shared| shared.spares = Spares::with_runner(Arc::new(runner)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn ise8838e_a_removed_agents_launch_command_leaves_no_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        let command = "sleep 300 & echo $! > pid; wait";
+        let mut run = Box::pin(Shell.run(dir.path(), command));
+        let pid = loop {
+            tokio::select! {
+                _ = &mut run => panic!("the command ended by itself"),
+                _ = tokio::time::sleep(Duration::from_millis(20)) => {
+                    if let Ok(text) = std::fs::read_to_string(&pid_file) && !text.trim().is_empty() {
+                        break text.trim().to_owned();
+                    }
+                }
+            }
+        };
+        drop(run);
+        let gone = || {
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+                stat.rsplit(')')
+                    .next()
+                    .is_some_and(|rest| rest.trim_start().starts_with('Z'))
+            })
+        };
+        let mut tick = tokio::time::interval(Duration::from_millis(20));
+        for _ in 0..200 {
+            tick.tick().await;
+            if gone() {
+                return;
+            }
+        }
+        panic!("the launch command's child {pid} outlived its run");
     }
 }

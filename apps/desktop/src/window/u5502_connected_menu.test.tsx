@@ -127,6 +127,7 @@ it("u5502_reload_reconciles_ready_results", async () => {
   const first = renderTabs(trees);
   first.app.of(path("api")).handlers["deliverable.list"] = () => [...records];
   await waitFor(() => expect(tab("api").getAttribute("aria-busy")).toBe("false"));
+  await settled();
   await waitFor(() => expect(first.app.menuBar?.mark).toBe("empty"));
   records.push(publication("unread"));
   first.app.of(path("api")).emit(event({ name: "deliverable.changed" }));
@@ -137,6 +138,7 @@ it("u5502_reload_reconciles_ready_results", async () => {
   const next = renderTabs(trees, true);
   next.app.of(path("api")).handlers["deliverable.list"] = () => [...records];
   await waitFor(() => expect(tab("api").getAttribute("aria-busy")).toBe("false"));
+  await settled();
   await waitFor(() => expect(actions(next.app)).toHaveLength(1));
   next.app.menuBarAction({ kind: "agent", path: path("api"), agent: "a" });
   await waitFor(() => expect(actions(next.app)).toHaveLength(0));
@@ -145,6 +147,7 @@ it("u5502_reload_reconciles_ready_results", async () => {
   const read = renderTabs(trees, true);
   read.app.of(path("api")).handlers["deliverable.list"] = () => [...records];
   await waitFor(() => expect(tab("api").getAttribute("aria-busy")).toBe("false"));
+  await settled();
   await waitFor(() => expect(read.app.menuBar?.mark).toBe("empty"));
 });
 
@@ -290,6 +293,7 @@ it("u5502_project_close_reopen_reconciles_its_own_publications", async () => {
   await waitFor(() => expect(actions(app)).toEqual([{ kind: "agent", path: path("web"), agent: "a" }]));
   app.nativeOpen({ kind: "project", path: path("api") });
   await waitFor(() => expect(tab("api").getAttribute("aria-busy")).toBe("false"));
+  await settled();
   await waitFor(() => expect(actions(app)).toHaveLength(2));
   app.menuBarAction({ kind: "agent", path: path("api"), agent: "a" });
   await waitFor(() => expect(actions(app)).toEqual([{ kind: "agent", path: path("web"), agent: "a" }]));

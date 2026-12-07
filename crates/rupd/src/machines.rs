@@ -35,7 +35,13 @@ struct Kept {
 impl Default for Core {
     fn default() -> Self {
         Self(
-            Arc::new(|| Box::pin(herdr::Conn::connect_local(TIMEOUT))),
+            Arc::new(|| {
+                Box::pin(async {
+                    let conn = herdr::Conn::connect_local(TIMEOUT).await?;
+                    terminal::record_core(&conn, "default").await;
+                    Ok(conn)
+                })
+            }),
             // MC25: until the release build ships `rup-linux-*`, adding a machine installs nothing.
             Some(Setup::system()).filter(Setup::has_artifacts),
             Arc::default(),

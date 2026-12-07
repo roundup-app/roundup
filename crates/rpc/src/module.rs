@@ -1,5 +1,8 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+
+use bytes::Bytes;
 
 use async_trait::async_trait;
 use contracts::{Actor, Event, EventData, SubscribeParams, Verb};
@@ -23,14 +26,89 @@ pub trait EventLog: Send + Sync {
     /// The oldest number the log still keeps and the highest it has saved; the oldest is the
     /// highest plus one when the log is empty.
     fn bounds(&self) -> Result<(u64, u64), RpcError>;
+    /// `append` for an Event the Bus already numbered and encoded once: `event.seq` is its number
+    /// and `json` its text. Keeps it for replay without touching storage; `flush` writes it.
+    fn append_encoded(&self, event: &Event, _json: &Bytes) -> Result<u64, RpcError> {
+        self.append(event)
+    }
+    /// Write what `append_encoded` kept to storage. The Bus holds no lock while it runs and never
+    /// runs two at once.
+    fn flush(&self) -> Result<(), RpcError> {
+        Ok(())
+    }
+}
+
+const FRAME_HEAD: &[u8] = br#"{"jsonrpc":"2.0","method":"event","params":"#;
+
+/// An Event encoded once, as the `event` notification line every subscriber writes. Clones share
+/// the one buffer.
+#[derive(Clone)]
+pub struct Published(Arc<Encoded>);
+
+struct Encoded {
+    event: Event,
+    line: Bytes,
+    json: std::ops::Range<usize>,
+}
+
+impl Published {
+    pub fn new(event: Event) -> Result<Self, RpcError> {
+        let mut line = Vec::with_capacity(512);
+        line.extend_from_slice(FRAME_HEAD);
+        serde_json::to_writer(&mut line, &event).map_err(RpcError::internal)?;
+        let end = line.len();
+        line.extend_from_slice(b"}\n");
+        Ok(Self(Arc::new(Encoded {
+            event,
+            line: Bytes::from(line),
+            json: FRAME_HEAD.len()..end,
+        })))
+    }
+
+    pub fn event(&self) -> &Event {
+        &self.0.event
+    }
+
+    pub fn into_event(self) -> Event {
+        Arc::try_unwrap(self.0).map_or_else(|shared| shared.event.clone(), |encoded| encoded.event)
+    }
+
+    /// The whole notification, newline included.
+    pub fn line(&self) -> Bytes {
+        self.0.line.clone()
+    }
+
+    fn json(&self) -> Bytes {
+        self.0.line.slice(self.0.json.clone())
+    }
+}
+
+/// A live receiver of Events, in Event-number order.
+pub struct Live(broadcast::Receiver<Published>);
+
+impl Live {
+    pub async fn recv(&mut self) -> Result<Event, broadcast::error::RecvError> {
+        self.0.recv().await.map(Published::into_event)
+    }
+
+    pub fn blocking_recv(&mut self) -> Result<Event, broadcast::error::RecvError> {
+        self.0.blocking_recv().map(Published::into_event)
+    }
+
+    pub fn try_recv(&mut self) -> Result<Event, broadcast::error::TryRecvError> {
+        self.0.try_recv().map(Published::into_event)
+    }
 }
 
 struct Shared {
-    sender: broadcast::Sender<Event>,
+    sender: broadcast::Sender<Published>,
     log: Option<Arc<dyn EventLog>>,
-    /// Parked across save-and-publish, so the log order is the live order and a subscriber that
-    /// takes it sees the log's highest number and the live ring meet with no gap.
-    order: Mutex<()>,
+    /// Parked across numbering, keeping and publishing, never across a write to storage, so the
+    /// log order is the live order and a subscriber that takes it sees the log's highest number
+    /// and the live ring meet with no gap. Holds the highest number given, once known.
+    order: Mutex<Option<u64>>,
+    flushing: AtomicBool,
+    dirty: AtomicBool,
 }
 
 /// The typed event bus. Cheap to clone; every clone sends to the same subscribers.
@@ -64,14 +142,16 @@ impl Bus {
             shared: Arc::new(Shared {
                 sender: broadcast::channel(capacity).0,
                 log,
-                order: Mutex::new(()),
+                order: Mutex::new(None),
+                flushing: AtomicBool::new(false),
+                dirty: AtomicBool::new(false),
             }),
             capacity,
         }
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
-        self.shared.sender.subscribe()
+    pub fn subscribe(&self) -> Live {
+        Live(self.shared.sender.subscribe())
     }
 
     /// How many receivers are subscribed now.
@@ -92,17 +172,58 @@ impl Bus {
             actor,
             data,
         };
-        let _order = self.shared.order.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(log) = &self.shared.log {
-            match log.append(&event) {
-                Ok(seq) => event.seq = Some(seq),
+        {
+            let mut highest = self.shared.order.lock().unwrap_or_else(|e| e.into_inner());
+            let published = match &self.shared.log {
+                None => Published::new(event),
+                Some(log) => {
+                    let next = match *highest {
+                        Some(highest) => Ok(highest + 1),
+                        None => log.bounds().map(|(_, highest)| highest + 1),
+                    };
+                    next.and_then(|seq| {
+                        event.seq = Some(seq);
+                        let published = Published::new(event)?;
+                        log.append_encoded(published.event(), &published.json())?;
+                        *highest = Some(seq);
+                        Ok(published)
+                    })
+                }
+            };
+            match published {
+                Ok(published) => {
+                    let _ = self.shared.sender.send(published);
+                }
                 Err(err) => {
                     eprintln!("rpc: an event was not saved: {}", err.message);
                     return;
                 }
             }
         }
-        let _ = self.shared.sender.send(event);
+        self.flush();
+    }
+
+    /// Write kept Events to the log from the emitting thread, unless another thread already is:
+    /// that one loops until nothing is left, so a stalled write holds back no emit.
+    fn flush(&self) {
+        let Some(log) = &self.shared.log else { return };
+        self.shared.dirty.store(true, Ordering::SeqCst);
+        while self
+            .shared
+            .flushing
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            while self.shared.dirty.swap(false, Ordering::SeqCst) {
+                if let Err(err) = log.flush() {
+                    eprintln!("rpc: events were not written: {}", err.message);
+                }
+            }
+            self.shared.flushing.store(false, Ordering::SeqCst);
+            if !self.shared.dirty.load(Ordering::SeqCst) {
+                break;
+            }
+        }
     }
 
     /// Every saved Event numbered above `after`, oldest first, and the highest saved number (B44):
@@ -196,13 +317,13 @@ const CHUNK: usize = 256;
 /// ring dropped Events this subscriber had not read.
 pub struct Subscription {
     log: Option<Arc<dyn EventLog>>,
-    live: broadcast::Receiver<Event>,
+    live: broadcast::Receiver<Published>,
     /// The highest Event number queued or returned.
     last: u64,
     /// The highest number saved when this subscription began: the log serves up to it, the live
     /// ring serves above it.
     replay_end: u64,
-    backlog: VecDeque<Event>,
+    backlog: VecDeque<Published>,
 }
 
 impl Subscription {
@@ -213,6 +334,11 @@ impl Subscription {
 
     /// The next Event; `None` once the Bus closes and the log is read out.
     pub async fn next(&mut self) -> Option<Event> {
+        self.next_published().await.map(Published::into_event)
+    }
+
+    /// `next`, as the one encoded buffer every subscriber of the Event shares.
+    pub async fn next_published(&mut self) -> Option<Published> {
         loop {
             if let Some(event) = self.backlog.pop_front() {
                 return Some(event);
@@ -222,7 +348,7 @@ impl Subscription {
                 continue;
             }
             match self.live.recv().await {
-                Ok(event) => match event.seq {
+                Ok(event) => match event.event().seq {
                     Some(seq) if seq <= self.last => {}
                     Some(seq) => {
                         self.fill(seq - 1);
@@ -264,7 +390,7 @@ impl Subscription {
                     return Ok(());
                 }
                 self.last = seq;
-                self.backlog.push_back(event);
+                self.backlog.push_back(Published::new(event)?);
             }
         }
         Ok(())
