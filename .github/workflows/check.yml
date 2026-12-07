@@ -835,13 +835,11 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: macos-latest
     timeout-minutes: 15
-    permissions: { contents: read, checks: write }
     steps:
       - uses: actions/checkout@v5
       - run: python3 loop/app-data.py loop/install-line.test.sh
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - { if: failure(), continue-on-error: true, uses: ./.github/actions/early-red, with: { lane: 'install-line' } }
 
   check:
     name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'check (draft)' || 'check' }}
