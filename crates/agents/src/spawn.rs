@@ -6,6 +6,7 @@ use handoff::Takes;
 use rail::NewAgent;
 
 mod start;
+pub(crate) mod trace;
 
 /// Where a launch's conversation comes from.
 #[derive(Clone, Copy)]
@@ -114,6 +115,7 @@ impl Agents {
             return self.insert_nested_mode(ctx, &request);
         }
         let (id, attempt) = self.insert_spawned(&request)?;
+        trace::stage(&id, trace::Stage::Received);
         // U6000e: the starting row is published before the worktree, config and launch steps.
         ctx.emit(EventData::RailChanged);
         match self
@@ -609,6 +611,7 @@ impl Agents {
             (false, None) => provisioned = self.provision_worktree(id, cwd).await?,
             (true, _) => {}
         }
+        trace::stage(id, trace::Stage::WorktreeReady);
         let effective_cwd = provisioned.as_ref().map_or_else(
             || retained.unwrap_or_else(|| cwd.to_owned()),
             |(cwd, _)| cwd.clone(),
@@ -687,7 +690,9 @@ impl Agents {
             .unwrap_or_default();
         let labels =
             terminal::reconcile::labels(&self.project_dir().to_string_lossy(), id, &attempt);
+        trace::stage(id, trace::Stage::ClaudeExec);
         let spawned = self.shared.terminals.spawn_labelled(spawn, labels).await?;
+        trace::stage(id, trace::Stage::TerminalStarted);
         if attach == Attach::Now {
             let attached = self
                 .shared

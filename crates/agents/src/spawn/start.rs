@@ -74,7 +74,9 @@ impl Agents {
                 facts: &pair,
             })
             .await?;
+        trace::stage(id, trace::Stage::LaunchBuilt);
         self.retain_worktree(id).await?;
+        trace::stage(id, trace::Stage::WorktreeRetained);
         let spawned = self
             .spawn_behind(
                 id,

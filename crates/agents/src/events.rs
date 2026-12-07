@@ -741,6 +741,14 @@ pub(super) fn interrupt_bound_from_env() -> Duration {
 
 /// Feed one Terminal's titles and its exit to the Agent behind it, and a Tick at the time its
 /// adapter asks for one. Only a parked star asks, so the watcher of an idle Agent never wakes.
+/// SP9: the first event a Terminal sends back ends the spawn's trace.
+fn trace_first<T>(id: &str, first: &mut bool, event: T) -> T {
+    if std::mem::take(first) {
+        crate::spawn::trace::stage(id, crate::spawn::trace::Stage::FirstOutput);
+    }
+    event
+}
+
 pub(super) async fn watch(
     shared: Arc<Shared>,
     id: String,
@@ -753,9 +761,10 @@ pub(super) async fn watch(
         Err(err) if matches!(err.code, code::NOT_FOUND | code::CONFLICT) => return,
         Err(err) => return log::warn!("agents: {REGISTERED}: {err}"),
     };
+    let mut first = true;
     loop {
         let observation = tokio::select! {
-            event = events.recv() => match event.map(Arc::unwrap_or_clone) {
+            event = events.recv() => match trace_first(&id, &mut first, event).map(Arc::unwrap_or_clone) {
                 Ok(EventData::TerminalTitle(title)) => Observation::Title(title.title),
                 Ok(EventData::TerminalExited(exited)) => {
                     if exited.code.is_none()
