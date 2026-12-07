@@ -186,6 +186,22 @@ const reads = new Set<RpcMethodName>([
   "workstream.queue",
 ]);
 
+/** The unseen marks of a Project whose Rail has not settled: none, in the place the settled ones will fill. */
+const pendingUnseen = (settled: Accessor<UnseenState | null>): UnseenState => ({
+  of: id => settled()?.of(id) ?? false,
+  finishAt: id => settled()?.finishAt(id) ?? 0,
+  publicationAt: id => settled()?.publicationAt(id) ?? null,
+  publicationFailure: () => settled()?.publicationFailure() ?? null,
+  publications: {
+    records: () => settled()?.publications.records() ?? [],
+    failure: () => settled()?.publications.failure() ?? null,
+    loading: () => settled()?.publications.loading() ?? true,
+    reload: () => settled()?.publications.reload(),
+  },
+  below: id => settled()?.below(id) ?? false,
+  any: () => settled()?.any() ?? false,
+});
+
 export const connectProject = async (
   app: AppSeam,
   project: Project,
@@ -221,6 +237,7 @@ export const connectProject = async (
   notesFor(app, project.path, drafts);
   app = withAppSettings(app, id => rail.nodes.filter(isDoor).find(node => node.id === id)?.can_resume ?? false);
   let ended = false;
+  let stopped = false;
 
   // Connection setup crosses awaits. Register teardown while its owner is still current,
   // including a tab closed before setup finishes, or its recovery resource would retain it.
@@ -245,9 +262,8 @@ export const connectProject = async (
 
   const closed = () => new Error(copy.projectClosedDuringSetup(project.path));
 
-  const contractNotice = await checkContract(app);
   // Issued before the subscription, so a seed that arms a failure after it never meets this call, and awaited beside it, so connecting takes no longer.
-  const [terminalScheme, events, { createUnseen, unseenStorage }, { createQueue }] = await Promise.all([syncTerminalScheme(app), connectEvents(app), import("./unseen"), import("./queue")]);
+  const [contractNotice, terminalScheme, events, { createUnseen, unseenStorage }, { createQueue }] = await Promise.all([checkContract(app), syncTerminalScheme(app), connectEvents(app), import("./unseen"), import("./queue")]);
 
   if (ended) {
     terminalScheme.stop();
@@ -271,7 +287,8 @@ export const connectProject = async (
 
   drafts.undo.bindRail(direction => rail.drawHistory(direction));
 
-  await rail.settled();
+  // The first `rail.tree` answer paints the Rail; the Project settles behind it.
+  await rail.painted();
 
   if (ended) {
     terminalScheme.stop();
@@ -284,7 +301,16 @@ export const connectProject = async (
   const held = createHeld(project.path, cause => logFailure(copy.alertWriteLog, cause));
   const settingsView = drafts.settingsView;
 
-  const unseen = inChildren(() => createUnseen(() => rail.nodes, rail.selected, () => viewing() && !settingsView.open(), unseenStorage(project.path), { app, events, path: project.path, observedAt: clock() }));
+  // Unseen replays finishes against the settled tree, so it is made once the Rail settles and reads as nothing unseen until then.
+  const [settledUnseen, setSettledUnseen] = createSignal<UnseenState | null>(null, { ownedWrite: true });
+  // oxlint-disable-next-line solid/reactivity -- the Accessor is read only inside the marks' own reads
+  const unseen = pendingUnseen(settledUnseen);
+
+  void rail.settled().then(() => {
+    if (ended || stopped) return;
+
+    setSettledUnseen(inChildren(() => createUnseen(() => rail.nodes, rail.selected, () => viewing() && !settingsView.open(), unseenStorage(project.path), { app, events, path: project.path, observedAt: clock() })));
+  });
   const queue = inChildren(() => createQueue(app, events, rail));
   const continuation = inChildren(() => createContinuation(app, project.path, () => rail.nodes, () => daemonExit() === null));
 
@@ -320,7 +346,7 @@ export const connectProject = async (
     select(id, intent, focus);
   };
 
-  return { ...projectView, project, drafts, app, events, rail, removalFailures: inChildren(() => createRemovalFailures(events)), panels: inChildren(() => createPanels(app, events)), held, terminalScheme, unseen, queue, continuation, importing, worktrees: createWorktreeState(app, rail, events, daemonExit), links: inChildren(() => createLinkSets(app, events, daemonExit)), made: inChildren(() => createMadeItems(app, events, daemonExit)), owned: inChildren(() => createOwnedChanges(app, events, daemonExit)), changePlaces: createChangePlaces(), machines: createMachines(app, now, daemonExit), phone: inChildren(() => createPhoneView(app, events, daemonExit)), drawer: createDrawer(), asks, settingsView: drafts.settingsView, notes: createNoteQueue(app, events, daemonExit), reducedMotion, now, contractNotice, daemonExit, stopTerminalScheme: () => { stopChildren(); terminalScheme.stop(); } };
+  return { ...projectView, project, drafts, app, events, rail, removalFailures: inChildren(() => createRemovalFailures(events)), panels: inChildren(() => createPanels(app, events)), held, terminalScheme, unseen, queue, continuation, importing, worktrees: createWorktreeState(app, rail, events, daemonExit), links: inChildren(() => createLinkSets(app, events, daemonExit)), made: inChildren(() => createMadeItems(app, events, daemonExit)), owned: inChildren(() => createOwnedChanges(app, events, daemonExit)), changePlaces: createChangePlaces(), machines: createMachines(app, now, daemonExit), phone: inChildren(() => createPhoneView(app, events, daemonExit)), drawer: createDrawer(), asks, settingsView: drafts.settingsView, notes: createNoteQueue(app, events, daemonExit), reducedMotion, now, contractNotice, daemonExit, stopTerminalScheme: () => { stopped = true; stopChildren(); terminalScheme.stop(); } };
 };
 
 /** App-run authority for owners outside a connection, including Project tabs.

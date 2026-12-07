@@ -57,6 +57,7 @@ export const mountRail = async (
   const [now, setNow] = createSignal(NOW);
   // oxlint-disable-next-line solid/reactivity -- as before: the Accessors are read inside the connected project
   const connected = await connectProject(app, project, reducedMotion, now, daemonExit, storage);
+  await connected.rail.settled();
 
   render(() => {
     connected.worktrees.watch(() => true);
