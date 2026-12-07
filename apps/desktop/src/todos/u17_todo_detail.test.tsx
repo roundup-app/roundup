@@ -37,7 +37,9 @@ const openDrawerOf = async (title: RegExp, todos = shelf(), reducedMotion = true
   await within(drawer()).findByRole("button", { name: /^Blocked by/ });
   await within(drawer()).findByRole("region", { name: "Activity" });
   await historyLoaded(mounted.app);
-  await waitFor(() => expect(drawer().querySelector(".todo-detail-body")).not.toBeNull());
+  await waitFor(() => {
+    if (!drawer().querySelector(".todo-detail-body")) throw new Error("drawer body not shown yet");
+  });
 
   return mounted;
 };

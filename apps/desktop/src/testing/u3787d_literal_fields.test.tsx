@@ -134,7 +134,17 @@ it.each(inventory)("u3787d_each_field_keeps_literal_input %s", async opening => 
         fireEvent.keyDown(row, { key: "Enter" });
         await screen.findByRole("region", { name: "Activity" });
 
-        if (opening === "Todo title") fireEvent.dblClick(await waitFor(() => { const title = document.querySelector('.todo-detail-title p[tabindex]'); if (!title) throw new Error("title not editable yet"); return title; }));
+        if (opening === "Todo title") {
+          const title = await waitFor(() => {
+            const found = document.querySelector(".todo-detail-title p[tabindex]");
+
+            if (!found) throw new Error("title not editable yet");
+
+            return found;
+          });
+
+          fireEvent.dblClick(title);
+        }
 
         if (opening === "Todo body") fireEvent.click(await screen.findByRole("button", { name: "Add notes" }));
 
