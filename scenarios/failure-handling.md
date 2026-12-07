@@ -118,7 +118,7 @@ Acceptance for Issue #6249 from the owner's words of 2026-11-05 ("errors that ar
 - B1: the audit's second half, defaulting a missing `project` in `crates/rupd/src/link.rs` `parse`, is dropped. `app/nativeOpen.tsx` `open` asks every running Project's `link.read`, so a default would open an OS link in whichever Project answers first. The Daemon keeps requiring the key; the surface that holds the click supplies it.
 - A21: the automatic reopen exists (`crates/desktop/src/state.rs` `open` and `recover` wait `250 * failure` ms, `apps/desktop/src/app/u3791a_recovery.test.tsx` `u3791a_daemon_third_failure_is_visible`). Only its waits change.
 - A1: the Daemon sets `unreachable` (`crates/rupd/src/route.rs`); the grace before it shows is #6248's. The App half is one line, on the child's row.
-- A reading of a read-only RETRY-FIRST row needs no per-site code: the seam of U6249b retries it. Local-write rows (A14, C5, G2, H3, I4, J5, K3) keep U3791a's one repeat.
+- A reading of a read-only RETRY-FIRST row needs no per-site code: the seam of U6249b retries it. Local-write rows (A14, C5, G2, H3, I4, J5, K3) retry 3 times with backoff (U8909a, `scenarios/ui-save-toast.md`).
 
 | id | verdict | child | cause |
 |---|---|---|---|
