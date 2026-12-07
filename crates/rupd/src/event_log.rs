@@ -113,7 +113,7 @@ impl SqliteLog {
 impl Drop for SqliteLog {
     fn drop(&mut self) {
         if let Err(err) = self.write() {
-            eprintln!("rupd: events were not written on close: {}", err.message);
+            eprintln!("event log not written on close: {}", err.message);
         }
     }
 }
