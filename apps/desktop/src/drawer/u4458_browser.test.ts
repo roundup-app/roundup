@@ -28,7 +28,7 @@ const cycle = async (lane: LaneBrowser, covered: boolean, shelf: boolean) => {
 
   // Milkdown owns Tab inside its editor. Opposite sweeps meet there without editing the Pad.
   for (const key of covered ? ["Tab", "Shift+Tab"] : ["Tab"]) {
-    await run(`focus '${covered ? ".rail .section-head" : ".rail-actions button:last-child"}'`, quote("window.__cycle.start = document.activeElement"));
+    await run(`focus '${covered ? ".rail .section-head" : ".rail-actions button:last-of-type"}'`, quote("window.__cycle.start = document.activeElement"));
     let complete = false;
 
     for (let step = 0; step < 160; step++) {

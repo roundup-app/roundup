@@ -1,8 +1,10 @@
-//! The fold of an Adapter whose tooling pushes no Signal: its Kind comes from its Terminal's
-//! program status (PS9.2), a Message delivery, and the exit, stop and failed-save folds.
+//! The fold of an Adapter that is a black-box program: its Kind comes from its Terminal's
+//! program status (PS9.2) when its tooling pushes no Signal, else from the Signals its
+//! `Reader` reads; either way a Message delivery, and the exit, stop and failed-save folds.
 
 use contracts::agent::FinalTextKind;
 use contracts::{Kind, Status};
+use serde_json::Value;
 use std::sync::Arc;
 
 use crate::{AgentAdapter, Folded, Observation, View};
@@ -17,7 +19,12 @@ enum Ending {
     Failed,
 }
 
+/// What one Signal says the program is doing; `None` when it says nothing new.
+pub(crate) type Reader = fn(&Value) -> Option<(Kind, String)>;
+
 pub(crate) struct ProgramFold {
+    /// The Adapter's hook Signal reader; `None` for an Adapter whose tooling pushes none.
+    reader: Option<Reader>,
     status: Option<Status>,
     ending: Ending,
     /// U3566c: the Agent's published finishes, carried across Attempts by its caller.
@@ -28,6 +35,7 @@ pub(crate) struct ProgramFold {
 impl ProgramFold {
     fn new(clock: impl Fn() -> i64 + Send + 'static) -> Self {
         Self {
+            reader: None,
             status: None,
             ending: Ending::Running,
             finished: 0,
@@ -105,8 +113,14 @@ impl ProgramFold {
                 self.ending = Ending::Failed;
                 self.settle(Kind::Error, label, false)
             }
-            Observation::Program(status) if self.ending == Ending::Running => {
+            Observation::Program(status)
+                if self.ending == Ending::Running && self.reader.is_none() =>
+            {
                 self.settle(status.kind, status.label, true)
+            }
+            Observation::Signal(payload) if self.ending == Ending::Running => {
+                let (kind, label) = self.reader.and_then(|read| read(&payload))?;
+                self.settle(kind, label, true)
             }
             Observation::Delivered => self.delivered(),
             Observation::Finished(finished) => {
@@ -138,7 +152,7 @@ impl ProgramFold {
             compactions: 0,
             retained: None,
             ended: self.ending != Ending::Running,
-            hooked: false,
+            hooked: self.reader.is_some(),
             next_due: None,
             needs_snapshot: false,
             quiet_since: None,
@@ -159,6 +173,19 @@ impl AgentAdapter for ProgramFold {
             view: self.view(),
         }
     }
+}
+
+/// The spawn seam: the adapter of a program whose hooks push Signals `read` reads, waiting for
+/// its first turn, and its first view.
+pub(crate) fn hooked(
+    clock: impl Fn() -> i64 + Send + 'static,
+    read: Reader,
+) -> (Box<dyn AgentAdapter + Send>, View) {
+    let mut adapter = ProgramFold::new(clock);
+    adapter.reader = Some(read);
+    adapter.settle(Kind::Idle, "idle".into(), false);
+    let view = adapter.view();
+    (Box::new(adapter), view)
 }
 
 /// The spawn seam: the adapter of a program that has just started, and its first view.
