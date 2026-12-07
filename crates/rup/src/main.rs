@@ -154,7 +154,7 @@ fn signal(agent_id: &str) -> Result<(), String> {
         json!(SignalParams {
             id: agent_id.to_owned(),
             attempt,
-            payload: agents::claude_code::cut::payload(&payload),
+            payload: agents::cut_payload(&payload),
             report: Some(report.to_owned()),
         })
     })

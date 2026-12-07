@@ -52,7 +52,7 @@ impl Shared {
                 runs.put(id, Slot::Running(run));
                 return Err(err);
             }
-            let first_prompt = claude_code::see(&payload).prompt.map(name::from_prompt);
+            let first_prompt = crate::hooks::see(&payload).prompt.map(name::from_prompt);
             // Logged, not panicked: a panic here would unwind while `rail` and `runs` are both
             // still locked, poisoning them and taking every later `rail()`/`runs()` call down
             // with it. `rail.node(id)` itself cannot be `NOT_FOUND` (a Starting id's Rail node is
@@ -170,6 +170,8 @@ impl Shared {
     /// yet known — the one case `finish_resuming` cannot act on by itself — instead of leaving it
     /// parked until the 10 s timeout rolls a resume back that in fact already succeeded.
     pub(super) fn promote_parked_resume_ack(&self, id: &str) {
+        // AY2: an Adapter that fires no start Signal for a resume is acknowledged by its launch.
+        let by_launch = self.acks_resume_at_launch(id);
         let mut rail = self.rail();
         let mut runs = self.runs();
         let git_forked = self.git.is_forked();
@@ -185,7 +187,10 @@ impl Shared {
                 .position(|(_, payload)| {
                     is_resume_ack(payload, conversation_id, *fork || git_forked)
                 })
-                .and_then(|position| parked.remove(position)),
+                .and_then(|position| parked.remove(position))
+                .or_else(|| {
+                    by_launch.then(|| (Actor::daemon(), crate::agy::launch_ack(conversation_id)))
+                }),
             _ => None,
         };
         let Some((ack_actor, ack_payload)) = ack else {
@@ -232,6 +237,15 @@ impl Shared {
                 log::warn!("agents: could not promote {id}'s already-parked resume ack: {err}")
             }
         }
+    }
+
+    /// AY2: whether `id`'s Adapter fires no start Signal for a resume.
+    fn acks_resume_at_launch(&self, id: &str) -> bool {
+        crate::rail::agent_id(id)
+            .and_then(|agent| self.rail().node(agent))
+            .ok()
+            .and_then(|node| crate::models::adapter(node.engine().as_deref()).ok())
+            .is_some_and(crate::models::Adapter::acks_resume_at_launch)
     }
 
     fn abandon_resume(
@@ -341,7 +355,7 @@ impl Shared {
         // Only the matching ack may release the first prompt; a parked mismatched SessionStart
         // must not take it before the remembered title is applied below.
         for (parked_actor, parked_payload) in parked {
-            let first_prompt = claude_code::see(&parked_payload)
+            let first_prompt = crate::hooks::see(&parked_payload)
                 .prompt
                 .map(name::from_prompt);
             let Some(agent) = runs.agent_mut(id) else {
@@ -433,7 +447,7 @@ pub(super) fn save_signal_conversation(
     id: &str,
     payload: &Value,
 ) -> Result<(), RpcError> {
-    let Some(conversation_id) = claude_code::see(payload).conversation else {
+    let Some(conversation_id) = crate::hooks::see(payload).conversation else {
         return Ok(());
     };
     rail.save_conversation(crate::rail::agent_id(id)?, conversation_id, run.cwd())?;
@@ -446,7 +460,7 @@ pub(super) fn save_signal_conversation(
 /// `--fork-session` (FOP5978c), so Claude Code sends source `fork` with a new conversation id,
 /// which becomes the Agent's saved conversation (U6266c).
 pub(super) fn is_resume_ack(payload: &Value, conversation_id: &str, forked: bool) -> bool {
-    let seen = claude_code::see(payload);
+    let seen = crate::hooks::see(payload);
     match seen.source {
         Some(Source::Resume) => seen.conversation == Some(conversation_id),
         Some(Source::Fork) => forked && seen.conversation.is_some(),

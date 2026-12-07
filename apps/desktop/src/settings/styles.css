@@ -483,15 +483,6 @@
 .extension-row[data-invalid] :is(.app-select-trigger, .field-frame) {
   border-color: var(--red);
 }
-.extension-refusal {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-caption);
-  color: var(--red);
-}
-
 .settings-phone-page { display: grid; gap: var(--space-3); }
 .settings-phone-note { padding: var(--space-3) var(--space-4); }
 .settings-phone-add { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-3) var(--space-4); }

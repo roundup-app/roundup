@@ -1,0 +1,16 @@
+{
+  "artifactDirectoryPath": "/home/me/.gemini/antigravity-cli/brain/ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+  "conversationId": "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+  "cwd": "/work/agent",
+  "hookEventName": "PostInvocation",
+  "initialNumSteps": 1,
+  "invocationNum": 0,
+  "lastUserInput": "Reply with the single word ok. Use no tools.",
+  "modelName": "gemini-4-hydrogen-low",
+  "rootConversationId": "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+  "transcriptPath": "/home/me/.gemini/antigravity-cli/brain/ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/work/agent",
+    "/tmp/roundup-agy"
+  ]
+}
