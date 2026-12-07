@@ -36,7 +36,7 @@ impl Launcher {
         if !super::is_uuid(turn) {
             return Err(RewindError::NotUserMessage);
         }
-        let mut command = tokio::process::Command::new(&self.bin);
+        let mut command = rpc::busy::async_command(&self.bin);
         command
             .args(["--resume", session, "--rewind-files", turn])
             .env("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "1")

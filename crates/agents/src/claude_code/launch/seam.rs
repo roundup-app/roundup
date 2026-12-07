@@ -5,13 +5,13 @@ use super::*;
 
 impl Launcher {
     /// A3507a: process-free Agent launch construction, shared by starts and resumes.
-    pub fn command_on(&self, request: &Request<'_>) -> Result<std::process::Command, RpcError> {
+    pub fn command_on(&self, request: &Request<'_>) -> Result<rpc::busy::Command, RpcError> {
         let Request { id, cwd, .. } = *request;
         let argv = self.prepare_on(request)?;
         let (Some((program, args)), Some(settings_path)) = (argv.split_first(), argv.get(2)) else {
             return Err(RpcError::internal("launch argv lacks the settings path"));
         };
-        let mut command = std::process::Command::new(program);
+        let mut command = rpc::busy::command(program);
         command.args(args).current_dir(cwd);
         let settings: Value = if self.remote.is_some() {
             self.read_back_remote(Path::new(settings_path))?
