@@ -9,6 +9,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
+use tokio::sync::Notify;
 
 fn paths(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
     (dir.join("rupq"), dir.join("rupd.sock"))
@@ -20,14 +21,17 @@ fn spool(root: &Path, socket: &Path, id: &str) {
 }
 
 /// A Daemon that records each `agent.signal` report and answers it.
-fn daemon(socket: &Path) -> Arc<Mutex<Vec<String>>> {
+fn daemon(socket: &Path) -> (Arc<Mutex<Vec<String>>>, Arc<Notify>) {
     let listener = UnixListener::bind(socket).unwrap();
     let applied = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&applied);
+    let arrived = Arc::new(Notify::new());
+    let signal = Arc::clone(&arrived);
     tokio::spawn(async move {
         loop {
             let (stream, _) = listener.accept().await.unwrap();
             let seen = Arc::clone(&seen);
+            let signal = Arc::clone(&signal);
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stream).lines();
                 let _identify = lines.next_line().await.unwrap().unwrap();
@@ -35,6 +39,7 @@ fn daemon(socket: &Path) -> Arc<Mutex<Vec<String>>> {
                     serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
                 seen.lock()
                     .push(call["params"]["report"].as_str().unwrap().to_owned());
+                signal.notify_one();
                 let reply = json!({"jsonrpc": "2.0", "id": 2, "result": null});
                 let _ = lines
                     .get_mut()
@@ -43,13 +48,16 @@ fn daemon(socket: &Path) -> Arc<Mutex<Vec<String>>> {
             });
         }
     });
-    applied
+    (applied, arrived)
 }
 
 /// Let the Daemon's tasks and threads run while the paused clock stands still.
 async fn settle() {
-    for _ in 0..20 {
-        std::thread::sleep(Duration::from_millis(5));
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    for _ in 0..10 {
         tokio::task::yield_now().await;
     }
 }
@@ -73,15 +81,14 @@ async fn ic8900c_an_idle_spool_is_not_scanned() {
 async fn ic8900c_an_item_is_applied_within_100_ms_and_once() {
     let dir = tempfile::tempdir().unwrap();
     let (root, socket) = paths(dir.path());
-    let applied = daemon(&socket);
+    let (applied, arrived) = daemon(&socket);
     tokio::spawn(rupd::drain::run(root.clone(), socket.clone()));
     tokio::time::sleep(Duration::from_millis(300)).await;
     let landed = Instant::now();
     spool(&root, &socket, "a1:1");
-    while applied.lock().is_empty() {
-        assert!(landed.elapsed() < Duration::from_secs(2), "never applied");
-        tokio::time::sleep(Duration::from_millis(2)).await;
-    }
+    tokio::time::timeout(Duration::from_secs(2), arrived.notified())
+        .await
+        .expect("never applied");
     assert!(landed.elapsed() < Duration::from_millis(100));
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(*applied.lock(), vec!["a1:1".to_owned()]);
@@ -96,7 +103,7 @@ async fn ic8900c_an_item_is_applied_within_100_ms_and_once() {
 async fn ic8900c_a_dropped_event_is_repaired_in_30_s() {
     let dir = tempfile::tempdir().unwrap();
     let (root, socket) = paths(dir.path());
-    let applied = daemon(&socket);
+    let (applied, _) = daemon(&socket);
     tokio::spawn(rupd::drain::run_repair_only(root.clone(), socket.clone()));
     settle().await;
     spool(&root, &socket, "a1:1");

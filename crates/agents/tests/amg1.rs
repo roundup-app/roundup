@@ -9,29 +9,32 @@
 
 use agents::guard::{Live, Source};
 use std::collections::HashSet;
-use std::process::Command;
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
 
 #[test]
 fn amg1_a_child_in_its_own_session_is_marked_by_its_environment() {
     let mut shell = Command::new("sh")
-        .args(["-c", "setsid sleep 30 >/dev/null 2>&1 </dev/null & wait"])
+        .args([
+            "-c",
+            "setsid sleep 30 >/dev/null 2>&1 </dev/null & echo $!; wait",
+        ])
         .env("ROUNDUP_AGENT", "amg1-agent")
         .env("RUPD_SOCKET", "/amg1/own.sock")
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     let root = shell.id();
+    let mut line = String::new();
+    BufReader::new(shell.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
     let mut live = Live::new("/amg1/own.sock", None, move || HashSet::from([root]));
-    let mut found = Vec::new();
-    for _ in 0..50 {
-        found = live.sample().readings;
-        if found.iter().any(|r| r.pid != root) {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
+    let found = live.sample().readings;
     for r in &found {
         live.end(r.pid);
     }
+    let _ = shell.kill();
     let _ = shell.wait();
     assert!(found.iter().any(|r| r.pid != root), "the child is read");
     assert!(
