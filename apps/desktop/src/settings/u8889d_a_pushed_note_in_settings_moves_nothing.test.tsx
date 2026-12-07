@@ -45,6 +45,7 @@ it("u8889d_a_pushed_note_in_settings_moves_nothing: an extension refusal is one 
   const before = ownElements().filter(element => !element.closest(".extension-row"));
 
   app.handlers["extension.setSetting"] = () => { throw refusal; };
+
   fireEvent.click(screen.getByRole("combobox", { name: "Runs on" }));
 
   fireEvent.click(await screen.findByRole("option", { name: "GitHub CI" }));
@@ -58,6 +59,7 @@ it("u8889d_a_pushed_note_in_settings_moves_nothing: a refusal toast is dismissed
   const app = await mount();
 
   app.handlers["extension.setSetting"] = () => { throw new RpcError(-32602, "refused for now"); };
+
   fireEvent.click(screen.getByRole("combobox", { name: "Runs on" }));
 
   fireEvent.click(await screen.findByRole("option", { name: "GitHub CI" }));
