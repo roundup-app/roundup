@@ -41,7 +41,6 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
     // N1: the Project's data lives in the App's data dir, never in the Project dir.
     let data = rupd::data::data_dir()?;
     let observers = rupd::Observers::from_env();
-    let idle_end = observers.idle_end;
     let opened = rupd::Daemon::open_observed(&project, &data, observers);
     let opened_at = begun.elapsed();
     let (daemon, watchers) = match opened {
@@ -82,11 +81,7 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
     };
     let daemon = Arc::new(daemon);
     daemon.start_memory_guard()?;
-    // Off until a message to an ended Job resumes it first (ISE8838d) and unsent prompt text
-    // keeps a session (ISE8838b(d)); until then ending sessions would lose both.
-    if idle_end {
-        daemon.start_idle_end();
-    }
+    daemon.start_idle_end();
     if let Err(err) = daemon.start_phone().await {
         let _ = writeln!(io::stderr(), "rupd: phone access did not start: {err}");
     }

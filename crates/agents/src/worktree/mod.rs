@@ -76,6 +76,7 @@ pub struct Git {
     lock: Arc<(Mutex<bool>, Condvar)>,
     /// G2542: canonical paths of enrolled directories; removal and recovery retain them.
     enrolled: Arc<RwLock<Vec<PathBuf>>>,
+    occupied: Arc<RwLock<Vec<PathBuf>>>,
     /// G2542c: directories a preparation is running in.
     busy: Arc<Mutex<Vec<PathBuf>>>,
     deadline: Option<Instant>,
@@ -121,6 +122,7 @@ impl Git {
             path: path.into(),
             lock: Arc::new((Mutex::new(false), Condvar::new())),
             enrolled: Arc::new(RwLock::new(Vec::new())),
+            occupied: Arc::new(RwLock::new(Vec::new())),
             busy: Arc::new(Mutex::new(Vec::new())),
             deadline: None,
             bound: BOUND,
@@ -817,7 +819,7 @@ impl Git {
     /// git's record of it is removed.
     pub fn discard(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
         self.refuse_in_fork()?;
-        if worktree.adopted {
+        if worktree.adopted || self.is_occupied(&worktree.path) {
             return Ok(());
         }
         if self.is_enrolled(&worktree.path) {

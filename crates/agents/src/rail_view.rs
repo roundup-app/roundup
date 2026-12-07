@@ -354,6 +354,11 @@ impl Agents {
         Ok(self.shared.rail().pin(crate::rail::agent_id(wire)?)?)
     }
 
+    /// RS8854: the cause Agent `wire`'s current Attempt ended with, kept across a Daemon restart.
+    pub fn run_end(&self, wire: &str) -> Result<Option<contracts::agent::RunEnd>, RpcError> {
+        Ok(self.shared.rail().run_end(crate::rail::agent_id(wire)?)?)
+    }
+
     /// Resolve an Agent's current Rail name for prose, preserving storage failures.
     pub fn rail_name(&self, wire: &str) -> Result<String, RpcError> {
         Ok(self.shared.rail().name_or_gone(wire)?)

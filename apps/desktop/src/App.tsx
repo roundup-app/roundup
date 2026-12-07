@@ -9,6 +9,7 @@ import { InProject } from "./window/InProject";
 import { ProjectCentre } from "./window/ProjectCentre";
 import { ReducedMotionContext } from "./app/reducedMotion";
 import { pressFeedback } from "./ui/pressFeedback";
+import { inputSource } from "./ui/inputSource";
 import { storageCopy } from "./app/copy";
 import { storageProblems } from "./state/storage";
 import "./state/storage.css";
@@ -141,6 +142,11 @@ const documentMotion = (reducedMotion: Accessor<boolean>) => {
   return () => void fold.then(stop => stop());
 };
 
+const documentInput = () => {
+  pressFeedback(document);
+  inputSource(document);
+};
+
 export const App = (props: {
   app: AppCalls;
   reducedMotion: Accessor<boolean>;
@@ -174,7 +180,7 @@ export const App = (props: {
     if (!textTarget(event.target)) event.preventDefault();
   };
 
-  pressFeedback(document);
+  documentInput();
   onSettled(() => documentMotion(props.reducedMotion));
   makeEventListener(window, "contextmenu", suppressBrowserMenu);
   makeEventListener(window, "pointerdown", clearBrowserSelection, true);
