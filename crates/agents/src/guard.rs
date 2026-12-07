@@ -1,7 +1,8 @@
-//! AMG1–AMG4, AMG6: the memory guard. A process is an Agent's when its environment holds
+//! AMG1–AMG4, AMG6, AMG8: the memory guard. A process is an Agent's when its environment holds
 //! `ROUNDUP_AGENT` and this Daemon's own `RUPD_SOCKET`; when the Agents' processes together pass the budget, or the Mac's memory
 //! pressure runs critical, the largest of them is ended with SIGKILL. A stopped process keeps its
-//! memory, so nothing is stopped, and nothing is resumed or rerun afterwards.
+//! memory, so nothing is stopped, and nothing is resumed or rerun afterwards. AMG8: a helper an
+//! Agent's tools left behind is ended at any size.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -18,6 +19,8 @@ const SOCKET: &str = "RUPD_SOCKET=";
 const CRITICAL: u8 = 4;
 /// Time between two readings of the process list.
 const TICK: Duration = Duration::from_secs(1);
+/// AMG8: a helper younger than this may still be starting.
+const HELPER_AGE: u64 = 60;
 
 /// One process as the guard reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,6 +75,8 @@ pub struct Sample {
     pub readings: Vec<Reading>,
     pub ram: u64,
     pub level: u8,
+    /// AMG8: the leftover helpers to end, whatever their size.
+    pub helpers: Vec<u32>,
 }
 
 /// The machine, as the sampler reads and acts on it.
@@ -108,7 +113,17 @@ pub fn decide(readings: &[Reading], budget: u64, level: u8) -> Vec<u32> {
 pub struct Marks {
     /// AMG6: this Daemon's socket; only a process holding it is this Daemon's Agent's.
     socket: OsString,
-    seen: HashMap<(u32, u64), Option<String>>,
+    seen: HashMap<(u32, u64), Owner>,
+}
+
+/// Whose a process is, by its environment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Owner {
+    /// An Agent of this Daemon, by id.
+    Own(String),
+    /// Marked with another Daemon's `RUPD_SOCKET`.
+    Other,
+    Nobody,
 }
 
 impl Marks {
@@ -126,9 +141,24 @@ impl Marks {
         start: u64,
         read: impl FnOnce() -> Vec<OsString>,
     ) -> Option<String> {
+        match self.owner(pid, start, read) {
+            Owner::Own(agent) => Some(agent),
+            _ => None,
+        }
+    }
+
+    /// AMG8: like `agent`, and tells another Daemon's process from an unmarked one.
+    pub fn owner(&mut self, pid: u32, start: u64, read: impl FnOnce() -> Vec<OsString>) -> Owner {
         self.seen
             .entry((pid, start))
-            .or_insert_with(|| marker(&read(), &self.socket))
+            .or_insert_with(|| {
+                let environ = read();
+                match marker(&environ, &self.socket) {
+                    Some(agent) => Owner::Own(agent),
+                    None if holds_other_socket(&environ, &self.socket) => Owner::Other,
+                    None => Owner::Nobody,
+                }
+            })
             .clone()
     }
 
@@ -151,6 +181,16 @@ pub fn marker(environ: &[OsString], socket: &OsStr) -> Option<String> {
         .flatten()
 }
 
+fn holds_other_socket(environ: &[OsString], socket: &OsStr) -> bool {
+    environ
+        .iter()
+        .filter_map(|entry| entry.to_str()?.strip_prefix(SOCKET))
+        .any(|value| Some(value) != socket.to_str())
+        && environ
+            .iter()
+            .any(|entry| entry.to_str().is_some_and(|e| e.starts_with(MARK)))
+}
+
 /// One process of the machine's list, before any marker is read.
 pub struct Proc {
     pub pid: u32,
@@ -160,6 +200,35 @@ pub struct Proc {
     pub memory: u64,
     /// The program the process runs, when the machine says.
     pub exe: Option<PathBuf>,
+    /// The command line's arguments after the program.
+    pub args: Vec<String>,
+    /// Seconds the process has run.
+    pub age: u64,
+}
+
+/// AMG8: the pids of leftover helpers among `procs`: parent pid 1, run over a minute, and a
+/// `herdr-core --hc-launchd` server, a `dns-sd` or a Chrome for Testing. `owner` is asked only for
+/// those; one marked with another Daemon's socket is that Daemon's.
+pub fn leftover_helpers(
+    procs: &[Proc],
+    own: u32,
+    mut owner: impl FnMut(&Proc) -> Owner,
+) -> Vec<u32> {
+    procs
+        .iter()
+        .filter(|p| p.pid != own && p.parent == Some(1) && p.age > HELPER_AGE)
+        .filter(|p| is_helper(p) && owner(p) != Owner::Other)
+        .map(|p| p.pid)
+        .collect()
+}
+
+fn is_helper(p: &Proc) -> bool {
+    let exe = p.exe.as_deref().map(|e| e.to_string_lossy());
+    (p.name == "herdr-core" && p.args.iter().any(|a| a == "--hc-launchd"))
+        || p.name == "dns-sd"
+        || exe.is_some_and(|e| {
+            e.contains("Google Chrome for Testing") || e.contains("chrome-for-testing")
+        })
 }
 
 /// AMG5: the Agents' processes among `procs`. A Daemon an Agent started inherits the Agent's
@@ -272,7 +341,8 @@ impl Table for Live {
             true,
             ProcessRefreshKind::nothing()
                 .with_memory()
-                .with_exe(UpdateKind::OnlyIfNotSet),
+                .with_exe(UpdateKind::OnlyIfNotSet)
+                .with_cmd(UpdateKind::OnlyIfNotSet),
         );
         let p = self.system.process(id)?;
         // Linux lists each thread as a process sharing its process's RSS; counting them
@@ -287,6 +357,13 @@ impl Table for Live {
             name: p.name().to_string_lossy().into_owned(),
             memory: p.memory(),
             exe: p.exe().map(Path::to_path_buf),
+            args: p
+                .cmd()
+                .iter()
+                .skip(1)
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect(),
+            age: p.run_time(),
         })
     }
 }
@@ -318,19 +395,21 @@ impl Source for Live {
         let live: HashSet<(u32, u64)> = found.iter().map(|p| (p.pid, p.start)).collect();
         let marks = &mut self.marks;
         let system = &mut self.system;
+        let mut environ = |p: &Proc| {
+            let pid = Pid::from_u32(p.pid);
+            system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[pid]),
+                false,
+                ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
+            );
+            system
+                .process(pid)
+                .map(|p| p.environ().to_vec())
+                .unwrap_or_default()
+        };
+        let helpers = leftover_helpers(&found, own, |p| marks.owner(p.pid, p.start, || environ(p)));
         let mut readings = read(&found, own, &claudes, self.claude_exe.as_deref(), |p| {
-            marks.agent(p.pid, p.start, || {
-                let pid = Pid::from_u32(p.pid);
-                system.refresh_processes_specifics(
-                    ProcessesToUpdate::Some(&[pid]),
-                    false,
-                    ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
-                );
-                system
-                    .process(pid)
-                    .map(|p| p.environ().to_vec())
-                    .unwrap_or_default()
-            })
+            marks.agent(p.pid, p.start, || environ(p))
         });
         for r in &mut readings {
             if let Some(f) = footprint(r.pid) {
@@ -343,6 +422,7 @@ impl Source for Live {
             readings,
             ram: self.system.total_memory(),
             level: pressure(),
+            helpers,
         }
     }
 
@@ -468,6 +548,9 @@ pub fn spawn(
                     .map(|r| r.memory)
                     .sum::<u64>()
                     > budget;
+                for pid in sample.helpers {
+                    source.end(pid);
+                }
                 for pid in decide(&sample.readings, budget, sample.level) {
                     if let Some(r) = sample.readings.iter().find(|r| r.pid == pid) {
                         // Told first, so the run names the guard before its program exits.
@@ -621,6 +704,8 @@ mod tests {
             name: name.into(),
             memory,
             exe: None,
+            args: vec![],
+            age: 0,
         };
         let procs = vec![
             proc(10, 1, "daemon", GB),
@@ -644,6 +729,8 @@ mod tests {
             name: name.into(),
             memory: 40 * GB,
             exe: exe.cloned(),
+            args: vec![],
+            age: 0,
         };
         let procs = vec![
             proc(20, "python3", None),
@@ -666,6 +753,59 @@ mod tests {
         assert_eq!(decide(&got, 1, 1), vec![20]);
     }
 
+    #[test]
+    fn amg8_leftover_helpers_are_ended_and_nothing_else() {
+        let hour10 = 10 * 3600;
+        let proc = |pid, parent, name: &str, exe: &str, args: &[&str], age| Proc {
+            pid,
+            parent: Some(parent),
+            start: 1,
+            name: name.into(),
+            memory: 0,
+            exe: Some(PathBuf::from(exe)),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            age,
+        };
+        let chrome = "/x/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+        let herdr = |pid, parent, args: &[&str], age| {
+            proc(pid, parent, "herdr-core", "/b/herdr-core", args, age)
+        };
+        let procs = vec![
+            herdr(10, 1, &["--hc-launchd"], hour10),
+            proc(11, 1, "dns-sd", "/usr/bin/dns-sd", &[], hour10),
+            proc(12, 1, "Google Chrome for Testing", chrome, &[], hour10),
+            herdr(20, 99, &["--hc-launchd"], hour10),
+            proc(21, 99, "dns-sd", "/usr/bin/dns-sd", &[], hour10),
+            proc(22, 99, "Google Chrome for Testing", chrome, &[], hour10),
+            herdr(30, 1, &["--other"], hour10),
+            proc(
+                31,
+                1,
+                "Google Chrome",
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                &[],
+                hour10,
+            ),
+            proc(32, 1, "dns-sd", "/usr/bin/dns-sd", &[], 30),
+            proc(33, 1, "dns-sd", "/usr/bin/dns-sd", &[], hour10),
+            herdr(34, 1, &["--hc-launchd"], 60),
+        ];
+        let got = leftover_helpers(&procs, 1000, |p| {
+            if p.pid == 33 {
+                Owner::Other
+            } else {
+                Owner::Nobody
+            }
+        });
+        assert_eq!(got, vec![10, 11, 12]);
+        let other = [
+            OsString::from("ROUNDUP_AGENT=1"),
+            OsString::from("RUPD_SOCKET=/d/other.sock"),
+        ];
+        assert!(holds_other_socket(&other, OsStr::new(SOCK)));
+        assert!(!holds_other_socket(&other, OsStr::new("/d/other.sock")));
+    }
+
     struct Counting(Arc<Mutex<(usize, Vec<std::thread::ThreadId>)>>);
 
     impl Source for Counting {
@@ -677,6 +817,7 @@ mod tests {
                 readings: vec![],
                 ram: 64 * GB,
                 level: 1,
+                helpers: vec![],
             }
         }
         fn end(&mut self, _: u32) {}
@@ -729,6 +870,7 @@ mod tests {
                     readings: vec![],
                     ram: 64 * GB,
                     level: 1,
+                    helpers: vec![],
                 }
             }
             fn end(&mut self, _: u32) {}
@@ -773,6 +915,8 @@ mod tests {
                 name: "p".into(),
                 memory: 1,
                 exe: None,
+                args: vec![],
+                age: 0,
             })
         }
     }
