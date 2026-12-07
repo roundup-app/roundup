@@ -25,6 +25,8 @@ import type { Candidate } from "../toasts/queue";
 import { copy } from "./copy";
 import { versionsText } from "./facts";
 import { Feedback } from "./Feedback";
+import { requestFeedback } from "./request";
+import { ErrorLine } from "../ink/ErrorLine";
 import { notice, notices } from "../testing/notices";
 
 const ISSUE = "https://github.com/roundup-app/roundup/issues/7300";
@@ -389,28 +391,125 @@ it("u7210d_an_older_gh_says_so_and_sends_no_shot", async () => {
   expect(sends[0]).not.toHaveProperty("shot");
 });
 
-it("u7210e_without_gh_the_dialog_says_so_and_copies_the_text_and_versions", async () => {
+const sentTo = (app: { openedTargets: unknown[] }) =>
+  app.openedTargets.map((target) => (target as { url: string }).url);
+
+const BODY = "the Rail jumps\n\nroundup 1.2.3 (abc) · macOS 15.1\n";
+
+it("af6_without_gh_send_opens_the_new_issue_page_with_the_text", async () => {
   const { app, sends } = await mount({ gh: "missing", attach: false });
 
   await open();
   await waitFor(() => expect(note()).toBe(copy.noGh));
-  expect(submitOrNull()).toBeNull();
-  type("the Rail jumps");
-  fireEvent.click(screen.getByRole("button", { name: copy.copy }));
-  await waitFor(() =>
-    expect(app.clipboardWrites).toEqual([
-      "the Rail jumps\n\nroundup 1.2.3 (abc) · macOS 15.1\n",
-    ]),
+  await press();
+  await waitFor(() => expect(app.openedTargets).toHaveLength(1));
+
+  const url = new URL(sentTo(app)[0] ?? "");
+
+  expect(url.origin + url.pathname).toBe(
+    "https://github.com/roundup-app/roundup/issues/new",
   );
+  expect(url.searchParams.get("title")).toBe("the Rail jumps");
+  expect(url.searchParams.get("body")).toBe(BODY);
   expect(sends).toEqual([]);
+  await waitFor(() => expect(form()).toBeNull());
 });
 
-it("u7210e_signed_out_says_so", async () => {
-  await mount({ gh: "signed-out", attach: true });
+it("af6_a_long_body_is_cut_with_the_marker", async () => {
+  const { app } = await mount({ gh: "signed-out", attach: true });
 
   await open();
   await waitFor(() => expect(note()).toBe(copy.signedOut));
-  expect(submitOrNull()).toBeNull();
+  await press("é".repeat(5000));
+  await waitFor(() => expect(app.openedTargets).toHaveLength(1));
+
+  const url = sentTo(app)[0] ?? "";
+  const body = new URL(url).searchParams.get("body") ?? "";
+
+  expect(body.endsWith("[…cut]")).toBe(true);
+  expect(encodeURIComponent(body).length).toBeLessThanOrEqual(6000);
+});
+
+it("af6_without_gh_the_dialog_says_the_screenshot_is_not_sent", async () => {
+  await mount({ gh: "missing", attach: true });
+
+  await open();
+  await waitFor(() => expect(notices("status").map((each) => each.textContent)).toEqual([copy.noGh, copy.browserNoShot]));
   expect(screen.queryByRole("checkbox")).toBeNull();
-  expect(screen.getByRole("button", { name: copy.copy })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+});
+
+it("af6_a_draft_with_an_issue_opens_that_issue_page", async () => {
+  const { app } = await mount({ gh: "missing", attach: false });
+
+  app.handlers["feedback.draftGet"] = () => ({ text: "boom", issue: 12 });
+  app.handlers["feedback.draftDiscard"] = () => {};
+  requestFeedback({ kind: "draft", agent: "a1" });
+  await waitFor(() => expect(field().value).toBe("boom"));
+  await waitFor(() => expect(note()).toBe(copy.noGh));
+  fireEvent.click(submit());
+  await waitFor(() =>
+    expect(sentTo(app)).toEqual([
+      "https://github.com/roundup-app/roundup/issues/12",
+    ]),
+  );
+});
+
+it("af2_the_draft_opens_with_its_text_and_the_screenshot_off_and_close_discards_it", async () => {
+  const { app } = await mount();
+  const discarded: unknown[] = [];
+
+  app.handlers["feedback.draftGet"] = () => ({ text: "boom", issue: 12 });
+  app.handlers["feedback.draftDiscard"] = (params) => {
+    discarded.push(params);
+  };
+  requestFeedback({ kind: "draft", agent: "a1" });
+  await waitFor(() => expect(field().value).toBe("boom"));
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("checkbox", { name: copy.attach })
+        .getAttribute("aria-checked"),
+    ).toBe("false"),
+  );
+  expect(versions()).toContain("roundup 1.2.3");
+  expect(discarded).toEqual([]);
+  fireEvent.keyDown(field(), { key: "Escape" });
+  await waitFor(() => expect(discarded).toEqual([{ agent: "a1" }]));
+});
+
+it("af2_a_failed_send_keeps_the_draft_and_a_sent_one_is_gone", async () => {
+  const { app, sends, answer } = await mount();
+  const discarded: unknown[] = [];
+
+  app.handlers["feedback.draftGet"] = () => ({ text: "boom", issue: 12 });
+  app.handlers["feedback.draftDiscard"] = (params) => {
+    discarded.push(params);
+  };
+  answer(async () => {
+    throw new RpcError(-32002, "gh: HTTP 401: Bad credentials");
+  });
+  requestFeedback({ kind: "draft", agent: "a1" });
+  await waitFor(() => expect(field().value).toBe("boom"));
+  await waitFor(() => expect(refused()).toBe(false));
+  fireEvent.click(submit());
+  await waitFor(() => expect(sends).toHaveLength(1));
+  expect(sends[0]).toMatchObject({ text: "boom", issue: 12 });
+  await waitFor(() => expect(refused()).toBe(false));
+  expect(discarded).toEqual([]);
+  answer(async () => ({ number: 12, url: ISSUE }));
+  fireEvent.click(submit());
+  await waitFor(() => expect(discarded).toEqual([{ agent: "a1" }]));
+});
+
+it("af5_report_opens_the_dialog_with_the_error_text", async () => {
+  await mount();
+  render(() => <ErrorLine message="Could not open the Terminal" />);
+  fireEvent.click(screen.getByRole("button", { name: "Report…" }));
+  await waitFor(() => expect(field().value).toBe("Could not open the Terminal"));
+  expect(
+    screen
+      .getByRole("checkbox", { name: copy.attach })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
 });

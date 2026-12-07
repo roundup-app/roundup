@@ -1,5 +1,5 @@
 import { plainFailure } from "../app/refusalCopy";
-import { createSignal, onCleanup, untrack } from "solid-js";
+import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
 import type { Check } from "@contracts/feedback/Check";
 import type { Filed } from "@contracts/feedback/Filed";
 import type { App, FeedbackReport } from "../app/seam";
@@ -10,7 +10,8 @@ import type { ToastQueue } from "../toasts/queue";
 import { applying } from "../app/pending";
 import { unknownOutcomeLine } from "../app/failureOf";
 import { copy } from "./copy";
-import { versionsText } from "./facts";
+import { browserUrl, versionsText } from "./facts";
+import { requested, takeRequest, type Seed } from "./request";
 
 /** What the shot left: the window as drawn, or why there is none. */
 type Opened = { capture: FeedbackReport | null; cause: string | null };
@@ -50,6 +51,9 @@ export const createFeedbackSession = (props: {
   const [sending, setSending] = createSignal(false);
   const [failure, setFailure] = createSignal<string | null>(null);
   const [unconfirmed, setUnconfirmed] = createSignal<string | null>(null);
+  /** AF2: the Agent whose draft the dialog holds, and the Issue it names. */
+  const [agent, setAgent] = createSignal<string | null>(null);
+  const [issue, setIssue] = createSignal<number | undefined>(undefined);
 
   const versions = () =>
     versionsText(opened()?.capture?.facts ?? null, check()?.herdrCore);
@@ -70,6 +74,8 @@ export const createFeedbackSession = (props: {
     shot() !== null && blocked() === null && check()?.attach !== false;
 
   const noShotLine = () => {
+    if (blocked() !== null && opened() !== null) return copy.browserNoShot;
+
     const cause = opened()?.cause;
     const known = check();
 
@@ -115,7 +121,27 @@ export const createFeedbackSession = (props: {
       },
     });
 
-  const begin = async () => {
+  /** AF2: the draft is gone once the dialog closes or its Send went through; a failed Send keeps it. */
+  const discard = () => {
+    const id = agent();
+
+    setAgent(null);
+
+    if (id !== null) void app.rpc("feedback.draftDiscard", { agent: id }).catch(() => {});
+  };
+
+  /** The text a seed opens the dialog with, or null when there is nothing to open. */
+  const seeded = async (seed: Seed | undefined) => {
+    if (seed?.kind === "error") return { text: seed.text, agent: null, issue: undefined, attach: true };
+
+    if (seed?.kind !== "draft") return { text: "", agent: null, issue: undefined, attach: true };
+
+    const draft = await app.rpc("feedback.draftGet", { agent: seed.agent });
+
+    return draft && { text: draft.text, agent: seed.agent, issue: draft.issue, attach: false };
+  };
+
+  const begin = async (seed?: Seed) => {
     if (opened() !== null || capturing()) return;
 
     setCapturing(true);
@@ -125,11 +151,16 @@ export const createFeedbackSession = (props: {
     void app
       .rpc("feedback.check", null)
       .then(setCheck, (error: Error) => setCheckFailure(plainFailure(error)));
-    const taken = await takeShot(app);
+    const [taken, start] = await Promise.all([takeShot(app), seeded(seed)]);
 
     setCapturing(false);
-    setText("");
-    setAttach(true);
+
+    if (!start) return;
+
+    setText(start.text);
+    setAgent(start.agent);
+    setIssue(start.issue ?? undefined);
+    setAttach(start.attach);
     setSending(false);
     setFailure(null);
     setUnconfirmed(null);
@@ -145,25 +176,52 @@ export const createFeedbackSession = (props: {
       }),
     },
   ]);
-  onCleanup(untrack(() => app.onFeedback(begin)));
+  onCleanup(untrack(() => app.onFeedback(() => void begin())));
+  // AF2, AF5: a Rail mark or a Report… asks for the dialog with text in it.
+  createEffect(requested, request => {
+    if (request) void begin(takeRequest() ?? undefined);
+  });
 
   const canSend = () =>
     opened() !== null &&
     !sending() &&
     unconfirmed() === null &&
     text().trim() !== "" &&
-    check() !== null &&
-    blocked() === null;
+    (check() !== null || checkFailure() !== null);
 
   const send = async () => {
     const current = opened();
 
     if (!current || !canSend()) return;
 
+    if (blocked() !== null) {
+      // AF6: with no usable `gh` the browser files it; the Daemon runs nothing.
+      setSending(true);
+
+      try {
+        await app.openTarget({ kind: "url", url: browserUrl(text(), versions(), issue()) });
+      } catch (error) {
+        setSending(false);
+
+        if (!(error instanceof Error)) throw error;
+
+        return setFailure(plainFailure(error));
+      }
+
+      setSending(false);
+      discard();
+      if (opened() === current) setOpened(null);
+
+      return;
+    }
+
     const params: Parameters<typeof app.rpc<"feedback.send">>[1] = {
       text: text(),
       versions: versions(),
     };
+    const number = issue();
+
+    if (number !== undefined) params.issue = number;
 
     const picture = shot();
 
@@ -178,6 +236,7 @@ export const createFeedbackSession = (props: {
     if (outcome.kind === "applied") {
       // A dialog cancelled meanwhile, or opened again since, is not this one's to close.
       if (opened() === current) setOpened(null);
+      discard();
       filed(outcome.value);
 
       return;
@@ -202,7 +261,10 @@ export const createFeedbackSession = (props: {
 
   return {
     isOpen: () => opened() !== null,
-    close: () => setOpened(null),
+    close: () => {
+      setOpened(null);
+      discard();
+    },
     text,
     setText,
     attach,

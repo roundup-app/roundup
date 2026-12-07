@@ -208,7 +208,7 @@ const provisionalRow = (tree: readonly RailNode[], kind: "agent" | "workstream",
     status_revision: null,
     terminal_id: null,
     worktree: null,
-    can_resume: false, has_conversation: false, yolo: false,
+    can_resume: false, has_conversation: false, feedback_draft: false, yolo: false,
     channel: null,
     stray: [],
     model: null,
@@ -559,6 +559,8 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
 
   const handlers: EventHandlers = {
     "rail.changed": () => void fetching(fetchTree),
+    // AF2: a draft saved or gone changes the Row's mark.
+    "feedback.drafted": () => void fetching(fetchTree),
     "rail.renamed": ({ data }) => {
       const row = model.tree.find(node => node.id === data.id);
 
