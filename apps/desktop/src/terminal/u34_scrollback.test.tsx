@@ -89,17 +89,17 @@ describe("u34 screens keep the latest control hidden through the real emulator's
 });
 
 describe("u34 isAtBottom creates the emulator on demand", () => {
-  it("u34_isAtBottom_creates_the_emulator_for_an_unseen_terminal_and_reports_at_the_bottom", async () => {
+  it("u34_isAtBottom_reports_the_bottom_for_an_unseen_terminal_without_making_an_emulator", async () => {
     const { connected } = await connectFakeProject([node("a")], [info("t-a")]);
     const { factory, made } = fakeEmulators();
     const screens = createScreens(connected, factory);
 
     const atBottom = screens.isAtBottom("t-a");
 
-    expect([atBottom, made.size]).toEqual([true, 1]);
+    expect([atBottom, made.size]).toEqual([true, 0]);
   });
 
-  it("u34_isAtBottom_called_before_emulatorFor_still_reacts_to_later_scrolling", async () => {
+  it("u34_isAtBottom_called_before_show_still_reacts_to_later_scrolling", async () => {
     const { connected } = await connectFakeProject([node("a")], [info("t-a")]);
     const { factory, made } = fakeEmulators();
     const screens = createScreens(connected, factory);
@@ -107,6 +107,7 @@ describe("u34 isAtBottom creates the emulator on demand", () => {
     const atBottom = createRoot(() => createMemo(() => screens.isAtBottom("t-a")));
     const first = atBottom();
 
+    screens.show("t-a", document.createElement("div"));
     made.get("t-a")?.scroll(false);
     flush();
 
@@ -115,14 +116,14 @@ describe("u34 isAtBottom creates the emulator on demand", () => {
 });
 
 describe("u34 screens creates the emulator on demand", () => {
-  it("u34_returnToBottom_creates_the_emulator_for_an_unseen_terminal_instead_of_throwing", async () => {
+  it("u34_returnToBottom_for_an_unseen_terminal_makes_no_emulator_and_does_not_throw", async () => {
     const { connected } = await connectFakeProject([node("a")], [info("t-a")]);
     const { factory, made } = fakeEmulators();
     const screens = createScreens(connected, factory);
 
     screens.returnToBottom("t-a");
 
-    expect([made.size, made.get("t-a")?.scrollsToBottom]).toEqual([1, 1]);
+    expect(made.size).toBe(0);
   });
 });
 

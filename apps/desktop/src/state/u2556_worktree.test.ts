@@ -21,6 +21,7 @@ it("u2556d_both_views_share_facts_and_identity", async () => {
   let finish!: (state: WorktreeState) => void;
   app.handlers["agent.worktreeState"] = () => new Promise((resolve) => { finish = resolve; });
   const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0);
+  await connected.rail.settled();
   createRoot((dispose) => { disposals.push(dispose); connected.worktrees.watch(() => true); });
   flush();
   const first = connected.worktrees.refresh("a");
@@ -36,6 +37,7 @@ async function connectWithExit(app: ReturnType<typeof createFakeApp>) {
   const [exit, end] = createSignal<{ code: number } | null>(null);
   const daemonExit: () => { code: number } | null = exit;
   const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0, daemonExit);
+  await connected.rail.settled();
 
   return { connected, exit, end };
 }
@@ -107,6 +109,7 @@ it.each(["success", "failure"])("u2556b_reopening_does_not_reuse_the_previous_ow
   const replies: { resolve: (state: WorktreeState) => void; reject: (error: Error) => void }[] = [];
   app.handlers["agent.worktreeState"] = () => new Promise((resolve, reject) => { replies.push({ resolve, reject }); });
   const connection = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0);
+  await connection.rail.settled();
   const first = createWorktreeState(app, connection.rail, connection.events, () => null);
 
   const stop = createRoot((dispose) => {
@@ -119,6 +122,7 @@ it.each(["success", "failure"])("u2556b_reopening_does_not_reuse_the_previous_ow
   const pending = first.refresh("a");
   stop();
   const replacement = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0);
+  await replacement.rail.settled();
   const second = createWorktreeState(app, replacement.rail, replacement.events, () => null);
   createRoot((dispose) => { disposals.push(dispose); second.watch(() => true); });
   flush();
@@ -143,6 +147,8 @@ it("u2556b_failure_is_contained_and_the_next_refresh_recovers", async () => {
   };
 
   const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0);
+
+  await connected.rail.settled();
   createRoot((dispose) => { disposals.push(dispose); connected.worktrees.watch(() => true); });
   flush();
   await waitFor(() => expect(connected.worktrees.read("a")).toEqual({ failure: "worktree_missing: /p/a" }));
@@ -184,6 +190,7 @@ it("u5643c_unchanged_refreshes_do_not_reconcile_rail", async () => {
   app.handlers["rail.tree"] = () => [agent("a", "working", "busy", { worktree: { ...worktree } }), agent("plain", "idle", "ready")];
   app.handlers["agent.worktreeState"] = () => facts;
   const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0);
+  await connected.rail.settled();
   let traversals = 0;
   let identityReads = 0;
 
@@ -252,6 +259,7 @@ it.each(["id", "presence", "path", "branch", "base", "name", "status"] as const)
   let ahead = 7;
   app.handlers["agent.worktreeState"] = () => ({ ...facts, ahead });
   const connected = await connectProject(app, { path: "/p", name: "p" }, () => false, () => 0);
+  await connected.rail.settled();
   let reconciliations = 0;
 
   const rail = { ...connected.rail, get nodes() {

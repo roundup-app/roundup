@@ -4,8 +4,7 @@ run-name: ${{ github.event_name == 'pull_request' && github.event.pull_request.d
 
 on:
   workflow_dispatch:
-  # A draft's head is skipped: its Builder is still pushing red tests. ready_for_review runs check on the finished
-  # head, whose `pre` run starts its review (L24).
+  # A draft's head is skipped: its Builder is still pushing red tests. ready_for_review runs check on the finished head, whose `pre` run starts its review (L24).
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
@@ -46,9 +45,9 @@ defaults:
     shell: bash
 
 jobs:
-  # L89: on a PR, what the diff reaches decides which lanes run; a lane the diff misses is skipped at job level and
-  # holds no runner. `main` pushes have no base, so `affected.py` prints `all` and every lane runs. The runner's own
-  # cargo suffices: `affected.py` only reads the manifests and the changed test sources, and `stable` keeps rustup from fetching the pinned toolchain.
+  # L89: on a PR, what the diff reaches decides which lanes run; a lane the diff misses is skipped at job level and holds no runner. `main` pushes have no base, so `affected.py`
+  # prints `all` and every lane runs. The runner's own cargo suffices: `affected.py` only reads the manifests and the changed test sources, and `stable` keeps rustup from fetching
+  # the pinned toolchain.
   plan:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
@@ -174,12 +173,10 @@ jobs:
           lookup-only: true
       - { if: failure(), continue-on-error: true, uses: ./.github/actions/early-red, with: { lane: 'plan' } }
 
-  # L89: the Rust suite in nine lanes, one test thread per vCPU of the 4-vCPU runner: more threads than vCPUs starve
-  # the timed waits of daemons, fake Claude and sqlite. Lane N runs profile `ciN` of `.config/nextest.toml`, which names
-  # the test binaries packed to equal seconds, and builds only those (`just test-rust-lane`): about a tenth of the test
-  # binaries, under `--workspace` so every lane restores the dependencies `cache` built. A test stays in its lane across
-  # commits, so a PR's lane and `main`'s hold the same tests (L82). The observers that build their own targets run
-  # beside the lanes in `contracts` and `observers`.
+  # L89: the Rust suite in nine lanes, one test thread per vCPU of the 4-vCPU runner: more threads than vCPUs starve the timed waits of daemons, fake Claude and sqlite. Lane N runs
+  # profile `ciN` of `.config/nextest.toml`, which names the test binaries packed to equal seconds, and builds only those (`just test-rust-lane`): about a tenth of the test
+  # binaries, under `--workspace` so every lane restores the dependencies `cache` built. A test stays in its lane across commits, so a PR's lane and `main`'s hold the same tests
+  # (L82). The observers that build their own targets run beside the lanes in `contracts` and `observers`.
   rust:
     needs: plan
     if: ${{ !github.event.pull_request.draft && needs.plan.outputs.rust == 'true' }}
@@ -262,8 +259,8 @@ jobs:
           retention-days: 30
       - { if: failure(), continue-on-error: true, uses: ./.github/actions/early-red, with: { lane: 'rust ${{ matrix.partition }}' } }
 
-  # C4: the contract observers build `rup` and the generator in a checkout of their own, under `target/c4-addition` and
-  # `target/c4-fresh`; they start from the dependencies setup restored, moved there, so only the workspace crates compile.
+  # C4: the contract observers build `rup` and the generator in a checkout of their own, under `target/c4-addition` and `target/c4-fresh`; they start from the dependencies setup
+  # restored, moved there, so only the workspace crates compile.
   contracts:
     needs: plan
     if: ${{ !github.event.pull_request.draft && needs.plan.outputs.rust == 'true' }}
@@ -346,9 +343,8 @@ jobs:
         run: just proofs-setup
       - { if: failure(), continue-on-error: true, uses: ./.github/actions/early-red, with: { lane: 'observers' } }
 
-  # L84: on `main`, build every test target, the contract generator, clippy's checks and the release daemon, so the Linux
-  # cache this job saves holds every dependency the lanes, `contracts`, `observers` and `pre`'s `lint` build. A CI3781
-  # experiment PR saves its own namespace the same way.
+  # L84: on `main`, build every test target, the contract generator, clippy's checks and the release daemon, so the Linux cache this job saves holds every dependency the lanes,
+  # `contracts`, `observers` and `pre`'s `lint` build. A CI3781 experiment PR saves its own namespace the same way.
   cache:
     needs: plan
     if: >-
@@ -374,9 +370,8 @@ jobs:
       - run: cargo build --locked --release -p rupd
       - { if: failure(), continue-on-error: true, uses: ./.github/actions/early-red, with: { lane: 'cache' } }
 
-  # L89: clippy on macOS, whose `target_os = "macos"` code Linux never compiles, and the daemon smoke test, on the OS the
-  # App ships on. A lane of its own, in step with the tests of `mac`: it and its setup run beside them, not before.
-  # `mac` saves the cache, with clippy's checks and the smoke test's binaries.
+  # L89: clippy on macOS, whose `target_os = "macos"` code Linux never compiles, and the daemon smoke test, on the OS the App ships on. A lane of its own, in step with the tests of
+  # `mac`: it and its setup run beside them, not before. `mac` saves the cache, with clippy's checks and the smoke test's binaries.
   mac-clippy:
     needs: plan
     if: ${{ !github.event.pull_request.draft && (needs.plan.outputs.rust == 'true' || needs.plan.outputs.ping == 'true') }}
@@ -567,9 +562,8 @@ jobs:
           retention-days: 30
       - { if: failure(), continue-on-error: true, uses: ./.github/actions/early-red, with: { lane: 'mac-package' } }
 
-  # T7295: the web lanes' `rupd`, `rup` and test core, built once per Rust source tree and cached under that tree's hash. A PR
-  # that changes no Rust restores the build `main` saved, so no web lane installs a toolchain or compiles (154 s of each
-  # lane's setup in run 43959571073); a PR that changes Rust builds once here, not once per lane.
+  # T7295: the web lanes' `rupd`, `rup` and test core, built once per Rust source tree and cached under that tree's hash. A PR that changes no Rust restores the build `main` saved,
+  # so no web lane installs a toolchain or compiles (154 s of each lane's setup in run 43959571073); a PR that changes Rust builds once here, not once per lane.
   daemon:
     needs: plan
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.plan.outputs.daemon_hit != 'true' }}
@@ -596,9 +590,8 @@ jobs:
           key: ${{ needs.plan.outputs.daemon_key }}
       - { if: failure(), continue-on-error: true, uses: ./.github/actions/early-red, with: { lane: 'daemon' } }
 
-  # CI7297b: a PR's changed web test files, and only those, at once after `plan`, so the author reads the failure of their
-  # own test before the full verdict. Only the `app` and `webkit-guards` projects run, which start no Chrome or daemon; the
-  # `web` shards run the rest. Its failure fails `check` at once (CI7295e); the other lanes run to their end.
+  # CI7297b: a PR's changed web test files, and only those, at once after `plan`, so the author reads the failure of their own test before the full verdict. Only the `app` and
+  # `webkit-guards` projects run, which start no Chrome or daemon; the `web` shards run the rest. Its failure fails `check` at once (CI7295e); the other lanes run to their end.
   first:
     needs: plan
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.plan.outputs.first != ''
@@ -781,9 +774,8 @@ jobs:
           retention-days: 7
       - { if: failure(), continue-on-error: true, uses: ./.github/actions/early-red, with: { lane: 'web ${{ matrix.partition }}' } }
 
-  # L89: U26's concurrent cold Chromium command and the two U26 regression tests that hold Chromium's startup for real
-  # seconds. None depends on which web tests run, so they run once here, on their own hosted runner beside the web
-  # shards, and not in every shard.
+  # L89: U26's concurrent cold Chromium command and the two U26 regression tests that hold Chromium's startup for real seconds. None depends on which web tests run, so they run
+  # once here, on their own hosted runner beside the web shards, and not in every shard.
   chromium:
     needs: plan
     if: ${{ !github.event.pull_request.draft && needs.plan.outputs.web == 'true' }}
@@ -837,6 +829,20 @@ jobs:
   # the lanes run: it starts when `lanes` ends, passes when `lanes` passes and ends the run's early red runs then.
   # L46: a draft run's skipped job takes another name. GitHub counts a skipped required check as passed, and the ready run
   # creates its own `check` only after its lanes end, so a skipped draft `check` on the same head let #5430 merge red.
+
+  # IS8906g: the one-line install on a runner with no roundup and no herdr-core, run twice against the latest release.
+  install-line:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions: { contents: read, checks: write }
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 loop/app-data.py loop/install-line.test.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - { if: failure(), continue-on-error: true, uses: ./.github/actions/early-red, with: { lane: 'install-line' } }
+
   check:
     name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'check (draft)' || 'check' }}
     needs: [plan, lanes]
@@ -861,9 +867,8 @@ jobs:
           [ "$LANES" = success ] || { echo "::error::lanes ended $LANES"; exit 1; }
           bash .github/ci/early-red.sh end
 
-  # CI7335: once every saving job has ended, `main` keeps the newest entry of each cache family and no entry of a closed PR
-  # stays; then the guard fails the run if the cache still holds over 9 GB. Only this job writes caches (`actions: write`)
-  # and reads PRs; a failed read of the open PRs deletes nothing and fails the job.
+  # CI7335: once every saving job has ended, `main` keeps the newest entry of each cache family and no entry of a closed PR stays; then the guard fails the run if the cache still
+  # holds over 9 GB. Only this job writes caches (`actions: write`) and reads PRs; a failed read of the open PRs deletes nothing and fails the job.
   cache-sweep:
     needs: [plan, first, rust, contracts, observers, cache, mac-clippy, mac, mac-package, daemon, web, chromium]
     if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') }}
@@ -883,8 +888,8 @@ jobs:
           sparse-checkout-cone-mode: false
       - run: python3 loop/cache-sweep.py
 
-  # Every lane's result. `plan` must succeed; a PR, a push and the nightly accept planned lane skips (L89, CI8179d), plus
-  # dispatch accepts the push-only `mac-package` and `cache` skips (CI5915a). Failed or cancelled lanes never pass.
+  # Every lane's result. `plan` must succeed; a PR, a push and the nightly accept planned lane skips (L89, CI8179d), plus dispatch accepts the push-only `mac-package` and `cache`
+  # skips (CI5915a). Failed or cancelled lanes never pass.
   lanes:
     needs: [plan, first, rust, contracts, observers, cache, cache-sweep, mac-clippy, mac, mac-package, daemon, web, chromium]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
@@ -978,8 +983,8 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: python3 tools/release/main_jobs.py <<<"$NEEDS"
 
-  # CI8179f: `watch.yml` reads only `push` runs, so a red nightly is rerun here, as a dispatch (a run in progress cannot
-  # rerun itself; it needs `actions: write` and writes no cache, CI7335c), and filed once if red too.
+  # CI8179f: `watch.yml` reads only `push` runs, so a red nightly is rerun here, as a dispatch (a run in progress cannot rerun itself; it needs `actions: write` and writes no
+  # cache, CI7335c), and filed once if red too.
   nightly-red:
     needs: [lanes]
     if: ${{ !cancelled() && github.event_name == 'schedule' && needs.lanes.result != 'success' }}

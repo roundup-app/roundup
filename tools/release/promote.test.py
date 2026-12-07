@@ -476,7 +476,7 @@ class SoakTests(unittest.TestCase):
         import soak
 
         def ps(*rows):
-            return "\n".join(f"{pid} {time} /Applications/{name}" for pid, time, name in rows)
+            return "\n".join(f"{pid} 1 {time} /Applications/{name}" for pid, time, name in rows)
 
         window = 30 * 60
         start = soak.read(ps((10, "1:00.00", "roundup"), (11, "2-00:10:00", "rupd"), (12, "0:01", "zsh")))

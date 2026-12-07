@@ -312,3 +312,50 @@ fn c7707d_rows_written_before_the_migration_are_found_on_first_open() {
         assert_eq!(n, found, "{fts}");
     }
 }
+
+#[test]
+fn rc8901a_an_old_store_is_filled_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let all = migrations();
+    let at = 10
+        + added::ADDED
+            .iter()
+            .position(|sql| sql.contains("RC8901a"))
+            .unwrap();
+    let mut db = Connection::open(dir.path().join("project.db")).unwrap();
+    apply(&mut db, all[..at].to_vec()).unwrap();
+    db.execute_batch(
+        "INSERT INTO todos(id, title, body, created_at) VALUES (1, 'handed', '', 1), (2, 'plain', '', 1);
+         INSERT INTO changes(todo, before_values, after_values, after_touch, actor, changed_at)
+             VALUES (1, NULL, '{\"owner\":{\"kind\":\"agent\",\"id\":\"a\"}}', 0, 'u', 5);
+         INSERT INTO changes(todo, before_values, after_values, after_touch, actor, changed_at, handed)
+             VALUES (1, '{\"owner\":{\"kind\":\"agent\",\"id\":\"a\"}}', '{\"owner\":{\"kind\":\"agent\",\"id\":\"a\"}}', 0, 'u2', 7, 'h');
+         INSERT INTO changes(todo, before_values, after_values, after_touch, actor, changed_at)
+             VALUES (1, '{\"owner\":{\"kind\":\"agent\",\"id\":\"a\"}}', '{\"owner\":{\"kind\":\"agent\",\"id\":\"a\"},\"body\":\"x\"}', 0, 'u3', 9),
+                    (2, NULL, '{\"title\":\"plain\"}', 0, 'u', 6);",
+    )
+    .unwrap();
+    drop(db);
+    let db = connect(dir.path()).unwrap();
+    let row = |id: i64| -> (Option<i64>, Option<i64>, Option<String>, Option<String>) {
+        db.query_row(
+            "SELECT owner_change_seq, owner_change_at, owner_change_actor, owner_change_handed FROM todos WHERE id = ?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        row(1),
+        (Some(2), Some(7), Some("u2".into()), Some("h".into()))
+    );
+    assert_eq!(row(2), (None, None, None, None));
+    drop(db);
+    let db = connect(dir.path()).unwrap();
+    let n: i64 = db
+        .query_row("SELECT owner_change_seq FROM todos WHERE id = 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(n, 2);
+}

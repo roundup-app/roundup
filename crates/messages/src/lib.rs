@@ -46,7 +46,7 @@ use contracts::{Actor, ActorKind, EventData, Kind, Verb};
 use delivery::on_status;
 use delivery::{
     Ending, Pick, accept_receiver, accept_reservation, binding, deliver_pending as nudge,
-    load_rail_nodes, reconcile, start_listener,
+    load_rail_nodes, observe_rail_nodes, reconcile, start_listener,
 };
 pub use delivery::{closes, ended};
 use dispatch::{is_receiver, item, require_user};

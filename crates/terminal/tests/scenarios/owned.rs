@@ -5,7 +5,7 @@ use rpc::code;
 
 use crate::common::{open, sh, until_exit};
 
-fn changes(events: &mut tokio::sync::broadcast::Receiver<contracts::Event>) -> usize {
+fn changes(events: &mut rpc::Live) -> usize {
     std::iter::from_fn(|| events.try_recv().ok())
         .filter(|event| matches!(event.data, EventData::TerminalChanged))
         .count()

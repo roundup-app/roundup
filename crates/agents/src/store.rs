@@ -142,6 +142,7 @@ impl Agents {
                 mcp_env: std::env::var_os("ROUNDUP_MCP"),
                 channel_wait: std::env::var_os("ROUNDUP_CHANNEL_WAIT").is_none_or(|v| v != "off"),
                 posted: Default::default(),
+                drafts: Default::default(),
                 rail_view: rail_view::State {
                     statuses: Default::default(),
                     moved: Default::default(),
@@ -156,6 +157,7 @@ impl Agents {
                 steer_bound: STEER_BOUND,
                 receipt_bound: crate::RECEIPT_BOUND,
                 first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+                order_pause: crate::ORDER_PAUSE,
                 ready_bound: crate::MODE_READY_BOUND,
                 steer: crate::SteerSettings {
                     before_steer: None,
@@ -293,6 +295,12 @@ impl Agents {
     #[must_use]
     pub fn with_receipt_bound(self, bound: Duration) -> Self {
         self.configure(|shared| shared.receipt_bound = bound)
+    }
+
+    /// R8883a: pause `pause` instead of `ORDER_PAUSE` between an instruction's write tries.
+    #[must_use]
+    pub fn with_order_pause(self, pause: Duration) -> Self {
+        self.configure(|shared| shared.order_pause = pause)
     }
 
     /// A7498a: wait `bound` instead of `MODE_READY_BOUND` for a Mode to take its first prompt.
@@ -490,7 +498,7 @@ pub(super) mod tests {
     use async_trait::async_trait;
     use contracts::agent::NodeKind;
     use contracts::terminal::TitleEvent;
-    use contracts::{Actor, Event, EventData, Kind};
+    use contracts::{Actor, EventData, Kind};
     use rpc::Bus;
     use serde_json::json;
     use terminal::Terminals;
@@ -509,7 +517,7 @@ pub(super) mod tests {
         pub(crate) _dir: tempfile::TempDir,
         pub(crate) shared: Arc<Shared>,
         pub(crate) terminal: broadcast::Sender<Arc<EventData>>,
-        pub(crate) events: broadcast::Receiver<Event>,
+        pub(crate) events: rpc::Live,
         pub(crate) watcher: JoinHandle<()>,
     }
 
@@ -654,6 +662,7 @@ pub(super) mod tests {
             mcp_env: None,
             channel_wait: true,
             posted: Default::default(),
+            drafts: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
                 moved: Default::default(),
@@ -673,6 +682,7 @@ pub(super) mod tests {
             steer_bound: crate::STEER_BOUND,
             receipt_bound: crate::RECEIPT_BOUND,
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+            order_pause: crate::ORDER_PAUSE,
             ready_bound: crate::MODE_READY_BOUND,
             steer: crate::SteerSettings {
                 before_steer: None,
@@ -766,6 +776,7 @@ pub(super) mod tests {
             mcp_env: None,
             channel_wait: true,
             posted: Default::default(),
+            drafts: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
                 moved: Default::default(),
@@ -785,6 +796,7 @@ pub(super) mod tests {
             steer_bound: crate::STEER_BOUND,
             receipt_bound: crate::RECEIPT_BOUND,
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+            order_pause: crate::ORDER_PAUSE,
             ready_bound: crate::MODE_READY_BOUND,
             steer: crate::SteerSettings {
                 before_steer: None,
@@ -870,6 +882,7 @@ pub(super) mod tests {
             mcp_env: None,
             channel_wait: true,
             posted: Default::default(),
+            drafts: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
                 moved: Default::default(),
@@ -889,6 +902,7 @@ pub(super) mod tests {
             steer_bound: crate::STEER_BOUND,
             receipt_bound: crate::RECEIPT_BOUND,
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+            order_pause: crate::ORDER_PAUSE,
             ready_bound: crate::MODE_READY_BOUND,
             steer: crate::SteerSettings {
                 before_steer: None,

@@ -972,6 +972,8 @@ fn sc11_the_brief_tells_an_agent_to_write_a_statechart_block_with_a_script() {
 #[path = "launch/start.rs"]
 mod start;
 
+#[path = "launch/feedback.rs"]
+mod feedback;
 #[path = "launch/mc78.rs"]
 mod mc78;
 #[path = "launch/mc79.rs"]

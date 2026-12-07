@@ -266,6 +266,7 @@ type AutomaticChanges = { name: "deliverable.changed" }
   | { name: "agent.worktreeState"; data: import("./generated/agent/WorktreeStateEvent").WorktreeStateEvent }
   | { name: "agent.printedCommands"; data: import("./generated/agent/PrintedCommandsEvent").PrintedCommandsEvent }
   | { name: "agent.made"; data: import("./generated/agent/NodeId").NodeId }
+  | { name: "agent.resourcesChanged"; data: import("./generated/agent/NodeId").NodeId }
   // T7708b adds the pull request read.
   | { name: "todo.prChecked"; data: import("./generated/todo/PrCheck").PrCheck }
   // EP8 adds the panel event.
@@ -275,7 +276,9 @@ type AutomaticChanges = { name: "deliverable.changed" }
   // RF8741a adds the removal-failed event.
   | { name: "rail.removalFailed"; data: { operation: string; ids: string[]; text: string } }
   // RT8881b adds the rows-moved event.
-  | { name: "rail.nodesChanged"; data: import("./generated/agent/RailNode").RailNode[] };
+  | { name: "rail.nodesChanged"; data: import("./generated/agent/RailNode").RailNode[] }
+  // AF1 adds the draft-saved-or-gone event.
+  | { name: "feedback.drafted"; data: { agent: string; draft?: import("./generated/feedback/Draft").Draft | null } };
 
 // A5765b removes only open Events and replaces open's null result with completion.
 type RenameRequest = Extract<Before["project/Requested"], { kind: "rename" }>;

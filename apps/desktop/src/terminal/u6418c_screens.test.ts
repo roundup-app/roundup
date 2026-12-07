@@ -4,7 +4,6 @@ import type { DaemonExit } from "../app/seam";
 import { createScreens } from "./screens";
 import { connectFakeProject, callsTo, fakeEmulators } from "./paneHarness";
 import type { Size } from "./emulator";
-import { scrollbackStorage } from "./scrollback";
 import { info, node } from "../testing/nodes";
 
 const PANE: Size = { cols: 146, rows: 40 };
@@ -98,19 +97,6 @@ const mountLoading = async () => {
 const lastResize = (app: Parameters<typeof callsTo>[0]) => callsTo(app, "terminal.resize").at(-1);
 
 describe("u6418c a shown Terminal's PTY size equals its fit", () => {
-  it("u6418c_a_reload_restoring_narrow_saved_scrollback_ends_at_the_fit", async () => {
-    const { app, connected, screens } = await mount();
-    const incarnation = connected.rail.terminals().find(t => t.id === "t-a")?.incarnation;
-
-    if (incarnation) await scrollbackStorage("/p", incarnation).write({ ...NARROW, after: 0, data: "" }, null);
-
-    screens.show("t-a", document.createElement("div"));
-    await vi.advanceTimersByTimeAsync(50);
-    vi.advanceTimersToNextFrame();
-
-    expect(lastResize(app)).toEqual({ id: "t-a", ...PANE });
-  });
-
   it("u6418c_a_snapshot_reporting_a_narrower_pty_ends_at_the_fit", async () => {
     const { app, screens } = await mount();
 

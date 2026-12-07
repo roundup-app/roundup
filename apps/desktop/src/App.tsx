@@ -24,6 +24,8 @@ import { dayCall } from "./header/dayCall";
 import { BusyButton } from "./ui/BusyButton";
 import "./buttons.css";
 import "./window/RestoreHost.css";
+import { lazyOnIdle } from "./app/idleChunks";
+import { PadHost } from "./pads/PadDrawer";
 import { lazy, createEffect, createMemo, createRoot, createSignal, createUniqueId, For, getOwner, isDisposed, Loading, onCleanup, onSettled, runWithOwner, Show, untrack, type Accessor } from "solid-js";
 import { ChooseProject, EmptyShelf } from "./window/FirstRun";
 import { EmptyRail } from "./rail/EmptyRail";
@@ -88,16 +90,16 @@ import { createEdgePeek } from "./ui/edgePeek";
 import { createWidths } from "./resize/widths";
 import { RailStrip } from "./rail/RailStrip";
 import { isDoor } from "./state/doorNode";
+import { logFailure } from "./app/log";
 
 const ForkSheet = lazy(() => import("./fork/ForkSheet").then(module => ({ default: module.ForkSheet })));
 
-const TodoHost = lazy(() => import("./todos/TodoDrawer").then(module => ({ default: module.TodoHost })));
+const TodoHost = lazyOnIdle("todo.host", () => import("./todos/TodoDrawer").then(module => module.TodoHost));
 
 const WalkHost = lazy(() => import("./pads/WalkHost").then(module => ({ default: module.WalkHost })));
 
 const RestoreHost = lazy(() => import("./window/RestoreHost").then(module => ({ default: module.RestoreHost })));
 
-const PadHost = lazy(() => import("./pads/PadDrawer").then(module => ({ default: module.PadHost })));
 
 const revealCause = (rail: ConnectedProject["rail"], path: string, id: string) => {
   const terminal = rail.terminals().find(each => each.id === id);
@@ -211,7 +213,7 @@ export const App = (props: {
   const inFront = () => document.hasFocus() && document.visibilityState === "visible";
   const toasts = createToastQueue(inFront, untrack(() => props.chime) ?? webChime()), writing = createWriting(inFront);
   /** U6249d: a failure of OS integration (Dock badge, State alert, menu bar) is not the user's to act on; the log holds its cause and the screen shows nothing. */
-  const hide = (cause: string) => console.error(cause);
+  const hide = (cause: string) => logFailure(copy.osIntegrationLog, cause);
   const alerts = createStateAlerts(alert => props.app.stateAlert(alert), inFront, cause => { if (cause !== null) hide(cause); });
   const projectAlerts = createProjectAlerts();
   // U348: a drag of files over the window; the Projects' regions hear the drops it lets through.

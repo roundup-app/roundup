@@ -15,6 +15,7 @@ it.each([
   const answer = Promise.withResolvers<[]>();
   app.handlers[method] = () => answer.promise;
   const connected = await connectProject(app, { name: "p", path: "/p" }, () => true, () => 0);
+  await connected.rail.settled();
   connected.showView(view);
   render(() => <ToastHost><ConnectedProjectContext value={connected}><AskBar /></ConnectedProjectContext></ToastHost>);
   await screen.findByRole("heading", { name: heading });

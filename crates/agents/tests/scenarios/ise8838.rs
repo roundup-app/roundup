@@ -208,3 +208,92 @@ async fn ise8838c_an_idle_ended_job_resumes_the_same_conversation() {
     );
     assert_eq!(cwd(second), cwd(launches[1]));
 }
+
+/// A Terminal `job` owns besides its program, running `sleep 300`; answers its id and the pid.
+async fn owned_terminal(f: &Fixture, job: &str) -> (String, String) {
+    let opened = f
+        .terminals
+        .spawn_owned(
+            contracts::terminal::SpawnParams {
+                cwd: f.dir.path().to_string_lossy().into_owned(),
+                command: Some(vec![
+                    "sh".into(),
+                    "-c".into(),
+                    "echo $$ > owned_pid; sleep 300".into(),
+                ]),
+                env: Default::default(),
+                unset: Vec::new(),
+                cols: 80,
+                rows: 24,
+                machine: None,
+            },
+            job,
+        )
+        .await
+        .unwrap();
+    let pid = until_file(&f.dir.path().join("owned_pid"))
+        .await
+        .trim()
+        .to_owned();
+    std::fs::remove_file(f.dir.path().join("owned_pid")).unwrap();
+    (opened.id, pid)
+}
+
+#[tokio::test]
+async fn ise8838e_an_ended_agent_closes_the_terminals_it_owns() {
+    let f = Fixture::running("echo $$ > pid; sleep 300");
+    let (job, _) = idle_job(&f, "job").await;
+    let (_, owned) = owned_terminal(&f, &job).await;
+    let (mut watch, t0) = (IdleWatch::default(), Instant::now());
+    pass(&f, &mut watch, &job, t0).await;
+    pass(&f, &mut watch, &job, t0 + IDLE_END_AFTER).await;
+    until_holds("the owned Terminal's program ends", || !alive(&owned)).await;
+}
+
+#[tokio::test]
+async fn ise8838e_a_terminal_the_user_typed_into_stays() {
+    let f = Fixture::running("echo $$ > pid; sleep 300");
+    let (job, pid) = idle_job(&f, "job").await;
+    let (terminal, owned) = owned_terminal(&f, &job).await;
+    f.terminals.note_user_input(&terminal);
+    let (mut watch, t0) = (IdleWatch::default(), Instant::now());
+    pass(&f, &mut watch, &job, t0).await;
+    pass(&f, &mut watch, &job, t0 + IDLE_END_AFTER).await;
+    until_holds("the session ends", || !alive(&pid)).await;
+    assert!(alive(&owned), "the typed-into Terminal stays");
+}
+
+#[tokio::test]
+async fn ise8870a_a_user_prompt_to_an_idle_ended_job_resumes_it() {
+    let f = Fixture::running(
+        "echo \"$PWD $@\" >> argv.txt; echo $$ > pid; stty raw -echo; \
+         printf '\\033]0;\\342\\234\\263 Claude Code\\007'; exec cat >> typed",
+    );
+    let (id, _) = idle_job(&f, "job").await;
+    let (mut watch, t0) = (IdleWatch::default(), Instant::now());
+    pass(&f, &mut watch, &id, t0).await;
+    pass(&f, &mut watch, &id, t0 + IDLE_END_AFTER).await;
+    let tree = f.tree().await;
+    let before = tree.len();
+    let old = tree.iter().find(|n| n.id == id).unwrap().attempt().unwrap();
+
+    std::fs::remove_file(f.dir.path().join("typed")).ok();
+    let f = Arc::new(f);
+    let call = crate::steer::steer(&f, &id, "carry on");
+    f.until_attempt_changed(&id, &old).await;
+    f.session_start(&id, CONVERSATION, "resume").await.unwrap();
+
+    let text = crate::steer::paste("carry on");
+    let typed = crate::steer::until_typed(&f, text.len()).await;
+    assert_eq!(typed.matches("carry on").count(), 1, "{typed:?}");
+    crate::steer::signal(&f, &id, "UserPromptSubmit").await;
+    call.await.unwrap().unwrap();
+
+    assert_eq!(f.tree().await.len(), before);
+    let argv = std::fs::read_to_string(f.dir.path().join("argv.txt")).unwrap();
+    assert!(
+        argv.lines()
+            .any(|l| l.contains(&format!("--resume {CONVERSATION}"))),
+        "{argv}"
+    );
+}

@@ -99,9 +99,18 @@ impl Agents {
             };
             // AP3, AP6: an Agent's Steer is typed as the user's is; a finished target resumes
             // first, and a target waiting on the user takes no byte.
-            if ctx.actor.kind == ActorKind::Agent {
-                self.shared.guard_not_waiting(&id)?;
-                if self.shared.runs().agent(&id).is_none() {
+            // ISE8870a: a user's Steer resumes a Job that ended for idleness, as an Agent's does.
+            let idle_ended = || {
+                matches!(
+                    self.shared.runs().slot(&id),
+                    Some(Slot::Running(run)) if run.ended_by() == Some(contracts::agent::EndedBy::Idle)
+                )
+            };
+            if ctx.actor.kind == ActorKind::Agent || idle_ended() {
+                if ctx.actor.kind == ActorKind::Agent {
+                    self.shared.guard_not_waiting(&id)?;
+                }
+                if idle_ended() || self.shared.runs().agent(&id).is_none() {
                     self.resume(ctx, &id, None, None).await?;
                 }
             }
