@@ -288,8 +288,7 @@ impl Git {
         {
             return Err(invalid("branch_checked_out", &worktree.branch));
         }
-        let start = || self.fresh_start(project, &commit, &worktree.base, branch);
-        let commit = existing.clone().unwrap_or_else(start);
+        let commit = existing.clone().unwrap_or(commit);
         // Provisioning can precede the first launch. A fresh ownership ref also prevents a
         // stale recovery plan from claiming a later reservation for the same Agent.
         let mut nonce = [0u8; 16];
