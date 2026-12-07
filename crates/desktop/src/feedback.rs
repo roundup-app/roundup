@@ -98,21 +98,28 @@ impl Host for Machine {
 
 /// The App's main window through `screencapture -l`: the window's composited pixels, so Terminal
 /// canvases show, and no Screen Recording prompt for the App's own window.
-struct Window;
+struct Window {
+    number: Result<isize, String>,
+}
+
+/// Only AppKit's window number needs the main thread; the capture that follows does not.
+#[cfg(target_os = "macos")]
+fn window_number() -> Result<isize, String> {
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::MainThreadMarker;
+
+    let mtm = MainThreadMarker::new().ok_or("the window number is read on the main thread")?;
+    let app = NSApplication::sharedApplication(mtm);
+    app.mainWindow()
+        .or_else(|| app.keyWindow())
+        .map(|window| window.windowNumber())
+        .ok_or_else(|| "the window is not on screen".to_owned())
+}
 
 impl Display for Window {
     #[cfg(target_os = "macos")]
     fn capture_png(&self) -> Result<Vec<u8>, String> {
-        use objc2_app_kit::NSApplication;
-        use objc2_foundation::MainThreadMarker;
-
-        let mtm = MainThreadMarker::new().ok_or("the shot is taken on the main thread")?;
-        let app = NSApplication::sharedApplication(mtm);
-        let number = app
-            .mainWindow()
-            .or_else(|| app.keyWindow())
-            .map(|window| window.windowNumber())
-            .ok_or("the window is not on screen")?;
+        let number = self.number.clone()?;
         let file = std::env::temp_dir().join(format!("roundup-shot-{}.png", std::process::id()));
         let status = std::process::Command::new("/usr/sbin/screencapture")
             .args(["-x", "-o", "-t", "png", "-l", &number.to_string()])
@@ -130,14 +137,36 @@ impl Display for Window {
 
     #[cfg(not(target_os = "macos"))]
     fn capture_png(&self) -> Result<Vec<u8>, String> {
-        Err("the shot needs macOS".into())
+        self.number.clone().map(|_| Vec::new())
     }
 }
 
-/// The shot of the main window as drawn now, with the App's facts. Sync, so Tauri runs it on the main thread.
+#[cfg(target_os = "macos")]
+async fn main_window_number<R: Runtime>(window: &WebviewWindow<R>) -> Result<isize, String> {
+    let (send, receive) = tokio::sync::oneshot::channel();
+    window
+        .run_on_main_thread(move || {
+            let _ = send.send(window_number());
+        })
+        .map_err(|error| error.to_string())?;
+    receive.await.map_err(|error| error.to_string())?
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn main_window_number<R: Runtime>(_window: &WebviewWindow<R>) -> Result<isize, String> {
+    Err("the shot needs macOS".into())
+}
+
+/// The shot of the main window as drawn now, with the App's facts. The window number is read on the
+/// main thread; the capture's processes and files run off it.
 #[tauri::command]
-pub(crate) fn feedback_capture<R: Runtime>(_window: WebviewWindow<R>) -> Result<Report, RpcError> {
-    Ok(report(&Window, &Machine))
+pub(crate) async fn feedback_capture<R: Runtime>(
+    window: WebviewWindow<R>,
+) -> Result<Report, RpcError> {
+    let number = main_window_number(&window).await;
+    tauri::async_runtime::spawn_blocking(move || report(&Window { number }, &Machine))
+        .await
+        .map_err(RpcError::internal)
 }
 
 #[cfg(test)]

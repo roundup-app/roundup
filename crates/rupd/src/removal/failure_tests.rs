@@ -44,10 +44,7 @@ async fn rf8741a_a_failed_background_step_returns_the_row_and_sends_the_failure(
     assert_eq!(tree[0]["id"], "1");
 }
 
-async fn failure_of(
-    events: &mut tokio::sync::broadcast::Receiver<contracts::Event>,
-    operation: &str,
-) -> Vec<String> {
+async fn failure_of(events: &mut rpc::Live, operation: &str) -> Vec<String> {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if let contracts::EventData::RailRemovalFailed {
