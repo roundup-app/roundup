@@ -172,9 +172,13 @@ mod reads {
         ("terminal.list", None),
         ("project.resources", Some("one Rail row read per Rail row")),
         ("agent.worktreeState", Some("one Rail load per node lookup")),
+        ("agent.signal", None),
     ];
 
-    async fn store(workstreams: usize, todos: usize) -> (tempfile::TempDir, crate::Daemon, String) {
+    async fn store(
+        workstreams: usize,
+        todos: usize,
+    ) -> (tempfile::TempDir, crate::Daemon, String, Value) {
         let dir = tempfile::tempdir().unwrap();
         let daemon = crate::auto_tests::running_daemon(dir.path());
         let mut first = String::new();
@@ -197,19 +201,30 @@ mod reads {
             )
             .await;
         }
-        (dir, daemon, first)
+        let agent = crate::auto_tests::door(&daemon).await;
+        let node = call(&daemon, "rail.tree", Value::Null)
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|node| node["id"] == agent)
+            .unwrap()
+            .clone();
+        let signal =
+            json!({"id":agent,"attempt":node["attempt"],"payload":{"hook_event_name":"Stop"}});
+        (dir, daemon, first, signal)
     }
 
     /// The bytes one answer allocates, per method, over a store of this size.
     async fn bytes(workstreams: usize, todos: usize) -> Vec<u64> {
-        let (_dir, daemon, id) = store(workstreams, todos).await;
+        let (_dir, daemon, id, signal) = store(workstreams, todos).await;
         let daemon = std::sync::Arc::new(daemon);
         let mut sizes = Vec::new();
         for (method, _) in GUARDED {
-            let params = if *method == "agent.worktreeState" {
-                json!({"id": id})
-            } else {
-                Value::Null
+            let params = match *method {
+                "agent.worktreeState" => json!({"id": id}),
+                "agent.signal" => signal.clone(),
+                _ => Value::Null,
             };
             let request = json!({"id":1,"method":method,"params":params}).to_string();
             let _ = crate::tests::ask(&daemon, &request).await;
@@ -228,18 +243,7 @@ mod reads {
     }
 
     /// Daemon methods a hook event triggers that `GUARDED` leaves out, each with why and the test that guards it.
-    const EVENT_TRIGGERED: &[(&str, &str, &str)] = &[
-        (
-            "agent.signal",
-            "no payload grows with the Rail: it answers one Agent",
-            "rt8881c_a_hook_signal_costs_the_same_at_100x_the_rail",
-        ),
-        (
-            "tell_changes",
-            "no client calls it: the Daemon runs it after a change, and no payload grows",
-            "cb8787f_a_tick_costs_the_same_at_100x_the_store",
-        ),
-    ];
+    const EVENT_TRIGGERED: &[(&str, &str, &str)] = &[];
 
     #[test]
     fn rt8881d_every_event_triggered_method_is_guarded_or_named() {
