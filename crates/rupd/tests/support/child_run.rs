@@ -324,6 +324,12 @@ pub fn launch(project: &Path, data: &Path) -> rupd_harness::Rupd {
         |command| {
             command
                 .env("TOKIO_WORKER_THREADS", "16")
+                .envs(
+                    project
+                        .join("core-tmp")
+                        .is_dir()
+                        .then(|| ("TMPDIR", project.join("core-tmp"))),
+                )
                 .env(
                     "PATH",
                     format!(
@@ -335,6 +341,11 @@ pub fn launch(project: &Path, data: &Path) -> rupd_harness::Rupd {
                 .env("RUPD_PROMPT_EFFECT_GATE", project.join("effect-gate"))
                 .env("RUPD_MESSAGES_FAULT_FILE", project.join("messages-fault"))
                 .env("RUPD_ORDER_EFFECT_GATE", project.join("order-effect-gate"))
+                .env(
+                    "RUPD_ORDER_PAUSE_MS",
+                    std::fs::read_to_string(project.join("order-pause-ms"))
+                        .unwrap_or_else(|_| "50".to_owned()),
+                )
                 .env("RUPD_TERMINAL_INPUT_GATE", project.join("input-gate"))
                 .env("ROUNDUP_DATA_DIR", data)
                 .env("ROUNDUP_CLAUDE_BIN", project.join("claude"))

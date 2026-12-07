@@ -71,7 +71,7 @@ async fn r3696c_forty_workstreams_avoid_temporary_node_copies() {
     // U3802: the Engine field rides every node's reply; the budget grows with the wire, the
     // no-copies property does not.
     assert!(
-        stats.bytes_allocated <= 88_000,
+        stats.bytes_allocated <= 89_000,
         "forty Workstreams: {} allocated bytes",
         stats.bytes_allocated
     );

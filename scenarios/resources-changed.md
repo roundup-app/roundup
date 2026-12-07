@@ -1,0 +1,16 @@
+# The Daemon pushes when an Agent's numbers change (RE9023)
+
+Module: `crates/contracts` (`src/event.rs`, `src/export.rs`), `crates/rupd` (`src/resources.rs`), `apps/desktop/src` (`resources/ResourceStrip.tsx`, `movedBy`). Id: RE9023. Work order: [#9023](https://github.com/roundup-app/roundup/issues/9023) (extends RE8934d in `scenarios/row-patch.md`, heading `RE8934d an idle App registers no timer`). Terms: Agent, Daemon, Event (`GLOSSARY.md`). Rule 7 holds. The implementing PR is a Contract change by the Contract recipe: every caller changes in the same PR and `contracts/generated/` is regenerated.
+
+`ResourceStrip` reads `project.resources` on mount and on an Event that moved its Agent's numbers, never on a poll. Status, tool-call and Worktree Events carry none of the numbers, so a selected working Agent that builds for a long time with none of them keeps its first sample.
+
+**RE9023 the Daemon says the numbers changed.** Given a selected working Agent whose memory, CPU or disk moved with no status, tool-call or Worktree Event, when the Daemon's own sampling sees the numbers differ from those it last reported for that Agent, then it pushes one `agent.resourcesChanged` Event carrying the Agent's id (`agent::NodeId`, as `agent.made` does), and pushes none when they did not differ; the push carries no numbers, so the strip reads `project.resources` once on it. Given that Event for the selected Agent while it works, then `ResourceStrip` calls `project.resources` once and shows the new numbers; given it for another Agent, or for the selected Agent while it does not work, then it calls `project.resources` zero times; and the App registers no `setInterval` or `setTimeout` for it (RE8934d holds). The name `agent.resourcesChanged` is added to `GLOSSARY.md` and to the `movedBy` set. Tests: `re9023_the_daemon_pushes_only_on_a_change` (`crates/rupd/src/resources.rs`, fake sampler, no clock or process), `re9023_resource_strip_reads_on_the_resources_event` (`apps/desktop/src/resources`, fake Daemon call log).
+
+## Verification
+
+| Command | Pass | Failure row, one per failure |
+|---|---|---|
+| `cargo nextest run -p rupd -E 'test(re9023)'` | exit 0, RE9023 selected | command, exit code, failed test |
+| `pnpm --filter desktop exec vitest run -t re9023` | exit 0, RE9023 selected | command, exit code, failed test or missing selection |
+| `loop/rules.sh scenario-ids` | exit 0 | command, exit code, duplicate heading |
+| `loop/rules.sh vocab` | exit 0 | command, exit code, offending name |
