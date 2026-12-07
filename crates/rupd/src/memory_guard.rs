@@ -37,6 +37,15 @@ impl Daemon {
             move || !present.running_programs().is_empty(),
             guard::on_changes(changes),
         );
+        // The platform's process and pressure notices wake the guard like the events below.
+        let notices = {
+            let (park, notify) = (park.clone(), notify.clone());
+            guard::notices(move || {
+                park.wake();
+                let _ = notify.send(());
+            })?
+        };
+        let tracked = std::sync::Arc::clone(&self.agents);
         let mut events = self.bus.subscribe();
         tokio::spawn(async move {
             loop {
@@ -47,6 +56,13 @@ impl Daemon {
                             EventData::TerminalChanged | EventData::AgentStatus(_)
                         ) => {}
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        notices.track(
+                            &tracked
+                                .running_programs()
+                                .into_iter()
+                                .map(|(_, pid)| pid)
+                                .collect(),
+                        );
                         park.wake();
                         let _ = notify.send(());
                     }

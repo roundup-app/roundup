@@ -9,7 +9,9 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 mod cadence;
+mod platform;
 pub use cadence::{Cadence, Woken, on_change, on_changes};
+pub use platform::{Notifier, notices};
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
@@ -369,7 +371,7 @@ impl Table for Live {
 }
 
 #[cfg(target_vendor = "apple")]
-fn children_of(pid: u32) -> Vec<u32> {
+pub(crate) fn children_of(pid: u32) -> Vec<u32> {
     use libproc::processes::{ProcFilter, pids_by_type};
     pids_by_type(ProcFilter::ByParentProcess { ppid: pid }).unwrap_or_default()
 }
