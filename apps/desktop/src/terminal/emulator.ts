@@ -522,9 +522,7 @@ export const createXtermEmulators = (
         disposers.push(() => ligatures.dispose());
         opened = true;
         terminal.registerCharacterJoiner(text => {
-          if (!NON_ASCII.test(text)) return NO_RUNS;
-
-          const runs = arabicRuns(text);
+          const runs = NON_ASCII.test(text) ? arabicRuns(text) : NO_RUNS;
 
           if (runs.length && renderer.kind !== "arabic") {
             const drawing = renderer;

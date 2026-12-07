@@ -1,6 +1,6 @@
 import { copy as appCopy } from "./copy";
 import { makeEventListener } from "@solid-primitives/event-listener";
-import { createRoot, createSignal, getOwner, runWithOwner, useContext, type Accessor } from "solid-js";
+import { createRoot, createSignal, getOwner, runWithOwner, useContext, type Accessor, type Owner } from "solid-js";
 import { WritingContext } from "../state/writing";
 import type { ConnectedProject } from "../state/connectedProject";
 import { createClipboard } from "./clipboard";
@@ -74,6 +74,24 @@ type Holder = {
   complete: boolean;
   shownSize: Size | null;
   resizeSize: Size | null;
+};
+
+const trackFocus = (holder: { focused: boolean }, host: HTMLElement, id: string, owner: Owner | null, stopClipboard: () => void): (() => void) => {
+  holder.focused = false;
+
+  const stopFocus = runWithOwner(owner, () => createRoot(dispose => {
+    makeEventListener(host, "focusin", (event: FocusEvent) => {
+      const target = event.target;
+
+      holder.focused = target instanceof HTMLElement && target.closest<HTMLElement>("[data-terminal]")?.dataset.terminal === id
+        && !target.closest("[hidden], [inert]");
+    });
+    makeEventListener(host, "focusout", () => { holder.focused = false; });
+
+    return dispose;
+  }));
+
+  return () => { holder.focused = false; stopClipboard(); stopFocus?.(); };
 };
 
 /**
@@ -214,30 +232,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
     holder.stopClipboard?.();
     holder.host = host;
-    holder.focused = false;
-
-    const stopClipboard = clipboard.listen(id, host);
-
-    const onFocusIn = (event: FocusEvent) => {
-      const target = event.target;
-
-      holder.focused = target instanceof HTMLElement && target.closest<HTMLElement>("[data-terminal]")?.dataset.terminal === id
-        && !target.closest("[hidden], [inert]");
-    };
-
-    const onFocusOut = () => { holder.focused = false; };
-
-    const stopFocus = runWithOwner(emulatorOwner, () => createRoot(dispose => {
-      makeEventListener(host, "focusin", onFocusIn);
-      makeEventListener(host, "focusout", onFocusOut);
-
-      return dispose;
-    }));
-
-    holder.stopClipboard = () => {
-      stopClipboard();
-      stopFocus?.();
-    };
+    holder.stopClipboard = trackFocus(holder, host, id, emulatorOwner, clipboard.listen(id, host));
 
     const size = holder.emulator.show(host, focus);
 
@@ -263,7 +258,6 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
     if (holder) {
       holder.host = null;
-      holder.focused = false;
       void release(id, holder).then(watches.reconcile);
     }
   };
