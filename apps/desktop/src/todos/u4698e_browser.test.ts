@@ -107,6 +107,7 @@ it.each([[1280, 820], [1512, 950]])("u4698e_activity_rendered_%sx%s", { retry: 0
   await browser("press", "Enter");
   await browser("wait", ".todo-comment-field");
   await settle();
+  console.log("DBG4698-open", width, JSON.stringify(await evaluate("({ toasts: [...document.querySelectorAll('.app-toast')].map(t => t.textContent.slice(0, 160)) })")));
 
   if (await evaluate("!!document.querySelector('.todo-history-line')")) {
     await browser("click", ".todo-history-line");
@@ -121,6 +122,7 @@ it.each([[1280, 820], [1512, 950]])("u4698e_activity_rendered_%sx%s", { retry: 0
 
   await evaluate("document.querySelector('.app-toast .message-body')?.scrollIntoView({block: 'center'}); true");
   await capture("read-failure");
+  console.log("DBG4698", width, JSON.stringify(await evaluate("({ field: !!document.querySelector('.todo-comment-field'), drawer: document.querySelector('.drawer')?.dataset.mounted, detail: document.querySelector('.todo-detail')?.textContent?.slice(0, 300), toasts: [...document.querySelectorAll('.app-toast')].map(t => t.textContent.slice(0, 160)), active: document.activeElement?.outerHTML.slice(0, 200), history: location.href })")));
   await browser("focus", ".todo-comment-field");
   await browser("press", "Enter");
   await browser("wait", "--fn", "document.querySelector('.app-toast')?.textContent.includes('Comment could not be sent')");
