@@ -1,0 +1,17 @@
+name: early-red
+description: Report a failed lane as a failed `check` run at once (CI7295e), one per run attempt.
+inputs:
+  lane:
+    description: The failed lane's name.
+    required: true
+runs:
+  using: composite
+  steps:
+    # The PR head carries the required `check`; a PR run's `github.sha` is the merge ref. `check` ends this run's red runs
+    # on a pass, so a rerun that passes leaves none (`.github/ci/early-red.sh`).
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        LANE: ${{ inputs.lane }}
+        SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: bash "${{ github.action_path }}/../../ci/early-red.sh" report
