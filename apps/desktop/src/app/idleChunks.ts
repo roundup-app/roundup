@@ -12,11 +12,18 @@ const start = (chunk: Chunk) => chunk.started ??= (chunk.imports++, chunk.load()
 export const lazyOnIdle = <P extends Record<string, any>>(key: string, load: () => Promise<Component<P>>): Component<P> => {
   const chunk: Chunk = chunks.get(key) ?? { load, component: null, started: null, imports: 0 };
 
-  const pending = lazy(async () => {
+  const makePending = () => lazy(async () => {
     await start(chunk);
 
-    return { default: chunk.component ?? await load() };
+    try {
+      return { default: chunk.component ?? await load() };
+    } catch (error) {
+      pending = makePending();
+      throw error;
+    }
   });
+
+  let pending = makePending();
 
   chunks.set(key, chunk);
 

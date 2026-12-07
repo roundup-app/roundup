@@ -15,6 +15,8 @@ export const copy = {
   couldNotDelete: (count: number, noun: string) => `Couldn't delete ${count} ${noun}`,
   todos: sharedCopy.todos,
   pads: sharedCopy.pads,
+  surfaceLoadFailed: (label: string) => `${label} could not load; retry.`,
+  surfaceLoading: sharedCopy.surfaceLoading,
   rename: sharedCopy.rename,
   needsYouGlyph: sharedCopy.needsYouGlyph,
   blocked: sharedCopy.blocked,

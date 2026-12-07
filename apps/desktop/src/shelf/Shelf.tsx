@@ -3,11 +3,13 @@ import { activationSource } from "../keys/registry";
 import type { ActivationSource } from "../keys/registry";
 import { copy } from "./copy";
 import { lazyOnIdle } from "../app/idleChunks";
-import { createMemo, createSignal, For, Loading, onSettled, Show, type Accessor } from "solid-js";
+import { createMemo, createSignal, Errored, For, Loading, onSettled, Show, type Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Tabs, useTabs, useTabsContext } from "../ui/Tabs";
 
 import { ShelfActions } from "./BulkDelete";
+import Hourglass from "@lucide/solid/icons/hourglass";
+import { BlockedFailure, StatusNote } from "../ink/MountedLine";
 import { SectionHead } from "../ink/SectionHead";
 
 import { shownPads } from "../pads/shownPads";
@@ -24,6 +26,10 @@ import "./styles.css";
 const ariaState = (on: boolean) => on ? "true" : "false";
 
 const Pads = lazyOnIdle("pad.list", () => import("../pads/Pads").then(module => module.Pads));
+
+const PadsPanel = () => <Errored fallback={(_error, reset) => <BlockedFailure message={copy.surfaceLoadFailed(copy.pads)} recover={{ run: reset }} />}>
+  <Loading fallback={<div class="mounted-line"><StatusNote busy icon={<Hourglass class="icon" aria-hidden="true" />} text={copy.surfaceLoading(copy.pads)} /></div>}><Pads /></Loading>
+</Errored>;
 
 const Todos = lazyOnIdle("todo.list", () => import("../todos/Todos").then(module => module.Todos));
 
@@ -139,7 +145,7 @@ export const Shelf = (props: { open: Accessor<boolean> }) => {
         <For each={SHELF_TABS}>
           {(tab) => (
             <Tabs.Content value={tab.value} class="shelf-panel">
-              <Show when={tab.value === "todos"} fallback={<Loading><Pads /></Loading>}>
+              <Show when={tab.value === "todos"} fallback={<PadsPanel />}>
                 <Loading><Todos /></Loading>
               </Show>
             </Tabs.Content>
