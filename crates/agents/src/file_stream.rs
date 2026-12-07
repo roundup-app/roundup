@@ -144,6 +144,7 @@ impl Stream {
         self.0.rewatch(&mut table);
         drop(table);
         self.0.apply();
+        self.0.recheck();
         Handle {
             inner: Arc::clone(&self.0),
             prefix,
@@ -274,6 +275,29 @@ impl Inner {
             .collect()
     }
 
+    /// A folder made between the existence check and the watch raises no event, so each waiting
+    /// root whose nearest existing parent is now nearer than the one watched is routed again.
+    fn recheck(&self) {
+        let moved: Vec<PathBuf> = {
+            let table = self.table.lock().unwrap_or_else(|e| e.into_inner());
+            table
+                .waiting
+                .iter()
+                .filter_map(|(root, parent)| {
+                    let nearest = root.ancestors().find(|p| p.is_dir())?;
+                    (nearest != parent && nearest.starts_with(parent)).then(|| nearest.to_owned())
+                })
+                .collect()
+        };
+        for path in moved {
+            self.route(Raw {
+                path,
+                rescan: false,
+                id: None,
+            });
+        }
+    }
+
     fn route(&self, raw: Raw) {
         if let Some(id) = raw.id {
             self.last.fetch_max(id, Ordering::Relaxed);
@@ -292,6 +316,7 @@ impl Inner {
             (owner_of(&table, &raw.path), rescans)
         };
         self.apply();
+        self.recheck();
         for (deliver, path) in rescans {
             deliver(&Change { path, rescan: true });
         }
