@@ -46,6 +46,7 @@ mod remove;
 pub(crate) mod resume;
 mod rq1;
 mod rq2;
+mod rs8854;
 mod runs;
 mod signal;
 mod spawn;
