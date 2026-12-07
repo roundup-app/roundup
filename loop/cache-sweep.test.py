@@ -65,7 +65,7 @@ class Sweep(unittest.TestCase):
         self.assertIn("v0-rust-check-macOS-Darwin-arm64", message.splitlines()[3])
         self.assertIn("6,566", message.splitlines()[3])
 
-    def test_ci7335d_a_list_still_over_the_limit_loses_its_stalest_read_open_pr_entries_not_main_ones(self):
+    def test_ci7335a_an_over_limit_list_loses_its_stalest_read_open_pr_entries_not_main_ones(self):
         rows = main_entries("v0-rust-check-Linux-Linux-x64", [5000])
         rows += [entry(f"v0-rust-ci3781-{i:08x}", f"refs/pull/{7311 + i % 2}/merge", 1900, i) for i in range(4)]
         doomed = sweep.plan(rows, {7311, 7312})
