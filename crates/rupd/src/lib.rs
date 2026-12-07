@@ -24,6 +24,7 @@ mod context_handoff;
 mod contract_handlers;
 #[cfg(test)]
 mod contract_tests;
+pub mod daemon_log;
 pub mod data;
 #[cfg(test)]
 mod dcl5_tests;
@@ -284,6 +285,29 @@ impl Daemon {
         &self,
         _conn: &mut Conn,
     ) -> Result<contracts::project::Resources, RpcError> {
+        let now = self.sample_resources().await?;
+        self.resources.changed(&now);
+        Ok(now)
+    }
+
+    /// RE9023: sample, then push `agent.resourcesChanged` for each Agent whose numbers moved
+    /// since last seen. Runs only while an Agent's program is running.
+    pub(crate) async fn push_resource_changes(&self) {
+        if self.agents.running_programs().is_empty() {
+            return;
+        }
+        let Ok(now) = self.sample_resources().await else {
+            return;
+        };
+        for id in self.resources.changed(&now) {
+            self.bus.emit(
+                contracts::Actor::daemon(),
+                contracts::EventData::AgentResourcesChanged(contracts::agent::NodeId { id }),
+            );
+        }
+    }
+
+    async fn sample_resources(&self) -> Result<contracts::project::Resources, RpcError> {
         let worktrees = self
             .rail()
             .await?
@@ -455,11 +479,11 @@ impl Daemon {
                     .collect())
             });
             if let Err(err) = marked {
-                eprintln!("rupd: could not record cut-off Jobs: {}", err.message);
+                log::warn!("rupd: could not record cut-off Jobs: {}", err.message);
             }
         }
         if let Err(err) = self.agents.exit_running().await {
-            eprintln!(
+            log::warn!(
                 "rupd: could not end Agents through their own exit: {}",
                 err.message
             );
@@ -560,6 +584,15 @@ fn test_daemon_with_agents(
 )]
 pub mod test_support {
     use super::*;
+
+    /// TF8931e: serve in-memory Terminal output on `socket` as binary frames; see `output::serve_memory`.
+    pub async fn serve_memory_output(
+        socket: tokio::net::UnixStream,
+        outputs: Vec<(String, mpsc::Receiver<terminal::Output>)>,
+    ) -> io::Result<()> {
+        output::serve_memory(socket, outputs).await
+    }
+
     use async_trait::async_trait;
     use contracts::agent::{Inbox, RailNode};
     use contracts::{Kind, Status};

@@ -1,6 +1,6 @@
 import { Show } from "solid-js";
 import { BusyButton } from "../ui/BusyButton";
-import { StatusNote } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import type { Program, Updates } from "../state/updates";
 import { copy } from "./copy";
 import { kindOf } from "./machineFailure";
@@ -77,7 +77,7 @@ export const UpdateRow = (props: { program: Program; updates: Updates }) => {
           {own().button}
         </BusyButton>
       </Show>
-      <StatusNote text={progress()} />
+      <StateMark text={progress()} busy={props.updates.running(props.program)} />
     </div>
   );
 };

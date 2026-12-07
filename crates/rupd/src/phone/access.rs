@@ -208,10 +208,10 @@ impl Access {
         match serde_json::to_vec(&saved) {
             Ok(bytes) => {
                 if let Err(err) = std::fs::write(file, bytes) {
-                    eprintln!("phone access: sessions not kept: {err}");
+                    log::warn!("phone access: sessions not kept: {err}");
                 }
             }
-            Err(err) => eprintln!("phone access: sessions not kept: {err}"),
+            Err(err) => log::warn!("phone access: sessions not kept: {err}"),
         }
     }
 

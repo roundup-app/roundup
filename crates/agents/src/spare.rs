@@ -45,7 +45,7 @@ struct Shell;
 impl RunsSetup for Shell {
     async fn run(&self, dir: &Path, command: &str) -> i32 {
         // ISE8838e: a run dropped with its Agent ends the command's whole group, not only its shell.
-        let Ok(mut child) = tokio::process::Command::new("/bin/sh")
+        let Ok(mut child) = rpc::busy::async_command("/bin/sh")
             .arg("-c")
             .arg(command)
             .current_dir(dir)
@@ -104,7 +104,7 @@ impl Spares {
     }
 
     fn fail(&self, line: String) {
-        eprintln!("agents: {line}");
+        log::warn!("agents: {line}");
         *self.failure.lock().unwrap_or_else(|e| e.into_inner()) = Some(line);
     }
 }
@@ -235,7 +235,7 @@ impl Shared {
     fn drop_spare(&self, spare: &Path) {
         let _ = std::fs::remove_file(marker(spare));
         if let Err(err) = self.git.remove_spare(&self.project_dir, spare) {
-            eprintln!("agents: spare {}: {}", spare.display(), err.message);
+            log::warn!("agents: spare not removed: {}", err.message);
         }
     }
 

@@ -194,3 +194,65 @@ impl Terminals {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contracts::terminal::{CatchUp, CatchUpParams};
+
+    /// A seeded session: colours, cursor moves, a resize and an alternate screen.
+    fn session() -> Vec<Vec<u8>> {
+        let mut seed = 0x8932_u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) as u8
+        };
+        let mut chunks = Vec::new();
+        for line in 0..40 {
+            let word: String = (0..8).map(|_| char::from(b'a' + next() % 26)).collect();
+            chunks.push(format!("\x1b[3{}m{line} {word}\x1b[0m\r\n", next() % 8).into_bytes());
+        }
+        chunks.push(b"\x1b[2;5H\x1b[1;4;32mmoved\x1b[0m\x1b[K".to_vec());
+        chunks.push(b"\x1b[8;30;100t".to_vec());
+        chunks.push(b"\x1b[?1049h\x1b[2J\x1b[Halternate \xe2\x9c\x93\x1b[?1049l".to_vec());
+        chunks.push((0..64).map(|_| next()).collect());
+        chunks
+    }
+
+    #[test]
+    fn tl8932e_catch_up_matches_the_recorded_reply() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
+        let id = terminals.open_read_only("8932", 80, 24).unwrap();
+        for chunk in session() {
+            terminals.append(&id, &chunk).unwrap();
+        }
+        let incarnation = futures_lite_block(terminals.list()).remove(0).incarnation;
+        let reply = terminals
+            .catch_up(&CatchUpParams {
+                id,
+                incarnation,
+                after: 0,
+            })
+            .unwrap();
+        let CatchUp::Contiguous {
+            from, after, data, ..
+        } = reply
+        else {
+            panic!("a gap")
+        };
+        let recorded: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/tl8932e_reply.json")).unwrap();
+        assert_eq!(
+            serde_json::json!({"from": from, "after": after, "data": data}),
+            recorded
+        );
+    }
+
+    fn futures_lite_block<T>(future: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+}

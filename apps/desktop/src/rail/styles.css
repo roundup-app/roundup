@@ -22,6 +22,9 @@
   border-top-color: var(--hairline);
 }
 
+/* The footer's state keeps --space-3 from the create button. */
+.rail-actions .state-mark { margin-inline-start: var(--space-3); }
+
 .rail-create-menu[data-pointer] {
   transform-origin: var(--transform-origin);
   transition: opacity var(--duration-reduced) var(--easing-out), transform var(--duration-reduced) var(--easing-out);
@@ -66,14 +69,6 @@
 /* U7314a: while a name is edited its line may wrap, so a note (a draft conflict) takes a line of its own under the field: the field keeps its width and the rows below move down. */
 .rail-row[data-editing="true"] .line {
   flex-wrap: wrap;
-}
-
-.rail-row .mounted-line {
-  order: 1;
-  flex: 1 0 100%;
-  padding-block: var(--space-1);
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 .rail-fold {
@@ -665,7 +660,8 @@
 .rail-row .action-slot[data-slot="changes"] { justify-content: flex-start; font-size: var(--text-caption); }
 /* U7590a: the Todos slot is one fixed size, so the ring's x never depends on the Todos. */
 .rail-row .action-slot[data-slot="todos"] { inline-size: var(--rail-slot); min-inline-size: var(--rail-slot); }
-.rail-row .action-slot[data-slot="todos"]:empty { display: none; }
+.rail-row .action-slot[data-slot="todos"]:empty,
+.rail-row .action-slot[data-slot="report"]:empty { display: none; }
 .rail-row .rail-pads-control { min-inline-size: 0; inline-size: var(--rail-slot); justify-content: center; }
 .rail-row .action-slot[data-slot="changes"] { inline-size: var(--rail-changes-room); min-inline-size: var(--rail-changes-room); }
 .rail-row .row-icons { display: inline-flex; flex: none; align-items: center; } /* U7590b: the actions hold their slots at rest (hidden, not removed), so revealing them moves no mark. */
@@ -742,9 +738,6 @@
 
 /* U7205a: Retry, Open and Resume stay as one quiet control in the row's one line; their reasons are the glyph's Tooltip. */
 .rail-row .rail-unreachable, .rail-row .rail-resume { flex: none; white-space: nowrap; }
-
-/* RF8741a: the Daemon's failure line is the house failure line under the name; the status region keeps its place while its text comes and goes. */
-.rail-row .rail-removal { display: contents; }
 
 /* HU33: Continue here sits in the row's one line like Resume, so the tail's Stop, Changes and Pads stay reachable and the busy label stays visible. */
 .rail-row .rail-continue { flex: none; white-space: nowrap; }

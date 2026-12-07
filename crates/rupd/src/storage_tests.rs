@@ -231,7 +231,8 @@ async fn n16_all_stores_share_one_project_database() {
     retention
         .execute_batch(
             "ALTER TABLE instruction_deliveries DROP COLUMN cause;
-             ALTER TABLE instruction_deliveries DROP COLUMN started",
+             ALTER TABLE instruction_deliveries DROP COLUMN started;
+             ALTER TABLE instruction_deliveries DROP COLUMN tries",
         )
         .unwrap();
     retention
@@ -263,6 +264,11 @@ async fn n16_all_stores_share_one_project_database() {
     retention
         .execute_batch(include_str!(
             "../../storage/migrations/project/0066-instruction-delivery-started.sql"
+        ))
+        .unwrap();
+    retention
+        .execute_batch(include_str!(
+            "../../storage/migrations/project/0082-instruction-delivery-tries.sql"
         ))
         .unwrap();
     expected.extend(
@@ -314,6 +320,10 @@ async fn n16_all_stores_share_one_project_database() {
     actual.remove("report_marks");
     // SCL8775: a clear's pad count is the Daemon's own; the SCL8775 test proves it through `link.read`.
     actual.remove("clear_pads");
+    // RC8901f: the Project's index for `import.list`; the Agents store keeps its frozen head.
+    actual.remove("nodes_conversation");
+    // RC8901c: the per-Door pending weight is the Project's own; RC8901c's test proves it through the Messages store.
+    actual.retain(|name, _| !name.starts_with("door_waiting"));
     // C7707c: the search index and its triggers are the Project's own; `search.find` proves them through the Daemon.
     actual.retain(|name, _| {
         !["todos_fts", "messages_fts", "pads_fts"]

@@ -134,7 +134,7 @@ impl Phone {
             }),
         );
         if let Err(err) = peers.register() {
-            eprintln!("phone access: this Project is not listed for phone access: {err}");
+            log::warn!("phone access: this Project is not listed for phone access: {err}");
         }
         let hub = Hub::new(
             Arc::new(wire::Frames),
@@ -501,7 +501,7 @@ fn in_use(err: io::Error, port: u16) -> io::Error {
 }
 
 fn holder_of(port: u16) -> Option<String> {
-    let out = std::process::Command::new("lsof")
+    let out = rpc::busy::command("lsof")
         .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fc"])
         .output()
         .ok()?;

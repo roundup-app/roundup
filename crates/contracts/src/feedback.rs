@@ -14,6 +14,36 @@ pub struct SendParams {
     pub shot: Option<String>,
     /// The versions line: roundup, herdr-core and macOS.
     pub versions: String,
+    /// AF4: the open Issue a draft matched; the text is posted there as a comment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Option<specta_typescript::Number>)]
+    pub issue: Option<u64>,
+}
+
+/// AF1: what an Agent saves with `feedback.draft`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct DraftParams {
+    /// Free text: which roundup tool, hook or App action failed, its error text and what you were doing.
+    pub text: String,
+    /// The number of an open Issue on roundup-app/roundup that matches; omit when none does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Option<specta_typescript::Number>)]
+    pub issue: Option<u64>,
+}
+
+/// AF1: an Agent's saved draft, as the user's dialog shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct Draft {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Option<specta_typescript::Number>)]
+    pub issue: Option<u64>,
+}
+
+/// AF2: the Agent whose draft the user reads or discards.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct DraftOf {
+    pub agent: String,
 }
 
 /// U7210c: the Issue `gh` filed.

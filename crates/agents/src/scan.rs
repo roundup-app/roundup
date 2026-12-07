@@ -3,7 +3,7 @@
 //! process table once per scan and prevents nothing.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use contracts::agent::Stray;
 
@@ -21,11 +21,11 @@ struct Row<'a> {
 
 /// The process table as `ps` prints it, which macOS and Linux both do.
 pub(crate) fn read_table() -> std::io::Result<String> {
-    let out = Command::new("ps")
-        .args(["-ax", "-ww", "-o", "pid=,ppid=,comm=,args="])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()?;
+    let out = rpc::busy::output(
+        rpc::busy::command("ps")
+            .args(["-ax", "-ww", "-o", "pid=,ppid=,comm=,args="])
+            .stderr(Stdio::null()),
+    )?;
     if !out.status.success() {
         return Err(std::io::Error::other(format!("ps exited {}", out.status)));
     }
@@ -252,7 +252,7 @@ mod tests {
                 std::hint::black_box(strays(&mut table, marker, &[], &["vendor"]));
             }
             let total = region.change();
-            eprintln!(
+            log::warn!(
                 "SCAN doors={doors} prep={prepared:?} walk={:?} total={total:?}",
                 total - prepared
             );

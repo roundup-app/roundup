@@ -177,7 +177,7 @@ impl Host {
                 Err(err) => Err(err),
             };
             if let Err(err) = sent {
-                eprintln!("CI sends not made: {err}");
+                log::warn!("CI sends not made: {err}");
             }
         });
     }
@@ -192,18 +192,17 @@ impl Host {
             Ok::<(), RpcError>(())
         };
         if let Err(err) = stopped.await {
-            eprintln!("CI run of hold {hold} not stopped: {err}");
+            log::warn!("CI run of hold {hold} not stopped: {err}");
         }
     }
 }
 
 fn project_branch(project: &std::path::Path) -> Option<String> {
-    let out = rpc::busy::output(
-        std::process::Command::new("git")
-            .arg("-C")
-            .arg(project)
-            .args(["symbolic-ref", "--short", "HEAD"]),
-    )
+    let out = rpc::busy::output(rpc::busy::command("git").arg("-C").arg(project).args([
+        "symbolic-ref",
+        "--short",
+        "HEAD",
+    ]))
     .ok()
     .filter(|out| out.status.success())?;
     let name = String::from_utf8(out.stdout).ok()?;

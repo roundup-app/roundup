@@ -7,6 +7,7 @@ import { isDoor } from "../state/doorNode";
 import { useConnectedProject } from "../state/connectedProject";
 import "../keys/styles.css";
 import { copy } from "./copy";
+import { requestFeedback } from "../feedbackRequest";
 import { BusyButton } from "../ui/BusyButton";
 import { Show, createMemo, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -23,7 +24,8 @@ import { railAge } from "../shelf/Age";
 import { useDisplayNow } from "../state/clock";
 import { Tip, type TriggerProps } from "../ui/Tip";
 import { KindGlyph, LABELS } from "../ink/KindGlyph";
-import { Line, errorCause } from "../ink/FailureLine";
+import { errorCause } from "../ink/FailureLine";
+import { createMessageToast } from "../ink/messageToast";
 import { isMode } from "./layout";
 import { descendantsOf, isWorkstream } from "../state/railTopology";
 import { rowKind, rowUnread } from "./rollup";
@@ -93,6 +95,13 @@ const PhoneMark = (props: { id: string }) => {
   </span>}</Show>;
 };
 
+/** AF2: the mark of a report this Agent drafted, in the slot every row keeps; it opens Send feedback with the draft. */
+const ReportMark = (props: { node: RailNode }) => {
+  const drafted = () => isDoor(props.node) && props.node.feedback_draft;
+
+  return <span class="action-slot" data-slot="report"><Show when={drafted()}><Tip kind="changing" text={copy.reportDrafted}>{trigger => <IconButton {...trigger()} aria-label={copy.reportDrafted} class="report-mark" {...ownKeys} onClick={event => { event.stopPropagation(); requestFeedback({ kind: "draft", agent: props.node.id }); }}><Icon name="bug" /></IconButton>}</Tip></Show></span>;
+};
+
 /** U7205c: the age in the row's one trailing slot. */
 const RowAge = (props: { since: number | undefined }) => {
   const now = useDisplayNow(() => false);
@@ -134,21 +143,11 @@ const ContinueButton = (props: { node: RailNode; onFailure: (message: string) =>
   return <Show when={props.node.kind === "agent" && props.node.can_continue_here}><BusyButton kind="quiet" class="rail-continue" busyLabel={copy.continuing} aria-label={copy.continueHereAgent(props.node.name)} onClick={act}>{copy.continueHere}</BusyButton></Show>;
 };
 
-/** RF8741a, RF8741c: the Daemon's failure line beside a returned row, and Retry. */
-const RemovalFailure = (props: { node: RailNode; onRetry: () => void }) => {
+/** RF8741a, RF8741c, U8889a: the Daemon's failure of a row's removal is one toast with Retry and Dismiss. */
+const createRemovalToast = (id: () => string, onRetry: () => void) => {
   const connected = useConnectedProject();
 
-  const retry = (event: MouseEvent) => { event.stopPropagation(); connected.removalFailures.clear(props.node.id); props.onRetry(); };
-
-  const dismiss = (event: MouseEvent) => { event.stopPropagation(); connected.removalFailures.clear(props.node.id); };
-
-  return <Show when={connected.removalFailures.of(props.node.id)}>{line => <span class="rail-removal" role="status">
-    <Line label={line()} class="rail-removal-failure" />
-    <span class="failure-actions">
-      <BusyButton kind="quiet" class="rail-retry-removal" busyLabel={copy.retrying} aria-label={copy.retryRemoval(props.node.name)} onClick={retry}>{copy.retry}</BusyButton>
-      <button type="button" data-button="quiet" data-dismiss-failure onClick={dismiss}>{copy.dismissFailure}</button>
-    </span>
-  </span>}</Show>;
+  createMessageToast({ started: true, get message() { return connected.removalFailures.of(id()); }, dismiss: () => connected.removalFailures.clear(id()), recover: { run: () => { connected.removalFailures.clear(id()); onRetry(); }, label: copy.retry } });
 };
 
 /** A8654a, A8829a: 📌 and the count of the pin's facts that need the user on an Agent's row; a click opens the pin panel in the Drawer, a second click closes it. */
@@ -188,7 +187,7 @@ export const RailRowView = (props: {
   lifted: boolean; /** U6550a: the drag holds this row and its children are folded under it. */ folded: boolean; sortRef: (element: HTMLElement | undefined) => void;
   onOpenMenu: (x: number, y: number) => void;
 }) => {
-  const connected = useConnectedProject();
+  const connected = useConnectedProject(); createRemovalToast(() => props.row.node.id, () => props.onRetryRemoval());
   const copied = createCopyFeedback();
   const unregisterCopy = props.copyWith?.(copied);
   onCleanup(() => unregisterCopy?.());
@@ -200,7 +199,6 @@ export const RailRowView = (props: {
 
   const workstream = () => isWorkstream(props.row.node);
   const cutName = createCutTitle(() => props.row.node.name);
-
   const isGroup = () => props.row.node.kind === "group";
   // U4547a, U7594a: a Mode folds the Agents it started, as a Workstream folds its own.
   const folds = () => workstream() || isMode(props.row.node) && props.branch;
@@ -234,7 +232,7 @@ export const RailRowView = (props: {
     return idleEnd(status) || (status?.kind === "error" && connected.rail.dismissed(props.row.node) ? copy.dismissedFailure(status.label) : status?.label ?? "");
   };
 
-  /** U7205a, U7205b: the reasons that once took a second line (waiting Door, unreachable Agent, resume wait, Door failure) as Tooltip words. */
+  /** U7205a, U7205b: the reasons that once took a second line (waiting Door, unreachable Agent, undelivered order, resume wait, Door failure) as Tooltip words. */
   const reasons = (): string[] => {
     const count = workstream() && !connected.rail.launching(props.row.node.id) ? waiting() : undefined;
     const reached = unreachable();
@@ -244,9 +242,9 @@ export const RailRowView = (props: {
     return [
       count ? copy.doorStoppedWaiting(count) : "",
       reached ? copy.cantReach(reached.name, reached.unreachable!) : "",
+      copy.orderNotDelivered(door()?.undelivered),
       resume?.at ? copy.resumesAt(doorStatus()?.label ?? "", resume.at) : "",
-      failure || "",
-    ].filter(Boolean);
+      failure || ""].filter(Boolean);
   };
 
   // U7205a: the glyph's Tooltip and accessible name carry the status words, an error's reason included; the row shows none.
@@ -368,7 +366,7 @@ export const RailRowView = (props: {
       <ContinueButton node={props.row.node} onFailure={props.onFailure} />
       <span class="row-tail">
         <Show when={!isGroup()}>
-          <span class="action-slot" data-slot="todos"><Show when={!isContainer()}><PadsControl todos={props.todos} agent={props.row.node.id} /></Show></span>
+          <ReportMark node={props.row.node} /><span class="action-slot" data-slot="todos"><Show when={!isContainer()}><PadsControl todos={props.todos} agent={props.row.node.id} /></Show></span>
           <span class="action-slot" data-slot="changes"><Show when={!isContainer()}><ChangesIcon id={props.row.node.id} /></Show></span>
           <RowIcons actions={props.actions}>{props.doorAction}</RowIcons>
         </Show>
@@ -376,6 +374,6 @@ export const RailRowView = (props: {
       </span>
       <RowAge since={doorStatus()?.since} />
     </p>
-    <RemovalFailure node={props.row.node} onRetry={props.onRetryRemoval} /><RenameMark object={props.row.node.id} />
+    <RenameMark object={props.row.node.id} />
   </TreeItem>;
 };

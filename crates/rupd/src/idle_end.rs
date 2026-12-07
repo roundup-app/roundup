@@ -10,6 +10,8 @@ use crate::Daemon;
 /// How often the Daemon looks for a Job whose ten idle minutes have passed.
 const PASS_EVERY: Duration = Duration::from_secs(15);
 
+const RESOURCES_EVERY: Duration = Duration::from_secs(5);
+
 impl Daemon {
     /// One pass at the tokio clock's `now`; answers the Jobs it ended.
     pub async fn end_idle_jobs(&self, watch: &mut IdleWatch) -> Vec<String> {
@@ -30,10 +32,26 @@ impl Daemon {
         {
             Ok(ended) => ended,
             Err(err) => {
-                eprintln!("idle end pass failed: {err}");
+                log::warn!("idle end pass failed: {err}");
                 Vec::new()
             }
         }
+    }
+
+    /// RE9023: look for moved Resource numbers every `RESOURCES_EVERY` while an Agent runs.
+    pub fn start_resource_pushes(self: &Arc<Self>) {
+        let daemon = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(RESOURCES_EVERY);
+            every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                every.tick().await;
+                let Some(daemon) = daemon.upgrade() else {
+                    break;
+                };
+                daemon.push_resource_changes().await;
+            }
+        });
     }
 
     /// Run a pass every `PASS_EVERY` until the Daemon ends.

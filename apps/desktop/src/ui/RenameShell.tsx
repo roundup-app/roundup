@@ -14,41 +14,35 @@ import { IconButton } from "./IconButton";
 import { durationMs } from "./reorderMotion";
 import "./RenameShell.css";
 
-// One pulse per object: a token that is new for each acknowledged rename, and null once its tick has passed.
-type Pulse = { token: () => number; set: (token: number) => void; timer?: ReturnType<typeof setTimeout> };
-
+// The tokens of the pulses in flight, one per object: new for each acknowledged rename, and gone once its tick has passed.
 let issued = 0;
 
-const pulses = new Map<string, Pulse>();
+const [playing, setPlaying] = createSignal<ReadonlyMap<string, number>>(new Map());
 
-const pulseOf = (object: string): Pulse => {
-  const kept = pulses.get(object);
+/** How many pulses are in flight. */
+export const playingCount = () => playing().size;
 
-  if (kept) return kept;
-  const [token, set] = createSignal(0);
-  const made: Pulse = { token, set };
-  pulses.set(object, made);
-
-  return made;
-};
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** An acknowledged rename the user made (U8132b): each `RenameMark` of `object` that exists in this tick plays its highlight once, and none after it, so a remount, a Project switch or a reload never replays it. The pulse is the object's own: another object's rename never cuts it, and a second one restarts it (U8132f). */
 export const markRenamed = (object: string) => {
-  const pulse = pulseOf(object);
-  clearTimeout(pulse.timer);
+  clearTimeout(timers.get(object));
   issued += 1;
-  pulse.set(issued);
-  pulse.timer = setTimeout(() => pulse.set(0));
+  setPlaying(each => new Map(each).set(object, issued));
+  timers.set(object, setTimeout(() => {
+    timers.delete(object);
+    setPlaying(each => new Map([...each].filter(([key]) => key !== object)));
+  }));
 };
 
 /** The highlight of a renamed row, tab or title (U8132b): a layer of `--accent` whose opacity falls from `--highlight-peak` to 0 and is gone when it ends. Reduced motion draws none (M10). Put it in the element that carries the name. */
 export const RenameMark = (props: { object: string }) => {
   const reduced = useContext(ReducedMotionContext);
-  const [playing, setPlaying] = createSignal(false);
+  const [shown, setShown] = createSignal(false);
   let layer: HTMLSpanElement | undefined;
 
   createEffect(
-    () => pulseOf(props.object).token(),
+    () => playing().get(props.object),
     (hit) => {
       if (!hit || reduced?.()) return;
 
@@ -60,12 +54,12 @@ export const RenameMark = (props: { object: string }) => {
         layer.style.animation = "";
       }
 
-      setPlaying(true);
+      setShown(true);
     },
   );
 
   return (
-    <Show when={playing()}>
+    <Show when={shown()}>
       <span
         class="rename-mark"
         data-renamed=""
@@ -73,7 +67,7 @@ export const RenameMark = (props: { object: string }) => {
         ref={(element) => {
           layer = element;
         }}
-        onAnimationEnd={() => setPlaying(false)}
+        onAnimationEnd={() => setShown(false)}
       />
     </Show>
   );

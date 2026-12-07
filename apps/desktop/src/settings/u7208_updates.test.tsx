@@ -161,11 +161,11 @@ it("u7208b_a_pending_install_shows_updating_and_its_progress_and_ignores_a_secon
 
   app.emitUpdateProgress({ downloaded: 12 * mb, total: 40 * mb, stage: "downloading" });
   // U7208b: the row counts megabytes come and megabytes in all, never a percent.
-  const line = await screen.findByText(copy.updateDownloading(12 * mb, 40 * mb));
+  const line = await screen.findByLabelText(copy.updateDownloading(12 * mb, 40 * mb));
 
-  expect(line.textContent?.match(/\d+/g)?.map(Number)).toEqual([12, 40]);
+  expect(line.getAttribute("aria-label")?.match(/\d+/g)?.map(Number)).toEqual([12, 40]);
   app.emitUpdateProgress({ downloaded: 40_000_000, total: 40_000_000, stage: "installing" });
-  expect(await screen.findByText(copy.updateInstalling)).toBeTruthy();
+  expect(await screen.findByLabelText(copy.updateInstalling)).toBeTruthy();
 
   finish();
   await waitFor(() => expect(press.matches("[aria-busy]")).toBe(false));

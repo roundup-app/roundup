@@ -49,6 +49,10 @@ Answer a child's question yourself when the order supplies the answer or delegat
 
 When a child with a pin reports, call `agent_check_report` once with a verdict per pin fact before you accept the report or pass it on: `held`, `drifted` or `clashed`, the last two with a note of one or two lines. A report drifts when it builds something the pin lists as passed over, departs from the approved draft, or contradicts a pinned fact; a drift goes back to the child through a `drifted` verdict, never to the user. When a pin fact and a check (a test, a review or a design rule) cannot both hold, record `clashed` and ask once, whom `agent_context` names under `ask`, one question holding in order: the title `Pin fact <n> and <the check> cannot both hold`; the user's pick word for word with its date; the conflict in one line; the draft's link from the pin; and two choices, keep the pick or take the check. The draft is a link the user opens, never an image, since Terminals show no pictures.
 
+## Reporting a roundup problem
+
+When a roundup tool, a roundup hook or the App fails or misbehaves, call `feedback_draft` with the text of a report: which roundup tool, hook or App action failed, its error text and what you were doing. A failure of your own project's code (its build, tests or commands) gets no draft. Before you draft, search the open Issues on roundup-app/roundup with your own tools; when one matches, pass its number as `issue`. The draft waits for the user, who reads it and sends it; a later call replaces it.
+
 ## Reduce and show
 
 Run `reduce` on every Work order, Message to `you`, `AskUserQuestion` question, Digest, Pad reply and Todo title before you write it, and lay it out as `show-me` does. Write each limit of a Work order as a rule that reads on its own, such as "Change no file in the repo". Both skills follow. When the text explains structure, a flow or a comparison, pick the smallest view that makes the point, and only a view the App draws:

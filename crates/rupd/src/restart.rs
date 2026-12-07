@@ -184,7 +184,7 @@ impl Daemon {
         let subject = self.failure_subject(node, attempt);
         let core = core_code(&error.message).unwrap_or("none");
         error.message = format!("{subject} core code {core}: {}", error.message);
-        eprintln!("restart failed: {}", error.message);
+        log::warn!("restart failed: {}", error.message);
         error
     }
 }

@@ -97,7 +97,8 @@ struct Running {
     child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
     stdout: tokio::io::BufReader<tokio::process::ChildStdout>,
-    notices: tokio::task::JoinHandle<Vec<String>>,
+    /// Taken by the first reader of the notices; a JoinHandle answers once.
+    notices: Option<tokio::task::JoinHandle<Vec<String>>>,
     deadline: Instant,
 }
 
@@ -132,7 +133,7 @@ impl Running {
     async fn died(&mut self) -> RpcError {
         let status = tokio::time::timeout(Duration::from_secs(2), self.child.wait()).await;
         let _ = self.child.start_kill();
-        let notices = (&mut self.notices).await.unwrap_or_default().join(" ");
+        let notices = Self::read(self.notices.take()).await.join(" ");
         RpcError::internal(format!(
             "the listing sidecar stopped early ({}): {notices}; reinstall roundup",
             match status {
@@ -157,7 +158,14 @@ impl Running {
         {
             let _ = child.kill().await;
         }
-        notices.await.unwrap_or_default()
+        Self::read(notices).await
+    }
+
+    async fn read(notices: Option<tokio::task::JoinHandle<Vec<String>>>) -> Vec<String> {
+        match notices {
+            Some(notices) => notices.await.unwrap_or_default(),
+            None => Vec::new(),
+        }
     }
 }
 
@@ -255,7 +263,7 @@ impl Sidecar {
                 missing.display()
             )));
         }
-        let mut child = tokio::process::Command::new(&node)
+        let mut child = rpc::busy::async_command(&node)
             .arg(&script)
             .current_dir(&self.dir)
             .env("CLAUDE_CONFIG_DIR", config)
@@ -295,7 +303,7 @@ impl Sidecar {
             child,
             stdin,
             stdout,
-            notices,
+            notices: Some(notices),
             deadline,
         })
     }
@@ -309,7 +317,7 @@ async fn live_rows(
 ) -> Result<Vec<(String, Live)>, RpcError> {
     let output = tokio::time::timeout_at(
         deadline,
-        tokio::process::Command::new(bin)
+        rpc::busy::async_command(bin)
             .args(["agents", "--json", "--cwd"])
             .arg(path)
             .stdin(Stdio::null())
@@ -838,4 +846,34 @@ fn assemble(
             .then_with(|| a.source.cmp(&b.source))
     });
     Ok((out, admitted))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::Sidecar;
+
+    #[tokio::test]
+    async fn u3523f_a_sidecar_that_stops_early_reports_its_cause() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("node");
+        std::fs::write(&node, "#!/bin/sh\necho 'SDK import failed' >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.path().join("list.mjs"), "").unwrap();
+        let sidecar = Sidecar {
+            dir: dir.path().to_owned(),
+        };
+
+        let err = sidecar
+            .saved(dir.path(), "11111111-1111-1111-1111-111111111111")
+            .await
+            .unwrap_err();
+
+        assert!(
+            err.message.contains("stopped early") && err.message.contains("SDK import failed"),
+            "{}",
+            err.message
+        );
+    }
 }

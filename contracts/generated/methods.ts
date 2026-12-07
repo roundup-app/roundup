@@ -104,6 +104,9 @@ import type { SetSettingParams as extension_SetSettingParams } from "./extension
 import type { SettingsRead as extension_SettingsRead } from "./extension/SettingsRead";
 import type { SupervisionParams as extension_SupervisionParams } from "./extension/SupervisionParams";
 import type { Check as feedback_Check } from "./feedback/Check";
+import type { Draft as feedback_Draft } from "./feedback/Draft";
+import type { DraftOf as feedback_DraftOf } from "./feedback/DraftOf";
+import type { DraftParams as feedback_DraftParams } from "./feedback/DraftParams";
 import type { Filed as feedback_Filed } from "./feedback/Filed";
 import type { SendParams as feedback_SendParams } from "./feedback/SendParams";
 import type { BranchParams as github_BranchParams } from "./github/BranchParams";
@@ -193,6 +196,7 @@ import type { MeasureParams as terminal_MeasureParams } from "./terminal/Measure
 import type { Measurement as terminal_Measurement } from "./terminal/Measurement";
 import type { OpenParams as terminal_OpenParams } from "./terminal/OpenParams";
 import type { Opened as terminal_Opened } from "./terminal/Opened";
+import type { OutputSelect as terminal_OutputSelect } from "./terminal/OutputSelect";
 import type { OutputStarted as terminal_OutputStarted } from "./terminal/OutputStarted";
 import type { Read as terminal_Read } from "./terminal/Read";
 import type { ReadParams as terminal_ReadParams } from "./terminal/ReadParams";
@@ -416,6 +420,9 @@ export type RpcMethods = {
   "github.prCreate": { params: github_PrCreateParams; result: github_Pr };
   "github.branchRules": { params: github_BranchParams; result: github_BranchRules };
   "feedback.send": { params: feedback_SendParams; result: feedback_Filed };
+  "feedback.draft": { params: feedback_DraftParams; result: null };
+  "feedback.draftGet": { params: feedback_DraftOf; result: feedback_Draft | null };
+  "feedback.draftDiscard": { params: feedback_DraftOf; result: null };
   "feedback.check": { params: null; result: feedback_Check };
   "project.open": { params: project_OpenParams; result: project_Opened };
   "project.start": { params: project_StartParams; result: project_StartedRow };
@@ -437,7 +444,7 @@ export type RpcMethods = {
   "events.subscribe": { params: common_SubscribeParams | null; result: common_SubscribeResult };
   "provenance.history": { params: common_HistoryParams; result: common_Touch[] };
   "provenance.touched": { params: common_TouchedParams; result: common_Touch[] };
-  "terminal.output": { params: terminal_TerminalId; result: terminal_OutputStarted };
+  "terminal.output": { params: terminal_OutputSelect; result: terminal_OutputStarted };
   "terminal.outputStop": { params: terminal_TerminalId; result: null };
   "search.find": { params: search_FindParams; result: search_Found };
   "todo.checkPr": { params: todo_TodoId; result: todo_PrCheck };

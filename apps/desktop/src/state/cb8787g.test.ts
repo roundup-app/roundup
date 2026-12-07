@@ -26,7 +26,7 @@ const names = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].fla
 it("cb8787g_every_timed_app_read_has_a_guard", () => {
   const timed = sources(SRC).filter(path => readFileSync(path, "utf8").includes("setInterval(") || SUBSCRIBED.some(name => path.endsWith(name)));
   const called = new Set(timed.flatMap(path => names(readFileSync(path, "utf8"), /\.rpc\("([a-z]+\.[A-Za-z]+)"/g)).filter(name => IS_READ.test(name)));
-  const guarded = new Set(names(readFileSync(DAEMON_GUARDS, "utf8"), /^\s*\("([a-z]+\.[A-Za-z]+)", (?:None|Some)/gm));
+  const guarded = new Set(names(readFileSync(DAEMON_GUARDS, "utf8"), /\(\s*"([a-z]+\.[A-Za-z]+)",\s*(?:None|Some)\b/g));
 
   expect(called.size).toBeGreaterThan(0);
   expect([...called].filter(name => !guarded.has(name))).toEqual([]);

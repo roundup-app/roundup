@@ -1,5 +1,6 @@
 //! B21/B22 through a real Daemon, the pinned real `claude` on aimock, captured stderr and a fake clock.
 #![allow(
+    clippy::print_stderr,
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
@@ -240,11 +241,7 @@ impl Run {
     async fn compared(&self) {
         // Consume stderr through the same comparison acknowledgement before asserting absence.
         wait(|| {
-            self.log
-                .lock()
-                .lines()
-                .filter(|line| *line == "rupd: digest comparison complete")
-                .count()
+            self.acknowledged()
                 >= std::fs::read_to_string(self.dir.path().join("comparisons"))
                     .unwrap_or_default()
                     .bytes()
@@ -252,6 +249,13 @@ impl Run {
                     .count()
         })
         .await;
+    }
+
+    fn acknowledged(&self) -> usize {
+        let log = std::fs::read_to_string(self.data.path().join("rupd.log")).unwrap_or_default();
+        log.lines()
+            .filter(|line| line.contains("rupd: digest comparison #"))
+            .count()
     }
 
     async fn assert_silent(&self) {
@@ -264,7 +268,7 @@ impl Run {
                 .any(|op| op == "push" || op == "message.send"),
             "send attempted while stopped: {attempts}"
         );
-        let log = self.log.lock();
+        let log = std::fs::read_to_string(self.data.path().join("rupd.log")).unwrap_or_default();
         assert!(
             !log.contains("push failed") && !log.contains("refused"),
             "refusal while stopped: {log}"

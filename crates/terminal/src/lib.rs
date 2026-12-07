@@ -31,13 +31,13 @@ pub use status::{BlockedKind, Change, ProgramState, Record};
 use screen::{ScreenParser, ScreenState, Seen};
 
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
+use tokio::sync::mpsc::{Sender as InputSender, error::TrySendError};
 
 use async_trait::async_trait;
 use base64::Engine;
@@ -149,7 +149,7 @@ struct Handle {
     core_id: String,
     /// The Machine it runs on; `None` is this Mac.
     machine: Option<String>,
-    input: SyncSender<Input>,
+    input: InputSender<Input>,
     /// True once the program has ended and the stream has drained.
     ended: watch::Receiver<bool>,
     recorder: Arc<OnceLock<Mutex<recorder::Recording>>>,
@@ -166,7 +166,7 @@ impl Handle {
             Err(TrySendError::Full(_)) => Err(Error::conflict(format!(
                 "terminal {id} is not reading its input"
             ))),
-            Err(TrySendError::Disconnected(_)) => Err(Error::internal(format!(
+            Err(TrySendError::Closed(_)) => Err(Error::internal(format!(
                 "terminal {id} can no longer take input"
             ))),
         }
@@ -259,7 +259,7 @@ impl Shared {
 /// Say on stderr that a Terminal's background thread stopped on `err`; nothing above it can answer.
 fn stopped(number: u64, what: &str, result: Result<(), Error>) {
     if let Err(err) = result {
-        eprintln!("terminal {number}: {what}: {err}");
+        log::warn!("terminal {number}: {what}: {err}");
     }
 }
 
@@ -742,7 +742,7 @@ impl Terminals {
                     entry.info.status = status;
                 }
             }
-            Err(err) => eprintln!("terminal {number}: program status dropped: {err}"),
+            Err(err) => log::warn!("terminal {number}: program status dropped: {err}"),
         }
     }
 
@@ -867,7 +867,7 @@ impl Terminals {
         let mut infos = Vec::new();
         match self.shared.table() {
             Ok(table) => infos.extend(table.values().map(|entry| entry.info.clone())),
-            Err(err) => eprintln!("terminals not listed: {err}"),
+            Err(err) => log::warn!("terminals not listed: {err}"),
         }
         infos.sort_by_key(|info| info.id.parse::<u64>().unwrap_or(u64::MAX));
         infos
@@ -923,6 +923,6 @@ impl Module for Terminals {
 pub fn prefer_current_thread() {
     #[cfg(target_os = "macos")]
     if let Err(err) = qos_threads::set_current_thread(qos_threads::Qos::High) {
-        eprintln!("thread QoS unchanged: {err}");
+        log::warn!("thread QoS unchanged: {err}");
     }
 }

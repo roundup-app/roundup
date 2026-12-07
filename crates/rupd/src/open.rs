@@ -1,4 +1,5 @@
 use super::*;
+use std::io::Write;
 
 impl Daemon {
     /// `dir` is the Project's data folder (N1); it is created if missing. The Project folder is
@@ -80,6 +81,7 @@ impl Daemon {
             touches: Arc::clone(&touches),
         });
         let base_at = begun.elapsed();
+        let order_pause = observers.order_pause;
         let agents = Arc::new(
             configure(agents::Agents::open(
                 project,
@@ -89,6 +91,7 @@ impl Daemon {
                 Arc::clone(&wiring) as Arc<dyn agents::Wiring>,
             )?)
             .with_wiring(wiring)
+            .with_order_pause(order_pause.unwrap_or(agents::ORDER_PAUSE))
             .with_steer_effect(steer_effect_observer(&observers))
             .with_resume_effect(resume_effect_observer(&observers))
             .with_overview_hold(overview_read_observer(&observers)),
@@ -185,7 +188,8 @@ impl Daemon {
         let messages_at = begun.elapsed();
         // R3696c: the retained open total cannot distinguish image IO from store initialization.
         // Emit once, after the measured work, into perf's existing startup log.
-        eprintln!(
+        let _ = writeln!(
+            std::io::stderr(),
             "startup: stores {}",
             serde_json::json!({
                 "storage_ms": storage_at.as_secs_f64() * 1e3,
@@ -342,7 +346,7 @@ impl Watchers {
             ));
             let settlements = settlement::Settlements::open(&daemon.data_dir.join("project.db"))
                 .or_else(|err| {
-                    eprintln!("settlement store not opened, kept in memory: {err}");
+                    log::warn!("settlement store not opened, kept in memory: {err}");
                     settlement::Settlements::in_memory()
                 });
             match settlements {
@@ -357,7 +361,7 @@ impl Watchers {
                     ));
                 }
                 Err(err) => {
-                    eprintln!("settlement store unavailable, Digest pushes not started: {err}")
+                    log::warn!("settlement store unavailable, Digest pushes not started: {err}")
                 }
             }
         }

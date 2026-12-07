@@ -51,7 +51,7 @@ const valueWords = (item: Element): string => {
 // Read each icon by its accessible name alongside its number.
 const words = () => {
   const values = [...document.querySelectorAll(".resource-inspection .resource-value")].map(valueWords).join(" · ");
-  const notice = document.querySelector(".resource-stale")?.textContent ?? "";
+  const notice = document.querySelector(".resource-stale")?.getAttribute("aria-label") ?? "";
 
   return [values, notice].filter(Boolean).join(" | ");
 };
@@ -141,17 +141,36 @@ describe("u408 the Resource strip", () => {
     release({ ...RESULT, agents: [] });
     await settle();
     expect(strip()?.getAttribute("aria-busy")).toBe("false");
-    expect(strip()?.querySelector('.resource-values [role="status"]')).not.toBeNull();
+    expect(strip()?.querySelector('.resource-values [role="status"][data-state="on"]')).not.toBeNull();
     expect(document.querySelectorAll(".resource-value")).toHaveLength(0);
     app.handlers["project.resources"] = () => { throw new RpcError(-32603, "gone"); };
 
     push(app);
     await settle(2000);
-    expect(strip()?.querySelector('.resource-values [role="status"]')).toBeNull();
+    expect(strip()?.querySelector('.resource-values [role="status"][data-state="on"]')).toBeNull();
     strip()?.querySelector<HTMLButtonElement>('button')?.click();
     flush();
     expect(connected.hasView("resources")).toBe(false);
     expect(app.calls.filter(call => ["agent.spawn", "ask.send", "terminal.write"].includes(call.method))).toHaveLength(0);
+  });
+
+  it("re9023_resource_strip_reads_on_the_resources_event", async () => {
+    const moved = (id: string) => event({ name: "agent.resourcesChanged", data: { id } });
+    let sample = RESULT;
+
+    const { app, calls, view } = await mount([agent("a", "working", "x"), agent("b", "working", "y")], { result: () => sample });
+
+    await settle();
+    expect(calls()).toBe(1);
+    sample = { ...RESULT, agents: [{ id: "a", memory_bytes: 900e6, cpu_percent: 18, disk_bytes: 2.1e9 }] };
+    app.emit(moved("b"));
+    await settle();
+    expect(calls()).toBe(1);
+    app.emit(moved("a"));
+    await settle();
+    expect(calls()).toBe(2);
+    expect(words()).toContain(`memory ${sizeText(900e6)}`);
+    view.unmount();
   });
 
   it("re8934d_resource_strip_reads_on_a_push_not_a_poll", async () => {
@@ -228,7 +247,7 @@ describe("u408 the Resource strip", () => {
   it("u408_a_failed_call_keeps_the_last_values_and_says_so", async () => {
     const { app } = await mount([agent("a", "working", "x")]);
     await settle();
-    expect(document.querySelector(".resource-stale")).toBeNull();
+    expect(document.querySelector('.resource-stale[data-state="on"]')).toBeNull();
 
     app.handlers["project.resources"] = () => {
       throw new RpcError(-32603, "gone");
@@ -236,14 +255,14 @@ describe("u408 the Resource strip", () => {
 
     push(app);
     await settle(2000);
-    expect(document.querySelector(".resource-stale[role=status]")?.textContent?.trim().length).toBeGreaterThan(0);
+    expect(document.querySelector(".resource-stale[role=status]")?.getAttribute("aria-label")?.length).toBeGreaterThan(0);
     expect(strip()!.querySelector('.resource-stale[role="status"]')?.getAttribute("aria-live")).toBe("off");
     expect(document.querySelectorAll(".resource-value")).toHaveLength(3);
 
     app.handlers["project.resources"] = () => RESULT;
     push(app);
     await settle(2000);
-    expect(document.querySelector(".resource-stale")).toBeNull();
+    expect(document.querySelector('.resource-stale[data-state="on"]')).toBeNull();
   });
 });
 

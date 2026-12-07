@@ -227,10 +227,13 @@ impl Daemon {
             rpc::Reply::Json(json) => serde_json::from_str(&json),
         }
         .map_err(RpcError::internal)?;
+        let undelivered = self.agents.undelivered_prompts();
         for node in &mut nodes {
             let wait = self.agents.resume_wait(&node.base.id);
+            let cause = undelivered.get(&node.base.id).cloned();
             if let Some(door) = node.door_mut() {
                 door.resume = wait;
+                door.undelivered = cause;
             }
         }
         crate::workstream_state::present(&mut nodes, &counts, &stalled, self.sender.get());
@@ -553,9 +556,10 @@ mod tests {
         assert_eq!(reply, json!({"jsonrpc":"2.0", "id":7, "result":null}));
         assert_eq!(old_reply.unwrap().into_value().unwrap(), reply);
         assert_eq!(input.0.lock().as_slice(), &[bytes.clone(), bytes]);
-        eprintln!(
+        log::warn!(
             "1 MiB encoded write allocated bytes: old={} new={}",
-            before.bytes_total, after.bytes_total
+            before.bytes_total,
+            after.bytes_total
         );
         assert!(before.bytes_total >= after.bytes_total + 2 * 1048576 - 4096);
         assert!(

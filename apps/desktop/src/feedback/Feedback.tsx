@@ -1,11 +1,8 @@
-import { plainFailure } from "../app/refusalCopy";
 import { Show } from "solid-js";
 import { queueFocus } from "../keys/focus";
 import { DialogFailure, StatusNote } from "../ink/MountedLine";
-import { useConnectedProject } from "../state/connectedProject";
 import type { ToastQueue } from "../toasts/queue";
 import { Checkbox } from "../ui/Checkbox";
-import { CopyButton } from "../ui/CopyButton";
 import { Dialog } from "../ui/Dialog";
 import { Field } from "../ui/Field";
 import { Tip } from "../ui/Tip";
@@ -16,7 +13,6 @@ import "./styles.css";
 
 /** The Send feedback… dialog (U7210b); `session.ts` holds what it asks and sends. */
 export const Feedback = (props: { notify: ToastQueue["notify"] }) => {
-  const { app } = useConnectedProject();
   const session = createFeedbackSession(props);
   let form: HTMLFormElement | undefined;
 
@@ -62,49 +58,29 @@ export const Feedback = (props: { notify: ToastQueue["notify"] }) => {
               </Checkbox>
             </Show>
             <p class="feedback-versions">{session.versions()}</p>
-            <DialogFailure message={session.failure() ?? session.unconfirmed()} notice={!session.failure() && !!session.unconfirmed()} dismiss={() => { session.setFailure(null); session.setUnconfirmed(null); }} />
-            <StatusNote text={session.failure() || session.unconfirmed() ? null : session.blocked() ?? session.noShotLine()} />
+            <DialogFailure report={false} message={session.failure() ?? session.unconfirmed()} notice={!session.failure() && !!session.unconfirmed()} dismiss={() => { session.setFailure(null); session.setUnconfirmed(null); }} />
+            <StatusNote text={session.failure() || session.unconfirmed() ? null : session.blocked()} />
+            <StatusNote text={session.failure() || session.unconfirmed() ? null : session.noShotLine()} />
             <div class="app-dialog-actions">
               <Dialog.CloseTrigger type="button" data-button="quiet">
                 {copy.close}
               </Dialog.CloseTrigger>
-              <Show
-                when={session.blocked() === null}
-                fallback={
-                  <Show
-                    when={
-                      session.check() !== null ||
-                      session.checkFailure() !== null
-                    }
-                  >
-                    <CopyButton
-                      data-button="primary"
-                      app={app}
-                      text={`${session.text().trimEnd()}\n\n${session.versions()}\n`}
-                      onFailure={(error) => session.setFailure(plainFailure(error))}
-                    >
-                      {copy.copy}
-                    </CopyButton>
-                  </Show>
-                }
+              <Tip kind="changing" text={copy.needsText}
+                disabled={session.text().trim() !== ""}
               >
-                <Tip kind="changing" text={copy.needsText}
-                  disabled={session.text().trim() !== ""}
-                >
-                  {(trigger) => (
-                    <BusyButton
-                      {...trigger()}
-                      kind="primary"
-                      type="submit"
-                      busy={session.sending()}
-                      disabled={!session.canSend()}
-                      busyLabel={copy.sending}
-                    >
-                      {session.check() === null ? copy.checking : copy.send}
-                    </BusyButton>
-                  )}
-                </Tip>
-              </Show>
+                {(trigger) => (
+                  <BusyButton
+                    {...trigger()}
+                    kind="primary"
+                    type="submit"
+                    busy={session.sending()}
+                    disabled={!session.canSend()}
+                    busyLabel={copy.sending}
+                  >
+                    {session.check() === null && session.checkFailure() === null ? copy.checking : copy.send}
+                  </BusyButton>
+                )}
+              </Tip>
             </div>
           </form>
         </Dialog.Content>
