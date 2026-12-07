@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use contracts::agent::RailVisibility;
 use contracts::pad::{
     AppendParams, AppendSectionParams, CreateParams, ExportParams, MoveParams, Pad, PadName,
-    ReadParams, ReorderParams, SetStorageParams, SetVisibilityParams, WriteParams,
+    PadReadParams, ReorderParams, SetStorageParams, SetVisibilityParams, WriteParams,
 };
 use contracts::{ActorKind, EventData, Verb};
 use rpc::{Bus, Ctx, OpenError};
