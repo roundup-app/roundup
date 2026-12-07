@@ -187,6 +187,8 @@ pub(crate) struct Sampler {
     disks: Arc<Mutex<HashMap<PathBuf, Disk>>>,
     walk: Walk,
     walked: Arc<tokio::sync::Notify>,
+    /// RE9023: each Agent's numbers as last seen by `changed`.
+    seen: Mutex<HashMap<String, (u64, u64, Option<u64>)>>,
 }
 
 impl Default for Sampler {
@@ -196,11 +198,34 @@ impl Default for Sampler {
             disks: Default::default(),
             walk: Arc::new(dir_size),
             walked: Default::default(),
+            seen: Default::default(),
         }
     }
 }
 
 impl Sampler {
+    /// RE9023: the Agents of `now` whose memory, CPU or disk differ from those last seen for
+    /// them, or that were not seen; `now` becomes the last seen. CPU compares at one decimal.
+    pub(crate) fn changed(&self, now: &Resources) -> Vec<String> {
+        let mut seen = self.seen.lock();
+        let next: HashMap<String, (u64, u64, Option<u64>)> = now
+            .agents
+            .iter()
+            .map(|a| {
+                let cpu = (a.cpu_percent * 10.0).round() as u64;
+                (a.id.clone(), (a.memory_bytes, cpu, a.disk_bytes))
+            })
+            .collect();
+        let moved = now
+            .agents
+            .iter()
+            .filter(|a| seen.get(&a.id) != next.get(&a.id))
+            .map(|a| a.id.clone())
+            .collect();
+        *seen = next;
+        moved
+    }
+
     /// The Resource use of `running` (Agent id and program pid) with `worktrees` (Agent id and
     /// Worktree path). A call within a second of the last returns the last one's numbers.
     pub(crate) async fn sample(
@@ -461,6 +486,31 @@ mod tests {
             got.total.memory_bytes,
             got.agents.iter().map(|a| a.memory_bytes).sum::<u64>()
         );
+    }
+
+    #[test]
+    fn re9023_the_daemon_pushes_only_on_a_change() {
+        let at = |memory_bytes, cpu_percent, disk_bytes| Resources {
+            total: ResourceTotal {
+                memory_bytes,
+                cpu_percent,
+                disk_bytes,
+            },
+            agents: vec![AgentResources {
+                id: "a1".into(),
+                memory_bytes,
+                cpu_percent,
+                disk_bytes,
+            }],
+        };
+        let sampler = Sampler::default();
+
+        assert_eq!(sampler.changed(&at(100, 1.0, Some(5))), ["a1"]);
+        assert!(sampler.changed(&at(100, 1.0, Some(5))).is_empty());
+        assert_eq!(sampler.changed(&at(200, 1.0, Some(5))), ["a1"]);
+        assert_eq!(sampler.changed(&at(200, 1.0, Some(6))), ["a1"]);
+        assert_eq!(sampler.changed(&at(200, 2.5, Some(6))), ["a1"]);
+        assert!(sampler.changed(&at(200, 2.5, Some(6))).is_empty());
     }
 
     #[tokio::test]
