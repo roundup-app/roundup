@@ -137,7 +137,9 @@ async fn run_on(root: PathBuf, socket: PathBuf, watch: bool) {
     loop {
         // The queue is made by the first line spooled, never by the Daemon, so until then its
         // nearest existing parent is watched and the watch moves down as the folders appear.
-        if let Some(watcher) = &mut watcher
+        // A folder made while its parent was being watched raises no event, so the nearest
+        // parent is found again until it stays the one watched.
+        while let Some(watcher) = &mut watcher
             && let Some(target) = queue.ancestors().find(|p| p.is_dir())
             && watched.as_deref() != Some(target)
         {
@@ -146,10 +148,11 @@ async fn run_on(root: PathBuf, socket: PathBuf, watch: bool) {
             }
             if watcher
                 .watch(target, notify::RecursiveMode::NonRecursive)
-                .is_ok()
+                .is_err()
             {
-                watched = Some(target.to_owned());
+                break;
             }
+            watched = Some(target.to_owned());
         }
         if last_expiry.is_none_or(|at| at.elapsed() >= EXPIRY_PASS) {
             last_expiry = Some(Instant::now());
