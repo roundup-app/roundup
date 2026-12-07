@@ -110,8 +110,10 @@ it.each([[1280, 820], [1512, 950]])("u4698e_activity_rendered_%sx%s", { retry: 0
   console.log("DBG4698-open", width, JSON.stringify(await evaluate("({ toasts: [...document.querySelectorAll('.app-toast')].map(t => t.textContent.slice(0, 160)) })")));
 
   if (await evaluate("!!document.querySelector('.todo-history-line')")) {
+    console.log("DBG4698-pre", width, JSON.stringify(await evaluate("(() => { const line = document.querySelector('.todo-history-line'); line.scrollIntoView({ block: 'nearest' }); const box = line.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return { box: [box.x, box.y, box.width, box.height], hit: hit?.outerHTML.slice(0, 300), mounted: document.querySelector('.drawer')?.dataset.mounted }; })()")));
     await browser("click", ".todo-history-line");
     await settle();
+    console.log("DBG4698-post", width, JSON.stringify(await evaluate("({ mounted: document.querySelector('.drawer')?.dataset.mounted, active: document.activeElement?.outerHTML.slice(0, 200) })")));
   }
 
   if (await evaluate("!!document.querySelector('.todo-older')")) {
