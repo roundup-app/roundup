@@ -1,6 +1,6 @@
 import { throttle } from "@solid-primitives/scheduled";
-import { forgetScrollback, retainScrollback } from "./scrollback";
-import { copy as appCopy } from "./copy";
+import { forgetScrollback } from "./scrollback";
+import { createRelease, HIDDEN_RELEASE_MS } from "./release";
 import { createEffect, createSignal, getOwner, runWithOwner, useContext, type Accessor } from "solid-js";
 import { WritingContext } from "../state/writing";
 import type { ConnectedProject } from "../state/connectedProject";
@@ -59,9 +59,8 @@ export type Screens = {
   dispose(): void;
 };
 
-/** U8892a: a hidden Terminal's emulator is disposed after this long unshown. */
-export const HIDDEN_RELEASE_MS = 30_000;
 
+export { HIDDEN_RELEASE_MS };
 /** U8892c: at most this many emulators live at once. */
 export const MAX_LIVE_EMULATORS = 4;
 
@@ -90,6 +89,24 @@ type Holder = {
  * `openObject` is the App's one route for a `roundup://` link (AL3); without it the link goes to the OS like any other address.
  * An emulator is made when a Terminal shows, from an effect's apply, which has no owner of its own: it belongs to whoever created the screens.
  */
+const present = (rail: ConnectedProject["rail"], id: string): boolean =>
+  rail.nodes.some(node => isDoor(node) && node.terminal_id === id) || rail.terminals().some(terminal => terminal.id === id);
+
+const newView = (): View => {
+  const [atBottom, setAtBottom] = createSignal(true);
+  const [rows, setRows] = createSignal<ViewRows | null>(null);
+
+  return { atBottom, setAtBottom, rows, setRows };
+};
+
+const oldestHidden = (holders: Map<string, Holder>, except: string): string | null => {
+  let oldest: [string, Holder] | null = null;
+
+  for (const entry of holders) if (!entry[1].host && entry[0] !== except && (!oldest || entry[1].shownAt < oldest[1].shownAt)) oldest = entry;
+
+  return oldest?.[0] ?? null;
+};
+
 export const createScreens = (connected: ConnectedProject, createEmulator: EmulatorFactory, openObject?: (url: string, surface: string) => void): Screens => {
   const { app, rail, daemonExit, project } = connected;
   const emulatorOwner = getOwner(), writing = emulatorOwner ? useContext(WritingContext) : null;
@@ -142,51 +159,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
   const pump = createPump({ connected, failures, watches, viewed, shownTo, exited, acknowledge: (agentId) => connected.held.acknowledge(agentId), reflow });
 
-  const retain = (id: string, holder: Holder, after: number): void => {
-    if (!holder.incarnation || !holder.emulator.serialize) return;
-
-    if (exited(id)) {
-      forgetScrollback(project.path, holder.incarnation);
-
-      return;
-    }
-
-    holder.emulator.write(new Uint8Array(), () => {
-      if (disposed) return;
-      const output = holder.emulator.serialize?.();
-
-      if (output) retainScrollback(project.path, holder.incarnation!, { ...output, after },
-        cause => console.warn(appCopy.terminalOutputNotKept(cause)));
-    });
-  };
-
-  const release = async (id: string, holder: Holder): Promise<void> => {
-    const stream = holder.stream;
-
-    if (!stream) return;
-
-    if (stream.phase.kind === "placed" && stream.after !== null) {
-      shownTo.set(id, stream.after);
-
-      if (holder.complete) retain(id, holder, stream.after);
-    }
-
-    holder.retain.clear();
-
-    const phase = stream.phase;
-
-    stream.phase = { kind: "released" };
-    stream.queue = [];
-    holder.stream = null;
-
-    try {
-      await (phase.kind === "placed" ? phase.subscription.release() : undefined);
-    } catch (thrown) {
-      if (!(thrown instanceof Error)) throw thrown;
-
-      if (!disposed) console.warn(appCopy.terminalOutputNotWatched(thrown.message));
-    }
-  };
+  const { retain, release, discard, scheduleRelease } = createRelease({ project, shownTo, exited, disposed: () => disposed, holders, reconcile: () => watches.reconcile() });
 
   const isFocused = (id: string): boolean => {
     const active = document.activeElement;
@@ -198,47 +171,11 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
   };
 
   const viewFor = (id: string): View => {
-    let view = views.get(id);
+    const view = views.get(id) ?? newView();
 
-    if (!view) {
-      const [atBottom, setAtBottom] = createSignal(true);
-      const [rows, setRows] = createSignal<ViewRows | null>(null);
-
-      view = { atBottom, setAtBottom, rows, setRows };
-      views.set(id, view);
-    }
+    views.set(id, view);
 
     return view;
-  };
-
-  /** U8892: drops a Terminal's emulator and holder; a later `show` restores it from its scrollback and the Daemon's Output. */
-  const discard = (id: string, forget: boolean): void => {
-    const holder = holders.get(id);
-
-    if (!holder) return;
-
-    if (holder.releaseTimer) clearTimeout(holder.releaseTimer);
-
-    holders.delete(id);
-    void release(id, holder).then(watches.reconcile);
-    holder.stopClipboard?.();
-    holder.retain.clear();
-    holder.emulator.dispose();
-
-    if (forget) {
-      shownTo.delete(id);
-
-      if (holder.incarnation) forgetScrollback(project.path, holder.incarnation);
-    }
-  };
-
-  const present = (id: string): boolean =>
-    rail.nodes.some(node => isDoor(node) && node.terminal_id === id) || rail.terminals().some(terminal => terminal.id === id);
-
-  const scheduleRelease = (id: string, holder: Holder): void => {
-    if (holder.releaseTimer) clearTimeout(holder.releaseTimer);
-
-    holder.releaseTimer = setTimeout(() => { if (holders.get(id) === holder && !holder.host) discard(id, false); }, HIDDEN_RELEASE_MS);
   };
 
   const holderFor = (id: string, prepared?: Emulator): Holder => {
@@ -282,7 +219,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     if (emulatorOwner) runWithOwner(emulatorOwner, () => {
       let seen = false;
 
-      createEffect(() => ({ here: present(id), gone: exited(id) }), ({ here, gone }) => {
+      createEffect(() => ({ here: present(rail, id), gone: exited(id) }), ({ here, gone }) => {
         if (here) seen = true;
 
         if (holders.get(id) !== holder) return;
@@ -312,15 +249,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
   const show = (id: string, host: HTMLElement, focus?: boolean): Size => {
     const holder = holderFor(id);
 
-    while (holders.size > MAX_LIVE_EMULATORS) {
-      let oldest: [string, Holder] | null = null;
-
-      for (const entry of holders) if (!entry[1].host && entry[0] !== id && (!oldest || entry[1].shownAt < oldest[1].shownAt)) oldest = entry;
-
-      if (!oldest) break;
-
-      discard(oldest[0], false);
-    }
+    for (let oldest = oldestHidden(holders, id); holders.size > MAX_LIVE_EMULATORS && oldest; oldest = oldestHidden(holders, id)) discard(oldest, false);
 
     const agent = rail.nodes.find(node => isDoor(node) && node.terminal_id === id);
 
