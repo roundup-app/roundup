@@ -104,6 +104,17 @@ impl SqliteLog {
             let mut kept = self.kept.lock();
             let later = std::mem::replace(&mut kept.unwritten, batch);
             kept.unwritten.extend(later);
+            let excess = kept.unwritten.len().saturating_sub(EVENT_WINDOW as usize);
+            if excess > 0 {
+                let dropped: Vec<u64> =
+                    kept.unwritten.drain(..excess).map(|(seq, _)| seq).collect();
+                eprintln!(
+                    "event log write keeps failing; dropped unwritten Events {}..={} ({} Events)",
+                    dropped[0],
+                    dropped[excess - 1],
+                    excess
+                );
+            }
             return Err(RpcError::internal(err));
         }
         Ok(())
@@ -493,6 +504,66 @@ mod tests {
             saved.iter().map(|e| e.seq).collect::<Vec<_>>(),
             (1..=total).map(Some).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn evp8930e_a_failed_write_is_retried_in_order_and_bounded() {
+        let dir = project();
+        let log = SqliteLog::open(dir.path()).unwrap();
+        let fault = |on: bool| {
+            let (from, to) = if on {
+                ("events", "events_off")
+            } else {
+                ("events_off", "events")
+            };
+            log.db
+                .lock()
+                .execute_batch(&format!("ALTER TABLE {from} RENAME TO {to}"))
+                .unwrap();
+        };
+        let emit = |n: u64| {
+            for _ in 0..n {
+                log.append(&Event {
+                    seq: None,
+                    actor: Actor::user(),
+                    data: EventData::RailChanged,
+                })
+                .unwrap();
+            }
+        };
+        let read_back = || {
+            SqliteLog::open(dir.path())
+                .unwrap()
+                .read(0, usize::MAX)
+                .unwrap()
+                .iter()
+                .map(|e| e.seq.unwrap())
+                .collect::<Vec<_>>()
+        };
+
+        fault(true);
+        emit(5);
+        assert!(log.flush().is_err());
+        assert_eq!(log.kept.lock().unwritten.len(), 5);
+        emit(3);
+        assert!(log.flush().is_err());
+        fault(false);
+        log.flush().unwrap();
+        assert_eq!(read_back(), (1..=8).collect::<Vec<_>>());
+
+        fault(true);
+        let more = EVENT_WINDOW + 10;
+        emit(more);
+        assert!(log.flush().is_err());
+        fault(false);
+        log.flush().unwrap();
+        let saved = read_back();
+        let last = 8 + more;
+        assert_eq!(
+            saved[saved.len() - EVENT_WINDOW as usize..],
+            (last - EVENT_WINDOW + 1..=last).collect::<Vec<_>>()
+        );
+        assert_eq!(*saved.last().unwrap(), last);
     }
 
     #[test]
