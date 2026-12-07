@@ -9,6 +9,9 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod cadence;
+pub use cadence::{Cadence, Woken, on_change, on_changes};
+
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 /// The environment variable the launch command sets to the Agent's id.
@@ -17,8 +20,6 @@ const MARK: &str = "ROUNDUP_AGENT=";
 const SOCKET: &str = "RUPD_SOCKET=";
 /// The `kern.memorystatus_vm_pressure_level` at which the Mac's memory is critical.
 const CRITICAL: u8 = 4;
-/// Time between two readings of the process list.
-const TICK: Duration = Duration::from_secs(1);
 /// AMG8: a helper younger than this may still be starting.
 const HELPER_AGE: u64 = 60;
 
@@ -477,14 +478,6 @@ fn lock_memory() {
 
 #[cfg(not(target_os = "linux"))]
 fn lock_memory() {}
-
-/// A tick that waits one second and never stops.
-pub fn every_second() -> impl FnMut() -> bool + Send + 'static {
-    || {
-        std::thread::sleep(TICK);
-        true
-    }
-}
 
 /// ISE8838e: how the sampler sleeps while no Agent has a program, holding no timer. A start calls
 /// `wake`; the flag keeps a wake that lands before `wait` from being lost.

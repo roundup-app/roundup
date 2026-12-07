@@ -28,12 +28,14 @@ impl Daemon {
         });
         // ISE8838e: with no Agent program the sampler parks; an owned Terminal opening or an Agent's status
         // change, which follows the program's registration, wakes it.
+        // AMG9: the sampler reads on a change, not on a tick.
+        let (notify, changes) = std::sync::mpsc::channel::<()>();
         let park = guard::Park::default();
         let present = std::sync::Arc::clone(&self.agents);
         let tick = guard::parked_without_program(
             park.clone(),
             move || !present.running_programs().is_empty(),
-            guard::every_second(),
+            guard::on_changes(changes),
         );
         let mut events = self.bus.subscribe();
         tokio::spawn(async move {
@@ -46,6 +48,7 @@ impl Daemon {
                         ) => {}
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                         park.wake();
+                        let _ = notify.send(());
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
