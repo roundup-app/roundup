@@ -351,6 +351,9 @@ fn moves_an_entry(data: &EventData) -> bool {
             | EventData::PadDeleted(_)
             | EventData::RailChanged
             | EventData::RailNodesChanged(_)
+            // DCL6: a Message that stops pending frees a settlement it held back.
+            | EventData::MessageDelivered(_)
+            | EventData::MessageDropped(_)
     )
 }
 
@@ -399,12 +402,13 @@ pub async fn push_changes(
     // DCL4: no event stream is authoritative, so a pass also runs every `REPAIR_PERIOD`.
     let mut timer =
         tokio::time::interval_at(tokio::time::Instant::now() + REPAIR_PERIOD, REPAIR_PERIOD);
-    // DCL6: a Door's quiet period ends here, so its settled note does not wait for an event.
-    let mut quiet: Option<std::time::Duration> = None;
+    // DCL6: a Door's quiet period ends here, so its settled note does not wait for an event. It is
+    // a deadline: an event the loop skips must not start the period again.
+    let mut quiet: Option<tokio::time::Instant> = None;
     loop {
         tokio::select! {
             _ = timer.tick() => {}
-            () = async { tokio::time::sleep(quiet.unwrap_or_default()).await }, if quiet.is_some() => {}
+            () = async { tokio::time::sleep_until(quiet.unwrap_or_else(tokio::time::Instant::now)).await }, if quiet.is_some() => {}
             received = events.recv() => match received {
                 Ok(event) if moves_an_entry(&event.data) => {}
                 Ok(_) => continue,
@@ -420,11 +424,11 @@ pub async fn push_changes(
             &settlements,
             &mut facts,
             &mut last,
-            quiet,
+            quiet.map(|at| at.saturating_duration_since(tokio::time::Instant::now())),
         )
         .await
         {
-            Ok(wait) => quiet = wait,
+            Ok(wait) => quiet = wait.map(|wait| tokio::time::Instant::now() + wait),
             Err(err) => log::warn!("rupd: digest push failed: {err}"),
         }
         // U6243a: a push moves a waiting count and sends no event, so the pass that read the
