@@ -920,5 +920,15 @@
     "cleanup": "Reads source files only; starts no process.",
     "data": "Greps committed rupd sources for method-name calls; no Daemon launch.",
     "kind": "reference"
+  },
+  "crates/rupd/src/daemon_log.rs": {
+    "cleanup": "Opens a log file only; starts no process.",
+    "data": "Writes rupd.log in the state folder its caller passes; no Daemon launch.",
+    "kind": "reference"
+  },
+  "crates/rupd/tests/daemon_log.rs": {
+    "cleanup": "Reads the log of the harness-owned Daemon and drops the temporary folder with the test.",
+    "data": "Daemon data is the harness's temporary folder; the log tests write to tempdirs.",
+    "kind": "reference"
   }
 }
