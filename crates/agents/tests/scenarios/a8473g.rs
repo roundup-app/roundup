@@ -90,7 +90,7 @@ async fn timed_out_retry(f: Fixture, id: &str) -> (Fixture, String) {
     // The ack bound starts once the new Terminal is claimed, and a stopped Retry shows what the
     // program printed; advance past the bound only once it has printed.
     let terminal = loop {
-        if let Some(terminal) = f.terminals.list().await.into_iter().next() {
+        if let Some(terminal) = f.terminals.list().await.into_iter().find(|t| t.running) {
             break terminal.id;
         }
         tokio::task::yield_now().await;
