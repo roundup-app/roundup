@@ -4,13 +4,13 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
 use crate::types::Ev;
-use crate::wire::{CLOSE, DATA, RESIZE, frame};
+use crate::wire::{CLOSE, CREDIT, DATA, RESIZE, frame};
 
 /// Live channels by number. The first paint follows an attach reply at once, so frames for a
 /// channel nobody has opened yet wait in `orphans`, in order.
 #[derive(Default)]
 pub(crate) struct Channels {
-    pub(crate) live: HashMap<u32, mpsc::UnboundedSender<Ev>>,
+    pub(crate) live: HashMap<u32, mpsc::Sender<Ev>>,
     pub(crate) orphans: HashMap<u32, Vec<Ev>>,
     /// Data bytes kept in `orphans`, bounded by [`MAX_ORPHAN_BYTES`].
     pub(crate) orphan_bytes: usize,
@@ -19,14 +19,22 @@ pub(crate) struct Channels {
 /// The most Data bytes kept across channels nobody has claimed; a frame past it is dropped.
 pub(crate) const MAX_ORPHAN_BYTES: usize = 4 << 20;
 
+/// Events a channel holds for its reader. The reader task waits when it is full, so a viewer that
+/// stops reading holds back the credit for what it has not taken.
+pub(crate) const CHANNEL_QUEUE: usize = 64;
+
+/// The most events kept per unclaimed channel: what a new channel's queue holds.
+const MAX_ORPHAN_EVENTS: usize = CHANNEL_QUEUE;
+
 impl Channels {
     /// Hand `channel`'s kept frames to a reader, in order.
-    pub(crate) fn claim(&mut self, channel: u32, tx: &mpsc::UnboundedSender<Ev>) {
+    pub(crate) fn claim(&mut self, channel: u32, tx: &mpsc::Sender<Ev>) {
         for ev in self.orphans.remove(&channel).unwrap_or_default() {
             if let Ev::Data(d) = &ev {
                 self.orphan_bytes -= d.len();
             }
-            let _ = tx.send(ev);
+            // A new queue is empty and `orphans` holds at most its capacity per channel.
+            let _ = tx.try_send(ev);
         }
     }
 
@@ -44,29 +52,52 @@ pub(crate) fn streams(channels: &Streams) -> std::sync::MutexGuard<'_, Channels>
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-pub(crate) fn deliver(channels: &Streams, channel: u32, ev: Ev) {
-    let mut state = streams(channels);
-    match state.live.get(&channel) {
-        Some(tx) => {
-            let _ = tx.send(ev);
-        }
-        None => match ev {
-            // A CLOSE is kept with the frames, in order: the attach reply may still come (MC27).
-            Ev::Data(d) if state.orphan_bytes + d.len() > MAX_ORPHAN_BYTES => {}
-            ev => {
-                if let Ev::Data(d) = &ev {
-                    state.orphan_bytes += d.len();
+/// Queue `ev` for `channel`'s reader, waiting while its queue is full. Credit for Data nobody
+/// will take is returned at once.
+pub(crate) async fn deliver(
+    channels: &Streams,
+    channel: u32,
+    ev: Ev,
+    credit: &mpsc::UnboundedSender<Vec<u8>>,
+) {
+    let live = {
+        let mut state = streams(channels);
+        match state.live.get(&channel) {
+            Some(tx) => tx.clone(),
+            None => {
+                let kept = state.orphans.get(&channel).map_or(0, Vec::len);
+                match ev {
+                    // A CLOSE is kept with the frames, in order: the attach reply may still come (MC27).
+                    Ev::Data(d)
+                        if state.orphan_bytes + d.len() > MAX_ORPHAN_BYTES
+                            || kept >= MAX_ORPHAN_EVENTS =>
+                    {
+                        refund(credit, channel, d.len());
+                    }
+                    ev => {
+                        if let Ev::Data(d) = &ev {
+                            state.orphan_bytes += d.len();
+                        }
+                        state.orphans.entry(channel).or_default().push(ev);
+                    }
                 }
-                state.orphans.entry(channel).or_default().push(ev);
+                return;
             }
-        },
+        }
+    };
+    if let Err(mpsc::error::SendError(Ev::Data(d))) = live.send(ev).await {
+        refund(credit, channel, d.len());
     }
+}
+
+fn refund(credit: &mpsc::UnboundedSender<Vec<u8>>, channel: u32, len: usize) {
+    let _ = credit.send(frame(channel, CREDIT, &(len as u32).to_le_bytes()));
 }
 
 /// One attached terminal channel: its bytes in, and the viewer's input and size out.
 pub struct Stream {
     pub(crate) channel: u32,
-    pub(crate) rx: mpsc::UnboundedReceiver<Ev>,
+    pub(crate) rx: mpsc::Receiver<Ev>,
     pub(crate) out: mpsc::UnboundedSender<Vec<u8>>,
 }
 
@@ -122,11 +153,22 @@ impl Stream {
 
     /// The next event, or `None` once the channel is closed and drained.
     pub async fn next(&mut self) -> Option<Ev> {
-        self.rx.recv().await
+        let ev = self.rx.recv().await;
+        self.consumed(ev.as_ref());
+        ev
     }
 
     /// [`Stream::next`] for a thread that is not on the runtime.
     pub fn blocking_next(&mut self) -> Option<Ev> {
-        self.rx.blocking_recv()
+        let ev = self.rx.blocking_recv();
+        self.consumed(ev.as_ref());
+        ev
+    }
+
+    /// TF8931c: the credit for a Data frame returns once the viewer has taken it.
+    fn consumed(&self, ev: Option<&Ev>) {
+        if let Some(Ev::Data(d)) = ev {
+            refund(&self.out, self.channel, d.len());
+        }
     }
 }
