@@ -143,11 +143,11 @@ jobs:
         with:
           rust: 'false'
       # CI7295a: the fewest shards whose measured time, heavy files counted whole, stays within BUDGET. On the fresh durations of
-      # runs 46215196251 to 46234439377 a serial second cost 1.3 parallel ones (`SERIAL_WEIGHT`, CI8181a); BUDGET is the full run's 16 shards at that weight, 470 s modelled: each lane's setup (76 s of 225 s in run 47731040860) is paid once per shard, and 31 shards queued behind each other.
+      # runs 46215196251 to 46234439377 a serial second cost 1.3 parallel ones (`SERIAL_WEIGHT`, CI8181a); BUDGET is the full run's 22 shards at that weight, 340 s modelled: each lane's setup (76 s of 225 s in run 47731040860) is paid once per shard, and 31 shards queued behind each other.
       - id: shards
         env:
           COUNT: ${{ steps.plan.outputs.count }}
-          BUDGET: '470'
+          BUDGET: '340'
         run: |
           count=all
           if [ -n "$COUNT" ]; then
@@ -618,7 +618,7 @@ jobs:
         run: python3 loop/app-data.py pnpm --filter desktop exec vitest run --project app --project webkit-guards --passWithNoTests ${FILES//apps\/desktop\//}
       - { if: failure(), continue-on-error: true, uses: ./.github/actions/early-red, with: { lane: 'first' } }
 
-  # L89: the web tests in up to 16 shards; `--shard` goes through the sequencer of `apps/desktop/src/testing/shardSequencer.ts`,
+  # L89: the web tests in up to 22 shards; `--shard` goes through the sequencer of `apps/desktop/src/testing/shardSequencer.ts`,
   # which gives each test file, longest first, to the shard it makes finish soonest by the durations measured on `main`
   # (`just web-durations`), a file with none weighing the median. A full run is about 24 runner-minutes of tests; a PR's
   # diff usually reaches far fewer.
