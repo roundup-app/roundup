@@ -529,7 +529,7 @@ export const fixtureTodos = (app: Pick<AppSeam, "rpc">, fixture: Fixture, contro
     const rows = await app.rpc("todo.list", null);
     const bodies = new Map((await Promise.all(rows.map(row => app.rpc("todo.get", { id: row.id })))).map(todo => [todo.id, todo.body]));
 
-    if (rows.length !== fixture.todos.length + (inserted === null ? 0 : 1) || !fixture.todos.every(target => rows.some(row => row.id === target.id && row.home === fixture.home && row.title === target.title && bodies.get(row.id) === "body text" && JSON.stringify(row.owner) === JSON.stringify(target.owner) && JSON.stringify(row.blockers) === JSON.stringify(target.blockers)))) return false;
+    if (rows.length !== fixture.todos.length + (inserted === null ? 0 : 1) || !fixture.todos.every(target => rows.some(row => row.id === target.id && row.home === fixture.home && row.title === target.title && bodies.get(row.id) === "body text" && row.owner?.kind === target.owner?.kind && row.owner?.id === target.owner?.id && row.blockers.length === target.blockers.length && row.blockers.every((blocker, index) => blocker === target.blockers[index])))) return false;
 
     if (inserted !== null) {
       await app.rpc("todo.delete", { operation: crypto.randomUUID(), ids: [inserted] });
