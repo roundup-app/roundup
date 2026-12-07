@@ -70,7 +70,7 @@ pub(super) async fn type_queued(
 }
 
 /// Type one queued input; false once the writer can take no more.
-fn type_one(
+pub(super) fn type_one(
     number: u64,
     input: Input,
     writer: &mut (dyn Write + Send),
@@ -189,7 +189,9 @@ impl Shared {
             }
         };
         if let Some(handle) = handle
-            && let Err(err) = handle.input.try_send(Input::Bytes(bytes, Vec::new()))
+            && let Err(err) = handle
+                .input
+                .try_send(Input::Bytes(Keys::from_slice(&bytes), Vec::new()))
         {
             log::warn!("terminal {number}: scheme reply dropped: {err}");
         }
