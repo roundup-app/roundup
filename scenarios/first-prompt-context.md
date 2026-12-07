@@ -1,0 +1,16 @@
+# The startup Context never refuses a first prompt
+
+Module: `crates/agents`. Ids: FPC1, FPC2. Acceptance for #9122. Ownership: `crates/agents/src/steer.rs`, `crates/agents/src/spawn.rs` and tests in `crates/agents`. It adds no RPC, contract type or domain term; it bounds the Context that A5556a's startup guidance appends (`scenarios/agent-lifecycle.md`, **A5556a every user-started Agent waits for the user's input**) by B1's body limit.
+
+## Checks on main
+
+1. Body limit of 8192 bytes, refused with `body must be 1 to 8192 bytes` (code -32602): `scenarios/messages.md`, **B1 send**.
+2. The first prompt lands once, as a Message to the child's inbox: `scenarios/agent-lifecycle.md`, **U7946c a late prompt is never a second copy**.
+
+## Scenarios
+
+**FPC1 The Context is cut to the room beside the prompt.** Given `agent.spawn` with a prompt of at most 8192 bytes, and a parent whose open Jobs make the startup Context longer than the room left to 8192 bytes, when the first prompt is delivered, then the delivery is `submitted`, the body holds the whole prompt, the `<roundup-context>` block is cut at a line boundary to fit and ends with a line naming what it left out (`and <n> more open Jobs`, with `n` the count left out), and the body is at most 8192 bytes. A Context that fits is delivered whole, unchanged and without that line. The prompt is never cut and the delivery is never refused for the Context's size. Test: `fpc1_a_long_context_is_cut_beside_the_whole_prompt` in `crates/agents` (a parent with 60 open Jobs and a 4 KB prompt: delivery `submitted`, body holds the whole prompt, a cut Context ending `and <n> more open Jobs`, at most 8192 bytes).
+
+**FPC2 A prompt over the limit is refused at the spawn.** Given `agent.spawn` with a prompt longer than 8192 bytes, when it is called, then it is refused with `body must be 1 to 8192 bytes` (code -32602) before the row starts, so no Agent row, Terminal or delivery exists. Test: `fpc2_a_prompt_over_8192_bytes_is_refused_before_the_row_starts` in `crates/agents` (a 9000-byte prompt: the error, and no new row).
+
+Policy: FPC1 and FPC2 change neither B1's limit nor the content of the Context text; only how much of it a delivery carries.
