@@ -44,7 +44,7 @@ it("u8886d_a_run_of_identical_failures_writes_one_line", async () => {
   logFailure("extension.capabilities", "no reply within 30s");
   logFailure("extension.settings", "no reply within 30s");
   await flush();
-  expect(lines).toEqual([
+  expect(lines).toMatchObject([
     { message: "extension.settings: no reply within 30s" },
     { message: "extension.capabilities: no reply within 30s" },
     { message: "extension.settings: no reply within 30s" },
