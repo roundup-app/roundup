@@ -971,14 +971,13 @@ mod tests {
         ]);
         let table = busy_table(&reply);
 
-        assert!(
-            table.lines().any(|line| line.contains("worker  worker")),
-            "{table}"
-        );
-        assert!(
-            table.lines().any(|line| line.contains("child     child")),
-            "{table}"
-        );
+        let kinds: Vec<_> = table
+            .lines()
+            .skip(1)
+            .map(|line| line.split_whitespace().nth(3).unwrap())
+            .collect();
+
+        assert_eq!(kinds, ["child", "runtime"]);
     }
 
     #[test]
