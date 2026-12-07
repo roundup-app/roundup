@@ -484,10 +484,7 @@ async fn a5556b_automatic_delivery_waits_for_first_user_input() {
         let (id, listener) = run.start("workstream", None).await;
         let messages = run.daemon.sender.get().unwrap();
         let mut observed = run.daemon.bus.subscribe();
-        async fn produced(
-            events: &mut tokio::sync::broadcast::Receiver<contracts::Event>,
-            needle: &str,
-        ) -> Value {
+        async fn produced(events: &mut rpc::Live, needle: &str) -> Value {
             tokio::time::timeout(std::time::Duration::from_secs(2), async {
                 loop {
                     if let EventData::MessageSent(note) = events.recv().await.unwrap().data

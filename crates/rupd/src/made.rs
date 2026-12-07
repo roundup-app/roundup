@@ -8,10 +8,7 @@ use std::sync::Arc;
 use contracts::links::{MAX_MADE, MadeItem, MadeKind};
 use contracts::{Actor, ActorKind, Event, EventData};
 use rpc::{Bus, RpcError};
-use tokio::sync::broadcast::{
-    Receiver,
-    error::{RecvError, TryRecvError},
-};
+use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 use crate::deliverables::Publications;
 
@@ -19,7 +16,7 @@ pub(crate) struct Made {
     bus: Bus,
     /// Takes every event from the Bus's start, so a read applies the Pad or publication
     /// event that preceded it before it answers.
-    events: parking_lot::Mutex<Receiver<Event>>,
+    events: parking_lot::Mutex<rpc::Live>,
     pads: Arc<pads::Pads>,
     #[cfg(test)]
     full_reads: std::sync::atomic::AtomicUsize,
@@ -148,7 +145,7 @@ impl Made {
 
     /// Runs for as long as the Bus lives: each event wakes `sync`, which tells the Agents
     /// whose list a Pad or publication change moved.
-    pub(crate) async fn watch(self: Arc<Self>, mut events: Receiver<Event>) {
+    pub(crate) async fn watch(self: Arc<Self>, mut events: rpc::Live) {
         loop {
             if let Err(err) = self.sync() {
                 eprintln!("agent.made: the lists could not be read: {err:?}");

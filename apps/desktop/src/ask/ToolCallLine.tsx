@@ -1,11 +1,12 @@
 import { CopyButton } from "../ui/CopyButton";
-import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { ToolCall } from "@contracts/agent/ToolCall";
 import { copy } from "./copy";
 import { Collapsible } from "../ui/Collapsible";
 import { Tip } from "../ui/Tip";
 import { useConnectedProject } from "../state/connectedProject";
+import { useDisplayNow } from "../state/clock";
 
 const STATES = { running: copy.toolCallRunning, done: copy.toolCallDone, failed: copy.toolCallFailed } as const;
 
@@ -39,22 +40,7 @@ const Payload = (props: { label: string; text: string | undefined }): JSX.Elemen
 export const ToolCallLine = (props: { name: string; call: ToolCall }): JSX.Element => {
   const { reducedMotion } = useConnectedProject();
   const running = () => props.call.state === "running";
-  const [now, setNow] = createSignal(Date.now());
-  const [visible, setVisible] = createSignal(document.visibilityState !== "hidden");
-  const onVisibility = () => setVisible(document.visibilityState !== "hidden");
-
-  document.addEventListener("visibilitychange", onVisibility);
-  onCleanup(() => document.removeEventListener("visibilitychange", onVisibility));
-
-  createEffect(createMemo(() => running() && visible()), active => {
-    if (!active) return;
-
-    setNow(Date.now());
-
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-
-    return () => clearInterval(timer);
-  });
+  const now = useDisplayNow(running, true);
 
   const time = () => elapsed(running() ? now() - props.call.started : props.call.duration_ms ?? 0);
   const label = () => STATES[props.call.state];
