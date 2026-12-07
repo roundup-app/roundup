@@ -27,7 +27,6 @@ fn load_with<T>(
     capacity: usize,
     mut map: impl FnMut(RailNode, u64) -> T,
 ) -> Result<Vec<T>, StoreError> {
-    eprintln!("LOADNODES {}", std::backtrace::Backtrace::force_capture());
     let all = include_preparation
         || !db
             .prepare_cached(PREPARING)?

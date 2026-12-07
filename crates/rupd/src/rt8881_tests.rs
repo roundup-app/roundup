@@ -138,7 +138,6 @@ async fn signal_bytes(agents: usize, workstreams: usize) -> u64 {
     let daemon = std::sync::Arc::new(run.daemon);
     let measured = daemon.clone();
     tokio::task::spawn_blocking(move || {
-        eprintln!("MEASURE");
         crate::oc8734_tests::allocated(async move {
             let _ = crate::tests::ask(&measured, &request).await;
         })
