@@ -771,9 +771,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
       // The newest name asked is the one drawn: it supersedes an older pending change still waiting on its reply.
       renaming.get(id)?.();
       const lift = state.draw(tree => tree.map(node => node.id === id ? { ...node, name } : node));
-
-      renaming.set(id, lift);
-      const result = await applying(() => app.rpc("rail.rename", { id, name }));
+      const result = await (renaming.set(id, lift), applying(() => app.rpc("rail.rename", { id, name })));
 
       // The read holds the Daemon's name before the pending change lifts, so the row never shows the old one between them.
       if (result.kind === "applied") await state.refresh();
