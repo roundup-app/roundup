@@ -1,0 +1,18 @@
+# UI: a surface reserves its final box before its data lands (U8891a–U8891c)
+
+Module: `apps/desktop/src/changes/`, `apps/desktop/src/ui/`, `apps/desktop/src/pads/` (U8891a–U8891c). Ids: U8891a, U8891b, U8891c. Work order: [#8891](https://github.com/roundup-app/roundup/issues/8891). Journey stage: Enter (`.agents/data/journey.md`, "What must work"). Principle: what the user reads never moves with no input. No contract, RPC, App seam command, Token or glossary term; no lazy-loading change and no skeleton art, since empty space of the right size is enough.
+
+**Policy: the size source.** `picture.size` (`apps/desktop/src/changes/images.ts`, `Picture`) is the side's bytes, never pixels, so the Daemon sends no pixel size. The pane reads each picture's pixel size from its bytes in the webview before it mounts any `<img>`: a detached decode of the same `Blob` URL (`naturalWidth`, `naturalHeight`), one pass for every shown side. Until every shown side has answered, the pane mounts no picture; then each `<img>` mounts carrying `width` and `height` attributes, so its box is fixed before its bytes paint. A side that does not decode keeps U7694b's "Couldn't show this image" line. The CSS keeps `max-width: 100%` and sets `height: auto`, so the attributes give the aspect ratio at any pane width.
+
+**U8891a a changed image's slots and its size note do not move after decode.** Given the open view of a changed image (U7694b) and the fake App's `agent.compareFile`, then:
+- **Slot first.** Every mounted picture has `width` and `height` attributes equal to its decoded pixel size at the moment it mounts, before its `onLoad` fires, and no picture is mounted while any shown side is undecoded. Asserted in `u8891a_a_picture_mounts_with_its_pixel_size_before_it_loads`.
+- **Note always mounted.** `.image-note` is in the pane from the first render, empty until the sizes are read, then filled; the element is the same node before and after. Asserted in `u8891a_the_size_note_is_always_mounted`.
+- **Kept.** U7694b's then-clauses hold: old above new, the note's words, one picture for an added or deleted image, the failed-decode line, the revoked URLs.
+
+**U8891b a loading fallback is as tall as its content.** Given `Deferred` (`apps/desktop/src/ui/Deferred.tsx`) inside a Settings panel (`onClose` set) while its load is pending, then (policy, design critic): the loading line sits in a box whose height is a fixed panel minimum, spaced from the Tokens of `docs/design-system.md`, so the loaded content replaces it without moving the panel's following content. The test asserts the fallback mounts the sized element (a class naming the minimum) and that the loaded content mounts in the same element, never a layout measure (AGENTS.md rule 10). Asserted in `u8891b_the_loading_fallback_holds_the_panels_minimum_box`. The implementing PR also searches `<Loading`, `Deferred` and `<canvas` under `apps/desktop/src` and gives any other fallback the same treatment, naming each in its body.
+
+**U8891c every image names its size.** Every non-test `<img` in `apps/desktop/src/**/*.tsx` carries `width` and `height`, or a class whose rule in a stylesheet under `apps/desktop/src` sets `aspect-ratio`. Asserted in `u8891c_every_img_carries_a_size`, a vitest source scan that runs in seconds and starts no browser. The loop's own lints stay as `main` has them (L118).
+
+Observer (policy, implementation only): jsdom Vitest for U8891a and U8891b, the source scan for U8891c. No new browser run; the perf walk cannot carry it. The user reports what they meet on the Mac.
+
+Regression (policy): Moves D2 and D5 where a surface's box no longer changes on load. Every Check passing on main still passes.
