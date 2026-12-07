@@ -9,6 +9,7 @@ import { InProject } from "./window/InProject";
 import { ProjectCentre } from "./window/ProjectCentre";
 import { ReducedMotionContext } from "./app/reducedMotion";
 import { pressFeedback } from "./ui/pressFeedback";
+import { inputSource } from "./ui/inputSource";
 import { storageCopy } from "./app/copy";
 import { storageProblems } from "./state/storage";
 import "./state/storage.css";
@@ -175,6 +176,7 @@ export const App = (props: {
   };
 
   pressFeedback(document);
+  inputSource(document);
   onSettled(() => documentMotion(props.reducedMotion));
   makeEventListener(window, "contextmenu", suppressBrowserMenu);
   makeEventListener(window, "pointerdown", clearBrowserSelection, true);
