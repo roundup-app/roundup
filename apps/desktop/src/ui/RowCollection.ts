@@ -198,6 +198,7 @@ export const createRowCollection = (items: () => Row[], interaction?: { onFocus?
       searches.set(row, search);
 
       if (interaction) {
+        for (const [each, ref] of rows) if (!ref.deref()) rows.delete(each);
         rows.set(value, new WeakRef(row)); keys.set(row, key);
         const request = pending;
 

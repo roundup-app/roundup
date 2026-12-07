@@ -1,5 +1,5 @@
 import type { RailNode } from "@contracts/agent/RailNode";
-import { createMemo, createSignal, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, untrack } from "solid-js";
 import type { ForkPick } from "../app/seam";
 
 /** FS5979b: one row of the sheet: a Project, a Door or an Agent, in the Rail's order and nesting. */
@@ -38,9 +38,13 @@ const below = (row: ForkRow): ForkRow[] => row.children.flatMap(child => [child,
 /** FS5979b: which rows are kept. Unticking a row unticks what is under it; ticking one ticks what is under it and the rows above it. */
 export const createForkTicks = (rows: () => ForkRow[]) => {
   const all = () => rows().flatMap(row => [row, ...below(row)]);
-  const [kept, setKept] = createSignal<ReadonlySet<string>>(new Set(untrack(() => all().map(row => row.id))));
+  const [kept, setKept] = createSignal<ReadonlySet<string>>(new Set(untrack(() => all().map(row => row.id))), { ownedWrite: true });
   const parents = createMemo(() => new Map(rows().flatMap(root => [root, ...below(root)].flatMap(row => row.children.map(child => [child.id, row] as const)))));
   const byId = createMemo(() => new Map(all().map(row => [row.id, row] as const)));
+
+  createEffect(byId, ids => {
+    setKept(each => [...each].every(id => ids.has(id)) ? each : new Set([...each].filter(id => ids.has(id))));
+  });
 
   const state = (id: string): boolean | "indeterminate" => {
     const row = byId().get(id);
@@ -54,7 +58,7 @@ export const createForkTicks = (rows: () => ForkRow[]) => {
     const row = byId().get(id);
 
     if (!row) return;
-    const next = new Set([...kept()].filter(each => byId().has(each)));
+    const next = new Set(kept());
     const subtree = [row, ...below(row)];
 
     if (state(id) === true) subtree.forEach(each => next.delete(each.id));
