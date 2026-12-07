@@ -16,6 +16,9 @@ thiserror.workspace = true
 tokio.workspace = true
 wait4 = "0.2"
 
+[target.'cfg(target_vendor = "apple")'.dependencies]
+libproc = "0.15"
+
 [dev-dependencies]
 insta = { version = "1.49.0", default-features = false }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

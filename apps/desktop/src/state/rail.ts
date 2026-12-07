@@ -5,9 +5,9 @@ import { askOnce } from "../settings/warnings";
 import { createItemFailure } from "./itemFailure";
 import { copy } from "./copy";
 import { saveViewer, viewer } from "../resize/viewer";
-import { applying } from "../app/pending";
 import PQueue from "p-queue";
 import { createWantedRows } from "./wantedRows";
+import { createRenaming } from "./renaming";
 import { createEffect, createMemo, createRoot, createSignal, flush, latest, onCleanup, createStore, reconcile, snapshot, untrack } from "solid-js";
 import type { Actor } from "@contracts/Actor";
 import type { Status } from "@contracts/Status";
@@ -364,7 +364,6 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
 
   const removedRows: RailNode[][] = [];
   const redoneRows: RailNode[][] = [];
-  const renaming = new Map<string, () => void>();
   const [exitsDrawn, setExitsDrawn] = createSignal<ReadonlyMap<string, { exit: ExitState | null }>>(new Map());
 
   // Solid tracks membership and structural fields, including reconciled in-place edits.
@@ -766,23 +765,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     },
     pendingOf: (id) => unconfirmed[id] ?? null,
     placeOf: (id) => placeOf(model.tree, id),
-    rename: async (id, name) => {
-      const base = model.tree.find(node => node.id === id)?.name ?? "";
-      // The newest name asked is the one drawn: it supersedes an older pending change still waiting on its reply.
-      renaming.get(id)?.();
-      const lift = state.draw(tree => tree.map(node => node.id === id ? { ...node, name } : node));
-
-      renaming.set(id, lift);
-      const result = await applying(() => app.rpc("rail.rename", { id, name }));
-
-      // The read holds the Daemon's name before the pending change lifts, so the row never shows the old one between them.
-      if (result.kind === "applied") await state.refresh();
-
-      if (result.kind === "pending") state.keepAsked(id, { kind: "rename", asked: name, base });
-      lift();
-
-      if (result.kind === "refused") throw result.error;
-    },
+    rename: (id, name) => renaming.rename(id, name),
     keepAsked: (id, change) => {
       setAsked(draft => { draft[id] = change; });
 
@@ -845,6 +828,8 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
       })));
     },
   };
+
+  const renaming = createRenaming({ app, tree: () => model.tree, draw: state.draw, refresh: state.refresh, keepAsked: state.keepAsked });
 
   return state;
 };

@@ -68,6 +68,8 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 { "name": "agent.printedCommands", "data": PrintedCommandsEvent } | 
 /**  LH20: what the Agent made for the user changed; read `agent.made`. */
 { "name": "agent.made", "data": NodeId } | 
+/**  RE9023: the Agent's memory, CPU or disk moved; read `project.resources`. */
+{ "name": "agent.resourcesChanged", "data": NodeId } | 
 /**  U504: a matched completed turn, independent of Kind or final text contents. */
 { "name": "agent.completed", "data": Completion } | 
 /**  U504: a new publication committed; retries, moves and removals never emit this fact. */
