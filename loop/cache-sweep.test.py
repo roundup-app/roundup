@@ -14,7 +14,8 @@ _ids = iter(range(1, 1000))
 
 
 def entry(key, ref, mb, minute=0):
-    return {"id": next(_ids), "key": key, "ref": ref, "sizeInBytes": mb * MB, "createdAt": f"2026-11-17T09:{minute:02d}:00Z"}
+    return {"id": next(_ids), "key": key, "ref": ref, "sizeInBytes": mb * MB, "createdAt": f"2026-11-17T09:{minute:02d}:00Z",
+            "lastAccessedAt": f"2026-11-17T09:{minute:02d}:00Z"}
 
 
 def main_entries(key, sizes):
@@ -63,6 +64,15 @@ class Sweep(unittest.TestCase):
         message = sweep.guard(rows)
         self.assertIn("v0-rust-check-macOS-Darwin-arm64", message.splitlines()[3])
         self.assertIn("6,566", message.splitlines()[3])
+
+    def test_ci7335a_an_over_limit_list_loses_its_stalest_read_open_pr_entries_not_main_ones(self):
+        rows = main_entries("v0-rust-check-Linux-Linux-x64", [5000])
+        rows += [entry(f"v0-rust-ci3781-{i:08x}", f"refs/pull/{7311 + i % 2}/merge", 1900, i) for i in range(4)]
+        doomed = sweep.plan(rows, {7311, 7312})
+        self.assertEqual([row["lastAccessedAt"] for row in doomed], ["2026-11-17T09:00:00Z", "2026-11-17T09:01:00Z"])
+        self.assertTrue(all(row["ref"] != sweep.MAIN for row in doomed))
+        kept = [row for row in rows if row not in doomed]
+        self.assertIsNone(sweep.guard(kept))
 
 
 class Workflow(unittest.TestCase):

@@ -291,7 +291,9 @@ fn refused_with(
 ) -> (bool, String) {
     let rupd = PathBuf::from(env!("CARGO_BIN_EXE_rup")).with_file_name("rupd");
     let socket = dir.join("refused.sock");
-    let child = Command::new(rupd)
+    let mut command = Command::new(rupd);
+    daemon::rupd_harness::isolate(&mut command, dir, std::env::vars_os().map(|(name, _)| name));
+    let child = command
         .arg(dir)
         .env("RUPD_SOCKET", &socket)
         .env("ROUNDUP_DATA_DIR", data)
@@ -389,8 +391,14 @@ async fn n1_fallback_uses_a_nested_temporary_home() {
     let rupd = PathBuf::from(env!("CARGO_BIN_EXE_rup")).with_file_name("rupd");
     let socket = dir.path().join("rupd.sock");
     // The serving harness always supplies owned data; this observer must exercise fallback.
+    let mut command = Command::new(rupd);
+    daemon::rupd_harness::isolate(
+        &mut command,
+        dir.path(),
+        std::env::vars_os().map(|(name, _)| name),
+    );
     let mut daemon = Refused {
-        child: Command::new(rupd)
+        child: command
             .arg(dir.path())
             .arg("--attached")
             .env("RUPD_SOCKET", &socket)

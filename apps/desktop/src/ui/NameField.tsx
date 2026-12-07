@@ -3,7 +3,7 @@ import { makeEventListener } from "@solid-primitives/event-listener";
 import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
 import * as v from "valibot";
 import { applying } from "../app/pending";
-import { StatusNote } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import { captureFocus, queueFocus } from "../keys/focus";
 import { useConnectedProject } from "../state/connectedProject";
 import { createDraftField } from "../state/draftField";
@@ -121,6 +121,6 @@ export const NameField = (props: {
     onSelect={event => { if (event.currentTarget.isConnected && draft.draft()?.status === "draft") capture(event.currentTarget); }}
     onBlur={() => props.close(false)} />
     <RenameShell changed={changed()} save={() => { if (input) void submit(input); }} />
-    <StatusNote text={conflict() ? copy.railDraftConflict : null} />
+    <StateMark text={conflict() ? copy.railDraftConflict : null} />
   </Editable.Root>;
 };
