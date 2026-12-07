@@ -1,5 +1,6 @@
 //! B21/B22 through a real Daemon, the pinned real `claude` on aimock, captured stderr and a fake clock.
 #![allow(
+    clippy::print_stderr,
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,

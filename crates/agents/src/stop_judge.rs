@@ -102,7 +102,7 @@ impl Shared {
             if let Err(err) = shared.observe(Actor::daemon(), &id, &attempt, judged)
                 && !matches!(err.code, code::NOT_FOUND | code::CONFLICT)
             {
-                eprintln!("agents: {id}: the model's reading of its stop is lost: {err}");
+                log::warn!("agents: {id}: the model's reading of its stop is lost: {err}");
             }
         });
     }
@@ -120,7 +120,7 @@ impl Shared {
                 .unwrap_or_default(),
             cause.replace('\n', " ")
         );
-        eprintln!("agents: {line}");
+        log::warn!("agents: {line}");
         let _ = crate::links::append_log(
             &self.rail_view.data_dir.join("stop-check.log"),
             &line,

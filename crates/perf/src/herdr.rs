@@ -2,6 +2,7 @@
 //! Terminals hosted by a local herdr-core, as the spike's `corebench` measured them. Prints
 //! the median of `--runs` fresh cores as JSON next to `just perf`'s PTY numbers; no budget is
 //! changed and no Terminal of roundup is switched.
+#![allow(clippy::print_stderr)] // the benchmark CLI's stderr is its report (S8888e)
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};

@@ -8,6 +8,8 @@ version.workspace = true
 test-support = ["agents/test-support", "terminal/test-support"]
 
 [dependencies]
+log = { version = "0.4", features = ["std"] }
+file-rotate = { version = "0.9", default-features = false }
 async-trait.workspace = true
 backon = "1"
 agents = { path = "../agents" }

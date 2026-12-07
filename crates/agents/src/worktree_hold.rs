@@ -233,7 +233,7 @@ impl Shared {
                 });
             match watcher {
                 Ok(watcher) => watches.push(watcher),
-                Err(err) => eprintln!("worktree: cannot watch {}: {err}", dir.display()),
+                Err(err) => log::warn!("worktree: cannot watch: {err}"),
             }
         };
         let files = root.clone();

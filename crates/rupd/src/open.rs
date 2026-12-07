@@ -184,7 +184,7 @@ impl Daemon {
         let messages_at = begun.elapsed();
         // R3696c: the retained open total cannot distinguish image IO from store initialization.
         // Emit once, after the measured work, into perf's existing startup log.
-        eprintln!(
+        log::warn!(
             "startup: stores {}",
             serde_json::json!({
                 "storage_ms": storage_at.as_secs_f64() * 1e3,
@@ -341,7 +341,7 @@ impl Watchers {
             ));
             let settlements = settlement::Settlements::open(&daemon.data_dir.join("project.db"))
                 .or_else(|err| {
-                    eprintln!("settlement store not opened, kept in memory: {err}");
+                    log::warn!("settlement store not opened, kept in memory: {err}");
                     settlement::Settlements::in_memory()
                 });
             match settlements {
@@ -356,7 +356,7 @@ impl Watchers {
                     ));
                 }
                 Err(err) => {
-                    eprintln!("settlement store unavailable, Digest pushes not started: {err}")
+                    log::warn!("settlement store unavailable, Digest pushes not started: {err}")
                 }
             }
         }

@@ -252,7 +252,7 @@ mod tests {
                 std::hint::black_box(strays(&mut table, marker, &[], &["vendor"]));
             }
             let total = region.change();
-            eprintln!(
+            log::warn!(
                 "SCAN doors={doors} prep={prepared:?} walk={:?} total={total:?}",
                 total - prepared
             );

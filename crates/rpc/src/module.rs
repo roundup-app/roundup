@@ -97,7 +97,7 @@ impl Bus {
             match log.append(&event) {
                 Ok(seq) => event.seq = Some(seq),
                 Err(err) => {
-                    eprintln!("rpc: an event was not saved: {}", err.message);
+                    log::warn!("rpc: an event was not saved: {}", err.message);
                     return;
                 }
             }
@@ -245,7 +245,7 @@ impl Subscription {
     /// Queue the saved Events above `last` up to `until`.
     fn fill(&mut self, until: u64) {
         if let Err(err) = self.read_log(until) {
-            eprintln!("rpc: the event log was not read: {}", err.message);
+            log::warn!("rpc: the event log was not read: {}", err.message);
         }
         // Numbers the log no longer keeps are not coming; do not wait on them.
         self.last = self.last.max(until);

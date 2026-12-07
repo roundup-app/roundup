@@ -28,7 +28,7 @@ pub async fn resume_turns(
                 )
                 .await;
             if let Err(err) = sent {
-                eprintln!("resume of {id} not sent: {err}");
+                log::warn!("resume of {id} not sent: {err}");
             }
         }
         drop(busy);

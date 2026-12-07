@@ -40,6 +40,7 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
         .map_or_else(std::env::current_dir, |dir| Ok(PathBuf::from(dir)))?;
     // N1: the Project's data lives in the App's data dir, never in the Project dir.
     let data = rupd::data::data_dir()?;
+    rupd::daemon_log::init(&data)?;
     let observers = rupd::Observers::from_env();
     let opened = rupd::Daemon::open_observed(&project, &data, observers);
     let opened_at = begun.elapsed();

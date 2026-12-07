@@ -84,7 +84,7 @@ impl InboxState {
         let mut facts = self.facts.lock().unwrap_or_else(|e| e.into_inner());
         let before = facts.insert(agent.to_owned(), state);
         if state == contracts::agent::Inbox::Mismatch && before != Some(state) {
-            eprintln!(
+            log::warn!(
                 "agents: Agent {agent}: its Claude Code speaks a messaging protocol this build does not; notes to it stay pending"
             );
         }
@@ -162,7 +162,7 @@ impl InboxState {
                 let mut watches = self.watches.lock().unwrap_or_else(|e| e.into_inner());
                 watches.insert(agent.to_owned(), watcher);
             }
-            Err(err) => eprintln!("inbox: cannot watch {}: {err}", folder.display()),
+            Err(err) => log::warn!("inbox: cannot watch: {err}"),
         }
     }
 
@@ -297,7 +297,7 @@ impl Shared {
         if changed {
             self.events.observed.notify_waiters();
             if let Err(error) = self.save_channel(id, attempt, channel) {
-                eprintln!("agents: could not save {id}'s Channel: {error}");
+                log::warn!("agents: could not save {id}'s Channel: {error}");
             }
             self.bus.emit(
                 by,
@@ -333,7 +333,7 @@ impl Shared {
             "cannot save conversation: {err}"
         ))) && let Err(publish) = run.publish(&self.bus, actor.clone(), id, status)
         {
-            eprintln!("agents: could not announce {id}'s failed save: {publish}");
+            log::warn!("agents: could not announce {id}'s failed save: {publish}");
         }
         self.spawn_kill(run.terminal_id().to_owned());
         err
@@ -365,7 +365,7 @@ impl Shared {
                         .unwrap_or_else(|e| e.into_inner())
                         .insert(id.to_owned());
                 }
-                eprintln!(
+                log::warn!(
                     "agents: {id}: ignored {} from earlier Attempt {attempt}",
                     observation.name()
                 );
@@ -616,7 +616,7 @@ impl Shared {
     ) -> Result<(), RpcError> {
         // A failed save only costs the reopen its Status; the announcement still leaves.
         if let Err(err) = self.save_status(id, run.attempt(), &status) {
-            eprintln!("agents: could not keep {id}'s Status: {err}");
+            log::warn!("agents: could not keep {id}'s Status: {err}");
         }
         // U6248b: the raw Status moves the resume table before it is announced.
         let resume_moved = resume_wait::fold(&mut agent_facts.resume, &status, (self.clock)());
@@ -732,7 +732,7 @@ pub(super) fn channel_in(agent: Option<&Agent>) -> Option<Channel> {
 pub(super) fn bound_from_env(name: &str, default: Duration) -> Duration {
     match std::env::var(name) {
         Ok(ms) => ms.parse().map(Duration::from_millis).unwrap_or_else(|_| {
-            eprintln!("agents: {name}={ms:?} is not milliseconds; ignored");
+            log::warn!("agents: {name}={ms:?} is not milliseconds; ignored");
             default
         }),
         Err(_) => default,
@@ -761,7 +761,7 @@ pub(super) async fn watch(
     let mut tick = match shared.poll_processes(&id, &attempt, None).await {
         Ok(tick_at) => tick_after(&shared, tick_at),
         Err(err) if matches!(err.code, code::NOT_FOUND | code::CONFLICT) => return,
-        Err(err) => return eprintln!("agents: {REGISTERED}: {err}"),
+        Err(err) => return log::warn!("agents: {REGISTERED}: {err}"),
     };
     loop {
         let observation = tokio::select! {
@@ -788,7 +788,7 @@ pub(super) async fn watch(
             // `rail.remove` evicts `id` from `runs` once it deletes the node (A16); an Exit
             // already in flight when that happened has nothing left to watch.
             Err(err) if matches!(err.code, code::NOT_FOUND | code::CONFLICT) => return,
-            Err(err) => return eprintln!("agents: {REGISTERED}: {err}"),
+            Err(err) => return log::warn!("agents: {REGISTERED}: {err}"),
         };
         if exited {
             return;
@@ -796,7 +796,7 @@ pub(super) async fn watch(
         let tick_at = match shared.poll_processes(&id, &attempt, tick_at).await {
             Ok(tick_at) => tick_at,
             Err(err) if matches!(err.code, code::NOT_FOUND | code::CONFLICT) => return,
-            Err(err) => return eprintln!("agents: {REGISTERED}: {err}"),
+            Err(err) => return log::warn!("agents: {REGISTERED}: {err}"),
         };
         tick = tick_after(&shared, tick_at);
     }

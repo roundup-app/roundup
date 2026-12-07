@@ -1,4 +1,5 @@
 //! R24 native acquisition. Linux never authorizes or opens this window.
+#![allow(clippy::print_stderr)] // the benchmark CLI's stderr is its report (S8888e)
 use clap::Parser;
 use perf::{
     app::{self, Workload},

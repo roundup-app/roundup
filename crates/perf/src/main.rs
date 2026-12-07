@@ -1,3 +1,6 @@
+// The benchmark CLI's stderr is its report, not a log (S8888e).
+#![allow(clippy::print_stderr)]
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;

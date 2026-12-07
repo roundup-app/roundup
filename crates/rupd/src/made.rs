@@ -121,7 +121,7 @@ impl Made {
                         );
                     }
                 }
-                Err(err) => eprintln!("agent.made: the lists could not be read: {err:?}"),
+                Err(err) => log::warn!("agent.made: the lists could not be read: {err:?}"),
             }
         }
     }

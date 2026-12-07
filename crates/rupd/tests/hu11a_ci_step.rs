@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr)]
 //! HU11a: `rupd --ci --run <key>` runs one step of a Todo on a CI runner. Origin is a bare repo
 //! on disk, the Extension a fixture on `node`, `claude` a fake in a PTY; no network, no GitHub.
 //! HU11b's tests read the outbox the run leaves on that origin.

@@ -221,7 +221,7 @@ impl Agents {
             _ => return,
         };
         if let Err(error) = self.save_owner(id, &terminal) {
-            eprintln!("agents: could not save {id}'s owner: {error}");
+            log::warn!("agents: could not save {id}'s owner: {error}");
         }
     }
 
@@ -447,7 +447,7 @@ impl Shared {
             if let Err(error) =
                 shared.publish_status(run, &mut agent.facts, &id, &Actor::daemon(), idle)
             {
-                eprintln!("agents: could not announce {id}'s Status: {error}");
+                log::warn!("agents: could not announce {id}'s Status: {error}");
             }
         });
     }

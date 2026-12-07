@@ -1,4 +1,5 @@
 //! U3010d: consume native presentation evidence without starting an App or window.
+#![allow(clippy::print_stderr)] // the benchmark CLI's stderr is its report (S8888e)
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

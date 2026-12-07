@@ -25,8 +25,8 @@ impl Shared {
                         claude_code::CONTEXT_START
                     )),
                     Ok(Ok(None)) => {}
-                    Ok(Err(err)) => eprintln!("agents: no startup Context for {id}: {err}"),
-                    Err(_) => eprintln!("agents: startup Context for {id} timed out"),
+                    Ok(Err(err)) => log::warn!("agents: no startup Context for {id}: {err}"),
+                    Err(_) => log::warn!("agents: startup Context for {id} timed out"),
                 }
             }
             shared.wait_for_channel(&id, &attempt).await;
@@ -35,7 +35,7 @@ impl Shared {
             let delivery = crate::rail::agent_id(&id)
                 .and_then(|agent| shared.rail().first_instruction(agent, &attempt))
                 .unwrap_or_else(|err| {
-                    eprintln!("agents: no delivery state for {id}: {err}");
+                    log::warn!("agents: no delivery state for {id}: {err}");
                     None
                 });
             // A5765g: a row `project.start` made has no user to type its first turn, and an inbox
@@ -62,11 +62,11 @@ impl Shared {
                 if let Some(state) = state
                     && let Err(err) = shared.rail().instruction_state(delivery, state)
                 {
-                    eprintln!("agents: delivery state of {id} not saved: {err}");
+                    log::warn!("agents: delivery state of {id} not saved: {err}");
                 }
             }
             if let Err(err) = &result {
-                eprintln!("agents: the coordination text of {id} failed: {err}");
+                log::warn!("agents: the coordination text of {id} failed: {err}");
             }
             if let Some(Slot::Running(run)) = shared.runs().slot_mut(&id)
                 && run.attempt() == attempt
@@ -106,9 +106,9 @@ impl Shared {
                     .rail()
                     .expire_first_instruction(agent, &attempt, &cause)
             }) {
-                Ok(true) => eprintln!("agents: prompt not delivered to {id}: {cause}"),
+                Ok(true) => log::warn!("agents: prompt not delivered to {id}: {cause}"),
                 Ok(false) => {}
-                Err(err) => eprintln!("agents: delivery bound of {id}: {err}"),
+                Err(err) => log::warn!("agents: delivery bound of {id}: {err}"),
             }
         });
     }
@@ -119,7 +119,7 @@ impl Shared {
         let prepared = match self.rail().prepared_first_instructions() {
             Ok(prepared) => prepared,
             Err(err) => {
-                eprintln!("agents: delivery bounds not re-armed: {err}");
+                log::warn!("agents: delivery bounds not re-armed: {err}");
                 return;
             }
         };
@@ -282,7 +282,7 @@ impl Shared {
             })
             .await;
         if let Err(err) = written {
-            eprintln!("agents: could not write the Enter to terminal {terminal_id}: {err}");
+            log::warn!("agents: could not write the Enter to terminal {terminal_id}: {err}");
         }
     }
 }
@@ -632,7 +632,7 @@ impl Shared {
                 return Err(SteerError::Refused(not_found(&name)));
             }
             Err(err) => {
-                eprintln!("agents: could not write the prompt to terminal {terminal_id}: {err}");
+                log::warn!("agents: could not write the prompt to terminal {terminal_id}: {err}");
                 let reason = PromptError::NotAccepted {
                     id: id.to_owned(),
                     name: self
@@ -764,7 +764,9 @@ impl Shared {
         let error = match written {
             Err(err) => {
                 let name = self.rail().name_or_gone(id)?;
-                eprintln!("agents: could not write the interrupt to terminal {terminal_id}: {err}");
+                log::warn!(
+                    "agents: could not write the interrupt to terminal {terminal_id}: {err}"
+                );
                 if err.code == code::UNKNOWN_OUTCOME {
                     RpcError::unknown_outcome(format!(
                         "{name}: Interrupt outcome uncertain; do not retry: {err}"
@@ -780,7 +782,7 @@ impl Shared {
                 Ok(Ok(())) => return Ok(()),
                 _ => {
                     let name = self.rail().name_or_gone(id)?;
-                    eprintln!("agents: {id}: the title did not change after the interrupt");
+                    log::warn!("agents: {id}: the title did not change after the interrupt");
                     RpcError::new(
                         code::NOT_ACKED,
                         format!(

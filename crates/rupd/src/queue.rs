@@ -332,7 +332,7 @@ impl Queuer {
             Box::pin(async move { this.start_door(&user, &id).await.map(|_| ()) })
         };
         if let Err(err) = self.pass(&nodes, &todos, &mut start).await {
-            eprintln!("rupd: workstream queue: {}", err.message);
+            log::warn!("rupd: workstream queue: {}", err.message);
         }
     }
 

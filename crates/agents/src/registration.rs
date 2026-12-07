@@ -75,7 +75,7 @@ impl Shared {
                 first_prompt,
             ) {
                 Ok((prompt, _tick_at)) => prompts.extend(prompt),
-                Err(err) => eprintln!(
+                Err(err) => log::warn!(
                     "agents: could not apply a Signal parked for {id} while it was starting: {err}"
                 ),
             }
@@ -204,7 +204,7 @@ impl Shared {
             ..
         }) = runs.take(id)
         else {
-            eprintln!("agents: {id}'s Resuming slot vanished under the lock that checked it");
+            log::warn!("agents: {id}'s Resuming slot vanished under the lock that checked it");
             return;
         };
         let promoted = self.promote_resuming(
@@ -229,7 +229,7 @@ impl Shared {
             Ok((Some(prompt), _)) => self.steer_first_prompt(id, &attempt, prompt),
             Ok((None, _)) => {}
             Err(err) => {
-                eprintln!("agents: could not promote {id}'s already-parked resume ack: {err}")
+                log::warn!("agents: could not promote {id}'s already-parked resume ack: {err}")
             }
         }
     }
@@ -357,7 +357,7 @@ impl Shared {
                 Observation::Signal(parked_payload),
                 first_prompt,
             ) {
-                eprintln!(
+                log::warn!(
                     "agents: could not apply a Signal parked for {id} while it resumed: {err}"
                 );
             }
@@ -416,7 +416,7 @@ const PARKED_BOUND: usize = 8;
 pub(super) fn hold(id: &str, parked: &mut VecDeque<(Actor, Value)>, actor: Actor, payload: Value) {
     if parked.len() >= PARKED_BOUND {
         parked.pop_front();
-        eprintln!(
+        log::warn!(
             "agents: dropping the oldest Signal parked for {id}: more than {PARKED_BOUND} arrived \
              before it was registered"
         );

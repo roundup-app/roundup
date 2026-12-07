@@ -90,7 +90,7 @@ impl Host {
                     self.tell(daemon, notice).await;
                 }
             }
-            Err(err) => eprintln!("CI reports not read before the lease lapsed: {err}"),
+            Err(err) => log::warn!("CI reports not read before the lease lapsed: {err}"),
         }
     }
 
@@ -103,7 +103,7 @@ impl Host {
         let lapsed = match daemon.todos.advance(&ctx, millis, &Judge { host: self }) {
             Ok(lapsed) => lapsed,
             Err(err) => {
-                eprintln!("todo leases not advanced: {err}");
+                log::warn!("todo leases not advanced: {err}");
                 return;
             }
         };

@@ -150,7 +150,7 @@ impl Shared {
                 .format(&time::format_description::well_known::Rfc3339)
                 .unwrap_or_default()
         );
-        eprintln!("agents: {line}");
+        log::warn!("agents: {line}");
         let _ = append_log(&self.rail_view.data_dir.join("links.log"), &line, LOG_LINES);
     }
 }

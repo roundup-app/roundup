@@ -370,8 +370,8 @@ impl Agents {
                 "release the prepared directory",
                 crate::rail::agent_id(id).and_then(|id| self.shared.rail().clear_worktree(id)),
             ),
-            Ok(Err(err)) => eprintln!("agents: prepared directory for {id} kept: {err}"),
-            Err(err) => eprintln!("agents: prepared directory for {id} kept: {err}"),
+            Ok(Err(err)) => log::warn!("agents: prepared directory for {id} kept: {err}"),
+            Err(err) => log::warn!("agents: prepared directory for {id} kept: {err}"),
         }
     }
 }

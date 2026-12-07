@@ -1,5 +1,6 @@
 //! Keystroke-to-render in the real App (`scenarios/perf.md` R11): runs a build made with `VITE_ROUNDUP_PERF`,
 //! reads the `PERF <json>` line the webview writes through its Terminal from the Terminal's Output log, and compares its p95 with the budget.
+#![allow(clippy::print_stderr)] // the benchmark CLI's stderr is its report (S8888e)
 
 use std::collections::BTreeMap;
 use std::io;

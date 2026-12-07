@@ -44,7 +44,7 @@ impl Daemon {
     ) {
         let Err(failures) = finished else { return };
         for (id, err) in &failures {
-            eprintln!("daemon: removal {operation} of {id} failed after its reply: {err}");
+            log::warn!("daemon: removal {operation} of {id} failed after its reply: {err}");
         }
         let failed: Vec<String> = failures.iter().map(|(id, _)| id.clone()).collect();
         let mut finished = Vec::new();
@@ -80,7 +80,7 @@ impl Daemon {
             other => other,
         };
         if let Err(err) = restored {
-            eprintln!("daemon: could not restore removal {operation}: {err}");
+            log::warn!("daemon: could not restore removal {operation}: {err}");
             return;
         }
         // AF8717g: one line, no folder, git or branch word.

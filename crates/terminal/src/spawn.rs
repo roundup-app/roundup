@@ -427,7 +427,7 @@ impl Terminals {
                         ))
                     }
                     Err(err) => {
-                        eprintln!("terminal {number}: output stopped: {err}");
+                        log::warn!("terminal {number}: output stopped: {err}");
                         Some(i32::MAX)
                     }
                 };
