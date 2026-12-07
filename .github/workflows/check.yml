@@ -824,7 +824,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: loop/install-line.test.sh
+      - run: python3 loop/app-data.py loop/install-line.test.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   check:
     name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'check (draft)' || 'check' }}

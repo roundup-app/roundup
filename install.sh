@@ -70,7 +70,13 @@ esac
 tag="$(printf '%s' "$url" | sed -n 's#^https://[^/]*/[^/]*/[^/]*/releases/download/\([^/]*\)/.*#\1#p')"
 asset="$(basename "$url")"
 [ -n "$tag" ] || die "latest.json names a download outside a GitHub release"
-fetch "$api/$tag" "$tmp/release.json"
+# The release API rate-limits shared addresses; a GITHUB_TOKEN, when set, goes to this one call only.
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN" >"$tmp/curl.conf"
+  curl -fL -K "$tmp/curl.conf" "$api/$tag" -o "$tmp/release.json" 2>/dev/null || die "downloading $api/$tag failed"
+else
+  fetch "$api/$tag" "$tmp/release.json"
+fi
 bundle_sha="$(flat "$tmp/release.json" | sed 's#"url":"https://api.github.com/[^"]*/releases/assets/#\
 &#g' | grep "\"name\":\"$asset\"" | sed -n 's/.*"digest":"sha256:\([0-9a-f]*\)".*/\1/p' | head -n 1)"
 
