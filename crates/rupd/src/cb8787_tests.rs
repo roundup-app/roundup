@@ -170,11 +170,20 @@ mod reads {
     const GUARDED: &[(&str, Option<(&str, u64)>)] = &[
         ("rail.tree", Some(("one node per Rail row", 10))),
         ("terminal.list", None),
-        ("project.resources", Some(("one Rail row read per Rail row", 10))),
-        ("agent.worktreeState", Some(("one Rail load per node lookup", 10))),
+        (
+            "project.resources",
+            Some(("one Rail row read per Rail row", 10)),
+        ),
+        (
+            "agent.worktreeState",
+            Some(("one Rail load per node lookup", 10)),
+        ),
         ("agent.signal", None),
         ("todo.list", Some(("one Todo per row", 100))),
-        ("todo.listHanded", Some(("one Hand-off per handed Todo", 100))),
+        (
+            "todo.listHanded",
+            Some(("one Hand-off per handed Todo", 100)),
+        ),
         ("agent.made", None),
         ("import.list", None),
     ];
