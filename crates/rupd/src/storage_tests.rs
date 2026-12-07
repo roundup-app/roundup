@@ -267,7 +267,7 @@ async fn n16_all_stores_share_one_project_database() {
         .unwrap();
     retention
         .execute_batch(include_str!(
-            "../../storage/migrations/project/0080-instruction-delivery-tries.sql"
+            "../../storage/migrations/project/0081-instruction-delivery-tries.sql"
         ))
         .unwrap();
     expected.extend(

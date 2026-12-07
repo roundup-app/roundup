@@ -207,8 +207,7 @@ async fn dcl7_restart_resumes_only_jobs_selected_by_door() {
     let (door, job, consult) = door_with_children(&project, true).await;
     model_saw(&project, "[stopped]").await;
     begin_second_turn(&project, &job).await;
-    let before = project.model.as_ref().unwrap().journal().len();
-    quit_and_relaunch(&mut project).await;
+    let before = quit_and_relaunch(&mut project).await;
     let user = project.client().await;
     let tree = project.rail_tree(&user).await;
     let node = |tree: &[RailNode], id: &str| tree.iter().find(|n| n.id == id).cloned().unwrap();
@@ -387,18 +386,23 @@ async fn begin_second_turn(project: &Project, job: &str) {
     .await;
 }
 
-/// DCL7a, DCR4: the App quits and relaunches with the routed fake Claude.
-async fn quit_and_relaunch(project: &mut Project) {
+/// DCL7a, DCR4: the App quits and relaunches with the routed fake Claude. Answers how many requests
+/// the model had by the time the old Daemon had exited: the old Daemon's last turns and their side
+/// calls (links, stop judge) can still land while it shuts down, so only what comes after is the
+/// relaunch's.
+async fn quit_and_relaunch(project: &mut Project) -> usize {
     let claude = daemon::aimock::routed_claude(project.dir.path());
     let home = project.dir.path().join("home");
     let url = project.model.as_ref().unwrap().url.clone();
     project.close().await;
+    let requests = project.model.as_ref().unwrap().journal().len();
     project.restart(&[
         ("ROUNDUP_CLAUDE_BIN", claude.to_str().unwrap()),
         ("HOME", home.to_str().unwrap()),
         ("CLAUDE_CODE_OAUTH_TOKEN", ""),
         ("AIMOCK_URL", &url),
     ]);
+    requests
 }
 
 /// DCL7a, DCR4: the Door starts again; its first batch carries the snapshot.
