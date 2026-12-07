@@ -222,7 +222,7 @@ impl Launcher {
         let session = self.inbox_session(agent).ok_or(Inbox::Missing)?;
         let from = self.peer_origin().map_err(|_| Inbox::Missing)?;
         previous(path, &session, &from).map_err(|error| {
-            eprintln!("inbox: cannot recover {}: {error}", path.display());
+            log::warn!("inbox: cannot recover: {error}");
             Inbox::Missing
         })
     }

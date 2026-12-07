@@ -431,7 +431,7 @@ impl Native {
                 serde_json::to_vec_pretty(phase)?,
             )?;
         }
-        eprintln!(
+        log::info!(
             "All samples retained. Unhide roundup, wait five seconds, then quit this run's App normally. This drains renderer delivery and writes checkpoint/end (60 s deadline)."
         );
         let final_journal = tokio::time::timeout(Duration::from_secs(60), async {
@@ -473,9 +473,10 @@ impl Native {
         baseline: &[RailNode],
         phase: &mut Phase,
     ) -> io::Result<()> {
-        eprintln!(
+        log::info!(
             "{} Agents, {:?}: arrange the native window now (focused Terminal / unfocused but fully visible / native App hide). Do not resize, type, change display or power. Waiting for observed state (60 s deadline).",
-            phase.count, phase.state
+            phase.count,
+            phase.state
         );
         tokio::time::timeout(Duration::from_secs(60), async {
             let mut readiness = tokio::time::interval(Duration::from_millis(100));
@@ -635,7 +636,7 @@ impl Native {
         }
         // Keep later transitions outside conservative clock uncertainty intervals.
         tokio::time::sleep(Duration::from_secs(5)).await;
-        eprintln!(
+        log::info!(
             "{} {:?} finished; {} errors retained",
             phase.count,
             phase.state,

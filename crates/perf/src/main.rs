@@ -127,7 +127,7 @@ async fn sample(
         // Open before the cold-start timer; a direct file descriptor needs no collector
         // task or pipe drain and survives an observer error before perf.json is written.
         let stderr = std::fs::File::create(&log)?;
-        eprintln!(
+        log::info!(
             "run {turn}/{}: load {load:.1} on {cpus} cpus; Daemon log {}",
             runs,
             log.display()
@@ -296,11 +296,12 @@ async fn measure(args: &Args, gate: &Gate) -> Result<bool, Box<dyn std::error::E
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    perf::report::init();
     match run(&Args::parse()).await {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(err) => {
-            eprintln!("perf: {err}");
+            log::warn!("perf: {err}");
             ExitCode::from(2)
         }
     }
@@ -549,7 +550,7 @@ mod paired_host {
                     .arg(checkout)
                     .output();
                 if let Err(error) = result {
-                    eprintln!("owned checkout cleanup {}: {error}", checkout.display());
+                    log::warn!("owned checkout cleanup {}: {error}", checkout.display());
                 }
             }
         }

@@ -224,9 +224,10 @@ mod tests {
             line_value(old.as_ref().unwrap()),
             line_value(new.as_ref().unwrap())
         );
-        eprintln!(
+        log::warn!(
             "8 KiB output allocated bytes: old={} new={}",
-            before.bytes_total, after.bytes_total
+            before.bytes_total,
+            after.bytes_total
         );
         assert!(after.bytes_total < before.bytes_total);
     }

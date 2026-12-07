@@ -24,7 +24,7 @@ pub async fn resume_turns(reader: Reader, agents: Arc<agents::Agents>, mut event
                 )
                 .await;
             if let Err(err) = sent {
-                eprintln!("resume of {id} not sent: {err}");
+                log::warn!("resume of {id} not sent: {err}");
             }
         }
         drop(busy);

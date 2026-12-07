@@ -73,7 +73,7 @@ pub async fn accept(listener: UnixListener, daemon: Arc<Daemon>) -> io::Result<(
         let daemon = Arc::clone(&daemon);
         tokio::spawn(async move {
             if let Err(err) = handle(stream, daemon).await {
-                eprintln!("rupd: connection failed: {err}");
+                log::warn!("rupd: connection failed: {err}");
             }
         });
     }

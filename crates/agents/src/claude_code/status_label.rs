@@ -10,7 +10,7 @@ pub(super) fn hook_status(payload: &Value) -> Option<(Kind, String)> {
     let text = |field: &str| payload[field].as_str().map(str::to_owned);
     // Only the event name is logged: the rest of a payload carries prompts and tool input.
     let Some(event) = payload["hook_event_name"].as_str() else {
-        eprintln!("agents: ignoring a hook payload with no event name");
+        log::warn!("agents: ignoring a hook payload with no event name");
         return None;
     };
     match event {
@@ -24,7 +24,7 @@ pub(super) fn hook_status(payload: &Value) -> Option<(Kind, String)> {
         "Notification" | "PreCompact" | "SubagentStart" | "SubagentStop" | "MessageDisplay"
         | "PostToolBatch" => None,
         other => {
-            eprintln!("agents: ignoring an unrecognised hook event {other}");
+            log::warn!("agents: ignoring an unrecognised hook event {other}");
             None
         }
     }
