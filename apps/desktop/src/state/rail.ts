@@ -211,7 +211,7 @@ const provisionalRow = (tree: readonly RailNode[], kind: "agent" | "workstream",
     status_revision: null,
     terminal_id: null,
     worktree: null,
-    can_resume: false, has_conversation: false, yolo: false,
+    can_resume: false, has_conversation: false, feedback_draft: false, yolo: false,
     channel: null,
     stray: [],
     model: null,
@@ -366,8 +366,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
   const redoneRows: RailNode[][] = [];
   const [exitsDrawn, setExitsDrawn] = createSignal<ReadonlyMap<string, { exit: ExitState | null }>>(new Map());
 
-  // Solid tracks membership and structural fields, including reconciled in-place edits.
-  // Status, selection, disclosure, questions and clocks never enter this memo.
+  // Solid tracks membership and structural fields, including reconciled in-place edits. Status, selection, disclosure, questions and clocks never enter this memo.
   const view = createMemo(() => shownOver(model.tree, pending()));
 
   const topology = createMemo(() => railTopology(view()));
@@ -557,7 +556,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
   });
 
   const handlers: EventHandlers = {
-    "rail.changed": () => void fetching(fetchTree),
+    "rail.changed": () => void fetching(fetchTree), "feedback.drafted": () => void fetching(fetchTree),
     "rail.nodesChanged": ({ data }) => data.some(row => !model.tree.some(node => node.id === row.id)) ? void fetching(fetchTree) : setModel(draft => applyDerived(draft.tree, data)),
     "rail.renamed": ({ data }) => {
       reconcileAsked(model.tree.filter(node => node.id === data.id).map(node => ({ ...node, name: data.name })));

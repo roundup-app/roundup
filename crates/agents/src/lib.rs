@@ -247,6 +247,7 @@ struct Shared {
     events: events::State,
     rail_view: rail_view::State,
     posted: spots::Posted,
+    drafts: feedback_draft::Drafts,
     ending: ending::State,
     resume_effect: Option<ResumeEffect>,
     /// HU83: the Spare Worktrees a spawn takes.
@@ -420,6 +421,7 @@ mod changes_reads;
 mod ending;
 mod events;
 mod extension_state;
+mod feedback_draft;
 mod handoff;
 pub use handoff::note_ask;
 mod import_work;
