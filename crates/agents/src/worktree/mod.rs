@@ -1,5 +1,5 @@
 //! Git worktrees for Agents (G1/G2, `scenarios/worktrees.md`). The `git` command, run with
-//! `std::process::Command` and no shell: `git worktree add` and `git branch` are the same
+//! `rpc::busy::command` and no shell: `git worktree add` and `git branch` are the same
 //! operations a user runs, and the user's own hooks and config apply (`docs/worktrees.md`).
 //! `git2` is rejected there: a native dependency whose rebase reports conflicts differently.
 

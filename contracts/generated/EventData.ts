@@ -6,6 +6,7 @@ import type { Completion } from "./Completion";
 import type { ConfigProblem } from "./config/ConfigProblem";
 import type { DayEnded } from "./agent/DayEnded";
 import type { Deliverable } from "./deliverable/Deliverable";
+import type { Draft } from "./feedback/Draft";
 import type { ExitedEvent } from "./terminal/ExitedEvent";
 import type { ExtensionProblem } from "./action/ExtensionProblem";
 import type { LinksEvent } from "./links/LinksEvent";
@@ -68,6 +69,8 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 { "name": "agent.printedCommands", "data": PrintedCommandsEvent } | 
 /**  LH20: what the Agent made for the user changed; read `agent.made`. */
 { "name": "agent.made", "data": NodeId } | 
+/**  RE9023: the Agent's memory, CPU or disk moved; read `project.resources`. */
+{ "name": "agent.resourcesChanged", "data": NodeId } | 
 /**  U504: a matched completed turn, independent of Kind or final text contents. */
 { "name": "agent.completed", "data": Completion } | 
 /**  U504: a new publication committed; retries, moves and removals never emit this fact. */
@@ -92,6 +95,11 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 	operation: string,
 	ids: string[],
 	text: string,
+} } | 
+/**  AF1, AF2: an Agent's draft report was saved (`draft` set) or discarded (`draft` absent). */
+{ "name": "feedback.drafted", "data": {
+	agent: string,
+	draft?: Draft | null,
 } } | { "name": "rail.renamed", "data": {
 	id: string,
 	name: string,

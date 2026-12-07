@@ -31,7 +31,9 @@ it("u3760_a_ref_row_opens_its_pad_at_the_section", async () => {
   expect(rows.map((row) => row.textContent)).toEqual(["notes", "notes · 日本語"]);
   fireEvent.click(rows[1]!);
   await waitFor(() => expect(todoCallsTo(m.app, "todo.refs")).not.toHaveLength(0));
-  await waitFor(() => expect(m.app.calls.filter((call) => call.method === "pad.read").map((call) => call.params)).toEqual([{ name: "notes" }]));
+  await waitFor(() => expect(m.app.calls.filter((call) => call.method === "pad.read").map((call) => call.params)).toContainEqual({ name: "notes" }));
+  // U7706b: the first list's burst reads only the Project's Pads, so no other Pad is read.
+  expect(new Set(m.app.calls.filter((call) => call.method === "pad.read").map((call) => JSON.stringify(call.params)))).toEqual(new Set([JSON.stringify({ name: "notes" })]));
   // PW11: a Pad opens as its walk, at the step that holds the section.
   await waitFor(() => expect(rows[1]!.textContent).toContain(document.querySelector(".walk-title")?.textContent ?? "no walk"));
 });

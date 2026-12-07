@@ -2,6 +2,7 @@ use super::*;
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 
+mod cs8908;
 mod u7371;
 
 const LOCAL: &[u8] = include_bytes!("../../tests/fixtures/worktrunk-v0.80.0/local.json");

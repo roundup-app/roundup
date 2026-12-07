@@ -5,9 +5,9 @@ import { askOnce } from "../settings/warnings";
 import { createItemFailure } from "./itemFailure";
 import { copy } from "./copy";
 import { saveViewer, viewer } from "../resize/viewer";
-import { applying } from "../app/pending";
 import PQueue from "p-queue";
 import { createWantedRows } from "./wantedRows";
+import { createRenaming } from "./renaming";
 import { createEffect, createMemo, createRoot, createSignal, flush, latest, onCleanup, createStore, reconcile, snapshot, untrack } from "solid-js";
 import type { Actor } from "@contracts/Actor";
 import type { Status } from "@contracts/Status";
@@ -139,6 +139,8 @@ export type RailState = {
   failure(): string | null;
   /** Fetches the current tree after a write found that its row had already gone; `terminals` also refetches `terminal.list`, so a missed exit shows. Resolves once that fetch and the Events queued before it applied. */
   refresh(options?: { terminals?: boolean }): Promise<void>;
+  /** Resolves once the first `rail.tree` call has answered or failed, so the Rail rows can paint before the Project settles. */
+  painted(): Promise<void>;
   /** Resolves once the Rail shows only what the Daemon holds: no fetch is in flight, no Event waits to apply and no pending change waits on its call. */
   settled(): Promise<void>;
 };
@@ -209,7 +211,7 @@ const provisionalRow = (tree: readonly RailNode[], kind: "agent" | "workstream",
     status_revision: null,
     terminal_id: null,
     worktree: null,
-    can_resume: false, has_conversation: false, yolo: false,
+    can_resume: false, has_conversation: false, feedback_draft: false, yolo: false,
     channel: null,
     stray: [],
     model: null,
@@ -349,10 +351,7 @@ const deliveryActions = (app: AppSeam) => ({
 });
 
 export const createRailState = (app: AppSeam, events: Events, storage?: RailStorage, dismissals?: DismissalStorage, resumptions?: ResumptionStorage): RailState => {
-  const [model, setModel] = createStore<{ tree: RailNode[]; exited: Record<string, number | null> }>({
-    tree: [],
-    exited: {},
-  });
+  const [model, setModel] = createStore<{ tree: RailNode[]; exited: Record<string, number | null> }>({ tree: [], exited: {} });
 
   // U5991a, U6000a: what Rail actions show before their calls answer; each lift takes its own change off.
   const [pending, setPending] = createSignal<readonly Pending[]>([]);
@@ -365,11 +364,9 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
 
   const removedRows: RailNode[][] = [];
   const redoneRows: RailNode[][] = [];
-  const renaming = new Map<string, () => void>();
   const [exitsDrawn, setExitsDrawn] = createSignal<ReadonlyMap<string, { exit: ExitState | null }>>(new Map());
 
-  // Solid tracks membership and structural fields, including reconciled in-place edits.
-  // Status, selection, disclosure, questions and clocks never enter this memo.
+  // Solid tracks membership and structural fields, including reconciled in-place edits. Status, selection, disclosure, questions and clocks never enter this memo.
   const view = createMemo(() => shownOver(model.tree, pending()));
 
   const topology = createMemo(() => railTopology(view()));
@@ -559,7 +556,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
   });
 
   const handlers: EventHandlers = {
-    "rail.changed": () => void fetching(fetchTree),
+    "rail.changed": () => void fetching(fetchTree), "feedback.drafted": () => void fetching(fetchTree),
     "rail.nodesChanged": ({ data }) => data.some(row => !model.tree.some(node => node.id === row.id)) ? void fetching(fetchTree) : setModel(draft => applyDerived(draft.tree, data)),
     "rail.renamed": ({ data }) => {
       reconcileAsked(model.tree.filter(node => node.id === data.id).map(node => ({ ...node, name: data.name })));
@@ -679,7 +676,8 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     if (queue.size + queue.pending === 0) handleEvent(handlers, event);
     else void queue.add(() => handleEvent(handlers, event));
   }));
-  const fetchAll = async (): Promise<void> => { await Promise.all([fetchTree(), fetchTerminals()]); };
+  const { promise: painted, resolve: paint } = Promise.withResolvers<void>();
+  const fetchAll = async (): Promise<void> => { await Promise.all([fetchTree().finally(paint), fetchTerminals()]); };
 
   void untrack(() => fetching(fetchAll));
 
@@ -766,23 +764,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     },
     pendingOf: (id) => unconfirmed[id] ?? null,
     placeOf: (id) => placeOf(model.tree, id),
-    rename: async (id, name) => {
-      const base = model.tree.find(node => node.id === id)?.name ?? "";
-      // The newest name asked is the one drawn: it supersedes an older pending change still waiting on its reply.
-      renaming.get(id)?.();
-      const lift = state.draw(tree => tree.map(node => node.id === id ? { ...node, name } : node));
-
-      renaming.set(id, lift);
-      const result = await applying(() => app.rpc("rail.rename", { id, name }));
-
-      // The read holds the Daemon's name before the pending change lifts, so the row never shows the old one between them.
-      if (result.kind === "applied") await state.refresh();
-
-      if (result.kind === "pending") state.keepAsked(id, { kind: "rename", asked: name, base });
-      lift();
-
-      if (result.kind === "refused") throw result.error;
-    },
+    rename: (id, name) => renaming.rename(id, name),
     keepAsked: (id, change) => {
       setAsked(draft => { draft[id] = change; });
 
@@ -835,6 +817,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
         : actor.kind === "agent"
           ? (model.tree.find((node) => node.id === actor.id)?.name ?? actor.id)
           : actor.id,
+    painted: () => painted,
     settled: async () => {
       await queue.onIdle();
       await new Promise<void>(resolve => createRoot(done => createEffect(() => fetchingNow() || pending().length > 0, busy => {
@@ -844,6 +827,8 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
       })));
     },
   };
+
+  const renaming = createRenaming({ app, tree: () => model.tree, draw: state.draw, refresh: state.refresh, keepAsked: state.keepAsked });
 
   return state;
 };

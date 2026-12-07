@@ -716,7 +716,7 @@ fn entry(
     let stuck = (!end)
         .then(|| from.undelivered_of(child))
         .flatten()
-        .map(|cause| format!("prompt not delivered: {cause}"));
+        .map(|cause| format!("order not delivered: {cause}"));
     let last = stuck.as_deref().unwrap_or(last);
     let last = if final_reply.is_some() && last.lines().count() > 1 {
         format!("{}[cut]", last.lines().next().unwrap_or_default())

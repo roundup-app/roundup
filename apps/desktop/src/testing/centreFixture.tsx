@@ -52,6 +52,7 @@ export const mountCentre = async (tree: RailNode[], options: Options = {}) => {
 
   const reduced = options.reducedMotion ?? false;
   const connected = await connectProject(app, { name: "p", path: "/p" }, () => reduced, () => NOW, options.daemonExit);
+  await connected.rail.settled();
   const { factory, made } = fakeEmulators();
 
   const view = render(() => (

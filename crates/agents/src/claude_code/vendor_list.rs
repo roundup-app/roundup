@@ -255,7 +255,7 @@ impl Sidecar {
                 missing.display()
             )));
         }
-        let mut child = tokio::process::Command::new(&node)
+        let mut child = rpc::busy::async_command(&node)
             .arg(&script)
             .current_dir(&self.dir)
             .env("CLAUDE_CONFIG_DIR", config)
@@ -309,7 +309,7 @@ async fn live_rows(
 ) -> Result<Vec<(String, Live)>, RpcError> {
     let output = tokio::time::timeout_at(
         deadline,
-        tokio::process::Command::new(bin)
+        rpc::busy::async_command(bin)
             .args(["agents", "--json", "--cwd"])
             .arg(path)
             .stdin(Stdio::null())

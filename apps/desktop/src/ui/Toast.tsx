@@ -3,6 +3,8 @@ import type { ActivationSource } from "../keys/registry";
 import { createToaster, Toast, ToastDescription, ToastRegion, ToastTitle } from "@ui-sdk/solid/toast";
 import { onCleanup, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { requestFeedback } from "../feedbackRequest";
+import { copy } from "./copy";
 import "./Toast.css";
 
 type Card = { id: string; label?: string; name: JSX.Element; content: JSX.Element; glyph?: JSX.Element; duration?: number; /** Replaces the activation button, for a card nothing opens. */ body?: () => JSX.Element; /** Not counted against the limit. */ extra?: boolean; /** The card's data-type, for the CSS that keys on it. */ type?: "error" | undefined };
@@ -87,6 +89,8 @@ export function ToastProvider(props: { toast: ReturnType<typeof createToast>; la
             </span>{" "}
             <ToastDescription render={(attrs) => <span {...attrs} />}>{card.description}</ToastDescription>
           </button>}>{(body) => <div class="app-toast-body">{body()()}</div>}</Show>
+          {/* AF5: an error card with no body of its own offers Report…; a body draws its own failure line, which offers it. */}
+          <Show when={card.type === "error" && !meta.body && meta.label}>{label => <button type="button" data-button="quiet" class="app-toast-report" data-report-failure onClick={() => requestFeedback({ kind: "error", text: label() })}>{copy.report}</button>}</Show>
           {/* U3790: the time left, draining while the card runs; it holds still with the timer. */}
           <span class="app-toast-bar" aria-hidden="true" style={{ "--toast-time": `${meta.duration}ms`, "animation-play-state": state.expanded || props.pageHidden ? "paused" : "running" }} />
         </div>}
