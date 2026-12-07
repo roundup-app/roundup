@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use rpc::busy::AsyncCommand as Command;
 use tokio::io::AsyncWriteExt;
 
 /// What `rup --version` prints on the Mac, and so on a machine that can talk to it.

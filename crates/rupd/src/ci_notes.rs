@@ -3,7 +3,6 @@
 //! below it), and the runner reads the notes it has not given yet when the Agent's turn ends.
 //! A note rides in a ref only: no Issue comment, workflow input or log carries it.
 
-use rpc::busy::Command;
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::io;

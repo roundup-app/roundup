@@ -12,7 +12,7 @@ use contracts::extension::{
 };
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{ChildStdin, Command};
+use tokio::process::ChildStdin;
 use tokio::sync::{Notify, mpsc, oneshot};
 
 pub(super) const RUNNER: &str = include_str!("runner.js");

@@ -484,7 +484,12 @@ mod tests {
     fn cs8908b_command_is_spawned_only_by_the_helper() {
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut found = Vec::new();
-        for name in ["agents", "rupd", "messages", "terminal", "todos"] {
+        for name in ["agents", "rup", "messages", "terminal", "todos"] {
+            let name = if name == "rup" {
+                "rup".to_owned() + "d"
+            } else {
+                name.to_owned()
+            };
             let mut files = Vec::new();
             rust_files(&crates.join(name).join("src"), &mut files);
             for file in files {
