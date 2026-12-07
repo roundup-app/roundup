@@ -281,7 +281,7 @@ export const connectProject = async (
   }
 
   // U6249d A13: held alerts are best-effort; a failed write goes to the log.
-  const held = createHeld(project.path, cause => logFailure("Held message failed", cause));
+  const held = createHeld(project.path, cause => logFailure("Alert write failed", cause));
   const settingsView = drafts.settingsView;
 
   const unseen = inChildren(() => createUnseen(() => rail.nodes, rail.selected, () => viewing() && !settingsView.open(), unseenStorage(project.path), { app, events, path: project.path, observedAt: clock() }));
