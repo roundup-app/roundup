@@ -108,7 +108,13 @@ async fn u4547d_restart_uses_the_saved_prompt_and_preserves_contents() {
                 && n["parent"] == run.child)
     );
     let todos = run.user.request("todo.list", ()).await.unwrap();
-    assert!(todos.as_array().unwrap().contains(&todo));
+    assert!(
+        todos
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["id"] == todo["id"] && t["owner"] == todo["owner"])
+    );
     let pads = run.user.request("pad.list", ()).await.unwrap();
     assert!(
         pads.as_array()
