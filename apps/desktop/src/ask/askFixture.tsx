@@ -34,6 +34,7 @@ export const mountAskBar = async (asks: Ask[] = [], selected: string | null = nu
   app.handlers["terminal.resize"] = () => null;
   const { factory } = fakeEmulators();
   const connected = await connectProject(app, { name: "p", path }, () => reducedMotion, () => 0, undefined, undefined, undefined, viewing, undefined, routing);
+  await connected.rail.settled();
 
   connected.showView("workstreams");
 

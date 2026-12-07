@@ -200,6 +200,8 @@ export const connectFakeProject = async (
 
   const connected = await connectProject(app, project, () => false, () => now, daemonExit);
 
+  await connected.rail.settled();
+
   return { app, connected };
 };
 
