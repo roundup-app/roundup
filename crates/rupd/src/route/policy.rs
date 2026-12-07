@@ -264,6 +264,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("pad.delete", Policy { after: After::PadDelete, serial: Serial::Yes, ..PLAIN }),
     ("pad.export", Policy { serial: Serial::Yes, ..PLAIN }),
     ("pad.getDeletion", Policy { serial: Serial::Yes, ..PLAIN }),
+    ("pad.get", Policy { serial: Serial::Yes, ..PLAIN }),
     ("pad.list", Policy { serial: Serial::Yes, ..PLAIN }),
     ("pad.move", Policy { gate: Gate::Workstream, serial: Serial::Yes, ..PLAIN }),
     ("pad.read", Policy { serial: Serial::Yes, ..PLAIN }),

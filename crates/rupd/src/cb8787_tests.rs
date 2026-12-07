@@ -221,6 +221,10 @@ mod reads {
             "models.list",
             "unmeasured: returns the Model table, not the store",
         ),
+        (
+            "pad.get",
+            "unmeasured: returns the one Pad row the caller names",
+        ),
         ("pad.list", "payload grows by design: one row per Pad"),
         (
             "pad.read",
