@@ -601,31 +601,26 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = real(dir.path());
         std::fs::create_dir_all(root.join("target")).unwrap();
-        let seen = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
-        let log = Arc::clone(&seen);
+        let (tx, rx) = std::sync::mpsc::channel::<PathBuf>();
         let backend = Notify::default();
         backend.start(
             None,
-            Arc::new(move |raw| log.lock().unwrap().push(raw.path)),
+            Arc::new(move |raw| {
+                let _ = tx.send(raw.path);
+            }),
         );
         backend.watch(&root, true).unwrap();
         std::fs::write(root.join("target/out.o"), "x").unwrap();
         std::fs::write(root.join("kept.txt"), "x").unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !seen.lock().unwrap().iter().any(|p| p.ends_with("kept.txt")) {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "no event for kept.txt"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(20));
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let path = rx.recv_timeout(left).expect("no event for kept.txt");
+            assert!(!path.starts_with(root.join("target")));
+            if path.ends_with("kept.txt") {
+                break;
+            }
         }
-        assert!(
-            !seen
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|p| p.starts_with(root.join("target")))
-        );
     }
 
     #[test]
