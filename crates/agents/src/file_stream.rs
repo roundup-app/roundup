@@ -1,0 +1,714 @@
+//! FE8927: one file-event stream for the Daemon. Owners register a path prefix and get a handle;
+//! the stream's single watcher feeds a table that routes each change to the owner of the longest
+//! matching prefix, after dropping build noise.
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
+
+/// How many routed events pass between writes of the last event id.
+const PERSIST_EVERY: u64 = 64;
+
+/// One change, as an owner sees it. `rescan` says the stream lost track below `path`.
+pub struct Change {
+    pub path: PathBuf,
+    pub rescan: bool,
+}
+
+/// What a prefix covers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// The prefix and everything below it.
+    Tree,
+    /// The prefix and its direct children.
+    Folder,
+    /// The prefix alone, a file that may not exist yet.
+    File,
+}
+
+/// One event from the backend; `id` is the OS event id when it has one.
+pub struct Raw {
+    pub path: PathBuf,
+    pub rescan: bool,
+    pub id: Option<u64>,
+}
+
+pub type Sink = Arc<dyn Fn(Raw) + Send + Sync>;
+
+/// The seam to the OS: one per stream, so one watcher per Daemon.
+pub trait Backend: Send + Sync {
+    /// Starts sending to `sink`, replaying from `since` when the OS can. Returns whether it
+    /// resumed from `since`; `false` means it started from now. It crawls nothing either way.
+    fn start(&self, since: Option<u64>, sink: Sink) -> bool;
+    fn watch(&self, path: &Path, recursive: bool) -> io::Result<()>;
+    fn unwatch(&self, path: &Path);
+}
+
+type Deliver = Arc<dyn Fn(&Change) + Send + Sync>;
+
+struct Owner {
+    scope: Scope,
+    deliver: Deliver,
+}
+
+#[derive(Default)]
+struct Table {
+    owners: BTreeMap<PathBuf, Vec<(u64, Owner)>>,
+    active: BTreeSet<(PathBuf, bool)>,
+    /// Roots that do not exist yet, each watched through its nearest existing parent.
+    waiting: BTreeMap<PathBuf, PathBuf>,
+    /// Backend calls planned under this lock, applied in order after it is released.
+    pending: Vec<Op>,
+}
+
+enum Op {
+    Watch(PathBuf, bool),
+    Unwatch(PathBuf),
+}
+
+struct Inner {
+    backend: Box<dyn Backend>,
+    table: Mutex<Table>,
+    /// Serialises backend calls. The OS watcher answers a watch or unwatch from its event thread,
+    /// which is also the thread that routes events, so no backend call may run under `table`.
+    applying: Mutex<()>,
+    store: Option<PathBuf>,
+    serial: AtomicU64,
+    last: AtomicU64,
+    routed: AtomicU64,
+}
+
+pub struct Stream(Arc<Inner>);
+
+/// Keeps a prefix registered; dropping it removes the prefix and its watch.
+pub struct Handle {
+    inner: Arc<Inner>,
+    prefix: PathBuf,
+    serial: u64,
+}
+
+impl Stream {
+    /// Starts the stream on `backend`, resuming from the id stored in `store` when there is one.
+    pub fn new(backend: Box<dyn Backend>, store: Option<PathBuf>) -> Stream {
+        let since = store
+            .as_ref()
+            .and_then(|file| std::fs::read_to_string(file).ok())
+            .and_then(|text| text.trim().parse::<u64>().ok());
+        let inner = Arc::new(Inner {
+            backend,
+            table: Mutex::default(),
+            applying: Mutex::new(()),
+            store,
+            serial: AtomicU64::new(0),
+            last: AtomicU64::new(since.unwrap_or(0)),
+            routed: AtomicU64::new(0),
+        });
+        let weak = Arc::downgrade(&inner);
+        let sink: Sink = Arc::new(move |raw| {
+            if let Some(inner) = Weak::upgrade(&weak) {
+                inner.route(raw);
+            }
+        });
+        let resumed = inner.backend.start(since, sink);
+        match (since, resumed) {
+            (Some(id), true) => eprintln!("file stream: resumed from event {id}"),
+            (Some(id), false) => {
+                eprintln!("file stream: stored event {id} is unusable, starting from now");
+            }
+            (None, _) => eprintln!("file stream: no stored event id, starting from now"),
+        }
+        Stream(inner)
+    }
+
+    /// Routes changes at or below `prefix` (as `scope` says) to `deliver`. Registrations of the
+    /// very same prefix share its changes.
+    pub fn register(
+        &self,
+        prefix: &Path,
+        scope: Scope,
+        deliver: impl Fn(&Change) + Send + Sync + 'static,
+    ) -> Handle {
+        let prefix = real(prefix);
+        let serial = self.0.serial.fetch_add(1, Ordering::Relaxed);
+        let mut table = self.0.table.lock().unwrap_or_else(|e| e.into_inner());
+        let owner = Owner {
+            scope,
+            deliver: Arc::new(deliver),
+        };
+        table
+            .owners
+            .entry(prefix.clone())
+            .or_default()
+            .push((serial, owner));
+        self.0.rewatch(&mut table);
+        drop(table);
+        self.0.apply();
+        Handle {
+            inner: Arc::clone(&self.0),
+            prefix,
+            serial,
+        }
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        let mut table = self.inner.table.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(owners) = table.owners.get_mut(&self.prefix) {
+            owners.retain(|(serial, _)| *serial != self.serial);
+            if owners.is_empty() {
+                table.owners.remove(&self.prefix);
+            }
+        }
+        self.inner.rewatch(&mut table);
+        drop(table);
+        self.inner.apply();
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.persist();
+    }
+}
+
+impl Inner {
+    /// Watches the fewest roots that cover every owner.
+    fn rewatch(&self, table: &mut Table) {
+        let wanted: BTreeSet<(PathBuf, bool)> = table
+            .owners
+            .iter()
+            .flat_map(|(prefix, owners)| owners.iter().map(move |(_, owner)| (prefix, owner)))
+            .map(|(prefix, owner)| match owner.scope {
+                Scope::Tree => (prefix.clone(), true),
+                Scope::Folder => (prefix.clone(), false),
+                Scope::File => (prefix.parent().unwrap_or(prefix).to_owned(), false),
+            })
+            .collect();
+        let covered = |root: &(PathBuf, bool)| {
+            wanted
+                .iter()
+                .any(|other| other.1 && other != root && root.0.starts_with(&other.0))
+        };
+        let wanted: BTreeSet<_> = wanted
+            .iter()
+            .filter(|root| !covered(root))
+            .cloned()
+            .collect();
+        for (path, _) in table.active.difference(&wanted) {
+            match table.waiting.remove(path) {
+                Some(parent) => {
+                    let shared = table.waiting.values().any(|other| *other == parent)
+                        || wanted.iter().any(|root| root.0 == parent);
+                    if !shared {
+                        table.pending.push(Op::Unwatch(parent));
+                    }
+                }
+                None => table.pending.push(Op::Unwatch(path.clone())),
+            }
+        }
+        for (path, recursive) in wanted.difference(&table.active) {
+            if path.exists() {
+                table.pending.push(Op::Watch(path.clone(), *recursive));
+            } else if let Some(parent) = path.ancestors().find(|p| p.is_dir()) {
+                table.waiting.insert(path.clone(), parent.to_owned());
+                table.pending.push(Op::Watch(parent.to_owned(), false));
+            } else {
+                eprintln!("file stream: cannot watch {}: not found", path.display());
+            }
+        }
+        table.active = wanted;
+    }
+
+    /// Runs the planned backend calls in plan order, never under `table`.
+    fn apply(&self) {
+        let _turn = self.applying.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            let ops =
+                std::mem::take(&mut self.table.lock().unwrap_or_else(|e| e.into_inner()).pending);
+            if ops.is_empty() {
+                return;
+            }
+            for op in ops {
+                match op {
+                    Op::Watch(path, recursive) => {
+                        if let Err(err) = self.backend.watch(&path, recursive) {
+                            eprintln!("file stream: cannot watch {}: {err}", path.display());
+                        }
+                    }
+                    Op::Unwatch(path) => self.backend.unwatch(&path),
+                }
+            }
+        }
+    }
+
+    /// A root that did not exist is watched through an existing parent. When something appears
+    /// between that parent and the root, watches again from the nearer parent; returns the roots
+    /// that now exist, whose owners must read them once, since files may have come before the watch.
+    fn retry_waiting(&self, table: &mut Table, changed: &Path) -> Vec<PathBuf> {
+        let moved: Vec<(PathBuf, PathBuf)> = table
+            .waiting
+            .iter()
+            .filter(|(root, parent)| {
+                root.starts_with(changed) && changed.starts_with(parent) && changed != *parent
+            })
+            .map(|(root, parent)| (root.clone(), parent.clone()))
+            .collect();
+        for (root, parent) in &moved {
+            table.waiting.remove(root);
+            table.active.retain(|active| active.0 != *root);
+            let shared = table.waiting.values().any(|other| other == parent)
+                || table.active.iter().any(|active| active.0 == *parent);
+            if !shared {
+                table.pending.push(Op::Unwatch(parent.clone()));
+            }
+        }
+        if !moved.is_empty() {
+            self.rewatch(table);
+        }
+        moved
+            .into_iter()
+            .map(|(root, _)| root)
+            .filter(|root| root.exists())
+            .collect()
+    }
+
+    fn route(&self, raw: Raw) {
+        if let Some(id) = raw.id {
+            self.last.fetch_max(id, Ordering::Relaxed);
+        }
+        let (target, rescans) = {
+            let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
+            let made = self.retry_waiting(&mut table, &raw.path);
+            let rescans: Vec<(Deliver, PathBuf)> = made
+                .into_iter()
+                .flat_map(|root| {
+                    owner_of(&table, &root)
+                        .into_iter()
+                        .map(move |deliver| (deliver, root.clone()))
+                })
+                .collect();
+            (owner_of(&table, &raw.path), rescans)
+        };
+        self.apply();
+        for (deliver, path) in rescans {
+            deliver(&Change { path, rescan: true });
+        }
+        if target.is_empty() {
+            return;
+        }
+        let change = Change {
+            path: raw.path,
+            rescan: raw.rescan,
+        };
+        for deliver in &target {
+            deliver(&change);
+        }
+        if self.routed.fetch_add(1, Ordering::Relaxed) % PERSIST_EVERY == PERSIST_EVERY - 1 {
+            self.persist();
+        }
+    }
+
+    fn persist(&self) {
+        let last = self.last.load(Ordering::Relaxed);
+        if let (Some(file), true) = (&self.store, last > 0) {
+            let _ = std::fs::write(file, last.to_string());
+        }
+    }
+}
+
+/// The owners of the longest prefix that covers `path`; none when the path is build noise below it.
+fn owner_of(table: &Table, path: &Path) -> Vec<Deliver> {
+    for prefix in path.ancestors() {
+        let Some(owners) = table.owners.get(prefix) else {
+            continue;
+        };
+        let reached: Vec<Deliver> = owners
+            .iter()
+            .filter(|(_, owner)| match owner.scope {
+                Scope::Tree => true,
+                Scope::Folder => path == prefix || path.parent() == Some(prefix),
+                Scope::File => path == prefix,
+            })
+            .map(|(_, owner)| Arc::clone(&owner.deliver))
+            .collect();
+        if !reached.is_empty() {
+            return if noise(path, prefix) {
+                Vec::new()
+            } else {
+                reached
+            };
+        }
+    }
+    Vec::new()
+}
+
+/// `target/`, `node_modules/` and `.git/objects` below `prefix`.
+fn noise(path: &Path, prefix: &Path) -> bool {
+    let below = path.strip_prefix(prefix).unwrap_or(path);
+    let mut parts = below.components().filter_map(|part| match part {
+        Component::Normal(name) => name.to_str(),
+        _ => None,
+    });
+    let mut after_git = false;
+    parts.any(|name| {
+        let hit = matches!(name, "target" | "node_modules") || (after_git && name == "objects");
+        after_git = name == ".git";
+        hit
+    })
+}
+
+/// `path` with its nearest existing ancestor resolved: events name real paths, and a temp folder
+/// is a link on macOS.
+fn real(path: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut head = path;
+    loop {
+        if let Ok(resolved) = head.canonicalize() {
+            return rest.iter().rev().fold(resolved, |all, name| all.join(name));
+        }
+        match (head.parent(), head.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name);
+                head = parent;
+            }
+            _ => return path.to_owned(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Notify {
+    watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    /// The watched roots, which the watcher's callback reads to drop build noise before queueing.
+    roots: Arc<RwLock<BTreeSet<PathBuf>>>,
+}
+
+impl Backend for Notify {
+    /// The `notify` crate reports no event ids, so it always starts from now.
+    fn start(&self, _since: Option<u64>, sink: Sink) -> bool {
+        // A watch or unwatch waits on the watcher's event thread, so that thread only queues: the
+        // routing, its backend calls and the owners' callbacks run on this one.
+        let (queue, events) = std::sync::mpsc::channel();
+        let roots = Arc::clone(&self.roots);
+        let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+            let Ok(event) = event else { return };
+            if event.kind.is_access() {
+                return;
+            }
+            let rescan = event.need_rescan();
+            for path in event.paths {
+                let roots = roots.read().unwrap_or_else(|e| e.into_inner());
+                let covering = path.ancestors().find(|root| roots.contains(*root));
+                if covering.is_some_and(|root| noise(&path, root)) {
+                    continue;
+                }
+                drop(roots);
+                let _ = queue.send(Raw {
+                    path,
+                    rescan,
+                    id: None,
+                });
+            }
+        });
+        std::thread::spawn(move || {
+            for raw in events {
+                sink(raw);
+            }
+        });
+        match watcher {
+            Ok(watcher) => *self.watcher.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher),
+            Err(err) => eprintln!("file stream: no watcher: {err}"),
+        }
+        false
+    }
+
+    fn watch(&self, path: &Path, recursive: bool) -> io::Result<()> {
+        use notify::Watcher;
+        let mut guard = self.watcher.lock().unwrap_or_else(|e| e.into_inner());
+        let watcher = guard
+            .as_mut()
+            .ok_or_else(|| io::Error::other("no watcher"))?;
+        let mode = if recursive {
+            notify::RecursiveMode::Recursive
+        } else {
+            notify::RecursiveMode::NonRecursive
+        };
+        watcher.watch(path, mode).map_err(io::Error::other)?;
+        self.roots
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(path.to_owned());
+        Ok(())
+    }
+
+    fn unwatch(&self, path: &Path) {
+        use notify::Watcher;
+        self.roots
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(path);
+        if let Some(watcher) = self
+            .watcher
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+        {
+            let _ = watcher.unwatch(path);
+        }
+    }
+}
+
+static SHARED: OnceLock<Stream> = OnceLock::new();
+
+/// Starts the Daemon's stream, keeping its last event id in `store`. The first call wins.
+pub fn open(store: PathBuf) -> &'static Stream {
+    SHARED.get_or_init(|| Stream::new(Box::new(Notify::default()), Some(store)))
+}
+
+/// The Daemon's stream, started without a stored id when nothing opened it first.
+pub fn shared() -> &'static Stream {
+    SHARED.get_or_init(|| Stream::new(Box::new(Notify::default()), None))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[derive(Default)]
+    struct Fake {
+        started: AtomicUsize,
+        since: Mutex<Option<Option<u64>>>,
+        usable: bool,
+        crawls: AtomicUsize,
+        sink: Mutex<Option<Sink>>,
+        watched: Mutex<Vec<PathBuf>>,
+    }
+
+    struct Seam(Arc<Fake>);
+
+    impl Backend for Seam {
+        fn start(&self, since: Option<u64>, sink: Sink) -> bool {
+            self.0.started.fetch_add(1, Ordering::SeqCst);
+            *self.0.since.lock().unwrap() = Some(since);
+            *self.0.sink.lock().unwrap() = Some(sink);
+            since.is_some() && self.0.usable
+        }
+        fn watch(&self, path: &Path, _recursive: bool) -> io::Result<()> {
+            self.0.watched.lock().unwrap().push(path.to_owned());
+            Ok(())
+        }
+        fn unwatch(&self, path: &Path) {
+            self.0.watched.lock().unwrap().retain(|p| p != path);
+        }
+    }
+
+    impl Fake {
+        fn send(&self, path: &Path, rescan: bool, id: Option<u64>) {
+            let sink = self.sink.lock().unwrap().clone().unwrap();
+            sink(Raw {
+                path: path.to_owned(),
+                rescan,
+                id,
+            });
+        }
+    }
+
+    fn stream(usable: bool, store: Option<PathBuf>) -> (Arc<Fake>, Stream) {
+        let fake = Arc::new(Fake {
+            usable,
+            ..Fake::default()
+        });
+        let stream = Stream::new(Box::new(Seam(Arc::clone(&fake))), store);
+        (fake, stream)
+    }
+
+    type Seen = Arc<Mutex<Vec<(PathBuf, bool)>>>;
+
+    fn owner(stream: &Stream, prefix: &Path, scope: Scope) -> (Handle, Seen) {
+        let seen = Seen::default();
+        let sink = Arc::clone(&seen);
+        let handle = stream.register(prefix, scope, move |change| {
+            sink.lock()
+                .unwrap()
+                .push((change.path.clone(), change.rescan));
+        });
+        (handle, seen)
+    }
+
+    #[test]
+    fn fe8927a_stream_opens_one_watcher_for_all_owners() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (fake, stream) = stream(false, None);
+        let mut owners = Vec::new();
+        for n in 0..40 {
+            let folder = root.join(format!("transcripts-{n}"));
+            std::fs::create_dir(&folder).unwrap();
+            owners.push(owner(&stream, &folder.join("a.jsonl"), Scope::File));
+        }
+        owners.push(owner(&stream, &root, Scope::Tree));
+        assert_eq!(fake.started.load(Ordering::SeqCst), 1);
+        // The Tree root covers every transcript folder under it.
+        assert_eq!(fake.watched.lock().unwrap().as_slice(), [root]);
+    }
+
+    #[test]
+    fn fe8927b_fifty_worktrees_fifty_events_one_owner_each() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (fake, stream) = stream(false, None);
+        let owners: Vec<_> = (0..50)
+            .map(|n| owner(&stream, &root.join(format!("wt{n}")), Scope::Tree))
+            .collect();
+        for n in 0..50 {
+            fake.send(&root.join(format!("wt{n}/src/lib.rs")), false, None);
+        }
+        for (n, (_, seen)) in owners.iter().enumerate() {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 1);
+            assert!(seen[0].0.starts_with(root.join(format!("wt{n}"))));
+        }
+    }
+
+    #[test]
+    fn fe8927b_longest_prefix_wins_and_dropped_handle_goes_quiet() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (fake, stream) = stream(false, None);
+        let (_outer, outer) = owner(&stream, &root, Scope::Tree);
+        let (inner_handle, inner) = owner(&stream, &root.join("wt"), Scope::Tree);
+        fake.send(&root.join("wt/a"), false, None);
+        fake.send(&root.join("b"), false, None);
+        fake.send(
+            &root.parent().unwrap().join("elsewhere-fe8927"),
+            false,
+            None,
+        );
+        assert_eq!(inner.lock().unwrap().len(), 1);
+        assert_eq!(outer.lock().unwrap().len(), 1);
+        drop(inner_handle);
+        fake.send(&root.join("wt/a"), false, None);
+        assert_eq!(inner.lock().unwrap().len(), 1);
+        assert_eq!(outer.lock().unwrap().len(), 2);
+        assert_eq!(fake.started.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn fe8927c_real_watcher_drops_noise_before_its_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = real(dir.path());
+        std::fs::create_dir_all(root.join("target")).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel::<PathBuf>();
+        let backend = Notify::default();
+        backend.start(
+            None,
+            Arc::new(move |raw| {
+                let _ = tx.send(raw.path);
+            }),
+        );
+        backend.watch(&root, true).unwrap();
+        std::fs::write(root.join("target/out.o"), "x").unwrap();
+        std::fs::write(root.join("kept.txt"), "x").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let path = rx.recv_timeout(left).expect("no event for kept.txt");
+            assert!(!path.starts_with(root.join("target")));
+            if path.ends_with("kept.txt") {
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn fe8927c_target_node_modules_git_objects_never_wake_owners_or_daemon() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (fake, stream) = stream(false, None);
+        let (_handle, seen) = owner(&stream, &root, Scope::Tree);
+        for n in 0..10_000 {
+            fake.send(&root.join(format!("target/debug/deps/f{n}")), false, None);
+        }
+        fake.send(&root.join("web/node_modules/x/index.js"), false, None);
+        fake.send(&root.join(".git/objects/ab/cdef"), false, None);
+        assert!(seen.lock().unwrap().is_empty());
+        fake.send(&root.join(".git/HEAD"), false, None);
+        fake.send(&root.join(".git/refs/heads/main"), false, None);
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn fe8927d_restart_resumes_from_stored_event_id_without_crawl() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let store = root.join("event-id");
+        let (fake, first) = stream(true, Some(store.clone()));
+        let (handle, _) = owner(&first, &root, Scope::Tree);
+        fake.send(&root.join("a"), false, Some(41));
+        fake.send(&root.join("b"), false, Some(42));
+        drop(handle);
+        drop(first);
+        let (fake, second) = stream(true, Some(store));
+        assert_eq!(*fake.since.lock().unwrap(), Some(Some(42)));
+        let (_handle, seen) = owner(&second, &root, Scope::Tree);
+        fake.send(&root.join("c"), false, Some(43));
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        assert_eq!(fake.crawls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn fe8927d_unusable_id_starts_from_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("event-id");
+        std::fs::write(&store, "7").unwrap();
+        let (fake, stream) = stream(false, Some(store));
+        assert_eq!(*fake.since.lock().unwrap(), Some(Some(7)));
+        let (_handle, seen) = owner(&stream, dir.path(), Scope::Tree);
+        fake.send(&dir.path().canonicalize().unwrap().join("a"), false, None);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        assert_eq!(fake.crawls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn fe8927e_rescan_reaches_only_the_folders_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (fake, stream) = stream(false, None);
+        let (_a, a) = owner(&stream, &root.join("a"), Scope::Tree);
+        let (_b, b) = owner(&stream, &root.join("b"), Scope::Tree);
+        fake.send(&root.join("a/sub"), true, None);
+        assert_eq!(*a.lock().unwrap(), [(root.join("a/sub"), true)]);
+        assert!(b.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn fe8927f_no_notify_watcher_outside_the_stream_module() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut stack = vec![crates];
+        let mut found = Vec::new();
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    // `perf` drives another product's core, never the Daemon.
+                    if !matches!(name.as_str(), "target" | "tests" | "node_modules" | "perf") {
+                        stack.push(path);
+                    }
+                } else if name.ends_with(".rs")
+                    && !name.contains("test")
+                    && name != "file_stream.rs"
+                    && std::fs::read_to_string(&path)
+                        .unwrap()
+                        .contains("notify::recommended_watcher")
+                {
+                    found.push(path);
+                }
+            }
+        }
+        assert!(found.is_empty(), "watcher outside the stream: {found:?}");
+    }
+}
