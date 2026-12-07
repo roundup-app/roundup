@@ -878,9 +878,7 @@ async fn mc20_a_failed_apply_does_not_advance_the_mark() {
 /// MC20b: a Mark write that cannot finish, as a death between the apply and the Mark leaves it.
 const MARK_WRITE_FAILS: &str = "CREATE TRIGGER mc20b_full BEFORE INSERT ON report_marks BEGIN SELECT RAISE(ABORT, 'disk full'); END";
 
-fn announced(
-    events: &mut tokio::sync::broadcast::Receiver<contracts::Event>,
-) -> Vec<contracts::EventData> {
+fn announced(events: &mut rpc::Live) -> Vec<contracts::EventData> {
     std::iter::from_fn(|| events.try_recv().ok())
         .map(|event| event.data)
         .collect()

@@ -1,6 +1,10 @@
-//! D10, D11: the Event log in `project.db`. A row's id is the Event number, so no second counter
+//! D10, D11: the Event log in `project.db`, kept as a ring of the last `EVENT_WINDOW` Events in
+//! memory and written behind it in batches. A row's id is the Event number, so no second counter
 //! can drift from the log; AUTOINCREMENT keeps a number from returning after its row is pruned.
 
+use std::collections::VecDeque;
+
+use bytes::Bytes;
 use parking_lot::Mutex;
 #[cfg(test)]
 use std::path::Path;
@@ -9,7 +13,18 @@ use contracts::Event;
 use rpc::{EVENT_WINDOW, EventLog, RpcError};
 use rusqlite::{Connection, params};
 
+/// Rows the table may hold beyond the window before one `DELETE` trims it, so pruning costs once
+/// per this many Events, not once per Event.
+const PRUNE_SLACK: u64 = 1_000;
+
+struct Kept {
+    ring: VecDeque<(u64, Bytes)>,
+    unwritten: Vec<(u64, Bytes)>,
+    highest: u64,
+}
+
 pub(crate) struct SqliteLog {
+    kept: Mutex<Kept>,
     db: Mutex<Connection>,
 }
 
@@ -23,81 +38,144 @@ impl SqliteLog {
         // A SIGKILL cannot lose a committed row in WAL mode; only a power cut can lose the last few.
         db.pragma_update(None, "synchronous", "NORMAL")?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
-        Ok(Self { db: Mutex::new(db) })
+        let ring = db
+            .prepare(
+                "SELECT id, event FROM (SELECT id, event FROM events ORDER BY id DESC LIMIT ?1)
+                 ORDER BY id",
+            )?
+            .query_map(params![EVENT_WINDOW as i64], |row| {
+                Ok((
+                    row.get::<_, i64>(0)? as u64,
+                    Bytes::from(row.get::<_, String>(1)?),
+                ))
+            })?
+            .collect::<rusqlite::Result<VecDeque<_>>>()?;
+        let given: i64 = db.query_row(
+            "SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0)",
+            [],
+            |row| row.get(0),
+        )?;
+        let highest = (given as u64).max(ring.back().map_or(0, |(seq, _)| *seq));
+        Ok(Self {
+            kept: Mutex::new(Kept {
+                ring,
+                unwritten: Vec::new(),
+                highest,
+            }),
+            db: Mutex::new(db),
+        })
     }
+}
 
-    fn db(&self) -> parking_lot::MutexGuard<'_, Connection> {
-        self.db.lock()
+impl SqliteLog {
+    fn write(&self) -> Result<(), RpcError> {
+        let db = self.db.lock();
+        let mut kept = self.kept.lock();
+        if kept.unwritten.is_empty() {
+            return Ok(());
+        }
+        let batch = std::mem::take(&mut kept.unwritten);
+        drop(kept);
+        let written = (|| -> rusqlite::Result<()> {
+            let tx = db.unchecked_transaction()?;
+            {
+                let mut insert =
+                    tx.prepare_cached("INSERT INTO events(id, event) VALUES (?1, ?2)")?;
+                for (seq, json) in &batch {
+                    insert.execute(params![
+                        *seq as i64,
+                        std::str::from_utf8(json).unwrap_or("")
+                    ])?;
+                }
+            }
+            let newest = batch.last().map_or(0, |(seq, _)| *seq);
+            let oldest: Option<i64> =
+                tx.query_row("SELECT MIN(id) FROM events", [], |row| row.get(0))?;
+            let rows = newest.saturating_sub(oldest.map_or(newest, |id| id as u64));
+            if rows >= EVENT_WINDOW + PRUNE_SLACK {
+                tx.execute(
+                    "DELETE FROM events WHERE id <= ?1",
+                    params![(newest - EVENT_WINDOW) as i64],
+                )?;
+            }
+            tx.commit()
+        })();
+        if let Err(err) = written {
+            let mut kept = self.kept.lock();
+            let later = std::mem::replace(&mut kept.unwritten, batch);
+            kept.unwritten.extend(later);
+            return Err(RpcError::internal(err));
+        }
+        Ok(())
+    }
+}
+
+impl Drop for SqliteLog {
+    fn drop(&mut self) {
+        if let Err(err) = self.write() {
+            eprintln!("event log not written on close: {}", err.message);
+        }
     }
 }
 
 impl EventLog for SqliteLog {
     fn append(&self, event: &Event) -> Result<u64, RpcError> {
-        let json = serde_json::to_string(event).map_err(RpcError::internal)?;
-        let db = self.db();
-        db.execute("INSERT INTO events(event) VALUES (?1)", params![json])
-            .map_err(RpcError::internal)?;
-        let seq = u64::try_from(db.last_insert_rowid()).map_err(RpcError::internal)?;
-        if seq > EVENT_WINDOW {
-            db.execute(
-                "DELETE FROM events WHERE id <= ?1",
-                params![(seq - EVENT_WINDOW) as i64],
-            )
-            .map_err(RpcError::internal)?;
+        let seq = event.seq.unwrap_or_else(|| self.kept.lock().highest + 1);
+        let numbered = Event {
+            seq: Some(seq),
+            ..event.clone()
+        };
+        let json = serde_json::to_vec(&numbered).map_err(RpcError::internal)?;
+        self.append_encoded(&numbered, &Bytes::from(json))
+    }
+
+    fn append_encoded(&self, event: &Event, json: &Bytes) -> Result<u64, RpcError> {
+        let mut kept = self.kept.lock();
+        let seq = event.seq.unwrap_or(kept.highest + 1);
+        kept.highest = seq;
+        if kept.ring.len() as u64 >= EVENT_WINDOW {
+            kept.ring.pop_front();
         }
+        kept.ring.push_back((seq, json.clone()));
+        kept.unwritten.push((seq, json.clone()));
         Ok(seq)
     }
 
+    fn flush(&self) -> Result<(), RpcError> {
+        self.write()
+    }
+
     fn read(&self, after: u64, limit: usize) -> Result<Vec<Event>, RpcError> {
-        let db = self.db();
-        // Keep persisted numbers intact while excluding retired notifications from replay.
-        // Filter before LIMIT so a page of retired rows cannot hide later ordinary Events.
-        let mut statement = db
-            .prepare_cached(
-                "SELECT id, event FROM events WHERE id > ?1
-                 AND json_extract(event, '$.name') IS NOT 'reaction.changed'
-                 ORDER BY id LIMIT ?2",
-            )
-            .map_err(RpcError::internal)?;
-        let rows = statement
-            .query_map(params![after as i64, limit as i64], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(RpcError::internal)?;
+        let kept = self.kept.lock();
+        let start = kept.ring.partition_point(|(seq, _)| *seq <= after);
         let mut events = Vec::new();
-        for row in rows {
-            let (seq, json) = row.map_err(RpcError::internal)?;
-            let seq = u64::try_from(seq).map_err(RpcError::internal)?;
-            let mut event: Event = serde_json::from_str(&json).map_err(RpcError::internal)?;
-            event.seq = Some(seq);
+        // Keep persisted numbers intact while excluding retired notifications from replay.
+        // Filter before the limit so a page of retired rows cannot hide later ordinary Events.
+        for (seq, json) in kept.ring.iter().skip(start) {
+            if events.len() == limit {
+                break;
+            }
+            if json.windows(RETIRED.len()).any(|window| window == RETIRED) {
+                continue;
+            }
+            let mut event: Event = serde_json::from_slice(json).map_err(RpcError::internal)?;
+            event.seq = Some(*seq);
             events.push(event);
         }
         Ok(events)
     }
 
     fn bounds(&self) -> Result<(u64, u64), RpcError> {
-        let db = self.db();
-        let (oldest, highest): (Option<i64>, Option<i64>) = db
-            .query_row("SELECT MIN(id), MAX(id) FROM events", [], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
-            .map_err(RpcError::internal)?;
-        match (oldest, highest) {
-            (Some(oldest), Some(highest)) => Ok((oldest as u64, highest as u64)),
-            // The table emptied only if no Event was ever saved: the sequence has not started.
-            _ => {
-                let seq: i64 = db
-                    .query_row(
-                        "SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0)",
-                        [],
-                        |row| row.get(0),
-                    )
-                    .map_err(RpcError::internal)?;
-                Ok((seq as u64 + 1, seq as u64))
-            }
-        }
+        let kept = self.kept.lock();
+        // The ring empties only if no Event was ever saved: the sequence has not started.
+        Ok(match kept.ring.front() {
+            Some((oldest, _)) => (*oldest, kept.highest),
+            None => (kept.highest + 1, kept.highest),
+        })
     }
 }
+
+const RETIRED: &[u8] = br#""name":"reaction.changed""#;
 
 #[cfg(test)]
 mod tests {
@@ -365,5 +443,113 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(ahead.code, code::INVALID_PARAMS);
+    }
+
+    static DELETES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn count_deletes(event: rusqlite::trace::TraceEvent<'_>) {
+        if let rusqlite::trace::TraceEvent::Stmt(_, sql) = event
+            && sql.trim_start().starts_with("DELETE")
+        {
+            DELETES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn evp8930c_a_long_run_issues_no_per_event_delete() {
+        let dir = project();
+        let log = Arc::new(SqliteLog::open(dir.path()).unwrap());
+        log.db.lock().trace_v2(
+            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(count_deletes),
+        );
+        let bus = Bus::with_log(log.clone());
+        let total = 100_000;
+        for _ in 0..total {
+            bus.emit(Actor::user(), EventData::RailChanged);
+        }
+        let batches = (total / PRUNE_SLACK) as usize + 1;
+        let deletes = DELETES.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(deletes < batches, "{deletes} deletes for {batches} batches");
+        let (oldest, highest) = log.bounds().unwrap();
+        assert_eq!((oldest, highest), (total - EVENT_WINDOW + 1, total));
+        assert_eq!(log.read(0, usize::MAX).unwrap().len() as u64, EVENT_WINDOW);
+    }
+
+    #[test]
+    fn evp8930d_every_accepted_event_survives_a_reopen() {
+        let dir = project();
+        let total = PRUNE_SLACK * 2 + 17;
+        let first = open(dir.path());
+        for _ in 0..total {
+            first.emit(Actor::user(), EventData::RailChanged);
+        }
+        drop(first);
+        let saved = SqliteLog::open(dir.path())
+            .unwrap()
+            .read(0, usize::MAX)
+            .unwrap();
+        assert_eq!(
+            saved.iter().map(|e| e.seq).collect::<Vec<_>>(),
+            (1..=total).map(Some).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn evp8930a_allocations_per_event_do_not_grow_with_subscribers() {
+        fn frames_for(subscribers: usize) -> (usize, Vec<String>) {
+            let dir = project();
+            let daemon = crate::test_daemon(dir.path()).unwrap();
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            let mut received = Vec::new();
+            runtime.block_on(async {
+                for _ in 0..subscribers {
+                    let (events, frames) = tokio::sync::mpsc::unbounded_channel();
+                    let mut conn = crate::Conn {
+                        attested: false,
+                        settings_granted: false,
+                        actor: Actor::user(),
+                        peer: None,
+                        events,
+                        output: None,
+                    };
+                    daemon.events_subscribe(&mut conn, None).await.unwrap();
+                    received.push(frames);
+                }
+                daemon.bus.emit(Actor::user(), EventData::RailChanged);
+                for frames in &mut received {
+                    frames.recv().await.unwrap();
+                }
+            });
+            let measured = allocation_counter::measure(|| {
+                runtime.block_on(async {
+                    daemon.bus.emit(Actor::user(), EventData::RailChanged);
+                    for frames in &mut received {
+                        let frame = frames.recv().await.unwrap();
+                        std::hint::black_box(&frame);
+                        drop(frame);
+                    }
+                });
+            });
+            let mut texts = Vec::new();
+            runtime.block_on(async {
+                daemon.bus.emit(Actor::user(), EventData::RailChanged);
+                for frames in &mut received {
+                    let crate::connection::Frame::Shared(line) = frames.recv().await.unwrap()
+                    else {
+                        panic!("a subscriber frame shares the encoded line")
+                    };
+                    texts.push(String::from_utf8(line.to_vec()).unwrap());
+                }
+            });
+            (measured.count_total as usize, texts)
+        }
+
+        let (one, _) = frames_for(1);
+        let (ten, texts) = frames_for(10);
+        assert_eq!(one, ten, "allocations per event at 1 and 10 subscribers");
+        assert!(texts.windows(2).all(|pair| pair[0] == pair[1]));
     }
 }

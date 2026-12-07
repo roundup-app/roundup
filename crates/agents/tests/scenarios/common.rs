@@ -9,19 +9,18 @@ use agents::Agents;
 use agents::claude_code::Launcher;
 use agents::worktree::Git;
 use contracts::agent::RailNode;
-use contracts::{Actor, Event, EventData, Status};
+use contracts::{Actor, EventData, Status};
 use provenance::Touches;
 use rpc::{Bus, Ctx, Module, RpcError};
 use serde_json::{Value, json};
 use terminal::Terminals;
-use tokio::sync::broadcast::Receiver;
 
 pub const PATIENCE: Duration = Duration::from_secs(10);
 
 pub struct Fixture {
     pub dir: tempfile::TempDir,
     pub bus: Bus,
-    pub events: Receiver<Event>,
+    pub events: rpc::Live,
     pub agents: Agents,
     pub terminals: Arc<Terminals>,
 }
@@ -504,7 +503,7 @@ pub fn star(dir: &Path) {
 }
 
 /// Drain the attached Bus consumer without losing lag errors or polling Rail snapshots.
-pub fn renames(events: &mut Receiver<Event>) -> Vec<(String, String)> {
+pub fn renames(events: &mut rpc::Live) -> Vec<(String, String)> {
     let mut changes = Vec::new();
     loop {
         match events.try_recv() {
