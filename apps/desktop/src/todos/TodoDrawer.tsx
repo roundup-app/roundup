@@ -8,7 +8,7 @@ import { createEffect, createMemo, createRoot, createSignal, onCleanup, Show, un
 import type { Change } from "@contracts/todo/Change";
 import type { Todo } from "@contracts/todo/Todo";
 import type { TodoRow } from "@contracts/todo/TodoRow";
-import { MountedStatus, StatusNote } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import { createMessageToast } from "../ink/messageToast";
 import { TodoComments } from "./TodoComments";
 import { TodoRefs } from "./TodoRefs";
@@ -41,9 +41,9 @@ export const TodoDrawer = (props: DrawerProps) => <Show when={props.id} keyed>{i
   return <TodoDrawerBody {...props} id={id} navigation={navigation} />;
 }}</Show>;
 
-/** U3787h: a delete refused while a restore runs is a polite status in place, repeated on each refused press; a toast holds failures only (U7310d). */
+/** U3787h, U8889c: a delete refused while a restore runs is a polite mark in an element the drawer mounts, repeated on each refused press. */
 const RestorePending = (props: { refusal: string | null; uncertain: boolean; press: number }) =>
-  <Show when={!props.uncertain && props.refusal}>{refusal => <StatusNote class="todo-delete-feedback" live="polite" text={refusal()} content={<Show when={props.press} keyed>{press => <span>{press > 0 && refusal()}</span>}</Show>} />}</Show>;
+  <div class="todo-delete-feedback"><StateMark live="polite" press={props.press} text={!props.uncertain && props.refusal ? props.refusal : null} /></div>;
 
 type Connected = ReturnType<typeof useConnectedProject>;
 
@@ -276,6 +276,7 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
   const refusalPress = <Show when={deleteRefused()} keyed>{press => <span>{press > 0 && deletionRefusal()}</span>}</Show>;
   createMessageToast({ started: true, dismiss: () => { setDeleteRefused(0); setFailure(null); }, get message() { return deletionRefusal() && drafts.undo.uncertain() ? deletionRefusal() : failure(); },
     get content() { return deletionRefusal() && drafts.undo.uncertain() ? refusalPress : undefined; }, get recover() { return deletionRefusal() && drafts.undo.uncertain() ? { run: () => drafts.undo.retryDelete(), label: copy.todoDeleteRetry } : undefined; } });
+  createMessageToast({ started: true, notice: true, get message() { return props.todos.isLoaded() && !todo() && !removedByMe() && !deleting() && !noticeDismissed() ? copy.todoDeleted(props.id) : null; }, dismiss: () => setNoticeDismissed(true) });
   createMessageToast({ started: true, get message() { return titleFailure(); }, dismiss: () => dismissTitle?.() });
 
   return (
@@ -285,9 +286,6 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
         <RestorePending refusal={deletionRefusal()} uncertain={drafts.undo.uncertain()} press={deleteRefused()} />
           <Show
             when={todo()}
-            fallback={
-              <MountedStatus when={!removedByMe() && !deleting() && !noticeDismissed()} class="todo-deleted-notice"><span class="ink">{copy.todoDeleted(props.id)}</span><button data-dismiss-failure onMouseDown={event => event.preventDefault()} data-button="quiet" class="word" type="button" onClick={() => setNoticeDismissed(true)}>{copy.dismissFailure}</button></MountedStatus>
-            }
           >
             {row => (
               <>

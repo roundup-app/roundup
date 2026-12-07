@@ -93,14 +93,13 @@ fn write_sample(
     let path = dir.join(format!("hot-sample-{stamp}.txt"));
     match capture().and_then(|text| std::fs::write(&path, text)) {
         Ok(()) => {
-            eprintln!(
-                "rupd: cpu above {HOT_PERCENT}% for {HOT_WINDOW:?} or {AVERAGE_WINDOW:?} on average; stack sample in {}",
-                path.display()
+            log::warn!(
+                "rupd: cpu above {HOT_PERCENT}% for {HOT_WINDOW:?} or {AVERAGE_WINDOW:?} on average; stack sample written"
             );
             Some(path)
         }
         Err(err) => {
-            eprintln!("rupd: cpu hot; stack sample failed: {err}");
+            log::warn!("rupd: cpu hot; stack sample failed: {err}");
             None
         }
     }

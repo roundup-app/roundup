@@ -197,6 +197,7 @@ import type { MeasureParams as terminal_MeasureParams } from "./terminal/Measure
 import type { Measurement as terminal_Measurement } from "./terminal/Measurement";
 import type { OpenParams as terminal_OpenParams } from "./terminal/OpenParams";
 import type { Opened as terminal_Opened } from "./terminal/Opened";
+import type { OutputSelect as terminal_OutputSelect } from "./terminal/OutputSelect";
 import type { OutputStarted as terminal_OutputStarted } from "./terminal/OutputStarted";
 import type { Read as terminal_Read } from "./terminal/Read";
 import type { ReadParams as terminal_ReadParams } from "./terminal/ReadParams";
@@ -445,7 +446,7 @@ export type RpcMethods = {
   "events.subscribe": { params: common_SubscribeParams | null; result: common_SubscribeResult };
   "provenance.history": { params: common_HistoryParams; result: common_Touch[] };
   "provenance.touched": { params: common_TouchedParams; result: common_Touch[] };
-  "terminal.output": { params: terminal_TerminalId; result: terminal_OutputStarted };
+  "terminal.output": { params: terminal_OutputSelect; result: terminal_OutputStarted };
   "terminal.outputStop": { params: terminal_TerminalId; result: null };
   "search.find": { params: search_FindParams; result: search_Found };
   "todo.checkPr": { params: todo_TodoId; result: todo_PrCheck };

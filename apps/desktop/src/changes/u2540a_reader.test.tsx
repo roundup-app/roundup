@@ -76,7 +76,7 @@ it.each([
 
   if (text) await waitFor(() => expect(rendered()).toHaveLength(2));
   else {
-    await screen.findByText(change.status === null ? readerCopy.noDifference : readerCopy.binaryDiff);
+    await screen.findByLabelText(change.status === null ? readerCopy.noDifference : readerCopy.binaryDiff);
     expect(document.querySelector("diffs-container")).toBeNull();
     app.handlers["agent.compareFile"] = () => COMPARISON;
     await connected.worktrees.refresh("a");
@@ -120,16 +120,16 @@ it("u5646c_equal_refresh_keeps_fallback_notice", async () => {
 
   vi.mocked(boundedPatch).mockReturnValueOnce(undefined);
   const { app, connected } = await openOne();
-  await screen.findByText(readerCopy.replacementDiff);
+  await screen.findByLabelText(readerCopy.replacementDiff);
 
   for (let i = 0; i < 2; i++) {
     let finish!: (value: typeof COMPARISON) => void;
     app.handlers["agent.compareFile"] = () => new Promise(resolve => { finish = resolve; });
     await connected.worktrees.refresh("a");
     await waitFor(() => expect(finish).toBeTypeOf("function"));
-    expect(screen.queryByText(readerCopy.replacementDiff)).not.toBeNull();
+    expect(screen.queryByLabelText(readerCopy.replacementDiff)).not.toBeNull();
     finish(structuredClone(COMPARISON));
-    await waitFor(() => expect(screen.queryByText(readerCopy.replacementDiff)).not.toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText(readerCopy.replacementDiff)).not.toBeNull());
   }
 
   expect(createTwoFilesPatch).toHaveBeenCalledTimes(1);
@@ -139,7 +139,7 @@ it("u5646c_equal_refresh_keeps_fallback_notice", async () => {
   app.handlers["agent.compareFile"] = () => ({ ...COMPARISON, new: { kind: "text", revision: "next", text: "next\n" } });
   await connected.worktrees.refresh("a");
   await waitFor(() => expect(rendered()).toHaveLength(2));
-  expect(screen.queryByText(readerCopy.replacementDiff)).toBeNull();
+  expect(screen.queryByLabelText(readerCopy.replacementDiff)).toBeNull();
 });
 
 it("u5646d_refresh_recovery_and_disposal", async () => {
@@ -207,7 +207,7 @@ it("u2540a_nontext_empty_and_failed_reads_remain_navigable", async () => {
   await waitFor(() => expect(screen.queryByRole("button", { name: /Add note/ })).toBeNull());
   app.handlers["agent.compareFile"] = () => ({ ...COMPARISON, status: null });
   await connected.worktrees.refresh("a");
-  await screen.findByText(/No remaining difference/);
+  await screen.findByLabelText(/No remaining difference/);
   app.handlers["agent.compareFile"] = () => { throw new RpcError(-32001, "Worktree unavailable"); };
 
   await connected.worktrees.refresh("a");

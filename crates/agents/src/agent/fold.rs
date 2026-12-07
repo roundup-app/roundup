@@ -25,7 +25,7 @@ impl Facts {
     pub(crate) fn of(observation: &Observation) -> Self {
         let (prompt, session_start) = match observation {
             Observation::Signal(payload) => {
-                let seen = claude_code::see(payload);
+                let seen = crate::hooks::see(payload);
                 (seen.prompt.is_some(), seen.session_start)
             }
             _ => (false, false),
@@ -166,7 +166,7 @@ pub(crate) fn decide(
 /// worth naming by.
 pub(crate) fn first_prompt(observation: &Observation) -> Option<Option<String>> {
     match observation {
-        Observation::Signal(payload) => claude_code::see(payload)
+        Observation::Signal(payload) => crate::hooks::see(payload)
             .prompt
             .filter(|prompt| !crate::order::is_clarification_steer(prompt))
             .map(crate::name::from_prompt),

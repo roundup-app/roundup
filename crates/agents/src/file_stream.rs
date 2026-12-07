@@ -112,11 +112,11 @@ impl Stream {
         });
         let resumed = inner.backend.start(since, sink);
         match (since, resumed) {
-            (Some(id), true) => eprintln!("file stream: resumed from event {id}"),
+            (Some(id), true) => log::info!("file stream: resumed from event {id}"),
             (Some(id), false) => {
-                eprintln!("file stream: stored event {id} is unusable, starting from now");
+                log::warn!("file stream: stored event {id} is unusable, starting from now");
             }
-            (None, _) => eprintln!("file stream: no stored event id, starting from now"),
+            (None, _) => log::info!("file stream: no stored event id, starting from now"),
         }
         Stream(inner)
     }
@@ -144,6 +144,7 @@ impl Stream {
         self.0.rewatch(&mut table);
         drop(table);
         self.0.apply();
+        self.0.settle();
         Handle {
             inner: Arc::clone(&self.0),
             prefix,
@@ -215,7 +216,7 @@ impl Inner {
                 table.waiting.insert(path.clone(), parent.to_owned());
                 table.pending.push(Op::Watch(parent.to_owned(), false));
             } else {
-                eprintln!("file stream: cannot watch {}: not found", path.display());
+                log::warn!("file stream: cannot watch a path: not found");
             }
         }
         table.active = wanted;
@@ -234,7 +235,7 @@ impl Inner {
                 match op {
                     Op::Watch(path, recursive) => {
                         if let Err(err) = self.backend.watch(&path, recursive) {
-                            eprintln!("file stream: cannot watch {}: {err}", path.display());
+                            log::warn!("file stream: cannot watch a path: {err}");
                         }
                     }
                     Op::Unwatch(path) => self.backend.unwatch(&path),
@@ -243,16 +244,18 @@ impl Inner {
         }
     }
 
-    /// A root that did not exist is watched through an existing parent. When something appears
-    /// between that parent and the root, watches again from the nearer parent; returns the roots
-    /// that now exist, whose owners must read them once, since files may have come before the watch.
-    fn retry_waiting(&self, table: &mut Table, changed: &Path) -> Vec<PathBuf> {
+    /// A root that did not exist is watched through an existing parent. For each waiting root
+    /// that `moves` selects, watches again from its nearer parent; returns the roots that now
+    /// exist, whose owners must read them once, since files may have come before the watch.
+    fn retry_waiting(
+        &self,
+        table: &mut Table,
+        moves: impl Fn(&Path, &Path) -> bool,
+    ) -> Vec<PathBuf> {
         let moved: Vec<(PathBuf, PathBuf)> = table
             .waiting
             .iter()
-            .filter(|(root, parent)| {
-                root.starts_with(changed) && changed.starts_with(parent) && changed != *parent
-            })
+            .filter(|(root, parent)| moves(root, parent))
             .map(|(root, parent)| (root.clone(), parent.clone()))
             .collect();
         for (root, parent) in &moved {
@@ -274,13 +277,49 @@ impl Inner {
             .collect()
     }
 
+    /// A folder made between the check for a waiting root's nearest parent and the OS arming
+    /// that parent's watch raises no event. After a watch is armed, finds each waiting root's
+    /// nearest parent again until it stays the one watched, and sends its owners a rescan.
+    fn settle(&self) {
+        loop {
+            let (moved, rescans) = {
+                let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
+                let before = table.waiting.clone();
+                let made = self.retry_waiting(&mut table, |root, parent| {
+                    root.ancestors()
+                        .find(|near| near.is_dir())
+                        .is_some_and(|near| near != parent)
+                });
+                let moved = before != table.waiting || !made.is_empty();
+                let rescans: Vec<(Deliver, PathBuf)> = made
+                    .into_iter()
+                    .flat_map(|root| {
+                        owner_of(&table, &root)
+                            .into_iter()
+                            .map(move |deliver| (deliver, root.clone()))
+                    })
+                    .collect();
+                (moved, rescans)
+            };
+            self.apply();
+            for (deliver, path) in rescans {
+                deliver(&Change { path, rescan: true });
+            }
+            if !moved {
+                return;
+            }
+        }
+    }
+
     fn route(&self, raw: Raw) {
         if let Some(id) = raw.id {
             self.last.fetch_max(id, Ordering::Relaxed);
         }
         let (target, rescans) = {
             let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
-            let made = self.retry_waiting(&mut table, &raw.path);
+            let made = self.retry_waiting(&mut table, |root, parent| {
+                root.starts_with(&raw.path) && raw.path.starts_with(parent) && raw.path != parent
+            });
             let rescans: Vec<(Deliver, PathBuf)> = made
                 .into_iter()
                 .flat_map(|root| {
@@ -295,6 +334,7 @@ impl Inner {
         for (deliver, path) in rescans {
             deliver(&Change { path, rescan: true });
         }
+        self.settle();
         if target.is_empty() {
             return;
         }
@@ -419,7 +459,7 @@ impl Backend for Notify {
         });
         match watcher {
             Ok(watcher) => *self.watcher.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher),
-            Err(err) => eprintln!("file stream: no watcher: {err}"),
+            Err(err) => log::warn!("file stream: no watcher: {err}"),
         }
         false
     }
@@ -485,6 +525,8 @@ mod tests {
         crawls: AtomicUsize,
         sink: Mutex<Option<Sink>>,
         watched: Mutex<Vec<PathBuf>>,
+        /// A folder the OS makes while it arms the next watch, as a writer does in that gap.
+        makes: Mutex<Option<PathBuf>>,
     }
 
     struct Seam(Arc<Fake>);
@@ -498,6 +540,9 @@ mod tests {
         }
         fn watch(&self, path: &Path, _recursive: bool) -> io::Result<()> {
             self.0.watched.lock().unwrap().push(path.to_owned());
+            if let Some(folder) = self.0.makes.lock().unwrap().take() {
+                std::fs::create_dir_all(folder).unwrap();
+            }
             Ok(())
         }
         fn unwatch(&self, path: &Path) {
@@ -670,6 +715,18 @@ mod tests {
         fake.send(&dir.path().canonicalize().unwrap().join("a"), false, None);
         assert_eq!(seen.lock().unwrap().len(), 1);
         assert_eq!(fake.crawls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn fe8927g_a_folder_made_while_its_parent_is_armed_still_wakes_its_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let queue = root.join("a/b");
+        let (fake, stream) = stream(false, None);
+        *fake.makes.lock().unwrap() = Some(queue.clone());
+        let (_owner, seen) = owner(&stream, &queue, Scope::Folder);
+        assert_eq!(*seen.lock().unwrap(), [(queue.clone(), true)]);
+        assert_eq!(fake.watched.lock().unwrap().last(), Some(&queue));
     }
 
     #[test]
