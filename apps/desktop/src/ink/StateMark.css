@@ -3,7 +3,7 @@
   display: inline-block;
   inline-size: var(--space-2);
   block-size: var(--space-2);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
 }
 
 .state-mark[data-state="on"] {
