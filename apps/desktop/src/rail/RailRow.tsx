@@ -231,7 +231,7 @@ export const RailRowView = (props: {
   const statusLabel = () => {
     const status = doorStatus();
 
-    return status?.kind === "error" && connected.rail.dismissed(props.row.node) ? copy.dismissedFailure(status.label) : status?.label ?? "";
+    return idleEnd(status) || (status?.kind === "error" && connected.rail.dismissed(props.row.node) ? copy.dismissedFailure(status.label) : status?.label ?? "");
   };
 
   /** U7205a, U7205b: the reasons that once took a second line (waiting Door, unreachable Agent, resume wait, Door failure) as Tooltip words. */
@@ -255,7 +255,7 @@ export const RailRowView = (props: {
     const status = doorStatus();
     const cause = errorCause(status, connected.rail.dismissed(props.row.node));
 
-    return [LABELS[shown], cause ?? (statusLabel().toLowerCase() !== LABELS[shown].toLowerCase() ? statusLabel() : ""), idleEnd(status), ...reasons()].filter(Boolean).join(copy.comma);
+    return [LABELS[shown], cause ?? (statusLabel().toLowerCase() !== LABELS[shown].toLowerCase() ? statusLabel() : ""), ...reasons()].filter(Boolean).join(copy.comma);
   };
 
   // DCL1a: only the Agent's transcript can be inspected for an unreadable one; every other cause offers another delivery pass.

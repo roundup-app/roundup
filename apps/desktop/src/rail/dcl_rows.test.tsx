@@ -106,5 +106,6 @@ it("u6248c_waiting_row_has_no_button", async () => {
 it("ise8838c_the_row_shows_an_idle_end", async () => {
   await mountRail([agent("a", "done", "exited by signal: ended by idleness", { name: "job" })]);
 
-  expect(rowOf("job").querySelector("[aria-label*='Ended by idleness']")).not.toBeNull();
+  expect(rowOf("job").querySelector("[aria-label='Done, Ended by idleness']")).not.toBeNull();
+  expect(rowOf("job").getAttribute("aria-label")).toBe("job, Ended by idleness");
 });
