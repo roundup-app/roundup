@@ -89,21 +89,19 @@ async fn timed_out_retry(f: Fixture, id: &str) -> (Fixture, String) {
     f.until_attempt_changed(id, &old).await;
     // The ack bound starts once the new Terminal is claimed, and a stopped Retry shows what the
     // program printed; advance past the bound only once it has printed.
-    let printed = async {
-        loop {
-            if let Some(terminal) = f.terminals.list().await.first()
-                && f.terminals
-                    .read_screen(&terminal.id, None)
-                    .is_ok_and(|screen| !screen.lines.is_empty())
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+    let terminal = loop {
+        if let Some(terminal) = f.terminals.list().await.into_iter().next() {
+            break terminal.id;
         }
+        tokio::task::yield_now().await;
     };
-    tokio::time::timeout(Duration::from_secs(10), printed)
-        .await
-        .expect("the retried program prints within 10 s");
+    // The stream starts where the screen has read to, so a start past 0 means it has printed.
+    let mut output = f.terminals.subscribe_output(&terminal).unwrap();
+    if output.start() == 0 {
+        tokio::time::timeout(Duration::from_secs(10), output.next())
+            .await
+            .expect("the retried program prints within 10 s");
+    }
     tokio::time::sleep(Duration::from_millis(200)).await;
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(11)).await;
