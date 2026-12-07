@@ -4,6 +4,7 @@ import { padReadStorage } from "./padRead";
 import { usePadList } from "./padList";
 import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { expect } from "vitest";
+import { flush } from "solid-js";
 import type { Actor } from "@contracts/Actor";
 import type { Touch } from "@contracts/Touch";
 import type { Pad } from "@contracts/pad/Pad";
@@ -263,6 +264,9 @@ export const waitForReload = async (app: FakeApp, atLeast = 1) => {
 
   if (!settled) throw new Error("No mounted Pad list owns this read");
   await settled();
+  // A changed Revision is then read with `pad.read`, which settles a macrotask after the list does.
+  await new Promise(resolve => setTimeout(resolve, 0));
+  flush();
 };
 
 /** A resolved `pad.write` reply reaches `write`'s `adopt` call (PadDrawer.tsx) one microtask after a test's own `await` on the reply: `rpc` (fakeApp.ts) is itself `async`, so unwrapping the handler's promise takes one more turn than the test's direct `await` on that same promise. A test awaits this, after resolving a deferred `pad.write` reply, before the next input that depends on `adopt` having run. */

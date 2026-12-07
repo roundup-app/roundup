@@ -333,7 +333,7 @@ export const padHandlers = (store: PadStore, announce: Announce, actor: () => Ac
 
   const revised = (pad: Pad): Pad => {
     const prior = seen.get(pad.incarnation);
-    const revision = prior === undefined || prior.text === pad.text ? prior?.revision ?? pad.revision : prior.revision + 1;
+    const revision = Math.max(pad.revision, prior === undefined || prior.text === pad.text ? prior?.revision ?? pad.revision : prior.revision + 1);
 
     seen.set(pad.incarnation, { text: pad.text, revision });
 
@@ -356,14 +356,21 @@ export const padHandlers = (store: PadStore, announce: Announce, actor: () => Ac
 
       return { ...created };
     },
-    "pad.write": ({ name, text, expectedIncarnation, expectedRevision }) => changePad(store, announce, name, (pad) => {
+    "pad.write": ({ name, text, expectedIncarnation, expectedRevision }) => {
+      store.pads = store.pads.map(revised);
 
-      if (expectedIncarnation != null && expectedIncarnation !== pad.incarnation) throw new RpcError(CONFLICT, "the original pad creation changed");
+      return changePad(store, announce, name, (pad) => {
 
-      if (expectedRevision != null && expectedRevision !== pad.revision) throw new RpcError(CONFLICT, "the pad revision changed");
+        if (expectedIncarnation != null && expectedIncarnation !== pad.incarnation) throw new RpcError(CONFLICT, "the original pad creation changed");
 
-      return text === pad.text ? pad : { ...pad, text, updated_at: Date.now(), revision: pad.revision + 1 };
-    }),
+        if (expectedRevision != null && expectedRevision !== pad.revision) throw new RpcError(CONFLICT, "the pad revision changed");
+
+        const written = text === pad.text ? pad : { ...pad, text, updated_at: Date.now(), revision: pad.revision + 1 };
+        seen.set(written.incarnation, { text: written.text, revision: written.revision });
+
+        return written;
+      });
+    },
     "pad.rename": ({ name, newName, expectedIncarnation }) => {
       const pad = find(store.pads, (entry) => padKey(entry.name) === padKey(name), `pad ${name}`);
 

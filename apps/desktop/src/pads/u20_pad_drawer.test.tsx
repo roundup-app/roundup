@@ -64,7 +64,7 @@ describe("u20 open and edit", () => {
     expect(app.calls.slice(before).find(call => call.method === "provenance.history")?.params).toEqual({ item: "pad:auth-notes" });
   });
 
-  it("u20_pad_changed_for_the_open_pad_calls_pad_list_not_pad_read_and_refreshes_its_text", async () => {
+  it("u20_pad_changed_for_the_open_pad_calls_pad_list_and_one_pad_read_and_refreshes_its_text", async () => {
     const { app, state, calls } = await openShelf([
       padOf("auth-notes", AGENT, "v1"),
     ]);
@@ -80,7 +80,7 @@ describe("u20 open and edit", () => {
     });
     await waitFor(() => expect(screen.getByLabelText("Pad body").textContent).toContain("v2"));
 
-    expect(calls().slice(before).sort()).toEqual(["pad.list", "provenance.history"]);
+    expect(calls().slice(before).sort()).toEqual(["pad.list", "pad.read", "provenance.history"]);
   });
 
   it("u20_focusing_an_agents_read_only_text_does_not_stop_it_refreshing", async () => {
@@ -242,8 +242,9 @@ describe("u20 open and edit", () => {
   });
 
   it("u20_an_older_pad_list_reply_that_arrives_late_never_wins", async () => {
-    const { app } = await openShelf([padOf("auth-notes", AGENT, "v0")]);
+    const { app, state } = await openShelf([padOf("auth-notes", AGENT, "v0")]);
     const field = await openPad("auth-notes");
+    state.pads = [{ ...padOf("auth-notes", AGENT, "newest"), revision: 3 }];
     const replies: ReturnType<typeof deferred<Pad[]>>[] = [];
     app.handlers["pad.list"] = () => {
       const reply = deferred<Pad[]>();
@@ -266,11 +267,11 @@ describe("u20 open and edit", () => {
     await waitFor(() => expect(replies.length).toBe(2));
     const newest = replies.length - 1;
 
-    replies.at(-1)?.resolve([padOf("auth-notes", AGENT, "newest")]);
+    replies.at(-1)?.resolve([{ ...padOf("auth-notes", AGENT, "newest"), revision: 3 }]);
     await waitFor(() => expect(screen.getByLabelText("Pad body").textContent).toContain("newest"));
     replies
       .slice(0, newest)
-      .forEach((older) => older.resolve([padOf("auth-notes", AGENT, "older")]));
+      .forEach((older) => older.resolve([{ ...padOf("auth-notes", AGENT, "older"), revision: 2 }]));
     await Promise.resolve();
     await Promise.resolve();
 
