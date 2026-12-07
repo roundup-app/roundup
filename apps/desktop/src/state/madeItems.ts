@@ -4,6 +4,7 @@ import type { MadeItem } from "@contracts/links/MadeItem";
 import type { AppSeam } from "../app/seam";
 import type { Events } from "../app/events";
 import { logFailure } from "../app/log";
+import { copy } from "./copy";
 
 /** LH20: each Agent's made list, read once on first sight and read again on each `agent.made` event; empty until it arrives. */
 export const createMadeItems = (app: AppSeam, events: Events, daemonExit: Accessor<unknown>) => {
@@ -25,7 +26,7 @@ export const createMadeItems = (app: AppSeam, events: Events, daemonExit: Access
   };
 
   // The header has no failure line: a failed read leaves the list as it was, and the next event reads again.
-  const load = (id: string) => void app.rpc("agent.made", { id }).then(list => cell(id)[1](list), error => logFailure("agent.made failed", error));
+  const load = (id: string) => void app.rpc("agent.made", { id }).then(list => cell(id)[1](list), error => logFailure(copy.agentMadeLog, error));
 
   onCleanup(events.subscribe(event => {
     if (event.name === "agent.made") load(event.data.id);

@@ -75,7 +75,7 @@ export const LinksHeader = (props: { active: () => boolean }) => {
     editor: () => {
       const id = door()?.id;
 
-      if (id) void app.rpc("agent.dir", { id }).then(({ path }) => app.openInEditor(path)).catch(logFailureAs("Opening an agent directory failed", undefined));
+      if (id) void app.rpc("agent.dir", { id }).then(({ path }) => app.openInEditor(path)).catch(logFailureAs(copy.openAgentDirectoryLog, undefined));
     },
     terminal: () => {
       const id = door()?.id;
@@ -87,11 +87,11 @@ export const LinksHeader = (props: { active: () => boolean }) => {
 
       if (item.kind === "pad") drawer.open(() => <PadHost name={item.id} />, "pointer", { kind: "pad", project: project.path });
       // LH22: a file opens as Made opens a Deliverable (DV5); a gone one shows no error and the list is read again.
-      else void openDeliverable(app, project.path, item.id).then(cause => { if (cause && agent) made.refresh(agent); }, logFailureAs("Opening a deliverable failed", undefined));
+      else void openDeliverable(app, project.path, item.id).then(cause => { if (cause && agent) made.refresh(agent); }, logFailureAs(copy.openDeliverableLog, undefined));
     },
     // LH28: the path is the Daemon's resolved one; the editor opens at its line as the Changes view's E key does.
-    file: (path: string, line?: number) => void app.openInEditor(path, line).catch(logFailureAs("Opening a file failed", undefined)),
-    open: (url: string) => void app.openTarget({ kind: "url", url }).catch(logFailureAs("Opening a link failed", undefined)),
+    file: (path: string, line?: number) => void app.openInEditor(path, line).catch(logFailureAs(copy.openFileLog, undefined)),
+    open: (url: string) => void app.openTarget({ kind: "url", url }).catch(logFailureAs(copy.openLinkLog, undefined)),
   };
 
   return (

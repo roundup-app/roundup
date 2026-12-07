@@ -8,6 +8,10 @@ const WORDS = 5;
 
 /** LH7, LH10: the header's words; an entry's own tooltip comes from the side call. */
 export const copy = {
+  openAgentDirectoryLog: "Opening an agent directory failed",
+  openDeliverableLog: "Opening a deliverable failed",
+  openFileLog: "Opening a file failed",
+  openLinkLog: "Opening a link failed",
   editor: sharedCopy.openInEditor,
   terminal: "Open Terminal here",
   expand: "Show links",

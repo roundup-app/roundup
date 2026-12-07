@@ -1,5 +1,6 @@
 import type { AppSeam } from "./seam";
 import { logFailure } from "./log";
+import { copy } from "./copy";
 
 const web = new Set(["http:", "https:", "mailto:"]);
 
@@ -22,7 +23,7 @@ export const routeWebLinks = (doc: Document, app: Pick<AppSeam, "openTarget">): 
 
     if (!target || !web.has(target.protocol) || target.origin === new URL(doc.baseURI).origin) return;
 
-    void app.openTarget({ kind: "url", url: target.href }).catch(error => logFailure("Opening a link failed", error));
+    void app.openTarget({ kind: "url", url: target.href }).catch(error => logFailure(copy.openLinkLog, error));
   };
 
   doc.addEventListener("click", route, true);

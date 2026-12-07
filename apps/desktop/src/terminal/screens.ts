@@ -229,7 +229,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
       holder.ready = true;
 
       if (holder.shownSize && holder.stream) resize(id, holder.emulator.fit());
-    }).catch(logFailureAs("Terminal emulator ready failed", undefined));
+    }).catch(logFailureAs(appCopy.emulatorReadyLog, undefined));
 
     return holder;
   };

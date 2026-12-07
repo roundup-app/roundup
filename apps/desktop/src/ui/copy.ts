@@ -1,6 +1,7 @@
 import { copy as sharedCopy } from "../sharedCopy";
 
 export const copy = {
+  alertActionLog: "Native alert action failed",
   confirming: "Confirming…",
   removing: sharedCopy.removing,
   copying: sharedCopy.copying,

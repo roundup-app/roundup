@@ -140,7 +140,7 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
     if (swept || linked === undefined) return;
     swept = true;
 
-    if (linked) void app.rpc("todo.checkPrs", null).then(undefined, error => logFailure("todo.checkPrs failed", error));
+    if (linked) void app.rpc("todo.checkPrs", null).then(undefined, error => logFailure(copy.checkPrsLog, error));
   });
 
   const handedRead = createRead(() => app.rpc("todo.listHanded", null), reply => { setFacts(() => reply); });

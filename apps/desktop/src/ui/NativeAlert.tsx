@@ -91,7 +91,7 @@ export const NativeAlert = (props: {
       if (!(error instanceof Error)) throw error;
 
       if (mine === generation && props.open) {
-        logFailure("Native alert action failed", error);
+        logFailure(copy.alertActionLog, error);
         setFailure(plainFailure(error));
         queueMicrotask(() => focus(() => line?.querySelector("button")?.focus()));
       }
