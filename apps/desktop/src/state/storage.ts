@@ -168,7 +168,8 @@ export const storedValue = <T>(key: string, schema: v.GenericSchema<unknown, T>,
     }
   };
 
-  const commit = (value: T | null, remove: boolean, expected?: T | null): Promise<string | null> => {
+  // U8909d: this App is the store's only writer, so a save checks the records it holds; only an explicit Retry re-reads the file.
+  const commit = (value: T | null, remove: boolean, expected?: T | null, reread = false): Promise<string | null> => {
     const revision = adapterRevision;
 
     // Capture before queuing; a caller's later mutation must never alter an older save.
@@ -191,7 +192,7 @@ export const storedValue = <T>(key: string, schema: v.GenericSchema<unknown, T>,
     const verify = async (): Promise<T | null> => {
       if (!initialized) throw new Error(storageCopy.notRestored);
 
-      if (!browser) await reopen();
+      if (!browser && reread) await reopen();
       const current = restore();
 
       if (current.status === "failed" && (current.cause === "unreadable" || expected !== undefined)) throw new Error(storageCopy.readFailure(current.cause));
@@ -259,7 +260,7 @@ export const storedValue = <T>(key: string, schema: v.GenericSchema<unknown, T>,
       if (failure === null) onRetained?.();
       setFailures(previous => [
         ...previous.filter(entry => entry.key !== key),
-        ...(failure === null ? [] : [{ key, cause: failure, retry: () => commit(remove ? null : v.parse(schema, JSON.parse(bytes)), remove, base) }]),
+        ...(failure === null ? [] : [{ key, cause: failure, retry: () => commit(remove ? null : v.parse(schema, JSON.parse(bytes)), remove, base, true) }]),
       ]);
 
       return failure;

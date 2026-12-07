@@ -19,6 +19,8 @@ const native = { disk, cache, save };
 
 const logged: string[] = [];
 
+const loads = vi.fn();
+
 /** Every try of a save, quiet retries included, fails with this cause. */
 const failEverySave = (cause: string) => save.mockImplementation(async () => { throw new Error(cause); });
 
@@ -32,6 +34,7 @@ beforeEach(() => {
     if (command === "plugin:resources|close") return;
 
     if (command === "plugin:store|load") {
+      loads();
       cache.clear();
 
       for (const [key, value] of disk) cache.set(key, structuredClone(value));
@@ -55,7 +58,7 @@ beforeEach(() => {
   } });
 });
 
-afterEach(() => { localStorage.clear(); disk.clear(); cache.clear(); logged.length = 0; landEverySave(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); useBrowserStorage(window.localStorage); });
+afterEach(() => { localStorage.clear(); disk.clear(); cache.clear(); logged.length = 0; loads.mockClear(); landEverySave(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); useBrowserStorage(window.localStorage); });
 
 it("n5467b_old_browser_storage_is_refused", async () => {
   localStorage.setItem("roundup:unknown-retired-family", "{invalid sentinel");
@@ -267,4 +270,15 @@ it("u8909c_drafts_after_a_save_that_landed_but_failed_save_again", async () => {
   const next = drafts.edit(destination, { text: "second" }, null, "ordinary");
   expect(await next.retained).toBeNull();
   expect(storageProblems()).toEqual([]);
+});
+
+it("u8909d_a_save_reads_no_file", async () => {
+  expect(await initializeStorage()).toBeNull();
+  loads.mockClear();
+  const value = storedValue("roundup:open-tab", v.string());
+  expect(await value.write("/one")).toBeNull();
+  expect(await value.write("/two", "/one")).toBeNull();
+  expect(await draftStorage("/no-read").edit({ surface: "ask", object: "q", recipient: null }, { text: "t" }, null, "ordinary").retained).toBeNull();
+  expect(loads).not.toHaveBeenCalled();
+  expect(save).toHaveBeenCalledTimes(3);
 });

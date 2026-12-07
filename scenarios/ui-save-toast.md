@@ -1,6 +1,6 @@
-# UI: a save the next try fixes shows nothing (U8909a to U8909c)
+# UI: a save the next try fixes shows nothing (U8909a to U8909d)
 
-Module: `apps/desktop/src/state` with the save toast's copy in `apps/desktop/src/app/copy.ts` and `apps/desktop/src/sharedCopy.ts`. Ids: U8909a–U8909c. Work order: [#8909](https://github.com/roundup-app/roundup/issues/8909), key `issue-noise-save-toast`. Source: the owner's toast of 2026-12-07 00:26, "Could not save saved work: stage save of store <path>/work.json: Operation not permitted (os error 1) at path <path>/.tmpXXXX. Retry saving.", which the next save repaired, and a "Saved work was changed" toast after a failed save. Adds no contract, RPC method, App command or Token; no change to the toast's layout, width or buttons.
+Module: `apps/desktop/src/state` with the save toast's copy in `apps/desktop/src/app/copy.ts` and `apps/desktop/src/sharedCopy.ts`. Ids: U8909a–U8909d. Work order: [#8909](https://github.com/roundup-app/roundup/issues/8909), key `issue-noise-save-toast`. Source: the owner's toast of 2026-12-07 00:26, "Could not save saved work: stage save of store <path>/work.json: Operation not permitted (os error 1) at path <path>/.tmpXXXX. Retry saving.", which the next save repaired, and a "Saved work was changed" toast after a failed save. Adds no contract, RPC method, App command or Token; no change to the toast's layout, width or buttons.
 
 Policy amendment: U8909a replaces U3791a's one repeat of a local write (`scenarios/failure-handling.md`) with three backed-off retries, as U6249b did for reads. U3791a's other local-write clauses stand: the retry writes the same captured value and never overwrites a newer one.
 
@@ -10,7 +10,9 @@ Policy amendment: U8909a replaces U3791a's one repeat of a local write (`scenari
 
 **U8909c the App's own saves are no conflict.** Given saves that only this App made, then none reports "changed": (1) a second save of a key queued on the same read as an earlier unsettled one accepts the earlier one's value as its base; (2) a save that landed on disk but failed after (a sync or read-back error) compares equal to itself on its retry, in the form a read returns; (3) the drafts holder accepts its own failed writes since its last save as its baseline. A value no save of this App wrote still refuses as U3787f says. Tests: `u8909c_saves_of_one_key_queued_on_the_same_read_are_no_conflict` and `u8909c_drafts_after_a_save_that_landed_but_failed_save_again` in `apps/desktop/src/state/u3787f_storage.test.ts`; `u3787f_retry_never_rebases_an_older_write` keeps the real conflict.
 
+**U8909d a save reads no file.** Given an open native store, when a save of any key runs, then it checks against the records the App holds and writes; it never reloads `work.json` (no `plugin:store|load`). This App is the store's only writer. Only an explicit Retry of a failed save, and the drafts holder's `retry`, reload the file first. Test: `u8909d_a_save_reads_no_file` in `apps/desktop/src/state/u3787f_storage.test.ts` (three saves, three `save` calls, no `load`). Measured on a copy of the owner's 3.87 MB `work.json` with Node as a proxy for the native read and the IPC copy: a save took 74.6 ms median before (53.1 ms reload, 21.5 ms write) and 21.5 ms after.
+
 ## Not here
 
-- `work.json` size: 3.8 MB, of which Terminal history (`roundup:terminal-scrollback`, 599 keys, 461 live) is most; each save rewrites the whole file. Trimming it is #8909's remaining bar, in `apps/desktop/src/terminal`.
+- Terminal history in `work.json` (`roundup:terminal-scrollback`, 599 keys, most of the 3.87 MB): #8896 moves it out; Terminals reopen from the Daemon's catch-up.
 - The Rail command notice still prints a failed Rail save's cause; it is the Rail's own line, not the save toast.
