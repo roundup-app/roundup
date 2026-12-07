@@ -1,7 +1,8 @@
 import { throttle } from "@solid-primitives/scheduled";
 import { forgetScrollback, retainScrollback } from "./scrollback";
 import { copy as appCopy } from "./copy";
-import { createSignal, getOwner, runWithOwner, useContext, type Accessor } from "solid-js";
+import { makeEventListener } from "@solid-primitives/event-listener";
+import { createRoot, createSignal, getOwner, runWithOwner, useContext, type Accessor } from "solid-js";
 import { WritingContext } from "../state/writing";
 import type { ConnectedProject } from "../state/connectedProject";
 import { createClipboard } from "./clipboard";
@@ -68,6 +69,7 @@ type Holder = {
   emulator: Emulator;
   host: HTMLElement | null;
   stopClipboard: (() => void) | null;
+  focused: boolean;
   atBottom: Accessor<boolean>;
   rows: Accessor<ViewRows | null>;
   returnToBottom: () => void;
@@ -201,7 +203,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     emulator.onScroll(() => setAtBottom(emulator.isAtBottom()));
     emulator.onRows?.(next => setRows(next));
     emulator.onInput((bytes, userInput = true) => {
-      if ((userInput && !isFocused(id)) || exited(id) || daemonExit() !== null || readOnlyIn(rail.nodes, id)) return;
+      if ((userInput && !holders.get(id)?.focused) || exited(id) || daemonExit() !== null || readOnlyIn(rail.nodes, id)) return;
 
       if (userInput) { returnToBottom(); writing?.typed(bytes); }
 
@@ -214,7 +216,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
         if (after != null) retain(id, holder, after);
       }, 2000),
-      host: null, emulator, ready: !emulator.ready, incarnation: rail.terminals().find(terminal => terminal.id === id)?.incarnation, stopClipboard: null, atBottom, rows, returnToBottom, stream: null, complete: false, shownSize: null, resizeSize: null,
+      host: null, emulator, ready: !emulator.ready, focused: false, incarnation: rail.terminals().find(terminal => terminal.id === id)?.incarnation, stopClipboard: null, atBottom, rows, returnToBottom, stream: null, complete: false, shownSize: null, resizeSize: null,
     };
 
     holders.set(id, holder);
@@ -242,7 +244,30 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
     holder.stopClipboard?.();
     holder.host = host;
-    holder.stopClipboard = clipboard.listen(id, host);
+    holder.focused = false;
+
+    const stopClipboard = clipboard.listen(id, host);
+
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+
+      holder.focused = target instanceof HTMLElement && target.closest<HTMLElement>("[data-terminal]")?.dataset.terminal === id
+        && !target.closest("[hidden], [inert]");
+    };
+
+    const onFocusOut = () => { holder.focused = false; };
+
+    const stopFocus = runWithOwner(emulatorOwner, () => createRoot(dispose => {
+      makeEventListener(host, "focusin", onFocusIn);
+      makeEventListener(host, "focusout", onFocusOut);
+
+      return dispose;
+    }));
+
+    holder.stopClipboard = () => {
+      stopClipboard();
+      stopFocus?.();
+    };
 
     const size = holder.emulator.show(host, focus);
 
@@ -268,6 +293,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
     if (holder) {
       holder.host = null;
+      holder.focused = false;
       void release(id, holder).then(watches.reconcile);
     }
   };
