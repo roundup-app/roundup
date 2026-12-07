@@ -1,8 +1,7 @@
 //! Rule 7 as a command: measure the Daemon, compare with the budgets file, fail on a miss.
-// The benchmark CLI's stderr is its report, not a log (S8888e).
-#![allow(clippy::print_stderr)]
 
 pub mod budget;
+pub mod report;
 mod error;
 pub use error::{Error, Unmatched};
 pub use measure::flood;

@@ -116,7 +116,7 @@ async fn s8888d_log_holds_ids_never_prompt_name_or_path() {
 }
 
 #[test]
-fn s8888e_every_crate_but_rup_and_perf_denies_print_stderr() {
+fn s8888e_an_eprintln_in_a_daemon_crate_fails_clippy() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     for entry in std::fs::read_dir(crates).unwrap() {
         let dir = entry.unwrap().path();
@@ -124,7 +124,7 @@ fn s8888e_every_crate_but_rup_and_perf_denies_print_stderr() {
         let Ok(manifest) = std::fs::read_to_string(dir.join("Cargo.toml")) else {
             continue;
         };
-        if name == "rup" || name == "perf" {
+        if name == "rup" {
             continue;
         }
         let inherits = manifest.contains("[lints]\nworkspace = true");

@@ -2,7 +2,6 @@
 //! Terminals hosted by a local herdr-core, as the spike's `corebench` measured them. Prints
 //! the median of `--runs` fresh cores as JSON next to `just perf`'s PTY numbers; no budget is
 //! changed and no Terminal of roundup is switched.
-#![allow(clippy::print_stderr)] // the benchmark CLI's stderr is its report (S8888e)
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -352,11 +351,12 @@ fn median(mut v: Vec<f64>) -> f64 {
 }
 
 fn main() -> ExitCode {
+    perf::report::init();
     let a = Args::parse();
     let home = match Scratch::new() {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("perf-herdr: {e}");
+            log::warn!("perf-herdr: {e}");
             return ExitCode::from(2);
         }
     };
@@ -365,7 +365,7 @@ fn main() -> ExitCode {
         match one_run(&a, &home) {
             Ok(s) => samples.push(s),
             Err(e) => {
-                eprintln!("perf-herdr: {e}");
+                log::warn!("perf-herdr: {e}");
                 return ExitCode::from(2);
             }
         }
@@ -385,7 +385,7 @@ fn main() -> ExitCode {
     });
     println!("{report:#}");
     if let Err(e) = std::fs::write(&a.out, report.to_string()) {
-        eprintln!("perf-herdr: {}: {e}", a.out.display());
+        log::warn!("perf-herdr: {}: {e}", a.out.display());
         return ExitCode::from(2);
     }
     // NaN fails: a metric that was not measured is not a pass.

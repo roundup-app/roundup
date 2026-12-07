@@ -3794,6 +3794,8 @@ dependencies = [
  "base64 0.23.1",
  "clap",
  "contracts",
+ "fern",
+ "log",
  "notify",
  "rpc",
  "rupd",

@@ -1,5 +1,4 @@
 //! U3010d: consume native presentation evidence without starting an App or window.
-#![allow(clippy::print_stderr)] // the benchmark CLI's stderr is its report (S8888e)
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -167,6 +166,7 @@ fn write_report(path: &Path, report: &Value) -> std::io::Result<()> {
 }
 
 fn main() -> ExitCode {
+    perf::report::init();
     let args = Args::parse();
     let (exit, report) = match std::fs::read(&args.input) {
         Ok(bytes) => analyze(&bytes),
@@ -176,7 +176,7 @@ fn main() -> ExitCode {
         ),
     };
     if let Err(error) = write_report(&args.out, &report) {
-        eprintln!("perf-presentation: {error}");
+        log::warn!("perf-presentation: {error}");
         return ExitCode::from(2);
     }
     ExitCode::from(exit)

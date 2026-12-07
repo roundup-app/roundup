@@ -1,5 +1,4 @@
 //! R24 native acquisition. Linux never authorizes or opens this window.
-#![allow(clippy::print_stderr)] // the benchmark CLI's stderr is its report (S8888e)
 use clap::Parser;
 use perf::{
     app::{self, Workload},
@@ -21,18 +20,19 @@ struct Args {
 }
 #[tokio::main]
 async fn main() -> ExitCode {
+    perf::report::init();
     // No parsing of files, builds, commands or window interaction before these guards.
     if let Err(e) = idle::guard(
         std::env::var("ROUNDUP_ALLOW_WINDOW").ok().as_deref(),
         std::env::consts::OS,
     ) {
-        eprintln!("{e}");
+        log::warn!("{e}");
         return ExitCode::from(2);
     }
     match run(Args::parse()).await {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
-            eprintln!("perf-idle: {e}");
+            log::warn!("perf-idle: {e}");
             ExitCode::from(2)
         }
     }
