@@ -195,7 +195,7 @@
     Method { name: "events.subscribe", params: "common_SubscribeParams | null", result: "common_SubscribeResult" },
     Method { name: "provenance.history", params: "common_HistoryParams", result: "common_Touch[]" },
     Method { name: "provenance.touched", params: "common_TouchedParams", result: "common_Touch[]" },
-    Method { name: "terminal.output", params: "terminal_TerminalId", result: "terminal_OutputStarted" },
+    Method { name: "terminal.output", params: "terminal_OutputSelect", result: "terminal_OutputStarted" },
     Method { name: "terminal.outputStop", params: "terminal_TerminalId", result: "null" },
     Method { name: "search.find", params: "search_FindParams", result: "search_Found" },
     Method { name: "todo.checkPr", params: "todo_TodoId", result: "todo_PrCheck" },
