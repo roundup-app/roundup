@@ -1,4 +1,5 @@
 use super::*;
+use std::io::Write;
 
 impl Daemon {
     /// `dir` is the Project's data folder (N1); it is created if missing. The Project folder is
@@ -184,7 +185,8 @@ impl Daemon {
         let messages_at = begun.elapsed();
         // R3696c: the retained open total cannot distinguish image IO from store initialization.
         // Emit once, after the measured work, into perf's existing startup log.
-        log::warn!(
+        let _ = writeln!(
+            std::io::stderr(),
             "startup: stores {}",
             serde_json::json!({
                 "storage_ms": storage_at.as_secs_f64() * 1e3,

@@ -265,7 +265,7 @@ impl Run {
                 .any(|op| op == "push" || op == "message.send"),
             "send attempted while stopped: {attempts}"
         );
-        let log = self.log.lock();
+        let log = std::fs::read_to_string(self.data.path().join("rupd.log")).unwrap_or_default();
         assert!(
             !log.contains("push failed") && !log.contains("refused"),
             "refusal while stopped: {log}"

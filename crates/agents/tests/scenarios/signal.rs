@@ -154,6 +154,7 @@ async fn child_signals_payloads_the_adapter_refuses() {
     if std::env::var_os(NOISY_CHILD).is_none() {
         return;
     }
+    crate::common::log_to_stderr();
     let f = Fixture::running("sleep 30");
     let node = f.spawn(None, None).await.unwrap();
     for payload in [

@@ -16,6 +16,28 @@ use serde_json::{Value, json};
 use terminal::Terminals;
 use tokio::sync::broadcast::Receiver;
 
+struct StderrLog;
+
+impl log::Log for StderrLog {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "{} {}", record.level(), record.args());
+    }
+
+    fn flush(&self) {}
+}
+
+/// Child-process tests read the facade's lines from their own stderr.
+pub fn log_to_stderr() {
+    if log::set_logger(&StderrLog).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
+}
+
 pub const PATIENCE: Duration = Duration::from_secs(10);
 
 pub struct Fixture {
