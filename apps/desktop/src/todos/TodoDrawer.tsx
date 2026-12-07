@@ -50,7 +50,7 @@ type Connected = ReturnType<typeof useConnectedProject>;
 const createFullTodo = ({ app, events }: Connected, id: () => number) => {
   const [full, setFull] = createSignal<Todo | null>(null);
 
-  void failureOf(async () => { const read = await app.rpc("todo.get", { id: id() }); setFull(held => held ?? read); });
+  void failureOf(async () => { const read = await app.rpc("todo.get", { id: id() }); setFull(prior => prior ?? read); });
   onCleanup(events.subscribe(event => { if ((event.name === "todo.created" || event.name === "todo.updated") && event.data.id === id()) setFull(event.data); }));
 
   return full;
@@ -65,7 +65,7 @@ const readTodo = (app: Connected["app"], id: number, onFailure: (message: string
   });
 };
 
-const blockerDrafts = (base: Todo, original: Todo, action: "add" | "remove", blocker: number, expected: number | null, next: (blockers: number[]) => number[]) => {
+const blockerDrafts = (base: Todo, original: Pick<Todo, "title" | "body" | "done" | "blockers">, action: "add" | "remove", blocker: number, expected: number | null, next: (blockers: number[]) => number[]) => {
   const origin = { home: base.home, originalTitle: original.title, originalBody: original.body, originalDone: original.done,
     originalBlockers: original.blockers.map(String), originalChange: expected, action, blocker };
 
