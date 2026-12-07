@@ -50,13 +50,13 @@ pub(super) async fn type_queued(
 ) {
     let mut writer = Some(writer);
     while let Some(input) = queued.recv().await {
-        let Some(mut held) = writer.take() else {
+        let Some(mut sink) = writer.take() else {
             return;
         };
         let clock = Arc::clone(&clock);
-        let Ok((held, go_on)) = tokio::task::spawn_blocking(move || {
-            let go_on = type_one(number, input, &mut *held, &*clock);
-            (held, go_on)
+        let Ok((sink, go_on)) = tokio::task::spawn_blocking(move || {
+            let go_on = type_one(number, input, &mut *sink, &*clock);
+            (sink, go_on)
         })
         .await
         else {
@@ -65,7 +65,7 @@ pub(super) async fn type_queued(
         if !go_on {
             return;
         }
-        writer = Some(held);
+        writer = Some(sink);
     }
 }
 
