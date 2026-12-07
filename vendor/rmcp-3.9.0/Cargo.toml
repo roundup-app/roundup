@@ -828,7 +828,7 @@ version = "2"
 features = ["serde"]
 
 [dependencies.jiff]
-version = "0.2"
+version = "1"
 features = ["std"]
 default-features = false
 
