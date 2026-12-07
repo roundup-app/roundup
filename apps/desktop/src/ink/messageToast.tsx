@@ -26,7 +26,7 @@ export const MessageBody = (props: FailureLine) => (
   // U8004c: the card wraps the message whole, so no title repeats it.
   <div class={`message-body${props.class ? ` ${props.class}` : ""}`}>
     <Show when={props.message}>{message => <ErrorLine message={message()} content={props.content} notice={props.notice} details={props.details} />}</Show>
-    <div class="message-actions">{props.action}<RecoveryButtons recover={props.recover} dismiss={props.dismiss} dismissIn={props.dismissIn} /></div>
+    <div class="message-actions">{props.action}<RecoveryButtons recover={props.recover} dismiss={props.dismiss} dismissIn={props.dismissIn} report={!props.notice && props.message} /></div>
   </div>
 );
 

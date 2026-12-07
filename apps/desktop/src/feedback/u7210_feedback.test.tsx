@@ -26,7 +26,7 @@ import { copy } from "./copy";
 import { versionsText } from "./facts";
 import { Feedback } from "./Feedback";
 import { requestFeedback } from "../feedbackRequest";
-import { ErrorLine } from "../ink/ErrorLine";
+import { DialogFailure } from "../ink/MountedLine";
 import { notice, notices } from "../testing/notices";
 
 const ISSUE = "https://github.com/roundup-app/roundup/issues/7300";
@@ -511,7 +511,7 @@ it("af2_a_failed_send_keeps_the_draft_and_a_sent_one_is_gone", async () => {
 
 it("af5_report_opens_the_dialog_with_the_error_text", async () => {
   await mount();
-  render(() => <ErrorLine message="Could not open the Terminal" />);
+  render(() => <DialogFailure message="Could not open the Terminal" dismiss={() => {}} />);
   fireEvent.click(screen.getByRole("button", { name: "Report…" }));
   await waitFor(() => expect(field().value).toBe("Could not open the Terminal"));
   expect(

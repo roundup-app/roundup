@@ -7,9 +7,9 @@ import "./failureLine.css";
 /** U7314a: a failure a dialog shows for its own form. The Toast region sits under a dialog's backdrop, so the failure shows in the dialog from an element mounted only while it holds; it is announced once (U80) and takes no place before or after. */
 export const DialogFailure = (props: Dismissible & { message: string | null | false | undefined; action?: JSX.Element; notice?: boolean | undefined; report?: false | undefined }) => (
   <Show when={props.message}>{message => <div class="mounted-line">
-    <ErrorLine message={message()} notice={props.notice} report={props.report} />
+    <ErrorLine message={message()} notice={props.notice} />
     {props.action}
-    <RecoveryButtons recover={props.recover} dismiss={props.dismiss} />
+    <RecoveryButtons recover={props.recover} dismiss={props.dismiss} report={!props.notice && props.report !== false && message()} />
   </div>}</Show>
 );
 
@@ -32,6 +32,6 @@ export const InlineStatus = (props: { text: string | null | false | undefined })
 export const BlockedFailure = (props: Pick<Blocked, "recover"> & { message: string | null | false | undefined; content?: JSX.Element }) => (
   <Show when={props.message}>{message => <div class="mounted-line">
     <ErrorLine message={message()} content={props.content} />
-    <RecoveryButtons recover={props.recover} />
+    <RecoveryButtons recover={props.recover} report={message()} />
   </div>}</Show>
 );

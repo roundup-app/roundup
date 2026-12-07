@@ -5,10 +5,9 @@ import { copy } from "./copy";
 import { Icon } from "./Icon";
 import { createCut } from "./Tip";
 import { Tip } from "../ui/Tip";
-import { requestFeedback } from "../feedbackRequest";
 import "./failureLine.css";
 
-export const ErrorLine = (props: { message: string; content?: JSX.Element; notice?: boolean | undefined; details?: string | null | undefined; /** AF5: the Report… beside every failure; the feedback dialog's own failure leaves it out. */ report?: false | undefined }) => {
+export const ErrorLine = (props: { message: string; content?: JSX.Element; notice?: boolean | undefined; details?: string | null | undefined }) => {
   const [ref, cut] = createCut(() => props.message);
 
   return (
@@ -20,7 +19,6 @@ export const ErrorLine = (props: { message: string; content?: JSX.Element; notic
         </p>
       )}
     </Tip>
-    <Show when={!props.notice && props.report !== false}><button type="button" data-button="quiet" data-report-failure onMouseDown={event => event.preventDefault()} onClick={() => requestFeedback({ kind: "error", text: props.message })}>{copy.report}</button></Show>
     <Show when={props.details}>{details => <Collapsible.Root class="failure-details"><Collapsible.Trigger data-button="quiet" class="failure-details-trigger">{copy.details}</Collapsible.Trigger><Collapsible.Content><pre class="failure-details-text">{details()}</pre></Collapsible.Content></Collapsible.Root>}</Show>
     </>
   );
