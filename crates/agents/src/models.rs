@@ -5,7 +5,7 @@ use contracts::project::{Choice, EngineOffer, ModelList, ProjectModels};
 use rpc::{RpcError, code};
 
 use crate::claude_code::{self, Role};
-use crate::{codex, opencode};
+use crate::{agy, codex, opencode};
 
 fn choices(table: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> Vec<Choice> {
     table
@@ -23,6 +23,7 @@ pub(crate) enum Adapter {
     ClaudeCode,
     OpenCode,
     Codex,
+    Agy,
 }
 
 impl Adapter {
@@ -35,7 +36,14 @@ impl Adapter {
             Self::ClaudeCode => claude_code::starting(clock),
             Self::OpenCode => opencode::starting(clock),
             Self::Codex => codex::starting(clock),
+            Self::Agy => agy::starting(clock),
         }
+    }
+
+    /// AY2: whether the vendor fires no start Signal for a resume, so the launch itself is the
+    /// ack A22 waits for.
+    pub(crate) fn acks_resume_at_launch(self) -> bool {
+        self == Self::Agy
     }
 
     /// OA4: whether the launch carries the opening prompt, so no first Steer is owed.
@@ -48,7 +56,8 @@ impl Adapter {
 /// gone. Each Adapter removes only its own files, so the Engine need not be known.
 pub(crate) fn discard_launch(dir: &std::path::Path, id: &str) -> std::io::Result<()> {
     claude_code::Launcher::discard(dir, id)?;
-    opencode::discard(dir, id)
+    opencode::discard(dir, id)?;
+    agy::discard(dir, id)
 }
 
 /// OA4: the Adapter Engine `engine` names; `None` is the Daemon's current Adapter, and an id no
@@ -61,6 +70,7 @@ pub(crate) fn adapter(engine: Option<&str>) -> Result<Adapter, RpcError> {
         }
         Some(id) if id == opencode::engine().0 => Ok(Adapter::OpenCode),
         Some(id) if id == codex::engine().0 => Ok(Adapter::Codex),
+        Some(id) if id == agy::engine().0 => Ok(Adapter::Agy),
         Some(id) => Err(invalid(format!(
             "engine {id:?} is not one the Daemon lists"
         ))),
@@ -111,8 +121,15 @@ pub fn list() -> ModelList {
         models: choices(codex::models().iter().copied()),
         efforts: choices(codex::efforts().iter().copied()),
     };
+    let (id, label) = agy::engine();
+    let agy = EngineOffer {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        models: choices(agy::models()),
+        efforts: Vec::new(),
+    };
     ModelList {
-        engines: claude_code.chain([opencode, codex]).collect(),
+        engines: claude_code.chain([opencode, codex, agy]).collect(),
     }
 }
 
@@ -441,7 +458,8 @@ mod tests {
             [
                 ("claude-code", "Claude Code"),
                 ("opencode", "OpenCode"),
-                ("codex", "Codex")
+                ("codex", "Codex"),
+                ("agy", "Antigravity")
             ]
         );
         assert_eq!(current(), "claude-code");

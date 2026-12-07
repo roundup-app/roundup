@@ -52,13 +52,13 @@ it("u7675a_opening_names_comparing_only_after_150_ms", async () => {
   await vi.advanceTimersByTimeAsync(0);
   screen.getByRole("region", { name: copy.changes });
   await vi.advanceTimersByTimeAsync(149);
-  absent(() => screen.queryByText(copy.comparing));
+  absent(() => screen.queryByLabelText(copy.comparing));
   await vi.advanceTimersByTimeAsync(1);
-  screen.getByText(copy.comparing);
+  screen.getByLabelText(copy.comparing);
   listing.release();
   vi.useRealTimers();
   await treeRow("a.ts");
-  absent(() => screen.queryByText(copy.comparing));
+  absent(() => screen.queryByLabelText(copy.comparing));
 
   // An answer inside 150 ms never shows the line, even once the 150 ms have passed.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -66,7 +66,7 @@ it("u7675a_opening_names_comparing_only_after_150_ms", async () => {
   await vi.advanceTimersByTimeAsync(100);
   listing.release();
   await vi.advanceTimersByTimeAsync(100);
-  absent(() => screen.queryByText(copy.comparing));
+  absent(() => screen.queryByLabelText(copy.comparing));
   vi.useRealTimers();
   await treeRow("a.ts");
 });
@@ -74,7 +74,7 @@ it("u7675a_opening_names_comparing_only_after_150_ms", async () => {
 it("u7675a_an_empty_listing_says_what_it_matches", async () => {
   await reopened(() => ({ files: [] }));
 
-  await screen.findByText(copy.noChangesAgainst(copy.remoteMain));
+  await screen.findByLabelText(copy.noChangesAgainst(copy.remoteMain));
 });
 
 it("u7675a_a_failed_comparison_names_its_cause_and_retries", async () => {
@@ -103,9 +103,9 @@ it("u7675a_a_missing_folder_says_so_and_retry_checks_again", async () => {
   });
   await screen.findByText(copy.folderGone("a"));
   absent(() => screen.queryByText(words => words.includes(copy.compareFailed(copy.remoteMain, copy.changes))));
-  absent(() => screen.queryByText(copy.stillMissing));
+  absent(() => screen.queryByLabelText(copy.stillMissing));
   fireEvent.click(screen.getByRole("button", { name: copy.retry }));
-  await screen.findByText(copy.stillMissing);
+  await screen.findByLabelText(copy.stillMissing);
   failing = false;
   fireEvent.click(screen.getByRole("button", { name: copy.retry }));
   await treeRow("a.ts");
@@ -126,7 +126,7 @@ it("u7675a_every_view_state_keeps_close_usable", async () => {
 
   const states = [
     { name: "opening", make: opening(listing), reached: () => Promise.resolve() },
-    { name: "empty", make: () => reopened(() => ({ files: [] })), reached: () => screen.findByText(copy.noChangesAgainst(copy.remoteMain)) },
+    { name: "empty", make: () => reopened(() => ({ files: [] })), reached: () => screen.findByLabelText(copy.noChangesAgainst(copy.remoteMain)) },
     { name: "failed", make: () => reopened(() => { throw new Error("bad ref"); }), reached: () => screen.findByText(words => words.includes("bad ref")) },
     { name: "missing", make: () => reopened(() => { throw new Error("worktree_missing: /p/a"); }), reached: () => screen.findByText(copy.folderGone("a")) },
   ];
@@ -159,10 +159,10 @@ it("u7675b_loading_names_the_file_only_after_150_ms", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   press("j");
   await vi.advanceTimersByTimeAsync(149);
-  absent(() => screen.queryByText(copy.loadingFile("b/x.ts")));
+  absent(() => screen.queryByLabelText(copy.loadingFile("b/x.ts")));
   isOpen("a/x.ts");
   await vi.advanceTimersByTimeAsync(1);
-  screen.getByText(copy.loadingFile("b/x.ts"));
+  screen.getByLabelText(copy.loadingFile("b/x.ts"));
 
   // The previous module stays, drawn, until the next one's first screen has painted.
   isOpen("a/x.ts");
@@ -170,13 +170,13 @@ it("u7675b_loading_names_the_file_only_after_150_ms", async () => {
   waiting.splice(0).forEach(each => each());
   vi.useRealTimers();
   await showing("b/x.ts");
-  absent(() => screen.queryByText(copy.loadingFile("b/x.ts")));
+  absent(() => screen.queryByLabelText(copy.loadingFile("b/x.ts")));
 
   // A read inside 150 ms never shows the line.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   press("j");
   await vi.advanceTimersByTimeAsync(100);
-  absent(() => screen.queryByText(copy.loadingFile("c/x.ts")));
+  absent(() => screen.queryByLabelText(copy.loadingFile("c/x.ts")));
   vi.useRealTimers();
   await showing("c/x.ts");
 });
@@ -214,7 +214,7 @@ it("u7675b_binary_and_mode_only_files_say_so", async () => {
 
 it("u7675b_whitespace_only_says_no_remaining_difference_and_can_show_it", async () => {
   await open(() => ({ files: [file("a.ts")] }), path => comparison(path, { old: text("o", "a b\n"), new: text("n", "a  b\n") }));
-  await screen.findByText(copy.noDifference);
+  await screen.findByLabelText(copy.noDifference);
   expect(lineKinds()).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: copy.showWhitespace }));
   await drawn();
@@ -225,11 +225,11 @@ it("u7675b_too_large_offers_show_anyway", async () => {
   const side = (mark: string) => (mark + "\n").repeat(20001);
 
   await open(() => ({ files: [file("a.ts")] }), path => comparison(path, { old: text("o", side("x")), new: text("n", side("y")) }));
-  await screen.findByText(copy.tooLarge);
+  await screen.findByLabelText(copy.tooLarge);
   expect(lineKinds()).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: copy.showAnyway }));
   await linesDrawn();
-  await gone(() => screen.queryByText(copy.tooLarge));
+  await gone(() => screen.queryByLabelText(copy.tooLarge));
 });
 
 it("u7675b_a_file_changed_on_disk_offers_reload_and_never_reloads_itself", async () => {
@@ -261,7 +261,7 @@ it("u7675c_when_the_open_file_leaves_its_pane_says_so", async () => {
   await showing("a/x.ts");
   list = MODS.slice(1);
   await connected.owned.refresh("a");
-  await screen.findByText(copy.fileGone("a", copy.remoteMain));
+  await screen.findByLabelText(copy.fileGone("a", copy.remoteMain));
   await showing("b/x.ts");
 });
 
@@ -290,7 +290,7 @@ it("u7675c_a_changing_list_leaves_the_trees_focus_and_scroll_alone", async () =>
   absent(() => region().querySelector<HTMLElement>('[data-key="m:f0"]'));
   moduleRow("z");
   isOpen("f3/x.ts");
-  absent(() => screen.queryByText(copy.fileGone("f0", copy.remoteMain)));
+  absent(() => screen.queryByLabelText(copy.fileGone("f0", copy.remoteMain)));
   expect([...scrolls.keys()].some(each => each.closest(".changes-side") !== null)).toBe(false);
 });
 

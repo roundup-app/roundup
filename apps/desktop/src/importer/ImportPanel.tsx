@@ -1,8 +1,7 @@
 import { plainFailure } from "../app/refusalCopy";
-import { doorStatus } from "../state/doorNode";
-import { KindGlyph } from "../ink/KindGlyph";
 import { CopyButton } from "../ui/CopyButton";
 import { dismissable } from "../ink/recovery";
+import { StateMark } from "../ink/StateMark";
 import { StatusNote } from "../ink/MountedLine";
 import { createMessageToast } from "../ink/messageToast";
 import "./import.css";
@@ -37,6 +36,10 @@ export const ImportPanel = (props: { onClose: () => void }) => {
   const failure = state.failure;
   const refused = state.failed;
   const uncertain = () => !state.verified() && [...refused().values()].some(failure => copy.importRowRefusal(failure) === null);
+  const [restoredDismissed, setRestoredDismissed] = createSignal(false);
+
+  createMessageToast({ started: true, notice: true, get message() { return !restoredDismissed() && !state.hasConflict() && !state.verified() && wanted().size > 0 ? copy.importRestored(wanted().size) : null; }, dismiss: () => setRestoredDismissed(true) });
+
   const line = dismissable(() => failure() ?? (state.restoreFailure() || state.retentionFailure() ? `${state.restoreFailure() ? copy.importRestoreFailure : copy.importRetentionFailure} ${copy.importRetentionRecovery}` : null) ?? (uncertain() ? copy.importUnconfirmed : null));
   const pending = state.pending;
 
@@ -106,10 +109,7 @@ export const ImportPanel = (props: { onClose: () => void }) => {
           </div>
       </SettingsGroup>
       <SettingsGroup name={copy.importResults}><div class="import-panel">
-          <Show when={state.listingAgent() && !found()?.candidates.length}>
-            <span class="import-listing"><KindGlyph kind={doorStatus(listing())?.kind ?? "working"} /><StatusNote text={copy.importListing(listing()?.name ?? copy.importAgentName)} /></span>
-          </Show>
-          <StatusNote text={line.message() || state.hasConflict() ? null : !state.verified() && wanted().size > 0 ? copy.importRestored(wanted().size) : state.loading() ? copy.importLooking : found()?.candidates.length === 0 ? copy.importNone : null} />
+          <StateMark text={state.listingAgent() && !found()?.candidates.length ? copy.importListing(listing()?.name ?? copy.importAgentName) : line.message() || state.hasConflict() || (!state.verified() && wanted().size > 0) ? null : state.loading() ? copy.importLooking : found()?.candidates.length === 0 ? copy.importNone : null} />
           <Show when={state.hasConflict()}>
             <section class="import-recovery" aria-label={copy.importChoices}>
               <For each={state.choices()}>{(choice, at) => (

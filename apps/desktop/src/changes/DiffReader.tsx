@@ -11,7 +11,9 @@ import type { CompareFileParams } from "@contracts/agent/CompareFileParams";
 import type { OwnedGroupKey } from "@contracts/agent/OwnedGroupKey";
 import { appIsDark } from "../settings/preferences";
 import { useConnectedProject } from "../state/connectedProject";
-import { BlockedFailure, StatusNote } from "../ink/MountedLine";
+import { BlockedFailure } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
+import { createMessageToast } from "../ink/messageToast";
 import { failureOf } from "../app/failureOf";
 import { reply } from "./notes";
 import { changeAt, changeStarts, placeOf, revealerOf, sideName } from "./lines";
@@ -394,10 +396,13 @@ export const DiffReader = (props: { waiting?: boolean | undefined; shared?: Shar
 
   const reload = () => { setShown(undefined); reread(); };
 
+  const [updateDismissed, setUpdateDismissed] = createSignal<string | null>(null);
+
+  createMessageToast({ started: true, notice: true, get message() { return updated() && updateDismissed() !== `${props.path}:${props.blob}` ? copy.updatedFile(props.name) : null; }, dismiss: () => setUpdateDismissed(`${props.path}:${props.blob}`), recover: { run: reload, label: copy.reload } });
+
   return <section class="diff-reader" aria-label={props.waiting ? undefined : copy.diff} data-waiting={props.waiting || undefined} onKeyDown={event => { if (event.key === "Escape" && bar.shown()) { bar.hide(); event.preventDefault(); } }}>
     <BlockedFailure message={failure() && `${copy.fileReadFailed(props.path)}: ${failure()}`} content={copy.fileReadFailed(props.path)} recover={loading() ? undefined : { run: retry }} />
-    <StatusNote text={failure() || props.waiting ? null : notice()} />
-    <Show when={updated()}><div class="mounted-line" role="status"><span>{copy.updatedFile(props.name)}</span> <IconButton aria-label={copy.reload} onClick={reload}><Icon name="rotate-cw" /></IconButton></div></Show>
+    <StateMark class="state-mark-float" text={failure() || props.waiting ? null : notice()} />
     <Show when={hidden() === "whitespace" || hidden() === "large"}><div class="mounted-line"><IconButton aria-label={hidden() === "large" ? copy.showAnyway : copy.showWhitespace} onClick={() => setShown({ path: props.path, kind: hidden() === "large" ? "large" : "whitespace" })}><Icon name="down" /></IconButton></div></Show><Show when={props.waiting}><div class="diff-waiting" /></Show> <SelectionBar open={bar.shown() && renderer() !== undefined} host={host()} note={() => openNote(selection())} dismiss={bar.hide} />
     <Show when={read()}>{value => <Show when={value().status !== null && drawsLines(value())}><div class="diff-content" tabindex="-1" ref={setHost} /></Show>}</Show>
     <Show when={read()}>{value => <Show when={value().status !== null && imageHidden(value()) === null ? imageSides(value()) : null} keyed>{sides => <ImagePane sides={sides} />}</Show>}</Show>

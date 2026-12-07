@@ -47,7 +47,7 @@ it("u2540c_acceptance_clears_only_the_submitted_batch", async () => {
   resolve(message(1, { to: "a", status: "pending" }));
   await waitFor(() => expect(notesFor(app, "/p").list("a").map(note => note.text)).toEqual(["added meanwhile"]));
   expect(app.calls.filter(call => call.method === "message.send")).toHaveLength(1);
-  await screen.findByText("Sent 1 note to a");
+  await screen.findByLabelText("Sent 1 note to a");
 });
 
 it("u2540c_rejection_and_unknown_acceptance_preserve_notes", async () => {

@@ -51,7 +51,7 @@ const valueWords = (item: Element): string => {
 // Read each icon by its accessible name alongside its number.
 const words = () => {
   const values = [...document.querySelectorAll(".resource-inspection .resource-value")].map(valueWords).join(" · ");
-  const notice = document.querySelector(".resource-stale")?.textContent ?? "";
+  const notice = document.querySelector(".resource-stale")?.getAttribute("aria-label") ?? "";
 
   return [values, notice].filter(Boolean).join(" | ");
 };
@@ -141,13 +141,13 @@ describe("u408 the Resource strip", () => {
     release({ ...RESULT, agents: [] });
     await settle();
     expect(strip()?.getAttribute("aria-busy")).toBe("false");
-    expect(strip()?.querySelector('.resource-values [role="status"]')).not.toBeNull();
+    expect(strip()?.querySelector('.resource-values [role="status"][data-state="on"]')).not.toBeNull();
     expect(document.querySelectorAll(".resource-value")).toHaveLength(0);
     app.handlers["project.resources"] = () => { throw new RpcError(-32603, "gone"); };
 
     push(app);
     await settle(2000);
-    expect(strip()?.querySelector('.resource-values [role="status"]')).toBeNull();
+    expect(strip()?.querySelector('.resource-values [role="status"][data-state="on"]')).toBeNull();
     strip()?.querySelector<HTMLButtonElement>('button')?.click();
     flush();
     expect(connected.hasView("resources")).toBe(false);
@@ -247,7 +247,7 @@ describe("u408 the Resource strip", () => {
   it("u408_a_failed_call_keeps_the_last_values_and_says_so", async () => {
     const { app } = await mount([agent("a", "working", "x")]);
     await settle();
-    expect(document.querySelector(".resource-stale")).toBeNull();
+    expect(document.querySelector('.resource-stale[data-state="on"]')).toBeNull();
 
     app.handlers["project.resources"] = () => {
       throw new RpcError(-32603, "gone");
@@ -255,14 +255,14 @@ describe("u408 the Resource strip", () => {
 
     push(app);
     await settle(2000);
-    expect(document.querySelector(".resource-stale[role=status]")?.textContent?.trim().length).toBeGreaterThan(0);
+    expect(document.querySelector(".resource-stale[role=status]")?.getAttribute("aria-label")?.length).toBeGreaterThan(0);
     expect(strip()!.querySelector('.resource-stale[role="status"]')?.getAttribute("aria-live")).toBe("off");
     expect(document.querySelectorAll(".resource-value")).toHaveLength(3);
 
     app.handlers["project.resources"] = () => RESULT;
     push(app);
     await settle(2000);
-    expect(document.querySelector(".resource-stale")).toBeNull();
+    expect(document.querySelector('.resource-stale[data-state="on"]')).toBeNull();
   });
 });
 
