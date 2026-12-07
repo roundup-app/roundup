@@ -4,7 +4,7 @@ import { createSignal, For, Show } from "solid-js";
 import { dismissable, type Dismissible } from "../ink/recovery";
 import { missingCoreContent } from "../ink/MissingCore";
 import { createMessageToast } from "../ink/messageToast";
-import { StatusNote } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import { Icon } from "../ink/Icon";
 import { KIND_ICON } from "../ink/kindIcon";
 import { KeyChip } from "../keys/KeyChip";
@@ -106,7 +106,6 @@ export const RailFooter = (props: {
 
   return (
       <div class="rail-footer" ref={element => { footer = element; }}>
-        <StatusNote text={asking() ? copy.askingTheDoor : retained.records().some(entry => entry.destination.surface.startsWith("rail-") && entry.status === "unknown") ? copy.railDraftUnknown(project.name) : null} />
         <Show when={held.rows().length}><Disclosure label={copy.held(held.rows().length)}>
           <For each={held.rows()}>{row => <button type="button" data-button="quiet" class="held-row" onClick={() => {
             // U6249d: a held row whose Agent is gone drops without a message.
@@ -151,6 +150,7 @@ export const RailFooter = (props: {
               </Show>
             </Menu.Content>
           </Menu.Root>
+          <StateMark text={asking() ? copy.askingTheDoor : retained.records().some(entry => entry.destination.surface.startsWith("rail-") && entry.status === "unknown") ? copy.railDraftUnknown(project.name) : null} />
         </div>
       </div>
   );
