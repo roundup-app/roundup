@@ -19,6 +19,9 @@ let issued = 0;
 
 const [playing, setPlaying] = createSignal<ReadonlyMap<string, number>>(new Map());
 
+/** How many pulses are in flight. */
+export const playingCount = () => playing().size;
+
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** An acknowledged rename the user made (U8132b): each `RenameMark` of `object` that exists in this tick plays its highlight once, and none after it, so a remount, a Project switch or a reload never replays it. The pulse is the object's own: another object's rename never cuts it, and a second one restarts it (U8132f). */
