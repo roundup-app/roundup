@@ -449,10 +449,10 @@ it("p3557c_failure_lifetime_todo_drawer_removed_notice_dismiss", async () => {
   m.store.todos = [todo(2)];
   m.app.emit({ actor: USER, name: "todo.deleted", data: { id: 1 } });
   await m.todos.reload();
-  await within(drawer()).findByText("#1 was deleted");
+  const notice = await screen.findByRole("status", { name: "#1 was deleted" });
   const retained = m.connected.drafts.list();
   const calls = writes(m.app.calls);
-  fireEvent.click(within(drawer()).getByRole("button", { name: "Dismiss" }));
+  fireEvent.click(within(notice.closest<HTMLElement>(".message-body")!).getByRole("button", { name: "Dismiss" }));
   expect(m.connected.drafts.list()).toEqual(retained);
   expect(retained.map(draft => [draft.destination.object, draft.destination.recipient, draft.value.text])).toEqual([["1", "body", exactDraft]]);
   expect(writes(m.app.calls)).toEqual(calls);

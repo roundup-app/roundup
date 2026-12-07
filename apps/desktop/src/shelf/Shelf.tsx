@@ -8,8 +8,8 @@ import type { JSX } from "@solidjs/web";
 import { Tabs, useTabs, useTabsContext } from "../ui/Tabs";
 
 import { ShelfActions } from "./BulkDelete";
-import Hourglass from "@lucide/solid/icons/hourglass";
-import { BlockedFailure, StatusNote } from "../ink/MountedLine";
+import { BlockedFailure } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import { SectionHead } from "../ink/SectionHead";
 
 import { shownPads } from "../pads/shownPads";
@@ -28,7 +28,7 @@ const ariaState = (on: boolean) => on ? "true" : "false";
 const Pads = lazyOnIdle("pad.list", () => import("../pads/Pads").then(module => module.Pads));
 
 const PadsPanel = () => <Errored fallback={(_error, reset) => <BlockedFailure message={copy.surfaceLoadFailed(copy.pads)} recover={{ run: reset }} />}>
-  <Loading fallback={<div class="mounted-line"><StatusNote busy icon={<Hourglass class="icon" aria-hidden="true" />} text={copy.surfaceLoading(copy.pads)} /></div>}><Pads /></Loading>
+  <Loading fallback={<div class="mounted-line"><StateMark busy text={copy.surfaceLoading(copy.pads)} /></div>}><Pads /></Loading>
 </Errored>;
 
 const Todos = lazyOnIdle("todo.list", () => import("../todos/Todos").then(module => module.Todos));

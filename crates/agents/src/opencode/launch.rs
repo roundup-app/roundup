@@ -37,6 +37,12 @@ pub(super) fn bin(var: impl Fn(&str) -> Option<OsString>) -> OsString {
         .unwrap_or_else(|| "opencode".into())
 }
 
+/// [`bin`] as this process's environment has it.
+#[cfg(not(any(test, feature = "test-support")))]
+pub(super) fn env_bin() -> OsString {
+    bin(|name| std::env::var_os(name))
+}
+
 fn agents_dir(data: &Path) -> PathBuf {
     data.join("agents")
 }
