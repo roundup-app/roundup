@@ -45,26 +45,26 @@ impl Git {
         head: &str,
         end: Instant,
     ) -> Result<Option<String>, String> {
-        if let Some(branch) = branch {
-            if self.has_remote(project, "origin") {
-                let name = format!("refs/heads/{branch}");
-                let listed =
-                    self.fetch_within(project, &["ls-remote", "--heads", "origin", &name], end)?;
-                if !listed.trim().is_empty() {
-                    let tracking = format!("refs/remotes/origin/{branch}");
-                    self.fetch_within(
-                        project,
-                        &[
-                            "fetch",
-                            "--no-tags",
-                            "--no-write-fetch-head",
-                            "origin",
-                            &format!("+{name}:{tracking}"),
-                        ],
-                        end,
-                    )?;
-                    return Ok(self.read(project, &tracking));
-                }
+        if let Some(branch) = branch
+            && self.has_remote(project, "origin")
+        {
+            let name = format!("refs/heads/{branch}");
+            let listed =
+                self.fetch_within(project, &["ls-remote", "--heads", "origin", &name], end)?;
+            if !listed.trim().is_empty() {
+                let tracking = format!("refs/remotes/origin/{branch}");
+                self.fetch_within(
+                    project,
+                    &[
+                        "fetch",
+                        "--no-tags",
+                        "--no-write-fetch-head",
+                        "origin",
+                        &format!("+{name}:{tracking}"),
+                    ],
+                    end,
+                )?;
+                return Ok(self.read(project, &tracking));
             }
         }
         let Some((remote, merge, tracking)) = self.upstream_of(project, base) else {
