@@ -137,6 +137,11 @@ fn spawn_kind(command: &Command) -> String {
 /// (`wait4` rusage) to the scoped call that is running it and to the `spawn` row of its kind. Every
 /// spawn site that waits goes through here; a child that fails to start or exits non-zero still counts.
 pub fn output(command: &mut Command) -> io::Result<Output> {
+    output_with_stdin(command.stdin(Stdio::null()))
+}
+
+/// `output` for a child whose stdin the caller has already set.
+pub fn output_with_stdin(command: &mut Command) -> io::Result<Output> {
     let row = counter(BusyKind::Spawn, &spawn_kind(command));
     let began = Instant::now();
     let out = run(command, &row);
@@ -156,7 +161,6 @@ pub fn counted<T>(command: &mut Command, run: impl FnOnce(&mut Command) -> T) ->
 
 fn run(command: &mut Command, row: &Counter) -> io::Result<Output> {
     let mut child = command
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;

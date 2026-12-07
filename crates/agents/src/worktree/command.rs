@@ -146,7 +146,7 @@ impl Git {
             .stdin(stdin);
         // Landing retains its configured check and Git/hook lifetime, including rollback.
         let Some(mut deadline) = deadline else {
-            return rpc::busy::output(&mut command).map_err(|err| err.to_string());
+            return rpc::busy::output_with_stdin(&mut command).map_err(|err| err.to_string());
         };
         rpc::busy::counted(&mut command, |command| {
             let cap = Instant::now() + CHANGING_CAP;
@@ -243,5 +243,42 @@ impl Drop for Guard<'_> {
         }) = false;
         // A waiter waking after its deadline must not strand the other contenders.
         released.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cs8908a_update_ref_stdin_without_a_deadline_creates_the_ref() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = Git::from_env();
+        let run = |args: &[&str], input: Option<&str>| {
+            let out = git.output(dir.path(), args, input).unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        run(&["init", "-q"], None);
+        run(
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
+            None,
+        );
+        let head = run(&["rev-parse", "HEAD"], None);
+        run(
+            &["update-ref", "--stdin"],
+            Some(&format!("create refs/agents/x {head}\n")),
+        );
+        assert_eq!(run(&["rev-parse", "refs/agents/x"], None), head);
     }
 }
