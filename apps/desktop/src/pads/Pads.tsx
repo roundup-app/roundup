@@ -26,7 +26,7 @@ import { PAD_ICON } from "../shelf/frame";
 import { EmptyState } from "../ink/EmptyState";
 
 import { createEffect, createMemo, createProjection, createSignal, For, onCleanup, Show, untrack, useContext, type Accessor, type Setter } from "solid-js";
-import type { Pad } from "@contracts/pad/Pad";
+import type { PadRow } from "@contracts/pad/PadRow";
 import { dismissable } from "../ink/recovery";
 import { createMessageToast } from "../ink/messageToast";
 import { failedLabel } from "../ink/failedLabel";
@@ -56,10 +56,10 @@ const NameRecovery = (props: { app: Pick<App, "writeClipboardText">; text: strin
 </>;
 
 /** The failure of one action on one Pad. It shows while that Pad is listed: a late reply for a deleted source never brings its error back. */
-const createPadFailure = (pads: () => readonly Pad[]) => {
+const createPadFailure = (pads: () => readonly PadRow[]) => {
   const [itemFailure, setItemFailure] = createSignal<{ incarnation: string; message: string; action: string } | null>(null);
 
-  const reportItemFailure = (pad: Pad, message: string | null, action: string) => {
+  const reportItemFailure = (pad: PadRow, message: string | null, action: string) => {
     if (message !== null) {
       if (pads().some(current => current.incarnation === pad.incarnation)) setItemFailure({ incarnation: pad.incarnation, message, action });
     } else {
@@ -303,9 +303,9 @@ const PadRows = (props: {
   toggleFold: (fold: "internal" | "idle") => void;
   selection: ReturnType<typeof createSelection<string>>;
   bulk: ReturnType<typeof createBulkDelete<string>>;
-  pads: Accessor<readonly Pad[]>;
-  shown: Accessor<readonly Pad[]>;
-  onItemFailure: (pad: Pad, message: string | null, action: string) => void;
+  pads: Accessor<readonly PadRow[]>;
+  shown: Accessor<readonly PadRow[]>;
+  onItemFailure: (pad: PadRow, message: string | null, action: string) => void;
   rowButtons: Map<string, HTMLButtonElement>;
   onOrderChange: (ids: string[], moved: string) => void;
   onDrag: Setter<boolean>;
@@ -378,7 +378,7 @@ const chordOrder = (event: KeyboardEvent, names: readonly string[], name: string
 
 const selectedPad = (selection: Parameters<typeof PadRows>[0]["selection"], incarnation: string, name: string) => (selection.focused() ?? selection.selected()[0]) === incarnation ? name : undefined;
 
-const PadRow = (props: Parameters<typeof PadRows>[0] & { pad: Pad; mark: PadMark; /** U7637a: a Pad in an open fold, one level below its fold row; `last` ends its elbow. */ nested?: { last: boolean }; isSelected: (incarnation: string) => boolean; parts: Parameters<Parameters<typeof Sortable.Item>[0]["children"]>[0] | undefined }) => {
+const PadRow = (props: Parameters<typeof PadRows>[0] & { pad: PadRow; mark: PadMark; /** U7637a: a Pad in an open fold, one level below its fold row; `last` ends its elbow. */ nested?: { last: boolean }; isSelected: (incarnation: string) => boolean; parts: Parameters<Parameters<typeof Sortable.Item>[0]["children"]>[0] | undefined }) => {
   const connected = useConnectedProject();
   const pad = props.pad;
   const copied = createCopyFeedback();

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use contracts::agent::{NodeKind, RailNode};
-use contracts::todo::{Comment, Todo};
+use contracts::todo::{Comment, Todo, TodoRow};
 use contracts::{Actor, ActorKind, Event, EventData, Kind};
 use serde_json::json;
 
@@ -64,6 +64,16 @@ struct Notice {
     title: String,
 }
 
+impl From<&TodoRow> for Notice {
+    fn from(todo: &TodoRow) -> Self {
+        Self {
+            owner: todo.owner.clone(),
+            blockers: todo.blockers.clone(),
+            title: todo.title.chars().take(MAX_TITLE).collect(),
+        }
+    }
+}
+
 impl From<&Todo> for Notice {
     fn from(todo: &Todo) -> Self {
         Self {
@@ -83,7 +93,7 @@ fn agent(owner: &Option<Actor>) -> Option<&str> {
 }
 
 impl Told {
-    pub fn new(todos: Vec<Todo>) -> Self {
+    pub fn new(todos: Vec<TodoRow>) -> Self {
         Self {
             todos: todos
                 .iter()
@@ -424,7 +434,7 @@ mod tests {
     }
 
     fn told_with(todos: Vec<Todo>) -> Told {
-        Told::new(todos)
+        Told::new(todos.into_iter().map(Into::into).collect())
     }
 
     #[test]

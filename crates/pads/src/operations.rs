@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use contracts::agent::RailVisibility;
 use contracts::pad::{
     AppendParams, AppendSectionParams, CreateParams, ExportParams, MoveParams, Pad, PadName,
-    ReorderParams, SetStorageParams, SetVisibilityParams, WriteParams,
+    PadReadParams, ReorderParams, SetStorageParams, SetVisibilityParams, WriteParams,
 };
 use contracts::{ActorKind, EventData, Verb};
 use rpc::{Bus, Ctx, OpenError};
@@ -97,15 +97,18 @@ impl Pads {
             .is_none_or(|heading| section::find(&pad.text, &section::wanted(heading)).is_some()))
     }
 
-    pub(super) async fn read(&self, ctx: &Ctx, p: PadName) -> Result<Pad, Error> {
+    pub(super) async fn read(&self, ctx: &Ctx, p: PadReadParams) -> Result<Pad, Error> {
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
-        ctx.touch(Verb::Read, &item(&pad.name))?;
+        if p.touch != Some(false) {
+            ctx.touch(Verb::Read, &item(&pad.name))?;
+        }
         Ok(pad)
     }
 
-    pub(super) async fn list(&self, _ctx: &Ctx) -> Result<Vec<Pad>, Error> {
-        self.store()?.list().map_err(Error::internal)
+    pub(super) async fn list(&self, _ctx: &Ctx) -> Result<Vec<contracts::pad::PadRow>, Error> {
+        let pads = self.store()?.list().map_err(Error::internal)?;
+        Ok(pads.into_iter().map(Into::into).collect())
     }
 
     pub(super) async fn write(&self, ctx: &Ctx, p: WriteParams) -> Result<Pad, Error> {

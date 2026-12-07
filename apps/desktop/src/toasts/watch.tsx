@@ -6,7 +6,7 @@ import { copy } from "./copy";
 import { watchApprovals } from "../extensions/approval";
 import type { Actor } from "@contracts/Actor";
 import type { Kind } from "@contracts/Kind";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import type { Unsubscribe } from "../app/seam";
 import type { ConnectedProject } from "../state/connectedProject";
 import type { Candidate } from "./queue";
@@ -125,7 +125,7 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
   };
 
   const openTodo = (id: number) => async (source: ActivationSource) => {
-    let listed: Todo[] = [];
+    let listed: TodoRow[] = [];
 
     try {
       listed = await app.rpc("todo.list", null);

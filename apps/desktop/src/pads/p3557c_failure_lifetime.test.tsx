@@ -127,8 +127,9 @@ it.each(["failed", "closed-failed", "unknown", "mapping", "discard"])("p3557c_fa
 
     if (mode === "unknown") {
       app.handlers["pad.read"] = () => ({ ...original, text: "submitted" });
+      const reads = app.calls.filter(call => /pad.read/.test(call.method)).length;
       fireEvent.click(screen.getByText("Resume"));
-      await waitFor(() => { if (app.calls.filter(call => /pad.read/.test(call.method)).length !== 2) throw new Error("Pad request has not arrived"); });
+      await waitFor(() => { if (app.calls.filter(call => /pad.read/.test(call.method)).length !== reads + 1) throw new Error("Pad request has not arrived"); });
       await writeAdopted();
     }
 

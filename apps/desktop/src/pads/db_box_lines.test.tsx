@@ -300,7 +300,7 @@ describe("db3 a box with no line and no link behaves as today", () => {
     await waitForReload(opened.app, 1);
     fireEvent.click(await screen.findByRole("button", { name: copy.changesSince }));
 
-    const changes = must(document.querySelector(".pad-changes"));
+    const changes = await waitFor(() => must(document.querySelector(".pad-changes")));
 
     expect(changes.querySelector(".visual-block, .box-place, svg")).toBeNull();
     expect([...changes.querySelectorAll('[data-change="added"]')].map((row) => row.textContent)).toContain(`  click plan href "${PLAN_LINK}" "${PLAN_LINE}"`);
