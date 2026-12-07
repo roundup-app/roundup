@@ -116,44 +116,23 @@ pub async fn run_repair_only(root: PathBuf, socket: PathBuf) {
 }
 
 async fn run_on(root: PathBuf, socket: PathBuf, watch: bool) {
-    use notify::Watcher;
     const EXPIRY_PASS: std::time::Duration = std::time::Duration::from_secs(60 * 60);
     let queue = rpc::spool::queue(&root, &socket);
     let (events, mut changed) = tokio::sync::mpsc::unbounded_channel::<()>();
-    // `events` stays alive here, so a watcher that never starts leaves `changed` pending.
+    // `events` stays alive here, so a stream that never delivers leaves `changed` pending. The
+    // stream watches the nearest existing parent until the first spooled line makes the queue.
     let sender = events.clone();
-    // Reading the folder is an access event itself, so an access never wakes the drain.
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        if event.map_or(true, |e| !e.kind.is_access()) {
-            let _ = sender.send(());
-        }
-    })
-    .ok()
-    .filter(|_| watch);
-    let mut watched: Option<PathBuf> = None;
+    let _watch = watch.then(|| {
+        agents::file_stream::shared().register(&queue, agents::file_stream::Scope::Folder, {
+            move |_| {
+                let _ = sender.send(());
+            }
+        })
+    });
     let mut workers: HashMap<String, tokio::task::JoinHandle<bool>> = HashMap::new();
     let mut retry_at: HashMap<String, Instant> = HashMap::new();
     let mut last_expiry: Option<Instant> = None;
     loop {
-        // The queue is made by the first line spooled, never by the Daemon, so until then its
-        // nearest existing parent is watched and the watch moves down as the folders appear.
-        // A folder made while its parent was being watched raises no event, so the nearest
-        // parent is found again until it stays the one watched.
-        while let Some(watcher) = &mut watcher
-            && let Some(target) = queue.ancestors().find(|p| p.is_dir())
-            && watched.as_deref() != Some(target)
-        {
-            if let Some(old) = watched.take() {
-                let _ = watcher.unwatch(&old);
-            }
-            if watcher
-                .watch(target, notify::RecursiveMode::NonRecursive)
-                .is_err()
-            {
-                break;
-            }
-            watched = Some(target.to_owned());
-        }
         if last_expiry.is_none_or(|at| at.elapsed() >= EXPIRY_PASS) {
             last_expiry = Some(Instant::now());
             let (root, own) = (root.clone(), queue.clone());

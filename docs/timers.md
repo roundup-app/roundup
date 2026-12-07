@@ -25,6 +25,7 @@ IC8900e: each `interval(` and `sleep(` outside test code in `crates/rupd`, `crat
 | `crates/agents/src/ending.rs` | one press gap; 10 to 20 ms checks | none: the gap is the delay |
 | `crates/agents/src/events.rs` | one `channel_deadline` per Attempt | none: the deadline is the signal |
 | `crates/agents/src/owners.rs` | one `channel_deadline` per owner | none: the deadline is the signal |
+| `crates/agents/src/order_retry.rs` | one `order_pause` between tries of a first prompt's inbox write | none: the pause is the back-off |
 | `crates/agents/src/steer.rs` | one first-prompt bound per Attempt | none: the bound is the signal |
 | `crates/agents/src/resume.rs` | 50 ms while a resume awaits its ack | the ack bound ends it |
 | `crates/agents/src/worktree_hold.rs` | 60 s repoll while a hold is pending | `wake` and `published` notifications |

@@ -15,7 +15,6 @@ base64.workspace = true
 contracts = { path = "../contracts" }
 memchr = "2"
 parking_lot = "0.12"
-notify = "8"
 messages = { path = "../messages" }
 pads = { path = "../pads" }
 provenance = { path = "../provenance" }
@@ -55,6 +54,7 @@ bytes = "1"
 [dev-dependencies]
 rusqlite = { workspace = true, features = ["trace"] }
 stats_alloc = "0.1"
+notify = "8"
 rusqlite_migration.workspace = true
 rupd = { path = ".", features = ["test-support"] }
 allocation-counter = "0.8.1"
