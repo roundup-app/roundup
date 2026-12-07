@@ -180,6 +180,8 @@ struct State {
     agents: HashSet<String>,
 }
 
+type Seen = (u64, u64, Option<u64>);
+
 type Walk = Arc<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
 
 pub(crate) struct Sampler {
@@ -188,7 +190,7 @@ pub(crate) struct Sampler {
     walk: Walk,
     walked: Arc<tokio::sync::Notify>,
     /// RE9023: each Agent's numbers as last seen by `changed`.
-    seen: Mutex<HashMap<String, (u64, u64, Option<u64>)>>,
+    seen: Mutex<HashMap<String, Seen>>,
 }
 
 impl Default for Sampler {
