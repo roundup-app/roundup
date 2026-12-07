@@ -1,7 +1,7 @@
 import { storageCopy } from "./copy";
 import { createSignal } from "solid-js";
 import PQueue from "p-queue";
-import pRetry, { AbortError } from "p-retry";
+import pRetry from "p-retry";
 import * as v from "valibot";
 import { webviewDataPath } from "../app/tauri";
 import { logFailure } from "../app/log";
@@ -265,13 +265,13 @@ export const storedValue = <T>(key: string, schema: v.GenericSchema<unknown, T>,
 
       // U8909a: a failed save retries quietly outside the queue, so other saves go on; a conflict, a replaced store or a newer save of this key ends the retries.
       await pRetry(async attemptNumber => {
-        if (attemptNumber > 1 && ended()) throw new AbortError("ended");
+        if (attemptNumber > 1 && ended()) return;
         outcome = await attempt();
 
         if (outcome.failure !== null) throw new Error(outcome.failure);
       }, { ...saveRetry, shouldRetry: () => outcome.failure !== storageCopy.changed && !ended() }).catch(() => {
         // The cause goes to the App log; the toast names only what is unsaved (U8909b).
-        if (!ended()) logFailure(`Saving ${key}`, outcome.failure);
+        if (!ended()) logFailure(key, outcome.failure);
       });
 
       const { failure, base } = outcome;
