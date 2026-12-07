@@ -717,9 +717,10 @@ pub(crate) mod tests {
         let got = fed(frames, json!({"exit_code":0})).await;
         let state = got.screen.lock().unwrap();
         assert_eq!(state.after, bytes.len() as u64);
+        let start = state.log.lock().unwrap().start();
         assert_eq!(
-            state.log.raw(state.log.start()).unwrap(),
-            bytes[bytes.len() - state.log.raw(state.log.start()).unwrap().len()..]
+            state.log.lock().unwrap().raw(start).unwrap(),
+            bytes[bytes.len() - state.log.lock().unwrap().raw(start).unwrap().len()..]
         );
         // The same bytes straight through the reader the PTY path uses answer alike.
         let direct = Mutex::new(ScreenState::new(100, 30));
@@ -736,7 +737,10 @@ pub(crate) mod tests {
             .unwrap();
         }
         let direct = direct.lock().unwrap();
-        let window = |s: &ScreenState| s.log.from(s.log.start()).unwrap();
+        let window = |s: &ScreenState| {
+            let log = s.log.lock().unwrap();
+            log.from(log.start()).unwrap()
+        };
         let (a, b) = (window(&state), window(&direct));
         assert_eq!(output::read(&a, 16384).text, output::read(&b, 16384).text);
         assert_eq!(

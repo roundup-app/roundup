@@ -37,6 +37,7 @@ impl Terminals {
                 handle: None,
                 read_only: true,
                 screen: Arc::new(Mutex::new(ScreenState::new(cols, rows))),
+                last_user_input: None,
             },
         );
         self.shared
@@ -74,8 +75,13 @@ impl Terminals {
             state.parser = ScreenParser::Failed;
         }
         state.after += bytes.len() as u64;
-        state.log.push(bytes);
-        if let Some(output) = output {
+        let log = Arc::clone(&state.log);
+        drop(state);
+        let mut log = log.locked("terminal log lock")?;
+        log.push(bytes);
+        if let Some(output) = output
+            && output.receiver_count() > 0
+        {
             let _ = output.send(Chunk {
                 offset,
                 bytes: Arc::from(bytes),

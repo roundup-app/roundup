@@ -129,7 +129,7 @@ pub(super) fn publish(
             let at = (shared.clock)();
             recorder.locked("recorder lock")?.read(data, at)?;
         }
-        let (seen, reported) = {
+        let (seen, reported, offset, log) = {
             let mut state = screen.locked("terminal screen lock")?;
             let offset = state.after;
             let parsed = state.ensure_parser().map(|parser| {
@@ -140,12 +140,7 @@ pub(super) fn publish(
             });
             let reported = state.status.feed(data, (shared.clock)());
             state.after += read as u64;
-            state.log.push(data);
-            // Sent under the lock so a snapshot's `after` and a subscription's start never straddle a chunk.
-            let _ = output.send(Chunk {
-                offset,
-                bytes: Arc::from(data),
-            });
+            let log = Arc::clone(&state.log);
             let seen = match parsed {
                 Some(Ok(seen)) => {
                     for request in &seen.requests {
@@ -162,8 +157,19 @@ pub(super) fn publish(
                 }
                 None => Seen::default(),
             };
-            (seen, reported)
+            (seen, reported, offset, log)
         };
+        {
+            let mut log = log.locked("terminal log lock")?;
+            log.push(data);
+            // Sent under the log's lock so a subscription's start and a catch-up's end never straddle a chunk.
+            if output.receiver_count() > 0 {
+                let _ = output.send(Chunk {
+                    offset,
+                    bytes: Arc::from(data),
+                });
+            }
+        }
         if shared.answer_status_query.load(Ordering::Relaxed) && !reported.reply.is_empty() {
             shared.type_into(number, reported.reply);
         }
@@ -218,5 +224,59 @@ impl Shared {
         if !replies.is_empty() {
             self.type_into(number, replies);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::tests::ALLOCATOR;
+    use stats_alloc::Region;
+
+    #[test]
+    fn tl8932c_publish_releases_the_screen_lock_before_the_log_append() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
+        let screen = Arc::new(Mutex::new(ScreenState::new(80, 24)));
+        let (output, mut listener) = broadcast::channel::<Chunk>(256);
+        let seen = Arc::clone(&screen);
+        let received = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&received);
+        let listening = std::thread::spawn(move || {
+            let mut free = Vec::with_capacity(256);
+            while let Ok(chunk) = listener.blocking_recv() {
+                free.push((chunk.bytes.len(), seen.try_lock().is_ok()));
+                counted.fetch_add(1, Ordering::SeqCst);
+            }
+            free
+        });
+        let chunk: Vec<u8> = b"x\r".iter().copied().cycle().take(8192).collect();
+        let mut published = 0;
+        let mut publish = |data: &[u8]| {
+            publish(
+                &terminals.shared,
+                1,
+                data,
+                &OnceLock::new(),
+                &screen,
+                &output,
+            )
+            .unwrap();
+            published += 1;
+            while received.load(Ordering::SeqCst) < published {
+                std::thread::yield_now();
+            }
+        };
+        for _ in 0..200 {
+            publish(&chunk);
+        }
+        let region = Region::new(ALLOCATOR);
+        publish(&chunk);
+        let allocated = region.change().allocations;
+        drop(output);
+        let free = listening.join().unwrap();
+        assert_eq!(free.len(), 201);
+        assert!(free.iter().all(|(len, free)| *len == 8192 && *free));
+        assert!(allocated <= 1, "a chunk allocated {allocated} times");
     }
 }
