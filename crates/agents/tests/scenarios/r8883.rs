@@ -57,13 +57,14 @@ async fn delivery(f: &Fixture, id: &str) -> Value {
 }
 
 async fn until_state(f: &Fixture, id: &str, state: &str) -> Value {
+    let mut beat = tokio::time::interval(Duration::from_millis(10));
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
+            beat.tick().await;
             let now = delivery(f, id).await;
             if now["state"] == state {
                 return now;
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
@@ -76,17 +77,30 @@ async fn r8883c_a_refused_steer_is_retried_then_reported() {
     until_state(&f, &id, "prepared").await;
     let bytes = paste("port the parser");
     let typed_bytes = || std::fs::read(typed(&f)).unwrap_or_default();
+    let mut beat = tokio::time::interval(Duration::from_millis(10));
     while typed_bytes().len() < bytes.len() {
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        beat.tick().await;
     }
     signal(&f, &id, "UserPromptSubmit").await;
     until_state(&f, &id, "submitted").await;
-    assert_eq!(tries.load(Ordering::SeqCst), 2, "one refused try, one that took");
-    assert_eq!(typed_bytes().len(), bytes.len(), "the session holds it once");
+    assert_eq!(
+        tries.load(Ordering::SeqCst),
+        2,
+        "one refused try, one that took"
+    );
+    assert_eq!(
+        typed_bytes().len(),
+        bytes.len(),
+        "the session holds it once"
+    );
 
     let (f, id, _) = mode_with_failing_writes(u32::MAX, || RpcError::conflict("refused")).await;
     let refused = until_state(&f, &id, "refused").await;
-    assert_eq!(refused["cause"].as_str().is_some_and(|c| c.contains("refused")), true);
+    assert!(
+        refused["cause"]
+            .as_str()
+            .is_some_and(|c| c.contains("refused"))
+    );
     assert!(f.agents.undelivered_prompts().contains_key(&id));
 }
 

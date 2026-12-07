@@ -12,7 +12,6 @@ mod child_run;
 #[path = "support/rupd_harness.rs"]
 mod rupd_harness;
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,12 +31,13 @@ fn fault(run: &Run) -> std::path::PathBuf {
 }
 
 async fn until<T>(what: &str, mut probe: impl AsyncFnMut() -> Option<T>) -> T {
+    let mut beat = tokio::time::interval(Duration::from_millis(20));
     tokio::time::timeout(child_run::BOUND, async {
         loop {
+            beat.tick().await;
             if let Some(found) = probe().await {
                 return found;
             }
-            tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
@@ -66,7 +66,10 @@ async fn spawn_refused() -> Order {
     std::fs::write(fault(&run), "message.send").unwrap();
     let door = run
         .user
-        .request("rail.createWorkstream", json!({"name":"team","parent":null}))
+        .request(
+            "rail.createWorkstream",
+            json!({"name":"team","parent":null}),
+        )
         .await
         .unwrap()["id"]
         .as_str()
@@ -130,7 +133,11 @@ impl Order {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|m| m["body"].as_str().is_some_and(|b| b.contains("[undelivered]")))
+            .filter(|m| {
+                m["body"]
+                    .as_str()
+                    .is_some_and(|b| b.contains("[undelivered]"))
+            })
             .count()
     }
 }
@@ -174,7 +181,7 @@ async fn r8883b_an_order_refused_after_its_retries_shows_in_the_parents_digest()
     .await;
     assert!(entry["last"].as_str().unwrap().contains(&cause));
     until("the parent's Message", async || {
-        Some(()).filter(|()| true_count(order.parent_notes().await))
+        (order.parent_notes().await > 0).then_some(())
     })
     .await;
 }
