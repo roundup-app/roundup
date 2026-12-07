@@ -157,12 +157,7 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
     }
   };
 
-  // A launch selects its own drawn row before it prepares; only another pick drops it.
-  createEffect(rail.selected, id => {
-    const picked = untrack(() => rail.nodes.find(node => node.id === id));
-
-    if (picked === undefined || !isProvisional(picked)) preparation?.abort();
-  }, { defer: true });
+  createEffect(rail.selected, id => { if (!rail.nodes.some(node => node.id === id && isProvisional(node))) preparation?.abort(); }, { defer: true });
   onCleanup(() => { preparation?.abort(); rail.prepareTerminal = undefined; });
   let pendingFrame: number | null = null;
 

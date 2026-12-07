@@ -431,13 +431,14 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     selectionRevision++;
     seenAtSelect = new Set(untrack(() => latest(() => model.tree.map(node => node.id))));
     // A refresh may have written the tree while async work still holds the write back: `latest` sees the row `refresh` just fetched.
-    const next = id !== null && untrack(() => latest(() => model.tree.some((node) => node.id === id))) ? id : null;
+    const next = id !== null && (id.startsWith(PROVISIONAL) || untrack(() => latest(() => model.tree.some((node) => node.id === id)))) ? id : null;
 
     setTerminalFocus(() => focus);
     setSelectionIntent(intent ?? "select");
     setRestored(false);
     setSelected(next);
-    save({ selected: next, collapsed: [...reveal(next)] });
+
+    if (!next?.startsWith(PROVISIONAL)) save({ selected: next, collapsed: [...reveal(next)] });
   };
 
   const hasLiveTerminal = (node: RailNode) => isDoor(node) && node.terminal_id !== null && !(node.terminal_id in model.exited);
@@ -508,37 +509,8 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     } else reselect(tree, before);
   };
 
-  /** Where each drawn Row's selection went when its change ended: the Daemon's Row it became, or the Row selected before it. */
-  const drawnEnds = new Map<string, string | null>();
-
-  /** U6000f: the click selects the drawn Agent Row. When its change ends, the selection moves to the Daemon's Row in the same step, or returns to where it was; a Row the user picked meanwhile stays selected. */
-  const selectDrawn = (id: string, parent: string | null, lift: () => void): (() => void) => {
-    const known = new Set(model.tree.map(node => node.id));
-    const focus = captureFocus(true);
-    const initialSelection = selected();
-
-    setTerminalFocus(() => focus);
-    setSelectionIntent("select");
-    setRestored(false);
-    setSelected(id);
-
-    return () => {
-      lift();
-
-      if (selected() !== id) return;
-      const landed = model.tree.find(node => !known.has(node.id) && node.kind === "agent" && node.parent === parent);
-
-      const previous = initialSelection !== null && initialSelection.startsWith(PROVISIONAL) ? drawnEnds.get(initialSelection) ?? initialSelection : initialSelection;
-
-      drawnEnds.set(id, landed?.id ?? previous);
-
-      if (landed) select(landed.id, focus);
-      else setSelected(previous);
-    };
-  };
-
   /** U7916: the one step every user add goes through. */
-  const wantedRows = createWantedRows(() => untrack(() => latest(() => model.tree)), () => selectionRevision, select);
+  const wantedRows = createWantedRows(() => untrack(() => latest(() => model.tree)), () => selectionRevision, select, selected);
 
   /** Once the tree holds the Workstream just created, start its Door; its selection is `adding`'s. */
   const openWanted = (tree: readonly RailNode[]) => {
@@ -765,12 +737,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
         try { await state.refresh(); } finally { lift(); }
       };
     },
-    drawNew: (kind, name, parent) => {
-      const id = nextProvisionalId();
-      const lift = state.draw(tree => [...tree, provisionalRow(tree, kind, name, parent, id)], { kind, parent });
-
-      return kind === "agent" ? selectDrawn(id, parent, lift) : lift;
-    },
+    drawNew: (kind, name, parent) => wantedRows.drawn(kind, parent, nextProvisionalId(), id => state.draw(tree => [...tree, provisionalRow(tree, kind, name, parent, id)], { kind, parent })),
     drawGroup: (ids, name) => state.draw(tree => {
       const first = tree.find(each => ids.includes(each.id));
       const row = { ...provisionalRow(tree, "workstream", name, first?.parent ?? null), order: first?.order ?? 0 };
