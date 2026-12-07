@@ -156,6 +156,7 @@ impl Agents {
                 steer_bound: STEER_BOUND,
                 receipt_bound: crate::RECEIPT_BOUND,
                 first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+                order_pause: crate::ORDER_PAUSE,
                 ready_bound: crate::MODE_READY_BOUND,
                 steer: crate::SteerSettings {
                     before_steer: None,
@@ -298,6 +299,10 @@ impl Agents {
     /// A7498a: wait `bound` instead of `MODE_READY_BOUND` for a Mode to take its first prompt.
     /// Call it before the first call is made.
     #[must_use]
+    pub fn with_order_pause(self, pause: Duration) -> Self {
+        self.configure(|shared| shared.order_pause = pause)
+    }
+
     pub fn with_ready_bound(self, bound: Duration) -> Self {
         self.configure(|shared| shared.ready_bound = bound)
     }
@@ -673,6 +678,7 @@ pub(super) mod tests {
             steer_bound: crate::STEER_BOUND,
             receipt_bound: crate::RECEIPT_BOUND,
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+            order_pause: crate::ORDER_PAUSE,
             ready_bound: crate::MODE_READY_BOUND,
             steer: crate::SteerSettings {
                 before_steer: None,
@@ -785,6 +791,7 @@ pub(super) mod tests {
             steer_bound: crate::STEER_BOUND,
             receipt_bound: crate::RECEIPT_BOUND,
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+            order_pause: crate::ORDER_PAUSE,
             ready_bound: crate::MODE_READY_BOUND,
             steer: crate::SteerSettings {
                 before_steer: None,
@@ -889,6 +896,7 @@ pub(super) mod tests {
             steer_bound: crate::STEER_BOUND,
             receipt_bound: crate::RECEIPT_BOUND,
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+            order_pause: crate::ORDER_PAUSE,
             ready_bound: crate::MODE_READY_BOUND,
             steer: crate::SteerSettings {
                 before_steer: None,

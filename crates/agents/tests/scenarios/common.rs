@@ -152,6 +152,24 @@ impl Fixture {
         }
     }
 
+    /// Like `running`, but the first `writes` inbox writes fail, and the pause between tries is
+    /// short.
+    pub fn running_failing_inbox(script: &str, writes: u32) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = fake_claude(dir.path(), script);
+        let bus = Bus::new();
+        let events = bus.subscribe();
+        let wiring = agents::Quiet::default().with_failing_inbox(writes);
+        let (agents, terminals) = open_wired(dir.path(), &bus, &bin, Git::from_env(), wiring);
+        Self {
+            dir,
+            bus,
+            events,
+            agents: agents.with_order_pause(Duration::from_millis(10)),
+            terminals,
+        }
+    }
+
     pub fn in_git_project(script: &str, git: Git) -> Self {
         let project = tempfile::tempdir().unwrap();
         init_repo(project.path());

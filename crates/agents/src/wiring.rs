@@ -42,6 +42,8 @@ pub struct Quiet {
     renaming: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     context: Option<Arc<dyn Fn() -> String + Send + Sync>>,
     inbox: Option<Arc<dyn Fn(String, String) + Send + Sync>>,
+    /// How many inbox writes fail before one takes.
+    failing: std::sync::atomic::AtomicU32,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -49,6 +51,13 @@ impl Quiet {
     #[must_use]
     pub fn with_renaming(mut self, read: impl Fn() -> bool + Send + Sync + 'static) -> Self {
         self.renaming = Some(Arc::new(read));
+        self
+    }
+
+    #[must_use]
+    pub fn with_failing_inbox(self, writes: u32) -> Self {
+        self.failing
+            .store(writes, std::sync::atomic::Ordering::SeqCst);
         self
     }
 
@@ -86,6 +95,16 @@ impl Wiring for Quiet {
     }
 
     async fn coordinate(&self, _: Actor, id: String, text: String) -> Result<Delivery, RpcError> {
+        use std::sync::atomic::Ordering;
+        if self
+            .failing
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+        {
+            return Err(RpcError::internal("inbox write failed"));
+        }
         Ok(match &self.inbox {
             Some(inbox) => {
                 inbox(id, text);

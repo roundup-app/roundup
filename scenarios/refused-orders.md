@@ -5,7 +5,7 @@ Module: `crates/agents` (`steer.rs` delivery, retry), `crates/rupd` (restart, fa
 ## Checks on main
 
 1. `crates/agents/src/steer.rs`, `steer_first_prompt` and the write in `Shared::steer`: a Terminal write failing with any code but `UNKNOWN_OUTCOME` sets the delivery `Refused` and nothing writes it again.
-2. `scenarios/agent-lifecycle.md`, **U7946b a stuck delivery shows to the parent**, and `crates/messages/src/digest.rs`: the digest line `prompt not delivered: <cause>` and the single parent Message hold for a bound that passed.
+2. `scenarios/agent-lifecycle.md`, **U7946b a stuck delivery shows to the parent**, and `crates/messages/src/digest.rs`: the digest line `order not delivered: <cause>` and the single parent Message hold for a bound that passed.
 3. `scenarios/agent-lifecycle.md`, **U7946c a late prompt is never a second copy** and U3078: `uncertain` never authorizes replay.
 4. `crates/rupd/tests/support/child_run.rs`: the fake `claude` and `crates/rupd/tests/u7951a_*` hold the restart fixture.
 
