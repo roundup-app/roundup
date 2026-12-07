@@ -118,7 +118,7 @@ const createChangedElsewhereToast = (props: { editing: Editing | null; saving: S
 
   createMessageToast({ started: true, notice: true, get message() { const started = props.editing;
 
- return started && dismissed() !== started && moved(started) ? copy.changedTodo(props.todo.title) : null; }, dismiss: () => setDismissed(props.editing) });
+    return started && dismissed() !== started && moved(started) ? copy.changedTodo(props.todo.title) : null; }, dismiss: () => setDismissed(props.editing) });
 };
 
 /** U5631: Crepe closes a block menu while the key is still on its way down, so only a listener ahead of the editor's sees whether Escape found one open: the text box names an open menu in `aria-controls`. */
@@ -471,7 +471,6 @@ export const EditableText = (props: {
 
   return (
     <div class="todo-editable" ref={container}>
-    
     <Show when={props.multiline} fallback={<TitleField />}>
       <Show
         when={editing()}
