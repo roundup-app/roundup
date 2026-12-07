@@ -64,7 +64,7 @@ describe("u20 open and edit", () => {
     expect(app.calls.slice(before).find(call => call.method === "provenance.history")?.params).toEqual({ item: "pad:auth-notes" });
   });
 
-  it("u20_pad_changed_for_the_open_pad_calls_pad_list_and_one_pad_read_and_refreshes_its_text", async () => {
+  it("u20_pad_changed_for_the_open_pad_calls_pad_list_not_pad_read_and_refreshes_its_text", async () => {
     const { app, state, calls } = await openShelf([
       padOf("auth-notes", AGENT, "v1"),
     ]);
