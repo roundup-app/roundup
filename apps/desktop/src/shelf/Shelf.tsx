@@ -2,13 +2,15 @@ import { provideFocusTarget } from "../keys/focus";
 import { activationSource } from "../keys/registry";
 import type { ActivationSource } from "../keys/registry";
 import { copy } from "./copy";
-import { createMemo, createSignal, For, lazy, Loading, onSettled, Show, type Accessor } from "solid-js";
+import { lazyOnIdle } from "../app/idleChunks";
+import { createMemo, createSignal, Errored, For, Loading, onSettled, Show, type Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Tabs, useTabs, useTabsContext } from "../ui/Tabs";
 
 import { ShelfActions } from "./BulkDelete";
+import Hourglass from "@lucide/solid/icons/hourglass";
+import { BlockedFailure, StatusNote } from "../ink/MountedLine";
 import { SectionHead } from "../ink/SectionHead";
-import { Deferred } from "../ui/Deferred";
 
 import { shownPads } from "../pads/shownPads";
 import { useConnectedProject } from "../state/connectedProject";
@@ -23,12 +25,16 @@ import "./styles.css";
 /** An ARIA state attribute's value: `"true"` or `"false"`. */
 const ariaState = (on: boolean) => on ? "true" : "false";
 
-const Pads = () => <Deferred load={() => import("../pads/Pads")} label={copy.pads}>{module => <module.Pads />}</Deferred>;
+const Pads = lazyOnIdle("pad.list", () => import("../pads/Pads").then(module => module.Pads));
 
-const Todos = lazy(() => import("../todos/Todos").then(module => ({ default: module.Todos })));
+const PadsPanel = () => <Errored fallback={(_error, reset) => <BlockedFailure message={copy.surfaceLoadFailed(copy.pads)} recover={{ run: reset }} />}>
+  <Loading fallback={<div class="mounted-line"><StatusNote busy icon={<Hourglass class="icon" aria-hidden="true" />} text={copy.surfaceLoading(copy.pads)} /></div>}><Pads /></Loading>
+</Errored>;
+
+const Todos = lazyOnIdle("todo.list", () => import("../todos/Todos").then(module => module.Todos));
 
 /** U373: one Tabs state connects the window bar's triggers to the Shelf's panels. */
-export const createShelfTabs = (frame: ShelfFrame) => useTabs(() => ({
+export const createShelfTabs = (frame: Pick<ShelfFrame, "tab" | "setTab">) => useTabs(() => ({
   value: frame.tab(),
   ids: { trigger: (tab: string) => `shelf-tab-${tab}`, content: (tab: string) => `shelf-panel-${tab}` },
   onValueChange: ({ value }) => {
@@ -139,7 +145,7 @@ export const Shelf = (props: { open: Accessor<boolean> }) => {
         <For each={SHELF_TABS}>
           {(tab) => (
             <Tabs.Content value={tab.value} class="shelf-panel">
-              <Show when={tab.value === "todos"} fallback={<Pads />}>
+              <Show when={tab.value === "todos"} fallback={<PadsPanel />}>
                 <Loading><Todos /></Loading>
               </Show>
             </Tabs.Content>

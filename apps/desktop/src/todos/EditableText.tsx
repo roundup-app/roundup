@@ -18,12 +18,13 @@ import { doesClearTodoFailure } from "../app/failureOf";
 import { dismissable } from "../ink/recovery";
 import { StatusNote } from "../ink/MountedLine";
 import { createMessageToast } from "../ink/messageToast";
-import { createEffect, createMemo, createSignal, lazy, Loading, onCleanup, Show, untrack } from "solid-js";
+import { lazyOnIdle } from "../app/idleChunks";
+import { createEffect, createMemo, createSignal, Loading, onCleanup, Show, untrack } from "solid-js";
 
 import type { PadEditorHandle } from "../pads/PadRichEditor";
 import "../pads/styles.css";
 
-const PadRichEditor = lazy(() => import("../pads/PadRichEditor"));
+const PadRichEditor = lazyOnIdle("pad.editor", () => import("../pads/PadRichEditor").then(module => module.default));
 
 export const formSchema = v.strictObject({ text: v.string(), base: v.string(), home: v.optional(v.nullable(v.string()), null), expected_change: v.nullable(v.number()), title: v.string(), body: v.string(), blockers: v.array(v.string()), done: v.boolean() });
 

@@ -1,7 +1,8 @@
 import "./styles.css";
 
 import type { Tokens } from "marked";
-import { createEffect, createSignal, For, lazy, Loading, onCleanup, Show, untrack, type Accessor } from "solid-js";
+import { lazyOnIdle } from "../app/idleChunks";
+import { createEffect, createSignal, For, Loading, onCleanup, Show, untrack, type Accessor } from "solid-js";
 import { makeEventListener } from "@solid-primitives/event-listener";
 import { animate } from "motion";
 import { DrawerExpandContext } from "../drawer/DrawerHost";
@@ -16,7 +17,7 @@ import { stepOfHeading, walkSteps, type WalkStep } from "./walkSteps";
 import type { walkStorage } from "./walkStorage";
 import type { PadEditorHandle } from "./PadRichEditor";
 
-const PadRichEditor = lazy(() => import("./PadRichEditor"));
+const PadRichEditor = lazyOnIdle("pad.editor", () => import("./PadRichEditor").then(module => module.default));
 
 /** Below this pane width the outline and a step column do not fit side by side, so the outline folds into one row (PW8). */
 const SIDE_BY_SIDE = 720;

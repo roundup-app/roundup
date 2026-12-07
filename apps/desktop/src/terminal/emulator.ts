@@ -142,6 +142,11 @@ export type { RendererAddon } from "./renderer";
 /** OSC 52 copies use the originating Terminal's clipboard failure owner. */
 export type EmulatorFactory = (id: string, copy?: (text: string) => Promise<void>) => Emulator;
 
+const NON_ASCII = /[\u0080-\uffff]/;
+
+// xterm only reads the ranges, so every ASCII line shares one empty result.
+const NO_RUNS: [number, number][] = [];
+
 const encoder = new TextEncoder();
 
 /** U399: the bytes `⌥⏎` sends, which Claude Code reads as a new line. */
@@ -517,7 +522,7 @@ export const createXtermEmulators = (
         disposers.push(() => ligatures.dispose());
         opened = true;
         terminal.registerCharacterJoiner(text => {
-          const runs = arabicRuns(text);
+          const runs = NON_ASCII.test(text) ? arabicRuns(text) : NO_RUNS;
 
           if (runs.length && renderer.kind !== "arabic") {
             const drawing = renderer;
