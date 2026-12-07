@@ -7,7 +7,6 @@
 // T4902 retires T29 duration setup; all non-duration scenario proofs below remain.
 #[path = "common/served.rs"]
 mod common;
-
 use std::path::Path;
 use std::process::{Output, Stdio};
 use std::time::Duration;
@@ -767,6 +766,7 @@ async fn m17_every_offered_unit_method_acknowledges_its_action() {
             "agent.prompt" => (json!({"id":"t1"}), "accepted agent prompt"),
             "agent.stop" => (json!({"id":"t1"}), "accepted agent stop"),
             "agent.postSpots" => (json!({"id":"t1"}), "accepted agent postSpots"),
+            "feedback.draft" => (json!({"text":"x"}), "accepted feedback draft"),
             "terminal.kill" => (json!({"id":"t1"}), "accepted terminal kill"),
             "terminal.resize" => (json!({"id":"t1"}), "accepted terminal resize"),
             "terminal.write" => (json!({"id":"t1"}), "accepted terminal write"),

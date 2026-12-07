@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for install.sh (IS8906a to e) with stubbed uname, curl and sudo. Usage: loop/install.test.sh
+# Tests for install.sh (IS8906a to e, i) with stubbed uname, curl and sudo. Usage: loop/install.test.sh
 set -uo pipefail
 
 script="$(cd "$(dirname "$0")/.." && pwd)/install.sh"
@@ -102,6 +102,20 @@ if [ "$(id -u)" != 0 ]; then
   [ -s "$w/sudo.log" ] && grep -q 'administrator password' "$w/out" && [ -f "$w/apps/Roundup.app/Contents/Info.plist" ] ||
     fail "is8906e_sudo_only_when_unwritable"
 fi
+
+new_world
+mkdir -p "$w/home/.local/bin" "$w/apps/Roundup.app/Contents"
+echo old-core >"$w/home/.local/bin/herdr-core"
+core_before=$(sha "$w/home/.local/bin/herdr-core")
+cat >"$w/bin/cp" <<'CP'
+#!/bin/sh
+case "$*" in *.roundup-install.app*) exit 1 ;; esac
+exec /bin/cp "$@"
+CP
+chmod +x "$w/bin/cp"
+install && fail "is8906i_app_copy_failure_keeps_earlier_core: succeeded"
+[ "$(sha "$w/home/.local/bin/herdr-core")" = "$core_before" ] && [ "$(ls -A "$w/home/.local/bin")" = herdr-core ] ||
+  fail "is8906i_app_copy_failure_keeps_earlier_core"
 
 [ "$failures" = 0 ] && echo "install.test.sh: ok"
 exit "$failures"

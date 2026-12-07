@@ -3,7 +3,7 @@
 
 use base64::Engine;
 use contracts::ActorKind;
-use contracts::feedback::{Check, Filed, Gh, SendParams};
+use contracts::feedback::{Check, Draft, DraftOf, DraftParams, Filed, Gh, SendParams};
 use rpc::{RpcError, code};
 
 use crate::github::gh;
@@ -66,6 +66,73 @@ impl Daemon {
         })
     }
 
+    /// AF4: the comment on Issue `number`, or `None` when that Issue has closed since the draft.
+    async fn comment_on_issue(&self, number: u64, body: &str) -> Result<Option<Filed>, RpcError> {
+        let id = number.to_string();
+        let view = gh(
+            &self.project,
+            &["issue", "view", &id, "--repo", REPO, "--json", "state,url"],
+            None,
+        )
+        .await?;
+        let view: serde_json::Value = serde_json::from_str(&view)
+            .map_err(|_| RpcError::internal("gh printed no Issue state"))?;
+        if view.get("state").and_then(|state| state.as_str()) != Some("OPEN") {
+            return Ok(None);
+        }
+        let url = view
+            .get("url")
+            .and_then(|url| url.as_str())
+            .ok_or_else(|| RpcError::internal("gh printed no Issue URL"))?
+            .to_owned();
+        gh(
+            &self.project,
+            &["issue", "comment", &id, "--repo", REPO, "--body-file", "-"],
+            Some(body),
+        )
+        .await?;
+        let number =
+            u32::try_from(number).map_err(|_| RpcError::internal("Issue number too large"))?;
+        Ok(Some(Filed { number, url }))
+    }
+
+    pub(crate) async fn save_feedback_draft(
+        &self,
+        conn: &mut Conn,
+        p: DraftParams,
+    ) -> Result<(), RpcError> {
+        if conn.actor.kind != ActorKind::Agent {
+            return Err(RpcError::new(
+                code::INVALID_PARAMS,
+                "feedback.draft names an Agent; only an Agent saves its own draft",
+            ));
+        }
+        let draft = Draft {
+            text: p.text,
+            issue: p.issue,
+        };
+        self.agents.save_feedback_draft(&conn.actor.id, draft)
+    }
+
+    pub(crate) async fn read_feedback_draft(
+        &self,
+        conn: &mut Conn,
+        p: DraftOf,
+    ) -> Result<Option<Draft>, RpcError> {
+        Self::owner_only(conn, "feedback.draftGet")?;
+        Ok(self.agents.feedback_draft(&p.agent))
+    }
+
+    pub(crate) async fn discard_feedback_draft(
+        &self,
+        conn: &mut Conn,
+        p: DraftOf,
+    ) -> Result<(), RpcError> {
+        Self::owner_only(conn, "feedback.draftDiscard")?;
+        self.agents.discard_feedback_draft(&p.agent);
+        Ok(())
+    }
+
     pub(crate) async fn send_feedback(
         &self,
         conn: &mut Conn,
@@ -75,6 +142,11 @@ impl Daemon {
         let title = title(&p.text)
             .ok_or_else(|| RpcError::new(code::INVALID_PARAMS, "text must not be blank"))?;
         let body = format!("{}\n\n{}\n", p.text.trim_end(), p.versions.trim());
+        if let Some(number) = p.issue
+            && let Some(filed) = self.comment_on_issue(number, &body).await?
+        {
+            return Ok(filed);
+        }
         let png = match p.shot.as_deref() {
             Some(shot) if self.gh_version().await.as_deref().is_some_and(attaches) => Some(
                 base64::engine::general_purpose::STANDARD
@@ -355,5 +427,225 @@ esac"#
         FAKE.with(|f| *f.borrow_mut() = Some("/nonexistent/gh".into()));
         let missing = call(&s.daemon, "feedback.check", json!(null)).await;
         assert_eq!(missing, json!({"gh": "missing", "attach": false}));
+    }
+
+    fn agent_actor(id: &str) -> Actor {
+        Actor {
+            kind: ActorKind::Agent,
+            id: id.into(),
+            parent: None,
+        }
+    }
+
+    async fn mode(s: &Setup) -> String {
+        let node = call(
+            &s.daemon,
+            "agent.createMode",
+            json!({"name": "reporter", "prompt": "p"}),
+        )
+        .await;
+        node["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn drafted(s: &Setup, id: &str) -> bool {
+        let tree = call(&s.daemon, "rail.tree", json!(null)).await;
+        tree.as_array()
+            .unwrap()
+            .iter()
+            .find(|node| node["id"] == id)
+            .unwrap()["feedback_draft"]
+            .as_bool()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn af1_a_draft_call_saves_one_draft_and_flags_the_rail_node() {
+        let s = setup(&gh_of("2.103.3"));
+        let id = mode(&s).await;
+        assert!(!drafted(&s, &id).await);
+        call_as(
+            &s.daemon,
+            agent_actor(&id),
+            "feedback.draft",
+            json!({"text": "terminal_open failed: boom", "issue": 12}),
+        )
+        .await
+        .unwrap();
+        assert!(drafted(&s, &id).await);
+        let draft = call(&s.daemon, "feedback.draftGet", json!({"agent": id})).await;
+        assert_eq!(
+            draft,
+            json!({"text": "terminal_open failed: boom", "issue": 12})
+        );
+        assert!(argv(&s).is_empty(), "nothing reaches GitHub before Send");
+    }
+
+    #[tokio::test]
+    async fn af1_a_second_call_replaces_the_draft() {
+        let s = setup(&gh_of("2.103.3"));
+        let id = mode(&s).await;
+        for (text, issue) in [("first", Some(3)), ("second", None)] {
+            let mut p = json!({"text": text});
+            if let Some(issue) = issue {
+                p["issue"] = json!(issue);
+            }
+            call_as(&s.daemon, agent_actor(&id), "feedback.draft", p)
+                .await
+                .unwrap();
+        }
+        let draft = call(&s.daemon, "feedback.draftGet", json!({"agent": id})).await;
+        assert_eq!(draft, json!({"text": "second"}));
+    }
+
+    #[tokio::test]
+    async fn af1_a_blank_text_is_invalid() {
+        let s = setup(&gh_of("2.103.3"));
+        let id = mode(&s).await;
+        let err = call_as(
+            &s.daemon,
+            agent_actor(&id),
+            "feedback.draft",
+            json!({"text": " \n "}),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, code::INVALID_PARAMS);
+        assert!(!drafted(&s, &id).await);
+        let from_user = call_as(
+            &s.daemon,
+            Actor::user(),
+            "feedback.draft",
+            json!({"text": "x"}),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(from_user.code, code::INVALID_PARAMS);
+    }
+
+    #[tokio::test]
+    async fn af1_an_agent_is_forbidden_feedback_send() {
+        let s = setup(&gh_of("2.103.3"));
+        let id = mode(&s).await;
+        let err = call_as(
+            &s.daemon,
+            agent_actor(&id),
+            "feedback.send",
+            send("the Rail jumps", false),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, code::FORBIDDEN);
+        assert!(argv(&s).is_empty());
+    }
+
+    #[tokio::test]
+    async fn af2_a_draft_raises_no_dialog_toast_or_notification() {
+        let s = setup(&gh_of("2.103.3"));
+        let id = mode(&s).await;
+        let tree_before = call(&s.daemon, "rail.tree", json!(null)).await;
+        let messages_before = call(&s.daemon, "message.list", json!({})).await;
+        call_as(
+            &s.daemon,
+            agent_actor(&id),
+            "feedback.draft",
+            json!({"text": "boom"}),
+        )
+        .await
+        .unwrap();
+        let mut tree_after = call(&s.daemon, "rail.tree", json!(null)).await;
+        for node in tree_after.as_array_mut().unwrap() {
+            if node["id"] == id {
+                assert_eq!(node["feedback_draft"], json!(true));
+                node["feedback_draft"] = json!(false);
+            }
+        }
+        assert_eq!(tree_after, tree_before, "only the flag moves");
+        assert_eq!(
+            call(&s.daemon, "message.list", json!({})).await,
+            messages_before,
+            "no Door Message"
+        );
+    }
+
+    #[tokio::test]
+    async fn af2_removing_the_agent_removes_its_draft() {
+        let s = setup(&gh_of("2.103.3"));
+        let id = mode(&s).await;
+        call_as(
+            &s.daemon,
+            agent_actor(&id),
+            "feedback.draft",
+            json!({"text": "boom"}),
+        )
+        .await
+        .unwrap();
+        call(&s.daemon, "rail.remove", json!({"id": id})).await;
+        let draft = call(&s.daemon, "feedback.draftGet", json!({"agent": id})).await;
+        assert_eq!(draft, json!(null));
+        call(&s.daemon, "feedback.draftDiscard", json!({"agent": id})).await;
+    }
+
+    /// A signed-in `gh` whose `issue view` says the Issue is `state`.
+    fn gh_viewing(state: &str) -> String {
+        format!(
+            r#"case "$1 $2" in
+"--version ") echo "gh version 2.103.3";;
+"issue view") echo '{{"state":"{state}","url":"https://github.com/o/r/issues/12"}}';;
+*) echo https://github.com/o/r/issues/7300;;
+esac"#
+        )
+    }
+
+    fn comments(s: &Setup) -> Vec<String> {
+        argv(s)
+            .into_iter()
+            .filter(|line| line.starts_with("issue comment"))
+            .collect()
+    }
+
+    fn send_to(issue: u64) -> Value {
+        let mut p = send("terminal_open failed", false);
+        p["issue"] = json!(issue);
+        p
+    }
+
+    #[tokio::test]
+    async fn af4_send_with_an_issue_runs_one_issue_comment() {
+        let s = setup(&gh_viewing("OPEN"));
+        let filed = call(&s.daemon, "feedback.send", send_to(12)).await;
+        assert_eq!(
+            filed,
+            json!({"number": 12, "url": "https://github.com/o/r/issues/12"})
+        );
+        assert_eq!(
+            comments(&s),
+            ["issue comment 12 --repo roundup-app/roundup --body-file -"]
+        );
+        assert!(creates(&s).is_empty());
+        let stdin = std::fs::read_to_string(s.bin.path().join("gh.stdin")).unwrap();
+        assert_eq!(stdin, format!("terminal_open failed\n\n{VERSIONS}\n"));
+    }
+
+    #[tokio::test]
+    async fn af4_a_closed_issue_files_a_new_one() {
+        let s = setup(&gh_viewing("CLOSED"));
+        let filed = call(&s.daemon, "feedback.send", send_to(12)).await;
+        assert_eq!(filed["number"], 7300);
+        assert!(comments(&s).is_empty());
+        assert_eq!(creates(&s).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn af4_send_without_an_issue_runs_one_issue_create() {
+        let s = setup(&gh_viewing("OPEN"));
+        call(
+            &s.daemon,
+            "feedback.send",
+            send("terminal_open failed", false),
+        )
+        .await;
+        assert_eq!(creates(&s).len(), 1);
+        assert!(comments(&s).is_empty());
+        assert_eq!(argv(&s).len(), 1, "no Issue is read without a number");
     }
 }
