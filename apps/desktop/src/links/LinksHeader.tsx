@@ -1,7 +1,8 @@
+import { PadHost } from "../pads/PadDrawer";
 import "./styles.css";
 import ChevronDown from "@lucide/solid/icons/chevron-down";
 import ChevronUp from "@lucide/solid/icons/chevron-up";
-import { createMemo, createSignal, lazy, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { usePadList } from "../pads/padList";
 import { usePadRead } from "../pads/padRead";
 import { isDoor } from "../state/doorNode";
@@ -12,7 +13,6 @@ import { inlineFor, LinksView, specOf } from "./catalogue";
 import { copy } from "./copy";
 import { logFailureAs } from "../app/log";
 
-const PadHost = lazy(() => import("../pads/PadDrawer").then(module => ({ default: module.PadHost })));
 
 /**
  * LH6 to LH10: the links header, laid over the top edge of the shown Agent's Terminal (Pane's `header`), out of the layout flow, so it
