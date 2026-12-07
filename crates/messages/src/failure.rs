@@ -208,7 +208,11 @@ pub(crate) fn saw(
     let moved = match &event {
         Ok(e) => matches!(
             e.data,
-            D::AgentStatus(_) | D::AgentChannel(_) | D::RailChanged | D::RailRenamed { .. }
+            D::AgentStatus(_)
+                | D::AgentChannel(_)
+                | D::RailChanged
+                | D::RailNodesChanged(_)
+                | D::RailRenamed { .. }
         ),
         Err(_) => true,
     };

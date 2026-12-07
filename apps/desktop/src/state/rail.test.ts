@@ -127,6 +127,33 @@ describe("u3 Rail state", () => {
     expect(rail.nodes.map((each) => each.id)).toEqual(["a", "b"]);
   });
 
+  it("rt8881b_nodes_changed_updates_the_rows_it_names_and_reads_no_tree", async () => {
+    const { app, rail } = await open([{ ...workstream("ws"), workstream_state: "working" }, node("a")]);
+    let reads = 0;
+    app.handlers["rail.tree"] = () => {
+      reads += 1;
+
+      return [];
+    };
+
+    app.emit(event({ name: "rail.nodesChanged", data: [{ ...workstream("ws"), workstream_state: "idle" }] }));
+    await rail.settled();
+
+    expect(workstreamState(rail.nodes[0])).toBe("idle");
+    expect(rail.nodes.map((each) => each.id)).toEqual(["ws", "a"]);
+    expect(reads).toBe(0);
+  });
+
+  it("rt8881b_nodes_changed_for_a_row_the_app_lacks_reads_the_tree", async () => {
+    const { app, rail } = await open([node("a")]);
+    app.handlers["rail.tree"] = () => [node("a"), workstream("ws")];
+
+    app.emit(event({ name: "rail.nodesChanged", data: [workstream("ws")] }));
+    await rail.settled();
+
+    expect(rail.nodes.map((each) => each.id)).toEqual(["a", "ws"]);
+  });
+
   it("u6243b_subscription_restart_rereads_the_rail", async () => {
     const stale: RailNode = { ...workstream("ws"), workstream_state: "working" };
     const fresh: RailNode = { ...workstream("ws"), workstream_state: "idle" };
