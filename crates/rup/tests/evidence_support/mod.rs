@@ -40,6 +40,7 @@ impl Evidence {
         let launches = logs.path().join("launches");
         let prompts = logs.path().join("prompts");
         let project = daemon::start(&[
+            ("FAKE_CLAUDE_NO_TRANSCRIPT", "1"),
             ("FAKE_CLAUDE_CHILD_PROCESS", &child),
             ("FAKE_CLAUDE_LAUNCH_LOG", launches.to_str().unwrap()),
             ("FAKE_CLAUDE_PROMPT_LOG", prompts.to_str().unwrap()),
@@ -184,7 +185,9 @@ impl Evidence {
                     self.logs.path().join(n).to_str().unwrap().to_string(),
                 )
             })
-            .into()
+            .into_iter()
+            .chain([("FAKE_CLAUDE_NO_TRANSCRIPT", "1".to_string())])
+            .collect()
     }
     pub fn reopen(&mut self) {
         let env = self.fake_env();

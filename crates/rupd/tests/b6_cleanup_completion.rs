@@ -46,6 +46,7 @@ mod cleanup_completion {
             let dir = tempfile::tempdir().unwrap();
             let data = tempfile::tempdir().unwrap();
             let fake = dir.path().join("claude");
+            let config = dir.path().join("config");
             std::fs::write(&fake, r#"#!/usr/bin/env python3
 import json, os, signal, subprocess, sys, time, tty
 if sys.argv[1:3] == ['plugin', 'list']:
@@ -56,6 +57,10 @@ tty.setraw(0)
 if '--resume' not in sys.argv:
     settings = json.load(open(sys.argv[sys.argv.index('--settings')+1]))
     payload = json.dumps({'hook_event_name':'SessionStart','source':'startup','session_id':'11111111-1111-4111-8111-111111111111'})
+    # Claude Code saves a transcript with the first prompt; resume finds the conversation by it.
+    saved = os.path.join('@CONFIG@', 'projects', '-fixture')
+    os.makedirs(saved, exist_ok=True)
+    open(os.path.join(saved, '11111111-1111-4111-8111-111111111111.jsonl'), 'w').write('{}\n')
     for group in settings['hooks']['SessionStart']:
         for hook in group['hooks']:
             subprocess.run(hook['command'], shell=True, input=payload, text=True, check=True, stdout=subprocess.DEVNULL)
@@ -67,7 +72,7 @@ else:
 while True:
     data = os.read(0, 1)
     if not data or data == b'\x03': break
-"#).unwrap();
+"#.replace("@CONFIG@", &config.to_string_lossy())).unwrap();
             std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
             let rup = Path::new(env!("CARGO_BIN_EXE_rupd")).with_file_name("rup");
             assert!(rup.is_file(), "cargo build -p rup first");
@@ -80,7 +85,7 @@ while True:
                         .env("ROUNDUP_DATA_DIR", data.path())
                         .env("ROUNDUP_CLAUDE_BIN", &fake)
                         .env("ROUNDUP_RUP_BIN", rup)
-                        .env("CLAUDE_CONFIG_DIR", dir.path().join("config"))
+                        .env("CLAUDE_CONFIG_DIR", &config)
                         .env("RUPD_RESUME_EFFECT_GATE", dir.path().join("resume"))
                         .env("RUPD_TERMINAL_EXIT_GATE", dir.path().join("hold-exit"))
                         .stderr(std::process::Stdio::null());

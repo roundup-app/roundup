@@ -520,7 +520,7 @@ impl Run {
                 EndedBy::Guard if end.cause.is_none() => "ended by the memory guard",
                 EndedBy::Guard => "ended by roundup",
                 EndedBy::Idle => "ended by idleness",
-                EndedBy::AgentExit | EndedBy::HostDied => "host died",
+                EndedBy::AgentExit | EndedBy::HostDied => "not sent by roundup",
             };
             let label = format!("exited by signal: {by}");
             debug_assert!(
@@ -592,6 +592,14 @@ impl Run {
     /// The program is gone.
     pub(crate) fn ended(&self) -> bool {
         self.life.ended()
+    }
+
+    /// U8825a: who ended the program, once it has ended and the end was recorded.
+    pub(crate) fn ended_by(&self) -> Option<EndedBy> {
+        self.end
+            .as_ref()
+            .filter(|_| self.ended())
+            .map(|end| end.ended_by)
     }
 
     /// A stop begins; `false` when one is already under way.

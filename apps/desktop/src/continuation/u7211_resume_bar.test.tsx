@@ -64,7 +64,7 @@ const mount = async (setup: Setup) => {
 
   const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0);
 
-  render(() => <ToastHost><ConnectedProjectContext value={connected}><ResumeBar notify={candidate => toasts.push(candidate)} active={() => setup.shown ?? true} /></ConnectedProjectContext></ToastHost>);
+  render(() => <ToastHost><ConnectedProjectContext value={connected}><ResumeBar notify={candidate => toasts.push(candidate)} active={() => setup.shown ?? true} projects={() => [connected]} /></ConnectedProjectContext></ToastHost>);
   await connected.rail.settled();
 
   // The line stays mounted and goes empty; it shows only while it has something to say.

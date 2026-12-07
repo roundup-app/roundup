@@ -55,6 +55,7 @@ impl Folder {
         )
         .await
         .unwrap();
+        crate::common::save_transcript_in(&self.data, "-fixture", CONVERSATION);
         crate::common::until_file(&self.log).await;
         let ws = f.workstream("ws", None).await;
         f.call("workstream.setAuto", json!({"id": ws, "auto": true}))
@@ -239,6 +240,7 @@ async fn fop5978d_fork_never_removes_a_live_worktree() {
         ],
     )
     .unwrap();
+    crate::common::save_transcript_in(&folder.data, "-fixture", CONVERSATION);
     f.call("agent.stop", json!({"id": id})).await.unwrap();
     let before = snapshot(project.path());
     let launched = folder.launches().len();

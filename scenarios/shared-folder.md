@@ -1,0 +1,23 @@
+# A folder a live Agent uses is never released, and a killed re-make leaves no half folder (SF8878a–SF8878c)
+
+Module: `crates/agents` (`src/worktree/`, `src/ending.rs`, `src/events.rs`, `src/resume.rs`). Ids: SF8878a–SF8878c. Work order: [#8878](https://github.com/roundup-app/roundup/issues/8878). Adds no RPC method and no public type outside `crates/agents`. Terms: Worktree, Saved work (`GLOSSARY.md`). Amends AF8717e and AF8717f (`scenarios/agent-folders.md`) by one added condition: the folder has no other live holder. Builds on RS8854 (`scenarios/resume-after-signal.md`).
+
+Policy: two nodes may record the same folder (`agent.spawn {worktree: {branch}}` of an existing branch answers `adopted: false` with the same path); the release paths assume it. A folder is released only when no other node whose run is live records its path.
+
+## Checks on main
+
+1. `crates/agents/src/ending.rs`, `spawn_release_ended`: releases the ended run's folder; it checks no second holder.
+2. `crates/agents/src/worktree/saved.rs`, `release_ended`, `make_again`, `restore_saved`: release saves then removes; re-make restores the saved ref and returns `Ok` when the path exists.
+3. `crates/agents/src/worktree/removal.rs`, `remove_aside`, and `worktree/sweep.rs`, `sweep_low_disk`: remove a folder by its node alone.
+4. `crates/agents/src/worktree/mod.rs`, `provision_with` and `recover`: a failed provision removes its half-made folder.
+5. `scenarios/agent-folders.md`, AF8717b–AF8717f: saved work, its restore and the sweep order hold for a folder with one holder.
+
+**SF8878a a folder another live Agent records is not released.** Given Agents `a` and `b` that record one folder, `a`'s run ended (by Stop, an outside signal, guard or host loss) and `b`'s run live, when the end of `a` is recorded, when the low-disk sweep runs with `a` ended and under the floor, and when `rail.remove {a}` runs, then the folder, its branch and an untracked file in it stay, no `refs/roundup/saved/*` ref is written for them, and `b`'s run is unchanged; the row of `a` is removed as AF8717j says and the Agent `a` keeps no claim on the folder. Given `b` then ends with no other holder, the folder is released as AF8717e says. Tests: `sf8878a_a_live_second_holder_keeps_the_folder` in `crates/agents/src/worktree/` (real `git` in a temporary repository, under 5 s; `release_ended`, `remove_aside` and `sweep_low_disk` each leave the folder and its file and write no saved ref) and `sf8878a_an_outside_signal_end_keeps_a_shared_folder` in `crates/agents/tests/` (a fake Claude ended by SIGTERM while a second node records its folder).
+
+**SF8878b a killed re-make leaves no half folder.** Given an ended Agent with a saved ref and no folder, when `agent.resume` re-makes the folder and git is killed at its bound before the checkout finishes, then the path is absent afterwards, or `git worktree list` shows it complete and unlocked; the resume fails as it does today (rolled back, the Attempt ends, the saved ref stays) and no file git does not hold is deleted from any other folder. Given the next `agent.resume` of the same Agent, then it re-makes the folder from the saved ref and the Agent runs in it with every saved file. Tests: `sf8878b_a_killed_remake_leaves_no_half_folder` and `sf8878b_the_next_resume_remakes_the_folder` in `crates/agents/src/worktree/` (real `git`, `Git::with_bound(1 ms)`, under 5 s).
+
+**SF8878c Right if: the signalled Agent's exit costs the second Agent nothing.** Given Agents 1 and 2 on one folder, 1 ended by an outside signal and 2 live, when the Daemon records the end and the user then resumes 1, then 2's folder holds every file it held, and the resume of 1 starts in the same folder or fails with its cause and leaves no half folder (SF8878b). Test: `sf8878c_a_signalled_exit_and_resume_keep_the_second_agents_files` in `crates/agents/tests/` (fake Claude, real `git`, `Git::with_bound(1 ms)`; asserts the second Agent's untracked file bytes and `git worktree list`).
+
+## Gates
+
+Applies P5 (no work leaves with a folder unless the Base or a saved ref holds it) and P11 (an action never leaves a half state). Contract change: none. Implementation is one work order: SF8878a–SF8878c. Rule 7 gains no number; no visual Check moves.
