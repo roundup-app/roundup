@@ -57,19 +57,35 @@ async fn caller_for(run: &Run, door: &str) -> Arc<Client> {
 }
 
 /// A Door spawns an Agent with an order; the Messages fault holds from the first write.
-async fn spawn_refused() -> Order {
-    let run = Run::start().await;
+async fn spawn_refused(pause_ms: u32, core_outlives_daemon: bool) -> Order {
+    let run = Run::start_with(|dir| {
+        std::fs::write(dir.join("order-pause-ms"), pause_ms.to_string()).unwrap();
+        if core_outlives_daemon {
+            std::fs::create_dir_all(dir.join("core-tmp")).unwrap();
+            std::fs::write(dir.join("core-tmp/herdr-core-persist"), "").unwrap();
+        }
+    })
+    .await;
+    run.user
+        .request("project.setMcp", json!({"on":false}))
+        .await
+        .unwrap();
     run.user
         .request("agent.stop", json!({"id":run.child}))
         .await
         .unwrap();
     std::fs::write(fault(&run), "message.send").unwrap();
-    let door = run
+    let group = run
         .user
         .request(
             "rail.createWorkstream",
             json!({"name":"team","parent":null}),
         )
+        .await
+        .unwrap();
+    let door = run
+        .user
+        .request("rail.startDoor", json!({"id":group["id"]}))
         .await
         .unwrap()["id"]
         .as_str()
@@ -153,8 +169,8 @@ impl Order {
 
 #[tokio::test]
 async fn r8883a_a_refused_first_write_is_retried_and_lands_once() {
-    let order = spawn_refused().await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let order = spawn_refused(1000, false).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(order.delivery().await["state"], "prepared");
     assert_eq!(order.received(), 0);
     std::fs::remove_file(fault(&order.run)).unwrap();
@@ -169,7 +185,7 @@ async fn r8883a_a_refused_first_write_is_retried_and_lands_once() {
 
 #[tokio::test]
 async fn r8883a_a_restart_between_the_failure_and_the_retry_lands_the_order_once() {
-    let mut order = spawn_refused().await;
+    let mut order = spawn_refused(1000, true).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(order.delivery().await["state"], "prepared");
     order.restart().await;
@@ -181,11 +197,17 @@ async fn r8883a_a_restart_between_the_failure_and_the_retry_lands_the_order_once
     .await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(order.received(), 1, "the session holds the order once");
+    order
+        .run
+        .user
+        .request("agent.stop", json!({"id":order.child}))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
 async fn r8883b_an_order_refused_after_its_retries_shows_in_the_parents_digest() {
-    let order = spawn_refused().await;
+    let order = spawn_refused(50, false).await;
     let delivery = order.until_state("refused").await;
     let cause = delivery["cause"].as_str().unwrap().to_owned();
     assert!(!cause.is_empty());
