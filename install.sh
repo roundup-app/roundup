@@ -13,6 +13,7 @@ core_dir="${ROUNDUP_CORE_DIR:-$HOME/.local/bin}"
 dir="${ROUNDUP_DIR:-/Applications}"
 tmp=""
 stage=""
+core_stage=""
 sudo_cmd=""
 
 run() {
@@ -21,6 +22,7 @@ run() {
 
 cleanup() {
   [ -z "$tmp" ] || rm -rf "$tmp"
+  [ -z "$core_stage" ] || rm -f "$core_stage"
   [ -z "$stage" ] || run rm -rf "$stage" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -108,9 +110,10 @@ if command -v xattr >/dev/null 2>&1; then
   xattr -dr com.apple.quarantine "$src" "$tmp/core/herdr-core" 2>/dev/null || true
 fi
 
+core_stage="$core_dir/.herdr-core.new"
 mkdir -p "$core_dir" 2>/dev/null || die "creating $core_dir failed"
-cp "$tmp/core/herdr-core" "$core_dir/herdr-core.new" && chmod 755 "$core_dir/herdr-core.new" &&
-  mv -f "$core_dir/herdr-core.new" "$core_dir/herdr-core" || die "installing herdr-core into $core_dir failed"
+cp "$tmp/core/herdr-core" "$core_stage" && chmod 755 "$core_stage" ||
+  die "staging herdr-core in $core_dir failed"
 
 if ! { mkdir -p "$dir" 2>/dev/null && [ -w "$dir" ]; }; then
   printf '%s needs an administrator password to install roundup.\n' "$dir"
@@ -132,6 +135,9 @@ fi
 [ -z "$sudo_cmd" ] || run chown -R "$(id -un)" "$dir/$app" 2>/dev/null || true
 stage=""
 run rm -rf "$old" 2>/dev/null || true
+
+mv -f "$core_stage" "$core_dir/herdr-core" || die "installing herdr-core into $core_dir failed"
+core_stage=""
 
 version="$(plutil -extract CFBundleShortVersionString raw -o - "$dir/$app/Contents/Info.plist" 2>/dev/null || true)"
 printf 'Installed roundup %s at %s/%s\n' "$version" "$dir" "$app"
