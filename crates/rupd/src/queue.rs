@@ -337,7 +337,7 @@ impl Queuer {
     }
 
     /// Follow the Bus: a count change or a done or deleted Todo that an entry waits for runs a pass.
-    pub async fn watch(self, mut events: tokio::sync::broadcast::Receiver<contracts::Event>) {
+    pub async fn watch(self, mut events: rpc::Live) {
         use tokio::sync::broadcast::error::RecvError;
         loop {
             let lagged = match events.recv().await {

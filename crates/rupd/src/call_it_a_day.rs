@@ -1,7 +1,7 @@
 //! PU3: `agent.callItADay` asks every live Agent under a scope for its pickup note, then stops it.
 use crate::*;
+use contracts::EventData;
 use contracts::agent::{CallItADayParams, CalledItADay, DayEnded, NodeKind};
-use contracts::{Event, EventData};
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -80,7 +80,7 @@ pub(crate) struct Day {
     module: Arc<dyn Module>,
     touches: Arc<Touches>,
     pub(crate) agents: Arc<agents::Agents>,
-    pub(crate) events: tokio::sync::broadcast::Receiver<Event>,
+    pub(crate) events: rpc::Live,
     pub(crate) bus: rpc::Bus,
     pub(crate) reader: digest::Reader,
 }

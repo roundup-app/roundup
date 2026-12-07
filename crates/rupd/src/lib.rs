@@ -433,7 +433,7 @@ impl Daemon {
     /// capacity. The caller controls reads: falling behind returns Tokio's structured
     /// `RecvError::Lagged`, without pausing producers or other subscribers. No forwarding
     /// queue is created. Dropping the receiver detaches only this observer.
-    pub fn subscribe(&self) -> (tokio::sync::broadcast::Receiver<contracts::Event>, usize) {
+    pub fn subscribe(&self) -> (rpc::Live, usize) {
         (self.bus.subscribe(), self.bus.capacity())
     }
 

@@ -48,7 +48,7 @@ impl agents::LinksModel for Model {
 
 struct Run {
     client: Client,
-    events: tokio::sync::broadcast::Receiver<contracts::Event>,
+    events: rpc::Live,
     agent: String,
     dir: tempfile::TempDir,
     calls: Arc<AtomicUsize>,

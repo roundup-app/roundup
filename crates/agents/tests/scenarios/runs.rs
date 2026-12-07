@@ -49,7 +49,7 @@ impl Fixture {
 }
 
 /// How many `terminal.changed` events arrived on `events` since the last call.
-fn terminal_changes(events: &mut tokio::sync::broadcast::Receiver<contracts::Event>) -> usize {
+fn terminal_changes(events: &mut rpc::Live) -> usize {
     std::iter::from_fn(|| events.try_recv().ok())
         .filter(|event| matches!(event.data, EventData::TerminalChanged))
         .count()
