@@ -1,12 +1,12 @@
 import { plainFailure } from "../app/refusalCopy";
 import { createEffect, createMemo, createRoot, createSignal, createStore, flush, onCleanup, reconcile, refresh, runWithOwner, untrack, type Accessor } from "solid-js";
-import type { Pad } from "@contracts/pad/Pad";
+import type { PadRow } from "@contracts/pad/PadRow";
 import { useConnectedProject } from "../state/connectedProject";
 import type { ConnectedProject } from "../state/connectedProject";
 
 /** The Project's Pads as `pad.list` last answered them. */
 export type PadList = {
-  pads: Accessor<readonly Pad[]>;
+  pads: Accessor<readonly PadRow[]>;
   /** True once the newest `pad.list` has answered, so U38's empty line never flashes before it. */
   loaded: Accessor<boolean>;
   /** The message of the newest `pad.list` if it failed, until a later one succeeds. */
@@ -21,7 +21,7 @@ export type PadList = {
 export type Landing = (update: () => Promise<void>) => Promise<void>;
 
 /** Whether the Pads both lists hold stand in another order. */
-const reordered = (before: readonly Pad[], after: readonly Pad[]) => {
+const reordered = (before: readonly PadRow[], after: readonly PadRow[]) => {
   const kept = new Set(after.map(pad => pad.incarnation));
   const known = new Set(before.map(pad => pad.incarnation));
   const was = before.flatMap(pad => kept.has(pad.incarnation) ? [pad.incarnation] : []);
@@ -38,10 +38,10 @@ const open = (connected: ConnectedProject): Shared =>
   // The readers' count, not the first reader's owner, ends the list.
   runWithOwner(null, () => createRoot((dispose) => {
     // Each reply is reconciled by `incarnation`, so a read that changes one row leaves every other row untouched.
-    const [shelf, setShelf] = createStore<Pad[]>([]);
+    const [shelf, setShelf] = createStore<PadRow[]>([]);
 
     // A reconcile keeps the array, so the signal, not the store, tells an observer of the whole list that a reply landed.
-    const [rows, setRows] = createSignal<Pad[] | undefined>(undefined, { equals: false });
+    const [rows, setRows] = createSignal<PadRow[] | undefined>(undefined, { equals: false });
     const [failure, setFailure] = createSignal<string | null>(null);
     let reading = true;
     let landing: Landing | undefined;

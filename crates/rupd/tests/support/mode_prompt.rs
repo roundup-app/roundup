@@ -107,15 +107,23 @@ async fn u4547d_restart_uses_the_saved_prompt_and_preserves_contents() {
                 && n["terminal_id"] == child["terminal_id"]
                 && n["parent"] == run.child)
     );
+    let mut row = todo.clone();
+    row.as_object_mut().unwrap().remove("body");
     let todos = run.user.request("todo.list", ()).await.unwrap();
-    assert!(todos.as_array().unwrap().contains(&todo));
+    assert!(todos.as_array().unwrap().contains(&row));
     let pads = run.user.request("pad.list", ()).await.unwrap();
     assert!(
         pads.as_array()
             .unwrap()
             .iter()
-            .any(|p| p["name"] == pad["name"] && p["text"] == "unchanged")
+            .any(|p| p["name"] == pad["name"])
     );
+    let read = run
+        .user
+        .request("pad.read", json!({"name":pad["name"]}))
+        .await
+        .unwrap();
+    assert_eq!(read["text"], "unchanged");
     let retried = restart(&mut run, "fresh-1").await.unwrap();
     assert_eq!(retried["attempt"], node["attempt"]);
     assert_eq!(recorded_bytes(&run).await, expected);

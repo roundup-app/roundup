@@ -1,8 +1,10 @@
 import { diffLines } from "diff";
 import type { JSX } from "@solidjs/web";
-import type { Pad } from "@contracts/pad/Pad";
+import type { PadRow } from "@contracts/pad/PadRow";
 import { createEffect, createSignal, For, Show, type Accessor } from "solid-js";
+import { failureOf } from "../app/failureOf";
 import { copy } from "./copy";
+import { useConnectedProject } from "../state/connectedProject";
 import { usePadRead } from "./padRead";
 import type { PadList } from "./padList";
 
@@ -33,10 +35,13 @@ const PadChanges = (props: { before: string | null; after: string }) => {
 };
 
 /** U7706a: the action shows exactly while U7499b marks the Pad changed. */
-export const usePadChanges = (list: PadList, initial: Pick<Pad, "incarnation" | "revision">, pads: Accessor<readonly Pad[]>) => {
+export const usePadChanges = (list: PadList, initial: Pick<PadRow, "incarnation" | "revision">, pads: Accessor<readonly PadRow[]>, onFailure: (message: string) => void) => {
   const padRead = usePadRead(list);
+  const connected = useConnectedProject();
+
+  const [after, setAfter] = createSignal<string | null>(null);
   const [diffing, setDiffing] = createSignal(false);
-  
+
   // A list that still holds the Revision the Drawer opened on is behind the user's own save, not changed by another Actor.
   const changed = () => {
     const pad = pads().find(one => one.incarnation === initial.incarnation);
@@ -46,7 +51,22 @@ export const usePadChanges = (list: PadList, initial: Pick<Pad, "incarnation" | 
 
   createEffect(changed, pad => { if (!pad) setDiffing(false); });
 
-  return { changed, diffing, setDiffing, kept: padRead.kept };
+  // A list row carries no text, so the changed Pad is read when the changes are asked for.
+  createEffect(() => diffing() ? changed() : null, pad => {
+    if (!pad) {
+      setAfter(null);
+
+      return;
+    }
+
+    void failureOf(async () => { setAfter((await connected.app.rpc("pad.read", { name: pad.name })).text); }).then(message => {
+      if (message !== null) { setDiffing(false); onFailure(message); }
+    });
+  });
+
+  const showing = () => diffing() && changed() !== null && after() !== null;
+
+  return { changed, diffing, setDiffing, after, showing, kept: padRead.kept };
 };
 
 type Changes = ReturnType<typeof usePadChanges>;
@@ -61,8 +81,8 @@ export const PadChangesAction = (props: { changes: Changes }) => (
 export const PadChangesView = (props: { changes: Changes; children: JSX.Element }) => (
   <>
     <Show when={props.changes.diffing() && props.changes.changed()}>
-      {pad => <PadChanges before={props.changes.kept(pad())} after={pad().text} />}
+      {pad => <Show when={props.changes.after() !== null}><PadChanges before={props.changes.kept(pad())} after={props.changes.after() ?? ""} /></Show>}
     </Show>
-    <div style={{ display: props.changes.diffing() ? "none" : "contents" }}>{props.children}</div>
+    <div style={{ display: props.changes.showing() ? "none" : "contents" }}>{props.children}</div>
   </>
 );

@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { createEffect, createRoot } from "solid-js";
 import { afterEach, expect, it } from "vitest";
 import { RpcError } from "../../app/seam";
 import { agent, mode, workstream, doorOf } from "../../testing/nodes";
@@ -221,16 +222,18 @@ const spawning = async () => {
 const startingRow = (rail: { nodes: readonly RailNode[]; selected(): string | null }) =>
   rail.nodes.find(node => node.id === rail.selected() && doorOf(node)?.status?.label === "starting");
 
-it("u6000f_new_agent_selects_its_starting_row_then_the_daemons_row_on_the_reply", async () => {
+it("u6000f_the_selection_moves_to_the_daemon_id_without_a_gap", async () => {
   const { rail, reply } = await spawning();
+  const seen: (string | null)[] = [];
 
+  createRoot(() => createEffect(rail.selected, id => { seen.push(id); }));
   chord("n");
-  expect(startingRow(rail)).toBeDefined();
   await reply();
   await waitFor(() => expect(rail.selected()).toBe("made"));
+  expect(seen.slice(seen.findIndex(id => id !== "keep")).every(id => id === "made" || id?.startsWith("provisional-"))).toBe(true);
 });
 
-it("u6000f_a_refused_new_agent_returns_the_selection_to_the_row_it_left", async () => {
+it("u6000f_a_failed_spawn_returns_the_selection_to_the_previous_row", async () => {
   const { rail, refuse } = await spawning();
 
   chord("n");

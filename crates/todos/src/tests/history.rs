@@ -21,7 +21,7 @@ async fn t19_reopen_preserves_identity_fields_and_order() {
     expected[1]["done"] = json!(false);
     let reopened = h.call("todo.reopen", json!({"id":1})).await.unwrap();
     expected[1]["updated_at"] = reopened["updated_at"].clone();
-    assert_eq!(reopened, expected[1]);
+    assert_eq!(row_of(&reopened), expected[1]);
     assert_eq!(h.call("todo.get", json!({"id":1})).await.unwrap(), reopened);
     assert_eq!(h.call("todo.list", json!({})).await.unwrap(), expected);
 }
@@ -434,12 +434,16 @@ async fn t15_list_does_not_load_history() {
             .await
             .unwrap();
     }
+    assert_eq!(
+        h.call("todo.get", json!({"id": 1})).await.unwrap()["body"],
+        "999"
+    );
     let db = storage::connect(dir.path()).unwrap();
     db.execute("UPDATE changes SET after_values = 'unreadable'", [])
         .unwrap();
     let list = h.call("todo.list", json!({})).await.unwrap();
-    assert_eq!(list[0]["body"], "999");
     assert!(list[0].get("changes").is_none());
+
     assert!(h.call("todo.getHistory", json!({"id": 1})).await.is_err());
 }
 

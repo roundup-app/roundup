@@ -48,6 +48,74 @@ pub struct Todo {
     pub pr: Option<u32>,
 }
 
+/// A Todo as `todo.list` replies: every field of [`Todo`] but `body`, so a list's size does not grow with the text (RE8934b). Read the body with `todo.get`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct TodoRow {
+    pub id: u32,
+    pub title: String,
+    pub done: bool,
+    pub blockers: Vec<u32>,
+    /// Derived: at least one blocker is not done. Never stored.
+    pub blocked: bool,
+    #[specta(type = specta_typescript::Number)]
+    pub created_at: i64,
+    /// T30: the time of the Todo's last Change (title, body, done, owner, blockers or priority); `created_at` on creation. A Todo from before this field reads its latest Change time, or `created_at`.
+    #[serde(default)]
+    #[specta(type = specta_typescript::Number)]
+    pub updated_at: i64,
+    /// The Actor whose `todo.create` made this Todo. A Todo from before this field reads as `Actor::user()`.
+    pub creator: Actor,
+    /// The Workstream (a Rail id) this Todo belongs to; `None` is the Project root. A Todo from before this field reads as `None`.
+    pub home: Option<String>,
+    /// Who does the work (T16): the user, one Agent, an Extension granted `todos.own` (HU3), or `None` for Unassigned. Never `creator`.
+    pub owner: Option<Actor>,
+    /// Links to Pads and Pad sections (T27), in the order added. A Todo from before refs reads none.
+    #[serde(default)]
+    pub refs: Vec<String>,
+    /// U4698c: unset is no priority.
+    #[serde(default)]
+    pub priority: Option<Priority>,
+    /// T7708a: the number of the pull request in the Project's repository that completes this Todo when it merges; `None` when unlinked.
+    #[serde(default)]
+    pub pr: Option<u32>,
+}
+
+impl From<Todo> for TodoRow {
+    fn from(todo: Todo) -> Self {
+        let Todo {
+            id,
+            title,
+            body: _,
+            done,
+            blockers,
+            blocked,
+            created_at,
+            updated_at,
+            creator,
+            home,
+            owner,
+            refs,
+            priority,
+            pr,
+        } = todo;
+        Self {
+            id,
+            title,
+            done,
+            blockers,
+            blocked,
+            created_at,
+            updated_at,
+            creator,
+            home,
+            owner,
+            refs,
+            priority,
+            pr,
+        }
+    }
+}
+
 /// One qualifying Hand-off for a Todo's current owner after its last owner change.
 /// Project-scoped, at most one per Todo, ordered by Change.seq; no History Values.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

@@ -285,7 +285,7 @@ impl Daemon {
         &self,
         _conn: &mut Conn,
     ) -> Result<contracts::project::Resources, RpcError> {
-        let now = self.sample_resources().await?;
+        let now = self.sample_resources(resources::DiskRead::Walk).await?;
         self.resources.changed(&now);
         Ok(now)
     }
@@ -296,7 +296,7 @@ impl Daemon {
         if self.agents.running_programs().is_empty() {
             return;
         }
-        let Ok(now) = self.sample_resources().await else {
+        let Ok(now) = self.sample_resources(resources::DiskRead::AsWalked).await else {
             return;
         };
         for id in self.resources.changed(&now) {
@@ -307,7 +307,10 @@ impl Daemon {
         }
     }
 
-    async fn sample_resources(&self) -> Result<contracts::project::Resources, RpcError> {
+    async fn sample_resources(
+        &self,
+        disk: resources::DiskRead,
+    ) -> Result<contracts::project::Resources, RpcError> {
         let worktrees = self
             .rail()
             .await?
@@ -318,7 +321,7 @@ impl Daemon {
             })
             .collect();
         let running = self.agents.running_programs();
-        Ok(self.resources.sample(&running, &worktrees).await)
+        Ok(self.resources.sample(&running, &worktrees, disk).await)
     }
 
     async fn rail(&self) -> Result<Vec<contracts::agent::RailNode>, RpcError> {

@@ -396,7 +396,8 @@ async fn p16_shared_pad_access_over_public_seams() {
     let serving = super::common::serve(project._dir.path(), &socket);
     let reopened = super::client_as(&socket, contracts::Actor::user()).await;
     let listed = reopened.request("pad.list", Value::Null).await.unwrap();
-    for pad in retained {
+    for mut pad in retained {
+        pad.as_object_mut().unwrap().remove("text");
         assert!(listed.as_array().unwrap().contains(&pad));
     }
     let before = reopened.request("pad.list", Value::Null).await.unwrap();

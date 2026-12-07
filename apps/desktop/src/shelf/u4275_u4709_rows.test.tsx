@@ -160,7 +160,7 @@ it.each([{kind:"todos", expectedAge:"5m"}, {kind:"pads", expectedAge:"5m"}] as c
 
   if (kind === "todos") {
     const items = await app.rpc("todo.list", null);
-    const changed = {...items.find(item => item.id === 1)!, title:"Accepted rename", updated_at:now - 300000};
+    const changed = {...items.find(item => item.id === 1)!, body:"", title:"Accepted rename", updated_at:now - 300000};
     const made = {...changed, id:99, title:"Accepted new item"};
     app.handlers["todo.list"] = () => [...items.filter(item => item.id !== 1), changed, made];
     emit({actor:USER, name:"todo.updated", data:changed});

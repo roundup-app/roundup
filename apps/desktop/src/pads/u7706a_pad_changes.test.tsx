@@ -80,7 +80,7 @@ describe("u7706a a Pad changed since the user read it shows what changed", () =>
     await agentWrites(opened, 4, "keep\nnew line\n");
     fireEvent.click(await screen.findByRole("button", { name: copy.changesSince }));
 
-    expect(parts("removed")).toBe(1);
+    await waitFor(() => expect(parts("removed")).toBe(1));
     expect(parts("added")).toBe(1);
     expect(changed(diff)).toEqual(["old line\n", "new line\n"]);
     const toggle = screen.getByRole("button", { name: copy.changesSince });
@@ -99,7 +99,7 @@ describe("u7706a a Pad changed since the user read it shows what changed", () =>
     await screen.findByRole("button", { name: copy.changesSince });
     expect(diff).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: copy.changesSince }));
-    expect(diff).toHaveBeenCalled();
+    await waitFor(() => expect(diff).toHaveBeenCalled());
   });
 
   it("u7706a_reading_again_clears_the_action", async () => {
@@ -129,7 +129,7 @@ describe("u7706a a Pad changed since the user read it shows what changed", () =>
     expect(actions()).toBe(0);
     await agentWrites(opened, 5, "mine\nagent", 1);
     fireEvent.click(await screen.findByRole("button", { name: copy.changesSince }));
-    expect(changed(diff)).toEqual(["agent"]);
+    await waitFor(() => expect(changed(diff)).toEqual(["agent"]));
   });
 
   it("u7706a_a_pad_with_no_kept_text_says_so", async () => {
@@ -137,7 +137,7 @@ describe("u7706a a Pad changed since the user read it shows what changed", () =>
 
     await agentWrites(opened, 4, "y");
     fireEvent.click(await screen.findByRole("button", { name: copy.changesSince }));
-    expect(document.querySelectorAll(".pad-changes-none").length).toBe(1);
+    await waitFor(() => expect(document.querySelectorAll(".pad-changes-none").length).toBe(1));
     expect(parts("added") + parts("removed")).toBe(0);
   });
 
@@ -149,7 +149,8 @@ describe("u7706a a Pad changed since the user read it shows what changed", () =>
     const before = opened.calls().length;
 
     fireEvent.click(await screen.findByRole("button", { name: copy.changesSince }));
+    await waitFor(() => expect(diffs()).toBe(1));
     fireEvent.click(screen.getByRole("button", { name: copy.changesSince }));
-    expect(opened.calls().length).toBe(before);
+    expect(opened.calls().slice(before)).toEqual(["pad.read"]);
   });
 });

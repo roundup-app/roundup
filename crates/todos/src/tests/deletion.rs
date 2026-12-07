@@ -139,7 +139,7 @@ async fn u3787a_replay_reconciles_only_the_successful_chosen_subset() {
     let deleted = h.call("todo.redo", redo.clone()).await.unwrap();
     assert_eq!(deleted["deleted"], json!([1]));
     assert_eq!(
-        h.call("todo.get", json!({"id":2})).await.unwrap(),
+        row_of(&h.call("todo.get", json!({"id":2})).await.unwrap()),
         *before
             .as_array()
             .unwrap()
@@ -171,7 +171,7 @@ async fn u3787a_replay_reconciles_only_the_successful_chosen_subset() {
         .await
         .unwrap();
     assert_eq!(
-        h.call("todo.get", json!({"id":1})).await.unwrap(),
+        row_of(&h.call("todo.get", json!({"id":1})).await.unwrap()),
         *before
             .as_array()
             .unwrap()

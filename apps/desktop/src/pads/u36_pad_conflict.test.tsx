@@ -79,10 +79,11 @@ describe("u36 a pad edit never overwrites another actor's change", () => {
     expect(screen.getByText("Changed by auth-refactor")).toBeTruthy();
   });
 
-  it("u36_showing_the_line_reads_nothing_from_the_daemon", async () => {
+  it("u36_showing_the_line_reads_the_changed_revision_once", async () => {
     const { calls } = await openConflict();
+    const afterChange = calls().slice(calls().lastIndexOf("pad.list") + 1);
 
-    expect(calls().filter((method) => method === "pad.read")).toHaveLength(1);
+    expect(afterChange.filter((method) => method === "pad.read")).toHaveLength(1);
   });
 
   it("u36_keep_mine_writes_the_draft_and_clears_the_line", async () => {
@@ -96,7 +97,7 @@ describe("u36 a pad edit never overwrites another actor's change", () => {
       expect(
         app.calls.filter((call) => call.method === "pad.write"),
       ).toEqual([
-        { method: "pad.write", params: { name: "release-checklist", text: "mine, edited", expectedRevision: 1, expectedIncarnation: "fixture-release-checklist" } },
+        { method: "pad.write", params: { name: "release-checklist", text: "mine, edited", expectedRevision: 2, expectedIncarnation: "fixture-release-checklist" } },
       ]),
     );
     expect(state.pads[0]?.text).toBe("mine, edited");
@@ -180,6 +181,8 @@ describe("u36 a pad edit never overwrites another actor's change", () => {
     await waitFor(() =>
       expect(app.calls.some((call) => call.method === "pad.write")).toBe(true),
     );
+
+    await writeAdopted();
 
     state.pads = [padOf("release-checklist", USER, "mine, edited\nagent again")];
     app.emit({
@@ -509,11 +512,11 @@ describe("u36 a pad edit never overwrites another actor's change", () => {
     flush();
     fireEvent.input(field, { target: { value: "mine, edited" } });
     flush();
-    reply.resolve(padOf("release-checklist", USER, "mine, edited"));
+    reply.resolve({ ...padOf("release-checklist", USER, "mine, edited"), revision: 2 });
     await reply.promise;
     await writeAdopted();
 
-    state.pads = [padOf("release-checklist", USER, "mine")];
+    state.pads = [{ ...padOf("release-checklist", USER, "mine"), revision: 3 }];
     app.emit({
       actor: AGENT,
       name: "pad.changed",
@@ -609,7 +612,7 @@ it("p2544d_failed_conflict_reload_surfaces_reload_failure", async () => {
   await screen.findByText("Use theirs");
   await waitForReload(app);
 
-  await screen.findByText(/reload unavailable/);
+  await screen.findAllByText(/reload unavailable/);
 
   expect(screen.queryByText(/stale revision/)).toBeNull();
   expect(field.value).toBe("draft");
