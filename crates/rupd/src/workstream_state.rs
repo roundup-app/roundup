@@ -206,7 +206,7 @@ pub(crate) async fn tell_changes(
     agents: Arc<agents::Agents>,
     bus: rpc::Bus,
     tell: Arc<Tell>,
-    mut events: tokio::sync::broadcast::Receiver<contracts::Event>,
+    mut events: rpc::Live,
 ) {
     let mut last = inputs(&reader, &messages, &agents);
     if let Some(now) = derived_now(&reader, &messages, &agents).await {

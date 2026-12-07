@@ -1,5 +1,7 @@
 import { copy as appCopy } from "./copy";
-import { createSignal, getOwner, runWithOwner, useContext, type Accessor } from "solid-js";
+import { makeEventListener } from "@solid-primitives/event-listener";
+import { createRelease, HIDDEN_RELEASE_MS } from "./release";
+import { createEffect, createRoot, createSignal, getOwner, runWithOwner, useContext, type Accessor, type Owner } from "solid-js";
 import { WritingContext } from "../state/writing";
 import type { ConnectedProject } from "../state/connectedProject";
 import { createClipboard } from "./clipboard";
@@ -18,7 +20,7 @@ import { readOnlyIn } from "./ReadOnlyMark";
 
 export type Screens = {
   prepare(host: HTMLElement, settled?: () => boolean, signal?: AbortSignal): Promise<TerminalPreparation>;
-  /** The Terminal's emulator, created on first call; it receives output only while the Terminal is shown. */
+  /** The Terminal's emulator, created on first call; it receives output only while the Terminal is shown. It is disposed after `HIDDEN_RELEASE_MS` hidden, on exit or removal, and past `MAX_LIVE_EMULATORS`; the next call makes a new one. */
   emulatorFor(id: string): Emulator;
   /** Opens a Terminal's emulator in the pane, records the fitted size, and subscribes to its output: the screen is restored, then output follows it. */
   show(id: string, host: HTMLElement, focus?: boolean): Size;
@@ -30,12 +32,10 @@ export type Screens = {
   resize(id: string, size: Size, changedOnly?: boolean): void;
   setFontSize(size: number): void;
   /**
-   * Whether the Terminal's view sits at its newest line; false once the user has scrolled up. Creates the
-   * Terminal's emulator if none exists yet (true for that first read), so a caller never needs `emulatorFor`
-   * called first for this to stay reactive.
+   * Whether the Terminal's view sits at its newest line; false once the user has scrolled up. True before the Terminal's first show; reading it makes no emulator.
    */
   isAtBottom(id: string): boolean;
-  /** U7211a: the Terminal's view rows as its emulator last drew them; null for no Terminal or before its first frame. Creates the emulator as `isAtBottom` does. */
+  /** U7211a: the Terminal's view rows as its emulator last drew them; null for no Terminal or before its first frame. Makes no emulator. */
   rows(id: string | null): ViewRows | null;
   /** Returns the Terminal's view to its newest line, as clicking `↓ latest` or typing (U12) does. */
   returnToBottom(id: string): void;
@@ -60,25 +60,101 @@ export type Screens = {
   dispose(): void;
 };
 
+export { HIDDEN_RELEASE_MS };
+
+/** U8892c: at most this many emulators live at once. */
+export const MAX_LIVE_EMULATORS = 4;
+
+type View = { atBottom: Accessor<boolean>; setAtBottom: (value: boolean) => void; rows: Accessor<ViewRows | null>; setRows: (rows: ViewRows | null) => void };
+
 type Holder = {
   ready: boolean;
   incarnation: string | undefined;
   emulator: Emulator;
   host: HTMLElement | null;
   stopClipboard: (() => void) | null;
+  focused: boolean;
   atBottom: Accessor<boolean>;
   rows: Accessor<ViewRows | null>;
   returnToBottom: () => void;
   stream: Stream | null;
   complete: boolean;
+  /** Order of the last `show`, for evicting the least recently shown hidden emulator. */
+  shownAt: number;
+  releaseTimer: ReturnType<typeof setTimeout> | null;
   shownSize: Size | null;
   resizeSize: Size | null;
+};
+
+const trackFocus = (holder: { focused: boolean }, host: HTMLElement, id: string, owner: Owner | null, stopClipboard: () => void): (() => void) => {
+  holder.focused = false;
+
+  const stopFocus = runWithOwner(owner, () => createRoot(dispose => {
+    makeEventListener(host, "focusin", (event: FocusEvent) => {
+      const target = event.target;
+
+      holder.focused = target instanceof HTMLElement && target.closest<HTMLElement>("[data-terminal]")?.dataset.terminal === id
+        && !target.closest("[hidden], [inert]");
+    });
+    makeEventListener(host, "focusout", () => { holder.focused = false; });
+
+    return dispose;
+  }));
+
+  return () => { holder.focused = false; stopClipboard(); stopFocus?.(); };
 };
 
 /**
  * `openObject` is the App's one route for a `roundup://` link (AL3); without it the link goes to the OS like any other address.
  * An emulator is made when a Terminal shows, from an effect's apply, which has no owner of its own: it belongs to whoever created the screens.
  */
+const present = (rail: ConnectedProject["rail"], id: string): boolean =>
+  rail.nodes.some(node => isDoor(node) && node.terminal_id === id) || rail.terminals().some(terminal => terminal.id === id);
+
+const newView = (): View => {
+  const [atBottom, setAtBottom] = createSignal(true);
+  const [rows, setRows] = createSignal<ViewRows | null>(null);
+
+  return { atBottom, setAtBottom, rows, setRows };
+};
+
+const discardWhenGone = (rail: ConnectedProject["rail"], exited: (id: string) => boolean, id: string, holder: { current: () => boolean; shown: () => boolean }, discard: (id: string, forget: boolean) => void): void => {
+  let seen = false;
+
+  createEffect(() => ({ here: present(rail, id), gone: exited(id) }), ({ here, gone }) => {
+    if (here) seen = true;
+
+    if (!holder.current()) return;
+
+    if (seen && !here) discard(id, true);
+    else if (gone && !holder.shown()) discard(id, true);
+  });
+};
+
+const oldestHidden = (holders: Map<string, Holder>, except: string): string | null => {
+  let oldest: [string, Holder] | null = null;
+
+  for (const entry of holders) if (!entry[1].host && entry[0] !== except && (!oldest || entry[1].shownAt < oldest[1].shownAt)) oldest = entry;
+
+  return oldest?.[0] ?? null;
+};
+
+const focusedIn = (host: HTMLElement | null | undefined, id: string): boolean => {
+  const active = document.activeElement;
+
+  return !!host?.isConnected && active instanceof HTMLElement
+    && host.contains(active) && active.closest<HTMLElement>("[data-terminal]")?.dataset.terminal === id
+    && !active.closest("[hidden], [inert]") && getComputedStyle(active).visibility !== "hidden";
+};
+
+const viewFor = (views: Map<string, View>, id: string): View => {
+  const view = views.get(id) ?? newView();
+
+  views.set(id, view);
+
+  return view;
+};
+
 export const createScreens = (connected: ConnectedProject, createEmulator: EmulatorFactory, openObject?: (url: string, surface: string) => void): Screens => {
   const { app, rail, daemonExit } = connected;
   const emulatorOwner = getOwner(), writing = emulatorOwner ? useContext(WritingContext) : null;
@@ -86,6 +162,10 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
   /** The offset up to which a Terminal's output was shown, kept when its stream is released. */
   const shownTo = new Map<string, number>();
   const viewed = new Set<string>();
+  /** Scroll state outlives an emulator, so reading it never makes one. */
+  const views = new Map<string, View>();
+  let shows = 0;
+  let fontSize: number | null = null;
   const failures = createFailures();
   const attempt = failures.attempt;
   const open = createOpener(connected, failures, openObject);
@@ -127,38 +207,9 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
   const pump = createPump({ connected, failures, watches, viewed, shownTo, exited, acknowledge: (agentId) => connected.held.acknowledge(agentId), reflow });
 
-  const release = async (id: string, holder: Holder): Promise<void> => {
-    const stream = holder.stream;
+  const { release, discard, scheduleRelease } = createRelease({ shownTo, exited, disposed: () => disposed, holders, reconcile: () => watches.reconcile() });
 
-    if (!stream) return;
-
-    if (stream.phase.kind === "placed" && stream.after !== null) {
-      shownTo.set(id, stream.after);
-    }
-
-    const phase = stream.phase;
-
-    stream.phase = { kind: "released" };
-    stream.queue = [];
-    holder.stream = null;
-
-    try {
-      await (phase.kind === "placed" ? phase.subscription.release() : undefined);
-    } catch (thrown) {
-      if (!(thrown instanceof Error)) throw thrown;
-
-      if (!disposed) console.warn(appCopy.terminalOutputNotWatched(thrown.message));
-    }
-  };
-
-  const isFocused = (id: string): boolean => {
-    const active = document.activeElement;
-    const host = holders.get(id)?.host;
-
-    return !disposed && !!host?.isConnected && active instanceof HTMLElement
-      && host.contains(active) && active.closest<HTMLElement>("[data-terminal]")?.dataset.terminal === id
-      && !active.closest("[hidden], [inert]") && getComputedStyle(active).visibility !== "hidden";
-  };
+  const isFocused = (id: string): boolean => !disposed && focusedIn(holders.get(id)?.host, id);
 
   const holderFor = (id: string, prepared?: Emulator): Holder => {
     const known = holders.get(id);
@@ -167,8 +218,10 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
     const emulator = prepared ?? runWithOwner(emulatorOwner, () => createEmulator(id, (text) => clipboard.program(id, text)));
 
-    const [atBottom, setAtBottom] = createSignal(true);
-    const [rows, setRows] = createSignal<ViewRows | null>(null);
+    const { atBottom, setAtBottom, rows, setRows } = viewFor(views, id);
+
+    if (fontSize !== null) emulator.setFontSize(fontSize);
+
     const type = createTyping(emulator, (data) => refusedForNoId("terminal.write", id) ? Promise.resolve(false) : attempt(id, app.rpc("terminal.write", { id, data }), true));
 
     const returnToBottom = () => { emulator.scrollToBottom(); setAtBottom(true); };
@@ -177,7 +230,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     emulator.onScroll(() => setAtBottom(emulator.isAtBottom()));
     emulator.onRows?.(next => setRows(next));
     emulator.onInput((bytes, userInput = true) => {
-      if ((userInput && !isFocused(id)) || exited(id) || daemonExit() !== null || readOnlyIn(rail.nodes, id)) return;
+      if ((userInput && !holders.get(id)?.focused) || exited(id) || daemonExit() !== null || readOnlyIn(rail.nodes, id)) return;
 
       if (userInput) { returnToBottom(); writing?.typed(bytes); }
 
@@ -185,10 +238,13 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     });
 
     const holder: Holder = {
-      host: null, emulator, ready: !emulator.ready, incarnation: rail.terminals().find(terminal => terminal.id === id)?.incarnation, stopClipboard: null, atBottom, rows, returnToBottom, stream: null, complete: false, shownSize: null, resizeSize: null,
+      host: null, emulator, ready: !emulator.ready, focused: false, incarnation: rail.terminals().find(terminal => terminal.id === id)?.incarnation, stopClipboard: null, atBottom, rows, returnToBottom, stream: null, complete: false, shownAt: 0, releaseTimer: null, shownSize: null, resizeSize: null,
     };
 
     holders.set(id, holder);
+    scheduleRelease(id, holder);
+
+    if (emulatorOwner) runWithOwner(emulatorOwner, () => discardWhenGone(rail, exited, id, { current: () => holders.get(id) === holder, shown: () => holder.host !== null }, discard));
     emulator.onResize?.((size) => {
       if (holder.stream) resize(id, size);
     });
@@ -209,11 +265,18 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
   const show = (id: string, host: HTMLElement, focus?: boolean): Size => {
     const holder = holderFor(id);
+
+    for (let oldest = oldestHidden(holders, id); holders.size > MAX_LIVE_EMULATORS && oldest; oldest = oldestHidden(holders, id)) discard(oldest, false);
+
     const agent = rail.nodes.find(node => isDoor(node) && node.terminal_id === id);
 
+    if (holder.releaseTimer) clearTimeout(holder.releaseTimer);
+
+    holder.releaseTimer = null;
+    holder.shownAt = ++shows;
     holder.stopClipboard?.();
     holder.host = host;
-    holder.stopClipboard = clipboard.listen(id, host);
+    holder.stopClipboard = trackFocus(holder, host, id, emulatorOwner, clipboard.listen(id, host));
 
     const size = holder.emulator.show(host, focus);
 
@@ -239,7 +302,12 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
     if (holder) {
       holder.host = null;
-      void release(id, holder).then(watches.reconcile);
+
+      if (exited(id)) discard(id, true);
+      else {
+        void release(id, holder).then(watches.reconcile);
+        scheduleRelease(id, holder);
+      }
     }
   };
 
@@ -250,10 +318,17 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     hide,
     redraw: () => { for (const holder of holders.values()) if (holder.host) holder.emulator.redraw?.(); },
     resize: (id, size, changedOnly) => { if (!refusedForNoId("terminal.resize", id)) resize(id, size, changedOnly); },
-    setFontSize: (size) => { for (const holder of holders.values()) holder.emulator.setFontSize(size); },
-    isAtBottom: (id) => holderFor(id).atBottom(),
-    rows: (id) => id === null ? null : holderFor(id).rows(),
-    returnToBottom: (id) => holderFor(id).returnToBottom(),
+    setFontSize: (size) => {
+      fontSize = size;
+
+      for (const holder of holders.values()) holder.emulator.setFontSize(size);
+    },
+    isAtBottom: (id) => viewFor(views, id).atBottom(),
+    rows: (id) => id === null ? null : viewFor(views, id).rows(),
+    returnToBottom: (id) => {
+      if (holders.has(id)) holderFor(id).returnToBottom();
+      else viewFor(views, id).setAtBottom(true);
+    },
     copy: clipboard.copy,
     paste: clipboard.paste,
     pasteDropped: clipboard.pasteDropped,
