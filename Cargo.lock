@@ -4401,6 +4401,7 @@ name = "rpc"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "bytes",
  "contracts",
  "insta",
  "proptest",

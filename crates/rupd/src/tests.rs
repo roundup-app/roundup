@@ -879,7 +879,7 @@ async fn mc20_a_failed_apply_does_not_advance_the_mark() {
 const MARK_WRITE_FAILS: &str = "CREATE TRIGGER mc20b_full BEFORE INSERT ON report_marks BEGIN SELECT RAISE(ABORT, 'disk full'); END";
 
 fn announced(
-    events: &mut tokio::sync::broadcast::Receiver<contracts::Event>,
+    events: &mut rpc::Live,
 ) -> Vec<contracts::EventData> {
     std::iter::from_fn(|| events.try_recv().ok())
         .map(|event| event.data)

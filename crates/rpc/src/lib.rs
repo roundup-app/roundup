@@ -12,7 +12,8 @@ use std::path::PathBuf;
 pub use client::{Client, OutputFrame};
 pub use error::{RpcError, code};
 pub use module::{
-    Bus, Ctx, CtxOnly, Declared, EVENT_WINDOW, EventLog, Handler, Module, Reply, Subscription,
+    Bus, Ctx, CtxOnly, Declared, EVENT_WINDOW, EventLog, Handler, Live, Module, Published, Reply,
+    Subscription,
     WithParams, json, params, reply,
 };
 

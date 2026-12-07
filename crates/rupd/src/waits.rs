@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use contracts::todo::Todo;
 use contracts::{ActorKind, Event, EventData};
-use tokio::sync::broadcast::{Receiver, error::RecvError};
+use tokio::sync::broadcast::error::RecvError;
 
 /// For each Agent, the lowest open blocker among its own Todos that are open and `blocked`.
 pub fn waits(todos: &[Todo]) -> HashMap<String, u32> {
@@ -40,7 +40,7 @@ fn is_todo_event(event: &Event) -> bool {
 
 /// Tell `agents` what its Agents wait on at start and after each Todo event. `read` lists the
 /// Todos; a lagged receiver reads them again.
-pub async fn keep<F, Fut>(mut events: Receiver<Event>, agents: Arc<agents::Agents>, read: F)
+pub async fn keep<F, Fut>(mut events: rpc::Live, agents: Arc<agents::Agents>, read: F)
 where
     F: Fn() -> Fut,
     Fut: Future<Output = Option<Vec<Todo>>>,

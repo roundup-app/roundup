@@ -88,7 +88,7 @@ async fn mc40_saved_look_applies_without_restart() {
 }
 
 async fn first_problem(
-    events: &mut tokio::sync::broadcast::Receiver<contracts::Event>,
+    events: &mut rpc::Live,
 ) -> contracts::config::ConfigProblem {
     let wait = async {
         loop {
@@ -219,7 +219,7 @@ async fn late_look(
     text: &str,
 ) -> (
     Arc<Daemon>,
-    tokio::sync::broadcast::Receiver<contracts::Event>,
+    rpc::Live,
 ) {
     let root = tempfile::tempdir().unwrap();
     let parent = root.path().join("late");

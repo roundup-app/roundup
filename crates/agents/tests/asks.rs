@@ -341,7 +341,7 @@ impl DoorHarness {
     }
     async fn changed(
         &self,
-        events: &mut tokio::sync::broadcast::Receiver<contracts::Event>,
+        events: &mut rpc::Live,
         id: &Value,
         state: &str,
     ) -> Value {

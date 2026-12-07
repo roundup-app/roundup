@@ -341,7 +341,7 @@ async fn tree_with(h: &Harness, name: &str) -> Value {
 }
 
 async fn placed(
-    events: &mut tokio::sync::broadcast::Receiver<contracts::Event>,
+    events: &mut rpc::Live,
     id: &Value,
 ) -> Value {
     loop {

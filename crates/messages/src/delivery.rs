@@ -24,7 +24,7 @@ pub(super) fn start_listener(inner: &Arc<Inner>) {
 /// Rail cannot answer.
 fn spawn_status_listener(
     inner: Arc<Inner>,
-    mut events: tokio::sync::broadcast::Receiver<contracts::Event>,
+    mut events: rpc::Live,
 ) {
     tokio::spawn(async move {
         let mut resync_due = !resync(&inner).await;

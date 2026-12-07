@@ -127,11 +127,10 @@ impl Daemon {
             loop {
                 let event = tokio::select! {
                     _ = frames.closed() => return,
-                    event = events.next() => event,
+                    event = events.next_published() => event,
                 };
                 let Some(event) = event else { return };
-                let frame = json!({ "jsonrpc": "2.0", "method": "event", "params": event });
-                if frames.send(frame.into()).is_err() {
+                if frames.send(crate::connection::Frame::Shared(event.line())).is_err() {
                     return;
                 }
             }

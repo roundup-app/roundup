@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use contracts::{Actor, Event, EventData};
-use tokio::sync::broadcast::{Receiver, error::RecvError};
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::digest::Reader;
 
@@ -14,7 +14,7 @@ use crate::digest::Reader;
 pub async fn resume_turns(
     reader: Reader,
     agents: Arc<agents::Agents>,
-    mut events: Receiver<Event>,
+    mut events: rpc::Live,
 ) {
     loop {
         let busy = rpc::busy::pass("resume_turn");

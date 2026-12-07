@@ -45,7 +45,7 @@ async fn rf8741a_a_failed_background_step_returns_the_row_and_sends_the_failure(
 }
 
 async fn failure_of(
-    events: &mut tokio::sync::broadcast::Receiver<contracts::Event>,
+    events: &mut rpc::Live,
     operation: &str,
 ) -> Vec<String> {
     tokio::time::timeout(Duration::from_secs(5), async {

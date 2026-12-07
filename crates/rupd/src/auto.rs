@@ -17,7 +17,7 @@ impl Auto {
     /// Tell the Door of each change that may leave a Todo unassigned, until the Bus closes.
     pub(crate) fn watch(
         &self,
-        mut events: tokio::sync::broadcast::Receiver<contracts::Event>,
+        mut events: rpc::Live,
         reader: digest::Reader,
     ) -> impl std::future::Future<Output = ()> + use<> {
         let gate = Arc::clone(&self.gate);
