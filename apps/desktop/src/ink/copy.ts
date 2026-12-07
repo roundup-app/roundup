@@ -16,6 +16,7 @@ export const copy = {
   error: sharedCopy.error,
   retry: sharedCopy.retry,
   dismissFailure: sharedCopy.dismissFailure,
+  report: sharedCopy.report,
   dismissedFailure: sharedCopy.dismissedFailure,
   needsYouGlyph: sharedCopy.needsYouGlyph,
   blocked: sharedCopy.blocked,
