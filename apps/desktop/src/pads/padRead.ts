@@ -129,6 +129,7 @@ const make = (connected: ConnectedProject): Shared => {
       if (revisions()[pad.incarnation] === String(pad.revision) && (texts()[pad.incarnation] !== undefined || (full !== null && full.text.length > keptTextCap))) return;
 
       write({ [pad.incarnation]: String(pad.revision) }, full ? [full] : []);
+
       if (!full) void fetchTexts([pad]);
     },
     created: name => { waiting.add(name); },
