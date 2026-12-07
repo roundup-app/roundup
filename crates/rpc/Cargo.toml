@@ -9,7 +9,7 @@ bytes = "1"
 async-trait.workspace = true
 contracts = { path = "../contracts" }
 provenance = { path = "../provenance" }
-rustix = { version = "1", features = ["fs", "param", "time"] }
+rustix = { version = "1", features = ["fs", "param", "process", "time"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -21,6 +21,7 @@ allocation-counter = "0.8.1"
 insta = { version = "1.49.0", default-features = false }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tempfile.workspace = true
+wait-timeout = "0.2.1"
 
 [lints]
 workspace = true
