@@ -1,6 +1,6 @@
 # Daemon event path
 
-Module: `crates/rpc`, `crates/rupd`. Ids: EVP8930a–EVP8930d. Work order: [#8930](https://github.com/roundup-app/roundup/issues/8930). Terms: Event, Event log, Event number (`GLOSSARY.md`). Principles: P10.
+Module: `crates/rpc`, `crates/rupd`. Ids: EVP8930a–EVP8930e. Work order: [#8930](https://github.com/roundup-app/roundup/issues/8930). Terms: Event, Event log, Event number (`GLOSSARY.md`). Principles: P10.
 
 These clauses bound the work one Event costs: one encode, no lock across a log write, no per-Event prune. No Event shape, replay window (`EVENT_WINDOW`) or contract changes.
 
@@ -17,12 +17,14 @@ These clauses bound the work one Event costs: one encode, no lock across a log w
 
 **EVP8930d Order, replay and durability hold.** Given Check 1's cases, when the three changes above are in, then subscribers receive the same Events in the same order, replay from an Event number returns the same list as before, `EVENTS_EXPIRED` names the same oldest kept number, and no Event the log accepted is lost, including across a reopen after a batch is flushed on close. Tests: Check 1's four tests stay green unchanged, and `evp8930d_every_accepted_event_survives_a_reopen`, in `event_log.rs`, emits past one batch and a part-batch, reopens and asserts every accepted Event is read back with its number.
 
+**EVP8930e A failing log write loses nothing it can keep, and says so.** Given a log whose batch write fails, when Events keep arriving and the write later succeeds, then the failed batch stays queued ahead of later Events, each failed flush writes its message to stderr, and the next successful flush persists every queued Event once, in Event-number order, so a reopen reads them all back. Given the write keeps failing past `EVENT_WINDOW` queued Events, then the oldest queued Events are dropped, never the newest, and the message to stderr names the dropped Event numbers. Test: `evp8930e_a_failed_write_is_retried_in_order_and_bounded`, in `crates/rupd` `event_log.rs`: make the write fail by an injected fault (a read-only or locked `project.db` connection), emit past one batch, assert the error is returned and `unwritten` holds the batch; lift the fault, flush, reopen and assert every Event is read back once in order; repeat with more than `EVENT_WINDOW` failures and assert the newest `EVENT_WINDOW` survive.
+
 ## Verification
 
 Policy: in-memory or temp-dir fixtures, no child process, PTY or browser; test counts and ordering, not wall-clock speedups, except EVP8930b's 1 ms bound on a blocked writer. The implementation applies rule 9 before adding a ring or counting-allocator helper.
 
 | Command | Pass | Failure row, one per failure |
 |---|---|---|
-| `cargo nextest run -p rpc -p rupd -E 'test(evp8930) \| test(d10_) \| test(d11_)'` | exit 0, all five new tests selected | command, exit code, failed or missing test |
+| `cargo nextest run -p rpc -p rupd -E 'test(evp8930) \| test(d10_) \| test(d11_)'` | exit 0, all six new tests selected | command, exit code, failed or missing test |
 | `loop/rules.sh vocab` | exit 0 | command, exit code, offending name |
 | `loop/rules.sh scenario-ids` | exit 0 | command, exit code, duplicate heading |
