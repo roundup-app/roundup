@@ -44,6 +44,7 @@ pub use ci_agent::{CiAgent, CiStopSlot, CiStops};
 pub use rail::CiLink;
 pub(crate) mod codex;
 mod convert;
+pub mod file_stream;
 pub mod guard;
 mod id;
 mod launch_files;
