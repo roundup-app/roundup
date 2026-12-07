@@ -12,6 +12,8 @@ import { routeWebLinks } from "./app/webLinks";
 import { setLinkOpener } from "./pads/boxLines";
 import { boxLinkOpener } from "./terminal/boxLink";
 import { applyForkColour } from "./app/forkColour";
+import { logFailure } from "./app/log";
+import { copy } from "./app/copy";
 
 trackScrollbars(document);
 
@@ -25,7 +27,7 @@ const tauri = createTauriApp();
 if (!new URLSearchParams(location.search).has("capture")) await tauri.projects();
 
 if (!new URLSearchParams(location.search).has("capture")) {
-  void followMaterial(document.documentElement).catch(error => console.error(error));
+  void followMaterial(document.documentElement).catch(error => logFailure(copy.materialFollowLog, error));
 }
 
 // U6044a: the root wears the Fork colour before the first view mounts.
