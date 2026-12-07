@@ -146,8 +146,7 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
-        let reads = reads.lock().unwrap().clone();
-        reads
+        reads.lock().unwrap().clone()
     }
 
     #[test]
