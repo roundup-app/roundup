@@ -223,6 +223,7 @@ describe("u54 keyboard help", () => {
     const app = await open();
     // The selected Terminal attaches, then asks for its screen; the calls to compare start after that.
     await waitFor(() => expect(app.calls.some(call => call.method === "terminal.snapshot")).toBe(true));
+    await waitFor(() => expect(app.calls.some(call => call.method === "deliverable.list")).toBe(true));
     const calls = [...app.calls];
 
     rowOf("a").focus();

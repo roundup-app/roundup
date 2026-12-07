@@ -91,6 +91,7 @@ describe("u5 Drawer and last touch", () => {
     app.handlers["provenance.history"] = () => history.promise;
     app.handlers["todo.get"] = () => TODO;
     const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0);
+    await connected.rail.settled();
 
     render(() => (
       <ToastHost><ConnectedProjectContext value={connected}>
@@ -121,6 +122,8 @@ describe("u5 Drawer and last touch", () => {
 
     const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0);
 
+    await connected.rail.settled();
+
     render(() => (
       <ToastHost><ConnectedProjectContext value={connected}>
         <ItemDrawer item="todo:3" read={() => connected.app.rpc("todo.get", { id: 3 })}>
@@ -147,6 +150,7 @@ describe("u5 Drawer and last touch", () => {
 
     app.handlers["todo.get"] = () => TODO;
     const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0);
+    await connected.rail.settled();
 
     render(() => (
       <ToastHost><ConnectedProjectContext value={connected}>
@@ -179,6 +183,7 @@ describe("u5 Drawer and last touch", () => {
     const app = createFakeApp();
     app.handlers["todo.get"] = () => TODO;
     const connected = await connectProject(app, { name: "p", path: "/p" }, () => true, () => 0);
+    await connected.rail.settled();
     render(() => <ToastHost><ConnectedProjectContext value={connected}>
       <ItemDrawer item="todo:3" read={() => connected.app.rpc("todo.get", { id: 3 })} touchedBy={event => event.name === "pad.changed"}>
         {todo => <textarea aria-label="Retained input" value={todo.title} />}
@@ -207,6 +212,7 @@ describe("u5 Drawer and last touch", () => {
     const app = createFakeApp();
     app.handlers["todo.get"] = () => Promise.reject(new RpcError(-32001, "no todo 3"));
     const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0);
+    await connected.rail.settled();
 
     render(() => (
       <ToastHost><ConnectedProjectContext value={connected}>
