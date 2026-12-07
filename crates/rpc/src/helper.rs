@@ -48,6 +48,29 @@ impl Registry {
         Ok(helper)
     }
 
+    /// PH19: ends the live helper named `key` when none of its users is alive, TERM then KILL
+    /// after 2 s, and forgets it, so the next `start` spawns its own. A helper with a live user
+    /// is left alone.
+    pub fn end_orphan(&self, key: &str) {
+        let Some((helper, users)) = self.read(key) else {
+            return;
+        };
+        if users.iter().any(|user| alive(*user)) {
+            return;
+        }
+        if alive(helper) {
+            signal(helper, Signal::TERM);
+            let until = std::time::Instant::now() + GRACE;
+            while alive(helper) && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if alive(helper) {
+                signal(helper, Signal::KILL);
+            }
+        }
+        drop(std::fs::remove_file(self.dir.join(key)));
+    }
+
     /// HL8977b: ends each helper none of whose users is alive, TERM then KILL after 2 s, and
     /// passes `log` one `info` line with the count. Returns the count.
     pub fn sweep(&self, log: impl FnOnce(&str)) -> usize {
