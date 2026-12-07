@@ -7,7 +7,11 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+
+mod cadence;
+mod platform;
+pub use cadence::{Cadence, Woken, on_change, on_changes};
+pub use platform::{Notifier, notices};
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
@@ -17,8 +21,6 @@ const MARK: &str = "ROUNDUP_AGENT=";
 const SOCKET: &str = "RUPD_SOCKET=";
 /// The `kern.memorystatus_vm_pressure_level` at which the Mac's memory is critical.
 const CRITICAL: u8 = 4;
-/// Time between two readings of the process list.
-const TICK: Duration = Duration::from_secs(1);
 /// AMG8: a helper younger than this may still be starting.
 const HELPER_AGE: u64 = 60;
 
@@ -369,7 +371,7 @@ impl Table for Live {
 }
 
 #[cfg(target_vendor = "apple")]
-fn children_of(pid: u32) -> Vec<u32> {
+pub(crate) fn children_of(pid: u32) -> Vec<u32> {
     use libproc::processes::{ProcFilter, pids_by_type};
     pids_by_type(ProcFilter::ByParentProcess { ppid: pid }).unwrap_or_default()
 }
@@ -478,14 +480,6 @@ fn lock_memory() {
 #[cfg(not(target_os = "linux"))]
 fn lock_memory() {}
 
-/// A tick that waits one second and never stops.
-pub fn every_second() -> impl FnMut() -> bool + Send + 'static {
-    || {
-        std::thread::sleep(TICK);
-        true
-    }
-}
-
 /// ISE8838e: how the sampler sleeps while no Agent has a program, holding no timer. A start calls
 /// `wake`; the flag keeps a wake that lands before `wait` from being lost.
 #[derive(Clone, Default)]
@@ -575,6 +569,7 @@ pub fn spawn(
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     const SOCK: &str = "/d/own.sock";
 

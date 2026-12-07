@@ -22,11 +22,63 @@ use tokio::task::JoinHandle;
 /// Output frames waiting for the socket writer; past this a Terminal's stream is told it lagged.
 pub(crate) const PENDING_FRAMES: usize = 64;
 
-/// A connection's output selections and the bounded path they write through.
+/// A connection's output selections; each writes through its own bounded queue into `Pending`.
 #[derive(Clone)]
 pub(crate) struct Port {
-    frames: mpsc::Sender<Frame>,
+    queues: mpsc::UnboundedSender<mpsc::Receiver<Frame>>,
     selected: Arc<Selected>,
+}
+
+/// The queues of a connection's selections, served one frame each in turn so a flood's queued
+/// frames never hold another Terminal's echo (TE9112b).
+pub(crate) struct Pending {
+    join: mpsc::UnboundedReceiver<mpsc::Receiver<Frame>>,
+    queues: Vec<mpsc::Receiver<Frame>>,
+    next: usize,
+}
+
+impl Pending {
+    pub(crate) async fn recv(&mut self) -> Option<Frame> {
+        std::future::poll_fn(|cx| self.poll_recv(cx)).await
+    }
+
+    fn poll_recv(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<Option<Frame>> {
+        use std::task::Poll;
+        let joining = loop {
+            match self.join.poll_recv(cx) {
+                Poll::Ready(Some(queue)) => self.queues.push(queue),
+                Poll::Ready(None) => break false,
+                Poll::Pending => break true,
+            }
+        };
+        let mut at = self.next;
+        for _ in 0..self.queues.len() {
+            if at >= self.queues.len() {
+                at = 0;
+            }
+            let Some(queue) = self.queues.get_mut(at) else {
+                break;
+            };
+            match queue.poll_recv(cx) {
+                Poll::Ready(Some(frame)) => {
+                    self.next = at + 1;
+                    return Poll::Ready(Some(frame));
+                }
+                Poll::Ready(None) => {
+                    self.queues.remove(at);
+                    if at < self.next {
+                        self.next -= 1;
+                    }
+                }
+                Poll::Pending => at += 1,
+            }
+        }
+        if !joining && self.queues.is_empty() {
+            Poll::Ready(None)
+        } else {
+            Poll::Pending
+        }
+    }
 }
 
 #[derive(Default)]
@@ -46,14 +98,18 @@ impl Drop for Selected {
 }
 
 impl Port {
-    pub(crate) fn new() -> (Self, mpsc::Receiver<Frame>) {
-        let (frames, pending) = mpsc::channel(PENDING_FRAMES);
+    pub(crate) fn new() -> (Self, Pending) {
+        let (queues, join) = mpsc::unbounded_channel();
         (
             Self {
-                frames,
+                queues,
                 selected: Arc::default(),
             },
-            pending,
+            Pending {
+                join,
+                queues: Vec::new(),
+                next: 0,
+            },
         )
     }
 
@@ -64,13 +120,24 @@ impl Port {
     }
 
     fn select_with(&self, id: &str, stream: Stream, binary: bool) -> Option<u32> {
+        self.select_queued(id, stream, binary).0
+    }
+
+    fn select_queued(
+        &self,
+        id: &str,
+        stream: Stream,
+        binary: bool,
+    ) -> (Option<u32>, mpsc::Sender<Frame>) {
         let handle = binary.then(|| self.selected.next_handle.fetch_add(1, Ordering::Relaxed));
-        let task = tokio::spawn(forward(id.to_owned(), handle, stream, self.frames.clone()));
+        let (frames, queue) = mpsc::channel(PENDING_FRAMES);
+        let _ = self.queues.send(queue);
+        let task = tokio::spawn(forward(id.to_owned(), handle, stream, frames.clone()));
         let earlier = self.selected.tasks.lock().insert(id.to_owned(), task);
         if let Some(earlier) = earlier {
             earlier.abort();
         }
-        handle
+        (handle, frames)
     }
 
     /// Release the selection of Terminal `id`; none selected is not an error.
@@ -135,9 +202,10 @@ pub(crate) async fn serve_memory(
     let writer = tokio::spawn(crate::connection::write_frames(
         write, inbox, pending, finish,
     ));
-    for (id, stream) in outputs {
-        port.select_with(&id, Stream::Memory(stream), true);
-    }
+    let queues: Vec<_> = outputs
+        .into_iter()
+        .map(|(id, stream)| port.select_queued(&id, Stream::Memory(stream), true).1)
+        .collect();
     let selected: Vec<_> = port
         .selected
         .tasks
@@ -148,7 +216,7 @@ pub(crate) async fn serve_memory(
     for task in selected {
         task.await.map_err(std::io::Error::other)?;
     }
-    while port.frames.capacity() < PENDING_FRAMES {
+    while queues.iter().any(|q| q.capacity() < PENDING_FRAMES) {
         tokio::task::yield_now().await;
     }
     drop(outbox);
@@ -337,7 +405,7 @@ mod tests {
             pending.recv().await.unwrap().into_value().unwrap()["params"]["id"],
             "two"
         );
-        assert!(pending.try_recv().is_err());
+        assert!(pending.try_recv().is_none());
         drop(port);
         other.closed().await;
         assert!(pending.recv().await.is_none());
@@ -347,12 +415,13 @@ mod tests {
     async fn r5638f_reply_precedes_queued_output() {
         let (tx, rx) = mpsc::unbounded_channel();
         let (port, pending) = Port::new();
-        let output = &port.frames;
+        let (queue, rx_out) = mpsc::channel(PENDING_FRAMES);
+        port.queues.send(rx_out).unwrap();
         for n in 0..64 {
-            output.try_send(json!({"output": n}).into()).unwrap();
+            queue.try_send(json!({"output": n}).into()).unwrap();
         }
         assert!(matches!(
-            output.try_send(json!({}).into()),
+            queue.try_send(json!({}).into()),
             Err(mpsc::error::TrySendError::Full(_))
         ));
         tx.send(json!({"id":7,"result":null}).into()).unwrap();
@@ -370,6 +439,16 @@ mod tests {
         }
         drop(tx);
         task.await.unwrap().unwrap();
+    }
+
+    impl Pending {
+        fn try_recv(&mut self) -> Option<Frame> {
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            match self.poll_recv(&mut cx) {
+                std::task::Poll::Ready(frame) => frame,
+                std::task::Poll::Pending => None,
+            }
+        }
     }
 
     fn bytes_of(offset: u64, bytes: &[u8]) -> Output {
@@ -399,7 +478,7 @@ mod tests {
         let gap = pending.recv().await.unwrap().into_value().unwrap();
         assert_eq!(gap["method"], "terminal.gap");
         assert_eq!(gap["params"]["id"], id.as_str());
-        assert!(pending.try_recv().is_err());
+        assert!(pending.try_recv().is_none());
 
         let (tx, rx) = mpsc::channel(1);
         tx.send(item).await.unwrap();
@@ -431,6 +510,90 @@ mod tests {
         assert_eq!(written.len(), rpc::output_frame::HEAD + 8192);
         assert!(written.len() <= 2 * 8192);
         assert_eq!(&written[rpc::output_frame::HEAD..], &bytes[..]);
+    }
+
+    #[tokio::test]
+    async fn te9112a_echo_delay_is_attributed_to_a_hop() {
+        use std::time::{Duration, Instant};
+        const ECHOES: usize = 50;
+        let (port, mut pending) = Port::new();
+        let (tx, rx) = mpsc::channel(1);
+        port.select_with("echo", Stream::Memory(rx), true);
+        let (server, client) = tokio::net::UnixStream::pair().unwrap();
+        let (_read, mut write) = server.into_split();
+        let mut client = rpc::Client::from_stream(client);
+        let mut frames = client.take_binary_output().unwrap();
+        let hops = ["daemon forward", "daemon write", "client read"];
+        let mut samples = vec![Vec::new(); hops.len()];
+        for n in 0..ECHOES as u64 {
+            let sent = Instant::now();
+            tx.send(bytes_of(n, b"x")).await.unwrap();
+            let frame = pending.recv().await.unwrap();
+            let forwarded = Instant::now();
+            crate::connection::write_frame(&mut write, frame)
+                .await
+                .unwrap();
+            let written = Instant::now();
+            assert!(matches!(
+                frames.recv().await,
+                Some(rpc::BinaryFrame::Bytes(_))
+            ));
+            let read = Instant::now();
+            let marks = [sent, forwarded, written, read];
+            for (hop, pair) in samples.iter_mut().zip(marks.windows(2)) {
+                hop.push(pair[1] - pair[0]);
+            }
+        }
+        let median = |mut hop: Vec<Duration>| {
+            hop.sort();
+            hop[hop.len() / 2]
+        };
+        let medians: Vec<_> = samples.iter().cloned().map(median).collect();
+        let total: Vec<Duration> = (0..ECHOES)
+            .map(|n| samples.iter().map(|hop| hop[n]).sum())
+            .collect();
+        let end_to_end: Duration = total.iter().sum();
+        let hop_sums: Duration = samples.iter().flatten().sum();
+        let largest = (0..hops.len()).max_by_key(|&h| medians[h]).unwrap();
+        for (hop, median) in hops.iter().zip(&medians) {
+            log::warn!("te9112a: {hop} median {median:?}");
+        }
+        log::warn!("te9112a: largest share is {}", hops[largest]);
+        assert_eq!(medians.len(), hops.len());
+        assert_eq!(hop_sums, end_to_end);
+    }
+
+    #[tokio::test]
+    async fn te9112b_echo_overtakes_queued_flood_frames() {
+        let (port, mut pending) = Port::new();
+        let (flood_tx, flood_rx) = mpsc::channel(PENDING_FRAMES + 1);
+        let (echo_tx, echo_rx) = mpsc::channel(1);
+        let (_, flood_queue) = port.select_queued("flood", Stream::Memory(flood_rx), true);
+        let (_, echo_queue) = port.select_queued("echo", Stream::Memory(echo_rx), true);
+        for n in 0..PENDING_FRAMES as u64 {
+            flood_tx.send(bytes_of(n, b"f")).await.unwrap();
+        }
+        while flood_queue.capacity() > 0 {
+            tokio::task::yield_now().await;
+        }
+        echo_tx.send(bytes_of(0, b"x")).await.unwrap();
+        while echo_queue.capacity() == PENDING_FRAMES {
+            tokio::task::yield_now().await;
+        }
+        let mut flood_before_echo = 0;
+        loop {
+            let Some(Frame::Output(head, _)) = pending.recv().await else {
+                panic!("the echo is written")
+            };
+            if head == rpc::output_frame::head(1, 0, 1) {
+                break;
+            }
+            flood_before_echo += 1;
+        }
+        assert!(
+            flood_before_echo <= 1,
+            "{flood_before_echo} flood frames first"
+        );
     }
 
     #[tokio::test]
@@ -470,5 +633,53 @@ mod tests {
             echo_at.unwrap() < seen - 1,
             "the echo arrived before the flood's last frame"
         );
+    }
+
+    #[tokio::test]
+    async fn tl8932a_the_daemon_keeps_no_second_log() {
+        use contracts::terminal::{CatchUp, CatchUpParams};
+
+        // `Port` is its sender and its selections: no byte buffer to hold a second log.
+        let Port {
+            frames: _,
+            selected,
+        } = Port::new().0;
+        let Selected {
+            tasks: _,
+            next_handle: _,
+        } = &*selected;
+
+        const LOG_BYTES: usize = 1_048_576;
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = terminal::Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
+        let id = terminals.open_read_only("8932", 80, 24).unwrap();
+        let mut seed = 0x8932_u64;
+        let input: Vec<u8> = (0..3 << 20)
+            .map(|_| {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                (seed >> 56) as u8
+            })
+            .collect();
+        for chunk in input.chunks(8192) {
+            terminals.append(&id, chunk).unwrap();
+        }
+        let incarnation = terminals.list().await.remove(0).incarnation;
+        let oldest = (input.len() - LOG_BYTES) as u64;
+        let reply = |after| {
+            terminals.catch_up(&CatchUpParams {
+                id: id.clone(),
+                incarnation: incarnation.clone(),
+                after,
+            })
+        };
+        let CatchUp::Contiguous { data, after, .. } = reply(oldest).unwrap() else {
+            panic!("the oldest retained offset is a gap")
+        };
+        assert_eq!(after, input.len() as u64);
+        assert_eq!(
+            STANDARD.decode(data).unwrap(),
+            input[input.len() - LOG_BYTES..]
+        );
+        assert!(matches!(reply(oldest - 1).unwrap(), CatchUp::Gap { from, .. } if from == oldest));
     }
 }
