@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use agents::guard::{self, End, Live};
-use contracts::Actor;
+use contracts::{Actor, EventData};
 use contracts::agent::NodeKind;
 use serde_json::json;
 
@@ -26,11 +26,32 @@ impl Daemon {
                 .map(|(_, pid)| pid)
                 .collect::<HashSet<u32>>()
         });
+        // ISE8838e: with no Agent program the sampler parks; an owned Terminal opening or an Agent's status
+        // change, which follows the program's registration, wakes it.
+        let park = guard::Park::default();
+        let present = std::sync::Arc::clone(&self.agents);
+        let tick = guard::parked_without_program(
+            park.clone(),
+            move || !present.running_programs().is_empty(),
+            guard::every_second(),
+        );
+        let mut events = self.bus.subscribe();
+        tokio::spawn(async move {
+            loop {
+                match events.recv().await {
+                    Ok(event) if !matches!(*event, EventData::TerminalChanged | EventData::AgentStatus(_)) => {}
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        park.wake();
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
         guard::spawn(
             source,
             self.observers.memory_budget,
             true,
-            guard::every_second(),
+            tick,
             move |end| {
                 named.note_guard_end(&end.agent);
                 let _ = ends.send(end);
