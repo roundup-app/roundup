@@ -108,12 +108,11 @@ impl SqliteLog {
             if excess > 0 {
                 let dropped: Vec<u64> =
                     kept.unwritten.drain(..excess).map(|(seq, _)| seq).collect();
-                eprintln!(
-                    "event log write keeps failing; dropped unwritten Events {}..={} ({} Events)",
-                    dropped[0],
-                    dropped[excess - 1],
-                    excess
-                );
+                if let (Some(first), Some(last)) = (dropped.first(), dropped.last()) {
+                    eprintln!(
+                        "event log write keeps failing; dropped unwritten Events {first}..={last} ({excess} Events)"
+                    );
+                }
             }
             return Err(RpcError::internal(err));
         }
