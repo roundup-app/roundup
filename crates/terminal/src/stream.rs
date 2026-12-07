@@ -40,15 +40,14 @@ impl Write for EndWatch<'_> {
     }
 }
 
-/// Feed queued writes to the core. It blocks on a program that does not read, which is why it has a
-/// thread of its own instead of one from the pool `kill` also needs.
-pub(super) fn type_queued(
+/// Feed queued writes to the core as one task of the runtime; the core's typing path never waits.
+pub(super) async fn type_queued(
     number: u64,
-    queued: mpsc::Receiver<Input>,
+    mut queued: tokio::sync::mpsc::Receiver<Input>,
     mut writer: Box<dyn Write + Send>,
     clock: Arc<dyn Fn() -> f64 + Send + Sync>,
 ) {
-    for input in queued {
+    while let Some(input) = queued.recv().await {
         match input {
             Input::Bytes(bytes, samples) => {
                 if let Err(err) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
@@ -87,22 +86,17 @@ pub(super) fn type_queued(
     }
 }
 
-/// Read until the stream closes, publishing every chunk before the reader reports the exit.
-pub(super) fn read(
+/// Publish one chunk of output to the recorder, screen, log, status records and listeners.
+pub(super) fn publish(
     shared: &Shared,
     number: u64,
-    mut reader: Box<dyn Read + Send>,
+    data: &[u8],
     recorder: &OnceLock<Mutex<recorder::Recording>>,
     screen: &Mutex<ScreenState>,
     output: &broadcast::Sender<Chunk>,
 ) -> Result<(), Error> {
-    let mut chunk = [0u8; READ_CHUNK];
-    // Linux reports the closed PTY as an error, macOS as end of file: both mean "no more output".
-    while let Ok(read) = reader.read(&mut chunk) {
-        if read == 0 {
-            break;
-        }
-        let data = within(&chunk, ..read);
+    let read = data.len();
+    {
         if let Some(recorder) = recorder.get() {
             let at = (shared.clock)();
             recorder.locked("recorder lock")?.read(data, at)?;
