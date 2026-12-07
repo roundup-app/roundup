@@ -112,11 +112,11 @@ impl Stream {
         });
         let resumed = inner.backend.start(since, sink);
         match (since, resumed) {
-            (Some(id), true) => eprintln!("file stream: resumed from event {id}"),
+            (Some(id), true) => log::info!("file stream: resumed from event {id}"),
             (Some(id), false) => {
-                eprintln!("file stream: stored event {id} is unusable, starting from now");
+                log::warn!("file stream: stored event {id} is unusable, starting from now");
             }
-            (None, _) => eprintln!("file stream: no stored event id, starting from now"),
+            (None, _) => log::info!("file stream: no stored event id, starting from now"),
         }
         Stream(inner)
     }
@@ -215,7 +215,7 @@ impl Inner {
                 table.waiting.insert(path.clone(), parent.to_owned());
                 table.pending.push(Op::Watch(parent.to_owned(), false));
             } else {
-                eprintln!("file stream: cannot watch {}: not found", path.display());
+                log::warn!("file stream: cannot watch {}: not found", path.display());
             }
         }
         table.active = wanted;
@@ -234,7 +234,7 @@ impl Inner {
                 match op {
                     Op::Watch(path, recursive) => {
                         if let Err(err) = self.backend.watch(&path, recursive) {
-                            eprintln!("file stream: cannot watch {}: {err}", path.display());
+                            log::warn!("file stream: cannot watch {}: {err}", path.display());
                         }
                     }
                     Op::Unwatch(path) => self.backend.unwatch(&path),
@@ -419,7 +419,7 @@ impl Backend for Notify {
         });
         match watcher {
             Ok(watcher) => *self.watcher.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher),
-            Err(err) => eprintln!("file stream: no watcher: {err}"),
+            Err(err) => log::warn!("file stream: no watcher: {err}"),
         }
         false
     }
