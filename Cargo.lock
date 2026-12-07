@@ -4420,6 +4420,7 @@ dependencies = [
  "bytes",
  "contracts",
  "insta",
+ "libproc",
  "log",
  "proptest",
  "provenance",
