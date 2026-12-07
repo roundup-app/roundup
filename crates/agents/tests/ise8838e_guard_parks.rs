@@ -16,6 +16,7 @@ impl Source for Counting {
             readings: Vec::new(),
             ram: 0,
             level: 1,
+            helpers: Vec::new(),
         }
     }
     fn end(&mut self, _: u32) {}
