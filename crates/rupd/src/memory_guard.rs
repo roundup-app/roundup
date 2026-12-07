@@ -41,7 +41,7 @@ impl Daemon {
                 match events.recv().await {
                     Ok(event)
                         if !matches!(
-                            *event,
+                            event.data,
                             EventData::TerminalChanged | EventData::AgentStatus(_)
                         ) => {}
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
