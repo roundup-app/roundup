@@ -64,6 +64,23 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
         }
     };
 
+    tokio::spawn(async {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(5));
+        loop {
+            every.tick().await;
+            drop(
+                tokio::task::spawn_blocking(|| {
+                    if let Ok(registry) = rpc::helper::Registry::shared() {
+                        registry.sweep(|line| {
+                            let _ = writeln!(io::stderr(), "rupd: {line}");
+                        });
+                    }
+                })
+                .await,
+            );
+        }
+    });
+
     let path = rpc::socket_path()?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;

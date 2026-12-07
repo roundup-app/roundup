@@ -3,6 +3,7 @@
 pub mod busy;
 mod client;
 mod error;
+pub mod helper;
 mod module;
 pub mod spool;
 

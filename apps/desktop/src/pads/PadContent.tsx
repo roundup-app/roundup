@@ -12,7 +12,8 @@ import { debounce } from "@solid-primitives/scheduled";
 import { copy } from "./copy";
 import { BusyButton } from "../ui/BusyButton";
 import { Icon } from "../ink/Icon";
-import { createEffect, createMemo, createSignal, flush as commitWrites, lazy, Loading, onCleanup, Show, useContext, untrack, type Accessor } from "solid-js";
+import { lazyOnIdle } from "../app/idleChunks";
+import { createEffect, createMemo, createSignal, flush as commitWrites, Loading, onCleanup, Show, useContext, untrack, type Accessor } from "solid-js";
 import { holdingPlace } from "../ui/holdPlace";
 import type { Actor } from "@contracts/Actor";
 import type { Pad } from "@contracts/pad/Pad";
@@ -40,7 +41,7 @@ import type { PadEditorHandle } from "./PadRichEditor";
 import { PadNotes } from "./PadNotes";
 import "./styles.css";
 
-const PadRichEditor = lazy(() => import("./PadRichEditor"));
+const PadRichEditor = lazyOnIdle("pad.editor", () => import("./PadRichEditor").then(module => module.default));
 
 /** The field only keeps and sends; this surface parses its own draft. */
 const stored = v.record(v.string(), v.union([v.string(), v.number(), v.boolean(), v.null(), v.array(v.string())]));
