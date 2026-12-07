@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const CRATES: [&str; 4] = ["rupd", "agents", "messages", "terminal"];
-const NEEDLES: [&str; 2] = ["interval(", "sleep("];
+const NEEDLES: [&str; 4] = ["interval(", "interval_at(", "sleep(", "sleep_until("];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap().flatten() {
