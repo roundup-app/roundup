@@ -117,23 +117,20 @@ async fn amg8_stopping_an_agent_ends_the_process_it_left() {
     user.request("agent.stop", json!({"id": agent}))
         .await
         .unwrap();
-    let stopped = Instant::now();
-    while orphan.runs() && stopped.elapsed() < Duration::from_secs(5) {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert!(
-        !orphan.runs(),
-        "the stopped Agent's left process ends within 5 s"
-    );
-    assert!(doors.runs(), "another, live Agent's process keeps running");
-    assert!(unmarked.runs(), "an unmarked process keeps running");
+    // The Daemon logs the count once every left process is gone, so the line is the event.
     let line = format!("rupd: ended 1 processes left by Agent {agent}");
-    let until = Instant::now() + Duration::from_secs(3);
+    let until = Instant::now() + Duration::from_secs(5);
     let seen = std::iter::from_fn(|| {
         logged
             .recv_timeout(until.saturating_duration_since(Instant::now()))
             .ok()
     })
     .any(|l| l == line);
-    assert!(seen, "the Daemon logs {line:?}");
+    assert!(seen, "the Daemon logs {line:?} within 5 s of the stop");
+    assert!(
+        !orphan.runs(),
+        "the stopped Agent's left process ends within 5 s"
+    );
+    assert!(doors.runs(), "another, live Agent's process keeps running");
+    assert!(unmarked.runs(), "an unmarked process keeps running");
 }
