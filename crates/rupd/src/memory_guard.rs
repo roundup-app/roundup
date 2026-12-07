@@ -1,4 +1,5 @@
-//! AMG2–AMG4: starts the memory guard's sampler and tells the Agent and its Door of each end.
+//! AMG2–AMG4, AMG8: starts the memory guard's sampler, tells the Agent and its Door of each end,
+//! and logs each ended Agent whose left processes it ended.
 
 use std::collections::HashSet;
 
@@ -12,20 +13,32 @@ use crate::digest::Reader;
 
 impl Daemon {
     /// Start the sampler on its own thread, and a task that sends each end's note. The thread
-    /// lives as long as the Daemon process.
-    pub fn start_memory_guard(&self) -> std::io::Result<()> {
+    /// lives as long as the Daemon process. `retained` are the sockets this Daemon also answers
+    /// on for programs an earlier run started; call it after the reattach, so a retained Agent
+    /// is live before the sampler first looks (AMG8).
+    pub fn start_memory_guard(&self, retained: &[std::path::PathBuf]) -> std::io::Result<()> {
         let (ends, mut ended) = tokio::sync::mpsc::unbounded_channel::<End>();
+        let (counts, mut counted) = tokio::sync::mpsc::unbounded_channel::<(String, usize)>();
         let agents = std::sync::Arc::clone(&self.agents);
         let named = std::sync::Arc::clone(&self.agents);
+        let live = std::sync::Arc::clone(&self.agents);
         // AMG6: Agents inherit the Daemon's `RUPD_SOCKET`; no other Daemon's Agent is this guard's.
-        let socket = rpc::socket_path()?;
-        let source = Live::new(socket, self.agents.claude_program(), move || {
-            agents
-                .running_programs()
-                .into_iter()
-                .map(|(_, pid)| pid)
-                .collect::<HashSet<u32>>()
-        });
+        let sockets = std::iter::once(rpc::socket_path()?)
+            .chain(retained.iter().cloned())
+            .map(std::path::PathBuf::into_os_string)
+            .collect();
+        let source = Live::new(
+            sockets,
+            self.agents.claude_program(),
+            move || {
+                agents
+                    .running_programs()
+                    .into_iter()
+                    .map(|(_, pid)| pid)
+                    .collect::<HashSet<u32>>()
+            },
+            move || live.live_agents(),
+        );
         guard::spawn(
             source,
             self.observers.memory_budget,
@@ -35,7 +48,16 @@ impl Daemon {
                 named.note_guard_end(&end.agent);
                 let _ = ends.send(end);
             },
+            move |agent, n| {
+                let _ = counts.send((agent, n));
+            },
         )?;
+        // AMG4: the sampler hands the count over, so its thread writes no log.
+        tokio::spawn(async move {
+            while let Some((agent, n)) = counted.recv().await {
+                eprintln!("rupd: ended {n} processes left by Agent {agent}");
+            }
+        });
         let reader = self.reader();
         tokio::spawn(async move {
             while let Some(end) = ended.recv().await {

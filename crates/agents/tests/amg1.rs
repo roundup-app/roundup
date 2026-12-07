@@ -7,7 +7,7 @@
 )]
 #![allow(clippy::disallowed_methods)] // the test names its own child's environment
 
-use agents::guard::{Live, Source};
+use agents::guard::{Kill, Live, Source};
 use std::collections::HashSet;
 use std::process::Command;
 
@@ -21,11 +21,16 @@ fn amg1_reparented_child_is_marked_by_its_environment() {
         .unwrap();
     assert!(out.status.success());
     let pid: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
-    let mut live = Live::new("/amg1/own.sock", None, HashSet::new);
+    let mut live = Live::new(
+        vec!["/amg1/own.sock".into()],
+        None,
+        HashSet::new,
+        HashSet::new,
+    );
     let sample = live.sample();
     let found = sample.readings.iter().find(|r| r.pid == pid).cloned();
     if let Some(r) = &found {
-        live.end(r.pid);
+        live.end(r.pid, Kill::Force);
     }
     let found = found.expect("the detached sleep is read");
     assert_eq!(found.agent.as_deref(), Some("amg1-agent"));

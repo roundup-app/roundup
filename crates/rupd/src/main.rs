@@ -80,7 +80,6 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
         None
     };
     let daemon = Arc::new(daemon);
-    daemon.start_memory_guard()?;
     daemon.start_idle_end();
     if let Err(err) = daemon.start_phone().await {
         let _ = writeln!(io::stderr(), "rupd: phone access did not start: {err}");
@@ -88,7 +87,9 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
     let root = rpc::spool::root()?;
     // A12a, S1: retained programs still call the socket of the run that started them, and their
     // hooks still queue under it (SP8684c).
-    for old in daemon.reattach_owners().await.map_err(io::Error::other)? {
+    let retained = daemon.reattach_owners().await.map_err(io::Error::other)?;
+    daemon.start_memory_guard(&retained)?;
+    for old in retained {
         if old == path {
             continue;
         }

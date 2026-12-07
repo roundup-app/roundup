@@ -121,7 +121,7 @@ pub(super) fn launch_with(
     }
     // A43: the folder of `rup`, then the `PATH` this process has.
     let path = path_with(rup_dir, var("PATH"));
-    let env = BTreeMap::from([
+    let mut env = BTreeMap::from([
         (
             "OPENCODE_CONFIG_DIR".to_owned(),
             dir.to_string_lossy().into_owned(),
@@ -130,6 +130,13 @@ pub(super) fn launch_with(
         ("ROUNDUP_AGENT".to_owned(), id.to_string()),
         ("PATH".to_owned(), path),
     ]);
+    // AMG7: the guard marks an Agent's processes by its Daemon's socket, set or default.
+    if let Ok(socket) = rpc::socket_path() {
+        env.insert(
+            "RUPD_SOCKET".to_owned(),
+            socket.to_string_lossy().into_owned(),
+        );
+    }
     Ok((argv, env))
 }
 
