@@ -1,10 +1,10 @@
 //! OC8788a: the Daemon holds each Agent's Worktree state and recomputes it only when that
 //! Worktree's files, index or refs change, then sends it as an Event.
 use super::*;
+use crate::file_stream::{self, Handle, Scope};
 use crate::pr_checks::Evidence;
 use crate::worktree::WorktreeError;
 use contracts::agent::{WorktreeCi, WorktreeCiState, WorktreePr, WorktreeStateEvent};
-use notify::Watcher;
 use std::collections::HashSet;
 use tokio::sync::Notify;
 
@@ -16,7 +16,7 @@ const PENDING: Duration = Duration::from_secs(60);
 struct Kept {
     record: contracts::agent::Worktree,
     state: WorktreeState,
-    _watches: Vec<notify::RecommendedWatcher>,
+    _watches: Vec<Handle>,
 }
 
 #[derive(Default)]
@@ -26,6 +26,8 @@ pub(super) struct Holds {
     /// The worker's wake, kept once it runs.
     wake: Arc<Notify>,
     started: std::sync::OnceLock<()>,
+    /// The Project's refs, watched once for every kept Worktree.
+    refs: std::sync::OnceLock<Vec<Handle>>,
 }
 
 impl Holds {
@@ -173,6 +175,7 @@ impl Shared {
             return;
         };
         let watches = me.watch_worktree(id, &record);
+        self.worktree_holds.refs.get_or_init(|| me.watch_refs());
         self.worktree_holds
             .kept
             .lock()
@@ -197,96 +200,93 @@ impl Shared {
         self: &Arc<Self>,
         id: &str,
         record: &contracts::agent::Worktree,
-    ) -> Vec<notify::RecommendedWatcher> {
+    ) -> Vec<Handle> {
         let root = PathBuf::from(&record.path);
         let root = root.canonicalize().unwrap_or(root);
-        let common = self.project_dir.join(".git");
         let gitdir = std::fs::read_to_string(root.join(".git"))
             .ok()
             .and_then(|text| {
                 text.strip_prefix("gitdir:")
                     .map(|dir| PathBuf::from(dir.trim()))
             });
-        let mut watches = Vec::new();
-        // The watcher's thread has no runtime; a ref change signals the collector from it.
-        let runtime = tokio::runtime::Handle::current();
-        let mut add = |dir: PathBuf, mode: notify::RecursiveMode, relevant: Relevant| {
-            let (me, id, runtime) = (Arc::downgrade(self), id.to_owned(), runtime.clone());
-            let watcher =
-                notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                    let Ok(event) = event else { return };
-                    if event.kind.is_access() {
-                        return;
-                    }
-                    let Some(me) = me.upgrade() else { return };
-                    if let Some(cause) = event.paths.iter().find_map(|path| relevant(path)) {
-                        me.worktree_holds.mark(&id);
-                        if cause == Cause::Ref {
-                            let _entered = runtime.enter();
-                            me.worktrunk.signal(&me);
-                        }
-                    }
-                })
-                .and_then(|mut watcher| {
-                    watcher.watch(&dir, mode)?;
-                    Ok(watcher)
-                });
-            match watcher {
-                Ok(watcher) => watches.push(watcher),
-                Err(err) => log::warn!("worktree: cannot watch: {err}"),
+        let stream = file_stream::shared();
+        let (me, mark_id, files) = (Arc::downgrade(self), id.to_owned(), root.clone());
+        let mut watches = vec![stream.register(&root, Scope::Tree, move |change| {
+            if counts(&files, &change.path)
+                && let Some(me) = me.upgrade()
+            {
+                me.worktree_holds.mark(&mark_id);
             }
-        };
-        let files = root.clone();
-        add(
-            root,
-            notify::RecursiveMode::Recursive,
-            Box::new(move |path| counts(&files, path).then_some(Cause::Files)),
-        );
+        })];
         if let Some(gitdir) = gitdir {
-            add(
-                gitdir,
-                notify::RecursiveMode::NonRecursive,
-                Box::new(|path| {
-                    matches!(
-                        path.file_name().and_then(|n| n.to_str()),
-                        Some("index" | "HEAD")
-                    )
-                    .then_some(Cause::Index)
-                }),
-            );
+            let (me, mark_id, dir) = (Arc::downgrade(self), id.to_owned(), gitdir.clone());
+            watches.push(stream.register(&gitdir, Scope::Folder, move |change| {
+                let named = matches!(
+                    change.path.file_name().and_then(|n| n.to_str()),
+                    Some("index" | "HEAD")
+                );
+                if named
+                    && change.path.parent() == Some(dir.as_path())
+                    && let Some(me) = me.upgrade()
+                {
+                    me.worktree_holds.mark(&mark_id);
+                }
+            }));
         }
-        let (branch, base) = (record.branch.clone(), record.base.clone());
-        let refs = common.join("refs");
-        add(
-            refs,
-            notify::RecursiveMode::Recursive,
-            Box::new(move |path| {
-                let text = path.to_string_lossy();
-                (text.ends_with(&format!("refs/heads/{branch}"))
-                    || text.ends_with(&format!("refs/heads/{base}"))
-                    || text.contains("refs/remotes/"))
-                .then_some(Cause::Ref)
-            }),
-        );
-        add(
-            common,
-            notify::RecursiveMode::NonRecursive,
-            Box::new(|path| {
-                (path.file_name().and_then(|n| n.to_str()) == Some("packed-refs"))
-                    .then_some(Cause::Ref)
-            }),
-        );
         watches
     }
-}
 
-type Relevant = Box<dyn Fn(&Path) -> Option<Cause> + Send>;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Cause {
-    Files,
-    Index,
-    Ref,
+    /// One watch of the Project's refs for every kept Worktree: a change marks each whose branch
+    /// or base moved, or all of them for a remote ref.
+    fn watch_refs(self: &Arc<Self>) -> Vec<Handle> {
+        let common = self.project_dir.join(".git");
+        // The watcher's thread has no runtime; a ref change signals the collector from it.
+        let runtime = tokio::runtime::Handle::current();
+        let stream = file_stream::shared();
+        let react = |me: Weak<Shared>, runtime: tokio::runtime::Handle, packed: bool| {
+            move |change: &file_stream::Change| {
+                let Some(me) = me.upgrade() else { return };
+                let text = change.path.to_string_lossy();
+                let touched: Vec<String> = me
+                    .worktree_holds
+                    .kept
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .iter()
+                    .filter(|(_, kept)| {
+                        packed
+                            || text.contains("refs/remotes/")
+                            || text.ends_with(&format!("refs/heads/{}", kept.record.branch))
+                            || text.ends_with(&format!("refs/heads/{}", kept.record.base))
+                    })
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                if touched.is_empty() {
+                    return;
+                }
+                for id in &touched {
+                    me.worktree_holds.mark(id);
+                }
+                let _entered = runtime.enter();
+                me.worktrunk.signal(&me);
+            }
+        };
+        vec![
+            stream.register(
+                &common.join("refs"),
+                Scope::Tree,
+                react(self.me.clone(), runtime.clone(), false),
+            ),
+            stream.register(&common, Scope::Folder, {
+                let packed = react(self.me.clone(), runtime, true);
+                move |change| {
+                    if change.path.file_name().and_then(|n| n.to_str()) == Some("packed-refs") {
+                        packed(change);
+                    }
+                }
+            }),
+        ]
+    }
 }
 
 /// One worker for every kept Worktree: it sleeps until a change is marked, waits for the changes to

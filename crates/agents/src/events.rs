@@ -68,7 +68,7 @@ pub(super) struct InboxState {
     pub(super) transcripts: Mutex<HashMap<String, ReadCursor>>,
     /// B50(c): a watch on the folder of each Agent's transcript; the file system says when the file
     /// grew, so no timer decides `delivered`.
-    watches: Mutex<HashMap<String, notify::RecommendedWatcher>>,
+    watches: Mutex<HashMap<String, crate::file_stream::Handle>>,
     pub(super) observer: std::sync::OnceLock<InboxObserver>,
     /// OC8788d: told an Agent's transcript path each time the watch or a Signal finds it changed.
     pub(super) grown: std::sync::OnceLock<GrownObserver>,
@@ -130,7 +130,6 @@ impl InboxState {
     /// message after the hook that follows its turn, so a Signal alone can come too early. The
     /// file is made after `SessionStart`, so the watch starts at the first scan that finds it.
     fn watch(self: &Arc<Self>, agent: &str, path: &Path) {
-        use notify::Watcher;
         let watching = self
             .watches
             .lock()
@@ -143,27 +142,18 @@ impl InboxState {
         if watching {
             return;
         }
-        let folder = file.parent().unwrap_or(&file).to_owned();
         let (state, name) = (Arc::downgrade(self), agent.to_owned());
-        let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            if event.is_ok_and(|event| {
-                (event.kind.is_modify() || event.kind.is_create()) && event.paths.contains(&file)
-            }) && let Some(state) = state.upgrade()
-            {
-                state.scan(&name, &serde_json::Value::Null);
-            }
-        })
-        .and_then(|mut watcher| {
-            watcher.watch(&folder, notify::RecursiveMode::NonRecursive)?;
-            Ok(watcher)
-        });
-        match watcher {
-            Ok(watcher) => {
-                let mut watches = self.watches.lock().unwrap_or_else(|e| e.into_inner());
-                watches.insert(agent.to_owned(), watcher);
-            }
-            Err(err) => log::warn!("inbox: cannot watch: {err}"),
-        }
+        let handle = crate::file_stream::shared().register(
+            &file,
+            crate::file_stream::Scope::File,
+            move |_| {
+                if let Some(state) = state.upgrade() {
+                    state.scan(&name, &serde_json::Value::Null);
+                }
+            },
+        );
+        let mut watches = self.watches.lock().unwrap_or_else(|e| e.into_inner());
+        watches.insert(agent.to_owned(), handle);
     }
 
     /// B50(c): on an Agent's Signal, tell the observer the ids its transcript newly records.

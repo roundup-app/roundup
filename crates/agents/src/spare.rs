@@ -76,7 +76,7 @@ pub(crate) struct Spares {
     gate: tokio::sync::Mutex<()>,
     busy: Mutex<HashSet<PathBuf>>,
     failure: Mutex<Option<String>>,
-    watch: Mutex<Option<notify::RecommendedWatcher>>,
+    watch: Mutex<Option<crate::file_stream::Handle>>,
 }
 
 impl Default for Spares {
@@ -318,19 +318,14 @@ impl Shared {
             return;
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let Ok(mut watcher) = notify::recommended_watcher(move |_| {
-            let _ = tx.send(());
-        }) else {
-            return;
-        };
-        use notify::Watcher;
-        if watcher
-            .watch(&logs, notify::RecursiveMode::NonRecursive)
-            .is_err()
-        {
-            return;
-        }
-        *self.spares.watch.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher);
+        let handle = crate::file_stream::shared().register(
+            &logs,
+            crate::file_stream::Scope::Folder,
+            move |_| {
+                let _ = tx.send(());
+            },
+        );
+        *self.spares.watch.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
         let shared = self.me.clone();
         tokio::spawn(async move {
             while rx.recv().await.is_some() {
