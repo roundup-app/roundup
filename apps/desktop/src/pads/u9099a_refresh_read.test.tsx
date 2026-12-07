@@ -14,11 +14,14 @@ const openLogged = async () => {
   const shelf = await openShelf([pad], false, false, "/p", { read: { [pad.incarnation]: "1" } });
   const read = shelf.app.handlers["pad.read"];
   let clock = Date.now();
+  const reads: { touch?: boolean }[] = [];
 
   if (!read) throw new Error("no pad.read handler");
 
   shelf.app.handlers["pad.read"] = (params) => {
-    shelf.state.history.push(touch(USER, "read", ++clock));
+    reads.push(params);
+
+    if (params.touch !== false) shelf.state.history.push(touch(USER, "read", ++clock));
 
     return read(params);
   };
@@ -33,19 +36,21 @@ const openLogged = async () => {
     shelf.app.emit({ actor: AGENT, name: "pad.changed", data: { name: "auth-notes" } });
   };
 
-  return { ...shelf, pad, change };
+  return { ...shelf, pad, change, reads };
 };
 
 describe("u9099a a Pad refresh's read Touch", () => {
   it("u9099a_a_refresh_read_never_shows_as_you_read", async () => {
-    const { calls, change } = await openLogged();
+    const { calls, change, reads } = await openLogged();
     const before = calls().length;
+    const readsBefore = reads.length;
 
     change();
     await waitFor(() => expect(calls().slice(before)).toContain("provenance.history"));
     await waitFor(() => expect(calls().slice(before)).toContain("pad.list"));
 
-    expect(calls().slice(before)).not.toContain("pad.read");
+    expect(reads.slice(readsBefore)).not.toHaveLength(0);
+    expect(reads.slice(readsBefore).every(params => params.touch === false)).toBe(true);
     await waitFor(() => expect(document.querySelector(".item-drawer-footer")?.textContent).toMatch(/wrote/));
 
     expect(document.querySelector(".item-drawer-footer")?.textContent).not.toMatch(/you read/);

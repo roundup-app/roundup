@@ -84,7 +84,7 @@ const make = (connected: ConnectedProject): Shared => {
     const worker = async () => {
       for (let pad = queue.shift(); pad; pad = queue.shift()) {
         try {
-          keepFetched(await connected.app.rpc("pad.read", { name: pad.name }));
+          keepFetched(await connected.app.rpc("pad.read", { name: pad.name, touch: false }));
         } catch {
           // read-guarded: the Pad stays counted read with no kept text.
         }

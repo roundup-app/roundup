@@ -90,6 +90,15 @@ pub struct PadName {
     pub name: String,
 }
 
+/// Read one Pad. The read records a read Touch unless `touch` is `false`.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ReadParams {
+    pub name: String,
+    #[serde(default)]
+    #[specta(optional, type = bool)]
+    pub touch: Option<bool>,
+}
+
 /// Rewrite the whole text. Supplied guards are checked in the same write transaction.
 /// `expectedRevision` mismatch is CONFLICT naming the current Revision.
 /// `expectedIncarnation` mismatch is CONFLICT; a missing Pad is NOT_FOUND.

@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use contracts::agent::RailVisibility;
 use contracts::pad::{
     AppendParams, AppendSectionParams, CreateParams, ExportParams, MoveParams, Pad, PadName,
-    ReorderParams, SetStorageParams, SetVisibilityParams, WriteParams,
+    ReadParams, ReorderParams, SetStorageParams, SetVisibilityParams, WriteParams,
 };
 use contracts::{ActorKind, EventData, Verb};
 use rpc::{Bus, Ctx, OpenError};
@@ -97,10 +97,12 @@ impl Pads {
             .is_none_or(|heading| section::find(&pad.text, &section::wanted(heading)).is_some()))
     }
 
-    pub(super) async fn read(&self, ctx: &Ctx, p: PadName) -> Result<Pad, Error> {
+    pub(super) async fn read(&self, ctx: &Ctx, p: ReadParams) -> Result<Pad, Error> {
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
-        ctx.touch(Verb::Read, &item(&pad.name))?;
+        if p.touch != Some(false) {
+            ctx.touch(Verb::Read, &item(&pad.name))?;
+        }
         Ok(pad)
     }
 

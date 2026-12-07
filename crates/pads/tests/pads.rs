@@ -199,6 +199,26 @@ async fn p3_list_is_ordered_and_read_is_logged() {
 }
 
 #[tokio::test]
+async fn u9099a_a_read_with_touch_false_logs_no_touch() {
+    let rig = Rig::new();
+    let a = agent("a");
+    rig.ok(&a, "pad.create", json!({"name": "a", "text": "a"}))
+        .await;
+    let read = rig
+        .ok(&a, "pad.read", json!({"name": "a", "touch": false}))
+        .await;
+    assert_eq!(read["text"], "a");
+    let verbs: Vec<_> = rig
+        .touches
+        .history("pad:a")
+        .unwrap()
+        .iter()
+        .map(|t| t.verb)
+        .collect();
+    assert_eq!(verbs, [Verb::Wrote]);
+}
+
+#[tokio::test]
 async fn p8_bad_names_are_invalid_params_for_every_method() {
     let rig = Rig::new();
     let a = agent("a");
