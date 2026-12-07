@@ -1,6 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
 import type { AgentNode } from "@contracts/agent/AgentNode";
-import { Disclosure } from "../ui/Disclosure";
 import { IconButton } from "../ui/IconButton";
 import { cutSaid, pinReading, type PinRow } from "./pinFacts";
 import { copy } from "./copy";
@@ -30,7 +29,7 @@ const Row = (props: { row: PinRow }) => {
   </>;
 };
 
-/** A8654b, A8654c: the facts of an Agent's pin that did not hold, and one line for the rest. It reads the node and keeps only which rows are open. */
+/** A8654b, A8654c: the facts of an Agent's pin that did not hold, and one line of counts for the rest. It reads the node and keeps only which rows are open. */
 export const PinPanel = (props: { id: string }) => {
   const connected = useConnectedProject();
 
@@ -55,15 +54,6 @@ export const PinPanel = (props: { id: string }) => {
         <tbody><For each={read().rows}>{row => <Row row={row} />}</For></tbody>
       </table>
     </Show>
-    <Show when={read().waiting.length > 0}>
-      <Disclosure class="pin-waiting" label={copy.waiting(read().waiting.length)}>
-        <For each={read().waiting}>{pick => <p class="pin-held">{pick}</p>}</For>
-      </Disclosure>
-    </Show>
-    <Show when={read().rest.length > 0}>
-      <Disclosure class="pin-rest" label={copy.held(read().rest.length)}>
-        <For each={read().rest}>{pick => <p class="pin-held">{pick}</p>}</For>
-      </Disclosure>
-    </Show>
+    <Show when={read().unchecked + read().kept > 0}><p class="pin-counts">{copy.pinCounts(read().unchecked, read().kept)}</p></Show>
   </section>}</Show>;
 };
