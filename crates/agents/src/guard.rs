@@ -6,7 +6,6 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -17,10 +16,8 @@ const MARK: &str = "ROUNDUP_AGENT=";
 const SOCKET: &str = "RUPD_SOCKET=";
 /// The `kern.memorystatus_vm_pressure_level` at which the Mac's memory is critical.
 const CRITICAL: u8 = 4;
-/// Time between two readings while an Agent runs.
+/// Time between two readings of the process list.
 const TICK: Duration = Duration::from_secs(1);
-/// How long an idle sampler waits for an Agent start before it looks again.
-const REPAIR: Duration = Duration::from_secs(5);
 
 /// One process as the guard reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,8 +76,6 @@ pub struct Sample {
 
 /// The machine, as the sampler reads and acts on it.
 pub trait Source: Send + 'static {
-    /// Whether no Agent runs, so a reading would find nothing to judge.
-    fn idle(&mut self) -> bool;
     fn sample(&mut self) -> Sample;
     fn end(&mut self, pid: u32);
 }
@@ -314,10 +309,6 @@ fn children_of(pid: u32) -> Vec<u32> {
 }
 
 impl Source for Live {
-    fn idle(&mut self) -> bool {
-        (self.claudes)().is_empty()
-    }
-
     fn sample(&mut self) -> Sample {
         self.system.refresh_memory();
         let claudes = (self.claudes)();
@@ -407,41 +398,58 @@ fn lock_memory() {
 #[cfg(not(target_os = "linux"))]
 fn lock_memory() {}
 
-static WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
-
-/// An Agent started: an idle sampler reads now.
-pub fn wake() {
-    if let Ok(mut woken) = WAKE.0.lock() {
-        *woken = true;
-        WAKE.1.notify_all();
-    }
-}
-
-/// A tick that never stops: one second between readings while an Agent runs; with none, it waits
-/// for `wake`, and for `REPAIR` at most.
-pub fn paced() -> impl FnMut(bool) -> bool + Send + 'static {
-    |idle| {
-        if idle {
-            if let Ok(woken) = WAKE.0.lock()
-                && let Ok((mut woken, _)) = WAKE.1.wait_timeout_while(woken, REPAIR, |w| !*w)
-            {
-                *woken = false;
-            }
-        } else {
-            std::thread::sleep(TICK);
-        }
+/// A tick that waits one second and never stops.
+pub fn every_second() -> impl FnMut() -> bool + Send + 'static {
+    || {
+        std::thread::sleep(TICK);
         true
     }
 }
 
+/// ISE8838e: how the sampler sleeps while no Agent has a program, holding no timer. A start calls
+/// `wake`; the flag keeps a wake that lands before `wait` from being lost.
+#[derive(Clone, Default)]
+pub struct Park(std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>);
+
+impl Park {
+    pub fn wake(&self) {
+        let (woken, signal) = &*self.0;
+        *woken.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        signal.notify_all();
+    }
+
+    fn wait(&self) {
+        let (woken, signal) = &*self.0;
+        let mut woken = woken.lock().unwrap_or_else(|e| e.into_inner());
+        while !*woken {
+            woken = signal.wait(woken).unwrap_or_else(|e| e.into_inner());
+        }
+        *woken = false;
+    }
+}
+
+/// `tick`, but only once `has_program` holds: with none, the thread parks until `park` wakes it.
+pub fn parked_without_program(
+    park: Park,
+    has_program: impl Fn() -> bool + Send + 'static,
+    mut tick: impl FnMut() -> bool + Send + 'static,
+) -> impl FnMut() -> bool + Send + 'static {
+    move || {
+        while !has_program() {
+            park.wait();
+        }
+        tick()
+    }
+}
+
 /// AMG4: the sampler on its own thread. Per tick it reads once, decides, ends with SIGKILL and
-/// reports each end to `told`; it stops when `tick` returns false; `tick` is told whether no Agent runs, and then no reading happens. `budget` is the sum Agents may
+/// reports each end to `told`; it stops when `tick` returns false. `budget` is the sum Agents may
 /// hold, half the machine's RAM when `None`. `lock` pins the Daemon's memory first.
 pub fn spawn(
     mut source: impl Source,
     budget: Option<u64>,
     lock: bool,
-    mut tick: impl FnMut(bool) -> bool + Send + 'static,
+    mut tick: impl FnMut() -> bool + Send + 'static,
     mut told: impl FnMut(End) + Send + 'static,
 ) -> std::io::Result<std::thread::JoinHandle<()>> {
     std::thread::Builder::new()
@@ -450,10 +458,7 @@ pub fn spawn(
             if lock {
                 lock_memory();
             }
-            while tick(source.idle()) {
-                if source.idle() {
-                    continue;
-                }
+            while tick() {
                 let sample = source.sample();
                 let budget = budget.unwrap_or(sample.ram / 2);
                 let over = sample
@@ -664,9 +669,6 @@ mod tests {
     struct Counting(Arc<Mutex<(usize, Vec<std::thread::ThreadId>)>>);
 
     impl Source for Counting {
-        fn idle(&mut self) -> bool {
-            false
-        }
         fn sample(&mut self) -> Sample {
             let mut seen = self.0.lock().unwrap();
             seen.0 += 1;
@@ -688,7 +690,7 @@ mod tests {
             Counting(Arc::clone(&seen)),
             None,
             false,
-            move |_| {
+            move || {
                 ticks += 1;
                 ticks <= 3
             },
@@ -702,60 +704,48 @@ mod tests {
         assert!(seen.1.iter().all(|id| *id != std::thread::current().id()));
     }
 
-    /// An idle source: no Agent, and every reading counted.
-    struct Idle {
-        agents: Arc<Mutex<bool>>,
-        readings: Arc<Mutex<usize>>,
-    }
-
-    impl Source for Idle {
-        fn idle(&mut self) -> bool {
-            !*self.agents.lock().unwrap()
-        }
-        fn sample(&mut self) -> Sample {
-            *self.readings.lock().unwrap() += 1;
-            Sample {
-                readings: vec![],
-                ram: 64 * GB,
-                level: 1,
-            }
-        }
-        fn end(&mut self, _: u32) {}
-    }
-
     #[test]
     fn ic8900a_an_idle_daemon_reads_no_process() {
-        let agents = Arc::new(Mutex::new(false));
         let readings = Arc::new(Mutex::new(0));
-        let (a, r) = (Arc::clone(&agents), Arc::clone(&readings));
+        let present = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let park = Park::default();
         let mut ticks = 0;
-        spawn(
-            Idle {
-                agents: Arc::clone(&agents),
-                readings: Arc::clone(&readings),
+        let tick = parked_without_program(
+            park.clone(),
+            {
+                let present = Arc::clone(&present);
+                move || present.load(std::sync::atomic::Ordering::SeqCst)
             },
-            None,
-            false,
-            move |_| {
+            move || {
                 ticks += 1;
-                // One tick is one second of the paused clock.
-                match ticks {
-                    61 => *a.lock().unwrap() = true,
-                    65 => *a.lock().unwrap() = false,
-                    _ => {}
-                }
-                if ticks == 61 {
-                    assert_eq!(*r.lock().unwrap(), 0, "60 s idle read nothing");
-                }
-                ticks < 130
+                ticks <= 1
             },
-            drop,
-        )
-        .unwrap()
-        .join()
-        .unwrap();
-        // Readings happen on ticks 61 to 64 only: the Agent ran, then the last one ended.
-        assert_eq!(*readings.lock().unwrap(), 4);
+        );
+        struct Count(Arc<Mutex<usize>>);
+        impl Source for Count {
+            fn sample(&mut self) -> Sample {
+                *self.0.lock().unwrap() += 1;
+                Sample {
+                    readings: vec![],
+                    ram: 64 * GB,
+                    level: 1,
+                }
+            }
+            fn end(&mut self, _: u32) {}
+        }
+        spawn(Count(Arc::clone(&readings)), None, false, tick, drop).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(*readings.lock().unwrap(), 0, "no Agent program, no reading");
+        present.store(true, std::sync::atomic::Ordering::SeqCst);
+        park.wake();
+        let start = std::time::Instant::now();
+        while *readings.lock().unwrap() == 0 {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "a start wakes a reading"
+            );
+            std::thread::yield_now();
+        }
     }
 
     /// A table of parents that records each pid asked.

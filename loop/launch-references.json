@@ -930,5 +930,10 @@
     "cleanup": "Reads source files only; starts no process.",
     "data": "Greps committed rupd sources for method-name calls; no Daemon launch.",
     "kind": "reference"
+  },
+  "crates/rupd/tests/ic8900d_phone_desk_and_ci_step.rs": {
+    "cleanup": "No separate built-Daemon launch site.",
+    "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
+    "kind": "reference"
   }
 }

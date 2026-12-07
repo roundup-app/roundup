@@ -22,10 +22,7 @@ pub(super) fn start_listener(inner: &Arc<Inner>) {
 /// `receiver gone` (B9). A `Lagged` receiver may have missed one of those, so it resyncs from
 /// the Rail instead of guessing what it lost (B9), and tries again on its next event while the
 /// Rail cannot answer.
-fn spawn_status_listener(
-    inner: Arc<Inner>,
-    mut events: tokio::sync::broadcast::Receiver<contracts::Event>,
-) {
+fn spawn_status_listener(inner: Arc<Inner>, mut events: rpc::Live) {
     tokio::spawn(async move {
         let mut resync_due = !resync(&inner).await;
         #[cfg(test)]

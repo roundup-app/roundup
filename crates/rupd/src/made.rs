@@ -8,7 +8,7 @@ use std::sync::Arc;
 use contracts::links::{MAX_MADE, MadeItem, MadeKind};
 use contracts::{Actor, ActorKind, Event, EventData};
 use rpc::{Bus, RpcError};
-use tokio::sync::broadcast::{Receiver, error::RecvError};
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::deliverables::Publications;
 
@@ -105,7 +105,7 @@ impl Made {
 
     /// Runs for as long as the Bus lives: each change to a Pad or a publication tells the
     /// Agents whose list it changed.
-    pub(crate) async fn watch(self: Arc<Self>, mut events: Receiver<Event>, bus: Bus) {
+    pub(crate) async fn watch(self: Arc<Self>, mut events: rpc::Live, bus: Bus) {
         loop {
             match events.recv().await {
                 Ok(event) if !Self::moves(&event) => continue,

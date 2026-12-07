@@ -233,6 +233,19 @@ new_repo
 expect_exit 2 'l97_outside_a_checkout_exits_2' loop/rules.sh scenario-ids
 expect pass 'l97_main_passes' bash -c "cd '$(cd "$(dirname "$script")/.." && pwd)' && loop/rules.sh scenario-ids"
 
+# PP8
+pg_repo() { new_repo; mkdir scenarios crates/perf; printf '## P9 x\n- Gate P9.G1 and Observer P9.O1\n' >PRINCIPLES.md; }
+pg_repo
+printf '**PP1 x.** P9.G1 P9.O1\n' >scenarios/a.md
+expect pass 'pp8_every_principle_gate_is_cited' loop/rules.sh principle-gates
+pg_repo
+printf '**PP1 x.** P9.G1\n' >scenarios/a.md
+expect fail 'pp8_a_gate_no_file_cites_fails' loop/rules.sh principle-gates
+expect pass 'pp8_the_exit_names_the_gate' bash -c "loop/rules.sh principle-gates | grep -qx 'P9.O1'"
+printf '{"m": {"limit": 1, "note": "P9.O1"}}\n' >crates/perf/budgets.json
+expect pass 'pp8_a_budget_file_citation_counts' loop/rules.sh principle-gates
+expect pass 'pp8_main_passes' bash -c "cd '$(cd "$(dirname "$script")/.." && pwd)' && loop/rules.sh principle-gates"
+
 # L34 Issue queue behavior is exercised by loop/orders.test.py.
 
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
