@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-li
 import { afterEach, expect, it } from "vitest";
 import { RpcError } from "../../app/seam";
 import { agent, mode, workstream, doorOf } from "../../testing/nodes";
-import { mountRailAndPane } from "../../terminal/paneHarness";
+import { callsTo, mountRailAndPane } from "../../terminal/paneHarness";
 import { copy } from "../copy";
 import { chooseAction, chooseFooter, itemOf, mountRail, railCallsTo, resumeRow, rowOf, settled } from "../railFixture";
 import { notices } from "../../testing/notices";
@@ -198,7 +198,8 @@ const spawning = async () => {
   const keep = agent("keep", "idle", "");
   const other = agent("other", "idle", "");
   const made = agent("made", "idle", "", { terminal_id: null });
-  const { app, rail } = await mountRail([keep, other]);
+  const { app, connected } = await mountRailAndPane([keep, other]);
+  const { rail } = connected;
   let nodes = [keep, other];
   let settle!: (answer: () => RailNode) => void;
 
@@ -207,10 +208,11 @@ const spawning = async () => {
   rail.select("keep");
   await settled();
 
-  const sent = () => waitFor(() => expect(railCallsTo(app, "agent.spawn")).toHaveLength(1));
+  const sent = () => waitFor(() => expect(callsTo(app, "agent.spawn")).toHaveLength(1));
 
   return {
     rail,
+    sent,
     reply: async () => { await sent(); nodes = [keep, other, made]; settle(() => made); },
     refuse: async () => { await sent(); settle(() => { throw new RpcError(-32602, "refused"); }); },
   };
@@ -239,9 +241,10 @@ it("u6000f_a_refused_new_agent_returns_the_selection_to_the_row_it_left", async 
 });
 
 it("u6000f_a_row_picked_while_the_new_agent_starts_stays_selected", async () => {
-  const { rail, reply } = await spawning();
+  const { rail, sent, reply } = await spawning();
 
   chord("n");
+  await sent();
   rail.select("other");
   await reply();
   await settled();

@@ -1,6 +1,7 @@
 import { provideFocusTarget } from "../keys/focus";
 import { ChangesView } from "../changes/ChangesView";
 import { siblingsOf } from "../state/railTopology";
+import { isProvisional } from "../state/rail";
 import { EmptyState } from "../ink/EmptyState";
 import { makeEventListener } from "@solid-primitives/event-listener";
 import { makeResizeObserver } from "@solid-primitives/resize-observer";
@@ -156,7 +157,12 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
     }
   };
 
-  createEffect(rail.selected, () => { preparation?.abort(); }, { defer: true });
+  // A launch selects its own drawn row before it prepares; only another pick drops it.
+  createEffect(rail.selected, id => {
+    const picked = untrack(() => rail.nodes.find(node => node.id === id));
+
+    if (picked === undefined || !isProvisional(picked)) preparation?.abort();
+  }, { defer: true });
   onCleanup(() => { preparation?.abort(); rail.prepareTerminal = undefined; });
   let pendingFrame: number | null = null;
 
