@@ -328,9 +328,23 @@ export const padHandlers = (store: PadStore, announce: Announce, actor: () => Ac
     return entry;
   };
 
+  // The daemon gives each text a new Revision; a test that swaps `store.pads` text gets the same.
+  const seen = new Map<string, { text: string; revision: number }>();
+
+  const revised = (pad: Pad): Pad => {
+    const prior = seen.get(pad.incarnation);
+    const revision = prior === undefined || prior.text === pad.text ? prior?.revision ?? pad.revision : prior.revision + 1;
+
+    seen.set(pad.incarnation, { text: pad.text, revision });
+
+    return { ...pad, revision };
+  };
+
   return {
-    "pad.list": () => store.pads.map(({ text: _text, ...row }) => row),
-    "pad.read": ({ name }) => ({ ...find(store.pads, (pad) => padKey(pad.name) === padKey(name), `pad ${name}`) }),
+    "pad.list": () => store.pads.map(pad => { const { text: _text, ...row } = revised(pad);
+
+ return row; }),
+    "pad.read": ({ name }) => revised(find(store.pads, (pad) => padKey(pad.name) === padKey(name), `pad ${name}`)),
     "pad.create": ({ name, text }) => {
       if (name.trim() === "") throw new RpcError(INVALID_PARAMS, "a Pad needs a name");
 

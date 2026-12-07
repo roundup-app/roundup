@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import { workstream } from "../testing/nodes";
 import { RpcError } from "../app/seam";
-import { historyLoaded, mountTodos, titleClosed, todo, todoCallsTo } from "./testHarness";
+import { historyLoaded, mountTodos, titleClosed, todo, todoCallsTo, todoRead } from "./testHarness";
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -28,6 +28,7 @@ it("u2773c_todos_external_change_keeps_original_blocker_base", async () => {
   { const row = await screen.findByRole("button", { name: /^(?:Idle|Blocked|Done) #1 / }); row.focus(); fireEvent.keyDown(row, { key: "Enter", code: "Enter" }); }
 
   await screen.findByRole("region", { name: "Activity" });
+  await todoRead(app);
   fireEvent.click(screen.getByRole("button", { name: /^Blocked by/ }));
   app.handlers["todo.setBlockers"] = () => Promise.reject(new RpcError(-32003, "conflict"));
   fireEvent.click(await screen.findByRole("option", { name: /#2/ }));
@@ -119,6 +120,7 @@ it("u2773a_todos_title_survives_escape_without_submission", async () => {
 
   await screen.findByRole("region", { name: "Activity" });
   const drawer = screen.getByRole("complementary", { name: "Drawer" });
+  await todoRead(app);
 
   fireEvent.dblClick(within(drawer).getByText("original", { selector: ":not(.todo-breadcrumb-title)" }));
   const field = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Title" });
