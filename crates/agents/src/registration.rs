@@ -170,6 +170,8 @@ impl Shared {
     /// yet known — the one case `finish_resuming` cannot act on by itself — instead of leaving it
     /// parked until the 10 s timeout rolls a resume back that in fact already succeeded.
     pub(super) fn promote_parked_resume_ack(&self, id: &str) {
+        // AY2: an Adapter that fires no start Signal for a resume is acknowledged by its launch.
+        let by_launch = self.acks_resume_at_launch(id);
         let mut rail = self.rail();
         let mut runs = self.runs();
         let git_forked = self.git.is_forked();
@@ -185,7 +187,10 @@ impl Shared {
                 .position(|(_, payload)| {
                     is_resume_ack(payload, conversation_id, *fork || git_forked)
                 })
-                .and_then(|position| parked.remove(position)),
+                .and_then(|position| parked.remove(position))
+                .or_else(|| {
+                    by_launch.then(|| (Actor::daemon(), crate::agy::launch_ack(conversation_id)))
+                }),
             _ => None,
         };
         let Some((ack_actor, ack_payload)) = ack else {
@@ -235,21 +240,12 @@ impl Shared {
     }
 
     /// AY2: whether `id`'s Adapter fires no start Signal for a resume.
-    pub(super) fn acks_resume_at_launch(&self, id: &str) -> bool {
+    fn acks_resume_at_launch(&self, id: &str) -> bool {
         crate::rail::agent_id(id)
             .and_then(|agent| self.rail().node(agent))
             .ok()
             .and_then(|node| crate::models::adapter(node.engine().as_deref()).ok())
             .is_some_and(crate::models::Adapter::acks_resume_at_launch)
-    }
-
-    /// AY2: acknowledge `id`'s resume of `conversation` from its launch, as its start Signal
-    /// would have.
-    pub(super) fn ack_resume_at_launch(&self, id: &str, attempt: &Ordinal, conversation: &str) {
-        let ack = Observation::Signal(crate::agy::launch_ack(conversation));
-        if let Err(err) = self.observe(Actor::daemon(), id, attempt.as_str(), ack) {
-            eprintln!("agents: could not acknowledge {id}'s resume at launch: {err}");
-        }
     }
 
     fn abandon_resume(

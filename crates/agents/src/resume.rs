@@ -466,11 +466,6 @@ impl Agents {
             Ok(()) => self.shared.resume_effect("claimed", &terminal_id).await,
             err => err,
         };
-        if effect.is_ok() && self.shared.acks_resume_at_launch(id) {
-            // AY2: the vendor fires no start Signal for a resume, so its launch is the ack.
-            self.shared
-                .ack_resume_at_launch(id, attempt, &reserved.conversation_id);
-        }
         if effect.is_ok() {
             // An ack that raced ahead of this very claim (parked because the Terminal id was not
             // yet recorded) is acted on now, rather than left parked until the 10 s timeout.
