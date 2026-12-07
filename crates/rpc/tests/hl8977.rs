@@ -116,7 +116,7 @@ fn hl8977b_one_info_line_names_the_count() {
 #[test]
 fn hl8977c_helpers_start_only_through_the_registry() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let starts = ["\"dns-sd\",", "Conn::spawn(", "connect_local("];
+    let starts = ["\"dns-sd\",", "Conn::spawn(", concat!("connect_", "local(")];
     let mut bad = Vec::new();
     for krate in ["terminal", "rupd"] {
         let mut stack = vec![root.join(krate).join("src")];
