@@ -13,6 +13,13 @@ async fn tree(run: &Run) -> Vec<RailNode> {
     serde_json::from_value(call(&run.daemon, "rail.tree", Value::Null).await).unwrap()
 }
 
+fn rail_tree_calls() -> u64 {
+    rpc::busy::snapshot()
+        .into_iter()
+        .find(|row| row.name == "rail.tree")
+        .map_or(0, |row| row.calls)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rt8881b_a_hook_storm_makes_no_rail_tree_call_beyond_the_start() {
     let run = Run::start_wired().await;
@@ -31,6 +38,7 @@ async fn rt8881b_a_hook_storm_makes_no_rail_tree_call_beyond_the_start() {
         })
         .collect();
     let mut events = run.daemon.bus.subscribe();
+    let trees_before = rail_tree_calls();
     let storm = async {
         for n in 0..1000 {
             let hook = if n / 10 % 2 == 0 {
@@ -78,9 +86,68 @@ async fn rt8881b_a_hook_storm_makes_no_rail_tree_call_beyond_the_start() {
         "an event made a client read the whole Rail {reads} times"
     );
     assert!(resyncs <= 1, "{resyncs} resyncs");
+    let trees = rail_tree_calls() - trees_before;
+    assert!(
+        trees <= resyncs,
+        "the storm made {trees} rail.tree calls for {resyncs} resyncs"
+    );
     assert!(
         moved > 0,
         "the storm moved no derived value, so it proves nothing"
     );
+    assert_eq!(told_of(&client), told_of(&tree(&run).await));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rt8881b_a_lag_resyncs_once() {
+    let run = Run::start_wired().await;
+    let id = run.spawn("a").await;
+    let mut client = tree(&run).await;
+    let attempt =
+        serde_json::to_value(client.iter().find(|n| n.id == id).unwrap()).unwrap()["attempt"]
+            .clone();
+    let mut events = run.daemon.bus.subscribe();
+    for n in 0..5000 {
+        let hook = if n / 2 % 2 == 0 {
+            "UserPromptSubmit"
+        } else {
+            "Stop"
+        };
+        let payload = json!({"hook_event_name":hook});
+        call(
+            &run.daemon,
+            "agent.signal",
+            json!({"id":id,"attempt":attempt,"payload":payload}),
+        )
+        .await;
+    }
+    let before = rpc::busy::snapshot()
+        .into_iter()
+        .find(|row| row.name == "rail.tree")
+        .map_or(0, |row| row.calls);
+    let mut resyncs = 0;
+    loop {
+        match events.try_recv() {
+            Ok(event) => {
+                if let EventData::RailNodesChanged(rows) = event.data {
+                    for row in rows {
+                        let at = client.iter().position(|node| node.id == row.id).unwrap();
+                        client[at] = row;
+                    }
+                }
+            }
+            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {
+                resyncs += 1;
+                client = tree(&run).await;
+            }
+            Err(_) => break,
+        }
+    }
+    let after = rpc::busy::snapshot()
+        .into_iter()
+        .find(|row| row.name == "rail.tree")
+        .map_or(0, |row| row.calls);
+    assert_eq!(resyncs, 1, "a lag that dropped events resyncs once");
+    assert_eq!(after - before, resyncs, "the resync is one rail.tree call");
     assert_eq!(told_of(&client), told_of(&tree(&run).await));
 }
