@@ -134,7 +134,7 @@ impl Phone {
             }),
         );
         if let Err(err) = peers.register() {
-            eprintln!("phone access: this Project is not listed for phone access: {err}");
+            log::warn!("phone access: this Project is not listed for phone access: {err}");
         }
         let hub = Hub::new(
             Arc::new(wire::Frames),

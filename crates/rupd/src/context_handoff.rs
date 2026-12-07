@@ -134,7 +134,7 @@ impl Day {
                 Ok(()) => return Handed::Started,
                 Err(err) => err,
             };
-            eprintln!("rupd: hand off of {id}: {}", err.message);
+            log::warn!("rupd: hand off of {id}: {}", err.message);
             let retry = self.agents.now() + START_RETRY_MS;
             if retry > end {
                 break;

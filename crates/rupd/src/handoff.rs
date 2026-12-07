@@ -65,7 +65,7 @@ impl Daemon {
                 self.agents.end_caller(Actor::user(), &handoff.caller).await
             };
             if let Err(err) = ended {
-                eprintln!("rupd: handoff of {}: {}", handoff.caller, err.message);
+                log::warn!("rupd: handoff of {}: {}", handoff.caller, err.message);
             }
         }
     }

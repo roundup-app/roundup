@@ -556,9 +556,10 @@ mod tests {
         assert_eq!(reply, json!({"jsonrpc":"2.0", "id":7, "result":null}));
         assert_eq!(old_reply.unwrap().into_value().unwrap(), reply);
         assert_eq!(input.0.lock().as_slice(), &[bytes.clone(), bytes]);
-        eprintln!(
+        log::warn!(
             "1 MiB encoded write allocated bytes: old={} new={}",
-            before.bytes_total, after.bytes_total
+            before.bytes_total,
+            after.bytes_total
         );
         assert!(before.bytes_total >= after.bytes_total + 2 * 1048576 - 4096);
         assert!(

@@ -546,7 +546,7 @@ impl Drop for RemovalFiles {
         if !self.committed {
             for (path, backup) in self.files.iter().rev() {
                 if let Err(err) = std::fs::rename(backup, path) {
-                    eprintln!("cannot restore staged Pad file {}: {err}", path.display());
+                    log::warn!("cannot restore staged Pad file: {err}");
                 }
             }
         }

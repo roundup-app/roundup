@@ -84,7 +84,7 @@ impl Host {
         let ctx = daemon.ctx(Actor::daemon());
         for id in agents {
             if let Err(err) = agent.call(&ctx, "agent.stop", json!({ "id": id })).await {
-                eprintln!("extension agent {id} not stopped: {err}");
+                log::warn!("extension agent {id} not stopped: {err}");
             }
         }
     }
@@ -180,7 +180,7 @@ impl Host {
         match child {
             Some(Some(child)) => {
                 if let Err(err) = child.send(&frame).await {
-                    eprintln!("extension {dir} did not hear {agent}: {err}");
+                    log::warn!("an extension did not hear {agent}: {err}");
                     self.unheard.lock().push((node_id(dir), frame));
                 }
             }

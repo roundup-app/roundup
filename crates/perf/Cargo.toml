@@ -7,6 +7,8 @@ version.workspace = true
 [dependencies]
 agents = { path = "../agents" }
 base64.workspace = true
+fern = "0.7"
+log = "0.4"
 clap = { version = "4", features = ["derive"] }
 contracts = { path = "../contracts" }
 notify = "8"

@@ -32,7 +32,7 @@ impl Daemon {
         {
             Ok(ended) => ended,
             Err(err) => {
-                eprintln!("idle end pass failed: {err}");
+                log::warn!("idle end pass failed: {err}");
                 Vec::new()
             }
         }

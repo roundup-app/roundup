@@ -49,7 +49,7 @@ async fn drain_agent(
         match crate::bridge::apply(&line, socket).await {
             Some(Ok(())) => {}
             Some(Err(error)) if removed(&error, agent, socket).await => {
-                eprintln!(
+                log::warn!(
                     "spool: dropped {}, the Daemon has removed its Agent {agent}",
                     entry.id
                 );

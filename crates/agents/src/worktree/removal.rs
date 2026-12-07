@@ -508,7 +508,7 @@ impl Drop for Removal {
             let git = self.git.clone();
             let project = self.project.clone();
             if let Err(err) = self.restore_all(&git, &project) {
-                eprintln!("{err}");
+                log::warn!("{err}");
             }
         }
     }
