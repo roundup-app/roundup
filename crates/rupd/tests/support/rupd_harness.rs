@@ -1,6 +1,6 @@
 //! The one way a test starts a `rupd`: spawn the binary on a temp Project with its own
-//! `RUPD_SOCKET`, send the attached handshake (H18) when asked, and return once `daemon.ping`
-//! answers on that socket. Both `crates/rupd/tests` and `crates/rup/tests` include this file by
+//! `RUPD_SOCKET` and none of the user's live roundup (MC59a), send the attached handshake (H18)
+//! when asked, and return once `daemon.ping` answers on that socket. Both `crates/rupd/tests` and `crates/rup/tests` include this file by
 //! path (`#[path = ".../support/rupd_harness.rs"]`); neither keeps a copy.
 #![allow(dead_code)] // each includer uses its own part of the handle
 
@@ -65,11 +65,15 @@ pub fn spawn(
 ) -> Rupd {
     let socket = project.join("rupd.sock");
     let mut command = Command::new(rupd);
+    isolate(
+        &mut command,
+        project,
+        std::env::vars_os().map(|(name, _)| name),
+    );
     command
         .arg(project)
         .env("RUPD_SOCKET", &socket)
         .env("RUPQ_DIR", project.join("rupq"))
-        .env_remove("ROUNDUP_DATA_DIR")
         .stderr(Stdio::piped());
     if attached {
         command.arg("--attached").stdin(Stdio::piped());
@@ -104,6 +108,33 @@ pub fn spawn(
         socket,
         data,
     }
+}
+
+/// MC59a: a test runs in an Agent's shell, whose `HC_*`, `ROUNDUP_*` and `RUPD_*` variables name
+/// the user's live terminal host, Daemon, data and Agent. `command` gets none of the `inherited`
+/// ones, and a core session of its own, named from `project` so a restart finds its Terminals.
+pub fn isolate(
+    command: &mut Command,
+    project: &Path,
+    inherited: impl IntoIterator<Item = std::ffi::OsString>,
+) {
+    for name in inherited {
+        let text = name.to_string_lossy();
+        if ["HC_", "ROUNDUP_", "RUPD_"]
+            .iter()
+            .any(|prefix| text.starts_with(prefix))
+        {
+            command.env_remove(&name);
+        }
+    }
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    project.hash(&mut hasher);
+    // Short: the core's socket path, under a scratch HOME, must stay within 104 bytes.
+    command.env(
+        "RUPD_CORE_SESSION",
+        format!("t{:08x}", hasher.finish() as u32),
+    );
 }
 
 /// One `daemon.ping` on its own runtime thread, so it works inside or outside a test runtime.

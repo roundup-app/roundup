@@ -180,7 +180,7 @@ it("u7677e_acceptance_marks_the_submitted_notes_waiting_and_keeps_them", async (
   expect(kept?.text).toBe("submitted");
   await waitFor(() => expect(view().getAttribute("data-state")).toBe("waiting"));
   expect(present(view().querySelector(".note-meta")).textContent).toBe(`${copy.newLine(1)} · ${copy.waiting}`);
-  await screen.findByText("Sent 1 note to a");
+  await screen.findByLabelText("Sent 1 note to a");
   await saveNote("added meanwhile");
   expect(notesFor(app, "/p").list("a").map(note => note.text)).toEqual(["added meanwhile"]);
 });

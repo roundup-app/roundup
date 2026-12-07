@@ -213,14 +213,14 @@ it("u7676c_restored_notes_are_counted_on_the_bar", async () => {
   await saveNote("two");
   first.view.unmount();
   await openDiff();
-  await screen.findByText(copy.notesKept(2));
+  await screen.findByLabelText(copy.notesKept(2));
   await saveNote("three");
-  expect(screen.queryByText(copy.notesKept(2))).toBeNull();
+  expect(screen.queryByLabelText(copy.notesKept(2))).toBeNull();
   cleanup();
   await openDiff();
-  await screen.findByText(copy.notesKept(3));
+  await screen.findByLabelText(copy.notesKept(3));
   fireEvent.click(within(bar()).getByRole("button", { name: copy.dismissLine }));
-  await waitFor(() => expect(screen.queryByText(copy.notesKept(3))).toBeNull());
+  await waitFor(() => expect(screen.queryByLabelText(copy.notesKept(3))).toBeNull());
 });
 
 it("u7676c_notes_for_lines_no_longer_shown_gather_after_the_last_line", async () => {
@@ -263,9 +263,9 @@ it("u7676d_the_sent_line_names_the_count_and_the_agent", async () => {
   await saveNote("one");
   app.handlers["message.send"] = params => message(1, { to: params.to, body: params.body });
   fireEvent.click(sendButton());
-  await screen.findByText(copy.notesSent(1, "a"));
+  await screen.findByLabelText(copy.notesSent(1, "a"));
   fireEvent.click(within(bar()).getByRole("button", { name: copy.dismissLine }));
-  await waitFor(() => expect(screen.queryByText(copy.notesSent(1, "a"))).toBeNull());
+  await waitFor(() => expect(screen.queryByLabelText(copy.notesSent(1, "a"))).toBeNull());
 });
 
 it("u7676d_retry_is_for_a_definite_rejection_only", async () => {
@@ -274,11 +274,11 @@ it("u7676d_retry_is_for_a_definite_rejection_only", async () => {
   app.handlers["message.send"] = () => { throw new RpcError(-32003, "receiver ended"); };
 
   fireEvent.click(sendButton());
-  await screen.findByText(/Couldn't send 1 note/);
+  await screen.findByLabelText(/Couldn't send 1 note/);
   await screen.findByText("receiver ended");
   app.handlers["message.send"] = params => message(1, { to: params.to, body: params.body });
   fireEvent.click(await within(bar()).findByRole("button", { name: copy.retry }));
-  await screen.findByText(copy.notesSent(1, "a"));
+  await screen.findByLabelText(copy.notesSent(1, "a"));
   expect(app.calls.filter(call => call.method === "message.send")).toHaveLength(2);
 });
 

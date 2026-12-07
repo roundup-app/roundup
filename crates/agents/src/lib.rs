@@ -42,12 +42,17 @@ pub mod claude_code;
 mod continue_ci;
 pub use ci_agent::{CiAgent, CiStopSlot, CiStops};
 pub use rail::CiLink;
+pub(crate) mod agy;
 pub(crate) mod codex;
 mod convert;
 pub mod file_stream;
 pub mod guard;
+mod hooks;
+pub use hooks::cut_payload;
 mod id;
 mod launch_files;
+#[cfg(not(any(test, feature = "test-support")))]
+mod model_listing;
 mod models;
 pub(crate) mod opencode;
 pub mod placement;

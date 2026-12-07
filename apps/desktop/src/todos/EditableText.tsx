@@ -16,7 +16,6 @@ import { useConnectedProject } from "../state/connectedProject";
 import { createDraftField, type Sent } from "../state/draftField";
 import { doesClearTodoFailure } from "../app/failureOf";
 import { dismissable } from "../ink/recovery";
-import { StatusNote } from "../ink/MountedLine";
 import { createMessageToast } from "../ink/messageToast";
 import { lazyOnIdle } from "../app/idleChunks";
 import { createEffect, createMemo, createSignal, Loading, onCleanup, Show, untrack } from "solid-js";
@@ -104,8 +103,8 @@ export const useTodoDraftFailure = (object: () => string, active: () => boolean,
 
 };
 
-/** U7310d: a change made elsewhere to the field being edited is a status above it while it holds; a toast holds failures only. */
-const ChangedElsewhere = (props: { editing: Editing | null; saving: Saving | null; captured: Change | undefined; todo: Todo }) => {
+/** U8889c: a change made elsewhere to the field being edited is one toast while it holds, so no line comes and goes above the field. */
+const createChangedElsewhereToast = (props: { editing: Editing | null; saving: Saving | null; captured: Change | undefined; todo: Todo }): void => {
   // The edit's own saves are not changes made elsewhere, and a line that came and went with each keystroke would move the body.
   const moved = (started: Editing) => {
     const own = props.saving?.of === started.form ? props.saving : null;
@@ -116,7 +115,11 @@ const ChangedElsewhere = (props: { editing: Editing | null; saving: Saving | nul
     return props.captured !== undefined && (known === null || props.captured.seq > known);
   };
 
-  return <Show when={props.editing}>{started => <Show when={moved(started())}><StatusNote text={copy.changedTodo(props.todo.title)} /></Show>}</Show>;
+  const [dismissed, setDismissed] = createSignal<Editing | null>(null);
+
+  createMessageToast({ started: true, notice: true, get message() { const started = props.editing;
+
+    return started && dismissed() !== started && moved(started) ? copy.changedTodo(props.todo.title) : null; }, dismiss: () => setDismissed(props.editing) });
 };
 
 /** U5631: Crepe closes a block menu while the key is still on its way down, so only a listener ahead of the editor's sees whether Escape found one open: the text box names an open menu in `aria-controls`. */
@@ -462,12 +465,13 @@ export const EditableText = (props: {
       }} /></Loading></div>;
   };
 
+  createChangedElsewhereToast({ get editing() { return editing(); }, get saving() { return saving(); }, get captured() { return props.captured(); }, get todo() { return props.todo; } });
+
   // U7310d: a failed save shows as a toast.
   createMessageToast({ started: true, get message() { return retentionFailure() || (!props.onFailure && failure()); }, dismiss: () => retentionFailure() ? setRetentionFailure(null) : setFailure(null) });
 
   return (
     <div class="todo-editable" ref={container}>
-    <ChangedElsewhere editing={editing()} saving={saving()} captured={props.captured()} todo={props.todo} />
     <Show when={props.multiline} fallback={<TitleField />}>
       <Show
         when={editing()}

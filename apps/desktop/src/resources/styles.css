@@ -141,7 +141,10 @@
 .resource-inspection .resource-stale {
   grid-column: auto;
   grid-row: auto;
-  inline-size: auto;
+}
+
+.resource-inspection .state-mark.resource-stale {
+  inline-size: var(--space-2);
 }
 
 .resource-inspection button {
