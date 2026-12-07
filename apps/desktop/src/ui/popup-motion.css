@@ -1,0 +1,28 @@
+/* U3010b, M4: a pointer-opened popup scales from its trigger corner and fades; a key-opened or key-closed one is instant (M1). */
+:is(.app-menu, .app-popover, .app-select-list, .app-combobox-list) {
+  transform-origin: var(--transform-origin);
+}
+
+:root[data-input="pointer"] :is(.app-menu, .app-popover, .app-select-list, .app-combobox-list) {
+  transition: opacity var(--duration-menu-in) var(--easing-out), transform var(--duration-menu-in) var(--easing-out);
+}
+
+:root[data-input="pointer"] :is(.app-menu, .app-popover, .app-select-list, .app-combobox-list):is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+  transform: scale(var(--scale-menu));
+}
+
+:root[data-input="pointer"] :is(.app-menu, .app-popover, .app-select-list, .app-combobox-list)[data-ending-style] {
+  transition-duration: var(--duration-menu-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-input="pointer"] :is(.app-menu, .app-popover, .app-select-list, .app-combobox-list) {
+    transition-property: opacity;
+    transition-duration: var(--duration-reduced);
+  }
+
+  :root[data-input="pointer"] :is(.app-menu, .app-popover, .app-select-list, .app-combobox-list):is([data-starting-style], [data-ending-style]) {
+    transform: none;
+  }
+}

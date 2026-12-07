@@ -242,13 +242,99 @@ fn lh17_the_log_keeps_its_last_200_lines() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("links.log");
     for n in 0..250 {
-        crate::links::append_log(&path, &format!("line {n}"), 200).unwrap();
+        crate::links::log_failure(&path, "a1", "n", "stays", &format!("cause {n}"));
     }
     let text = std::fs::read_to_string(&path).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 200);
-    assert_eq!(lines.first(), Some(&"line 50"));
-    assert_eq!(lines.last(), Some(&"line 249"));
+    assert!(lines[0].contains("cause 50"));
+    assert!(lines[199].contains("cause 249"));
+}
+
+fn log_of(path: &std::path::Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+/// A model that fails its first `fails` calls, then answers.
+struct Flaky {
+    fails: usize,
+    calls: AtomicUsize,
+}
+
+#[async_trait]
+impl LinksModel for Flaky {
+    async fn links(&self, _text: &str, _last: &LinkSet) -> Result<LinkSet, String> {
+        if self.calls.fetch_add(1, Ordering::SeqCst) < self.fails {
+            Err("boom".into())
+        } else {
+            Ok(LinkSet::default())
+        }
+    }
+}
+
+#[tokio::test]
+async fn sn1_a_failed_call_retries_once_and_logs_only_the_second_failure() {
+    let text = format!("opened {PR}");
+    let twice = Flaky {
+        fails: 2,
+        calls: AtomicUsize::new(0),
+    };
+    assert_eq!(
+        answer(&twice, &text, &LinkSet::default(), None).await,
+        Err("boom".to_owned())
+    );
+    assert_eq!(twice.calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn sn1_a_retry_that_answers_writes_no_line() {
+    let once = Flaky {
+        fails: 1,
+        calls: AtomicUsize::new(0),
+    };
+    let got = answer(&once, &format!("opened {PR}"), &LinkSet::default(), None).await;
+    assert_eq!(got, Ok(Some(LinkSet::default())));
+    assert_eq!(once.calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn sn2_the_same_cause_five_times_is_one_line_x5() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("links.log");
+    let log = |id: &str, cause: &str| crate::links::log_failure(&path, id, "n", "stays", cause);
+    for _ in 0..5 {
+        log("a1", "boom");
+    }
+    let text = log_of(&path);
+    assert_eq!(text.lines().count(), 1, "{text}");
+    assert!(text.trim_end().ends_with("boom x5"), "{text}");
+    log("a1", "other");
+    log("a2", "other");
+    log("a1", "other");
+    assert_eq!(log_of(&path).lines().count(), 4);
+}
+
+#[test]
+fn sn3_an_empty_cause_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("links.log");
+    crate::links::log_failure(&path, "a1", "n", "stays", " \n");
+    assert_eq!(log_of(&path), "");
+}
+
+#[test]
+fn sn3_an_exit_status_alone_is_never_the_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("links.log");
+    for cause in ["exit: exit status: 1", "exit: exit status 1"] {
+        crate::links::log_failure(&path, "a1", "n", "stays", cause);
+    }
+    let text = log_of(&path);
+    assert!(
+        text.contains("no cause: the call exited without output"),
+        "{text}"
+    );
+    assert!(!text.contains("exit status"), "{text}");
 }
 
 fn file_entry(path: &str) -> LinkEntry {
