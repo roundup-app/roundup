@@ -1,5 +1,6 @@
 //! AMG9: the platform's notices of a change the guard reads on: a process forking, executing or
-//! exiting in an Agent's tree (macOS kqueue `EVFILT_PROC`, through `nix`'s safe `Kqueue`).
+//! exiting in an Agent's tree (macOS kqueue `EVFILT_PROC`, through `nix`'s safe `Kqueue`), and the
+//! memory-pressure level changing (`native::Pressure`).
 
 use std::collections::HashSet;
 
@@ -8,10 +9,12 @@ use std::collections::HashSet;
 pub struct Notifier {
     #[cfg(target_vendor = "apple")]
     kq: std::sync::Arc<nix::sys::event::Kqueue>,
+    #[cfg(target_vendor = "apple")]
+    _pressure: native::Pressure,
 }
 
-/// Start the platform's notices; `notify` runs on a thread of its own at each one.
-pub fn notices(notify: impl Fn() + Send + 'static) -> std::io::Result<Notifier> {
+/// Start the platform's notices; `notify` runs off the caller's thread at each one.
+pub fn notices(notify: impl Fn() + Send + Sync + 'static) -> std::io::Result<Notifier> {
     #[cfg(target_vendor = "apple")]
     return kq::start(notify);
     #[cfg(not(target_vendor = "apple"))]
@@ -61,7 +64,12 @@ mod kq {
         }
     }
 
-    pub(super) fn start(notify: impl Fn() + Send + 'static) -> std::io::Result<Notifier> {
+    pub(super) fn start(notify: impl Fn() + Send + Sync + 'static) -> std::io::Result<Notifier> {
+        let notify = Arc::new(notify);
+        let pressure = {
+            let notify = Arc::clone(&notify);
+            native::Pressure::watch(move || notify())
+        };
         let kq = Arc::new(Kqueue::new()?);
         kq.kevent(
             &[change(
@@ -105,7 +113,10 @@ mod kq {
                     }
                 }
             })?;
-        Ok(Notifier { kq })
+        Ok(Notifier {
+            kq,
+            _pressure: pressure,
+        })
     }
 
     impl Notifier {
