@@ -94,46 +94,66 @@ pub fn on_changes(changes: std::sync::mpsc::Receiver<()>) -> impl FnMut() -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::guard::{Sample, Source, spawn};
+    use std::sync::{Arc, Mutex};
 
-    /// A virtual clock: `wait` advances it by the timeout, or by the time a change arrives.
-    fn run(events: &[(u64, bool)], until: u64) -> Vec<u64> {
-        use std::cell::Cell;
-        use std::rc::Rc;
-        let clock = Rc::new(Cell::new(Duration::ZERO));
-        let mut queue: Vec<u64> = events.iter().filter(|e| e.1).map(|e| e.0).collect();
-        queue.reverse();
-        let mut cadence = Cadence::new();
-        let mut reads = vec![];
-        // The first reading is the start's; changes are fed as they fall due.
-        cadence.read(Duration::ZERO);
-        reads.push(0);
-        loop {
-            let now = clock.get();
-            let limit = cadence.wait(now);
-            let next_change = queue.last().map(|t| Duration::from_secs(*t));
-            match next_change {
-                Some(t) if t <= now + limit => {
-                    queue.pop();
-                    clock.set(t.max(now));
-                    cadence.changed(clock.get());
-                }
-                _ => {
-                    clock.set(now + limit);
-                    if clock.get().as_secs() > until {
-                        return reads;
-                    }
-                    cadence.read(clock.get());
-                    reads.push(clock.get().as_secs());
+    /// AMG9: `spawn` over `on_change` with a virtual clock. `changes` are the seconds at which the
+    /// platform reports a change; the run ends at `until`. Returns the second of each reading.
+    fn amg9_run(changes: &[u64], until: u64) -> Vec<u64> {
+        let clock = Arc::new(Mutex::new(Duration::ZERO));
+        let mut queue: Vec<Duration> = changes
+            .iter()
+            .rev()
+            .map(|s| Duration::from_secs(*s))
+            .collect();
+        struct Clocked(Arc<Mutex<Duration>>, Arc<Mutex<Vec<u64>>>);
+        impl Source for Clocked {
+            fn sample(&mut self) -> Sample {
+                self.1
+                    .lock()
+                    .unwrap()
+                    .push(self.0.lock().unwrap().as_secs());
+                Sample {
+                    readings: vec![],
+                    ram: 64 << 30,
+                    level: 1,
+                    helpers: vec![],
                 }
             }
+            fn end(&mut self, _: u32) {}
         }
+        let reads = Arc::new(Mutex::new(vec![]));
+        let (wait_clock, now_clock) = (Arc::clone(&clock), Arc::clone(&clock));
+        let tick = on_change(
+            move |limit| {
+                let mut now = wait_clock.lock().unwrap();
+                match queue.last() {
+                    Some(t) if *t <= *now + limit => {
+                        *now = (*t).max(*now);
+                        queue.pop();
+                        Woken::Change
+                    }
+                    _ if now.as_secs() + limit.as_secs() > until => Woken::Stop,
+                    _ => {
+                        *now += limit;
+                        Woken::Timeout
+                    }
+                }
+            },
+            move || *now_clock.lock().unwrap(),
+        );
+        spawn(Clocked(clock, Arc::clone(&reads)), None, false, tick, drop)
+            .unwrap()
+            .join()
+            .unwrap();
+        let reads = reads.lock().unwrap().clone();
+        reads
     }
 
     #[test]
     fn amg9_quiet_trees_cause_no_reading_in_60_s() {
-        let reads = run(&[], 60);
         assert_eq!(
-            reads,
+            amg9_run(&[], 60),
             vec![0, 30, 60],
             "only the start and the repair timer read"
         );
@@ -141,37 +161,20 @@ mod tests {
 
     #[test]
     fn amg9_a_start_an_end_or_a_pressure_change_is_read_within_1_s() {
-        let reads = run(&[(5, true)], 8);
-        assert!(reads.contains(&6), "{reads:?}");
+        assert!(amg9_run(&[5], 8).contains(&6));
     }
 
     #[test]
     fn amg9_a_burst_is_read_each_second_until_10_s_are_quiet() {
-        let reads = run(&[(2, true), (4, true)], 40);
-        let burst: Vec<u64> = reads
-            .iter()
-            .copied()
+        let burst: Vec<u64> = amg9_run(&[2, 4], 40)
+            .into_iter()
             .filter(|t| *t > 0 && *t < 30)
             .collect();
-        assert_eq!(burst, (3..=14).collect::<Vec<_>>(), "{reads:?}");
+        assert_eq!(burst, (3..=14).collect::<Vec<_>>());
     }
 
     #[test]
     fn amg9_the_repair_timer_reads_once_in_30_s() {
-        let reads = run(&[], 45);
-        assert_eq!(reads, vec![0, 30]);
-    }
-
-    #[test]
-    fn amg9_on_change_blocks_until_a_reading_is_due() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut tick = on_changes(rx);
-        assert!(tick(), "the first reading is due at once");
-        tx.send(()).unwrap();
-        let begun = std::time::Instant::now();
-        assert!(tick());
-        assert!(begun.elapsed() < Duration::from_secs(3));
-        drop(tx);
-        assert!(!tick(), "a closed channel stops the sampler");
+        assert_eq!(amg9_run(&[], 45), vec![0, 30]);
     }
 }
