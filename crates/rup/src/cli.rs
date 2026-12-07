@@ -773,12 +773,12 @@ pub fn print_busy(result: &Value, json: bool) {
 /// HD8493g: the text table; its time column says it is wall-clock, waits included.
 fn busy_table(result: &Value) -> String {
     let mut table = format!(
-        "{:>12}  {:>12}  {:>8}  {:6}  name\n",
+        "{:>12}  {:>12}  {:>8}  {:8}  name\n",
         "wall ms", "cpu ms", "calls", "kind"
     );
     for row in busy_rows(result) {
         table += &format!(
-            "{:>12.3}  {:>12.3}  {:>8}  {:6}  {}\n",
+            "{:>12.3}  {:>12.3}  {:>8}  {:8}  {}\n",
             row["wall_ms"].as_f64().unwrap_or_default(),
             row["cpu_ms"].as_f64().unwrap_or_default(),
             row["calls"],
@@ -961,6 +961,24 @@ mod tests {
         assert_eq!(header, ["wall", "ms", "cpu", "ms"]);
         let row: Vec<_> = lines.next().unwrap().split_whitespace().take(2).collect();
         assert_eq!(row, ["2.000", "1.500"]);
+    }
+
+    #[test]
+    fn fc8936a_rup_busy_prints_the_thread_kind() {
+        let reply = json!([
+            {"name": "runtime", "kind": "runtime", "calls": 2, "wall_ms": 0.0, "cpu_ms": 700.0},
+            {"name": "child", "kind": "child", "calls": 0, "wall_ms": 0.0, "cpu_ms": 100.0},
+        ]);
+        let table = busy_table(&reply);
+
+        assert!(
+            table.lines().any(|line| line.contains("worker  worker")),
+            "{table}"
+        );
+        assert!(
+            table.lines().any(|line| line.contains("child     child")),
+            "{table}"
+        );
     }
 
     #[test]

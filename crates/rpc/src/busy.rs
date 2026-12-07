@@ -161,6 +161,60 @@ impl Drop for Busy {
     }
 }
 
+/// The CPU time one thread has used, read by the Daemon from the OS and named by its spawner.
+pub struct ThreadReading {
+    pub name: String,
+    pub cpu_ms: f64,
+}
+
+/// The thread kind a thread's name says: the runtime's threads, the watchers and the blocking pool.
+pub fn thread_kind(name: &str) -> Option<BusyKind> {
+    [
+        ("runtime", BusyKind::Runtime),
+        ("watch", BusyKind::Watcher),
+        ("blocking", BusyKind::Blocking),
+    ]
+    .into_iter()
+    .find(|(word, _)| name.contains(word))
+    .map(|(_, kind)| kind)
+}
+
+/// FC8936a: one row per thread kind, each thread's CPU counted in the kind that ran it, and `child` from `wait4` rusage. A thread of no known kind is counted as `runtime`, so no CPU sits in no row.
+pub fn thread_rows(threads: &[ThreadReading], child_cpu_ms: f64) -> Vec<BusyRow> {
+    let mut rows: Vec<BusyRow> = [
+        BusyKind::Runtime,
+        BusyKind::Watcher,
+        BusyKind::Blocking,
+        BusyKind::Child,
+    ]
+    .into_iter()
+    .map(|kind| BusyRow {
+        name: format!("{kind:?}").to_lowercase(),
+        kind,
+        calls: 0,
+        wall_ms: 0.0,
+        cpu_ms: if kind == BusyKind::Child {
+            child_cpu_ms
+        } else {
+            0.0
+        },
+    })
+    .collect();
+    for thread in threads {
+        let kind = thread_kind(&thread.name).unwrap_or(BusyKind::Runtime);
+        if let Some(row) = rows.iter_mut().find(|row| row.kind == kind) {
+            row.cpu_ms += thread.cpu_ms;
+            row.calls += 1;
+        }
+    }
+    rows
+}
+
+/// Whether `rows` sum to at least 90% of the process CPU-time delta over the same window.
+pub fn covers_ninety_percent(rows: &[BusyRow], process_cpu_ms: f64) -> bool {
+    rows.iter().map(|row| row.cpu_ms).sum::<f64>() >= 0.9 * process_cpu_ms
+}
+
 /// Every counter, busiest first; a tie goes by name.
 pub fn snapshot() -> Vec<BusyRow> {
     let mut rows: Vec<BusyRow> = table()
