@@ -184,7 +184,18 @@ impl Daemon {
         conn: &mut Conn,
         p: ProgressParams,
     ) -> Result<Reconciliation, RpcError> {
-        self.reconcile(conn, &p).await
+        let mut out = self.reconcile(conn, &p).await?;
+        // U3078g, RS8854: an Agent the user stopped is no offer; the user's own request still resumes it.
+        if self
+            .agents
+            .run_end(&p.id)
+            .ok()
+            .flatten()
+            .is_some_and(|end| end.ended_by == contracts::agent::EndedBy::UserStop)
+        {
+            out.actions.clear();
+        }
+        Ok(out)
     }
 
     pub(crate) async fn message_resume_work(

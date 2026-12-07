@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Machine checks for AGENTS.md. Usage: loop/rules.sh vocab | tokens | laws | delta <base-dir> <head-dir> | architect-words | merge-loss [main-ref] | scenario-ids
+# Machine checks for AGENTS.md. Usage: loop/rules.sh vocab | tokens | laws | delta <base-dir> <head-dir> | architect-words | merge-loss [main-ref] | scenario-ids | principle-gates
 # Scans: `vocab` reads public Rust items and fields, TS exports, and non-comment text under contracts/.
 # It does not read imports, enum variants or UI strings.
 set -euo pipefail
@@ -149,6 +149,19 @@ for id_, at in seen.items():
         bad = 1
 sys.exit(bad)
 PY
+}
+
+# PP8: every Gate and Observer id (`P<n>.G<k>`, `P<n>.O<k>`) PRINCIPLES.md names is cited by a scenario, a perf doc or a budget file.
+principle_gates() {
+  [ -f PRINCIPLES.md ] || { echo "principle-gates: no PRINCIPLES.md here" >&2; return 2; }
+  local id bad=0
+  for id in $(grep -oE 'P[0-9]+\.[GO][0-9]+' PRINCIPLES.md | sort -u); do
+    if ! grep -qF -- "$id" scenarios/*.md docs/perf*.md crates/perf/*budgets.json 2>/dev/null; then
+      echo "$id"
+      bad=1
+    fi
+  done
+  return $bad
 }
 
 # L41: a look literal (colour, size, radius, shadow, duration) outside tokens.css fails as `<file>:<line> <property>`.
@@ -397,6 +410,8 @@ case "${1:-}" in
   vocab) vocab ;;
   scenario-ids) [ $# -eq 1 ] || { echo "usage: loop/rules.sh scenario-ids" >&2; exit 2; }
     scenario_ids ;;
+  principle-gates) [ $# -eq 1 ] || { echo "usage: loop/rules.sh principle-gates" >&2; exit 2; }
+    principle_gates ;;
   laws) [ $# -eq 1 ] || { echo "usage: loop/rules.sh laws" >&2; exit 2; }
     laws ;;
   architect-words) [ $# -eq 1 ] || { echo "usage: loop/rules.sh architect-words" >&2; exit 2; }

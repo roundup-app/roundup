@@ -150,6 +150,21 @@ async fn ise8838b_a_session_in_use_is_kept() {
     pass(&f, &mut watch, &job, t0).await;
     pass(&f, &mut watch, &job, t0 + IDLE_END_AFTER * 2).await;
     assert!(alive(&pid), "(d) a working Job");
+
+    let f = Fixture::running("echo $$ > pid; printf '│ > half a sentence'; sleep 300");
+    let (job, pid) = idle_job(&f, "job").await;
+    let terminal = f.tree().await.into_iter().find(|n| n.id == job).unwrap();
+    let terminal = terminal.terminal_id().unwrap().to_owned();
+    until_holds("the draft is on screen", || {
+        f.terminals
+            .read_screen(&terminal, None)
+            .is_ok_and(|screen| screen.lines.join("\n").contains("half a sentence"))
+    })
+    .await;
+    let mut watch = IdleWatch::default();
+    pass(&f, &mut watch, &job, t0).await;
+    pass(&f, &mut watch, &job, t0 + IDLE_END_AFTER * 2).await;
+    assert!(alive(&pid), "(d) unsent input in the prompt");
 }
 
 #[tokio::test]
@@ -192,4 +207,39 @@ async fn ise8838c_an_idle_ended_job_resumes_the_same_conversation() {
         "{argv}"
     );
     assert_eq!(cwd(second), cwd(launches[1]));
+}
+
+#[tokio::test]
+async fn ise8870a_a_user_prompt_to_an_idle_ended_job_resumes_it() {
+    let f = Fixture::running(
+        "echo \"$PWD $@\" >> argv.txt; echo $$ > pid; stty raw -echo; \
+         printf '\\033]0;\\342\\234\\263 Claude Code\\007'; exec cat >> typed",
+    );
+    let (id, _) = idle_job(&f, "job").await;
+    let (mut watch, t0) = (IdleWatch::default(), Instant::now());
+    pass(&f, &mut watch, &id, t0).await;
+    pass(&f, &mut watch, &id, t0 + IDLE_END_AFTER).await;
+    let tree = f.tree().await;
+    let before = tree.len();
+    let old = tree.iter().find(|n| n.id == id).unwrap().attempt().unwrap();
+
+    std::fs::remove_file(f.dir.path().join("typed")).ok();
+    let f = Arc::new(f);
+    let call = crate::steer::steer(&f, &id, "carry on");
+    f.until_attempt_changed(&id, &old).await;
+    f.session_start(&id, CONVERSATION, "resume").await.unwrap();
+
+    let text = crate::steer::paste("carry on");
+    let typed = crate::steer::until_typed(&f, text.len()).await;
+    assert_eq!(typed.matches("carry on").count(), 1, "{typed:?}");
+    crate::steer::signal(&f, &id, "UserPromptSubmit").await;
+    call.await.unwrap().unwrap();
+
+    assert_eq!(f.tree().await.len(), before);
+    let argv = std::fs::read_to_string(f.dir.path().join("argv.txt")).unwrap();
+    assert!(
+        argv.lines()
+            .any(|l| l.contains(&format!("--resume {CONVERSATION}"))),
+        "{argv}"
+    );
 }

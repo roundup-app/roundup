@@ -74,6 +74,8 @@ mod resources;
 mod restart;
 mod resume;
 mod route;
+#[cfg(test)]
+mod rt8881_tests;
 mod selectors;
 mod settlement;
 mod settlement_clear;

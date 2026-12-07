@@ -8,6 +8,7 @@
 #[path = "evidence_support/mod.rs"]
 #[allow(dead_code)]
 mod evidence_support;
+use evidence_support::daemon;
 use evidence_support::{Evidence, Source, receipt, successor};
 use serde_json::{Value, json};
 
@@ -363,4 +364,59 @@ async fn u3078j_passive_recovery_and_owned_handoff_do_not_duplicate_usage() {
     e.reconcile().await;
     assert_eq!(e.messages().await, after);
     assert_eq!(e.log("launches"), launches);
+}
+
+async fn until_ended(e: &mut Evidence, by: contracts::agent::EndedBy) {
+    let id = e.query()["id"].clone();
+    daemon::next(&mut e.client, |event| match event {
+        contracts::EventData::AgentStatus(s)
+            if s.id == id.as_str().unwrap()
+                && s.end.as_ref().is_some_and(|end| end.ended_by == by) =>
+        {
+            Some(())
+        }
+        _ => None,
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn rs8854_resume_is_offered_for_signalled_agents_after_restart() {
+    let mut signalled = Evidence::start().await;
+    let listed: Vec<contracts::terminal::TerminalInfo> = serde_json::from_value(
+        signalled
+            .client
+            .request("terminal.list", Value::Null)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let pid = listed[0].program_pid.unwrap();
+    assert!(
+        std::process::Command::new("kill")
+            .args(["-9", &pid.to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    until_ended(&mut signalled, contracts::agent::EndedBy::HostDied).await;
+    let launches = signalled.log("launches");
+    signalled.reopen();
+    signalled.client = signalled.project.client().await;
+    let plan = signalled.reconcile().await;
+    assert_eq!(plan["actions"].as_array().unwrap().len(), 1, "{plan}");
+    assert_eq!(signalled.log("launches"), launches);
+
+    let mut stopped = Evidence::start().await;
+    let id = stopped.query()["id"].clone();
+    stopped
+        .client
+        .request("agent.stop", json!({"id": id}))
+        .await
+        .unwrap();
+    until_ended(&mut stopped, contracts::agent::EndedBy::UserStop).await;
+    stopped.reopen();
+    stopped.client = stopped.project.client().await;
+    let plan = stopped.reconcile().await;
+    assert!(plan["actions"].as_array().unwrap().is_empty(), "{plan}");
 }

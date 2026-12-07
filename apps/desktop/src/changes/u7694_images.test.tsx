@@ -11,16 +11,52 @@ class IdleObserver { observe() {} unobserve() {} disconnect() {} takeRecords() {
 
 const made: string[] = [];
 
+/** Pixel sizes the stubbed detached decode answers, by Blob URL; a url absent here fails to decode. */
+const pixels: Record<string, [number, number]> = {};
+
+/** The decode answer for the nth Blob URL made in a test: a size, or null for one that does not decode; absent means 800×600. */
+const plan: ([number, number] | null)[] = [];
+
+/** While set, no detached decode answers. */
+let hold: Promise<void> | null = null;
+
+class StubImage {
+  naturalWidth = 0;
+  naturalHeight = 0;
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+
+  set src(url: string) {
+    void (hold ?? Promise.resolve()).then(() => {
+      const size = pixels[url];
+
+      if (!size) return this.onerror?.();
+
+      [this.naturalWidth, this.naturalHeight] = size;
+      this.onload?.();
+    });
+  }
+}
+
 const revoked: string[] = [];
 
 beforeEach(() => {
   vi.stubGlobal("IntersectionObserver", IdleObserver);
+  vi.stubGlobal("Image", StubImage);
+
+  for (const key of Object.keys(pixels)) delete pixels[key];
+
+  plan.length = 0;
+  hold = null;
   made.length = 0;
   revoked.length = 0;
   vi.stubGlobal("URL", Object.assign(URL, {
     createObjectURL: () => {
       const url = `blob:${made.length}`;
 
+      const answer = plan[made.length];
+
+      if (answer !== null) pixels[url] = answer ?? [800, 600];
       made.push(url);
 
       return url;
@@ -76,26 +112,41 @@ const says = (words: string, path?: string) => waitFor(() => expect(pane(path).t
 
 const picked = (path: string) => waitFor(() => pane(path));
 
-/** The picture `<img>` for a side word, and its decoding at `width` by `height`. */
-const decode = (label: string, width: number, height: number) => {
-  const image = within(pane()).getByRole("img", { name: label });
-
-  Object.defineProperty(image, "naturalWidth", { value: width, configurable: true });
-  Object.defineProperty(image, "naturalHeight", { value: height, configurable: true });
-  fireEvent.load(image);
-};
-
 it("u7694b_a_changed_image_shows_old_above_new_with_the_size_change", async () => {
+  plan.push([800, 600], [1200, 900]);
   await open({ "a.png": { old: picture("o", 42_000), new: picture("n", 88_000) } });
   const images = await screen.findAllByRole("img");
 
   expect(images.map(image => image.getAttribute("alt"))).toEqual([copy.oldSide, copy.newSide]);
-  await says("42.0 KB → 88.0 KB");
-  decode(copy.oldSide, 800, 600);
-  decode(copy.newSide, 1200, 900);
   await says("800×600 → 1200×900 · 42.0 KB → 88.0 KB");
-  decode(copy.oldSide, 1200, 900);
-  await says("1200×900 · 42.0 KB → 88.0 KB");
+});
+
+it("u7694b_equal_pixel_sizes_show_once", async () => {
+  await open({ "a.png": { old: picture("o", 42_000), new: picture("n", 88_000) } });
+  await says("800×600 · 42.0 KB → 88.0 KB");
+});
+
+it("u8891a_a_picture_mounts_with_its_pixel_size_before_it_loads", async () => {
+  plan.push([800, 600], [1200, 900]);
+  await open({ "a.png": { old: picture("o", 42_000), new: picture("n", 88_000) } });
+  const images = await screen.findAllByRole("img");
+
+  expect(images.map(image => [image.getAttribute("width"), image.getAttribute("height")])).toEqual([["800", "600"], ["1200", "900"]]);
+});
+
+it("u8891a_the_size_note_is_always_mounted", async () => {
+  let release = () => {};
+
+  hold = new Promise<void>(resolve => { release = resolve; });
+  await open({ "a.png": { old: picture("o", 42_000), new: picture("n", 88_000) } });
+  const note = pane().querySelector(".image-note");
+
+  expect(note).toBeTruthy();
+  expect(note?.textContent).toBe("");
+  expect(within(pane()).queryAllByRole("img")).toEqual([]);
+  release();
+  await says("800×600 · 42.0 KB → 88.0 KB");
+  expect(pane().querySelector(".image-note")).toBe(note);
 });
 
 it("u7694b_an_added_or_deleted_image_shows_one_picture", async () => {
@@ -128,8 +179,8 @@ it("u7694b_over_the_limit_says_too_large_and_gives_both_sizes", async () => {
 });
 
 it("u7694b_a_picture_that_does_not_decode_says_so", async () => {
+  plan.push(null);
   await open({ "a.png": { old: picture("o", 42_000), new: picture("n", 88_000) } });
-  fireEvent.error(await within(pane()).findByRole("img", { name: copy.oldSide }));
   await says(`${copy.imageFailed} · 42.0 KB`);
   expect(within(pane()).getByRole("img", { name: copy.newSide })).toBeTruthy();
 });

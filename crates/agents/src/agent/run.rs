@@ -538,6 +538,10 @@ impl Run {
         self.end_hint.get_or_insert((by, cause));
     }
 
+    pub(crate) fn end(&self) -> Option<&RunEnd> {
+        self.end.as_ref()
+    }
+
     /// A sender of the end is under way, so a stream end is no news.
     pub(crate) fn end_foreseen(&self) -> bool {
         self.end_hint.is_some() || self.life.closing()
