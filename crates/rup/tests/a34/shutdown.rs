@@ -18,7 +18,8 @@ async fn d9_workstream_removal_keeps_finite_shutdown_waits_within_the_app_bound(
     let listener = UnixListener::bind(&socket).unwrap();
     let program = fixture.path().join("claude");
     // A descendant keeps the PTY open after its Agent is reaped, exercising
-    // agents::KILL_WAIT_BOUND. Entry and release travel outside the PTY.
+    // agents::KILL_WAIT_BOUND, until the guard ends it (AMG10). Readiness and entry travel
+    // outside the PTY.
     std::fs::write(
         &program,
         r#"#!/usr/bin/env python3
@@ -43,9 +44,8 @@ if os.fork() == 0:
     entered.settimeout(45)
     entered.connect(os.environ["D9_SHUTDOWN_SOCKET"])
     entered.sendall(b"S")
-    entered.recv(1)
-    entered.sendall(b"X")
-    os._exit(0)
+    while True:
+        signal.pause()
 os.close(read)
 while True:
     signal.pause()
