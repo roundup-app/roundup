@@ -21,6 +21,7 @@ mod ip7168_tests;
 mod ise8838d_tests;
 mod oc8721_tests;
 mod oc8734_tests;
+mod rc8901_tests;
 mod routes;
 mod send;
 mod u3782_tests;

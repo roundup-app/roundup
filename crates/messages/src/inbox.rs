@@ -149,7 +149,7 @@ async fn load<'a>(
         .filter(|m| m.from.kind == ActorKind::Agent)
         .map(|m| m.from.id.as_str())
         .collect();
-    if !senders.is_empty() && load_rail_nodes(inner).await.is_err() {
+    if !senders.is_empty() && observe_rail_nodes(inner).await.is_err() {
         return Ok(Err(Plan::Stale));
     }
     let names = {
@@ -850,12 +850,12 @@ pub(crate) mod tests {
             let mut sender = live("a");
             sender.name = "first".into();
             lock(&rail.nodes).push(sender);
-            load_rail_nodes(&messages.inner).await.unwrap();
+            observe_rail_nodes(&messages.inner).await.unwrap();
             let mut removed = live("b");
             removed.name = "removed original".into();
             lock(&rail.nodes).push(removed);
             lock(&rail.nodes)[1].name = "last observed".into();
-            load_rail_nodes(&messages.inner).await.unwrap();
+            observe_rail_nodes(&messages.inner).await.unwrap();
         }
         let (messages, _, inbox) = setup(dir.path());
         let notes = vec![
