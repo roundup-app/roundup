@@ -11,16 +11,6 @@ use contracts::{Actor, ActorKind};
 use rpc::OpenError;
 use rusqlite::{Connection, OptionalExtension, params};
 
-// Compare Actor fields, not serialized objects: whitespace/key order and absent/null parents
-// decode equally. Missing/null owners both have no kind/id/parent. Handed takes precedence
-// over owner changes on the same row, matching the typed History fold (T26).
-const LAST_OWNER_CHANGE: &str = "SELECT last.seq FROM changes last
-    WHERE last.todo = t.id AND (last.handed IS NOT NULL
-        OR json_extract(last.before_values, '$.owner.kind') IS NOT json_extract(last.after_values, '$.owner.kind')
-        OR json_extract(last.before_values, '$.owner.id') IS NOT json_extract(last.after_values, '$.owner.id')
-        OR json_extract(last.before_values, '$.owner.parent') IS NOT json_extract(last.after_values, '$.owner.parent'))
-    ORDER BY last.seq DESC LIMIT 1";
-
 pub(crate) struct Store {
     pub(super) db: Connection,
 }
@@ -168,11 +158,11 @@ impl Store {
 
     /// Bounded to one fact per current Todo. Values stay in SQLite, never in History replies.
     pub(crate) fn list_handed(&self) -> Result<Vec<Handed>, Error> {
-        let mut stmt = self.db.prepare(&format!(
-            "SELECT c.todo, c.seq, c.handed, t.owner
-                 FROM todos t JOIN changes c ON c.seq = ({LAST_OWNER_CHANGE})
-                 WHERE c.handed IS NOT NULL AND t.owner IS NOT NULL ORDER BY c.seq"
-        ))?;
+        let mut stmt = self.db.prepare(
+            "SELECT t.id, t.owner_change_seq, t.owner_change_handed, t.owner
+                 FROM todos t
+                 WHERE t.owner_change_handed IS NOT NULL AND t.owner IS NOT NULL ORDER BY t.owner_change_seq",
+        )?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, u32>(0)?,
@@ -366,15 +356,14 @@ impl Store {
     ) -> Result<Option<Todo>, Error> {
         let tx = self.db.unchecked_transaction()?;
         let id = {
-            let mut stmt = tx.prepare(&format!(
-                "SELECT t.id, t.owner, c.handed, t.creator, c.actor FROM todos t
-                 LEFT JOIN changes c ON c.seq = ({LAST_OWNER_CHANGE})
+            let mut stmt = tx.prepare(
+                "SELECT t.id, t.owner, t.owner_change_handed, t.creator, t.owner_change_actor FROM todos t
                  WHERE t.done = 0 AND json_extract(t.owner, '$.kind') = 'agent'
                     AND json_extract(t.owner, '$.id') = ?1
                     AND NOT EXISTS(SELECT 1 FROM blockers b JOIN todos o ON o.id = b.blocker
                                    WHERE b.todo = t.id AND o.done = 0)
-                 ORDER BY t.pos, t.id"
-            ))?;
+                 ORDER BY t.pos, t.id",
+            )?;
             let mut rows = stmt.query([agent])?;
             let mut selected = None;
             while let Some(row) = rows.next()? {

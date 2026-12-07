@@ -44,6 +44,9 @@ fn counter(kind: BusyKind, name: &str) -> Arc<Counter> {
     Arc::clone(write.entry(key).or_default())
 }
 
+/// CPU nanoseconds of every waited child, whichever call ran it.
+static CHILD_NANOS: AtomicU64 = AtomicU64::new(0);
+
 thread_local! {
     /// The counter of the scoped call being polled on this thread, which `output` adds a child's CPU to.
     static CURRENT: RefCell<Option<Arc<Counter>>> = const { RefCell::new(None) };
@@ -163,6 +166,7 @@ fn run(command: &mut Command, row: &Counter) -> io::Result<Output> {
     let cpu = used.rusage.utime + used.rusage.stime;
     let nanos = u64::try_from(cpu.as_nanos()).unwrap_or(u64::MAX);
     row.cpu_nanos.fetch_add(nanos, Ordering::Relaxed);
+    CHILD_NANOS.fetch_add(nanos, Ordering::Relaxed);
     CURRENT.with_borrow(|current| {
         if let Some(counter) = current {
             counter.cpu_nanos.fetch_add(nanos, Ordering::Relaxed);
@@ -187,7 +191,107 @@ impl Drop for Busy {
     }
 }
 
-/// Every counter, busiest first; a tie goes by name.
+/// The CPU time one thread has used, read by the Daemon from the OS and named by its spawner.
+pub struct ThreadReading {
+    pub name: String,
+    pub cpu_ms: f64,
+}
+
+/// The thread kind a thread's name says: the runtime's workers, the watchers and the blocking pool.
+pub fn thread_kind(name: &str) -> Option<BusyKind> {
+    [
+        ("worker", BusyKind::Runtime),
+        ("watch", BusyKind::Watcher),
+        ("notify", BusyKind::Watcher),
+        ("blocking", BusyKind::Blocking),
+    ]
+    .into_iter()
+    .find(|(word, _)| name.contains(word))
+    .map(|(_, kind)| kind)
+}
+
+/// FC8936a: one row per thread kind, each thread's CPU counted in the kind that ran it, and `child` from `wait4` rusage. A thread of no known kind is counted as `runtime`, so no CPU sits in no row.
+pub fn thread_rows(threads: &[ThreadReading], child_cpu_ms: f64, self_cpu_ms: f64) -> Vec<BusyRow> {
+    let mut rows: Vec<BusyRow> = [
+        BusyKind::Runtime,
+        BusyKind::Watcher,
+        BusyKind::Blocking,
+        BusyKind::Child,
+    ]
+    .into_iter()
+    .map(|kind| BusyRow {
+        name: format!("{kind:?}").to_lowercase(),
+        kind,
+        calls: 0,
+        wall_ms: 0.0,
+        cpu_ms: if kind == BusyKind::Child {
+            child_cpu_ms
+        } else {
+            0.0
+        },
+    })
+    .collect();
+    for thread in threads {
+        let kind = thread_kind(&thread.name).unwrap_or(BusyKind::Runtime);
+        if let Some(row) = rows.iter_mut().find(|row| row.kind == kind) {
+            row.cpu_ms += thread.cpu_ms;
+            row.calls += 1;
+        }
+    }
+    // CPU of threads that have exited, or that the OS cannot list, is no thread's: the workers own it.
+    let listed: f64 = threads.iter().map(|thread| thread.cpu_ms).sum();
+    if let Some(row) = rows.iter_mut().find(|row| row.kind == BusyKind::Runtime) {
+        row.cpu_ms += (self_cpu_ms - listed).max(0.0);
+    }
+    rows
+}
+
+/// The CPU time of this process's own threads, read per thread from `/proc`; empty where the OS lists none.
+#[cfg(target_os = "linux")]
+fn os_threads() -> Vec<ThreadReading> {
+    let ticks = rustix::param::clock_ticks_per_second() as f64;
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
+        return Vec::new();
+    };
+    tasks
+        .flatten()
+        .filter_map(|task| {
+            let stat = std::fs::read_to_string(task.path().join("stat")).ok()?;
+            let (head, rest) = stat.rsplit_once(')')?;
+            let name = head.split_once('(')?.1.to_owned();
+            let mut fields = rest.split_whitespace().skip(11);
+            let user: f64 = fields.next()?.parse().ok()?;
+            let system: f64 = fields.next()?.parse().ok()?;
+            Some(ThreadReading {
+                name,
+                cpu_ms: (user + system) / ticks * 1e3,
+            })
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn os_threads() -> Vec<ThreadReading> {
+    Vec::new()
+}
+
+fn self_cpu_ms() -> f64 {
+    let now = clock_gettime(ClockId::ProcessCPUTime);
+    now.tv_sec as f64 * 1e3 + now.tv_nsec as f64 / 1e6
+}
+
+/// The thread-kind rows of this Daemon since it started (FC8936a).
+fn kind_rows() -> Vec<BusyRow> {
+    let child_ms = CHILD_NANOS.load(Ordering::Relaxed) as f64 / 1e6;
+    thread_rows(&os_threads(), child_ms, self_cpu_ms())
+}
+
+/// Whether `rows` sum to at least 90% of the process CPU-time delta over the same window.
+pub fn covers_ninety_percent(rows: &[BusyRow], process_cpu_ms: f64) -> bool {
+    rows.iter().map(|row| row.cpu_ms).sum::<f64>() >= 0.9 * process_cpu_ms
+}
+
+/// Every counter and the thread-kind rows, busiest first; a tie goes by name.
 pub fn snapshot() -> Vec<BusyRow> {
     let mut rows: Vec<BusyRow> = table()
         .read()
@@ -201,6 +305,7 @@ pub fn snapshot() -> Vec<BusyRow> {
             cpu_ms: c.cpu_nanos.load(Ordering::Relaxed) as f64 / 1e6,
         })
         .collect();
+    rows.extend(kind_rows());
     rows.sort_by(|a, b| {
         b.wall_ms
             .total_cmp(&a.wall_ms)
@@ -280,6 +385,44 @@ mod tests {
         git.args(["-C", "/tmp/x", "-c", "a=b", "status", "--porcelain"]);
         assert_eq!(spawn_kind(&git), "git status");
         assert_eq!(spawn_kind(&Command::new("ps")), "ps");
+    }
+
+    #[test]
+    fn fc8936a_the_snapshot_carries_a_row_per_thread_kind_covering_the_process() {
+        let spin = Instant::now();
+        while spin.elapsed().as_millis() < 100 {}
+        let rows = snapshot();
+        for kind in [
+            BusyKind::Runtime,
+            BusyKind::Watcher,
+            BusyKind::Blocking,
+            BusyKind::Child,
+        ] {
+            assert!(rows.iter().any(|row| row.kind == kind), "no {kind:?} row");
+        }
+        let kinds: f64 = rows
+            .iter()
+            .filter(|row| {
+                !matches!(
+                    row.kind,
+                    BusyKind::Method | BusyKind::Pass | BusyKind::Spawn
+                )
+            })
+            .map(|row| row.cpu_ms)
+            .sum();
+        assert!(covers_ninety_percent(&rows_of_kinds(&rows), self_cpu_ms()) && kinds >= 90.0);
+    }
+
+    fn rows_of_kinds(rows: &[BusyRow]) -> Vec<BusyRow> {
+        rows.iter()
+            .filter(|row| {
+                !matches!(
+                    row.kind,
+                    BusyKind::Method | BusyKind::Pass | BusyKind::Spawn
+                )
+            })
+            .cloned()
+            .collect()
     }
 
     #[test]

@@ -66,7 +66,7 @@ struct Fx {
     root: tempfile::TempDir,
     socket: PathBuf,
     daemon: Arc<Daemon>,
-    events: tokio::sync::broadcast::Receiver<contracts::Event>,
+    events: rpc::Live,
 }
 
 fn extensions(root: &Path) -> PathBuf {
