@@ -97,6 +97,9 @@ pub enum EventData {
     /// LH20: what the Agent made for the user changed; read `agent.made`.
     #[serde(rename = "agent.made")]
     AgentMade(agent::NodeId),
+    /// RE9023: the Agent's memory, CPU or disk moved; read `project.resources`.
+    #[serde(rename = "agent.resourcesChanged")]
+    AgentResourcesChanged(agent::NodeId),
     /// U504: a matched completed turn, independent of Kind or final text contents.
     #[serde(rename = "agent.completed")]
     AgentCompleted(Completion),
