@@ -16,7 +16,7 @@ const TAIL_BYTES: usize = 16 * 1024;
 
 /// Ends a command's whole process group on drop: on timeout, on cancellation, and after exit so a
 /// hook's stray descendants do not outlive the phase.
-struct Group(rustix::process::Pid);
+pub(crate) struct Group(pub(crate) rustix::process::Pid);
 
 impl Drop for Group {
     fn drop(&mut self) {

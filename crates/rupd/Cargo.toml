@@ -54,6 +54,7 @@ http-body-util = "0.1"
 bytes = "1"
 
 [dev-dependencies]
+rusqlite = { workspace = true, features = ["trace"] }
 stats_alloc = "0.1"
 rusqlite_migration.workspace = true
 rupd = { path = ".", features = ["test-support"] }

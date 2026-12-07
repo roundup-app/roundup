@@ -3,10 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use contracts::{Event, EventData, Kind};
+use contracts::{EventData, Kind};
 use rpc::{RpcError, code};
 use serde_json::{Value, json};
-use tokio::sync::broadcast::Receiver;
 
 use crate::common::{Fixture, GATED, hold_starts, release, until_file};
 
@@ -22,7 +21,7 @@ async fn signal(f: &Fixture, id: &str, event: &str) -> Result<Value, RpcError> {
 }
 
 /// The next `n` `agent.status` Kinds announced on `events`.
-async fn next_kinds(events: &mut Receiver<Event>, n: usize) -> Vec<Kind> {
+async fn next_kinds(events: &mut rpc::Live, n: usize) -> Vec<Kind> {
     let mut kinds = Vec::new();
     while kinds.len() < n {
         let event = tokio::time::timeout(TIMEOUT, events.recv())

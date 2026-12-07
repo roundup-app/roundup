@@ -8,6 +8,7 @@ pub(crate) fn failure(id: &Value, err: &RpcError) -> Value {
 pub(crate) enum Frame {
     Value(Value),
     Json(String),
+    Shared(bytes::Bytes),
 }
 
 impl From<Value> for Frame {
@@ -22,16 +23,18 @@ impl Frame {
         match self {
             Self::Value(value) => Ok(value),
             Self::Json(text) => serde_json::from_str(&text),
+            Self::Shared(line) => serde_json::from_slice(&line),
         }
     }
 
-    pub(super) fn into_line(self) -> io::Result<Vec<u8>> {
+    pub(super) fn into_line(self) -> io::Result<bytes::Bytes> {
         let mut bytes = match self {
+            Self::Shared(line) => return Ok(line),
             Self::Value(value) => serde_json::to_vec(&value).map_err(io::Error::other)?,
             Self::Json(text) => text.into_bytes(),
         };
         bytes.push(b'\n');
-        Ok(bytes)
+        Ok(bytes.into())
     }
 }
 
