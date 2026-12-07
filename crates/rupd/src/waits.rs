@@ -38,65 +38,22 @@ fn is_todo_event(event: &Event) -> bool {
     )
 }
 
-/// RC8901h: folds one Todo event into the kept Todos; `blocked` is derived in `waiting` from the
-/// open set, so an event for one Todo never lists the others.
-fn fold(todos: &mut HashMap<u32, Todo>, event: &Event) -> bool {
-    match &event.data {
-        EventData::TodoRestored(todo)
-        | EventData::TodoCreated(todo)
-        | EventData::TodoUpdated(todo) => {
-            todos.insert(todo.id, (**todo).clone());
-        }
-        EventData::TodoDeleted(gone) => {
-            todos.remove(&gone.id);
-        }
-        EventData::TodoUnblocked(_) => {}
-        _ => return false,
-    }
-    true
-}
-
-fn waiting(todos: &HashMap<u32, Todo>) -> HashMap<String, u32> {
-    let mut all: Vec<Todo> = todos.values().cloned().collect();
-    let open: BTreeSet<u32> = all.iter().filter(|t| !t.done).map(|t| t.id).collect();
-    for todo in &mut all {
-        todo.blocked = todo.blockers.iter().any(|id| open.contains(id));
-    }
-    waits(&all)
-}
-
 /// Tell `agents` what its Agents wait on at start and after each Todo event. `read` lists the
-/// Todos at start and after a lagged receiver; each Todo event changes only its own Todo.
+/// Todos; a lagged receiver reads them again.
 pub async fn keep<F, Fut>(mut events: rpc::Live, agents: Arc<agents::Agents>, read: F)
 where
     F: Fn() -> Fut,
     Fut: Future<Output = Option<Vec<Todo>>>,
 {
-    let mut kept: Option<HashMap<u32, Todo>> = None;
     loop {
-        if kept.is_none() {
-            kept = read()
-                .await
-                .map(|todos| todos.into_iter().map(|t| (t.id, t)).collect());
-        }
-        if let Some(todos) = &kept {
-            agents.set_waits(waiting(todos));
+        if let Some(todos) = read().await {
+            agents.set_waits(waits(&todos));
         }
         loop {
             match events.recv().await {
-                Ok(event) => {
-                    let moved = match kept.as_mut() {
-                        Some(todos) => fold(todos, &event),
-                        None => is_todo_event(&event),
-                    };
-                    if moved {
-                        break;
-                    }
-                }
-                Err(RecvError::Lagged(_)) => {
-                    kept = None;
-                    break;
-                }
+                Ok(event) if is_todo_event(&event) => break,
+                Ok(_) => {}
+                Err(RecvError::Lagged(_)) => break,
                 Err(RecvError::Closed) => return,
             }
         }
@@ -161,29 +118,5 @@ mod tests {
         assert!(waits(&done).is_empty());
         let deleted = derived(vec![todo(2, "a", false, &[1])]);
         assert!(waits(&deleted).is_empty());
-    }
-
-    #[test]
-    fn rc8901h_a_todo_event_folds_one_todo_and_equals_a_fresh_derivation() {
-        let mut kept: HashMap<u32, Todo> = [todo(1, "x", false, &[]), todo(2, "a", false, &[1])]
-            .into_iter()
-            .map(|t| (t.id, t))
-            .collect();
-        assert_eq!(waiting(&kept).get("a"), Some(&1));
-        let event = |data| Event {
-            seq: None,
-            actor: Actor::daemon(),
-            data,
-        };
-        let closed = todo(1, "x", true, &[]);
-        assert!(fold(
-            &mut kept,
-            &event(EventData::TodoUpdated(Box::new(closed)))
-        ));
-        assert!(waiting(&kept).is_empty());
-        let gone = contracts::todo::TodoId { id: 2 };
-        assert!(fold(&mut kept, &event(EventData::TodoDeleted(gone))));
-        assert_eq!(kept.len(), 1);
-        assert!(!fold(&mut kept, &event(EventData::RailChanged)));
     }
 }
