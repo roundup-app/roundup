@@ -95,6 +95,15 @@ async fn spawn_refused() -> Order {
 }
 
 impl Order {
+    async fn restart(&mut self) {
+        let _ = self.run.daemon.child.kill();
+        let _ = self.run.daemon.child.wait();
+        let _ = std::fs::remove_file(&self.run.daemon.socket);
+        self.run.daemon = child_run::launch(self.run.dir.path(), self.run.data.path());
+        self.run.user = Arc::new(Client::connect(&self.run.daemon.socket).await.unwrap());
+        self.caller = caller_for(&self.run, &self.door).await;
+    }
+
     async fn delivery(&self) -> Value {
         let instructions = self
             .run
@@ -159,6 +168,22 @@ async fn r8883a_a_refused_first_write_is_retried_and_lands_once() {
 }
 
 #[tokio::test]
+async fn r8883a_a_restart_between_the_failure_and_the_retry_lands_the_order_once() {
+    let mut order = spawn_refused().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(order.delivery().await["state"], "prepared");
+    order.restart().await;
+    std::fs::remove_file(fault(&order.run)).unwrap();
+    order.until_state("submitted").await;
+    until("the order in the session", async || {
+        Some(()).filter(|()| order.received() == 1)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(order.received(), 1, "the session holds the order once");
+}
+
+#[tokio::test]
 async fn r8883b_an_order_refused_after_its_retries_shows_in_the_parents_digest() {
     let order = spawn_refused().await;
     let delivery = order.until_state("refused").await;
@@ -184,4 +209,8 @@ async fn r8883b_an_order_refused_after_its_retries_shows_in_the_parents_digest()
         (order.parent_notes().await > 0).then_some(())
     })
     .await;
+    let mut order = order;
+    order.restart().await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(order.parent_notes().await, 1, "one Message across a restart");
 }
