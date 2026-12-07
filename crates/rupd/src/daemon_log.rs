@@ -67,6 +67,7 @@ impl Write for KeepOne {
 
 /// Open `rupd.log` in `dir`; past [`MAX_BYTES`] it rotates and keeps one earlier file.
 pub fn open(dir: &Path) -> io::Result<DaemonLog> {
+    fs::create_dir_all(dir)?;
     Ok(DaemonLog {
         file: Mutex::new(KeepOne::open(dir.join(format!("{LOG_FILE}.log")))?),
         last: Mutex::new(None),

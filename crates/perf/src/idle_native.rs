@@ -475,7 +475,8 @@ impl Native {
     ) -> io::Result<()> {
         log::info!(
             "{} Agents, {:?}: arrange the native window now (focused Terminal / unfocused but fully visible / native App hide). Do not resize, type, change display or power. Waiting for observed state (60 s deadline).",
-            phase.count, phase.state
+            phase.count,
+            phase.state
         );
         tokio::time::timeout(Duration::from_secs(60), async {
             let mut readiness = tokio::time::interval(Duration::from_millis(100));
