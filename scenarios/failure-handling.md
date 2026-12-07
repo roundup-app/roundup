@@ -2,7 +2,7 @@
 
 Module: `apps/desktop/src` with the link reader's callers, and `crates/desktop/src/state.rs` for U6249b's reopen delays. Ids: U3791a–U3791c, U6249a–U6249e.
 
-Policy amendment — owner decision of 2026-11-05 (#6249, below): U6249b replaces U3791a's one-retry-with-no-delay for automatic reads with four backed-off retries, and its 250 ms / 500 ms Daemon reopen waits with 1, 3 and 9 s. Every other U3791a clause stands: local writes repeat once, and a remote mutation, Message, Agent launch, Terminal write, clipboard action or native confirmation is never replayed. U3791c's one-line-per-scope ownership stands; U6249d adds what the line holds.
+Policy amendment — owner decision of 2026-11-05 (#6249, below): U6249b replaces U3791a's one-retry-with-no-delay for automatic reads with four backed-off retries, and its 250 ms / 500 ms Daemon reopen waits with 1, 3 and 9 s. Every other U3791a clause stands: local writes retry 3 times with backoff (U8909a, `scenarios/ui-save-toast.md`, replacing the one repeat), and a remote mutation, Message, Agent launch, Terminal write, clipboard action or native confirmation is never replayed. U3791c's one-line-per-scope ownership stands; U6249d adds what the line holds.
 
 Acceptance for Issue #3791, using its owner-approved E1–E3. This specification delivers no runtime behavior. Implementation work and dependencies live on GitHub Issues, not here. The referenced `docs/quality-target.md` is absent on main; the Issue's Acceptance is the authority.
 

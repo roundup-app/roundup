@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { flush } from "solid-js";
 import { storageCopy } from "./copy";
+import { storageCopy as appStorageCopy } from "../app/copy";
 import * as v from "valibot";
 import { initializeStorage, storedValue, draftStorage, storageProblems, useBrowserStorage } from "./storage";
 // The production composition tree registers each existing family parser.
@@ -12,12 +13,20 @@ const disk = new Map<string, unknown>();
 
 const cache = new Map<string, unknown>();
 
-const save = vi.fn(async () => { for (const [key, value] of cache) disk.set(key, structuredClone(value)); });
+const save = vi.fn<() => Promise<void>>();
 
 const native = { disk, cache, save };
 
+const logged: string[] = [];
+
+/** Every try of a save, quiet retries included, fails with this cause. */
+const failEverySave = (cause: string) => save.mockImplementation(async () => { throw new Error(cause); });
+
+const landEverySave = () => save.mockImplementation(async () => { for (const [key, value] of cache) disk.set(key, structuredClone(value)); });
+
 beforeEach(() => {
-  vi.stubGlobal("__TAURI_INTERNALS__", { invoke: async (command: string, args: { key: string; value: unknown }) => {
+  landEverySave();
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke: async (command: string, args: { key: string; value: unknown; message: string }) => {
     if (command === "plugin:window-bar|webview_data_path") return "/isolated/WebKit/roundup/WebsiteData";
 
     if (command === "plugin:resources|close") return;
@@ -37,11 +46,16 @@ beforeEach(() => {
  return; }
 
     if (command === "plugin:store|save") return save();
+
+    if (command === "plugin:log|log") { logged.push(args.message);
+
+ return; }
+
     throw new Error(`Unexpected native command: ${command}`);
   } });
 });
 
-afterEach(() => { localStorage.clear(); disk.clear(); cache.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); useBrowserStorage(window.localStorage); });
+afterEach(() => { localStorage.clear(); disk.clear(); cache.clear(); logged.length = 0; landEverySave(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); useBrowserStorage(window.localStorage); });
 
 it("n5467b_old_browser_storage_is_refused", async () => {
   localStorage.setItem("roundup:unknown-retired-family", "{invalid sentinel");
@@ -75,6 +89,7 @@ it("n5467b_old_browser_storage_is_refused", async () => {
 
 it("u3787f_store_acknowledgement_waits_for_commit_and_retry_keeps_newer_memory", async () => {
   expect(await initializeStorage()).toBeNull();
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
   let release = () => {};
 
   let started = () => {};
@@ -91,7 +106,11 @@ it("u3787f_store_acknowledgement_waits_for_commit_and_retry_keeps_newer_memory",
   const newer = drafts.edit(destination, { text: " newer e\u0301 😀\n " }, null, "ordinary");
   flush();
   expect(drafts.list()).toEqual([newer.draft]);
+
+  // The older save's quiet retries fail too; the newer save lands.
+  for (let retry = 0; retry < 3; retry++) save.mockRejectedValueOnce(new Error("read back work.json: permission denied"));
   release();
+  await vi.runAllTimersAsync();
   expect(await older.retained).toMatchObject({ operation: "retain", cause: "write" });
   expect(await newer.retained).toBeNull();
   expect(await drafts.retry()).toBeNull();
@@ -105,8 +124,12 @@ it("u3787f_retry_never_rebases_an_older_write", async () => {
   const key = "roundup:open-tab";
   disk.set(key, { version: 1, value: "/committed/base" });
   expect(await initializeStorage()).toBeNull();
-  save.mockRejectedValueOnce(new Error("save reply lost"));
-  expect(await storedValue(key, v.string()).write("/older/pending")).toBe("save reply lost");
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  failEverySave("save reply lost");
+  const older = storedValue(key, v.string()).write("/older/pending");
+  await vi.runAllTimersAsync();
+  expect(await older).toBe("save reply lost");
+  landEverySave();
   disk.set(key, { version: 1, value: "/newer/committed" });
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -183,4 +206,65 @@ it.each(["selection", "submit", "failed", "unknown"] as const)("u5643a_queued_re
 
   if (operation === "selection") expected.selection = { start: 4, end: 4, direction: "none" };
   expect(snapshots[1]).toMatchObject({ value: { drafts: [{ ...expected, status: operation === "failed" || operation === "unknown" ? operation : expected.status }, blocker.draft] } });
+});
+
+const eperm = "stage save of store /Users/someone/Library/Application Support/dev.roundup.app/work.json: Operation not permitted (os error 1) at path /Users/someone/Library/Application Support/dev.roundup.app/.tmpXXXX";
+
+it("u8909a_a_save_the_quiet_retry_heals_shows_nothing", async () => {
+  expect(await initializeStorage()).toBeNull();
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  save.mockRejectedValueOnce(new Error(eperm));
+  const written = storedValue("roundup:open-tab", v.string()).write("/healed");
+  await vi.runAllTimersAsync();
+  expect(await written).toBeNull();
+  expect(disk.get("roundup:open-tab")).toEqual({ version: 1, value: "/healed" });
+  expect(storageProblems()).toEqual([]);
+  expect(logged).toEqual([]);
+});
+
+it("u8909b_a_save_that_fails_every_try_shows_one_plain_toast_and_logs_the_cause", async () => {
+  expect(await initializeStorage()).toBeNull();
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  failEverySave(eperm);
+  const written = storedValue("roundup:terminal-scrollback:/project:1", v.unknown()).write({ cols: 80, rows: 24, after: 0, data: "" });
+  await vi.runAllTimersAsync();
+  expect(await written).toBe(eperm);
+  expect(save).toHaveBeenCalledTimes(4);
+  expect(storageProblems()).toHaveLength(1);
+  const toast = appStorageCopy.failure(storageProblems());
+  expect(toast).toContain("Terminal history");
+  expect(toast).not.toMatch(/\/|os error|saved work/i);
+  expect(logged).toEqual([expect.stringContaining(eperm)]);
+  landEverySave();
+  expect(await storedValue("roundup:terminal-scrollback:/project:1", v.unknown()).write({ cols: 80, rows: 24, after: 1, data: "" })).toBeNull();
+  expect(storageProblems()).toEqual([]);
+});
+
+it("u8909c_saves_of_one_key_queued_on_the_same_read_are_no_conflict", async () => {
+  expect(await initializeStorage()).toBeNull();
+  const value = storedValue("roundup:open-tab", v.string());
+  const base = value.read();
+  const first = value.write("/first", base);
+  const second = value.write("/second", base);
+  expect(await first).toBeNull();
+  expect(await second).toBeNull();
+  expect(disk.get("roundup:open-tab")).toEqual({ version: 1, value: "/second" });
+});
+
+it("u8909c_drafts_after_a_save_that_landed_but_failed_save_again", async () => {
+  expect(await initializeStorage()).toBeNull();
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  save.mockImplementation(async () => {
+    for (const [key, value] of cache) disk.set(key, structuredClone(value));
+    throw new Error("read back work.json: Operation not permitted (os error 1)");
+  });
+  const drafts = draftStorage("/landed");
+  const destination = { surface: "ask", object: "question", recipient: null };
+  const failed = drafts.edit(destination, { text: "first" }, null, "ordinary");
+  await vi.runAllTimersAsync();
+  expect(await failed.retained).toMatchObject({ cause: "write" });
+  landEverySave();
+  const next = drafts.edit(destination, { text: "second" }, null, "ordinary");
+  expect(await next.retained).toBeNull();
+  expect(storageProblems()).toEqual([]);
 });
