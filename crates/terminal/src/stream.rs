@@ -40,50 +40,78 @@ impl Write for EndWatch<'_> {
     }
 }
 
-/// Feed queued writes to the core as one task of the runtime; the core's typing path never waits.
+/// Feed queued writes to the core as one task of the runtime. Each input runs on the blocking pool:
+/// an effect may wait on the program, and must never hold a runtime worker.
 pub(super) async fn type_queued(
     number: u64,
     mut queued: tokio::sync::mpsc::Receiver<Input>,
-    mut writer: Box<dyn Write + Send>,
+    writer: Box<dyn Write + Send>,
     clock: Arc<dyn Fn() -> f64 + Send + Sync>,
 ) {
+    let mut writer = Some(writer);
     while let Some(input) = queued.recv().await {
-        match input {
-            Input::Bytes(bytes, samples) => {
-                if let Err(err) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
-                    eprintln!("terminal {number}: input stopped: {err}");
-                    return;
-                }
-                let written = if samples.is_empty() {
-                    None
-                } else {
-                    Some(clock())
-                };
-                for sample in samples {
-                    match sample.locked("sample lock") {
-                        Ok(mut sample) => sample.written = written,
-                        Err(err) => {
-                            eprintln!("terminal {number}: input stopped: {err}");
-                            return;
-                        }
-                    }
-                }
+        let Some(mut held) = writer.take() else {
+            return;
+        };
+        let clock = Arc::clone(&clock);
+        let Ok((held, go_on)) = tokio::task::spawn_blocking(move || {
+            let go_on = type_one(number, input, &mut *held, &*clock);
+            (held, go_on)
+        })
+        .await
+        else {
+            return;
+        };
+        if !go_on {
+            return;
+        }
+        writer = Some(held);
+    }
+}
+
+/// Type one queued input; false once the writer can take no more.
+fn type_one(
+    number: u64,
+    input: Input,
+    writer: &mut (dyn Write + Send),
+    clock: &(dyn Fn() -> f64 + Send + Sync),
+) -> bool {
+    match input {
+        Input::Bytes(bytes, samples) => {
+            if let Err(err) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
+                eprintln!("terminal {number}: input stopped: {err}");
+                return false;
             }
-            Input::Effect(effect, completed) => {
-                if !completed.is_closed() {
-                    let mut watch = EndWatch {
-                        inner: &mut *writer,
-                        ended: false,
-                    };
-                    let result = effect(&mut watch);
-                    if watch.ended {
-                        return;
+            let written = if samples.is_empty() {
+                None
+            } else {
+                Some(clock())
+            };
+            for sample in samples {
+                match sample.locked("sample lock") {
+                    Ok(mut sample) => sample.written = written,
+                    Err(err) => {
+                        eprintln!("terminal {number}: input stopped: {err}");
+                        return false;
                     }
-                    let _ = completed.send(result);
                 }
             }
         }
+        Input::Effect(effect, completed) => {
+            if !completed.is_closed() {
+                let mut watch = EndWatch {
+                    inner: writer,
+                    ended: false,
+                };
+                let result = effect(&mut watch);
+                if watch.ended {
+                    return false;
+                }
+                let _ = completed.send(result);
+            }
+        }
     }
+    true
 }
 
 /// Publish one chunk of output to the recorder, screen, log, status records and listeners.
