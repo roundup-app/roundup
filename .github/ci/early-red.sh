@@ -6,7 +6,8 @@ set -euo pipefail
 api="repos/$GITHUB_REPOSITORY"
 id="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 # A rerun's `check` run is a new attempt's; every red run of this run, in any attempt, carries the run id first.
-red() { gh api --paginate "$api/commits/$SHA/check-runs?check_name=check&per_page=100" \
+# `filter=all`: the default `latest` lists only the newest run per name and hides every earlier attempt's red run.
+red() { gh api --paginate "$api/commits/$SHA/check-runs?check_name=check&filter=all&per_page=100" \
   --jq ".check_runs[] | select(.app.slug == \"github-actions\" and (.external_id // \"\" | startswith(\"$GITHUB_RUN_ID-\")) and .conclusion == \"failure\") | [.id, .external_id] | @tsv"; }
 case "${1:?report or end}" in
   report)
