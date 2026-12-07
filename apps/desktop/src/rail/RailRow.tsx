@@ -7,6 +7,7 @@ import { isDoor } from "../state/doorNode";
 import { useConnectedProject } from "../state/connectedProject";
 import "../keys/styles.css";
 import { copy } from "./copy";
+import { copy as sharedCopy } from "../sharedCopy";
 import { BusyButton } from "../ui/BusyButton";
 import { Show, createMemo, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -252,7 +253,9 @@ export const RailRowView = (props: {
     const status = doorStatus();
     const cause = errorCause(status, connected.rail.dismissed(props.row.node));
 
-    return [LABELS[shown], cause ?? (statusLabel().toLowerCase() !== LABELS[shown].toLowerCase() ? statusLabel() : ""), ...reasons()].filter(Boolean).join(copy.comma);
+    const idleEnd = props.row.node.status?.label === sharedCopy.idleEndLabel ? sharedCopy.endedByIdleness : "";
+
+    return [LABELS[shown], cause ?? (statusLabel().toLowerCase() !== LABELS[shown].toLowerCase() ? statusLabel() : ""), idleEnd, ...reasons()].filter(Boolean).join(copy.comma);
   };
 
   // DCL1a: only the Agent's transcript can be inspected for an unreadable one; every other cause offers another delivery pass.

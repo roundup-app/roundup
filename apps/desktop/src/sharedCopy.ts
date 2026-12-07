@@ -130,6 +130,9 @@ export const copy = {
   idle: "Idle",
   done: word.done,
   exitedBySignal: "exited by signal",
+  /** ISE8838c: the Status label the Daemon gives a Job it ended after ten idle minutes (`IDLE_END_LABEL`). */
+  idleEndLabel: "exited by signal: ended by idleness",
+  endedByIdleness: "Ended by idleness",
   closeShelf: "Close the Bench",
   maximise: "Maximise",
   restore: "Restore",
