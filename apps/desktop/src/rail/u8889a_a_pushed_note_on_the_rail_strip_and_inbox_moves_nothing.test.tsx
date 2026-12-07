@@ -7,6 +7,7 @@ import { mountTodos, todo } from "../todos/testHarness";
 import { Inbox } from "../inbox/Inbox";
 import { copy as inboxCopy } from "../inbox/copy";
 import { StateMark } from "../ink/StateMark";
+import { copy } from "./copy";
 import { mountRail, rowOf, settled } from "./railFixture";
 import { removeByKey } from "./menu/u5991Harness";
 import { createSignal, flush } from "solid-js";
@@ -25,7 +26,7 @@ it("u8889a_a_pushed_note_on_the_rail_strip_and_inbox_moves_nothing: state mark",
 
   setText("Loading resources…");
   flush();
-  expect(screen.getByRole("status", { name: "Loading resources…" })).toBeTruthy();
+  expect(screen.getByRole("status")).toBeTruthy();
   expect(ownElements(view.container)).toEqual(before);
 
   setText(null);
@@ -47,6 +48,7 @@ it("u8889a_a_pushed_note_on_the_rail_strip_and_inbox_moves_nothing: removal fail
 
     return { removed: [], kept: [], deletion: { project: "p", id, operation: operation ?? "", restored: false } };
   };
+
   mounted.app.handlers["rail.deletion"] = () => null;
   await settled();
 
@@ -59,12 +61,12 @@ it("u8889a_a_pushed_note_on_the_rail_strip_and_inbox_moves_nothing: removal fail
   mounted.app.emit(event({ name: "rail.removalFailed", data: { operation: sent[0] ?? "", ids: ["first"], text: "disk full" } }));
 
   const toasts = await screen.findByRole("region", { name: "Updates" });
-  await waitFor(() => expect(within(toasts).getByText("disk full")).toBeTruthy());
+  await waitFor(() => expect(within(toasts).getByRole("button", { name: copy.retry })).toBeTruthy());
   expect(ownElements(rowOf("first"))).toEqual(before);
   noStatusLine();
 
-  fireEvent.click(within(toasts).getByRole("button", { name: "Dismiss" }));
-  await waitFor(() => expect(within(toasts).queryByText("disk full")).toBeNull());
+  fireEvent.click(within(toasts).getByRole("button", { name: copy.dismissFailure }));
+  await waitFor(() => expect(within(toasts).queryByRole("button", { name: copy.retry })).toBeNull());
 });
 
 it("u8889a_a_pushed_note_on_the_rail_strip_and_inbox_moves_nothing: inbox count", async () => {

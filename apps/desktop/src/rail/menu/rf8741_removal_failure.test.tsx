@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { copy } from "../copy";
 import { afterEach, expect, it } from "vitest";
 import { agent, event } from "../../testing/nodes";
 import { mountRail, railCallsTo, rowOf, settled } from "../railFixture";
@@ -41,7 +42,7 @@ const fail = (app: Awaited<ReturnType<typeof mountFailing>>["app"], operation: s
 
 const lines = () => document.querySelectorAll(".app-toasts .message-body");
 
-const retryOf = (_name: string) => within(screen.getByRole("region", { name: "Updates" })).queryByRole("button", { name: "Retry" });
+const retryOf = (_name: string) => within(screen.getByRole("region", { name: "Updates" })).queryByRole("button", { name: copy.retry });
 
 it("rf8741a_the_returned_row_shows_the_failure_line_once", async () => {
   const { app } = await mountFailing();
