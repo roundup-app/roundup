@@ -285,7 +285,7 @@ async fn oc8711b_a_changed_workstream_is_the_only_one_read() {
     );
     let mut told = || {
         std::iter::from_fn(|| events.try_recv().ok())
-            .filter(|e| matches!(e.data, contracts::EventData::RailChanged))
+            .filter(|e| matches!(e.data, contracts::EventData::RailNodesChanged(_)))
             .count()
     };
     assert_eq!(told(), 1, "the change is told once");

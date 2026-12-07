@@ -18,6 +18,8 @@ Policy: two nodes may record the same folder (`agent.spawn {worktree: {branch}}`
 
 **SF8878c Right if: the signalled Agent's exit costs the second Agent nothing.** Given Agents 1 and 2 on one folder, 1 ended by an outside signal and 2 live, when the Daemon records the end and the user then resumes 1, then 2's folder holds every file it held, and the resume of 1 starts in the same folder or fails with its cause and leaves no half folder (SF8878b). Test: `sf8878c_a_signalled_exit_and_resume_keep_the_second_agents_files` in `crates/agents/tests/` (fake Claude, real `git`, `Git::with_bound(1 ms)`; asserts the second Agent's untracked file bytes and `git worktree list`).
 
+**SF8922a a deferred row removal leaves a folder another live Agent records.** Given Agents `a` and `b` recording one folder, `b` taking it after the last release, sweep or `rail.remove` refreshed the occupied set, and `b` live, when `a`'s row is removed through the batch path (`finish_deferred` in `crates/agents/src/removal.rs`), then the folder and `b`'s files stay on disk and `b`'s run is untouched; with `b` ended or absent, the folder goes as AF8717j says. Test: `sf8922a_a_deferred_removal_leaves_a_folder_taken_after_the_last_refresh` in `crates/agents/tests/` (fake Claude, real `git`; asserts `b`'s untracked file bytes after the removal).
+
 ## Gates
 
-Applies P5 (no work leaves with a folder unless the Base or a saved ref holds it) and P11 (an action never leaves a half state). Contract change: none. Implementation is one work order: SF8878a–SF8878c. Rule 7 gains no number; no visual Check moves.
+Applies P5 (no work leaves with a folder unless the Base or a saved ref holds it) and P11 (an action never leaves a half state). Contract change: none. Implementation is one work order: SF8878a–SF8878c and SF8922a (work order [#8922](https://github.com/roundup-app/roundup/issues/8922)). Rule 7 gains no number; no visual Check moves.
