@@ -19,16 +19,16 @@ const openPanel = async () => {
 
 const heldChecks = (from: number): PinCheck[] => facts.slice(from).map((_, index) => ({ fact: from + index + 1, kind: "held" }));
 
-const lines = () => [...document.querySelectorAll(".pin-panel .disclosure-trigger")].map(line => line.textContent?.trim());
+const lines = () => [...document.querySelectorAll(".pin-panel .pin-counts")].map(line => line.textContent?.trim());
 
 const tableRows = () => document.querySelectorAll(".pin-panel tbody .pin-row");
 
-it("a8829a_a_pin_with_no_checks_shows_a_bare_mark_and_one_waiting_line", async () => {
+it("a8829a_a_pin_with_no_checks_shows_a_bare_mark_and_one_count_line", async () => {
   await mount();
   expect(mark().getAttribute("aria-label")).toBe("Pinned");
   await openPanel();
   expect(tableRows()).toHaveLength(0);
-  expect(lines()).toEqual(["15 waiting for its report"]);
+  expect(lines()).toEqual(["15 not checked yet"]);
 });
 
 it("a8829a_the_mark_counts_the_facts_in_the_table_and_the_lines_count_the_rest", async () => {
@@ -44,27 +44,4 @@ it("a8829a_the_mark_counts_the_facts_in_the_table_and_the_lines_count_the_rest",
   expect(mark().getAttribute("aria-label")).toBe("Pinned");
   await openPanel();
   expect(lines()).toEqual(["15 held"]);
-});
-
-it("a8829a_the_waiting_line_lists_the_picks_and_folds_again", async () => {
-  await mount([{ fact: 1, kind: "drifted", note: "a" }]);
-  await openPanel();
-  expect(lines()).toEqual(["14 waiting for its report"]);
-
-  const line = () => {
-    const found = document.querySelector<HTMLElement>(".pin-waiting button");
-
-    if (!found) throw new Error("no waiting line");
-
-    return found;
-  };
-
-  expect(line().getAttribute("aria-expanded")).toBe("false");
-  await fireEvent.click(line());
-  await settled();
-  expect(line().getAttribute("aria-expanded")).toBe("true");
-  expect(document.querySelectorAll(".pin-waiting .pin-held")).toHaveLength(14);
-  await fireEvent.click(line());
-  await settled();
-  expect(document.querySelectorAll(".pin-waiting .pin-held")).toHaveLength(0);
 });

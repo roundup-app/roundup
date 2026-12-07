@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, within } from "@solidjs/testing-library";
 import { afterEach, expect, it } from "vitest";
 import type { PinCheck } from "@contracts/agent/PinCheck";
+import { copy } from "./copy";
 import { agent } from "../testing/nodes";
 import { mountRail, rowOf, settled } from "./railFixture";
 
@@ -27,34 +28,9 @@ const must = <T extends Element>(found: T | null): T => {
   return found;
 };
 
-const line = () => must(document.querySelector<HTMLElement>(".pin-rest button"));
-
-const picks = () => [...document.querySelectorAll(".pin-rest .pin-held")].map(item => item.textContent);
-
 const moreWords = () => [...document.querySelectorAll(".pin-more")].map(more => more.textContent);
 
 const rowButtons = () => [...document.querySelectorAll<HTMLElement>(".pin-row-button")];
-
-it("a8654c_the_held_facts_fold_into_one_counted_line", async () => {
-  await mount();
-  await openPanel();
-  expect(document.querySelectorAll(".pin-rest")).toHaveLength(1);
-  expect(line().getAttribute("aria-expanded")).toBe("false");
-  expect(picks()).toEqual([]);
-});
-
-it("a8654c_a_click_on_the_line_lists_the_held_picks_and_a_second_folds_them", async () => {
-  await mount();
-  await openPanel();
-  await fireEvent.click(line());
-  await settled();
-  expect(line().getAttribute("aria-expanded")).toBe("true");
-  expect(picks()).toEqual(["plain held pick"]);
-  await fireEvent.click(line());
-  await settled();
-  expect(line().getAttribute("aria-expanded")).toBe("false");
-  expect(picks()).toEqual([]);
-});
 
 it("a8654c_a_row_expands_to_the_full_words_and_what_it_passed_over", async () => {
   await mount();
@@ -77,20 +53,17 @@ it("a8654c_a_row_expands_to_the_full_words_and_what_it_passed_over", async () =>
 it("a8654c_a_reopened_panel_is_folded", async () => {
   await mount();
   await openPanel();
-  await fireEvent.click(line());
   await fireEvent.click(must(rowButtons()[0] ?? null));
   await settled();
   await fireEvent.click(within(must(document.querySelector<HTMLElement>(".drawer"))).getByRole("button", { name: "Close" }));
   await settled();
   await openPanel();
   expect(moreWords()).toEqual([]);
-  expect(line().getAttribute("aria-expanded")).toBe("false");
 });
 
 it("a8654c_a_fixed_drift_is_a_row_and_not_held", async () => {
   await mount();
   await openPanel();
   expect(document.querySelectorAll(".pin-row")).toHaveLength(2);
-  expect(document.querySelectorAll(".pin-rest")).toHaveLength(1);
-  expect(picks()).toEqual([]);
+  expect(document.querySelector(".pin-counts")?.textContent).toBe(copy.pinCounts(0, 1));
 });

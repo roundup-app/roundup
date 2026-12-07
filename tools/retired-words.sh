@@ -61,6 +61,8 @@ alert_tokens = {
         "held", "pin-held", "a8654c_a_click_on_the_line_lists_the_held_picks_and_a_second_folds_them",
         "a8654c_a_fixed_drift_is_a_row_and_not_held", "a8654c_the_held_facts_fold_into_one_counted_line",
     },
+    "apps/desktop/src/rail/px1_pin_counts.test.tsx": {"held", "px1_one_text_line_counts_the_not_checked_and_the_held_facts", "px1_every_fact_is_in_one_of_a_row_the_not_checked_count_or_the_held_count"},
+    "apps/desktop/src/rail/px2_pin_no_row.test.tsx": {"held"},
     "crates/contracts/src/agent/launch.rs": {"held", "Held"},
     "crates/rup/src/mcp/agent_tools.rs": {"held"},
     "crates/rupd/src/config_tests.rs": {"held"},
