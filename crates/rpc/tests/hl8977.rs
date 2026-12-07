@@ -1,8 +1,9 @@
 //! HL8977: a helper is a `sleep`, a user is another `sleep`.
+#![allow(clippy::unwrap_used)]
 
 use std::cell::RefCell;
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rpc::helper::Registry;
 use wait_timeout::ChildExt;
