@@ -2,7 +2,7 @@
 
 # roundup
 
-roundup is a macOS App for Claude Code. Your Agents work in their own Terminals and come to you one at a time, when you are free: ⌃⌘J opens the next one that needs you.
+roundup is a Mac App for your Agents (Claude Code, Codex, OpenCode). It optimises your attention and keeps you in the loop, for minimal cost. Your Agents work in their own Terminals and come to you one at a time, when you are free: ⌃⌘J opens the next one that needs you.
 
 <!-- video -->
 
