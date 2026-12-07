@@ -269,6 +269,7 @@ impl Shared {
             _ => None,
         };
         door.has_conversation = door.can_resume;
+        door.feedback_draft = self.drafts.has(id);
         door.can_resume &= exited;
         door.yolo = match slot {
             Some(Slot::Running(run)) => run.yolo(),

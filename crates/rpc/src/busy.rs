@@ -10,11 +10,13 @@ use std::future::{Future, poll_fn};
 use std::io::{self, Read};
 use std::path::Path;
 use std::pin::pin;
-use std::process::{Command, Output, Stdio};
+pub use std::process::Command;
+use std::process::{Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::thread::{self, ThreadId};
 use std::time::Instant;
+pub use tokio::process::Command as AsyncCommand;
 
 use rustix::time::{ClockId, clock_gettime};
 use wait4::Wait4;
@@ -118,6 +120,16 @@ fn record(counter: &Counter, began: Instant) {
     counter.nanos.fetch_add(nanos.max(1), Ordering::Relaxed);
 }
 
+/// The only place a Daemon crate builds a child process (CS8908b); `output` counts the ones it waits for.
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    Command::new(program)
+}
+
+/// `command` for a child the Daemon's runtime waits for.
+pub fn async_command(program: impl AsRef<std::ffi::OsStr>) -> AsyncCommand {
+    AsyncCommand::new(program)
+}
+
 /// The kind a child is counted under: its program and first subcommand (`git status`, `wt list`, `ps`).
 fn spawn_kind(command: &Command) -> String {
     let program = Path::new(command.get_program())
@@ -137,6 +149,11 @@ fn spawn_kind(command: &Command) -> String {
 /// (`wait4` rusage) to the scoped call that is running it and to the `spawn` row of its kind. Every
 /// spawn site that waits goes through here; a child that fails to start or exits non-zero still counts.
 pub fn output(command: &mut Command) -> io::Result<Output> {
+    output_with_stdin(command.stdin(Stdio::null()))
+}
+
+/// `output` for a child whose stdin the caller has already set.
+pub fn output_with_stdin(command: &mut Command) -> io::Result<Output> {
     let row = counter(BusyKind::Spawn, &spawn_kind(command));
     let began = Instant::now();
     let out = run(command, &row);
@@ -144,9 +161,18 @@ pub fn output(command: &mut Command) -> io::Result<Output> {
     out
 }
 
+/// Count a child the caller waits for itself (a deadline, a process group): one call and its wall
+/// time on the `spawn` row of its kind. Its CPU is not read, since only `output` reaps with rusage.
+pub fn counted<T>(command: &mut Command, run: impl FnOnce(&mut Command) -> T) -> T {
+    let row = counter(BusyKind::Spawn, &spawn_kind(command));
+    let began = Instant::now();
+    let out = run(command);
+    record(&row, began);
+    out
+}
+
 fn run(command: &mut Command, row: &Counter) -> io::Result<Output> {
     let mut child = command
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
@@ -270,7 +296,46 @@ fn os_threads() -> Vec<ThreadReading> {
         .collect()
 }
 
-#[cfg(not(target_os = "linux"))]
+/// BT9027a: one `proc_threadinfo` as a reading: its `pthread` name, and user plus system nanoseconds as ms.
+#[cfg_attr(not(any(test, target_vendor = "apple")), allow(dead_code))]
+fn thread_info_reading(
+    name: &[std::os::raw::c_char],
+    user_ns: u64,
+    system_ns: u64,
+) -> ThreadReading {
+    let bytes: Vec<u8> = name
+        .iter()
+        .take_while(|&&c| c != 0)
+        .map(|&c| c as u8)
+        .collect();
+    ThreadReading {
+        name: String::from_utf8_lossy(&bytes).into_owned(),
+        cpu_ms: user_ns.saturating_add(system_ns) as f64 / 1e6,
+    }
+}
+
+/// Lists this process's threads through `proc_pidinfo`; a failed list is no threads, and a thread that exited since is skipped.
+#[cfg(target_vendor = "apple")]
+fn os_threads() -> Vec<ThreadReading> {
+    use libproc::proc_pid::{ListThreads, listpidinfo, pidinfo};
+    use libproc::task_info::TaskInfo;
+    use libproc::thread_info::ThreadInfo;
+    let pid = std::process::id() as i32;
+    let Ok(task) = pidinfo::<TaskInfo>(pid, 0) else {
+        return Vec::new();
+    };
+    // Threads may start between the count and the list; slack keeps them.
+    let max = usize::try_from(task.pti_threadnum).unwrap_or(0) + 16;
+    let Ok(ids) = listpidinfo::<ListThreads>(pid, max) else {
+        return Vec::new();
+    };
+    ids.into_iter()
+        .filter_map(|id| pidinfo::<ThreadInfo>(pid, id).ok())
+        .map(|info| thread_info_reading(&info.pth_name, info.pth_user_time, info.pth_system_time))
+        .collect()
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
 fn os_threads() -> Vec<ThreadReading> {
     Vec::new()
 }
@@ -379,6 +444,83 @@ mod tests {
         assert_eq!(spawn_row("sh").calls, 1);
     }
 
+    /// Production text of a source file: what precedes its inline `#[cfg(test)] mod … {` block.
+    fn production_text(text: &str) -> &str {
+        for (i, _) in text.match_indices("#[cfg(test)]") {
+            let rest = text[i + 12..].trim_start();
+            let rest = rest.strip_prefix("pub ").unwrap_or(rest);
+            if rest.starts_with("mod ") && rest.lines().next().is_some_and(|l| l.ends_with('{')) {
+                return &text[..i];
+            }
+        }
+        text
+    }
+
+    fn rust_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if path.is_dir() {
+                if name != "tests" && name != "evidence" && name != "import_tests" {
+                    rust_files(&path, out);
+                }
+            } else if name.ends_with(".rs")
+                && !name.ends_with("tests.rs")
+                && !name.ends_with("_tests.rs")
+                && name != "fixtures.rs"
+            {
+                out.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn cs8908b_command_is_spawned_only_by_the_helper() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut found = Vec::new();
+        for name in ["agents", "rup", "messages", "terminal", "todos"] {
+            let name = if name == "rup" {
+                "rup".to_owned() + "d"
+            } else {
+                name.to_owned()
+            };
+            let mut files = Vec::new();
+            rust_files(&crates.join(name).join("src"), &mut files);
+            for file in files {
+                let text = std::fs::read_to_string(&file).unwrap();
+                for (n, line) in production_text(&text).lines().enumerate() {
+                    let code = line.trim_start();
+                    if code.starts_with("//") {
+                        continue;
+                    }
+                    if code.contains("Command::new") || code.contains("std::process::Command") {
+                        found.push(format!("{}:{}", file.display(), n + 1));
+                    }
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "spawn through rpc::busy::command: {found:#?}"
+        );
+    }
+
+    #[test]
+    fn cs8908a_a_child_the_caller_waits_for_counts_one_call() {
+        let mut command = Command::new("sleep");
+        command.arg("0.1");
+        counted(&mut command, |c| c.spawn().unwrap().wait().unwrap());
+        let row = spawn_row("sleep");
+        assert_eq!(row.calls, 1);
+        assert!(row.wall_ms >= 90.0);
+    }
+
     #[test]
     fn a_child_is_named_by_program_and_subcommand() {
         let mut git = Command::new("/usr/bin/git");
@@ -423,6 +565,35 @@ mod tests {
             })
             .cloned()
             .collect()
+    }
+
+    #[test]
+    fn bt9027a_thread_info_becomes_a_named_reading_in_ms() {
+        let mut name = [0 as std::os::raw::c_char; 64];
+        for (slot, byte) in name.iter_mut().zip(b"notify-rs fsevents loop") {
+            *slot = *byte as std::os::raw::c_char;
+        }
+        let reading = thread_info_reading(&name, 3_000_000, 1_500_000);
+        assert_eq!(reading.name, "notify-rs fsevents loop");
+        assert_eq!(reading.cpu_ms, 4.5);
+    }
+
+    #[test]
+    fn bt9027a_watcher_and_blocking_threads_fill_their_rows() {
+        let reading = |name: &str, cpu_ms| ThreadReading {
+            name: name.into(),
+            cpu_ms,
+        };
+        let threads = [
+            reading("tokio-runtime-worker", 40.0),
+            reading("notify-rs fsevents loop", 5.0),
+            reading("tokio-runtime-blocking", 7.0),
+        ];
+        let rows = thread_rows(&threads, 0.0, 60.0);
+        let of = |kind| rows.iter().find(|r| r.kind == kind).unwrap().cpu_ms;
+        assert_eq!(of(BusyKind::Watcher), 5.0);
+        assert_eq!(of(BusyKind::Blocking), 7.0);
+        assert_eq!(of(BusyKind::Runtime), 48.0);
     }
 
     #[test]

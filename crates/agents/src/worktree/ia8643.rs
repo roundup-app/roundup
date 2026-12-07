@@ -15,7 +15,7 @@ struct Fixture {
 fn fixture(pause: &str) -> Fixture {
     let tools = tempfile::tempdir().unwrap();
     let real = String::from_utf8(
-        std::process::Command::new("which")
+        rpc::busy::command("which")
             .arg("git")
             .output()
             .unwrap()
@@ -69,7 +69,7 @@ fn ia8643a_a_status_read_answers_while_a_removal_holds() {
     std::fs::write(&hold, "").unwrap();
     let started = f.tools.path().join("started");
     assert!(
-        std::process::Command::new("mkfifo")
+        rpc::busy::command("mkfifo")
             .arg(&started)
             .status()
             .unwrap()

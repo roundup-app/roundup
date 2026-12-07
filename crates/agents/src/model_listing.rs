@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::io::Read;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -48,7 +48,7 @@ impl Listing {
 }
 
 fn run(bin: &OsString, parse: fn(&str) -> Option<Models>) -> Option<Models> {
-    let mut child = Command::new(bin)
+    let mut child = rpc::busy::command(bin)
         .arg("models")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

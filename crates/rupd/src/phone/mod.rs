@@ -501,7 +501,7 @@ fn in_use(err: io::Error, port: u16) -> io::Error {
 }
 
 fn holder_of(port: u16) -> Option<String> {
-    let out = std::process::Command::new("lsof")
+    let out = rpc::busy::command("lsof")
         .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fc"])
         .output()
         .ok()?;
