@@ -7,7 +7,6 @@ import { isDoor } from "../state/doorNode";
 import { useConnectedProject } from "../state/connectedProject";
 import "../keys/styles.css";
 import { copy } from "./copy";
-import { copy as sharedCopy } from "../sharedCopy";
 import { BusyButton } from "../ui/BusyButton";
 import { Show, createMemo, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -176,6 +175,9 @@ const PinMark = (props: { node: RailNode }) => {
     }}><span aria-hidden="true">{copy.pinGlyph(needs(each()))}</span></IconButton>}</Show>;
 };
 
+// ISE8838c: the Status label the Daemon gives a Job it ended after ten idle minutes (`IDLE_END_LABEL`).
+const idleEnd = (status: { label: string } | null | undefined) => status?.label === "exited by signal: ended by idleness" ? copy.endedByIdleness : "";
+
 export const RailRowView = (props: {
   actions: RowActions; doorAction?: JSX.Element; onRetryRemoval: () => void;
   topology: RailTopology; todos: { done: number; total: number }; selected: boolean;
@@ -253,9 +255,7 @@ export const RailRowView = (props: {
     const status = doorStatus();
     const cause = errorCause(status, connected.rail.dismissed(props.row.node));
 
-    const idleEnd = status?.label === sharedCopy.idleEndLabel ? sharedCopy.endedByIdleness : "";
-
-    return [LABELS[shown], cause ?? (statusLabel().toLowerCase() !== LABELS[shown].toLowerCase() ? statusLabel() : ""), idleEnd, ...reasons()].filter(Boolean).join(copy.comma);
+    return [LABELS[shown], cause ?? (statusLabel().toLowerCase() !== LABELS[shown].toLowerCase() ? statusLabel() : ""), idleEnd(status), ...reasons()].filter(Boolean).join(copy.comma);
   };
 
   // DCL1a: only the Agent's transcript can be inspected for an unreadable one; every other cause offers another delivery pass.
