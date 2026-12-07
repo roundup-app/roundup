@@ -142,6 +142,7 @@ impl Agents {
                 mcp_env: std::env::var_os("ROUNDUP_MCP"),
                 channel_wait: std::env::var_os("ROUNDUP_CHANNEL_WAIT").is_none_or(|v| v != "off"),
                 posted: Default::default(),
+                drafts: Default::default(),
                 rail_view: rail_view::State {
                     statuses: Default::default(),
                     moved: Default::default(),
@@ -661,6 +662,7 @@ pub(super) mod tests {
             mcp_env: None,
             channel_wait: true,
             posted: Default::default(),
+            drafts: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
                 moved: Default::default(),
@@ -774,6 +776,7 @@ pub(super) mod tests {
             mcp_env: None,
             channel_wait: true,
             posted: Default::default(),
+            drafts: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
                 moved: Default::default(),
@@ -879,6 +882,7 @@ pub(super) mod tests {
             mcp_env: None,
             channel_wait: true,
             posted: Default::default(),
+            drafts: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
                 moved: Default::default(),

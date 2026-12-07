@@ -60,7 +60,7 @@ async fn run_command(
     };
     let spawn_failed = |err: String| failure(None, &format!("could not run: {err}"), b"");
     let mut output = tempfile::tempfile().map_err(|err| spawn_failed(err.to_string()))?;
-    let mut child = tokio::process::Command::new("sh")
+    let mut child = rpc::busy::async_command("sh")
         .arg("-c")
         .arg(command)
         .current_dir(dir)

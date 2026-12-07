@@ -206,7 +206,7 @@ fn identity(url: &str, number: u64) -> Option<(String, String)> {
 
 fn non_github_remote(dir: &Path) -> bool {
     let Ok(out) = rpc::busy::output(
-        Command::new("git")
+        rpc::busy::command("git")
             .current_dir(dir)
             .args(["remote", "get-url", "origin"])
             .stderr(Stdio::null()),
@@ -234,7 +234,7 @@ struct Output {
 }
 
 fn run(gh: &Path, dir: &Path, args: &[&str], deadline: Instant) -> Result<Output, Gap> {
-    let mut command = Command::new(gh);
+    let mut command = rpc::busy::command(gh);
     command
         .current_dir(dir)
         .args(args)

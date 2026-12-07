@@ -357,6 +357,7 @@ impl Shared {
                 if result.is_ok() {
                     self.events.links.forget(id);
                     self.events.inbox.forget(id);
+                    self.drafts.forget(id);
                     runs.forget(id);
                 } else {
                     runs.take(id);

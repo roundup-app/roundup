@@ -33,6 +33,8 @@ pub(crate) struct Made {
     /// Each Agent's items as the events kept them; `None` until the first drain has read the store once.
     /// Only `drain` writes it; `agent.made` reads it.
     kept: parking_lot::Mutex<Option<Kept>>,
+    /// Holds one `drain` at a time, so `watch` and a read never fold over each other's copy.
+    draining: parking_lot::Mutex<()>,
 }
 
 fn view(entries: &[Entry]) -> Vec<MadeItem> {
@@ -54,6 +56,7 @@ impl Made {
             pads,
             publications,
             kept: Default::default(),
+            draining: Default::default(),
         }
     }
 
@@ -111,9 +114,10 @@ impl Made {
         list.insert(at, entry);
     }
 
-    /// LH19: what `agent` made as of the last Pad or publication event folded; it reads no Pad
-    /// and no file, and sets nothing.
+    /// LH19: what `agent` made, after folding each Pad or publication event already emitted, so
+    /// a write that returned shows; with no event waiting it reads no Pad and no file.
     pub(crate) fn read(&self, agent: &str) -> Result<Vec<MadeItem>, RpcError> {
+        self.drain()?;
         Ok(self
             .kept
             .lock()
@@ -126,6 +130,7 @@ impl Made {
     /// LH20: folds each event waiting into its Agent's list; each Agent whose list it
     /// changed is told once. The first call reads the store.
     fn drain(&self) -> Result<(), RpcError> {
+        let _one = self.draining.lock();
         let mut pending = Vec::new();
         let mut lagged = false;
         {
@@ -323,6 +328,38 @@ mod tests {
             assert_eq!(have, super::view(entries));
         }
         assert_eq!(kept.len(), fresh.len());
+    }
+
+    #[tokio::test]
+    async fn rc8901i_made_after_a_write_equals_a_full_read_before_watch_runs() {
+        use crate::auto_tests::as_door;
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = running_daemon(dir.path());
+        let agent = call(&daemon, "rail.createWorkstream", json!({"name": "a"})).await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        daemon.made.read(&agent).unwrap();
+        let mut made = Vec::new();
+        for name in ["p0", "p1", "p2"] {
+            let params = json!({"name": name, "text": "x", "visibility": "shown"});
+            made.push(as_door(&daemon, &agent, "pad.create", params).await);
+        }
+        let params =
+            json!({"name": "p0", "newName": "q0", "expectedIncarnation": made[0]["incarnation"]});
+        as_door(&daemon, &agent, "pad.rename", params).await;
+        let params = json!({"name": "p1", "operation": "rc8901i"});
+        as_door(&daemon, &agent, "pad.delete", params).await;
+        let fresh = daemon.made.load().unwrap();
+        let want = fresh
+            .get(&agent)
+            .map(|e| super::view(e))
+            .unwrap_or_default();
+        assert_eq!(want.len(), 2, "the write made items to see");
+        assert_eq!(daemon.made.read(&agent).unwrap(), want);
+        let reads = daemon.made.full_reads.load(Relaxed);
+        daemon.made.read(&agent).unwrap();
+        assert_eq!(daemon.made.full_reads.load(Relaxed), reads);
     }
 
     #[tokio::test]
