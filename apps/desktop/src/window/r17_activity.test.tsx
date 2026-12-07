@@ -41,7 +41,7 @@ const mount = async (nodes: RailNode[] = [door("a", "working", "building", { wor
   const app = createFakeApp();
   app.opened.project = { path: "/p", name: "p" };
   app.handlers["rail.tree"] = () => nodes;
-  app.handlers["project.resources"] = () => ({ agents: [], total: { memory_bytes: 0, cpu_percent: 0, disk_bytes: null } });
+  app.handlers["project.resources"] = ({ id }) => ({ id, memory_bytes: -1, cpu_percent: -1, disk_bytes: null });
   app.handlers["agent.changedFiles"] = () => ({ files: [{ path: "a.ts", status: "modified", line: 1, counts: null, blob: null }] });
 
   setup?.(app);
