@@ -253,8 +253,16 @@ mod tests {
         output(Command::new("sleep").arg("0.2")).unwrap();
         let (spun, slept) = (spawn_row("python3"), spawn_row("sleep"));
         assert_eq!((spun.calls, slept.calls), (1, 1));
-        assert!(spun.cpu_ms >= 160.0, "a spinning child adds {} ms", spun.cpu_ms);
-        assert!(slept.cpu_ms < 5.0, "a sleeping child adds {} ms", slept.cpu_ms);
+        assert!(
+            spun.cpu_ms >= 160.0,
+            "a spinning child adds {} ms",
+            spun.cpu_ms
+        );
+        assert!(
+            slept.cpu_ms < 5.0,
+            "a sleeping child adds {} ms",
+            slept.cpu_ms
+        );
         assert!(slept.wall_ms >= 190.0);
     }
 
