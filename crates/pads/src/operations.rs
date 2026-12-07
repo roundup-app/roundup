@@ -97,7 +97,7 @@ impl Pads {
             .is_none_or(|heading| section::find(&pad.text, &section::wanted(heading)).is_some()))
     }
 
-    pub(super) async fn read(&self, ctx: &Ctx, p: ReadParams) -> Result<Pad, Error> {
+    pub(super) async fn read(&self, ctx: &Ctx, p: PadReadParams) -> Result<Pad, Error> {
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
         if p.touch != Some(false) {

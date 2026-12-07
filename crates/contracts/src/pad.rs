@@ -90,9 +90,9 @@ pub struct PadName {
     pub name: String,
 }
 
-/// Read one Pad. The read records a read Touch unless `touch` is `false`.
+/// Read one Pad. The read logs a read Touch unless `touch` is `false`.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
-pub struct ReadParams {
+pub struct PadReadParams {
     pub name: String,
     #[serde(default)]
     #[specta(optional, type = bool)]
