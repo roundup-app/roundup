@@ -2,6 +2,7 @@ import { diffLines } from "diff";
 import type { JSX } from "@solidjs/web";
 import type { PadRow } from "@contracts/pad/PadRow";
 import { createEffect, createSignal, For, Show, type Accessor } from "solid-js";
+import { failureOf } from "../app/failureOf";
 import { copy } from "./copy";
 import { useConnectedProject } from "../state/connectedProject";
 import { usePadRead } from "./padRead";
@@ -34,7 +35,7 @@ const PadChanges = (props: { before: string | null; after: string }) => {
 };
 
 /** U7706a: the action shows exactly while U7499b marks the Pad changed. */
-export const usePadChanges = (list: PadList, initial: Pick<PadRow, "incarnation" | "revision">, pads: Accessor<readonly PadRow[]>) => {
+export const usePadChanges = (list: PadList, initial: Pick<PadRow, "incarnation" | "revision">, pads: Accessor<readonly PadRow[]>, onFailure: (message: string) => void) => {
   const padRead = usePadRead(list);
   const connected = useConnectedProject();
 
@@ -58,10 +59,14 @@ export const usePadChanges = (list: PadList, initial: Pick<PadRow, "incarnation"
       return;
     }
 
-    void connected.app.rpc("pad.read", { name: pad.name }).then(full => { setAfter(full.text); }, () => {});
+    void failureOf(async () => { setAfter((await connected.app.rpc("pad.read", { name: pad.name })).text); }).then(message => {
+      if (message !== null) { setDiffing(false); onFailure(message); }
+    });
   });
 
-  return { changed, diffing, setDiffing, after, kept: padRead.kept };
+  const showing = () => diffing() && changed() !== null && after() !== null;
+
+  return { changed, diffing, setDiffing, after, showing, kept: padRead.kept };
 };
 
 type Changes = ReturnType<typeof usePadChanges>;
@@ -78,6 +83,6 @@ export const PadChangesView = (props: { changes: Changes; children: JSX.Element 
     <Show when={props.changes.diffing() && props.changes.changed()}>
       {pad => <Show when={props.changes.after() !== null}><PadChanges before={props.changes.kept(pad())} after={props.changes.after() ?? ""} /></Show>}
     </Show>
-    <div style={{ display: props.changes.diffing() ? "none" : "contents" }}>{props.children}</div>
+    <div style={{ display: props.changes.showing() ? "none" : "contents" }}>{props.children}</div>
   </>
 );

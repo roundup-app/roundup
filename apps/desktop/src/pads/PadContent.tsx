@@ -115,7 +115,7 @@ const PadBody = (props: {
 }) => {
   const connected = useConnectedProject();
   const list = usePadList();
-  const maximised = useContext(DrawerMaximisedContext), changes = usePadChanges(list, props.initial, () => props.pads());
+  const maximised = useContext(DrawerMaximisedContext), changes = usePadChanges(list, props.initial, () => props.pads(), message => actionFailure.show(message));
   const [width, setWidth] = createSignal(untrack(() => appSettings().padWidth));
   // The body opens on the Pad as it is now, read once.
   const { name, ...opened } = untrack(() => ({ name: props.initial.name, incarnation: props.initial.incarnation, text: props.initial.text, revision: props.initial.revision }));
