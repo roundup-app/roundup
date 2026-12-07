@@ -19,7 +19,12 @@ pub(crate) fn frame(channel: u32, kind: u8, payload: &[u8]) -> Vec<u8> {
     v
 }
 
-pub(crate) async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> Result<(u32, u8, Vec<u8>)> {
+/// Reads one frame's header and fills `payload` with its bytes. `payload` keeps its capacity from
+/// frame to frame and is never zeroed: the bytes are read straight into its spare capacity.
+pub(crate) async fn read_frame<R: AsyncRead + Unpin>(
+    r: &mut R,
+    payload: &mut Vec<u8>,
+) -> Result<(u32, u8)> {
     let mut h = [0u8; 9];
     r.read_exact(&mut h).await?;
     let channel = u32::from_le_bytes([h[0], h[1], h[2], h[3]]);
@@ -29,7 +34,13 @@ pub(crate) async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> Result<(u32, 
             "frame of {len} bytes exceeds the {MAX_FRAME} byte cap"
         )));
     }
-    let mut payload = vec![0u8; len];
-    r.read_exact(&mut payload).await?;
-    Ok((channel, h[4], payload))
+    payload.clear();
+    payload.reserve(len);
+    let mut body = r.take(len as u64);
+    while payload.len() < len {
+        if body.read_buf(payload).await? == 0 {
+            return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into());
+        }
+    }
+    Ok((channel, h[4]))
 }

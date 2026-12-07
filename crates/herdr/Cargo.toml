@@ -13,6 +13,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["process"] }
 
 [dev-dependencies]
+allocation-counter = "0.8.1"
 herdr = { path = ".", features = ["test-support"] }
 tempfile = "3"
 
