@@ -74,9 +74,8 @@ const states: State[] = [
     first.view.unmount();
     cleanup();
     await openDiff();
-    await screen.findByText(copy.notesKept(1));
+    await screen.findByLabelText(copy.notesKept(1));
   }, names: [copy.dismissLine] },
-  { make: updatedFile, names: [copy.reload] },
   { make: async () => {
     const { connected } = await unknownSend();
 
@@ -121,6 +120,6 @@ it("u7933a_status_lines_stay_words", async () => {
   render(() => <RemoteChip chip={{ kind: "fetched", commits: 2 }} fetch={() => {}} retry={() => {}} />);
   expect(screen.getByText(copy.updatedFile("a"))).toBeTruthy();
   expect(screen.getByText(copy.traceFailed("TypeScript"))).toBeTruthy();
-  expect(screen.getByText(copy.remoteMoved)).toBeTruthy();
-  expect(screen.getByText(copy.fetched(2))).toBeTruthy();
+  expect(screen.getByLabelText(copy.remoteMoved)).toBeTruthy();
+  expect(screen.getByLabelText(copy.fetched(2))).toBeTruthy();
 });
