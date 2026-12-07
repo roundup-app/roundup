@@ -43,3 +43,7 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 [[bin]]
 name = "perf-herdr"
 path = "src/herdr.rs"
+
+[[bin]]
+name = "perf-footprint"
+path = "src/footprint_run.rs"
