@@ -60,10 +60,7 @@ impl Registry {
         }
         if alive(helper) {
             signal(helper, Signal::TERM);
-            let until = std::time::Instant::now() + GRACE;
-            while alive(helper) && std::time::Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(20));
-            }
+            std::thread::sleep(GRACE);
             if alive(helper) {
                 signal(helper, Signal::KILL);
             }
