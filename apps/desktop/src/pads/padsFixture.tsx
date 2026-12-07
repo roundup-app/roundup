@@ -75,7 +75,7 @@ export const deferred = <T,>(): Deferred<T> => {
 const reloaded = new WeakMap<FakeApp, () => Promise<void>>();
 
 /** The Shelf and the Drawer over a fake Daemon whose Pads are `state.pads`, with `AGENT` off the Rail unless `onRail`; `state.history` answers `provenance.history`. */
-export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false, project = "/p", reading: { now?: number; read?: Record<string, string> | null } = {}) => {
+export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false, project = "/p", reading: { now?: number; read?: Record<string, string> | null; wrap?: (app: ReturnType<typeof createFakeApp>) => void } = {}) => {
   if (!keepDrafts) localStorage.removeItem(`roundup:drafts:${project}`);
 
   // An empty read record: the Pads are unread, so they list above the folds (U7499b); only the first list of a Project with no record counts them read.
@@ -104,6 +104,7 @@ export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false,
     },
   ]);
   Object.assign(app.handlers, padHandlers(state, () => {}));
+  reading.wrap?.(app);
 
   const connected = await connectProject(
     app,
