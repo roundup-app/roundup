@@ -41,14 +41,17 @@ async fn started(f: &Fixture, child: &str) {
 }
 
 #[tokio::test]
-async fn r8883c_a_refused_steer_is_retried_then_reported() {
+async fn r8883a_a_refused_first_write_is_retried_and_lands_once() {
     let f = Fixture::running_failing_inbox(GATED, 2);
     let child = spawn_child(&f).await;
     started(&f, &child).await;
     assert_eq!(f.until_inbox(1).await.len(), 1);
     until_state(&f, &child, "submitted").await;
     assert_eq!(f.inbox().len(), 1);
+}
 
+#[tokio::test]
+async fn r8883b_an_order_refused_after_its_retries_shows_in_the_parents_digest() {
     let f = Fixture::running_failing_inbox(GATED, u32::MAX);
     let child = spawn_child(&f).await;
     started(&f, &child).await;
@@ -62,4 +65,8 @@ async fn r8883c_a_refused_steer_is_retried_then_reported() {
             .contains("inbox write failed")
     );
     assert!(f.inbox().is_empty());
+    assert!(
+        f.agents.undelivered_prompts()[&child].contains("inbox write failed"),
+        "the digest reads the cause from here"
+    );
 }

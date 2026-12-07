@@ -241,10 +241,9 @@ export const RailRowView = (props: {
     return [
       count ? copy.doorStoppedWaiting(count) : "",
       reached ? copy.cantReach(reached.name, reached.unreachable!) : "",
-      door()?.undelivered ? copy.orderNotDelivered(door()!.undelivered!) : "",
+      copy.orderNotDelivered(door()?.undelivered),
       resume?.at ? copy.resumesAt(doorStatus()?.label ?? "", resume.at) : "",
-      failure || "",
-    ].filter(Boolean);
+      failure || ""].filter(Boolean);
   };
 
   // U7205a: the glyph's Tooltip and accessible name carry the status words, an error's reason included; the row shows none.
