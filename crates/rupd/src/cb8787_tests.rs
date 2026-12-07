@@ -166,15 +166,15 @@ mod reads {
     use crate::oc8734_tests::allocated;
 
     /// A read the App makes from an interval or a store subscription, `cb8787g_every_timed_app_read_has_a_guard`
-    /// in `apps/desktop/src` holds the same names. `grows` is the payload field that grows with the Rail's rows.
-    const GUARDED: &[(&str, Option<&str>)] = &[
-        ("rail.tree", Some("one node per Rail row")),
+    /// in `apps/desktop/src` holds the same names. `grows` is what the payload grows with and by how much the store scales it: 10x the Rail rows, 100x the Todos.
+    const GUARDED: &[(&str, Option<(&str, u64)>)] = &[
+        ("rail.tree", Some(("one node per Rail row", 10))),
         ("terminal.list", None),
-        ("project.resources", Some("one Rail row read per Rail row")),
-        ("agent.worktreeState", Some("one Rail load per node lookup")),
+        ("project.resources", Some(("one Rail row read per Rail row", 10))),
+        ("agent.worktreeState", Some(("one Rail load per node lookup", 10))),
         ("agent.signal", None),
-        ("todo.list", Some("one Todo per row")),
-        ("todo.listHanded", Some("one Hand-off per handed Todo")),
+        ("todo.list", Some(("one Todo per row", 100))),
+        ("todo.listHanded", Some(("one Hand-off per handed Todo", 100))),
         ("agent.made", None),
         ("import.list", None),
     ];
@@ -376,10 +376,9 @@ mod reads {
     async fn cb8787g_an_app_read_costs_the_same_at_100x_the_store() {
         let (small, big) = (bytes(10, 20).await, bytes(100, 2_000).await);
         for (((method, grows), small), big) in GUARDED.iter().zip(small).zip(big) {
-            let allowed = if grows.is_some() {
-                small * 100 * 11 / 10
-            } else {
-                small + small / 10
+            let allowed = match grows {
+                Some((_, factor)) => small * factor * 11 / 10,
+                None => small + small / 10,
             };
             assert!(
                 big <= allowed,
