@@ -9,7 +9,7 @@ use rpc::RpcError;
 use serde_json::{Value, json};
 
 use crate::common::{Fixture, GATED, star, until_file};
-use crate::steer::{paste, signal, typed};
+use crate::steer::{read, signal, typed, until_typed};
 
 /// A spawned Agent whose first prompt the Daemon types, whose Terminal write answers `outcome` for each
 /// try: the number of tries `writes` fail first.
@@ -75,12 +75,7 @@ async fn until_state(f: &Fixture, id: &str, state: &str) -> Value {
 async fn r8883c_a_refused_steer_is_retried_then_reported() {
     let (f, id, tries) = mode_with_failing_writes(1, || RpcError::conflict("refused")).await;
     until_state(&f, &id, "prepared").await;
-    let bytes = paste("port the parser");
-    let typed_bytes = || std::fs::read(typed(&f)).unwrap_or_default();
-    let mut beat = tokio::time::interval(Duration::from_millis(10));
-    while typed_bytes().len() < bytes.len() {
-        beat.tick().await;
-    }
+    until_typed(&f, "\x1b[200~port the parser\x1b[201~\r".len()).await;
     signal(&f, &id, "UserPromptSubmit").await;
     until_state(&f, &id, "submitted").await;
     assert_eq!(
@@ -89,8 +84,8 @@ async fn r8883c_a_refused_steer_is_retried_then_reported() {
         "one refused try, one that took"
     );
     assert_eq!(
-        typed_bytes().len(),
-        bytes.len(),
+        read(&typed(&f)).matches("port the parser").count(),
+        1,
         "the session holds it once"
     );
 
