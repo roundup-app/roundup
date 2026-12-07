@@ -14,7 +14,7 @@ export const storageCopy = {
 export const copy = {
   osIntegrationLog: "OS integration failed",
   materialFollowLog: "Material follow failed",
-  openLinkLog: "Opening a link failed",
+  openLinkLog: "Link open failed",
   retrying: sharedCopy.retrying,
   rpcFailure: sharedCopy.rpcFailure,
   captureOff: (cause: string) => `Quick capture could not start. ${cause}`,
