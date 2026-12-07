@@ -22,7 +22,7 @@ const NOT_A_PRINT = new Set([
   "terminal/failures.ts", "terminal/links.ts", "terminal/scheme.ts", "terminal/screens.ts", "terminal/stream.ts", "terminal/watch.ts",
   "testing/chromePage.ts", "testing/realDaemonPlugin.ts", "testing/realSeam.ts",
   "inbox/Inbox.tsx", "ui/NativeAlert.tsx", "todos/state.ts", "window/ProjectOpening.tsx", "state/connections.ts", "keys/actions.ts",
-  "switcher/Switcher.tsx", "terminal/prepare.ts", "perf/frame_run.ts", "ink/ErrorLine.tsx", "ink/messageToast.tsx",
+  "switcher/Switcher.tsx", "terminal/prepare.ts", "terminal/release.ts", "perf/frame_run.ts", "ink/ErrorLine.tsx", "ink/messageToast.tsx",
 ]);
 
 const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => {

@@ -95,7 +95,7 @@ pub(crate) async fn run(
     args: &[&str],
     stdin: Option<&str>,
 ) -> Result<String, RpcError> {
-    let mut child = tokio::process::Command::new(program)
+    let mut child = rpc::busy::async_command(program)
         .args(args)
         .current_dir(dir)
         .stdin(if stdin.is_some() {

@@ -1,8 +1,9 @@
-//! AMG1–AMG4, AMG6: the memory guard. A process is an Agent's when its environment holds
+//! AMG1–AMG4, AMG6, AMG8, AMG9: the memory guard. A process is an Agent's when its environment holds
 //! `ROUNDUP_AGENT` and one of this Daemon's own `RUPD_SOCKET`s; when the Agents' processes together pass the budget, or the Mac's memory
 //! pressure runs critical, the largest of them is ended with SIGKILL. A stopped process keeps its
-//! memory, so nothing is stopped, and nothing is resumed or rerun afterwards.
-//! AMG8: the same reading ends every process left by an Agent that has ended.
+//! memory, so nothing is stopped, and nothing is resumed or rerun afterwards. AMG8: a helper an
+//! Agent's tools left behind is ended at any size. AMG9: the same reading ends every process left
+//! by an Agent that has ended.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -23,6 +24,8 @@ const SOCKET: &str = "RUPD_SOCKET=";
 const CRITICAL: u8 = 4;
 /// Time between two readings of the process list.
 const TICK: Duration = Duration::from_secs(1);
+/// AMG8: a helper younger than this may still be starting.
+const HELPER_AGE: u64 = 60;
 
 /// One process as the guard reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,8 +82,10 @@ pub struct Sample {
     pub readings: Vec<Reading>,
     pub ram: u64,
     pub level: u8,
-    /// AMG8: the Agents whose run is live, read after `readings`.
+    /// AMG9: the Agents whose run is live, read after `readings`.
     pub live: HashSet<String>,
+    /// AMG8: the leftover helpers to end, whatever their size.
+    pub helpers: Vec<u32>,
 }
 
 /// How a process is ended: `Term` sends SIGTERM, which it may catch; `Force` sends SIGKILL.
@@ -125,8 +130,10 @@ pub fn decide(readings: &[Reading], budget: u64, level: u8) -> Vec<u32> {
 pub enum Mark {
     /// It holds this Agent's marker and one of this Daemon's sockets.
     Agent(String),
-    /// It holds no marker of this Daemon's.
+    /// It holds a marker and another Daemon's socket, so it is that Daemon's (AMG8).
     Other,
+    /// It holds no marker, or no socket.
+    Nobody,
     /// The system shows no environment: macOS hides the environment of its own programs, such as
     /// `/bin/sh` and `/bin/sleep`.
     Hidden,
@@ -162,8 +169,8 @@ impl Marks {
 }
 
 /// AMG6: the Agent id in an environment of `KEY=value` entries, when the environment also holds
-/// one of `sockets`, the Daemon's own `RUPD_SOCKET`s. Another Daemon's socket, or none, marks
-/// nothing; an empty environment is hidden.
+/// one of `sockets`, the Daemon's own `RUPD_SOCKET`s. A marker with another Daemon's socket is
+/// that Daemon's; with no socket, or no marker, nobody's; an empty environment is hidden.
 pub fn marker(environ: &[OsString], sockets: &[OsString]) -> Mark {
     if environ.is_empty() {
         return Mark::Hidden;
@@ -173,10 +180,13 @@ pub fn marker(environ: &[OsString], sockets: &[OsString]) -> Mark {
             .iter()
             .find_map(|entry| entry.to_str()?.strip_prefix(key))
     };
-    value(SOCKET)
-        .filter(|socket| sockets.iter().any(|own| own == OsStr::new(socket)))
-        .and(value(MARK))
-        .map_or(Mark::Other, |agent| Mark::Agent(agent.to_owned()))
+    match (value(MARK), value(SOCKET)) {
+        (Some(agent), Some(socket)) if sockets.iter().any(|own| own == OsStr::new(socket)) => {
+            Mark::Agent(agent.to_owned())
+        }
+        (Some(_), Some(_)) => Mark::Other,
+        _ => Mark::Nobody,
+    }
 }
 
 /// One process of the machine's list, before any marker is read.
@@ -188,13 +198,38 @@ pub struct Proc {
     pub memory: u64,
     /// The program the process runs, when the machine says.
     pub exe: Option<PathBuf>,
+    /// The command line's arguments after the program.
+    pub args: Vec<String>,
+    /// Seconds the process has run.
+    pub age: u64,
+}
+
+/// AMG8: the pids of leftover helpers among `procs`: parent pid 1, run over a minute, and a
+/// `herdr-core --hc-launchd` server, a `dns-sd` or a Chrome for Testing. `mark` is asked only for
+/// those; one marked with another Daemon's socket is that Daemon's.
+pub fn leftover_helpers(procs: &[Proc], own: u32, mut mark: impl FnMut(&Proc) -> Mark) -> Vec<u32> {
+    procs
+        .iter()
+        .filter(|p| p.pid != own && p.parent == Some(1) && p.age > HELPER_AGE)
+        .filter(|p| is_helper(p) && mark(p) != Mark::Other)
+        .map(|p| p.pid)
+        .collect()
+}
+
+fn is_helper(p: &Proc) -> bool {
+    let exe = p.exe.as_deref().map(|e| e.to_string_lossy());
+    (p.name == "herdr-core" && p.args.iter().any(|a| a == "--hc-launchd"))
+        || p.name == "dns-sd"
+        || exe.is_some_and(|e| {
+            e.contains("Google Chrome for Testing") || e.contains("chrome-for-testing")
+        })
 }
 
 /// AMG5: the Agents' processes among `procs`. A Daemon an Agent started inherits the Agent's
 /// marker, so `own` and every process descended from it is unmarked, whatever its environment.
 /// AMG6: a process running `claude_exe`, the program the Daemon launches, is never ended, whatever
 /// its name (Claude Code runs as `versions/<version>`).
-/// AMG8: a hidden process is an Agent's when it is the parent, or a hidden parent's parent, of
+/// AMG9: a hidden process is an Agent's when it is the parent, or a hidden parent's parent, of
 /// that Agent's process, and its own line of hidden parents ends at the init process or at that
 /// Agent's process.
 pub fn read(
@@ -227,7 +262,7 @@ pub fn read(
         .iter()
         .filter_map(|(pid, m)| match m {
             Mark::Agent(agent) => Some((*pid, agent.as_str())),
-            Mark::Other | Mark::Hidden => None,
+            Mark::Other | Mark::Nobody | Mark::Hidden => None,
         })
         .collect();
     let marked: Vec<(u32, &str)> = owner.iter().map(|(pid, a)| (*pid, *a)).collect();
@@ -280,7 +315,7 @@ pub struct Live {
     claude_exe: Option<PathBuf>,
     /// The pids of the Agents' `claude` programs, asked afresh at each reading.
     claudes: Box<dyn Fn() -> HashSet<u32> + Send>,
-    /// AMG8: the Agents whose run is live, asked afresh at each reading.
+    /// AMG9: the Agents whose run is live, asked afresh at each reading.
     live: Box<dyn Fn() -> HashSet<String> + Send>,
 }
 
@@ -311,7 +346,8 @@ impl Source for Live {
             true,
             ProcessRefreshKind::nothing()
                 .with_memory()
-                .with_exe(UpdateKind::OnlyIfNotSet),
+                .with_exe(UpdateKind::OnlyIfNotSet)
+                .with_cmd(UpdateKind::OnlyIfNotSet),
         );
         let claudes = (self.claudes)();
         let own = std::process::id();
@@ -329,24 +365,33 @@ impl Source for Live {
                 name: p.name().to_string_lossy().into_owned(),
                 memory: p.memory(),
                 exe: p.exe().map(Path::to_path_buf),
+                args: p
+                    .cmd()
+                    .iter()
+                    .skip(1)
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .collect(),
+                age: p.run_time(),
             })
             .collect();
         let live: HashSet<(u32, u64)> = found.iter().map(|p| (p.pid, p.start)).collect();
         let marks = &mut self.marks;
         let system = &mut self.system;
+        let mut environ = |p: &Proc| {
+            let pid = Pid::from_u32(p.pid);
+            system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[pid]),
+                false,
+                ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
+            );
+            system
+                .process(pid)
+                .map(|p| p.environ().to_vec())
+                .unwrap_or_default()
+        };
+        let helpers = leftover_helpers(&found, own, |p| marks.mark(p.pid, p.start, || environ(p)));
         let mut readings = read(&found, own, &claudes, self.claude_exe.as_deref(), |p| {
-            marks.mark(p.pid, p.start, || {
-                let pid = Pid::from_u32(p.pid);
-                system.refresh_processes_specifics(
-                    ProcessesToUpdate::Some(&[pid]),
-                    false,
-                    ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
-                );
-                system
-                    .process(pid)
-                    .map(|p| p.environ().to_vec())
-                    .unwrap_or_default()
-            })
+            marks.mark(p.pid, p.start, || environ(p))
         });
         for r in &mut readings {
             if let Some(f) = footprint(r.pid) {
@@ -359,6 +404,7 @@ impl Source for Live {
             ram: self.system.total_memory(),
             level: pressure(),
             live: (self.live)(),
+            helpers,
         }
     }
 
@@ -426,15 +472,53 @@ pub fn every_second() -> impl FnMut() -> bool + Send + 'static {
     }
 }
 
+/// ISE8838e: how the sampler sleeps while no Agent has a program, holding no timer. A start calls
+/// `wake`; the flag keeps a wake that lands before `wait` from being lost.
+#[derive(Clone, Default)]
+pub struct Park(std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>);
+
+impl Park {
+    pub fn wake(&self) {
+        let (woken, signal) = &*self.0;
+        *woken.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        signal.notify_all();
+    }
+
+    fn wait(&self) {
+        let (woken, signal) = &*self.0;
+        let mut woken = woken.lock().unwrap_or_else(|e| e.into_inner());
+        while !*woken {
+            woken = signal.wait(woken).unwrap_or_else(|e| e.into_inner());
+        }
+        *woken = false;
+    }
+}
+
+/// `tick`, but while no Agent has a program and `busy` (an ended Agent's process was left at the
+/// last reading, AMG9) is false, the thread first parks until `park` wakes it. Each wake earns one
+/// reading, so an Agent's end is read even when its program was the last.
+pub fn parked_without_program(
+    park: Park,
+    has_program: impl Fn() -> bool + Send + 'static,
+    mut tick: impl FnMut() -> bool + Send + 'static,
+) -> impl FnMut(bool) -> bool + Send + 'static {
+    move |busy| {
+        if !busy && !has_program() {
+            park.wait();
+        }
+        tick()
+    }
+}
+
 /// AMG4: the sampler on its own thread. Per tick it reads once, decides, ends with SIGKILL and
-/// reports each end to `told`; it stops when `tick` returns false. `budget` is the sum Agents may
-/// hold, half the machine's RAM when `None`. `lock` pins the Daemon's memory first. AMG8: on the
+/// reports each end to `told`; it stops when `tick`, given the reaper's `busy`, returns false. `budget` is the sum Agents may
+/// hold, half the machine's RAM when `None`. `lock` pins the Daemon's memory first. AMG9: on the
 /// same reading it reaps what ended Agents left, and reports each finished Agent to `reaped`.
 pub fn spawn(
     mut source: impl Source,
     budget: Option<u64>,
     lock: bool,
-    mut tick: impl FnMut() -> bool + Send + 'static,
+    mut tick: impl FnMut(bool) -> bool + Send + 'static,
     mut told: impl FnMut(End) + Send + 'static,
     mut reaped: impl FnMut(String, usize) + Send + 'static,
 ) -> std::io::Result<std::thread::JoinHandle<()>> {
@@ -445,7 +529,7 @@ pub fn spawn(
                 lock_memory();
             }
             let mut reaper = Reaper::default();
-            while tick() {
+            while tick(reaper.busy()) {
                 let sample = source.sample();
                 let budget = budget.unwrap_or(sample.ram / 2);
                 let over = sample
@@ -455,6 +539,9 @@ pub fn spawn(
                     .map(|r| r.memory)
                     .sum::<u64>()
                     > budget;
+                for pid in sample.helpers {
+                    source.end(pid, Kill::Force);
+                }
                 for pid in decide(&sample.readings, budget, sample.level) {
                     if let Some(r) = sample.readings.iter().find(|r| r.pid == pid) {
                         // Told first, so the run names the guard before its program exits.
@@ -601,7 +688,7 @@ mod tests {
                 ],
                 &[SOCK.into()]
             ),
-            Mark::Other
+            Mark::Nobody
         );
     }
 
@@ -614,6 +701,8 @@ mod tests {
             name: name.into(),
             memory,
             exe: None,
+            args: vec![],
+            age: 0,
         };
         let procs = vec![
             proc(10, 1, "daemon", GB),
@@ -639,6 +728,8 @@ mod tests {
             name: name.into(),
             memory: 40 * GB,
             exe: exe.cloned(),
+            args: vec![],
+            age: 0,
         };
         let procs = vec![
             proc(20, "python3", None),
@@ -662,7 +753,63 @@ mod tests {
     }
 
     #[test]
-    fn amg8_a_hidden_parent_up_to_init_is_the_agents() {
+    fn amg8_leftover_helpers_are_ended_and_nothing_else() {
+        let hour10 = 10 * 3600;
+        let proc = |pid, parent, name: &str, exe: &str, args: &[&str], age| Proc {
+            pid,
+            parent: Some(parent),
+            start: 1,
+            name: name.into(),
+            memory: 0,
+            exe: Some(PathBuf::from(exe)),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            age,
+        };
+        let chrome = "/x/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+        let herdr = |pid, parent, args: &[&str], age| {
+            proc(pid, parent, "herdr-core", "/b/herdr-core", args, age)
+        };
+        let procs = vec![
+            herdr(10, 1, &["--hc-launchd"], hour10),
+            proc(11, 1, "dns-sd", "/usr/bin/dns-sd", &[], hour10),
+            proc(12, 1, "Google Chrome for Testing", chrome, &[], hour10),
+            herdr(20, 99, &["--hc-launchd"], hour10),
+            proc(21, 99, "dns-sd", "/usr/bin/dns-sd", &[], hour10),
+            proc(22, 99, "Google Chrome for Testing", chrome, &[], hour10),
+            herdr(30, 1, &["--other"], hour10),
+            proc(
+                31,
+                1,
+                "Google Chrome",
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                &[],
+                hour10,
+            ),
+            proc(32, 1, "dns-sd", "/usr/bin/dns-sd", &[], 30),
+            proc(33, 1, "dns-sd", "/usr/bin/dns-sd", &[], hour10),
+            herdr(34, 1, &["--hc-launchd"], 60),
+        ];
+        let got = leftover_helpers(&procs, 1000, |p| {
+            if p.pid == 33 {
+                Mark::Other
+            } else {
+                Mark::Nobody
+            }
+        });
+        assert_eq!(got, vec![10, 11, 12]);
+        let other = [
+            OsString::from("ROUNDUP_AGENT=1"),
+            OsString::from("RUPD_SOCKET=/d/other.sock"),
+        ];
+        assert_eq!(marker(&other, &[SOCK.into()]), Mark::Other);
+        assert_eq!(
+            marker(&other, &["/d/other.sock".into()]),
+            Mark::Agent("1".into())
+        );
+    }
+
+    #[test]
+    fn amg9_a_hidden_parent_up_to_init_is_the_agents() {
         let proc = |pid, parent| Proc {
             pid,
             parent: Some(parent),
@@ -670,6 +817,8 @@ mod tests {
             name: "sh".into(),
             memory: GB,
             exe: None,
+            args: vec![],
+            age: 0,
         };
         let procs = vec![
             proc(30, 1),
@@ -703,6 +852,7 @@ mod tests {
                 ram: 64 * GB,
                 level: 1,
                 live: HashSet::new(),
+                helpers: vec![],
             }
         }
         fn end(&mut self, _: u32, _: Kill) {}
@@ -716,7 +866,7 @@ mod tests {
             Counting(Arc::clone(&seen)),
             None,
             false,
-            move || {
+            move |_| {
                 ticks += 1;
                 ticks <= 3
             },

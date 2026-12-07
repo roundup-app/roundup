@@ -44,6 +44,7 @@ pub use ci_agent::{CiAgent, CiStopSlot, CiStops};
 pub use rail::CiLink;
 pub(crate) mod codex;
 mod convert;
+pub mod file_stream;
 pub mod guard;
 mod id;
 mod launch_files;
@@ -239,12 +240,14 @@ struct Shared {
     /// A7498a: how long a first prompt waits for its receipt after its one Enter.
     receipt_bound: Duration,
     first_prompt_bound: Duration,
+    order_pause: Duration,
     /// A7498a: how long a Mode waits to take its first prompt before anything is typed.
     ready_bound: Duration,
     steer: SteerSettings,
     events: events::State,
     rail_view: rail_view::State,
     posted: spots::Posted,
+    drafts: feedback_draft::Drafts,
     ending: ending::State,
     resume_effect: Option<ResumeEffect>,
     /// HU83: the Spare Worktrees a spawn takes.
@@ -308,6 +311,13 @@ pub const RECEIPT_BOUND: Duration = Duration::from_secs(60);
 /// U7946a: how long a spawn's first prompt may stay `prepared` before it leaves for `uncertain`
 /// with a cause; apart from `STEER_BOUND`.
 pub const FIRST_PROMPT_BOUND: Duration = Duration::from_secs(60);
+
+/// R8883a: how many times an instruction's Terminal write may fail, known not to have reached the
+/// session, before its delivery is `refused`.
+pub const ORDER_RETRIES: u32 = 5;
+
+/// R8883a: the pause between those tries.
+pub const ORDER_PAUSE: Duration = Duration::from_secs(2);
 
 /// A7498a: how long a Mode waits to be idle after `SessionStart`, before anything is typed.
 pub const MODE_READY_BOUND: Duration = Duration::from_secs(15);
@@ -411,6 +421,7 @@ mod changes_reads;
 mod ending;
 mod events;
 mod extension_state;
+mod feedback_draft;
 mod handoff;
 pub use handoff::note_ask;
 mod import_work;
@@ -426,6 +437,7 @@ mod removal;
 mod resume_wait;
 pub use resume_wait::RESUME_BODY;
 mod branch_worktree;
+mod order_retry;
 mod printed_run;
 mod remote_wiring;
 mod resume;

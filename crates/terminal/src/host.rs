@@ -5,44 +5,42 @@ use super::*;
 
 /// How a Terminal on a remote Machine finds its channel again after the ssh to it is lost: waits
 /// for the Machine, attaches with the history a gap needs, and answers `None` once the program
-/// has ended. It blocks, so it runs on the Terminal's own thread.
-pub(super) type Relink = Box<dyn FnMut() -> Option<herdr::Stream> + Send>;
+/// has ended.
+pub(super) type Relink = Box<
+    dyn FnMut() -> std::pin::Pin<Box<dyn Future<Output = Option<herdr::Stream>> + Send>> + Send,
+>;
 
 /// How long a reattach's repaint may stay quiet while its seam is looked for.
 const SEAM_QUIET: Duration = Duration::from_millis(300);
 
-/// The bytes of one attached channel as a [`Read`]. Frames are cut anywhere, a UTF-8 character
+/// The bytes of one attached channel, frame by frame. Frames are cut anywhere, a UTF-8 character
 /// included, so bytes pass through undecoded and the screen parser decodes once.
 struct StreamReader {
     stream: herdr::Stream,
-    frame: Vec<u8>,
-    taken: usize,
     /// The core's reason object from the channel's CLOSE.
-    closed: Arc<Mutex<Option<Value>>>,
+    closed: Option<Value>,
     /// MC14: set for a remote Terminal, whose lost connection is followed by a reattach.
     relink: Option<Relink>,
     seam: reattach::Seam,
-    runtime: tokio::runtime::Handle,
 }
 
 impl StreamReader {
     /// The next event; while a repaint is kept back, `None` for the stream going quiet.
-    fn next(&mut self) -> Option<Option<herdr::Ev>> {
+    async fn next(&mut self) -> Option<Option<herdr::Ev>> {
         if !self.seam.waiting() {
-            return Some(self.stream.blocking_next());
+            return Some(self.stream.next().await);
         }
-        let stream = &mut self.stream;
-        self.runtime
-            .block_on(async { tokio::time::timeout(SEAM_QUIET, stream.next()).await })
+        tokio::time::timeout(SEAM_QUIET, self.stream.next())
+            .await
             .ok()
     }
 
     /// Reattach after a lost connection; false when the program is gone.
-    fn relinked(&mut self) -> bool {
+    async fn relinked(&mut self) -> bool {
         let Some(relink) = self.relink.as_mut() else {
             return false;
         };
-        let Some(stream) = relink() else {
+        let Some(stream) = relink().await else {
             return false;
         };
         self.stream = stream;
@@ -50,62 +48,51 @@ impl StreamReader {
         true
     }
 
-    fn deliver(&mut self, bytes: Vec<u8>) {
+    fn delivered(&mut self, bytes: Vec<u8>) -> Vec<u8> {
         if self.relink.is_some() {
             self.seam.delivered(&bytes);
         }
-        self.frame = bytes;
-        self.taken = 0;
+        bytes
+    }
+
+    /// The next bytes, or `None` once the stream has ended.
+    async fn frame(&mut self) -> Option<Vec<u8>> {
+        loop {
+            let bytes = match self.next().await {
+                None => {
+                    let repaint = self.seam.give_up();
+                    self.delivered(repaint)
+                }
+                Some(Some(herdr::Ev::Data(bytes))) if self.relink.is_some() => {
+                    let out = self.seam.feed(bytes);
+                    self.delivered(out)
+                }
+                Some(Some(herdr::Ev::Data(bytes))) => bytes,
+                Some(Some(herdr::Ev::Resize(..))) => continue,
+                Some(Some(herdr::Ev::Close(reason))) => {
+                    if connection_lost(&reason) && self.relinked().await {
+                        continue;
+                    }
+                    self.closed = Some(reason);
+                    return None;
+                }
+                Some(None) => {
+                    if self.relinked().await {
+                        continue;
+                    }
+                    return None;
+                }
+            };
+            if !bytes.is_empty() {
+                return Some(bytes);
+            }
+        }
     }
 }
 
 /// Whether a CLOSE names a lost connection rather than the program's end or a detach.
 fn connection_lost(reason: &Value) -> bool {
     reason.get("reason").and_then(Value::as_str) == Some("connection_lost")
-}
-
-impl Read for StreamReader {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        while self.taken == self.frame.len() {
-            match self.next() {
-                None => {
-                    let repaint = self.seam.give_up();
-                    self.deliver(repaint);
-                }
-                Some(Some(herdr::Ev::Data(bytes))) if self.relink.is_some() => {
-                    let out = self.seam.feed(bytes);
-                    self.deliver(out);
-                }
-                Some(Some(herdr::Ev::Data(bytes))) => {
-                    self.frame = bytes;
-                    self.taken = 0;
-                }
-                Some(Some(herdr::Ev::Resize(..))) => {}
-                Some(Some(herdr::Ev::Close(reason))) => {
-                    if connection_lost(&reason) && self.relinked() {
-                        continue;
-                    }
-                    if let Ok(mut closed) = self.closed.lock() {
-                        *closed = Some(reason);
-                    }
-                    return Ok(0);
-                }
-                Some(None) => {
-                    if self.relinked() {
-                        continue;
-                    }
-                    return Ok(0);
-                }
-            }
-        }
-        let rest = within(&self.frame, self.taken..);
-        let n = buf.len().min(rest.len());
-        for (to, from) in buf.iter_mut().zip(rest) {
-            *to = *from;
-        }
-        self.taken += n;
-        Ok(n)
-    }
 }
 
 /// The core's typing path as the [`Write`] the input thread feeds; after a reattach it types into
@@ -149,39 +136,30 @@ pub(super) async fn finished_code(
 }
 
 /// Publish everything `stream` carries to Terminal `number`'s output, screen, log and status
-/// records until the channel closes; returns the exit code the CLOSE named. Blocks: run it on
-/// the Terminal's own thread, never on the runtime.
+/// records until the channel closes; returns the exit code the CLOSE named.
 /// MC10: as above; and when `relink` is given (MC14), again on the channel it finds after each lost
-/// connection, `runtime` driving the waits in between.
-pub(super) fn feed(
+/// connection.
+pub(super) async fn feed(
     shared: &Shared,
     number: u64,
     stream: herdr::Stream,
     relink: Option<Relink>,
-    runtime: tokio::runtime::Handle,
     screen: &Mutex<ScreenState>,
     output: &broadcast::Sender<Chunk>,
 ) -> Result<Option<i32>, Error> {
-    let closed = Arc::new(Mutex::new(None));
-    let reader = StreamReader {
+    let mut reader = StreamReader {
         stream,
-        frame: Vec::new(),
-        taken: 0,
-        closed: Arc::clone(&closed),
+        closed: None,
         relink,
         seam: reattach::Seam::default(),
-        runtime,
     };
-    stream::read(
-        shared,
-        number,
-        Box::new(reader),
-        &OnceLock::new(),
-        screen,
-        output,
-    )?;
-    let reason = closed.locked("stream close")?.take();
-    Ok(reason.as_ref().and_then(exit_code))
+    let recorder = OnceLock::new();
+    while let Some(frame) = reader.frame().await {
+        for chunk in frame.chunks(READ_CHUNK) {
+            stream::publish(shared, number, chunk, &recorder, screen, output)?;
+        }
+    }
+    Ok(reader.closed.as_ref().and_then(exit_code))
 }
 
 /// MC51: the session roundup's own core runs under, apart from Herdr.app's.
@@ -405,7 +383,7 @@ impl Terminals {
             };
             let mut vars = core_vars(None);
             vars.insert("HC_SESSION".to_owned(), self.session.clone());
-            let mut command = tokio::process::Command::new("env");
+            let mut command = rpc::busy::async_command("env");
             command
                 .arg("-i")
                 .args(vars.iter().map(|(name, value)| format!("{name}={value}")))
@@ -489,12 +467,13 @@ impl Terminals {
             return Err(Error::core(&herdr::Error::Missing));
         }
         let argv = core_command(&core_bin.to_string_lossy(), &vars, &session);
-        let mut command = tokio::process::Command::new("env");
+        let mut command = rpc::busy::async_command("env");
         command.args(argv.iter().skip(1));
         let conn = herdr::Conn::spawn(command, CORE_TIMEOUT)
             .await
             .map(Arc::new)
             .map_err(|err| Error::core(&err))?;
+        record_core(&conn, &session).await;
         *slot = Some(Arc::clone(&conn));
         Ok(conn)
     }
@@ -593,12 +572,44 @@ pub(super) async fn run(
     }
 }
 
+/// HL8977a: records this process as a user of the `herdr-core` server `conn` reached, which on
+/// macOS is a launchd job and not the `connect` child.
+pub async fn record_core(conn: &herdr::Conn, session: &str) {
+    let (Ok(registry), Some(server)) =
+        (rpc::helper::Registry::shared(), core_server_pid(conn).await)
+    else {
+        return;
+    };
+    let user = std::process::id();
+    drop(registry.start(&format!("herdr-core-{session}"), user, || Ok(server)));
+}
+
+async fn core_server_pid(conn: &herdr::Conn) -> Option<u32> {
+    fn pid_of(value: &serde_json::Value) -> Option<u32> {
+        match value {
+            serde_json::Value::Object(map) => map
+                .get("pid")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|pid| u32::try_from(pid).ok())
+                .or_else(|| map.values().find_map(pid_of)),
+            _ => None,
+        }
+    }
+    let status = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        conn.call("server.status", serde_json::json!({})),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    pid_of(&status)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
     use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
-    use tokio::runtime::Handle;
 
     fn frame(channel: u32, kind: u8, payload: &[u8]) -> Vec<u8> {
         let mut v = channel.to_le_bytes().to_vec();
@@ -675,17 +686,10 @@ mod tests {
         let screen = Arc::new(Mutex::new(ScreenState::new(100, 30)));
         let (output, out) = broadcast::channel(1 << 16);
         let (shared, mirror) = (terminals.shared.clone(), screen.clone());
-        let code = tokio::task::spawn_blocking(move || {
-            feed(
-                &shared,
-                1,
-                stream,
-                None,
-                Handle::current(),
-                &mirror,
-                &output,
-            )
-            .unwrap()
+        let code = tokio::spawn(async move {
+            feed(&shared, 1, stream, None, &mirror, &output)
+                .await
+                .unwrap()
         })
         .await
         .unwrap();
@@ -720,15 +724,17 @@ mod tests {
         // The same bytes straight through the reader the PTY path uses answer alike.
         let direct = Mutex::new(ScreenState::new(100, 30));
         let (output, _keep) = broadcast::channel(1 << 16);
-        stream::read(
-            &got.terminals.shared,
-            2,
-            Box::new(std::io::Cursor::new(bytes.clone())),
-            &OnceLock::new(),
-            &direct,
-            &output,
-        )
-        .unwrap();
+        for chunk in bytes.chunks(READ_CHUNK) {
+            stream::publish(
+                &got.terminals.shared,
+                2,
+                chunk,
+                &OnceLock::new(),
+                &direct,
+                &output,
+            )
+            .unwrap();
+        }
         let direct = direct.lock().unwrap();
         let window = |s: &ScreenState| s.log.from(s.log.start()).unwrap();
         let (a, b) = (window(&state), window(&direct));
@@ -773,20 +779,9 @@ mod tests {
         let screen = Mutex::new(ScreenState::new(100, 30));
         let (output, _keep) = broadcast::channel(16);
         let shared = terminals.shared.clone();
-        tokio::task::spawn_blocking(move || {
-            feed(
-                &shared,
-                7,
-                stream,
-                None,
-                Handle::current(),
-                &screen,
-                &output,
-            )
-            .unwrap()
-        })
-        .await
-        .unwrap();
+        feed(&shared, 7, stream, None, &screen, &output)
+            .await
+            .unwrap();
         let change = changes.try_recv().unwrap();
         assert_eq!(change.terminal, "7");
         assert!(!change.records.is_empty());

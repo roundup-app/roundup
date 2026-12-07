@@ -1,11 +1,11 @@
-//! AMG2–AMG4, AMG8: starts the memory guard's sampler, tells the Agent and its Door of each end,
+//! AMG2–AMG4, AMG9: starts the memory guard's sampler, tells the Agent and its Door of each end,
 //! and logs each ended Agent whose left processes it ended.
 
 use std::collections::HashSet;
 
 use agents::guard::{self, End, Live};
-use contracts::Actor;
 use contracts::agent::NodeKind;
+use contracts::{Actor, EventData};
 use serde_json::json;
 
 use crate::Daemon;
@@ -15,7 +15,7 @@ impl Daemon {
     /// Start the sampler on its own thread, and a task that sends each end's note. The thread
     /// lives as long as the Daemon process. `retained` are the sockets this Daemon also answers
     /// on for programs an earlier run started; call it after the reattach, so a retained Agent
-    /// is live before the sampler first looks (AMG8).
+    /// is live before the sampler first looks (AMG9).
     pub fn start_memory_guard(&self, retained: &[std::path::PathBuf]) -> std::io::Result<()> {
         let (ends, mut ended) = tokio::sync::mpsc::unbounded_channel::<End>();
         let (counts, mut counted) = tokio::sync::mpsc::unbounded_channel::<(String, usize)>();
@@ -39,11 +39,37 @@ impl Daemon {
             },
             move || live.live_agents(),
         );
+        // ISE8838e: with no Agent program the sampler parks; an owned Terminal opening or an Agent's status
+        // change, which follows the program's registration, wakes it. AMG9: an Agent's end is a
+        // status change too, so the sampler reads what the Agent left even when it was the last.
+        let park = guard::Park::default();
+        let present = std::sync::Arc::clone(&self.agents);
+        let tick = guard::parked_without_program(
+            park.clone(),
+            move || !present.running_programs().is_empty(),
+            guard::every_second(),
+        );
+        let mut events = self.bus.subscribe();
+        tokio::spawn(async move {
+            loop {
+                match events.recv().await {
+                    Ok(event)
+                        if !matches!(
+                            event.data,
+                            EventData::TerminalChanged | EventData::AgentStatus(_)
+                        ) => {}
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        park.wake();
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
         guard::spawn(
             source,
             self.observers.memory_budget,
             true,
-            guard::every_second(),
+            tick,
             move |end| {
                 named.note_guard_end(&end.agent);
                 let _ = ends.send(end);

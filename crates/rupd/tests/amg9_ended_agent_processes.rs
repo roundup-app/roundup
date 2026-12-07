@@ -1,4 +1,4 @@
-//! AMG8: stopping an Agent ends a process it left in its own process group and re-parented to
+//! AMG9: stopping an Agent ends a process it left in its own process group and re-parented to
 //! the init process, within 5 s, through a real Daemon; a live Agent's process and an unmarked one
 //! keep running.
 #![allow(
@@ -57,7 +57,7 @@ impl Drop for Left {
 }
 
 #[tokio::test]
-async fn amg8_stopping_an_agent_ends_the_process_it_left() {
+async fn amg9_stopping_an_agent_ends_the_process_it_left() {
     let dir = tempfile::tempdir().unwrap();
     let bin = PathBuf::from(env!("CARGO_BIN_EXE_rupd"));
     let rup = bin.with_file_name("rup");

@@ -269,6 +269,7 @@ impl Shared {
             _ => None,
         };
         door.has_conversation = door.can_resume;
+        door.feedback_draft = self.drafts.has(id);
         door.can_resume &= exited;
         door.yolo = match slot {
             Some(Slot::Running(run)) => run.yolo(),
@@ -396,7 +397,7 @@ impl Agents {
             .collect()
     }
 
-    /// AMG8: each Agent whose run is starting, resuming or running with no stop begun. A failed
+    /// AMG9: each Agent whose run is starting, resuming or running with no stop begun. A failed
     /// resume still holds its Terminal, so it counts.
     pub fn live_agents(&self) -> std::collections::HashSet<String> {
         self.shared

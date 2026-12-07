@@ -44,6 +44,7 @@ lint-rust base="": lint-repo
     python3 loop/cache-sweep.test.py
     python3 loop/carry.test.py
     python3 loop/ci-lint-time.test.py
+    loop/install.test.sh
     tools/question-guard/guard.test.sh
     tools/question-guard/guard.sh
     tools/nodes-sql/guard.sh
@@ -137,6 +138,7 @@ fix:
 lint-web:
     & just packages typecheck
     loop/rules.sh scenario-ids
+    loop/rules.sh principle-gates
     test -z "$(find .claude/skills -xtype l)"
     pnpm lint
     pnpm lint:styles

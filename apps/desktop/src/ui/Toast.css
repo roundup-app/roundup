@@ -1,10 +1,9 @@
 /* U3792: Notification Stack's folded pile, after AffectUI's MIT CSS (https://www.affectui.com/components/notification-stack). The library sets --toast-index, --toast-offset, --toast-height and the region's --toast-front-height: folded, each card behind the newest is smaller and one gap lower (U7192: the stack hangs from the top edge); fanned out, each rests at its own offset. The region's height covers the gaps, so the pointer stays in the stack between cards. */
 .app-toasts {
   position: fixed;
-  inset: calc(var(--header-height) + var(--toast-top, var(--length-zero)) + var(--space-3)) calc(var(--toast-inset, var(--length-zero)) + var(--space-3)) auto auto;
+  inset: calc(var(--header-height) + var(--toast-top, var(--length-zero)) + var(--space-3)) var(--space-3) auto auto;
   z-index: var(--layer-toast);
-  width: calc(var(--shelf-width) - var(--space-6));
-  max-width: calc(100vw - var(--space-6));
+  width: min(calc(var(--shelf-width) - var(--space-6)), calc(100vw - var(--space-6)));
   height: var(--toast-front-height);
   margin: 0;
   color: var(--text);
@@ -63,7 +62,17 @@
 .app-toast-clip {
   position: relative;
   overflow: hidden;
+  display: flex;
+  align-items: baseline;
+  background-color: var(--selected-hover);
   border-radius: var(--radius-control);
+}
+
+/* AF5: Report… sits on the heading row at the trailing edge, inside the card's inset. */
+.app-toast-report {
+  flex-shrink: 0;
+  margin-inline-end: var(--space-3);
+  font-size: var(--text-small);
 }
 
 /* Folded cards show only their opaque edges, so deeper content cannot paint over a nearer edge. */
@@ -102,19 +111,21 @@
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-1);
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: var(--space-5);
   padding: var(--space-2) var(--space-3);
   color: var(--text);
   font: inherit;
   font-size: var(--text-small);
   text-align: left;
-  --button-surface: var(--selected-hover);
   border-radius: var(--radius-control);
 }
 
 /* A card holding its own body (a failure) sits in the notice card's inset and height, with the bar along an empty bottom edge. */
 .app-toast-body {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   min-height: var(--space-5);
@@ -166,13 +177,13 @@
 }
 
 @media (prefers-color-scheme: dark) {
- :root:not([data-mode="light"]) .app-toast-action {
-    --button-surface: var(--selected);
+ :root:not([data-mode="light"]) .app-toast-clip {
+    background-color: var(--selected);
   }
 }
 
-:root[data-mode="dark"] .app-toast-action {
-  --button-surface: var(--selected);
+:root[data-mode="dark"] .app-toast-clip {
+  background-color: var(--selected);
 }
 
 /* U3793: the cards switch at once; the bar keeps draining, the only sight of the time left. */

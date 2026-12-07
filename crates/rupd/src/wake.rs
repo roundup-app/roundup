@@ -8,7 +8,7 @@ use std::sync::Arc;
 use contracts::agent::{DigestEntry, NodeKind, RailNode, WakeParams, Woken};
 use contracts::{Actor, ActorKind, Event, EventData, Kind};
 use rpc::{Bus, RpcError, code};
-use tokio::sync::broadcast::{Receiver, error::RecvError};
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::digest::{Reader, World};
 
@@ -261,7 +261,7 @@ impl Waker {
     async fn live(&self, event: Event) {
         let status = match &event.data {
             EventData::AgentStatus(status) => Some(status),
-            EventData::RailChanged => None,
+            EventData::RailChanged | EventData::RailNodesChanged(_) => None,
             _ => return,
         };
         let mut gate = self.gate.lock().await;
@@ -323,7 +323,7 @@ impl Waker {
     }
 
     /// Runs until the Bus closes.
-    pub async fn run(self, mut events: Receiver<Event>) {
+    pub async fn run(self, mut events: rpc::Live) {
         if let Ok(world) = self.reader.world().await {
             let mut gate = self.gate.lock().await;
             for node in world.nodes().iter().filter(|node| is_agent(node)) {

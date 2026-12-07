@@ -337,7 +337,7 @@ impl Queuer {
     }
 
     /// Follow the Bus: a count change or a done or deleted Todo that an entry waits for runs a pass.
-    pub async fn watch(self, mut events: tokio::sync::broadcast::Receiver<contracts::Event>) {
+    pub async fn watch(self, mut events: rpc::Live) {
         use tokio::sync::broadcast::error::RecvError;
         loop {
             let lagged = match events.recv().await {
@@ -348,7 +348,9 @@ impl Queuer {
                             self.memory.launching.lock().remove(&status.id);
                             pass = self.count_changed().await;
                         }
-                        EventData::RailChanged => pass = self.count_changed().await,
+                        EventData::RailChanged | EventData::RailNodesChanged(_) => {
+                            pass = self.count_changed().await;
+                        }
                         EventData::TodoUpdated(todo) if todo.done => {
                             pass = self.waited_for(todo.id);
                         }
@@ -379,6 +381,14 @@ impl Queuer {
 
     /// Whether the running set differs from the one the last pass counted.
     async fn count_changed(&self) -> bool {
+        // RT8881b: with nothing queued a pass starts nothing, so an event must not read the Rail.
+        if self
+            .agents
+            .queue_entries()
+            .is_ok_and(|entries| entries.is_empty())
+        {
+            return false;
+        }
         let Ok(nodes) = self.nodes().await else {
             return false;
         };

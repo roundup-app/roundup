@@ -56,6 +56,11 @@ const words = () => {
   return [values, notice].filter(Boolean).join(" | ");
 };
 
+let revision = 1;
+
+const push = (app: ReturnType<typeof createFakeApp>, id = "a") =>
+  app.emit(event({ name: "agent.status", data: { id, attempt: "1", status_revision: String(++revision), status: { kind: "working", label: "building", since: NOW, finished: "0" } } }));
+
 const settle = async (ms = 0) => {
   await vi.advanceTimersByTimeAsync(ms);
 };
@@ -107,8 +112,9 @@ describe("u408 the Resource strip", () => {
     expect(calls()).toBe(1);
     app.handlers["project.resources"] = () => { throw new RpcError(-32603, "gone"); };
 
+    push(app, "b");
     await settle(2000);
-    // U6249b: the refused poll is read 5 times.
+    // U6249b: the refused read is made 5 times.
     expect(calls()).toBe(6);
     connected.showView("resources");
   connected.rail.select("w");
@@ -139,6 +145,7 @@ describe("u408 the Resource strip", () => {
     expect(document.querySelectorAll(".resource-value")).toHaveLength(0);
     app.handlers["project.resources"] = () => { throw new RpcError(-32603, "gone"); };
 
+    push(app);
     await settle(2000);
     expect(strip()?.querySelector('.resource-values [role="status"]')).toBeNull();
     strip()?.querySelector<HTMLButtonElement>('button')?.click();
@@ -147,21 +154,58 @@ describe("u408 the Resource strip", () => {
     expect(app.calls.filter(call => ["agent.spawn", "ask.send", "terminal.write"].includes(call.method))).toHaveLength(0);
   });
 
-  it("u408_polls_every_two_seconds_while_shown_and_never_twice_at_once", async () => {
-    const { app, calls } = await mount([agent("a", "working", "x")]);
+  it("re9023_resource_strip_reads_on_the_resources_event", async () => {
+    const moved = (id: string) => event({ name: "agent.resourcesChanged", data: { id } });
+    let sample = RESULT;
+
+    const { app, calls, view } = await mount([agent("a", "working", "x"), agent("b", "working", "y")], { result: () => sample });
+
+    await settle();
+    expect(calls()).toBe(1);
+    sample = { ...RESULT, agents: [{ id: "a", memory_bytes: 900e6, cpu_percent: 18, disk_bytes: 2.1e9 }] };
+    app.emit(moved("b"));
+    await settle();
+    expect(calls()).toBe(1);
+    app.emit(moved("a"));
+    await settle();
+    expect(calls()).toBe(2);
+    expect(words()).toContain(`memory ${sizeText(900e6)}`);
+    view.unmount();
+  });
+
+  it("re8934d_resource_strip_reads_on_a_push_not_a_poll", async () => {
     let release: (value: Resources) => void = () => {};
 
-    app.handlers["project.resources"] = () => new Promise<Resources>((resolve) => (release = resolve));
+    const { app, calls } = await mount([agent("a", "working", "x")], { result: () => new Promise<Resources>((resolve) => (release = resolve)) });
     await settle();
     expect(calls()).toBe(1);
 
-    await settle(6000);
-    expect(calls()).toBe(2);
+    await settle(60_000);
+    expect(calls()).toBe(1);
+
+    // A push mid-call waits for it, then reads once more; never two at once.
+    push(app);
+    push(app);
+    push(app, "b");
+    await settle();
+    expect(calls()).toBe(1);
 
     release(RESULT);
     await settle();
-    await settle(2000);
-    expect(calls()).toBe(3);
+    expect(calls()).toBe(2);
+  });
+
+  it("re8934d_no_timer_registers_over_60_s_idle", async () => {
+    const { calls } = await mount([agent("a", "working", "x")]);
+    await settle();
+
+    const interval = vi.spyOn(globalThis, "setInterval");
+    const timeout = vi.spyOn(globalThis, "setTimeout");
+
+    await settle(60_000);
+    expect(interval).not.toHaveBeenCalled();
+    expect(timeout).not.toHaveBeenCalled();
+    expect(calls()).toBe(1);
   });
 
   it("u408_stops_on_hide_tab_close_and_daemon_exit", async () => {
@@ -209,12 +253,14 @@ describe("u408 the Resource strip", () => {
       throw new RpcError(-32603, "gone");
     };
 
+    push(app);
     await settle(2000);
     expect(document.querySelector(".resource-stale[role=status]")?.textContent?.trim().length).toBeGreaterThan(0);
     expect(strip()!.querySelector('.resource-stale[role="status"]')?.getAttribute("aria-live")).toBe("off");
     expect(document.querySelectorAll(".resource-value")).toHaveLength(3);
 
     app.handlers["project.resources"] = () => RESULT;
+    push(app);
     await settle(2000);
     expect(document.querySelector(".resource-stale")).toBeNull();
   });
@@ -249,7 +295,6 @@ it("r18_non_working_selection_retains_its_sample_without_polling", async () => {
   const { connected, app, calls } = await mount([agent("a", "working", "building"), agent("b", "working", "building")]);
   await settle();
   expect(calls()).toBe(1);
-  let revision = 1;
 
   for (const kind of ["idle", "blocked", "needs-you", "error", "done"] as const) {
     app.emit(event({ name: "agent.status", data: { id: "a", attempt: "1", status_revision: String(++revision), status: { kind, label: "stopped", since: NOW, finished: "0" } } }));
@@ -273,30 +318,28 @@ it("r18_non_working_selection_retains_its_sample_without_polling", async () => {
   expect(calls()).toBe(2);
 });
 
-it("r18_working_selection_resumes_one_visible_poll", async () => {
+it("r18_working_selection_resumes_one_visible_read", async () => {
   const { app, calls, view, setExit } = await mount([agent("a", "idle", "stopped")]);
   await settle(6000);
   expect(calls()).toBe(0);
   app.emit(event({ name: "agent.status", data: { id: "a", attempt: "1", status_revision: "2", status: { kind: "working", label: "building", since: NOW, finished: "0" } } }));
   await settle();
   expect(calls()).toBe(1);
-  await settle(2000);
-  expect(calls()).toBe(2);
   Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
   document.dispatchEvent(new Event("visibilitychange"));
   await settle(60_000);
-  expect(calls()).toBe(2);
+  expect(calls()).toBe(1);
   expect(document.querySelectorAll(".resource-value")).toHaveLength(3);
   Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
   document.dispatchEvent(new Event("visibilitychange"));
   document.dispatchEvent(new Event("visibilitychange"));
   await settle();
-  expect(calls()).toBe(3);
-  await settle(2000);
-  expect(calls()).toBe(4);
+  expect(calls()).toBe(2);
   setExit({ code: 0 });
+  await settle();
+  push(app);
   await settle(6000);
-  expect(calls()).toBe(4);
+  expect(calls()).toBe(2);
   view.unmount();
 });
 

@@ -97,6 +97,9 @@ pub enum EventData {
     /// LH20: what the Agent made for the user changed; read `agent.made`.
     #[serde(rename = "agent.made")]
     AgentMade(agent::NodeId),
+    /// RE9023: the Agent's memory, CPU or disk moved; read `project.resources`.
+    #[serde(rename = "agent.resourcesChanged")]
+    AgentResourcesChanged(agent::NodeId),
     /// U504: a matched completed turn, independent of Kind or final text contents.
     #[serde(rename = "agent.completed")]
     AgentCompleted(Completion),
@@ -113,6 +116,9 @@ pub enum EventData {
     DeliverableChanged,
     #[serde(rename = "rail.changed")]
     RailChanged,
+    /// RT8881b: derived values moved on these rows (a Workstream's state, a Door's reach); each is the row as `rail.tree` presents it, so a client applies it and reads nothing.
+    #[serde(rename = "rail.nodesChanged")]
+    RailNodesChanged(Vec<agent::RailNode>),
     /// A2741a: the exact destination and name committed under the Rail mutation lock.
     /// RF8741a: a removal's stop or delete failed after its reply; the rows are back on the Rail.
     /// `text` is one line the App shows beside them.
@@ -121,6 +127,13 @@ pub enum EventData {
         operation: String,
         ids: Vec<String>,
         text: String,
+    },
+    /// AF1, AF2: an Agent's draft report was saved (`draft` set) or discarded (`draft` absent).
+    #[serde(rename = "feedback.drafted")]
+    FeedbackDrafted {
+        agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft: Option<crate::feedback::Draft>,
     },
     #[serde(rename = "rail.renamed")]
     RailRenamed { id: String, name: String },

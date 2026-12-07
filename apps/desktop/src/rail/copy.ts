@@ -27,6 +27,7 @@ export const copy = {
   creating: sharedCopy.creating,
   saving: sharedCopy.saving,
   doorStoppedWaiting: (count: number) => `Door stopped · ${count} waiting`,
+  orderNotDelivered: (cause?: string) => (cause ? `Undelivered: ${cause}` : ""),
   cantReach: (agent: string, cause: string) => `can't reach ${agent}: ${cause}`,
   /** U6248c: the cause and the local clock time the Daemon resumes the Agent at. */
   resumesAt: (cause: string, at: number) => `${cause} · resumes ${new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}`,
@@ -149,6 +150,8 @@ export const copy = {
   startMachineAuto: "Picked for you",
   machineOffline: "offline",
   machineAway: "away",
+  /** AF2: the mark of an Agent's drafted report; the user's label for a Feedback draft is Report. */
+  reportDrafted: "Report drafted",
   openOnPhone: (phone: string) => `Open on ${phone}`,
   disconnectPhone: "Disconnect phone",
   noPhoneAccess: "No phone access",
@@ -212,6 +215,7 @@ export const copy = {
   goes: (value1: CopyValue) => `Goes: ${value1}`,
   todoProgress: (done: CopyValue, total: CopyValue) => `${done}/${total} Todos`,
   comma: sharedCopy.comma,
+  endedByIdleness: "Ended by idleness",
   unreadResult: sharedCopy.unreadResult,
   stopQuestion: (name: string) => `Stop ${name}?`,
   restartQuestion: (name: string) => `Restart ${name}?`,

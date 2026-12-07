@@ -1,11 +1,10 @@
 use std::sync::Mutex as StdMutex;
 
 use contracts::agent::{NodeKind, RailNode};
-use contracts::{Actor, ActorKind, Event, Kind, Status};
+use contracts::{Actor, ActorKind, Kind, Status};
 use provenance::Touches;
 use rpc::code;
 use serde_json::json;
-use tokio::sync::broadcast::Receiver;
 
 use super::*;
 
@@ -22,6 +21,7 @@ mod ip7168_tests;
 mod ise8838d_tests;
 mod oc8721_tests;
 mod oc8734_tests;
+mod rc8901_tests;
 mod routes;
 mod send;
 mod u3782_tests;
@@ -184,7 +184,7 @@ fn attach_inbox(messages: &Messages, confirm: bool) -> Arc<FakeInbox> {
 struct Harness {
     messages: Messages,
     bus: Bus,
-    bus_events: Receiver<Event>,
+    bus_events: rpc::Live,
     touches: Arc<Touches>,
     inbox: Arc<FakeInbox>,
 }

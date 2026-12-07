@@ -218,8 +218,26 @@ impl Daemon {
         {
             return Ok(params);
         }
-        let nodes = self.rail().await?;
         let last_id = self.agents.rail_last_id()?;
+        // RT8881b: a plain Agent id needs no name lookup, so it must not read the whole Rail.
+        let by_id = !has_owner
+            && !has_list
+            && inputs != Inputs::Remove
+            && fields.iter().all(|(field, user)| {
+                params.field(field).as_str().is_none_or(|text| {
+                    (*user && text == "you")
+                        || text == "me"
+                        || (actor.kind == ActorKind::Agent && text == actor.id)
+                        || text
+                            .parse::<i64>()
+                            .is_ok_and(|id| id > 0 && id <= last_id && id.to_string() == text)
+                })
+            });
+        let nodes = if by_id {
+            Vec::new()
+        } else {
+            self.rail().await?
+        };
         // Retained removal receipts keep their authority and key-conflict precedence.
         if inputs == Inputs::Remove
             && let Some(operation) = params.field("operation").as_str()

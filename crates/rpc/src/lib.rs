@@ -3,6 +3,7 @@
 pub mod busy;
 mod client;
 mod error;
+pub mod helper;
 mod module;
 pub mod spool;
 
@@ -12,8 +13,8 @@ use std::path::PathBuf;
 pub use client::{Client, OutputFrame};
 pub use error::{RpcError, code};
 pub use module::{
-    Bus, Ctx, CtxOnly, Declared, EVENT_WINDOW, EventLog, Handler, Module, Reply, Subscription,
-    WithParams, json, params, reply,
+    Bus, Ctx, CtxOnly, Declared, EVENT_WINDOW, EventLog, Handler, Live, Module, Published, Reply,
+    Subscription, WithParams, json, params, reply,
 };
 
 /// Why a module could not start (a bad database, an unwritable directory).

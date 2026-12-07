@@ -9,7 +9,7 @@ mod error;
 use error::Locked;
 pub use error::{Error, FileError};
 mod host;
-pub use host::MachineLoad;
+pub use host::{MachineLoad, record_core};
 mod input;
 mod integration;
 mod output;
@@ -31,13 +31,13 @@ pub use status::{BlockedKind, Change, ProgramState, Record};
 use screen::{ScreenParser, ScreenState, Seen};
 
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
+use tokio::sync::mpsc::{Sender as InputSender, error::TrySendError};
 
 use async_trait::async_trait;
 use base64::Engine;
@@ -149,7 +149,7 @@ struct Handle {
     core_id: String,
     /// The Machine it runs on; `None` is this Mac.
     machine: Option<String>,
-    input: SyncSender<Input>,
+    input: InputSender<Input>,
     /// True once the program has ended and the stream has drained.
     ended: watch::Receiver<bool>,
     recorder: Arc<OnceLock<Mutex<recorder::Recording>>>,
@@ -166,7 +166,7 @@ impl Handle {
             Err(TrySendError::Full(_)) => Err(Error::conflict(format!(
                 "terminal {id} is not reading its input"
             ))),
-            Err(TrySendError::Disconnected(_)) => Err(Error::internal(format!(
+            Err(TrySendError::Closed(_)) => Err(Error::internal(format!(
                 "terminal {id} can no longer take input"
             ))),
         }

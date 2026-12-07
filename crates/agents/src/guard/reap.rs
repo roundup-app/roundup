@@ -1,4 +1,4 @@
-//! AMG8: what an ended Agent left is ended: SIGTERM first, SIGKILL after a grace.
+//! AMG9: what an ended Agent left is ended: SIGTERM first, SIGKILL after a grace.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -17,19 +17,24 @@ pub struct Reaped {
     pub over: Vec<(String, usize)>,
 }
 
-/// AMG8: ends the processes an ended Agent left: SIGTERM at the first reading that finds one,
+/// AMG9: ends the processes an ended Agent left: SIGTERM at the first reading that finds one,
 /// SIGKILL at each reading from `GRACE` later while it runs.
 #[derive(Default)]
 pub struct Reaper {
     termed: HashMap<(u32, u64), (String, Instant)>,
     /// Processes signalled per Agent whose reaping is not over.
     counts: HashMap<String, usize>,
+    /// The last reading held a process of an Agent that is not live.
+    busy: bool,
 }
 
 impl Reaper {
     /// An Agent counts as ended when it is not in `live` and none of its readings is
     /// `protected`: while its own program runs, every process it started is its.
     pub fn reap(&mut self, readings: &[Reading], live: &HashSet<String>, now: Instant) -> Reaped {
+        self.busy = readings
+            .iter()
+            .any(|r| r.agent.as_ref().is_some_and(|agent| !live.contains(agent)));
         let running: HashSet<&str> = readings
             .iter()
             .filter(|r| r.protected)
@@ -73,6 +78,11 @@ impl Reaper {
             over,
         }
     }
+
+    /// Whether an ended Agent still had a process at the last reading, so the sampler reads on.
+    pub fn busy(&self) -> bool {
+        self.busy
+    }
 }
 
 #[cfg(test)]
@@ -81,7 +91,7 @@ mod tests {
     use crate::guard::tests::{GB, reading};
 
     #[test]
-    fn amg8_an_ended_agents_processes_get_term_then_kill() {
+    fn amg9_an_ended_agents_processes_get_term_then_kill() {
         let live: HashSet<String> = ["2".to_owned()].into();
         let readings = [
             reading(10, Some("1"), GB, "sh"),
@@ -116,7 +126,7 @@ mod tests {
     }
 
     #[test]
-    fn amg8_a_reused_pid_is_termed_afresh() {
+    fn amg9_a_reused_pid_is_termed_afresh() {
         let mut reaper = Reaper::default();
         let t0 = Instant::now();
         let first = [reading(10, Some("1"), GB, "sleep")];

@@ -96,8 +96,8 @@ pub(super) fn check_machine(name: &str) -> Result<(), Error> {
 }
 
 /// The wait between two attempts to reach a Machine, on this thread's own clock.
-fn pause(wait: Duration) {
-    std::thread::sleep(wait);
+async fn pause(wait: Duration) {
+    tokio::time::sleep(wait).await;
 }
 
 enum Step {
@@ -109,7 +109,7 @@ enum Step {
 /// MC14: the way back to Terminal `core_id` on `machine` after its ssh is lost. The program kept
 /// running in the core, so a new connection asks for its state, attaches with `history`, and takes
 /// the size back with RESIZE, since the last active viewer sets it. A Machine that does not answer
-/// is tried again, with waits on this thread's own clock and none read from the Machine (it steps
+/// is tried again, with waits on this task's own clock and none read from the Machine (it steps
 /// forward on wake).
 pub(super) fn relink(
     remotes: Arc<Remotes>,
@@ -118,59 +118,63 @@ pub(super) fn relink(
     core_id: String,
     link: Arc<Mutex<Link>>,
     screen: Arc<Mutex<ScreenState>>,
-    runtime: tokio::runtime::Handle,
 ) -> Relink {
     Box::new(move || {
-        let mut wait = Duration::from_millis(250);
-        loop {
-            remotes.mark(&machine, false);
-            let step = runtime.block_on(async {
-                let Ok(conn) = remotes.conn(&machine, &host).await else {
-                    return Step::Retry;
-                };
-                match conn
-                    .call("terminal.get", serde_json::json!({"terminal": core_id}))
-                    .await
-                {
-                    Ok(got) if got.get("state").and_then(Value::as_str) == Some("live") => {}
-                    Ok(_) => return Step::Gone(conn),
-                    Err(herdr::Error::Rpc(err)) if err.kind == "not_found" => {
-                        return Step::Gone(conn);
+        let (remotes, machine, host) = (remotes.clone(), machine.clone(), host.clone());
+        let (core_id, link, screen) = (core_id.clone(), link.clone(), screen.clone());
+        Box::pin(async move {
+            let mut wait = Duration::from_millis(250);
+            loop {
+                remotes.mark(&machine, false);
+                let step = async {
+                    let Ok(conn) = remotes.conn(&machine, &host).await else {
+                        return Step::Retry;
+                    };
+                    match conn
+                        .call("terminal.get", serde_json::json!({"terminal": core_id}))
+                        .await
+                    {
+                        Ok(got) if got.get("state").and_then(Value::as_str) == Some("live") => {}
+                        Ok(_) => return Step::Gone(conn),
+                        Err(herdr::Error::Rpc(err)) if err.kind == "not_found" => {
+                            return Step::Gone(conn);
+                        }
+                        Err(_) => return Step::Retry,
                     }
-                    Err(_) => return Step::Retry,
-                }
-                let (cols, rows) = match screen.lock() {
-                    Ok(state) => (state.cols, state.rows),
-                    Err(_) => return Step::Gone(conn),
-                };
-                match conn.attach(&core_id, cols, rows, REATTACH_HISTORY).await {
-                    Ok(stream) => {
-                        stream.resize(cols, rows);
-                        Step::Live(conn, stream)
+                    let (cols, rows) = match screen.lock() {
+                        Ok(state) => (state.cols, state.rows),
+                        Err(_) => return Step::Gone(conn),
+                    };
+                    match conn.attach(&core_id, cols, rows, REATTACH_HISTORY).await {
+                        Ok(stream) => {
+                            stream.resize(cols, rows);
+                            Step::Live(conn, stream)
+                        }
+                        Err(_) => Step::Retry,
                     }
-                    Err(_) => Step::Retry,
                 }
-            });
-            match step {
-                Step::Retry => {
-                    pause(wait);
-                    wait = (wait * 2).min(LONGEST_WAIT);
-                }
-                Step::Gone(conn) => {
-                    if let Ok(mut link) = link.lock() {
-                        link.conn = conn;
+                .await;
+                match step {
+                    Step::Retry => {
+                        pause(wait).await;
+                        wait = (wait * 2).min(LONGEST_WAIT);
                     }
-                    return None;
-                }
-                Step::Live(conn, stream) => {
-                    if let Ok(mut link) = link.lock() {
-                        link.conn = conn;
-                        link.tx = stream.sender();
+                    Step::Gone(conn) => {
+                        if let Ok(mut link) = link.lock() {
+                            link.conn = conn;
+                        }
+                        return None;
                     }
-                    return Some(stream);
+                    Step::Live(conn, stream) => {
+                        if let Ok(mut link) = link.lock() {
+                            link.conn = conn;
+                            link.tx = stream.sender();
+                        }
+                        return Some(stream);
+                    }
                 }
             }
-        }
+        })
     })
 }
 
