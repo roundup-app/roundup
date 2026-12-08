@@ -66,7 +66,9 @@ impl Fixture {
     fn write(&self, n: usize, text: &str) {
         let path = self.path(n);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
+        let staged = path.with_extension("new");
+        std::fs::write(&staged, text).unwrap();
+        std::fs::rename(staged, path).unwrap();
     }
 
     fn append(&self, n: usize, text: &str) {
