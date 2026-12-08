@@ -66,7 +66,7 @@ export type RailState = {
   /** U5991a: show Row `id`'s program as stopped (`exit`) or running (`null`) at once; the returned call lifts it. */
   drawExit(id: string, exit: ExitState | null): () => void;
   /** U5991a: show a new Row of `kind` named `name` under `parent` at once; the returned call lifts it once the refreshed tree holds the Daemon's Row. */
-  drawNew(kind: "agent" | "workstream", name: string, parent: string | null): () => void;
+  drawNew(kind: "agent" | "workstream", name: string, parent: string | null, selecting?: boolean): () => void;
   /** U5991a: show Rows `ids` grouped under a new Workstream at the first one's place at once. */
   drawGroup(ids: readonly string[], name: string): () => void;
   /** U5991a: remember the Rows `ids` that a removal took, as they stood, for the undo that returns them. */
@@ -737,7 +737,11 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
         try { await state.refresh(); } finally { lift(); }
       };
     },
-    drawNew: (kind, name, parent) => wantedRows.drawn(kind, parent, nextProvisionalId(), id => state.draw(tree => [...tree, provisionalRow(tree, kind, name, parent, id)], { kind, parent })),
+    drawNew: (kind, name, parent, selecting = false) => {
+      const draw = (id: string) => state.draw(tree => [...tree, provisionalRow(tree, kind, name, parent, id)], { kind, parent });
+
+      return selecting ? wantedRows.drawn(kind, parent, nextProvisionalId(), draw) : draw(nextProvisionalId());
+    },
     drawGroup: (ids, name) => state.draw(tree => {
       const first = tree.find(each => ids.includes(each.id));
       const row = { ...provisionalRow(tree, "workstream", name, first?.parent ?? null), order: first?.order ?? 0 };

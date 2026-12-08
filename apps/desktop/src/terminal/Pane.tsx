@@ -308,6 +308,9 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
         <Show when={!preparing() && selected()?.kind === "agent" && terminalId() === null && (notice() === null || notice()?.kind === "command")}>
           <EmptyState art="sitting-reading" {...{ title: copy.noOutputKeptFromAnEarlierRun }} line={copy.emptyOutputLine} />
         </Show>
+        <Show when={selected()?.kind === "agent" && isProvisional(selected()!)}>
+          <EmptyState art="meditating" {...{ title: selected()!.name }} line={copy.starting} />
+        </Show>
         <Show when={selected() === null && !["attention", "workstreams", "made"].some(connected.hasView)}>
           <EmptyState art="strolling" {...{ title: copy.noSelectionTitle }} line={copy.noSelectionLine} actions={[
             { label: copy.newAgent, chord: CHORDS["agent.new"], run: () => captureActions(document.activeElement).find(action => action.value === "action:chord:⌘N")?.run() },
