@@ -1,0 +1,75 @@
+/* U8081: a bare chevron in a strip of the step area, drawn over the step; it takes no layout space. */
+.walk-arrow {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: calc(var(--space-6) * 2);
+  block-size: calc(var(--space-6) * 2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--grey);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+  transition: opacity var(--duration-press) var(--easing-out);
+}
+
+.walk-arrow svg {
+  inline-size: calc(var(--space-6) + var(--space-2));
+  block-size: calc(var(--space-6) + var(--space-2));
+  transition: transform var(--duration-press) var(--easing-out);
+}
+
+.walk-arrow[data-side="left"] {
+  inset-inline-start: 0;
+}
+
+.walk-arrow[data-side="right"] {
+  inset-inline-end: 0;
+}
+
+.walk-arrow[data-shown] {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity var(--duration-key) var(--easing-out), transform var(--duration-key) var(--easing-out);
+}
+
+.walk-arrow:active {
+  opacity: 0.6;
+}
+
+.walk-arrow[data-side="left"]:active svg {
+  transform: translateX(calc(var(--space-1) / -2));
+}
+
+.walk-arrow[data-side="right"]:active svg {
+  transform: translateX(calc(var(--space-1) / 2));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .walk-arrow[data-side="left"]:not([data-shown]) svg,
+  .walk-arrow[data-side="right"]:not([data-shown]) svg {
+    transform: none;
+  }
+
+  .walk-arrow[data-side="left"][data-shown] svg {
+    animation: walk-arrow-in-left var(--duration-key) var(--easing-out);
+  }
+
+  .walk-arrow[data-side="right"][data-shown] svg {
+    animation: walk-arrow-in-right var(--duration-key) var(--easing-out);
+  }
+}
+
+@keyframes walk-arrow-in-left {
+  from { transform: translateX(calc(var(--space-1) * -1)); }
+}
+
+@keyframes walk-arrow-in-right {
+  from { transform: translateX(var(--space-1)); }
+}

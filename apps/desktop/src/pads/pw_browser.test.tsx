@@ -9,6 +9,7 @@ import type { OpenRequest } from "../window/nativeOpen";
 import { saveAppSettings } from "../settings/preferences";
 import { readFileSync } from "node:fs";
 import { walkSteps } from "./walkSteps";
+import { copy } from "./copy";
 import { AGENT, findPadRow, openPad, openShelf, padOf } from "./padsFixture";
 
 afterEach(() => { cleanup(); localStorage.clear(); sessionStorage.clear(); vi.restoreAllMocks(); });
@@ -130,7 +131,7 @@ it("pw2_a_walk_link_of_a_missing_pad_opens_no_walk", async () => {
   expect(walkEl()).toBeNull();
 });
 
-it("pw3_keys_and_buttons_move_one_step", async () => {
+it("pw3_keys_and_clicks_move_one_step", async () => {
   const m = await mount();
   m.click("notes");
   const walk = await shown();
@@ -149,6 +150,93 @@ it("pw3_keys_and_buttons_move_one_step", async () => {
   expect(await step()).toEqual([1, 3]);
   await waitFor(() => expect(document.activeElement).toBe(walk));
   expect(m.messages()).toEqual([]);
+});
+
+it("u8081_a_click_in_a_strip_moves_one_step", async () => {
+  const m = await mount();
+  m.click("notes");
+  await shown();
+  const area = document.querySelector<HTMLElement>(".walk-main");
+
+  if (!area) throw new Error("no step area");
+
+  vi.spyOn(area, "getBoundingClientRect").mockReturnValue({ left: 0, right: 1000, top: 0, bottom: 600, width: 1000, height: 600, x: 0, y: 0, toJSON: () => ({}) });
+  fireEvent.click(area, { clientX: 990 });
+  expect(await step()).toEqual([2, 3]);
+  fireEvent.click(area, { clientX: 10 });
+  expect(await step()).toEqual([1, 3]);
+  fireEvent.click(area, { clientX: 500 });
+  expect(await step()).toEqual([1, 3]);
+});
+
+it("u8081_step_1_has_no_back_control", async () => {
+  const m = await mount();
+  m.click("notes");
+  await shown();
+  expect(screen.queryByRole("button", { name: copy.walkBack })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: copy.walkNext }));
+  expect(await step()).toEqual([2, 3]);
+  expect(screen.getByRole("button", { name: copy.walkBack })).toBeDefined();
+});
+
+it("u8081_the_last_steps_control_is_finish", async () => {
+  const m = await mount();
+  m.click("notes");
+  const walk = await shown();
+  fireEvent.keyDown(walk, { key: "ArrowRight" });
+  fireEvent.keyDown(walk, { key: "ArrowRight" });
+  expect(await step()).toEqual([3, 3]);
+  expect(screen.getByRole("button", { name: copy.walkFinish })).toBeDefined();
+  expect(screen.queryByRole("button", { name: copy.walkNext })).toBeNull();
+});
+
+it("u8081_finish_closes_the_pad_and_focuses_the_centre", async () => {
+  const m = await mount();
+  m.click("notes", "t-chosen");
+  const walk = await shown();
+  fireEvent.keyDown(walk, { key: "ArrowRight" });
+  fireEvent.keyDown(walk, { key: "ArrowRight" });
+  fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+  await waitFor(() => expect(walkEl()).toBeNull());
+  expect(m.connected.rail.selected()).toBe("chosen");
+  cleanup();
+
+  await openShelf([padOf("plan", AGENT, TEXT(2))]);
+  await openFromList("plan");
+  fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+  (await screen.findByRole("button", { name: "Finish" })).focus();
+  fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+  await waitFor(() => expect(walkEl()).toBeNull());
+});
+
+it("u8081_the_walk_has_no_key_hint_text", async () => {
+  const m = await mount();
+  m.click("notes");
+  const walk = await shown();
+  expect(walk.querySelector("footer, .walk-keys")).toBeNull();
+});
+
+it("u8081c_a_one_step_walk_shows_no_walk_chrome", async () => {
+  await openShelf([padOf("solo", AGENT, "# Only\nbody")]);
+  await openFromList("solo");
+  const walk = await shown();
+  expect(walk.querySelector("nav, h2")).toBeNull();
+  expect(screen.queryByRole("button", { name: new RegExp(`^(${copy.walkBack}|${copy.walkNext}|${copy.walkFinish})$`) })).toBeNull();
+  cleanup();
+
+  const m = await mount({ pads: { solo: "# Only\nbody" } });
+  m.click("solo");
+  await shown();
+  expect(screen.getByRole("button", { name: copy.walkFinish })).toBeDefined();
+});
+
+it("u8081c_a_walk_shows_no_n_of_m_beside_the_step", async () => {
+  const m = await mount();
+  m.click("notes");
+  const walk = await shown();
+  fireEvent.click(await screen.findByRole("button", { name: "Part 2" }));
+  await step();
+  expect(walk.querySelector(".walk-name, .walk-count")).toBeNull();
 });
 
 it("pw4_the_step_survives_a_restart_per_pad", async () => {
@@ -219,7 +307,7 @@ it("pw5_a_walk_from_the_doors_terminal_finishes_there", async () => {
   expect(m.messages().map(message => message.to)).toEqual(["door"]);
 });
 
-it("pw5_a_walk_opened_without_a_link_returns_focus_and_sends_nothing", async () => {
+it("pw5_a_walk_opened_without_a_link_closes_returns_focus_and_sends_nothing", async () => {
   const m = await mount();
   const before = document.body.appendChild(document.createElement("button"));
   before.focus();

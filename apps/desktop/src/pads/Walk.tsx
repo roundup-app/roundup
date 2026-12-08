@@ -22,6 +22,9 @@ const PadRichEditor = lazyOnIdle("pad.editor", () => import("./PadRichEditor").t
 /** Below this pane width the outline and a step column do not fit side by side, so the outline folds into one row (PW8). */
 const SIDE_BY_SIDE = 720;
 
+/** U8081: how far from a side of the step area the strip reaches, in px. */
+const STRIP = 64;
+
 /** U8080a: a heading's inline tokens as the Pad draws them; a link shows its words only. */
 const Marks = (props: { marks: readonly Tokens.Generic[] }) => <For each={props.marks}>{token => {
   const inner = () => token.tokens ? <Marks marks={token.tokens} /> : token.text ?? token.raw;
@@ -53,7 +56,7 @@ const Row = (props: { step: WalkStep; done: boolean; current: boolean; onPick: (
 };
 
 /** PW1 to PW6: a Pad read one top-level step at a time, forward and back, read-only. `onFinish` runs once per finish; the caller decides where focus goes (PW5). */
-export const Walk = (props: { name: string; text: string; storage: ReturnType<typeof walkStorage>; reducedMotion: Accessor<boolean>; onFinish: () => void; /** PW11: opens at the step holding this heading, else at the saved step. */ heading?: string | undefined; /** PW12: a step to open at, ahead of the heading and the saved step. */ at?: number | undefined; /** PW5: a walk opened with no link stays open at step 1 after Finish. */ stays?: boolean; /** PW12: the walk's Edit key. */ onEdit?: () => void }) => {
+export const Walk = (props: { name: string; text: string; storage: ReturnType<typeof walkStorage>; reducedMotion: Accessor<boolean>; onFinish: () => void; /** PW11: opens at the step holding this heading, else at the saved step. */ heading?: string | undefined; /** PW12: a step to open at, ahead of the heading and the saved step. */ at?: number | undefined; /** PW2: opened by a walk link, whose Finish sends the sender's Message; a one-step walk opened without one shows no walk chrome (U8081c). */ linked?: boolean; /** PW12: the walk's Edit key. */ onEdit?: () => void }) => {
   const steps = untrack(() => walkSteps(props.text, props.name));
   const last = steps.length - 1;
   const stepAt = (at: number) => steps[at] ?? steps[last] ?? { title: props.name, text: props.text, marks: [{ type: "text", raw: props.name, text: props.name }] };
@@ -141,11 +144,6 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
     finished = true;
     remember(null);
     props.onFinish();
-
-    if (props.stays) {
-      finished = false;
-      setIndex(0);
-    }
   };
 
   const next = () => (index() === last ? finish() : go(index() + 1));
@@ -176,6 +174,49 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
     if (editKey(event, onButton) || stepKey(event, onButton)) event.preventDefault();
   };
 
+  const bare = () => steps.length === 1 && !props.linked;
+  const [side, setSide] = createSignal<"left" | "right" | null>(null);
+  const [focused, setFocused] = createSignal<"left" | "right" | null>(null);
+
+  const sideAt = (event: MouseEvent, area: HTMLElement) => {
+    const box = area.getBoundingClientRect();
+
+    if (event.clientX - box.left < STRIP) return index() > 0 ? "left" : null;
+
+    return box.right - event.clientX < STRIP ? "right" : null;
+  };
+
+  const onStripClick = (event: MouseEvent) => {
+    const target = event.target;
+
+    if (!(event.currentTarget instanceof HTMLElement) || !(target instanceof Element) || target.closest("a, button, input, textarea, [contenteditable=true]") || !window.getSelection()?.isCollapsed) return;
+
+    const scrolled = scroller();
+
+    if (scrolled && target === scrolled && event.clientX >= scrolled.getBoundingClientRect().left + scrolled.clientWidth) return;
+
+    const at = sideAt(event, event.currentTarget);
+
+    if (at === "left") go(index() - 1);
+    else if (at === "right") next();
+  };
+
+  const arrow = (at: "left" | "right") => {
+    const finishing = () => at === "right" && index() === last;
+    const label = () => at === "left" ? copy.walkBack : finishing() ? copy.walkFinish : copy.walkNext;
+    const key = () => at === "left" ? "←" : finishing() ? "Enter" : "→";
+
+    return (
+      <Tip kind="changing" text={`${label()} (${key()})`}>
+        {trigger => (
+          <button {...trigger({ onFocusIn: () => setFocused(at), onFocusOut: () => setFocused(null) })} type="button" class="walk-arrow" data-side={at} data-shown={side() === at || focused() === at || finishing() ? "" : undefined} data-finish={finishing() ? "" : undefined} aria-label={label()} onClick={() => at === "left" ? go(index() - 1) : next()}>
+            <Icon name={finishing() ? "check" : at} />
+          </button>
+        )}
+      </Tip>
+    );
+  };
+
   const outline = () => (
     <div class="walk-steps">
       <For each={steps}>{(step, at) => <Row step={step} done={at() < index()} current={at() === index()} onPick={() => { go(at()); setListOpen(false); }} />}</For>
@@ -183,36 +224,28 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
   );
 
   return (
-    <section class="walk" ref={el => { root = el; watch(el); }} tabindex="-1" aria-label={props.name} data-walk data-step={index() + 1} data-steps={steps.length} data-folded={folded() ? "" : undefined} onKeyDown={onKeyDown}>
-      <nav class="walk-outline" aria-label={copy.walkOutline}>
-        <Show when={folded()} fallback={<><Show when={!props.stays}><h2 class="walk-name">{props.name}</h2></Show>{outline()}</>}>
+    <section class="walk" ref={el => { root = el; watch(el); }} tabindex="-1" aria-label={props.name} data-walk data-step={index() + 1} data-steps={steps.length} data-folded={folded() ? "" : undefined} data-bare={bare() ? "" : undefined} onKeyDown={onKeyDown}>
+      <Show when={!bare()}><nav class="walk-outline" aria-label={copy.walkOutline}>
+        <Show when={folded()} fallback={outline()}>
           <Collapsible.Root open={listOpen()} onOpenChange={open => setListOpen(open)}>
             <Collapsible.Trigger data-button="quiet" class="walk-fold">{copy.walkFolded(index() + 1, steps.length)}<Marks marks={stepAt(index()).marks} /></Collapsible.Trigger>
             <Collapsible.Content>{outline()}</Collapsible.Content>
           </Collapsible.Root>
         </Show>
-      </nav>
-      <div class="walk-main" data-pad-width={appSettings().padWidth}>
+      </nav></Show>
+      <div class="walk-main" data-pad-width={appSettings().padWidth} onPointerMove={event => setSide(sideAt(event, event.currentTarget))} onPointerLeave={() => setSide(null)} onClick={onStripClick}>
         <div class="walk-step" ref={slide}>
-          <header class="walk-head">
+          <Show when={!bare()}><header class="walk-head">
             <h2 class="walk-title"><Marks marks={stepAt(index()).marks} /></h2>
-            <Show when={!folded()}><span class="walk-count" aria-live="polite">{copy.walkCount(index() + 1, steps.length)}</span></Show>
-          </header>
+          </header></Show>
           <div class="walk-body pad-body" ref={el => { body = el; makeEventListener(el, "scroll", measure, { capture: true }); }} data-more={more() ? "" : undefined}>
             <DrawerExpandContext value={null}><Loading>
               <PadRichEditor label={props.name} text={stepAt(index()).text} readonly onChange={() => {}} onText={() => {}} onBlur={() => {}} onReady={ready => { editor = ready; ready.setText(stepAt(index()).text); queueMicrotask(measure); }} />
             </Loading></DrawerExpandContext>
           </div>
         </div>
-        <footer class="walk-foot">
-          <Show when={index() > 0}>
-            <button type="button" data-button="quiet" onClick={() => go(index() - 1)}>{copy.walkBack}</button>
-          </Show>
-          <span class="walk-keys">{copy.walkHint}</span>
-          <button type="button" class="walk-next" data-button="primary" onClick={next}>
-            <Show when={index() === last} fallback={copy.walkNext}>{copy.walkFinish}</Show>
-          </button>
-        </footer>
+        <Show when={index() > 0}>{arrow("left")}</Show>
+        <Show when={!bare()}>{arrow("right")}</Show>
       </div>
     </section>
   );
