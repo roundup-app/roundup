@@ -305,26 +305,37 @@ fn a3516c_all_profiles_keep_the_renderer_choice() {
     let config = s.root.path().join("chosen-config");
     std::fs::create_dir_all(&config).unwrap();
     let config_text = config.to_str().unwrap();
-    let launcher = Launcher::from_vars(
-        vars(&[
-            ("CLAUDE_CONFIG_DIR", config_text),
-            ("ROUNDUP_RUP_BIN", s.rup.to_str().unwrap()),
-            ("HOME", s.root.path().to_str().unwrap()),
-        ]),
-        &s.rup.with_file_name("fake-daemon"),
-    )
-    .unwrap();
+    // A3516f: each way a user chooses the classic renderer, from settings or from the shell.
+    type Variable = Option<(&'static str, &'static str)>;
+    let (flicker, alternate) = (
+        Some(("CLAUDE_CODE_NO_FLICKER", "0")),
+        Some(("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN", "1")),
+    );
+    // (settings `env`, shell)
+    let classic: [(Variable, Variable); 5] = [
+        (None, None),
+        (flicker, None),
+        (alternate, None),
+        (None, flicker),
+        (None, alternate),
+    ];
     for tui in [Some("fullscreen"), Some("default"), None] {
-        for overrides in [false, true] {
+        for (in_settings, in_shell) in classic {
+            let overrides = in_settings.is_some() || in_shell.is_some();
+            let mut pairs = vec![
+                ("CLAUDE_CONFIG_DIR", config_text),
+                ("ROUNDUP_RUP_BIN", s.rup.to_str().unwrap()),
+                ("HOME", s.root.path().to_str().unwrap()),
+            ];
+            pairs.extend(in_shell);
+            let launcher =
+                Launcher::from_vars(vars(&pairs), &s.rup.with_file_name("fake-daemon")).unwrap();
             let mut source = json!({});
             if let Some(tui) = tui {
                 source["tui"] = json!(tui);
             }
-            if overrides {
-                source["env"] = json!({
-                    "CLAUDE_CODE_NO_FLICKER": "0",
-                    "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1"
-                });
+            if let Some((key, value)) = in_settings {
+                source["env"] = json!({ key: value });
             }
             std::fs::write(config.join("settings.json"), source.to_string()).unwrap();
             for (_, role, pair) in
@@ -349,8 +360,8 @@ fn a3516c_all_profiles_keep_the_renderer_choice() {
                         .collect();
                     let settings = read(Path::new(Setup::after(&argv, "--settings").unwrap()));
                     assert!(settings.get("tui").is_none());
-                    // A3516f: only a fullscreen user without their own value gets `1`.
-                    let supplied = tui == Some("fullscreen") && !overrides;
+                    // A3516f: only a user who did not pick another renderer and has no own value gets `1`.
+                    let supplied = matches!(tui, Some("fullscreen") | None) && !overrides;
                     let flicker = command
                         .get_envs()
                         .find(|(key, _)| *key == "CLAUDE_CODE_NO_FLICKER")

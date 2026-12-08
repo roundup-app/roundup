@@ -272,21 +272,16 @@ pub fn with_defaults(mut pair: Resolved, role: Role, child: bool, scout: bool) -
     pair
 }
 
-/// U3802: refuse launch Engines before allocating an Agent or starting a program. An Engine a
-/// start names is the user's choice (M12's shape), so an Agent's call naming one is
-/// `INVALID_PARAMS`; this reads the call's own param, never an Engine roundup materialized.
-pub fn check_engine(actor: &contracts::Actor, engine: Option<&str>) -> Result<(), RpcError> {
-    if let Some(id) = engine {
-        if actor.kind != contracts::ActorKind::User {
-            return Err(invalid("only the user sets an engine: omit engine".into()));
-        }
-        if !list().engines.iter().any(|offer| offer.id == id) {
-            return Err(invalid(format!(
-                "engine {id:?} is not one the Daemon lists"
-            )));
-        }
+/// U3802: refuse launch Engines before allocating an Agent or starting a program. Any caller may
+/// name a listed Engine; one the Daemon does not list is `INVALID_PARAMS`. This reads the call's
+/// own param, never an Engine roundup materialized.
+pub fn check_engine(engine: Option<&str>) -> Result<(), RpcError> {
+    match engine {
+        Some(id) if !list().engines.iter().any(|offer| offer.id == id) => Err(invalid(format!(
+            "engine {id:?} is not one the Daemon lists"
+        ))),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// U3801: an Agent cannot select broader launch permissions on the user's behalf.
@@ -313,21 +308,9 @@ mod tests {
         // Only Claude Code is an Adapter engine, so a start naming another engine fails before
         // any extras resolve.
         for engine in ["pi", "amp"] {
-            let err = check_engine(&contracts::Actor::user(), Some(engine)).unwrap_err();
+            let err = check_engine(Some(engine)).unwrap_err();
             assert_eq!(err.code, code::INVALID_PARAMS);
         }
-    }
-
-    #[test]
-    fn u3802_only_the_user_names_an_engine() {
-        let agent = contracts::Actor {
-            kind: contracts::ActorKind::Agent,
-            id: "a".into(),
-            parent: None,
-        };
-        let err = check_engine(&agent, Some("claude-code")).unwrap_err();
-        assert_eq!(err.code, code::INVALID_PARAMS);
-        assert!(err.message.contains("only the user sets an engine"));
     }
 
     fn project() -> ProjectModels {
@@ -463,7 +446,7 @@ mod tests {
             ]
         );
         assert_eq!(current(), "claude-code");
-        assert!(check_engine(&contracts::Actor::user(), Some("opencode")).is_ok());
+        assert!(check_engine(Some("opencode")).is_ok());
     }
 
     #[test]
@@ -495,7 +478,7 @@ mod tests {
         let engines = list().engines;
         assert_eq!(engines[2].id, "codex");
         assert_eq!(engines[2].label, "Codex");
-        assert!(check_engine(&contracts::Actor::user(), Some("codex")).is_ok());
+        assert!(check_engine(Some("codex")).is_ok());
     }
 
     #[test]

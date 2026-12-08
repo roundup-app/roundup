@@ -32,6 +32,22 @@ async fn state(f: &Fixture, id: &str) -> Result<Value, rpc::RpcError> {
     f.call("agent.worktreeState", json!({"id": id})).await
 }
 
+/// Waits until the change stream has told the fold that `id`'s Worktree holds a change.
+async fn until_dirty(events: &mut rpc::Live, id: &str) {
+    loop {
+        let event = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv())
+            .await
+            .expect("the fold told of the write in time")
+            .unwrap();
+        if let contracts::EventData::AgentWorktreeState(folded) = event.data
+            && folded.id == id
+            && folded.state.dirty
+        {
+            return;
+        }
+    }
+}
+
 async fn on(f: &Fixture) -> (String, std::path::PathBuf) {
     f.call("project.setWorktrees", json!({"on": true, "check": null}))
         .await
@@ -62,8 +78,11 @@ async fn g3_counts_commits_both_ways_and_untracked_files() {
         state(&f, &id).await.unwrap(),
         json!({"ahead": 1, "behind": 1, "dirty": false})
     );
+    // WF8928a: a file write reaches the fold through the change stream, not through the read.
+    let mut events = f.bus.subscribe();
     std::fs::write(path.join("loose.txt"), "x").unwrap();
     let status = git(&path, &["status", "--porcelain=v2"]);
+    until_dirty(&mut events, &id).await;
     assert_eq!(
         state(&f, &id).await.unwrap(),
         json!({"ahead": 1, "behind": 1, "dirty": true})
@@ -196,6 +215,9 @@ async fn d9_worktree_state_returns_a_daemon_error_before_the_app_bound() {
         std::env::var("PATH").unwrap()
     ));
     let f = Fixture::in_git_project("exec sleep 30", holder);
+    // WF8928: git2 folds a files-backed repository in process with no `git` child; a reftable one,
+    // which libgit2 cannot open, still reads through `git`, and that read keeps the Daemon's bound.
+    git(f.dir.path(), &["refs", "migrate", "--ref-format=reftable"]);
     let (id, _) = on(&f).await;
     std::fs::write(enabled, "hold").unwrap();
     let result = tokio::time::timeout(Duration::from_secs(8), state(&f, &id)).await;

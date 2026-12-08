@@ -1,4 +1,5 @@
 import { For, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { Spot } from "@contracts/agent/Spot";
 import { Counts, Name, moduleKey } from "./ChangedTree";
 import { copy } from "./copy";
@@ -7,7 +8,7 @@ import type { Grouped } from "./modules";
 import { SpotList } from "./SpotLine";
 
 /** U7679c: the pane of the Overview row: the lens's modules in list order, each with its row's numbers, or the line that says the lens holds none. Shift-Tab from the first entry goes back to the list's first row (U8333a). */
-export const Overview = (props: { lens: Lens; grouped: Grouped; listed: (path: string) => boolean; /** U7704e: the tool spots, of which those of files the listing lacks are listed after the modules. */ spots: readonly Spot[]; choose: (key: string) => void; back: () => void; ready: () => void }) => {
+export const Overview = (props: { corner: JSX.Element; lens: Lens; grouped: Grouped; listed: (path: string) => boolean; /** U7704e: the tool spots, of which those of files the listing lacks are listed after the modules. */ spots: readonly Spot[]; choose: (key: string) => void; back: () => void; ready: () => void }) => {
   let pane: HTMLElement | undefined;
 
   onSettled(() => { props.ready(); });
@@ -18,7 +19,9 @@ export const Overview = (props: { lens: Lens; grouped: Grouped; listed: (path: s
     props.back();
   };
 
-  return <section class="changes-overview" aria-label={copy.overview} onKeyDown={back} ref={element => { pane = element; }}>
+  return <div class="module-pane">
+    <header class="module-head"><div class="module-identity" />{props.corner}</header>
+    <section class="changes-overview" aria-label={copy.overview} onKeyDown={back} ref={element => { pane = element; }}>
     <Show when={props.grouped.modules.length > 0} fallback={<p>{copy.noChangesIn(copy.lenses[props.lens])}</p>}>
       <ul>
         <For each={props.grouped.modules}>{module => <li>
@@ -31,5 +34,6 @@ export const Overview = (props: { lens: Lens; grouped: Grouped; listed: (path: s
       </ul>
     </Show>
     <SpotList spots={props.spots.filter(spot => !props.listed(spot.path))} />
-  </section>;
+    </section>
+  </div>;
 };

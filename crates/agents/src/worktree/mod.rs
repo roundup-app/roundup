@@ -1,7 +1,8 @@
 //! Git worktrees for Agents (G1/G2, `scenarios/worktrees.md`). The `git` command, run with
 //! `rpc::busy::command` and no shell: `git worktree add` and `git branch` are the same
 //! operations a user runs, and the user's own hooks and config apply (`docs/worktrees.md`).
-//! `git2` is rejected there: a native dependency whose rebase reports conflicts differently.
+//! `git2` stays rejected for writes (worktree add, rebase): its rebase reports conflicts
+//! differently. Reads of a kept Worktree's state use it (`fold`, WF8928), falling back to `git`.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -11,7 +12,6 @@ use std::time::{Duration, Instant};
 
 use contracts::agent::WorktreeState;
 use rpc::{RpcError, code};
-use sha2::Digest;
 
 /// What provisioning makes. `RailNode.worktree` (`contracts::agent::Worktree`) stores the same
 /// three values as strings.
@@ -288,7 +288,7 @@ impl Git {
         {
             return Err(invalid("branch_checked_out", &worktree.branch));
         }
-        let commit = existing.clone().unwrap_or(commit);
+        let commit = self.start_commit(project, &worktree.base, branch, existing.clone(), commit);
         // Provisioning can precede the first launch. A fresh ownership ref also prevents a
         // stale recovery plan from claiming a later reservation for the same Agent.
         let mut nonce = [0u8; 16];
@@ -340,6 +340,7 @@ impl Git {
             "start\n{create_branch}create {} {}\nprepare\ncommit\n",
             plan.owner, plan.commit
         );
+        let started = Instant::now();
         self.update_refs(project, &input)?;
         if !plan.keeps_branch() {
             self.record_made(
@@ -348,6 +349,8 @@ impl Git {
                 &format!("refs/heads/{}", plan.worktree.branch),
             )?;
         }
+        spawn_trace(plan.agent_id(), "branch", started);
+        let taking = Instant::now();
         let result = (|| {
             match spare {
                 None => self
@@ -374,6 +377,8 @@ impl Git {
             }
             Ok(plan.worktree.clone())
         })();
+        let stage = if spare.is_some() { "take" } else { "add" };
+        spawn_trace(plan.agent_id(), stage, taking);
         if result.is_err() {
             self.renewed().recover(project, plan)?;
         }
@@ -881,36 +886,6 @@ pub(crate) fn canonical_path(path: &Path) -> PathBuf {
     }
 }
 
-impl Git {
-    /// WL8772a: `<root>/<project name>-<short hash>`, the folder of a local Project's new
-    /// Worktrees and Spare Worktrees (WL8847a); `None` with no root or for a Project on a Machine.
-    pub(crate) fn worktree_parent(&self, project: &Path) -> Option<PathBuf> {
-        let local = self
-            .machine
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_none();
-        let root = self.worktree_root.as_ref().filter(|_| local)?;
-        let canonical = canonical_path(project);
-        let digest = sha2::Sha256::digest(canonical.as_os_str().as_encoded_bytes());
-        let hash: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
-        let name = canonical
-            .file_name()
-            .map_or_else(|| "root".into(), |name| name.to_string_lossy());
-        Some(root.join(format!("{name}-{hash}")))
-    }
-
-    fn worktree_path(&self, project: &Path, id: &str) -> PathBuf {
-        match self.worktree_parent(project) {
-            Some(parent) => parent.join(format!("agent-{id}")),
-            None => project
-                .join(".roundup")
-                .join("worktrees")
-                .join(format!("agent-{id}")),
-        }
-    }
-}
-
 fn invalid(name: &str, detail: impl std::fmt::Display) -> RpcError {
     RpcError::new(code::INVALID_PARAMS, format!("{name}: {detail}"))
 }
@@ -919,18 +894,18 @@ fn failed(detail: impl std::fmt::Display) -> RpcError {
     WorktreeError::Failed(detail.to_string()).into()
 }
 
-/// `cwd` mapped into `worktree_path`, the same subpath it was of `project`; `None` when `cwd` is
-/// not under `project` at all (left for the usual cwd validation to reject).
-pub fn map_cwd(project: &Path, cwd: &Path, worktree_path: &Path) -> Option<PathBuf> {
-    let relative = cwd.strip_prefix(project).ok()?;
-    Some(worktree_path.join(relative))
-}
-
 mod error;
 mod exclude;
+mod fold;
+mod fresh;
+mod location;
 pub(crate) use error::{MISSING_REFUSAL, WorktreeError};
 use exclude::exclude_worktrees;
-
+#[cfg(test)]
+pub(crate) use fold::tests::repository;
+pub(crate) use fold::{Changes, Fold};
+pub use fresh::map_cwd;
+pub(crate) use fresh::spawn_trace;
 mod adopt;
 mod command;
 #[cfg(test)]
@@ -967,34 +942,4 @@ fn is_roundup_entry(entry: &str) -> bool {
     entry
         .get(3..)
         .is_some_and(|path| path.starts_with(".roundup/"))
-}
-
-#[cfg(test)]
-mod location_tests {
-    use super::*;
-
-    #[test]
-    fn wl8772a_path_shape_names_the_project_and_its_path_hash() {
-        let data = tempfile::tempdir().unwrap();
-        let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let git = Git::with_path("").with_worktree_root(data.path().join("worktrees"));
-        let (a, b) = (
-            git.worktree_path(one.path(), "1"),
-            git.worktree_path(two.path(), "1"),
-        );
-        assert_ne!(a.parent(), b.parent());
-        assert!(a.starts_with(data.path().join("worktrees")));
-        assert!(!a.starts_with(one.path()));
-        assert_eq!(a.file_name().unwrap(), "agent-1");
-        let hash = a
-            .parent()
-            .unwrap()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
-        assert_eq!(hash.rsplit('-').next().unwrap().len(), 8);
-        let unset = Git::with_path("").worktree_path(one.path(), "1");
-        assert_eq!(unset, one.path().join(".roundup/worktrees/agent-1"));
-    }
 }

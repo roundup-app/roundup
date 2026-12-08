@@ -912,7 +912,9 @@ async fn nr10_public_worktree_evidence_preserves_head_and_completeness() {
     let (_fresh, fresh) = gh("https://github.com/acme/two/pull/23", &pushed, pending, 8);
     std::fs::copy(&fresh, &shared.worktrunk.gh).unwrap();
     // OC8788: the Daemon's watcher marks the push and signals the collector; the read only looks up.
-    shared.worktree_holds.mark(&node.id);
+    shared
+        .worktree_holds
+        .mark(&node.id, |changes| changes.refs = true);
     shared.worktrunk.signal(&shared);
     let after_push = evidence().await;
     assert!(

@@ -317,6 +317,10 @@ while True:
 pub fn launch(project: &Path, data: &Path) -> rupd_harness::Rupd {
     let rup = Path::new(env!("CARGO_BIN_EXE_rupd")).with_file_name("rup");
     assert!(rup.is_file(), "cargo build -p rup first");
+    // G2d: these Daemons keep no Spare Worktree, so each Agent's folder is the one its test names.
+    let settings = rupd::data::project_data(data, project).unwrap();
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("spare.json"), r#"{"count": 0}"#).unwrap();
     rupd_harness::start(
         Path::new(env!("CARGO_BIN_EXE_rupd")),
         project,

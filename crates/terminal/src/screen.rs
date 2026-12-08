@@ -3,8 +3,8 @@ use super::*;
 pub(super) struct ScreenState {
     pub(super) parser: ScreenParser,
     pub(super) after: u64,
-    /// X13: the last megabyte of output; its end is `after`.
-    pub(super) log: output::Log,
+    /// X13: the last megabyte of output. Its own lock, taken after the parse and never while one waits on this one.
+    pub(super) log: Arc<Mutex<output::Log>>,
     /// X16: where each reader's next `terminal.read` begins; it ends with the Terminal.
     pub(super) cursors: std::collections::HashMap<String, u64>,
     pub(super) snapshot_available: bool,
@@ -35,7 +35,7 @@ impl ScreenState {
         Self {
             parser: ScreenParser::Pending,
             after: 0,
-            log: output::Log::default(),
+            log: Arc::default(),
             cursors: Default::default(),
             snapshot_available,
             scrollback_rows,
@@ -172,16 +172,18 @@ impl Terminals {
                 "original Terminal is no longer available in this Project",
             ));
         }
-        let state = entry.screen.locked("terminal screen lock")?;
-        let data = state.log.raw(params.after)?;
+        let log = Arc::clone(&entry.screen.locked("terminal screen lock")?.log);
         let id = entry.info.id.clone();
         let incarnation = entry.info.incarnation.clone();
-        let after = state.log.end();
-        if params.after < state.log.start() {
+        drop(table);
+        let log = log.locked("terminal log lock")?;
+        let data = log.raw(params.after)?;
+        let after = log.end();
+        if params.after < log.start() {
             return Ok(CatchUp::Gap {
                 id,
                 incarnation,
-                from: state.log.start(),
+                from: log.start(),
                 after,
             });
         }
