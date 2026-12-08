@@ -57,6 +57,7 @@ export const holdThenCut = (apply: () => void, awaitsView = true, after?: () => 
     releases.delete(release);
 
     if (awaitsView) { setHolding(false); flush(); }
+
     // The cut is one frame of the live page; the transition's own frames would repaint the centre and hold `finished` for two more.
     transition?.skipTransition();
 
