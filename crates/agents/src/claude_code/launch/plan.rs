@@ -228,6 +228,8 @@ fn settings_json(spec: &Spec<'_>, facts: &Facts) -> Result<Value, RpcError> {
     Ok(Value::Object(settings))
 }
 
+pub(super) const NO_FLICKER: &str = "CLAUDE_CODE_NO_FLICKER";
+
 /// User env wins over defaults; identity, PATH and the named lean exclusion are explicit.
 fn env(spec: &Spec<'_>, facts: &Facts, agent_id: String) -> Map<String, Value> {
     let mut env = Map::new();
@@ -247,6 +249,16 @@ fn env(spec: &Spec<'_>, facts: &Facts, agent_id: String) -> Map<String, Value> {
         {
             env.insert(key.into(), default.into());
         }
+    }
+    // A3516f: a fullscreen user keeps fullscreen after Claude Code counted failed starts.
+    if facts.carried.get("tui").and_then(Value::as_str) == Some("fullscreen")
+        && facts
+            .carried
+            .pointer("/env/CLAUDE_CODE_NO_FLICKER")
+            .is_none()
+        && !spec.launcher.user_defaults.contains(NO_FLICKER)
+    {
+        env.insert(NO_FLICKER.into(), "1".into());
     }
     env.insert("ROUNDUP_AGENT_ID".into(), agent_id.into());
     env.insert("PATH".into(), facts.path.to_string_lossy().into());

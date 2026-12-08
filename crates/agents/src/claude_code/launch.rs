@@ -389,6 +389,7 @@ impl Launcher {
             "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS",
             "CLAUDE_CODE_PLUGIN_DIR_WATCH",
             SUBAGENT_CACHE_TTL,
+            plan::NO_FLICKER,
         ]
         .into_iter()
         .filter(|name| var(name).is_some())
