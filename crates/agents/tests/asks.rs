@@ -4,6 +4,8 @@
     clippy::panic,
     clippy::indexing_slicing
 )]
+#[path = "asks/guess.rs"]
+mod guess;
 #[path = "asks/placement.rs"]
 mod placement;
 #[path = "asks/readiness.rs"]
@@ -57,6 +59,9 @@ struct Harness {
 }
 impl Harness {
     fn open(dir: &std::path::Path) -> Self {
+        Self::open_with(dir, "false")
+    }
+    fn open_with(dir: &std::path::Path, claude: &str) -> Self {
         let bus = Bus::new();
         // The Daemon creates `project.db` first; the stores then open inside it.
         let ctx = Ctx {
@@ -71,7 +76,7 @@ impl Harness {
                 bus.clone(),
                 terminals,
                 agents::claude_code::Launcher::new(
-                    "false",
+                    claude,
                     dir.join("config"),
                     dir.join("rup"),
                     None,

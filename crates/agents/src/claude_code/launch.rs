@@ -187,6 +187,14 @@ impl Launcher {
         }
     }
 
+    /// A8048: the next-Ask guess uses the same binary, through its own one-shot seam.
+    pub fn guess(&self) -> super::GuessCall {
+        super::GuessCall {
+            launcher: self.clone(),
+            project: None,
+        }
+    }
+
     /// The user's settings a one-shot call (Placement, the stop judge) keeps.
     /// A7180b: the stop judge uses the same binary, through its own one-shot seam.
     pub fn stop_judge(&self) -> super::StopCall {

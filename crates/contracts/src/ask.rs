@@ -108,6 +108,12 @@ pub struct ProjectTree {
     pub tree: Vec<RailNode>,
 }
 
+/// A8048: the model's guess at the owner's next Ask; `None` when the call failed or wrote nothing.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct Guess {
+    pub text: Option<String>,
+}
+
 #[derive(Deserialize, Type, JsonSchema)]
 pub struct PlaceParams {
     pub text: String,
