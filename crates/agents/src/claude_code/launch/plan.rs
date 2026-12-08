@@ -229,6 +229,7 @@ fn settings_json(spec: &Spec<'_>, facts: &Facts) -> Result<Value, RpcError> {
 }
 
 pub(super) const NO_FLICKER: &str = "CLAUDE_CODE_NO_FLICKER";
+pub(super) const ALTERNATE_SCREEN: &str = "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN";
 pub(super) const CODE_MODE: &str = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
 
 /// Whether the launch's tool options leave Claude Code's Code Mode out: its own `--tools` list
@@ -267,11 +268,10 @@ fn env(spec: &Spec<'_>, facts: &Facts, agent_id: String) -> Map<String, Value> {
         .carried
         .get("tui")
         .is_none_or(|tui| tui.as_str() == Some("fullscreen"))
-        && facts
-            .carried
-            .pointer("/env/CLAUDE_CODE_NO_FLICKER")
-            .is_none()
-        && !spec.launcher.user_defaults.contains(NO_FLICKER)
+        && [NO_FLICKER, ALTERNATE_SCREEN].iter().all(|name| {
+            facts.carried.pointer(&format!("/env/{name}")).is_none()
+                && !spec.launcher.user_defaults.contains(name)
+        })
     {
         env.insert(NO_FLICKER.into(), "1".into());
     }
