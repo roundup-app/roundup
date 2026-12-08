@@ -360,7 +360,10 @@ impl Agents {
         &self,
         wire: &str,
     ) -> Result<Option<Vec<contracts::agent::PinCheck>>, RpcError> {
-        Ok(self.shared.rail().pin_checks(crate::rail::agent_id(wire)?)?)
+        Ok(self
+            .shared
+            .rail()
+            .pin_checks(crate::rail::agent_id(wire)?)?)
     }
 
     /// RS8854: the cause Agent `wire`'s current Attempt ended with, kept across a Daemon restart.

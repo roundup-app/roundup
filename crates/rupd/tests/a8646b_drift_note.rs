@@ -94,7 +94,9 @@ impl Run {
     fn stored_checks(&self) -> Value {
         let db = rusqlite::Connection::open(self._dir.path().join("project.db")).unwrap();
         let stored: Option<String> = db
-            .query_row("SELECT pin_checks FROM nodes WHERE id = 2", [], |row| row.get(0))
+            .query_row("SELECT pin_checks FROM nodes WHERE id = 2", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         stored.map_or(Value::Null, |json| serde_json::from_str(&json).unwrap())
     }

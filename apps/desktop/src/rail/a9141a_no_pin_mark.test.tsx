@@ -5,7 +5,7 @@ import { mountRail, rowOf, settled } from "./railFixture";
 
 afterEach(cleanup);
 
-const pinned = { pin: { facts: ["one", "two"] }, pin_checks: [{ fact: 1, kind: "drifted", note: "built it" }, { fact: 2, kind: "clashed", note: "no" }, { fact: 3, kind: "held" }] };
+const pinned = { pin: { facts: ["one", "two"] }, pin_checks: [{ fact: 1, kind: "drifted", note: "built it" }, { fact: 2, kind: "clashed", note: "no" }] };
 
 const mount = () => mountRail([agent("a", "idle", "ready", { ...pinned, can_continue_here: false }), agent("b", "idle", "ready")], [], () => null, () => false, { drawer: true });
 
