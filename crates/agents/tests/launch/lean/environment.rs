@@ -44,7 +44,7 @@ fn lc26_the_users_hooks_and_permissions_pass_through() {
 
 #[test]
 fn lc24_the_launch_adds_only_its_listed_keys() {
-    const LISTED: [&str; 12] = [
+    const LISTED: [&str; 13] = [
         "ROUNDUP_AGENT",
         "ROUNDUP_AGENT_ID",
         "RUPD_SOCKET",
@@ -55,6 +55,7 @@ fn lc24_the_launch_adds_only_its_listed_keys() {
         "CLAUDE_CODE_PLUGIN_DIR_WATCH",
         "CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF",
         "ENABLE_TOOL_SEARCH",
+        "CLAUDE_CODE_NO_FLICKER",
         "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
         "", // A15's removed markers: `get_envs` reports a key with no value
     ];
