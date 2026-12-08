@@ -332,12 +332,12 @@ impl Queuer {
             Box::pin(async move { this.start_door(&user, &id).await.map(|_| ()) })
         };
         if let Err(err) = self.pass(&nodes, &todos, &mut start).await {
-            eprintln!("rupd: workstream queue: {}", err.message);
+            log::warn!("rupd: workstream queue: {}", err.message);
         }
     }
 
     /// Follow the Bus: a count change or a done or deleted Todo that an entry waits for runs a pass.
-    pub async fn watch(self, mut events: tokio::sync::broadcast::Receiver<contracts::Event>) {
+    pub async fn watch(self, mut events: rpc::Live) {
         use tokio::sync::broadcast::error::RecvError;
         loop {
             let lagged = match events.recv().await {
@@ -381,6 +381,14 @@ impl Queuer {
 
     /// Whether the running set differs from the one the last pass counted.
     async fn count_changed(&self) -> bool {
+        // RT8881b: with nothing queued a pass starts nothing, so an event must not read the Rail.
+        if self
+            .agents
+            .queue_entries()
+            .is_ok_and(|entries| entries.is_empty())
+        {
+            return false;
+        }
         let Ok(nodes) = self.nodes().await else {
             return false;
         };

@@ -40,74 +40,97 @@ impl Write for EndWatch<'_> {
     }
 }
 
-/// Feed queued writes to the core. It blocks on a program that does not read, which is why it has a
-/// thread of its own instead of one from the pool `kill` also needs.
-pub(super) fn type_queued(
+/// Feed queued writes to the core as one task of the runtime. Each input runs on the blocking pool:
+/// an effect may wait on the program, and must never hold a runtime worker.
+pub(super) async fn type_queued(
     number: u64,
-    queued: mpsc::Receiver<Input>,
-    mut writer: Box<dyn Write + Send>,
+    mut queued: tokio::sync::mpsc::Receiver<Input>,
+    writer: Box<dyn Write + Send>,
     clock: Arc<dyn Fn() -> f64 + Send + Sync>,
 ) {
-    for input in queued {
-        match input {
-            Input::Bytes(bytes, samples) => {
-                if let Err(err) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
-                    eprintln!("terminal {number}: input stopped: {err}");
-                    return;
-                }
-                let written = if samples.is_empty() {
-                    None
-                } else {
-                    Some(clock())
-                };
-                for sample in samples {
-                    match sample.locked("sample lock") {
-                        Ok(mut sample) => sample.written = written,
-                        Err(err) => {
-                            eprintln!("terminal {number}: input stopped: {err}");
-                            return;
-                        }
-                    }
-                }
-            }
-            Input::Effect(effect, completed) => {
-                if !completed.is_closed() {
-                    let mut watch = EndWatch {
-                        inner: &mut *writer,
-                        ended: false,
-                    };
-                    let result = effect(&mut watch);
-                    if watch.ended {
-                        return;
-                    }
-                    let _ = completed.send(result);
-                }
-            }
+    let mut writer = Some(writer);
+    while let Some(input) = queued.recv().await {
+        let Some(mut sink) = writer.take() else {
+            return;
+        };
+        let clock = Arc::clone(&clock);
+        let Ok((sink, go_on)) = tokio::task::spawn_blocking(move || {
+            let go_on = type_one(number, input, &mut *sink, &*clock);
+            (sink, go_on)
+        })
+        .await
+        else {
+            return;
+        };
+        if !go_on {
+            return;
         }
+        writer = Some(sink);
     }
 }
 
-/// Read until the stream closes, publishing every chunk before the reader reports the exit.
-pub(super) fn read(
+/// Type one queued input; false once the writer can take no more.
+pub(super) fn type_one(
+    number: u64,
+    input: Input,
+    writer: &mut (dyn Write + Send),
+    clock: &(dyn Fn() -> f64 + Send + Sync),
+) -> bool {
+    match input {
+        Input::Bytes(bytes, samples) => {
+            if let Err(err) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
+                log::warn!("terminal {number}: input stopped: {err}");
+                return false;
+            }
+            let written = if samples.is_empty() {
+                None
+            } else {
+                Some(clock())
+            };
+            for sample in samples {
+                match sample.locked("sample lock") {
+                    Ok(mut sample) => sample.written = written,
+                    Err(err) => {
+                        log::warn!("terminal {number}: input stopped: {err}");
+                        return false;
+                    }
+                }
+            }
+        }
+        Input::Effect(effect, completed) => {
+            if !completed.is_closed() {
+                let mut watch = EndWatch {
+                    inner: writer,
+                    ended: false,
+                };
+                let result = effect(&mut watch);
+                if watch.ended {
+                    return false;
+                }
+                let _ = completed.send(result);
+            }
+        }
+    }
+    true
+}
+
+/// Publish one chunk of output to the recorder, screen, log, status records and listeners.
+pub(super) fn publish(
     shared: &Shared,
     number: u64,
-    mut reader: Box<dyn Read + Send>,
+    data: &[u8],
     recorder: &OnceLock<Mutex<recorder::Recording>>,
     screen: &Mutex<ScreenState>,
     output: &broadcast::Sender<Chunk>,
 ) -> Result<(), Error> {
-    let mut chunk = [0u8; READ_CHUNK];
-    // Linux reports the closed PTY as an error, macOS as end of file: both mean "no more output".
-    while let Ok(read) = reader.read(&mut chunk) {
-        if read == 0 {
-            break;
-        }
-        let data = within(&chunk, ..read);
+    let read = data.len();
+    {
         if let Some(recorder) = recorder.get() {
             let at = (shared.clock)();
             recorder.locked("recorder lock")?.read(data, at)?;
         }
-        let (seen, reported) = {
+        let log = Arc::clone(&screen.locked("terminal screen lock")?.log);
+        let (seen, reported, offset, mut log) = {
             let mut state = screen.locked("terminal screen lock")?;
             let offset = state.after;
             let parsed = state.ensure_parser().map(|parser| {
@@ -118,12 +141,8 @@ pub(super) fn read(
             });
             let reported = state.status.feed(data, (shared.clock)());
             state.after += read as u64;
-            state.log.push(data);
-            // Sent under the lock so a snapshot's `after` and a subscription's start never straddle a chunk.
-            let _ = output.send(Chunk {
-                offset,
-                bytes: Arc::from(data),
-            });
+            // Taken before the screen lock is released, so a snapshot that sees the new `after` waits for the push below.
+            let log = log.locked("terminal log lock")?;
             let seen = match parsed {
                 Some(Ok(seen)) => {
                     for request in &seen.requests {
@@ -134,14 +153,25 @@ pub(super) fn read(
                     seen
                 }
                 Some(Err(_)) => {
-                    eprintln!("terminal {number}: screen parser panicked; snapshots are off");
+                    log::error!("terminal {number}: screen parser panicked; snapshots are off");
                     state.parser = ScreenParser::Failed;
                     Seen::default()
                 }
                 None => Seen::default(),
             };
-            (seen, reported)
+            (seen, reported, offset, log)
         };
+        {
+            log.push(data);
+            // Sent under the log's lock so a subscription's start and a catch-up's end never straddle a chunk.
+            if output.receiver_count() > 0 {
+                let _ = output.send(Chunk {
+                    offset,
+                    bytes: Arc::from(data),
+                });
+            }
+        }
+        drop(log);
         if shared.answer_status_query.load(Ordering::Relaxed) && !reported.reply.is_empty() {
             shared.type_into(number, reported.reply);
         }
@@ -162,14 +192,16 @@ impl Shared {
         let handle = match self.table() {
             Ok(table) => table.get(&number).and_then(|entry| entry.handle.clone()),
             Err(err) => {
-                eprintln!("terminal {number}: reply dropped: {err}");
+                log::warn!("terminal {number}: reply dropped: {err}");
                 return;
             }
         };
         if let Some(handle) = handle
-            && let Err(err) = handle.input.try_send(Input::Bytes(bytes, Vec::new()))
+            && let Err(err) = handle
+                .input
+                .try_send(Input::Bytes(Keys::from_slice(&bytes), Vec::new()))
         {
-            eprintln!("terminal {number}: scheme reply dropped: {err}");
+            log::warn!("terminal {number}: scheme reply dropped: {err}");
         }
     }
 
@@ -178,7 +210,7 @@ impl Shared {
         let palette = match self.scheme.locked("terminal scheme lock") {
             Ok(palette) => *palette,
             Err(err) => {
-                eprintln!("terminal {number}: replies dropped: {err}");
+                log::warn!("terminal {number}: replies dropped: {err}");
                 return;
             }
         };
@@ -194,5 +226,82 @@ impl Shared {
         if !replies.is_empty() {
             self.type_into(number, replies);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::tests::ALLOCATOR;
+    use stats_alloc::Region;
+
+    #[test]
+    fn tl8932c_publish_releases_the_screen_lock_before_the_log_append() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
+        let screen = Arc::new(Mutex::new(ScreenState::new(80, 24)));
+        let (output, mut listener) = broadcast::channel::<Chunk>(256);
+        let seen = Arc::clone(&screen);
+        let received = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&received);
+        let listening = std::thread::spawn(move || {
+            let mut free = Vec::with_capacity(256);
+            while let Ok(chunk) = listener.blocking_recv() {
+                free.push((chunk.bytes.len(), seen.try_lock().is_ok()));
+                counted.fetch_add(1, Ordering::SeqCst);
+            }
+            free
+        });
+        let chunk: Vec<u8> = b"x\r".iter().copied().cycle().take(8192).collect();
+        let mut published = 0;
+        let mut publish = |data: &[u8]| {
+            publish(
+                &terminals.shared,
+                1,
+                data,
+                &OnceLock::new(),
+                &screen,
+                &output,
+            )
+            .unwrap();
+            published += 1;
+            while received.load(Ordering::SeqCst) < published {
+                std::thread::yield_now();
+            }
+        };
+        for _ in 0..200 {
+            publish(&chunk);
+        }
+        let region = Region::new(ALLOCATOR);
+        publish(&chunk);
+        let allocated = region.change().allocations;
+        drop(output);
+        let free = listening.join().unwrap();
+        assert_eq!(free.len(), 201);
+        assert!(free.iter().all(|(len, free)| *len == 8192 && *free));
+        assert!(allocated <= 1, "a chunk allocated {allocated} times");
+    }
+
+    #[test]
+    fn tl8932e_a_snapshot_cut_never_lies_beyond_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
+        let screen = Arc::new(Mutex::new(ScreenState::new(80, 24)));
+        let (output, _listener) = broadcast::channel::<Chunk>(256);
+        let publishing = {
+            let (shared, screen) = (Arc::clone(&terminals.shared), Arc::clone(&screen));
+            std::thread::spawn(move || {
+                for _ in 0..2000 {
+                    publish(&shared, 1, b"hello\r\n", &OnceLock::new(), &screen, &output).unwrap();
+                }
+            })
+        };
+        while !publishing.is_finished() {
+            let state = screen.lock().unwrap();
+            let after = Terminals::settled_after(&state).unwrap();
+            assert_eq!(after, state.after);
+            state.log.lock().unwrap().raw(after).unwrap();
+        }
+        publishing.join().unwrap();
     }
 }

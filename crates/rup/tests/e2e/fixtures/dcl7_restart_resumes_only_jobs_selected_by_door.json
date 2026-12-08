@@ -43,6 +43,15 @@
     },
     {
       "match": {
+        "userMessage": "Read the stop note.",
+        "hasToolResult": false
+      },
+      "response": {
+        "content": "Noted."
+      }
+    },
+    {
+      "match": {
         "userMessage": "[digest]",
         "hasToolResult": false
       },

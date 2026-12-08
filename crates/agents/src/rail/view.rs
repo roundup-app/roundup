@@ -12,6 +12,15 @@ pub(super) fn load_nodes(
     load_with(db, include_preparation, 0, |node, _| node)
 }
 
+/// RT8881c: the one node `id` as `load_nodes` presents it, read by its own key; a node a pending closure hides is gone.
+pub(super) fn load_one(db: &Connection, id: i64) -> Result<Option<RailNode>, StoreError> {
+    let mut query = db.prepare_cached(&format!("{NODES} WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM closed_sources WHERE published=0 AND (workstream=nodes.id OR agent=nodes.id))"))?;
+
+    Ok(query
+        .query_row([id], |row| Ok(NodeRow::read(row)?.into_node()))
+        .optional()?)
+}
+
 fn load_with<T>(
     db: &Connection,
     include_preparation: bool,
@@ -279,7 +288,7 @@ mod tests {
                     .get_status(StatementStatus::VmStep)
             })
             .sum();
-        eprintln!("forty Workstreams: {steps} SQLite instructions");
+        log::warn!("forty Workstreams: {steps} SQLite instructions");
         // Start attribution, the Machine, the adopted flag, the CI link, the Engine and the pin checks each add
         // one projected column: one instruction per row.
         assert!(
@@ -324,7 +333,7 @@ mod tests {
                 let prepared = region.change();
                 let out = walk(flat, topology, &mut |node, _| Ok(node)).unwrap();
                 let total = region.change();
-                eprintln!(
+                log::warn!(
                     "RAIL count={count} branching={branching} prep={prepared:?} walk={:?} total={total:?}",
                     total - prepared
                 );

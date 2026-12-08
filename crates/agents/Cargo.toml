@@ -5,6 +5,7 @@ license.workspace = true
 version.workspace = true
 
 [dependencies]
+log = "0.4"
 async-trait.workspace = true
 contracts = { path = "../contracts" }
 backon = "1"
@@ -21,6 +22,8 @@ regex.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 flate2 = "1"
+# WF8928: Worktree state read in process; `git` still writes (docs/worktrees.md).
+git2 = { version = "0.21", default-features = false }
 fs-more = "0.8.1"
 sha2 = "0.10"
 base64.workspace = true
@@ -43,12 +46,13 @@ nix = { version = "0.28", default-features = false, features = ["signal"] }
 [target.'cfg(target_vendor = "apple")'.dependencies]
 libproc = "0.15"
 sysctl = "0.7"
+nix = { version = "0.28", default-features = false, features = ["event"] }
+native = { path = "../native", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "0.28", default-features = false, features = ["mman"] }
 
 [dev-dependencies]
-git2 = { version = "0.21", default-features = false }
 terminal = { path = "../terminal", features = ["test-support"] }
 agents = { path = ".", features = ["test-support"] }
 stats_alloc = "0.1"

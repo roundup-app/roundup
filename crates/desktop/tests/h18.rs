@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr)]
 //! H18: the App's data is temporary and cleaned up around the real `rupd` it started.
 //! The Daemon here is the built `rupd` executable behind a wrapper that gives its Agents a fake
 //! `claude`; the App is the Tauri mock runtime.

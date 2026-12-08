@@ -26,7 +26,7 @@ pub(super) struct Inner {
     pub(super) listener_started: std::sync::Once,
     /// Subscribed at `open`, before any runtime may exist, so no `agent.status` fires between
     /// `open` and the listener's first poll; `start_listener` takes it out at most once.
-    pub(super) events: Mutex<Option<tokio::sync::broadcast::Receiver<contracts::Event>>>,
+    pub(super) events: Mutex<Option<rpc::Live>>,
     /// A `Ctx` for the calls the listener makes on its own behalf (B9's resync), and where the
     /// Touches of the Messages the Daemon makes (B17) are logged.
     pub(super) touches: Arc<provenance::Touches>,
@@ -167,7 +167,7 @@ pub(super) fn trip(inner: &Inner, op: &str) -> Result<(), Error> {
 }
 
 pub(super) fn log_failure(op: &str, cause: &str) {
-    eprintln!("rupd: messages: {op} failed: {cause}");
+    log::warn!("rupd: messages: {op} failed: {cause}");
 }
 
 fn cause_of(panic: Box<dyn std::any::Any + Send>) -> String {

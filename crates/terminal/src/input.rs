@@ -23,7 +23,7 @@ impl Terminals {
             Some(recorder) => recorder.locked("recorder lock")?.receive(bytes, received)?,
             None => Vec::new(),
         };
-        handle.enqueue(id, Input::Bytes(bytes.to_vec(), samples))
+        handle.enqueue(id, Input::Bytes(Keys::from_slice(bytes), samples))
     }
 
     /// Await the physical write and flush in input order. Refusal to enqueue has no effect;
@@ -71,5 +71,76 @@ impl Terminals {
 
     fn enqueue(&self, id: &str, input: Input) -> Result<(), Error> {
         self.running(id)?.enqueue(id, input)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
+    use std::alloc::System;
+
+    #[global_allocator]
+    pub(crate) static ALLOCATOR: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
+
+    struct Sink(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Sink {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn tl8932d_a_key_allocates_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
+        let id = terminals.open_read_only("8932", 80, 24).unwrap();
+        let conn = Arc::new(
+            crate::host::tests::fake_core(Vec::new(), serde_json::json!({"exit_code": 0})).await,
+        );
+        let stream = conn.attach("t", 80, 24, 0).await.unwrap();
+        let (input, mut queued) = tokio::sync::mpsc::channel(WRITE_BACKLOG);
+        let (_ended, program_ended) = watch::channel(false);
+        let number: u64 = id.parse().unwrap();
+        {
+            let mut table = terminals.shared.table().unwrap();
+            let entry = table.get_mut(&number).unwrap();
+            entry.read_only = false;
+            entry.handle = Some(Arc::new(Handle {
+                link: Arc::new(Mutex::new(Link {
+                    conn: Arc::clone(&conn),
+                    tx: stream.sender(),
+                })),
+                core_id: "t".to_owned(),
+                machine: None,
+                input,
+                ended: program_ended,
+                recorder: Arc::new(OnceLock::new()),
+            }));
+        }
+        let keys: Vec<u8> = (0..1100).map(|n| b"abcdefgh \x7f\r"[n % 11]).collect();
+        let written = Arc::new(Mutex::new(Vec::with_capacity(keys.len())));
+        let mut sink = Sink(Arc::clone(&written));
+        let clock = || 0.0;
+        let mut type_key = |key: &[u8]| {
+            terminals.write_at(&id, key, 0.0).unwrap();
+            let Ok(next) = queued.try_recv() else {
+                panic!("no input queued")
+            };
+            assert!(crate::stream::type_one(number, next, &mut sink, &clock));
+        };
+        // The channel's first blocks are the fixture's: they fill before the counted keys.
+        keys[..100].chunks(1).for_each(&mut type_key);
+        let region = Region::new(ALLOCATOR);
+        keys[100..].chunks(1).for_each(&mut type_key);
+        let allocated = region.change().allocations;
+        assert_eq!(allocated, 0, "1000 keys allocated {allocated} times");
+        assert_eq!(*written.lock().unwrap(), keys);
     }
 }

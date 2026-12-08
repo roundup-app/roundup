@@ -6,7 +6,7 @@ import { createSignal, createStore, snapshot } from "solid-js";
 import { copy } from "./copy";
 import type { Deletion as PadDeletion } from "@contracts/pad/Deletion";
 import type { RedoDeleteParams } from "@contracts/pad/RedoDeleteParams";
-import type { Pad } from "@contracts/pad/Pad";
+import type { PadRow } from "@contracts/pad/PadRow";
 import { RpcError } from "../app/seam";
 import type { Deletion } from "@contracts/todo/Deletion";
 import { outcomeOf, type AppSeam } from "../app/seam";
@@ -307,7 +307,7 @@ export function createTodoUndo() {
 
   const remove = async (ids: number[], region = ""): Promise<boolean> => (await removeReceipt(ids, region)).length > 0;
 
-  const removePads = async (pads: readonly Pick<Pad, "name" | "incarnation">[], region = "") => {
+  const removePads = async (pads: readonly Pick<PadRow, "name" | "incarnation">[], region = "") => {
     const wanted: Asked = { kind: "pads", pads: pads.map(pad => ({ name: pad.name, incarnation: pad.incarnation, operation: crypto.randomUUID() })), region, receipts: [] };
 
     if (!connection || !mayStart(wanted)) {

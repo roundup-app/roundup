@@ -90,10 +90,20 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
+    /// `Git::state`, which the fold (WF8928) answers the same; only the fold judges `integrated`
+    /// (U7371b, amended by WF8928d).
     fn state(&self) -> contracts::agent::WorktreeState {
-        Git::from_env()
-            .state(&self.project, &self.worktree)
-            .unwrap()
+        let git = Git::from_env();
+        let state = git.state(&self.project, &self.worktree).unwrap();
+        let folded = git.fold(&self.worktree).unwrap().state();
+        assert_eq!(
+            contracts::agent::WorktreeState {
+                integrated: None,
+                ..folded
+            },
+            state
+        );
+        state
     }
 
     /// What the Agent's commit lands as on `origin/main`, pushed from the other folder.

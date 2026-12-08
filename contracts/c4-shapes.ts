@@ -185,8 +185,6 @@ type After = {
   "project/ProjectSettings": import("./generated/project/ProjectSettings").ProjectSettings;
   "project/RenameParams": import("./generated/project/RenameParams").RenameParams;
   "project/Requested": import("./generated/project/Requested").Requested;
-  "project/ResourceTotal": import("./generated/project/ResourceTotal").ResourceTotal;
-  "project/Resources": import("./generated/project/Resources").Resources;
   "project/RoleModels": import("./generated/project/RoleModels").RoleModels;
   "project/Worktrees": import("./generated/project/Worktrees").Worktrees;
   "terminal/ExitedEvent": import("./generated/terminal/ExitedEvent").ExitedEvent;
@@ -266,6 +264,7 @@ type AutomaticChanges = { name: "deliverable.changed" }
   | { name: "agent.worktreeState"; data: import("./generated/agent/WorktreeStateEvent").WorktreeStateEvent }
   | { name: "agent.printedCommands"; data: import("./generated/agent/PrintedCommandsEvent").PrintedCommandsEvent }
   | { name: "agent.made"; data: import("./generated/agent/NodeId").NodeId }
+  | { name: "agent.resourcesChanged"; data: import("./generated/agent/NodeId").NodeId }
   // T7708b adds the pull request read.
   | { name: "todo.prChecked"; data: import("./generated/todo/PrCheck").PrCheck }
   // EP8 adds the panel event.
@@ -273,9 +272,11 @@ type AutomaticChanges = { name: "deliverable.changed" }
   | { name: "config.changed" }
   | { name: "config.problem"; data: { file: string; cause: string } }
   // RF8741a adds the removal-failed event.
-  | { name: "rail.removalFailed"; data: { operation: string; ids: string[]; text: string } }
+  | { name: "rail.removalFailed"; data: { operation: string; ids: string[]; text: string; causes: import("./generated/RemovalCause").RemovalCause[] } }
   // RT8881b adds the rows-moved event.
-  | { name: "rail.nodesChanged"; data: import("./generated/agent/RailNode").RailNode[] };
+  | { name: "rail.nodesChanged"; data: import("./generated/agent/RailNode").RailNode[] }
+  // AF1 adds the draft-saved-or-gone event.
+  | { name: "feedback.drafted"; data: { agent: string; draft?: import("./generated/feedback/Draft").Draft | null } };
 
 // A5765b removes only open Events and replaces open's null result with completion.
 type RenameRequest = Extract<Before["project/Requested"], { kind: "rename" }>;
@@ -305,6 +306,8 @@ type BeforeMethodSelectors = { [K in keyof BeforeRpcMethods]: K extends Selector
   : K extends "todo.update" ? { params: BeforeRpcMethods[K]["params"] & { pr?: number | null }; result: BeforeRpcMethods[K]["result"] }
   : K extends "rail.startDoor" ? { params: BeforeRpcMethods[K]["params"] & { prompt?: string }; result: BeforeRpcMethods[K]["result"] }
   : K extends "terminal.spawn" ? { params: BeforeRpcMethods[K]["params"] & { unset: string[] }; result: BeforeRpcMethods[K]["result"] }
+  : K extends "todo.list" ? { params: BeforeRpcMethods[K]["params"]; result: import("./generated/todo/TodoRow").TodoRow[] }
+  : K extends "pad.list" ? { params: BeforeRpcMethods[K]["params"]; result: import("./generated/pad/PadRow").PadRow[] }
   : K extends "pad.create" ? { params: BeforeRpcMethods[K]["params"] & { visibility?: import("./generated/agent/RailVisibility").RailVisibility }; result: BeforeRpcMethods[K]["result"] }
   : K extends "project.get" ? { params: BeforeRpcMethods[K]["params"]; result: BeforeRpcMethods[K]["result"] & { machine: string | null } }
   : K extends "project.open" ? { params: BeforeRpcMethods[K]["params"] & { machine?: string | null }; result: { path: string } }

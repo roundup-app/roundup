@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr)]
 //! HU71: `rupd --ci` loads the bundled Extension a payload names from the checkout the runner
 //! built rupd from. The runner's layout is a temp folder: the checkout in `$RUNNER_TEMP/roundup`,
 //! rupd in `~/.roundup/bin`, origin a bare repo; no real `claude`, network or GitHub.

@@ -74,13 +74,13 @@ impl Agents {
             if let Err(error) = crate::worktree_wiring::reconcile_closed(
                 &mut rail, &recovery, project, dir, &launcher, &source,
             ) {
-                eprintln!("agents: closed source {source}: {}; kept", error.message);
+                log::warn!("agents: closed source {source}: {}; kept", error.message);
             }
         }
         for (source, copy) in rail.closed_copies()?.into_iter().filter(|_| !forked) {
             match launcher.finish_conversation(&copy) {
                 Ok(()) => rail.release_closed_copy(&source)?,
-                Err(error) => eprintln!(
+                Err(error) => log::warn!(
                     "agents: closed source {source}: {}; ownership release deferred",
                     error.message
                 ),
@@ -97,7 +97,7 @@ impl Agents {
                 continue;
             }
             let Some(plan) = plan else {
-                eprintln!("agents: {}: {UNPROVEN}; kept", node.id);
+                log::warn!("agents: {}: {UNPROVEN}; kept", node.id);
                 continue;
             };
             let settled = if ready {
@@ -116,12 +116,12 @@ impl Agents {
             };
             // G6: a record recovery refuses keeps its work and its row; the Project still opens.
             if let Err(error) = settled {
-                eprintln!("agents: {}: {}; kept", node.id, error.message);
+                log::warn!("agents: {}: {}; kept", node.id, error.message);
             }
         }
         let agents = Self {
             shared: Arc::new_cyclic(|me| Shared {
-                worktrunk: crate::worktrunk::Collector::default(),
+                github: crate::github_fold::GithubFold::default(),
                 git,
                 project_dir: project.to_owned(),
                 rail: Mutex::new(rail),
@@ -142,6 +142,7 @@ impl Agents {
                 mcp_env: std::env::var_os("ROUNDUP_MCP"),
                 channel_wait: std::env::var_os("ROUNDUP_CHANNEL_WAIT").is_none_or(|v| v != "off"),
                 posted: Default::default(),
+                drafts: Default::default(),
                 rail_view: rail_view::State {
                     statuses: Default::default(),
                     moved: Default::default(),
@@ -156,6 +157,7 @@ impl Agents {
                 steer_bound: STEER_BOUND,
                 receipt_bound: crate::RECEIPT_BOUND,
                 first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+                order_pause: crate::ORDER_PAUSE,
                 ready_bound: crate::MODE_READY_BOUND,
                 steer: crate::SteerSettings {
                     before_steer: None,
@@ -295,6 +297,12 @@ impl Agents {
         self.configure(|shared| shared.receipt_bound = bound)
     }
 
+    /// R8883a: pause `pause` instead of `ORDER_PAUSE` between an instruction's write tries.
+    #[must_use]
+    pub fn with_order_pause(self, pause: Duration) -> Self {
+        self.configure(|shared| shared.order_pause = pause)
+    }
+
     /// A7498a: wait `bound` instead of `MODE_READY_BOUND` for a Mode to take its first prompt.
     /// Call it before the first call is made.
     #[must_use]
@@ -420,7 +428,7 @@ impl Agents {
                 self.shared
                     .observe(Actor::daemon(), id, &attempt, crate::Observation::Delivered)
         {
-            eprintln!("agents: could not read {id}'s Message delivery as a turn start: {err}");
+            log::warn!("agents: could not read {id}'s Message delivery as a turn start: {err}");
         }
         // Claude Code may have taken the entries up before they were in flight.
         self.shared.events.inbox.rescan(id);
@@ -441,7 +449,7 @@ impl Agents {
             // The `submitted` seam cannot carry an error: a failed save is logged and the input
             // is not admitted, so nothing treats it as started.
             if let Err(err) = self.shared.save_input_started(id, run.attempt()) {
-                eprintln!("agents: could not persist explicit inbox input for {id}: {err}");
+                log::warn!("agents: could not persist explicit inbox input for {id}: {err}");
                 return;
             }
             run.start_input();
@@ -449,7 +457,7 @@ impl Agents {
                 return;
             };
             if let Err(err) = run.publish(&self.shared.bus, Actor::daemon(), id, status) {
-                eprintln!("agents: could not announce {id}'s admitted input: {err}");
+                log::warn!("agents: could not announce {id}'s admitted input: {err}");
             }
         }
     }
@@ -490,7 +498,7 @@ pub(super) mod tests {
     use async_trait::async_trait;
     use contracts::agent::NodeKind;
     use contracts::terminal::TitleEvent;
-    use contracts::{Actor, Event, EventData, Kind};
+    use contracts::{Actor, EventData, Kind};
     use rpc::Bus;
     use serde_json::json;
     use terminal::Terminals;
@@ -509,7 +517,7 @@ pub(super) mod tests {
         pub(crate) _dir: tempfile::TempDir,
         pub(crate) shared: Arc<Shared>,
         pub(crate) terminal: broadcast::Sender<Arc<EventData>>,
-        pub(crate) events: broadcast::Receiver<Event>,
+        pub(crate) events: rpc::Live,
         pub(crate) watcher: JoinHandle<()>,
     }
 
@@ -636,7 +644,7 @@ pub(super) mod tests {
         let bus = Bus::new();
         let terminals = Arc::new(Terminals::open(dir.path(), bus.clone()).unwrap());
         let shared = Arc::new(Shared {
-            worktrunk: crate::worktrunk::Collector::default(),
+            github: crate::github_fold::GithubFold::default(),
             git: worktree::Git::from_env(),
             project_dir: dir.path().to_owned(),
             rail: Mutex::new(rail::Rail::open(&dir.path().join("agents.db")).unwrap()),
@@ -654,6 +662,7 @@ pub(super) mod tests {
             mcp_env: None,
             channel_wait: true,
             posted: Default::default(),
+            drafts: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
                 moved: Default::default(),
@@ -673,6 +682,7 @@ pub(super) mod tests {
             steer_bound: crate::STEER_BOUND,
             receipt_bound: crate::RECEIPT_BOUND,
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+            order_pause: crate::ORDER_PAUSE,
             ready_bound: crate::MODE_READY_BOUND,
             steer: crate::SteerSettings {
                 before_steer: None,
@@ -748,7 +758,7 @@ pub(super) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bus = Bus::new();
         Arc::new(Shared {
-            worktrunk: crate::worktrunk::Collector::default(),
+            github: crate::github_fold::GithubFold::default(),
             git: worktree::Git::from_env(),
             project_dir: dir.path().to_owned(),
             rail: Mutex::new(rail::Rail::open(&dir.path().join("agents.db")).unwrap()),
@@ -766,6 +776,7 @@ pub(super) mod tests {
             mcp_env: None,
             channel_wait: true,
             posted: Default::default(),
+            drafts: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
                 moved: Default::default(),
@@ -785,6 +796,7 @@ pub(super) mod tests {
             steer_bound: crate::STEER_BOUND,
             receipt_bound: crate::RECEIPT_BOUND,
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+            order_pause: crate::ORDER_PAUSE,
             ready_bound: crate::MODE_READY_BOUND,
             steer: crate::SteerSettings {
                 before_steer: None,
@@ -852,7 +864,7 @@ pub(super) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bus = Bus::new();
         let shared = Arc::new(Shared {
-            worktrunk: crate::worktrunk::Collector::default(),
+            github: crate::github_fold::GithubFold::default(),
             git: worktree::Git::from_env(),
             project_dir: dir.path().to_owned(),
             rail: Mutex::new(rail::Rail::open(&dir.path().join("agents.db")).unwrap()),
@@ -870,6 +882,7 @@ pub(super) mod tests {
             mcp_env: None,
             channel_wait: true,
             posted: Default::default(),
+            drafts: Default::default(),
             rail_view: rail_view::State {
                 statuses: Default::default(),
                 moved: Default::default(),
@@ -889,6 +902,7 @@ pub(super) mod tests {
             steer_bound: crate::STEER_BOUND,
             receipt_bound: crate::RECEIPT_BOUND,
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+            order_pause: crate::ORDER_PAUSE,
             ready_bound: crate::MODE_READY_BOUND,
             steer: crate::SteerSettings {
                 before_steer: None,

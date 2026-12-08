@@ -9,7 +9,7 @@ mod error;
 use error::Locked;
 pub use error::{Error, FileError};
 mod host;
-pub use host::MachineLoad;
+pub use host::{MachineLoad, record_core};
 mod input;
 mod integration;
 mod output;
@@ -18,6 +18,7 @@ mod read_only;
 mod reattach;
 pub mod reconcile;
 mod remote;
+mod slots;
 mod stream;
 pub use stream::InputEnded;
 mod recorder;
@@ -31,13 +32,13 @@ pub use status::{BlockedKind, Change, ProgramState, Record};
 use screen::{ScreenParser, ScreenState, Seen};
 
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
+use tokio::sync::mpsc::{Sender as InputSender, error::TrySendError};
 
 use async_trait::async_trait;
 use base64::Engine;
@@ -149,7 +150,7 @@ struct Handle {
     core_id: String,
     /// The Machine it runs on; `None` is this Mac.
     machine: Option<String>,
-    input: SyncSender<Input>,
+    input: InputSender<Input>,
     /// True once the program has ended and the stream has drained.
     ended: watch::Receiver<bool>,
     recorder: Arc<OnceLock<Mutex<recorder::Recording>>>,
@@ -166,12 +167,15 @@ impl Handle {
             Err(TrySendError::Full(_)) => Err(Error::conflict(format!(
                 "terminal {id} is not reading its input"
             ))),
-            Err(TrySendError::Disconnected(_)) => Err(Error::internal(format!(
+            Err(TrySendError::Closed(_)) => Err(Error::internal(format!(
                 "terminal {id} can no longer take input"
             ))),
         }
     }
 }
+
+/// Bytes queued for a program: a key or a short reply stays on the stack.
+type Keys = smallvec::SmallVec<[u8; 32]>;
 
 type InputWriter = dyn Fn(Box<dyn Write + Send>) -> Box<dyn Write + Send> + Send + Sync;
 
@@ -180,7 +184,7 @@ type ExitHold = dyn Fn() + Send + Sync;
 type Effect = Box<dyn FnOnce(&mut dyn Write) -> Result<(), Error> + Send>;
 
 enum Input {
-    Bytes(Vec<u8>, Vec<recorder::Sample>),
+    Bytes(Keys, Vec<recorder::Sample>),
     Effect(Effect, tokio::sync::oneshot::Sender<Result<(), Error>>),
 }
 
@@ -196,12 +200,14 @@ struct Entry {
     /// HU17: no PTY and no input; fed by `append`.
     read_only: bool,
     screen: Arc<Mutex<ScreenState>>,
+    /// ISE8838b: when the user last typed into this Terminal, by the Daemon's (tokio) clock.
+    last_user_input: Option<tokio::time::Instant>,
 }
 
 struct Shared {
     clock: Arc<dyn Fn() -> f64 + Send + Sync>,
     bus: Bus,
-    table: Mutex<BTreeMap<u64, Entry>>,
+    table: Mutex<slots::Table<Entry>>,
     /// Wait registrations exist until the original program ends, independently of its PTY.
     program_ends: Mutex<BTreeMap<u64, watch::Receiver<bool>>>,
     /// Env var names stripped from every spawned program's environment, however they reached the
@@ -214,12 +220,10 @@ struct Shared {
     /// PS5: whether `ESC ] 7501 ; ? ST` gets its reply. Off until the daemon reads the records (#5229): a
     /// program that sees the reply stops moving its title, which the Daemon's interrupt ack reads.
     answer_status_query: AtomicBool,
-    /// ISE8838b: when the user last typed into each Terminal, by the Daemon's (tokio) clock.
-    user_input: Mutex<BTreeMap<u64, tokio::time::Instant>>,
 }
 
 impl Shared {
-    fn table(&self) -> Result<MutexGuard<'_, BTreeMap<u64, Entry>>, Error> {
+    fn table(&self) -> Result<MutexGuard<'_, slots::Table<Entry>>, Error> {
         self.table.locked("terminal table lock")
     }
 
@@ -259,7 +263,7 @@ impl Shared {
 /// Say on stderr that a Terminal's background thread stopped on `err`; nothing above it can answer.
 fn stopped(number: u64, what: &str, result: Result<(), Error>) {
     if let Err(err) = result {
-        eprintln!("terminal {number}: {what}: {err}");
+        log::warn!("terminal {number}: {what}: {err}");
     }
 }
 
@@ -307,7 +311,7 @@ impl Terminals {
             shared: Arc::new(Shared {
                 bus,
                 clock: recorder::clock(),
-                table: Mutex::new(BTreeMap::new()),
+                table: Mutex::default(),
                 program_ends: Mutex::new(BTreeMap::new()),
                 clean_env: clean_env
                     .iter()
@@ -316,7 +320,6 @@ impl Terminals {
                 scheme: Mutex::new(None),
                 status: broadcast::channel(EVENT_BACKLOG).0,
                 answer_status_query: AtomicBool::new(false),
-                user_input: Mutex::new(BTreeMap::new()),
             }),
             integration_dir: dir.join("shell-integration"),
             next: AtomicU64::new(1),
@@ -520,6 +523,12 @@ impl Terminals {
         Ok(self.snapshot_in(id)?)
     }
 
+    /// The screen's `after` once the chunk it counts is in the log: `publish` holds the log's lock from
+    /// before it releases the screen, so the wait here makes `after` the log's end.
+    fn settled_after(state: &ScreenState) -> Result<u64, Error> {
+        Ok(state.log.locked("terminal log lock")?.end())
+    }
+
     fn snapshot_in(&self, id: &str) -> Result<Snapshot, Error> {
         let screen = self.screen(id)?;
         let mut state = screen.locked("terminal screen lock")?;
@@ -528,7 +537,7 @@ impl Terminals {
                 "terminal {id} screen is too large to snapshot"
             )));
         }
-        let after = state.after;
+        let after = Self::settled_after(&state)?;
         let parser = state
             .ensure_parser()
             .ok_or_else(|| Error::internal("terminal screen parser stopped"))?;
@@ -564,7 +573,7 @@ impl Terminals {
                 "terminal {id} screen is too large to read"
             )));
         }
-        let offset = state.log.end();
+        let offset = Self::settled_after(&state)?;
         let parser = state
             .ensure_parser()
             .ok_or_else(|| Error::internal("terminal screen parser stopped"))?;
@@ -595,7 +604,7 @@ impl Terminals {
                 .and_then(|r| state.cursors.get(r).copied())
                 .unwrap_or(0)
         });
-        let window = state.log.from(start)?;
+        let window = state.log.locked("terminal log lock")?.from(start)?;
         let read = output::read(&window, cap);
         if let Some(reader) = reader {
             state.cursors.insert(reader.to_owned(), read.next);
@@ -617,8 +626,8 @@ impl Terminals {
 
     fn window(&self, id: &str, after: u64) -> Result<output::Window, Error> {
         let screen = self.screen(id)?;
-        let state = screen.locked("terminal screen lock")?;
-        state.log.from(after)
+        let log = Arc::clone(&screen.locked("terminal screen lock")?.log);
+        log.locked("terminal log lock")?.from(after)
     }
 
     fn screen(&self, id: &str) -> Result<Arc<Mutex<ScreenState>>, Error> {
@@ -639,19 +648,17 @@ impl Terminals {
 
     /// ISE8838b: record that the user typed into Terminal `id` now.
     pub fn note_user_input(&self, id: &str) {
-        if let (Ok(number), Ok(mut input)) = (
-            parse_terminal_number(id),
-            self.shared.user_input.locked("user input lock"),
-        ) {
-            input.insert(number, tokio::time::Instant::now());
+        if let (Ok(number), Ok(mut table)) = (parse_terminal_number(id), self.shared.table())
+            && let Some(entry) = table.get_mut(&number)
+        {
+            entry.last_user_input = Some(tokio::time::Instant::now());
         }
     }
 
     /// ISE8838b: when the user last typed into Terminal `id`, if they did.
     pub fn last_user_input(&self, id: &str) -> Option<tokio::time::Instant> {
         let number = parse_terminal_number(id).ok()?;
-        let input = self.shared.user_input.locked("user input lock").ok()?;
-        input.get(&number).copied()
+        self.shared.table().ok()?.get(&number)?.last_user_input
     }
 
     /// U7889c: the oldest running Terminal of `owner` whose shell waits at its prompt by X15's
@@ -717,13 +724,10 @@ impl Terminals {
                 .output
                 .as_ref()
                 .ok_or_else(|| Error::not_found(format!("terminal {id}")))?;
-            // The reader sends a chunk under this lock, so the end read here is where the receiver starts.
-            let screen = Arc::clone(&entry.screen);
-            let state = screen.locked("terminal screen lock")?;
-            let start = state.after;
-            let receiver = sender.subscribe();
-            drop(state);
-            (start, receiver)
+            // The reader sends a chunk under the log's lock, so the end read here is where the receiver starts.
+            let log = Arc::clone(&entry.screen.locked("terminal screen lock")?.log);
+            let log = log.locked("terminal log lock")?;
+            (log.end(), sender.subscribe())
         };
         Ok(OutputStream {
             receiver,
@@ -742,7 +746,7 @@ impl Terminals {
                     entry.info.status = status;
                 }
             }
-            Err(err) => eprintln!("terminal {number}: program status dropped: {err}"),
+            Err(err) => log::warn!("terminal {number}: program status dropped: {err}"),
         }
     }
 
@@ -867,7 +871,7 @@ impl Terminals {
         let mut infos = Vec::new();
         match self.shared.table() {
             Ok(table) => infos.extend(table.values().map(|entry| entry.info.clone())),
-            Err(err) => eprintln!("terminals not listed: {err}"),
+            Err(err) => log::warn!("terminals not listed: {err}"),
         }
         infos.sort_by_key(|info| info.id.parse::<u64>().unwrap_or(u64::MAX));
         infos
@@ -882,9 +886,11 @@ fn within(bytes: &[u8], range: impl std::slice::SliceIndex<[u8], Output = [u8]>)
 /// The number a Terminal id names. Only the form `spawn` hands out is an id: `+5`, `05` and `nope`
 /// are malformed, never a second spelling of an existing Terminal.
 fn parse_terminal_number(id: &str) -> Result<u64, Error> {
+    let canonical =
+        id.bytes().all(|byte| byte.is_ascii_digit()) && (id == "0" || !id.starts_with('0'));
     id.parse::<u64>()
         .ok()
-        .filter(|number| number.to_string() == id)
+        .filter(|_| canonical)
         .ok_or_else(|| invalid(format!("not a terminal id: {id:?}")))
 }
 
@@ -923,6 +929,6 @@ impl Module for Terminals {
 pub fn prefer_current_thread() {
     #[cfg(target_os = "macos")]
     if let Err(err) = qos_threads::set_current_thread(qos_threads::Qos::High) {
-        eprintln!("thread QoS unchanged: {err}");
+        log::warn!("thread QoS unchanged: {err}");
     }
 }

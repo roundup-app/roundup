@@ -4,6 +4,7 @@ import { padReadStorage } from "./padRead";
 import { usePadList } from "./padList";
 import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { expect } from "vitest";
+import { flush } from "solid-js";
 import type { Actor } from "@contracts/Actor";
 import type { Touch } from "@contracts/Touch";
 import type { Pad } from "@contracts/pad/Pad";
@@ -75,7 +76,7 @@ export const deferred = <T,>(): Deferred<T> => {
 const reloaded = new WeakMap<FakeApp, () => Promise<void>>();
 
 /** The Shelf and the Drawer over a fake Daemon whose Pads are `state.pads`, with `AGENT` off the Rail unless `onRail`; `state.history` answers `provenance.history`. */
-export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false, project = "/p", reading: { now?: number; read?: Record<string, string> | null } = {}) => {
+export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false, project = "/p", reading: { now?: number; read?: Record<string, string> | null; wrap?: (app: ReturnType<typeof createFakeApp>) => void } = {}) => {
   if (!keepDrafts) localStorage.removeItem(`roundup:drafts:${project}`);
 
   // An empty read record: the Pads are unread, so they list above the folds (U7499b); only the first list of a Project with no record counts them read.
@@ -93,7 +94,7 @@ export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false,
       attempt: "1", status_revision: null,
       terminal_id: null,
       worktree: null,
-      can_resume: false, has_conversation: false, yolo: false,
+      can_resume: false, has_conversation: false, feedback_draft: false, yolo: false,
       channel: null,
       stray: [],
       model: null,
@@ -104,6 +105,7 @@ export const openShelf = async (pads: Pad[], onRail = false, keepDrafts = false,
     },
   ]);
   Object.assign(app.handlers, padHandlers(state, () => {}));
+  reading.wrap?.(app);
 
   const connected = await connectProject(
     app,
@@ -263,6 +265,9 @@ export const waitForReload = async (app: FakeApp, atLeast = 1) => {
 
   if (!settled) throw new Error("No mounted Pad list owns this read");
   await settled();
+  // A changed Revision is then read with `pad.read`, which settles a macrotask after the list does.
+  await new Promise(resolve => setTimeout(resolve, 0));
+  flush();
 };
 
 /** A resolved `pad.write` reply reaches `write`'s `adopt` call (PadDrawer.tsx) one microtask after a test's own `await` on the reply: `rpc` (fakeApp.ts) is itself `async`, so unwrapping the handler's promise takes one more turn than the test's direct `await` on that same promise. A test awaits this, after resolving a deferred `pad.write` reply, before the next input that depends on `adopt` having run. */

@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr)]
 //! HU31: the statechart `hum_todo/HumTodo.tla` is checked with everystate, and each shortest path
 //! it prints for the statechart without its fixes replays against rupd's own parts on the fake
 //! GitHub of `support/fake_github.rs`: no network, no `claude`.

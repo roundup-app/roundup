@@ -802,12 +802,14 @@ async fn n18_removal_commits_all_concerns_once() {
             EventData::RailChanged,
             EventData::TodoDeleted(contracts::todo::TodoId { id: done }),
             EventData::TodoUpdated(
-                todos(&client)
-                    .await
-                    .into_iter()
-                    .find(|t| t.id == open)
-                    .unwrap()
-                    .into()
+                serde_json::from_value::<contracts::todo::Todo>(
+                    client
+                        .request("todo.get", json!({"id": open}))
+                        .await
+                        .unwrap()
+                )
+                .unwrap()
+                .into()
             ),
             EventData::PadDeleted(contracts::pad::PadName {
                 name: "deleted".into()
@@ -897,7 +899,9 @@ async fn g9_workstream_removal_with_one_gb_ignored_file_finishes_under_one_secon
     std::fs::write(dir.path().join(".gitignore"), "target/\n").unwrap();
     git_at(dir.path(), &["add", "."]);
     git_at(dir.path(), &["commit", "-qm", "G9"]);
-    let project = daemon::start_in(dir, tempfile::tempdir().unwrap(), &[]);
+    let data = tempfile::tempdir().unwrap();
+    daemon::keep_no_spares(data.path(), dir.path());
+    let project = daemon::start_in(dir, data, &[]);
     let client = project.client().await;
     client
         .request("project.setWorktrees", json!({"on":true,"check":null}))

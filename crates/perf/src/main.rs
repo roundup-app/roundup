@@ -34,6 +34,9 @@ struct Raw {
     budgets: PathBuf,
     #[arg(long, default_value = "target/perf.json")]
     out: PathBuf,
+    /// `footprint <pid>` output of the App's WebKit content process after 10 Agents and 10 Terminals were opened once (FC8936e).
+    #[arg(long)]
+    webview_footprint: Option<PathBuf>,
 }
 
 /// What one invocation does, chosen once from the flags.
@@ -49,6 +52,7 @@ struct Gate {
     pairs: usize,
     calls: usize,
     budgets: PathBuf,
+    webview_footprint: Option<PathBuf>,
 }
 
 struct Args {
@@ -70,6 +74,7 @@ impl From<Raw> for Args {
                 pairs: raw.pairs,
                 calls: raw.calls,
                 budgets: raw.budgets,
+                webview_footprint: raw.webview_footprint,
             })
         };
         Self {
@@ -122,7 +127,7 @@ async fn sample(
         // Open before the cold-start timer; a direct file descriptor needs no collector
         // task or pipe drain and survives an observer error before perf.json is written.
         let stderr = std::fs::File::create(&log)?;
-        eprintln!(
+        log::info!(
             "run {turn}/{}: load {load:.1} on {cpus} cpus; Daemon log {}",
             runs,
             log.display()
@@ -257,8 +262,17 @@ async fn measure(args: &Args, gate: &Gate) -> Result<bool, Box<dyn std::error::E
         }
     }
     let measured = sample(gate.runs, gate.calls, &args.rupd, &args.rup, &args.out).await?;
-    let per_run = measured.per_run;
+    let mut per_run = measured.per_run;
     let loads = measured.loads;
+
+    if let Some(path) = &gate.webview_footprint {
+        let printed =
+            std::fs::read_to_string(path).map_err(|err| format!("{}: {err}", path.display()))?;
+        let mb = perf::felt::parse_footprint_mb(&printed)
+            .ok_or_else(|| format!("{}: no Footprint figure", path.display()))?;
+
+        per_run.insert("webview_footprint_mb".into(), vec![mb]);
+    }
 
     let class = if cfg!(target_os = "linux") {
         // R16: each class's baseline provenance sits beside the budgets.
@@ -282,11 +296,12 @@ async fn measure(args: &Args, gate: &Gate) -> Result<bool, Box<dyn std::error::E
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    perf::report::init();
     match run(&Args::parse()).await {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(err) => {
-            eprintln!("perf: {err}");
+            log::warn!("perf: {err}");
             ExitCode::from(2)
         }
     }
@@ -535,7 +550,7 @@ mod paired_host {
                     .arg(checkout)
                     .output();
                 if let Err(error) = result {
-                    eprintln!("owned checkout cleanup {}: {error}", checkout.display());
+                    log::warn!("owned checkout cleanup {}: {error}", checkout.display());
                 }
             }
         }

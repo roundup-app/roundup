@@ -57,6 +57,15 @@ pub fn start(fake: &[(&str, &str)]) -> Project {
 /// The `fake` key a test passes for a core that outlives its Daemon.
 pub const CORE_PERSIST: &str = "ROUNDUP_TEST_CORE_PERSIST";
 
+/// G2d: the Project keeps no Spare Worktree, so a spawn adds its own Worktree; written before the
+/// Daemon opens the Project, which would otherwise make the one Spare a Project keeps by default.
+#[allow(dead_code)] // m12.rs includes this file and uses it
+pub fn keep_no_spares(data: &Path, project: &Path) {
+    let folder = rupd::data::project_data(data, project).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("spare.json"), r#"{"count": 0}"#).unwrap();
+}
+
 pub fn start_in(dir: tempfile::TempDir, data: tempfile::TempDir, fake: &[(&str, &str)]) -> Project {
     launch(dir, data, fake, false)
 }
@@ -131,6 +140,10 @@ fn launch(
             .env(
                 "ROUNDUP_CODEX_BIN",
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/e2e/fake_codex.py"),
+            )
+            .env(
+                "ROUNDUP_AGY_BIN",
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/e2e/fake_agy.py"),
             )
             .env_remove("CODEX_HOME")
             // A fake `claude` starts no `rup mcp`, so no first prompt may wait for its Channel (A26b);
@@ -228,6 +241,11 @@ impl Project {
         let mut restarted = start_in(dir, data, fake);
         restarted.model = model;
         *self = restarted;
+    }
+
+    #[allow(dead_code)] // m12.rs includes this file and uses it
+    pub fn keep_no_spares(&self) {
+        keep_no_spares(self.data.path(), self.dir.path());
     }
 
     /// N1: where the Daemon keeps this Project's databases, launch files and Pad files.

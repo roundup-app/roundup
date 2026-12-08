@@ -28,7 +28,7 @@ it("u2773c_changes_external_change_keeps_original", async () => {
     await openBatch();
     const notes = screen.getByRole("list", { name: "Notes" });
     expect(notes.textContent).toContain(`  ${project} e\u0301\n🐝  `);
-    await within(notes).findByRole("status");
+    await within(notes).findByText(/Original context/);
     startNote();
     expect(screen.getByRole("textbox", { name: "Note" })).toHaveProperty("value", `unfinished ${project}\n  🐝`);
     expect(screen.getByRole("spinbutton", { name: "End line" })).toHaveProperty("value", "2");

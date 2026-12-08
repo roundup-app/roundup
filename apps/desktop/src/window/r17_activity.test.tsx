@@ -41,7 +41,7 @@ const mount = async (nodes: RailNode[] = [door("a", "working", "building", { wor
   const app = createFakeApp();
   app.opened.project = { path: "/p", name: "p" };
   app.handlers["rail.tree"] = () => nodes;
-  app.handlers["project.resources"] = () => ({ agents: [], total: { memory_bytes: 0, cpu_percent: 0, disk_bytes: null } });
+  app.handlers["project.resources"] = ({ id }) => ({ id, memory_bytes: -1, cpu_percent: -1, disk_bytes: null });
   app.handlers["agent.changedFiles"] = () => ({ files: [{ path: "a.ts", status: "modified", line: 1, counts: null, blob: null }] });
 
   setup?.(app);
@@ -143,7 +143,7 @@ it("r17_resume_reads_current_time_without_catch_up", async () => {
   expect(clock.mock.results.at(-1)?.value).toBe(NOW + 3_600_000);
   visibility("visible");
   status(app, "a", "working");
-  expect(intervals.size).toBe(2);
+  expect(intervals.size).toBe(1);
   expect(clock).toHaveBeenCalledTimes(reads + 1);
   await vi.advanceTimersByTimeAsync(15_000);
   expect(clock).toHaveBeenCalledTimes(reads + 2);
@@ -160,7 +160,7 @@ it("r17_blur_is_not_hide", async () => {
   window.dispatchEvent(new Event("blur"));
   await vi.advanceTimersByTimeAsync(15_000);
   expect(clock).toHaveBeenCalledTimes(reads + 1);
-  expect(intervals.size).toBe(2);
+  expect(intervals.size).toBe(1);
 });
 
 it("r17_events_and_explicit_refresh_work_while_suspended", async () => {

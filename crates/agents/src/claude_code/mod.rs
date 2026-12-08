@@ -12,6 +12,7 @@ mod holders;
 pub use holders::Holder;
 mod hook;
 pub(crate) use hook::see;
+mod guess;
 pub mod inbox;
 mod launch;
 mod launch_files;
@@ -27,6 +28,7 @@ mod profiles;
 mod rewind;
 pub mod start_settings;
 pub mod toolcall;
+pub use guess::Call as GuessCall;
 pub use links::Call as LinksCall;
 pub use note::{Call as NoteCall, Parts as NoteParts};
 pub use placement::Call as PlacementCall;
@@ -386,6 +388,10 @@ impl ClaudeCode {
                 self.compactions += 1;
                 self.last_compaction = Some(seen.into());
             }
+            return None;
+        }
+        // TS7: a compaction restarts the vendor's session inside the turn; it is no turn's end.
+        if event == Some("SessionStart") && payload["source"].as_str() == Some("compact") {
             return None;
         }
         self.background.hook(payload);
@@ -930,17 +936,7 @@ pub fn interrupt_bytes() -> Vec<u8> {
     vec![0x1b]
 }
 
-/// `8-4-4-4-12` lowercase or uppercase hex, dashes at those exact positions; no other form (no
-/// braces, no `urn:uuid:`) is accepted as a conversation id.
-pub(super) fn is_uuid(id: &str) -> bool {
-    let bytes = id.as_bytes();
-    bytes.len() == 36
-        && [8, 13, 18, 23].iter().all(|&i| bytes.get(i) == Some(&b'-'))
-        && bytes
-            .iter()
-            .enumerate()
-            .all(|(i, b)| matches!(i, 8 | 13 | 18 | 23) || b.is_ascii_hexdigit())
-}
+pub(super) use crate::id::is_uuid;
 
 #[cfg(test)]
 mod commands_tests;

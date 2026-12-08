@@ -80,7 +80,11 @@ for line in sys.stdin:
         rail_told: Default::default(),
         observers: Default::default(),
         resources: Default::default(),
-        made: Arc::new(crate::made::Made::new(pads, Arc::clone(&publications))),
+        made: Arc::new(crate::made::Made::new(
+            pads,
+            Arc::clone(&publications),
+            bus.clone(),
+        )),
         publications,
         prompt_effect_gate: None,
         actions: Default::default(),
@@ -480,10 +484,7 @@ async fn a5556b_automatic_delivery_waits_for_first_user_input() {
         let (id, listener) = run.start("workstream", None).await;
         let messages = run.daemon.sender.get().unwrap();
         let mut observed = run.daemon.bus.subscribe();
-        async fn produced(
-            events: &mut tokio::sync::broadcast::Receiver<contracts::Event>,
-            needle: &str,
-        ) -> Value {
+        async fn produced(events: &mut rpc::Live, needle: &str) -> Value {
             tokio::time::timeout(std::time::Duration::from_secs(2), async {
                 loop {
                     if let EventData::MessageSent(note) = events.recv().await.unwrap().data

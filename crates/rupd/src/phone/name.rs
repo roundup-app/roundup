@@ -38,20 +38,39 @@ const WATCH: &str = r#""$@" & c=$!; cat >/dev/null; kill "$c""#;
 
 impl Bonjour {
     pub(crate) fn publish(host: &str, ip: IpAddr, port: u16) -> std::io::Result<Self> {
-        Self::spawn(
-            "dns-sd",
-            ["-P", "roundup", "_https._tcp", "local"],
-            &[port.to_string(), host.to_owned(), ip.to_string()],
-        )
+        let registry = rpc::helper::Registry::shared()?;
+        Self::publish_via(&registry, &["dns-sd"], host, ip, port)
     }
 
-    fn spawn<const N: usize>(
-        program: &str,
-        head: [&str; N],
-        tail: &[String],
+    /// PH19: an orphaned helper for this name is ended first, so the helper that answers is
+    /// this Daemon's own. `command` is the helper's program and leading arguments.
+    fn publish_via(
+        registry: &rpc::helper::Registry,
+        command: &[&str],
+        host: &str,
+        ip: IpAddr,
+        port: u16,
     ) -> std::io::Result<Self> {
-        std::process::Command::new("sh")
-            .args(["-c", WATCH, "sh", program])
+        let key = format!("dns-sd-{host}-{port}");
+        registry.end_orphan(&key);
+        let mut child = None;
+        registry.start(&key, std::process::id(), || {
+            let made = Self::spawn(
+                command,
+                &["-P", "roundup", "_https._tcp", "local"],
+                &[port.to_string(), host.to_owned(), ip.to_string()],
+            )?;
+            let pid = made.0.id();
+            child = Some(made);
+            Ok(pid)
+        })?;
+        child.ok_or_else(|| std::io::Error::other("another process already publishes this name"))
+    }
+
+    fn spawn(command: &[&str], head: &[&str], tail: &[String]) -> std::io::Result<Self> {
+        rpc::busy::command("sh")
+            .args(["-c", WATCH, "sh"])
+            .args(command)
             .args(head)
             .args(tail)
             .stdin(std::process::Stdio::piped())
@@ -90,17 +109,13 @@ fn strays(listing: &str) -> Vec<u32> {
 
 /// PH18: ends the helpers a killed Daemon left, before this one publishes.
 pub(crate) fn reap_strays() {
-    let listing = std::process::Command::new("ps")
+    let listing = rpc::busy::command("ps")
         .args(["-axo", "pid=,ppid=,command="])
         .output()
         .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
         .unwrap_or_default();
     for pid in strays(&listing) {
-        drop(
-            std::process::Command::new("kill")
-                .arg(pid.to_string())
-                .status(),
-        );
+        drop(rpc::busy::command("kill").arg(pid.to_string()).status());
     }
 }
 
@@ -226,7 +241,7 @@ mod tests {
         if std::env::var_os("PH18_PARENT").is_none() {
             return;
         }
-        let helper = Bonjour::spawn("sleep", [], &["300".to_owned()]).unwrap();
+        let helper = Bonjour::spawn(&["sleep"], &[], &["300".to_owned()]).unwrap();
         println!("{}", helper.0.id());
         std::thread::sleep(std::time::Duration::from_secs(60));
     }
@@ -258,5 +273,55 @@ mod tests {
     #[test]
     fn ph18_off_starts_and_ends_nothing() {
         assert!(follow(None, || None, |_, _| Some(())).is_none());
+    }
+
+    fn fake() -> [&'static str; 4] {
+        ["sh", "-c", "sleep 300", "sh"]
+    }
+
+    fn user(wait: bool) -> std::process::Child {
+        let mut child = std::process::Command::new("sleep")
+            .arg(if wait { "300" } else { "0" })
+            .spawn()
+            .unwrap();
+        if !wait {
+            child.wait().unwrap();
+        }
+        child
+    }
+
+    fn registry_with_helper(user: u32) -> (rpc::helper::Registry, tempfile::TempDir, Bonjour) {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = rpc::helper::Registry::new(dir.path());
+        let helper = Bonjour::spawn(&fake(), &[], &[]).unwrap();
+        registry
+            .start("dns-sd-h-443", user, || Ok(helper.0.id()))
+            .unwrap();
+        (registry, dir, helper)
+    }
+
+    #[test]
+    fn ph19_publish_replaces_an_orphaned_helper_and_owns_the_new_one() {
+        let mut dead = user(false);
+        let (registry, _dir, orphan) = registry_with_helper(dead.id());
+        let old = orphan.0.id().to_string();
+        let ip: IpAddr = "10.0.0.7".parse().unwrap();
+        let mine = Bonjour::publish_via(&registry, &fake(), "h", ip, 443).unwrap();
+        assert!(!alive(&old));
+        assert_ne!(mine.0.id().to_string(), old);
+        assert!(alive(&mine.0.id().to_string()));
+        drop(dead.wait());
+        std::mem::forget(orphan);
+    }
+
+    #[test]
+    fn ph19_publish_leaves_a_helper_with_a_live_user_alone() {
+        let mut live = user(true);
+        let (registry, _dir, helper) = registry_with_helper(live.id());
+        let ip: IpAddr = "10.0.0.7".parse().unwrap();
+        assert!(Bonjour::publish_via(&registry, &fake(), "h", ip, 443).is_err());
+        assert!(alive(&helper.0.id().to_string()));
+        drop(live.kill());
+        drop(live.wait());
     }
 }

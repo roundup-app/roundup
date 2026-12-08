@@ -3,8 +3,8 @@ use super::*;
 pub(super) struct ScreenState {
     pub(super) parser: ScreenParser,
     pub(super) after: u64,
-    /// X13: the last megabyte of output; its end is `after`.
-    pub(super) log: output::Log,
+    /// X13: the last megabyte of output. Its own lock, taken after the parse and never while one waits on this one.
+    pub(super) log: Arc<Mutex<output::Log>>,
     /// X16: where each reader's next `terminal.read` begins; it ends with the Terminal.
     pub(super) cursors: std::collections::HashMap<String, u64>,
     pub(super) snapshot_available: bool,
@@ -35,7 +35,7 @@ impl ScreenState {
         Self {
             parser: ScreenParser::Pending,
             after: 0,
-            log: output::Log::default(),
+            log: Arc::default(),
             cursors: Default::default(),
             snapshot_available,
             scrollback_rows,
@@ -172,16 +172,18 @@ impl Terminals {
                 "original Terminal is no longer available in this Project",
             ));
         }
-        let state = entry.screen.locked("terminal screen lock")?;
-        let data = state.log.raw(params.after)?;
+        let log = Arc::clone(&entry.screen.locked("terminal screen lock")?.log);
         let id = entry.info.id.clone();
         let incarnation = entry.info.incarnation.clone();
-        let after = state.log.end();
-        if params.after < state.log.start() {
+        drop(table);
+        let log = log.locked("terminal log lock")?;
+        let data = log.raw(params.after)?;
+        let after = log.end();
+        if params.after < log.start() {
             return Ok(CatchUp::Gap {
                 id,
                 incarnation,
-                from: state.log.start(),
+                from: log.start(),
                 after,
             });
         }
@@ -192,5 +194,67 @@ impl Terminals {
             after,
             data: STANDARD.encode(data),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contracts::terminal::{CatchUp, CatchUpParams};
+
+    /// A seeded session: colours, cursor moves, a resize and an alternate screen.
+    fn session() -> Vec<Vec<u8>> {
+        let mut seed = 0x8932_u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) as u8
+        };
+        let mut chunks = Vec::new();
+        for line in 0..40 {
+            let word: String = (0..8).map(|_| char::from(b'a' + next() % 26)).collect();
+            chunks.push(format!("\x1b[3{}m{line} {word}\x1b[0m\r\n", next() % 8).into_bytes());
+        }
+        chunks.push(b"\x1b[2;5H\x1b[1;4;32mmoved\x1b[0m\x1b[K".to_vec());
+        chunks.push(b"\x1b[8;30;100t".to_vec());
+        chunks.push(b"\x1b[?1049h\x1b[2J\x1b[Halternate \xe2\x9c\x93\x1b[?1049l".to_vec());
+        chunks.push((0..64).map(|_| next()).collect());
+        chunks
+    }
+
+    #[test]
+    fn tl8932e_catch_up_matches_the_recorded_reply() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
+        let id = terminals.open_read_only("8932", 80, 24).unwrap();
+        for chunk in session() {
+            terminals.append(&id, &chunk).unwrap();
+        }
+        let incarnation = futures_lite_block(terminals.list()).remove(0).incarnation;
+        let reply = terminals
+            .catch_up(&CatchUpParams {
+                id,
+                incarnation,
+                after: 0,
+            })
+            .unwrap();
+        let CatchUp::Contiguous {
+            from, after, data, ..
+        } = reply
+        else {
+            panic!("a gap")
+        };
+        let recorded: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/tl8932e_reply.json")).unwrap();
+        assert_eq!(
+            serde_json::json!({"from": from, "after": after, "data": data}),
+            recorded
+        );
+    }
+
+    fn futures_lite_block<T>(future: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(future)
     }
 }

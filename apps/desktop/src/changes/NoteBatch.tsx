@@ -18,7 +18,8 @@ import type { LineSpan } from "@contracts/agent/LineSpan";
 import type { NoteStatus } from "./NoteView";
 import type { FileComparison } from "@contracts/agent/FileComparison";
 import { dismissable } from "../ink/recovery";
-import { DialogFailure, InlineStatus, StatusNote } from "../ink/MountedLine";
+import { DialogFailure } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import { createMessageToast } from "../ink/messageToast";
 import { modalOutside } from "../keys/registry";
 import { Dialog } from "../ui/Dialog";
@@ -111,7 +112,7 @@ export const NoteBatch = (props: { id: string; name: string; fallback?: () => vo
   });
 
   return <Show when={list().length > 0 || status() || props.notes.removed(props.id)}><section class="note-batch note-bar" aria-label={copy.notesRegion} onKeyDown={event => { if (event.key === "Escape" && open()) { event.stopPropagation(); setOpen(false); } }}>
-      <StatusNote text={noteLine.message() && !props.notes.failure(props.id) ? null : status()} />
+      <StateMark text={noteLine.message() && !props.notes.failure(props.id) ? null : status()} />
       <Show when={sentLine() || (keptLine() && props.notes.failure(props.id) === null)}><IconButton aria-label={copy.dismissLine} onClick={() => { if (sentLine()) props.notes.dismissSent(props.id); else props.notes.dismissKept(props.id); props.fallback?.(); }}><Icon name="x" /></IconButton></Show>
       <Show when={props.notes.removed(props.id)}><p role="status"><span>{copy.noteRemoved}</span>{copy.dottedAfter("")}<BusyButton kind="icon" aria-label={copy.undo} busyLabel={copy.restoring} onClick={() => props.notes.undo(props.id)}><Icon name="reply" /></BusyButton></p></Show>
       <Show when={list().length}><button type="button" data-button="quiet" aria-expanded={open() ? "true" : "false"} onClick={() => setOpen(value => !value)}>{copy.noteCount(list().length)}</button></Show>
@@ -119,7 +120,7 @@ export const NoteBatch = (props: { id: string; name: string; fallback?: () => vo
       <Show when={list().length && open()}>
         <ul aria-label={copy.notes}><For each={list().slice(0, mounted())}>{(note, index) => <li>
           <NotePath path={titleOf(note)} />
-          <p>{isItem(note) ? copy.itemMeta(note.item.kind, filesOf(note.item).length) : spanOf(note)}<InlineStatus text={older(note) ? copy.originalContext : null} />{copy.dottedAfter(noteWords[props.notes.noteState(props.id, note)])}</p>
+          <p>{isItem(note) ? copy.itemMeta(note.item.kind, filesOf(note.item).length) : spanOf(note)}<Show when={older(note)}><span>{copy.originalContext}</span></Show>{copy.dottedAfter(noteWords[props.notes.noteState(props.id, note)])}</p>
           <p class="note-text">{note.text}</p>
           <Show when={props.notes.noteState(props.id, note) === "unsent" || props.notes.noteState(props.id, note) === "failed"}><div class="diff-actions">
             <IconButton aria-label={copy.editNote(index() + 1)} onClick={() => props.edit(note)}><Icon name="edit" /></IconButton>
@@ -234,8 +235,7 @@ export const NoteRecovery = (props: { compact?: boolean | undefined; notes: Note
 
       <Show when={editing()} keyed>{value => <NoteForm id={value.id} comparison={read(value.id, value.form.comparison.newPath) ?? value.form.comparison} notes={props.notes} recovered={value.form} selection={{ side: value.form.side, start: Number(value.form.start), end: Number(value.form.end) }} close={() => setEditing(undefined)} />}</Show>
       <For each={entries()}>{([id, value]) => <section class="note-batch">
-        <h3>{copy.noteDraftStatus(props.name(id), value.submissions[0]?.status ?? copy.noteDraft)}</h3>
-        <StatusNote text={!props.available(id) ? copy.originalRecipientUnavailable : null} />
+        <h3>{copy.noteDraftStatus(props.name(id), value.submissions[0]?.status ?? copy.noteDraft)}<StateMark text={!props.available(id) ? copy.originalRecipientUnavailable : null} /></h3>
         <For each={value.forms}>{form => <div class="note-recovered-batch">
           {target(form, comparison => older(id, comparison))}<p class="note-text">{form.text}</p>
           <div class="diff-actions"><CopyButton data-button="icon" aria-label={copy.copy} app={app} text={JSON.stringify({ project: props.notes.project, recipient: id, form }, null, 2)} identity={form.revision} onSuccess={() => clear(form.revision)} onFailure={error => failures.fail(form.revision, clipboardFailure("copy", error))}><Icon name="copy" /></CopyButton><Show when={isLine(form) && props.available(id)}><IconButton data-note-action="resume" aria-label={copy.resumeNote} onClick={() => { if (isLine(form)) setEditing({ id, form }); }}><Icon name="play" /></IconButton></Show><IconButton aria-label={copy.discardDraft} onClick={() => { props.notes.discardForm(id, form.revision); setEditing(undefined); }}><Icon name="trash" /></IconButton></div>
@@ -246,7 +246,7 @@ export const NoteRecovery = (props: { compact?: boolean | undefined; notes: Note
         </div>}</For>
         <For each={value.recovered}>{recovered => <div class="note-recovered-batch"><RecordPreview older={comparison => older(id, comparison)} rows={[...recovered.data.forms, ...recovered.data.notes, ...recovered.data.submissions.flatMap(submission => submission.notes)]} /><div class="diff-actions"><CopyButton data-button="icon" aria-label={copy.copy} app={app} text={JSON.stringify({ project: props.notes.project, recipient: id, ...recovered }, null, 2)} identity={recovered.revision} onSuccess={() => clear(recovered.revision)} onFailure={error => failures.fail(recovered.revision, clipboardFailure("copy", error))}><Icon name="copy" /></CopyButton><IconButton aria-label={copy.discardDraft} onClick={() => props.notes.discardRecovered(id, recovered.revision)}><Icon name="trash" /></IconButton></div></div>}</For>
         <For each={value.submissions}>{submission => <div class="note-recovered-batch">
-          <StatusNote text={`${copy.noteDraftStatus(props.name(id), submission.status)} ${submission.text}`} /><RecordPreview older={comparison => older(id, comparison)} rows={submission.notes} />
+          <p class="note-text">{`${copy.noteDraftStatus(props.name(id), submission.status)} ${submission.text}`}</p><RecordPreview older={comparison => older(id, comparison)} rows={submission.notes} />
           <div class="diff-actions"><CopyButton data-button="icon" aria-label={copy.copy} app={app} text={submission.body} identity={submission.revision} onSuccess={() => clear(submission.revision)} onFailure={error => failures.fail(submission.revision, clipboardFailure("copy", error))}><Icon name="copy" /></CopyButton><Show when={submission.status === "unknown"}><BusyButton kind="icon" aria-label={copy.checkMessageHistory} busyLabel={copy.checking} onClick={() => props.notes.reconcile(id)}><Icon name="messages" /></BusyButton></Show><Show when={submission.status !== "pending"}><IconButton aria-label={copy.discardSubmission} onClick={() => props.notes.discardSubmission(id, submission.revision)}><Icon name="trash" /></IconButton></Show></div>
         </div>}</For>
       </section>}</For>

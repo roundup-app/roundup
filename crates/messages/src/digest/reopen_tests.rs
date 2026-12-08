@@ -6,7 +6,7 @@ use super::*;
 #[test]
 fn dcl8_reopen_keeps_told_and_marks_no_untold_fact_told() {
     let dir = tempfile::tempdir().unwrap();
-    let none: Vec<Todo> = vec![];
+    let none: Vec<TodoRow> = vec![];
     let mut nodes = rail();
     let seen = Seen::open(dir.path()).unwrap();
     seen.baseline(&sources(&nodes, &none, &[], &[]));
@@ -48,7 +48,7 @@ fn dcl10a_a_refused_told_write_keeps_the_fact_untold() {
     let path = dir.path().join("project.db");
     let seen = Seen::open(dir.path()).unwrap();
     let mut nodes = rail();
-    let none: Vec<Todo> = vec![];
+    let none: Vec<TodoRow> = vec![];
     seen.baseline(&sources(&nodes, &none, &[], &[]));
     nodes[1].door_mut().unwrap().status = Some(status(Kind::Idle, "done"));
 
@@ -76,7 +76,7 @@ fn dcl10a_reopen_after_a_refused_write_queues_the_fact_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("project.db");
     let mut nodes = rail();
-    let none: Vec<Todo> = vec![];
+    let none: Vec<TodoRow> = vec![];
     let seen = Seen::open(dir.path()).unwrap();
     seen.baseline(&sources(&nodes, &none, &[], &[]));
     nodes[1].door_mut().unwrap().status = Some(status(Kind::Idle, "done"));

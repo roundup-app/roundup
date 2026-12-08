@@ -16,7 +16,7 @@ const TAIL_BYTES: usize = 16 * 1024;
 
 /// Ends a command's whole process group on drop: on timeout, on cancellation, and after exit so a
 /// hook's stray descendants do not outlive the phase.
-struct Group(rustix::process::Pid);
+pub(crate) struct Group(pub(crate) rustix::process::Pid);
 
 impl Drop for Group {
     fn drop(&mut self) {
@@ -60,7 +60,7 @@ async fn run_command(
     };
     let spawn_failed = |err: String| failure(None, &format!("could not run: {err}"), b"");
     let mut output = tempfile::tempfile().map_err(|err| spawn_failed(err.to_string()))?;
-    let mut child = tokio::process::Command::new("sh")
+    let mut child = rpc::busy::async_command("sh")
         .arg("-c")
         .arg(command)
         .current_dir(dir)
@@ -370,8 +370,8 @@ impl Agents {
                 "release the prepared directory",
                 crate::rail::agent_id(id).and_then(|id| self.shared.rail().clear_worktree(id)),
             ),
-            Ok(Err(err)) => eprintln!("agents: prepared directory for {id} kept: {err}"),
-            Err(err) => eprintln!("agents: prepared directory for {id} kept: {err}"),
+            Ok(Err(err)) => log::warn!("agents: prepared directory for {id} kept: {err}"),
+            Err(err) => log::warn!("agents: prepared directory for {id} kept: {err}"),
         }
     }
 }

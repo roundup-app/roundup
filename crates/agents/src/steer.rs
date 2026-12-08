@@ -20,13 +20,17 @@ impl Shared {
             if startup_context {
                 let context = async { shared.wiring.context(shared.tree()?, id.clone()).await };
                 match tokio::time::timeout(Duration::from_secs(4), context).await {
-                    Ok(Ok(Some(text))) => prompt.push_str(&format!(
-                        "{}{text}\n</roundup-context>",
-                        claude_code::CONTEXT_START
-                    )),
+                    Ok(Ok(Some(text))) => {
+                        if let Some(text) = crate::context_fit::fit_context(&text, prompt.len()) {
+                            prompt.push_str(&format!(
+                                "{}{text}\n</roundup-context>",
+                                claude_code::CONTEXT_START
+                            ));
+                        }
+                    }
                     Ok(Ok(None)) => {}
-                    Ok(Err(err)) => eprintln!("agents: no startup Context for {id}: {err}"),
-                    Err(_) => eprintln!("agents: startup Context for {id} timed out"),
+                    Ok(Err(err)) => log::warn!("agents: no startup Context for {id}: {err}"),
+                    Err(_) => log::warn!("agents: startup Context for {id} timed out"),
                 }
             }
             shared.wait_for_channel(&id, &attempt).await;
@@ -35,7 +39,7 @@ impl Shared {
             let delivery = crate::rail::agent_id(&id)
                 .and_then(|agent| shared.rail().first_instruction(agent, &attempt))
                 .unwrap_or_else(|err| {
-                    eprintln!("agents: no delivery state for {id}: {err}");
+                    log::warn!("agents: no delivery state for {id}: {err}");
                     None
                 });
             // A5765g: a row `project.start` made has no user to type its first turn, and an inbox
@@ -48,25 +52,25 @@ impl Shared {
                 shared.type_first_prompt(&id, &attempt, &prompt).await
             } else {
                 shared
-                    .coordinate(Actor::daemon(), &id, Some(&attempt), prompt)
+                    .coordinate_with_retries(&id, &attempt, &prompt, delivery.as_deref())
                     .await
             };
             if let Some(delivery) = &delivery {
-                let state = match &result {
-                    Ok(()) => Some(contracts::agent::InstructionState::Submitted),
-                    Err(SteerError::Refused(_)) => {
-                        Some(contracts::agent::InstructionState::Refused)
+                let saved = match &result {
+                    Ok(()) => shared
+                        .rail()
+                        .instruction_state(delivery, contracts::agent::InstructionState::Submitted),
+                    Err(SteerError::Refused(err)) => {
+                        shared.rail().refuse_instruction(delivery, &err.to_string())
                     }
-                    Err(SteerError::Uncertain(_)) => None,
+                    Err(SteerError::Uncertain(_)) => Ok(()),
                 };
-                if let Some(state) = state
-                    && let Err(err) = shared.rail().instruction_state(delivery, state)
-                {
-                    eprintln!("agents: delivery state of {id} not saved: {err}");
+                if let Err(err) = saved {
+                    log::warn!("agents: delivery state of {id} not saved: {err}");
                 }
             }
             if let Err(err) = &result {
-                eprintln!("agents: the coordination text of {id} failed: {err}");
+                log::warn!("agents: the coordination text of {id} failed: {err}");
             }
             if let Some(Slot::Running(run)) = shared.runs().slot_mut(&id)
                 && run.attempt() == attempt
@@ -106,9 +110,9 @@ impl Shared {
                     .rail()
                     .expire_first_instruction(agent, &attempt, &cause)
             }) {
-                Ok(true) => eprintln!("agents: prompt not delivered to {id}: {cause}"),
+                Ok(true) => log::warn!("agents: prompt not delivered to {id}: {cause}"),
                 Ok(false) => {}
-                Err(err) => eprintln!("agents: delivery bound of {id}: {err}"),
+                Err(err) => log::warn!("agents: delivery bound of {id}: {err}"),
             }
         });
     }
@@ -119,7 +123,7 @@ impl Shared {
         let prepared = match self.rail().prepared_first_instructions() {
             Ok(prepared) => prepared,
             Err(err) => {
-                eprintln!("agents: delivery bounds not re-armed: {err}");
+                log::warn!("agents: delivery bounds not re-armed: {err}");
                 return;
             }
         };
@@ -282,7 +286,7 @@ impl Shared {
             })
             .await;
         if let Err(err) = written {
-            eprintln!("agents: could not write the Enter to terminal {terminal_id}: {err}");
+            log::warn!("agents: could not write the Enter to terminal {terminal_id}: {err}");
         }
     }
 }
@@ -595,34 +599,54 @@ impl Shared {
         let agent = id.to_owned();
         // B6: await the physical effect before starting the submit timeout. An enqueue
         // acknowledgement could otherwise leave bytes to execute after completion.
-        let effect = self
-            .terminals
-            .write_with(&terminal_id, move |writer| {
-                if let Some(before) = before {
-                    before(&agent)?;
-                }
-                if let (Some(shared), Some(delivery)) = (&retaining, &retained_delivery) {
-                    shared.rail().instruction_state(
-                        delivery,
-                        contracts::agent::InstructionState::Uncertain,
-                    )?;
-                }
-                claude_code::write_submitted(writer, &bytes, slash_written.as_deref()).map_err(
-                    |err| {
-                        RpcError::unknown_outcome(format!(
-                            "Steer bytes may have been written: {err}"
-                        ))
-                    },
-                )
-            })
-            .await;
-        if let (Some(delivery), Err(error)) = (&delivery, &effect)
-            && error.code != code::UNKNOWN_OUTCOME
-        {
-            self.rail()
-                .instruction_state(delivery, contracts::agent::InstructionState::Refused)
-                .map_err(|error| SteerError::Refused(PromptError::Rail(error.into())))?;
-        }
+        let effect = loop {
+            let write = {
+                let (before, agent, bytes) = (before.clone(), agent.clone(), bytes.clone());
+                let (retaining, retained_delivery) = (retaining.clone(), retained_delivery.clone());
+                let slash_written = slash_written.clone();
+                self.terminals
+                    .write_with(&terminal_id, move |writer| {
+                        if let Some(before) = before {
+                            before(&agent)?;
+                        }
+                        if let (Some(shared), Some(delivery)) = (&retaining, &retained_delivery) {
+                            shared.rail().instruction_state(
+                                delivery,
+                                contracts::agent::InstructionState::Uncertain,
+                            )?;
+                        }
+                        claude_code::write_submitted(writer, &bytes, slash_written.as_deref())
+                            .map_err(|err| {
+                                RpcError::unknown_outcome(format!(
+                                    "Steer bytes may have been written: {err}"
+                                ))
+                            })
+                    })
+                    .await
+            };
+            let (Err(error), Some(delivery)) = (&write, &delivery) else {
+                break write;
+            };
+            if error.code == code::UNKNOWN_OUTCOME {
+                break write;
+            }
+            // R8883a: a write known not to have reached the session is made again; R8883b: the
+            // last cause is kept for the parent to read.
+            let tries = if error.code == code::NOT_FOUND {
+                crate::ORDER_RETRIES
+            } else {
+                self.rail()
+                    .note_instruction_try(delivery)
+                    .map_err(|error| SteerError::Refused(PromptError::Rail(error.into())))?
+            };
+            if tries >= crate::ORDER_RETRIES {
+                self.rail()
+                    .refuse_instruction(delivery, &error.message)
+                    .map_err(|error| SteerError::Refused(PromptError::Rail(error.into())))?;
+                break write;
+            }
+            self.pause_between_tries().await;
+        };
         let failure = match effect {
             Err(err) if err.code == code::NOT_FOUND => {
                 let name = self
@@ -632,7 +656,7 @@ impl Shared {
                 return Err(SteerError::Refused(not_found(&name)));
             }
             Err(err) => {
-                eprintln!("agents: could not write the prompt to terminal {terminal_id}: {err}");
+                log::warn!("agents: could not write the prompt to terminal {terminal_id}: {err}");
                 let reason = PromptError::NotAccepted {
                     id: id.to_owned(),
                     name: self
@@ -764,7 +788,9 @@ impl Shared {
         let error = match written {
             Err(err) => {
                 let name = self.rail().name_or_gone(id)?;
-                eprintln!("agents: could not write the interrupt to terminal {terminal_id}: {err}");
+                log::warn!(
+                    "agents: could not write the interrupt to terminal {terminal_id}: {err}"
+                );
                 if err.code == code::UNKNOWN_OUTCOME {
                     RpcError::unknown_outcome(format!(
                         "{name}: Interrupt outcome uncertain; do not retry: {err}"
@@ -780,7 +806,7 @@ impl Shared {
                 Ok(Ok(())) => return Ok(()),
                 _ => {
                     let name = self.rail().name_or_gone(id)?;
-                    eprintln!("agents: {id}: the title did not change after the interrupt");
+                    log::warn!("agents: {id}: the title did not change after the interrupt");
                     RpcError::new(
                         code::NOT_ACKED,
                         format!(

@@ -1,52 +1,92 @@
-import { cleanup, render } from "@solidjs/testing-library";
-import { For, Loading } from "solid-js";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { createSignal, flush } from "solid-js";
 import { afterEach, expect, it } from "vitest";
-import { chunkKeys, lazyOnIdle, loadChunksOnIdle } from "./idleChunks";
+import { Tabs } from "../ui/Tabs";
+import { DrawerHost } from "../drawer/DrawerHost";
+import { ConnectedProjectContext, connectProject } from "../state/connectedProject";
+import { createFakeApp } from "../testing/fakeApp";
+import { ToastHost } from "../testing/toastHost";
+import { agent } from "../testing/nodes";
+import { padHandlers, todoHandlers } from "../testing/stores";
+import { showEverything, withScopeRow } from "../testing/showEverything";
+import { Shelf, createShelfTabs } from "../shelf/Shelf";
+import { PadDrawer } from "../pads/PadDrawer";
+import { padOf, AGENT } from "../pads/padsFixture";
+import { mountRail, rowOf } from "../rail/railFixture";
+import { COMPARISON } from "../changes/noteHarness";
+import "../changes/ChangesView";
+import { chunkImports, loadChunksOnIdle } from "./idleChunks";
+import { todo } from "../todos/testHarness";
 
 afterEach(cleanup);
 
-const surface = (key: string, imports: Record<string, number>) => lazyOnIdle(key, async () => {
-  imports[key] = (imports[key] ?? 0) + 1;
+const SURFACES = ["pad.drawer", "pad.list", "todo.list", "changes.reader", "pad.editor"];
 
-  return () => <p>{key} content</p>;
-});
+const imported = () => Object.fromEntries(Object.entries(chunkImports()).filter(([key]) => SURFACES.includes(key) ));
+
+let goIdle: () => void = () => {};
+
+const afterFirstPaint = async () => {
+  loadChunksOnIdle(run => { goIdle = run; });
+  expect(imported()).toEqual(Object.fromEntries(SURFACES.map(key => [key, 0])));
+  goIdle();
+  await waitFor(() => expect(imported()).toEqual(Object.fromEntries(SURFACES.map(key => [key, 1]))));
+};
+
+/** Opens the Shelf's Todos and Pads tabs and a Pad's Drawer, then Changes, as a user does after idle; resolves with every Loading frame seen. */
+const openEverything = async () => {
+  const seen: string[] = [];
+  const watch = new MutationObserver(records => { for (const record of records) for (const node of record.addedNodes) if (/loading/i.test(node.textContent ?? "")) seen.push(node.textContent ?? ""); });
+
+  watch.observe(document.body, { childList: true, subtree: true });
+
+  const app = createFakeApp();
+  app.handlers["rail.tree"] = () => withScopeRow([]);
+  Object.assign(app.handlers, padHandlers({ pads: [padOf("plan", AGENT, "# Plan\n\nBody")], history: [] }, () => {}), todoHandlers({ todos: [todo(1, { title: "First" })] }, () => {}));
+
+  const connected = await connectProject(app, { name: "p", path: "/r8935" }, () => true, () => 0);
+
+  await showEverything(connected);
+
+  const [tab, setTab] = createSignal<"todos" | "pads">("todos");
+
+  const Frame = () => {
+    const tabs = createShelfTabs({ tab, setTab });
+
+    return <Tabs.RootProvider value={tabs}><Shelf open={() => true} /></Tabs.RootProvider>;
+  };
+
+  render(() => <ToastHost><ConnectedProjectContext value={connected}><Frame /><DrawerHost drawer={connected.drawer} reducedMotion={() => true} /></ConnectedProjectContext></ToastHost>);
+  expect(document.querySelector(".shelf-groups, .shelf-done-line")).not.toBeNull();
+
+  setTab("pads");
+  flush();
+  expect(document.querySelector(".pads-tab")).not.toBeNull();
+
+  connected.drawer.open(() => <ConnectedProjectContext value={connected}><PadDrawer name="plan" pads={() => [padOf("plan", AGENT, "# Plan\n\nBody")]} onLateFailure={() => {}} /></ConnectedProjectContext>, "key");
+  await waitFor(() => expect(document.querySelector("[data-walk]")).not.toBeNull());
+  cleanup();
+
+  await mountRail([agent("a", "idle", "ready")], [], () => null, () => false, { pane: true }, [], { name: "p", path: "/p" }, rail => {
+    rail.handlers["agent.ownedChanges"] = () => ({ groups: [{ repo: "/p", checkout: "/p", branch: "main", base: "main", files: [{ path: "own.ts", status: "modified", line: 1, counts: { added: 1, removed: 0 }, blob: null }] }] });
+    rail.handlers["agent.compareFile"] = ({ path }) => ({ ...COMPARISON, oldPath: path, newPath: path });
+  });
+  fireEvent.click(await within(rowOf("a")).findByRole("button", { name: "1 changed file" }));
+  await screen.findByRole("region", { name: "Changes" });
+  watch.disconnect();
+
+  return seen;
+};
 
 it("r8935b_pad_todo_and_changes_chunks_load_after_first_paint_on_idle", async () => {
-  const imports: Record<string, number> = {};
-  const keys = ["r8935b.pad", "r8935b.todo", "r8935b.changes"];
-  const surfaces = keys.map(key => surface(key, imports));
-  let idle: () => void = () => {};
-
-  loadChunksOnIdle(run => { idle = run; });
-  expect(imports).toEqual({});
-  idle();
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(imports).toEqual({ "r8935b.pad": 1, "r8935b.todo": 1, "r8935b.changes": 1 });
-
-  render(() => <>{<For each={surfaces}>{Each => <Each />}</For>}</>);
+  await afterFirstPaint();
+  await openEverything();
   loadChunksOnIdle(run => run());
-  expect(imports).toEqual({ "r8935b.pad": 1, "r8935b.todo": 1, "r8935b.changes": 1 });
+  expect(imported()).toEqual(Object.fromEntries(SURFACES.map(key => [key, 1])));
 });
 
 it("r8935c_the_first_open_of_a_pad_todo_or_changes_shows_no_loading_frame", async () => {
-  const imports: Record<string, number> = {};
-  const keys = ["r8935c.pad", "r8935c.todo", "r8935c.changes"];
-  const surfaces = keys.map(key => surface(key, imports));
-
   loadChunksOnIdle(run => run());
-  await Promise.resolve();
-  await Promise.resolve();
-
-  const view = render(() => <Loading fallback={<p role="status">Loading</p>}>{<For each={surfaces}>{Each => <Each />}</For>}</Loading>);
-
-  expect(view.queryByRole("status")).toBeNull();
-
-  for (const key of keys) expect(view.getByText(`${key} content`)).toBeTruthy();
-});
-
-it("r8935b_the_app_registers_the_pad_todo_and_changes_chunks", async () => {
-  await import("../App");
-  await import("../changes/ChangesView");
-  expect(chunkKeys()).toEqual(expect.arrayContaining(["pad.host", "todo.host", "todo.list", "changes.reader"]));
+  await waitFor(() => expect(imported()).toEqual(Object.fromEntries(SURFACES.map(key => [key, 1]))));
+  expect(await openEverything()).toEqual([]);
 });

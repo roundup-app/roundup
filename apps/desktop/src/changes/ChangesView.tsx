@@ -3,18 +3,19 @@ import { firstScreenDrawn, mountDeferred, unmountDeferred } from "../state/viewH
 import { Icon } from "../ink/Icon";
 import { IconButton } from "../ui/IconButton";
 import { lazyOnIdle } from "../app/idleChunks";
-import { createEffect, createMemo, createSignal, flush, For, Loading, onSettled, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, flush, For, Loading, onSettled, Show, untrack } from "solid-js";
 import type { ChangedFile } from "@contracts/agent/ChangedFile";
 import type { Events } from "../app/events";
 import type { AppSeam } from "../app/seam";
-import { BlockedFailure, StatusNote } from "../ink/MountedLine";
+import { BlockedFailure } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import { captureFocus, focusTarget, returnFocus } from "../keys/focus";
 import { activationSource, registerKeys, type ActivationSource } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
 import type { JSX } from "@solidjs/web";
 import { SegmentGroup } from "../ui/SegmentGroup";
 import { copy } from "./copy";
-import { causeOf, createRemoteMain } from "./remote";
+import { createRemoteMain } from "./remote";
 import { RemoteChip } from "./RemoteChip";
 import { loadReader } from "./chunks";
 import { isItem, notesFor, type Note } from "./notes";
@@ -337,6 +338,34 @@ const baseName = (base: string | undefined) => base === "since the Agent started
 
 
 /** U7186c, U7672c: the centre's diff of what one Agent owns, from the remote's main to the switch's value. */
+/** The corner's cells: the remote chip, the state mark and Close. */
+const CornerCells = (props: { remote: ReturnType<typeof createRemoteMain>; note: string | null; close: (source: ActivationSource) => void }) => <>
+  <Show when={props.remote.chip()}>{chip => <Show when={chip().kind === "moved" || chip().kind === "fetching" || chip().kind === "failed"}><RemoteChip chip={chip()} fetch={props.remote.fetch} retry={props.remote.retry} /></Show>}</Show>
+  <StateMark text={props.note} />
+  <IconButton aria-label={copy.closeChanges} onClick={event => props.close(activationSource(event))}><Icon name="x" /></IconButton>
+</>;
+
+/** CVF1b: the first pane's head draws the corner in its own row (`InRow`), so each cell keeps its width and none covers a control of the row; until a head holds it (no pane yet, or a pane still loading) the view draws it at its top-right (`InView`), where no row of its own stands. */
+const createCorner = (cells: () => JSX.Element) => {
+  const [heads, setHeads] = createStore<Record<string, true>>({});
+
+  const InRow = (cell: { pane: string }) => {
+    onSettled(() => {
+      const pane = cell.pane;
+
+      setHeads(draft => { draft[pane] = true; });
+
+      return () => setHeads(draft => { delete draft[pane]; });
+    });
+
+    return <div class="changes-corner" data-placed="row">{cells()}</div>;
+  };
+
+  const InView = () => <Show when={Object.keys(heads).length === 0}><div class="changes-corner" data-placed="view">{cells()}</div></Show>;
+
+  return { InRow, InView };
+};
+
 const Surface = (props: { id: string; name: string }) => {
   const { app, events, hasView, hideView, showView, project, drafts, changePlaces } = useConnectedProject();
   const notes = notesFor(app, project.path, drafts);
@@ -520,20 +549,17 @@ const Surface = (props: { id: string; name: string }) => {
 
   createEffect(empty, isEmpty => { if (isEmpty) firstScreenDrawn(); });
 
+  // U8889b: the corner's one state, most pressing first.
+  const cornerNote = () => failure() !== null && missing() && checked() ? copy.stillMissing : pending() && late() ? copy.comparing : empty() ? copy.noChangesAgainst(from()) : gone(left());
+  const gone = (path: string | undefined) => path ? copy.fileGone(path.slice(2), from()) : null;
+
+  const corner = createCorner(() => <CornerCells remote={remote} note={cornerNote()} close={close} />);
+
   return <section class="changes-view" hidden={!hasView("changes")} aria-label={copy.changes} tabindex="-1" onKeyDown={onKeyDown} ref={element => { section = element; }}>
-    <div class="changes-corner">
-      <IconButton aria-label={copy.closeChanges} onClick={event => close(activationSource(event))}><Icon name="x" /></IconButton>
-    </div>
-    <Show when={remote.chip()}>{chip => <Show when={chip().kind === "moved" || chip().kind === "fetching" || chip().kind === "failed"}>
-      <RemoteChip chip={chip()} fetch={remote.fetch} retry={remote.retry} />
-      <Show when={causeOf(chip()) !== ""}><p class="changes-remote-cause">{causeOf(chip())}</p></Show>
-    </Show>}</Show>
+    <corner.InView />
     <Show when={failure() !== null}>
       <BlockedFailure message={missing() ? copy.folderGone(props.name) : `${copy.compareFailed(from(), copy.changes)}: ${failure()}`} recover={{ run: retry }} />
-      <StatusNote text={missing() && checked() ? copy.stillMissing : null} />
     </Show>
-    <StatusNote text={pending() && late() ? copy.comparing : empty() ? copy.noChangesAgainst(from()) : null} />
-    <Show when={left()}>{gone => <StatusNote text={copy.fileGone(gone().slice(2), from())} />}</Show>
     <Show when={help()}><KeysHelp /></Show>
     {jump.list()}
     <div class="changes-body">
@@ -555,8 +581,8 @@ const Surface = (props: { id: string; name: string }) => {
         const { places, scroll } = placesOf(memory, placeAt(lensOf(pane)));
 
         return <div class="module-slot" data-pending={panes().length > 1 && panes().at(-1) === pane ? "true" : "false"}>
-          <Show when={pane.key === OVERVIEW} fallback={<Loading><ModuleScroll id={props.id} name={props.name} files={openFiles(pane.key, lensOf(pane))} start={start()} item={itemFor(pane)} itemOutdated={jump.itemOutdated} target={jump.aim() ?? dots.aim()} arrived={arrived} scroll={scroll(pane.key)} places={places} keys={api => { if (panes().at(-1) === pane) diffKeys = api; }} onReady={() => ready(pane)} to="tree" group={groupKey()} folds={folds} notes={notes} recover={() => showView("notes")} open={openAt} spots={spotted()} /></Loading>}>
-            <Overview spots={spots.list()} lens={lensOf(pane)} grouped={lensed()(lensOf(pane))} listed={path => files().some(file => file.path === path)} choose={key => { choosePath(key); flush(); focusTree(key); }} back={() => { const first = rows()[0];
+          <Show when={pane.key === OVERVIEW} fallback={<Loading><ModuleScroll corner={pane === panes()[0] ? <corner.InRow pane={pane.key} /> : undefined} id={props.id} name={props.name} files={openFiles(pane.key, lensOf(pane))} start={start()} item={itemFor(pane)} itemOutdated={jump.itemOutdated} target={jump.aim() ?? dots.aim()} arrived={arrived} scroll={scroll(pane.key)} places={places} keys={api => { if (panes().at(-1) === pane) diffKeys = api; }} onReady={() => ready(pane)} to="tree" group={groupKey()} folds={folds} notes={notes} recover={() => showView("notes")} open={openAt} spots={spotted()} /></Loading>}>
+            <Overview corner={pane === panes()[0] ? <corner.InRow pane={pane.key} /> : undefined} spots={spots.list()} lens={lensOf(pane)} grouped={lensed()(lensOf(pane))} listed={path => files().some(file => file.path === path)} choose={key => { choosePath(key); flush(); focusTree(key); }} back={() => { const first = rows()[0];
 
  if (first !== undefined) focusTree(first); }} ready={() => { diffKeys = undefined; ready(pane); }} />
           </Show>

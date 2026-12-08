@@ -15,7 +15,7 @@ export type WorktreeState = {
 	landed?: string[],
 	ci?: agent$WorktreeCi.WorktreeCi,
 	pr?: agent$WorktreePr.WorktreePr,
-	/**  U7371b: worktrunk reports the branch as in main. Omitted when not collected. */
+	/**  U7371b: the branch's commits are all in the Base or its upstream. Omitted otherwise. */
 	integrated?: boolean,
 	evidence?: agent$WorktreeEvidence.WorktreeEvidence,
 };

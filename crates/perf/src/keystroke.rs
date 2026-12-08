@@ -44,6 +44,9 @@ struct Args {
     /// Measure beside a separate run-owned yes Terminal; requires a matching flood build.
     #[arg(long, conflicts_with = "frames")]
     flood: bool,
+    /// p95 in ms of `probe.py N pty` (a plain PTY running `cat`) on this Mac; `keystroke_p95_ms` is the difference to it (FC8936d).
+    #[arg(long, default_value_t = 0.0)]
+    plain_p95_ms: f64,
 }
 
 /// The run opens a window over the user's screen and types into it; it starts only when this is `1`, set by someone the user asked to run it.
@@ -251,7 +254,7 @@ async fn run_frames(args: &Args) -> Result<u8, Box<dyn std::error::Error>> {
         .prefix("perf-frames-")
         .tempdir_in(parent)?
         .keep();
-    eprintln!("FRAMES diagnostics: {}", evidence.display());
+    log::info!("FRAMES diagnostics: {}", evidence.display());
     let result = one_run(&args.app, app::Workload::Frames, Some(&evidence)).await;
     let report = match result {
         Ok(report) => match frame_exit(&report) {
@@ -267,7 +270,7 @@ async fn run_frames(args: &Args) -> Result<u8, Box<dyn std::error::Error>> {
     };
 
     std::fs::write(&args.out, serde_json::to_string_pretty(&report)?)?;
-    eprintln!("report: {}", args.out.display());
+    log::info!("report: {}", args.out.display());
 
     Ok(frame_exit(&report).unwrap_or(2))
 }
@@ -278,8 +281,8 @@ async fn run(args: &Args) -> Result<u8, Box<dyn std::error::Error>> {
         .get("keystroke_p95_ms")
         .and_then(|budget| budget.limit)
         .ok_or_else(|| failure("no keystroke_p95_ms limit in the budgets file"))?;
-    // An alternate budget file may tighten, but never relax, R21's absolute rule.
-    let limit = limit.min(16.0);
+    // FC8936d: the budget is the difference to a plain terminal; an alternate budget file may tighten, but never relax, R21's absolute rule.
+    let limit = (args.plain_p95_ms + limit).min(16.0);
     if args.runs == 0 {
         return Err(failure("no keystroke runs requested").into());
     }
@@ -295,13 +298,13 @@ async fn run(args: &Args) -> Result<u8, Box<dyn std::error::Error>> {
 
     for turn in 1..=args.runs {
         let load = System::load_average().one;
-        eprintln!("run {turn}/{}: load {load:.1}", args.runs);
+        log::info!("run {turn}/{}: load {load:.1}", args.runs);
         loads.push(load);
         let evidence = tempfile::Builder::new()
             .prefix("perf-keystroke-")
             .tempdir_in(parent)?
             .keep();
-        eprintln!("run {turn} diagnostics: {}", evidence.display());
+        log::info!("run {turn} diagnostics: {}", evidence.display());
         let report = match one_run(
             &args.app,
             if args.flood {
@@ -351,23 +354,24 @@ async fn run(args: &Args) -> Result<u8, Box<dyn std::error::Error>> {
     }
     let (exit, failures) = judged(&reports, limit, &budgets, &loads, args.flood);
     for message in failures {
-        eprintln!("{message}");
+        log::info!("{message}");
     }
-    eprintln!("report: {}", args.out.display());
+    log::info!("report: {}", args.out.display());
     Ok(exit)
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    perf::report::init();
     if std::env::var(ALLOW_WINDOW).as_deref() != Ok("1") {
-        eprintln!(
+        log::info!(
             "perf-keystroke: this opens a window over your screen for about 40 s per run and types into it; refusing without {ALLOW_WINDOW}=1, which is only for when the user asked for the run"
         );
 
         return ExitCode::from(2);
     }
 
-    eprintln!("perf-keystroke: this opens a window over your screen for about 40 s per run");
+    log::info!("perf-keystroke: this opens a window over your screen for about 40 s per run");
 
     let args = Args::parse();
 
@@ -375,7 +379,7 @@ async fn main() -> ExitCode {
         return match run_frames(&args).await {
             Ok(code) => ExitCode::from(code),
             Err(err) => {
-                eprintln!("perf-frames: {err}");
+                log::warn!("perf-frames: {err}");
                 ExitCode::from(2)
             }
         };
@@ -384,7 +388,7 @@ async fn main() -> ExitCode {
     match run(&args).await {
         Ok(code) => ExitCode::from(code),
         Err(err) => {
-            eprintln!("perf-keystroke: {err}");
+            log::warn!("perf-keystroke: {err}");
             ExitCode::from(2)
         }
     }
@@ -524,7 +528,7 @@ mod tests {
         server.abort();
         cleanup?;
         if result.is_err() {
-            eprintln!("evidence: {}", dir.keep().display());
+            log::info!("evidence: {}", dir.keep().display());
         }
         result
     }

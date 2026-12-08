@@ -2,7 +2,7 @@ import { plainFailure } from "../app/refusalCopy";
 import { applied } from "../app/pending";
 import { createSignal } from "solid-js";
 import { captureFocus, returnFocus } from "../keys/focus";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import { Icon } from "../ink/Icon";
 import { IconButton } from "../ui/IconButton";
 import { CopyButton } from "../ui/CopyButton";
@@ -18,7 +18,7 @@ import { copy } from "./copy";
 
 /** Header actions retain the displayed Todo's authority and use the existing owner and Home pickers. */
 export const TodoHeader = (props: {
-  todo: Todo;
+  todo: TodoRow;
   navigation: string | null;
   order: readonly number[];
   navigate: (id: number) => void;
@@ -46,7 +46,7 @@ export const TodoHeader = (props: {
 
  if (at() >= 0 && id !== undefined) props.navigate(id); };
 
-  const attempt = async (call: () => Promise<Todo>) => {
+  const attempt = async (call: () => Promise<TodoRow>) => {
     try { await call(); props.fail(null); }
     catch (error) { if (!(error instanceof Error)) throw error; props.fail(plainFailure(error)); }
   };

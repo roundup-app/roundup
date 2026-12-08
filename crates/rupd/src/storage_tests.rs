@@ -231,7 +231,8 @@ async fn n16_all_stores_share_one_project_database() {
     retention
         .execute_batch(
             "ALTER TABLE instruction_deliveries DROP COLUMN cause;
-             ALTER TABLE instruction_deliveries DROP COLUMN started",
+             ALTER TABLE instruction_deliveries DROP COLUMN started;
+             ALTER TABLE instruction_deliveries DROP COLUMN tries",
         )
         .unwrap();
     retention
@@ -263,6 +264,11 @@ async fn n16_all_stores_share_one_project_database() {
     retention
         .execute_batch(include_str!(
             "../../storage/migrations/project/0066-instruction-delivery-started.sql"
+        ))
+        .unwrap();
+    retention
+        .execute_batch(include_str!(
+            "../../storage/migrations/project/0082-instruction-delivery-tries.sql"
         ))
         .unwrap();
     expected.extend(
@@ -314,6 +320,10 @@ async fn n16_all_stores_share_one_project_database() {
     actual.remove("report_marks");
     // SCL8775: a clear's pad count is the Daemon's own; the SCL8775 test proves it through `link.read`.
     actual.remove("clear_pads");
+    // RC8901f: the Project's index for `import.list`; the Agents store keeps its frozen head.
+    actual.remove("nodes_conversation");
+    // RC8901c: the per-Door pending weight is the Project's own; RC8901c's test proves it through the Messages store.
+    actual.retain(|name, _| !name.starts_with("door_waiting"));
     // C7707c: the search index and its triggers are the Project's own; `search.find` proves them through the Daemon.
     actual.retain(|name, _| {
         !["todos_fts", "messages_fts", "pads_fts"]
@@ -394,9 +404,9 @@ async fn n16_all_stores_share_one_project_database() {
         .unwrap();
     let nodes: Vec<contracts::agent::RailNode> =
         serde_json::from_value(call(&daemon, "rail.tree", Json::Null).await).unwrap();
-    let todos: Vec<contracts::todo::Todo> =
+    let todos: Vec<contracts::todo::TodoRow> =
         serde_json::from_value(call(&daemon, "todo.list", Json::Null).await).unwrap();
-    let pads: Vec<contracts::pad::Pad> =
+    let pads: Vec<contracts::pad::PadRow> =
         serde_json::from_value(call(&daemon, "pad.list", Json::Null).await).unwrap();
     let sources = messages::digest::Sources {
         completed: std::collections::HashMap::new(),
@@ -435,14 +445,14 @@ async fn n16_all_stores_share_one_project_database() {
         "kept Todo"
     );
     assert_eq!(
-        call(&daemon, "pad.list", Json::Null).await[0]["text"],
-        "persisted payload"
-    );
-    assert_eq!(
         call(&daemon, "message.list", json!({})).await[0]["body"],
         "kept Message"
     );
     assert_eq!(daemon.touches.sequence().unwrap(), touch_sequence);
+    assert_eq!(
+        call(&daemon, "pad.read", json!({"name": "kept Pad"})).await["text"],
+        "persisted payload"
+    );
     let db = Connection::open(dir.path().join("project.db")).unwrap();
     standalone::read_ask(&db);
     assert_eq!(
@@ -634,6 +644,7 @@ fn todos_schema(db: &mut Connection, _: &Path) -> rusqlite::Result<()> {
         include_str!("../../todos/migrations/011/up.sql"),
         // T7708a: the Project's own migration adds the columns the Todos crate now reads.
         include_str!("../../storage/migrations/project/0060-todo-pr.sql"),
+        include_str!("../../storage/migrations/project/0081-todo-owner-change.sql"),
     ] {
         db.execute_batch(sql)?;
     }

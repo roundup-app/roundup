@@ -8,7 +8,7 @@ use contracts::extension::{AgentEvent, AgentResult, Capability, ToExtension, Tod
 use contracts::{EventData, Kind};
 use serde_json::json;
 use todos::Notice;
-use tokio::sync::broadcast::{Receiver, error::RecvError};
+use tokio::sync::broadcast::error::RecvError;
 
 use super::Host;
 use super::child::Child;
@@ -84,14 +84,14 @@ impl Host {
         let ctx = daemon.ctx(Actor::daemon());
         for id in agents {
             if let Err(err) = agent.call(&ctx, "agent.stop", json!({ "id": id })).await {
-                eprintln!("extension agent {id} not stopped: {err}");
+                log::warn!("extension agent {id} not stopped: {err}");
             }
         }
     }
 }
 
 /// HU4b: tells each Extension that started an Agent when it ends, until the Bus closes.
-pub(super) async fn hear_agents_end(mut events: Receiver<contracts::Event>, daemon: Weak<Daemon>) {
+pub(super) async fn hear_agents_end(mut events: rpc::Live, daemon: Weak<Daemon>) {
     loop {
         match events.recv().await {
             Ok(event) => {
@@ -180,7 +180,7 @@ impl Host {
         match child {
             Some(Some(child)) => {
                 if let Err(err) = child.send(&frame).await {
-                    eprintln!("extension {dir} did not hear {agent}: {err}");
+                    log::warn!("an extension did not hear {agent}: {err}");
                     self.unheard.lock().push((node_id(dir), frame));
                 }
             }

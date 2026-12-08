@@ -39,6 +39,7 @@ export const copy = {
   ageNow: "now",
   ageSeconds: (value: number) => `${value}s`,
   surfaceLoading: (label: string) => `Loading ${label}…`,
+  surfaceLoadFailed: (label: string) => `${label} could not load; retry.`,
   workstream: word.workstream,
   githubCi: word.githubCi,
   defaultChoice: "Default",
@@ -86,6 +87,8 @@ export const copy = {
     "materialization-failed": "Unavailable: the saved version could not be opened.",
   },
   dismissFailure: dismiss,
+  /** AF5: opens Send feedback with the error text. */
+  report: "Report…",
   dismissedFailure: (label: string) => `Dismissed: ${label}`,
   retryStorage: "Try again",
   draftSurface: (surface: string) => draftSurfaceLabels.get(surface) ?? "Input",

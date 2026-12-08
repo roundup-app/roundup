@@ -4,10 +4,11 @@ use contracts::ask::{
     Ask, AskPart as Part, PickParams, PlaceParams, PlacedPart, Placement as Place, SendParams,
     State, Target,
 };
-use placement::{Destination, EarlierAsk, Placement, Request};
+use placement::{Destination, EarlierAsk, Guess, Placement, Request};
 use std::collections::{HashMap, HashSet};
 
 mod extension;
+mod guess;
 mod parts;
 mod placed;
 mod store;
@@ -26,6 +27,9 @@ struct Intake {
     store: Mutex<Store>,
     agents: Arc<Agents>,
     placement: Arc<dyn Placement>,
+    /// A8048: the next-Ask guess call, and the answer of the one in flight.
+    guess: Arc<dyn Guess>,
+    guessing: Mutex<Option<tokio::sync::watch::Receiver<Option<Option<String>>>>>,
     bus: Bus,
     /// Serialize call results in send order; delivery has one independent worker per Door.
     placing: Mutex<bool>,
@@ -56,6 +60,7 @@ impl Asks {
         agents: Arc<Agents>,
         placement: Arc<dyn Placement>,
     ) -> Result<Self, OpenError> {
+        let guess = agents.guess_call();
         Ok(Self {
             shared: Arc::new(Intake {
                 #[cfg(test)]
@@ -63,6 +68,8 @@ impl Asks {
                 store: Mutex::new(Store::open(dir)?),
                 agents,
                 placement,
+                guess: Arc::new(guess),
+                guessing: Mutex::new(None),
                 bus,
                 placing: Mutex::new(false),
                 recovered: AtomicBool::new(false),
@@ -124,12 +131,12 @@ impl Intake {
                     Ok(Some(ask)) => ask,
                     Ok(None) => return,
                     Err(err) => {
-                        eprintln!("agents: Ask placement worker: {err}");
+                        log::warn!("agents: Ask placement worker: {err}");
                         return;
                     }
                 };
                 if let Err(err) = shared.clone().place(user_ctx(&ctx), ask).await {
-                    eprintln!("agents: Ask placement worker: {err}");
+                    log::warn!("agents: Ask placement worker: {err}");
                     return;
                 }
             }
@@ -180,6 +187,9 @@ impl Intake {
                 .ask_to_extension(&ask, &rail, scope.as_ref(), attested)
                 .await?
         {
+            if self.stopped(&ask.id)? {
+                return Ok(());
+            }
             self.store()?.replace(&ask.id, &[part])?;
             self.emit(&ask.id)?;
             return Ok(());
@@ -291,7 +301,7 @@ impl Intake {
                 fixed.as_deref(),
                 marked.as_ref(),
             );
-            let log = |id: &str, cause: &str| eprintln!("agents: Ask {id}: {cause}");
+            let log = |id: &str, cause: &str| log::warn!("agents: Ask {id}: {cause}");
             match &marked {
                 Some(read) => {
                     let assigning = tokens::Assigning {
@@ -312,10 +322,23 @@ impl Intake {
                 *part = self.deliver_placed(part.clone(), &modes, attested).await;
             }
         }
+        if self.stopped(&ask.id)? {
+            return Ok(());
+        }
         self.store()?.replace(&ask.id, &parts)?;
         self.emit(&ask.id)?;
         self.dispatch(&ctx, &ask.id, parts)?;
         Ok(())
+    }
+
+    /// U8047b: the owner dropped the part while its Placement call was in flight; its answer is ignored.
+    fn stopped(&self, id: &str) -> Result<bool, RpcError> {
+        Ok(self
+            .store()?
+            .get(id)?
+            .parts
+            .iter()
+            .any(|part| part.state == State::Dropped))
     }
 
     /// Start delivery of every queued part of a stored Ask.
@@ -336,7 +359,7 @@ impl Intake {
         let id = id.to_owned();
         tokio::spawn(async move {
             if let Err(err) = shared.new_part(&ctx, &id, ord).await {
-                eprintln!("agents: Ask {id} creation worker: {err}");
+                log::warn!("agents: Ask {id} creation worker: {err}");
             }
         });
     }
@@ -515,7 +538,7 @@ impl Intake {
         let workstream = workstream.to_owned();
         tokio::spawn(async move {
             if let Err(err) = shared.deliver(&ctx, &workstream).await {
-                eprintln!("agents: Ask Door worker {workstream}: {err}");
+                log::warn!("agents: Ask Door worker {workstream}: {err}");
             }
         });
         Ok(())
@@ -821,7 +844,7 @@ impl Asks {
         );
         let id = format!("place-{}", (shared.agents.shared.clock)());
         let parts = placement::place(shared.placement.as_ref(), &id, &request, |id, cause| {
-            eprintln!("agents: Ask {id}: {cause}")
+            log::warn!("agents: Ask {id}: {cause}")
         })
         .await;
         let placed: Vec<_> = parts
@@ -870,7 +893,8 @@ impl Asks {
                 .get(ord)
                 .ok_or_else(|| RpcError::new(code::INVALID_PARAMS, "unknown Ask part"))?
                 .clone();
-            if !matches!(part.state, State::Waiting | State::Failed) {
+            let stoppable = part.state == State::Placing && matches!(target, Target::Drop);
+            if !stoppable && !matches!(part.state, State::Waiting | State::Failed) {
                 return Err(RpcError::conflict("Ask part is not waiting or failed"));
             }
             let from = part.state;
@@ -921,7 +945,9 @@ impl Asks {
                 }
             }
             part.reason = None;
-            store.update(&id, ord, &part, from)?;
+            if !store.update(&id, ord, &part, from)? {
+                return Err(RpcError::conflict("Ask part changed"));
+            }
             drop(store);
             let ask = shared.emit(&id)?;
             match part.placement {

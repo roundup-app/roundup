@@ -1,7 +1,8 @@
 //! Git worktrees for Agents (G1/G2, `scenarios/worktrees.md`). The `git` command, run with
-//! `std::process::Command` and no shell: `git worktree add` and `git branch` are the same
+//! `rpc::busy::command` and no shell: `git worktree add` and `git branch` are the same
 //! operations a user runs, and the user's own hooks and config apply (`docs/worktrees.md`).
-//! `git2` is rejected there: a native dependency whose rebase reports conflicts differently.
+//! `git2` stays rejected for writes (worktree add, rebase): its rebase reports conflicts
+//! differently. Reads of a kept Worktree's state use it (`fold`, WF8928), falling back to `git`.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -11,7 +12,6 @@ use std::time::{Duration, Instant};
 
 use contracts::agent::WorktreeState;
 use rpc::{RpcError, code};
-use sha2::Digest;
 
 /// What provisioning makes. `RailNode.worktree` (`contracts::agent::Worktree`) stores the same
 /// three values as strings.
@@ -171,30 +171,6 @@ impl Git {
         self
     }
 
-    pub(super) fn collection_permitted(&self, project: &Path) -> Result<bool, RpcError> {
-        // wt's merge-tree probes can execute merge.<name>.driver. Refuse optional
-        // enrichment rather than run a repository-configured executable.
-        let output = self
-            .output(
-                project,
-                &["config", "--get-regexp", r"^merge\..*\.driver$"],
-                None,
-            )
-            .map_err(failed)?;
-        match output.status.code() {
-            Some(0) => Ok(false),
-            Some(1) => Ok(true),
-            _ => Err(failed("could not inspect configured merge drivers")),
-        }
-    }
-
-    pub(super) fn read_until(&self, deadline: Instant) -> Self {
-        Self {
-            deadline: Some(deadline),
-            ..self.reader()
-        }
-    }
-
     // Optional collection must never queue local git reads behind its own IO.
     pub(super) fn reader(&self) -> Self {
         Self {
@@ -288,7 +264,7 @@ impl Git {
         {
             return Err(invalid("branch_checked_out", &worktree.branch));
         }
-        let commit = existing.clone().unwrap_or(commit);
+        let commit = self.start_commit(project, &worktree.base, branch, existing.clone(), commit);
         // Provisioning can precede the first launch. A fresh ownership ref also prevents a
         // stale recovery plan from claiming a later reservation for the same Agent.
         let mut nonce = [0u8; 16];
@@ -340,6 +316,7 @@ impl Git {
             "start\n{create_branch}create {} {}\nprepare\ncommit\n",
             plan.owner, plan.commit
         );
+        let started = Instant::now();
         self.update_refs(project, &input)?;
         if !plan.keeps_branch() {
             self.record_made(
@@ -348,6 +325,8 @@ impl Git {
                 &format!("refs/heads/{}", plan.worktree.branch),
             )?;
         }
+        spawn_trace(plan.agent_id(), "branch", started);
+        let taking = Instant::now();
         let result = (|| {
             match spare {
                 None => self
@@ -374,6 +353,8 @@ impl Git {
             }
             Ok(plan.worktree.clone())
         })();
+        let stage = if spare.is_some() { "take" } else { "add" };
+        spawn_trace(plan.agent_id(), stage, taking);
         if result.is_err() {
             self.renewed().recover(project, plan)?;
         }
@@ -448,37 +429,35 @@ impl Git {
         let expected_path = self.listed_path(&plan.worktree.path);
         let mut registered = None;
         for entry in self.listed(project)? {
-            let reference = entry.branch.map(|b| format!("refs/heads/{b}"));
+            let reference = entry.branch.as_ref().map(|b| format!("refs/heads/{b}"));
             if entry.path == expected_path {
                 if reference.as_deref() != Some(&branch_ref) {
                     return Err(failed("provisioning path belongs to another branch"));
                 }
-                registered = Some(entry.locked);
+                registered = Some(entry);
             } else if reference.as_deref() == Some(&branch_ref) {
                 return Err(failed("provisioning branch belongs to another path"));
             }
         }
-        let path = plan.worktree.path.to_string_lossy();
-        let mut cut_short = false;
         if self.exists(&plan.worktree.path) {
             if registered.is_none() {
                 return Err(failed("provisioning path is not its registered Worktree"));
             }
-            cut_short = self.unfinished_checkout(plan)?;
+            // A folder holding edits is refused; a clean or cut-short checkout goes.
+            self.refuse_edited_checkout(plan)?;
         }
-        if let Some(locked) = registered {
-            // G2b: git locks a folder `initializing` until its checkout ends.
-            if locked.as_deref() == Some("initializing") {
-                self.run(project, &["worktree", "unlock", &path])
-                    .map_err(failed)?;
+        if let Some(entry) = registered {
+            // G2b: git locks a folder `initializing` until its checkout ends; any other lock is
+            // someone's, and keeps the folder.
+            if entry
+                .locked
+                .as_deref()
+                .is_some_and(|lock| lock != "initializing")
+            {
+                return Err(failed("provisioning Worktree is locked; preserving it"));
             }
-            let mut remove = vec!["worktree", "remove"];
-            if cut_short {
-                remove.push("--force");
-            }
-            remove.push(&path);
-            self.run_while_changing(project, &remove, &plan.worktree.path)
-                .map_err(failed)?;
+            // RM9142d: the folder's size never counts against the budget.
+            self.drop_worktree(project, &plan.worktree.path, Some(&entry))?;
         }
         let after = self.renewed();
         if branch.is_some() && !plan.keeps_branch() {
@@ -490,16 +469,16 @@ impl Git {
         after.finish(project, plan)
     }
 
-    /// G2b: whether the plan's folder is a checkout cut short, holding only files of the plan's
-    /// commit with some missing; a complete clean checkout is not. Any other change refuses.
-    fn unfinished_checkout(&self, plan: &Provision) -> Result<bool, RpcError> {
+    /// G2b: refuse unless the plan's folder is a complete clean checkout or one cut short,
+    /// holding only files of the plan's commit with some missing.
+    fn refuse_edited_checkout(&self, plan: &Provision) -> Result<(), RpcError> {
         let folder = &plan.worktree.path;
         let status = || {
             self.run_raw(folder, &["status", "--porcelain"])
                 .map_err(failed)
         };
         if status()?.is_empty() {
-            return Ok(false);
+            return Ok(());
         }
         // git writes the index last; with none, nobody staged anything there to lose.
         if !self.run(folder, &["ls-files"]).map_err(failed)?.is_empty() {
@@ -508,7 +487,7 @@ impl Git {
         self.run(folder, &["read-tree", &plan.commit])
             .map_err(failed)?;
         if status()?.lines().all(|line| line.starts_with(" D ")) {
-            Ok(true)
+            Ok(())
         } else {
             Err(failed("unfinished Worktree has edits; preserving it"))
         }
@@ -883,36 +862,6 @@ pub(crate) fn canonical_path(path: &Path) -> PathBuf {
     }
 }
 
-impl Git {
-    /// WL8772a: `<root>/<project name>-<short hash>`, the folder of a local Project's new
-    /// Worktrees and Spare Worktrees (WL8847a); `None` with no root or for a Project on a Machine.
-    pub(crate) fn worktree_parent(&self, project: &Path) -> Option<PathBuf> {
-        let local = self
-            .machine
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_none();
-        let root = self.worktree_root.as_ref().filter(|_| local)?;
-        let canonical = canonical_path(project);
-        let digest = sha2::Sha256::digest(canonical.as_os_str().as_encoded_bytes());
-        let hash: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
-        let name = canonical
-            .file_name()
-            .map_or_else(|| "root".into(), |name| name.to_string_lossy());
-        Some(root.join(format!("{name}-{hash}")))
-    }
-
-    fn worktree_path(&self, project: &Path, id: &str) -> PathBuf {
-        match self.worktree_parent(project) {
-            Some(parent) => parent.join(format!("agent-{id}")),
-            None => project
-                .join(".roundup")
-                .join("worktrees")
-                .join(format!("agent-{id}")),
-        }
-    }
-}
-
 fn invalid(name: &str, detail: impl std::fmt::Display) -> RpcError {
     RpcError::new(code::INVALID_PARAMS, format!("{name}: {detail}"))
 }
@@ -921,23 +870,27 @@ fn failed(detail: impl std::fmt::Display) -> RpcError {
     WorktreeError::Failed(detail.to_string()).into()
 }
 
-/// `cwd` mapped into `worktree_path`, the same subpath it was of `project`; `None` when `cwd` is
-/// not under `project` at all (left for the usual cwd validation to reject).
-pub fn map_cwd(project: &Path, cwd: &Path, worktree_path: &Path) -> Option<PathBuf> {
-    let relative = cwd.strip_prefix(project).ok()?;
-    Some(worktree_path.join(relative))
-}
-
 mod error;
 mod exclude;
+mod fold;
+mod fresh;
+mod location;
 pub(crate) use error::{MISSING_REFUSAL, WorktreeError};
 use exclude::exclude_worktrees;
-
+#[cfg(test)]
+pub(crate) use fold::Reads as FoldReads;
+#[cfg(test)]
+pub(crate) use fold::tests::repository;
+pub(crate) use fold::{Changes, Fold};
+pub use fresh::map_cwd;
+pub(crate) use fresh::spawn_trace;
 mod adopt;
 mod command;
 #[cfg(test)]
 mod ia8643;
 mod remote;
+#[cfg(test)]
+mod rm9142;
 pub use remote::Machines;
 mod landed;
 mod landing;
@@ -967,34 +920,4 @@ fn is_roundup_entry(entry: &str) -> bool {
     entry
         .get(3..)
         .is_some_and(|path| path.starts_with(".roundup/"))
-}
-
-#[cfg(test)]
-mod location_tests {
-    use super::*;
-
-    #[test]
-    fn wl8772a_path_shape_names_the_project_and_its_path_hash() {
-        let data = tempfile::tempdir().unwrap();
-        let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let git = Git::with_path("").with_worktree_root(data.path().join("worktrees"));
-        let (a, b) = (
-            git.worktree_path(one.path(), "1"),
-            git.worktree_path(two.path(), "1"),
-        );
-        assert_ne!(a.parent(), b.parent());
-        assert!(a.starts_with(data.path().join("worktrees")));
-        assert!(!a.starts_with(one.path()));
-        assert_eq!(a.file_name().unwrap(), "agent-1");
-        let hash = a
-            .parent()
-            .unwrap()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
-        assert_eq!(hash.rsplit('-').next().unwrap().len(), 8);
-        let unset = Git::with_path("").worktree_path(one.path(), "1");
-        assert_eq!(unset, one.path().join(".roundup/worktrees/agent-1"));
-    }
 }

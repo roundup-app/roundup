@@ -24,6 +24,7 @@ mod context_handoff;
 mod contract_handlers;
 #[cfg(test)]
 mod contract_tests;
+pub mod daemon_log;
 pub mod data;
 #[cfg(test)]
 mod dcl5_tests;
@@ -51,6 +52,8 @@ mod handoff;
 mod hd8493_tests;
 mod hot;
 mod idle_end;
+#[cfg(test)]
+mod ise8838_tests;
 mod link;
 mod machine_install;
 mod machines;
@@ -276,12 +279,44 @@ impl Daemon {
         Ok(())
     }
 
-    /// D8: the Resource use of every running Agent and the Project's total. The Rail is read as
-    /// the Daemon, so the call changes nothing and logs no Touch.
+    /// D8, RE9131: the Resource use of one running Agent, walking only its Worktree. The Rail is
+    /// read as the Daemon, so the call changes nothing and logs no Touch.
     async fn project_resources(
         &self,
         _conn: &mut Conn,
-    ) -> Result<contracts::project::Resources, RpcError> {
+        params: contracts::agent::NodeId,
+    ) -> Result<contracts::project::AgentResources, RpcError> {
+        let now = self
+            .sample_resources(resources::DiskRead::Walk(&params.id))
+            .await?;
+        self.resources.changed(&now);
+        now.agents
+            .into_iter()
+            .find(|agent| agent.id == params.id)
+            .ok_or_else(|| RpcError::not_found("a running Agent"))
+    }
+
+    /// RE9023: sample, then push `agent.resourcesChanged` for each Agent whose numbers moved
+    /// since last seen. Runs only while an Agent's program is running.
+    pub(crate) async fn push_resource_changes(&self) {
+        if self.agents.running_programs().is_empty() {
+            return;
+        }
+        let Ok(now) = self.sample_resources(resources::DiskRead::AsWalked).await else {
+            return;
+        };
+        for id in self.resources.changed(&now) {
+            self.bus.emit(
+                contracts::Actor::daemon(),
+                contracts::EventData::AgentResourcesChanged(contracts::agent::NodeId { id }),
+            );
+        }
+    }
+
+    async fn sample_resources(
+        &self,
+        disk: resources::DiskRead<'_>,
+    ) -> Result<resources::Resources, RpcError> {
         let worktrees = self
             .rail()
             .await?
@@ -292,7 +327,7 @@ impl Daemon {
             })
             .collect();
         let running = self.agents.running_programs();
-        Ok(self.resources.sample(&running, &worktrees).await)
+        Ok(self.resources.sample(&running, &worktrees, disk).await)
     }
 
     async fn rail(&self) -> Result<Vec<contracts::agent::RailNode>, RpcError> {
@@ -433,7 +468,7 @@ impl Daemon {
     /// capacity. The caller controls reads: falling behind returns Tokio's structured
     /// `RecvError::Lagged`, without pausing producers or other subscribers. No forwarding
     /// queue is created. Dropping the receiver detaches only this observer.
-    pub fn subscribe(&self) -> (tokio::sync::broadcast::Receiver<contracts::Event>, usize) {
+    pub fn subscribe(&self) -> (rpc::Live, usize) {
         (self.bus.subscribe(), self.bus.capacity())
     }
 
@@ -453,11 +488,11 @@ impl Daemon {
                     .collect())
             });
             if let Err(err) = marked {
-                eprintln!("rupd: could not record cut-off Jobs: {}", err.message);
+                log::warn!("rupd: could not record cut-off Jobs: {}", err.message);
             }
         }
         if let Err(err) = self.agents.exit_running().await {
-            eprintln!(
+            log::warn!(
                 "rupd: could not end Agents through their own exit: {}",
                 err.message
             );
@@ -558,6 +593,15 @@ fn test_daemon_with_agents(
 )]
 pub mod test_support {
     use super::*;
+
+    /// TF8931e: serve in-memory Terminal output on `socket` as binary frames; see `output::serve_memory`.
+    pub async fn serve_memory_output(
+        socket: tokio::net::UnixStream,
+        outputs: Vec<(String, mpsc::Receiver<terminal::Output>)>,
+    ) -> io::Result<()> {
+        output::serve_memory(socket, outputs).await
+    }
+
     use async_trait::async_trait;
     use contracts::agent::{Inbox, RailNode};
     use contracts::{Kind, Status};

@@ -1,6 +1,6 @@
 import { captureFocus } from "../keys/focus";
 import { createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import type { Sortable } from "../ui/sortable";
 import type { SortedRow } from "./OpenRow";
 import type { Actor } from "@contracts/Actor";
@@ -33,7 +33,7 @@ export const createSortedList = (source: {
   /** The ids of the list's rows, top to bottom. */
   ids: Accessor<readonly number[]>;
   /** Every Todo, in the Daemon's order. */
-  all: Accessor<readonly Todo[]>;
+  all: Accessor<readonly TodoRow[]>;
   call: (params: { id: number; before: number | null }) => Promise<string | null>;
   reducedMotion: Accessor<boolean>;
   reload: () => Promise<void>;
@@ -61,7 +61,7 @@ export const createSortedList = (source: {
   let refocus: number | null = null;
   const focusTarget = (id: number) => buttons.get(id);
   let instantOrder: symbol | null = null;
-  const [movedFocus, setMovedFocus] = createSignal<{ id: number; arrived: (todo: Todo) => boolean; element: HTMLElement; focus: ReturnType<typeof captureFocus> } | null>(null);
+  const [movedFocus, setMovedFocus] = createSignal<{ id: number; arrived: (todo: TodoRow) => boolean; element: HTMLElement; focus: ReturnType<typeof captureFocus> } | null>(null);
 
   const measure = () => {
     savedPermission = captureFocus();

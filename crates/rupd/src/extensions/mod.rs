@@ -178,11 +178,11 @@ impl Host {
         skills::bind(daemon);
         match Renders::open(&daemon.data_dir.join("project.db")) {
             Ok(renders) => *self.renders.lock() = Some(renders),
-            Err(err) => eprintln!("panel render counter not opened, panels refused: {err}"),
+            Err(err) => log::warn!("panel render counter not opened, panels refused: {err}"),
         }
         match store::Store::open(&daemon.data_dir.join("project.db")) {
             Ok(opened) => *self.store.lock() = Some(opened),
-            Err(err) => eprintln!("extension store not opened, $.store.set refused: {err}"),
+            Err(err) => log::warn!("extension store not opened, $.store.set refused: {err}"),
         }
         Self::run_leases(Arc::clone(daemon));
         Self::run_owed_ci(Arc::clone(daemon));
@@ -210,22 +210,15 @@ impl Host {
     fn watch(
         &self,
         changes: mpsc::UnboundedSender<BTreeSet<String>>,
-    ) -> Option<notify::RecommendedWatcher> {
-        use notify::Watcher;
+    ) -> agents::file_stream::Handle {
         let dir = self.dir.clone();
-        let mut watcher =
-            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                if let Ok(event) = event
-                    && !event.kind.is_access()
-                {
-                    let _ = changes.send(touched(&dir, &event.paths));
-                }
-            })
-            .ok()?;
-        watcher
-            .watch(&self.dir, notify::RecursiveMode::Recursive)
-            .ok()?;
-        Some(watcher)
+        agents::file_stream::shared().register(
+            &self.dir,
+            agents::file_stream::Scope::Tree,
+            move |change| {
+                let _ = changes.send(touched(&dir, std::slice::from_ref(&change.path)));
+            },
+        )
     }
 
     /// Loads what changed since the last scan: a new or saved Extension, a removed one.
@@ -271,7 +264,7 @@ impl Host {
                 if let Some(kept) = &*self.store.lock()
                     && let Err(err) = kept.forget(&folder)
                 {
-                    eprintln!("extension store of {folder} not deleted: {err}");
+                    log::warn!("extension store not deleted: {err}");
                 }
                 removed = true;
             }

@@ -281,6 +281,9 @@ pub struct DoorFacts {
     /// U7191b: the Daemon holds a saved conversation (A21) for this Agent or Door, running or exited; Restart resumes it. `false` for a Terminal.
     #[serde(default)]
     pub has_conversation: bool,
+    /// AF1: the Agent holds a draft report the user may send; the Rail row shows its mark.
+    #[serde(default)]
+    pub feedback_draft: bool,
     /// Permission prompts are off for the last acknowledged Attempt; cleared on reopen.
     #[serde(default)]
     pub yolo: bool,
@@ -309,6 +312,10 @@ pub struct DoorFacts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub unreachable: Option<String>,
+    /// R8883b: why the Agent's order or last instruction was never written to its session, once its tries are spent; absent when none is undelivered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub undelivered: Option<String>,
     /// U6248b: the Agent's turn ended on a Claude service error and roundup resumes it; absent when none does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = ResumeWait)]
@@ -390,13 +397,4 @@ pub struct AgentNode {
     /// Extension whose "continue a CI Agent on this Mac" switch is on in this Project.
     #[serde(default)]
     pub can_continue_here: bool,
-    /// A8646a: the parent's latest verdict on each pin fact of this child's reports, by fact
-    /// number; absent until a check.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional, type = Vec<PinCheck>)]
-    pub pin_checks: Option<Vec<PinCheck>>,
-    /// A8654a: the pin the Agent's parent wrote at spawn; absent when it has none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional, type = Pin)]
-    pub pin: Option<Pin>,
 }

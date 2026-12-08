@@ -17,6 +17,7 @@ import { createEffect, createMemo, createSignal, flush as commitWrites, Loading,
 import { holdingPlace } from "../ui/holdPlace";
 import type { Actor } from "@contracts/Actor";
 import type { Pad } from "@contracts/pad/Pad";
+import type { PadRow } from "@contracts/pad/PadRow";
 import { ItemDrawer } from "../drawer/ItemDrawer";
 import { dismissable } from "../ink/recovery";
 import { createMessageToast } from "../ink/messageToast";
@@ -102,7 +103,7 @@ const adoptEditor = (
 const PadBody = (props: {
   initialFocus: ReturnType<typeof captureFocus>;
   initial: Pad;
-  pads: Accessor<readonly Pad[]>;
+  pads: Accessor<readonly PadRow[]>;
   /** T27: a Todo's section link opens the Pad scrolled to this heading. */
   heading?: string | undefined;
   onLateFailure: (message: string) => void;
@@ -114,7 +115,7 @@ const PadBody = (props: {
 }) => {
   const connected = useConnectedProject();
   const list = usePadList();
-  const maximised = useContext(DrawerMaximisedContext), changes = usePadChanges(list, props.initial, () => props.pads());
+  const maximised = useContext(DrawerMaximisedContext), changes = usePadChanges(list, props.initial, () => props.pads(), message => actionFailure.show(message));
   const [width, setWidth] = createSignal(untrack(() => appSettings().padWidth));
   // The body opens on the Pad as it is now, read once.
   const { name, ...opened } = untrack(() => ({ name: props.initial.name, incarnation: props.initial.incarnation, text: props.initial.text, revision: props.initial.revision }));
@@ -249,20 +250,19 @@ const PadBody = (props: {
       // Its RPC reply owns acknowledgement; an echo must not erase an undo back to the old baseline. An unseen outside edit stays a conflict.
       const sending = cycle.send(deleted() && pad().text !== origin() ? { kind: "back", unseen: { actor: "unknown", version: cycle.next() } } : { kind: "back" });
 
-      if (sameContent(current, pad())) return;
+      if (current.revision === pad().revision) return;
 
-      setPad({ ...current });
+      // A list row carries no text, so a Revision this Drawer has not seen is read.
+      void connected.app.rpc("pad.read", { name, touch: false }).then(full => {
+        if (closed || sameContent(full, pad())) return;
 
-      if (sending.kind === "sending" && actor?.kind === "user" && current.text === sending.text) return;
+        setPad({ ...full });
 
-      if (currentDraft() === origin()) {
-        settle(current);
+        if (sending.kind === "sending" && actor?.kind === "user" && full.text === sending.text) return;
 
-        return;
-      }
-
-      saveAfterPause.clear();
-      cycle.send({ kind: "external", actor: actor ?? conflictActor() ?? "unknown", version: cycle.next() });
+        if (currentDraft() === origin()) settle(full);
+        else { saveAfterPause.clear(); cycle.send({ kind: "external", actor: actor ?? conflictActor() ?? "unknown", version: cycle.next() }); }
+      }, () => {});
     }),
     { defer: true },
   );
@@ -381,7 +381,7 @@ const PadBody = (props: {
   const { reading, walkAt, edit, done, finish, editFocus, mount } = createPadReading({
     kept: () => Boolean(recovered) || invalid(), text: opened.text, name, origin, initialFocus: props.initialFocus, editor: () => editor, act,
     save, saved: () => cycle.save().kind === "clean" && actionFailure.message() === null, release: () => { editor = undefined; },
-  });
+  }, () => connected.drawer.close("key"));
 
   const exportToFile = () => act(() => exportPad(connected.app, name));
 
@@ -515,7 +515,7 @@ const PadBody = (props: {
         </Show>
         <Show when={reading()} fallback={<BusyButton kind="primary" busyLabel={copy.saving} onClick={() => done()}>{copy.done}</BusyButton>}><button type="button" data-button="primary" disabled={deleted()} onClick={edit}>{copy.edit}</button></Show>
       </div>
-      <PadChangesView changes={changes}><Show when={!reading()} fallback={<Walk name={name} text={origin()} storage={walkStorage(connected.project.path)} reducedMotion={connected.reducedMotion} heading={props.heading} at={walkAt()} stays onEdit={edit} onFinish={finish} />}><Loading>
+      <PadChangesView changes={changes}><Show when={!reading()} fallback={<Walk name={name} text={origin()} storage={walkStorage(connected.project.path)} reducedMotion={connected.reducedMotion} heading={props.heading} at={walkAt()} onEdit={edit} onFinish={finish} />}><Loading>
         <PadRichEditor
           toolbar={<Show when={maximised()}><SegmentGroup label={copy.padWidth} segments={copy.padWidths} value={width()} onValueChange={setWidth} /></Show>}
           initialFocus={editFocus()}
@@ -540,7 +540,7 @@ const PadBody = (props: {
 export const PadDrawer = (props: {
   name: string;
   heading?: string | undefined;
-  pads: Accessor<readonly Pad[]>;
+  pads: Accessor<readonly PadRow[]>;
   onLateFailure: (message: string) => void;
   onFailureCleared?: (() => void) | undefined;
   /** Successful pad.write reply for the captured original incarnation, even after closure; never an event echo or read recovery. */
@@ -557,10 +557,6 @@ export const PadDrawer = (props: {
   createEffect(() => props.name, name => {
     padRead.setOpen(name);
 
-    const pad = seen();
-
-    if (pad) padRead.record(pad);
-
     return () => {
       const left = seen();
 
@@ -573,7 +569,9 @@ export const PadDrawer = (props: {
   return (
     <ItemDrawer
       item={`pad:${props.name}`}
-      read={() => connected.app.rpc("pad.read", { name: props.name })}
+      read={() => connected.app.rpc("pad.read", { name: props.name }).then(pad => { padRead.record(pad);
+
+ return pad; })}
       sentence
       touchedBy={(event) => (event.name === "pad.changed" || event.name === "pad.deleted") && event.data.name === props.name}
     >

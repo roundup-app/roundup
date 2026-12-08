@@ -5,7 +5,7 @@ use contracts::project::{Choice, EngineOffer, ModelList, ProjectModels};
 use rpc::{RpcError, code};
 
 use crate::claude_code::{self, Role};
-use crate::{codex, opencode};
+use crate::{agy, codex, opencode};
 
 fn choices(table: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> Vec<Choice> {
     table
@@ -23,6 +23,7 @@ pub(crate) enum Adapter {
     ClaudeCode,
     OpenCode,
     Codex,
+    Agy,
 }
 
 impl Adapter {
@@ -35,7 +36,14 @@ impl Adapter {
             Self::ClaudeCode => claude_code::starting(clock),
             Self::OpenCode => opencode::starting(clock),
             Self::Codex => codex::starting(clock),
+            Self::Agy => agy::starting(clock),
         }
+    }
+
+    /// AY2: whether the vendor fires no start Signal for a resume, so the launch itself is the
+    /// ack A22 waits for.
+    pub(crate) fn acks_resume_at_launch(self) -> bool {
+        self == Self::Agy
     }
 
     /// OA4: whether the launch carries the opening prompt, so no first Steer is owed.
@@ -48,7 +56,8 @@ impl Adapter {
 /// gone. Each Adapter removes only its own files, so the Engine need not be known.
 pub(crate) fn discard_launch(dir: &std::path::Path, id: &str) -> std::io::Result<()> {
     claude_code::Launcher::discard(dir, id)?;
-    opencode::discard(dir, id)
+    opencode::discard(dir, id)?;
+    agy::discard(dir, id)
 }
 
 /// OA4: the Adapter Engine `engine` names; `None` is the Daemon's current Adapter, and an id no
@@ -61,6 +70,7 @@ pub(crate) fn adapter(engine: Option<&str>) -> Result<Adapter, RpcError> {
         }
         Some(id) if id == opencode::engine().0 => Ok(Adapter::OpenCode),
         Some(id) if id == codex::engine().0 => Ok(Adapter::Codex),
+        Some(id) if id == agy::engine().0 => Ok(Adapter::Agy),
         Some(id) => Err(invalid(format!(
             "engine {id:?} is not one the Daemon lists"
         ))),
@@ -111,8 +121,15 @@ pub fn list() -> ModelList {
         models: choices(codex::models().iter().copied()),
         efforts: choices(codex::efforts().iter().copied()),
     };
+    let (id, label) = agy::engine();
+    let agy = EngineOffer {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        models: choices(agy::models()),
+        efforts: Vec::new(),
+    };
     ModelList {
-        engines: claude_code.chain([opencode, codex]).collect(),
+        engines: claude_code.chain([opencode, codex, agy]).collect(),
     }
 }
 
@@ -255,21 +272,16 @@ pub fn with_defaults(mut pair: Resolved, role: Role, child: bool, scout: bool) -
     pair
 }
 
-/// U3802: refuse launch Engines before allocating an Agent or starting a program. An Engine a
-/// start names is the user's choice (M12's shape), so an Agent's call naming one is
-/// `INVALID_PARAMS`; this reads the call's own param, never an Engine roundup materialized.
-pub fn check_engine(actor: &contracts::Actor, engine: Option<&str>) -> Result<(), RpcError> {
-    if let Some(id) = engine {
-        if actor.kind != contracts::ActorKind::User {
-            return Err(invalid("only the user sets an engine: omit engine".into()));
-        }
-        if !list().engines.iter().any(|offer| offer.id == id) {
-            return Err(invalid(format!(
-                "engine {id:?} is not one the Daemon lists"
-            )));
-        }
+/// U3802: refuse launch Engines before allocating an Agent or starting a program. Any caller may
+/// name a listed Engine; one the Daemon does not list is `INVALID_PARAMS`. This reads the call's
+/// own param, never an Engine roundup materialized.
+pub fn check_engine(engine: Option<&str>) -> Result<(), RpcError> {
+    match engine {
+        Some(id) if !list().engines.iter().any(|offer| offer.id == id) => Err(invalid(format!(
+            "engine {id:?} is not one the Daemon lists"
+        ))),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// U3801: an Agent cannot select broader launch permissions on the user's behalf.
@@ -296,21 +308,9 @@ mod tests {
         // Only Claude Code is an Adapter engine, so a start naming another engine fails before
         // any extras resolve.
         for engine in ["pi", "amp"] {
-            let err = check_engine(&contracts::Actor::user(), Some(engine)).unwrap_err();
+            let err = check_engine(Some(engine)).unwrap_err();
             assert_eq!(err.code, code::INVALID_PARAMS);
         }
-    }
-
-    #[test]
-    fn u3802_only_the_user_names_an_engine() {
-        let agent = contracts::Actor {
-            kind: contracts::ActorKind::Agent,
-            id: "a".into(),
-            parent: None,
-        };
-        let err = check_engine(&agent, Some("claude-code")).unwrap_err();
-        assert_eq!(err.code, code::INVALID_PARAMS);
-        assert!(err.message.contains("only the user sets an engine"));
     }
 
     fn project() -> ProjectModels {
@@ -441,11 +441,12 @@ mod tests {
             [
                 ("claude-code", "Claude Code"),
                 ("opencode", "OpenCode"),
-                ("codex", "Codex")
+                ("codex", "Codex"),
+                ("agy", "Antigravity")
             ]
         );
         assert_eq!(current(), "claude-code");
-        assert!(check_engine(&contracts::Actor::user(), Some("opencode")).is_ok());
+        assert!(check_engine(Some("opencode")).is_ok());
     }
 
     #[test]
@@ -477,7 +478,7 @@ mod tests {
         let engines = list().engines;
         assert_eq!(engines[2].id, "codex");
         assert_eq!(engines[2].label, "Codex");
-        assert!(check_engine(&contracts::Actor::user(), Some("codex")).is_ok());
+        assert!(check_engine(Some("codex")).is_ok());
     }
 
     #[test]

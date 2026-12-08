@@ -25,6 +25,7 @@ import { BusyButton } from "./ui/BusyButton";
 import "./buttons.css";
 import "./window/RestoreHost.css";
 import { lazyOnIdle } from "./app/idleChunks";
+import { PadHost } from "./pads/PadDrawer";
 import { lazy, createEffect, createMemo, createRoot, createSignal, createUniqueId, For, getOwner, isDisposed, Loading, onCleanup, onSettled, runWithOwner, Show, untrack, type Accessor } from "solid-js";
 import { ChooseProject, EmptyShelf } from "./window/FirstRun";
 import { EmptyRail } from "./rail/EmptyRail";
@@ -99,7 +100,6 @@ const WalkHost = lazy(() => import("./pads/WalkHost").then(module => ({ default:
 
 const RestoreHost = lazy(() => import("./window/RestoreHost").then(module => ({ default: module.RestoreHost })));
 
-const PadHost = lazyOnIdle("pad.host", () => import("./pads/PadContent").then(module => module.PadHost));
 
 const revealCause = (rail: ConnectedProject["rail"], path: string, id: string) => {
   const terminal = rail.terminals().find(each => each.id === id);

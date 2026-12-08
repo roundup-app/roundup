@@ -28,3 +28,15 @@ impl std::fmt::Display for AgentId {
         self.0.fmt(f)
     }
 }
+
+/// `8-4-4-4-12` lowercase or uppercase hex, dashes at those exact positions; no other form (no
+/// braces, no `urn:uuid:`) is accepted as a conversation id.
+pub(crate) fn is_uuid(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    bytes.len() == 36
+        && [8, 13, 18, 23].iter().all(|&i| bytes.get(i) == Some(&b'-'))
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| matches!(i, 8 | 13 | 18 | 23) || b.is_ascii_hexdigit())
+}

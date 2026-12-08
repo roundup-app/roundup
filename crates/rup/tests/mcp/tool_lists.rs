@@ -396,7 +396,8 @@ async fn p16_shared_pad_access_over_public_seams() {
     let serving = super::common::serve(project._dir.path(), &socket);
     let reopened = super::client_as(&socket, contracts::Actor::user()).await;
     let listed = reopened.request("pad.list", Value::Null).await.unwrap();
-    for pad in retained {
+    for mut pad in retained {
+        pad.as_object_mut().unwrap().remove("text");
         assert!(listed.as_array().unwrap().contains(&pad));
     }
     let before = reopened.request("pad.list", Value::Null).await.unwrap();
@@ -490,4 +491,22 @@ async fn u5501_public_mcp_and_cli_offer_no_level_write() {
 #[test]
 fn p7499a_the_method_list_offers_a_tool_and_a_command() {
     assert!(expected_tools().contains(&"pad_setVisibility".to_string()));
+}
+
+#[tokio::test]
+async fn af1_the_tool_is_listed_for_every_engine() {
+    let project = super::start_daemon();
+    for engine in ["claude", "codex", "pi"] {
+        let shim = super::spawn_shim(&project.socket, engine).await;
+        let tools = shim.client.list_all_tools().await.unwrap();
+        let tool = tools
+            .iter()
+            .find(|tool| tool.name == "feedback_draft")
+            .unwrap_or_else(|| panic!("{engine}: feedback_draft is offered"));
+        let schema = serde_json::Value::Object((*tool.input_schema).clone());
+        assert_eq!(schema["required"], serde_json::json!(["text"]), "{engine}");
+        assert!(schema["properties"]["text"].is_object(), "{engine}");
+        assert!(schema["properties"]["issue"].is_object(), "{engine}");
+        let _ = shim.client.cancel().await;
+    }
 }

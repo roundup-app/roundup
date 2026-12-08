@@ -1,4 +1,5 @@
 use super::*;
+use std::io::Write;
 
 impl Daemon {
     /// `dir` is the Project's data folder (N1); it is created if missing. The Project folder is
@@ -80,6 +81,7 @@ impl Daemon {
             touches: Arc::clone(&touches),
         });
         let base_at = begun.elapsed();
+        let order_pause = observers.order_pause;
         let agents = Arc::new(
             configure(agents::Agents::open(
                 project,
@@ -89,6 +91,7 @@ impl Daemon {
                 Arc::clone(&wiring) as Arc<dyn agents::Wiring>,
             )?)
             .with_wiring(wiring)
+            .with_order_pause(order_pause.unwrap_or(agents::ORDER_PAUSE))
             .with_steer_effect(steer_effect_observer(&observers))
             .with_resume_effect(resume_effect_observer(&observers))
             .with_overview_hold(overview_read_observer(&observers)),
@@ -140,6 +143,7 @@ impl Daemon {
             made: Arc::new(crate::made::Made::new(
                 Arc::clone(&pads),
                 Arc::clone(&publications),
+                bus.clone(),
             )),
             publications,
             prompt_effect_gate: observers.prompt_effect_gate.clone(),
@@ -184,7 +188,8 @@ impl Daemon {
         let messages_at = begun.elapsed();
         // R3696c: the retained open total cannot distinguish image IO from store initialization.
         // Emit once, after the measured work, into perf's existing startup log.
-        eprintln!(
+        let _ = writeln!(
+            std::io::stderr(),
             "startup: stores {}",
             serde_json::json!({
                 "storage_ms": storage_at.as_secs_f64() * 1e3,
@@ -262,10 +267,17 @@ impl Daemon {
 }
 
 impl Daemon {
-    /// HU83: make the Project's Spare Worktrees ready without holding up the Daemon's start.
+    /// HU83: make the Project's Spare Worktrees ready without holding up the Daemon's start; G2d:
+    /// and keep its remote refs fresh.
     pub fn keep_spares(&self) {
         let agents = Arc::clone(&self.agents);
+        agents.keep_fresh();
         tokio::spawn(async move { agents.keep_spares().await });
+    }
+
+    /// RM9142d: delete the folders a removal set aside and the last Daemon did not finish.
+    pub fn delete_leftover_worktrees(&self) {
+        self.agents.delete_leftover_worktrees();
     }
 
     /// Attach the Terminal owners that outlived the previous Daemon (A12a) and return the
@@ -285,15 +297,15 @@ impl Daemon {
 /// Each owns the receiver it was subscribed with at `open`.
 pub struct Watchers {
     programs: tokio::sync::broadcast::Receiver<Arc<terminal::Change>>,
-    waits: tokio::sync::broadcast::Receiver<contracts::Event>,
-    pushes: tokio::sync::broadcast::Receiver<contracts::Event>,
+    waits: rpc::Live,
+    pushes: rpc::Live,
     owners: rpc::Subscription,
-    wakes: tokio::sync::broadcast::Receiver<contracts::Event>,
-    resumes: tokio::sync::broadcast::Receiver<contracts::Event>,
-    auto: tokio::sync::broadcast::Receiver<contracts::Event>,
-    queue: tokio::sync::broadcast::Receiver<contracts::Event>,
-    rail: tokio::sync::broadcast::Receiver<contracts::Event>,
-    made: tokio::sync::broadcast::Receiver<contracts::Event>,
+    wakes: rpc::Live,
+    resumes: rpc::Live,
+    auto: rpc::Live,
+    queue: rpc::Live,
+    rail: rpc::Live,
+    made: rpc::Live,
     #[cfg(test)]
     extra: Vec<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>>,
 }
@@ -326,7 +338,7 @@ impl Watchers {
             self.resumes,
         ));
         set.spawn(owner_told::tell_owners(daemon.reader(), self.owners));
-        set.spawn(Arc::clone(&daemon.made).watch(self.made, daemon.bus.clone()));
+        set.spawn(Arc::clone(&daemon.made).watch(self.made));
         if let Some(waker) = daemon.waker() {
             set.spawn(waker.run(self.wakes));
         }
@@ -341,7 +353,7 @@ impl Watchers {
             ));
             let settlements = settlement::Settlements::open(&daemon.data_dir.join("project.db"))
                 .or_else(|err| {
-                    eprintln!("settlement store not opened, kept in memory: {err}");
+                    log::warn!("settlement store not opened, kept in memory: {err}");
                     settlement::Settlements::in_memory()
                 });
             match settlements {
@@ -356,7 +368,7 @@ impl Watchers {
                     ));
                 }
                 Err(err) => {
-                    eprintln!("settlement store unavailable, Digest pushes not started: {err}")
+                    log::warn!("settlement store unavailable, Digest pushes not started: {err}")
                 }
             }
         }

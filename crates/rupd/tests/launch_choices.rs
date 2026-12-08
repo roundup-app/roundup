@@ -91,6 +91,10 @@ async fn u3802_models_list_returns_the_offered_engines() {
             "id":"codex", "label":"Codex",
             "models": listed["engines"][2]["models"],
             "efforts": listed["engines"][2]["efforts"]
+        }, {
+            "id":"agy", "label":"Antigravity",
+            "models": listed["engines"][3]["models"],
+            "efforts": []
         }])
     );
     run.user
@@ -290,4 +294,57 @@ async fn u3801_an_agent_restart_keeps_the_users_permission_choice() {
         .await
         .unwrap();
     assert_eq!(mode(&run.launches(4).await[3]), Some("plan"));
+}
+
+#[tokio::test]
+async fn u3802_an_agent_names_a_listed_engine_for_each_start() {
+    let run = Run::start().await;
+    let door = run
+        .user
+        .request("rail.createWorkstream", json!({"name":"work"}))
+        .await
+        .unwrap();
+    run.user
+        .request("rail.startDoor", json!({"id":door["id"]}))
+        .await
+        .unwrap();
+    run.node(&door["id"]).await;
+    let agent = Client::connect(&run._daemon.socket).await.unwrap();
+    agent
+        .request(
+            "daemon.identify",
+            json!({"actor":{"kind":"agent","id":door["id"]}}),
+        )
+        .await
+        .unwrap();
+    let child = agent
+        .request(
+            "agent.spawn",
+            json!({"cwd":run.dir.path(), "engine":"claude-code", "role":"job",
+                "order":{"kind":"work","title":"Read repository","ask":"Read repository","done":"Report findings","limits":["Read only"]}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(run.node(&child["id"]).await["engine"], "claude-code");
+    let other = agent
+        .request("rail.createWorkstream", json!({"name":"other"}))
+        .await
+        .unwrap();
+    agent
+        .request(
+            "rail.startDoor",
+            json!({"id":other["id"], "engine":"claude-code"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(run.node(&other["id"]).await["engine"], "claude-code");
+    let error = agent
+        .request(
+            "agent.spawn",
+            json!({"cwd":run.dir.path(), "engine":"unimplemented", "role":"job",
+                "order":{"kind":"work","title":"Read repository","ask":"Read repository","done":"Report findings","limits":["Read only"]}}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, rpc::code::INVALID_PARAMS);
 }

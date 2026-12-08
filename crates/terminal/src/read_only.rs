@@ -37,6 +37,7 @@ impl Terminals {
                 handle: None,
                 read_only: true,
                 screen: Arc::new(Mutex::new(ScreenState::new(cols, rows))),
+                last_user_input: None,
             },
         );
         self.shared
@@ -70,12 +71,18 @@ impl Terminals {
             }))
         });
         if matches!(parsed, Some(Err(_))) {
-            eprintln!("terminal {number}: screen parser panicked; snapshots are off");
+            log::error!("terminal {number}: screen parser panicked; snapshots are off");
             state.parser = ScreenParser::Failed;
         }
         state.after += bytes.len() as u64;
-        state.log.push(bytes);
-        if let Some(output) = output {
+        // Taken before the screen lock is released, as `stream::publish` does, so a snapshot that sees the new `after` waits for the push below.
+        let log = Arc::clone(&state.log);
+        let mut log = log.locked("terminal log lock")?;
+        drop(state);
+        log.push(bytes);
+        if let Some(output) = output
+            && output.receiver_count() > 0
+        {
             let _ = output.send(Chunk {
                 offset,
                 bytes: Arc::from(bytes),
@@ -96,5 +103,33 @@ impl Terminals {
             return Err(Error::conflict(format!("terminal {id} is read-only")));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tl8932e_a_read_only_snapshot_cut_never_lies_beyond_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = Arc::new(Terminals::open(dir.path(), rpc::Bus::new()).unwrap());
+        let id = terminals.open_read_only("owner", 80, 24).unwrap();
+        let screen = terminals.screen(&id).unwrap();
+        let appending = {
+            let (terminals, id) = (Arc::clone(&terminals), id.clone());
+            std::thread::spawn(move || {
+                for _ in 0..2000 {
+                    terminals.append(&id, b"hello\r\n").unwrap();
+                }
+            })
+        };
+        while !appending.is_finished() {
+            let state = screen.lock().unwrap();
+            let after = Terminals::settled_after(&state).unwrap();
+            assert_eq!(after, state.after);
+            state.log.lock().unwrap().raw(after).unwrap();
+        }
+        appending.join().unwrap();
     }
 }

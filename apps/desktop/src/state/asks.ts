@@ -12,6 +12,7 @@ import * as v from "valibot";
 import { storageSchema, storedValue } from "./storage";
 import { copy } from "./copy";
 import { hashProjects, withNamedProjects } from "./askTokens";
+import { createPlacedWatch } from "./askPlaced";
 
 /** U505: one Ask as the App shows it; `pending` is the optimistic entry between Enter and the Daemon's answer. */
 export type AskEntry = { key: string; at?: number; text: string; parts: readonly AskPart[]; pending: boolean };
@@ -49,6 +50,8 @@ export type AsksState = {
   place(text: string): Promise<readonly PlacedPart[]>;
   /** U6271c: the Project a part went to and how to reach its Workstreams; `null` with fewer than two open Projects. */
   destination(entry: AskEntry, index: number): AskDestination | null;
+  /** U8047d: each part that was `placing` and now is not and was not dropped; returns the call that stops listening. */
+  placed(listener: (end: { entry: AskEntry; index: number }) => void): () => void;
   /** U506: `ask.pick` for one part; resolves with the failure message or `null`. */
   pick(id: string, part: number, target: Target): Promise<string | null>;
   picking(id: string, part: number): boolean;
@@ -154,6 +157,20 @@ const deliver = async (app: AppSeam, routing: AskRouting | undefined, captured: 
   return [await (owner ? routing!.app.forProject(owner.path) : app).rpc("ask.send", request)];
 };
 
+type Outcome<T> = { ok: true; value: T } | { ok: false; message: string };
+
+const call = async <T,>(run: () => Promise<T>): Promise<Outcome<T>> => {
+  try {
+    return { ok: true, value: await run() };
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+
+    return { ok: false, message: plainFailure(error) };
+  }
+};
+
+const entryOf = (ask: Ask): AskEntry => ({ key: ask.id, at: Number(ask.at), text: ask.text, parts: ask.parts, pending: false });
+
 export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string; target(): string | null }, routing?: AskRouting): AsksState => {
   const storage = storedValue(`roundup:ask-acknowledged:${viewed?.path ?? ""}`, acknowledgedSchema);
   const [acknowledged, setAcknowledged] = createSignal<readonly string[]>(storage.read() ?? []);
@@ -169,8 +186,10 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
   let loaded = false;
   // The bar asks for the list from its body, which is an owned scope.
   const [loadState, setLoadState] = createSignal<"loading" | "ready" | "failed">("loading", { ownedWrite: true });
+  const placedWatch = createPlacedWatch(entryOf);
 
   const upsert = (ask: Ask): void => {
+    placedWatch.watch(ask);
     const invalid = new Set(ask.parts.flatMap((part, index) => part.state !== "typed" ? [partKey({ key: ask.id, parts: ask.parts }, index)] : []));
     // The updater reads the latest write, so several upserts in one turn each filter the list the last one left.
     // SAFETY: the updater below assigns it; flow analysis does not follow an assignment made inside a callback.
@@ -215,21 +234,9 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
     void storage.write(next);
   });
 
-  type Outcome<T> = { ok: true; value: T } | { ok: false; message: string };
-
-  const call = async <T,>(run: () => Promise<T>): Promise<Outcome<T>> => {
-    try {
-      return { ok: true, value: await run() };
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-
-      return { ok: false, message: plainFailure(error) };
-    }
-  };
-
   return {
     acknowledged: (entry, index) => !entry.pending && entry.parts[index]?.state === "typed" && acknowledged().includes(partKey(entry, index)),
-    entries: () => [...pending(), ...asks().map((ask) => ({ key: ask.id, at: Number(ask.at), text: ask.text, parts: ask.parts, pending: false }))],
+    entries: () => [...pending(), ...asks().map(entryOf)],
 
     loadState,
     load: () => {
@@ -258,7 +265,8 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
       const captured = { ...request };
       const { text, submission } = captured;
       const key = submission;
-      setPending((all) => [{ key, text, parts: [placing(text)], pending: true }, ...all.filter(entry => entry.key !== key)]);
+
+      if (!captured.workstream) setPending((all) => [{ key, text, parts: [placing(text)], pending: true }, ...all.filter(entry => entry.key !== key)]);
 
       try {
         const sent = await deliver(app, routing, captured);
@@ -341,6 +349,7 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
       };
     },
 
+    placed: placedWatch.listen,
     pick: async (id, part, target) => {
       const key = `${id}:${part}`;
 

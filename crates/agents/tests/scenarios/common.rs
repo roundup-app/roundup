@@ -9,19 +9,49 @@ use agents::Agents;
 use agents::claude_code::Launcher;
 use agents::worktree::Git;
 use contracts::agent::RailNode;
-use contracts::{Actor, Event, EventData, Status};
+use contracts::{Actor, EventData, Status};
 use provenance::Touches;
 use rpc::{Bus, Ctx, Module, RpcError};
 use serde_json::{Value, json};
 use terminal::Terminals;
-use tokio::sync::broadcast::Receiver;
+
+struct StderrLog;
+
+impl log::Log for StderrLog {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        use std::io::Write;
+        let line = format!("{} {}", record.level(), record.args());
+        let _ = writeln!(std::io::stderr(), "{line}");
+        LOGGED.lock().unwrap_or_else(|e| e.into_inner()).push(line);
+    }
+
+    fn flush(&self) {}
+}
+
+static LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Every line the facade has logged since `log_to_stderr` first ran.
+pub fn logged() -> Vec<String> {
+    LOGGED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Child-process tests read the facade's lines from their own stderr.
+pub fn log_to_stderr() {
+    if log::set_logger(&StderrLog).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
+}
 
 pub const PATIENCE: Duration = Duration::from_secs(10);
 
 pub struct Fixture {
     pub dir: tempfile::TempDir,
     pub bus: Bus,
-    pub events: Receiver<Event>,
+    pub events: rpc::Live,
     pub agents: Agents,
     pub terminals: Arc<Terminals>,
 }
@@ -157,6 +187,8 @@ impl Fixture {
         init_repo(project.path());
         let roundup = project.path().join(".roundup");
         std::fs::create_dir_all(&roundup).unwrap();
+        // G2d keeps one Spare when no setting exists; most scenarios count the Project's worktrees.
+        std::fs::write(roundup.join("spare.json"), r#"{"count": 0}"#).unwrap();
         let bin = fake_claude(project.path(), script);
         let bus = Bus::new();
         let events = bus.subscribe();
@@ -504,7 +536,7 @@ pub fn star(dir: &Path) {
 }
 
 /// Drain the attached Bus consumer without losing lag errors or polling Rail snapshots.
-pub fn renames(events: &mut Receiver<Event>) -> Vec<(String, String)> {
+pub fn renames(events: &mut rpc::Live) -> Vec<(String, String)> {
     let mut changes = Vec::new();
     loop {
         match events.try_recv() {

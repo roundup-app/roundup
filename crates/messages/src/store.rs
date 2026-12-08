@@ -1,6 +1,7 @@
 //! SQLite persistence for Messages and Routes. `<dir>/project.db` (ADR 0004, WAL).
 
 use crate::Error;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -450,6 +451,21 @@ impl Store {
             .map_err(Error::internal)
     }
 
+    /// RC8901c: per Door, the weight of its `pending` Messages, as the writes that moved them kept
+    /// it; `with_quiet` counts the digests and notes that wait for a Message to ride with.
+    pub(crate) fn door_waiting(&self, with_quiet: bool) -> Result<HashMap<String, u32>, Error> {
+        let column = if with_quiet { "total" } else { "unquiet" };
+        self.db
+            .prepare(&format!(
+                "SELECT door, {column} FROM door_waiting WHERE {column} > 0"
+            ))
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect()
+            })
+            .map_err(Error::internal)
+    }
+
     /// Every `pending` Message, oldest first.
     pub(crate) fn pending_all(&self) -> Result<Vec<Message>, Error> {
         // ES8859a: left to itself, SQLite walks the whole table to skip the sort by id.
@@ -500,10 +516,16 @@ impl Store {
     /// B39: saves the in-flight record of `id` (prompt `prompt`), only if it is still `pending`
     /// (B2's one conditional write). `None` when it was not `pending` any more.
     pub(crate) fn record_flight(&self, id: u32, prompt: u32) -> Result<Option<Message>, Error> {
+        self.db
+            .execute(
+                "DELETE FROM message_flight WHERE message_id = ?1",
+                params![id],
+            )
+            .map_err(Error::internal)?;
         let changed = self
             .db
             .execute(
-                "INSERT OR REPLACE INTO message_flight(message_id, prompt)
+                "INSERT INTO message_flight(message_id, prompt)
                  SELECT id, ?2 FROM messages WHERE id = ?1 AND status = 'pending'",
                 params![id, prompt],
             )

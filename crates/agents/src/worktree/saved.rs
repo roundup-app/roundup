@@ -1,7 +1,7 @@
 //! AF8717b: the work of an Agent's folder, kept as a ref outside `refs/heads/` before the folder goes.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use rpc::RpcError;
 
@@ -164,7 +164,7 @@ impl Git {
         index: Option<&Path>,
         args: &[&str],
     ) -> Result<String, RpcError> {
-        let mut command = Command::new("git");
+        let mut command = rpc::busy::command("git");
         command
             .current_dir(dir)
             .env("PATH", &self.path)
@@ -355,6 +355,8 @@ impl Git {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     fn git(dir: &Path, args: &[&str]) -> String {
         let out = Command::new("git")
@@ -479,6 +481,46 @@ mod tests {
         }
         assert!(w.path.join("new").exists());
         assert!(heads(dir.path()).contains("roundup/agent-af8717"));
+    }
+
+    fn locked<T>(path: &Path, run: impl FnOnce() -> T) -> T {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(path).unwrap().permissions();
+        perms.set_mode(0o500);
+        std::fs::set_permissions(path, perms.clone()).unwrap();
+        let out = run();
+        perms.set_mode(0o700);
+        std::fs::set_permissions(path, perms).unwrap();
+        out
+    }
+
+    #[test]
+    fn rm9142a_a_failed_delete_is_told_apart_from_a_failed_save() {
+        let (dir, git_, w) = fixture();
+        std::fs::write(w.path.join("new"), "new\n").unwrap();
+        let saved = AtomicBool::new(false);
+        let result = locked(w.path.parent().unwrap(), || {
+            git_.remove_aside_tracked(dir.path(), &w, false, &saved)
+        });
+        if result.is_ok() {
+            // Running as a user the mode does not bind (root): nothing to prove.
+            return;
+        }
+        assert!(saved.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn rm9142a_a_failed_save_is_not_marked_saved() {
+        let (dir, git_, w) = fixture();
+        std::fs::write(w.path.join("new"), "new\n").unwrap();
+        let saved = AtomicBool::new(false);
+        let result = locked(&dir.path().join(".git/objects"), || {
+            git_.remove_aside_tracked(dir.path(), &w, false, &saved)
+        });
+        if result.is_ok() {
+            return;
+        }
+        assert!(!saved.load(Ordering::Relaxed));
     }
 
     #[test]

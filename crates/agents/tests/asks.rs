@@ -4,6 +4,8 @@
     clippy::panic,
     clippy::indexing_slicing
 )]
+#[path = "asks/guess.rs"]
+mod guess;
 #[path = "asks/placement.rs"]
 mod placement;
 #[path = "asks/readiness.rs"]
@@ -57,6 +59,9 @@ struct Harness {
 }
 impl Harness {
     fn open(dir: &std::path::Path) -> Self {
+        Self::open_with(dir, "false")
+    }
+    fn open_with(dir: &std::path::Path, claude: &str) -> Self {
         let bus = Bus::new();
         // The Daemon creates `project.db` first; the stores then open inside it.
         let ctx = Ctx {
@@ -71,7 +76,7 @@ impl Harness {
                 bus.clone(),
                 terminals,
                 agents::claude_code::Launcher::new(
-                    "false",
+                    claude,
                     dir.join("config"),
                     dir.join("rup"),
                     None,
@@ -339,12 +344,7 @@ impl DoorHarness {
             agents::FirstSteerCompletion::Submitted
         );
     }
-    async fn changed(
-        &self,
-        events: &mut tokio::sync::broadcast::Receiver<contracts::Event>,
-        id: &Value,
-        state: &str,
-    ) -> Value {
+    async fn changed(&self, events: &mut rpc::Live, id: &Value, state: &str) -> Value {
         loop {
             let wire = serde_json::to_value(
                 tokio::time::timeout(Duration::from_secs(5), events.recv())
@@ -526,6 +526,79 @@ async fn a42_a_new_part_makes_and_starts_one_workstream_with_the_ask_alone() {
     assert_eq!(tree.as_array().unwrap().len(), 1);
     assert_eq!(tree[0]["work"]["ask"], "/skill café");
     f.stop().await;
+}
+
+#[tokio::test]
+async fn a42_dropping_a_placing_part_delivers_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = Harness::open(dir.path());
+    let ask = h.send("tidy the docs").await;
+    let _call = h.calls.recv().await.unwrap();
+    let mut events = h.ctx.bus.subscribe();
+    let dropped = h
+        .asks
+        .call(
+            &h.ctx,
+            "ask.pick",
+            json!({"id":ask["id"],"part":0,"target":{"kind":"drop"}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dropped["parts"][0]["state"], "dropped");
+    let event = tokio::time::timeout(Duration::from_secs(2), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        event.data,
+        contracts::EventData::AskChanged { .. }
+    ));
+    let again = h
+        .asks
+        .call(
+            &h.ctx,
+            "ask.pick",
+            json!({"id":ask["id"],"part":0,"target":{"kind":"drop"}}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(again.code, code::CONFLICT);
+}
+
+#[tokio::test]
+async fn a42_a_placement_answer_for_a_dropped_part_is_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = Harness::open(dir.path());
+    let ask = h.send("tidy the docs").await;
+    let call = h.calls.recv().await.unwrap();
+    h.asks
+        .call(
+            &h.ctx,
+            "ask.pick",
+            json!({"id":ask["id"],"part":0,"target":{"kind":"drop"}}),
+        )
+        .await
+        .unwrap();
+    call.answer
+        .send(vec![AskPart {
+            project: None,
+            text: "tidy the docs".into(),
+            destination: Destination::Unclear {
+                question: "Where?".into(),
+                candidates: vec![],
+            },
+        }])
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let list = h.list().await;
+    assert_eq!(list[0]["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["parts"][0]["state"], "dropped");
+    let tree = h
+        .agents
+        .call(&h.ctx, "rail.tree", Value::Null)
+        .await
+        .unwrap();
+    assert_eq!(tree.as_array().unwrap().len(), 0);
 }
 
 #[tokio::test]

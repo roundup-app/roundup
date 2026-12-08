@@ -317,6 +317,10 @@ while True:
 pub fn launch(project: &Path, data: &Path) -> rupd_harness::Rupd {
     let rup = Path::new(env!("CARGO_BIN_EXE_rupd")).with_file_name("rup");
     assert!(rup.is_file(), "cargo build -p rup first");
+    // G2d: these Daemons keep no Spare Worktree, so each Agent's folder is the one its test names.
+    let settings = rupd::data::project_data(data, project).unwrap();
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("spare.json"), r#"{"count": 0}"#).unwrap();
     rupd_harness::start(
         Path::new(env!("CARGO_BIN_EXE_rupd")),
         project,
@@ -324,6 +328,12 @@ pub fn launch(project: &Path, data: &Path) -> rupd_harness::Rupd {
         |command| {
             command
                 .env("TOKIO_WORKER_THREADS", "16")
+                .envs(
+                    project
+                        .join("core-tmp")
+                        .is_dir()
+                        .then(|| ("TMPDIR", project.join("core-tmp"))),
+                )
                 .env(
                     "PATH",
                     format!(
@@ -335,6 +345,11 @@ pub fn launch(project: &Path, data: &Path) -> rupd_harness::Rupd {
                 .env("RUPD_PROMPT_EFFECT_GATE", project.join("effect-gate"))
                 .env("RUPD_MESSAGES_FAULT_FILE", project.join("messages-fault"))
                 .env("RUPD_ORDER_EFFECT_GATE", project.join("order-effect-gate"))
+                .env(
+                    "RUPD_ORDER_PAUSE_MS",
+                    std::fs::read_to_string(project.join("order-pause-ms"))
+                        .unwrap_or_else(|_| "50".to_owned()),
+                )
                 .env("RUPD_TERMINAL_INPUT_GATE", project.join("input-gate"))
                 .env("ROUNDUP_DATA_DIR", data)
                 .env("ROUNDUP_CLAUDE_BIN", project.join("claude"))

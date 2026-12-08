@@ -43,5 +43,5 @@ export const createTokenLists = (input: {
     return segments(input.text(), projectNames(), workstreams().map(item => item.label), modeRows().map(item => item.label), slash ? { from: slash.from, names: slash.rows.map(row => row.value) } : undefined);
   });
 
-  return { setCaret, workstreams, modeRows, typing, matching, tinted };
+  return { caret, setCaret, workstreams, modeRows, typing, matching, tinted };
 };

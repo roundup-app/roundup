@@ -36,6 +36,7 @@ unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
 indexing_slicing = "deny"
+print_stderr = "deny"
 
 [patch.crates-io]
 # Tauri tray backend: retain upstream bindings while sharing libloading 0.8.

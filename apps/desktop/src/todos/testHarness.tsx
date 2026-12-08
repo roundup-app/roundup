@@ -86,6 +86,7 @@ export const mountTodos = async (initial: Todo[], reducedMotion = true, rail: Ra
 
   const [reduced, setReduced] = createSignal(reducedMotion);
   const connected = await connectProject(app, { name: "p", path }, reduced, () => 0);
+  await connected.rail.settled();
 
   await showEverything(connected);
 
@@ -147,6 +148,11 @@ export const assertKind = (button: HTMLElement, kind: "idle" | "blocked" | "done
 /** A save is sent against the change the Todo's history last showed, so an edit opened before that reply arrives has no original to save over. */
 export const historyLoaded = async (app: ReturnType<typeof createFakeApp>) => {
   await waitFor(() => expect(todoCallsTo(app, "todo.getHistory").length).toBeGreaterThan(0));
+  await new Promise(resolve => setTimeout(resolve, 0));
+};
+
+export const todoRead = async (app: ReturnType<typeof createFakeApp>) => {
+  await waitFor(() => expect(todoCallsTo(app, "todo.get").length).toBeGreaterThan(0));
   await new Promise(resolve => setTimeout(resolve, 0));
 };
 

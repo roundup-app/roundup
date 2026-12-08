@@ -7,7 +7,7 @@
 use super::*;
 use std::collections::HashSet;
 
-#[derive(Default, serde::Deserialize)]
+#[derive(serde::Deserialize)]
 struct Settings {
     #[serde(default)]
     count: usize,
@@ -15,6 +15,17 @@ struct Settings {
     prepare: Vec<String>,
     #[serde(default)]
     refresh: Vec<Refresh>,
+}
+
+impl Default for Settings {
+    /// G2d: with no setting the pool holds one bare Spare Worktree.
+    fn default() -> Self {
+        Self {
+            count: 1,
+            prepare: Vec::new(),
+            refresh: Vec::new(),
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -33,6 +44,9 @@ impl Refresh {
     }
 }
 
+/// G2d: how often the Project's remote is fetched while `worktrees` is on.
+const REFRESH_EVERY: Duration = Duration::from_secs(120);
+
 /// Runs one command of `prepare` or `refresh` in a Spare Worktree and answers its exit code.
 #[async_trait]
 pub trait RunsSetup: Send + Sync {
@@ -44,12 +58,25 @@ struct Shell;
 #[async_trait]
 impl RunsSetup for Shell {
     async fn run(&self, dir: &Path, command: &str) -> i32 {
-        tokio::process::Command::new("/bin/sh")
+        // ISE8838e: a run dropped with its Agent ends the command's whole group, not only its shell.
+        let Ok(mut child) = rpc::busy::async_command("/bin/sh")
             .arg("-c")
             .arg(command)
             .current_dir(dir)
             .stdin(std::process::Stdio::null())
-            .status()
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+        else {
+            return -1;
+        };
+        let _group = child
+            .id()
+            .and_then(|pid| i32::try_from(pid).ok())
+            .and_then(rustix::process::Pid::from_raw)
+            .map(crate::prepared::Group);
+        child
+            .wait()
             .await
             .ok()
             .and_then(|status| status.code())
@@ -63,7 +90,7 @@ pub(crate) struct Spares {
     gate: tokio::sync::Mutex<()>,
     busy: Mutex<HashSet<PathBuf>>,
     failure: Mutex<Option<String>>,
-    watch: Mutex<Option<notify::RecommendedWatcher>>,
+    watch: Mutex<Option<crate::file_stream::Handle>>,
 }
 
 impl Default for Spares {
@@ -91,7 +118,7 @@ impl Spares {
     }
 
     fn fail(&self, line: String) {
-        eprintln!("agents: {line}");
+        log::warn!("agents: {line}");
         *self.failure.lock().unwrap_or_else(|e| e.into_inner()) = Some(line);
     }
 }
@@ -108,10 +135,21 @@ fn marker(path: &Path) -> PathBuf {
 impl Shared {
     /// WL8847b: the Project's spare settings, in its folder of roundup's data folder.
     fn spare_settings(&self) -> Settings {
-        std::fs::read(self.rail_view.data_dir.join("spare.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        match std::fs::read(self.rail_view.data_dir.join("spare.json")) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+            // G2e: with no setting, a Project keeps the default pool only while `worktrees` is on.
+            Err(_) if !self.worktrees_on() => Settings {
+                count: 0,
+                ..Settings::default()
+            },
+            Err(_) => Settings::default(),
+        }
+    }
+
+    fn worktrees_on(&self) -> bool {
+        self.rail()
+            .get_worktrees()
+            .is_ok_and(|worktrees| worktrees.on)
     }
 
     /// WL8847a: the folder WL8772a's Agent folders are in; with no data folder root, the Project's
@@ -159,6 +197,34 @@ impl Shared {
         self.release_spare(spare);
     }
 
+    /// G2d: fetch the Project's remote, outside every spawn. A remote that does not answer within
+    /// the budget logs one line and leaves the refs as they were.
+    pub(crate) async fn refresh_remote(&self) {
+        let (git, project) = (self.git.clone(), self.project_dir.clone());
+        if let Ok(Err(line)) = tokio::task::spawn_blocking(move || git.refresh(&project)).await {
+            log::warn!("agents: refresh: refs left as they were, the fetch failed: {line}");
+        }
+    }
+
+    pub(crate) fn refresh_remote_later(&self) {
+        if let Some(shared) = self.me.upgrade() {
+            tokio::spawn(async move { shared.refresh_remote().await });
+        }
+    }
+
+    /// A short read of the Project's git, off the async threads and cut off at git's bound: a git
+    /// that hangs ends there, and never holds a thread the Daemon's shutdown waits for. None when
+    /// the blocking task failed.
+    async fn read_git<T: Send + 'static>(
+        &self,
+        read: impl FnOnce(&crate::worktree::Git, &Path) -> T + Send + 'static,
+    ) -> Option<T> {
+        let (git, project) = (self.git.bounded(), self.project_dir.clone());
+        tokio::task::spawn_blocking(move || read(&git, &project))
+            .await
+            .ok()
+    }
+
     /// Prepare the next Spare Worktrees on a task of its own.
     pub(crate) fn keep_spares_later(&self) {
         if let Some(shared) = self.me.upgrade() {
@@ -168,18 +234,22 @@ impl Shared {
 
     /// Refresh the idle Spare Worktrees, then make ready ones until `count` idle exist.
     pub(crate) async fn keep_spares(&self) {
-        if !self.git.keeps_spares() {
+        let kept = self
+            .read_git(|git, project| git.keeps_spares() && git.head(project).is_ok())
+            .await;
+        if kept != Some(true) {
             return;
         }
         let _one = self.spares.gate.lock().await;
-        self.git.retire_old_spares(&self.project_dir);
+        self.read_git(|git, project| git.retire_old_spares(project))
+            .await;
         let settings = self.spare_settings();
         self.refresh_spares(&settings).await;
         self.fill_spares(&settings).await;
     }
 
     async fn refresh_spares(&self, settings: &Settings) {
-        let Ok(head) = self.git.head(&self.project_dir) else {
+        let Some(Ok(head)) = self.read_git(|git, project| git.head(project)).await else {
             return;
         };
         for spare in self.idle_spares() {
@@ -222,7 +292,7 @@ impl Shared {
     fn drop_spare(&self, spare: &Path) {
         let _ = std::fs::remove_file(marker(spare));
         if let Err(err) = self.git.remove_spare(&self.project_dir, spare) {
-            eprintln!("agents: spare {}: {}", spare.display(), err.message);
+            log::warn!("agents: spare not removed: {}", err.message);
         }
     }
 
@@ -296,28 +366,23 @@ impl Shared {
     }
 
     /// Run the idle Spare Worktrees' refresh whenever the Project's `HEAD` moves.
-    fn watch_head(&self) {
-        let Ok(logs) = self
-            .git
-            .git_path(&self.project_dir, "logs")
-            .map(|logs| self.project_dir.join(logs))
+    async fn watch_head(&self) {
+        let Some(Ok(logs)) = self
+            .read_git(|git, project| git.git_path(project, "logs"))
+            .await
         else {
             return;
         };
+        let logs = self.project_dir.join(logs);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let Ok(mut watcher) = notify::recommended_watcher(move |_| {
-            let _ = tx.send(());
-        }) else {
-            return;
-        };
-        use notify::Watcher;
-        if watcher
-            .watch(&logs, notify::RecursiveMode::NonRecursive)
-            .is_err()
-        {
-            return;
-        }
-        *self.spares.watch.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher);
+        let handle = crate::file_stream::shared().register(
+            &logs,
+            crate::file_stream::Scope::Folder,
+            move |_| {
+                let _ = tx.send(());
+            },
+        );
+        *self.spares.watch.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
         let shared = self.me.clone();
         tokio::spawn(async move {
             while rx.recv().await.is_some() {
@@ -335,8 +400,33 @@ impl Agents {
     /// HU83: make `count` Spare Worktrees ready for the Project and keep them so. Call once after
     /// `Agents::open`; it returns when the first fill ends.
     pub async fn keep_spares(&self) {
-        self.shared.watch_head();
+        self.shared.watch_head().await;
         self.shared.keep_spares().await;
+    }
+
+    /// G2d: refresh the Project's remote refs now and every two minutes while `worktrees` is on.
+    /// Call once after `Agents::open`.
+    pub fn keep_fresh(&self) {
+        self.keep_fresh_every(REFRESH_EVERY);
+    }
+
+    /// `keep_fresh` on the period `every`, which a test shortens to watch several rounds.
+    pub fn keep_fresh_every(&self, every: Duration) {
+        let shared = self.shared.me.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(every);
+            let mut opened = true;
+            loop {
+                tick.tick().await;
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                if opened || shared.worktrees_on() {
+                    shared.refresh_remote().await;
+                }
+                opened = false;
+            }
+        });
     }
 
     /// The command and exit code the last failed `prepare` or `refresh` named.
@@ -354,5 +444,44 @@ impl Agents {
     #[must_use]
     pub fn with_spare_runner(self, runner: impl RunsSetup + 'static) -> Self {
         self.configure(|shared| shared.spares = Spares::with_runner(Arc::new(runner)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn ise8838e_a_removed_agents_launch_command_leaves_no_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        let command = "sleep 300 & echo $! > pid; wait";
+        let mut run = Box::pin(Shell.run(dir.path(), command));
+        let pid = loop {
+            tokio::select! {
+                _ = &mut run => panic!("the command ended by itself"),
+                _ = tokio::time::sleep(Duration::from_millis(20)) => {
+                    if let Ok(text) = std::fs::read_to_string(&pid_file) && !text.trim().is_empty() {
+                        break text.trim().to_owned();
+                    }
+                }
+            }
+        };
+        drop(run);
+        let gone = || {
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+                stat.rsplit(')')
+                    .next()
+                    .is_some_and(|rest| rest.trim_start().starts_with('Z'))
+            })
+        };
+        let mut tick = tokio::time::interval(Duration::from_millis(20));
+        for _ in 0..200 {
+            tick.tick().await;
+            if gone() {
+                return;
+            }
+        }
+        panic!("the launch command's child {pid} outlived its run");
     }
 }

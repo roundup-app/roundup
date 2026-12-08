@@ -1,10 +1,11 @@
 import { makeEventListener } from "@solid-primitives/event-listener";
-import { StatusNote } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import { copy } from "./copy";
 import { createRestartable } from "../ink/restartable";
 import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js";
+import type { Event as DaemonEvent } from "@contracts/Event";
 import type { RailNode } from "@contracts/agent/RailNode";
-import type { Resources } from "@contracts/project/Resources";
+import type { AgentResources } from "@contracts/project/AgentResources";
 import { useConnectedProject } from "../state/connectedProject";
 import { Icon } from "../ink/Icon";
 import { Tip } from "../ui/Tip";
@@ -13,8 +14,9 @@ import { WorktreeControl } from "../changes/WorktreeControl";
 import "./styles.css";
 import { isDoor } from "../state/doorNode";
 
-/** U408: how often `project.resources` is called while the strip is shown. */
-const POLL_MS = 2000;
+/** RE8934d: the Agent an Event says moved its numbers (status, tool call, Worktree, resources changed); the strip reads again on each, never on a timer. */
+const movedBy = (event: DaemonEvent): string | null =>
+  event.name === "agent.status" ? (event.data.status.kind === "working" ? event.data.id : null) : event.name === "agent.toolCall" || event.name === "agent.resourcesChanged" || event.name === "agent.worktreeState" ? event.data.id : null;
 
 const isRunning = (node: RailNode): boolean => isDoor(node) && node.status?.kind === "working";
 
@@ -43,7 +45,7 @@ const Values = (props: { memory: string; cpu: string; disk: string }) => (
 
 /** U444: the centre's last line, under the Terminal, with the selected Agent's memory, CPU and disk only; none of it is on the Rail. The line stays when empty. */
 export const ResourceStrip = () => {
-  const { app, rail, daemonExit, hasView, hideView } = useConnectedProject();
+  const { app, events, rail, daemonExit, hasView, hideView } = useConnectedProject();
   const [visible, setVisible] = createSignal(document.visibilityState !== "hidden");
 
   const own = createMemo(() => {
@@ -52,7 +54,7 @@ export const ResourceStrip = () => {
     return node?.kind === "agent" || node?.kind === "workstream" && node.attempt !== null ? node.id : null;
   });
 
-  const [result, setResult] = createRestartable<Resources | null>(own, null);
+  const [result, setResult] = createRestartable<AgentResources | null>(own, null);
   const [failed, setFailed] = createRestartable(own, false);
 
   const live = createMemo(() => hasView("resources") && visible() && daemonExit() === null && rail.nodes.some((node) => node.id === own() && isRunning(node)));
@@ -61,21 +63,26 @@ export const ResourceStrip = () => {
 
   makeEventListener(document, "visibilitychange", onVisibility);
 
-  // No call is pending twice at once, and none is made while the strip is not shown.
+  // No call is pending twice at once, and none is made while the strip is not shown; a push that lands mid-call reads once more after it.
   let pending = false;
+  let again = false;
 
   createEffect(() => [own(), live()] as const, ([selected, running]) => {
-    if (!running) return;
+    if (!running || selected === null) return;
 
     let current = true;
 
     const poll = () => {
-      if (pending) return;
+      if (pending) {
+        again = true;
+
+        return;
+      }
 
       pending = true;
 
       void app
-        .rpc("project.resources", null)
+        .rpc("project.resources", { id: selected })
         .then(
           (sampled) => {
             if (!current || untrack(rail.selected) !== selected) return;
@@ -89,24 +96,28 @@ export const ResourceStrip = () => {
         )
         .finally(() => {
           pending = false;
+
+          if (again && current) {
+            again = false;
+            poll();
+          }
         });
     };
 
     poll();
 
-    const timer = setInterval(poll, POLL_MS);
+    const stop = events.subscribe((event) => {
+      if (movedBy(event) === selected && untrack(live)) poll();
+    });
 
     return () => {
       current = false;
-      clearInterval(timer);
+      again = false;
+      stop();
     };
   });
 
-  const mine = () => {
-    const id = own();
-
-    return id === null ? undefined : result()?.agents.find((entry) => entry.id === id);
-  };
+  const mine = () => result() ?? undefined;
 
   const loading = () => live() && result() === null && !failed();
   const unmeasured = () => !failed() && (!mine() || [sizeText(mine()?.memory_bytes), cpuText(mine()?.cpu_percent), sizeText(mine()?.disk_bytes)].every(value => value === MISSING));
@@ -114,9 +125,9 @@ export const ResourceStrip = () => {
   return (<>
     <Show when={hasView("resources") && own() !== null}><section class="resource-inspection" aria-label={copy.resources} aria-busy={loading() ? "true" : "false"}>
       <div class="resource-values"><Values memory={sizeText(mine()?.memory_bytes)} cpu={cpuText(mine()?.cpu_percent)} disk={sizeText(mine()?.disk_bytes)} />
-        <StatusNote text={unmeasured() ? (result() === null && live() ? copy.resourcesLoading : copy.resourcesEmpty) : null} />
+        <StateMark text={unmeasured() ? (result() === null && live() ? copy.resourcesLoading : copy.resourcesEmpty) : null} />
       </div>
-      <StatusNote class="resource-stale" live="off" text={own() !== null && failed() ? copy.notUpdating : null} />
+      <StateMark class="resource-stale" live="off" text={own() !== null && failed() ? copy.notUpdating : null} />
       <button type="button" data-button="quiet" onClick={() => hideView("resources")}>{copy.close}</button>
     </section></Show>
     <div class="resource-strip" aria-live="off">

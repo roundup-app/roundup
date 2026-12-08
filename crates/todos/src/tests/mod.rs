@@ -1,11 +1,10 @@
 // T4902 retires T29 duration setup; all non-duration scenario proofs below remain.
 use std::sync::Arc;
 
-use contracts::{Actor, ActorKind, Event, Verb};
+use contracts::{Actor, ActorKind, Verb};
 use provenance::Touches;
 use rpc::code;
 use serde_json::json;
-use tokio::sync::broadcast::Receiver;
 
 use super::*;
 
@@ -15,6 +14,7 @@ mod deletion;
 mod history;
 mod home;
 mod lease;
+mod list_rows;
 mod ordering;
 mod ownership;
 mod pr_link;
@@ -27,7 +27,7 @@ mod values;
 struct Harness {
     todos: Todos,
     ctx: Ctx,
-    events: Receiver<Event>,
+    events: rpc::Live,
 }
 
 impl Harness {
@@ -125,6 +125,13 @@ async fn get_home(h: &Harness, id: u32) -> Value {
 
 fn owner_of(actor: &Actor) -> Value {
     serde_json::to_value(actor).unwrap()
+}
+
+/// A list row is the full record without its body.
+fn row_of(full: &Value) -> Value {
+    let mut row = full.clone();
+    row.as_object_mut().unwrap().remove("body");
+    row
 }
 
 async fn made(h: &Harness, params: Value) -> Value {

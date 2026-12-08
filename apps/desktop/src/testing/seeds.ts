@@ -123,7 +123,7 @@ const nestedTree = (now: number): RailNode[] => [
     name: "login-store",
     parent: "auth",
     order: 1,
-    can_resume: true, has_conversation: true,
+    can_resume: true, has_conversation: true, feedback_draft: false,
     status: statusAt(now, "error", "tests failed: 3", 1),
   }),
   agent("docs", "done", "finished", { parent: "auth", order: 2, status: statusAt(now, "done", "finished", 30), final_text: { attempt: "1", turn: "1", finished: "0", kind: "empty" } }),
@@ -451,10 +451,13 @@ const installDaemon = (app: FakeApp, tree: RailNode[], now: number, withShelf: b
   };
 
   // D8: a fixed result, as the Daemon would sample it, for every running node.
-  app.handlers["project.resources"] = () => {
-    const agents = nodes.filter((node): node is DoorNode => isDoor(node) && !!node.status && node.status.kind !== "done").map((node, index) => ({ id: node.id, memory_bytes: 412e6 + index * 1e6, cpu_percent: 18, disk_bytes: node.worktree ? 2.1e9 : null }));
+  app.handlers["project.resources"] = ({ id }) => {
+    const index = nodes.filter((node): node is DoorNode => isDoor(node) && !!node.status && node.status.kind !== "done").findIndex((node) => node.id === id);
+    const node = nodes.find((candidate) => candidate.id === id);
 
-    return { agents, total: { memory_bytes: agents.reduce((sum, entry) => sum + entry.memory_bytes, 0), cpu_percent: 18 * agents.length, disk_bytes: agents.some((entry) => entry.disk_bytes !== null) ? 2.1e9 : null } };
+    if (index < 0 || !node || !isDoor(node)) throw new RpcError(NOT_FOUND, "not found: a running Agent");
+
+    return { id, memory_bytes: 412e6 + index * 1e6, cpu_percent: 18, disk_bytes: node.worktree ? 2.1e9 : null };
   };
 
   app.handlers["terminal.resize"] = () => null;
@@ -684,10 +687,7 @@ export const seedApp = (name: SeedName, now: number): Controls => {
     // U408's observer: the densest case, 999.9 GB, 1600% and 12.3 TB, for the Agent with a Worktree.
     const dense = { memory_bytes: 999.9e9, cpu_percent: 1600, disk_bytes: 12.3e12 };
 
-    app.handlers["project.resources"] = () => ({
-      agents: [{ id: "worktree-agent", ...dense }, { id: "bare-agent", memory_bytes: 5e6, cpu_percent: 0, disk_bytes: null }],
-      total: { memory_bytes: 999.9e9 + 5e6, cpu_percent: 1600, disk_bytes: 12.3e12 },
-    });
+    app.handlers["project.resources"] = ({ id }) => id === "worktree-agent" ? { id, ...dense } : { id, memory_bytes: 5e6, cpu_percent: 0, disk_bytes: null };
   }
 
   if (name === "daemon-exits") afterFirstLoad(app, () => app.exitDaemon({ code: 1 }));

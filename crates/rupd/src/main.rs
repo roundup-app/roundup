@@ -12,7 +12,19 @@ fn main() -> io::Result<()> {
     let begun = std::time::Instant::now();
     // Keep tokio::main's default runtime; its creation precedes the async open timer.
     // ES8859b: its threads carry every keystroke and echo, so they run ahead of default work.
+    // FC8936a: tokio names its workers and its blocking pool alike, and starts every worker first, so the name says which a thread is.
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    let started = std::sync::atomic::AtomicUsize::new(0);
     let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(workers)
+        .thread_name_fn(move || {
+            let n = started.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if n < workers {
+                format!("rupd-worker-{n}")
+            } else {
+                format!("rupd-blocking-{}", n - workers)
+            }
+        })
         .enable_all()
         .on_thread_start(terminal::prefer_current_thread)
         .build()?;
@@ -40,6 +52,8 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
         .map_or_else(std::env::current_dir, |dir| Ok(PathBuf::from(dir)))?;
     // N1: the Project's data lives in the App's data dir, never in the Project dir.
     let data = rupd::data::data_dir()?;
+    rupd::daemon_log::init(&data)?;
+    agents::file_stream::open(data.join("file-event-id"));
     let observers = rupd::Observers::from_env();
     let opened = rupd::Daemon::open_observed(&project, &data, observers);
     let opened_at = begun.elapsed();
@@ -50,6 +64,23 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
             std::process::exit(1)
         }
     };
+
+    tokio::spawn(async {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(5));
+        loop {
+            every.tick().await;
+            drop(
+                tokio::task::spawn_blocking(|| {
+                    if let Ok(registry) = rpc::helper::Registry::shared() {
+                        registry.sweep(|line| {
+                            let _ = writeln!(io::stderr(), "rupd: {line}");
+                        });
+                    }
+                })
+                .await,
+            );
+        }
+    });
 
     let path = rpc::socket_path()?;
     if let Some(dir) = path.parent() {
@@ -80,21 +111,24 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
         None
     };
     let daemon = Arc::new(daemon);
-    daemon.start_memory_guard()?;
     daemon.start_idle_end();
+    daemon.start_resource_pushes();
     if let Err(err) = daemon.start_phone().await {
         let _ = writeln!(io::stderr(), "rupd: phone access did not start: {err}");
     }
     let root = rpc::spool::root()?;
     // A12a, S1: retained programs still call the socket of the run that started them, and their
     // hooks still queue under it (SP8684c).
-    for old in daemon.reattach_owners().await.map_err(io::Error::other)? {
+    let retained = daemon.reattach_owners().await.map_err(io::Error::other)?;
+    daemon.start_memory_guard(&retained)?;
+    for old in retained {
         if old == path {
             continue;
         }
         rupd::drain::serve_old_path(&daemon, &root, old).await;
     }
     daemon.keep_spares();
+    daemon.delete_leftover_worktrees();
     // A8473b: hooks only write the Spool; this applies it, in order, once.
     tokio::spawn(rupd::drain::run(root, path.clone()));
     if !attached {

@@ -286,3 +286,40 @@ fn parse_parts(parts: Vec<AskPart>, request: &Request) -> Result<Vec<AskPart>, S
     }
     Ok(parts)
 }
+
+/// A8048: what the guess call reads: the five newest Asks' texts and every Workstream's name and Status Kind.
+#[derive(Clone, Debug, Serialize)]
+pub struct GuessRequest {
+    pub earlier: Vec<String>,
+    pub workstreams: Vec<GuessWorkstream>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct GuessWorkstream {
+    pub name: String,
+    pub status: Option<Kind>,
+}
+
+impl GuessRequest {
+    /// `earlier` is newest first; the five newest go into the call.
+    pub fn new(earlier: Vec<String>, rail: Vec<RailNode>) -> Self {
+        Self {
+            earlier: earlier.into_iter().take(5).collect(),
+            workstreams: rail
+                .into_iter()
+                .filter(|node| node.kind() == NodeKind::Workstream)
+                .map(|node| GuessWorkstream {
+                    status: node.status().map(|status| status.kind),
+                    name: node.base.name,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A8048: the one-shot guess seam, with no Terminal effect.
+#[async_trait]
+pub trait Guess: Send + Sync {
+    /// The one line the model wrote; an empty line is no guess.
+    async fn call(&self, request: &GuessRequest) -> Result<String, String>;
+}

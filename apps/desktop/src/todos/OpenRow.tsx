@@ -6,7 +6,7 @@ import { NameField } from "../ui/NameField";
 import { RenameMark } from "../ui/RenameShell";
 import { type Accessor, createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import { createCutTitle } from "../ui/cutTitle";
 import type { ActivationSource } from "../keys/registry";
 import { copy } from "./copy";
@@ -60,19 +60,19 @@ export const OpenRow = (props: {
   lifted?: boolean;
   pressed?: boolean;
   selectionActive?: boolean;
-  onPick?: (todo: Todo, event: MouseEvent) => void;
-  onSelectionKey?: (todo: Todo, event: KeyboardEvent) => void;
+  onPick?: (todo: TodoRow, event: MouseEvent) => void;
+  onSelectionKey?: (todo: TodoRow, event: KeyboardEvent) => void;
   /** U153: the row whose Drawer is open. */
   selected?: boolean;
-  todo: Todo;
-  known: ReadonlyMap<number, Todo>;
-  onOpen: (todo: Todo, source: ActivationSource) => void;
-  onToggle: (todo: Todo) => Promise<string | null>;
+  todo: TodoRow;
+  known: ReadonlyMap<number, TodoRow>;
+  onOpen: (todo: TodoRow, source: ActivationSource) => void;
+  onToggle: (todo: TodoRow) => Promise<string | null>;
   registerRow?: (id: number, row: HTMLButtonElement | null) => void;
   /** U490a: a row ordered through `ui/Sortable` instead. */
   sorted?: SortedRow;
   /** U3720: opens the owner list for this row. */
-  onAssign?: (todo: Todo, anchor: HTMLElement) => void;
+  onAssign?: (todo: TodoRow, anchor: HTMLElement) => void;
   /** U3720: a failure the owner list reports for this row. */
   failWith?: (show: (message: string | null) => void, message: Accessor<string | null>, rename: () => void) => void;
   /** U3708: the Shelf list's tree place of this row; absent for the Rail's copy. */

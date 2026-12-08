@@ -74,7 +74,7 @@ Source: green `check` run [39378452452](https://github.com/saadshahd/roundup/act
 | `orders::o8_the_prompt_survives_a_reopen_and_a_resume` | `agents::scenarios` | 10.4 |
 | `resume::a2693a_a_stop_or_removal_claim_refuses_an_explicit_resume` | `agents::scenarios` | 10.4 |
 | `resume::a21_a_failed_save_while_held_fails_the_whole_spawn` | `agents::scenarios` | 10.3 |
-| `worktrunk::tests::u2556b_timeout_ends_a_stalled_collector` | `agents` | 10.1 |
+| `worktrunk::tests::u2556b_timeout_ends_a_stalled_collector` (retired by WF8928g with the collector) | `agents` | 10.1 |
 | `a24::a24_a_start_never_acknowledged_fails_within_the_bound` | `agents::scenarios` | 8.3 |
 | `events::tests::a14_a_signal_released_once_the_agent_is_registered_never_outruns_the_held_one` | `agents` | 8.2 |
 | `n7_launch_sites_clean_on_success_and_failure` | `perf::n7` | 8.1 |

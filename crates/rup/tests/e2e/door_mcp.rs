@@ -80,7 +80,7 @@ async fn b24_a_door_reads_its_brief_then_creates_and_updates_a_todo_over_mcp() {
             parent: None
         }
     );
-    let stored: Vec<Todo> = serde_json::from_value(
+    let stored: Vec<contracts::todo::TodoRow> = serde_json::from_value(
         project
             .client()
             .await
@@ -90,10 +90,17 @@ async fn b24_a_door_reads_its_brief_then_creates_and_updates_a_todo_over_mcp() {
     )
     .unwrap();
     assert_eq!(stored.len(), 1);
-    assert_eq!(
-        (&stored[0].title, &stored[0].body),
-        (&updated.title, &updated.body)
-    );
+    assert_eq!(stored[0].title, updated.title);
+    let read: Todo = serde_json::from_value(
+        project
+            .client()
+            .await
+            .request("todo.get", json!({"id": stored[0].id}))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(read.body, updated.body);
 }
 
 /// DCL7a: wait until the fake model has been asked something containing `needle`.
@@ -165,6 +172,33 @@ async fn door_with_children(project: &Project, consult: bool) -> (String, String
     (door, job, idle)
 }
 
+/// DTC6: the `[stopped]` note for the open Job is quiet: it starts no Door turn and waits for the
+/// next one. The Door's digests may carry it before it exists or after; when none has, a Message
+/// does, so the Door always reads it.
+async fn deliver_stop_note(user: &::rpc::Client, door: &str) {
+    let waiting = daemon::poll_until("the stop note for the open Job", async || {
+        let list = user
+            .request("message.list", json!({"to": door}))
+            .await
+            .ok()?;
+        let note = list.as_array()?.iter().find(|m| {
+            m["body"]
+                .as_str()
+                .is_some_and(|b| b.starts_with("[stopped]"))
+        })?;
+        Some(note["status"] == "pending")
+    })
+    .await;
+    if waiting {
+        user.request(
+            "message.send",
+            json!({"to": door, "kind": "note", "body": "Read the stop note."}),
+        )
+        .await
+        .unwrap();
+    }
+}
+
 #[tokio::test]
 async fn dcl7_update_reconciles_todos_and_pads_through_mcp() {
     let project = daemon::start_real("dcl7_update_reconciles_todos_and_pads_through_mcp", &[]);
@@ -181,17 +215,25 @@ async fn dcl7_update_reconciles_todos_and_pads_through_mcp() {
     .await
     .unwrap();
 
-    door_with_children(&project, false).await;
+    let (door, ..) = door_with_children(&project, false).await;
+    deliver_stop_note(&user, &door).await;
 
     // The Daemon's own stop note about the open Job is the delivered update; the Door answers it
     // with the two scripted tool calls.
     let model = project.model.as_ref().unwrap();
     model.tool_result("toolu_dcl7_pad").await;
-    let todos: Vec<Todo> =
+    let todos: Vec<contracts::todo::TodoRow> =
         serde_json::from_value(user.request("todo.list", json!(null)).await.unwrap()).unwrap();
     let by_title = |title: &str| todos.iter().find(|t| t.title == title).unwrap();
-    assert_eq!(by_title("reconcile").body, "job ended");
-    assert_eq!(by_title("untouched").body, "");
+    for (title, body) in [("reconcile", "job ended"), ("untouched", "")] {
+        let read: Todo = serde_json::from_value(
+            user.request("todo.get", json!({"id": by_title(title).id}))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(read.body, body);
+    }
     let pad: Pad = serde_json::from_value(
         user.request("pad.read", json!({"name": "notes"}))
             .await
@@ -205,6 +247,7 @@ async fn dcl7_update_reconciles_todos_and_pads_through_mcp() {
 async fn dcl7_restart_resumes_only_jobs_selected_by_door() {
     let mut project = daemon::start_real("dcl7_restart_resumes_only_jobs_selected_by_door", &[]);
     let (door, job, consult) = door_with_children(&project, true).await;
+    deliver_stop_note(&project.client().await, &door).await;
     model_saw(&project, "[stopped]").await;
     begin_second_turn(&project, &job).await;
     let before = quit_and_relaunch(&mut project).await;

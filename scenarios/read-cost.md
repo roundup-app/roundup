@@ -1,6 +1,6 @@
 # A read costs what it returns, never the store (RC8901)
 
-Module: `crates/todos` (`src/store.rs`, `src/dispatch.rs`), `crates/rupd` (`src/made.rs`, `src/digest.rs`, `src/waits.rs`, `src/cb8787_tests.rs`), `crates/messages` (`src/delivery.rs`, `src/pushes.rs`). Ids: RC8901a–RC8901h. Work order: [#8901](https://github.com/roundup-app/roundup/issues/8901) (extends CB8787f, CB8787g; follows #8881 for RC8901d). Terms: Daemon, Project, Agent, Todo, Pad, Message, Door, Rail (`GLOSSARY.md`). Principles: P10 (one idle batch). Rule 7 holds.
+Module: `crates/todos` (`src/store.rs`, `src/dispatch.rs`), `crates/rupd` (`src/made.rs`, `src/digest.rs`, `src/waits.rs`, `src/cb8787_tests.rs`), `crates/messages` (`src/delivery.rs`, `src/pushes.rs`). Ids: RC8901a–RC8901i. Work order: [#8901](https://github.com/roundup-app/roundup/issues/8901) (extends CB8787f, CB8787g; RC8901i from [#9034](https://github.com/roundup-app/roundup/issues/9034); follows #8881 for RC8901d). Terms: Daemon, Project, Agent, Todo, Pad, Message, Door, Rail (`GLOSSARY.md`). Principles: P10 (one idle batch). Rule 7 holds.
 
 On the meta-harness Daemon `rup busy` showed `todo.list`, `todo.listHanded`, `agent.made`, `rail.tree` and `import.list` reading the whole store to answer, and a Rail read and `agent.made` writing while they read. Each answer is kept where its change lands, and a read returns the record that moved. A read method here is any Daemon method named `list`, `read`, `tree`, `made` or `waiting_*`. Every test below runs over a store of 1x and of 100x the owner's Todos, Pads, published files, Messages and Rail rows with 10x the Agents, counts reads and allocated bytes as CB8787g does, and uses no process and no real clock.
 
@@ -20,11 +20,13 @@ On the meta-harness Daemon `rup busy` showed `todo.list`, `todo.listHanded`, `ag
 
 **RC8901h the digest folds each event.** Given the digest (`crates/rupd/src/digest.rs`) and one event, when the event arrives, then the digest updates its parts in that step, a Todo event touches its Todo only (`crates/todos/src/dispatch.rs`, `crates/rupd/src/waits.rs` list no Todo), no world snapshot, `last` or `parts` cache exists, and no 30 s rebuild runs. Given the same event over 1x and 100x the store, then its reads, allocated bytes and CPU are the same, within 10%, and the parts equal those of a fresh full build. Tests: `rc8901h_an_event_costs_the_same_at_100x_the_store` and `rc8901h_folded_parts_equal_a_fresh_build` (`crates/rupd`; red on `main`).
 
+**RC8901i `agent.made` answers after the event it follows.** Given a client whose `pad.create`, `pad.rename`, `pad.delete` or file publication has returned, when it calls `agent.made` next, with `watch` (`crates/rupd/src/made.rs`) not yet run, then the reply equals a fresh full read of the store: it holds that Pad, name or file, or no longer holds the removed one. Given no event waits, then `agent.made` reads no Pad and no published file, as RC8901b holds. Test: `rc8901i_made_after_a_write_equals_a_full_read_before_watch_runs` (`crates/rupd`; red on `main`, where `read` returns the list from before the event).
+
 ## Verification
 
 | Command | Pass | Failure row, one per failure |
 |---|---|---|
-| `cargo nextest run -p todos -p messages -p rupd -E 'test(rc8901)'` | exit 0, RC8901a–e, g and h selected | command, exit code, failed test or missing selection |
+| `cargo nextest run -p todos -p messages -p rupd -E 'test(rc8901)'` | exit 0, RC8901a–e, g, h and i selected | command, exit code, failed test or missing selection |
 | `cargo nextest run -p rupd -E 'test(cb8787)'` | exit 0, the five read rows in | command, exit code, failed test |
 | `loop/rules.sh scenario-ids` | exit 0 | command, exit code, duplicate heading |
 | `loop/rules.sh vocab` | exit 0 | command, exit code, offending name |

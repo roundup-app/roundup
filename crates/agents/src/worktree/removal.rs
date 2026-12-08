@@ -3,6 +3,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rpc::RpcError;
 
@@ -83,15 +84,29 @@ impl Git {
         worktree: &Worktree,
         discard: bool,
     ) -> Result<Option<PathBuf>, RpcError> {
+        self.remove_aside_tracked(project, worktree, discard, &AtomicBool::new(false))
+    }
+
+    /// `remove_aside`, with `saved` set once the work is saved (or none is to be), so a caller
+    /// that sees it fail can tell the save from the delete (RM9142a).
+    pub fn remove_aside_tracked(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+        discard: bool,
+        saved: &AtomicBool,
+    ) -> Result<Option<PathBuf>, RpcError> {
         if worktree.adopted || self.is_occupied(&worktree.path) {
             return Ok(None);
         }
+        saved.store(discard, Ordering::Relaxed);
         let enrolled = self.is_enrolled(&worktree.path);
         if enrolled || !worktree.path.try_exists().map_err(failed)? {
             if discard {
                 self.discard(project, worktree)?;
             } else {
                 self.save_work(project, worktree)?;
+                saved.store(true, Ordering::Relaxed);
                 self.remove_landed(project, worktree)?;
             }
             return Ok(None);
@@ -102,18 +117,10 @@ impl Git {
         if !discard {
             self.save_work(project, worktree)?;
         }
+        saved.store(true, Ordering::Relaxed);
         // AF8717j: whatever branch the folder is on, or none, or a folder git lost.
         let (entry, made) = self.listing(project, worktree)?;
-        let aside = worktree
-            .path
-            .parent()
-            .ok_or_else(|| failed("Worktree has no parent"))?
-            .join(format!(
-                ".roundup-removing-{}-{}",
-                std::process::id(),
-                ASIDE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            ));
-        rename_directory(&worktree.path, &aside).map_err(failed)?;
+        let aside = set_aside(&worktree.path)?;
         let tip = self.deletable_tip(project, made.as_deref(), tip)?;
         let pruned = self
             .drop_worktree(project, &worktree.path, entry.as_ref())
@@ -154,6 +161,21 @@ impl Git {
         let expected = self.deletable_tip(project, made.as_deref(), expected.map(str::to_owned))?;
         self.drop_worktree(project, &worktree.path, entry.as_ref())?;
         self.delete_made(project, made.as_deref(), expected.as_deref())
+    }
+}
+
+/// RM9142c: how long the `git` commands of work nobody waits on may take together.
+const UNWATCHED_BOUND: std::time::Duration = std::time::Duration::from_secs(120);
+
+impl Git {
+    /// RM9142c: the budget of work that runs after its reply, which no one waits on: long enough
+    /// for a loaded machine to save many large folders at once, short enough that a hung `git`
+    /// still ends.
+    pub(crate) fn unwatched(&self) -> Self {
+        Self {
+            deadline: Some(std::time::Instant::now() + UNWATCHED_BOUND.max(self.bound)),
+            ..self.clone()
+        }
     }
 }
 
@@ -257,24 +279,45 @@ impl Git {
     }
 
     /// Take the folder at `path` off git's list, lock and all, deleting what is left of it; a
-    /// folder git does not list is deleted. `entry` is what git listed there.
+    /// folder git does not list is deleted. `entry` is what git listed there. RM9142d: a folder
+    /// on this Mac is renamed aside first and deleted on a thread of its own, so no Git budget
+    /// waits for its size.
     pub(super) fn drop_worktree(
         &self,
         project: &Path,
         path: &Path,
         entry: Option<&Listed>,
     ) -> Result<(), RpcError> {
+        let local = matches!(self.remote(), Ok(None));
         match entry {
             Some(entry) => {
                 if entry.locked.is_some() {
                     self.unlock_listed(project, path)?;
                 }
+                // As git lists it, read before the folder moves: a symlinked parent still resolves.
                 let listed = self.listed_path(path);
-                self.run(
+                let aside = if local && path.try_exists().map_err(failed)? {
+                    Some(set_aside(path)?)
+                } else {
+                    None
+                };
+                let removed = self.run(
                     project,
                     &["worktree", "remove", "--force", &listed.to_string_lossy()],
-                )
-                .map_err(failed)?;
+                );
+                match (removed, aside) {
+                    (Ok(_), Some(aside)) => delete_aside_later(aside),
+                    (Ok(_), None) => {}
+                    (Err(err), aside) => {
+                        if let Some(aside) = aside {
+                            rename_directory(&aside, path).map_err(failed)?;
+                        }
+                        return Err(failed(err));
+                    }
+                }
+            }
+            None if local && path.try_exists().map_err(failed)? => {
+                delete_aside_later(set_aside(path)?);
             }
             None if self.exists(path) => std::fs::remove_dir_all(path).map_err(failed)?,
             None => {}
@@ -355,15 +398,88 @@ impl Git {
     }
 }
 
-fn made_record(worktree: &Worktree) -> String {
+pub(super) fn made_record(worktree: &Worktree) -> String {
     format!("refs/roundup/made/{}", worktree.agent_key())
 }
 
 static ASIDE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// The name every set-aside directory starts with, beside the folder it was.
+pub(super) const ASIDE_PREFIX: &str = ".roundup-removing-";
+
+/// IA8643e, RM9142d: rename the folder at `path` to a hidden sibling on the same volume, one
+/// rename whatever its size, and return the sibling's path.
+pub(super) fn set_aside(path: &Path) -> Result<PathBuf, RpcError> {
+    let aside = path
+        .parent()
+        .ok_or_else(|| failed("Worktree has no parent"))?
+        .join(format!(
+            "{ASIDE_PREFIX}{}-{}",
+            std::process::id(),
+            ASIDE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+    rename_directory(path, &aside).map_err(failed)?;
+    Ok(aside)
+}
+
 /// Delete a directory `remove_aside` set aside; a failure leaves a hidden sibling, never a Worktree.
 pub fn delete_aside(aside: &Path) -> std::io::Result<()> {
     std::fs::remove_dir_all(aside)
+}
+
+/// RM9142d: delete a set-aside directory on a thread of its own, with no deadline. One that
+/// cannot be deleted stays a hidden sibling for `delete_leftovers` at the next Daemon start.
+pub(super) fn delete_aside_later(aside: PathBuf) {
+    let spawned = std::thread::Builder::new()
+        .name("worktree-delete".into())
+        .spawn(move || {
+            if let Err(err) = delete_aside(&aside) {
+                log::warn!("agents: could not delete {}: {err}", aside.display());
+            }
+        });
+    if let Err(err) = spawned {
+        log::warn!("agents: could not start a folder delete: {err}");
+    }
+}
+
+/// RM9142d: delete each directory an earlier Daemon set aside in `parent` and did not finish
+/// deleting; this process's own are its threads'. Returns the failures, one line each.
+fn delete_set_aside(parent: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return Vec::new();
+    };
+    let own = format!("{ASIDE_PREFIX}{}-", std::process::id());
+    entries
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with(ASIDE_PREFIX) && !name.starts_with(&own)
+        })
+        .filter_map(|entry| {
+            delete_aside(&entry.path())
+                .err()
+                .map(|err| format!("{}: {err}", entry.path().display()))
+        })
+        .collect()
+}
+
+impl Git {
+    /// RM9142d: delete what removals set aside beside the Project's Agent folders on this Mac
+    /// and did not finish deleting. A Fork leaves them to the live App. Returns the failures.
+    pub(crate) fn delete_leftovers(&self, project: &Path) -> Vec<String> {
+        if self.is_forked() || !matches!(self.remote(), Ok(None)) {
+            return Vec::new();
+        }
+        [
+            self.worktree_parent(project),
+            Some(project.join(".roundup").join("worktrees")),
+        ]
+        .into_iter()
+        .flatten()
+        .flat_map(|parent| delete_set_aside(&parent))
+        .collect()
+    }
 }
 
 pub(crate) struct Removal {
@@ -508,7 +624,7 @@ impl Drop for Removal {
             let git = self.git.clone();
             let project = self.project.clone();
             if let Err(err) = self.restore_all(&git, &project) {
-                eprintln!("{err}");
+                log::warn!("{err}");
             }
         }
     }

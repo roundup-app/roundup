@@ -10,7 +10,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Handler (`rpc::Handler`, the typed function `dispatch_methods!` calls) | none | — |
 | With params (`rpc::WithParams`, marks a Handler that takes the decoded params) | none | — |
 | Context only (`rpc::CtxOnly`, marks a Handler of a method with no params) | none | — |
-| Busy counters (`daemon.busy`, `daemon_busy`, `rpc::busy`, `BusyRow`, `BusyKind`, `rup busy`: each method's and each periodic pass's calls and wall ms since the Daemon started) | none | — |
+| Busy counters (`daemon.busy`, `daemon_busy`, `rpc::busy`, `BusyRow`, `BusyKind`, `rup busy`: each method's, each periodic pass's and each child process kind's (`BusyKind::Spawn`) calls and wall ms since the Daemon started) | none | — |
 | Hot sample (`hot::Heat`, `hot::tick`: the stack sample file a Daemon writes when its CPU stays above 30% for 60 s, `hot-sample-<unix s>.txt` in the Project data folder) | none | — |
 | Declared result (`rpc::Declared`, a type a Handler may return for a declared result, so the wire bytes stay as the answerer sent them) | none | — |
 | Code term | same | — |
@@ -154,6 +154,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | App Settings | same | — |
 | File drop | same | — |
 | Feedback report (`feedback.send`, `feedback.check`) | Send feedback… | — |
+| Feedback draft (`feedback::draft`, `feedback.draft`, `feedback.draftGet`, `feedback.draftDiscard`, `feedback.drafted`, `DoorFacts.feedback_draft`: the one report an Agent saved about a roundup failure, kept until the user sends or discards it) | Report | — |
 | Window bar | same | — |
 | Project tab | same | — |
 | Tab mark | same | — |
@@ -193,6 +194,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Pad incarnation (`incarnation`, `expectedIncarnation`, `expected_incarnation`) | same | — |
 | Pad rename (`pad.rename`, `RenameParams`, `new_name`, `newName`, `PadRenamed`, `previous_name`) | same | — |
 | Pad source state (`PadSourceState`, `source_state`) | same | — |
+| List row (`PadRow`, `TodoRow` in `contracts::pad`, `contracts::todo`: a Pad or Todo without its `text` or `body`, what `pad.list` and `todo.list` answer) | none | — |
 | Pad deletion (`PadDeletion`) | same | — |
 | Pad (`ExportParams.text`, `ExportParams.images`, `ExportImage`) | same | scratchpad |
 | Shortcut file (`ShortcutFileExport`, `shortcuts.export`) | Save to file… | — |
@@ -239,11 +241,13 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 |---|---|---|
 | Adapter | same | — |
 | OpenCode Adapter (`opencode::OpenCode`, `opencode::launch`, `models::Adapter::OpenCode`: the vendor's own TUI run as a black-box PTY; the Engine `opencode`, its Kind from its Terminal's program status, its Models from `opencode models`, no Effort, no resume) | OpenCode | — |
+| agy Adapter (`agy::starting`, `agy::launch`, `models::Adapter::Agy`: the Antigravity CLI run as a black-box PTY; the Engine `agy`, its Kind from its hooks, its Models from `agy models`, no Effort, resume by `--conversation`) | Antigravity | — |
 | Codex Adapter (`codex::launch`, `models::Adapter::Codex`: the vendor's own TUI run as a black-box PTY; the Engine `codex`, its Kind from its Terminal's program status through the shared `program_fold`, a built-in Model list, Effort from `model_reasoning_effort`, no resume) | Codex | — |
 | Signal | same | notification |
 | Report id (`report`, `<agent>:<seq>`, `seq::next`) | same | — |
 | Outbox (`CiReport`, `CiKind`, `CiKind::TerminalGap`, `CiKind::Commands`, `ci::Outbox`) | same | — |
 | GitHub channel (`github_channel::Channel`: rupd's read of the CI reports a run pushed to `refs/roundup/runs/`, through the user's `gh` with ETags and by git, handed to the apply function in `seq` order) | none | — |
+| GitHub fold (`github_fold::GithubFold`, `Folded`: a kept Worktree branch's open PR, CI and required-check evidence, asked through the user's `gh api` with ETags only once kept, after a push or an Agent's `gh` command, and every 60 s while a check runs or auto-merge is armed; each answer carries `read_at`) | none | — |
 | GitHub send (`github_send::Sender`: rupd's saved-then-sent starts and stops of a CI run, a start pushing `refs/roundup/inbox/<run key>` then dispatching `roundup-ci.yml`, a stop pushing `refs/roundup/stop/<hold>` then cancelling the run) | none | — |
 | Mark (`report_marks`, `read_mark`, `write_mark`) | same | — |
 | Steer (`PromptError`) | same | inject, nudge |
@@ -257,7 +261,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | State alert (`StateAlert`, `stateAlert`, `state_alert`, `state-alert-clicked`) | same | notification |
 | Work order | same | — |
 | Instruction (`Instruction`, `InstructionRevision`, `Instructions`, `agent.instructions`, `agent_instructions`) | same | — |
-| Instruction delivery (`InstructionDelivery`, `InstructionState`, `InstructionDelivery.cause`, `FIRST_PROMPT_BOUND`) | same | — |
+| Instruction delivery (`InstructionDelivery`, `InstructionState`, `InstructionDelivery.cause`, `FIRST_PROMPT_BOUND`, `ORDER_RETRIES` (policy: write tries before a delivery is `refused`), cause `order not delivered`) | same | — |
 | Done condition | same | — |
 | Captured Order (`CapturedOrder`, `SetOrderParams.captured`) | same | — |
 | Order title | same | — |
@@ -312,12 +316,14 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Terminal scheme (`terminal.scheme`, `SchemeParams`, `Scheme`) | same | — |
 | Restart core (`terminal.restartCore`, `restart_core`, `registry_unsaved`) | Restart core | — |
 | RPC output intake (`Client::take_output`, `OutputFrame`) | same | — |
+| Binary output frame (`rpc::output_frame`, `BinaryFrame`, `Client::take_binary_output`, `OutputParams.binary`: a Terminal's bytes as length, Terminal handle and bytes on the Daemon's socket, for a client that negotiated it) | same | — |
+| Terminal handle (the number a binary output frame carries for a Terminal; the shell maps it to the Terminal id once when the subscription starts) | same | — |
 | Event log | same | — |
 | Event handler record (`EventHandlers`, `handleEvent`; one handler per Event name) | none | — |
 | Kept Events (`SubscribeParams.kept`) | same | — |
 | Rail visibility (`RailVisibility`, `SetVisibilityParams`, `agent.setVisibility`, `agent_set_visibility`) | shown, internal | — |
 | Rail rename (`rail.renamed`, `RailRenamed`) | same | — |
-| Removal failure (`rail.removalFailed`, `RailRemovalFailed`) | same | — |
+| Removal failure (`rail.removalFailed`, `RailRemovalFailed`, `causes`, `RemovalCause`, `RemovalStep`) | same | — |
 | Event number (`seq`) | same | — |
 | Event head (`head`) | same | — |
 | Output log | same | — |
@@ -349,6 +355,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Link set (`links::LinkSet`, `LinkEntry`, `LinkKind`, `LinksEvent`, `agent.links`, the `agent.links` event, `LinksModel`, `claude_code::links`) | links (an Agent's header) | — |
 | Links header (`LinksHeader`, `links/catalogue`, the fixed catalogue of icons `@json-render/core`'s spec names: `Editor`, `Terminal` and each `LinkKind`) | links (an Agent's header) | — |
 | Made list (`links::MadeItem`, `MadeKind`, `MAX_MADE`, `agent.made`, the `agent.made` event, `Pad.creator`, `rupd::made`) | links (an Agent's header) | — |
+| Resources changed (`agent.resourcesChanged` event, `EventData::AgentResourcesChanged`, `Daemon::push_resource_changes`, `Sampler::changed`: the Daemon's push that an Agent's memory, CPU or disk moved; carries the Agent's id and no numbers) | same | — |
 | Agent dir (`agent.dir`, `AgentDir`) | folder | — |
 | Context menu (`show_context_menu`, `MenuItem`, `MenuEntry`, `Item`, `project_kind`, `context_menu`) | same | — |
 | openTarget | none | — |
@@ -462,6 +469,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Placement request (`placement::Request`, `EarlierAsk`) | same | — |
 | Placed part (`PlacedPart`, `PlaceParams`, `ProjectTree`, `ask.place`) | same | — |
 | Placement call (`PlacementCall`, `Agents::placement_call`) | same | — |
+| Ask guess (`ask::guess`, `ask::Guess`, `ask.guess`, `GuessCall`, `Agents::guess_call`) | same | — |
 | Deliverable | Made | — |
 | Completion (`Completion`, `AgentCompleted`, `agent.completed`, `Agents::turn_identity`) | same | — |
 | Publication fact (`DeliverablePublished`, `deliverable.published`) | same | — |
