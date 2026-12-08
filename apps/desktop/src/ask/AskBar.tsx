@@ -2,10 +2,10 @@ import { plainFailure } from "../app/refusalCopy";
 import { doorStatus } from "../state/doorNode";
 import "../ui/Row.css";
 import { Inbox } from "../inbox/Inbox";
-import { AskRows } from "./AskRows";
+import { AskRows, openPart } from "./AskRows";
 import { Dialog, DialogContent } from "@ui-sdk/solid/dialog";
 import { captureFocus, focusTarget, provideFocusTarget, queueFocus } from "../keys/focus";
-import { createEffect, createMemo, createSignal, flush, For, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, For, onCleanup, Show, untrack, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createItemFailures } from "../ink/itemFailures";
 import { createWritableMemo } from "@solid-primitives/memo";
@@ -29,6 +29,8 @@ import { KindGlyph } from "../ink/KindGlyph";
 import { errorCause, shownKind } from "../ink/FailureLine";
 import { selectedRailRow } from "../rail/selectedRow";
 import { Tip } from "../ui/Tip";
+import { focusPane } from "../bubbles/focus";
+import { ToastQueueContext } from "../ink/messageToast";
 import { ProjectOverview } from "./Overview";
 import { createDeliverables, Deliverables } from "./Deliverables";
 import { createCut } from "../ink/Tip";
@@ -221,6 +223,49 @@ export const AskBar = () => {
     setOpening("over");
   };
 
+  const queue = useContext(ToastQueueContext);
+
+  // U8047d: placement ending closes the bar and shows one card; only a click on it opens the Door or the choices.
+  onCleanup(asks.placed(({ entry, index }) => {
+    const part = entry.parts[index]!;
+    const item = `ask-placed:${entry.key}:${index}`;
+    const dest = asks.destination(entry, index);
+    const project = dest?.project.name ?? connected.project.name;
+
+    close(true);
+
+    if (part.placement.kind === "unclear") {
+      queue?.notify?.({ key: item, item, kind: "needs-you", name: copy.askWaiting, line: part.text, selected: false, open: () => {
+        open();
+
+        return null;
+      } });
+
+      return;
+    }
+
+    const id = part.placement.kind === "routed" ? part.placement.workstream : part.placement.kind === "new" ? part.placement.workstream : undefined;
+    const nodes = dest && !dest.local ? dest.nodes() : rail.nodes;
+    const name = nodes.find(node => node.id === id)?.name ?? (part.placement.kind === "new" ? part.placement.title : "");
+
+    queue?.notify?.({ key: item, item, kind: "done", name: copy.askPlaced(project, name), line: part.text, selected: false, open: () => {
+      if (id !== undefined) openPart(connected, entry, index, id, () => close(false));
+
+      return null;
+    } });
+  }));
+
+  // U8047b: stopping puts the exact text back in the field, caret at its end, when the field holds nothing newer.
+  const restore = (value: string): void => {
+    if (text() !== "") return;
+
+    setText(value);
+    flush();
+    field?.focus({ preventScroll: true });
+    field?.setSelectionRange(value.length, value.length);
+    retainSelection();
+  };
+
   watchAsks(connected.panels.asking, { open, text, setText, current, drafts, field: () => field, setCaret });
 
   registerKeys({ kind: "app" }, [{
@@ -260,6 +305,15 @@ export const AskBar = () => {
     else Object.assign(request, placement);
 
     projectPick.clear();
+
+    // U8047a: an `@`-named Ask is not placed; the bar closes onto its Door.
+    if (workstream.success) {
+      close(false);
+      rail.select(workstream.output);
+      flush();
+      focusPane();
+    }
+
     void asks.send(request).then((outcome) => {
       drafts.settle(draft.revision, outcome.kind === "refused" ? "failed" : outcome.kind);
 
@@ -350,7 +404,7 @@ export const AskBar = () => {
         }}</For>
         </MountedStatus>
         </div>
-        <AskRows keys={scope} onOpened={() => close(false)} />
+        <AskRows keys={scope} onOpened={() => close(false)} onStopped={restore} />
       </DialogContent>
     </Dialog>
     <Show when={!over() && listed()}>

@@ -49,6 +49,8 @@ export type AsksState = {
   place(text: string): Promise<readonly PlacedPart[]>;
   /** U6271c: the Project a part went to and how to reach its Workstreams; `null` with fewer than two open Projects. */
   destination(entry: AskEntry, index: number): AskDestination | null;
+  /** U8047d: each part that was `placing` and now is not and was not dropped; returns the call that stops listening. */
+  placed(listener: (end: { entry: AskEntry; index: number }) => void): () => void;
   /** U506: `ask.pick` for one part; resolves with the failure message or `null`. */
   pick(id: string, part: number, target: Target): Promise<string | null>;
   picking(id: string, part: number): boolean;
@@ -170,7 +172,23 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
   // The bar asks for the list from its body, which is an owned scope.
   const [loadState, setLoadState] = createSignal<"loading" | "ready" | "failed">("loading", { ownedWrite: true });
 
+  const states = new Map<string, readonly AskPart["state"][]>();
+  const listeners = new Set<(end: { entry: AskEntry; index: number }) => void>();
+
+  const watchPlacing = (ask: Ask): void => {
+    const before = states.get(ask.id);
+
+    states.set(ask.id, ask.parts.map(part => part.state));
+
+    ask.parts.forEach((part, index) => {
+      if (before?.[index] !== "placing" || part.state === "placing" || part.state === "dropped") return;
+
+      for (const listener of listeners) listener({ entry: { key: ask.id, at: Number(ask.at), text: ask.text, parts: ask.parts, pending: false }, index });
+    });
+  };
+
   const upsert = (ask: Ask): void => {
+    watchPlacing(ask);
     const invalid = new Set(ask.parts.flatMap((part, index) => part.state !== "typed" ? [partKey({ key: ask.id, parts: ask.parts }, index)] : []));
     // The updater reads the latest write, so several upserts in one turn each filter the list the last one left.
     // SAFETY: the updater below assigns it; flow analysis does not follow an assignment made inside a callback.
@@ -258,7 +276,9 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
       const captured = { ...request };
       const { text, submission } = captured;
       const key = submission;
-      setPending((all) => [{ key, text, parts: [placing(text)], pending: true }, ...all.filter(entry => entry.key !== key)]);
+
+      // U8047a: an Ask naming its Workstream is not placed, so no Placing row shows.
+      if (!captured.workstream) setPending((all) => [{ key, text, parts: [placing(text)], pending: true }, ...all.filter(entry => entry.key !== key)]);
 
       try {
         const sent = await deliver(app, routing, captured);
@@ -339,6 +359,12 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
           }
         },
       };
+    },
+
+    placed: listener => {
+      listeners.add(listener);
+
+      return () => void listeners.delete(listener);
     },
 
     pick: async (id, part, target) => {
