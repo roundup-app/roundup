@@ -224,17 +224,23 @@ impl Shared {
 
     /// Refresh the idle Spare Worktrees, then make ready ones until `count` idle exist.
     pub(crate) async fn keep_spares(&self) {
-        if !self.git.keeps_spares() || self.git.head(&self.project_dir).is_err() {
+        if !self.git.keeps_spares() {
             return;
         }
         let _one = self.spares.gate.lock().await;
-        self.git.retire_old_spares(&self.project_dir);
+        // With no data folder root the pool is in that old folder: its Spares are not old.
+        if self.spare_folder() != self.project_dir.join(".roundup/spares") {
+            self.git.retire_old_spares(&self.project_dir);
+        }
         let settings = self.spare_settings();
         self.refresh_spares(&settings).await;
         self.fill_spares(&settings).await;
     }
 
     async fn refresh_spares(&self, settings: &Settings) {
+        if self.idle_spares().is_empty() {
+            return;
+        }
         let Ok(head) = self.git.head(&self.project_dir) else {
             return;
         };
@@ -283,7 +289,7 @@ impl Shared {
     }
 
     async fn fill_spares(&self, settings: &Settings) {
-        if settings.count == 0 {
+        if settings.count == 0 || self.git.head(&self.project_dir).is_err() {
             return;
         }
         // A folder with no ready file is a preparation a crash cut short.
