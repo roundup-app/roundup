@@ -216,7 +216,12 @@ impl Agents {
         };
         if let Some(order) = &order {
             let first = order::steer(order, spawn_prompt.as_deref());
-            if first.len() > crate::context_fit::MAX_BODY_BYTES {
+            let pin_len = params
+                .pin
+                .as_ref()
+                .and_then(order::pin_line)
+                .map_or(0, |line| "\n\n".len() + line.len());
+            if first.len() + pin_len > crate::context_fit::MAX_BODY_BYTES {
                 return Err(RpcError::new(
                     code::INVALID_PARAMS,
                     format!(
