@@ -938,7 +938,9 @@ impl Asks {
                 }
             }
             part.reason = None;
-            store.update(&id, ord, &part, from)?;
+            if !store.update(&id, ord, &part, from)? {
+                return Err(RpcError::conflict("Ask part changed"));
+            }
             drop(store);
             let ask = shared.emit(&id)?;
             match part.placement {

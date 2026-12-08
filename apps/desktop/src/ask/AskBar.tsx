@@ -3,6 +3,8 @@ import { doorStatus } from "../state/doorNode";
 import "../ui/Row.css";
 import { Inbox } from "../inbox/Inbox";
 import { AskRows } from "./AskRows";
+import { closeOntoDoor, watchPlaced } from "./placedToast";
+import { restoreText } from "./restoreText";
 import { Dialog, DialogContent } from "@ui-sdk/solid/dialog";
 import { captureFocus, focusTarget, provideFocusTarget, queueFocus } from "../keys/focus";
 import { createEffect, createMemo, createSignal, flush, For, Show, untrack } from "solid-js";
@@ -221,6 +223,7 @@ export const AskBar = () => {
     setOpening("over");
   };
 
+  watchPlaced(connected, { close, open });
   watchAsks(connected.panels.asking, { open, text, setText, current, drafts, field: () => field, setCaret });
 
   registerKeys({ kind: "app" }, [{
@@ -254,12 +257,12 @@ export const AskBar = () => {
     if (!draft || !(await drafts.submit(draft.revision))) return;
     records().forEach(each => refusals.clear(each.revision));
     const workstream = v.safeParse(v.string(), draft.value.workstream);
-    const request: AskSubmission = { text: value, submission: draft.revision };
-
-    if (workstream.success) request.workstream = workstream.output;
-    else Object.assign(request, placement);
+    const request: AskSubmission = { text: value, submission: draft.revision, ...(workstream.success ? { workstream: workstream.output } : placement) };
 
     projectPick.clear();
+
+    if (workstream.success) closeOntoDoor(connected, workstream.output, () => close(false));
+
     void asks.send(request).then((outcome) => {
       drafts.settle(draft.revision, outcome.kind === "refused" ? "failed" : outcome.kind);
 
@@ -350,7 +353,7 @@ export const AskBar = () => {
         }}</For>
         </MountedStatus>
         </div>
-        <AskRows keys={scope} onOpened={() => close(false)} />
+        <AskRows keys={scope} onOpened={() => close(false)} onStopped={value => restoreText(value, { text, setText, field: () => field, retain: retainSelection })} />
       </DialogContent>
     </Dialog>
     <Show when={!over() && listed()}>
