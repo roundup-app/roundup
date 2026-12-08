@@ -12,12 +12,12 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 // RE8934a: a deleted Pad's row goes at once and no read follows. This also proves the removed a34_pad_deleted_cannot_leave_the_pad_cached_when_refresh_fails: no refresh is left to fail.
 it("a34_pad_deleted_removes_the_row_and_reads_nothing", async () => {
-  const { app, calls } = await openShelf([padOf("plan", AGENT), padOf("kept", AGENT)]);
+  const { app, calls } = await openShelf([padOf("plan", AGENT)]);
   await screen.findByText("plan");
   const before = calls().length;
 
   app.emit({ actor: AGENT, name: "pad.deleted", data: { name: "plan" } });
-  await waitFor(() => expect(screen.queryByText("plan")).toBeNull());
+  await screen.findByText("No Pads yet");
 
   expect(calls().slice(before)).toEqual([]);
 });
@@ -50,7 +50,7 @@ it("a34_an_older_pad_get_reply_cannot_restore_a_deleted_pad", async () => {
   older.resolve(padOf("plan", AGENT));
   await new Promise((done) => setTimeout(done, 0));
 
-  expect(screen.queryByText("plan")).toBeNull();
+  screen.getByText("No Pads yet");
 });
 
 it("a34_pad_deleted_refreshes_the_open_drawers_touch_history", async () => {

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flush } from "solid-js";
 import {
@@ -78,7 +78,7 @@ describe("u20 open and edit", () => {
       name: "pad.changed",
       data: { name: "auth-notes" },
     });
-    await waitFor(() => expect(screen.getByLabelText("Pad body").textContent).toContain("v2"));
+    await within(screen.getByLabelText("Pad body")).findByText(/v2/);
 
     expect(calls().slice(before).sort()).toEqual(["pad.get", "pad.read", "provenance.history"]);
   });
@@ -268,14 +268,14 @@ describe("u20 open and edit", () => {
     const newest = replies.length - 1;
 
     replies.at(-1)?.resolve({ ...padOf("auth-notes", AGENT, "newest"), revision: 3 });
-    await waitFor(() => expect(screen.getByLabelText("Pad body").textContent).toContain("newest"));
+    await within(screen.getByLabelText("Pad body")).findByText(/newest/);
     replies
       .slice(0, newest)
       .forEach((older) => older.resolve({ ...padOf("auth-notes", AGENT, "older"), revision: 2 }));
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(field.textContent).toContain("newest");
+    within(field).getByText(/newest/);
   });
 
   // Rule 10: p2544b_deletion_cancels_a_queued_save still observes the deleted Pad; the rendered observer owns its exact copy.
