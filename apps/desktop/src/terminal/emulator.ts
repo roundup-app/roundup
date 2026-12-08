@@ -121,13 +121,13 @@ const inCoreCells = (data: string, cell: { width: number; height: number }): str
   return `${SGR_PREFIX}${button};${Math.floor(Number(x) / cell.width * CORE_CELL.width)};${Math.floor(Number(y) / cell.height * CORE_CELL.height)}${final}`;
 };
 
-/** U7029b: `data` as the program should read it: a pixel mouse report (`DECSET 1016`) in the core's cell, anything else unchanged. */
-const reported = (terminal: Terminal, data: string): string => {
+/** U7029b: xterm's `onData`, with a pixel mouse report (`DECSET 1016`) in the core's cell and anything else unchanged. */
+const onProgramData = (terminal: Terminal, listener: (data: string) => void) => terminal.onData((data) => {
   // SAFETY: pinned xterm 6.1 keeps its `DECSET 1016` state on `_core.mouseStateService` and its measured cell on `_core._renderService.dimensions`.
   const core = (terminal as InputOrigin & RenderRows)._core;
 
-  return core.mouseStateService.isPixelEncoding ? inCoreCells(data, core._renderService?.dimensions.css.cell ?? { width: 0, height: 0 }) : data;
-};
+  listener(core.mouseStateService.isPixelEncoding ? inCoreCells(data, core._renderService?.dimensions.css.cell ?? { width: 0, height: 0 }) : data);
+});
 
 /** xterm's render service: its public `refresh` waits an animation frame, its `sync` flag does not; `_isPaused` is what its IntersectionObserver sets for a Terminal outside the viewport. */
 type RenderRows = Terminal & { _core: { _renderService?: { _isPaused: boolean; dimensions: { css: { cell: { width: number; height: number } } }; refreshRows(start: number, end: number, sync: boolean): void } } };
@@ -672,14 +672,14 @@ export const createXtermEmulators = (
       inputEncoding: probe ? (bytes) => probe.encoding(id, bytes) : undefined,
       inputEncoded: probe ? (bytes) => probe.encoded(id, bytes) : undefined,
       onInput: (listener) => {
-        // SAFETY: pinned xterm 6.0 CoreService fires onUserInput immediately before onData for keys, IME and paste.
-        // Public onData also carries protocol replies; retain that provenance so background reports need no keyboard focus.
+        // SAFETY: pinned xterm 6.0 CoreService fires onUserInput immediately before
+        // onData for keys, IME and paste. Public onData also carries protocol replies;
+        // retain that provenance so background reports need no keyboard focus.
         const core = (terminal as InputOrigin)._core.coreService;
         let userInput = false;
         const input = core.onUserInput(() => { userInput = true; });
         disposers.push(() => input.dispose());
-        terminal.onData((data) => {
-          const text = reported(terminal, data);
+        onProgramData(terminal, (text) => {
           const accepted = userInput;
           userInput = false;
           refit();
