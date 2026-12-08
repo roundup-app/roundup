@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn rf8741a_a_failed_background_step_returns_the_row_and_sends_the_failure() {
+async fn rm9142a_the_failure_event_names_the_failed_step_and_cause() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = crate::test_daemon_with_agents(dir.path(), |agents| {
         agents.with_terminal_kills(|_| async { Err(RpcError::internal("kill failed")) })
@@ -24,22 +24,30 @@ async fn rf8741a_a_failed_background_step_returns_the_row_and_sends_the_failure(
     )
     .await
     .unwrap();
-    let text = tokio::time::timeout(Duration::from_secs(5), async {
+    let (text, causes) = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if let contracts::EventData::RailRemovalFailed {
                 operation,
                 ids,
                 text,
+                causes,
             } = events.recv().await.unwrap().data
             {
                 assert_eq!((operation.as_str(), ids), ("op1", vec!["1".to_owned()]));
-                break text;
+                break (text, causes);
             }
         }
     })
     .await
     .unwrap();
     assert!(!text.contains('\n'));
+    assert_eq!(
+        causes
+            .iter()
+            .map(|c| (c.id.as_str(), c.step, c.message.contains("kill failed")))
+            .collect::<Vec<_>>(),
+        vec![("1", contracts::RemovalStep::Stop, true)]
+    );
     let tree = call(&daemon, "rail.tree", Value::Null).await.unwrap();
     assert_eq!(tree[0]["id"], "1");
 }
