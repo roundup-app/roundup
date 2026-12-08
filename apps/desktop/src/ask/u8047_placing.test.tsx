@@ -127,7 +127,7 @@ describe("u8047 Placing", () => {
     app.emit(event({ name: "ask.changed", data: { ask: routed() } }));
     app.emit(event({ name: "ask.changed", data: { ask: routed() } }));
 
-    const toast = await screen.findByRole("button", { name: /Placed p\/docs/ });
+    const toast = await screen.findByRole("button", { name: /Placed in p \/ docs/ });
 
     expect(screen.getAllByText(copy.askPlaced("p", "docs"))).toHaveLength(1);
     expect(connected.rail.selected()).toBeNull();

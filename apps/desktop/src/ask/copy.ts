@@ -55,7 +55,7 @@ export const copy = {
   askPickSeparator: sharedCopy.comma,
   askPlacing: "Placing",
   askStopPlacing: "Stop placing",
-  askPlaced: (project: string, workstream: string) => `Placed ${project}/${workstream}`,
+  askPlaced: (project: string, workstream: string) => `Placed in ${project} / ${workstream}`,
   askWaiting: "Needs your pick",
   askQueued: "Queued",
   askSent: "Sent",
