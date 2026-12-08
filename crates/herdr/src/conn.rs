@@ -217,7 +217,7 @@ impl Conn {
                     match kind {
                         DATA => {
                             // The credit goes back when the viewer takes the frame (TF8931c).
-                            deliver(&routed, channel, Ev::Data(payload.to_vec()), &credit).await;
+                            deliver(&routed, channel, Ev::Data(payload.to_vec()), &credit);
                         }
                         RESIZE => {
                             if let [c0, c1, r0, r1] = payload[..] {
@@ -229,13 +229,12 @@ impl Conn {
                                         u16::from_le_bytes([r0, r1]),
                                     ),
                                     &credit,
-                                )
-                                .await;
+                                );
                             }
                         }
                         CLOSE => {
                             let reason = serde_json::from_slice(&payload).unwrap_or(Value::Null);
-                            deliver(&routed, channel, Ev::Close(reason), &credit).await;
+                            deliver(&routed, channel, Ev::Close(reason), &credit);
                         }
                         _ => {}
                     }
@@ -259,8 +258,7 @@ impl Conn {
                             .and_then(|c| u32::try_from(c).ok());
                         if let Some(channel) = channel {
                             let mut state = streams(&routed);
-                            state.claim(channel, &tx);
-                            state.live.insert(channel, tx);
+                            state.open(channel, tx, credit.clone());
                         }
                     }
                     if let Some(tx) = call {
@@ -283,11 +281,8 @@ impl Conn {
             let mut state = streams(&routed);
             state.orphans.clear();
             state.orphan_bytes = 0;
-            for (_, tx) in state.live.drain() {
-                let gone = gone.clone();
-                tokio::spawn(async move {
-                    let _ = tx.send(Ev::Close(gone)).await;
-                });
+            for (_, pump) in state.live.drain() {
+                let _ = pump.send(Ev::Close(gone.clone()));
             }
         });
         Ok(Conn {

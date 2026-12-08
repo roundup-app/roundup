@@ -355,6 +355,17 @@ impl Agents {
         Ok(self.shared.rail().pin(crate::rail::agent_id(wire)?)?)
     }
 
+    /// A8646a: the latest verdict on each pin fact of Agent `wire`, `None` until a check.
+    pub fn pin_checks(
+        &self,
+        wire: &str,
+    ) -> Result<Option<Vec<contracts::agent::PinCheck>>, RpcError> {
+        Ok(self
+            .shared
+            .rail()
+            .pin_checks(crate::rail::agent_id(wire)?)?)
+    }
+
     /// RS8854: the cause Agent `wire`'s current Attempt ended with, kept across a Daemon restart.
     pub fn run_end(&self, wire: &str) -> Result<Option<contracts::agent::RunEnd>, RpcError> {
         Ok(self.shared.rail().run_end(crate::rail::agent_id(wire)?)?)
