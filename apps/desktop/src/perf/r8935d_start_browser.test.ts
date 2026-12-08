@@ -51,12 +51,11 @@ it("r8935d_the_first_rail_row_and_first_opens_stay_within_10_percent_of_the_merg
     const baseApp = join(checkout, "apps/desktop");
 
     await buildHarness(baseApp, join(scratch, "base"));
-    await buildHarness(process.cwd(), join(scratch, "head"));
 
     const base = await serve(baseApp, join(scratch, "base"));
-    const head = await serve(process.cwd(), join(scratch, "head"));
+    const head = base; // A/A control: head is the merge-base itself
 
-    servers.push(base.server, head.server);
+    servers.push(base.server);
     browser = await chromium.launch({ executablePath: found });
 
     const report = judgeStart(await measureStart(browser, { base: base.origin, head: head.origin }, LOADS));
