@@ -20,13 +20,12 @@ type Reading = {
 };
 
 /** PW11, PW12: whether a Pad shows as its walk, the step it returns to, and the Edit and Done actions between the two. */
-export const createPadReading = (o: Reading) => {
+export const createPadReading = (o: Reading, shut: () => void) => {
   const [reading, setReading] = createSignal(!o.kept() && o.text.trim() !== "");
   const [walkAt, setWalkAt] = createSignal<number | undefined>(undefined);
   /** PW11: `first` holds until Edit is pressed, so only the editor mounted at open restores a draft or scrolls to a heading. */
   const mount = { first: true };
   let editFocus = o.initialFocus;
-  const before = document.activeElement;
 
   const edit = () => {
     editFocus = captureFocus();
@@ -47,8 +46,14 @@ export const createPadReading = (o: Reading) => {
     setReading(true);
   });
 
-  /** PW5: a finished walk hands focus back to where it came from. */
-  const finish = () => { if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true }); };
+  /** U8081: a finished walk closes the Pad; the Drawer hands focus to the centre pane, or back to where the Pad opened from. */
+  const finish = () => {
+    const close = document.activeElement?.closest(".drawer")?.querySelector<HTMLElement>(".close");
+
+    // The Finish control leaves with the walk, and focus must still be in the Drawer when it closes.
+    close?.focus({ preventScroll: true });
+    shut();
+  };
 
   return { reading, walkAt, edit, done, finish, editFocus: () => editFocus, mount };
 };

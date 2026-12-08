@@ -24,10 +24,19 @@ impl log::Log for StderrLog {
 
     fn log(&self, record: &log::Record<'_>) {
         use std::io::Write;
-        let _ = writeln!(std::io::stderr(), "{} {}", record.level(), record.args());
+        let line = format!("{} {}", record.level(), record.args());
+        let _ = writeln!(std::io::stderr(), "{line}");
+        LOGGED.lock().unwrap_or_else(|e| e.into_inner()).push(line);
     }
 
     fn flush(&self) {}
+}
+
+static LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Every line the facade has logged since `log_to_stderr` first ran.
+pub fn logged() -> Vec<String> {
+    LOGGED.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Child-process tests read the facade's lines from their own stderr.
@@ -178,6 +187,8 @@ impl Fixture {
         init_repo(project.path());
         let roundup = project.path().join(".roundup");
         std::fs::create_dir_all(&roundup).unwrap();
+        // G2d keeps one Spare when no setting exists; most scenarios count the Project's worktrees.
+        std::fs::write(roundup.join("spare.json"), r#"{"count": 0}"#).unwrap();
         let bin = fake_claude(project.path(), script);
         let bus = Bus::new();
         let events = bus.subscribe();

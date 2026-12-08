@@ -34,6 +34,14 @@ impl Launcher {
                 command.env(key, value);
             }
         }
+        // A3516g: the override beats the user's own value, from the shell as from settings.
+        if let Some(value) = settings
+            .get("env")
+            .and_then(|env| env.get(super::plan::CODE_MODE))
+            .and_then(Value::as_str)
+        {
+            command.env(super::plan::CODE_MODE, value);
+        }
         for marker in super::super::MARKERS {
             command.env_remove(marker);
         }

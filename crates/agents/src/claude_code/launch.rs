@@ -391,6 +391,7 @@ impl Launcher {
             SUBAGENT_CACHE_TTL,
             plan::NO_FLICKER,
             plan::ALTERNATE_SCREEN,
+            plan::CODE_MODE,
         ]
         .into_iter()
         .filter(|name| var(name).is_some())

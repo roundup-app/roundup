@@ -267,9 +267,11 @@ impl Daemon {
 }
 
 impl Daemon {
-    /// HU83: make the Project's Spare Worktrees ready without holding up the Daemon's start.
+    /// HU83: make the Project's Spare Worktrees ready without holding up the Daemon's start; G2d:
+    /// and keep its remote refs fresh.
     pub fn keep_spares(&self) {
         let agents = Arc::clone(&self.agents);
+        agents.keep_fresh();
         tokio::spawn(async move { agents.keep_spares().await });
     }
 
