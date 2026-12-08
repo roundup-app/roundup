@@ -234,18 +234,7 @@ async fn tr8929b_no_transcript_timer_is_armed_when_idle() {
         kept(&f, n).await;
     }
     tokio::time::pause();
-    let ticks = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let probe = Arc::clone(&ticks);
-    let watcher = tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            probe.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }
-    });
-    tokio::time::sleep(Duration::from_secs(601)).await;
-    watcher.abort();
-    let _ = watcher.await;
-    assert_eq!(ticks.load(std::sync::atomic::Ordering::SeqCst), 10);
+    tokio::time::advance(Duration::from_secs(601)).await;
     assert_eq!(
         tokio::runtime::Handle::current().metrics().num_alive_tasks(),
         0
