@@ -101,10 +101,28 @@ export type Emulator = {
 /** xterm 6.0's synchronous user-input provenance, absent from its public onData event. */
 type InputOrigin = Terminal & { _core: { coreService: {
   onUserInput(listener: () => void): { dispose(): void };
-} } };
+}; mouseStateService: { isPixelEncoding: boolean } } };
+
+/** U7029b: herdr-core's own cell size in pixels, its answer to `CSI 16 t` while no viewer has given one (a restarted core's Terminal until its viewer attaches again). */
+const CORE_CELL = { width: 10, height: 20 };
+
+const SGR_PREFIX = "\x1b[<";
+
+const SGR_FIELDS = /^(\d+);(\d+);(\d+)([Mm])$/;
+
+/** U7029b: an SGR mouse report in pixels of `cell` turned into pixels of the core's cell, the only non-zero size a program in a Daemon Terminal learns, so it divides back to the cell under the pointer. */
+const inCoreCells = (data: string, cell: { width: number; height: number }): string => {
+  const report = data.startsWith(SGR_PREFIX) ? SGR_FIELDS.exec(data.slice(SGR_PREFIX.length)) : null;
+
+  if (!report || cell.width === 0 || cell.height === 0) return data;
+
+  const [, button, x, y, final] = report;
+
+  return `${SGR_PREFIX}${button};${Math.floor(Number(x) / cell.width * CORE_CELL.width)};${Math.floor(Number(y) / cell.height * CORE_CELL.height)}${final}`;
+};
 
 /** xterm's render service: its public `refresh` waits an animation frame, its `sync` flag does not; `_isPaused` is what its IntersectionObserver sets for a Terminal outside the viewport. */
-type RenderRows = Terminal & { _core: { _renderService?: { _isPaused: boolean; dimensions: { css: { cell: { height: number } } }; refreshRows(start: number, end: number, sync: boolean): void } } };
+type RenderRows = Terminal & { _core: { _renderService?: { _isPaused: boolean; dimensions: { css: { cell: { width: number; height: number } } }; refreshRows(start: number, end: number, sync: boolean): void } } };
 
 /** Draws every row now. With `resume`, past xterm's pause for a Terminal outside the viewport (IP7168d): that pause lifts from an observer task, a frame late. */
 const drawNow = (terminal: Terminal, resume = false): void => {
@@ -649,15 +667,17 @@ export const createXtermEmulators = (
         // SAFETY: pinned xterm 6.0 CoreService fires onUserInput immediately before
         // onData for keys, IME and paste. Public onData also carries protocol replies;
         // retain that provenance so background reports need no keyboard focus.
-        const core = (terminal as InputOrigin)._core.coreService;
+        const { coreService: core, mouseStateService: mouse } = (terminal as InputOrigin)._core;
         let userInput = false;
         const input = core.onUserInput(() => { userInput = true; });
         disposers.push(() => input.dispose());
-        terminal.onData((text) => {
+        terminal.onData((data) => {
           const accepted = userInput;
           userInput = false;
           refit();
           probe?.input(id);
+          // SAFETY: pinned xterm 6.1 keeps its measured cell on `_core._renderService.dimensions` and its `DECSET 1016` state on `_core.mouseStateService`.
+          const text = mouse.isPixelEncoding ? inCoreCells(data, (terminal as RenderRows)._core._renderService?.dimensions.css.cell ?? { width: 0, height: 0 }) : data;
           listener(encoder.encode(probe?.frame?.(text, id) ?? text), accepted);
         });
         terminal.onBinary((text) => {
