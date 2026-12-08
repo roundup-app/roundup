@@ -388,6 +388,10 @@ impl ClaudeCode {
             }
             return None;
         }
+        // TS7: a compaction restarts the vendor's session inside the turn; it is no turn's end.
+        if event == Some("SessionStart") && payload["source"].as_str() == Some("compact") {
+            return None;
+        }
         self.background.hook(payload);
         if let Some(wait) = &self.waiting
             && !wait.ends_with(payload)

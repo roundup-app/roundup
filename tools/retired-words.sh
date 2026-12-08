@@ -48,21 +48,6 @@ alert_tokens = {
     "crates/agents/src/claude_code/brief.rs": {"held"},
     "crates/agents/src/rail_view.rs": {"held", "PinCheckKind::Held"},
     "crates/agents/src/rail.rs": {"PinCheckKind::Held"},
-    # A8654: the pin panel's `N held` line is the rail's held count, and a check's kind is `held`.
-    "apps/desktop/src/rail/PinPanel.tsx": {"held", "pin-held"},
-    "apps/desktop/src/rail/pinPanel.css": {"pin-held"},
-    "apps/desktop/src/rail/pinFacts.ts": {"held"},
-    "apps/desktop/src/rail/a8654a_pin_row.test.tsx": {"held"},
-    "apps/desktop/src/rail/a8829a_pin_count.test.tsx": {"held", "heldChecks", "pin-held"},
-    "apps/desktop/src/rail/a8654b_pin_panel.test.tsx": {
-        "held", "held:", "a8654b_a_panel_with_no_failed_fact_shows_only_the_held_line",
-    },
-    "apps/desktop/src/rail/a8654c_pin_fold.test.tsx": {
-        "held", "pin-held", "a8654c_a_click_on_the_line_lists_the_held_picks_and_a_second_folds_them",
-        "a8654c_a_fixed_drift_is_a_row_and_not_held", "a8654c_the_held_facts_fold_into_one_counted_line",
-    },
-    "apps/desktop/src/rail/px1_pin_counts.test.tsx": {"held", "px1_one_text_line_counts_the_not_checked_and_the_held_facts", "px1_every_fact_is_in_one_of_a_row_the_not_checked_count_or_the_held_count"},
-    "apps/desktop/src/rail/px2_pin_no_row.test.tsx": {"held"},
     "crates/contracts/src/agent/launch.rs": {"held", "Held"},
     "crates/rup/src/mcp/agent_tools.rs": {"held"},
     "crates/rupd/src/config_tests.rs": {"held"},

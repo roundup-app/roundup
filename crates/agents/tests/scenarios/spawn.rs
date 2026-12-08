@@ -404,6 +404,30 @@ mod pin {
         );
     }
 
+    fn order_detailed(details: String) -> Value {
+        json!({"prompt": details, "order": {"kind": "work", "ask": "port the parser", "done": "the parser tests pass", "limits": ["touch no CI file", "do not push"]}})
+    }
+
+    #[tokio::test]
+    async fn fpc3_a_pin_line_over_the_limit_is_refused_at_the_spawn() {
+        let f = recording();
+        let parent = f.workstream("team", None).await;
+        let mut params = order_detailed("p".repeat(8067));
+        params["pin"] = serde_json::to_value(pin(&["a"], None)).unwrap();
+        let before = f.tree().await.len();
+        let err = spawn_by(&f, &parent, params).await.unwrap_err();
+        assert_eq!(err.code, code::INVALID_PARAMS);
+        assert!(err.message.contains("body must be 1 to 8192 bytes"));
+        assert_eq!(f.tree().await.len(), before);
+
+        let g = recording();
+        let parent = g.workstream("team", None).await;
+        let mut params = order_detailed("p".repeat(4096));
+        params["pin"] = serde_json::to_value(pin(&["a"], None)).unwrap();
+        let child = spawn_by(&g, &parent, params).await.unwrap().base.id;
+        assert!(first_steer(&g, &child).await.ends_with("before you start."));
+    }
+
     #[tokio::test]
     async fn a8645f_a_child_without_a_pin_gets_o9s_steer() {
         let f = recording();
@@ -493,9 +517,7 @@ mod pin {
     }
 
     async fn checks(f: &Fixture, child: &str) -> Value {
-        let tree = f.tree().await;
-        let node = tree.iter().find(|node| node.id == child).unwrap();
-        serde_json::to_value(node).unwrap()["pin_checks"].clone()
+        serde_json::to_value(f.agents.pin_checks(child).unwrap()).unwrap()
     }
 
     async fn pinned_child(f: &Fixture) -> (String, String) {

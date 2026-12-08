@@ -26,10 +26,14 @@ it("u6244b_nothing_selected_shows_one_empty_view", async () => {
 
   fireEvent.click(within(empty).getByRole("button", { name: "New Agent" }));
   await waitFor(() => expect(railCallsTo(app, "agent.spawn")).toHaveLength(1));
+});
 
-  fireEvent.click(within(empty).getByRole("button", { name: "Ask" }));
+it("u6244b_the_empty_views_ask_button_opens_the_ask_field", async () => {
+  const { app } = await mountNavigation();
+
+  fireEvent.click(within(screen.getByRole("group", { name: "Nothing selected" })).getByRole("button", { name: "Ask" }));
   expect(await screen.findByRole("textbox")).not.toBeNull();
-  expect(railCallsTo(app, "agent.spawn")).toHaveLength(1);
+  expect(railCallsTo(app, "agent.spawn")).toHaveLength(0);
 });
 
 it("u6244c_ask_opens_only_by_its_shortcut", async () => {

@@ -21,6 +21,7 @@ mod wake;
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use contexts::*;
@@ -93,6 +94,7 @@ async fn interrupted_worktree(workstream: bool) {
         git_at(root, &["branch", "--list"]),
         git_at(root, &["worktree", "list"]),
     );
+    project.keep_no_spares();
     let client = project.client().await;
     let ids = if workstream {
         let parent = client
@@ -426,13 +428,14 @@ async fn m13_until_read(shim: &mut Shim, id: &str, needle: &str) {
 /// D8: `project.resources` called until `done` accepts what it returned, one call a second.
 async fn d8_resources_until(
     client: &rpc::Client,
-    done: impl Fn(&contracts::project::Resources) -> bool,
-) -> contracts::project::Resources {
+    id: &str,
+    done: impl Fn(&contracts::project::AgentResources) -> bool,
+) -> contracts::project::AgentResources {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        let sampled: contracts::project::Resources = serde_json::from_value(
+        let sampled: contracts::project::AgentResources = serde_json::from_value(
             client
-                .request("project.resources", Value::Null)
+                .request("project.resources", json!({ "id": id }))
                 .await
                 .unwrap(),
         )
@@ -552,7 +555,7 @@ async fn d8_sampling_sends_the_agent_nothing_and_changes_nothing() {
     let files_before = d8_listing(project.dir.path());
 
     for _ in 0..3 {
-        assert_eq!(d8_resources(&client).await.agents.len(), 1);
+        assert_eq!(d8_resources(&client, &agent.id).await.id, agent.id);
         tokio::time::sleep(Duration::from_millis(1100)).await;
     }
 
@@ -569,7 +572,8 @@ async fn d8_sampling_sends_the_agent_nothing_and_changes_nothing() {
 async fn d8_nothing_runs_between_calls() {
     let project = start(&[]);
     let client = project.client().await;
-    let _ = d8_resources(&client).await;
+    let agent = project.spawn_agent(&client).await;
+    let _ = d8_resources(&client, &agent.id).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     let (threads, ticks) = d8_daemon_work(project.pid());
 
@@ -588,9 +592,16 @@ async fn d8_ten_idle_agents_with_sampling_stay_under_the_budget() {
     let mut client = project.subscribed().await;
     let before = resident_kb(project.pid());
     let sampler = project.client().await;
+    let spawned = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let asked = Arc::clone(&spawned);
     let sampling = tokio::spawn(async move {
         loop {
-            let _ = sampler.request("project.resources", Value::Null).await;
+            let ids = asked.lock().unwrap().clone();
+            for id in ids {
+                let _ = sampler
+                    .request("project.resources", json!({ "id": id }))
+                    .await;
+            }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     });
@@ -599,14 +610,15 @@ async fn d8_ten_idle_agents_with_sampling_stay_under_the_budget() {
     let mut ids = Vec::new();
     for _ in 0..10 {
         ids.push(project.spawn_agent(&client).await.base.id);
+        spawned.lock().unwrap().push(ids[ids.len() - 1].clone());
     }
     wait_until_idle(&mut client, &ids, deadline)
         .await
         .unwrap_or_else(|report| panic!("{report}"));
-    let sampled = d8_resources(&project.client().await).await;
+    let sampled = d8_resources(&project.client().await, &ids[0]).await;
     sampling.abort();
 
-    assert!(sampled.agents.len() <= 10);
+    assert_eq!(sampled.id, ids[0]);
     let growth_kb = resident_kb(project.pid()).saturating_sub(before);
     println!("d8: the Daemon grew by {growth_kb} kB with 10 idle Agents sampled every second");
     assert!(growth_kb < BUDGET_MB * 1024);

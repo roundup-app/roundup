@@ -23,6 +23,7 @@ impl Launcher {
             "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS",
             "CLAUDE_CODE_PLUGIN_DIR_WATCH",
             "CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF",
+            super::plan::NO_FLICKER,
         ] {
             if !self.user_defaults.contains(key)
                 && let Some(value) = settings
@@ -32,6 +33,14 @@ impl Launcher {
             {
                 command.env(key, value);
             }
+        }
+        // A3516g: the override beats the user's own value, from the shell as from settings.
+        if let Some(value) = settings
+            .get("env")
+            .and_then(|env| env.get(super::plan::CODE_MODE))
+            .and_then(Value::as_str)
+        {
+            command.env(super::plan::CODE_MODE, value);
         }
         for marker in super::super::MARKERS {
             command.env_remove(marker);

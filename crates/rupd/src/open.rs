@@ -267,10 +267,17 @@ impl Daemon {
 }
 
 impl Daemon {
-    /// HU83: make the Project's Spare Worktrees ready without holding up the Daemon's start.
+    /// HU83: make the Project's Spare Worktrees ready without holding up the Daemon's start; G2d:
+    /// and keep its remote refs fresh.
     pub fn keep_spares(&self) {
         let agents = Arc::clone(&self.agents);
+        agents.keep_fresh();
         tokio::spawn(async move { agents.keep_spares().await });
+    }
+
+    /// RM9142d: delete the folders a removal set aside and the last Daemon did not finish.
+    pub fn delete_leftover_worktrees(&self) {
+        self.agents.delete_leftover_worktrees();
     }
 
     /// Attach the Terminal owners that outlived the previous Daemon (A12a) and return the

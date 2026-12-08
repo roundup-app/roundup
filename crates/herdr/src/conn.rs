@@ -73,6 +73,7 @@ fn request(id: u64, method: &str, params: Value) -> Result<Value> {
 /// One framed connection to a herdr-core. Requests match by id; events go to [`Conn::events`].
 pub struct Conn {
     out: mpsc::UnboundedSender<Vec<u8>>,
+    credit: mpsc::UnboundedSender<Vec<u8>>,
     pending: Pending,
     next: AtomicU64,
     timeout: Duration,
@@ -197,10 +198,18 @@ impl Conn {
         }
 
         let (out, mut out_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        let (credit, mut credit_rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let (events_tx, events) = mpsc::unbounded_channel();
         let pending: Pending = Default::default();
         tokio::spawn(async move {
-            while let Some(bytes) = out_rx.recv().await {
+            loop {
+                // Typed input, resizes and calls go ahead of the credit a flood's frames return.
+                let bytes = tokio::select! {
+                    biased;
+                    Some(bytes) = out_rx.recv() => bytes,
+                    Some(bytes) = credit_rx.recv() => bytes,
+                    else => break,
+                };
                 if writer.write_all(&bytes).await.is_err() || writer.flush().await.is_err() {
                     break;
                 }
@@ -209,7 +218,7 @@ impl Conn {
         let waiting = pending.clone();
         let channels: Streams = Default::default();
         let routed = channels.clone();
-        let credit = out.clone();
+        let credit_back = credit.clone();
         tokio::spawn(async move {
             let mut payload = Vec::new();
             while let Ok((channel, kind)) = read_frame(&mut reader, &mut payload).await {
@@ -217,7 +226,7 @@ impl Conn {
                     match kind {
                         DATA => {
                             // The credit goes back when the viewer takes the frame (TF8931c).
-                            deliver(&routed, channel, Ev::Data(payload.to_vec()), &credit).await;
+                            deliver(&routed, channel, Ev::Data(payload.to_vec()), &credit_back);
                         }
                         RESIZE => {
                             if let [c0, c1, r0, r1] = payload[..] {
@@ -228,14 +237,13 @@ impl Conn {
                                         u16::from_le_bytes([c0, c1]),
                                         u16::from_le_bytes([r0, r1]),
                                     ),
-                                    &credit,
-                                )
-                                .await;
+                                    &credit_back,
+                                );
                             }
                         }
                         CLOSE => {
                             let reason = serde_json::from_slice(&payload).unwrap_or(Value::Null);
-                            deliver(&routed, channel, Ev::Close(reason), &credit).await;
+                            deliver(&routed, channel, Ev::Close(reason), &credit_back);
                         }
                         _ => {}
                     }
@@ -259,8 +267,7 @@ impl Conn {
                             .and_then(|c| u32::try_from(c).ok());
                         if let Some(channel) = channel {
                             let mut state = streams(&routed);
-                            state.claim(channel, &tx);
-                            state.live.insert(channel, tx);
+                            state.open(channel, tx, credit_back.clone());
                         }
                     }
                     if let Some(tx) = call {
@@ -283,15 +290,13 @@ impl Conn {
             let mut state = streams(&routed);
             state.orphans.clear();
             state.orphan_bytes = 0;
-            for (_, tx) in state.live.drain() {
-                let gone = gone.clone();
-                tokio::spawn(async move {
-                    let _ = tx.send(Ev::Close(gone)).await;
-                });
+            for (_, pump) in state.live.drain() {
+                let _ = pump.send(Ev::Close(gone.clone()));
             }
         });
         Ok(Conn {
             out,
+            credit,
             pending,
             next: AtomicU64::new(1),
             timeout,
@@ -386,6 +391,7 @@ impl Conn {
             channel,
             rx,
             out: self.out.clone(),
+            credit: self.credit.clone(),
         })
     }
 

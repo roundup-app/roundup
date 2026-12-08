@@ -35,9 +35,6 @@ import type { RailTopology } from "../state/railTopology";
 import { PadsControl } from "./pads/AgentPads";
 import { ChangesIcon } from "../changes/ChangesIcon";
 import { activationSource } from "../keys/registry";
-import { PinPanel, openPin, setOpenPin } from "./PinPanel";
-import { pinNeeds } from "./pinFacts";
-import type { Pin } from "@contracts/agent/Pin";
 import { createRowReveal } from "../ui/rowReveal";
 
 const NameField = (props: { node: RailNode; onCommit: (name: string) => Promise<void>; onFailure: (message: string) => void; onCancel: (restore?: boolean) => void }) =>
@@ -148,30 +145,6 @@ const createRemovalToast = (id: () => string, onRetry: () => void) => {
   const connected = useConnectedProject();
 
   createMessageToast({ started: true, get message() { return connected.removalFailures.of(id()); }, get details() { return connected.removalFailures.causeOf(id()); }, dismiss: () => connected.removalFailures.clear(id()), recover: { run: () => { connected.removalFailures.clear(id()); onRetry(); }, label: copy.retry } });
-};
-
-/** A8654a, A8829a: 📌 and the count of the pin's facts that need the user on an Agent's row; a click opens the pin panel in the Drawer, a second click closes it. */
-const PinMark = (props: { node: RailNode }) => {
-  const connected = useConnectedProject();
-  const pin = () => props.node.kind === "agent" ? props.node.pin : undefined;
-  const open = () => connected.drawer.surface()?.kind === "pin" && connected.drawer.content() !== null && openPin() === props.node.id;
-
-  const needs = (each: Pin) => pinNeeds(each, props.node.kind === "agent" ? props.node.pin_checks : undefined);
-
-  return <Show when={pin()}>{each => <IconButton bare {...ownKeys} class="pin-mark" aria-label={copy.pinMark(needs(each()))}
-    onClick={event => {
-      event.stopPropagation();
-
-      if (open()) {
-        connected.drawer.close(activationSource(event));
-
-        return;
-      }
-
-      const id = props.node.id;
-      setOpenPin(id);
-      connected.drawer.open(() => <PinPanel id={id} />, activationSource(event), { kind: "pin", project: connected.project.path });
-    }}><span aria-hidden="true">{copy.pinGlyph(needs(each()))}</span></IconButton>}</Show>;
 };
 
 // ISE8838c: the Status label the Daemon gives a Job it ended after ten idle minutes (`IDLE_END_LABEL`).
@@ -354,7 +327,7 @@ export const RailRowView = (props: {
     <p class="line">
       <Show when={folds()}><FoldControl class="rail-chevron row-control" collapsed={!!props.row.collapsed} onToggle={props.onToggle} /></Show>
       <StateDot kind={kind() ?? "idle"} text={glyphText()} markable={markable()} onMark={markDone} onFocusHandlers={focus => { glyphFocus = focus; }} />
-      <span class="name-group">{name()}<Show when={!workstream() && worktree()}><WorktreeChips id={props.row.node.id} /></Show></span><PinMark node={props.row.node} />
+      <span class="name-group">{name()}<Show when={!workstream() && worktree()}><WorktreeChips id={props.row.node.id} /></Show></span>
       <Show when={level() !== "default" && level()}>{level => <span class="alert-level" data-state="alert-level">{level()}</span>}</Show>
       <FoldedCount folded={props.folded} topology={props.topology} id={props.row.node.id} hidden={props.row.collapsed?.agents.length} />
       <Show when={unread()}><span class="unread-dot row-secondary" data-state="" role="img" aria-label={copy.unreadResult} /></Show>

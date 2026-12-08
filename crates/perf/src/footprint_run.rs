@@ -1,5 +1,6 @@
 //! U8892e on a Mac: finds the App's WebKit content process, runs `footprint <pid>`, saves its output for `just perf --webview-footprint` and prints the figure.
 //! The driver that opens the Agents and Terminals reports how many it opened.
+#![allow(clippy::print_stderr)] // a command-line tool: its failures reach the user on stderr
 
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
