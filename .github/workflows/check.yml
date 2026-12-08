@@ -109,6 +109,10 @@ jobs:
       # L82, L120: the merge of `main` and the merge-loss restore a fix run makes with no model; `loop.yml` runs the other loop tests.
       - name: L82 merge of main with no model
         run: python3 loop/app-data.py python3 loop/merge_main.test.py
+      # L125: a PR that changes only `scenarios/` closes no Issue (#8124 closed #8081 unbuilt).
+      - if: github.event_name == 'pull_request'
+        env: { PR_BODY: '${{ github.event.pull_request.body }}' }
+        run: python3 loop/app-data.py python3 loop/spec_only.test.py && python3 loop/app-data.py python3 loop/spec_only.py "$BASE"
       # N7: every launch reference has an entry; `mac-clippy` runs the rest of N7 when the diff reaches it (CI7295h).
       - run: python3 loop/app-data.py python3 loop/launch-sites.test.py LaunchSites.test_n7_launch_sites_use_owned_data
       - id: plan
