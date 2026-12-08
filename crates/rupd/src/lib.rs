@@ -279,15 +279,21 @@ impl Daemon {
         Ok(())
     }
 
-    /// D8: the Resource use of every running Agent and the Project's total. The Rail is read as
-    /// the Daemon, so the call changes nothing and logs no Touch.
+    /// D8, RE9131: the Resource use of one running Agent, walking only its Worktree. The Rail is
+    /// read as the Daemon, so the call changes nothing and logs no Touch.
     async fn project_resources(
         &self,
         _conn: &mut Conn,
-    ) -> Result<contracts::project::Resources, RpcError> {
-        let now = self.sample_resources(resources::DiskRead::Walk).await?;
+        params: contracts::agent::NodeId,
+    ) -> Result<contracts::project::AgentResources, RpcError> {
+        let now = self
+            .sample_resources(resources::DiskRead::Walk(&params.id))
+            .await?;
         self.resources.changed(&now);
-        Ok(now)
+        now.agents
+            .into_iter()
+            .find(|agent| agent.id == params.id)
+            .ok_or_else(|| RpcError::not_found("a running Agent"))
     }
 
     /// RE9023: sample, then push `agent.resourcesChanged` for each Agent whose numbers moved
@@ -309,8 +315,8 @@ impl Daemon {
 
     async fn sample_resources(
         &self,
-        disk: resources::DiskRead,
-    ) -> Result<contracts::project::Resources, RpcError> {
+        disk: resources::DiskRead<'_>,
+    ) -> Result<resources::Resources, RpcError> {
         let worktrees = self
             .rail()
             .await?

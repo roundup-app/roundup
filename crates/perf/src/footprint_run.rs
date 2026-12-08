@@ -1,5 +1,6 @@
 //! U8892e on a Mac: finds the App's WebKit content process, runs `footprint <pid>`, saves its output for `just perf --webview-footprint` and prints the figure.
 //! The driver that opens the Agents and Terminals reports how many it opened.
+#![allow(clippy::print_stderr)] // a command-line tool: its failures reach the user on stderr
 
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
@@ -38,25 +39,26 @@ fn content_pid() -> Option<u32> {
 }
 
 fn main() -> ExitCode {
+    perf::report::init();
     let args = Args::parse();
     let Some(pid) = args.pid.or_else(content_pid) else {
-        eprintln!("no single WebKit content process found; pass --pid");
+        log::warn!("no single WebKit content process found; pass --pid");
         return ExitCode::from(2);
     };
     let printed = match Command::new("footprint").arg(pid.to_string()).output() {
         Ok(output) => String::from_utf8_lossy(&output.stdout).into_owned(),
         Err(error) => {
-            eprintln!("footprint {pid} did not run: {error}");
+            log::warn!("footprint {pid} did not run: {error}");
             return ExitCode::from(2);
         }
     };
     if let Err(error) = std::fs::write(&args.out, &printed) {
-        eprintln!("cannot write {}: {error}", args.out.display());
+        log::warn!("cannot write {}: {error}", args.out.display());
         return ExitCode::from(2);
     }
     let (code, line) = judge(&printed, pid, args.agents, args.terminals);
     if code == 2 {
-        eprintln!("{line}");
+        log::warn!("{line}");
     } else {
         println!("{line}");
     }

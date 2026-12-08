@@ -275,6 +275,11 @@ impl Daemon {
         tokio::spawn(async move { agents.keep_spares().await });
     }
 
+    /// RM9142d: delete the folders a removal set aside and the last Daemon did not finish.
+    pub fn delete_leftover_worktrees(&self) {
+        self.agents.delete_leftover_worktrees();
+    }
+
     /// Attach the Terminal owners that outlived the previous Daemon (A12a) and return the
     /// sockets their programs still call, for the caller to serve beside its own.
     pub async fn reattach_owners(&self) -> Result<Vec<std::path::PathBuf>, RpcError> {
