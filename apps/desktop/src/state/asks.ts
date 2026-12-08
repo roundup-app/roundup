@@ -157,6 +157,20 @@ const deliver = async (app: AppSeam, routing: AskRouting | undefined, captured: 
   return [await (owner ? routing!.app.forProject(owner.path) : app).rpc("ask.send", request)];
 };
 
+type Outcome<T> = { ok: true; value: T } | { ok: false; message: string };
+
+const call = async <T,>(run: () => Promise<T>): Promise<Outcome<T>> => {
+  try {
+    return { ok: true, value: await run() };
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+
+    return { ok: false, message: plainFailure(error) };
+  }
+};
+
+const entryOf = (ask: Ask): AskEntry => ({ key: ask.id, at: Number(ask.at), text: ask.text, parts: ask.parts, pending: false });
+
 export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string; target(): string | null }, routing?: AskRouting): AsksState => {
   const storage = storedValue(`roundup:ask-acknowledged:${viewed?.path ?? ""}`, acknowledgedSchema);
   const [acknowledged, setAcknowledged] = createSignal<readonly string[]>(storage.read() ?? []);
@@ -172,7 +186,7 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
   let loaded = false;
   // The bar asks for the list from its body, which is an owned scope.
   const [loadState, setLoadState] = createSignal<"loading" | "ready" | "failed">("loading", { ownedWrite: true });
-  const placedWatch = createPlacedWatch((ask): AskEntry => ({ key: ask.id, at: Number(ask.at), text: ask.text, parts: ask.parts, pending: false }));
+  const placedWatch = createPlacedWatch(entryOf);
 
   const upsert = (ask: Ask): void => {
     placedWatch.watch(ask);
@@ -220,21 +234,9 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
     void storage.write(next);
   });
 
-  type Outcome<T> = { ok: true; value: T } | { ok: false; message: string };
-
-  const call = async <T,>(run: () => Promise<T>): Promise<Outcome<T>> => {
-    try {
-      return { ok: true, value: await run() };
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-
-      return { ok: false, message: plainFailure(error) };
-    }
-  };
-
   return {
     acknowledged: (entry, index) => !entry.pending && entry.parts[index]?.state === "typed" && acknowledged().includes(partKey(entry, index)),
-    entries: () => [...pending(), ...asks().map((ask) => ({ key: ask.id, at: Number(ask.at), text: ask.text, parts: ask.parts, pending: false }))],
+    entries: () => [...pending(), ...asks().map(entryOf)],
 
     loadState,
     load: () => {

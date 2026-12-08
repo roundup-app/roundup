@@ -223,9 +223,7 @@ export const AskBar = () => {
     setOpening("over");
   };
 
-  // U8047d: placement ending closes the bar and shows one card; U8047b: stopping puts the exact text back.
   watchPlaced(connected, { close, open });
-
   watchAsks(connected.panels.asking, { open, text, setText, current, drafts, field: () => field, setCaret });
 
   registerKeys({ kind: "app" }, [{
@@ -259,14 +257,10 @@ export const AskBar = () => {
     if (!draft || !(await drafts.submit(draft.revision))) return;
     records().forEach(each => refusals.clear(each.revision));
     const workstream = v.safeParse(v.string(), draft.value.workstream);
-    const request: AskSubmission = { text: value, submission: draft.revision };
-
-    if (workstream.success) request.workstream = workstream.output;
-    else Object.assign(request, placement);
+    const request: AskSubmission = { text: value, submission: draft.revision, ...(workstream.success ? { workstream: workstream.output } : placement) };
 
     projectPick.clear();
 
-    // U8047a: an `@`-named Ask is not placed; the bar closes onto its Door.
     if (workstream.success) closeOntoDoor(connected, workstream.output, () => close(false));
 
     void asks.send(request).then((outcome) => {
