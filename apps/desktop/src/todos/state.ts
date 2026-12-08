@@ -211,21 +211,29 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
       await Promise.resolve();
       named.delete(id);
 
+      // `reload` waits for every patch, so a patch that falls back to it leaves the set first or it would wait on itself.
+      const fallback = () => { patching.delete(patched); return reload(); };
+
       try {
         const row = rowOf(await app.rpc("todo.get", { id }));
 
-        if (!created && !untrack(() => store.rows.some(todo => todo.id === id))) return await reload();
+        if (!created && !untrack(() => store.rows.some(todo => todo.id === id))) return await fallback();
 
         setStore(draft => {
           const current = draft.rows.find(todo => todo.id === id);
 
+          const flipped = current !== undefined && current.done !== row.done;
+
           if (current) reconcile(row, "id")(current);
           else draft.rows.push(row);
+
+          // The Daemon names no Todo whose blocker finished or reopened, so `blocked` is derived here as it derives it.
+          if (flipped) for (const todo of draft.rows) if (todo.blockers.includes(id)) todo.blocked = todo.blockers.some(blocker => draft.rows.some(other => other.id === blocker && !other.done));
         });
         setRows(() => store.rows);
         handedRead.refetch();
       } catch {
-        await reload();
+        await fallback();
       }
     })();
 

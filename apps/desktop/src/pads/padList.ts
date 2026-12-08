@@ -116,16 +116,19 @@ const open = (connected: ConnectedProject): Shared =>
         await Promise.resolve();
         named.delete(name);
 
+        // `reload` waits for every patch, so a patch that falls back to it leaves the set first or it would wait on itself.
+        const fallback = () => { patching.delete(patched); return untrack(reload); };
+
         try {
           const row = await connected.app.rpc("pad.get", { name });
           const at = untrack(() => shelf.findIndex((pad) => pad.name === name));
 
-          if (at < 0 || untrack(() => shelf[at]?.incarnation) !== row.incarnation) return await untrack(reload);
+          if (at < 0 || untrack(() => shelf[at]?.incarnation) !== row.incarnation) return await fallback();
 
           setShelf((draft) => { reconcile(row, "incarnation")(draft[at]); });
           setRows(shelf);
         } catch {
-          await untrack(reload);
+          await fallback();
         }
       })();
 
