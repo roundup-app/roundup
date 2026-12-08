@@ -123,6 +123,20 @@ fn is_helper(p: &Proc) -> bool {
 /// AMG10: a hidden process is an Agent's when it is the parent, or a hidden parent's parent, of
 /// that Agent's process, and its own line of hidden parents ends at the init process or at that
 /// Agent's process.
+/// AMG11: the readings and the leftover helpers of one process list; a helper is in no reading.
+pub fn read_and_helpers(
+    procs: &[Proc],
+    own: u32,
+    claudes: &HashSet<u32>,
+    claude_exe: Option<&Path>,
+    mut mark: impl FnMut(&Proc) -> Mark,
+) -> (Vec<Reading>, Vec<u32>) {
+    let helpers = leftover_helpers(procs, own, &mut mark);
+    let mut readings = read(procs, own, claudes, claude_exe, mark);
+    readings.retain(|r| !helpers.contains(&r.pid));
+    (readings, helpers)
+}
+
 pub fn read(
     procs: &[Proc],
     own: u32,
@@ -303,6 +317,31 @@ mod tests {
         });
         assert_eq!(got.iter().map(|r| r.pid).collect::<Vec<_>>(), vec![20, 23]);
         assert_eq!(decide(&got, 1, 1), vec![20]);
+    }
+
+    #[test]
+    fn amg11_a_marked_leftover_helper_is_not_a_reading() {
+        let chrome = "/x/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+        let proc = |pid, parent, name: &str, exe: &str, age| Proc {
+            pid,
+            parent: Some(parent),
+            start: 1,
+            name: name.into(),
+            memory: 20 * GB,
+            exe: Some(PathBuf::from(exe)),
+            args: vec![],
+            age,
+        };
+        let procs = vec![
+            proc(12, 1, "Google Chrome for Testing", chrome, 10 * 3600),
+            proc(20, 1, "python3.13", "/usr/bin/python3.13", 10 * 3600),
+        ];
+        let (readings, helpers) = read_and_helpers(&procs, 1000, &HashSet::new(), None, |_| {
+            Mark::Agent("N".into())
+        });
+        assert_eq!(helpers, vec![12]);
+        assert_eq!(readings.iter().map(|r| r.pid).collect::<Vec<_>>(), vec![20]);
+        assert!(decide(&readings, 32 * GB, 1).is_empty());
     }
 
     #[test]
