@@ -484,7 +484,7 @@ details[data-pad-agents][open]::details-content {
 details[data-pad-agents] .pad-agents-body {
   font-size: var(--pad-text-small);
   line-height: calc(var(--space-5) - var(--space-1));
-  color: color-mix(in srgb, var(--text) 82%, var(--ground));
+  color: var(--grey);
   padding-block: var(--space-1) var(--space-2);
 }
 
