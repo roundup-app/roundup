@@ -55,13 +55,13 @@ const Row = (props: { step: WalkStep; done: boolean; current: boolean; onPick: (
   );
 };
 
-/** U8081: which strip of the step area a point falls in; the left strip exists only after step 1. */
-const stripSide = (event: MouseEvent, area: HTMLElement, hasBack: boolean) => {
+/** U8081: which strip of the step area a point falls in; the left strip exists only after step 1 and the right one only before the last. */
+const stripSide = (event: MouseEvent, area: HTMLElement, hasBack: boolean, hasNext: boolean) => {
   const box = area.getBoundingClientRect();
 
   if (event.clientX - box.left < STRIP) return hasBack ? "left" : null;
 
-  return box.right - event.clientX < STRIP ? "right" : null;
+  return hasNext && box.right - event.clientX < STRIP ? "right" : null;
 };
 
 /** U8081: a chevron in a strip of the step area; on the last step the Finish check mark sits at the end of the step heading, clear of the text. */
@@ -219,7 +219,7 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
 
     if (onTextLine(event, target)) return;
 
-    const at = stripSide(event, event.currentTarget, index() > 0);
+    const at = stripSide(event, event.currentTarget, index() > 0, index() < last);
 
     if (at === "left") go(index() - 1);
     else if (at === "right") next();
@@ -241,7 +241,7 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
           </Collapsible.Root>
         </Show>
       </nav></Show>
-      <div class="walk-main" data-pad-width={appSettings().padWidth} onPointerMove={event => setSide(stripSide(event, event.currentTarget, index() > 0))} onPointerLeave={() => setSide(null)} onClick={onStripClick}>
+      <div class="walk-main" data-pad-width={appSettings().padWidth} onPointerMove={event => setSide(stripSide(event, event.currentTarget, index() > 0, index() < last))} onPointerLeave={() => setSide(null)} onClick={onStripClick}>
         <div class="walk-step" ref={slide}>
           <Show when={!bare()}><header class="walk-head">
             <h2 class="walk-title"><Marks marks={stepAt(index()).marks} /></h2>

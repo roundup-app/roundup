@@ -169,6 +169,26 @@ it("u8081_a_click_in_a_strip_moves_one_step", async () => {
   expect(await step()).toEqual([1, 3]);
 });
 
+it("u8081_the_last_steps_right_margin_does_not_finish", async () => {
+  const m = await mount();
+  m.click("notes");
+  const walk = await shown();
+  fireEvent.keyDown(walk, { key: "ArrowRight" });
+  fireEvent.keyDown(walk, { key: "ArrowRight" });
+  expect(await step()).toEqual([3, 3]);
+  const area = document.querySelector<HTMLElement>(".walk-main");
+
+  if (!area) throw new Error("no step area");
+
+  vi.spyOn(area, "getBoundingClientRect").mockReturnValue({ left: 0, right: 1000, top: 0, bottom: 600, width: 1000, height: 600, x: 0, y: 0, toJSON: () => ({}) });
+  fireEvent.click(area, { clientX: 990 });
+  expect(m.messages()).toEqual([]);
+  expect(walkEl()).not.toBeNull();
+  fireEvent.keyDown(walk, { key: "ArrowLeft" });
+  fireEvent.keyDown(walk, { key: "ArrowLeft" });
+  expect(await step()).toEqual([1, 3]);
+});
+
 it("u8081_step_1_has_no_back_control", async () => {
   const m = await mount();
   m.click("notes");
