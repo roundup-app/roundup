@@ -55,6 +55,26 @@ const Row = (props: { step: WalkStep; done: boolean; current: boolean; onPick: (
   );
 };
 
+/** U8081: which strip of the step area a point falls in; the left strip exists only after step 1. */
+const stripSide = (event: MouseEvent, area: HTMLElement, hasBack: boolean) => {
+  const box = area.getBoundingClientRect();
+
+  if (event.clientX - box.left < STRIP) return hasBack ? "left" : null;
+
+  return box.right - event.clientX < STRIP ? "right" : null;
+};
+
+/** U8081: a chevron in a strip of the step area; on the last step the right one is the Finish check mark and stays shown. */
+const Arrow = (props: { at: "left" | "right"; label: string; keyName: string; shown: boolean; finish?: boolean; onFocus: (at: "left" | "right" | null) => void; onPress: () => void }) => (
+  <Tip kind="changing" text={`${props.label} (${props.keyName})`}>
+    {trigger => (
+      <button {...trigger({ onFocusIn: () => props.onFocus(props.at), onFocusOut: () => props.onFocus(null) })} type="button" class="walk-arrow" data-side={props.at} data-shown={props.shown || props.finish ? "" : undefined} data-finish={props.finish ? "" : undefined} aria-label={props.label} onClick={props.onPress}>
+        <Icon name={props.finish ? "check" : props.at} />
+      </button>
+    )}
+  </Tip>
+);
+
 /** PW1 to PW6: a Pad read one top-level step at a time, forward and back, read-only. `onFinish` runs once per finish; the caller decides where focus goes (PW5). */
 export const Walk = (props: { name: string; text: string; storage: ReturnType<typeof walkStorage>; reducedMotion: Accessor<boolean>; onFinish: () => void; /** PW11: opens at the step holding this heading, else at the saved step. */ heading?: string | undefined; /** PW12: a step to open at, ahead of the heading and the saved step. */ at?: number | undefined; /** PW2: opened by a walk link, whose Finish sends the sender's Message; a one-step walk opened without one shows no walk chrome (U8081c). */ linked?: boolean; /** PW12: the walk's Edit key. */ onEdit?: () => void }) => {
   const steps = untrack(() => walkSteps(props.text, props.name));
@@ -178,14 +198,6 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
   const [side, setSide] = createSignal<"left" | "right" | null>(null);
   const [focused, setFocused] = createSignal<"left" | "right" | null>(null);
 
-  const sideAt = (event: MouseEvent, area: HTMLElement) => {
-    const box = area.getBoundingClientRect();
-
-    if (event.clientX - box.left < STRIP) return index() > 0 ? "left" : null;
-
-    return box.right - event.clientX < STRIP ? "right" : null;
-  };
-
   const onTextLine = (event: MouseEvent, target: Element) => {
     if (!body?.contains(target) || target === body) return false;
 
@@ -207,27 +219,10 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
 
     if (onTextLine(event, target)) return;
 
-    const at = sideAt(event, event.currentTarget);
+    const at = stripSide(event, event.currentTarget, index() > 0);
 
     if (at === "left") go(index() - 1);
     else if (at === "right") next();
-  };
-
-  const Arrow = (props: { at: "left" | "right" }) => {
-    const at = () => props.at;
-    const finishing = () => at() === "right" && index() === last;
-    const label = () => at() === "left" ? copy.walkBack : finishing() ? copy.walkFinish : copy.walkNext;
-    const key = () => at() === "left" ? "←" : finishing() ? "Enter" : "→";
-
-    return (
-      <Tip kind="changing" text={`${label()} (${key()})`}>
-        {trigger => (
-          <button {...trigger({ onFocusIn: () => setFocused(at()), onFocusOut: () => setFocused(null) })} type="button" class="walk-arrow" data-side={at()} data-shown={side() === at() || focused() === at() || finishing() ? "" : undefined} data-finish={finishing() ? "" : undefined} aria-label={label()} onClick={() => at() === "left" ? go(index() - 1) : next()}>
-            <Icon name={finishing() ? "check" : at()} />
-          </button>
-        )}
-      </Tip>
-    );
   };
 
   const outline = () => (
@@ -246,7 +241,7 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
           </Collapsible.Root>
         </Show>
       </nav></Show>
-      <div class="walk-main" data-pad-width={appSettings().padWidth} onPointerMove={event => setSide(sideAt(event, event.currentTarget))} onPointerLeave={() => setSide(null)} onClick={onStripClick}>
+      <div class="walk-main" data-pad-width={appSettings().padWidth} onPointerMove={event => setSide(stripSide(event, event.currentTarget, index() > 0))} onPointerLeave={() => setSide(null)} onClick={onStripClick}>
         <div class="walk-step" ref={slide}>
           <Show when={!bare()}><header class="walk-head">
             <h2 class="walk-title"><Marks marks={stepAt(index()).marks} /></h2>
@@ -257,8 +252,8 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
             </Loading></DrawerExpandContext>
           </div>
         </div>
-        <Show when={index() > 0}><Arrow at="left" /></Show>
-        <Show when={!bare()}><Arrow at="right" /></Show>
+        <Show when={index() > 0}><Arrow at="left" label={copy.walkBack} keyName="←" shown={side() === "left" || focused() === "left"} onFocus={setFocused} onPress={() => go(index() - 1)} /></Show>
+        <Show when={!bare()}><Arrow at="right" finish={index() === last} label={index() === last ? copy.walkFinish : copy.walkNext} keyName={index() === last ? "Enter" : "→"} shown={side() === "right" || focused() === "right"} onFocus={setFocused} onPress={next} /></Show>
       </div>
     </section>
   );
