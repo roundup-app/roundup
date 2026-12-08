@@ -6,9 +6,9 @@ use contracts::agent::{
 };
 
 impl Agents {
-    /// G3, OC8788a: how far the Agent's Worktree is from its Base, as the Daemon holds it. A read
-    /// starts no process once the state is kept; the first read of a Worktree computes it once.
-    /// `fresh` (RWM1b) runs git whatever moved.
+    /// G3, OC8788a, WF8928d: how far the Agent's Worktree is from its Base, as the Daemon holds it.
+    /// A read of a kept Worktree answers from memory: it starts no process and reads no file. The
+    /// first read of a Worktree computes it once. `fresh` (RWM1b) reads the Worktree whole now.
     pub(super) async fn worktree_state(
         &self,
         id: &str,
@@ -18,20 +18,19 @@ impl Agents {
         let Some(record) = record else {
             return Err(RpcError::new(code::NOT_FOUND, format!("no_worktree: {id}")));
         };
-        let marked = self.shared.worktree_holds.take_dirty(id);
-        let folded = self.shared.worktree_holds.folded(id, &record);
-        if marked.is_some() || fresh || folded {
-            // WF8928b: a ref the change stream has not told of yet still counts. A folded read
-            // looks the counted refs up in process and walks only when one moved. A read that
-            // settles a change reads the whole status, in process: its paths can trail it.
-            let rescan = fresh || marked.is_some();
-            let mut changes = marked.unwrap_or_default();
-            changes.refs = true;
-            changes.rescan |= rescan;
-            self.shared.recompute(id, changes).await;
-        }
         if let Some(state) = self.shared.worktree_holds.kept(id, &record) {
-            return Ok(state);
+            if !fresh {
+                return Ok(state);
+            }
+            let changes = worktree::Changes {
+                refs: true,
+                rescan: true,
+                ..worktree::Changes::default()
+            };
+            self.shared.recompute(id, changes).await;
+            if let Some(state) = self.shared.worktree_holds.kept(id, &record) {
+                return Ok(state);
+            }
         }
         let (state, fold) = self.shared.first_worktree_state(id, fresh).await?;
         self.shared.hold_worktree(id, record, state.clone(), fold);
@@ -426,7 +425,6 @@ pub(super) fn evidence_wire(evidence: Evidence, stale: bool) -> WorktreeEvidence
         },
         Evidence::Incomplete(gap) => incomplete(match gap {
             Gap::NoRequiredChecks => S::Incomplete,
-            Gap::StaleHead => S::StaleHead,
             Gap::ReadFailed => S::Unknown,
             Gap::GhMissing
             | Gap::Refused

@@ -8,6 +8,7 @@ import { agent, doorOf } from "../testing/nodes";
 import { ConnectedProjectContext } from "../state/connectedProject";
 import { WorktreeControl } from "../changes/WorktreeControl";
 import { mountRail, rowOf, rowGlyph as glyphOf, settled } from "./railFixture";
+import { railAge } from "../shelf/Age";
 
 const worktree = { path: "/p/a", branch: "topic", base: "base", adopted: false };
 
@@ -112,4 +113,15 @@ it.each(["passed", "no-ci", "conflicts", "error", "unknown"] as const)("u2556c_c
   send(app, "a", { ahead: 0, behind: 0, dirty: false, ci: { state, stale: false } });
   await waitFor(() => expect(rowOf("a").querySelector(`[data-state="${state}"]`)).toBeTruthy());
   expect(rowOf("a").querySelector(`[data-state="${state}"]`)?.getAttribute("aria-label")).toBe(state === "no-ci" ? "No CI" : `CI ${state}`);
+});
+
+it("wf8928g_folded_state_shows_its_age", async () => {
+  const { app, connected } = await mountRail([agent("a", "working", "busy", { worktree })]);
+  await waitFor(() => expect(connected.worktrees.read("a")?.failure).toBeNull());
+  // The Rail's display clock is the wall clock here.
+  const readAt = Math.floor((Date.now() - 5 * 60_000 - 1_000) / 1000);
+  const age = railAge(readAt * 1000, Date.now());
+  send(app, "a", { ahead: 0, behind: 0, dirty: false, ci: { state: "passed", stale: true, read_at: readAt }, pr: { number: 7, stale: false, read_at: readAt } });
+  await waitFor(() => expect(document.querySelector(".worktree-chip[data-stale='true']")?.getAttribute("aria-label")).toContain(age));
+  expect(document.querySelector(".worktree-chip[data-stale='false']")?.getAttribute("aria-label")).not.toContain(age);
 });

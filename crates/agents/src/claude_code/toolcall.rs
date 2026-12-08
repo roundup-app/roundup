@@ -26,6 +26,17 @@ pub fn changes_checkout(tool: &str) -> bool {
     )
 }
 
+/// WF8928g: whether `call` is a finished shell command that ran `gh`, which can change what GitHub
+/// holds of the branch.
+pub fn ran_gh(call: &ToolCall) -> bool {
+    call.tool == "Bash"
+        && call.state != ToolCallState::Running
+        && call.summary.as_deref().is_some_and(|line| {
+            line.split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')'))
+                .any(|word| word == "gh")
+        })
+}
+
 /// Fold `payload`, which arrived at `now` (milliseconds), into `current`. `root` is the directory
 /// that paths are shown relative to. Returns whether `current` changed; a `PreToolUse` of the call
 /// `current` already holds changes nothing.

@@ -73,21 +73,6 @@ fn seq(report: &CiReport) -> u64 {
         .unwrap_or(0)
 }
 
-/// `gh api -i` prints the status line and headers, a blank line, then the body.
-fn split_response(text: &str) -> (Option<String>, &str) {
-    let (head, body) = text
-        .split_once("\r\n\r\n")
-        .or_else(|| text.split_once("\n\n"))
-        .unwrap_or(("", text));
-    let etag = head.lines().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.trim()
-            .eq_ignore_ascii_case("etag")
-            .then(|| value.trim().to_owned())
-    });
-    (etag, body)
-}
-
 pub(crate) async fn git(
     dir: &std::path::Path,
     args: &[&str],
@@ -214,7 +199,7 @@ impl Channel {
                 Err(err) if err.message.contains("304") => continue,
                 Err(err) => return Err(err),
             };
-            let (etag, body) = split_response(&text);
+            let (_, etag, body) = agents::split_response(&text);
             let part: Vec<Listed> = serde_json::from_str(body)
                 .map_err(|_| RpcError::internal("gh printed a ref list that is not JSON"))?;
             listed.extend(part);
