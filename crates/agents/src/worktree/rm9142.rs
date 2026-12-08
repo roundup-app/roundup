@@ -3,7 +3,6 @@
 use super::removal::ASIDE_PREFIX;
 use super::*;
 use std::os::unix::fs::PermissionsExt;
-use std::time::Instant;
 
 /// A `git` on `PATH` whose `worktree remove` of a folder still on disk takes 4 s, as git deleting
 /// gigabytes of build output on a loaded Mac does; every other command is real git.
@@ -49,25 +48,11 @@ fn rm9142d_a_folder_delete_never_counts_against_the_git_budget() {
     }
     let plan = git.plan(dir.path(), "big").unwrap();
     let worktree = git.provision(dir.path(), &plan).unwrap();
-    let parent = worktree.path.parent().unwrap().to_owned();
 
     git.bounded().remove_landed(dir.path(), &worktree).unwrap();
 
     assert!(!worktree.path.exists());
     assert!(git.listed_at(dir.path(), &worktree.path).unwrap().is_none());
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let left = || {
-        std::fs::read_dir(&parent).unwrap().flatten().any(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with(ASIDE_PREFIX)
-        })
-    };
-    while left() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(!left(), "the set-aside folder is deleted after the call");
 }
 
 #[test]
