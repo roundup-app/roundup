@@ -397,13 +397,4 @@ pub struct AgentNode {
     /// Extension whose "continue a CI Agent on this Mac" switch is on in this Project.
     #[serde(default)]
     pub can_continue_here: bool,
-    /// A8646a: the parent's latest verdict on each pin fact of this child's reports, by fact
-    /// number; absent until a check.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional, type = Vec<PinCheck>)]
-    pub pin_checks: Option<Vec<PinCheck>>,
-    /// A8654a: the pin the Agent's parent wrote at spawn; absent when it has none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional, type = Pin)]
-    pub pin: Option<Pin>,
 }
