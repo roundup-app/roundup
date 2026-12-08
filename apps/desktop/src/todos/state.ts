@@ -212,7 +212,11 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
       named.delete(id);
 
       // `reload` waits for every patch, so a patch that falls back to it leaves the set first or it would wait on itself.
-      const fallback = () => { patching.delete(patched); return reload(); };
+      const fallback = () => {
+        patching.delete(patched);
+
+        return reload();
+      };
 
       try {
         const row = rowOf(await app.rpc("todo.get", { id }));

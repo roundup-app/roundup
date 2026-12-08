@@ -117,7 +117,11 @@ const open = (connected: ConnectedProject): Shared =>
         named.delete(name);
 
         // `reload` waits for every patch, so a patch that falls back to it leaves the set first or it would wait on itself.
-        const fallback = () => { patching.delete(patched); return untrack(reload); };
+        const fallback = () => {
+          patching.delete(patched);
+
+          return untrack(reload);
+        };
 
         try {
           const row = await connected.app.rpc("pad.get", { name });
