@@ -223,3 +223,31 @@ fn tr8929e_a_copy_carries_the_time_of_its_read() {
     let printed = f.launcher.printed_read_at(&f.path(1)).unwrap();
     assert!(overview >= started && printed >= started);
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn tr8929b_no_transcript_timer_is_armed_when_idle() {
+    let f = fixture();
+    for n in 0..10 {
+        f.write(n, &reply(10, "idle"));
+    }
+    for n in 0..10 {
+        kept(&f, n).await;
+    }
+    tokio::time::pause();
+    let ticks = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let probe = Arc::clone(&ticks);
+    let watcher = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            probe.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+    tokio::time::sleep(Duration::from_secs(601)).await;
+    watcher.abort();
+    let _ = watcher.await;
+    assert_eq!(ticks.load(std::sync::atomic::Ordering::SeqCst), 10);
+    assert_eq!(
+        tokio::runtime::Handle::current().metrics().num_alive_tasks(),
+        0
+    );
+}
