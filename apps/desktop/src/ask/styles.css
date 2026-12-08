@@ -569,6 +569,23 @@
   background: var(--row-open-wash);
 }
 
+.ask-ghost {
+  visibility: visible;
+  color: var(--grey);
+}
+
+.ask-tab-mark {
+  flex: none;
+  align-self: center;
+  padding: 0 var(--space-1);
+  font: inherit;
+  font-size: var(--text-small);
+  color: var(--grey);
+  border: var(--hairline-width) solid var(--hairline);
+  border-radius: var(--radius-chip);
+  pointer-events: none;
+}
+
 .ask-field .ask-input {
   position: relative;
   min-height: 1lh;

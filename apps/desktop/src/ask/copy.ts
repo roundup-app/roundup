@@ -43,6 +43,7 @@ export const copy = {
   projectAttention: (count: number) => count === 0 ? sharedCopy.inboxEmpty : sharedCopy.needYou(count),
   askBarLabel: sharedCopy.askBarLabel,
   askBarPlaceholder: "Ask anything. # names a Project, @ a Workstream",
+  askTabKey: "Tab",
   askRows: "Asks",
   askMentions: sharedCopy.workstreams,
   askProjectMentions: sharedCopy.projects,

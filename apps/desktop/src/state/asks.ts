@@ -3,6 +3,7 @@ import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { Ask } from "@contracts/ask/Ask";
 import type { AskPart } from "@contracts/ask/AskPart";
 import type { Target } from "@contracts/ask/Target";
+import { askGuess } from "./askGuess";
 import { outcomeOf, RpcError, type App, type AppSeam, type Project } from "../app/seam";
 import type { SendParams } from "@contracts/ask/SendParams";
 import type { PlacedPart } from "@contracts/ask/PlacedPart";
@@ -47,6 +48,8 @@ export type AsksState = {
   workstreams(): readonly { value: string; label: string }[];
   /** U6271b: one `ask.place` call over every open Project's Workstreams; stores no Ask. */
   place(text: string): Promise<readonly PlacedPart[]>;
+  /** A8048: one `ask.guess` call; `null` when the call failed or wrote nothing. */
+  guess(): Promise<string | null>;
   /** U6271c: the Project a part went to and how to reach its Workstreams; `null` with fewer than two open Projects. */
   destination(entry: AskEntry, index: number): AskDestination | null;
   /** U506: `ask.pick` for one part; resolves with the failure message or `null`. */
@@ -310,6 +313,8 @@ export const createAsks = (app: AppSeam, events: Events, viewed?: { path: string
     workstreams: () => (routing?.open() ?? []).flatMap(project => (routing!.nodes?.(project.path) ?? []).filter(node => node.kind === "workstream").map(node => ({ value: node.id, label: node.name }))),
 
     place: text => placeAll(app, routing, text),
+
+    guess: () => askGuess(app),
 
     destination: (entry, index) => {
       const open = routing?.open() ?? [];
