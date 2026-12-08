@@ -378,6 +378,7 @@ impl Terminals {
                 handle: Some(Arc::clone(&handle)),
                 read_only: false,
                 screen: Arc::clone(&screen),
+                last_user_input: None,
             },
         );
         let input_clock = Arc::clone(&self.shared.clock);
