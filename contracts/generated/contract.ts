@@ -151,7 +151,7 @@ export const CONTRACT = {
     "project.open": "62e397d20a7fe6d1",
     "project.prepareDirectory": "ff411b9863d8ade2",
     "project.rename": "3de99d829e97277f",
-    "project.resources": "170ed6cbd515ea67",
+    "project.resources": "32a64f34fa71d5c0",
     "project.setMachine": "5b69625705798f33",
     "project.setMcp": "9fe1987af8ca07f9",
     "project.setModels": "ba29e6d3c350b210",

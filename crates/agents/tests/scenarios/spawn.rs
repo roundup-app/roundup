@@ -517,9 +517,7 @@ mod pin {
     }
 
     async fn checks(f: &Fixture, child: &str) -> Value {
-        let tree = f.tree().await;
-        let node = tree.iter().find(|node| node.id == child).unwrap();
-        serde_json::to_value(node).unwrap()["pin_checks"].clone()
+        serde_json::to_value(f.agents.pin_checks(child).unwrap()).unwrap()
     }
 
     async fn pinned_child(f: &Fixture) -> (String, String) {
