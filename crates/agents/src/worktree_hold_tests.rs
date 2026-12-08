@@ -145,7 +145,7 @@ impl Fixture {
     }
 
     /// Waits until no GitHub ask is queued or running and the worker folded what they marked: idle
-    /// for several turns, as a recompute in flight shows none of them. Far less than `PENDING`
+    /// for several turns, and none is being folded. Far less than `PENDING`
     /// passes, so a settle never starts a periodic ask of its own.
     async fn settle(&self) {
         let holds = &self.shared.worktree_holds;
@@ -157,7 +157,8 @@ impl Fixture {
             std::thread::park_timeout(Duration::from_millis(10));
             let idle = holds.asks.lock().unwrap().is_empty()
                 && holds.asking.lock().unwrap().is_empty()
-                && holds.dirty.lock().unwrap().is_empty();
+                && holds.dirty.lock().unwrap().is_empty()
+                && holds.folding.lock().unwrap().is_empty();
             quiet = if idle { quiet + 1 } else { 0 };
             assert!(Instant::now() < deadline, "GitHub asks did not finish");
         }
