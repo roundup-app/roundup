@@ -193,7 +193,7 @@ async fn g2d_a_spawn_with_a_free_spare_starts_claude_within_300_ms() {
 
     let called = now_ns();
     spawn_in(&f, f.dir.path(), None).await.unwrap();
-    until_holds("claude started", || started.exists()).await;
+    until_holds("claude started", || !lines(&started).is_empty()).await;
 
     let ms = (lines(&started)[0].parse::<u128>().unwrap() - called) / 1_000_000;
     assert!(ms < 300, "claude started {ms} ms after the call");
