@@ -182,7 +182,7 @@ it.each([{kind:"todos", expectedAge:"5m"}, {kind:"pads", expectedAge:"5m"}] as c
   expect(document.activeElement).toBe(nameButton);
   expect(folds()).toEqual(beforeFolds);
   expect(document.querySelector('.drawer[data-open=true]')).toBeNull();
-  expect(app.calls.slice(before).filter(call => !['todo.list','todo.listHanded','pad.list'].includes(call.method))).toEqual([]);
+  expect(app.calls.slice(before).filter(call => !['todo.list','todo.listHanded','pad.list','todo.get','pad.get'].includes(call.method))).toEqual([]);
 });
 
 it.each([{expectedAge:"5m"}])("u4709a_rows_use_updated_at_after_pending_todo_is_filed", async ({expectedAge}) => {

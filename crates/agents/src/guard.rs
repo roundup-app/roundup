@@ -15,7 +15,7 @@ pub mod marks;
 mod platform;
 mod reap;
 pub use cadence::{Cadence, Woken, on_change, on_changes};
-use marks::{Mark, Marks, Proc, leftover_helpers, read};
+use marks::{Mark, Marks, Proc, read_and_helpers};
 pub use platform::{Notifier, notices};
 use reap::Reaper;
 
@@ -298,10 +298,10 @@ impl Source for Live {
         let marks = &mut self.marks;
         let system = &mut self.system;
         let mut environ = |p: &Proc| environ_of(system, p.pid);
-        let helpers = leftover_helpers(&found, own, |p| marks.mark(p.pid, p.start, || environ(p)));
-        let mut readings = read(&found, own, &claudes, self.claude_exe.as_deref(), |p| {
-            marks.mark(p.pid, p.start, || environ(p))
-        });
+        let (mut readings, helpers) =
+            read_and_helpers(&found, own, &claudes, self.claude_exe.as_deref(), |p| {
+                marks.mark(p.pid, p.start, || environ(p))
+            });
         for r in &mut readings {
             if let Some(f) = footprint(r.pid) {
                 r.memory = f;

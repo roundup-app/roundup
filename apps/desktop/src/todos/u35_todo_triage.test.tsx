@@ -72,7 +72,7 @@ describe("u35 Todo triage without the Drawer", () => {
     ]);
   });
 
-  it("u35_todo_updated_after_a_successful_complete_refetches_the_list_and_removes_the_row", async () => {
+  it("u35_todo_updated_after_a_successful_complete_reads_the_row_and_removes_the_row", async () => {
     const { app, store } = await mountTodos([todo(3)]);
     await screen.findByText(/todo 3/);
     rowOf(3).querySelector<HTMLButtonElement>(".todo-row-button")!.focus();
@@ -83,7 +83,7 @@ describe("u35 Todo triage without the Drawer", () => {
     app.emit(todoEvent("todo.updated", todo(3, { done: true })));
 
     await waitFor(() => expect(screen.queryByRole("button", { name: /^(?:Idle|Blocked|Done) #3/ })).toBeNull());
-    expect(callsTo(app, "todo.list")).toHaveLength(2);
+    expect([callsTo(app, "todo.get"), callsTo(app, "todo.list")].map(each => each.length)).toEqual([1, 1]);
   });
 
   it("p3557c_an_unrelated_shelf_click_keeps_the_row_failure", async () => {

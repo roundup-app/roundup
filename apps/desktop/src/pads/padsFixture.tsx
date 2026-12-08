@@ -258,9 +258,11 @@ export const openPad = async (name: string, direct?: Direct) => {
   return root as HTMLTextAreaElement;
 };
 
-/** Join the owning list's read; observing dispatch alone races its result and conflict effects. */
+/** Join the owning list's read; observing dispatch alone races its result and conflict effects. A push reads its one row with `pad.get` (RE8934a); only a fallback calls `pad.list` again. */
 export const waitForReload = async (app: FakeApp, atLeast = 1) => {
-  await waitFor(() => expect(app.calls.filter(call => call.method === "pad.list").length).toBeGreaterThan(atLeast));
+  const reads = (method: string) => app.calls.filter(call => call.method === method).length;
+
+  await waitFor(() => expect(reads("pad.list") > atLeast || reads("pad.get") > 0).toBe(true));
   const settled = reloaded.get(app);
 
   if (!settled) throw new Error("No mounted Pad list owns this read");

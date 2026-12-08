@@ -32,3 +32,30 @@ async fn re8934b_a_pad_list_payload_is_the_same_size_for_1_kb_and_1_mb() {
         large.len()
     );
 }
+
+#[tokio::test]
+async fn re8934a_pad_get_returns_one_row_and_logs_no_touch() {
+    let rig = Rig::new();
+    rig.create("notes", "some text").await;
+    rig.create("other", "more").await;
+    let touches = rig.touches.history("pad:notes").unwrap().len();
+
+    let row = rig
+        .ok(&agent("a"), "pad.get", json!({"name": "notes"}))
+        .await;
+
+    let listed = rig.ok(&agent("a"), "pad.list", json!(null)).await;
+    let from_list = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "notes")
+        .unwrap();
+    assert_eq!(&row, from_list);
+    assert_eq!(rig.touches.history("pad:notes").unwrap().len(), touches);
+
+    let missing = rig
+        .fail(&agent("a"), "pad.get", json!({"name": "nope"}))
+        .await;
+    assert_eq!(missing.code, code::NOT_FOUND);
+}
