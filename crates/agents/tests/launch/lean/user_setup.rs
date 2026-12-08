@@ -349,16 +349,33 @@ fn a3516c_all_profiles_keep_the_renderer_choice() {
                         .collect();
                     let settings = read(Path::new(Setup::after(&argv, "--settings").unwrap()));
                     assert!(settings.get("tui").is_none());
+                    // A3516f: only a fullscreen user without their own value gets `1`.
+                    let supplied = tui == Some("fullscreen") && !overrides;
+                    let flicker = command
+                        .get_envs()
+                        .find(|(key, _)| *key == "CLAUDE_CODE_NO_FLICKER")
+                        .and_then(|(_, value)| value)
+                        .map(|value| value.to_str().unwrap());
+                    assert_eq!(flicker, supplied.then_some("1"));
+                    assert_eq!(
+                        settings["env"].get("CLAUDE_CODE_NO_FLICKER").is_some(),
+                        supplied
+                    );
                     for name in [
                         "CLAUDE_CODE_NO_FLICKER",
                         "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN",
                     ] {
-                        assert!(settings["env"].get(name).is_none());
+                        assert!(
+                            name == "CLAUDE_CODE_NO_FLICKER" && supplied
+                                || settings["env"].get(name).is_none()
+                        );
                         // Neither a shell override nor its inherited configuration directory is removed or overwritten.
                         assert!(
                             !command
                                 .get_envs()
-                                .any(|(key, _)| key == name || key == "CLAUDE_CONFIG_DIR")
+                                .any(|(key, _)| key == "CLAUDE_CONFIG_DIR")
+                                && (supplied && name == "CLAUDE_CODE_NO_FLICKER"
+                                    || !command.get_envs().any(|(key, _)| key == name))
                         );
                     }
                 }
