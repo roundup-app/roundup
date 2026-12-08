@@ -236,7 +236,9 @@ async fn tr8929b_no_transcript_timer_is_armed_when_idle() {
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(601)).await;
     assert_eq!(
-        tokio::runtime::Handle::current().metrics().num_alive_tasks(),
+        tokio::runtime::Handle::current()
+            .metrics()
+            .num_alive_tasks(),
         0
     );
 }
