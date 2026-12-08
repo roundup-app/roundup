@@ -349,8 +349,8 @@ fn a3516c_all_profiles_keep_the_renderer_choice() {
                         .collect();
                     let settings = read(Path::new(Setup::after(&argv, "--settings").unwrap()));
                     assert!(settings.get("tui").is_none());
-                    // A3516f: only a fullscreen user without their own value gets `1`.
-                    let supplied = tui == Some("fullscreen") && !overrides;
+                    // A3516f: only a user who did not pick another renderer and has no own value gets `1`.
+                    let supplied = matches!(tui, Some("fullscreen") | None) && !overrides;
                     let flicker = command
                         .get_envs()
                         .find(|(key, _)| *key == "CLAUDE_CODE_NO_FLICKER")
