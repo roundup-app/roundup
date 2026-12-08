@@ -84,7 +84,8 @@ LC19–LC23, the `Write`|`Edit` memory guard of Doors and scouts and its failure
 - `PATH`, with the `rup` folder first (A43), and no shim folder (F4 is retired).
 - `CLAUDE_CODE_FORCE_SYNC_OUTPUT` (U6418a).
 - `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS`, `CLAUDE_CODE_PLUGIN_DIR_WATCH` and `ENABLE_TOOL_SEARCH`, each only when no user source and no shell sets it (A3507b).
-- `CLAUDE_CODE_NO_FLICKER=1`, only when no user source and no shell sets it and `tui` is `fullscreen` or absent (A3516f).
+- `CLAUDE_CODE_NO_FLICKER=1`, only when no user source and no shell sets it or `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN` and `tui` is `fullscreen` or absent (A3516f).
+- `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0`, only for a launch whose tool options leave Code Mode out, when a user source or the shell sets the variable (A3516g).
 
 The Daemon's own variables pass through unchanged (A3507a), A15's markers are still removed, and neither `CLAUDE_CODE_DISABLE_CLAUDE_MDS` (LC17), `ANTHROPIC_MODEL` nor `CLAUDE_CODE_EFFORT_LEVEL` (A36) comes from roundup. So the `hope` judge's `claude -p` child runs on the user's default Model with the user's `CLAUDE.md` files. The test is `lc24_the_launch_adds_only_its_listed_keys` in `crates/agents/tests/launch/lean.rs`, against the production launch builders with no real `claude`: it covers each Role from the production profile table, with and without a pin, and collects the keys of the process environment and of the settings `env`. It also asserts that the settings file holds no key from the fixture user settings that roundup did not add (A3507b). Moo's `hope` plugin is not touched (policy).
 
