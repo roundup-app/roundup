@@ -10,29 +10,16 @@ import { USER } from "../testing/nodes";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-it("a34_pad_deleted_refreshes_the_pad_list_through_the_fake_app_seam", async () => {
-  const { app, state, calls } = await openShelf([padOf("plan", AGENT)]);
+// RE8934a: a deleted Pad's row goes at once and no read follows. This also proves the removed a34_pad_deleted_cannot_leave_the_pad_cached_when_refresh_fails: no refresh is left to fail.
+it("a34_pad_deleted_removes_the_row_and_reads_nothing", async () => {
+  const { app, calls } = await openShelf([padOf("plan", AGENT)]);
   await screen.findByText("plan");
-  state.pads = [padOf("kept", AGENT)];
+  const before = calls().length;
 
   app.emit({ actor: AGENT, name: "pad.deleted", data: { name: "plan" } });
-  await screen.findByText("kept");
+  await screen.findByText("No Pads yet");
 
-  expect(screen.queryByText("plan")).toBeNull();
-  expect(calls().filter((method) => method === "pad.list")).toHaveLength(2);
-});
-
-it("a34_pad_deleted_cannot_leave_the_pad_cached_when_refresh_fails", async () => {
-  const { app } = await openShelf([padOf("plan", AGENT)]);
-  await screen.findByText("plan");
-  app.handlers["pad.list"] = () => {
-    throw new RpcError(-32001, "cannot list Pads");
-  };
-
-  app.emit({ actor: AGENT, name: "pad.deleted", data: { name: "plan" } });
-  await screen.findByText("cannot list Pads");
-
-  await waitFor(() => expect(screen.queryByText("plan")).toBeNull());
+  expect(calls().slice(before)).toEqual([]);
 });
 
 it("a34_pad_deleted_marks_an_open_drawer_as_deleted", async () => {
@@ -45,23 +32,25 @@ it("a34_pad_deleted_marks_an_open_drawer_as_deleted", async () => {
   expect((await screen.findByText("Pad plan was deleted")).textContent).toBe("Pad plan was deleted");
 });
 
-it("a34_an_older_pad_list_reply_cannot_restore_a_deleted_pad", async () => {
-  const { app } = await openShelf([padOf("plan", AGENT)]);
+it("a34_an_older_pad_get_reply_cannot_restore_a_deleted_pad", async () => {
+  const { app, state } = await openShelf([padOf("plan", AGENT)]);
   await screen.findByText("plan");
-  const older = deferred<Pad[]>();
+  const older = deferred<Pad>();
   let reads = 0;
-  app.handlers["pad.list"] = () => (++reads === 1 ? older.promise : []);
+  app.handlers["pad.get"] = () => { reads += 1;
+
+ return older.promise; };
+
   app.emit({ actor: AGENT, name: "pad.changed", data: { name: "plan" } });
   await waitFor(() => expect(reads).toBe(1));
 
+  state.pads = [];
   app.emit({ actor: AGENT, name: "pad.deleted", data: { name: "plan" } });
   await screen.findByText("No Pads yet");
-  older.resolve([padOf("plan", AGENT)]);
-  // fakeApp.rpc unwraps the deferred reply before reload resumes, in two microtasks.
-  await Promise.resolve();
-  await Promise.resolve();
+  older.resolve(padOf("plan", AGENT));
+  await new Promise((done) => setTimeout(done, 0));
 
-  expect(screen.queryByText("plan")).toBeNull();
+  screen.getByText("No Pads yet");
 });
 
 it("a34_pad_deleted_refreshes_the_open_drawers_touch_history", async () => {

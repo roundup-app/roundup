@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, createStore, onCleanup, reconci
 import { blockerGraph } from "./todoView";
 import { copy } from "./copy";
 import type { Handed } from "@contracts/todo/Handed";
+import type { Todo } from "@contracts/todo/Todo";
 import type { TodoRow } from "@contracts/todo/TodoRow";
 import type { Events } from "../app/events";
 import type { AppSeam } from "../app/seam";
@@ -119,7 +120,7 @@ const createRead = <Reply>(read: () => Promise<Reply>, land: (reply: Reply) => v
   };
 };
 
-const REFETCH_ON = new Set(["todo.restored", "todo.created", "todo.updated", "todo.unblocked", "todo.deleted"]);
+const rowOf = ({ body: _body, ...row }: Todo): TodoRow => row;
 
 /** Subscribes before its first fetch, so no Event between the two is lost. */
 export const createTodosState = (app: AppSeam, events: Events, project: string): TodosState => {
@@ -185,7 +186,13 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
     if (settledIds.length) setAsked(each => Object.fromEntries(Object.entries(each).filter(([key]) => !settledIds.includes(Number(key)))));
   });
 
-  const settled = () => Promise.all([list.answered(), handedRead.answered()]).then(() => undefined);
+  const patching = new Set<Promise<void>>();
+
+  // A read asked while this one waits is waited for too.
+  const settled = async () => {
+    do await Promise.all([list.answered(), handedRead.answered(), ...patching]);
+    while (patching.size > 0);
+  };
 
   // `createRead` drops a refetch asked in the same microtask as one it started, so a burst waits one microtask and shares one read that starts after the last of them.
   const reload = async () => {
@@ -197,10 +204,64 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
     await settled();
   };
 
+  const named = new Set<number>();
+
+  // RE8934a: a push reads the one Todo it names. A new Todo goes last, as the Daemon places it; a Todo the list does not hold otherwise, or a failed read, leaves the order to the Daemon: one `todo.list`.
+  const patch = (id: number, created: boolean) => {
+    if (named.has(id)) return;
+
+    named.add(id);
+
+    const patched = (async () => {
+      await Promise.resolve();
+      named.delete(id);
+      // A list read already asked may answer after this row's read; it answers first, so it never overwrites the newer row.
+      await list.answered();
+
+      // `reload` waits for every patch, so a patch that falls back to it leaves the set first or it would wait on itself.
+      const fallback = () => {
+        patching.delete(patched);
+
+        return reload();
+      };
+
+      try {
+        const row = rowOf(await app.rpc("todo.get", { id }));
+
+        if (!created && !untrack(() => store.rows.some(todo => todo.id === id))) return await fallback();
+
+        setStore(draft => {
+          const current = draft.rows.find(todo => todo.id === id);
+
+          const flipped = current !== undefined && current.done !== row.done;
+
+          if (current) reconcile(row, "id")(current);
+          else draft.rows.push(row);
+
+          // The Daemon names no Todo whose blocker finished or reopened, so `blocked` is derived here as it derives it.
+          if (flipped) for (const todo of draft.rows) if (todo.blockers.includes(id)) todo.blocked = todo.blockers.some(blocker => draft.rows.some(other => other.id === blocker && !other.done));
+        });
+        setRows(() => store.rows);
+        handedRead.refetch();
+      } catch {
+        await fallback();
+      }
+    })();
+
+    patching.add(patched);
+    void patched.finally(() => patching.delete(patched));
+  };
+
   onCleanup(
-    events.subscribe((event) => {
-      if (REFETCH_ON.has(event.name)) void reload();
-    }),
+    events.subscribe((event) => untrack(() => {
+      if (event.name === "todo.deleted") {
+        setStore(draft => { reconcile(draft.rows.filter(todo => todo.id !== event.data.id), "id")(draft.rows); });
+        setRows(() => store.rows);
+        handedRead.refetch();
+      } else if (event.name === "todo.created" || event.name === "todo.updated" || event.name === "todo.restored" || event.name === "todo.unblocked") {
+        patch(event.data.id, event.name === "todo.created");
+      }
+    })),
   );
 
   const [shown, setShown] = createSignal<readonly { todo: TodoRow; known: ReadonlySet<number> }[]>([]);

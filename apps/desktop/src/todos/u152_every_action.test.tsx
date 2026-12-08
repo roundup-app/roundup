@@ -12,8 +12,8 @@ type Mounted = Awaited<ReturnType<typeof mountTodos>>;
 
 const drawer = () => screen.getByRole("complementary", { name: "Drawer" });
 
-/** The Event the Daemon sends after a write: the list refetches from the store. */
-const refetch = ({ app, store }: Mounted) => app.emit(todoEvent("todo.updated", { ...store.todos[0]! }));
+/** The Event the Daemon sends after a write: the one Todo it names is read again. */
+const refetch = ({ app, store }: Mounted, id = store.todos[0]!.id) => app.emit(todoEvent("todo.updated", { ...store.todos.find(todo => todo.id === id)! }));
 
 /** A pointer click, or the keyboard: focus the target and press it, which a browser turns into a click on a button (Enter or Space). */
 const press = (target: HTMLElement, by: "pointer" | "keyboard") => {
@@ -88,7 +88,7 @@ for (const by of ["pointer", "keyboard"] as const) {
       if (by === "pointer") fireEvent.click(await screen.findByRole("option", { name: /#1/ }));
       else fireEvent.keyDown(await screen.findByRole("combobox"), { key: "Enter" });
       await waitFor(() => expect(callsTo(mounted.app, "todo.setBlockers")).toEqual([{ method: "todo.setBlockers", params: { id: 2, blockers: [1], expected_change: 2 } }]));
-      refetch(mounted);
+      refetch(mounted, 2);
 
       await waitFor(() => expect(rowOf(2).getAttribute("aria-level")).toBe("2"));
     });
@@ -100,14 +100,14 @@ for (const by of ["pointer", "keyboard"] as const) {
       press(within(drawer()).getByRole("button", { name: /^Blocked by/ }), by);
       fireEvent.click(await screen.findByRole("option", { name: /#1/ }));
       await waitFor(() => expect(callsTo(mounted.app, "todo.setBlockers")).toEqual([{ method: "todo.setBlockers", params: { id: 2, blockers: [3], expected_change: 2 } }]));
-      refetch(mounted);
+      refetch(mounted, 2);
       await waitFor(() => expect(within(rowOf(2)).queryByRole("button", { name: /todo 1$/ })).toBeNull());
       expect(rowOf(2).getAttribute("aria-level")).toBe("2");
 
       press(within(drawer()).getByRole("button", { name: /^Blocked by/ }), by);
       fireEvent.click(await screen.findByRole("option", { name: /#3/ }));
       await waitFor(() => expect(callsTo(mounted.app, "todo.setBlockers")[1]?.params).toEqual({ id: 2, blockers: [], expected_change: 4 }));
-      refetch(mounted);
+      refetch(mounted, 2);
 
       await waitFor(() => expect(rowOf(2).getAttribute("aria-level")).toBe("1"));
     });
@@ -122,7 +122,7 @@ for (const by of ["pointer", "keyboard"] as const) {
 
       press(await within(rowOf(2)).findByRole("checkbox", { name: "Complete todo 2" }), by);
       await waitFor(() => expect(callsTo(mounted.app, "todo.complete")).toEqual([{ method: "todo.complete", params: { id: 2 } }]));
-      refetch(mounted);
+      refetch(mounted, 2);
 
       await screen.findByRole("button", { name: "1 done" });
       expect(document.querySelector('[data-id="2"]')).toBeNull();

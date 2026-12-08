@@ -81,7 +81,7 @@ describe("u36 a pad edit never overwrites another actor's change", () => {
 
   it("u36_showing_the_line_reads_the_changed_revision_once", async () => {
     const { calls } = await openConflict();
-    const afterChange = calls().slice(calls().lastIndexOf("pad.list") + 1);
+    const afterChange = calls().slice(Math.max(calls().lastIndexOf("pad.list"), calls().lastIndexOf("pad.get")) + 1);
 
     expect(afterChange.filter((method) => method === "pad.read")).toHaveLength(1);
   });

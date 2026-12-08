@@ -903,7 +903,7 @@ const SUBMIT_PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
 /// Write `bytes` from `steer_bytes` or `verbatim_bytes`: everything up to the final `\r`, a
 /// flush, `SUBMIT_PAUSE`, then the `\r` on its own. The Terminal's input thread runs this whole,
 /// so no other write comes between the two.
-pub(super) fn write_submitted(
+pub fn write_submitted(
     writer: &mut dyn std::io::Write,
     bytes: &[u8],
     accepted: Option<&std::sync::Mutex<bool>>,

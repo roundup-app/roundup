@@ -8,6 +8,7 @@ import type { Pad } from "@contracts/pad/Pad";
 import { connectProject, ConnectedProjectContext } from "../state/connectedProject";
 import { createFakeApp } from "../testing/fakeApp";
 import { Pads } from "./Pads";
+import { usePadList } from "./padList";
 import { deferred, openShelf, padOf, AGENT } from "./padsFixture";
 import { notice, notices } from "../testing/notices";
 import { ToastHost } from "../testing/toastHost";
@@ -75,28 +76,34 @@ describe("u38 empty Pads", () => {
     const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0);
     await showEverything(connected);
 
+    let list!: ReturnType<typeof usePadList>;
+
+    const Probe = () => { list = usePadList();
+
+ return <Pads />; };
+
     render(() => (
       <ToastHost>
         <ConnectedProjectContext value={connected}>
-          <Pads />
+          <Probe />
         </ConnectedProjectContext>
       </ToastHost>
     ));
 
     await waitFor(() => expect(replies.length).toBe(1));
 
-    app.emit({ actor: AGENT, name: "pad.changed", data: { name: "auth-notes" } });
+    void list.reload();
     await waitFor(() => expect(replies.length).toBe(2));
 
     replies[0]?.resolve([]);
     await new Promise((done) => setTimeout(done, 0));
 
-    expect(screen.queryByText("No Pads yet")).toBeNull();
+    expect(list.loaded()).toBe(false);
 
     replies[1]?.resolve([padOf("auth-notes", AGENT)]);
 
-    expect(await screen.findByText("auth-notes")).toBeTruthy();
-    expect(screen.queryByText("No Pads yet")).toBeNull();
+    await waitFor(() => expect(list.pads().map((pad) => pad.name)).toEqual(["auth-notes"]));
+    expect(list.loaded()).toBe(true);
   });
 
   it("u38_a_stale_pad_list_failure_after_a_newer_empty_reply_leaves_no_pads_yet_alone", async () => {
@@ -115,27 +122,33 @@ describe("u38 empty Pads", () => {
     const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0);
     await showEverything(connected);
 
+    let list!: ReturnType<typeof usePadList>;
+
+    const Probe = () => { list = usePadList();
+
+ return <Pads />; };
+
     render(() => (
       <ToastHost>
         <ConnectedProjectContext value={connected}>
-          <Pads />
+          <Probe />
         </ConnectedProjectContext>
       </ToastHost>
     ));
 
     await waitFor(() => expect(replies.length).toBe(1));
 
-    app.emit({ actor: AGENT, name: "pad.changed", data: { name: "auth-notes" } });
+    void list.reload();
     await waitFor(() => expect(replies.length).toBe(2));
 
     replies[1]?.resolve([]);
-    expect(await screen.findByText("No Pads yet")).toBeTruthy();
+    await waitFor(() => expect(list.loaded()).toBe(true));
 
     replies[0]?.reject(new Error("stale boom"));
     await new Promise((done) => setTimeout(done, 0));
 
-    expect(screen.getByText("No Pads yet")).toBeTruthy();
-    expect(screen.queryByText(/stale boom/)).toBeNull();
+    expect(list.loaded()).toBe(true);
+    expect(list.failure()).toBeNull();
   });
 
   it("u38_no_pads_yet_returns_once_the_last_pad_is_removed", async () => {
