@@ -163,8 +163,17 @@ where
     F: FnOnce(tokio::io::DuplexStream, tokio::io::DuplexStream) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send,
 {
-    let (mac_r, mut core_w) = duplex(1 << 20);
-    let (core_r, mac_w) = duplex(1 << 20);
+    core_conn_sized(1 << 20, script).await
+}
+
+/// [`core_conn`] over pipes that hold `pipe` bytes each way.
+async fn core_conn_sized<F, Fut>(pipe: usize, script: F) -> (Conn, tokio::task::JoinHandle<()>)
+where
+    F: FnOnce(tokio::io::DuplexStream, tokio::io::DuplexStream) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send,
+{
+    let (mac_r, mut core_w) = duplex(pipe);
+    let (core_r, mac_w) = duplex(pipe);
     let (ready_tx, ready_rx) = oneshot::channel();
     let core = tokio::spawn(async move {
         let mut r = tokio::io::BufReader::new(core_r);
@@ -416,6 +425,64 @@ async fn tf9001_unpolled_stream_does_not_block_other_channels_or_replies() {
     for i in 0..total {
         assert_eq!(slow.next().await, Some(Ev::Data(vec![i as u8])));
     }
+    drop(conn);
+    core.abort();
+}
+
+#[tokio::test]
+async fn te9163b_echo_overtakes_flood_in_herdr() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const FLOOD: usize = 2000;
+    let taken = Arc::new(AtomicUsize::new(0));
+    let at_arrival = Arc::new(AtomicUsize::new(0));
+    let (seen, arrival) = (taken.clone(), at_arrival.clone());
+    let (conn, core) = core_conn_sized(4096, move |mut core_w, core_r| async move {
+        let mut r = tokio::io::BufReader::new(core_r);
+        let mut p = Vec::new();
+        let mut attached = 0;
+        while let Ok((channel, kind)) = read_frame(&mut r, &mut p).await {
+            if channel != 0 || kind != DATA {
+                continue;
+            }
+            let msg: Value = serde_json::from_slice(&p).unwrap();
+            attached += 1;
+            let reply = json!({"jsonrpc":"2.0","id":msg["id"],"result":{"channel": 2 + attached}});
+            core_w
+                .write_all(&frame(0, DATA, &serde_json::to_vec(&reply).unwrap()))
+                .await
+                .unwrap();
+            if attached == 2 {
+                let chunk = vec![b'x'; 1024];
+                for _ in 0..FLOOD {
+                    core_w.write_all(&frame(3, DATA, &chunk)).await.unwrap();
+                }
+                arrival.store(seen.load(Ordering::SeqCst), Ordering::SeqCst);
+                core_w.write_all(&frame(4, DATA, b"echo")).await.unwrap();
+            }
+        }
+    })
+    .await;
+    let mut flood = conn.attach("flood", 80, 24, 0).await.unwrap();
+    let mut echo = conn.attach("echo", 80, 24, 0).await.unwrap();
+    let counter = taken.clone();
+    let drain = tokio::spawn(async move {
+        while flood.next().await.is_some() {
+            counter.fetch_add(1, Ordering::SeqCst);
+            tokio::task::yield_now().await;
+        }
+    });
+    let t = Duration::from_secs(5);
+    assert_eq!(
+        tokio::time::timeout(t, echo.next()).await.unwrap(),
+        Some(Ev::Data(b"echo".to_vec()))
+    );
+    let after = taken.load(Ordering::SeqCst) - at_arrival.load(Ordering::SeqCst);
+    assert!(
+        after <= 1,
+        "{after} flood frames delivered after the echo arrived"
+    );
+    drain.abort();
     drop(conn);
     core.abort();
 }
