@@ -272,6 +272,38 @@ async fn wf8928d_reads_start_no_child() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn cs8908d_a_head_move_reads_that_worktree_once() {
+    let fixture = Fixture::new(10, no_pull(), false).await;
+    let reads: Vec<_> = fixture.ids.iter().map(|id| fixture.reads(id)).collect();
+    let before = spawn_calls();
+    let record = fixture
+        .shared
+        .node(&fixture.ids[0])
+        .unwrap()
+        .worktree()
+        .unwrap();
+    let path = Path::new(&record.path);
+    std::fs::write(path.join("work"), "x").unwrap();
+    git(path, &["add", "work"]);
+    git(path, &["commit", "-q", "-m", "work"]);
+    spin(Duration::from_millis(1000)).await;
+    assert_eq!(
+        fixture
+            .agents
+            .worktree_state(&fixture.ids[0], false)
+            .await
+            .unwrap()
+            .ahead,
+        1
+    );
+    assert_eq!(fixture.reads(&fixture.ids[0]).counts, reads[0].counts + 1);
+    for (id, before) in fixture.ids.iter().zip(&reads).skip(1) {
+        assert_eq!(fixture.reads(id), *before);
+    }
+    assert_eq!(spawn_calls(), before);
+}
+
+#[tokio::test(start_paused = true)]
 async fn wf8928d_ten_minute_soak_spawns_nothing() {
     // Each branch has a PR whose checks ended and whose auto-merge is off: nothing can change it.
     let gh = Gh::new(
