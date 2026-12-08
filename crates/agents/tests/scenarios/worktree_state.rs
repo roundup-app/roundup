@@ -32,7 +32,7 @@ async fn state(f: &Fixture, id: &str) -> Result<Value, rpc::RpcError> {
     f.call("agent.worktreeState", json!({"id": id})).await
 }
 
-/// The state once the change stream or ref watch has told the fold of a write, or the last read after 5 s.
+/// The state once the ref watch has told the fold of a commit, or the last read after 5 s.
 async fn folded(f: &Fixture, id: &str, expected: Value) -> Value {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
@@ -41,6 +41,22 @@ async fn folded(f: &Fixture, id: &str, expected: Value) -> Value {
             return read;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+/// Waits until the change stream has told the fold that `id`'s Worktree holds a change.
+async fn until_dirty(events: &mut rpc::Live, id: &str) {
+    loop {
+        let event = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv())
+            .await
+            .expect("the fold told of the write in time")
+            .unwrap();
+        if let contracts::EventData::AgentWorktreeState(folded) = event.data
+            && folded.id == id
+            && folded.state.dirty
+        {
+            return;
+        }
     }
 }
 
@@ -75,11 +91,13 @@ async fn g3_counts_commits_both_ways_and_untracked_files() {
         folded(&f, &id, json!({"ahead": 1, "behind": 1, "dirty": false})).await,
         json!({"ahead": 1, "behind": 1, "dirty": false})
     );
+    // WF8928a: a file write reaches the fold through the change stream, not through the read.
+    let mut events = f.bus.subscribe();
     std::fs::write(path.join("loose.txt"), "x").unwrap();
     let status = git(&path, &["status", "--porcelain=v2"]);
-    // WF8928a: a file write reaches the fold through the change stream, not through the read.
+    until_dirty(&mut events, &id).await;
     assert_eq!(
-        folded(&f, &id, json!({"ahead": 1, "behind": 1, "dirty": true})).await,
+        state(&f, &id).await.unwrap(),
         json!({"ahead": 1, "behind": 1, "dirty": true})
     );
     assert_eq!(git(&path, &["status", "--porcelain=v2"]), status);

@@ -425,3 +425,56 @@ async fn wl8847d_old_clean_spares_go_and_a_dirty_one_stays() {
     assert!(!old.join("dirty").exists());
     assert!(!project.join(".roundup").exists(), "emptied folders go");
 }
+
+fn spare_folder_count(f: &Fixture) -> usize {
+    std::fs::read_dir(f.dir.path().join(".roundup/spares"))
+        .into_iter()
+        .flatten()
+        .count()
+}
+
+#[tokio::test]
+async fn g2e_open_with_worktrees_off_makes_no_spare() {
+    let (f, log) = kept(None, None);
+
+    f.agents.keep_spares().await;
+
+    assert_eq!(spare_folder_count(&f), 0);
+    assert!(log.lock().unwrap().is_empty());
+    assert_eq!(
+        git_output(f.dir.path(), &["worktree", "list"])
+            .lines()
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn g2e_turning_worktrees_on_makes_the_default_spare() {
+    let (f, _) = kept(None, None);
+    f.agents.keep_spares().await;
+    assert!(ready(&f).is_empty());
+
+    set_worktrees(&f, true, None).await;
+    f.agents.keep_spares().await;
+
+    assert_eq!(ready(&f).len(), 1);
+}
+
+#[tokio::test]
+async fn g2e_turning_worktrees_off_stops_the_refill() {
+    let (f, _) = kept(None, None);
+    set_worktrees(&f, true, None).await;
+    f.agents.keep_spares().await;
+    let [spare] = ready(&f).try_into().unwrap();
+
+    set_worktrees(&f, false, None).await;
+    let folder = spare.with_extension("");
+    std::fs::write(folder.join("work.txt"), "mine").unwrap();
+    std::fs::remove_file(&spare).unwrap();
+    f.agents.keep_spares().await;
+
+    assert!(folder.exists(), "an existing Spare folder is left as it is");
+    assert!(ready(&f).is_empty(), "no Spare is made or refilled");
+    assert_eq!(spare_folder_count(&f), 1);
+}
