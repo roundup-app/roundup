@@ -5,17 +5,20 @@
   flex-direction: column;
 }
 
-/* U4698b: the head is the document title (large, wrapping) with the Pad's actions at its right; the Drawer's close row sits above it. */
+/* U4698b, PV1: the head is the document title with the Pad's actions on its row at the right, the touch line 4 px under; the Drawer's close row sits above it. */
 .pad-head {
   font-size: var(--pad-text-body);
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
   box-sizing: border-box;
   width: 100%;
   max-width: var(--pad-reading-width, var(--reading-width));
   margin: 0 auto var(--space-5);
   padding-inline: var(--reading-gutter);
+}
+
+.pad-head-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
 }
 
 /* U7310b: a Pad's name and a Todo's title are the title role: 24/600. */
@@ -31,6 +34,18 @@
   overflow-wrap: anywhere;
 }
 
+/* PV1: a Pad's title sits on a 32 px line. */
+.pad-head-name,
+.pad-head-title .row-name-editor {
+  line-height: var(--space-6);
+  letter-spacing: -0.012em;
+}
+
+/* PV1: the title edits in place in Edit, marked by a hairline under it. */
+.pad-head-title .row-name-editor {
+  border-block-end: var(--hairline-width) solid var(--hairline);
+}
+
 /* U3729: the name and its status share one baseline; the status is quieter and smaller, so it reads as a state. */
 .pad-head-title {
   flex: 1;
@@ -39,7 +54,36 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-2);
-  margin-right: var(--space-2);
+}
+
+/* PV1: 28 px icon buttons centred on the title's first line, a hairline between the Pad's own actions and Edit. */
+.pad-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pad-actions [data-button="icon"] {
+  inline-size: calc(var(--space-5) + var(--space-1));
+  block-size: calc(var(--space-5) + var(--space-1));
+  transition: color var(--duration-press) var(--easing-out), scale var(--duration-press) var(--easing-out);
+}
+
+.pad-actions [data-button="icon"]:is(:hover, :focus-visible):not([aria-disabled="true"], :disabled) { color: var(--text); }
+
+.pad-actions [data-press-source=pointer] { scale: 0.94; }
+
+.pad-actions .pad-done[data-button="icon"] { color: var(--accent); }
+
+.pad-actions-divider { inline-size: var(--hairline-width); block-size: var(--space-4); margin-inline: var(--space-1); background: var(--hairline); }
+
+/* PV2: the touch line 4 px under the title. */
+.pad-touch {
+  margin: var(--space-1) 0 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  color: var(--grey);
 }
 
 .pad-editor {
@@ -521,6 +565,10 @@ li[aria-selected="true"] svg {
   outline: none;
 }
 
+.walk[data-bare] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .walk[data-folded] {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
@@ -537,14 +585,6 @@ li[aria-selected="true"] svg {
   border-bottom: var(--hairline-width) solid var(--hairline);
   padding-inline: var(--reading-gutter);
   padding-bottom: var(--space-2);
-}
-
-.walk-name {
-  margin: 0 0 var(--space-3);
-  color: var(--grey);
-  font-size: var(--text-small);
-  font-weight: 600;
-  overflow-wrap: anywhere;
 }
 
 .walk-steps {
@@ -604,6 +644,7 @@ li[aria-selected="true"] svg {
 }
 
 .walk-main {
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -620,19 +661,12 @@ li[aria-selected="true"] svg {
   align-items: center;
 }
 
-.walk-head,
-.walk-foot {
+.walk-head {
   box-sizing: border-box;
   width: 100%;
   max-width: var(--pad-reading-width, var(--reading-width));
   padding-inline: var(--reading-gutter);
   font-size: var(--pad-text-body);
-}
-
-.walk-count,
-.walk-keys,
-.walk-foot [data-button] {
-  font-size: var(--text-body);
 }
 
 .walk-head {
@@ -651,12 +685,6 @@ li[aria-selected="true"] svg {
   overflow-wrap: anywhere;
 }
 
-.walk-count {
-  flex: none;
-  color: var(--grey);
-  font-variant-numeric: tabular-nums;
-}
-
 .walk-body {
   box-sizing: border-box;
   width: 100%;
@@ -669,13 +697,6 @@ li[aria-selected="true"] svg {
 /* PW10: the bottom edge fades while more of the step lies below. */
 .walk-body[data-more] {
   mask-image: linear-gradient(to bottom, var(--ground) calc(100% - var(--space-6)), var(--transparent));
-}
-
-.walk-foot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
 }
 
 /* U7499a: one dot slot before the age on every row above the folds, so the dots line up down the list. */
@@ -736,12 +757,6 @@ li[aria-selected="true"] svg {
 
 .pad-fold[aria-expanded="true"] svg {
   transform: rotate(90deg);
-}
-
-.walk-keys {
-  flex: 1;
-  text-align: end;
-  color: var(--grey);
 }
 
 .visual-statechart {

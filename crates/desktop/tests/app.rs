@@ -455,8 +455,10 @@ fn worktree_git_fixture(command: &str) -> Fixture {
     let fake = fx.dir.path().join("fake-claude");
     std::fs::write(&fake, "#!/bin/sh\nif [ \"$1\" = plugin ] && [ \"$2\" = test ]; then echo 'Q11 runtime hook closure: 1 pass'; exit 0; fi\nexec sleep 60\n").unwrap();
     std::fs::set_permissions(fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // WF8928: git2 folds a files-backed repository in process with no `git` child; a reftable one,
+    // which libgit2 cannot open, still reads through `git`, and that read keeps the App's bound.
     for args in [
-        vec!["init", "-q", "-b", "main"],
+        vec!["init", "-q", "-b", "main", "--ref-format=reftable"],
         vec!["config", "user.email", "roundup@example.com"],
         vec!["config", "user.name", "roundup"],
         vec!["commit", "--allow-empty", "-q", "-m", "init"],
@@ -470,6 +472,11 @@ fn worktree_git_fixture(command: &str) -> Fixture {
                 .success()
         );
     }
+    // G2d: no Spare Worktree, so the call under test adds its own Worktree through the wrapper.
+    let settings =
+        rupd::data::project_data(fx.config.data_dir.as_deref().unwrap(), &fx.project).unwrap();
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("spare.json"), r#"{"count": 0}"#).unwrap();
     fx
 }
 

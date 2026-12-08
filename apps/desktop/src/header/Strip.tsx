@@ -16,7 +16,7 @@ import {
   untrack,
 } from "solid-js";
 import { applyRef } from "@solidjs/web";
-import { LEADER } from "../keys/chords";
+import { CHORDS, LEADER } from "../keys/chords";
 import { registerKeys } from "../keys/registry";
 import { strandedTabKeys } from "./strandedTabs";
 import { CloseDialog } from "./CloseDialog";
@@ -426,31 +426,29 @@ export const Strip = (props: {
       a.length === b.length && a.every((path, at) => path === b[at]),
   });
 
-  // U186: leader `⇧J` marks the next Project that needs you, or this one; the webview takes it wherever focus is.
-  registerKeys({ kind: "leader" }, [
-    {
-      action: LEADER["leader.attention-other-project"],
-      capture: () => ({
-        available: () =>
-          !asking() &&
-          props.tabs.length >= 2 &&
-          props.tabs.some((tab) => markOf(tab) !== null),
-        invoke: () => {
-          if (props.tabs.length < 2) return;
+  // U186: leader `⇧J` marks the next Project that needs you, or this one; the webview takes it wherever focus is. U186b: direct `⇧⌘J` runs the same action.
+  const otherProject = () => ({
+    available: () =>
+      !asking() &&
+      props.tabs.length >= 2 &&
+      props.tabs.some((tab) => markOf(tab) !== null),
+    invoke: () => {
+      if (props.tabs.length < 2) return;
 
-          const at = props.tabs.findIndex((tab) => tab.path === props.active);
+      const at = props.tabs.findIndex((tab) => tab.path === props.active);
 
-          const marked = [
-            ...props.tabs.slice(at + 1),
-            ...props.tabs.slice(0, at),
-          ].find((tab) => markOf(tab) !== null);
+      const marked = [
+        ...props.tabs.slice(at + 1),
+        ...props.tabs.slice(0, at),
+      ].find((tab) => markOf(tab) !== null);
 
-          if (marked) props.onMark(marked.path);
-          else if (props.active) props.onMark(props.active);
-        },
-      }),
+      if (marked) props.onMark(marked.path);
+      else if (props.active) props.onMark(props.active);
     },
-  ]);
+  });
+
+  registerKeys({ kind: "leader" }, [{ action: LEADER["leader.attention-other-project"], capture: otherProject }]);
+  registerKeys({ kind: "app" }, [{ action: CHORDS["attention.other-project"], capture: otherProject }]);
 
   registerKeys(
     { kind: "app" },

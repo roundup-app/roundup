@@ -49,32 +49,30 @@ pub(super) async fn d8_memory_and_cpu_sum_the_whole_tree_and_two_calls_in_a_seco
     let client = project.client().await;
     let agent = project.spawn_agent(&client).await;
 
-    let sampled = d8_resources_until(&client, |r| {
-        r.agents
-            .iter()
-            .any(|a| a.memory_bytes > 50_000_000 && a.cpu_percent > 50.0)
+    let sampled = d8_resources_until(&client, &agent.id, |a| {
+        a.memory_bytes > 50_000_000 && a.cpu_percent > 50.0
     })
     .await;
-    let again: contracts::project::Resources = serde_json::from_value(
+    let again: contracts::project::AgentResources = serde_json::from_value(
         client
-            .request("project.resources", Value::Null)
+            .request("project.resources", json!({ "id": agent.id }))
             .await
             .unwrap(),
     )
     .unwrap();
 
     assert_eq!(again, sampled);
-    assert_eq!(sampled.agents.len(), 1);
-    assert_eq!(sampled.agents[0].id, agent.id);
-    assert_eq!(sampled.agents[0].disk_bytes, None);
-    assert_eq!(sampled.total.memory_bytes, sampled.agents[0].memory_bytes);
-    assert_eq!(sampled.total.disk_bytes, None);
+    assert_eq!(sampled.id, agent.id);
+    assert_eq!(sampled.disk_bytes, None);
 }
 
-pub(super) async fn d8_resources(client: &rpc::Client) -> contracts::project::Resources {
+pub(super) async fn d8_resources(
+    client: &rpc::Client,
+    id: &str,
+) -> contracts::project::AgentResources {
     serde_json::from_value(
         client
-            .request("project.resources", Value::Null)
+            .request("project.resources", json!({ "id": id }))
             .await
             .unwrap(),
     )

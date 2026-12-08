@@ -331,7 +331,7 @@ mod reads {
             let params = match *method {
                 "agent.worktreeState" => json!({"id": id}),
                 "agent.signal" => signal.clone(),
-                "agent.made" => json!({"id": id}),
+                "agent.made" | "project.resources" => json!({"id": id}),
                 "import.list" => json!({"period": "day"}),
                 _ => Value::Null,
             };

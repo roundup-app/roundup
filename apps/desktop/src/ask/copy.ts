@@ -54,6 +54,8 @@ export const copy = {
   askModeToken: (name: string) => `Extension ${name}`,
   askPickSeparator: sharedCopy.comma,
   askPlacing: "Placing",
+  askStopPlacing: "Stop placing",
+  askPlaced: (project: string, workstream: string) => `Placed in ${project} / ${workstream}`,
   askWaiting: "Needs your pick",
   askQueued: "Queued",
   askSent: "Sent",

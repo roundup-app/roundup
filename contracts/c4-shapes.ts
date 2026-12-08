@@ -185,8 +185,6 @@ type After = {
   "project/ProjectSettings": import("./generated/project/ProjectSettings").ProjectSettings;
   "project/RenameParams": import("./generated/project/RenameParams").RenameParams;
   "project/Requested": import("./generated/project/Requested").Requested;
-  "project/ResourceTotal": import("./generated/project/ResourceTotal").ResourceTotal;
-  "project/Resources": import("./generated/project/Resources").Resources;
   "project/RoleModels": import("./generated/project/RoleModels").RoleModels;
   "project/Worktrees": import("./generated/project/Worktrees").Worktrees;
   "terminal/ExitedEvent": import("./generated/terminal/ExitedEvent").ExitedEvent;
@@ -274,7 +272,7 @@ type AutomaticChanges = { name: "deliverable.changed" }
   | { name: "config.changed" }
   | { name: "config.problem"; data: { file: string; cause: string } }
   // RF8741a adds the removal-failed event.
-  | { name: "rail.removalFailed"; data: { operation: string; ids: string[]; text: string } }
+  | { name: "rail.removalFailed"; data: { operation: string; ids: string[]; text: string; causes: import("./generated/RemovalCause").RemovalCause[] } }
   // RT8881b adds the rows-moved event.
   | { name: "rail.nodesChanged"; data: import("./generated/agent/RailNode").RailNode[] }
   // AF1 adds the draft-saved-or-gone event.

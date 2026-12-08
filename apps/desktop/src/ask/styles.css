@@ -89,6 +89,12 @@
   white-space: nowrap;
 }
 
+.ask-state:has(.ask-stop) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 .ask-where {
   display: flex;
   align-items: center;
@@ -567,6 +573,22 @@
   visibility: visible;
   color: var(--row-open-wash);
   background: var(--row-open-wash);
+}
+
+.ask-ghost {
+  position: absolute;
+  width: -webkit-fill-available;
+  overflow: hidden;
+  visibility: visible;
+  color: var(--grey);
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.ask-tab-mark {
+  flex: none;
+  align-self: center;
+  pointer-events: none;
 }
 
 .ask-field .ask-input {

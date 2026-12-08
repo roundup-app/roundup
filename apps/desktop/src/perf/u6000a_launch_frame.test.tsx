@@ -90,3 +90,28 @@ it("u6000a_key_to_starting_stays_under_the_frame_budget", async () => {
     ),
   ).toBeLessThanOrEqual(MAX_FRAMES_LATE);
 }, 60_000);
+
+/** The selected row, the one the center view shows, is a starting one. */
+const centerOnStarting: TimedAction["shown"] = ({ rail }) =>
+  expect(
+    doorOf(rail.nodes.find((node) => node.id === rail.selected()))?.status?.label,
+  ).toBe("starting");
+
+const newAgents: TimedAction[] = [
+  { ...launches[0]!, name: "new agent by key", shown: centerOnStarting },
+  {
+    ...launches[0]!,
+    name: "new agent by button",
+    fire: async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: /^Agent/ }));
+    },
+    shown: centerOnStarting,
+  },
+];
+
+it.each(newAgents)("u6000f_new_agent_opens_in_the_center_view_in_the_clicks_frame_$name", async (launch) => {
+  await framesLate(launch);
+
+  expect(await framesLate(launch)).toBeLessThanOrEqual(MAX_FRAMES_LATE);
+}, 30_000);

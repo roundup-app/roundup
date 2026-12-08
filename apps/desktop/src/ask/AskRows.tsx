@@ -16,6 +16,8 @@ import type { AskEntry } from "../state/asks";
 import { registerKeys, type KeyScope } from "../keys/registry";
 import { Tip, type OwnTriggerProps, type Trigger } from "../ui/Tip";
 import { Select } from "../ui/Select";
+import { IconButton } from "../ui/IconButton";
+import { Icon } from "../ink/Icon";
 
 /** The Workstream a part went to, once it has one. */
 const workstreamOf = (part: AskPart): string | null =>
@@ -33,9 +35,28 @@ const STATE_WORDS: Record<AskPart["state"], string> = {
 const isUnresolved = (asks: ReturnType<typeof useConnectedProject>["asks"], entry: AskEntry, index: number, part: AskPart) =>
   part.state !== "dropped" && !asks.acknowledged(entry, index);
 
-/** U505, U506: one row for each part of each Ask, newest first. */
-export const AskRows = (props: { onOpened: () => void; keys: KeyScope }) => {
-  const { asks, rail } = useConnectedProject();
+/** U6271c: shows the Workstream a part went to, in its own Project when that is another one. */
+export const openPart = (connected: ReturnType<typeof useConnectedProject>, entry: AskEntry, index: number, id: string, onOpened: () => void): void => {
+  const dest = connected.asks.destination(entry, index);
+
+  if (dest && !dest.local) {
+    dest.open(id);
+    onOpened();
+
+    return;
+  }
+
+  connected.rail.select(id);
+  onOpened();
+  // The opened workstream's pane takes focus, so it must have mounted by now.
+  flush();
+  focusPane();
+};
+
+/** U505, U506, U8047b: one row for each part of each Ask, newest first; `onStopped` gets the text of an Ask the user stopped placing. */
+export const AskRows = (props: { onOpened: () => void; onStopped: (text: string) => void; keys: KeyScope }) => {
+  const connected = useConnectedProject();
+  const { asks, rail } = connected;
 
   const parts = createMemo(() => {
     const shown = new Set<string>();
@@ -65,18 +86,10 @@ export const AskRows = (props: { onOpened: () => void; keys: KeyScope }) => {
     return dest && placement.kind !== "unclear" && placement.kind !== "extension" ? copy.askWhere(dest.project.name, name) : name;
   };
 
-  const open = (id: string | null): void => {
-    if (id !== null) rail.select(id);
-    props.onOpened();
-    // The opened workstream's pane takes focus, so it must have mounted by now.
-    flush();
-    focusPane();
-  };
-
   const live = () => parts().filter(row => isUnresolved(asks, row.entry, row.index, row.part));
 
   const rows = (items: ReturnType<typeof parts>) => <ul class="ask-rows" aria-label={copy.askRows}>
-    <For each={items}>{({ entry, part, index, live }) => <AskRow live={live} keys={props.keys} entry={entry} part={part} index={index} where={where(entry, index, part)} workstream={workstreamOf(part)} open={open} />}</For>
+    <For each={items}>{({ entry, part, index, live }) => <AskRow live={live} keys={props.keys} entry={entry} part={part} index={index} where={where(entry, index, part)} workstream={workstreamOf(part)} stopped={props.onStopped} onOpened={props.onOpened} />}</For>
   </ul>;
 
   return <Show when={live().length > 0}><div class="ask-content">
@@ -87,8 +100,9 @@ export const AskRows = (props: { onOpened: () => void; keys: KeyScope }) => {
   </div></Show>;
 };
 
-const AskRow = (props: { live: boolean; keys: KeyScope; entry: AskEntry; part: AskPart; index: number; where: string; workstream: string | null; open: (id: string | null) => void }) => {
-  const { asks, rail, project } = useConnectedProject();
+const AskRow = (props: { live: boolean; keys: KeyScope; entry: AskEntry; part: AskPart; index: number; where: string; workstream: string | null; stopped: (text: string) => void; onOpened: () => void }) => {
+  const connected = useConnectedProject();
+  const { asks, rail, project } = connected;
 
   let button: HTMLButtonElement | undefined;
   const [isLinkFocused, setIsLinkFocused] = createSignal(false);
@@ -119,13 +133,7 @@ const AskRow = (props: { live: boolean; keys: KeyScope; entry: AskEntry; part: A
 
     if (!target) return;
 
-    // U6271c: a Workstream of another Project is reached by showing that Project first.
-    const other = foreign();
-
-    if (other) {
-      other.open(target.id);
-      props.open(null);
-    } else props.open(target.id);
+    openPart(connected, props.entry, props.index, target.id, props.onOpened);
   };
 
   /** U505: once typed, the Door's own live Status; never text a model wrote. */
@@ -146,6 +154,8 @@ const AskRow = (props: { live: boolean; keys: KeyScope; entry: AskEntry; part: A
 
   const candidates = () => (props.part.placement.kind === "unclear" ? props.part.placement.candidates : []);
   const others = () => rail.nodes.filter((each) => each.kind === "workstream" && !candidates().includes(each.id));
+
+  const stop = (): void => void asks.pick(props.entry.key, props.index, { kind: "drop" }).then(failure => { if (failure === null) props.stopped(props.entry.text); });
 
   const linked = () => findTargets(props.part.text, true).length > 0;
 
@@ -172,7 +182,9 @@ const AskRow = (props: { live: boolean; keys: KeyScope; entry: AskEntry; part: A
         <Show when={status()}>{(live) => <Tip kind="changing" text={live().kind === "error" ? live().label : LABELS[live().kind]}>{(trigger) => <span {...trigger()} class="ask-kind"><KindGlyph kind={shownKind(live(), dismissed())} /></span>}</Tip>}</Show>
         <Tip kind="changing" text={props.where} disabled={!isNameCut()}>{(trigger) => <span {...trigger({ ref: name })} class="ask-name">{props.where}</span>}</Tip>
       </span>
-      <span class="ask-state" data-state={props.part.state}>{STATE_WORDS[props.part.state]}</span>
+      <span class="ask-state" data-state={props.part.state}>{STATE_WORDS[props.part.state]}<Show when={props.part.state === "placing"}>
+        <IconButton aria-label={copy.askStopPlacing} aria-disabled={props.entry.pending ? "true" : undefined} class="ask-stop" onClick={stop}><Icon name="x" /></IconButton>
+      </Show></span>
     </>
     );
   };

@@ -62,7 +62,8 @@ it.each([false, true].flatMap(editable => ["Evidence", "For Agents"].map(label =
   const section = `details[data-pad-agents]:has(> summary[aria-label="${name}"])`;
   const query = JSON.stringify(section);
   expect(await read(`document.querySelector(${query}).open`)).toBe(false);
-  expect(await read(`document.querySelector(${query}).querySelector('textarea').readOnly`)).toBe(!editable);
+  const field = editable ? "textarea" : ".pad-agents-body";
+  expect(await read(`document.querySelector(${query}).querySelector('textarea') === null`)).toBe(!editable);
 
   for (const input of ["pointer", "Return", "Space"]) {
     await browser("focus", `${section} summary`);
@@ -76,7 +77,7 @@ it.each([false, true].flatMap(editable => ["Evidence", "For Agents"].map(label =
         const summary = section.querySelector('summary');
         return {
           expanded: summary.getAttribute('aria-expanded'),
-          visible: section.querySelector('textarea').checkVisibility(),
+          visible: section.querySelector('${field}').checkVisibility(),
           focused: document.activeElement === summary,
           othersClosed: [...section.closest('.ProseMirror').querySelectorAll('details[data-pad-agents]')].filter(d => d !== section).every(d => !d.open),
         };

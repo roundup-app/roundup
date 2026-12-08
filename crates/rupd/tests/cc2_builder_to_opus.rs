@@ -1,5 +1,5 @@
 //! CC2: a Builder on Sonnet whose PR's checks fail restarts on Opus with the same Effort, once,
-//! through a real Daemon, a fake `claude`, `wt` and `gh`.
+//! through a real Daemon, a fake `claude` and `gh`.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -35,7 +35,8 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(ok, "git {args:?}");
 }
 
-/// The Project is a git repository, and fake `wt` and `gh` on `PATH` report a failed required check.
+/// The Project is a git repository with a GitHub remote, and a fake `gh api` on `PATH` reports a
+/// failed required check on the open PR of any branch.
 fn forge(dir: &Path) {
     git(dir, &["init", "-q", "-b", "main"]);
     git(dir, &["add", "-A"]);
@@ -52,35 +53,32 @@ fn forge(dir: &Path) {
             "seed",
         ],
     );
+    git(
+        dir,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/widgets.git",
+        ],
+    );
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     script(
-        &bin.join("wt"),
-        r#"#!/bin/sh
-d=$(dirname "$0")
-case " $* " in *" --full "*) full=true ;; *) full=false ;; esac
-rows=""
-for path in $(git worktree list --porcelain | sed -n 's|^worktree \(.*/worktrees/.*\)|\1|p'); do
-  rows="$rows{\"branch\":\"roundup/$(basename "$path")\",\"worktree\":{\"path\":\"$path\"},\"checks\":{\"status\":\"failed\",\"source\":\"pr\",\"stale\":false},\"pr\":{\"number\":23}},"
-done
-echo "{\"schema\":2,\"repo\":{},\"collected\":{\"ci\":$full,\"summary\":false},\"items\":[${rows%,}]}"
-"#,
-    );
-    script(
         &bin.join("gh"),
         r#"#!/bin/sh
-d=$(dirname "$0")
-case "$1 $2" in
-"pr view") echo "{\"number\":23,\"headRefOid\":\"$(git rev-parse HEAD)\",\"url\":\"https://github.com/acme/widgets/pull/23\"}" ;;
-"pr checks") cat "$d/checks.json"; exit 1 ;;
+for ep; do :; done
+pull="{\"number\":23,\"state\":\"open\",\"draft\":false,\"html_url\":\"https://github.com/acme/widgets/pull/23\",\"head\":{\"ref\":\"work\",\"sha\":\"$(git rev-parse HEAD)\"},\"base\":{\"ref\":\"main\",\"sha\":\"0\"},\"auto_merge\":null,\"mergeable\":true}"
+case "$ep" in
+*"/pulls?"*) body="[$pull]" ;;
+*/pulls/*) body="$pull" ;;
+*/check-runs*) body='{"check_runs":[{"id":1,"name":"check","status":"completed","conclusion":"failure"},{"id":2,"name":"rules","status":"completed","conclusion":"success"}]}' ;;
+*/status) body='{"statuses":[]}' ;;
+*/rules/branches/*) body='[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"check"},{"context":"rules"}]}}]' ;;
 esac
+printf 'HTTP/2.0 200 OK\n\n%s' "$body"
 "#,
     );
-    std::fs::write(
-        bin.join("checks.json"),
-        r#"[{"name":"check","bucket":"fail"},{"name":"rules","bucket":"pass"}]"#,
-    )
-    .unwrap();
 }
 
 async fn tree(run: &Run) -> Vec<Value> {

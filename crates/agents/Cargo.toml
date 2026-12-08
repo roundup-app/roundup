@@ -22,6 +22,8 @@ regex.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 flate2 = "1"
+# WF8928: Worktree state read in process; `git` still writes (docs/worktrees.md).
+git2 = { version = "0.21", default-features = false }
 fs-more = "0.8.1"
 sha2 = "0.10"
 base64.workspace = true
@@ -51,7 +53,6 @@ native = { path = "../native", default-features = false }
 nix = { version = "0.28", default-features = false, features = ["mman"] }
 
 [dev-dependencies]
-git2 = { version = "0.21", default-features = false }
 terminal = { path = "../terminal", features = ["test-support"] }
 agents = { path = ".", features = ["test-support"] }
 stats_alloc = "0.1"

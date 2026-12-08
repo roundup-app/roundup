@@ -247,6 +247,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Report id (`report`, `<agent>:<seq>`, `seq::next`) | same | — |
 | Outbox (`CiReport`, `CiKind`, `CiKind::TerminalGap`, `CiKind::Commands`, `ci::Outbox`) | same | — |
 | GitHub channel (`github_channel::Channel`: rupd's read of the CI reports a run pushed to `refs/roundup/runs/`, through the user's `gh` with ETags and by git, handed to the apply function in `seq` order) | none | — |
+| GitHub fold (`github_fold::GithubFold`, `Folded`: a kept Worktree branch's open PR, CI and required-check evidence, asked through the user's `gh api` with ETags only once kept, after a push or an Agent's `gh` command, and every 60 s while a check runs or auto-merge is armed; each answer carries `read_at`) | none | — |
 | GitHub send (`github_send::Sender`: rupd's saved-then-sent starts and stops of a CI run, a start pushing `refs/roundup/inbox/<run key>` then dispatching `roundup-ci.yml`, a stop pushing `refs/roundup/stop/<hold>` then cancelling the run) | none | — |
 | Mark (`report_marks`, `read_mark`, `write_mark`) | same | — |
 | Steer (`PromptError`) | same | inject, nudge |
@@ -322,7 +323,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Kept Events (`SubscribeParams.kept`) | same | — |
 | Rail visibility (`RailVisibility`, `SetVisibilityParams`, `agent.setVisibility`, `agent_set_visibility`) | shown, internal | — |
 | Rail rename (`rail.renamed`, `RailRenamed`) | same | — |
-| Removal failure (`rail.removalFailed`, `RailRemovalFailed`) | same | — |
+| Removal failure (`rail.removalFailed`, `RailRemovalFailed`, `causes`, `RemovalCause`, `RemovalStep`) | same | — |
 | Event number (`seq`) | same | — |
 | Event head (`head`) | same | — |
 | Output log | same | — |
@@ -468,6 +469,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Placement request (`placement::Request`, `EarlierAsk`) | same | — |
 | Placed part (`PlacedPart`, `PlaceParams`, `ProjectTree`, `ask.place`) | same | — |
 | Placement call (`PlacementCall`, `Agents::placement_call`) | same | — |
+| Ask guess (`ask::guess`, `ask::Guess`, `ask.guess`, `GuessCall`, `Agents::guess_call`) | same | — |
 | Deliverable | Made | — |
 | Completion (`Completion`, `AgentCompleted`, `agent.completed`, `Agents::turn_identity`) | same | — |
 | Publication fact (`DeliverablePublished`, `deliverable.published`) | same | — |

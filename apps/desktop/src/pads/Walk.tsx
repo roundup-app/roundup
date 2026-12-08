@@ -1,5 +1,6 @@
 import "./styles.css";
 
+import type { JSX } from "@solidjs/web";
 import type { Tokens } from "marked";
 import { lazyOnIdle } from "../app/idleChunks";
 import { createEffect, createSignal, For, Loading, onCleanup, Show, untrack, type Accessor } from "solid-js";
@@ -21,6 +22,9 @@ const PadRichEditor = lazyOnIdle("pad.editor", () => import("./PadRichEditor").t
 
 /** Below this pane width the outline and a step column do not fit side by side, so the outline folds into one row (PW8). */
 const SIDE_BY_SIDE = 720;
+
+/** U8081: how far from a side of the step area the strip reaches, in px. */
+const STRIP = 64;
 
 /** U8080a: a heading's inline tokens as the Pad draws them; a link shows its words only. */
 const Marks = (props: { marks: readonly Tokens.Generic[] }) => <For each={props.marks}>{token => {
@@ -52,8 +56,28 @@ const Row = (props: { step: WalkStep; done: boolean; current: boolean; onPick: (
   );
 };
 
+/** U8081: which strip of the step area a point falls in; the left strip exists only after step 1 and the right one only before the last. */
+const stripSide = (event: MouseEvent, area: HTMLElement, hasBack: boolean, hasNext: boolean) => {
+  const box = area.getBoundingClientRect();
+
+  if (event.clientX - box.left < STRIP) return hasBack ? "left" : null;
+
+  return hasNext && box.right - event.clientX < STRIP ? "right" : null;
+};
+
+/** U8081: a chevron in a strip of the step area; on the last step the Finish check mark sits at the end of the step heading, clear of the text. */
+const Arrow = (props: { at: "left" | "right"; label: string; keyName: string; shown: boolean; finish?: boolean; onFocus: (at: "left" | "right" | null) => void; onPress: () => void }) => (
+  <Tip kind="changing" text={`${props.label} (${props.keyName})`}>
+    {trigger => (
+      <button {...trigger({ onFocusIn: () => props.onFocus(props.at), onFocusOut: () => props.onFocus(null) })} type="button" class="walk-arrow" data-side={props.at} data-shown={props.shown || props.finish ? "" : undefined} data-finish={props.finish ? "" : undefined} aria-label={props.label} onClick={props.onPress}>
+        <Icon name={props.finish ? "check" : props.at} />
+      </button>
+    )}
+  </Tip>
+);
+
 /** PW1 to PW6: a Pad read one top-level step at a time, forward and back, read-only. `onFinish` runs once per finish; the caller decides where focus goes (PW5). */
-export const Walk = (props: { name: string; text: string; storage: ReturnType<typeof walkStorage>; reducedMotion: Accessor<boolean>; onFinish: () => void; /** PW11: opens at the step holding this heading, else at the saved step. */ heading?: string | undefined; /** PW12: a step to open at, ahead of the heading and the saved step. */ at?: number | undefined; /** PW5: a walk opened with no link stays open at step 1 after Finish. */ stays?: boolean; /** PW12: the walk's Edit key. */ onEdit?: () => void }) => {
+export const Walk = (props: { /** PV1: the Pad's header, drawn in the step's column so the title, touch line and body share one left edge. */ head?: JSX.Element; name: string; text: string; storage: ReturnType<typeof walkStorage>; reducedMotion: Accessor<boolean>; onFinish: () => void; /** PW11: opens at the step holding this heading, else at the saved step. */ heading?: string | undefined; /** PW12: a step to open at, ahead of the heading and the saved step. */ at?: number | undefined; /** PW2: opened by a walk link, whose Finish sends the sender's Message; a one-step walk opened without one shows no walk chrome (U8081c). */ linked?: boolean; /** PW12: the walk's Edit key. */ onEdit?: () => void }) => {
   const steps = untrack(() => walkSteps(props.text, props.name));
   const last = steps.length - 1;
   const stepAt = (at: number) => steps[at] ?? steps[last] ?? { title: props.name, text: props.text, marks: [{ type: "text", raw: props.name, text: props.name }] };
@@ -141,11 +165,6 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
     finished = true;
     remember(null);
     props.onFinish();
-
-    if (props.stays) {
-      finished = false;
-      setIndex(0);
-    }
   };
 
   const next = () => (index() === last ? finish() : go(index() + 1));
@@ -176,6 +195,37 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
     if (editKey(event, onButton) || stepKey(event, onButton)) event.preventDefault();
   };
 
+  const bare = () => steps.length === 1 && !props.linked;
+  const [side, setSide] = createSignal<"left" | "right" | null>(null);
+  const [focused, setFocused] = createSignal<"left" | "right" | null>(null);
+
+  const onTextLine = (event: MouseEvent, target: Element) => {
+    if (!body?.contains(target) || target === body) return false;
+
+    const range = document.createRange();
+
+    range.selectNodeContents(target);
+
+    return [...range.getClientRects()].some(box => event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom);
+  };
+
+  const onStripClick = (event: MouseEvent) => {
+    const target = event.target;
+
+    if (!(event.currentTarget instanceof HTMLElement) || !(target instanceof Element) || target.closest("a, button, input, textarea, [contenteditable=true]") || !window.getSelection()?.isCollapsed) return;
+
+    const scrolled = scroller();
+
+    if (scrolled && target === scrolled && event.clientX >= scrolled.getBoundingClientRect().left + scrolled.clientWidth) return;
+
+    if (onTextLine(event, target)) return;
+
+    const at = stripSide(event, event.currentTarget, index() > 0, index() < last);
+
+    if (at === "left") go(index() - 1);
+    else if (at === "right") next();
+  };
+
   const outline = () => (
     <div class="walk-steps">
       <For each={steps}>{(step, at) => <Row step={step} done={at() < index()} current={at() === index()} onPick={() => { go(at()); setListOpen(false); }} />}</For>
@@ -183,36 +233,30 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
   );
 
   return (
-    <section class="walk" ref={el => { root = el; watch(el); }} tabindex="-1" aria-label={props.name} data-walk data-step={index() + 1} data-steps={steps.length} data-folded={folded() ? "" : undefined} onKeyDown={onKeyDown}>
-      <nav class="walk-outline" aria-label={copy.walkOutline}>
-        <Show when={folded()} fallback={<><Show when={!props.stays}><h2 class="walk-name">{props.name}</h2></Show>{outline()}</>}>
+    <section class="walk" ref={el => { root = el; watch(el); }} tabindex="-1" aria-label={props.name} data-walk data-step={index() + 1} data-steps={steps.length} data-folded={folded() ? "" : undefined} data-bare={bare() ? "" : undefined} onKeyDown={onKeyDown}>
+      <Show when={!bare()}><nav class="walk-outline" aria-label={copy.walkOutline}>
+        <Show when={folded()} fallback={outline()}>
           <Collapsible.Root open={listOpen()} onOpenChange={open => setListOpen(open)}>
             <Collapsible.Trigger data-button="quiet" class="walk-fold">{copy.walkFolded(index() + 1, steps.length)}<Marks marks={stepAt(index()).marks} /></Collapsible.Trigger>
             <Collapsible.Content>{outline()}</Collapsible.Content>
           </Collapsible.Root>
         </Show>
-      </nav>
-      <div class="walk-main" data-pad-width={appSettings().padWidth}>
+      </nav></Show>
+      <div class="walk-main" data-pad-width={appSettings().padWidth} onPointerMove={event => setSide(stripSide(event, event.currentTarget, index() > 0, index() < last))} onPointerLeave={() => setSide(null)} onClick={onStripClick}>
+        {props.head}
         <div class="walk-step" ref={slide}>
-          <header class="walk-head">
+          <Show when={!bare()}><header class="walk-head">
             <h2 class="walk-title"><Marks marks={stepAt(index()).marks} /></h2>
-            <Show when={!folded()}><span class="walk-count" aria-live="polite">{copy.walkCount(index() + 1, steps.length)}</span></Show>
-          </header>
+            <Show when={index() === last}><Arrow at="right" finish label={copy.walkFinish} keyName="Enter" shown onFocus={setFocused} onPress={next} /></Show>
+          </header></Show>
           <div class="walk-body pad-body" ref={el => { body = el; makeEventListener(el, "scroll", measure, { capture: true }); }} data-more={more() ? "" : undefined}>
             <DrawerExpandContext value={null}><Loading>
               <PadRichEditor label={props.name} text={stepAt(index()).text} readonly onChange={() => {}} onText={() => {}} onBlur={() => {}} onReady={ready => { editor = ready; ready.setText(stepAt(index()).text); queueMicrotask(measure); }} />
             </Loading></DrawerExpandContext>
           </div>
         </div>
-        <footer class="walk-foot">
-          <Show when={index() > 0}>
-            <button type="button" data-button="quiet" onClick={() => go(index() - 1)}>{copy.walkBack}</button>
-          </Show>
-          <span class="walk-keys">{copy.walkHint}</span>
-          <button type="button" class="walk-next" data-button="primary" onClick={next}>
-            <Show when={index() === last} fallback={copy.walkNext}>{copy.walkFinish}</Show>
-          </button>
-        </footer>
+        <Show when={index() > 0}><Arrow at="left" label={copy.walkBack} keyName="←" shown={side() === "left" || focused() === "left"} onFocus={setFocused} onPress={() => go(index() - 1)} /></Show>
+        <Show when={!bare() && index() < last}><Arrow at="right" label={copy.walkNext} keyName="→" shown={side() === "right" || focused() === "right"} onFocus={setFocused} onPress={next} /></Show>
       </div>
     </section>
   );

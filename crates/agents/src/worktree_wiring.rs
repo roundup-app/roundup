@@ -6,9 +6,9 @@ use contracts::agent::{
 };
 
 impl Agents {
-    /// G3, OC8788a: how far the Agent's Worktree is from its Base, as the Daemon holds it. A read
-    /// starts no process once the state is kept; the first read of a Worktree computes it once.
-    /// `fresh` (RWM1b) runs git whatever moved.
+    /// G3, OC8788a, WF8928d: how far the Agent's Worktree is from its Base, as the Daemon holds it.
+    /// A read of a kept Worktree answers from memory: it starts no process and reads no file. The
+    /// first read of a Worktree computes it once. `fresh` (RWM1b) reads the Worktree whole now.
     pub(super) async fn worktree_state(
         &self,
         id: &str,
@@ -18,14 +18,22 @@ impl Agents {
         let Some(record) = record else {
             return Err(RpcError::new(code::NOT_FOUND, format!("no_worktree: {id}")));
         };
-        if self.shared.worktree_holds.take_dirty(id) || fresh {
-            self.shared.recompute(id).await;
-        }
         if let Some(state) = self.shared.worktree_holds.kept(id, &record) {
-            return Ok(state);
+            if !fresh {
+                return Ok(state);
+            }
+            let changes = worktree::Changes {
+                refs: true,
+                rescan: true,
+                ..worktree::Changes::default()
+            };
+            self.shared.recompute(id, changes).await;
+            if let Some(state) = self.shared.worktree_holds.kept(id, &record) {
+                return Ok(state);
+            }
         }
-        let state = self.shared.compute_worktree_state(id, fresh).await?;
-        self.shared.hold_worktree(id, record, state.clone());
+        let (state, fold) = self.shared.first_worktree_state(id, fresh).await?;
+        self.shared.hold_worktree(id, record, state.clone(), fold);
         Ok(state)
     }
 
@@ -166,11 +174,13 @@ impl Agents {
         let (git, plan_project, plan_id) =
             (self.shared.git.bounded(), project.clone(), id.to_owned());
         let branch = branch.map(str::to_owned);
+        let planning = std::time::Instant::now();
         let mut plan = tokio::task::spawn_blocking(move || {
             git.plan_on(&plan_project, &plan_id, branch.as_deref())
         })
         .await
         .map_err(RpcError::internal)??;
+        worktree::spawn_trace(id, "plan", planning);
         let spare = self.shared.claim_spare();
         if let Some(spare) = &spare {
             plan.worktree.path.clone_from(spare);
@@ -197,7 +207,6 @@ impl Agents {
             Ok(made) => {
                 if let Some(spare) = &spare {
                     self.shared.consume_spare(spare);
-                    self.shared.keep_spares_later();
                 }
                 made
             }
@@ -416,7 +425,6 @@ pub(super) fn evidence_wire(evidence: Evidence, stale: bool) -> WorktreeEvidence
         },
         Evidence::Incomplete(gap) => incomplete(match gap {
             Gap::NoRequiredChecks => S::Incomplete,
-            Gap::StaleHead => S::StaleHead,
             Gap::ReadFailed => S::Unknown,
             Gap::GhMissing
             | Gap::Refused

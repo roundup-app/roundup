@@ -3,6 +3,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rpc::RpcError;
 
@@ -83,15 +84,29 @@ impl Git {
         worktree: &Worktree,
         discard: bool,
     ) -> Result<Option<PathBuf>, RpcError> {
+        self.remove_aside_tracked(project, worktree, discard, &AtomicBool::new(false))
+    }
+
+    /// `remove_aside`, with `saved` set once the work is saved (or none is to be), so a caller
+    /// that sees it fail can tell the save from the delete (RM9142a).
+    pub fn remove_aside_tracked(
+        &self,
+        project: &Path,
+        worktree: &Worktree,
+        discard: bool,
+        saved: &AtomicBool,
+    ) -> Result<Option<PathBuf>, RpcError> {
         if worktree.adopted || self.is_occupied(&worktree.path) {
             return Ok(None);
         }
+        saved.store(discard, Ordering::Relaxed);
         let enrolled = self.is_enrolled(&worktree.path);
         if enrolled || !worktree.path.try_exists().map_err(failed)? {
             if discard {
                 self.discard(project, worktree)?;
             } else {
                 self.save_work(project, worktree)?;
+                saved.store(true, Ordering::Relaxed);
                 self.remove_landed(project, worktree)?;
             }
             return Ok(None);
@@ -102,6 +117,7 @@ impl Git {
         if !discard {
             self.save_work(project, worktree)?;
         }
+        saved.store(true, Ordering::Relaxed);
         // AF8717j: whatever branch the folder is on, or none, or a folder git lost.
         let (entry, made) = self.listing(project, worktree)?;
         let aside = set_aside(&worktree.path)?;
@@ -382,7 +398,7 @@ impl Git {
     }
 }
 
-fn made_record(worktree: &Worktree) -> String {
+pub(super) fn made_record(worktree: &Worktree) -> String {
     format!("refs/roundup/made/{}", worktree.agent_key())
 }
 

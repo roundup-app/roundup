@@ -20,6 +20,7 @@ Policy: no new binding. Naming an action adds no chord, no menu accelerator and 
 | `⌘T` | `terminal.new` | — |
 | `⌘K` | `leader.open` | — |
 | `⌃⌘J` | `attention.jump` | — |
+| `⇧⌘J` | `attention.other-project` | — |
 | quick-add (configured) | `todo.capture` | — |
 | `⌘B` | `terminal.switch` | — |
 | `⌘=` `⌘-` `⌘0` `⌘F` | `terminal.text-larger` `terminal.text-smaller` `terminal.text-reset` `terminal.find` | — |

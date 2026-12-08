@@ -251,8 +251,6 @@ pub fn types() -> specta::Types {
         .register::<crate::project::RenameParams>()
         .register::<crate::project::Requested>()
         .register::<crate::project::AgentResources>()
-        .register::<crate::project::ResourceTotal>()
-        .register::<crate::project::Resources>()
         .register::<crate::project::ImportPeriod>()
         .register::<crate::project::ImportDiscoverParams>()
         .register::<crate::project::ImportCandidate>()

@@ -1,5 +1,5 @@
 import { leaderKey } from "../keys/leaderFixture";
-import { cleanup, render, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it } from "vitest";
 import { RequestedApp as App } from "../testing/requestedApp";
 import { agent } from "../testing/nodes";
@@ -24,6 +24,28 @@ describe("u186 keys", () => {
 
     leaderKey("KeyJ", { shiftKey: true });
     await waitFor(() => expect(open()).toBe("docs"));
+  });
+
+  it("u186b_shift_cmd_j_runs_the_leader_shift_j_action_and_never_reaches_a_terminal", async () => {
+    await openTabs({
+      api: [agent("a1", "needs-you", "x")],
+      web: [],
+      docs: [agent("d1", "needs-you", "x")],
+    });
+
+    const terminal = document.body.appendChild(document.createElement("textarea"));
+
+    terminal.className = "xterm-helper-textarea";
+    terminal.focus();
+
+    // The chord is handled in the capture phase, so a Terminal never gets it: the press is cancelled.
+    expect(fireEvent.keyDown(terminal, { code: "KeyJ", key: "J", metaKey: true, shiftKey: true })).toBe(false);
+    await waitFor(() => expect(tab("api").getAttribute("aria-selected")).toBe("true"));
+    await waitFor(() => expect(rowSelected("a1")).toBe("true"));
+
+    fireEvent.keyDown(terminal, { code: "KeyJ", key: "J", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(tab("docs").getAttribute("aria-selected")).toBe("true"));
+    terminal.remove();
   });
 
   it("u186_with_one_marked_project_it_acts_as_leader_j_and_with_none_changes_nothing", async () => {

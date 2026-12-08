@@ -47,6 +47,7 @@ const observerTable = {
   "src/ask/dv5_rendered.test.ts": ["DV5", "DV6"],
   "src/ask/u505_ask_rows.test.tsx": ["U504", "U505"],
   "src/ask/u3787c_browser.test.ts": ["U3787c"],
+  "src/ask/u8048d_browser.test.ts": ["U8048d"],
   "src/bubbles/u2224_rendered.test.ts": ["U2224"],
   "src/bubbles/u2236_browser.test.ts": ["U2892", "U4459"],
   "src/bubbles/u3756ac_door_terminal.test.ts": ["U3756a", "U3756c"],

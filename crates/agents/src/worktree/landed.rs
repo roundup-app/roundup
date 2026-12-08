@@ -10,7 +10,7 @@ use rpc::RpcError;
 use super::{Git, failed};
 
 /// More files than this are not judged: each costs a few git reads.
-const JUDGED: usize = 200;
+pub(super) const JUDGED: usize = 200;
 
 impl Git {
     /// The remote-tracking ref the local branch `base` tracks, none for a Base without one.

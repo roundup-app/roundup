@@ -1,7 +1,26 @@
 import { Show, createContext, createEffect, createMemo, createUniqueId, mapArray, untrack, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { ErrorLine } from "./ErrorLine";
+import type { ActivationSource } from "../keys/registry";
+import type { Kind } from "@contracts/Kind";
 import { RecoveryButtons, type Dismissible } from "./recovery";
+
+/** What an event of U410 asks for. `key` is the acting Agent, so its repeats replace its Toast; `open` answers a failure line, or `null`. */
+export type Candidate = {
+  key: string;
+  /** Original Project and owning surface, captured by the producer. */
+  project?: string;
+  /** P3557c: the item a failure of `open` is about, such as `todo:7`; the same item opening again, deleted or saved clears that failure. */
+  item: string;
+  kind: Kind;
+  name: string;
+  line: string;
+  /** U413: this event is for the Agent the user has selected. */
+  selected: boolean;
+  /** U5232c: the owner turned `Sound` off for this Kind. */
+  silent?: boolean;
+  open: (source: ActivationSource) => Promise<string | null> | string | null;
+};
 
 /** U7310d: a message card has no time; `closed` answers the user closing the card. */
 export type MessageCard = { id: string; body: () => JSX.Element; closed: () => void; started: boolean };
@@ -10,10 +29,10 @@ export type MessageCard = { id: string; body: () => JSX.Element; closed: () => v
 export type Started = { started: boolean };
 
 /** U7310d: what a view needs of the App's Toast queue: it shows a card, and the returned call takes the card down. */
-export type MessageQueue = { message(card: MessageCard): () => void; /** U7471a: text a view's failure starts with when the card shows; empty when the view's Project is shown. */ origin?: () => string };
+export type MessageQueue = { message(card: MessageCard): () => void; /** U8047d: a card for something that happened because of what the user did; the App's queue has it. */ notify?: ((candidate: Candidate) => void) | undefined; /** U7471a: text a view's failure starts with when the card shows; empty when the view's Project is shown. */ origin?: () => string };
 
 /** U7471a: the queue a Project's views reach: a failure raised while the Project is not shown starts with its name and ` · `. */
-export const projectMessageQueue = (queue: MessageQueue, name: string, shown: () => boolean): MessageQueue => ({ message: card => queue.message(card), origin: () => (shown() ? "" : `${name} · `) });
+export const projectMessageQueue = (queue: MessageQueue, name: string, shown: () => boolean): MessageQueue => ({ message: card => queue.message(card), notify: queue.notify, origin: () => (shown() ? "" : `${name} · `) });
 
 /** The App's Toast queue, as the views under it reach it. */
 export const ToastQueueContext = createContext<MessageQueue | null>(null);

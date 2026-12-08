@@ -228,6 +228,21 @@ fn settings_json(spec: &Spec<'_>, facts: &Facts) -> Result<Value, RpcError> {
     Ok(Value::Object(settings))
 }
 
+pub(super) const NO_FLICKER: &str = "CLAUDE_CODE_NO_FLICKER";
+pub(super) const ALTERNATE_SCREEN: &str = "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN";
+pub(super) const CODE_MODE: &str = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
+
+/// Whether the launch's tool options leave Claude Code's Code Mode out: its own `--tools` list
+/// or a deny rule of the user's.
+fn restricts_tools(spec: &Spec<'_>, facts: &Facts) -> bool {
+    let denies = facts
+        .carried
+        .pointer("/permissions/deny")
+        .and_then(Value::as_array)
+        .is_some_and(|rules| !rules.is_empty());
+    denies || (spec.lean.is_some() && profile(spec.role).tools.is_some())
+}
+
 /// User env wins over defaults; identity, PATH and the named lean exclusion are explicit.
 fn env(spec: &Spec<'_>, facts: &Facts, agent_id: String) -> Map<String, Value> {
     let mut env = Map::new();
@@ -247,6 +262,28 @@ fn env(spec: &Spec<'_>, facts: &Facts, agent_id: String) -> Map<String, Value> {
         {
             env.insert(key.into(), default.into());
         }
+    }
+    // A3516f: a user who did not pick another renderer keeps fullscreen after failed starts.
+    if facts
+        .carried
+        .get("tui")
+        .is_none_or(|tui| tui.as_str() == Some("fullscreen"))
+        && [NO_FLICKER, ALTERNATE_SCREEN].iter().all(|name| {
+            facts.carried.pointer(&format!("/env/{name}")).is_none()
+                && !spec.launcher.user_defaults.contains(name)
+        })
+    {
+        env.insert(NO_FLICKER.into(), "1".into());
+    }
+    // A3516g: Claude Code warns at every start where tool options leave Code Mode out.
+    if restricts_tools(spec, facts)
+        && (facts
+            .carried
+            .pointer(&format!("/env/{CODE_MODE}"))
+            .is_some()
+            || spec.launcher.user_defaults.contains(CODE_MODE))
+    {
+        env.insert(CODE_MODE.into(), "0".into());
     }
     env.insert("ROUNDUP_AGENT_ID".into(), agent_id.into());
     env.insert("PATH".into(), facts.path.to_string_lossy().into());

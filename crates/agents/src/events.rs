@@ -490,6 +490,9 @@ impl Shared {
             if claude_code::toolcall::changes_checkout(&tracked.call.tool) {
                 self.git.note_tool_call(id);
             }
+            if claude_code::toolcall::ran_gh(&tracked.call) {
+                self.worktree_holds.ask(id);
+            }
             self.bus.emit(
                 actor.clone(),
                 EventData::AgentToolCall(Box::new(contracts::agent::ToolCallEvent {
