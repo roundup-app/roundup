@@ -109,8 +109,10 @@
   background: var(--sunken);
 }
 
-/* The first row's last cell: the remote chip and Close, in the row's flow beside the head's name and note icon. */
+/* The first row's last cell: the remote chip, the state mark and Close, in the row's flow beside the head's name and note icon. */
 .changes-corner { display: flex; flex: none; align-items: center; gap: var(--space-2); }
+/* Until a pane's head holds the corner, the view draws it at its own top-right, over no row of controls. */
+.changes-corner[data-placed="view"] { position: absolute; inset-block-start: 0; inset-inline-end: 0; z-index: 1; block-size: var(--changes-row); padding-inline-end: var(--space-2); }
 .changes-view .module-head { flex: none; box-sizing: border-box; block-size: var(--changes-row); padding-inline-end: var(--space-2); }
 .changes-view[hidden] { display: none; }
 
