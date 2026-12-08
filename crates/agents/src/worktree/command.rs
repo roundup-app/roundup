@@ -82,7 +82,7 @@ impl Git {
     }
 
     /// G2a: `run`, whose bound restarts each time `folder`'s size changes, up to `CHANGING_CAP`:
-    /// a checkout or removal that is still writing goes on, and one that stalls still ends.
+    /// a checkout that is still writing goes on, and one that stalls still ends.
     pub(super) fn run_while_changing(
         &self,
         project: &Path,

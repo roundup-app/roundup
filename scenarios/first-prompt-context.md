@@ -1,6 +1,6 @@
 # The startup Context never refuses a first prompt
 
-Module: `crates/agents`. Ids: FPC1, FPC2. Acceptance for #9122. Ownership: `crates/agents/src/steer.rs`, `crates/agents/src/spawn.rs` and tests in `crates/agents`. It adds no RPC, contract type or domain term; it bounds the Context that A5556a's startup guidance appends (`scenarios/agent-lifecycle.md`, **A5556a every user-started Agent waits for the user's input**) by B1's body limit.
+Module: `crates/agents`. Ids: FPC1, FPC2, FPC3. Acceptance for #9122 and #9139. Ownership: `crates/agents/src/steer.rs`, `crates/agents/src/spawn.rs` and tests in `crates/agents`. It adds no RPC, contract type or domain term; it bounds the Context that A5556a's startup guidance appends (`scenarios/agent-lifecycle.md`, **A5556a every user-started Agent waits for the user's input**) by B1's body limit.
 
 ## Checks on main
 
@@ -13,4 +13,6 @@ Module: `crates/agents`. Ids: FPC1, FPC2. Acceptance for #9122. Ownership: `crat
 
 **FPC2 A prompt over the limit is refused at the spawn.** Given `agent.spawn` with a prompt longer than 8192 bytes, when it is called, then it is refused with `body must be 1 to 8192 bytes` (code -32602) before the row starts, so no Agent row, Terminal or delivery exists. Test: `fpc2_a_prompt_over_8192_bytes_is_refused_before_the_row_starts` in `crates/agents` (a 9000-byte prompt: the error, and no new row).
 
-Policy: FPC1 and FPC2 change neither B1's limit nor the content of the Context text; only how much of it a delivery carries.
+**FPC3 The pin line counts toward the limit at the spawn.** Given `agent.spawn` with an order or prompt and a pin whose facts or draft give it a pin line (A8645f), when the order text with its pin line, as the first delivery will carry it, is longer than 8192 bytes, then the spawn is refused with `body must be 1 to 8192 bytes` (code -32602) before the row starts, so no Agent row, Terminal or delivery exists, and when it is at most 8192 bytes the first delivery is `submitted`, never refused. A pin with no fact and no draft has no line and adds no bytes (amends FPC2's count). Test: `fpc3_a_pin_line_over_the_limit_is_refused_at_the_spawn` in `crates/agents` (a pin with facts and a prompt whose text is 8150 bytes: the error and no new row; the same pin with a 4 KB prompt: delivery `submitted`).
+
+Policy: FPC1 to FPC3 change neither B1's limit nor the content of the Context text; only how much of it a delivery carries.
