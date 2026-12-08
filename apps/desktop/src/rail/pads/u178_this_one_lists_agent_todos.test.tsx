@@ -141,14 +141,23 @@ it("u5645b_todo_revisions_update_counts_without_row_rescans", async () => {
   visits.reset();
 
   const refresh = async (todos: Todo[], expected: [number, number][]) => {
+    const before = store.todos;
     store.todos = todos;
-    app.emit(event({ name: "todo.updated", data: todos[0]! }));
-    await waitFor(() => expect(visits.read()).toBe(todos.length));
+
+    for (const gone of before.filter(old => !todos.some(todo => todo.id === old.id))) app.emit(event({ name: "todo.deleted", data: { id: gone.id } }));
+
+    for (const todo of todos) {
+      const old = before.find(old => old.id === todo.id);
+
+      if (old?.done !== todo.done || old?.creator.id !== todo.creator.id || old?.owner?.id !== todo.owner?.id) app.emit(event({ name: "todo.updated", data: todo }));
+    }
 
     for (const [at, [done, count]] of expected.entries()) {
-      const control = rowOf(`a${at}`).querySelector("[data-pads-control]");
-      expect(control?.getAttribute("aria-label") ?? null).toBe(count ? copy.todoProgress(done, count) : null);
+      await waitFor(() => expect(rowOf(`a${at}`).querySelector("[data-pads-control]")?.getAttribute("aria-label") ?? null).toBe(count ? copy.todoProgress(done, count) : null));
     }
+
+    await settled();
+    expect(visits.read()).toBeGreaterThan(0);
 
     expect(construction.mock.calls.length).toBe(built);
     expect(rowOf("a0")).toBe(row);

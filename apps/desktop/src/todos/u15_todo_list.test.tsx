@@ -91,17 +91,7 @@ describe("u15 Todo list", () => {
     expect(callsTo(app, "todo.list")).toHaveLength(1);
   });
 
-  it("u15_the_list_never_calls_todo_get", async () => {
-    const { app, store } = await mountTodos([todo(1)]);
-    await screen.findByText(/todo 1/);
-    store.todos = [todo(1, { title: "changed" })];
-
-    app.emit(todoEvent("todo.updated", todo(1)));
-    await screen.findByText(/changed/);
-
-    expect(callsTo(app, "todo.get")).toEqual([]);
-  });
-
+  // Rule 10: re8934a_a_todo_push_reads_one_row proves a push reads its one Todo; the removed u15_the_list_never_calls_todo_get asserted the opposite.
   it("u15_a_slow_older_answer_never_overwrites_a_newer_one", async () => {
     const { app, store } = await mountTodos([todo(1)]);
     await screen.findByText(/todo 1/);
@@ -222,5 +212,5 @@ it("u3808_the_app_refetches_handed_facts_on_unchanged_value_events_and_keeps_unk
   await m.todos.reload();
   expect(m.todos.handed()).toEqual([]);
   expect(m.todos.handedFailure()).toBeNull();
-  expect(m.app.calls.filter(call => call.method !== "todo.list" && call.method !== "todo.listHanded").filter(call => call.method.startsWith("todo."))).toEqual([]);
+  expect(m.app.calls.filter(call => call.method !== "todo.list" && call.method !== "todo.listHanded" && call.method !== "todo.get").filter(call => call.method.startsWith("todo."))).toEqual([]);
 });
