@@ -381,7 +381,7 @@ const PadBody = (props: {
   const { reading, walkAt, edit, done, finish, editFocus, mount } = createPadReading({
     kept: () => Boolean(recovered) || invalid(), text: opened.text, name, origin, initialFocus: props.initialFocus, editor: () => editor, act,
     save, saved: () => cycle.save().kind === "clean" && actionFailure.message() === null, release: () => { editor = undefined; },
-  });
+  }, () => connected.drawer.close("key"));
 
   const exportToFile = () => act(() => exportPad(connected.app, name));
 
@@ -515,7 +515,7 @@ const PadBody = (props: {
         </Show>
         <Show when={reading()} fallback={<BusyButton kind="primary" busyLabel={copy.saving} onClick={() => done()}>{copy.done}</BusyButton>}><button type="button" data-button="primary" disabled={deleted()} onClick={edit}>{copy.edit}</button></Show>
       </div>
-      <PadChangesView changes={changes}><Show when={!reading()} fallback={<Walk name={name} text={origin()} storage={walkStorage(connected.project.path)} reducedMotion={connected.reducedMotion} heading={props.heading} at={walkAt()} stays onEdit={edit} onFinish={finish} />}><Loading>
+      <PadChangesView changes={changes}><Show when={!reading()} fallback={<Walk name={name} text={origin()} storage={walkStorage(connected.project.path)} reducedMotion={connected.reducedMotion} heading={props.heading} at={walkAt()} onEdit={edit} onFinish={finish} />}><Loading>
         <PadRichEditor
           toolbar={<Show when={maximised()}><SegmentGroup label={copy.padWidth} segments={copy.padWidths} value={width()} onValueChange={setWidth} /></Show>}
           initialFocus={editFocus()}

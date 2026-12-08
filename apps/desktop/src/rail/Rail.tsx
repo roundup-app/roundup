@@ -458,7 +458,7 @@ export const Rail = (props: { collapse?: () => void; peeked?: boolean; toggle?: 
 
   /** U6000a, U6000d: the row shows `starting` at once; launches fired while one is pending reach the Daemon in the order fired. Resolves with the new Agent's id. */
   const spawn = (prompt: string | null) => ({
-    draw: () => rail.drawNew("agent", copy.newAgent, null),
+    draw: () => rail.drawNew("agent", copy.newAgent, null, true),
     call: async () => (await launch(size => app.rpc("agent.spawn", { cwd: project.path, prompt, parent: null, model: null, effort: null, ...connected.machines.start() && { machine: connected.machines.start() }, ...size }))).id,
   });
 

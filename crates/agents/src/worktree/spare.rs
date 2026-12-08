@@ -6,13 +6,18 @@ use rpc::RpcError;
 
 use super::{Git, Provision, failed};
 
+/// The longest a Spare Worktree's files take to write.
+const FILL: std::time::Duration = std::time::Duration::from_secs(120);
+
 impl Git {
     /// Whether the Project's folder is on this machine, the only place a Spare Worktree is kept.
     pub(crate) fn keeps_spares(&self) -> bool {
         !self.is_forked() && matches!(self.remote(), Ok(None))
     }
 
-    /// The commit a new Spare Worktree at `path` starts on: the Project's `HEAD`, detached.
+    /// The commit a new Spare Worktree at `path` starts on: the Project's `HEAD`, detached. G2d:
+    /// the folder is added empty and its files are written outside the runner's lock, so a spawn's
+    /// own git writes never wait on them.
     pub(crate) fn add_spare(&self, project: &Path, path: &Path) -> Result<String, RpcError> {
         let commit = self.head(project)?;
         self.run(
@@ -20,12 +25,17 @@ impl Git {
             &[
                 "worktree",
                 "add",
+                "--no-checkout",
                 "--detach",
                 &path.to_string_lossy(),
                 &commit,
             ],
         )
         .map_err(failed)?;
+        if let Err(err) = self.network(path, &["checkout", "--force", "--detach", &commit], FILL) {
+            let _ = self.remove_spare(project, path);
+            return Err(failed(err.message));
+        }
         Ok(commit)
     }
 
@@ -92,7 +102,8 @@ impl Git {
             return;
         };
         for path in entries.flatten().map(|entry| entry.path()) {
-            if !path.is_dir() || !self.old_spare_is_clean(&path, &head) {
+            if !path.is_dir() || !self.is_detached(&path) || !self.old_spare_is_clean(&path, &head)
+            {
                 continue;
             }
             let removed = self

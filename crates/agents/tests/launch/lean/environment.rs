@@ -44,7 +44,7 @@ fn lc26_the_users_hooks_and_permissions_pass_through() {
 
 #[test]
 fn lc24_the_launch_adds_only_its_listed_keys() {
-    const LISTED: [&str; 12] = [
+    const LISTED: [&str; 14] = [
         "ROUNDUP_AGENT",
         "ROUNDUP_AGENT_ID",
         "RUPD_SOCKET",
@@ -55,6 +55,8 @@ fn lc24_the_launch_adds_only_its_listed_keys() {
         "CLAUDE_CODE_PLUGIN_DIR_WATCH",
         "CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF",
         "ENABLE_TOOL_SEARCH",
+        "CLAUDE_CODE_NO_FLICKER",
+        "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE",
         "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
         "", // A15's removed markers: `get_envs` reports a key with no value
     ];
@@ -123,6 +125,55 @@ fn lc24_the_launch_adds_only_its_listed_keys() {
             let path = settings["env"]["PATH"].as_str().unwrap();
             let shim = std::env::split_paths(path).any(|d| d.ends_with("7.bin"));
             assert!(!shim, "{label}: no shim");
+        }
+    }
+}
+
+#[test]
+fn a3516g_a_launch_that_leaves_code_mode_out_turns_it_off() {
+    const CODE_MODE: &str = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
+    let roles = lean_children()
+        .into_iter()
+        .map(|(_, role, pair)| (role, pair))
+        .chain([(Role::Agent, LaunchFacts::default())]);
+    for (role, pair) in roles {
+        for deny in [false, true] {
+            let s = setup();
+            let mut user = json!({"env": {CODE_MODE: "1"}});
+            if deny {
+                user["permissions"] = json!({"deny": ["Write(**/secret.md)"]});
+            }
+            s.user_file("settings.json", &user.to_string());
+            let command = s
+                .launcher()
+                .command_on(&agents::claude_code::Request {
+                    folders: folders(&s.dir),
+                    id: "7",
+                    attempt: "1",
+                    cwd: &s.cwd,
+                    resume: None,
+                    role,
+                    facts: &pair,
+                })
+                .unwrap();
+            let argv: Vec<_> = command
+                .get_args()
+                .map(|arg| arg.to_str().unwrap().to_owned())
+                .collect();
+            let settings = read(Path::new(Setup::after(&argv, "--settings").unwrap()));
+            let off = has(&argv, "--tools") || deny;
+            let label = format!("{role:?} deny={deny}");
+            assert_eq!(
+                settings["env"].get(CODE_MODE).and_then(Value::as_str),
+                off.then_some("0"),
+                "{label}"
+            );
+            let launched = command
+                .get_envs()
+                .find(|(key, _)| *key == CODE_MODE)
+                .and_then(|(_, value)| value)
+                .map(|value| value.to_str().unwrap());
+            assert_eq!(launched, off.then_some("0"), "{label}");
         }
     }
 }

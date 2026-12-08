@@ -7,7 +7,7 @@
 use super::*;
 use std::collections::HashSet;
 
-#[derive(Default, serde::Deserialize)]
+#[derive(serde::Deserialize)]
 struct Settings {
     #[serde(default)]
     count: usize,
@@ -15,6 +15,17 @@ struct Settings {
     prepare: Vec<String>,
     #[serde(default)]
     refresh: Vec<Refresh>,
+}
+
+impl Default for Settings {
+    /// G2d: with no setting the pool holds one bare Spare Worktree.
+    fn default() -> Self {
+        Self {
+            count: 1,
+            prepare: Vec::new(),
+            refresh: Vec::new(),
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -32,6 +43,9 @@ impl Refresh {
         }
     }
 }
+
+/// G2d: how often the Project's remote is fetched while `worktrees` is on.
+const REFRESH_EVERY: Duration = Duration::from_secs(120);
 
 /// Runs one command of `prepare` or `refresh` in a Spare Worktree and answers its exit code.
 #[async_trait]
@@ -121,10 +135,21 @@ fn marker(path: &Path) -> PathBuf {
 impl Shared {
     /// WL8847b: the Project's spare settings, in its folder of roundup's data folder.
     fn spare_settings(&self) -> Settings {
-        std::fs::read(self.rail_view.data_dir.join("spare.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        match std::fs::read(self.rail_view.data_dir.join("spare.json")) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+            // G2e: with no setting, a Project keeps the default pool only while `worktrees` is on.
+            Err(_) if !self.worktrees_on() => Settings {
+                count: 0,
+                ..Settings::default()
+            },
+            Err(_) => Settings::default(),
+        }
+    }
+
+    fn worktrees_on(&self) -> bool {
+        self.rail()
+            .get_worktrees()
+            .is_ok_and(|worktrees| worktrees.on)
     }
 
     /// WL8847a: the folder WL8772a's Agent folders are in; with no data folder root, the Project's
@@ -172,6 +197,21 @@ impl Shared {
         self.release_spare(spare);
     }
 
+    /// G2d: fetch the Project's remote, outside every spawn. A remote that does not answer within
+    /// the budget logs one line and leaves the refs as they were.
+    pub(crate) async fn refresh_remote(&self) {
+        let (git, project) = (self.git.clone(), self.project_dir.clone());
+        if let Ok(Err(line)) = tokio::task::spawn_blocking(move || git.refresh(&project)).await {
+            log::warn!("agents: refresh: refs left as they were, the fetch failed: {line}");
+        }
+    }
+
+    pub(crate) fn refresh_remote_later(&self) {
+        if let Some(shared) = self.me.upgrade() {
+            tokio::spawn(async move { shared.refresh_remote().await });
+        }
+    }
+
     /// Prepare the next Spare Worktrees on a task of its own.
     pub(crate) fn keep_spares_later(&self) {
         if let Some(shared) = self.me.upgrade() {
@@ -181,7 +221,7 @@ impl Shared {
 
     /// Refresh the idle Spare Worktrees, then make ready ones until `count` idle exist.
     pub(crate) async fn keep_spares(&self) {
-        if !self.git.keeps_spares() {
+        if !self.git.keeps_spares() || self.git.head(&self.project_dir).is_err() {
             return;
         }
         let _one = self.spares.gate.lock().await;
@@ -345,6 +385,31 @@ impl Agents {
     pub async fn keep_spares(&self) {
         self.shared.watch_head();
         self.shared.keep_spares().await;
+    }
+
+    /// G2d: refresh the Project's remote refs now and every two minutes while `worktrees` is on.
+    /// Call once after `Agents::open`.
+    pub fn keep_fresh(&self) {
+        self.keep_fresh_every(REFRESH_EVERY);
+    }
+
+    /// `keep_fresh` on the period `every`, which a test shortens to watch several rounds.
+    pub fn keep_fresh_every(&self, every: Duration) {
+        let shared = self.shared.me.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(every);
+            let mut opened = true;
+            loop {
+                tick.tick().await;
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                if opened || shared.worktrees_on() {
+                    shared.refresh_remote().await;
+                }
+                opened = false;
+            }
+        });
     }
 
     /// The command and exit code the last failed `prepare` or `refresh` named.

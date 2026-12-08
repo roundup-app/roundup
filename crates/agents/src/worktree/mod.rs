@@ -288,7 +288,7 @@ impl Git {
         {
             return Err(invalid("branch_checked_out", &worktree.branch));
         }
-        let commit = existing.clone().unwrap_or(commit);
+        let commit = self.start_commit(project, &worktree.base, branch, existing.clone(), commit);
         // Provisioning can precede the first launch. A fresh ownership ref also prevents a
         // stale recovery plan from claiming a later reservation for the same Agent.
         let mut nonce = [0u8; 16];
@@ -340,6 +340,7 @@ impl Git {
             "start\n{create_branch}create {} {}\nprepare\ncommit\n",
             plan.owner, plan.commit
         );
+        let started = Instant::now();
         self.update_refs(project, &input)?;
         if !plan.keeps_branch() {
             self.record_made(
@@ -348,6 +349,8 @@ impl Git {
                 &format!("refs/heads/{}", plan.worktree.branch),
             )?;
         }
+        spawn_trace(plan.agent_id(), "branch", started);
+        let taking = Instant::now();
         let result = (|| {
             match spare {
                 None => self
@@ -374,6 +377,8 @@ impl Git {
             }
             Ok(plan.worktree.clone())
         })();
+        let stage = if spare.is_some() { "take" } else { "add" };
+        spawn_trace(plan.agent_id(), stage, taking);
         if result.is_err() {
             self.renewed().recover(project, plan)?;
         }
@@ -889,23 +894,18 @@ fn failed(detail: impl std::fmt::Display) -> RpcError {
     WorktreeError::Failed(detail.to_string()).into()
 }
 
-/// `cwd` mapped into `worktree_path`, the same subpath it was of `project`; `None` when `cwd` is
-/// not under `project` at all (left for the usual cwd validation to reject).
-pub fn map_cwd(project: &Path, cwd: &Path, worktree_path: &Path) -> Option<PathBuf> {
-    let relative = cwd.strip_prefix(project).ok()?;
-    Some(worktree_path.join(relative))
-}
-
 mod error;
 mod exclude;
 mod fold;
+mod fresh;
 mod location;
 pub(crate) use error::{MISSING_REFUSAL, WorktreeError};
 use exclude::exclude_worktrees;
 #[cfg(test)]
 pub(crate) use fold::tests::repository;
 pub(crate) use fold::{Changes, Fold};
-
+pub use fresh::map_cwd;
+pub(crate) use fresh::spawn_trace;
 mod adopt;
 mod command;
 #[cfg(test)]

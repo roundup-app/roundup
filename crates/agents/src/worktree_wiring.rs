@@ -175,11 +175,13 @@ impl Agents {
         let (git, plan_project, plan_id) =
             (self.shared.git.bounded(), project.clone(), id.to_owned());
         let branch = branch.map(str::to_owned);
+        let planning = std::time::Instant::now();
         let mut plan = tokio::task::spawn_blocking(move || {
             git.plan_on(&plan_project, &plan_id, branch.as_deref())
         })
         .await
         .map_err(RpcError::internal)??;
+        worktree::spawn_trace(id, "plan", planning);
         let spare = self.shared.claim_spare();
         if let Some(spare) = &spare {
             plan.worktree.path.clone_from(spare);
@@ -206,7 +208,6 @@ impl Agents {
             Ok(made) => {
                 if let Some(spare) = &spare {
                     self.shared.consume_spare(spare);
-                    self.shared.keep_spares_later();
                 }
                 made
             }

@@ -94,6 +94,7 @@ async fn interrupted_worktree(workstream: bool) {
         git_at(root, &["branch", "--list"]),
         git_at(root, &["worktree", "list"]),
     );
+    project.keep_no_spares();
     let client = project.client().await;
     let ids = if workstream {
         let parent = client
