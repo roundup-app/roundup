@@ -4,6 +4,7 @@ import type { PadRow } from "@contracts/pad/PadRow";
 import { createEffect, createSignal, For, Show, type Accessor } from "solid-js";
 import { failureOf } from "../app/failureOf";
 import { copy } from "./copy";
+import { focusTarget, provideFocusTarget } from "../keys/focus";
 import { Icon } from "../ink/Icon";
 import { IconButton } from "../ui/IconButton";
 import { wholeWord } from "./nameLine";
@@ -74,11 +75,17 @@ export const usePadChanges = (list: PadList, initial: Pick<PadRow, "incarnation"
 
 export type Changes = ReturnType<typeof usePadChanges>;
 
-export const PadChangesAction = (props: { changes: Changes }) => (
-  <Show when={props.changes.changed()}>
-    <IconButton aria-label={copy.changesSince} aria-pressed={props.changes.diffing() ? "true" : "false"} style={wholeWord} data-pad-changes-action onClick={() => { props.changes.setDiffing(!props.changes.diffing()); queueMicrotask(() => document.querySelector<HTMLElement>("[data-pad-changes-action]")?.focus()); }}><Icon name="diff" /></IconButton>
-  </Show>
-);
+export const PadChangesAction = (props: { changes: Changes }) => {
+  let button: HTMLElement | undefined;
+
+  provideFocusTarget("pad.changes", () => button);
+
+  return (
+    <Show when={props.changes.changed()}>
+      <IconButton ref={(element: HTMLElement) => { button = element; }} aria-label={copy.changesSince} aria-pressed={props.changes.diffing() ? "true" : "false"} style={wholeWord} onClick={() => { props.changes.setDiffing(!props.changes.diffing()); queueMicrotask(() => focusTarget("pad.changes")?.focus()); }}><Icon name="diff" /></IconButton>
+    </Show>
+  );
+};
 
 /** The changes in place of the editor while asked for; the editor stays mounted so its draft survives. */
 export const PadChangesView = (props: { changes: Changes; children: JSX.Element }) => (
