@@ -140,6 +140,7 @@ async fn af8717c_restore_returns_the_same_files_after_the_delete() {
     let node = agents(&run, 1).await.remove(0);
     let id = node["id"].as_str().unwrap();
     let folder = Path::new(node["worktree"]["path"].as_str().unwrap()).to_owned();
+    wait_launched(&folder).await;
     unsaved_work(&folder);
     let before = picture(&folder);
 
@@ -164,6 +165,7 @@ async fn af8717h_removing_unsaved_work_shows_nothing_and_undo_returns_it() {
     let node = agents(&run, 1).await.remove(0);
     let id = node["id"].as_str().unwrap();
     let folder = Path::new(node["worktree"]["path"].as_str().unwrap()).to_owned();
+    wait_launched(&folder).await;
     unsaved_work(&folder);
     let before = picture(&folder);
 
@@ -240,6 +242,26 @@ async fn rail_ids(run: &Run) -> Vec<String> {
         .iter()
         .map(|n| n["id"].as_str().unwrap().to_owned())
         .collect()
+}
+
+/// The fake `claude` records its launch in the folder it starts in; until it has, the folder
+/// still grows a file the test's picture would miss.
+async fn wait_launched(folder: &Path) {
+    let started = Instant::now();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    while !std::fs::read_dir(folder).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("launches-")
+    }) {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{folder:?} never launched"
+        );
+        tick.tick().await;
+    }
 }
 
 async fn wait_gone(paths: &[std::path::PathBuf], within: Duration) {
