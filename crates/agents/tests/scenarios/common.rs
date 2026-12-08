@@ -456,7 +456,7 @@ impl Fixture {
                 }
                 // A blocking wait keeps a paused clock from racing through PATIENCE while the
                 // work this waits on runs on real threads.
-                tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(20)))
+                tokio::task::spawn_blocking(|| std::thread::park_timeout(Duration::from_millis(20)))
                     .await
                     .unwrap();
             }
