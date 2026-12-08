@@ -205,7 +205,14 @@ async fn u7029c_a_reattach_after_a_restart_gives_the_core_a_zero_cell() {
     let (core_id, adopted) = terminals.core_record(&spawned.id).unwrap().unwrap();
     terminals.restart_core().await.unwrap();
     terminals.reattach(&core_id, adopted, None).await.unwrap();
-    let displays = terminals.attach_displays();
+    let log = terminals
+        .scratch_file("herdr-core-attach-displays")
+        .unwrap();
+    let displays: Vec<serde_json::Value> = std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
     assert_eq!(displays.len(), 2, "{displays:?}");
     for display in displays {
         assert_eq!(display["cell"], serde_json::json!([0, 0]));

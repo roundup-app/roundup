@@ -414,17 +414,10 @@ impl Terminals {
         std::fs::write(home.path().join("herdr-core-refuse-saves"), "")
     }
 
-    /// U7029c: the `display` of each `terminal.attach` the test-support core has received.
+    /// A file in the test-support core's scratch `HOME`.
     #[cfg(feature = "test-support")]
-    pub fn attach_displays(&self) -> Vec<serde_json::Value> {
-        let Some(home) = self.scratch.get() else {
-            return Vec::new();
-        };
-        std::fs::read_to_string(home.path().join("herdr-core-attach-displays"))
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| serde_json::from_str(line).ok())
-            .collect()
+    pub fn scratch_file(&self, name: &str) -> Option<std::path::PathBuf> {
+        self.scratch.get().map(|home| home.path().join(name))
     }
 
     /// MC59: a test-support core whose programs outlive its connections, as a restarted core's do.
