@@ -70,6 +70,9 @@ pub(crate) struct Fold {
     upstream: Option<Oid>,
     behind: u32,
     ahead: u32,
+    /// U7371b: the branch holds commits beyond the Base's upstream (else the Base), and each one's
+    /// change is already there.
+    integrated: bool,
     reads: Reads,
 }
 
@@ -98,6 +101,7 @@ impl Fold {
             upstream: None,
             behind: 0,
             ahead: 0,
+            integrated: false,
             reads: Reads::default(),
         };
         fold.apply(&Changes {
@@ -171,7 +175,7 @@ impl Fold {
         WorktreeState {
             ci: None,
             pr: None,
-            integrated: None,
+            integrated: self.integrated.then_some(true),
             evidence: None,
             ahead: self.ahead,
             behind: self.behind,
@@ -261,6 +265,10 @@ impl Fold {
                 0,
                 number(beyond_every_ref(repo, &self.worktree.branch, tips)?),
             )
+        };
+        self.integrated = match (self.branch, self.upstream.or(self.base)) {
+            (Some(branch), Some(target)) => integrated(repo, branch, target)?,
+            _ => false,
         };
         Ok(())
     }
@@ -573,6 +581,25 @@ fn beyond_every_ref(repo: &Repository, branch: &str, tips: &[Oid]) -> Result<usi
     walk.hide_glob("refs/remotes/*")?;
     walk.hide_glob("refs/tags/*")?;
     Ok(walk.count())
+}
+
+/// U7371b: `branch` has commits `target` lacks, and their change is already in `target`: each one's
+/// patch is there, or merging `branch` into `target` changes nothing (a squash).
+fn integrated(repo: &Repository, branch: Oid, target: Oid) -> Result<bool, git2::Error> {
+    if walk(repo, &[branch], &[target])?.is_empty() {
+        return Ok(false);
+    }
+    if unlanded_commits(repo, target, branch)?.is_empty() {
+        return Ok(true);
+    }
+    let (ours, theirs) = (repo.find_commit(target)?, repo.find_commit(branch)?);
+    let merged = repo.merge_commits(&ours, &theirs, None)?;
+    if merged.has_conflicts() {
+        return Ok(false);
+    }
+    // Compared in memory: the fold writes no object.
+    let changed = repo.diff_tree_to_index(Some(&ours.tree()?), Some(&merged), None)?;
+    Ok(changed.deltas().len() == 0)
 }
 
 /// LR8672a: `rev-list --right-only --cherry-pick upstream...tip`, the commits of `tip` whose patch

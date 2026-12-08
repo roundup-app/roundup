@@ -61,7 +61,7 @@ it("u8889a_a_pushed_note_on_the_rail_strip_and_inbox_moves_nothing: removal fail
   mounted.app.emit({ name: "rail.changed", actor: { kind: "user", id: "user", parent: null } });
   await settled();
   const before = ownElements(rowOf("first"));
-  mounted.app.emit(event({ name: "rail.removalFailed", data: { operation: sent[0] ?? "", ids: ["first"], text: "disk full" } }));
+  mounted.app.emit(event({ name: "rail.removalFailed", data: { operation: sent[0] ?? "", ids: ["first"], text: "disk full", causes: [] } }));
 
   const toasts = await screen.findByRole("region", { name: "Updates" });
   await waitFor(() => expect(within(toasts).getByRole("button", { name: copy.retry })).toBeTruthy());

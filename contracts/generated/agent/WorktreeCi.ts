@@ -4,5 +4,8 @@ import type * as agent$WorktreeCiState from "./WorktreeCiState";
 /**  Optional forge checks, independent of an Agent's Kind or local git state. */
 export type WorktreeCi = {
 	state: agent$WorktreeCiState.WorktreeCiState,
+	/**  WF8928g: the read is older than the last ask. */
 	stale: boolean,
+	/**  WF8928g: when GitHub last answered, in seconds since the Unix epoch. */
+	read_at?: number,
 };

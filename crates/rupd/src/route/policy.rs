@@ -199,6 +199,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("api.describe", PLAIN),
     ("api.list", PLAIN),
     ("app.attest", Policy { settles: true, ..PLAIN }),
+    ("ask.guess", PLAIN),
     ("ask.list", PLAIN),
     ("ask.pick", PLAIN),
     ("ask.place", PLAIN),

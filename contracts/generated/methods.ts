@@ -67,6 +67,7 @@ import type { Woken as agent_Woken } from "./agent/Woken";
 import type { WorktreeState as agent_WorktreeState } from "./agent/WorktreeState";
 import type { WorktreeStateParams as agent_WorktreeStateParams } from "./agent/WorktreeStateParams";
 import type { Ask as ask_Ask } from "./ask/Ask";
+import type { Guess as ask_Guess } from "./ask/Guess";
 import type { PickParams as ask_PickParams } from "./ask/PickParams";
 import type { PlaceParams as ask_PlaceParams } from "./ask/PlaceParams";
 import type { PlacedPart as ask_PlacedPart } from "./ask/PlacedPart";
@@ -376,6 +377,7 @@ export type RpcMethods = {
   "terminal.search": { params: terminal_SearchParams; result: terminal_Search };
   "ask.send": { params: ask_SendParams; result: ask_Ask };
   "ask.place": { params: ask_PlaceParams; result: ask_PlacedPart[] };
+  "ask.guess": { params: null; result: ask_Guess };
   "ask.list": { params: null; result: ask_Ask[] };
   "ask.pick": { params: ask_PickParams; result: ask_Ask };
   "daemon.getNaming": { params: null; result: project_NamingSettings };

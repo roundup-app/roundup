@@ -37,5 +37,5 @@ pub mod workstream;
 
 pub use common::*;
 pub use error::Error;
-pub use event::{Event, EventData};
+pub use event::{Event, EventData, RemovalCause, RemovalStep};
 pub use text::Text;

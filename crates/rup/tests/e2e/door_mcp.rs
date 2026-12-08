@@ -172,6 +172,33 @@ async fn door_with_children(project: &Project, consult: bool) -> (String, String
     (door, job, idle)
 }
 
+/// DTC6: the `[stopped]` note for the open Job is quiet: it starts no Door turn and waits for the
+/// next one. The Door's digests may carry it before it exists or after; when none has, a Message
+/// does, so the Door always reads it.
+async fn deliver_stop_note(user: &::rpc::Client, door: &str) {
+    let waiting = daemon::poll_until("the stop note for the open Job", async || {
+        let list = user
+            .request("message.list", json!({"to": door}))
+            .await
+            .ok()?;
+        let note = list.as_array()?.iter().find(|m| {
+            m["body"]
+                .as_str()
+                .is_some_and(|b| b.starts_with("[stopped]"))
+        })?;
+        Some(note["status"] == "pending")
+    })
+    .await;
+    if waiting {
+        user.request(
+            "message.send",
+            json!({"to": door, "kind": "note", "body": "Read the stop note."}),
+        )
+        .await
+        .unwrap();
+    }
+}
+
 #[tokio::test]
 async fn dcl7_update_reconciles_todos_and_pads_through_mcp() {
     let project = daemon::start_real("dcl7_update_reconciles_todos_and_pads_through_mcp", &[]);
@@ -188,7 +215,8 @@ async fn dcl7_update_reconciles_todos_and_pads_through_mcp() {
     .await
     .unwrap();
 
-    door_with_children(&project, false).await;
+    let (door, ..) = door_with_children(&project, false).await;
+    deliver_stop_note(&user, &door).await;
 
     // The Daemon's own stop note about the open Job is the delivered update; the Door answers it
     // with the two scripted tool calls.
@@ -219,6 +247,7 @@ async fn dcl7_update_reconciles_todos_and_pads_through_mcp() {
 async fn dcl7_restart_resumes_only_jobs_selected_by_door() {
     let mut project = daemon::start_real("dcl7_restart_resumes_only_jobs_selected_by_door", &[]);
     let (door, job, consult) = door_with_children(&project, true).await;
+    deliver_stop_note(&project.client().await, &door).await;
     model_saw(&project, "[stopped]").await;
     begin_second_turn(&project, &job).await;
     let before = quit_and_relaunch(&mut project).await;

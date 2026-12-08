@@ -32,6 +32,19 @@ async fn state(f: &Fixture, id: &str) -> Result<Value, rpc::RpcError> {
     f.call("agent.worktreeState", json!({"id": id})).await
 }
 
+/// The state once the ref watch has told the fold of a commit, or the last read after 5 s.
+async fn folded(f: &Fixture, id: &str, expected: Value) -> Value {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
+    loop {
+        let read = state(f, id).await.unwrap();
+        if read == expected || std::time::Instant::now() > deadline {
+            return read;
+        }
+        tick.tick().await;
+    }
+}
+
 /// Waits until the change stream has told the fold that `id`'s Worktree holds a change.
 async fn until_dirty(events: &mut rpc::Live, id: &str) {
     loop {
@@ -68,14 +81,15 @@ async fn g3_counts_commits_both_ways_and_untracked_files() {
         state(&f, &id).await.unwrap(),
         json!({"ahead": 0, "behind": 0, "dirty": false})
     );
+    // WF8928d: a commit reaches the fold through the ref watch, not through the read.
     commit_file(&path, "agent.txt");
     assert_eq!(
-        state(&f, &id).await.unwrap(),
+        folded(&f, &id, json!({"ahead": 1, "behind": 0, "dirty": false})).await,
         json!({"ahead": 1, "behind": 0, "dirty": false})
     );
     commit_file(project, "base.txt");
     assert_eq!(
-        state(&f, &id).await.unwrap(),
+        folded(&f, &id, json!({"ahead": 1, "behind": 1, "dirty": false})).await,
         json!({"ahead": 1, "behind": 1, "dirty": false})
     );
     // WF8928a: a file write reaches the fold through the change stream, not through the read.
@@ -103,13 +117,13 @@ async fn g3_a_deleted_branch_counts_what_the_detached_folder_holds() {
     git(f.dir.path(), &["branch", "-D", branch.trim()]);
 
     assert_eq!(
-        state(&f, &id).await.unwrap(),
+        folded(&f, &id, json!({"ahead": 1, "behind": 0, "dirty": false})).await,
         json!({"ahead": 1, "behind": 0, "dirty": false})
     );
     let landed = git(&path, &["rev-parse", "HEAD"]);
     git(f.dir.path(), &["merge", "-q", "--ff-only", landed.trim()]);
     assert_eq!(
-        state(&f, &id).await.unwrap(),
+        folded(&f, &id, json!({"ahead": 0, "behind": 0, "dirty": false})).await,
         json!({"ahead": 0, "behind": 0, "dirty": false})
     );
 }

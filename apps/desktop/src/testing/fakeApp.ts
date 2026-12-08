@@ -74,6 +74,7 @@ const emptyReads: Handlers = {
   "message.list": () => [],
   "pad.list": () => [],
   "ask.list": () => [],
+  "ask.guess": () => ({ text: null }),
   "deliverable.list": () => [],
   "provenance.history": () => [],
   "message.reconcileWork": ({ id }) => ({ agent: id, actions: [], blocked: [], context: [], pending_checks: [] }),
