@@ -274,8 +274,8 @@ impl Daemon {
     }
 
     /// RM9142d: delete the folders a removal set aside and the last Daemon did not finish.
-    pub fn delete_leftover_folders(&self) {
-        self.agents.delete_leftover_folders();
+    pub fn delete_leftover_worktrees(&self) {
+        self.agents.delete_leftover_worktrees();
     }
 
     /// Attach the Terminal owners that outlived the previous Daemon (A12a) and return the
