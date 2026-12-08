@@ -312,7 +312,19 @@ impl Intake {
                 *part = self.deliver_placed(part.clone(), &modes, attested).await;
             }
         }
-        self.store()?.replace(&ask.id, &parts)?;
+        // U8047b: a part the user dropped while placing ignores the answer.
+        {
+            let mut store = self.store()?;
+            if store
+                .get(&ask.id)?
+                .parts
+                .iter()
+                .any(|part| part.state == State::Dropped)
+            {
+                return Ok(());
+            }
+            store.replace(&ask.id, &parts)?;
+        }
         self.emit(&ask.id)?;
         self.dispatch(&ctx, &ask.id, parts)?;
         Ok(())
@@ -870,7 +882,8 @@ impl Asks {
                 .get(ord)
                 .ok_or_else(|| RpcError::new(code::INVALID_PARAMS, "unknown Ask part"))?
                 .clone();
-            if !matches!(part.state, State::Waiting | State::Failed) {
+            let droppable = part.state == State::Placing && matches!(target, Target::Drop);
+            if !droppable && !matches!(part.state, State::Waiting | State::Failed) {
                 return Err(RpcError::conflict("Ask part is not waiting or failed"));
             }
             let from = part.state;
@@ -921,7 +934,9 @@ impl Asks {
                 }
             }
             part.reason = None;
-            store.update(&id, ord, &part, from)?;
+            if !store.update(&id, ord, &part, from)? {
+                return Err(RpcError::conflict("Ask part changed"));
+            }
             drop(store);
             let ask = shared.emit(&id)?;
             match part.placement {

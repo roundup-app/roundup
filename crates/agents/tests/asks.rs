@@ -871,3 +871,54 @@ async fn a7498a_an_ask_part_written_without_a_receipt_stays_typed() {
     assert!(f.bytes.try_recv().is_err());
     f.stop().await;
 }
+
+#[tokio::test]
+async fn a42_dropping_a_placing_part_delivers_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = Harness::open(dir.path());
+    let ask = h.send("tidy the docs").await;
+    let call = h.calls.recv().await.unwrap();
+    let pick = |target: Value| {
+        h.asks.call(
+            &h.ctx,
+            "ask.pick",
+            json!({"id":ask["id"],"part":0,"target":target}),
+        )
+    };
+    let refused = pick(json!({"kind":"new","title":"x"})).await.unwrap_err();
+    assert_eq!(refused.code, code::CONFLICT);
+    let dropped = pick(json!({"kind":"drop"})).await.unwrap();
+    assert_eq!(dropped["parts"][0]["state"], "dropped");
+    drop(call);
+    assert_eq!(h.list().await[0]["parts"][0]["state"], "dropped");
+}
+
+#[tokio::test]
+async fn a42_a_placement_answer_for_a_dropped_part_is_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = Harness::open(dir.path());
+    let ask = h.send("tidy the docs").await;
+    let call = h.calls.recv().await.unwrap();
+    h.asks
+        .call(
+            &h.ctx,
+            "ask.pick",
+            json!({"id":ask["id"],"part":0,"target":{"kind":"drop"}}),
+        )
+        .await
+        .unwrap();
+    call.answer
+        .send(vec![AskPart {
+            project: None,
+            text: "tidy the docs".into(),
+            destination: Destination::Unclear {
+                question: "Where?".into(),
+                candidates: vec![],
+            },
+        }])
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let list = h.list().await;
+    assert_eq!(list[0]["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["parts"][0]["state"], "dropped");
+}
