@@ -28,7 +28,7 @@ const openLogged = async () => {
 
   shelf.state.history.push(touch(AGENT, "wrote", ++clock));
   await openPad("auth-notes");
-  await waitFor(() => expect(document.querySelector(".item-drawer-footer")?.textContent).toMatch(/wrote/));
+  await waitFor(() => expect(document.querySelector(".pad-touch")?.textContent).toMatch(/wrote/));
 
   const change = () => {
     shelf.state.pads = [{ ...pad, text: "v2", revision: 2 }];
@@ -51,16 +51,16 @@ describe("u9099a a Pad refresh's read Touch", () => {
 
     expect(reads.slice(readsBefore)).not.toHaveLength(0);
     expect(reads.slice(readsBefore).every(params => params.touch === false)).toBe(true);
-    await waitFor(() => expect(document.querySelector(".item-drawer-footer")?.textContent).toMatch(/wrote/));
+    await waitFor(() => expect(document.querySelector(".pad-touch")?.textContent).toMatch(/wrote/));
 
-    expect(document.querySelector(".item-drawer-footer")?.textContent).not.toMatch(/you read/);
+    expect(document.querySelector(".pad-touch")?.textContent).not.toMatch(/you read/);
   });
 
   it("u9099a_a_refresh_read_leaves_the_unread_mark_alone", async () => {
     const { change, pad } = await openLogged();
 
     change();
-    await waitFor(() => expect(document.querySelector(".item-drawer-footer")?.textContent).toMatch(/wrote/));
+    await waitFor(() => expect(document.querySelector(".pad-touch")?.textContent).toMatch(/wrote/));
     const fold = document.querySelector(".pad-fold");
 
     if (!fold) throw new Error("no fold");
