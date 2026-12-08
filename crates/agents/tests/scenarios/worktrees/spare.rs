@@ -366,6 +366,7 @@ async fn wl8847b_spare_settings_come_from_the_data_folder_not_the_project() {
     let roundup = f.dir.path().join(".roundup");
     std::fs::create_dir_all(&roundup).unwrap();
     std::fs::write(roundup.join("spare.json"), r#"{"count": 2}"#).unwrap();
+    set_worktrees(&f, true, None).await;
     f.agents.keep_spares().await;
     assert_eq!(
         spare_folders(data.path()).len(),

@@ -125,6 +125,7 @@ fn g2d_a_spawn_starts_at_the_last_fetched_tip() {
 #[tokio::test]
 async fn g2d_no_setting_keeps_one_bare_spare() {
     let (f, log) = kept(None, None);
+    set_worktrees(&f, true, None).await;
 
     f.agents.keep_spares().await;
 

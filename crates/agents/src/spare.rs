@@ -135,10 +135,21 @@ fn marker(path: &Path) -> PathBuf {
 impl Shared {
     /// WL8847b: the Project's spare settings, in its folder of roundup's data folder.
     fn spare_settings(&self) -> Settings {
-        std::fs::read(self.rail_view.data_dir.join("spare.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        match std::fs::read(self.rail_view.data_dir.join("spare.json")) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+            // G2e: with no setting, a Project keeps the default pool only while `worktrees` is on.
+            Err(_) if !self.worktrees_on() => Settings {
+                count: 0,
+                ..Settings::default()
+            },
+            Err(_) => Settings::default(),
+        }
+    }
+
+    fn worktrees_on(&self) -> bool {
+        self.rail()
+            .get_worktrees()
+            .is_ok_and(|worktrees| worktrees.on)
     }
 
     /// WL8847a: the folder WL8772a's Agent folders are in; with no data folder root, the Project's
@@ -197,7 +208,10 @@ impl Shared {
 
     pub(crate) fn refresh_remote_later(&self) {
         if let Some(shared) = self.me.upgrade() {
-            tokio::spawn(async move { shared.refresh_remote().await });
+            tokio::spawn(async move {
+                shared.refresh_remote().await;
+                shared.keep_spares().await;
+            });
         }
     }
 
@@ -393,8 +407,7 @@ impl Agents {
                 let Some(shared) = shared.upgrade() else {
                     return;
                 };
-                let on = shared.rail().get_worktrees().is_ok_and(|w| w.on);
-                if opened || on {
+                if opened || shared.worktrees_on() {
                     shared.refresh_remote().await;
                 }
                 opened = false;
