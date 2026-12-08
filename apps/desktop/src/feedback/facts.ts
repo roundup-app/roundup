@@ -16,7 +16,7 @@ export const versionsText = (
     .filter(Boolean)
     .join(" · ");
 
-const REPO = "https://github.com/roundup-app/roundup";
+const REPO = "https://github.com/saadshahd/roundup";
 
 const CUT = "[…cut]";
 

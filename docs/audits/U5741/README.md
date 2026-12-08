@@ -1,6 +1,6 @@
 # U5741 feature audit
 
-Work order: [#5758](https://github.com/roundup-app/roundup/issues/5758).
+Work order: [#5758](https://github.com/saadshahd/roundup/issues/5758).
 Audited main: `e97b71b0cf59d0cab56543d192c9ecf148f56fa7`.
 
 This is an evidence collection in progress, not the complete inventory or an owner deletion request. No feature is authorized for deletion. Continue from this evidence; do not turn unresolved equivalence or reachability into a negative candidate answer.
@@ -61,7 +61,7 @@ The audit must prevent missed conditional offers, unsupported claims of non-use/
 | [rendered-followup.json](rendered-followup.json) | Corrected openings, loaded content and additional menu/dialog Check readings |
 | [validation.md](validation.md) | Command outcomes and observer failures |
 
-`rendered.json` holds accessibility snapshots and D-check readings from the existing isolated harness at 1512×950, dark, on the audited source. The continuation uses a fresh headless session/profile against the same audited source. It establishes the Inbox command opens Needs you, a loaded Pads list and editor, top-level context menus and additional dialogs; it does not establish native submenu rendering. Images remain uncommitted under `artifacts/ux/U5741/`. Eleven follow-up openings pass every recorded D check; Project rename retains a pre-existing D6/D10 observer failure tracked in [#5786](https://github.com/roundup-app/roundup/issues/5786). Fake-Daemon renders establish webview reachability only, never native behavior or a real Agent action.
+`rendered.json` holds accessibility snapshots and D-check readings from the existing isolated harness at 1512×950, dark, on the audited source. The continuation uses a fresh headless session/profile against the same audited source. It establishes the Inbox command opens Needs you, a loaded Pads list and editor, top-level context menus and additional dialogs; it does not establish native submenu rendering. Images remain uncommitted under `artifacts/ux/U5741/`. Eleven follow-up openings pass every recorded D check; Project rename retains a pre-existing D6/D10 observer failure tracked in [#5786](https://github.com/saadshahd/roundup/issues/5786). Fake-Daemon renders establish webview reachability only, never native behavior or a real Agent action.
 
 Current changes/resource continuation: main `3466a2241a589e28125beb40ab266800176f8a3e`. [changes-resources.md](changes-resources.md) adds independent controls, current source/offer reconciliation, linked direction and eleven isolated openings; [rendered-changes.json](rendered-changes.json) retains failed as well as passing Checks. Earlier observations remain pinned to their own source, not silently promoted to this revision. The final inventory still needs one reconciled current revision.
 

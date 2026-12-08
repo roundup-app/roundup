@@ -1,6 +1,6 @@
 # A Daemon with nothing to do reads nothing (IC8900)
 
-Module: `crates/agents` (`src/guard.rs`), `crates/rupd` (`src/memory_guard.rs`, `src/drain.rs`, `src/phone/mod.rs`, `src/ci.rs`, `tests/`), `crates/rpc` (`src/spool.rs`). Ids: IC8900a–IC8900g. Work order: [#8900](https://github.com/roundup-app/roundup/issues/8900); amends AMG4 (the full process list every second) and the Spool poll of SP8684; phone desk ticks on `rail.changed` (#8881); extends CB8787 and IP7168. Terms: Daemon, Agent, Spool, Rail (`GLOSSARY.md`). Rule 7 holds.
+Module: `crates/agents` (`src/guard.rs`), `crates/rupd` (`src/memory_guard.rs`, `src/drain.rs`, `src/phone/mod.rs`, `src/ci.rs`, `tests/`), `crates/rpc` (`src/spool.rs`). Ids: IC8900a–IC8900g. Work order: [#8900](https://github.com/saadshahd/roundup/issues/8900); amends AMG4 (the full process list every second) and the Spool poll of SP8684; phone desk ticks on `rail.changed` (#8881); extends CB8787 and IP7168. Terms: Daemon, Agent, Spool, Rail (`GLOSSARY.md`). Rule 7 holds.
 
 Each Daemon polls on a timer with nothing changed: an idle Daemon with no Agent, no phone and no CI step scans the machine's process table once a second and its Spool folder ten times a second, and three Daemons run. A poll runs only while its owner exists and reads on a change signal; a long timer stays only as repair. The bar is under 1% CPU for all of roundup with 10 idle Agents (CB8787h). Tests read through a counting source and a paused clock, and start no process.
 

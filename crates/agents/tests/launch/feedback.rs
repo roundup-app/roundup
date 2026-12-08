@@ -28,6 +28,6 @@ fn af3_the_brief_excludes_project_code_failures() {
 fn af4_the_brief_tells_the_agent_to_search_open_issues_first() {
     let text = brief(&setup(), "7", Role::Agent);
     assert!(text.contains(
-        "search the open Issues on roundup-app/roundup with your own tools; when one matches, pass its number as `issue`"
+        "search the open Issues on saadshahd/roundup with your own tools; when one matches, pass its number as `issue`"
     ));
 }

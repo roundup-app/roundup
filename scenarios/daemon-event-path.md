@@ -1,6 +1,6 @@
 # Daemon event path
 
-Module: `crates/rpc`, `crates/rupd`. Ids: EVP8930a–EVP8930e. Work order: [#8930](https://github.com/roundup-app/roundup/issues/8930). Terms: Event, Event log, Event number (`GLOSSARY.md`). Principles: P10.
+Module: `crates/rpc`, `crates/rupd`. Ids: EVP8930a–EVP8930e. Work order: [#8930](https://github.com/saadshahd/roundup/issues/8930). Terms: Event, Event log, Event number (`GLOSSARY.md`). Principles: P10.
 
 These clauses bound the work one Event costs: one encode, no lock across a log write, no per-Event prune. No Event shape, replay window (`EVENT_WINDOW`) or contract changes.
 

@@ -2,7 +2,7 @@
 
 Module: `apps/desktop` (the webview). Ids: U5170a to U5170d.
 
-Acceptance for [#5170](https://github.com/roundup-app/roundup/issues/5170). Owner report: after renaming a Workstream, Remove did nothing and the Daemon received no `rail.remove`. Policy: no new RPC, App seam command, Token or domain term. The existing deletion-failure line (`todo-undo` in `apps/desktop/src/App.tsx`) and its Retry and Dismiss buttons carry the message. Observer: Vitest against the fake App, in `apps/desktop/src/rail/menu/u5170_remove_blocked.test.tsx`.
+Acceptance for [#5170](https://github.com/saadshahd/roundup/issues/5170). Owner report: after renaming a Workstream, Remove did nothing and the Daemon received no `rail.remove`. Policy: no new RPC, App seam command, Token or domain term. The existing deletion-failure line (`todo-undo` in `apps/desktop/src/App.tsx`) and its Retry and Dismiss buttons carry the message. Observer: Vitest against the fake App, in `apps/desktop/src/rail/menu/u5170_remove_blocked.test.tsx`.
 
 **U5170a Remove on a Rail row always sends `rail.remove` or says what blocks it.** Given a Workstream renamed by `rail.rename`, with all its Agents `done` and no Worktree or running Terminal, when the user chooses Remove from its menu or presses ⌘⌫ while the deletion history is in one of these states, then exactly one of the two holds, never neither:
 

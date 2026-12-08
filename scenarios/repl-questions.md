@@ -1,6 +1,6 @@
 # A question that waits in the Terminal while the Agent keeps working shows on its row (RQ1–RQ5)
 
-Module: `crates/agents` (`claude_code/`, `agent/fold.rs`). Ids: RQ1–RQ5. Work order: [#8789](https://github.com/roundup-app/roundup/issues/8789). Terms: Status, Kind, Signal, Observation (`GLOSSARY.md`). Refines U8030a to U8030c (`scenarios/needs-you-holds.md`), whose wait ends at the `PostToolUse` of the asking tool call. Principles served: P3, P11 (`PRINCIPLES.md`).
+Module: `crates/agents` (`claude_code/`, `agent/fold.rs`). Ids: RQ1–RQ5. Work order: [#8789](https://github.com/saadshahd/roundup/issues/8789). Terms: Status, Kind, Signal, Observation (`GLOSSARY.md`). Refines U8030a to U8030c (`scenarios/needs-you-holds.md`), whose wait ends at the `PostToolUse` of the asking tool call. Principles served: P3, P11 (`PRINCIPLES.md`).
 
 Source: the user, 2026-12-06: an Agent on Claude Code 2.1.323 in REPL mode called `AskUserQuestion` from inside a REPL script. The call returned at once with an empty result, and the Agent kept running tools while the question waited in its Terminal; the Rail row stayed `working`. The `PostToolUse` of that call is not the user's answer, so U8030a's wait end fires too early. Policy: no new Kind, RPC, Message kind or contract; the fixture's hooks decide which Signal or title marks the dialog open and closed, and RQ1 records them before any code relies on them.
 

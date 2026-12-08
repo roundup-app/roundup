@@ -1,6 +1,6 @@
 # The Fork's own App
 
-Module: `crates/desktop` (a new `fork_app` module beside `fork.rs`, `menu_bar.rs`, `window.rs`, `crates/desktop/icons/`). Terms: Fork, App, Daemon, Project (`GLOSSARY.md`). Principles served: P5 (`PRINCIPLES.md`). Work order: [#5980](https://github.com/roundup-app/roundup/issues/5980). Needs `scenarios/data-fork.md` (FK5977d, `fork.json`, `ForkColour`) and `scenarios/ui-fork-sheet.md` (FS5979d, which opens the Fork's App). Tests render files and images in a temporary folder; no Dock, menu bar, display, `claude` or network. Adds no RPC and no public type. Ids: FA5980a–FA5980e.
+Module: `crates/desktop` (a new `fork_app` module beside `fork.rs`, `menu_bar.rs`, `window.rs`, `crates/desktop/icons/`). Terms: Fork, App, Daemon, Project (`GLOSSARY.md`). Principles served: P5 (`PRINCIPLES.md`). Work order: [#5980](https://github.com/saadshahd/roundup/issues/5980). Needs `scenarios/data-fork.md` (FK5977d, `fork.json`, `ForkColour`) and `scenarios/ui-fork-sheet.md` (FS5979d, which opens the Fork's App). Tests render files and images in a temporary folder; no Dock, menu bar, display, `claude` or network. Adds no RPC and no public type. Ids: FA5980a–FA5980e.
 
 ## Checks on main
 

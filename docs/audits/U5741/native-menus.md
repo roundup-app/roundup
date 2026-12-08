@@ -65,7 +65,7 @@ The locked default does not construct Show All, Bring All to Front, Paste and Ma
 
 ## Dock implementation boundary
 
-The requested custom Dock Agent list is not an offered feature on the audited revision. [#5521](https://github.com/roundup-app/roundup/issues/5521) owns U5503 implementation and is open. Source inspection of `crates/desktop/src/`, `crates/native/src/` and `app/menuBar.ts` finds the menu-bar integration, with no custom Dock callback/Agent-menu registration. The existing App Dock badge is a separate setting/action path; it is not evidence that U5503 is implemented. Native macOS Dock items remain platform supplied and no native visual claim is made.
+The requested custom Dock Agent list is not an offered feature on the audited revision. [#5521](https://github.com/saadshahd/roundup/issues/5521) owns U5503 implementation and is open. Source inspection of `crates/desktop/src/`, `crates/native/src/` and `app/menuBar.ts` finds the menu-bar integration, with no custom Dock callback/Agent-menu registration. The existing App Dock badge is a separate setting/action path; it is not evidence that U5503 is implemented. Native macOS Dock items remain platform supplied and no native visual claim is made.
 
 ## Remaining assessment boundary
 

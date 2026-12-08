@@ -1,6 +1,6 @@
 # macOS CI gates
 
-Work order: [#5458](https://github.com/roundup-app/roundup/issues/5458). Module: `.github/workflows/check.yml`; acceptance amendments: S1 (`scenarios/app.md`) and C9b (`scenarios/perf.md`). This specification defines acceptance only; the implementation and its Actions observations remain on the work Issue.
+Work order: [#5458](https://github.com/saadshahd/roundup/issues/5458). Module: `.github/workflows/check.yml`; acceptance amendments: S1 (`scenarios/app.md`) and C9b (`scenarios/perf.md`). This specification defines acceptance only; the implementation and its Actions observations remain on the work Issue.
 
 ## Checks on main
 

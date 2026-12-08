@@ -1,7 +1,7 @@
 # U26 hosted bpftrace acceptance
 
 Observed on main `0ad448d779c2d6489777c65afabf14952fc7fa8b`, after
-[#3863](https://github.com/roundup-app/roundup/pull/3863) merged compatibility
+[#3863](https://github.com/saadshahd/roundup/pull/3863) merged compatibility
 commit `092bc1fed91f7f1f42635bc7d8c0365de44175f1`.
 
 Runner: Ubuntu 24.04.5 LTS (Noble), x86_64, Linux 6.17.0-1022-azure,
@@ -21,7 +21,7 @@ tracepoint:sched:sched_process_fork /has_key(@tree, args.parent_pid)/ {
 ```
 
 Exit: **1**. This reproduces the
-[failed hosted job](https://github.com/roundup-app/roundup/actions/runs/40150889474/job/121042093007).
+[failed hosted job](https://github.com/saadshahd/roundup/actions/runs/40150889474/job/121042093007).
 The same compiler invocation against main's `faults.bt` exits **0**, producing
 LLVM IR. The merged repair uses 0.20-compatible map reads and statement-form
 deletions, bounds basename strings to 64 bytes, and uses `--no-warnings`.
