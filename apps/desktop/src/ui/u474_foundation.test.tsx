@@ -52,6 +52,7 @@ const rawIconOwners = new Map([
   ["rail/RailRow.tsx:{copy.collapse}", "#1607 collapse Workstream"],
   ["rail/RailRow.tsx:{props.doorFailure ? copy.retryDoor : copy.startDoor}", "#1607 start/retry Door (label hidden in compact rows)"],
   ["rail/RowIcons.tsx:{props.label}", "#1607 clear/stop/open folder/open editor via RowIcon"],
+  ["pads/Walk.tsx:{label()}", "#8081 walk edge arrow (strip reveals it on hover)"],
   ["pads/PadDrawer.tsx:{copy.makeYours}", "#1988 cancelled: make yours"],
   ["pads/PadDrawer.tsx:{copy.openOwner}", "#1988 cancelled: open owner"],
   ["pads/PadDrawer.tsx:{copy.exportMd}", "#1988 cancelled: export"],

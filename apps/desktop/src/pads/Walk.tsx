@@ -201,16 +201,17 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
     else if (at === "right") next();
   };
 
-  const arrow = (at: "left" | "right") => {
-    const finishing = () => at === "right" && index() === last;
-    const label = () => at === "left" ? copy.walkBack : finishing() ? copy.walkFinish : copy.walkNext;
-    const key = () => at === "left" ? "←" : finishing() ? "Enter" : "→";
+  const Arrow = (props: { at: "left" | "right" }) => {
+    const at = () => props.at;
+    const finishing = () => at() === "right" && index() === last;
+    const label = () => at() === "left" ? copy.walkBack : finishing() ? copy.walkFinish : copy.walkNext;
+    const key = () => at() === "left" ? "←" : finishing() ? "Enter" : "→";
 
     return (
       <Tip kind="changing" text={`${label()} (${key()})`}>
         {trigger => (
-          <button {...trigger({ onFocusIn: () => setFocused(at), onFocusOut: () => setFocused(null) })} type="button" class="walk-arrow" data-side={at} data-shown={side() === at || focused() === at || finishing() ? "" : undefined} data-finish={finishing() ? "" : undefined} aria-label={label()} onClick={() => at === "left" ? go(index() - 1) : next()}>
-            <Icon name={finishing() ? "check" : at} />
+          <button {...trigger({ onFocusIn: () => setFocused(at()), onFocusOut: () => setFocused(null) })} type="button" class="walk-arrow" data-side={at()} data-shown={side() === at() || focused() === at() || finishing() ? "" : undefined} data-finish={finishing() ? "" : undefined} aria-label={label()} onClick={() => at() === "left" ? go(index() - 1) : next()}>
+            <Icon name={finishing() ? "check" : at()} />
           </button>
         )}
       </Tip>
@@ -244,8 +245,8 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
             </Loading></DrawerExpandContext>
           </div>
         </div>
-        <Show when={index() > 0}>{arrow("left")}</Show>
-        <Show when={!bare()}>{arrow("right")}</Show>
+        <Show when={index() > 0}><Arrow at="left" /></Show>
+        <Show when={!bare()}><Arrow at="right" /></Show>
       </div>
     </section>
   );
