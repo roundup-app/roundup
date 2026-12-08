@@ -59,11 +59,10 @@ async fn sp9076a_steer_to_many_terminals_stalls_no_timer() {
         tokio::spawn(async move {
             let tick = Duration::from_millis(10);
             let mut worst = Duration::ZERO;
-            let mut due = tokio::time::Instant::now() + tick;
+            let mut every = tokio::time::interval_at(tokio::time::Instant::now() + tick, tick);
             while ticking.load(std::sync::atomic::Ordering::Relaxed) {
-                tokio::time::sleep_until(due).await;
+                let due = every.tick().await;
                 worst = worst.max(tokio::time::Instant::now() - due);
-                due += tick;
             }
             worst
         })
