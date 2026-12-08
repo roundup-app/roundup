@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { ChangedFile } from "@contracts/agent/ChangedFile";
 import type { CompareTarget } from "@contracts/agent/CompareTarget";
 import type { OwnedGroupKey } from "@contracts/agent/OwnedGroupKey";
@@ -66,8 +67,8 @@ const FileLine = (props: { file: ChangedFile; text: string; counts: ChangedFile[
   <span class="file-line-dot"><Show when={props.changed}><span class="file-line-mark" role="img" aria-label={copy.changedSinceFolded} /></Show></span>
 </button>;
 
-/** The diff's first row: the item's name (the file's path for a file no module holds), its +/− and the note icon; in an item of one file the path is that file's name line (CVF1b). The view's Close button stands over its right end. */
-const ModuleHead = (props: { files: readonly ChangedFile[]; item: ItemTarget | undefined; folds: AgentFolds; compose: (next: Composing, from: Element | null) => void }) => {
+/** The diff's first row: the item's name (the file's path for a file no module holds), its +/− and the note icon; in an item of one file the path is that file's name line (CVF1b). The view's corner (the remote chip and Close) ends it, in its own flow. */
+const ModuleHead = (props: { files: readonly ChangedFile[]; item: ItemTarget | undefined; folds: AgentFolds; corner: JSX.Element; compose: (next: Composing, from: Element | null) => void }) => {
   const added = () => props.files.reduce((sum, file) => sum + (file.counts?.added ?? 0), 0);
   const removed = () => props.files.reduce((sum, file) => sum + (file.counts?.removed ?? 0), 0);
 
@@ -77,6 +78,7 @@ const ModuleHead = (props: { files: readonly ChangedFile[]; item: ItemTarget | u
       <Show when={props.files.some(file => file.counts)}><p class="diff-counts">{copy.addedLines(added())} {copy.removedLines(removed())}</p></Show>
     </div>}>{file => <div class="module-identity"><FileLine file={file()} text={props.item?.title ?? file().path} counts={props.files.some(each => each.counts) ? { added: added(), removed: removed() } : null} folded={props.folds.folded(file().path)} changed={props.folds.changed(file())} toggle={() => props.folds.toggle(file())} /></div>}</Show>
     <Show when={props.item}>{item => <IconButton aria-label={copy.noteOn.module} onClick={event => props.compose({ item: item() }, event.currentTarget)}><Icon name="note-plus" /></IconButton>}</Show>
+    {props.corner}
   </header>;
 };
 
@@ -116,7 +118,7 @@ const createHold = (scroller: () => HTMLElement | undefined, sections: ReadonlyM
 };
 
 /** U7678c: one module's files as one scroll, each read only once the scroll reports it in view or next after one that is, and a note batch shared by all of them. */
-export const ModuleScroll = (props: { id: string; name: string; files: readonly ChangedFile[]; start: string | undefined; scroll: { get: () => number | undefined; set: (top: number) => void }; places: Places; keys: (keys: ScrollKeys) => void; /** U7691a: the item this scroll is, when it takes a note; U7691c: whether a Sent note on an item has gone Outdated. */ item?: ItemTarget | undefined; itemOutdated: (note: ItemNote) => boolean; target: DiffTarget | undefined; arrived: () => void; onReady: () => void; to: CompareTarget; group?: OwnedGroupKey | undefined; folds: AgentFolds; notes: Notes; recover: () => void; open: (path: string, at?: Line) => void; /** U7704a: the spots of the comparison, each drawn by the file that holds its lines. */ spots?: readonly Spot[] | undefined }) => {
+export const ModuleScroll = (props: { corner: JSX.Element; id: string; name: string; files: readonly ChangedFile[]; start: string | undefined; scroll: { get: () => number | undefined; set: (top: number) => void }; places: Places; keys: (keys: ScrollKeys) => void; /** U7691a: the item this scroll is, when it takes a note; U7691c: whether a Sent note on an item has gone Outdated. */ item?: ItemTarget | undefined; itemOutdated: (note: ItemNote) => boolean; target: DiffTarget | undefined; arrived: () => void; onReady: () => void; to: CompareTarget; group?: OwnedGroupKey | undefined; folds: AgentFolds; notes: Notes; recover: () => void; open: (path: string, at?: Line) => void; /** U7704a: the spots of the comparison, each drawn by the file that holds its lines. */ spots?: readonly Spot[] | undefined }) => {
   let scroller: HTMLDivElement | undefined;
   const sections = new Map<string, HTMLElement>();
   const readers = new Map<string, DiffKeys>();
@@ -278,7 +280,7 @@ export const ModuleScroll = (props: { id: string; name: string; files: readonly 
   }));
 
   return <div class="module-pane">
-    <ModuleHead files={props.files} item={props.item} folds={props.folds} compose={compose} />
+    <ModuleHead corner={props.corner} files={props.files} item={props.item} folds={props.folds} compose={compose} />
     <Show when={props.item}>{item => <ItemNotes id={props.id} notes={props.notes} target={item()} form={form()} setForm={compose} outdated={props.itemOutdated} />}</Show>
     <div class="module-scroll" tabindex="-1" aria-label={props.name} ref={element => { scroller = element; shared.scroller = element; }}>
     <For each={paths()}>{path => {
