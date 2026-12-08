@@ -931,6 +931,11 @@
     "data": "Greps committed rupd sources for method-name calls; no Daemon launch.",
     "kind": "reference"
   },
+  "crates/rupd/src/memory_guard.rs": {
+    "cleanup": "No separate built-Daemon launch site.",
+    "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
+    "kind": "reference"
+  },
   "crates/rupd/src/daemon_log.rs": {
     "cleanup": "Opens a log file only; starts no process.",
     "data": "Writes rupd.log in the state folder its caller passes; no Daemon launch.",
@@ -946,6 +951,11 @@
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
     "kind": "reference"
   },
+  "crates/rupd/tests/amg10_ended_agent_processes.rs": {
+    "cleanup": "No separate built-Daemon launch site.",
+    "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
+    "kind": "reference"
+  },
   "crates/rpc/tests/hl8977.rs": {
     "cleanup": "No separate built-Daemon launch site.",
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
@@ -957,6 +967,11 @@
     "kind": "reference"
   },
   "crates/rupd/tests/ic8900d_phone_desk_and_ci_step.rs": {
+    "cleanup": "No separate built-Daemon launch site.",
+    "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
+    "kind": "reference"
+  },
+  "crates/rupd/tests/ts7_compaction_in_turn.rs": {
     "cleanup": "No separate built-Daemon launch site.",
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
     "kind": "reference"

@@ -74,7 +74,11 @@ impl Shared {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return;
         };
-        let (git, project, id) = (self.git.bounded(), self.project_dir.clone(), id.to_owned());
+        let (git, project, id) = (
+            self.git.unwatched(),
+            self.project_dir.clone(),
+            id.to_owned(),
+        );
         let me = self.me.clone();
         runtime.spawn_blocking(move || {
             let _turn = FOLDER_TURN.lock().unwrap_or_else(|e| e.into_inner());
