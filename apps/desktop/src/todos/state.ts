@@ -187,7 +187,12 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
   });
 
   const patching = new Set<Promise<void>>();
-  const settled = () => Promise.all([list.answered(), handedRead.answered(), ...patching]).then(() => undefined);
+
+  // A read asked while this one waits is waited for too.
+  const settled = async () => {
+    do await Promise.all([list.answered(), handedRead.answered(), ...patching]);
+    while (patching.size > 0);
+  };
 
   // `createRead` drops a refetch asked in the same microtask as one it started, so a burst waits one microtask and shares one read that starts after the last of them.
   const reload = async () => {
@@ -210,6 +215,8 @@ export const createTodosState = (app: AppSeam, events: Events, project: string):
     const patched = (async () => {
       await Promise.resolve();
       named.delete(id);
+      // A list read already asked may answer after this row's read; it answers first, so it never overwrites the newer row.
+      await list.answered();
 
       // `reload` waits for every patch, so a patch that falls back to it leaves the set first or it would wait on itself.
       const fallback = () => {

@@ -185,11 +185,11 @@ export const createSortedList = (source: {
 
     fails.get(id)?.(message);
 
-    if (message === null && key !== null) {
-      // T11 can succeed without an event. Read the order before releasing the key so a delayed real move still settles instantly.
+    if (message === null) {
+      // A push patches one row in place and never moves it (RE8934a), and T11 can succeed without an event: the order is read here. A key is released only after that read, so a delayed real move still settles instantly.
       await source.reload();
 
-      if (instantOrder === key) {
+      if (key !== null && instantOrder === key) {
         instantOrder = null;
         refocus = null;
       }
@@ -238,6 +238,8 @@ export const createSortedList = (source: {
       fails.get(id)?.(message);
 
       if (message !== null) refocus = null;
+      // A push patches one row in place and never moves it (RE8934a): the order the Daemon set is read here.
+      else await source.reload();
 
       return message;
     },

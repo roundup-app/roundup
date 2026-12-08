@@ -92,7 +92,7 @@ const open = (connected: ConnectedProject): Shared =>
     const settled = async () => {
       if (reading) await new Promise<void>((resolve) => { waiting.push(resolve); });
 
-      await Promise.all(patching);
+      while (patching.size > 0) await Promise.all(patching);
     };
 
     // The write of an event handler lands before the read it asks for; a burst waits one microtask and shares one read.
@@ -115,6 +115,9 @@ const open = (connected: ConnectedProject): Shared =>
       const patched = (async () => {
         await Promise.resolve();
         named.delete(name);
+
+        // A list read already asked may answer after this row's read; it answers first, so it never overwrites the newer row.
+        if (reading) await new Promise<void>((resolve) => { waiting.push(resolve); });
 
         // `reload` waits for every patch, so a patch that falls back to it leaves the set first or it would wait on itself.
         const fallback = () => {

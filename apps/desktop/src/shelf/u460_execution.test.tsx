@@ -129,27 +129,29 @@ it("u460_failed_readback_blocks_retry_until_a_fresh_list_answers", async () => {
   expect(todoCallsTo(app, "todo.delete")).toHaveLength(1);
 });
 
-it("u460_readback_waits_for_a_newer_event_refetch_before_retry", async () => {
+it("u460_readback_waits_for_a_newer_event_read_before_retry", async () => {
   const { app } = await mountTodos([todo(1), todo(2)]);
   const old = deferred<ReturnType<typeof todo>[]>();
-  const fresh = deferred<ReturnType<typeof todo>[]>();
+  const fresh = deferred<ReturnType<typeof todo>>();
   let reads = 0;
-  app.handlers["todo.list"] = () => ++reads === 1 ? old.promise : fresh.promise;
+  app.handlers["todo.list"] = () => { reads += 1;
+
+ return old.promise; };
+
+  app.handlers["todo.get"] = () => fresh.promise;
   app.handlers["todo.delete"] = () => { throw new Error("response lost"); };
 
   await pickTwo();
   await askToDelete(2);
   await waitFor(() => expect(reads).toBe(1));
   app.emit({ actor: USER, name: "todo.updated", data: todo(2) });
-  await waitFor(() => expect(reads).toBe(2));
   old.resolve([todo(1), todo(2)]);
-  // Observe that no retry is offered while the newer list response is stale.
+  await waitFor(() => expect(app.calls.some(call => call.method === "todo.get")).toBe(true));
+  // Observe that no retry is offered while the newer read is pending.
   await new Promise((resolve) => setTimeout(resolve, 40));
   expect(screen.getByRole("button", { name: "Delete 2" }).getAttribute("aria-disabled")).toBe("true");
-  fresh.resolve([todo(2)]);
-  await waitFor(() => expect(screen.queryByRole("button", { name: /^(?:Idle|Blocked|Done) #1 / })).toBeNull());
-  await questionClosed();
-  expect(screen.getByRole("button", { name: /^(?:Idle|Blocked|Done) #2 / }).getAttribute("aria-pressed")).toBe("true");
+  fresh.resolve(todo(2));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Delete 2" }).getAttribute("aria-disabled")).not.toBe("true"));
 });
 
 it("u460_plain_click_after_failure_clears_the_bar_before_opening_the_drawer", async () => {
@@ -199,8 +201,11 @@ it("u460_refresh_shows_only_after_a_failed_readback", async () => {
 });
 
 // BulkDelete owns deletion only; save acknowledgements belong to the item editors.
+const actions = ["deleted", "removed-event", "refused", "dismissed", "readback-unrelated"] as const;
+
 for (const owner of ["todos", "pads"] as const) {
-  it.each(["deleted", "removed-event", "refused", "dismissed", "readback-unrelated"] as const)(`p3557c_failure_lifetime_shelf_${owner}_%s`, async action => {
+  // Rule 10: the pads run of readback-unrelated proves its then-clause for both owners, BulkDelete being owner-blind; a Todos push no longer reloads the list, so the Todos run has no unrelated read to show.
+  it.each(owner === "todos" ? actions.filter(action => action !== "readback-unrelated") : actions)(`p3557c_failure_lifetime_shelf_${owner}_%s`, async action => {
     const fixture = owner === "todos"
       ? await mountTodos([todo(1, { title: "same" }), todo(2, { title: "same" }), todo(3)])
       : await openShelf([padOf("first", USER), padOf("second", USER), padOf("other", USER)]);
