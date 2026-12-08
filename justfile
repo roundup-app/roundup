@@ -412,6 +412,11 @@ perf-keystroke *args:
     cargo build --release -p perf
     ./target/release/perf-keystroke {{args}}
 
+# The web view's memory after 10 Agents and 10 Terminals were opened once (macOS only; scenarios/terminal-emulator-release.md U8892e): runs `footprint <pid>` of the WebKit content process, saves it for `just perf --webview-footprint` and prints `footprint <pid>: <MB> MB`. Exits 1 above 400 MB and 2 for fewer than 10 of either or no content process. Starts no App.
+perf-footprint *args:
+    cargo build --release -p perf --bin perf-footprint
+    ./target/release/perf-footprint {{args}}
+
 # The frame-interval run of one `docs/motion.md` workload (glyphs, layers or todos) in the real App's WKWebView (macOS only; scenarios/ui-motion.md U3010e, runbook docs/motion-native-runbook.md). Builds the App with the recorder into target/perf-app and opens its window, kept above every other window and Space, for about 100 s, and refuses unless ROUNDUP_ALLOW_WINDOW=1.
 perf-frames workload *args:
     #!/usr/bin/env bash

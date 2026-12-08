@@ -324,3 +324,47 @@ async fn ch7077g_an_older_core_is_refused_naming_both_versions() {
         assert!(hello_from(new).await.is_ok(), "{new}");
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn hc9129a_idle_holder_sends_nothing_without_a_change() {
+    const TERMINALS: u64 = 10;
+    let (mac_r, mut core_w) = duplex(1 << 20);
+    let (core_r, mac_w) = duplex(1 << 20);
+    let core = tokio::spawn(async move {
+        let mut r = tokio::io::BufReader::new(core_r);
+        let mut line = String::new();
+        r.read_line(&mut line).await.unwrap();
+        let hello =
+            r#"{"id":0,"jsonrpc":"2.0","result":{"generation":1,"version":"0.1.21","methods":[]}}"#;
+        core_w
+            .write_all(format!("{hello}\n").as_bytes())
+            .await
+            .unwrap();
+        let mut p = Vec::new();
+        for n in 0..TERMINALS {
+            assert_eq!(read_frame(&mut r, &mut p).await.unwrap().1, DATA);
+            let id = serde_json::from_slice::<Value>(&p).unwrap()["id"].clone();
+            let reply = json!({"jsonrpc":"2.0","id":id,"result":{"channel":n + 1}});
+            core_w
+                .write_all(&frame(0, DATA, &serde_json::to_vec(&reply).unwrap()))
+                .await
+                .unwrap();
+        }
+        (r, core_w)
+    });
+    let conn = Conn::over(mac_r, mac_w, Duration::from_secs(5))
+        .await
+        .unwrap();
+    let mut streams = Vec::new();
+    for n in 0..TERMINALS {
+        streams.push(conn.attach(&format!("t{n}"), 80, 24, 0).await.unwrap());
+    }
+    let (mut core_r, _core_w) = core.await.unwrap();
+    let mut p = Vec::new();
+    let sent =
+        tokio::time::timeout(Duration::from_secs(300), read_frame(&mut core_r, &mut p)).await;
+    assert!(
+        sent.is_err(),
+        "the Daemon sent a frame to an idle holder: {sent:?}"
+    );
+}
