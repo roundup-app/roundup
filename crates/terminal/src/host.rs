@@ -691,17 +691,10 @@ pub(crate) mod tests {
         let (output, out) = broadcast::channel(1 << 16);
         let (shared, mirror) = (terminals.shared.clone(), screen.clone());
         let code = tokio::spawn(async move {
-            feed(
-                &shared,
-                1,
-                slots::Slot::dangling(),
-                stream,
-                None,
-                &mirror,
-                &output,
-            )
-            .await
-            .unwrap()
+            let slot = slots::Slot::dangling();
+            feed(&shared, 1, slot, stream, None, &mirror, &output)
+                .await
+                .unwrap()
         })
         .await
         .unwrap();
@@ -824,17 +817,10 @@ pub(crate) mod tests {
         let screen = Mutex::new(ScreenState::new(100, 30));
         let (output, _keep) = broadcast::channel(16);
         let shared = terminals.shared.clone();
-        feed(
-            &shared,
-            7,
-            slots::Slot::dangling(),
-            stream,
-            None,
-            &screen,
-            &output,
-        )
-        .await
-        .unwrap();
+        let slot = slots::Slot::dangling();
+        feed(&shared, 7, slot, stream, None, &screen, &output)
+            .await
+            .unwrap();
         let change = changes.try_recv().unwrap();
         assert_eq!(change.terminal, "7");
         assert!(!change.records.is_empty());
