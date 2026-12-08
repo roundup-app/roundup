@@ -4,10 +4,11 @@ use contracts::ask::{
     Ask, AskPart as Part, PickParams, PlaceParams, PlacedPart, Placement as Place, SendParams,
     State, Target,
 };
-use placement::{Destination, EarlierAsk, Placement, Request};
+use placement::{Destination, EarlierAsk, Guess, Placement, Request};
 use std::collections::{HashMap, HashSet};
 
 mod extension;
+mod guess;
 mod parts;
 mod placed;
 mod store;
@@ -26,6 +27,9 @@ struct Intake {
     store: Mutex<Store>,
     agents: Arc<Agents>,
     placement: Arc<dyn Placement>,
+    /// A8048: the next-Ask guess call, and the answer of the one in flight.
+    guess: Arc<dyn Guess>,
+    guessing: Mutex<Option<tokio::sync::watch::Receiver<Option<Option<String>>>>>,
     bus: Bus,
     /// Serialize call results in send order; delivery has one independent worker per Door.
     placing: Mutex<bool>,
@@ -56,6 +60,7 @@ impl Asks {
         agents: Arc<Agents>,
         placement: Arc<dyn Placement>,
     ) -> Result<Self, OpenError> {
+        let guess = agents.guess_call();
         Ok(Self {
             shared: Arc::new(Intake {
                 #[cfg(test)]
@@ -63,6 +68,8 @@ impl Asks {
                 store: Mutex::new(Store::open(dir)?),
                 agents,
                 placement,
+                guess: Arc::new(guess),
+                guessing: Mutex::new(None),
                 bus,
                 placing: Mutex::new(false),
                 recovered: AtomicBool::new(false),
