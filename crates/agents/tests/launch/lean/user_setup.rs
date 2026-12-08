@@ -306,31 +306,21 @@ fn a3516c_all_profiles_keep_the_renderer_choice() {
     std::fs::create_dir_all(&config).unwrap();
     let config_text = config.to_str().unwrap();
     // A3516f: each way a user chooses the classic renderer, from settings or from the shell.
-    let classic: [(&str, Option<(&str, &str)>, Option<(&str, &str)>); 5] = [
-        ("none", None, None),
-        (
-            "settings flicker off",
-            Some(("CLAUDE_CODE_NO_FLICKER", "0")),
-            None,
-        ),
-        (
-            "settings alternate screen off",
-            Some(("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN", "1")),
-            None,
-        ),
-        (
-            "shell flicker off",
-            None,
-            Some(("CLAUDE_CODE_NO_FLICKER", "0")),
-        ),
-        (
-            "shell alternate screen off",
-            None,
-            Some(("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN", "1")),
-        ),
+    type Variable = Option<(&'static str, &'static str)>;
+    let (flicker, alternate) = (
+        Some(("CLAUDE_CODE_NO_FLICKER", "0")),
+        Some(("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN", "1")),
+    );
+    // (settings `env`, shell)
+    let classic: [(Variable, Variable); 5] = [
+        (None, None),
+        (flicker, None),
+        (alternate, None),
+        (None, flicker),
+        (None, alternate),
     ];
     for tui in [Some("fullscreen"), Some("default"), None] {
-        for (_, in_settings, in_shell) in classic {
+        for (in_settings, in_shell) in classic {
             let overrides = in_settings.is_some() || in_shell.is_some();
             let mut pairs = vec![
                 ("CLAUDE_CONFIG_DIR", config_text),
