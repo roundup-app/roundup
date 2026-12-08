@@ -13,7 +13,7 @@ export const createRemovalFailures = (events: Events) => {
     setCauses(draft => {
       for (const id of event.data.ids) delete draft[id];
 
-      for (const cause of event.data.causes) draft[cause.id] = `${cause.step}: ${cause.message}`;
+      for (const { id, step, message } of event.data.causes) draft[id] = `${step}: ${message}`;
     });
   }));
 
