@@ -523,6 +523,12 @@ impl Terminals {
         Ok(self.snapshot_in(id)?)
     }
 
+    /// The screen's `after` once the chunk it counts is in the log: `publish` holds the log's lock from
+    /// before it releases the screen, so the wait here makes `after` the log's end.
+    fn settled_after(state: &ScreenState) -> Result<u64, Error> {
+        Ok(state.log.locked("terminal log lock")?.end())
+    }
+
     fn snapshot_in(&self, id: &str) -> Result<Snapshot, Error> {
         let screen = self.screen(id)?;
         let mut state = screen.locked("terminal screen lock")?;
@@ -531,7 +537,7 @@ impl Terminals {
                 "terminal {id} screen is too large to snapshot"
             )));
         }
-        let after = state.after;
+        let after = Self::settled_after(&state)?;
         let parser = state
             .ensure_parser()
             .ok_or_else(|| Error::internal("terminal screen parser stopped"))?;
@@ -567,7 +573,7 @@ impl Terminals {
                 "terminal {id} screen is too large to read"
             )));
         }
-        let offset = state.after;
+        let offset = Self::settled_after(&state)?;
         let parser = state
             .ensure_parser()
             .ok_or_else(|| Error::internal("terminal screen parser stopped"))?;

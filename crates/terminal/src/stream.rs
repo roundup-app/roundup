@@ -129,7 +129,8 @@ pub(super) fn publish(
             let at = (shared.clock)();
             recorder.locked("recorder lock")?.read(data, at)?;
         }
-        let (seen, reported, offset, log) = {
+        let log = Arc::clone(&screen.locked("terminal screen lock")?.log);
+        let (seen, reported, offset, mut log) = {
             let mut state = screen.locked("terminal screen lock")?;
             let offset = state.after;
             let parsed = state.ensure_parser().map(|parser| {
@@ -140,7 +141,8 @@ pub(super) fn publish(
             });
             let reported = state.status.feed(data, (shared.clock)());
             state.after += read as u64;
-            let log = Arc::clone(&state.log);
+            // Taken before the screen lock is released, so a snapshot that sees the new `after` waits for the push below.
+            let log = log.locked("terminal log lock")?;
             let seen = match parsed {
                 Some(Ok(seen)) => {
                     for request in &seen.requests {
@@ -160,7 +162,6 @@ pub(super) fn publish(
             (seen, reported, offset, log)
         };
         {
-            let mut log = log.locked("terminal log lock")?;
             log.push(data);
             // Sent under the log's lock so a subscription's start and a catch-up's end never straddle a chunk.
             if output.receiver_count() > 0 {
@@ -170,6 +171,7 @@ pub(super) fn publish(
                 });
             }
         }
+        drop(log);
         if shared.answer_status_query.load(Ordering::Relaxed) && !reported.reply.is_empty() {
             shared.type_into(number, reported.reply);
         }
@@ -278,5 +280,28 @@ mod tests {
         assert_eq!(free.len(), 201);
         assert!(free.iter().all(|(len, free)| *len == 8192 && *free));
         assert!(allocated <= 1, "a chunk allocated {allocated} times");
+    }
+
+    #[test]
+    fn tl8932e_a_snapshot_cut_never_lies_beyond_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
+        let screen = Arc::new(Mutex::new(ScreenState::new(80, 24)));
+        let (output, _listener) = broadcast::channel::<Chunk>(256);
+        let publishing = {
+            let (shared, screen) = (Arc::clone(&terminals.shared), Arc::clone(&screen));
+            std::thread::spawn(move || {
+                for _ in 0..2000 {
+                    publish(&shared, 1, b"hello\r\n", &OnceLock::new(), &screen, &output).unwrap();
+                }
+            })
+        };
+        while !publishing.is_finished() {
+            let state = screen.lock().unwrap();
+            let after = Terminals::settled_after(&state).unwrap();
+            assert_eq!(after, state.after);
+            state.log.lock().unwrap().raw(after).unwrap();
+        }
+        publishing.join().unwrap();
     }
 }
