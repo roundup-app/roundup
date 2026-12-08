@@ -158,6 +158,7 @@ describe("u7499 Pad folds", () => {
   it("u7499a_an_agent_write_after_the_read_lists_the_pad_above_the_folds", async () => {
     const { app, state } = await open();
     state.pads = state.pads.map(each => each.name === "already-read" ? { ...each, revision: 2, updated_at: NOW } : each);
+    const gets = app.calls.filter(call => call.method === "pad.get").length;
     app.emit({ actor: AGENT, name: "pad.changed", data: { name: "already-read" } });
     await waitFor(() => expect(rows()).toContain("already-read"));
     expect(mark("changed")).toBe(1);
@@ -248,8 +249,9 @@ describe("u7499 Pad folds", () => {
     fireEvent.dblClick(rowOf("watched"));
     await waitFor(() => expect(connected.drawer.content()).not.toBeNull());
     state.pads = state.pads.map(each => ({ ...each, revision: 3, updated_at: NOW }));
+    const gets = app.calls.filter(call => call.method === "pad.get").length;
     app.emit({ actor: AGENT, name: "pad.changed", data: { name: "watched" } });
-    await waitFor(() => expect(app.calls.filter(call => call.method === "pad.list").length).toBeGreaterThan(1));
+    await waitFor(() => expect(app.calls.filter(call => call.method === "pad.get").length).toBeGreaterThan(gets));
     connected.drawer.close();
     await waitFor(() => expect(padReadStorage("/p").read()).toEqual({ "fixture-watched": "3" }));
     expect(mark("changed")).toBe(0);
@@ -304,8 +306,9 @@ describe("u7499 Pad folds", () => {
     await waitFor(() => expect(connected.drawer.content()).not.toBeNull());
     // Opened from an open fold, it keeps its row and fold while the Drawer shows it.
     state.pads = state.pads.map(each => each.name === "already-read" ? { ...each, revision: 2, updated_at: NOW - 9 * DAY } : each);
+    const gets = app.calls.filter(call => call.method === "pad.get").length;
     app.emit({ actor: AGENT, name: "pad.changed", data: { name: "already-read" } });
-    await waitFor(() => expect(app.calls.filter(call => call.method === "pad.list").length).toBeGreaterThan(1));
+    await waitFor(() => expect(app.calls.filter(call => call.method === "pad.get").length).toBeGreaterThan(gets));
     expect(count(fold("idle"))).toBe(2);
   });
 

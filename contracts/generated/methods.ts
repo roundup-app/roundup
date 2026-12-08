@@ -155,6 +155,7 @@ import type { ExportParams as pad_ExportParams } from "./pad/ExportParams";
 import type { GetDeletionParams as pad_GetDeletionParams } from "./pad/GetDeletionParams";
 import type { MoveParams as pad_MoveParams } from "./pad/MoveParams";
 import type { Pad as pad_Pad } from "./pad/Pad";
+import type { PadName as pad_PadName } from "./pad/PadName";
 import type { PadReadParams as pad_PadReadParams } from "./pad/PadReadParams";
 import type { PadRow as pad_PadRow } from "./pad/PadRow";
 import type { RedoDeleteParams as pad_RedoDeleteParams } from "./pad/RedoDeleteParams";
@@ -340,6 +341,7 @@ export type RpcMethods = {
   "todo.removeRef": { params: todo_RefParams; result: todo_Todo };
   "pad.create": { params: pad_CreateParams; result: pad_Pad };
   "pad.read": { params: pad_PadReadParams; result: pad_Pad };
+  "pad.get": { params: pad_PadName; result: pad_PadRow };
   "pad.list": { params: null; result: pad_PadRow[] };
   "pad.rename": { params: pad_RenameParams; result: pad_Pad };
   "pad.write": { params: pad_WriteParams; result: pad_Pad };

@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
+import { cleanup, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it } from "vitest";
+import { padReadStorage } from "./padRead";
 import { AGENT, openPad, openShelf, padOf } from "./padsFixture";
 import { USER } from "../testing/nodes";
 import type { Touch } from "@contracts/Touch";
@@ -28,7 +29,7 @@ const openLogged = async () => {
 
   shelf.state.history.push(touch(AGENT, "wrote", ++clock));
   await openPad("auth-notes");
-  await waitFor(() => expect(document.querySelector(".item-drawer-footer")?.textContent).toMatch(/wrote/));
+  await waitFor(() => expect(document.querySelector(".pad-touch")?.textContent).toMatch(/wrote/));
 
   const change = () => {
     shelf.state.pads = [{ ...pad, text: "v2", revision: 2 }];
@@ -47,27 +48,24 @@ describe("u9099a a Pad refresh's read Touch", () => {
 
     change();
     await waitFor(() => expect(calls().slice(before)).toContain("provenance.history"));
-    await waitFor(() => expect(calls().slice(before)).toContain("pad.list"));
+    await waitFor(() => expect(calls().slice(before)).toContain("pad.get"));
+    await waitFor(() => expect(reads.slice(readsBefore)).not.toHaveLength(0));
 
-    expect(reads.slice(readsBefore)).not.toHaveLength(0);
     expect(reads.slice(readsBefore).every(params => params.touch === false)).toBe(true);
-    await waitFor(() => expect(document.querySelector(".item-drawer-footer")?.textContent).toMatch(/wrote/));
+    await waitFor(() => expect(document.querySelector(".pad-touch")?.textContent).toMatch(/wrote/));
 
-    expect(document.querySelector(".item-drawer-footer")?.textContent).not.toMatch(/you read/);
+    expect(document.querySelector(".pad-touch")?.textContent).not.toMatch(/you read/);
   });
 
   it("u9099a_a_refresh_read_leaves_the_unread_mark_alone", async () => {
-    const { change, pad } = await openLogged();
+    const { change, pad, reads } = await openLogged();
+    const readsBefore = reads.length;
 
     change();
-    await waitFor(() => expect(document.querySelector(".item-drawer-footer")?.textContent).toMatch(/wrote/));
-    const fold = document.querySelector(".pad-fold");
+    await waitFor(() => expect(reads.length).toBeGreaterThan(readsBefore));
+    await new Promise(done => setTimeout(done, 0));
 
-    if (!fold) throw new Error("no fold");
-
-    fireEvent.click(fold);
-    await waitFor(() => expect(document.querySelector(`[data-pad="${pad.name}"]`)).not.toBeNull());
-
-    expect(document.querySelectorAll('.pad-mark[data-mark="changed"]')).toHaveLength(0);
+    // The refresh read records no read: the Revision on record is still the one the user read, and no other Pad is recorded.
+    expect(padReadStorage("/p").read()).toEqual({ [pad.incarnation]: "1" });
   });
 });

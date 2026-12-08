@@ -96,7 +96,11 @@
 .reading th {
   font-weight: 600;
   text-align: start;
+  background: var(--sunken);
 }
+
+/* PV3: a cell's text sits 8 px from its top and bottom edge; the paragraph gap belongs between blocks, not inside a cell. */
+:is(th, td) :is(p, ul, ol) { margin-block: 0; }
 
 /* The minimised Drawer uses its available width with the smaller gutter. */
 .drawer:not([data-maximised="true"]) {
