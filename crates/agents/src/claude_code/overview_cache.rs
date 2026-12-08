@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -16,10 +16,6 @@ use super::Launcher;
 use super::conversation::at;
 use super::conversation::{context_limit, context_parts, measured_parts, merge_cards};
 
-/// How often the background path looks at the transcripts it was asked to keep current.
-const POLL: Duration = Duration::from_millis(500);
-/// How long a transcript stays kept current after a `rail.tree` last asked for it.
-const KEEP: Duration = Duration::from_secs(60);
 /// How long the background path waits before asking the SDK again for a transcript it could
 /// not find (RO4): each ask starts the Node sidecar.
 const LOOKUP_RETRY: Duration = Duration::from_secs(30);
@@ -125,6 +121,8 @@ struct Entry {
     offset: u64,
     fold: Fold,
     overview: Option<ConversationOverview>,
+    /// When the last read that parsed bytes happened.
+    read_at: Option<SystemTime>,
 }
 
 impl Entry {
@@ -138,6 +136,7 @@ impl Entry {
             offset: 0,
             fold: Fold::default(),
             overview: None,
+            read_at: None,
         }
     }
 
@@ -154,9 +153,9 @@ impl Entry {
 #[derive(Default)]
 pub(super) struct OverviewCache {
     entries: Mutex<HashMap<String, Arc<Mutex<Entry>>>>,
-    /// The transcripts a `rail.tree` asked to keep current: id to its folder and last ask.
-    wanted: Mutex<HashMap<String, (PathBuf, Instant)>>,
-    working: AtomicBool,
+    /// The transcripts a `rail.tree` asked to keep current: id to its watch on the stream, none
+    /// while the first read runs.
+    watches: Mutex<HashMap<String, Option<crate::file_stream::Handle>>>,
     parsed: AtomicU64,
     /// SDK lookups of a transcript's path, each one Node sidecar start.
     lookups: AtomicU64,
@@ -216,6 +215,9 @@ fn read_new(path: &Path, entry: &mut Entry) -> std::io::Result<u64> {
     entry.offset += complete as u64;
     entry.len = len;
     entry.modified = modified;
+    if complete > 0 {
+        entry.read_at = Some(SystemTime::now());
+    }
     Ok(complete as u64)
 }
 
@@ -275,64 +277,87 @@ impl Launcher {
     }
 
     /// RO2: keep `id`'s overview current from a task of its own, calling `changed` whenever it
-    /// moves. A caller only asks; it never waits on a read.
+    /// moves. A caller only asks; it never waits on a read. TR8929a: the first ask reads the
+    /// transcript and watches its file on the Daemon's stream; each change then reads only the
+    /// bytes after the stored offset, and no timer runs between changes.
     pub fn keep_overview(&self, cwd: &Path, id: &str, changed: impl Fn() + Send + Sync + 'static) {
-        self.overviews
-            .wanted
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(id.to_owned(), (cwd.to_path_buf(), Instant::now()));
+        {
+            let mut watches = self
+                .overviews
+                .watches
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if watches.contains_key(id) {
+                return;
+            }
+            watches.insert(id.to_owned(), None);
+        }
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            self.overviews
+                .watches
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(id);
             return;
         };
-        if self.overviews.working.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let launcher = self.clone();
-        runtime.spawn(async move {
-            let mut tick = tokio::time::interval(POLL);
-            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                let batch: Vec<(String, PathBuf)> = {
-                    let mut wanted = launcher
-                        .overviews
-                        .wanted
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    wanted.retain(|_, (_, asked)| asked.elapsed() < KEEP);
-                    wanted
-                        .iter()
-                        .map(|(id, (cwd, _))| (id.clone(), cwd.clone()))
-                        .collect()
-                };
-                if batch.is_empty() {
-                    launcher.overviews.working.store(false, Ordering::Release);
-                    if launcher
-                        .overviews
-                        .wanted
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .is_empty()
-                        || launcher.overviews.working.swap(true, Ordering::AcqRel)
-                    {
-                        return;
-                    }
-                    continue;
+        let (launcher, cwd, id) = (self.clone(), cwd.to_path_buf(), id.to_owned());
+        let changed = Arc::new(changed);
+        runtime.spawn_blocking(move || {
+            let moved = launcher.refresh_after(&cwd, &id, LOOKUP_RETRY);
+            let path = launcher.overviews.entry(&id);
+            let path = path.lock().unwrap_or_else(|e| e.into_inner()).path.clone();
+            let handle = path.and_then(|path| {
+                let file = path.canonicalize().ok()?;
+                let (reader, announce, cwd, id) = (
+                    launcher.clone(),
+                    Arc::clone(&changed),
+                    cwd.clone(),
+                    id.clone(),
+                );
+                Some(crate::file_stream::shared().register(
+                    &file,
+                    crate::file_stream::Scope::File,
+                    move |_| {
+                        if reader.refresh_after(&cwd, &id, LOOKUP_RETRY) {
+                            announce();
+                        }
+                    },
+                ))
+            });
+            let mut watches = launcher
+                .overviews
+                .watches
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            match handle {
+                Some(handle) => {
+                    watches.insert(id.clone(), Some(handle));
                 }
-                let reader = launcher.clone();
-                let moved = tokio::task::spawn_blocking(move || {
-                    batch.iter().fold(false, |moved, (id, cwd)| {
-                        reader.refresh_after(cwd, id, LOOKUP_RETRY) | moved
-                    })
-                })
-                .await
-                .unwrap_or(false);
-                if moved {
-                    changed();
+                // RO4: no transcript yet; the next ask looks again once `LOOKUP_RETRY` passed.
+                None => {
+                    watches.remove(&id);
                 }
-                tick.tick().await;
+            }
+            drop(watches);
+            // An append between the first read and the watch has no event to wake a read.
+            let moved = launcher.refresh_after(&cwd, &id, LOOKUP_RETRY) | moved;
+            if moved {
+                changed();
             }
         });
+    }
+
+    /// TR8929e: when the read behind `id`'s cached overview happened.
+    pub fn overview_read_at(&self, id: &str) -> Option<SystemTime> {
+        let entry = self
+            .overviews
+            .entries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(id)
+            .cloned()?;
+        let entry = entry.lock().unwrap_or_else(|e| e.into_inner());
+        entry.read_at
     }
 
     /// RO3: run `hold` before each read, for an isolated observer that keeps the reader pending.
@@ -357,7 +382,7 @@ mod tests {
 
     const ID: &str = "11111111-1111-1111-1111-111111111111";
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn ro4_a_missing_transcript_is_looked_up_once_per_retry() {
         let dir = tempfile::tempdir().unwrap();
         let mut launcher = Launcher::new(
@@ -368,8 +393,12 @@ mod tests {
         );
         // No sidecar: every lookup fails at once, as for a stopped Agent with no transcript.
         launcher.sidecar = None;
-        launcher.keep_overview(dir.path(), ID, || {});
-        tokio::time::sleep(POLL * 10).await;
+        for _ in 0..3 {
+            launcher.keep_overview(dir.path(), ID, || {});
+            while launcher.overviews.watches.lock().unwrap().contains_key(ID) {
+                tokio::task::yield_now().await;
+            }
+        }
         assert_eq!(launcher.overviews.lookups.load(Ordering::Relaxed), 1);
     }
 }
