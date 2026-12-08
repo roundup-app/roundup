@@ -21,7 +21,7 @@
   gap: var(--space-2);
 }
 
-/* U7310b: a Pad's name and a Todo's title are the title role: 24/600, on a 32 px line. */
+/* U7310b: a Pad's name and a Todo's title are the title role: 24/600. */
 .pad-head-name,
 .pad-head-title .row-name-editor,
 .todo-detail-title .todo-editable {
@@ -29,9 +29,16 @@
   min-width: 0;
   font-size: var(--text-pad-heading);
   font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+/* PV1: a Pad's title sits on a 32 px line. */
+.pad-head-name,
+.pad-head-title .row-name-editor {
   line-height: var(--space-6);
   letter-spacing: -0.012em;
-  overflow-wrap: anywhere;
 }
 
 /* PV1: the title edits in place in Edit, marked by a hairline under it. */

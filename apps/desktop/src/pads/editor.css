@@ -460,8 +460,7 @@ details[data-pad-agents]::details-content {
   transition:
     block-size var(--duration-layout) var(--easing-out),
     opacity var(--duration-layout) var(--easing-out),
-    transform var(--duration-layout) var(--easing-out),
-    content-visibility var(--duration-layout) allow-discrete;
+    transform var(--duration-layout) var(--easing-out);
 }
 
 details[data-pad-agents][open]::details-content {
@@ -476,7 +475,7 @@ details[data-pad-agents][open]::details-content {
   details[data-pad-agents]::details-content {
     block-size: auto;
     transform: none;
-    transition: opacity var(--duration-reduced) linear, content-visibility var(--duration-reduced) allow-discrete;
+    transition: opacity var(--duration-reduced) linear;
   }
 }
 
