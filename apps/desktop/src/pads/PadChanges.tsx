@@ -4,6 +4,9 @@ import type { PadRow } from "@contracts/pad/PadRow";
 import { createEffect, createSignal, For, Show, type Accessor } from "solid-js";
 import { failureOf } from "../app/failureOf";
 import { copy } from "./copy";
+import { Icon } from "../ink/Icon";
+import { IconButton } from "../ui/IconButton";
+import { wholeWord } from "./nameLine";
 import { useConnectedProject } from "../state/connectedProject";
 import { usePadRead } from "./padRead";
 import type { PadList } from "./padList";
@@ -69,11 +72,11 @@ export const usePadChanges = (list: PadList, initial: Pick<PadRow, "incarnation"
   return { changed, diffing, setDiffing, after, showing, kept: padRead.kept };
 };
 
-type Changes = ReturnType<typeof usePadChanges>;
+export type Changes = ReturnType<typeof usePadChanges>;
 
 export const PadChangesAction = (props: { changes: Changes }) => (
   <Show when={props.changes.changed()}>
-    <button data-button="quiet" type="button" class="word" aria-pressed={props.changes.diffing() ? "true" : "false"} onClick={() => props.changes.setDiffing(!props.changes.diffing())}>{copy.changesSince}</button>
+    <IconButton aria-label={copy.changesSince} aria-pressed={props.changes.diffing() ? "true" : "false"} style={wholeWord} data-pad-changes-action onClick={() => { props.changes.setDiffing(!props.changes.diffing()); queueMicrotask(() => document.querySelector<HTMLElement>("[data-pad-changes-action]")?.focus()); }}><Icon name="diff" /></IconButton>
   </Show>
 );
 
