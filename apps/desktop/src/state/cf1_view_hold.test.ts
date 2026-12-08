@@ -74,8 +74,8 @@ it("r9119c_the_open_marks_its_hold_so_a_covered_terminal_mounts_after_the_cut", 
   const settled = transitions();
 
   holdThenCut(() => {});
-  expect(viewOpening()).toBe(true);
   await vi.advanceTimersByTimeAsync(1);
+  expect(viewOpening()).toBe(true);
   firstScreenDrawn();
   await vi.advanceTimersByTimeAsync(0);
   await settled[0];
