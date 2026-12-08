@@ -357,7 +357,7 @@ impl Terminals {
             .program_ends
             .locked("terminal program ends lock")?
             .insert(number, program_ended);
-        self.shared.table()?.insert(
+        let slot = self.shared.table()?.insert(
             number,
             Entry {
                 pid,
@@ -397,7 +397,7 @@ impl Terminals {
             )
         });
         tokio::spawn(async move {
-            let closed = host::feed(&shared, number, stream, relink, &screen, &output).await;
+            let closed = host::feed(&shared, number, slot, stream, relink, &screen, &output).await;
             let code = match closed {
                 Ok(Some(code)) => Some(code),
                 Ok(None) => {

@@ -230,19 +230,30 @@ impl Shared {
     /// Hand a title or exit event to the Bus, then to this Terminal's subscribers, so a subscriber
     /// that saw the event can rely on the Bus having it. Neither can block the caller.
     fn publish(&self, number: u64, data: EventData) -> Result<(), Error> {
+        let slot = self.table()?.slot(number);
+        match slot {
+            Some(slot) => self.publish_at(slot, data),
+            None => {
+                self.bus.emit(Actor::daemon(), data);
+                Ok(())
+            }
+        }
+    }
+
+    fn publish_at(&self, slot: slots::Slot, data: EventData) -> Result<(), Error> {
         self.bus.emit(Actor::daemon(), data.clone());
-        if let Some(entry) = self.table()?.get(&number) {
+        if let Some(entry) = self.table()?.at(slot) {
             let _ = entry.events.send(Arc::new(data));
         }
         Ok(())
     }
 
-    fn retitle(&self, number: u64, title: String) -> Result<(), Error> {
+    fn retitle(&self, number: u64, slot: slots::Slot, title: String) -> Result<(), Error> {
         let id = number.to_string();
-        if let Some(entry) = self.table()?.get_mut(&number) {
+        if let Some(entry) = self.table()?.at_mut(slot) {
             entry.info.title = Some(title.clone());
         }
-        self.publish(number, EventData::TerminalTitle(TitleEvent { id, title }))
+        self.publish_at(slot, EventData::TerminalTitle(TitleEvent { id, title }))
     }
 
     fn finish(&self, number: u64, code: Option<i32>) -> Result<(), Error> {

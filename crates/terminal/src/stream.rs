@@ -118,6 +118,7 @@ pub(super) fn type_one(
 pub(super) fn publish(
     shared: &Shared,
     number: u64,
+    slot: slots::Slot,
     data: &[u8],
     recorder: &OnceLock<Mutex<recorder::Recording>>,
     screen: &Mutex<ScreenState>,
@@ -173,15 +174,15 @@ pub(super) fn publish(
         }
         drop(log);
         if shared.answer_status_query.load(Ordering::Relaxed) && !reported.reply.is_empty() {
-            shared.type_into(number, reported.reply);
+            shared.type_into_at(number, slot, reported.reply);
         }
         for records in reported.changes {
             shared.changed(number, records);
         }
-        shared.answer(number, &seen.requests);
+        shared.answer(number, slot, &seen.requests);
         seen.titles
             .into_iter()
-            .try_for_each(|title| shared.retitle(number, title))?;
+            .try_for_each(|title| shared.retitle(number, slot, title))?;
     }
     Ok(())
 }
@@ -189,8 +190,21 @@ pub(super) fn publish(
 impl Shared {
     /// X17: queue `bytes` for the program of Terminal `number`; a program that no longer reads is told on stderr.
     pub(super) fn type_into(&self, number: u64, bytes: Vec<u8>) {
+        let slot = match self.table() {
+            Ok(table) => table.slot(number),
+            Err(err) => {
+                log::warn!("terminal {number}: reply dropped: {err}");
+                return;
+            }
+        };
+        if let Some(slot) = slot {
+            self.type_into_at(number, slot, bytes);
+        }
+    }
+
+    pub(super) fn type_into_at(&self, number: u64, slot: slots::Slot, bytes: Vec<u8>) {
         let handle = match self.table() {
-            Ok(table) => table.get(&number).and_then(|entry| entry.handle.clone()),
+            Ok(table) => table.at(slot).and_then(|entry| entry.handle.clone()),
             Err(err) => {
                 log::warn!("terminal {number}: reply dropped: {err}");
                 return;
@@ -206,7 +220,7 @@ impl Shared {
     }
 
     /// X17: one reply per query, in the order asked; all but XTVERSION wait for the scheme the App last set.
-    pub(super) fn answer(&self, number: u64, requests: &[scheme::Request]) {
+    pub(super) fn answer(&self, number: u64, slot: slots::Slot, requests: &[scheme::Request]) {
         let palette = match self.scheme.locked("terminal scheme lock") {
             Ok(palette) => *palette,
             Err(err) => {
@@ -224,7 +238,7 @@ impl Shared {
             .flatten()
             .collect();
         if !replies.is_empty() {
-            self.type_into(number, replies);
+            self.type_into_at(number, slot, replies);
         }
     }
 }
@@ -258,6 +272,7 @@ mod tests {
             publish(
                 &terminals.shared,
                 1,
+                slots::Slot::dangling(),
                 data,
                 &OnceLock::new(),
                 &screen,
@@ -292,7 +307,16 @@ mod tests {
             let (shared, screen) = (Arc::clone(&terminals.shared), Arc::clone(&screen));
             std::thread::spawn(move || {
                 for _ in 0..2000 {
-                    publish(&shared, 1, b"hello\r\n", &OnceLock::new(), &screen, &output).unwrap();
+                    publish(
+                        &shared,
+                        1,
+                        slots::Slot::dangling(),
+                        b"hello\r\n",
+                        &OnceLock::new(),
+                        &screen,
+                        &output,
+                    )
+                    .unwrap();
                 }
             })
         };

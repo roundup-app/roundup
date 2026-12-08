@@ -142,6 +142,7 @@ pub(super) async fn finished_code(
 pub(super) async fn feed(
     shared: &Shared,
     number: u64,
+    slot: slots::Slot,
     stream: herdr::Stream,
     relink: Option<Relink>,
     screen: &Mutex<ScreenState>,
@@ -156,7 +157,7 @@ pub(super) async fn feed(
     let recorder = OnceLock::new();
     while let Some(frame) = reader.frame().await {
         for chunk in frame.chunks(READ_CHUNK) {
-            stream::publish(shared, number, chunk, &recorder, screen, output)?;
+            stream::publish(shared, number, slot, chunk, &recorder, screen, output)?;
         }
     }
     Ok(reader.closed.as_ref().and_then(exit_code))
@@ -687,9 +688,17 @@ pub(crate) mod tests {
         let (output, out) = broadcast::channel(1 << 16);
         let (shared, mirror) = (terminals.shared.clone(), screen.clone());
         let code = tokio::spawn(async move {
-            feed(&shared, 1, stream, None, &mirror, &output)
-                .await
-                .unwrap()
+            feed(
+                &shared,
+                1,
+                slots::Slot::dangling(),
+                stream,
+                None,
+                &mirror,
+                &output,
+            )
+            .await
+            .unwrap()
         })
         .await
         .unwrap();
@@ -729,6 +738,7 @@ pub(crate) mod tests {
             stream::publish(
                 &got.terminals.shared,
                 2,
+                slots::Slot::dangling(),
                 chunk,
                 &OnceLock::new(),
                 &direct,
@@ -783,9 +793,17 @@ pub(crate) mod tests {
         let screen = Mutex::new(ScreenState::new(100, 30));
         let (output, _keep) = broadcast::channel(16);
         let shared = terminals.shared.clone();
-        feed(&shared, 7, stream, None, &screen, &output)
-            .await
-            .unwrap();
+        feed(
+            &shared,
+            7,
+            slots::Slot::dangling(),
+            stream,
+            None,
+            &screen,
+            &output,
+        )
+        .await
+        .unwrap();
         let change = changes.try_recv().unwrap();
         assert_eq!(change.terminal, "7");
         assert!(!change.records.is_empty());

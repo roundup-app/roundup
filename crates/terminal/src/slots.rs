@@ -11,6 +11,17 @@ pub(crate) struct Slot {
     generation: u32,
 }
 
+impl Slot {
+    /// A handle no Terminal holds, for a test that feeds a Terminal the table does not list.
+    #[cfg(test)]
+    pub(crate) fn dangling() -> Self {
+        Self {
+            index: u32::MAX,
+            generation: 0,
+        }
+    }
+}
+
 struct Cell<T> {
     generation: u32,
     live: Option<(u64, T)>,
@@ -18,11 +29,17 @@ struct Cell<T> {
 
 pub(crate) struct Table<T> {
     cells: Vec<Cell<T>>,
+    #[cfg(test)]
+    lookups: std::sync::atomic::AtomicUsize,
 }
 
 impl<T> Default for Table<T> {
     fn default() -> Self {
-        Self { cells: Vec::new() }
+        Self {
+            cells: Vec::new(),
+            #[cfg(test)]
+            lookups: std::sync::atomic::AtomicUsize::new(0),
+        }
     }
 }
 
@@ -52,6 +69,9 @@ impl<T> Table<T> {
 
     /// The slot of Terminal `number`, for the one lookup an RPC's string id needs.
     pub(crate) fn slot(&self, number: u64) -> Option<Slot> {
+        #[cfg(test)]
+        self.lookups
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.cells.iter().enumerate().find_map(|(index, cell)| {
             let (live, _) = cell.live.as_ref()?;
             (*live == number).then_some(Slot {
@@ -139,5 +159,116 @@ mod tests {
             table.iter().map(|(number, _)| *number).collect::<Vec<_>>(),
             [1, 2, 3, 5, 6, 7, 8, 9, 10, 11]
         );
+    }
+
+    #[tokio::test]
+    async fn tl9170a_tasks_hold_the_slot_handle() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = crate::Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
+        let ids: Vec<String> = (0..16)
+            .map(|n| terminals.open_read_only(&n.to_string(), 80, 24).unwrap())
+            .collect();
+        let target = ids[11].clone();
+        let number: u64 = target.parse().unwrap();
+        let (slot, screen, output) = held(&terminals, number);
+        let before = lookups(&terminals);
+        for n in 0..1000 {
+            let chunk = format!("chunk {n}\r\n");
+            crate::stream::publish(
+                &terminals.shared,
+                number,
+                slot,
+                chunk.as_bytes(),
+                &std::sync::OnceLock::new(),
+                &screen,
+                &output,
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            lookups(&terminals) - before,
+            0,
+            "the output task re-looked-up"
+        );
+        let log = screen.lock().unwrap().log.clone();
+        let tail = log.lock().unwrap().raw(0).unwrap();
+        assert!(String::from_utf8_lossy(&tail).contains("chunk 999"));
+
+        for _ in 0..1000 {
+            // The Terminal is read-only, so every key is refused at the handle, never by a scan.
+            let refused = terminals.write_to(slot, &target, b"k", 0.0).unwrap_err();
+            assert!(refused.to_string().contains("read-only"));
+        }
+        assert_eq!(
+            lookups(&terminals) - before,
+            0,
+            "the input task re-looked-up"
+        );
+    }
+
+    #[tokio::test]
+    async fn tl9170b_held_handle_is_refused_after_reuse() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = crate::Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
+        let old = terminals.open_read_only("old", 80, 24).unwrap();
+        let old_number: u64 = old.parse().unwrap();
+        let (slot, screen, output) = held(&terminals, old_number);
+        terminals.shared.table().unwrap().remove(&old_number);
+        let fresh = terminals.open_read_only("new", 80, 24).unwrap();
+        let fresh_number: u64 = fresh.parse().unwrap();
+        let (fresh_slot, ..) = held(&terminals, fresh_number);
+        assert_eq!(fresh_slot.index, slot.index, "the freed slot is reused");
+
+        let mut events = terminals.subscribe_in(&fresh).unwrap();
+        crate::stream::publish(
+            &terminals.shared,
+            old_number,
+            slot,
+            b"\x1b]0;stale\x07",
+            &std::sync::OnceLock::new(),
+            &screen,
+            &output,
+        )
+        .unwrap();
+        assert!(
+            events.try_recv().is_err(),
+            "the newcomer saw the old chunk's title"
+        );
+        assert_eq!(
+            terminals
+                .shared
+                .table()
+                .unwrap()
+                .at(fresh_slot)
+                .unwrap()
+                .info
+                .title,
+            None
+        );
+        let refused = terminals.write_to(slot, &old, b"k", 0.0).unwrap_err();
+        assert!(refused.to_string().contains("running terminal"));
+        assert!(terminals.shared.table().unwrap().at(fresh_slot).is_some());
+    }
+
+    type Held = (
+        Slot,
+        std::sync::Arc<std::sync::Mutex<crate::ScreenState>>,
+        tokio::sync::broadcast::Sender<crate::Chunk>,
+    );
+
+    fn held(terminals: &crate::Terminals, number: u64) -> Held {
+        let table = terminals.shared.table().unwrap();
+        let slot = table.slot(number).unwrap();
+        let entry = table.at(slot).unwrap();
+        (
+            slot,
+            std::sync::Arc::clone(&entry.screen),
+            entry.output.clone().unwrap(),
+        )
+    }
+
+    fn lookups(terminals: &crate::Terminals) -> usize {
+        let table = terminals.shared.table().unwrap();
+        table.lookups.load(std::sync::atomic::Ordering::Relaxed)
     }
 }

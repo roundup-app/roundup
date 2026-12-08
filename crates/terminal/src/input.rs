@@ -17,8 +17,33 @@ impl Terminals {
     }
 
     pub(super) fn write_at(&self, id: &str, bytes: &[u8], received: f64) -> Result<(), Error> {
-        self.refuse_read_only(id)?;
-        let handle = self.running(id)?;
+        let number = parse_terminal_number(id)?;
+        let slot = self.shared.table()?.slot(number);
+        let slot = slot.ok_or_else(|| Error::not_found(format!("running terminal {id}")))?;
+        self.write_to(slot, id, bytes, received)
+    }
+
+    /// One key or paste for the Terminal `slot` names: the lookup by id happened once, before.
+    pub(super) fn write_to(
+        &self,
+        slot: slots::Slot,
+        id: &str,
+        bytes: &[u8],
+        received: f64,
+    ) -> Result<(), Error> {
+        let handle = {
+            let table = self.shared.table()?;
+            let entry = table
+                .at(slot)
+                .ok_or_else(|| Error::not_found(format!("running terminal {id}")))?;
+            if entry.read_only {
+                return Err(Error::conflict(format!("terminal {id} is read-only")));
+            }
+            entry
+                .handle
+                .clone()
+                .ok_or_else(|| Error::not_found(format!("running terminal {id}")))?
+        };
         let samples = match handle.recorder.get() {
             Some(recorder) => recorder.locked("recorder lock")?.receive(bytes, received)?,
             None => Vec::new(),
