@@ -18,7 +18,7 @@ Needs macOS on Apple Silicon and Claude Code. The script also installs herdr-cor
 - You are tired of tab-hunting to find the one that is waiting on you.
 - You want the agents to wait for you, not interrupt you.
 
-Not for you if you want an assistant that writes code itself (roundup writes none), or if you are not on a Mac with Apple Silicon.
+Not for you if you want an assistant that writes code itself, or if you are not on a Mac with Apple Silicon.
 
 ## What changes
 
