@@ -1,4 +1,4 @@
-import { MessageBody } from "../ink/messageToast";
+import { MessageBody, type Candidate } from "../ink/messageToast";
 import type { ActivationSource } from "../keys/registry";
 import { createEventListener } from "@solid-primitives/event-listener";
 import { createMemo, createSignal, getOwner, runWithOwner, type Accessor } from "solid-js";
@@ -30,22 +30,7 @@ const unstarted = (id: string): (() => void) => {
 /** The summary card's identity; it is the one Toast no Candidate owns. */
 const MORE = "more";
 
-/** What an event of U410 asks for. `key` is the acting Agent, so its repeats replace its Toast; `open` answers a failure line, or `null`. */
-export type Candidate = {
-  key: string;
-  /** Original Project and owning surface, captured by the producer. */
-  project?: string;
-  /** P3557c: the item a failure of `open` is about, such as `todo:7`; the same item opening again, deleted or saved clears that failure. */
-  item: string;
-  kind: Kind;
-  name: string;
-  line: string;
-  /** U413: this event is for the Agent the user has selected. */
-  selected: boolean;
-  /** U5232c: the owner turned `Sound` off for this Kind. */
-  silent?: boolean;
-  open: (source: ActivationSource) => Promise<string | null> | string | null;
-};
+export type { Candidate };
 
 type Entry = Candidate & { id: string };
 

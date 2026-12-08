@@ -56,7 +56,7 @@ describe("u8047 Placing", () => {
     expect(connected.rail.selected()).toBe("docs");
     expect(calls(app, "ask.send")).toHaveLength(1);
     expect(document.querySelector(".ask-row")).toBeNull();
-    expect(screen.queryByText(/Placed in/)).toBeNull();
+    expect(screen.queryByText(/Placed /)).toBeNull();
   });
 
   it("u8047b_enter_empties_the_field_and_shows_one_placing_row", async () => {
@@ -119,7 +119,7 @@ describe("u8047 Placing", () => {
     app.emit(event({ name: "ask.changed", data: { ask: routed() } }));
     app.emit(event({ name: "ask.changed", data: { ask: routed() } }));
 
-    const toast = await screen.findByRole("button", { name: /Placed in p \/ docs/ });
+    const toast = await screen.findByRole("button", { name: /Placed p\/docs/ });
 
     expect(screen.getAllByText(copy.askPlaced("p", "docs"))).toHaveLength(1);
     expect(connected.rail.selected()).toBeNull();
