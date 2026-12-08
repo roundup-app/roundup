@@ -109,7 +109,7 @@ impl Day {
             .call("agent.prompt", json!({"id": id, "text": text}))
             .await;
         if let Err(err) = sent {
-            eprintln!("rupd: call it a day: {id} not asked: {}", err.message)
+            log::warn!("rupd: call it a day: {id} not asked: {}", err.message)
         }
     }
 

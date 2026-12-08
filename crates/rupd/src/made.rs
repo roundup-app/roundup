@@ -259,7 +259,7 @@ impl Made {
     pub(crate) async fn watch(self: Arc<Self>, mut events: rpc::Live) {
         loop {
             if let Err(err) = self.drain() {
-                eprintln!("agent.made: the lists could not be read: {err:?}");
+                log::warn!("agent.made: the lists could not be read: {err:?}");
             }
             match events.recv().await {
                 Ok(_) | Err(RecvError::Lagged(_)) => {}

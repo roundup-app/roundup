@@ -1,3 +1,6 @@
+// The CLI's stderr is its output, not a log (S8888e).
+#![allow(clippy::print_stderr)]
+
 use std::io::Read;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -151,7 +154,7 @@ fn signal(agent_id: &str) -> Result<(), String> {
         json!(SignalParams {
             id: agent_id.to_owned(),
             attempt,
-            payload: agents::claude_code::cut::payload(&payload),
+            payload: agents::cut_payload(&payload),
             report: Some(report.to_owned()),
         })
     })

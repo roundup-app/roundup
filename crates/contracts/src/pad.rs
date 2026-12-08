@@ -28,6 +28,46 @@ pub struct Pad {
     pub creator: Actor,
 }
 
+/// A Pad as `pad.list` replies: every field of [`Pad`] but `text`, so a list's size does not grow with the text (RE8934b). Read the text with `pad.read`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PadRow {
+    pub incarnation: String,
+    pub name: String,
+    #[specta(type = specta_typescript::Number)]
+    pub updated_at: i64,
+    #[specta(type = specta_typescript::Number)]
+    pub revision: u64,
+    pub home: Option<String>,
+    #[serde(default)]
+    pub visibility: RailVisibility,
+    #[serde(default = "Actor::user")]
+    pub creator: Actor,
+}
+
+impl From<Pad> for PadRow {
+    fn from(pad: Pad) -> Self {
+        let Pad {
+            incarnation,
+            name,
+            text: _,
+            updated_at,
+            revision,
+            home,
+            visibility,
+            creator,
+        } = pad;
+        Self {
+            incarnation,
+            name,
+            updated_at,
+            revision,
+            home,
+            visibility,
+            creator,
+        }
+    }
+}
+
 /// Create a shared Pad. An Agent's Pad starts `internal` unless `visibility` says otherwise; the user's starts `shown`.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CreateParams {
@@ -48,6 +88,15 @@ pub struct SetVisibilityParams {
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PadName {
     pub name: String,
+}
+
+/// Read one Pad. The read logs a read Touch unless `touch` is `false`.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PadReadParams {
+    pub name: String,
+    #[serde(default)]
+    #[specta(optional, type = bool)]
+    pub touch: Option<bool>,
 }
 
 /// Rewrite the whole text. Supplied guards are checked in the same write transaction.

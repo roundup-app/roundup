@@ -7,33 +7,50 @@
 )]
 #![allow(clippy::disallowed_methods)] // the test names its own child's environment
 
-use agents::guard::{Live, Source};
+use agents::guard::{Kill, Live, Source};
 use std::collections::HashSet;
-use std::process::Command;
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
 
 #[test]
 fn amg1_reparented_child_is_marked_by_its_environment() {
-    let out = Command::new("sh")
-        .args(["-c", "setsid sleep 30 >/dev/null 2>&1 </dev/null & echo $!"])
+    let mut shell = Command::new("sh")
+        .args([
+            "-c",
+            "setsid sleep 30 >/dev/null 2>&1 </dev/null & echo $!; read _",
+        ])
         .env("ROUNDUP_AGENT", "amg1-agent")
         .env("RUPD_SOCKET", "/amg1/own.sock")
-        .output()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
         .unwrap();
-    assert!(out.status.success());
-    let pid: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
-    let mut live = Live::new("/amg1/own.sock", None, HashSet::new);
-    let sample = live.sample();
-    let found = sample.readings.iter().find(|r| r.pid == pid).cloned();
-    if let Some(r) = &found {
-        live.end(r.pid);
-    }
-    let found = found.expect("the detached sleep is read");
-    assert_eq!(found.agent.as_deref(), Some("amg1-agent"));
-    let sample = live.sample();
-    assert!(
-        sample
-            .readings
-            .iter()
-            .all(|r| r.agent.as_deref() == Some("amg1-agent"))
+    let root = shell.id();
+    let mut line = String::new();
+    BufReader::new(shell.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let child: u32 = line.trim().parse().unwrap();
+    let mut live = Live::new(
+        vec!["/amg1/own.sock".into()],
+        None,
+        move || HashSet::from([root]),
+        HashSet::new,
     );
+    let first = live.sample().readings;
+    assert!(
+        first.iter().any(|r| r.pid == child),
+        "the child is read in its tree"
+    );
+    drop(shell.stdin.take());
+    shell.wait().unwrap();
+    let found = live.sample().readings;
+    for r in &found {
+        live.end(r.pid, Kill::Force);
+    }
+    let r = found
+        .iter()
+        .find(|r| r.pid == child)
+        .expect("the reparented sleep is read");
+    assert_eq!(r.agent.as_deref(), Some("amg1-agent"));
 }

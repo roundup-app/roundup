@@ -216,7 +216,7 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
 
   return <section class="inbox" aria-label={copy.needsYou} ref={[element => { root = element; }, eventListener(["click", content.click, { capture: true }]), eventListener(["keydown", rowKey, { capture: true }])]} tabindex={-1}>
     <Show when={selectedText() !== ""}><div class="inbox-title"><CopyButton app={app} class="word inbox-copy" text={selectedText()} onSuccess={() => setCopyFailure(null)} onFailure={error => setCopyFailure(copy.copyDraftFailure(plainFailure(error)))}>{copy.copy}</CopyButton></div></Show>
-    <p class="inbox-count" aria-live="polite" aria-atomic="true">{needsCount() > 0 ? copy.needYou(needsCount()) : ""}</p>
+    <p class="inbox-count" aria-live="polite" aria-atomic="true" data-empty={String(needsCount() === 0)}>{needsCount() > 0 ? copy.needYou(needsCount()) : ""}</p>
     <Show when={loaded() && needsCount() === 0 && !failure() && !copyFailure()}><p class="overview-quiet">{copy.inboxEmpty}</p></Show>
     <For each={groups().map(group => group.id)}>{id => <div class="inbox-group" data-agent={id}>
       <ul class="inbox-list">

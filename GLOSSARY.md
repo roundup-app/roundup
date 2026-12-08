@@ -194,6 +194,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Pad incarnation (`incarnation`, `expectedIncarnation`, `expected_incarnation`) | same | — |
 | Pad rename (`pad.rename`, `RenameParams`, `new_name`, `newName`, `PadRenamed`, `previous_name`) | same | — |
 | Pad source state (`PadSourceState`, `source_state`) | same | — |
+| List row (`PadRow`, `TodoRow` in `contracts::pad`, `contracts::todo`: a Pad or Todo without its `text` or `body`, what `pad.list` and `todo.list` answer) | none | — |
 | Pad deletion (`PadDeletion`) | same | — |
 | Pad (`ExportParams.text`, `ExportParams.images`, `ExportImage`) | same | scratchpad |
 | Shortcut file (`ShortcutFileExport`, `shortcuts.export`) | Save to file… | — |
@@ -240,6 +241,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 |---|---|---|
 | Adapter | same | — |
 | OpenCode Adapter (`opencode::OpenCode`, `opencode::launch`, `models::Adapter::OpenCode`: the vendor's own TUI run as a black-box PTY; the Engine `opencode`, its Kind from its Terminal's program status, its Models from `opencode models`, no Effort, no resume) | OpenCode | — |
+| agy Adapter (`agy::starting`, `agy::launch`, `models::Adapter::Agy`: the Antigravity CLI run as a black-box PTY; the Engine `agy`, its Kind from its hooks, its Models from `agy models`, no Effort, resume by `--conversation`) | Antigravity | — |
 | Codex Adapter (`codex::launch`, `models::Adapter::Codex`: the vendor's own TUI run as a black-box PTY; the Engine `codex`, its Kind from its Terminal's program status through the shared `program_fold`, a built-in Model list, Effort from `model_reasoning_effort`, no resume) | Codex | — |
 | Signal | same | notification |
 | Report id (`report`, `<agent>:<seq>`, `seq::next`) | same | — |
@@ -313,6 +315,8 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Terminal scheme (`terminal.scheme`, `SchemeParams`, `Scheme`) | same | — |
 | Restart core (`terminal.restartCore`, `restart_core`, `registry_unsaved`) | Restart core | — |
 | RPC output intake (`Client::take_output`, `OutputFrame`) | same | — |
+| Binary output frame (`rpc::output_frame`, `BinaryFrame`, `Client::take_binary_output`, `OutputParams.binary`: a Terminal's bytes as length, Terminal handle and bytes on the Daemon's socket, for a client that negotiated it) | same | — |
+| Terminal handle (the number a binary output frame carries for a Terminal; the shell maps it to the Terminal id once when the subscription starts) | same | — |
 | Event log | same | — |
 | Event handler record (`EventHandlers`, `handleEvent`; one handler per Event name) | none | — |
 | Kept Events (`SubscribeParams.kept`) | same | — |

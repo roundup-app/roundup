@@ -183,6 +183,7 @@ async fn child_overflows_the_parked_signals() {
     if std::env::var_os(NOISY_OVERFLOW).is_none() {
         return;
     }
+    crate::common::log_to_stderr();
     let f = Arc::new(Fixture::running("sleep 30"));
     let mut events = f.bus.subscribe();
     let config = hold_starts(&f);

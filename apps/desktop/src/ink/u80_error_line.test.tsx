@@ -32,7 +32,7 @@ it("u501_resource_tooltip_preserves_the_full_label", async () => {
   const app = createFakeApp();
 
   app.handlers["rail.tree"] = () => [agent("a", "working", "building")];
-  app.handlers["project.resources"] = () => ({ agents: [{ id: "a", memory_bytes: 412e6, cpu_percent: 18, disk_bytes: 2.1e9 }], total: { memory_bytes: 412e6, cpu_percent: 18, disk_bytes: 2.1e9 } });
+  app.handlers["project.resources"] = () => ({ id: "a", memory_bytes: 412e6, cpu_percent: 18, disk_bytes: 2.1e9 });
   const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0, () => null);
 
   connected.showView("resources");

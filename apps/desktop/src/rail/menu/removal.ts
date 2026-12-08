@@ -1,7 +1,7 @@
 import { copy } from "../copy";
 import type { RailNode } from "@contracts/agent/RailNode";
-import type { Pad } from "@contracts/pad/Pad";
-import type { Todo } from "@contracts/todo/Todo";
+import type { PadRow } from "@contracts/pad/PadRow";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import type { AppSeam } from "../../app/seam";
 
 /** Why an Agent stays at the Project root when its Workstream goes (A34), in words. */
@@ -24,7 +24,7 @@ const below = (nodes: readonly RailNode[], id: string): RailNode[] =>
   nodes.filter((node) => node.parent === id).flatMap((child) => [child, ...below(nodes, child.id)]);
 
 /** U4461: the Todos and Pads the App already holds, read from its shared lists; `null` where they have not answered. */
-export type Known = { todos: readonly Todo[]; pads: readonly Pad[] };
+export type Known = { todos: readonly TodoRow[]; pads: readonly PadRow[] };
 
 /** Reads what `rail.remove` of Workstream `id` will judge: its Agents by Status, its Todos by `done`, its Pads by Home. Writes nothing. */
 export const judgeRemoval = async (app: AppSeam, nodes: readonly RailNode[], id: string, selected: ReadonlySet<string> = new Set(), known: Known | null = null): Promise<Removal> => {
@@ -32,8 +32,8 @@ export const judgeRemoval = async (app: AppSeam, nodes: readonly RailNode[], id:
     ? [{ status: "fulfilled" as const, value: known.todos }, { status: "fulfilled" as const, value: known.pads }]
     : await Promise.allSettled([app.rpc("todo.list", null), app.rpc("pad.list", null)]);
 
-  const todos: readonly Todo[] = todoRead.status === "fulfilled" ? todoRead.value : [];
-  const pads: readonly Pad[] = padRead.status === "fulfilled" ? padRead.value : [];
+  const todos: readonly TodoRow[] = todoRead.status === "fulfilled" ? todoRead.value : [];
+  const pads: readonly PadRow[] = padRead.status === "fulfilled" ? padRead.value : [];
   const removal: Removal = { affectedIds: below(nodes, id).map(node => node.id), removedIds: [], goes: { agents: [], todos: 0, pads: 0 }, stays: { agents: [], todos: 0, pads: 0 }, unread: [...(todoRead.status === "rejected" ? ["todo" as const] : []), ...(padRead.status === "rejected" ? ["pad" as const] : [])] };
   const staying = new Set<string>();
 
@@ -56,12 +56,12 @@ export const judgeRemoval = async (app: AppSeam, nodes: readonly RailNode[], id:
     }
   }
 
-  for (const todo of todos.filter((each: Todo) => each.home === id)) {
+  for (const todo of todos.filter((each: TodoRow) => each.home === id)) {
     if (todo.done) removal.goes.todos += 1;
     else removal.stays.todos += 1;
   }
 
-  removal.goes.pads += pads.filter((each: Pad) => each.home === id).length;
+  removal.goes.pads += pads.filter((each: PadRow) => each.home === id).length;
 
   return removal;
 };

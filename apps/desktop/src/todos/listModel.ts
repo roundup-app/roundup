@@ -1,6 +1,6 @@
 import { createMemo } from "solid-js";
 import { afterElseBefore } from "../keys/survivor";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 
 const rows = new Map<number, HTMLButtonElement>();
 
@@ -48,12 +48,12 @@ export const survivorOf = (order: readonly number[], id: number): number | undef
 
 /** U3751: the one visible test and the ids of open, visible Todos in the order the view renders. */
 export const createListModel = (input: {
-  rows: () => readonly { todo: Todo }[];
+  rows: () => readonly { todo: TodoRow }[];
   visible: (id: number) => boolean;
   closedGroups: () => readonly string[];
-  groupOf: (todo: Todo) => string;
+  groupOf: (todo: TodoRow) => string;
 }) => {
-  const hidden = (todo: Todo) => !input.visible(todo.id) || input.closedGroups().includes(input.groupOf(todo));
+  const hidden = (todo: TodoRow) => !input.visible(todo.id) || input.closedGroups().includes(input.groupOf(todo));
   const openOrder = createMemo(() => input.rows().flatMap(row => !row.todo.done && !hidden(row.todo) ? [row.todo.id] : []));
 
   return { hidden, openOrder };

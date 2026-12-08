@@ -542,12 +542,6 @@ export type project_RenameParams = { name: string, };
 
 export type project_Requested = { "kind": "open", path: string, } | { "kind": "rename", path: string, name: string, };
 
-export type project_ResourceTotal = { memory_bytes: number, cpu_percent: number, 
-
-disk_bytes: number | null, };
-
-export type project_Resources = { agents: Array<project_AgentResources>, total: project_ResourceTotal, };
-
 export type project_RoleModels = { role: string, engine: string | null, model: string | null, effort: string | null, };
 
 
@@ -950,8 +944,6 @@ export type Before = {
   "project/ProjectSettings": project_ProjectSettings;
   "project/RenameParams": project_RenameParams;
   "project/Requested": project_Requested;
-  "project/ResourceTotal": project_ResourceTotal;
-  "project/Resources": project_Resources;
   "project/RoleModels": project_RoleModels;
   "project/Worktrees": project_Worktrees;
   "terminal/ExitedEvent": terminal_ExitedEvent;
@@ -1118,7 +1110,7 @@ export type BeforeRpcMethods = {
   "project.get": { params: null; result: project_ProjectSettings };
   "project.setModels": { params: project_ProjectModels; result: null };
   "models.list": { params: null; result: project_ModelList };
-  "project.resources": { params: null; result: project_Resources };
+  "project.resources": { params: agent_NodeId; result: project_AgentResources };
   "project.open": { params: project_OpenParams; result: null };
   "project.rename": { params: project_RenameParams; result: null };
   "message.progress": { params: message_ProgressParams; result: message_Progress };

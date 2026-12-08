@@ -1,0 +1,239 @@
+//! AY2: what an Agent's agy is started with. agy reads hooks and MCP servers only from a
+//! customization root (a project's `.agents/`, the user's `~/.gemini/config/`) and takes no
+//! launch flag for either, so a launch carries them in a workspace of roundup's own, added with
+//! `--add-dir`; the Agent's project and the user's agy setup are never written.
+
+use crate::id::{AgentId, is_uuid};
+use crate::launch_files::{is_symlink, path_with, replace_file, resolve};
+use rpc::{RpcError, code};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use shlex::try_quote;
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+const BIN_VARIABLE: &str = "ROUNDUP_AGY_BIN";
+
+/// The events whose hooks move an Agent's Kind (AY3).
+const EVENTS: [&str; 3] = ["SessionStart", "PreInvocation", "Stop"];
+
+/// One launch of an Agent's agy.
+#[derive(Clone, Copy)]
+pub(crate) struct Request<'a> {
+    /// The Project's data folder (N1), which names the launch folder so Projects' ids never meet.
+    pub data: &'a Path,
+    pub id: &'a str,
+    pub attempt: &'a str,
+    pub cwd: &'a Path,
+    /// The opening prompt, when one is owed.
+    pub prompt: Option<&'a str>,
+    pub model: Option<&'a str>,
+    /// M2219: whether the `roundup` MCP server is configured.
+    pub mcp: bool,
+    pub rup: &'a Path,
+    /// The saved conversation this launch continues.
+    pub resume: Option<&'a str>,
+    pub machine: Option<&'a str>,
+}
+
+/// `ROUNDUP_AGY_BIN`, else `agy`; a variable set to nothing counts as unset.
+pub(super) fn bin(var: impl Fn(&str) -> Option<OsString>) -> OsString {
+    var(BIN_VARIABLE)
+        .filter(|bin| !bin.is_empty())
+        .unwrap_or_else(|| "agy".into())
+}
+
+/// [`bin`] as this process's environment has it.
+#[cfg(not(any(test, feature = "test-support")))]
+pub(super) fn env_bin() -> OsString {
+    bin(|name| std::env::var_os(name))
+}
+
+/// The folder an Agent's launch files go in: in the temp folder, whose path sorts after any
+/// Agent's cwd (see `launch`), named by its Project and id.
+fn launch_dir(var: &impl Fn(&str) -> Option<OsString>, data: &Path, id: AgentId) -> PathBuf {
+    let digest = Sha256::digest(data.as_os_str().as_encoded_bytes());
+    let project: String = digest
+        .iter()
+        .take(4)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let temp = var("TMPDIR")
+        .filter(|temp| !temp.is_empty())
+        .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
+    temp.canonicalize()
+        .unwrap_or(temp)
+        .join(format!("roundup-agy-{project}-{id}"))
+}
+
+/// AY2: the argv and environment of one launch, after its launch files are written.
+pub(crate) fn launch(
+    request: &Request<'_>,
+) -> Result<(Vec<String>, BTreeMap<String, String>), RpcError> {
+    launch_with(|name| std::env::var_os(name), request)
+}
+
+pub(super) fn launch_with(
+    var: impl Fn(&str) -> Option<OsString>,
+    request: &Request<'_>,
+) -> Result<(Vec<String>, BTreeMap<String, String>), RpcError> {
+    let invalid = |message: String| RpcError::new(code::INVALID_PARAMS, message);
+    if let Some(machine) = request.machine {
+        return Err(RpcError::conflict(format!(
+            "the agy Adapter cannot start on machine {machine}: its launch files and rup are this Mac's own"
+        )));
+    }
+    if let Some(conversation) = request.resume
+        && !is_uuid(conversation)
+    {
+        return Err(invalid(format!(
+            "{conversation:?} is not a conversation id"
+        )));
+    }
+    let id = AgentId::parse(request.id)
+        .ok_or_else(|| invalid(format!("{:?} is not a node id", request.id)))?;
+    let program = resolve(&bin(&var), var("PATH").as_ref(), "agy", BIN_VARIABLE)?;
+    let cwd = request
+        .cwd
+        .canonicalize()
+        .map_err(|err| invalid(format!("cwd {} is unusable: {err}", request.cwd.display())))?;
+    if !cwd.is_dir() {
+        return Err(invalid(format!("cwd {} is not a folder", cwd.display())));
+    }
+    let rup_dir = request
+        .rup
+        .parent()
+        .filter(|dir| request.rup.is_absolute() && dir.is_absolute())
+        .ok_or_else(|| {
+            RpcError::internal(format!(
+                "rup is not at an absolute path: {}",
+                request.rup.display()
+            ))
+        })?;
+    // agy runs the Agent in the first of its workspace folders in sorted order, and ours must
+    // not be it: refuse a cwd our folder does not sort after, never run in the wrong folder.
+    let dir = launch_dir(&var, request.data, id);
+    if dir.as_os_str() <= cwd.as_os_str() {
+        return Err(RpcError::conflict(format!(
+            "agy would run in {} instead of {}: it works in the first sorted workspace folder",
+            dir.display(),
+            cwd.display()
+        )));
+    }
+    write_launch_files(&dir, request, id)?;
+    let settings = json!({"trustedWorkspaces": [cwd, dir]});
+    let mut argv = vec![
+        program.to_string_lossy().into_owned(),
+        "--add-dir".to_owned(),
+        dir.to_string_lossy().into_owned(),
+        "--settings".to_owned(),
+        settings.to_string(),
+    ];
+    if let Some(model) = request.model {
+        argv.extend(["--model".to_owned(), model.to_owned()]);
+    }
+    if let Some(conversation) = request.resume {
+        argv.extend(["--conversation".to_owned(), conversation.to_owned()]);
+    }
+    if let Some(prompt) = request.prompt {
+        // `=` keeps a prompt that starts with a dash from reading as a flag.
+        argv.push(format!("--prompt-interactive={prompt}"));
+    }
+    let env = BTreeMap::from([
+        ("ROUNDUP_AGENT_ID".to_owned(), id.to_string()),
+        ("ROUNDUP_AGENT".to_owned(), id.to_string()),
+        ("PATH".to_owned(), path_with(rup_dir, var("PATH"))),
+    ]);
+    Ok((argv, env))
+}
+
+/// The hooks that report to `rup signal`, and when the Project's MCP is on the plugin that
+/// starts `rup mcp`, in `dir`'s `.agents/` (agy's own customization root).
+fn write_launch_files(dir: &Path, request: &Request<'_>, id: AgentId) -> Result<(), RpcError> {
+    if is_symlink(dir) {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            format!("{} is a symlink", dir.display()),
+        ));
+    }
+    remove(dir).map_err(RpcError::internal)?;
+    let quoted = |text: &str| try_quote(text).map(|text| text.into_owned());
+    let (rup, id_text, attempt) = (
+        request
+            .rup
+            .to_str()
+            .ok_or_else(|| RpcError::internal("rup path is not UTF-8"))?,
+        id.to_string(),
+        request.attempt,
+    );
+    let (rup, id_arg, attempt) = (
+        quoted(rup).map_err(RpcError::internal)?,
+        quoted(&id_text).map_err(RpcError::internal)?,
+        quoted(attempt).map_err(RpcError::internal)?,
+    );
+    // The hook answers `{}`: agy reads its stdout as JSON, and a `rup signal` that fails must not
+    // fail the Agent's turn.
+    let handler = json!([{
+        "type": "command",
+        "command": format!("ROUNDUP_ATTEMPT={attempt} {rup} signal {id_arg}; echo '{{}}'"),
+        "timeout": 5,
+    }]);
+    let hooks: serde_json::Map<String, Value> = EVENTS
+        .iter()
+        .map(|event| ((*event).to_owned(), handler.clone()))
+        .collect();
+    let root = dir.join(".agents");
+    replace_file(&root.join("hooks.json"), &json!({ "roundup": hooks }))
+        .map_err(RpcError::internal)?;
+    if request.mcp {
+        let plugin = root.join("plugins").join("roundup");
+        replace_file(
+            &root.join("plugins.json"),
+            &json!({"entries": [{"path": "plugins"}]}),
+        )
+        .map_err(RpcError::internal)?;
+        replace_file(
+            &plugin.join("plugin.json"),
+            &json!({"name": "roundup", "version": "1.0.0", "description": "roundup's Todos and Messages"}),
+        )
+        .map_err(RpcError::internal)?;
+        replace_file(
+            &plugin.join("mcp_config.json"),
+            &json!({"mcpServers": {"roundup": {
+                "command": request.rup,
+                "args": ["mcp", id_text],
+                "env": {"ROUNDUP_AGENT_ID": id_text},
+            }}}),
+        )
+        .map_err(RpcError::internal)?;
+    }
+    Ok(())
+}
+
+fn remove(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(path) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
+}
+
+/// Delete what `launch` wrote for Agent `id`, and nothing beside it.
+pub(crate) fn discard(data: &Path, id: &str) -> std::io::Result<()> {
+    discard_with(|name| std::env::var_os(name), data, id)
+}
+
+pub(super) fn discard_with(
+    var: impl Fn(&str) -> Option<OsString>,
+    data: &Path,
+    id: &str,
+) -> std::io::Result<()> {
+    let Some(id) = AgentId::parse(id) else {
+        return Ok(());
+    };
+    let dir = launch_dir(&var, data, id);
+    if is_symlink(&dir) {
+        return std::fs::remove_file(&dir);
+    }
+    remove(&dir)
+}

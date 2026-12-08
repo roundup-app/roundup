@@ -141,7 +141,7 @@ it("u7705c_send_outcomes_keep_or_clear_the_note", async () => {
   };
 
   fireEvent.click(await screen.findByRole("button", { name: "Send note: auth-refactor" }));
-  await screen.findByText("daemon says no");
+  await screen.findByLabelText("daemon says no");
   expect(notes()).toBe(1);
   expect(attempts).toBe(1);
 

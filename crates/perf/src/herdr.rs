@@ -351,11 +351,12 @@ fn median(mut v: Vec<f64>) -> f64 {
 }
 
 fn main() -> ExitCode {
+    perf::report::init();
     let a = Args::parse();
     let home = match Scratch::new() {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("perf-herdr: {e}");
+            log::warn!("perf-herdr: {e}");
             return ExitCode::from(2);
         }
     };
@@ -364,7 +365,7 @@ fn main() -> ExitCode {
         match one_run(&a, &home) {
             Ok(s) => samples.push(s),
             Err(e) => {
-                eprintln!("perf-herdr: {e}");
+                log::warn!("perf-herdr: {e}");
                 return ExitCode::from(2);
             }
         }
@@ -384,7 +385,7 @@ fn main() -> ExitCode {
     });
     println!("{report:#}");
     if let Err(e) = std::fs::write(&a.out, report.to_string()) {
-        eprintln!("perf-herdr: {}: {e}", a.out.display());
+        log::warn!("perf-herdr: {}: {e}", a.out.display());
         return ExitCode::from(2);
     }
     // NaN fails: a metric that was not measured is not a pass.

@@ -2,7 +2,7 @@ import { cleanup, render } from "@solidjs/testing-library";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RailNode } from "@contracts/agent/RailNode";
-import type { Resources } from "@contracts/project/Resources";
+import type { AgentResources as Resources } from "@contracts/project/AgentResources";
 import { RpcError } from "../app/seam";
 import { connectProject, ConnectedProjectContext } from "../state/connectedProject";
 import { createFakeApp } from "../testing/fakeApp";
@@ -10,10 +10,7 @@ import { agent, door, event, NOW, terminal, workstream } from "../testing/nodes"
 import { cpuText, sizeText } from "./format";
 import { ResourceStrip } from "./ResourceStrip";
 
-const RESULT: Resources = {
-  agents: [{ id: "a", memory_bytes: 412e6, cpu_percent: 18, disk_bytes: 2.1e9 }],
-  total: { memory_bytes: 1.4e9, cpu_percent: 61, disk_bytes: 3.2e9 },
-};
+const RESULT: Resources = { id: "a", memory_bytes: 412e6, cpu_percent: 18, disk_bytes: 2.1e9 };
 
 const mount = async (tree: RailNode[], options: { select?: string | null; result?: () => Resources | Promise<Resources> } = {}) => {
   const app = createFakeApp();
@@ -51,7 +48,7 @@ const valueWords = (item: Element): string => {
 // Read each icon by its accessible name alongside its number.
 const words = () => {
   const values = [...document.querySelectorAll(".resource-inspection .resource-value")].map(valueWords).join(" · ");
-  const notice = document.querySelector(".resource-stale")?.textContent ?? "";
+  const notice = document.querySelector(".resource-stale")?.getAttribute("aria-label") ?? "";
 
   return [values, notice].filter(Boolean).join(" | ");
 };
@@ -73,14 +70,11 @@ afterEach(() => {
 });
 
 describe("u408 the Resource strip", () => {
-  it("u408_only_the_selected_agents_values_ignore_project_totals", async () => {
-    const { app } = await mount([agent("a", "working", "x")]);
+  it("re9131_the_strip_asks_for_its_own_agent", async () => {
+    const { app } = await mount([agent("a", "working", "x"), agent("b", "working", "y")]);
     await settle();
 
-    const sampled = words();
-    app.handlers["project.resources"] = () => ({ ...RESULT, total: { memory_bytes: 999e9, cpu_percent: 1600, disk_bytes: 12e12 } });
-    await settle(2000);
-    expect(words()).toBe(sampled);
+    expect(app.calls.filter((call) => call.method === "project.resources").map((call) => call.params)).toEqual([{ id: "a" }]);
   });
 
   it("u408_units_round_by_magnitude_and_never_nan", () => {
@@ -138,16 +132,16 @@ describe("u408 the Resource strip", () => {
     const { app, connected } = await mount([agent("a", "working", "x")], { result: () => new Promise(resolve => { release = resolve; }) });
     await settle();
     expect(strip()?.getAttribute("aria-busy")).toBe("true");
-    release({ ...RESULT, agents: [] });
+    release({ ...RESULT, memory_bytes: -1, cpu_percent: -1, disk_bytes: null });
     await settle();
     expect(strip()?.getAttribute("aria-busy")).toBe("false");
-    expect(strip()?.querySelector('.resource-values [role="status"]')).not.toBeNull();
+    expect(strip()?.querySelector('.resource-values [role="status"][data-state="on"]')).not.toBeNull();
     expect(document.querySelectorAll(".resource-value")).toHaveLength(0);
     app.handlers["project.resources"] = () => { throw new RpcError(-32603, "gone"); };
 
     push(app);
     await settle(2000);
-    expect(strip()?.querySelector('.resource-values [role="status"]')).toBeNull();
+    expect(strip()?.querySelector('.resource-values [role="status"][data-state="on"]')).toBeNull();
     strip()?.querySelector<HTMLButtonElement>('button')?.click();
     flush();
     expect(connected.hasView("resources")).toBe(false);
@@ -162,7 +156,7 @@ describe("u408 the Resource strip", () => {
 
     await settle();
     expect(calls()).toBe(1);
-    sample = { ...RESULT, agents: [{ id: "a", memory_bytes: 900e6, cpu_percent: 18, disk_bytes: 2.1e9 }] };
+    sample = { ...RESULT, memory_bytes: 900e6 };
     app.emit(moved("b"));
     await settle();
     expect(calls()).toBe(1);
@@ -247,7 +241,7 @@ describe("u408 the Resource strip", () => {
   it("u408_a_failed_call_keeps_the_last_values_and_says_so", async () => {
     const { app } = await mount([agent("a", "working", "x")]);
     await settle();
-    expect(document.querySelector(".resource-stale")).toBeNull();
+    expect(document.querySelector('.resource-stale[data-state="on"]')).toBeNull();
 
     app.handlers["project.resources"] = () => {
       throw new RpcError(-32603, "gone");
@@ -255,14 +249,14 @@ describe("u408 the Resource strip", () => {
 
     push(app);
     await settle(2000);
-    expect(document.querySelector(".resource-stale[role=status]")?.textContent?.trim().length).toBeGreaterThan(0);
+    expect(document.querySelector(".resource-stale[role=status]")?.getAttribute("aria-label")?.length).toBeGreaterThan(0);
     expect(strip()!.querySelector('.resource-stale[role="status"]')?.getAttribute("aria-live")).toBe("off");
     expect(document.querySelectorAll(".resource-value")).toHaveLength(3);
 
     app.handlers["project.resources"] = () => RESULT;
     push(app);
     await settle(2000);
-    expect(document.querySelector(".resource-stale")).toBeNull();
+    expect(document.querySelector('.resource-stale[data-state="on"]')).toBeNull();
   });
 });
 
@@ -284,7 +278,7 @@ describe("u444 the Resource strip is the quiet last line", () => {
   });
 
   it("u444_a_missing_value_hides_with_its_icon", async () => {
-    await mount([agent("a", "working", "x")], { result: () => ({ agents: [{ id: "a", memory_bytes: 1, cpu_percent: -1, disk_bytes: null }], total: { memory_bytes: 1, cpu_percent: 0, disk_bytes: null } }) });
+    await mount([agent("a", "working", "x")], { result: () => ({ id: "a", memory_bytes: 1, cpu_percent: -1, disk_bytes: null }) });
     await settle();
 
     expect(document.querySelectorAll(".resource-value").length).toBe(1);

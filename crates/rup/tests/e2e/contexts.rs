@@ -43,7 +43,7 @@ pub(super) async fn e11_a_tool_result_matches_the_next_turn() {
     let (project, agent, todo) =
         agent_created_a_todo("d3_the_todo_the_agent_created_is_listed").await;
 
-    let listed: Vec<Todo> = serde_json::from_value(
+    let listed: Vec<contracts::todo::TodoRow> = serde_json::from_value(
         project
             .client()
             .await
@@ -86,9 +86,9 @@ pub(super) async fn a16_removing_an_agent_leaves_its_pads_and_todos_untouched() 
         .request("pad.create", json!({"name": "notes", "text": null}))
         .await
         .unwrap();
-    let todos_before: Vec<Todo> =
+    let todos_before: Vec<contracts::todo::TodoRow> =
         serde_json::from_value(client.request("todo.list", json!(null)).await.unwrap()).unwrap();
-    let pads_before: Vec<Pad> =
+    let pads_before: Vec<contracts::pad::PadRow> =
         serde_json::from_value(client.request("pad.list", json!(null)).await.unwrap()).unwrap();
 
     client
@@ -96,10 +96,10 @@ pub(super) async fn a16_removing_an_agent_leaves_its_pads_and_todos_untouched() 
         .await
         .unwrap();
 
-    let todos_after: Vec<Todo> =
+    let todos_after: Vec<contracts::todo::TodoRow> =
         serde_json::from_value(client.request("todo.list", json!(null)).await.unwrap()).unwrap();
     assert_eq!(todos_after, todos_before);
-    let pads_after: Vec<Pad> =
+    let pads_after: Vec<contracts::pad::PadRow> =
         serde_json::from_value(client.request("pad.list", json!(null)).await.unwrap()).unwrap();
     assert_eq!(pads_after, pads_before);
 }

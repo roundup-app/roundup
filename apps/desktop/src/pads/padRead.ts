@@ -1,6 +1,7 @@
 import { createEffect, createSignal, type Accessor } from "solid-js";
 import * as v from "valibot";
 import type { Pad } from "@contracts/pad/Pad";
+import type { PadRow } from "@contracts/pad/PadRow";
 import { useConnectedProject, type ConnectedProject } from "../state/connectedProject";
 import { storageSchema, storedValue } from "../state/storage";
 import { usePadList, type PadList } from "./padList";
@@ -22,13 +23,13 @@ export type PadMark = "new" | "changed" | null;
 
 export type PadRead = {
   /** Read when the recorded Revision equals the current one. */
-  isRead(pad: Pad): boolean;
+  isRead(pad: PadRow): boolean;
   /** `new` when the user never read the Pad, `changed` when it changed since they did. */
-  mark(pad: Pad): PadMark;
+  mark(pad: PadRow): PadMark;
   /** U7706a: the text of the Revision the user read, or null when none was kept. */
-  kept(pad: Pad): string | null;
+  kept(pad: PadRow): string | null;
   /** Takes the Pad's current Revision: the Drawer opened on it, the user saved, or the Drawer left it. */
-  record(pad: Pad): void;
+  record(pad: PadRow | Pad): void;
   /** A Pad the user creates is read at its creation: it takes its Revision when the list first holds it. */
   created(name: string): void;
   /** The name of the Pad the Drawer shows, which keeps its place on the Pads tab. */
@@ -36,7 +37,7 @@ export type PadRead = {
   setOpen(name: string | null): void;
 };
 
-type Shared = { read: PadRead; settle: (pads: readonly Pad[]) => void };
+type Shared = { read: PadRead; settle: (pads: readonly PadRow[]) => void };
 
 const shared = new WeakMap<ConnectedProject, Shared>();
 
@@ -77,13 +78,13 @@ const make = (connected: ConnectedProject): Shared => {
     write({ [fetched.incarnation]: String(fetched.revision) }, [fetched]);
   };
 
-  const fetchTexts = async (pads: readonly Pad[]) => {
+  const fetchTexts = async (pads: readonly PadRow[]) => {
     const queue = [...pads];
 
     const worker = async () => {
       for (let pad = queue.shift(); pad; pad = queue.shift()) {
         try {
-          keepFetched(await connected.app.rpc("pad.read", { name: pad.name }));
+          keepFetched(await connected.app.rpc("pad.read", { name: pad.name, touch: false }));
         } catch {
           // read-guarded: the Pad stays counted read with no kept text.
         }
@@ -94,11 +95,11 @@ const make = (connected: ConnectedProject): Shared => {
   };
 
   // The first answered list of a Project with no record, even an empty one, counts every Pad as read.
-  const settle = (pads: readonly Pad[]) => {
+  const settle = (pads: readonly PadRow[]) => {
     if (!baselined) {
       baselined = true;
       write(Object.fromEntries(pads.map(pad => [pad.incarnation, String(pad.revision)])), []);
-      void fetchTexts(pads.filter(pad => pad.text.length <= keptTextCap));
+      void fetchTexts(pads);
 
       return;
     }
@@ -107,7 +108,10 @@ const make = (connected: ConnectedProject): Shared => {
 
     for (const pad of mine) waiting.delete(pad.name);
 
-    if (mine.length > 0) write(Object.fromEntries(mine.map(pad => [pad.incarnation, String(pad.revision)])), mine);
+    if (mine.length > 0) {
+      write(Object.fromEntries(mine.map(pad => [pad.incarnation, String(pad.revision)])), []);
+      void fetchTexts(mine);
+    }
   };
 
   const read: PadRead = {
@@ -118,7 +122,16 @@ const make = (connected: ConnectedProject): Shared => {
       return recorded === undefined ? "new" : recorded === String(pad.revision) ? null : "changed";
     },
     kept: pad => revisions()[pad.incarnation] === undefined ? null : texts()[pad.incarnation] ?? null,
-    record: pad => { if (revisions()[pad.incarnation] !== String(pad.revision) || (texts()[pad.incarnation] === undefined && pad.text.length <= keptTextCap)) write({ [pad.incarnation]: String(pad.revision) }, [pad]); },
+    record: pad => {
+      const text = "text" in pad ? pad.text : null;
+
+      if (revisions()[pad.incarnation] === String(pad.revision) && (texts()[pad.incarnation] !== undefined || (text !== null && text.length > keptTextCap))) return;
+
+      if (text === null) {
+        write({ [pad.incarnation]: String(pad.revision) }, []);
+        void fetchTexts([pad]);
+      } else write({ [pad.incarnation]: String(pad.revision) }, [{ ...pad, text }]);
+    },
     created: name => { waiting.add(name); },
     open,
     setOpen: name => { setOpen(name); },

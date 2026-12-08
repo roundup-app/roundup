@@ -177,7 +177,7 @@ impl Host {
                 Err(err) => Err(err),
             };
             if let Err(err) = sent {
-                eprintln!("CI sends not made: {err}");
+                log::warn!("CI sends not made: {err}");
             }
         });
     }
@@ -192,7 +192,7 @@ impl Host {
             Ok::<(), RpcError>(())
         };
         if let Err(err) = stopped.await {
-            eprintln!("CI run of hold {hold} not stopped: {err}");
+            log::warn!("CI run of hold {hold} not stopped: {err}");
         }
     }
 }

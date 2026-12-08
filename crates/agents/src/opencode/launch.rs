@@ -37,6 +37,12 @@ pub(super) fn bin(var: impl Fn(&str) -> Option<OsString>) -> OsString {
         .unwrap_or_else(|| "opencode".into())
 }
 
+/// [`bin`] as this process's environment has it.
+#[cfg(not(any(test, feature = "test-support")))]
+pub(super) fn env_bin() -> OsString {
+    bin(|name| std::env::var_os(name))
+}
+
 fn agents_dir(data: &Path) -> PathBuf {
     data.join("agents")
 }
@@ -121,7 +127,7 @@ pub(super) fn launch_with(
     }
     // A43: the folder of `rup`, then the `PATH` this process has.
     let path = path_with(rup_dir, var("PATH"));
-    let env = BTreeMap::from([
+    let mut env = BTreeMap::from([
         (
             "OPENCODE_CONFIG_DIR".to_owned(),
             dir.to_string_lossy().into_owned(),
@@ -130,6 +136,13 @@ pub(super) fn launch_with(
         ("ROUNDUP_AGENT".to_owned(), id.to_string()),
         ("PATH".to_owned(), path),
     ]);
+    // AMG7: the guard marks an Agent's processes by its Daemon's socket, set or default.
+    if let Ok(socket) = rpc::socket_path() {
+        env.insert(
+            "RUPD_SOCKET".to_owned(),
+            socket.to_string_lossy().into_owned(),
+        );
+    }
     Ok((argv, env))
 }
 

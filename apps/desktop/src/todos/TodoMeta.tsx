@@ -1,7 +1,7 @@
 import { plainFailure } from "../app/refusalCopy";
 import { applied } from "../app/pending";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import { copy } from "./copy";
 import { useConnectedProject } from "../state/connectedProject";
 import { Icon } from "../ink/Icon";
@@ -14,10 +14,10 @@ import { blockerChoices, type blockerGraph } from "./todoView";
 
 /** Both relation directions use the same picker and authoritative edge update. */
 export const TodoMeta = (props: {
-  todo: Todo;
+  todo: TodoRow;
   graph: ReturnType<typeof blockerGraph>;
   toggle: () => Promise<string | null>;
-  change: (action: "add" | "remove", blocker: number, target?: Todo) => void;
+  change: (action: "add" | "remove", blocker: number, target?: TodoRow) => void;
   owner: string;
   /** HU6: where the Extension that owns the Todo runs it. */
   place?: "mac" | "ci" | undefined;

@@ -107,7 +107,7 @@ impl Shared {
             if let Err(err) = shared.observe(Actor::daemon(), &id, &attempt, judged)
                 && !matches!(err.code, code::NOT_FOUND | code::CONFLICT)
             {
-                eprintln!("agents: {id}: the model's reading of its stop is lost: {err}");
+                log::warn!("agents: {id}: the model's reading of its stop is lost: {err}");
             }
         });
     }

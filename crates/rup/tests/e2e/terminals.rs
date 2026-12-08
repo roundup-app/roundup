@@ -308,7 +308,7 @@ pub(super) async fn p12_create_homes_a_pad_at_the_nearest_workstream() {
 }
 
 pub(super) async fn ids_listed(client: &rpc::Client) -> Vec<u32> {
-    let listed: Vec<Todo> =
+    let listed: Vec<contracts::todo::TodoRow> =
         serde_json::from_value(client.request("todo.list", json!(null)).await.unwrap()).unwrap();
     listed.into_iter().map(|todo| todo.id).collect()
 }

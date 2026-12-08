@@ -52,6 +52,7 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
         .map_or_else(std::env::current_dir, |dir| Ok(PathBuf::from(dir)))?;
     // N1: the Project's data lives in the App's data dir, never in the Project dir.
     let data = rupd::data::data_dir()?;
+    rupd::daemon_log::init(&data)?;
     agents::file_stream::open(data.join("file-event-id"));
     let observers = rupd::Observers::from_env();
     let opened = rupd::Daemon::open_observed(&project, &data, observers);
@@ -110,7 +111,6 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
         None
     };
     let daemon = Arc::new(daemon);
-    daemon.start_memory_guard()?;
     daemon.start_idle_end();
     daemon.start_resource_pushes();
     if let Err(err) = daemon.start_phone().await {
@@ -119,13 +119,16 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
     let root = rpc::spool::root()?;
     // A12a, S1: retained programs still call the socket of the run that started them, and their
     // hooks still queue under it (SP8684c).
-    for old in daemon.reattach_owners().await.map_err(io::Error::other)? {
+    let retained = daemon.reattach_owners().await.map_err(io::Error::other)?;
+    daemon.start_memory_guard(&retained)?;
+    for old in retained {
         if old == path {
             continue;
         }
         rupd::drain::serve_old_path(&daemon, &root, old).await;
     }
     daemon.keep_spares();
+    daemon.delete_leftover_worktrees();
     // A8473b: hooks only write the Spool; this applies it, in order, once.
     tokio::spawn(rupd::drain::run(root, path.clone()));
     if !attached {

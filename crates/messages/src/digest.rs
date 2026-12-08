@@ -8,8 +8,8 @@ use std::sync::Mutex;
 
 use contracts::agent::{Digest, DigestEntry, DigestItem, NodeKind, RailNode};
 use contracts::message::Message;
-use contracts::pad::Pad;
-use contracts::todo::Todo;
+use contracts::pad::PadRow;
+use contracts::todo::TodoRow;
 use contracts::{Actor, ActorKind, Kind};
 
 mod projection;
@@ -29,8 +29,8 @@ const CUT: &str = "[cut]";
 #[derive(Default)]
 pub struct Sources<'a> {
     pub nodes: &'a [RailNode],
-    pub todos: &'a [Todo],
-    pub pads: &'a [Pad],
+    pub todos: &'a [TodoRow],
+    pub pads: &'a [PadRow],
     pub touches: Vec<contracts::Touch>,
     /// A5482c: Agent id to (Attempt/turn identity, turn start/end in Unix milliseconds, final text), from the Adapter.
     pub completed: HashMap<String, (String, i64, i64, String)>,

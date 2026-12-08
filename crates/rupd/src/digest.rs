@@ -110,8 +110,14 @@ impl Reader {
                     writeln!(file, "{}", json!({"nodes":world.nodes,"todos":world.todos}))
                 });
             match written {
-                Ok(()) => eprintln!("rupd: digest comparison complete"),
-                Err(err) => eprintln!("rupd: digest comparison was not acknowledged: {err}"),
+                Ok(()) => {
+                    // The count keeps the log's repeat collapsing from merging acknowledgements.
+                    static COMPLETED: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(0);
+                    let n = COMPLETED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    log::warn!("rupd: digest comparison #{n} complete");
+                }
+                Err(err) => log::warn!("rupd: digest comparison was not acknowledged: {err}"),
             }
         }
     }
@@ -209,7 +215,7 @@ impl Reader {
             .as_ref()
             .map_or_else(HashMap::new, |agents| agents.completed_text());
         let pad_revision = self.revision_of("pad");
-        let pads: Vec<contracts::pad::Pad> = self
+        let pads: Vec<contracts::pad::PadRow> = self
             .part("pad", pad_revision.map(|r| vec![r]), async {
                 self.call("pad", "pad.list", Value::Null, daemon()).await
             })
@@ -280,8 +286,8 @@ pub struct World {
     completed: HashMap<String, (String, i64, i64, String)>,
     undelivered: HashMap<String, String>,
     nodes: Vec<contracts::agent::RailNode>,
-    todos: Vec<contracts::todo::Todo>,
-    pads: Vec<contracts::pad::Pad>,
+    todos: Vec<contracts::todo::TodoRow>,
+    pads: Vec<contracts::pad::PadRow>,
     touches: Vec<contracts::Touch>,
     messages: Vec<Message>,
     project_key: String,
@@ -308,11 +314,11 @@ impl World {
         &self.stalled
     }
 
-    pub fn todos(&self) -> Vec<contracts::todo::Todo> {
+    pub fn todos(&self) -> Vec<contracts::todo::TodoRow> {
         self.todos.clone()
     }
 
-    pub(crate) fn pads(&self) -> &[contracts::pad::Pad] {
+    pub(crate) fn pads(&self) -> &[contracts::pad::PadRow] {
         &self.pads
     }
 
@@ -345,6 +351,9 @@ fn moves_an_entry(data: &EventData) -> bool {
             | EventData::PadDeleted(_)
             | EventData::RailChanged
             | EventData::RailNodesChanged(_)
+            // DCL6: a Message that stops pending lets its Door settle.
+            | EventData::MessageDelivered(_)
+            | EventData::MessageDropped(_)
     )
 }
 
@@ -384,7 +393,7 @@ pub async fn push_changes(
         )
         .await
         {
-            eprintln!("rupd: digest push failed: {err}");
+            log::warn!("rupd: digest push failed: {err}");
         }
     } else if let Ok(world) = reader.world().await {
         seen.baseline(&world.sources());
@@ -393,12 +402,13 @@ pub async fn push_changes(
     // DCL4: no event stream is authoritative, so a pass also runs every `REPAIR_PERIOD`.
     let mut timer =
         tokio::time::interval_at(tokio::time::Instant::now() + REPAIR_PERIOD, REPAIR_PERIOD);
-    // DCL6: a Door's quiet period ends here, so its settled note does not wait for an event.
-    let mut quiet: Option<std::time::Duration> = None;
+    // DCL6: a Door's quiet period ends here, so its settled note does not wait for an event. It is
+    // a deadline: an event the loop skips must not start the period again.
+    let mut quiet: Option<tokio::time::Instant> = None;
     loop {
         tokio::select! {
             _ = timer.tick() => {}
-            () = async { tokio::time::sleep(quiet.unwrap_or_default()).await }, if quiet.is_some() => {}
+            () = async { tokio::time::sleep_until(quiet.unwrap_or_else(tokio::time::Instant::now)).await }, if quiet.is_some() => {}
             received = events.recv() => match received {
                 Ok(event) if moves_an_entry(&event.data) => {}
                 Ok(_) => continue,
@@ -414,12 +424,12 @@ pub async fn push_changes(
             &settlements,
             &mut facts,
             &mut last,
-            quiet,
+            quiet.map(|at| at.saturating_duration_since(tokio::time::Instant::now())),
         )
         .await
         {
-            Ok(wait) => quiet = wait,
-            Err(err) => eprintln!("rupd: digest push failed: {err}"),
+            Ok(wait) => quiet = wait.map(|wait| tokio::time::Instant::now() + wait),
+            Err(err) => log::warn!("rupd: digest push failed: {err}"),
         }
         // U6243a: a push moves a waiting count and sends no event, so the pass that read the
         // count before it lands is asked to read again.
@@ -468,8 +478,8 @@ mod tests {
     use super::*;
 
     struct Pads {
-        listed: Mutex<Vec<contracts::pad::Pad>>,
-        reads: mpsc::UnboundedSender<Vec<contracts::pad::Pad>>,
+        listed: Mutex<Vec<contracts::pad::PadRow>>,
+        reads: mpsc::UnboundedSender<Vec<contracts::pad::PadRow>>,
     }
 
     #[async_trait]
@@ -492,10 +502,9 @@ mod tests {
         let daemon = crate::Daemon::open(&dir.path().join("data")).unwrap().0;
         let (reads, mut snapshots) = mpsc::unbounded_channel();
         let pads = Arc::new(Pads {
-            listed: Mutex::new(vec![contracts::pad::Pad {
+            listed: Mutex::new(vec![contracts::pad::PadRow {
                 incarnation: "1".into(),
                 name: "plan".into(),
-                text: "keep this".into(),
                 updated_at: 0,
                 revision: 1,
                 home: None,
