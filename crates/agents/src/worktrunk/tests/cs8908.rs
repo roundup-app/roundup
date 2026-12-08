@@ -115,12 +115,13 @@ fn status_calls() -> u64 {
 }
 
 #[tokio::test(start_paused = true)]
-async fn cs8908e_one_edit_starts_one_git_status_for_that_worktree() {
+async fn cs8908e_one_edit_starts_no_git_status_for_any_worktree() {
     let (_dirs, shared, agents, ids) = settled_ten_worktrees().await;
     let before = status_calls();
     let record = shared.node(&ids[0]).unwrap().worktree().unwrap();
     std::fs::write(Path::new(&record.path).join("edited"), "x").unwrap();
     spin(Duration::from_millis(1000)).await;
     assert!(agents.worktree_state(&ids[0], false).await.unwrap().dirty);
-    assert_eq!(status_calls() - before, 1);
+    // WF8928a: the edit folds in process, so no Worktree starts a `git status`.
+    assert_eq!(status_calls() - before, 0);
 }
