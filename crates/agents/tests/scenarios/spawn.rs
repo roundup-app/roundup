@@ -404,6 +404,30 @@ mod pin {
         );
     }
 
+    fn order_asking(ask: String) -> Value {
+        json!({"order": {"ask": ask, "done": "the parser tests pass", "limits": ["touch no CI file", "do not push"]}})
+    }
+
+    #[tokio::test]
+    async fn fpc3_a_pin_line_over_the_limit_is_refused_at_the_spawn() {
+        let f = recording();
+        let parent = f.workstream("team", None).await;
+        let mut params = order_asking("p".repeat(8067));
+        params["pin"] = serde_json::to_value(pin(&["a"], None)).unwrap();
+        let before = f.tree().await.len();
+        let err = spawn_by(&f, &parent, params).await.unwrap_err();
+        assert_eq!(err.code, code::INVALID_PARAMS);
+        assert!(err.message.contains("body must be 1 to 8192 bytes"));
+        assert_eq!(f.tree().await.len(), before);
+
+        let g = recording();
+        let parent = g.workstream("team", None).await;
+        let mut params = order_asking("p".repeat(4096));
+        params["pin"] = serde_json::to_value(pin(&["a"], None)).unwrap();
+        let child = spawn_by(&g, &parent, params).await.unwrap().base.id;
+        assert!(first_steer(&g, &child).await.ends_with("before you start."));
+    }
+
     #[tokio::test]
     async fn a8645f_a_child_without_a_pin_gets_o9s_steer() {
         let f = recording();
