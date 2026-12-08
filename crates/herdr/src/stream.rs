@@ -110,6 +110,7 @@ pub struct Stream {
     pub(crate) channel: u32,
     pub(crate) rx: mpsc::Receiver<Ev>,
     pub(crate) out: mpsc::UnboundedSender<Vec<u8>>,
+    pub(crate) credit: mpsc::UnboundedSender<Vec<u8>>,
 }
 
 /// The sending half of a [`Stream`], for the thread that types while another reads.
@@ -179,7 +180,7 @@ impl Stream {
     /// TF8931c: the credit for a Data frame returns once the viewer has taken it.
     fn consumed(&self, ev: Option<&Ev>) {
         if let Some(Ev::Data(d)) = ev {
-            refund(&self.out, self.channel, d.len());
+            refund(&self.credit, self.channel, d.len());
         }
     }
 }

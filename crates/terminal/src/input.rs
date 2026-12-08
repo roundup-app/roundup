@@ -75,13 +75,13 @@ impl Terminals {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
     use std::alloc::System;
 
     #[global_allocator]
-    static ALLOCATOR: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
+    pub(crate) static ALLOCATOR: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
 
     struct Sink(Arc<Mutex<Vec<u8>>>);
 

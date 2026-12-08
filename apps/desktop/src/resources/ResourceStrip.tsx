@@ -5,7 +5,7 @@ import { createRestartable } from "../ink/restartable";
 import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js";
 import type { Event as DaemonEvent } from "@contracts/Event";
 import type { RailNode } from "@contracts/agent/RailNode";
-import type { Resources } from "@contracts/project/Resources";
+import type { AgentResources } from "@contracts/project/AgentResources";
 import { useConnectedProject } from "../state/connectedProject";
 import { Icon } from "../ink/Icon";
 import { Tip } from "../ui/Tip";
@@ -54,7 +54,7 @@ export const ResourceStrip = () => {
     return node?.kind === "agent" || node?.kind === "workstream" && node.attempt !== null ? node.id : null;
   });
 
-  const [result, setResult] = createRestartable<Resources | null>(own, null);
+  const [result, setResult] = createRestartable<AgentResources | null>(own, null);
   const [failed, setFailed] = createRestartable(own, false);
 
   const live = createMemo(() => hasView("resources") && visible() && daemonExit() === null && rail.nodes.some((node) => node.id === own() && isRunning(node)));
@@ -68,7 +68,7 @@ export const ResourceStrip = () => {
   let again = false;
 
   createEffect(() => [own(), live()] as const, ([selected, running]) => {
-    if (!running) return;
+    if (!running || selected === null) return;
 
     let current = true;
 
@@ -82,7 +82,7 @@ export const ResourceStrip = () => {
       pending = true;
 
       void app
-        .rpc("project.resources", null)
+        .rpc("project.resources", { id: selected })
         .then(
           (sampled) => {
             if (!current || untrack(rail.selected) !== selected) return;
@@ -117,11 +117,7 @@ export const ResourceStrip = () => {
     };
   });
 
-  const mine = () => {
-    const id = own();
-
-    return id === null ? undefined : result()?.agents.find((entry) => entry.id === id);
-  };
+  const mine = () => result() ?? undefined;
 
   const loading = () => live() && result() === null && !failed();
   const unmeasured = () => !failed() && (!mine() || [sizeText(mine()?.memory_bytes), cpuText(mine()?.cpu_percent), sizeText(mine()?.disk_bytes)].every(value => value === MISSING));
