@@ -19,7 +19,7 @@ pub(crate) fn paste(text: &str) -> String {
     format!("{}\x1b[200~{text}\x1b[201~\r", agents::claude_code::LEAD_IN)
 }
 
-fn frozen(f: Fixture, bound: Duration) -> Fixture {
+pub(crate) fn frozen(f: Fixture, bound: Duration) -> Fixture {
     let mut f = f;
     f.agents = f
         .agents
