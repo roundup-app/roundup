@@ -717,11 +717,11 @@ pub(crate) mod tests {
         let got = fed(frames, json!({"exit_code":0})).await;
         let state = got.screen.lock().unwrap();
         assert_eq!(state.after, bytes.len() as u64);
-        let start = state.log.lock().unwrap().start();
-        assert_eq!(
-            state.log.lock().unwrap().raw(start).unwrap(),
-            bytes[bytes.len() - state.log.lock().unwrap().raw(start).unwrap().len()..]
-        );
+        let kept = {
+            let log = state.log.lock().unwrap();
+            log.raw(log.start()).unwrap()
+        };
+        assert_eq!(kept, bytes[bytes.len() - kept.len()..]);
         // The same bytes straight through the reader the PTY path uses answer alike.
         let direct = Mutex::new(ScreenState::new(100, 30));
         let (output, _keep) = broadcast::channel(1 << 16);
