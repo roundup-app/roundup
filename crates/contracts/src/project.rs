@@ -158,7 +158,7 @@ pub enum Requested {
     Rename { path: String, name: String },
 }
 
-/// D8: one Agent's Resource use, sampled by `project.resources`.
+/// D8: one Agent's Resource use, what `project.resources` returns for it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentResources {
     pub id: String,
@@ -171,25 +171,6 @@ pub struct AgentResources {
     /// The size of the Agent's Worktree; `None` for an Agent with none.
     #[specta(type = Option<specta_typescript::Number>)]
     pub disk_bytes: Option<u64>,
-}
-
-/// D8: the Project's Resource use in total.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
-pub struct ResourceTotal {
-    #[specta(type = specta_typescript::Number)]
-    pub memory_bytes: u64,
-    #[specta(type = specta_typescript::Number)]
-    pub cpu_percent: f64,
-    /// The sum of the Agents' non-null disk sizes; `None` when every one is `None`.
-    #[specta(type = Option<specta_typescript::Number>)]
-    pub disk_bytes: Option<u64>,
-}
-
-/// D8: what `project.resources` returns.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
-pub struct Resources {
-    pub agents: Vec<AgentResources>,
-    pub total: ResourceTotal,
 }
 
 /// U2875a: how far back `project.importDiscover` looks, counted from the call.

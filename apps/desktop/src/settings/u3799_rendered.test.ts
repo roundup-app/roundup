@@ -89,7 +89,7 @@ it.skipIf(!captureDir("U4277c")).each(["tree-40", "tabs-8"].flatMap(seed =>
           const app = window.__fake.app;
           app.handlers['ask.list'] = () => [];
           app.handlers['deliverable.list'] = () => [];
-          app.handlers['project.resources'] = () => ({agents: ${filled ? "[{id:'" + agent + "',memory_bytes:412000000,cpu_percent:18,disk_bytes:2100000000}]" : "[]"},total:{memory_bytes:0,cpu_percent:0,disk_bytes:0}});
+          app.handlers['project.resources'] = ({id}) => ({id,memory_bytes:${filled ? "412000000" : "-1"},cpu_percent:${filled ? "18" : "-1"},disk_bytes:${filled ? "2100000000" : "null"}});
           app.handlers['project.importDiscover'] = () => ({candidates:${filled ? "Array.from({length:3},(_,i)=>({source:'s'+i,revision:'r'+i,title:('Distinct conversation '+i+' 長い名前 ').repeat(12),cwd:'src',last_activity_ms:1n}))" : "[]"},excluded:[]});
           return true;
         })()`);

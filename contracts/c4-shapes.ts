@@ -185,8 +185,6 @@ type After = {
   "project/ProjectSettings": import("./generated/project/ProjectSettings").ProjectSettings;
   "project/RenameParams": import("./generated/project/RenameParams").RenameParams;
   "project/Requested": import("./generated/project/Requested").Requested;
-  "project/ResourceTotal": import("./generated/project/ResourceTotal").ResourceTotal;
-  "project/Resources": import("./generated/project/Resources").Resources;
   "project/RoleModels": import("./generated/project/RoleModels").RoleModels;
   "project/Worktrees": import("./generated/project/Worktrees").Worktrees;
   "terminal/ExitedEvent": import("./generated/terminal/ExitedEvent").ExitedEvent;
