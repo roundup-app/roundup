@@ -84,6 +84,7 @@ export const agentDetailsView = $view(agentDetailsNode, () => (node, view, getPo
   const rendered = document.createElement("div");
   rendered.className = "pad-agents-body";
   const draw = (source: string) => { rendered.innerHTML = renderMarkdown(body(source)); };
+
   draw(node.textContent);
 
   const save = () => {

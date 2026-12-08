@@ -8,7 +8,7 @@ import { PadChangesAction, type Changes } from "./PadChanges";
 
 /** PV1, PV2: the title, the Pad's icon-only actions with Edit at the end, and the touch line 4 px under it. */
 export const PadHead = (props: {
-  title: JSX.Element;
+  heading: JSX.Element;
   touch: Accessor<string | null>;
   reading: boolean;
   deleted: boolean;
@@ -21,7 +21,7 @@ export const PadHead = (props: {
 }) => (
   <header class="pad-head">
     <div class="pad-head-row">
-      <span class="pad-head-title">{props.title}</span>
+      <span class="pad-head-title">{props.heading}</span>
       <div class="pad-actions">
         <IconButton style={wholeWord} aria-label={copy.exportMd} onClick={props.onExport}><Icon name="export" /></IconButton>
         <PadChangesAction changes={props.changes} />
