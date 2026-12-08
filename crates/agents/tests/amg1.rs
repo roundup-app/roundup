@@ -7,7 +7,7 @@
 )]
 #![allow(clippy::disallowed_methods)] // the test names its own child's environment
 
-use agents::guard::{Live, Source};
+use agents::guard::{Kill, Live, Source};
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
@@ -31,7 +31,12 @@ fn amg1_reparented_child_is_marked_by_its_environment() {
         .read_line(&mut line)
         .unwrap();
     let child: u32 = line.trim().parse().unwrap();
-    let mut live = Live::new("/amg1/own.sock", None, move || HashSet::from([root]));
+    let mut live = Live::new(
+        vec!["/amg1/own.sock".into()],
+        None,
+        move || HashSet::from([root]),
+        HashSet::new,
+    );
     let first = live.sample().readings;
     assert!(
         first.iter().any(|r| r.pid == child),
@@ -41,7 +46,7 @@ fn amg1_reparented_child_is_marked_by_its_environment() {
     shell.wait().unwrap();
     let found = live.sample().readings;
     for r in &found {
-        live.end(r.pid);
+        live.end(r.pid, Kill::Force);
     }
     let r = found
         .iter()

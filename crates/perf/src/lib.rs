@@ -6,6 +6,7 @@ pub mod report;
 pub use error::{Error, Unmatched};
 pub use measure::flood;
 pub mod felt;
+pub mod footprint;
 pub mod gate;
 mod launch;
 pub mod machine;
