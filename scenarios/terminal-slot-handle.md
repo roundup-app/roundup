@@ -2,14 +2,14 @@
 
 Module: `crates/terminal`. Ids: TL9170a–TL9170b. Work order: [#9170](https://github.com/roundup-app/roundup/issues/9170), after [#8932](https://github.com/roundup-app/roundup/issues/8932) (`scenarios/terminal-single-copy.md`, TL8932d). Terms: Terminal (`GLOSSARY.md`).
 
-After #8932, live Terminals sit in a slot table and a lookup by id (`Table::get` in `crates/terminal/src/slots.rs`) scans the table under its lock. Afterwards each Terminal's output task and input task take its slot handle once, when they start, and every chunk and every key indexes that handle: no id scan runs on the output or write path, whatever the number of live Terminals. What a Terminal prints and the keys it receives do not change.
+After #8932, live Terminals sit in a slot table and a lookup by id (`Table::get` in `crates/terminal/src/slots.rs`, which #8932 adds) scans the table under its lock. Afterwards each Terminal's output task and input task take its slot handle once, when they start, and every chunk and every key indexes that handle: no id scan runs on the output or write path, whatever the number of live Terminals. What a Terminal prints and the keys it receives do not change.
 
 ## Checks on main
 
-1. The scan by id: `crates/terminal/src/slots.rs`, `Table::get`, on `main` once #8932 merges.
+1. The lookup by id: `crates/terminal/src/lib.rs`, the `table: Mutex<BTreeMap<u64, Entry>>` field of the Terminal host and its `table` accessor.
 2. The write path: `crates/terminal/src/input.rs`, `write_at`.
 3. The output path: `crates/terminal/src/stream.rs`, `publish`.
-4. The handle's refusal of a closed or reused slot: `scenarios/terminal-single-copy.md`, TL8932d.
+4. The slot-handle law the work builds on: `scenarios/terminal-single-copy.md`, TL8932d (a lookup indexes a slot handle; a closed Terminal's handle is refused).
 
 ## Acceptance
 
