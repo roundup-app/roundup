@@ -85,7 +85,7 @@ const measureLoad = async (context: BrowserContext, origin: string, surface: Sur
   }
 };
 
-/** R8935d: `loads` page starts of each surface in Chromium against the built harnesses of the merge-base and of head, one warm-up start of each first, the two interleaved (base, head, base, head, …) so a slow stretch of the host weighs on both. */
+/** R8935d: `loads` page starts of each surface in Chromium against the built harnesses of the merge-base and of head, one warm-up start of each first, the two interleaved, the order swapped on each load (base, head, head, base, …) so neither side always follows the other's page close and a slow stretch of the host weighs on both. */
 export const measureStart = async (browser: Browser, origins: { base: string; head: string }, loads: number): Promise<StartPair> => {
   const context = await browser.newContext({ viewport: { width: 1512, height: 950 } });
   const empty = (): StartReadings => ({ firstRailRowMs: [], clickToLayoutMs: { pad: [], todo: [], changes: [] } });
@@ -98,7 +98,7 @@ export const measureStart = async (browser: Browser, origins: { base: string; he
 
     for (const surface of SURFACES) {
       for (let load = 0; load < loads; load++) {
-        for (const side of ["base", "head"] as const) {
+        for (const side of load % 2 === 0 ? (["base", "head"] as const) : (["head", "base"] as const)) {
           const { firstRailRow, open } = await measureLoad(context, origins[side], surface);
 
           pair[side].firstRailRowMs.push(firstRailRow);
