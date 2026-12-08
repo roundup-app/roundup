@@ -149,14 +149,14 @@ async fn tr8929b_ten_idle_agents_read_zero_bytes_in_ten_minutes() {
 }
 
 #[test]
-fn tr8929c_a_line_costs_the_same_in_16_mb_and_1_mb() {
+fn tr8929c_a_line_costs_the_same_in_100_mb_and_1_mb() {
     let f = fixture();
     let filler = format!(
         "{}\n",
         json!({"type":"user","message":{"content":"x".repeat(1000)}})
     );
     f.write(1, &filler.repeat(1_000));
-    f.write(2, &filler.repeat(16_000));
+    f.write(2, &filler.repeat(100_000));
     f.overview(1);
     f.overview(2);
     let line = reply(7, "appended");
