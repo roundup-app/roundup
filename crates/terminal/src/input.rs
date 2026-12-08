@@ -18,7 +18,7 @@ impl Terminals {
 
     pub(super) fn write_at(&self, id: &str, bytes: &[u8], received: f64) -> Result<(), Error> {
         let number = parse_terminal_number(id)?;
-        let slot = self.shared.table()?.slot(number);
+        let slot = self.shared.held_slot(number)?;
         let slot = slot.ok_or_else(|| Error::not_found(format!("running terminal {id}")))?;
         self.write_to(slot, id, bytes, received)
     }

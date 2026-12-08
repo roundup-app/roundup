@@ -190,8 +190,8 @@ pub(super) fn publish(
 impl Shared {
     /// X17: queue `bytes` for the program of Terminal `number`; a program that no longer reads is told on stderr.
     pub(super) fn type_into(&self, number: u64, bytes: Vec<u8>) {
-        let slot = match self.table() {
-            Ok(table) => table.slot(number),
+        let slot = match self.held_slot(number) {
+            Ok(slot) => slot,
             Err(err) => {
                 log::warn!("terminal {number}: reply dropped: {err}");
                 return;

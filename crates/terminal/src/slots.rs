@@ -171,6 +171,7 @@ mod tests {
         let target = ids[11].clone();
         let number: u64 = target.parse().unwrap();
         let (slot, screen, output) = grab(&terminals, number);
+        let mut queued = make_writable(&terminals, number).await;
         let before = lookups(&terminals);
         for n in 0..1000 {
             let chunk = format!("chunk {n}\r\n");
@@ -194,30 +195,39 @@ mod tests {
         let tail = log.lock().unwrap().raw(0).unwrap();
         assert!(String::from_utf8_lossy(&tail).contains("chunk 999"));
 
-        for _ in 0..1000 {
-            // The Terminal is read-only, so every key is refused at the handle, never by a scan.
-            let refused = terminals.write_to(slot, &target, b"k", 0.0).unwrap_err();
-            assert!(refused.to_string().contains("read-only"));
+        let mut typed = Vec::new();
+        for n in 0..1000u32 {
+            let key = [b'a' + (n % 26) as u8];
+            terminals.write_at(&target, &key, 0.0).unwrap();
+            let Ok(crate::Input::Bytes(bytes, _)) = queued.try_recv() else {
+                panic!("key {n} was not queued for the addressed Terminal")
+            };
+            typed.extend_from_slice(&bytes);
         }
-        assert_eq!(
-            lookups(&terminals) - before,
-            0,
+        assert!(
+            lookups(&terminals) - before <= 1,
             "the input task re-looked-up"
         );
+        let expected: Vec<u8> = (0..1000u32).map(|n| b'a' + (n % 26) as u8).collect();
+        assert_eq!(typed, expected);
     }
 
     #[tokio::test]
-    async fn tl9170b_kept_handle_is_refused_after_reuse() {
+    async fn tl9170b_held_handle_is_refused_after_reuse() {
         let dir = tempfile::tempdir().unwrap();
         let terminals = crate::Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
         let old = terminals.open_read_only("old", 80, 24).unwrap();
         let old_number: u64 = old.parse().unwrap();
         let (slot, screen, output) = grab(&terminals, old_number);
+        let mut old_queued = make_writable(&terminals, old_number).await;
+        terminals.write_at(&old, b"k", 0.0).unwrap();
+        assert!(old_queued.try_recv().is_ok());
         terminals.shared.table().unwrap().remove(&old_number);
         let fresh = terminals.open_read_only("new", 80, 24).unwrap();
         let fresh_number: u64 = fresh.parse().unwrap();
         let (fresh_slot, ..) = grab(&terminals, fresh_number);
         assert_eq!(fresh_slot.index, slot.index, "the freed slot is reused");
+        let mut fresh_queued = make_writable(&terminals, fresh_number).await;
 
         let mut events = terminals.subscribe_in(&fresh).unwrap();
         crate::stream::publish(
@@ -247,7 +257,43 @@ mod tests {
         );
         let refused = terminals.write_to(slot, &old, b"k", 0.0).unwrap_err();
         assert!(refused.to_string().contains("running terminal"));
-        assert!(terminals.shared.table().unwrap().at(fresh_slot).is_some());
+        let refused = terminals.write_at(&old, b"k", 0.0).unwrap_err();
+        assert!(refused.to_string().contains("running terminal"));
+        assert!(
+            fresh_queued.try_recv().is_err(),
+            "the newcomer got a stale key"
+        );
+        terminals.write_at(&fresh, b"n", 0.0).unwrap();
+        assert!(fresh_queued.try_recv().is_ok());
+    }
+
+    /// Give Terminal `number` a program handle whose queued input the test reads back.
+    async fn make_writable(
+        terminals: &crate::Terminals,
+        number: u64,
+    ) -> tokio::sync::mpsc::Receiver<crate::Input> {
+        use std::sync::{Arc, Mutex};
+        let conn = Arc::new(
+            crate::host::tests::fake_core(Vec::new(), serde_json::json!({"exit_code": 0})).await,
+        );
+        let stream = conn.attach("t", 80, 24, 0).await.unwrap();
+        let (input, queued) = tokio::sync::mpsc::channel(crate::WRITE_BACKLOG);
+        let (_ended, program_ended) = tokio::sync::watch::channel(false);
+        let mut table = terminals.shared.table().unwrap();
+        let entry = table.get_mut(&number).unwrap();
+        entry.read_only = false;
+        entry.handle = Some(Arc::new(crate::Handle {
+            link: Arc::new(Mutex::new(crate::Link {
+                conn: Arc::clone(&conn),
+                tx: stream.sender(),
+            })),
+            core_id: "t".to_owned(),
+            machine: None,
+            input,
+            ended: program_ended,
+            recorder: Arc::new(std::sync::OnceLock::new()),
+        }));
+        queued
     }
 
     type Grabbed = (

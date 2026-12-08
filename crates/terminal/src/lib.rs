@@ -220,11 +220,31 @@ struct Shared {
     /// PS5: whether `ESC ] 7501 ; ? ST` gets its reply. Off until the daemon reads the records (#5229): a
     /// program that sees the reply stops moving its title, which the Daemon's interrupt ack reads.
     answer_status_query: AtomicBool,
+    /// The slot each Terminal's key path resolved once; `at` refuses it after the Terminal closes.
+    held: Mutex<std::collections::HashMap<u64, slots::Slot>>,
 }
 
 impl Shared {
     fn table(&self) -> Result<MutexGuard<'_, slots::Table<Entry>>, Error> {
         self.table.locked("terminal table lock")
+    }
+
+    /// The slot of Terminal `number`: the scan runs once, then the held handle serves every key
+    /// until its Terminal closes.
+    fn held_slot(&self, number: u64) -> Result<Option<slots::Slot>, Error> {
+        let table = self.table()?;
+        let mut held = self.held.locked("terminal held slots lock")?;
+        if let Some(slot) = held.get(&number).copied()
+            && table.at(slot).is_some()
+        {
+            return Ok(Some(slot));
+        }
+        let found = table.slot(number);
+        match found {
+            Some(slot) => held.insert(number, slot),
+            None => held.remove(&number),
+        };
+        Ok(found)
     }
 
     /// Hand a title or exit event to the Bus, then to this Terminal's subscribers, so a subscriber
@@ -331,6 +351,7 @@ impl Terminals {
                 scheme: Mutex::new(None),
                 status: broadcast::channel(EVENT_BACKLOG).0,
                 answer_status_query: AtomicBool::new(false),
+                held: Mutex::default(),
             }),
             integration_dir: dir.join("shell-integration"),
             next: AtomicU64::new(1),
