@@ -502,7 +502,9 @@ async fn wl8772a_a_new_worktree_lives_outside_its_project_folder() {
     let mut parents = Vec::new();
     for _ in 0..2 {
         let dir = same_named();
-        let project = open(dir, tempfile::tempdir().unwrap());
+        let data = tempfile::tempdir().unwrap();
+        daemon::keep_no_spares(data.path(), dir.path());
+        let project = open(dir, data);
         worktrees_on(&project).await;
         let client = project.client().await;
         let node = project.spawn_agent(&client).await;

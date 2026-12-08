@@ -899,7 +899,9 @@ async fn g9_workstream_removal_with_one_gb_ignored_file_finishes_under_one_secon
     std::fs::write(dir.path().join(".gitignore"), "target/\n").unwrap();
     git_at(dir.path(), &["add", "."]);
     git_at(dir.path(), &["commit", "-qm", "G9"]);
-    let project = daemon::start_in(dir, tempfile::tempdir().unwrap(), &[]);
+    let data = tempfile::tempdir().unwrap();
+    daemon::keep_no_spares(data.path(), dir.path());
+    let project = daemon::start_in(dir, data, &[]);
     let client = project.client().await;
     client
         .request("project.setWorktrees", json!({"on":true,"check":null}))

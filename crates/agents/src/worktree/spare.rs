@@ -102,7 +102,8 @@ impl Git {
             return;
         };
         for path in entries.flatten().map(|entry| entry.path()) {
-            if !path.is_dir() || !self.old_spare_is_clean(&path, &head) {
+            if !path.is_dir() || !self.is_detached(&path) || !self.old_spare_is_clean(&path, &head)
+            {
                 continue;
             }
             let removed = self
