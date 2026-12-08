@@ -181,7 +181,7 @@ impl Shared {
 
     /// Refresh the idle Spare Worktrees, then make ready ones until `count` idle exist.
     pub(crate) async fn keep_spares(&self) {
-        if !self.git.keeps_spares() {
+        if !self.git.keeps_spares() || !self.rail().get_worktrees().is_ok_and(|w| w.on) {
             return;
         }
         let _one = self.spares.gate.lock().await;

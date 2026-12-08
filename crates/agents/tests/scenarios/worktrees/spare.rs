@@ -38,7 +38,15 @@ impl RunsSetup for Setup {
     }
 }
 
-fn kept(spare_json: Option<&str>, fails: Option<(&'static str, i32)>) -> (Fixture, Log) {
+async fn kept(spare_json: Option<&str>, fails: Option<(&'static str, i32)>) -> (Fixture, Log) {
+    let (f, log) = kept_off(spare_json, fails);
+    f.call("project.setWorktrees", json!({"on": true, "check": null}))
+        .await
+        .unwrap();
+    (f, log)
+}
+
+fn kept_off(spare_json: Option<&str>, fails: Option<(&'static str, i32)>) -> (Fixture, Log) {
     let f = Fixture::in_git_project("sleep 30", Git::from_env());
     if let Some(json) = spare_json {
         std::fs::write(f.dir.path().join(".roundup/spare.json"), json).unwrap();
@@ -105,7 +113,7 @@ fn ran(log: &Log, command: &str) -> usize {
 
 #[tokio::test]
 async fn hu83_no_spare_setting_keeps_none() {
-    let (f, log) = kept(None, None);
+    let (f, log) = kept(None, None).await;
 
     f.agents.keep_spares().await;
     let node = spawn_on(&f, "step-1").await;
@@ -117,7 +125,7 @@ async fn hu83_no_spare_setting_keeps_none() {
 
 #[tokio::test]
 async fn hu83_opening_prepares_count_spares() {
-    let (f, log) = kept(Some(TWO), None);
+    let (f, log) = kept(Some(TWO), None).await;
 
     f.agents.keep_spares().await;
 
@@ -130,7 +138,7 @@ async fn hu83_opening_prepares_count_spares() {
 
 #[tokio::test]
 async fn hu83_a_failed_prepare_is_not_ready_and_is_named() {
-    let (f, _) = kept(Some(TWO), Some(("build", 3)));
+    let (f, _) = kept(Some(TWO), Some(("build", 3))).await;
     let before = git_output(f.dir.path(), &["worktree", "list"]);
 
     f.agents.keep_spares().await;
@@ -143,7 +151,7 @@ async fn hu83_a_failed_prepare_is_not_ready_and_is_named() {
 
 #[tokio::test]
 async fn hu83_spawn_takes_a_ready_spare_and_checks_out_the_branch() {
-    let (f, log) = kept(Some(TWO), None);
+    let (f, log) = kept(Some(TWO), None).await;
     f.agents.keep_spares().await;
     let before = log.lock().unwrap().len();
 
@@ -166,7 +174,7 @@ async fn hu83_spawn_takes_a_ready_spare_and_checks_out_the_branch() {
 
 #[tokio::test]
 async fn hu83_taking_a_spare_prepares_the_next() {
-    let (f, log) = kept(Some(TWO), None);
+    let (f, log) = kept(Some(TWO), None).await;
     f.agents.keep_spares().await;
 
     spawn_on(&f, "step-1").await;
@@ -177,7 +185,7 @@ async fn hu83_taking_a_spare_prepares_the_next() {
 
 #[tokio::test]
 async fn hu83_spawn_with_no_ready_spare_falls_back_to_hu8() {
-    let (f, log) = kept(Some(TWO), None);
+    let (f, log) = kept(Some(TWO), None).await;
 
     let node = spawn_on(&f, "step-1").await;
 
@@ -189,7 +197,7 @@ async fn hu83_spawn_with_no_ready_spare_falls_back_to_hu8() {
 
 #[tokio::test]
 async fn hu83_a_refused_branch_leaves_the_spare_idle() {
-    let (f, _) = kept(Some(TWO), None);
+    let (f, _) = kept(Some(TWO), None).await;
     f.agents.keep_spares().await;
     let held = git_output(f.dir.path(), &["symbolic-ref", "--short", "HEAD"])
         .trim()
@@ -212,7 +220,7 @@ async fn hu83_a_refused_branch_leaves_the_spare_idle() {
 
 #[tokio::test]
 async fn hu83_a_changed_named_file_refreshes_idle_spares() {
-    let (f, log) = kept(Some(TWO), None);
+    let (f, log) = kept(Some(TWO), None).await;
     f.agents.keep_spares().await;
 
     commit_file(&f, "lock.txt", "2");
@@ -225,7 +233,7 @@ async fn hu83_a_changed_named_file_refreshes_idle_spares() {
 
 #[tokio::test]
 async fn hu83_a_taken_worktree_is_not_refreshed() {
-    let (f, log) = kept(Some(TWO), None);
+    let (f, log) = kept(Some(TWO), None).await;
     f.agents.keep_spares().await;
     let node = spawn_on(&f, "step-1").await;
     let path = PathBuf::from(node.worktree().unwrap().path);
@@ -432,4 +440,57 @@ async fn wl8847d_old_clean_spares_go_and_a_dirty_one_stays() {
     f.agents.keep_spares().await;
     assert!(!old.join("dirty").exists());
     assert!(!project.join(".roundup").exists(), "emptied folders go");
+}
+
+fn spare_folder_count(f: &Fixture) -> usize {
+    std::fs::read_dir(f.dir.path().join(".roundup/spares"))
+        .into_iter()
+        .flatten()
+        .count()
+}
+
+#[tokio::test]
+async fn g2e_open_with_worktrees_off_makes_no_spare() {
+    let (f, log) = kept_off(Some(r#"{"count": 1}"#), None);
+
+    f.agents.keep_spares().await;
+
+    assert_eq!(spare_folder_count(&f), 0);
+    assert!(log.lock().unwrap().is_empty());
+    assert_eq!(
+        git_output(f.dir.path(), &["worktree", "list"])
+            .lines()
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn g2e_turning_worktrees_on_makes_the_default_spare() {
+    let (f, _) = kept_off(Some(r#"{"count": 1}"#), None);
+    f.agents.keep_spares().await;
+    assert!(ready(&f).is_empty());
+
+    f.call("project.setWorktrees", json!({"on": true, "check": null}))
+        .await
+        .unwrap();
+    f.agents.keep_spares().await;
+
+    assert_eq!(ready(&f).len(), 1);
+}
+
+#[tokio::test]
+async fn g2e_turning_worktrees_off_stops_the_refill() {
+    let (f, _) = kept(Some(r#"{"count": 1}"#), None).await;
+    f.agents.keep_spares().await;
+    let [spare] = ready(&f).try_into().unwrap();
+
+    f.call("project.setWorktrees", json!({"on": false, "check": null}))
+        .await
+        .unwrap();
+    std::fs::remove_file(&spare).unwrap();
+    f.agents.keep_spares().await;
+
+    assert!(!spare.exists());
+    assert!(spare.with_extension("").exists());
 }
