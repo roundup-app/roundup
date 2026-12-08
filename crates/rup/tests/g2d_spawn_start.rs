@@ -13,7 +13,7 @@ mod daemon;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use daemon::start_in;
 use serde_json::json;
@@ -76,10 +76,7 @@ fn since(began: u128, at: u128) -> Duration {
 }
 
 fn now_us() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_micros()
+    u128::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1000).unwrap()
 }
 
 /// The fake `claude`'s start times, one per launch, in microseconds since the epoch.
@@ -103,12 +100,17 @@ fn stage_report(data: &Path) -> String {
             line.split_whitespace()
                 .find_map(|word| word.strip_prefix(name))
         };
-        let (Some(agent), Some(stage), Some(at)) =
-            (field("agent="), field("stage="), field("at_us="))
-        else {
+        let (Some(agent), Some(stage), Some(stamp)) = (
+            field("agent="),
+            field("stage="),
+            line.split_whitespace().next(),
+        ) else {
             continue;
         };
-        let at: u128 = at.parse().unwrap();
+        let stamp =
+            time::OffsetDateTime::parse(stamp, &time::format_description::well_known::Rfc3339)
+                .unwrap();
+        let at = u128::try_from(stamp.unix_timestamp_nanos() / 1000).unwrap();
         match agents.iter_mut().find(|(id, _)| id == agent) {
             Some((_, stages)) => stages.push((stage.to_owned(), at)),
             None => agents.push((agent.to_owned(), vec![(stage.to_owned(), at)])),
@@ -127,13 +129,7 @@ fn stage_report(data: &Path) -> String {
 }
 
 async fn wait_for<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
-    for _ in 0..1500 {
-        if let Some(found) = ready() {
-            return found;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("{what} never happened");
+    daemon::poll_until(what, async || ready()).await
 }
 
 fn ready_spares(data: &Path) -> usize {

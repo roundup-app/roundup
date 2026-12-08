@@ -50,13 +50,14 @@ impl Agents {
         });
         let shared = self.shared.me.clone();
         tokio::spawn(async move {
+            let mut every = tokio::time::interval(EVERY);
+            every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
+                every.tick().await;
                 let Some(open) = shared.upgrade() else {
                     return;
                 };
                 open.refresh_refs().await;
-                drop(open);
-                tokio::time::sleep(EVERY).await;
             }
         });
     }

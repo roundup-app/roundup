@@ -35,13 +35,7 @@ impl Stage {
     }
 }
 
+/// One Daemon log line for `stage`; the log stamps it with the time.
 pub(crate) fn stage(id: &str, stage: Stage) {
-    let micros = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_micros());
-    log::info!(
-        target: "spawn_trace",
-        "agent={id} stage={} at_us={micros}",
-        stage.name()
-    );
+    log::info!(target: "spawn_trace", "agent={id} stage={}", stage.name());
 }

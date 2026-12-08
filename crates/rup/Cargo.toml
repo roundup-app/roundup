@@ -28,6 +28,7 @@ rusqlite_migration.workspace = true
 serde_norway = "0.9"
 sha2 = "0.10"
 tempfile.workspace = true
+time = { version = "0.3.55", features = ["parsing"] }
 tokio = { workspace = true, features = ["process", "test-util"] }
 
 [lints]
