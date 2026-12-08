@@ -153,6 +153,11 @@
   height: 100%;
 }
 
+/* U6000f: a starting Agent's Pane has no output to scroll, so the emulator draws no scrollbar until its Terminal arrives. */
+.pane-screen[data-starting] .scrollbar {
+  display: none;
+}
+
 /* U3785: the emulator's scrollback keeps its scroll to itself. */
 .xterm .xterm-viewport {
   overscroll-behavior: contain;

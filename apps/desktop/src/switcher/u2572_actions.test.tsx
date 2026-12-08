@@ -10,6 +10,7 @@ import { openTabs, tab } from "../header/stripFixture";
 import { agent, info, workstream } from "../testing/nodes";
 import { field, mountSwitcher, openSwitcher, switcherKey as press } from "./switcherFixture";
 import { notice } from "../testing/notices";
+import { isProvisional } from "../state/rail";
 
 afterEach(() => { vi.restoreAllMocks(); cleanup(); localStorage.clear(); sessionStorage.clear(); });
 
@@ -84,7 +85,7 @@ it.each(["enter", "pointer"] as const)("u2572b_actions_share_key_behavior_in_the
   const { app, connected } = await mountSwitcher("ops");
   const outcomes: unknown[] = [];
   app.handlers["agent.spawn"] = (params) => {
-    outcomes.push({ params, closed: field() === null, selected: connected.rail.selected() });
+    outcomes.push({ params, closed: field() === null, selected: connected.rail.nodes.some(node => node.id === connected.rail.selected() && isProvisional(node)) });
 
     return agent("created", "idle", "idle", { terminal_id: "created-terminal" });
   };

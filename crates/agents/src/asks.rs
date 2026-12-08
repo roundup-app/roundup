@@ -180,6 +180,9 @@ impl Intake {
                 .ask_to_extension(&ask, &rail, scope.as_ref(), attested)
                 .await?
         {
+            if self.stopped(&ask.id)? {
+                return Ok(());
+            }
             self.store()?.replace(&ask.id, &[part])?;
             self.emit(&ask.id)?;
             return Ok(());
@@ -312,22 +315,23 @@ impl Intake {
                 *part = self.deliver_placed(part.clone(), &modes, attested).await;
             }
         }
-        // U8047b: a part the user dropped while placing ignores the answer.
-        {
-            let mut store = self.store()?;
-            if store
-                .get(&ask.id)?
-                .parts
-                .iter()
-                .any(|part| part.state == State::Dropped)
-            {
-                return Ok(());
-            }
-            store.replace(&ask.id, &parts)?;
+        if self.stopped(&ask.id)? {
+            return Ok(());
         }
+        self.store()?.replace(&ask.id, &parts)?;
         self.emit(&ask.id)?;
         self.dispatch(&ctx, &ask.id, parts)?;
         Ok(())
+    }
+
+    /// U8047b: the owner dropped the part while its Placement call was in flight; its answer is ignored.
+    fn stopped(&self, id: &str) -> Result<bool, RpcError> {
+        Ok(self
+            .store()?
+            .get(id)?
+            .parts
+            .iter()
+            .any(|part| part.state == State::Dropped))
     }
 
     /// Start delivery of every queued part of a stored Ask.
@@ -882,8 +886,8 @@ impl Asks {
                 .get(ord)
                 .ok_or_else(|| RpcError::new(code::INVALID_PARAMS, "unknown Ask part"))?
                 .clone();
-            let droppable = part.state == State::Placing && matches!(target, Target::Drop);
-            if !droppable && !matches!(part.state, State::Waiting | State::Failed) {
+            let stoppable = part.state == State::Placing && matches!(target, Target::Drop);
+            if !stoppable && !matches!(part.state, State::Waiting | State::Failed) {
                 return Err(RpcError::conflict("Ask part is not waiting or failed"));
             }
             let from = part.state;
