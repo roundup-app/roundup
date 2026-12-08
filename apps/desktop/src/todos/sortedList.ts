@@ -238,8 +238,7 @@ export const createSortedList = (source: {
       fails.get(id)?.(message);
 
       if (message !== null) refocus = null;
-      // A push patches one row in place and never moves it (RE8934a): the order the Daemon set is read here.
-      else await source.reload();
+      else await source.reload(); // RE8934a: a push never moves a row, so the order the Daemon set is read here.
 
       return message;
     },
