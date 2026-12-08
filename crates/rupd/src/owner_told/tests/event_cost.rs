@@ -101,7 +101,10 @@ fn ec5637b_owner_state_allocations_ignore_body_size() {
             }
         }
         let mut told = None;
-        let first = allocation_counter::measure(|| told = Some(Told::new(input))).bytes_total;
+        let first = allocation_counter::measure(|| {
+            told = Some(Told::new(input.into_iter().map(Into::into).collect()))
+        })
+        .bytes_total;
         let told = told.as_mut().unwrap();
         let rest = events
             .each_ref()

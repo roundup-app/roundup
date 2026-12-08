@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use contracts::agent::{NodeKind, RailNode};
 use contracts::message::Message;
-use contracts::todo::Todo;
+use contracts::todo::TodoRow;
 use contracts::{Actor, ActorKind, Kind};
 use serde_json::json;
 
@@ -33,7 +33,7 @@ struct Fact {
     count: u64,
 }
 
-fn owned_by(todo: &Todo, child: &str) -> bool {
+fn owned_by(todo: &TodoRow, child: &str) -> bool {
     !todo.done
         && todo
             .owner
@@ -44,7 +44,7 @@ fn owned_by(todo: &Todo, child: &str) -> bool {
 impl Facts {
     /// The ended facts not yet published. A Daemon note already in the Door's inbox with the same
     /// body counts as published, so a reopen does not repeat it.
-    fn ended(&self, nodes: &[RailNode], todos: &[Todo], messages: &[Message]) -> Vec<Fact> {
+    fn ended(&self, nodes: &[RailNode], todos: &[TodoRow], messages: &[Message]) -> Vec<Fact> {
         let doors: HashMap<&str, &RailNode> = nodes
             .iter()
             .filter(|n| n.kind() == NodeKind::Workstream)
@@ -220,7 +220,7 @@ impl Facts {
                 Ok(_) => {
                     self.stalled.insert(fact.child);
                 }
-                Err(err) => eprintln!("rupd: fact for {} not sent: {err}", fact.door),
+                Err(err) => log::warn!("rupd: fact for {} not sent: {err}", fact.door),
             }
         }
     }

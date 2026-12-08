@@ -9,7 +9,7 @@ import { BusyButton } from "../ui/BusyButton";
 import { SettingsGroup } from "./SettingsShell";
 import { Switch } from "../ui/Switch";
 import { Select } from "../ui/Select";
-import X from "@lucide/solid/icons/x";
+import { createMessageToast } from "../ink/messageToast";
 import { failureOf } from "../app/failureOf";
 import type { ConnectedProject } from "../state/connectedProject";
 
@@ -56,12 +56,13 @@ export const createExtensionEntries = (connection: () => ConnectedProject | unde
 
 const wholeNumber = (text: string): number | null => /^\d+$/.test(text.trim()) && Number(text) >= 1 ? Number(text) : null;
 
-const Row = (props: { refused?: string | null | undefined; children: JSX.Element }) => (
-  <div class="extension-row" data-invalid={props.refused ? "" : undefined}>
-    {props.children}
-    <Show when={props.refused}>{reason => <p class="extension-refusal" role="status"><X aria-hidden="true" size={12} />{reason()}</p>}</Show>
-  </div>
-);
+const Row = (props: { refused?: string | null | undefined; children: JSX.Element }) => {
+  const [dismissed, setDismissed] = createSignal<string | null>(null);
+
+  createMessageToast({ started: true, notice: true, get message() { return props.refused && props.refused !== dismissed() ? props.refused : null; }, dismiss: () => setDismissed(props.refused ?? null) });
+
+  return <div class="extension-row" data-invalid={props.refused ? "" : undefined}>{props.children}</div>;
+};
 
 /** HU10: the page of one Extension, drawn from what it declares, for the Project it is about. Each change is one `extension.setSetting`, and a refusal shows on its row with the Daemon's reason. */
 export const ExtensionPage = (props: { connection: ConnectedProject; dir: string; name: string }) => {

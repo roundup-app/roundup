@@ -167,7 +167,7 @@ pub(super) fn trip(inner: &Inner, op: &str) -> Result<(), Error> {
 }
 
 pub(super) fn log_failure(op: &str, cause: &str) {
-    eprintln!("rupd: messages: {op} failed: {cause}");
+    log::warn!("rupd: messages: {op} failed: {cause}");
 }
 
 fn cause_of(panic: Box<dyn std::any::Any + Send>) -> String {

@@ -606,7 +606,7 @@ async fn core_server_pid(conn: &herdr::Conn) -> Option<u32> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
     use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
@@ -621,7 +621,7 @@ mod tests {
 
     /// A fake herdr-core: answers hello and one `terminal.attach` (channel 5), then plays `frames`
     /// as DATA and ends the channel with `close`. `terminal.get` answers `state` as `exit_code 3`.
-    async fn fake_core(frames: Vec<Vec<u8>>, close: Value) -> herdr::Conn {
+    pub(crate) async fn fake_core(frames: Vec<Vec<u8>>, close: Value) -> herdr::Conn {
         let (mac_r, mut core_w) = duplex(1 << 20);
         let (core_r, mac_w) = duplex(1 << 20);
         tokio::spawn(async move {

@@ -114,7 +114,7 @@ impl Shared {
                 continue;
             }
             if let Err(err) = run.publish(&self.bus, Actor::daemon(), &id.to_string(), after) {
-                eprintln!("agents: could not announce {id}'s wait: {err}");
+                log::warn!("agents: could not announce {id}'s wait: {err}");
             }
         }
     }
@@ -397,6 +397,21 @@ impl Agents {
             .collect()
     }
 
+    /// AMG10: each Agent whose run is starting, resuming or running with no stop begun. A failed
+    /// resume still holds its Terminal, so it counts.
+    pub fn live_agents(&self) -> std::collections::HashSet<String> {
+        self.shared
+            .runs()
+            .iter()
+            .filter(|(_, agent)| match &agent.slot {
+                Slot::Running(run) => !run.closing() && !run.ended(),
+                Slot::Closing | Slot::Gone => false,
+                Slot::Starting { .. } | Slot::Resuming { .. } | Slot::ResumeCleanup { .. } => true,
+            })
+            .map(|(id, _)| id.to_string())
+            .collect()
+    }
+
     /// A8473e: the memory guard is about to kill Agent `id`'s program; its run end names the guard.
     pub fn note_guard_end(&self, id: &str) {
         let Some(id) = AgentId::parse(id) else {
@@ -593,7 +608,7 @@ impl Agents {
                     error.message = format!("Order stored; not sent: {}", error.message);
                     return Err(error);
                 }
-                eprintln!("agents: the new order of {id} was not sent: {err}");
+                log::warn!("agents: the new order of {id} was not sent: {err}");
             }
         }
         self.shared.node(&node.id)

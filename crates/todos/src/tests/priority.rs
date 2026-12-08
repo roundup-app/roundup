@@ -81,7 +81,7 @@ async fn u4698c_invalid_priority_changes_nothing() {
     );
     assert_eq!(
         h.call("todo.list", json!(null)).await.unwrap(),
-        json!([original])
+        json!([row_of(&original)])
     );
     assert_eq!(changes(&h, 1).await, history);
     assert_eq!(h.ctx.touches.sequence().unwrap(), touches);

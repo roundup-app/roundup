@@ -27,6 +27,7 @@ it("p2544d_stale_write_without_event_keeps_draft", async () => {
 
     // No pad.changed Event precedes either stale reply.
     app.handlers["pad.list"] = () => [remote];
+    app.handlers["pad.read"] = () => remote;
     fireEvent.input(field, { target: { value: "my draft" } });
     flush();
     fireEvent.focusOut(field);
@@ -38,6 +39,7 @@ it("p2544d_stale_write_without_event_keeps_draft", async () => {
       { method: "pad.write", params: { name: "notes", text: "my draft", expectedRevision: 1, expectedIncarnation: pad.incarnation } },
     ]);
     app.handlers["pad.list"] = () => [intervening];
+    app.handlers["pad.read"] = () => intervening;
     app.handlers["pad.write"] = () => { throw new RpcError(-32003, "pad notes is at revision 3"); };
 
     fireEvent.click(screen.getByText("Keep mine"));
@@ -62,7 +64,8 @@ it("p2544d_stale_write_without_event_keeps_draft", async () => {
       { method: "pad.write", params: { name: "notes", text: "my draft", expectedRevision: 2, expectedIncarnation: pad.incarnation } },
       { method: "pad.write", params: { name: "notes", text: "after choice", expectedRevision: 3, expectedIncarnation: pad.incarnation } },
     ]));
-    expect(calls.filter((call) => call.method === "pad.read")).toHaveLength(1);
+    // A list row carries no text: the open and each changed Revision (remote, intervening) are each one read.
+    expect(calls.filter((call) => call.method === "pad.read")).toHaveLength(3);
   } finally {
     cleanup();
   }
@@ -105,8 +108,9 @@ it("p2544e_reopen_saved_agent_work", async () => {
     });
 
     await expect.poll(() => app.rpc("pad.list", null), { timeout: 30_000 }).toMatchObject([
-      { name: "agent-work", home: home.id, text: visualSource, revision: 1 },
+      { name: "agent-work", home: home.id, revision: 1 },
     ]);
+    expect(await app.rpc("pad.read", { name: "agent-work" })).toMatchObject({ text: visualSource });
 
     // Mount once on the existing seam so editing and reopening use the same App.
     // The fixture owns the real Daemon's shutdown/restart; native close is accepted here.

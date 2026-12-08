@@ -193,13 +193,6 @@
   line-height: var(--line);
 }
 
-.import-listing {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
-}
-
 .import-content,
 .import-words {
   box-sizing: border-box;

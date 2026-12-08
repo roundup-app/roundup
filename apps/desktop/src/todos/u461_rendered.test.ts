@@ -215,8 +215,10 @@ describe("u3789a connected browser rows", () => {
         await until("document.querySelector('.shelf-tabs')");
       }
 
-      const renamedTodo = (await app.rpc("todo.list", null)).find(item => item.id === todo.id);
-      const renamedPad = (await app.rpc("pad.list", null)).find(item => item.incarnation === pad.incarnation);
+      const renamedTodoRow = (await app.rpc("todo.list", null)).find(item => item.id === todo.id);
+      const renamedPadRow = (await app.rpc("pad.list", null)).find(item => item.incarnation === pad.incarnation);
+      const renamedTodo = renamedTodoRow && await app.rpc("todo.get", { id: renamedTodoRow.id });
+      const renamedPad = renamedPadRow && await app.rpc("pad.read", { name: renamedPadRow.name });
       expect(renamedTodo).toMatchObject({ title: "renamed todo", body: "keep body", home: home.id, creator: todo.creator });
       expect(renamedPad).toMatchObject({ name: "renamed pad", text: "keep text", home: home.id, revision: pad.revision });
       // SAFETY: the created Door is a DoorNode, narrowed by the rail.tree filter.

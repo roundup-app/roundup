@@ -222,7 +222,7 @@ fn due(
         let (settled, publishing) = match store.row(&door.id) {
             Ok(row) => row,
             Err(err) => {
-                eprintln!("settlement of {} not read: {err}", door.id);
+                log::warn!("settlement of {} not read: {err}", door.id);
                 continue;
             }
         };
@@ -263,7 +263,7 @@ pub(crate) async fn settle(
     }) {
         Ok(jobs) => jobs.into_iter().map(|job| job.id).collect(),
         Err(err) => {
-            eprintln!("settlement could not read open Jobs: {err}");
+            log::warn!("settlement could not read open Jobs: {err}");
             return None;
         }
     };
@@ -300,7 +300,7 @@ pub(crate) async fn settle(
                 )
                 .await;
             if let Err(err) = reply {
-                eprintln!("stop note for {door} not sent: {err}");
+                log::warn!("stop note for {door} not sent: {err}");
             }
             continue;
         }
@@ -308,7 +308,7 @@ pub(crate) async fn settle(
             // Written before the note, so a crash after sending finds the note by its token.
             let settled = store.row(&door).ok().and_then(|(settled, _)| settled);
             if let Err(err) = store.write(&door, settled.as_deref(), Some(&marker)) {
-                eprintln!("settlement of {door} not stored: {err}");
+                log::warn!("settlement of {door} not stored: {err}");
                 continue;
             }
             let body = format!(
@@ -327,12 +327,12 @@ pub(crate) async fn settle(
                 )
                 .await;
             if let Err(err) = reply {
-                eprintln!("settled note for {door} not sent: {err}");
+                log::warn!("settled note for {door} not sent: {err}");
                 continue;
             }
         }
         if let Err(err) = store.write(&door, Some(&marker), None) {
-            eprintln!("settlement of {door} not stored: {err}");
+            log::warn!("settlement of {door} not stored: {err}");
         }
     }
     quiet.map(|ms| std::time::Duration::from_millis(ms.unsigned_abs() + 50))

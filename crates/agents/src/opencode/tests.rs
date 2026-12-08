@@ -222,6 +222,17 @@ fn oa2_a_start_carries_its_config_dir_agent_id_and_path() {
 }
 
 #[test]
+fn amg7_a_opencode_launch_marks_the_agent_with_the_daemons_socket() {
+    let fx = fixture();
+    let (_, env) = launch_with(fx.var(), &fx.request()).unwrap();
+    assert_eq!(env["ROUNDUP_AGENT"], "7");
+    assert_eq!(
+        env["RUPD_SOCKET"],
+        rpc::socket_path().unwrap().to_string_lossy()
+    );
+}
+
+#[test]
 fn oa2_the_opening_prompt_rides_the_argv() {
     let fx = fixture();
     let request = Request {

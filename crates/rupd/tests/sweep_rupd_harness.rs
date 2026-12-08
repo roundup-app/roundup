@@ -81,3 +81,93 @@ fn r3696c_cold_start_reports_runtime_and_store_phases() {
         );
     }
 }
+
+#[test]
+fn mc59a_a_test_daemon_gets_none_of_the_live_roundup_env_and_its_own_session() {
+    let live = [
+        "HC_SESSION",
+        "HC_TERMINAL_SOCKET",
+        "HC_SCOPE",
+        "HC_TERMINAL_ID",
+        "ROUNDUP_AGENT",
+        "ROUNDUP_AGENT_ID",
+        "ROUNDUP_DATA_DIR",
+        "ROUNDUP_TERMINAL",
+        "RUPD_SOCKET",
+    ];
+    let session = |project: &str| {
+        let mut command = std::process::Command::new("rupd");
+        let inherited = live.iter().chain(&["PATH", "RUPD_CORE_SESSION"]);
+        rupd_harness::isolate(
+            &mut command,
+            Path::new(project),
+            inherited.map(std::ffi::OsString::from),
+        );
+        let envs: std::collections::HashMap<String, Option<String>> = command
+            .get_envs()
+            .map(|(name, value)| {
+                (
+                    name.to_string_lossy().into_owned(),
+                    value.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        for name in live {
+            assert_eq!(envs.get(name), Some(&None), "{name} reaches the Daemon");
+        }
+        assert!(!envs.contains_key("PATH"), "a variable of no roundup stays");
+        envs["RUPD_CORE_SESSION"].clone().unwrap()
+    };
+    let one = session("/tmp/one");
+    assert_ne!(one, "roundup");
+    assert_eq!(session("/tmp/one"), one, "a restart finds the same session");
+    assert_ne!(session("/tmp/two"), one, "another Project gets another");
+}
+
+/// MC59a's guard: a test starts `rupd` only through `rupd_harness` (or with `--ci`, which starts
+/// no Terminal host), so the harness's isolation covers every test Daemon.
+#[test]
+fn mc59a_every_rust_test_starts_rupd_through_the_harness() {
+    fn sources(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                found.push(path);
+            }
+        }
+    }
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(&crates).unwrap().flatten() {
+        let tests = entry.path().join("tests");
+        if tests.is_dir() {
+            sources(&tests, &mut found);
+        }
+    }
+    let harness = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/rupd_harness.rs"),
+    )
+    .unwrap();
+    assert!(
+        harness.contains("isolate(\n        &mut command,"),
+        "the harness's spawn isolates"
+    );
+    let unguarded: Vec<_> = found
+        .iter()
+        .filter(|path| {
+            let text = std::fs::read_to_string(path).unwrap();
+            let starts =
+                text.contains("CARGO_BIN_EXE_rupd") || text.contains("with_file_name(\"rupd\")");
+            starts
+                && !text.contains("rupd_harness::")
+                && !text.contains("isolate(")
+                && !text.contains("\"--ci\"")
+        })
+        .collect();
+    assert!(
+        unguarded.is_empty(),
+        "start rupd through rupd_harness: {unguarded:?}"
+    );
+}

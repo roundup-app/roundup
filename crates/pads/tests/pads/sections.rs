@@ -497,7 +497,9 @@ async fn p2544d_two_connections_have_one_winner() {
             code::CONFLICT
         );
         let winner = results.into_iter().find_map(Result::ok).unwrap();
-        assert_eq!(rig.ok(&agent("a"), "pad.list", json!({})).await[0], winner);
+        let listed = rig.ok(&agent("a"), "pad.list", json!({})).await;
+        assert_eq!(listed[0]["revision"], winner["revision"]);
+        assert_eq!(listed[0]["name"], winner["name"]);
         if files {
             assert_eq!(rig.file_text("notes.md"), winner["text"].as_str().unwrap());
         }

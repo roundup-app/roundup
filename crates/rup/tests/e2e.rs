@@ -25,7 +25,6 @@ use std::time::{Duration, Instant};
 
 use contexts::*;
 use contracts::agent::{Channel, Context, ParentNode, RailNode};
-use contracts::pad::Pad;
 use contracts::todo::Todo;
 use contracts::{Actor, ActorKind, EventData, IdentifyParams, Kind, Touch};
 use daemon::{
@@ -687,7 +686,7 @@ async fn p7499a_pad_visibility_over_the_real_route() {
         .await
         .unwrap();
     let visibilities = |client: rpc::Client| async move {
-        let pads: Vec<Pad> =
+        let pads: Vec<contracts::pad::PadRow> =
             serde_json::from_value(client.request("pad.list", json!({})).await.unwrap()).unwrap();
         pads.into_iter()
             .map(|pad| (pad.name, serde_json::to_value(pad.visibility).unwrap()))

@@ -27,7 +27,7 @@ it("u462_only_the_open_drawer_requests_history", async () => {
   expect(todoCallsTo(m.app, "todo.getHistory")).toHaveLength(0);
   await open(m);
   expect(todoCallsTo(m.app, "todo.getHistory").map((call) => call.params)).toEqual([{ id: 1 }]);
-  expect(todoCallsTo(m.app, "todo.get")).toHaveLength(0);
+  expect(todoCallsTo(m.app, "todo.get").map((call) => call.params)).toEqual([{ id: 1 }]);
 });
 
 it.each([false, true])("u462_live_history_keeps_edit_and_focus_previous_read_%s", async (prior) => {

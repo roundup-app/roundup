@@ -254,7 +254,7 @@ async fn run_frames(args: &Args) -> Result<u8, Box<dyn std::error::Error>> {
         .prefix("perf-frames-")
         .tempdir_in(parent)?
         .keep();
-    eprintln!("FRAMES diagnostics: {}", evidence.display());
+    log::info!("FRAMES diagnostics: {}", evidence.display());
     let result = one_run(&args.app, app::Workload::Frames, Some(&evidence)).await;
     let report = match result {
         Ok(report) => match frame_exit(&report) {
@@ -270,7 +270,7 @@ async fn run_frames(args: &Args) -> Result<u8, Box<dyn std::error::Error>> {
     };
 
     std::fs::write(&args.out, serde_json::to_string_pretty(&report)?)?;
-    eprintln!("report: {}", args.out.display());
+    log::info!("report: {}", args.out.display());
 
     Ok(frame_exit(&report).unwrap_or(2))
 }
@@ -298,13 +298,13 @@ async fn run(args: &Args) -> Result<u8, Box<dyn std::error::Error>> {
 
     for turn in 1..=args.runs {
         let load = System::load_average().one;
-        eprintln!("run {turn}/{}: load {load:.1}", args.runs);
+        log::info!("run {turn}/{}: load {load:.1}", args.runs);
         loads.push(load);
         let evidence = tempfile::Builder::new()
             .prefix("perf-keystroke-")
             .tempdir_in(parent)?
             .keep();
-        eprintln!("run {turn} diagnostics: {}", evidence.display());
+        log::info!("run {turn} diagnostics: {}", evidence.display());
         let report = match one_run(
             &args.app,
             if args.flood {
@@ -354,23 +354,24 @@ async fn run(args: &Args) -> Result<u8, Box<dyn std::error::Error>> {
     }
     let (exit, failures) = judged(&reports, limit, &budgets, &loads, args.flood);
     for message in failures {
-        eprintln!("{message}");
+        log::info!("{message}");
     }
-    eprintln!("report: {}", args.out.display());
+    log::info!("report: {}", args.out.display());
     Ok(exit)
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    perf::report::init();
     if std::env::var(ALLOW_WINDOW).as_deref() != Ok("1") {
-        eprintln!(
+        log::info!(
             "perf-keystroke: this opens a window over your screen for about 40 s per run and types into it; refusing without {ALLOW_WINDOW}=1, which is only for when the user asked for the run"
         );
 
         return ExitCode::from(2);
     }
 
-    eprintln!("perf-keystroke: this opens a window over your screen for about 40 s per run");
+    log::info!("perf-keystroke: this opens a window over your screen for about 40 s per run");
 
     let args = Args::parse();
 
@@ -378,7 +379,7 @@ async fn main() -> ExitCode {
         return match run_frames(&args).await {
             Ok(code) => ExitCode::from(code),
             Err(err) => {
-                eprintln!("perf-frames: {err}");
+                log::warn!("perf-frames: {err}");
                 ExitCode::from(2)
             }
         };
@@ -387,7 +388,7 @@ async fn main() -> ExitCode {
     match run(&args).await {
         Ok(code) => ExitCode::from(code),
         Err(err) => {
-            eprintln!("perf-keystroke: {err}");
+            log::warn!("perf-keystroke: {err}");
             ExitCode::from(2)
         }
     }
@@ -527,7 +528,7 @@ mod tests {
         server.abort();
         cleanup?;
         if result.is_err() {
-            eprintln!("evidence: {}", dir.keep().display());
+            log::info!("evidence: {}", dir.keep().display());
         }
         result
     }
