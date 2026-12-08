@@ -161,9 +161,13 @@ it("u7693c_fetch_is_reachable_by_tab", async () => {
   await screen.findByLabelText(copy.remoteMoved);
   const user = userEvent.setup();
 
-  screen.getByRole("region", { name: copy.changes }).focus();
+  // CVF1b: Fetch sits in the diff's first row, after the list, whose Tab enters the diff; Shift+Tab from the diff walks back through that row.
+  const diff = document.querySelector<HTMLElement>(".module-scroll");
 
-  for (let step = 0; step < 12 && document.activeElement !== screen.getByRole("button", { name: copy.fetch }); step += 1) await user.tab();
+  expect(diff).not.toBeNull();
+  diff?.focus();
+
+  for (let step = 0; step < 12 && document.activeElement !== screen.getByRole("button", { name: copy.fetch }); step += 1) await user.tab({ shift: true });
 
   expect(document.activeElement).toBe(screen.getByRole("button", { name: copy.fetch }));
 });
