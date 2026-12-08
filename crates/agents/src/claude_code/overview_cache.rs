@@ -331,7 +331,7 @@ impl Launcher {
                 .unwrap_or_else(|e| e.into_inner());
             match handle {
                 Some(handle) => {
-                    watches.insert(id, Some(handle));
+                    watches.insert(id.clone(), Some(handle));
                 }
                 // RO4: no transcript yet; the next ask looks again once `LOOKUP_RETRY` passed.
                 None => {
@@ -339,6 +339,8 @@ impl Launcher {
                 }
             }
             drop(watches);
+            // An append between the first read and the watch has no event to wake a read.
+            let moved = launcher.refresh_after(&cwd, &id, LOOKUP_RETRY) | moved;
             if moved {
                 changed();
             }
