@@ -212,6 +212,19 @@ impl Shared {
         }
     }
 
+    /// A short read of the Project's git, off the async threads and cut off at git's bound: a git
+    /// that hangs ends there, and never holds a thread the Daemon's shutdown waits for. None when
+    /// the blocking task failed.
+    async fn read_git<T: Send + 'static>(
+        &self,
+        read: impl FnOnce(&crate::worktree::Git, &Path) -> T + Send + 'static,
+    ) -> Option<T> {
+        let (git, project) = (self.git.bounded(), self.project_dir.clone());
+        tokio::task::spawn_blocking(move || read(&git, &project))
+            .await
+            .ok()
+    }
+
     /// Prepare the next Spare Worktrees on a task of its own.
     pub(crate) fn keep_spares_later(&self) {
         if let Some(shared) = self.me.upgrade() {
@@ -221,18 +234,22 @@ impl Shared {
 
     /// Refresh the idle Spare Worktrees, then make ready ones until `count` idle exist.
     pub(crate) async fn keep_spares(&self) {
-        if !self.git.keeps_spares() || self.git.head(&self.project_dir).is_err() {
+        let kept = self
+            .read_git(|git, project| git.keeps_spares() && git.head(project).is_ok())
+            .await;
+        if kept != Some(true) {
             return;
         }
         let _one = self.spares.gate.lock().await;
-        self.git.retire_old_spares(&self.project_dir);
+        self.read_git(|git, project| git.retire_old_spares(project))
+            .await;
         let settings = self.spare_settings();
         self.refresh_spares(&settings).await;
         self.fill_spares(&settings).await;
     }
 
     async fn refresh_spares(&self, settings: &Settings) {
-        let Ok(head) = self.git.head(&self.project_dir) else {
+        let Some(Ok(head)) = self.read_git(|git, project| git.head(project)).await else {
             return;
         };
         for spare in self.idle_spares() {
@@ -349,14 +366,14 @@ impl Shared {
     }
 
     /// Run the idle Spare Worktrees' refresh whenever the Project's `HEAD` moves.
-    fn watch_head(&self) {
-        let Ok(logs) = self
-            .git
-            .git_path(&self.project_dir, "logs")
-            .map(|logs| self.project_dir.join(logs))
+    async fn watch_head(&self) {
+        let Some(Ok(logs)) = self
+            .read_git(|git, project| git.git_path(project, "logs"))
+            .await
         else {
             return;
         };
+        let logs = self.project_dir.join(logs);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let handle = crate::file_stream::shared().register(
             &logs,
@@ -383,7 +400,7 @@ impl Agents {
     /// HU83: make `count` Spare Worktrees ready for the Project and keep them so. Call once after
     /// `Agents::open`; it returns when the first fill ends.
     pub async fn keep_spares(&self) {
-        self.shared.watch_head();
+        self.shared.watch_head().await;
         self.shared.keep_spares().await;
     }
 
