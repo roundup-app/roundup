@@ -253,7 +253,7 @@ async fn hu83_a_taken_worktree_is_not_refreshed() {
 
 /// A git Project whose data folder and Worktree root are in a data folder of their own, as the
 /// Daemon opens one (WL8772a, WL8847b).
-fn rooted(spare_json: Option<&str>) -> (Fixture, tempfile::TempDir) {
+async fn rooted(spare_json: Option<&str>) -> (Fixture, tempfile::TempDir) {
     let project = tempfile::tempdir().unwrap();
     init_repo(project.path());
     let data = tempfile::tempdir().unwrap();
@@ -285,16 +285,17 @@ fn rooted(spare_json: Option<&str>) -> (Fixture, tempfile::TempDir) {
             log: Log::default(),
             fails: None,
         });
-    (
-        Fixture {
-            dir: project,
-            bus,
-            events,
-            agents,
-            terminals,
-        },
-        data,
-    )
+    let f = Fixture {
+        dir: project,
+        bus,
+        events,
+        agents,
+        terminals,
+    };
+    f.call("project.setWorktrees", json!({"on": true, "check": null}))
+        .await
+        .unwrap();
+    (f, data)
 }
 
 fn spare_folders(data: &Path) -> Vec<PathBuf> {
@@ -312,7 +313,7 @@ fn spare_folders(data: &Path) -> Vec<PathBuf> {
 
 #[tokio::test]
 async fn wl8847a_spares_fill_in_the_data_folder_beside_agent_folders() {
-    let (f, data) = rooted(Some(r#"{"count": 2}"#));
+    let (f, data) = rooted(Some(r#"{"count": 2}"#)).await;
 
     f.agents.keep_spares().await;
 
@@ -343,7 +344,7 @@ async fn wl8847a_spares_fill_in_the_data_folder_beside_agent_folders() {
 
 #[tokio::test]
 async fn wl8847a_a_spawn_keeps_the_spare_where_it_is() {
-    let (f, data) = rooted(Some(r#"{"count": 1}"#));
+    let (f, data) = rooted(Some(r#"{"count": 1}"#)).await;
     f.agents.keep_spares().await;
     let spares = spare_folders(data.path());
     assert_eq!(spares.len(), 1);
@@ -380,7 +381,7 @@ async fn until_ready_in(f: &Fixture, data: &tempfile::TempDir, count: usize) {
 
 #[tokio::test]
 async fn wl8847b_spare_settings_come_from_the_data_folder_not_the_project() {
-    let (f, data) = rooted(None);
+    let (f, data) = rooted(None).await;
     let roundup = f.dir.path().join(".roundup");
     std::fs::create_dir_all(&roundup).unwrap();
     std::fs::write(roundup.join("spare.json"), r#"{"count": 2}"#).unwrap();
@@ -408,7 +409,7 @@ async fn wl8847b_spare_settings_come_from_the_data_folder_not_the_project() {
 
 #[tokio::test]
 async fn wl8847d_old_clean_spares_go_and_a_dirty_one_stays() {
-    let (f, _data) = rooted(None);
+    let (f, _data) = rooted(None).await;
     let project = f.dir.path();
     let old = project.join(".roundup/spares");
     std::fs::create_dir_all(&old).unwrap();
