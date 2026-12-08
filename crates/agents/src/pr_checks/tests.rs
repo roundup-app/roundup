@@ -1,62 +1,143 @@
-//! NR10: required checks read through a fake `gh` that emits recorded JSON.
+//! NR10: required checks read through a fake `gh api` that serves recorded JSON with ETags.
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const HEAD: &str = "1111111111111111111111111111111111111111";
-const MOVED: &str = "2222222222222222222222222222222222222222";
+use crate::github_fold::GithubFold;
 
-struct Gh {
-    dir: tempfile::TempDir,
+pub(crate) const HEAD: &str = "1111111111111111111111111111111111111111";
+
+/// A fake `gh` answering `gh api --include [-H If-None-Match: …] <endpoint>` from files in its
+/// folder: `pull.json` (none: no open PR), `runs.json`, `status.json` and `rules.json`. Each body's
+/// ETag is its checksum, so an unchanged body answers `304`. `fail` holds an exit code to fail with
+/// and `sleep` stalls it; `calls` logs each endpoint and whether it carried an ETag.
+pub(crate) struct Gh {
+    pub(crate) dir: tempfile::TempDir,
 }
 
 impl Gh {
-    fn new(url: &str, head: &str, checks: &str, checks_code: i32) -> Self {
+    pub(crate) fn new(url: &str, head: &str, runs: &[(&str, &str)], required: &[&str]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let gh = dir.path().join("gh");
         std::fs::write(
             &gh,
             r#"#!/bin/sh
 d=$(dirname "$0")
-case "$1 $2" in
-"pr view")
-  n=$(cat "$d/views" 2>/dev/null || echo 0); echo $((n+1)) > "$d/views"
-  [ -f "$d/view.code" ] && exit $(cat "$d/view.code")
-  f="$d/view$((n+1)).json"; [ -f "$f" ] || f="$d/view.json"
-  cat "$f" ;;
-"pr checks")
-  [ -f "$d/sleep" ] && sleep 30
-  cat "$d/checks.json"; exit $(cat "$d/checks.code") ;;
+etag=""; ep=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+  -H) shift; case "$1" in "If-None-Match: "*) etag="${1#If-None-Match: }";; esac ;;
+  api|--include) ;;
+  *) ep="$1" ;;
+  esac
+  shift
+done
+echo "$ep ${etag:+etag}" >> "$d/calls"
+[ -f "$d/sleep" ] && sleep 30
+[ -f "$d/fail" ] && exit $(cat "$d/fail")
+case "$ep" in
+*"/pulls?"*) if [ -f "$d/pull.json" ]; then body="[$(cat "$d/pull.json")]"; else body="[]"; fi ;;
+*/pulls/*) if [ -f "$d/pull.json" ]; then body=$(cat "$d/pull.json"); else printf 'HTTP/2.0 404 Not Found\n\n{}'; exit 1; fi ;;
+*/check-runs*) body=$(cat "$d/runs.json") ;;
+*/status) body=$(cat "$d/status.json") ;;
+*/rules/branches/*) body=$(cat "$d/rules.json") ;;
 esac
+tag="\"$(printf '%s' "$body" | cksum | cut -d' ' -f1)\""
+if [ "$etag" = "$tag" ]; then printf 'HTTP/2.0 304 Not Modified\n\n'; echo 'gh: HTTP 304' >&2; exit 1; fi
+printf 'HTTP/2.0 200 OK\nEtag: %s\n\n%s' "$tag" "$body"
 "#,
         )
         .unwrap();
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
         let this = Self { dir };
-        this.put("view.json", &view(url, head));
-        this.put("checks.json", checks);
-        this.put("checks.code", &checks_code.to_string());
+        this.pull(url, head, false);
+        this.runs(runs);
+        this.put("status.json", r#"{"statuses":[]}"#);
+        this.required(required);
         this
     }
-    fn put(&self, name: &str, body: &str) {
+
+    pub(crate) fn put(&self, name: &str, body: &str) {
         std::fs::write(self.dir.path().join(name), body).unwrap();
     }
-    fn gh(&self) -> PathBuf {
+
+    /// The branch's open PR at `url` on `head`, with auto-merge `armed` or not.
+    pub(crate) fn pull(&self, url: &str, head: &str, armed: bool) {
+        let number = url.rsplit('/').next().unwrap();
+        let auto = if armed { r#"{"merge_method":"merge"}"# } else { "null" };
+        self.put(
+            "pull.json",
+            &format!(
+                r#"{{"number":{number},"state":"open","draft":false,"html_url":"{url}","head":{{"ref":"work","sha":"{head}"}},"base":{{"ref":"main","sha":"0"}},"auto_merge":{auto},"mergeable":true}}"#
+            ),
+        );
+    }
+
+    /// Check runs by name and conclusion; `pending` is a run still in progress.
+    pub(crate) fn runs(&self, runs: &[(&str, &str)]) {
+        let runs: Vec<String> = runs
+            .iter()
+            .enumerate()
+            .map(|(id, (name, conclusion))| match *conclusion {
+                "pending" => format!(
+                    r#"{{"id":{id},"name":"{name}","status":"in_progress","conclusion":null}}"#
+                ),
+                done => format!(
+                    r#"{{"id":{id},"name":"{name}","status":"completed","conclusion":"{done}"}}"#
+                ),
+            })
+            .collect();
+        self.put(
+            "runs.json",
+            &format!(r#"{{"check_runs":[{}]}}"#, runs.join(",")),
+        );
+    }
+
+    pub(crate) fn required(&self, names: &[&str]) {
+        let checks: Vec<String> = names
+            .iter()
+            .map(|name| format!(r#"{{"context":"{name}"}}"#))
+            .collect();
+        let rules = if names.is_empty() {
+            "[]".to_owned()
+        } else {
+            format!(
+                r#"[{{"type":"required_status_checks","parameters":{{"required_status_checks":[{}]}}}}]"#,
+                checks.join(",")
+            )
+        };
+        self.put("rules.json", &rules);
+    }
+
+    pub(crate) fn gh(&self) -> PathBuf {
         self.dir.path().join("gh")
     }
+
+    /// The endpoints asked so far, each with ` etag` when it carried one.
+    pub(crate) fn calls(&self) -> Vec<String> {
+        std::fs::read_to_string(self.dir.path().join("calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| line.trim_end().to_owned())
+            .collect()
+    }
+
     fn read(&self) -> Evidence {
-        read(&self.gh(), self.dir.path(), Duration::from_secs(5))
+        read_with(&self.gh(), self.dir.path(), Duration::from_secs(5))
     }
 }
 
-fn view(url: &str, head: &str) -> String {
-    let number = url.rsplit('/').next().unwrap();
-    format!(r#"{{"number":{number},"headRefOid":"{head}","url":"{url}"}}"#)
+fn read_with(gh: &Path, dir: &Path, timeout: Duration) -> Evidence {
+    GithubFold::with_gh(gh.to_owned(), timeout)
+        .ask("agent", dir, "work", 1)
+        .evidence
+        .expect("an ask folds evidence")
 }
 
 const URL: &str = "https://github.com/acme/widgets/pull/42";
-const PASS: &str = r#"[{"name":"check","bucket":"pass"},{"name":"rules","bucket":"pass"}]"#;
+const PASS: &[(&str, &str)] = &[("check", "success"), ("rules", "success")];
+const REQUIRED: &[&str] = &["check", "rules"];
 
 fn gap(evidence: Evidence) -> Gap {
     match evidence {
@@ -69,7 +150,7 @@ fn gap(evidence: Evidence) -> Gap {
 
 #[test]
 fn nr10_complete_success_binds_identity_and_head() {
-    let Evidence::Complete(facts) = Gh::new(URL, HEAD, PASS, 0).read() else {
+    let Evidence::Complete(facts) = Gh::new(URL, HEAD, PASS, REQUIRED).read() else {
         panic!("complete success was not complete");
     };
     assert_eq!(
@@ -87,18 +168,22 @@ fn nr10_complete_success_binds_identity_and_head() {
 
 #[test]
 fn nr10_pending_failed_and_empty_are_distinct() {
-    let pending = r#"[{"name":"check","bucket":"pass"},{"name":"rules","bucket":"pending"}]"#;
-    let Evidence::Pending(facts) = Gh::new(URL, HEAD, pending, 8).read() else {
+    let pending = &[("check", "success"), ("rules", "pending")];
+    let Evidence::Pending(facts) = Gh::new(URL, HEAD, pending, REQUIRED).read() else {
         panic!("pending checks lost their stable identity");
     };
     assert_eq!(facts.head, HEAD);
     assert!(facts.checks.is_empty());
+    // A required check no run reports yet is pending, never a pass.
+    let Evidence::Pending(_) = Gh::new(URL, HEAD, &[("check", "success")], REQUIRED).read() else {
+        panic!("an unreported required check read as concluded");
+    };
     assert_eq!(
-        gap(Gh::new(URL, HEAD, "[]", 1).read()),
+        gap(Gh::new(URL, HEAD, PASS, &[]).read()),
         Gap::NoRequiredChecks
     );
-    let failed = r#"[{"name":"check","bucket":"fail"},{"name":"rules","bucket":"pass"}]"#;
-    let Evidence::Complete(facts) = Gh::new(URL, HEAD, failed, 1).read() else {
+    let failed = &[("check", "failure"), ("rules", "success")];
+    let Evidence::Complete(facts) = Gh::new(URL, HEAD, failed, REQUIRED).read() else {
         panic!("a concluded failure is complete evidence");
     };
     assert!(!facts.passing());
@@ -107,21 +192,25 @@ fn nr10_pending_failed_and_empty_are_distinct() {
 
 #[test]
 fn nr10_unknown_bucket_and_bad_json_never_pass() {
-    let odd = r#"[{"name":"check","bucket":"mystery"}]"#;
-    assert_eq!(gap(Gh::new(URL, HEAD, odd, 0).read()), Gap::ReadFailed);
+    let odd = &[("check", "mystery"), ("rules", "success")];
     assert_eq!(
-        gap(Gh::new(URL, HEAD, "not json", 0).read()),
+        gap(Gh::new(URL, HEAD, odd, REQUIRED).read()),
         Gap::ReadFailed
     );
-    assert_eq!(gap(Gh::new(URL, HEAD, PASS, 2).read()), Gap::ReadFailed);
+    let gh = Gh::new(URL, HEAD, PASS, REQUIRED);
+    gh.put("runs.json", "not json");
+    assert_eq!(gap(gh.read()), Gap::ReadFailed);
+    let gh = Gh::new(URL, HEAD, PASS, REQUIRED);
+    gh.put("fail", "2");
+    assert_eq!(gap(gh.read()), Gap::ReadFailed);
 }
 
 #[test]
 fn nr10_unavailable_gh_is_not_passing() {
-    let gh = Gh::new(URL, HEAD, PASS, 0);
-    gh.put("view.code", "4");
+    let gh = Gh::new(URL, HEAD, PASS, REQUIRED);
+    gh.put("fail", "4");
     assert_eq!(gap(gh.read()), Gap::NotLoggedIn);
-    let missing = read(
+    let missing = read_with(
         Path::new("/nonexistent/gh"),
         gh.dir.path(),
         Duration::from_secs(1),
@@ -130,49 +219,62 @@ fn nr10_unavailable_gh_is_not_passing() {
     let plain = gh.dir.path().join("plain");
     std::fs::write(&plain, "x").unwrap();
     assert_eq!(
-        gap(read(&plain, gh.dir.path(), Duration::from_secs(1))),
+        gap(read_with(&plain, gh.dir.path(), Duration::from_secs(1))),
         Gap::Refused
     );
 }
 
 #[test]
 fn nr10_timeout_is_not_passing() {
-    let gh = Gh::new(URL, HEAD, PASS, 0);
+    let gh = Gh::new(URL, HEAD, PASS, REQUIRED);
     gh.put("sleep", "");
     let started = std::time::Instant::now();
-    let out = read(&gh.gh(), gh.dir.path(), Duration::from_millis(300));
+    let out = read_with(&gh.gh(), gh.dir.path(), Duration::from_millis(300));
     assert_eq!(gap(out), Gap::TimedOut);
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
+/// The checks are those of the head the PR names: a head that moves between reads cannot pair an
+/// old head with new checks.
 #[test]
-fn nr10_changed_head_is_stale() {
-    let gh = Gh::new(URL, HEAD, PASS, 0);
-    gh.put("view2.json", &view(URL, MOVED));
-    assert_eq!(gap(gh.read()), Gap::StaleHead);
+fn nr10_checks_are_read_for_the_pr_head() {
+    let gh = Gh::new(URL, HEAD, PASS, REQUIRED);
+    let Evidence::Complete(facts) = gh.read() else {
+        panic!("complete");
+    };
+    assert_eq!(facts.head, HEAD);
+    assert!(
+        gh.calls()
+            .iter()
+            .any(|call| call.contains(&format!("/commits/{HEAD}/check-runs")))
+    );
+}
+
+fn git_in(dir: &Path, args: &[&str]) {
+    assert!(
+        Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .status()
+            .unwrap()
+            .success()
+    );
 }
 
 #[test]
 fn nr10_non_github_remote_is_unavailable() {
-    let gh = Gh::new(URL, HEAD, PASS, 0);
-    gh.put("view.code", "1");
-    let git = |args: &[&str]| {
-        assert!(
-            std::process::Command::new("git")
-                .current_dir(gh.dir.path())
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
-    };
-    git(&["init", "-q"]);
-    git(&[
-        "remote",
-        "add",
-        "origin",
-        "git@gitlab.example.com:acme/widgets.git",
-    ]);
+    let gh = Gh::new(URL, HEAD, PASS, REQUIRED);
+    gh.put("fail", "1");
+    git_in(gh.dir.path(), &["init", "-q"]);
+    git_in(
+        gh.dir.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "git@gitlab.example.com:acme/widgets.git",
+        ],
+    );
     assert_eq!(gap(gh.read()), Gap::NonGithubRemote);
 }
 
@@ -206,26 +308,18 @@ fn z3742o_remote_hosts_keep_their_classification() {
         ("/tmp/widgets.git", Gap::ReadFailed),
         ("https://", Gap::ReadFailed),
     ] {
-        let gh = Gh::new(URL, HEAD, PASS, 0);
-        gh.put("view.code", "1");
-        for args in [vec!["init", "-q"], vec!["remote", "add", "origin", remote]] {
-            assert!(
-                Command::new("git")
-                    .current_dir(gh.dir.path())
-                    .args(args)
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-        }
+        let gh = Gh::new(URL, HEAD, PASS, REQUIRED);
+        gh.put("fail", "1");
+        git_in(gh.dir.path(), &["init", "-q"]);
+        git_in(gh.dir.path(), &["remote", "add", "origin", remote]);
         assert_eq!(gap(gh.read()), expected, "{remote}");
     }
 }
 
 #[test]
 fn nr10_same_pr_number_in_two_repositories_stays_distinct() {
-    let a = Gh::new("https://github.com/acme/widgets/pull/42", HEAD, PASS, 0).read();
-    let b = Gh::new("https://github.com/acme/gadgets/pull/42", HEAD, PASS, 0).read();
+    let a = Gh::new("https://github.com/acme/widgets/pull/42", HEAD, PASS, REQUIRED).read();
+    let b = Gh::new("https://github.com/acme/gadgets/pull/42", HEAD, PASS, REQUIRED).read();
     let (Evidence::Complete(a), Evidence::Complete(b)) = (a, b) else {
         panic!("both complete");
     };

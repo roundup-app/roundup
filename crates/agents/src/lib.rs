@@ -212,7 +212,7 @@ struct Shared {
     /// Naming, Context and Coordination, supplied once by the Daemon.
     wiring: Arc<dyn Wiring>,
     git: worktree::Git,
-    worktrunk: worktrunk::Collector,
+    github: github_fold::GithubFold,
     project_dir: PathBuf,
     rail: Mutex<rail::Rail>,
     /// HU14: what a Stop on a CI Agent does, bound by the Daemon.
@@ -462,7 +462,7 @@ pub use spare::RunsSetup;
 #[cfg(any(test, feature = "test-support"))]
 pub use wiring::Quiet;
 pub use wiring::{Delivery, Naming, Wiring};
-mod worktrunk;
+mod github_fold;
 
 use door::{Scan, scan_interval_from_env};
 use ending::{Ending, RailPublication};

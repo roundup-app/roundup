@@ -206,7 +206,7 @@ pub struct WorktreeState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = WorktreePr)]
     pub pr: Option<WorktreePr>,
-    /// U7371b: worktrunk reports the branch as in main. Omitted when not collected.
+    /// U7371b: the branch's commits are all in the Base or its upstream. Omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = bool)]
     pub integrated: Option<bool>,
@@ -257,7 +257,7 @@ pub struct WorktreeRequiredCheck {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct WorktreeEvidence {
     pub state: WorktreeEvidenceState,
-    /// The read is older than the refresh interval or a later refresh failed.
+    /// WF8928g: the read is older than the last ask, or names a head the branch has left.
     pub stale: bool,
     /// `host/owner/name`, so two repositories sharing a PR number stay distinct.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -281,7 +281,12 @@ pub struct WorktreeEvidence {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct WorktreeCi {
     pub state: WorktreeCiState,
+    /// WF8928g: the read is older than the last ask.
     pub stale: bool,
+    /// WF8928g: when GitHub last answered, in seconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = specta_typescript::Number)]
+    pub read_at: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -301,11 +306,16 @@ pub enum WorktreeCiState {
 pub struct WorktreePr {
     #[specta(type = specta_typescript::Number)]
     pub number: std::num::NonZeroU64,
+    /// WF8928g: the read is older than the last ask.
     pub stale: bool,
     /// U7371a: `gh`'s `isDraft`. Omitted when `gh` did not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = bool)]
     pub draft: Option<bool>,
+    /// WF8928g: when GitHub last answered, in seconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = specta_typescript::Number)]
+    pub read_at: Option<u64>,
 }
 
 /// What `agent.land` returns (G4): the commit the Base points at after Landing.

@@ -2,7 +2,10 @@
 /**  A positive forge PR number, optionally retained after a failed refresh. */
 export type WorktreePr = {
 	number: number,
+	/**  WF8928g: the read is older than the last ask. */
 	stale: boolean,
 	/**  U7371a: `gh`'s `isDraft`. Omitted when `gh` did not say. */
 	draft?: boolean,
+	/**  WF8928g: when GitHub last answered, in seconds since the Unix epoch. */
+	read_at?: number,
 };

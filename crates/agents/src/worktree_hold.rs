@@ -1,16 +1,19 @@
 //! OC8788a: the Daemon holds each Agent's Worktree state and recomputes it only when that
 //! Worktree's files, index or refs change, then sends it as an Event. WF8928a, WF8928b: each change
-//! carries what moved to the Worktree's fold, which reads only that.
+//! carries what moved to the Worktree's fold, which reads only that. WF8928g: GitHub is asked on the
+//! Worktree's first keep, a push of its branch, an Agent's `gh` command, and while a check runs or
+//! auto-merge is armed.
 use super::*;
 use crate::file_stream::{self, Handle, Scope};
 use crate::pr_checks::Evidence;
 use crate::worktree::{Changes, Fold, WorktreeError};
 use contracts::agent::{WorktreeCi, WorktreeCiState, WorktreePr, WorktreeStateEvent};
+use std::collections::HashSet;
 use tokio::sync::Notify;
 
 /// Changes arriving within this window recompute once.
 const QUIET: Duration = Duration::from_millis(250);
-/// While a forge fact is still pending, Worktrunk is asked again this often.
+/// While a check runs or auto-merge is armed on a kept branch, GitHub is asked again this often.
 const PENDING: Duration = Duration::from_secs(60);
 
 struct Kept {
@@ -25,6 +28,9 @@ struct Kept {
 pub(super) struct Holds {
     kept: Mutex<HashMap<String, Kept>>,
     dirty: Mutex<HashMap<String, Changes>>,
+    /// Worktrees whose GitHub state is to be asked, and those being asked now.
+    asks: Mutex<HashSet<String>>,
+    asking: Mutex<HashSet<String>>,
     /// The worker's wake, kept once it runs.
     wake: Arc<Notify>,
     started: std::sync::OnceLock<()>,
@@ -58,36 +64,51 @@ impl Holds {
         self.wake.notify_one();
     }
 
-    /// A change the worker has not recomputed yet: a read settles it first, so it never answers
-    /// from before a change the Daemon already saw.
-    pub(super) fn take_dirty(&self, id: &str) -> Option<Changes> {
-        self.dirty
+    /// WF8928g: asks GitHub for kept `id`'s branch once, on the worker.
+    pub(super) fn ask(&self, id: &str) {
+        if !self
+            .kept
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(id)
+            .contains_key(id)
+        {
+            return;
+        }
+        self.asks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id.to_owned());
+        self.wake.notify_one();
     }
 
     /// WF8928b: marks the refs of each kept Worktree whose branch or Base the ref at `path` is,
-    /// or of every one for a remote ref or `packed-refs`; says whether it marked any.
-    fn mark_ref(&self, path: &Path, packed: bool) -> bool {
+    /// or of every one for a remote ref or `packed-refs`. WF8928g: a pushed branch, a remote ref of
+    /// the same name, is asked of GitHub once.
+    fn mark_ref(&self, path: &Path, packed: bool) {
         let text = path.to_string_lossy();
-        let touched: Vec<String> = self
+        let remote = text.contains("refs/remotes/");
+        let touched: Vec<(String, bool)> = self
             .kept
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .filter(|(_, kept)| {
                 packed
-                    || text.contains("refs/remotes/")
+                    || remote
                     || text.ends_with(&format!("refs/heads/{}", kept.record.branch))
                     || text.ends_with(&format!("refs/heads/{}", kept.record.base))
             })
-            .map(|(id, _)| id.clone())
+            .map(|(id, kept)| {
+                let pushed = remote && text.ends_with(&format!("/{}", kept.record.branch));
+                (id.clone(), pushed)
+            })
             .collect();
-        for id in &touched {
+        for (id, pushed) in &touched {
             self.mark(id, |changes| changes.refs = true);
+            if *pushed {
+                self.ask(id);
+            }
         }
-        !touched.is_empty()
     }
 
     fn fold_of(&self, id: &str, record: &contracts::agent::Worktree) -> Option<Arc<Mutex<Fold>>> {
@@ -97,11 +118,6 @@ impl Holds {
             .get(id)
             .filter(|kept| &kept.record == record)
             .and_then(|kept| kept.fold.clone())
-    }
-
-    /// Whether `id`'s kept state is folded in process.
-    pub(super) fn folded(&self, id: &str, record: &contracts::agent::Worktree) -> bool {
-        self.fold_of(id, record).is_some()
     }
 
     /// Reads `id`'s Worktree with `git` from now on.
@@ -123,25 +139,6 @@ impl Holds {
             .insert(id.to_owned(), kept);
     }
 
-    fn mark_all(&self) {
-        let ids: Vec<String> = self
-            .kept
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .keys()
-            .cloned()
-            .collect();
-        for id in ids {
-            self.mark(&id, |_| {});
-        }
-    }
-}
-
-fn pending(state: &WorktreeState) -> bool {
-    state
-        .ci
-        .as_ref()
-        .is_some_and(|ci| ci.state == WorktreeCiState::Running)
 }
 
 /// Which changes of the Worktree's own files matter: build output and the Daemon's own folder do not.
@@ -227,7 +224,7 @@ impl Shared {
             .ok())
     }
 
-    /// G3: the Worktree's state from git and Worktrunk's kept facts. Reads only; starts no `wt`.
+    /// G3: the Worktree's state from git and the GitHub fold. Reads only; starts no `gh`.
     async fn compute_worktree_state(
         &self,
         id: &str,
@@ -260,53 +257,13 @@ impl Shared {
         if self.node(id)?.worktree() != Some(record.clone()) {
             return Err(RpcError::new(code::NOT_FOUND, "Worktree identity changed"));
         }
-        if let Some(facts) = self.worktree_facts(id, &record, head.as_deref()) {
-            // U7371a: the draft flag is `gh`'s, read with the evidence, never worktrunk's.
-            let draft = match &facts.evidence {
-                Some((Evidence::Complete(read) | Evidence::Pending(read), _)) => read.draft,
-                _ => None,
-            };
-            state.integrated = facts.integrated.then_some(true);
-            state.evidence = facts
-                .evidence
-                .map(|(evidence, stale)| worktree_wiring::evidence_wire(evidence, stale));
-            state.ci = facts.ci.map(|(value, stale)| WorktreeCi {
-                state: match value.as_str() {
-                    "passed" => WorktreeCiState::Passed,
-                    "failed" => WorktreeCiState::Failed,
-                    "running" => WorktreeCiState::Running,
-                    "no-ci" => WorktreeCiState::NoCi,
-                    "conflicts" => WorktreeCiState::Conflicts,
-                    "error" => WorktreeCiState::Error,
-                    _ => WorktreeCiState::Unknown,
-                },
-                stale,
-            });
-            state.pr = facts.pr.and_then(|(number, stale)| {
-                std::num::NonZeroU64::new(number).map(|number| WorktreePr {
-                    number,
-                    stale,
-                    draft,
-                })
-            });
+        if let Some(github) = self.github.folded(id) {
+            with_github(&mut state, &github, head.as_deref());
         }
         Ok(state)
     }
 
-    pub(super) fn worktree_facts(
-        &self,
-        id: &str,
-        expected: &contracts::agent::Worktree,
-        head: Option<&str>,
-    ) -> Option<crate::worktrunk::Facts> {
-        let record = self.node(id).ok()?.worktree()?;
-        if &record != expected {
-            return None;
-        }
-        self.worktrunk.facts_of(id, &record, head)
-    }
-
-    /// Keeps `state` for `id`, watches its Worktree, and asks Worktrunk for its facts once.
+    /// Keeps `state` for `id`, watches its Worktree, and asks GitHub for its branch once.
     pub(super) fn hold_worktree(
         &self,
         id: &str,
@@ -328,12 +285,11 @@ impl Shared {
                 _watches: watches,
             },
         );
-        self.worktrunk.signal(&me);
         let holds = &self.worktree_holds;
         holds.started.get_or_init(|| {
-            let weak = self.me.clone();
-            tokio::spawn(worker(weak, holds.wake.clone(), self.worktrunk.published()));
+            tokio::spawn(worker(self.me.clone(), holds.wake.clone()));
         });
+        holds.ask(id);
     }
 
     fn watch_worktree(
@@ -386,27 +342,18 @@ impl Shared {
     /// or base moved, or all of them for a remote ref.
     fn watch_refs(self: &Arc<Self>) -> Vec<Handle> {
         let common = self.project_dir.join(".git");
-        // The watcher's thread has no runtime; a ref change signals the collector from it.
-        let runtime = tokio::runtime::Handle::current();
         let stream = file_stream::shared();
-        let react = |me: Weak<Shared>, runtime: tokio::runtime::Handle, packed: bool| {
+        let react = |me: Weak<Shared>, packed: bool| {
             move |change: &file_stream::Change| {
-                let Some(me) = me.upgrade() else { return };
-                if !me.worktree_holds.mark_ref(&change.path, packed) {
-                    return;
+                if let Some(me) = me.upgrade() {
+                    me.worktree_holds.mark_ref(&change.path, packed);
                 }
-                let _entered = runtime.enter();
-                me.worktrunk.signal(&me);
             }
         };
         vec![
-            stream.register(
-                &common.join("refs"),
-                Scope::Tree,
-                react(self.me.clone(), runtime.clone(), false),
-            ),
+            stream.register(&common.join("refs"), Scope::Tree, react(self.me.clone(), false)),
             stream.register(&common, Scope::Folder, {
-                let packed = react(self.me.clone(), runtime, true);
+                let packed = react(self.me.clone(), true);
                 move |change| {
                     if change.path.file_name().and_then(|n| n.to_str()) == Some("packed-refs") {
                         packed(change);
@@ -417,24 +364,58 @@ impl Shared {
     }
 }
 
+/// WF8928g: the GitHub fold's facts on the wire. A fact is stale when it is older than its last ask,
+/// and the evidence also when it names a head other than the branch's `head`.
+fn with_github(state: &mut WorktreeState, github: &github_fold::Folded, head: Option<&str>) {
+    let behind = github.behind;
+    let moved = github.evidence.as_ref().is_some_and(|evidence| match evidence {
+        Evidence::Complete(read) | Evidence::Pending(read) => head != Some(read.head.as_str()),
+        Evidence::Incomplete(_) => false,
+    });
+    state.evidence = github
+        .evidence
+        .clone()
+        .map(|evidence| worktree_wiring::evidence_wire(evidence, behind || moved));
+    state.ci = github.ci.map(|value| WorktreeCi {
+        state: match value {
+            "passed" => WorktreeCiState::Passed,
+            "failed" => WorktreeCiState::Failed,
+            "running" => WorktreeCiState::Running,
+            "no-ci" => WorktreeCiState::NoCi,
+            "conflicts" => WorktreeCiState::Conflicts,
+            _ => WorktreeCiState::Unknown,
+        },
+        stale: behind,
+        read_at: github.read_at,
+    });
+    state.pr = github.pull.as_ref().and_then(|pull| {
+        std::num::NonZeroU64::new(pull.number).map(|number| WorktreePr {
+            number,
+            stale: behind,
+            draft: pull.draft,
+            read_at: github.read_at,
+        })
+    });
+}
+
 /// One worker for every kept Worktree: it sleeps until a change is marked, waits for the changes to
-/// settle, recomputes each marked Worktree once, and sends the state when it differs.
-async fn worker(shared: Weak<Shared>, wake: Arc<Notify>, published: Arc<Notify>) {
-    let mut repoll = false;
+/// settle, recomputes each marked Worktree once, and sends the state when it differs. GitHub asks run
+/// beside it, so a slow `gh` never holds a git change back; each marks its Worktree when it answers.
+async fn worker(shared: Weak<Shared>, wake: Arc<Notify>) {
+    let mut due: Option<tokio::time::Instant> = None;
     loop {
-        let signalled = tokio::select! {
+        let repoll = tokio::select! {
             () = wake.notified() => false,
-            () = published.notified() => true,
-            () = tokio::time::sleep(PENDING), if repoll => true,
+            () = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)), if due.is_some() => true,
         };
-        if signalled {
+        if repoll {
+            due = None;
             let Some(shared) = shared.upgrade() else {
                 return;
             };
-            if repoll {
-                shared.worktrunk.signal(&shared);
+            for id in shared.pending_github() {
+                shared.worktree_holds.ask(&id);
             }
-            shared.worktree_holds.mark_all();
         }
         while tokio::time::timeout(QUIET, wake.notified()).await.is_ok() {}
         let Some(shared) = shared.upgrade() else {
@@ -450,13 +431,74 @@ async fn worker(shared: Weak<Shared>, wake: Arc<Notify>, published: Arc<Notify>)
         for (id, changes) in marked {
             shared.recompute(&id, changes).await;
         }
-        repoll = shared
+        shared.start_asks();
+        if shared.pending_github().is_empty() {
+            due = None;
+        } else if due.is_none() {
+            due = Some(tokio::time::Instant::now() + PENDING);
+        }
+    }
+}
+
+impl Shared {
+    /// The kept Worktrees whose GitHub state a running check or armed auto-merge can still change.
+    fn pending_github(&self) -> Vec<String> {
+        let kept: Vec<String> = self
             .worktree_holds
             .kept
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .values()
-            .any(|kept| pending(&kept.state));
+            .keys()
+            .cloned()
+            .collect();
+        kept.into_iter()
+            .filter(|id| self.github.folded(id).is_some_and(|f| f.pending()))
+            .collect()
+    }
+
+    /// Starts each asked GitHub read not already running; one asked while its read runs waits for it.
+    fn start_asks(&self) {
+        let holds = &self.worktree_holds;
+        let asks = std::mem::take(&mut *holds.asks.lock().unwrap_or_else(|e| e.into_inner()));
+        for id in asks {
+            let started = holds
+                .asking
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id.clone());
+            if !started {
+                holds
+                    .asks
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(id);
+                continue;
+            }
+            let Some(record) = self.node(&id).ok().and_then(|node| node.worktree()) else {
+                holds.asking.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+                continue;
+            };
+            let me = self.me.clone();
+            let now = u64::try_from((self.clock)() / 1000).unwrap_or(0);
+            tokio::spawn(async move {
+                let asked = me.clone();
+                let ask_id = id.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Some(shared) = asked.upgrade() {
+                        shared
+                            .github
+                            .ask(&ask_id, Path::new(&record.path), &record.branch, now);
+                    }
+                })
+                .await;
+                if let Some(shared) = me.upgrade() {
+                    // Marked before the ask ends, so no moment shows neither.
+                    let holds = &shared.worktree_holds;
+                    holds.mark(&id, |_| {});
+                    holds.asking.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+                }
+            });
+        }
     }
 }
 
@@ -468,6 +510,7 @@ impl Shared {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(id);
+            self.github.forget(id);
             return;
         };
         // A change signal asked: the tool-call marker of RWM1a is no reason to answer from before it.
@@ -503,6 +546,10 @@ impl Shared {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "worktree_hold_tests.rs"]
+mod scenarios;
 
 #[cfg(test)]
 mod tests {
@@ -568,7 +615,7 @@ mod tests {
             &[&tip],
         )
         .unwrap();
-        assert!(holds.mark_ref(&root.join("project/.git/refs/heads/a"), false));
+        holds.mark_ref(&root.join("project/.git/refs/heads/a"), false);
         let marked: Vec<String> = holds.dirty.lock().unwrap().keys().cloned().collect();
         assert_eq!(marked, ["a"]);
         folded(&holds);

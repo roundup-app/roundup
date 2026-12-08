@@ -1,10 +1,11 @@
-//! Required-check evidence for a PR, read through the user's own `gh` (NR10).
+//! Required-check evidence for a PR, read through the user's own `gh api` (NR10, WF8928g).
 //! Pending checks retain a stable current PR identity; only `Evidence::Complete` carries checks.
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde::Deserialize;
 use wait_timeout::ChildExt;
@@ -20,8 +21,6 @@ pub enum Gap {
     ReadFailed,
     TimedOut,
     NoRequiredChecks,
-    /// The PR head moved while the checks were read.
-    StaleHead,
     NonGithubRemote,
 }
 
@@ -83,82 +82,273 @@ pub enum Evidence {
     Incomplete(Gap),
 }
 
-#[derive(Deserialize)]
-struct View {
-    number: u64,
-    #[serde(rename = "headRefOid")]
-    head: String,
-    url: String,
-    #[serde(default, rename = "isDraft")]
-    draft: Option<bool>,
+/// One answer of a conditional `gh api` read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Answer {
+    /// `200`: the body, and the ETag to ask with next time.
+    Fresh {
+        etag: Option<String>,
+        body: Vec<u8>,
+    },
+    /// `304`: what was read with the ETag still holds.
+    Same,
+    /// `404`: GitHub has no such thing.
+    Missing,
+    Failed(Gap),
+}
+
+/// WF8928g: reads `endpoint` with `gh api` in `dir`, sending `etag` as `If-None-Match`.
+pub(crate) fn ask(
+    gh: &Path,
+    dir: &Path,
+    endpoint: &str,
+    etag: Option<&str>,
+    deadline: Instant,
+) -> Answer {
+    let condition = etag.map(|etag| format!("If-None-Match: {etag}"));
+    let mut args = vec!["api", "--include"];
+    if let Some(condition) = &condition {
+        args.extend(["-H", condition]);
+    }
+    args.push(endpoint);
+    let out = match run(gh, dir, &args, deadline) {
+        Ok(out) => out,
+        Err(gap) => return Answer::Failed(gap),
+    };
+    let text = String::from_utf8_lossy(&out.bytes);
+    let (status, etag, body) = split_response(&text);
+    match (status, out.code) {
+        (Some(200), 0) => Answer::Fresh {
+            etag,
+            body: body.as_bytes().to_vec(),
+        },
+        (Some(304), _) => Answer::Same,
+        (Some(404), _) => Answer::Missing,
+        (_, 4) => Answer::Failed(Gap::NotLoggedIn),
+        // gh exits 1 with no answer when no remote points at a GitHub host.
+        (None, 1) if non_github_remote(dir) => Answer::Failed(Gap::NonGithubRemote),
+        _ => Answer::Failed(Gap::ReadFailed),
+    }
+}
+
+/// `gh api --include` output: the status code, the ETag header and the body after the blank line.
+fn split_response(text: &str) -> (Option<u16>, Option<String>, &str) {
+    let (head, body) = text
+        .split_once("\r\n\r\n")
+        .or_else(|| text.split_once("\n\n"))
+        .unwrap_or((text, ""));
+    let mut lines = head.lines();
+    let status = lines
+        .next()
+        .filter(|line| line.starts_with("HTTP/"))
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse().ok());
+    let etag = lines.find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("etag")
+            .then(|| value.trim().to_owned())
+    });
+    (status, etag, body)
+}
+
+/// The fields of a pull request `gh api` returns that the fold keeps.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub(crate) struct Pull {
+    pub(crate) number: u64,
+    pub(crate) state: String,
+    #[serde(default)]
+    pub(crate) draft: Option<bool>,
+    pub(crate) html_url: String,
+    pub(crate) head: Side,
+    pub(crate) base: Side,
+    #[serde(default)]
+    pub(crate) auto_merge: Option<serde_json::Value>,
+    #[serde(default)]
+    pub(crate) mergeable: Option<bool>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub(crate) struct Side {
+    #[serde(rename = "ref")]
+    pub(crate) name: String,
+    pub(crate) sha: String,
+}
+
+impl Pull {
+    pub(crate) fn armed(&self) -> bool {
+        self.auto_merge.as_ref().is_some_and(|value| !value.is_null())
+    }
 }
 
 #[derive(Deserialize)]
-struct Row {
+struct Runs {
+    check_runs: Vec<Run>,
+}
+#[derive(Deserialize)]
+struct Run {
+    id: u64,
     name: String,
-    bucket: String,
+    status: String,
+    conclusion: Option<String>,
+}
+#[derive(Deserialize)]
+struct Statuses {
+    statuses: Vec<Status>,
+}
+#[derive(Deserialize)]
+struct Status {
+    context: String,
+    state: String,
+}
+#[derive(Deserialize)]
+struct Rule {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    parameters: Option<RuleParameters>,
+}
+#[derive(Deserialize)]
+struct RuleParameters {
+    #[serde(default)]
+    required_status_checks: Vec<RuleCheck>,
+}
+#[derive(Deserialize)]
+struct RuleCheck {
+    context: String,
 }
 
-/// Reads the required checks of the PR of `dir`'s branch with `gh` within `timeout`.
-pub fn read(gh: &Path, dir: &Path, timeout: Duration) -> Evidence {
-    let deadline = Instant::now() + timeout;
-    match collect(gh, dir, deadline) {
+/// A check's bucket as `gh pr checks` names it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Bucket {
+    Pass,
+    Fail,
+    Skipping,
+    Cancel,
+    Pending,
+}
+
+/// The latest check run per name and every commit status, each as its bucket; `None` for a
+/// state no bucket names.
+fn buckets(runs: &[u8], statuses: &[u8]) -> Result<Vec<(String, Option<Bucket>)>, Gap> {
+    let runs: Runs = serde_json::from_slice(runs).map_err(|_| Gap::ReadFailed)?;
+    let statuses: Statuses = serde_json::from_slice(statuses).map_err(|_| Gap::ReadFailed)?;
+    let mut latest: BTreeMap<String, Run> = BTreeMap::new();
+    for run in runs.check_runs {
+        if latest.get(&run.name).is_none_or(|kept| kept.id < run.id) {
+            latest.insert(run.name.clone(), run);
+        }
+    }
+    let mut buckets: Vec<(String, Option<Bucket>)> = latest
+        .into_values()
+        .map(|run| {
+            let bucket = match (run.status.as_str(), run.conclusion.as_deref()) {
+                ("completed", Some("success")) => Some(Bucket::Pass),
+                ("completed", Some("failure" | "timed_out" | "action_required" | "startup_failure" | "stale")) => {
+                    Some(Bucket::Fail)
+                }
+                ("completed", Some("skipped" | "neutral")) => Some(Bucket::Skipping),
+                ("completed", Some("cancelled")) => Some(Bucket::Cancel),
+                ("queued" | "in_progress" | "waiting" | "requested" | "pending", _) => {
+                    Some(Bucket::Pending)
+                }
+                _ => None,
+            };
+            (run.name, bucket)
+        })
+        .collect();
+    buckets.extend(statuses.statuses.into_iter().map(|status| {
+        let bucket = match status.state.as_str() {
+            "success" => Some(Bucket::Pass),
+            "failure" | "error" => Some(Bucket::Fail),
+            "pending" => Some(Bucket::Pending),
+            _ => None,
+        };
+        (status.context, bucket)
+    }));
+    Ok(buckets)
+}
+
+/// The CI mark of a pull request: `conflicts` when GitHub says it cannot merge, else from every
+/// check run and commit status of its head.
+pub(crate) fn ci(pull: &Pull, runs: &[u8], statuses: &[u8]) -> Result<&'static str, Gap> {
+    if pull.mergeable == Some(false) {
+        return Ok("conflicts");
+    }
+    let buckets = buckets(runs, statuses)?;
+    let any = |want: Bucket| buckets.iter().any(|(_, bucket)| *bucket == Some(want));
+    Ok(if buckets.is_empty() {
+        "no-ci"
+    } else if any(Bucket::Pending) {
+        "running"
+    } else if any(Bucket::Fail) || any(Bucket::Cancel) {
+        "failed"
+    } else if buckets.iter().any(|(_, bucket)| bucket.is_none()) {
+        "unknown"
+    } else {
+        "passed"
+    })
+}
+
+/// NR10: the required checks of `pull`'s head, from its check runs, commit statuses and the
+/// rules of its Base, read at `read_at`. A required check no run or status reports yet is pending.
+pub(crate) fn evidence(
+    pull: &Pull,
+    runs: &[u8],
+    statuses: &[u8],
+    rules: &[u8],
+    read_at: u64,
+) -> Evidence {
+    match required(pull, runs, statuses, rules, read_at) {
         Ok(evidence) => evidence,
         Err(gap) => Evidence::Incomplete(gap),
     }
 }
 
-fn collect(gh: &Path, dir: &Path, deadline: Instant) -> Result<Evidence, Gap> {
-    let before = view(gh, dir, deadline)?;
-    let (host, repository) = identity(&before.url, before.number).ok_or(Gap::ReadFailed)?;
-    let rows = run(
-        gh,
-        dir,
-        &["pr", "checks", "--required", "--json", "name,bucket"],
-        deadline,
-    )?;
-    // `gh pr checks` exits 1 for a failed and 8 for a pending check, still printing JSON.
-    let rows: Vec<Row> = match rows {
-        Output {
-            code: 0 | 1 | 8,
-            bytes,
-        } => serde_json::from_slice(&bytes).map_err(|_| Gap::ReadFailed)?,
-        Output { code: 4, .. } => return Err(Gap::NotLoggedIn),
-        _ => return Err(Gap::ReadFailed),
-    };
-    let after = view(gh, dir, deadline)?;
-    if after.head != before.head || after.url != before.url || after.number != before.number {
-        return Err(Gap::StaleHead);
+fn required(
+    pull: &Pull,
+    runs: &[u8],
+    statuses: &[u8],
+    rules: &[u8],
+    read_at: u64,
+) -> Result<Evidence, Gap> {
+    let (host, repository) = identity(&pull.html_url, pull.number).ok_or(Gap::ReadFailed)?;
+    if pull.head.sha.is_empty() {
+        return Err(Gap::ReadFailed);
     }
-    if rows.is_empty() {
+    let rules: Vec<Rule> = serde_json::from_slice(rules).map_err(|_| Gap::ReadFailed)?;
+    let names: BTreeSet<String> = rules
+        .into_iter()
+        .filter(|rule| rule.kind == "required_status_checks")
+        .flat_map(|rule| rule.parameters.map(|p| p.required_status_checks).unwrap_or_default())
+        .map(|check| check.context)
+        .collect();
+    if names.is_empty() {
         return Err(Gap::NoRequiredChecks);
     }
+    let buckets = buckets(runs, statuses)?;
     let mut checks = Vec::new();
     let mut pending = false;
-    for row in rows {
-        let conclusion = match row.bucket.as_str() {
-            "pass" => Conclusion::Passed,
-            "fail" => Conclusion::Failed,
-            "skipping" => Conclusion::Skipped,
-            "cancel" => Conclusion::Cancelled,
-            "pending" => {
+    for name in names {
+        let conclusion = match buckets.iter().find(|(each, _)| *each == name) {
+            None | Some((_, Some(Bucket::Pending))) => {
                 pending = true;
                 continue;
             }
-            _ => return Err(Gap::ReadFailed),
+            Some((_, None)) => return Err(Gap::ReadFailed),
+            Some((_, Some(Bucket::Pass))) => Conclusion::Passed,
+            Some((_, Some(Bucket::Fail))) => Conclusion::Failed,
+            Some((_, Some(Bucket::Skipping))) => Conclusion::Skipped,
+            Some((_, Some(Bucket::Cancel))) => Conclusion::Cancelled,
         };
-        checks.push(Check {
-            name: row.name,
-            conclusion,
-        });
+        checks.push(Check { name, conclusion });
     }
-    let read_at = u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp()).unwrap_or(0);
     let facts = PrChecks {
         host,
         repository,
-        number: before.number,
-        draft: before.draft,
-        head: before.head,
+        number: pull.number,
+        draft: pull.draft,
+        head: pull.head.sha.clone(),
         checks: if pending { Vec::new() } else { checks },
         read_at,
     };
@@ -167,28 +357,6 @@ fn collect(gh: &Path, dir: &Path, deadline: Instant) -> Result<Evidence, Gap> {
     } else {
         Evidence::Complete(facts)
     })
-}
-
-fn view(gh: &Path, dir: &Path, deadline: Instant) -> Result<View, Gap> {
-    let out = run(
-        gh,
-        dir,
-        &["pr", "view", "--json", "number,headRefOid,url,isDraft"],
-        deadline,
-    )?;
-    match out.code {
-        0 => {
-            let view: View = serde_json::from_slice(&out.bytes).map_err(|_| Gap::ReadFailed)?;
-            if view.head.is_empty() {
-                return Err(Gap::ReadFailed);
-            }
-            Ok(view)
-        }
-        4 => Err(Gap::NotLoggedIn),
-        // gh exits 1 with no PR JSON when no remote points at a GitHub host.
-        1 if non_github_remote(dir) => Err(Gap::NonGithubRemote),
-        _ => Err(Gap::ReadFailed),
-    }
 }
 
 /// `https://host/owner/repo/pull/N` -> (host, owner/repo), only when N is the PR number.
@@ -292,4 +460,4 @@ fn wait_for(command: &mut Command, deadline: Instant) -> Result<Output, Gap> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -171,30 +171,6 @@ impl Git {
         self
     }
 
-    pub(super) fn collection_permitted(&self, project: &Path) -> Result<bool, RpcError> {
-        // wt's merge-tree probes can execute merge.<name>.driver. Refuse optional
-        // enrichment rather than run a repository-configured executable.
-        let output = self
-            .output(
-                project,
-                &["config", "--get-regexp", r"^merge\..*\.driver$"],
-                None,
-            )
-            .map_err(failed)?;
-        match output.status.code() {
-            Some(0) => Ok(false),
-            Some(1) => Ok(true),
-            _ => Err(failed("could not inspect configured merge drivers")),
-        }
-    }
-
-    pub(super) fn read_until(&self, deadline: Instant) -> Self {
-        Self {
-            deadline: Some(deadline),
-            ..self.reader()
-        }
-    }
-
     // Optional collection must never queue local git reads behind its own IO.
     pub(super) fn reader(&self) -> Self {
         Self {
@@ -904,6 +880,8 @@ use exclude::exclude_worktrees;
 #[cfg(test)]
 pub(crate) use fold::tests::repository;
 pub(crate) use fold::{Changes, Fold};
+#[cfg(test)]
+pub(crate) use fold::Reads as FoldReads;
 pub use fresh::map_cwd;
 pub(crate) use fresh::spawn_trace;
 mod adopt;

@@ -137,6 +137,7 @@ export const copy = {
   worktreePrState: (number: number, stale: boolean) => `PR ${sharedCopy.worktreePrText(number, stale)}`,
   worktreePrKind: (draft: boolean) => draft ? "draft" : "open",
   worktreeStale: staleSuffix,
+  worktreeAge: (age: string) => ` ${age}`,
   startMachine: "Machine",
   startMachineAuto: "Picked for you",
   machineOffline: "offline",
