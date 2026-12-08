@@ -470,6 +470,11 @@ fn worktree_git_fixture(command: &str) -> Fixture {
                 .success()
         );
     }
+    // G2d: no Spare Worktree, so the call under test adds its own Worktree through the wrapper.
+    let settings =
+        rupd::data::project_data(fx.config.data_dir.as_deref().unwrap(), &fx.project).unwrap();
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("spare.json"), r#"{"count": 0}"#).unwrap();
     fx
 }
 
