@@ -30,11 +30,19 @@ const type = (value: string) => {
 
 const calls = (app: { calls: { method: string; params: unknown }[] }, method: string) => app.calls.filter(call => call.method === method);
 
+const withSubmission = <T extends object>(answer: T, submission: string | undefined) => {
+  const result: T & { submission?: string } = { ...answer };
+
+  if (submission !== undefined) result.submission = submission;
+
+  return result;
+};
+
 const mountOpen = async () => {
   const mounted = await mountAskBar();
 
   await openAsk();
-  mounted.app.handlers["ask.send"] = request => ({ ...placingAsk(), ...(request.submission === undefined ? {} : { submission: request.submission }) });
+  mounted.app.handlers["ask.send"] = request => withSubmission(placingAsk(), request.submission);
 
   return mounted;
 };
@@ -79,7 +87,7 @@ describe("u8047 Placing", () => {
   it("u8047b_the_x_stops_placing_and_restores_the_exact_text", async () => {
     const { app } = await mountOpen();
 
-    app.handlers["ask.send"] = request => ({ ...ask("a1", 1, [{ ...placing, text: request.text }]), ...(request.submission === undefined ? {} : { submission: request.submission }) });
+    app.handlers["ask.send"] = request => withSubmission(ask("a1", 1, [{ ...placing, text: request.text }]), request.submission);
     app.handlers["ask.pick"] = request => ({ ...placingAsk(), parts: [{ ...placing, state: "dropped" }], id: request.id });
     type("tidy\nthe docs");
     press("Enter", {}, field());

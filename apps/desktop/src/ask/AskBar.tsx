@@ -228,7 +228,7 @@ export const AskBar = () => {
   // U8047d: placement ending closes the bar and shows one card; only a click on it opens the Door or the choices.
   onCleanup(asks.placed(({ entry, index }) => {
     const part = entry.parts[index]!;
-    const item = `ask-placed:${entry.key}:${index}`;
+    const item = ["ask-placed", entry.key, index].join(":");
     const dest = asks.destination(entry, index);
     const project = dest?.project.name ?? connected.project.name;
 
