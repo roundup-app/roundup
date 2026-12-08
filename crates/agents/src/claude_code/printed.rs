@@ -91,6 +91,8 @@ struct Seen {
     commands: Vec<String>,
     /// The list the last Event carried, so an Event goes out only when the list differs.
     told: Vec<String>,
+    /// TR8929e: when the last read that parsed bytes happened.
+    read_at: Option<std::time::SystemTime>,
 }
 
 #[derive(Default)]
@@ -114,6 +116,7 @@ impl PrintedCache {
             offset: 0,
             commands: Vec::new(),
             told: Vec::new(),
+            read_at: None,
         });
         if seen.inode != meta.ino() || meta.len() < seen.offset {
             *seen = Seen {
@@ -122,6 +125,7 @@ impl PrintedCache {
                 offset: 0,
                 commands: Vec::new(),
                 told: std::mem::take(&mut seen.told),
+                read_at: None,
             };
         }
         if meta.len() == seen.len && seen.offset > 0 {
@@ -145,12 +149,21 @@ impl PrintedCache {
         self.parsed.fetch_add(parsed, Ordering::Relaxed);
         seen.offset += end as u64;
         seen.len = meta.len();
+        seen.read_at = Some(std::time::SystemTime::now());
         Ok(take(seen))
     }
 
     /// Every shell command the record at `path` printed, in order, each once.
     fn read(&self, path: &Path) -> Result<Vec<String>, RpcError> {
         self.advance(path, |seen| seen.commands.clone())
+    }
+
+    fn read_at(&self, path: &Path) -> Option<std::time::SystemTime> {
+        self.records
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(path)
+            .and_then(|seen| seen.read_at)
     }
 
     /// OC8788d: the list when it differs from the last one this returned, else none.
@@ -184,6 +197,11 @@ impl Launcher {
     /// The commands of the record at `path`, read on from where the last read of it ended.
     pub fn printed_commands_at(&self, path: &Path) -> Result<Vec<String>, RpcError> {
         self.printed.read(path)
+    }
+
+    /// TR8929e: when the read behind the list of the record at `path` happened.
+    pub fn printed_read_at(&self, path: &Path) -> Option<std::time::SystemTime> {
+        self.printed.read_at(path)
     }
 
     /// OC8788d: the commands of the record at `path` when they differ from the last list this
