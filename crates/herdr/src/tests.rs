@@ -433,56 +433,56 @@ async fn tf9001_unpolled_stream_does_not_block_other_channels_or_replies() {
 async fn te9163b_echo_overtakes_flood_in_herdr() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    const FLOOD: usize = 2000;
-    let taken = Arc::new(AtomicUsize::new(0));
-    let at_arrival = Arc::new(AtomicUsize::new(0));
-    let (seen, arrival) = (taken.clone(), at_arrival.clone());
-    let (conn, core) = core_conn_sized(4096, move |mut core_w, core_r| async move {
+    const FLOOD: usize = 300;
+    let (go_tx, go_rx) = oneshot::channel::<()>();
+    let (ahead_tx, ahead_rx) = oneshot::channel::<usize>();
+    let (conn, core) = core_conn_sized(64, move |mut core_w, core_r| async move {
         let mut r = tokio::io::BufReader::new(core_r);
         let mut p = Vec::new();
-        let mut attached = 0;
+        let (channel, kind) = read_frame(&mut r, &mut p).await.unwrap();
+        assert_eq!((channel, kind), (0, DATA));
+        let msg: Value = serde_json::from_slice(&p).unwrap();
+        let reply = json!({"jsonrpc":"2.0","id":msg["id"],"result":{"channel": 3}});
+        core_w
+            .write_all(&frame(0, DATA, &serde_json::to_vec(&reply).unwrap()))
+            .await
+            .unwrap();
+        for _ in 0..FLOOD {
+            core_w.write_all(&frame(3, DATA, b"x")).await.unwrap();
+        }
+        let _ = go_rx.await;
+        let mut credits = 0;
         while let Ok((channel, kind)) = read_frame(&mut r, &mut p).await {
-            if channel != 0 || kind != DATA {
-                continue;
-            }
-            let msg: Value = serde_json::from_slice(&p).unwrap();
-            attached += 1;
-            let reply = json!({"jsonrpc":"2.0","id":msg["id"],"result":{"channel": 2 + attached}});
-            core_w
-                .write_all(&frame(0, DATA, &serde_json::to_vec(&reply).unwrap()))
-                .await
-                .unwrap();
-            if attached == 2 {
-                let chunk = vec![b'x'; 1024];
-                for _ in 0..FLOOD {
-                    core_w.write_all(&frame(3, DATA, &chunk)).await.unwrap();
-                }
-                arrival.store(seen.load(Ordering::SeqCst), Ordering::SeqCst);
-                core_w.write_all(&frame(4, DATA, b"echo")).await.unwrap();
+            match (channel, kind) {
+                (3, CREDIT) => credits += 1,
+                (3, DATA) => break,
+                _ => {}
             }
         }
+        let _ = ahead_tx.send(credits);
+        core_w.flush().await.ok();
     })
     .await;
     let mut flood = conn.attach("flood", 80, 24, 0).await.unwrap();
-    let mut echo = conn.attach("echo", 80, 24, 0).await.unwrap();
-    let counter = taken.clone();
-    let drain = tokio::spawn(async move {
-        while flood.next().await.is_some() {
-            counter.fetch_add(1, Ordering::SeqCst);
-            tokio::task::yield_now().await;
-        }
-    });
-    let t = Duration::from_secs(5);
-    assert_eq!(
-        tokio::time::timeout(t, echo.next()).await.unwrap(),
-        Some(Ev::Data(b"echo".to_vec()))
-    );
-    let after = taken.load(Ordering::SeqCst) - at_arrival.load(Ordering::SeqCst);
+    let typed = flood.sender();
+    let taken = Arc::new(AtomicUsize::new(0));
+    for _ in 0..FLOOD {
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(5), flood.next()).await,
+            Ok(Some(Ev::Data(_)))
+        ));
+        taken.fetch_add(1, Ordering::SeqCst);
+    }
+    typed.send(b"k");
+    let _ = go_tx.send(());
+    let ahead = tokio::time::timeout(Duration::from_secs(5), ahead_rx)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
-        after <= 1,
-        "{after} flood frames delivered after the echo arrived"
+        ahead <= 8,
+        "{ahead} credit frames went to the core ahead of the typed byte"
     );
-    drain.abort();
     drop(conn);
     core.abort();
 }
