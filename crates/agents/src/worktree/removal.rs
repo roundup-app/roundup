@@ -382,7 +382,7 @@ impl Git {
     }
 }
 
-fn made_record(worktree: &Worktree) -> String {
+pub(super) fn made_record(worktree: &Worktree) -> String {
     format!("refs/roundup/made/{}", worktree.agent_key())
 }
 

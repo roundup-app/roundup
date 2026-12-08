@@ -1,7 +1,8 @@
 //! Git worktrees for Agents (G1/G2, `scenarios/worktrees.md`). The `git` command, run with
 //! `rpc::busy::command` and no shell: `git worktree add` and `git branch` are the same
 //! operations a user runs, and the user's own hooks and config apply (`docs/worktrees.md`).
-//! `git2` is rejected there: a native dependency whose rebase reports conflicts differently.
+//! `git2` stays rejected for writes (worktree add, rebase): its rebase reports conflicts
+//! differently. Reads of a kept Worktree's state use it (`fold`, WF8928), falling back to `git`.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -897,9 +898,13 @@ pub fn map_cwd(project: &Path, cwd: &Path, worktree_path: &Path) -> Option<PathB
 
 mod error;
 mod exclude;
+mod fold;
 mod location;
 pub(crate) use error::{MISSING_REFUSAL, WorktreeError};
 use exclude::exclude_worktrees;
+#[cfg(test)]
+pub(crate) use fold::tests::repository;
+pub(crate) use fold::{Changes, Fold};
 
 mod adopt;
 mod command;

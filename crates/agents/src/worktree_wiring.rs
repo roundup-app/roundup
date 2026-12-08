@@ -18,14 +18,21 @@ impl Agents {
         let Some(record) = record else {
             return Err(RpcError::new(code::NOT_FOUND, format!("no_worktree: {id}")));
         };
-        if self.shared.worktree_holds.take_dirty(id) || fresh {
-            self.shared.recompute(id).await;
+        let marked = self.shared.worktree_holds.take_dirty(id);
+        let folded = self.shared.worktree_holds.folded(id, &record);
+        if marked.is_some() || fresh || folded {
+            // WF8928b: a ref the change stream has not told of yet still counts. A folded read
+            // looks the counted refs up in process and walks only when one moved.
+            let mut changes = marked.unwrap_or_default();
+            changes.refs = true;
+            changes.rescan |= fresh;
+            self.shared.recompute(id, changes).await;
         }
         if let Some(state) = self.shared.worktree_holds.kept(id, &record) {
             return Ok(state);
         }
-        let state = self.shared.compute_worktree_state(id, fresh).await?;
-        self.shared.hold_worktree(id, record, state.clone());
+        let (state, fold) = self.shared.first_worktree_state(id, fresh).await?;
+        self.shared.hold_worktree(id, record, state.clone(), fold);
         Ok(state)
     }
 
