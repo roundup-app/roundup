@@ -305,11 +305,8 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
       >
         <div class="pane-screen" {...centreState(connected, selected())} ref={element => { setScreen(element); resizeObserver?.observe(element); }} />
         <div class="pane-over">{props.over}</div><ReadOnlyMark selected={selected()} terminal={terminalId()} />{props.header}<PlayMarksHost connected={connected} selected={selected} screens={screens} screen={screen} /><StoppedBar selected={selected} />
-        <Show when={!preparing() && selected()?.kind === "agent" && terminalId() === null && (notice() === null || notice()?.kind === "command")}>
-          <EmptyState art="sitting-reading" {...{ title: copy.noOutputKeptFromAnEarlierRun }} line={copy.emptyOutputLine} />
-        </Show>
-        <Show when={selected()?.kind === "agent" && isProvisional(selected()!)}>
-          <EmptyState art="meditating" {...{ title: selected()!.name }} line={copy.starting} />
+        <Show when={selected()?.kind === "agent" && (!preparing() || isProvisional(selected()!)) && terminalId() === null && (notice() === null || notice()?.kind === "command")}>
+          <EmptyState art={isProvisional(selected()!) ? "meditating" : "sitting-reading"} {...{ title: isProvisional(selected()!) ? selected()!.name : copy.noOutputKeptFromAnEarlierRun }} line={isProvisional(selected()!) ? copy.starting : copy.emptyOutputLine} />
         </Show>
         <Show when={selected() === null && !["attention", "workstreams", "made"].some(connected.hasView)}>
           <EmptyState art="strolling" {...{ title: copy.noSelectionTitle }} line={copy.noSelectionLine} actions={[

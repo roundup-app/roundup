@@ -32,7 +32,8 @@ export const createWantedRows = (tree: () => readonly RailNode[], allPicks: () =
   const ends = new Map<string | null, string | null>();
 
   /** U6000f: a click that starts an Agent selects its drawn Row, so the center view shows its start at once. When its change ends, the selection moves to the Daemon's Row in that step, or returns to the Row selected before; a Row the user picked meanwhile stays selected. A launch's terminal preparation survives the drawn Row's selection (`Pane`). */
-  const drawn = (kind: RailNode["kind"], parent: string | null, id: string, draw: (id: string) => () => void) => {
+  const drawn = (selecting: boolean, kind: RailNode["kind"], parent: string | null, id: string, draw: (id: string) => () => void) => {
+    if (!selecting) return draw(id);
     const known = new Set(tree().map(node => node.id));
     const focus = captureFocus(true);
     const before = selected();
