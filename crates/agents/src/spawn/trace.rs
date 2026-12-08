@@ -1,6 +1,6 @@
 //! One log line per stage of `agent.spawn`, so the time from the call to Claude Code's start can be
-//! read off the Daemon's log (`rupd.log`). Each line holds the Agent's id and the wall clock in
-//! microseconds; a reader subtracts one stage from another.
+//! read off the Daemon's log. Each line holds the Agent's id and the stage; the log stamps its
+//! time, and a reader subtracts one stage from another.
 
 /// The stages, in the order a spawn passes them.
 #[derive(Clone, Copy)]

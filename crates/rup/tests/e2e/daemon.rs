@@ -523,6 +523,11 @@ async fn needs_you_within(bound: Duration, client: &Client, agent: &str) {
     .await;
 }
 
+/// The Daemon's log in its data folder `data`; empty when it wrote none.
+pub fn daemon_log(data: &Path) -> String {
+    std::fs::read_to_string(data.join("rupd.log")).unwrap_or_default()
+}
+
 pub async fn poll_until<T>(what: &str, mut found: impl AsyncFnMut() -> Option<T>) -> T {
     tokio::time::timeout(BOUND, async {
         loop {

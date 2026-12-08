@@ -1,5 +1,5 @@
 //! G2d: a new Agent's Claude Code starts within 300 ms of `agent.spawn` (`scenarios/worktrees.md`).
-//! The real `rupd`, the fake `claude` and a Project that is a clone with a remote `origin`.
+//! The real Daemon, the fake `claude` and a Project that is a clone with a remote `origin`.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -91,9 +91,9 @@ fn exec_times(log: &Path) -> Vec<u128> {
         .collect()
 }
 
-/// The Daemon's spawn trace (`rupd.log`): for each Agent, each stage's time after `received`.
+/// The Daemon's spawn trace, from its log: for each Agent, each stage's time after `received`.
 fn stage_report(data: &Path) -> String {
-    let log = std::fs::read_to_string(data.join("rupd.log")).unwrap_or_default();
+    let log = daemon::daemon_log(data);
     let mut agents: Vec<(String, Vec<(String, u128)>)> = Vec::new();
     for line in log.lines().filter(|line| line.contains("spawn_trace")) {
         let field = |name: &str| {
@@ -210,7 +210,28 @@ async fn g2d_claude_starts_within_300_ms_of_spawn_with_a_spare_free() {
         since(began, next)
     );
 
-    eprintln!("{}", stage_report(&data_path));
+    let report = stage_report(&data_path);
+    eprintln!("{report}");
+    let second = report
+        .lines()
+        .nth(1)
+        .expect("a trace line for the second Agent");
+    let order = [
+        "received",
+        "worktree_ready",
+        "launch_built",
+        "worktree_retained",
+        "claude_exec",
+        "terminal_started",
+    ];
+    let at: Vec<_> = order
+        .iter()
+        .map(|stage| second.find(&format!(" {stage}=+")))
+        .collect();
+    assert!(
+        at.iter().all(Option::is_some) && at.is_sorted(),
+        "stages out of order or missing: {second}"
+    );
     assert!(
         took < BUDGET,
         "spawn to exec took {took:?}, over {BUDGET:?}"

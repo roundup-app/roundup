@@ -190,3 +190,44 @@ fn g2c_the_project_checkout_is_left_untouched() {
     );
     assert_eq!(before, after);
 }
+
+#[tokio::test]
+async fn g2d_turning_worktrees_on_fetches_the_remote_in_the_background() {
+    let tools = tempfile::tempdir().unwrap();
+    // The wrapper blocks writing to a pipe until the test reads it: a fetch is a read that returns.
+    let seen = tools.path().join("fetches");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&seen)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let git = wrapped_git(
+        tools.path(),
+        &format!(
+            "for arg in \"$@\"; do if [ \"$arg\" = fetch ]; then echo x > '{}'; fi; done\nexec \"$REAL\" \"$@\"",
+            seen.display()
+        ),
+    );
+    let f = Fixture::in_git_project("sleep 30", git);
+    let bare = tools.path().join("origin.git");
+    git_output(
+        f.dir.path(),
+        &["clone", "-q", "--bare", ".", &bare.to_string_lossy()],
+    );
+    git_output(
+        f.dir.path(),
+        &["remote", "add", "origin", &bare.to_string_lossy()],
+    );
+    git_output(f.dir.path(), &["fetch", "-q", "origin"]);
+
+    set_worktrees(&f, true, None).await;
+
+    let read = tokio::task::spawn_blocking(move || std::fs::read(seen));
+    tokio::time::timeout(Duration::from_secs(10), read)
+        .await
+        .expect("turning worktrees on fetched nothing")
+        .unwrap()
+        .unwrap();
+}
