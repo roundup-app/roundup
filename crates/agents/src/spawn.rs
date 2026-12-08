@@ -316,7 +316,7 @@ impl Agents {
             }
         }
         let size = terminal::window(params.cols.unwrap_or(80), params.rows.unwrap_or(24))?;
-        models::check_engine(&ctx.actor, params.engine.as_deref())?;
+        models::check_engine(params.engine.as_deref())?;
         models::check_permissions(&ctx.actor, params.permission_mode)?;
         if let Some(settings) = &params.launch.settings {
             // ST4: the Daemon refuses any caller but the user and the program before this; an

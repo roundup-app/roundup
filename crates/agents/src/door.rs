@@ -303,7 +303,7 @@ impl Agents {
         kind: NodeKind,
     ) -> Result<RailNode, RpcError> {
         let size = terminal::window(cols.unwrap_or(80), rows.unwrap_or(24))?;
-        models::check_engine(&ctx.actor, engine.as_deref())?;
+        models::check_engine(engine.as_deref())?;
         models::check_permissions(&ctx.actor, permission_mode)?;
         let _lifecycle = self.shared.door_lifecycle.read().await;
         let id = id.as_str();
