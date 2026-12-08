@@ -208,10 +208,7 @@ impl Shared {
 
     pub(crate) fn refresh_remote_later(&self) {
         if let Some(shared) = self.me.upgrade() {
-            tokio::spawn(async move {
-                shared.refresh_remote().await;
-                shared.keep_spares().await;
-            });
+            tokio::spawn(async move { shared.refresh_remote().await });
         }
     }
 
