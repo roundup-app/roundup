@@ -305,26 +305,47 @@ fn a3516c_all_profiles_keep_the_renderer_choice() {
     let config = s.root.path().join("chosen-config");
     std::fs::create_dir_all(&config).unwrap();
     let config_text = config.to_str().unwrap();
-    let launcher = Launcher::from_vars(
-        vars(&[
-            ("CLAUDE_CONFIG_DIR", config_text),
-            ("ROUNDUP_RUP_BIN", s.rup.to_str().unwrap()),
-            ("HOME", s.root.path().to_str().unwrap()),
-        ]),
-        &s.rup.with_file_name("fake-daemon"),
-    )
-    .unwrap();
+    // A3516f: each way a user chooses the classic renderer, from settings or from the shell.
+    let classic: [(&str, Option<(&str, &str)>, Option<(&str, &str)>); 5] = [
+        ("none", None, None),
+        (
+            "settings flicker off",
+            Some(("CLAUDE_CODE_NO_FLICKER", "0")),
+            None,
+        ),
+        (
+            "settings alternate screen off",
+            Some(("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN", "1")),
+            None,
+        ),
+        (
+            "shell flicker off",
+            None,
+            Some(("CLAUDE_CODE_NO_FLICKER", "0")),
+        ),
+        (
+            "shell alternate screen off",
+            None,
+            Some(("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN", "1")),
+        ),
+    ];
     for tui in [Some("fullscreen"), Some("default"), None] {
-        for overrides in [false, true] {
+        for (_, in_settings, in_shell) in classic {
+            let overrides = in_settings.is_some() || in_shell.is_some();
+            let mut pairs = vec![
+                ("CLAUDE_CONFIG_DIR", config_text),
+                ("ROUNDUP_RUP_BIN", s.rup.to_str().unwrap()),
+                ("HOME", s.root.path().to_str().unwrap()),
+            ];
+            pairs.extend(in_shell);
+            let launcher =
+                Launcher::from_vars(vars(&pairs), &s.rup.with_file_name("fake-daemon")).unwrap();
             let mut source = json!({});
             if let Some(tui) = tui {
                 source["tui"] = json!(tui);
             }
-            if overrides {
-                source["env"] = json!({
-                    "CLAUDE_CODE_NO_FLICKER": "0",
-                    "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1"
-                });
+            if let Some((key, value)) = in_settings {
+                source["env"] = json!({ key: value });
             }
             std::fs::write(config.join("settings.json"), source.to_string()).unwrap();
             for (_, role, pair) in

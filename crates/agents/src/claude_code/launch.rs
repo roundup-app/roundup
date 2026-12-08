@@ -390,6 +390,7 @@ impl Launcher {
             "CLAUDE_CODE_PLUGIN_DIR_WATCH",
             SUBAGENT_CACHE_TTL,
             plan::NO_FLICKER,
+            plan::ALTERNATE_SCREEN,
         ]
         .into_iter()
         .filter(|name| var(name).is_some())
