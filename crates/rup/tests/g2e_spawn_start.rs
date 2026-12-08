@@ -1,4 +1,4 @@
-//! G2d: a new Agent's Claude Code starts within 300 ms of `agent.spawn` (`scenarios/worktrees.md`).
+//! G2e: a new Agent's Claude Code starts within 300 ms of `agent.spawn` (`scenarios/worktrees.md`).
 //! The real `rupd`, the fake `claude` and a Project that is a clone with a remote `origin`.
 #![allow(
     clippy::unwrap_used,
@@ -18,7 +18,7 @@ use std::time::Duration;
 use daemon::start_in;
 use serde_json::json;
 
-/// What G2d allows between the call and Claude Code's start.
+/// What G2e allows between the call and Claude Code's start.
 const BUDGET: Duration = Duration::from_millis(300);
 /// How many files the Project holds: enough that a checkout is not instant.
 const FILES: usize = 3000;
@@ -149,7 +149,7 @@ fn ready_spares(data: &Path) -> usize {
 }
 
 #[tokio::test]
-async fn g2d_claude_starts_within_300_ms_of_spawn_with_a_spare_free() {
+async fn g2e_claude_starts_within_300_ms_of_spawn_with_a_spare_free() {
     let (_origin, dir, _bare) = project_with_remote();
     let data = tempfile::tempdir().unwrap();
     let log = data.path().join("launch.jsonl");
