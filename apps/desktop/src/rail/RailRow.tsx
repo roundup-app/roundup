@@ -41,7 +41,7 @@ const NameField = (props: { node: RailNode; onCommit: (name: string) => Promise<
   <NameFieldShared object={props.node.id} name={props.node.name} surface="rail-name" plain
     commit={text => props.onCommit(text)} close={props.onCancel} fail={message => { if (message !== null) props.onFailure(copy.failed(copy.rename, message)); }} />;
 
-/** The worktree facts a row carries: CI and pull request; a stale one names the age of its read in its label. */
+/** The worktree facts a row carries: CI and pull request; a stale one names the age of its read in its label and tooltip. */
 const WorktreeChips = (props: { id: string }) => {
   const connected = useConnectedProject();
   const read = () => connected.worktrees.read(props.id);
@@ -59,8 +59,8 @@ const WorktreeChips = (props: { id: string }) => {
     fact.stale && fact.read_at !== undefined ? copy.worktreeAge(railAge(fact.read_at * 1000, now())) : "";
 
   return <span class="worktree-chips row-secondary" data-no-drag="">
-        <Show when={facts()?.ci}>{ci => <span class="worktree-chip" role="img" data-state={ci().state} data-stale={String(ci().stale)} aria-label={copy.worktreeCiText(ci().state, ci().stale, true) + aged(ci())}>{copy.worktreeCiGlyph(ci().state)} {copy.ci}<Show when={ci().stale}><span class="worktree-stale">{copy.worktreeStale}</span></Show></span>}</Show>
-        <Show when={facts()?.pr}>{pr => <span class="worktree-chip" role="img" data-state={pr().draft === undefined ? "pr" : pr().draft ? "draft" : "open"} data-stale={String(pr().stale)} aria-label={[copy.worktreePrState(pr().number, pr().stale) + aged(pr()), ...(pr().draft === undefined ? [] : [copy.worktreePrKind(pr().draft!)])].join(copy.comma)}>{copy.worktreePrText(pr().number, false)}<Show when={pr().draft !== undefined}> {copy.worktreePrKind(pr().draft!)}</Show><Show when={pr().stale}><span class="worktree-stale">{copy.worktreeStale}</span></Show></span>}</Show>
+        <Show when={facts()?.ci}>{ci => <Tip kind="changing" text={copy.worktreeReadAgo(aged(ci()).trim())} disabled={!ci().stale}>{trigger => <span {...trigger()} class="worktree-chip" role="img" data-state={ci().state} data-stale={String(ci().stale)} aria-label={copy.worktreeCiText(ci().state, ci().stale, true) + aged(ci())}>{copy.worktreeCiGlyph(ci().state)} {copy.ci}<Show when={ci().stale}><span class="worktree-stale">{copy.worktreeStale}</span></Show></span>}</Tip>}</Show>
+        <Show when={facts()?.pr}>{pr => <Tip kind="changing" text={copy.worktreeReadAgo(aged(pr()).trim())} disabled={!pr().stale}>{trigger => <span {...trigger()} class="worktree-chip" role="img" data-state={pr().draft === undefined ? "pr" : pr().draft ? "draft" : "open"} data-stale={String(pr().stale)} aria-label={[copy.worktreePrState(pr().number, pr().stale) + aged(pr()), ...(pr().draft === undefined ? [] : [copy.worktreePrKind(pr().draft!)])].join(copy.comma)}>{copy.worktreePrText(pr().number, false)}<Show when={pr().draft !== undefined}> {copy.worktreePrKind(pr().draft!)}</Show><Show when={pr().stale}><span class="worktree-stale">{copy.worktreeStale}</span></Show></span>}</Tip>}</Show>
   </span>;
 };
 
