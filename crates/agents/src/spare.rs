@@ -201,7 +201,11 @@ impl Shared {
             return;
         }
         let _one = self.spares.gate.lock().await;
-        self.git.retire_old_spares(&self.project_dir);
+        // WL8847d: the old folder is retired only when Spare Worktrees are kept elsewhere; with no
+        // data folder root they live there, and a taken one is an Agent's folder.
+        if self.spare_folder() != self.project_dir.join(".roundup/spares") {
+            self.git.retire_old_spares(&self.project_dir);
+        }
         let settings = self.spare_settings();
         self.refresh_spares(&settings).await;
         self.fill_spares(&settings).await;

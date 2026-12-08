@@ -445,3 +445,15 @@ async fn wl8847d_old_clean_spares_go_and_a_dirty_one_stays() {
     assert!(!old.join("dirty").exists());
     assert!(!project.join(".roundup").exists(), "emptied folders go");
 }
+
+#[tokio::test]
+async fn wl8847d_a_taken_spare_in_the_default_folder_is_not_retired() {
+    let (f, _) = kept(Some(r#"{"count": 1}"#), None);
+    until_ready(&f, 1).await;
+    let node = spawn_on(&f, "step-1").await;
+    let folder = PathBuf::from(node.worktree().unwrap().path);
+
+    f.agents.keep_spares().await;
+
+    assert!(folder.is_dir(), "{} was removed", folder.display());
+}

@@ -57,6 +57,14 @@ pub fn start(fake: &[(&str, &str)]) -> Project {
 /// The `fake` key a test passes for a core that outlives its Daemon.
 pub const CORE_PERSIST: &str = "ROUNDUP_TEST_CORE_PERSIST";
 
+/// Keep no Spare Worktree in the Project `dir` whose data folder root is `data`: a test about
+/// something else lists the Worktrees it made, and G2d keeps one Spare by default.
+pub fn keep_no_spares(dir: &Path, data: &Path) {
+    let folder = rupd::data::project_data(data, dir).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("spare.json"), r#"{"count": 0}"#).unwrap();
+}
+
 pub fn start_in(dir: tempfile::TempDir, data: tempfile::TempDir, fake: &[(&str, &str)]) -> Project {
     launch(dir, data, fake, false)
 }
