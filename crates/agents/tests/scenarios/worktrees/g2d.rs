@@ -1,6 +1,6 @@
 //! G2d a new Agent starts within 300 ms when a Spare Worktree is free (`scenarios/worktrees.md`).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::g2c::Remote;
 use super::spare::{kept, ready};
