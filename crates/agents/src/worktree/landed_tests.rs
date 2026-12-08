@@ -90,10 +90,12 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
+    /// `Git::state`, which the fold (WF8928) answers the same.
     fn state(&self) -> contracts::agent::WorktreeState {
-        Git::from_env()
-            .state(&self.project, &self.worktree)
-            .unwrap()
+        let git = Git::from_env();
+        let state = git.state(&self.project, &self.worktree).unwrap();
+        assert_eq!(git.fold(&self.worktree).unwrap().state(), state);
+        state
     }
 
     /// What the Agent's commit lands as on `origin/main`, pushed from the other folder.
