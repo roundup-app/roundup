@@ -1,6 +1,6 @@
 import type { Browser, BrowserContext, Page } from "playwright";
 import { SURFACES } from "./startMeasure";
-import type { StartReadings, Surface } from "./startMeasure";
+import type { StartPair, StartReadings, Surface } from "./startMeasure";
 
 declare global {
   interface Window {
@@ -85,26 +85,30 @@ const measureLoad = async (context: BrowserContext, origin: string, surface: Sur
   }
 };
 
-/** R8935d: `loads` page starts of each surface in Chromium against the built harness at `origin`, one warm-up start first. */
-export const measureStart = async (browser: Browser, origin: string, loads: number): Promise<StartReadings> => {
+/** R8935d: `loads` page starts of each surface in Chromium against the built harnesses of the merge-base and of head, one warm-up start of each first, the two interleaved (base, head, base, head, …) so a slow stretch of the host weighs on both. */
+export const measureStart = async (browser: Browser, origins: { base: string; head: string }, loads: number): Promise<StartPair> => {
   const context = await browser.newContext({ viewport: { width: 1512, height: 950 } });
-  const readings: StartReadings = { firstRailRowMs: [], clickToLayoutMs: { pad: [], todo: [], changes: [] } };
+  const empty = (): StartReadings => ({ firstRailRowMs: [], clickToLayoutMs: { pad: [], todo: [], changes: [] } });
+  const pair: StartPair = { base: empty(), head: empty() };
 
   try {
     await context.addInitScript(PROBE);
-    await measureLoad(context, origin, "todo");
+    await measureLoad(context, origins.base, "todo");
+    await measureLoad(context, origins.head, "todo");
 
     for (const surface of SURFACES) {
       for (let load = 0; load < loads; load++) {
-        const { firstRailRow, open } = await measureLoad(context, origin, surface);
+        for (const side of ["base", "head"] as const) {
+          const { firstRailRow, open } = await measureLoad(context, origins[side], surface);
 
-        readings.firstRailRowMs.push(firstRailRow);
-        readings.clickToLayoutMs[surface].push(open);
+          pair[side].firstRailRowMs.push(firstRailRow);
+          pair[side].clickToLayoutMs[surface].push(open);
+        }
       }
     }
   } finally {
     await context.close();
   }
 
-  return readings;
+  return pair;
 };

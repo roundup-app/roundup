@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -6,52 +7,82 @@ import type { Browser } from "playwright";
 import { build, preview } from "vite";
 import { expect, it } from "vitest";
 import { chromePath } from "../testing/chromePage";
-import baseline from "../../budgets/start-baseline.json";
 import { judgeStart } from "./startMeasure";
+import type { StartReadings } from "./startMeasure";
 import { measureStart } from "./startRun";
 
 const LOADS = 8;
 
 const HARNESS = "/harness.html";
 
-it("r8935d_the_first_rail_row_and_first_opens_stay_within_10_percent_of_their_baseline_in_chromium", async () => {
+const REPO = join(process.cwd(), "../..");
+
+const git = (...args: string[]) => execFileSync("git", args, { cwd: REPO, encoding: "utf8" }).trim();
+
+/** The merge-base's commit: CI's `BASE` (the main-side parent of the tested merge), else where this branch left origin/main. */
+const baseCommit = () => git("rev-parse", "--verify", `${process.env["BASE"] || git("merge-base", "origin/main", "HEAD")}^{commit}`);
+
+/** Builds the harness page of the app in `app` into `dist`. */
+const buildHarness = (app: string, dist: string) => build({ configFile: join(app, "vite.config.ts"), root: app, logLevel: "silent", build: { outDir: dist, emptyOutDir: true, rolldownOptions: { input: { harness: join(app, HARNESS) } } } });
+
+const serve = async (app: string, dist: string) => {
+  const server = await preview({ root: app, configFile: false, logLevel: "silent", build: { outDir: dist }, preview: { port: 0, host: "127.0.0.1" } });
+
+  return { server, origin: server.resolvedUrls?.local[0] ?? "" };
+};
+
+it("r8935d_the_first_rail_row_and_first_opens_stay_within_10_percent_of_the_merge_base_in_one_chromium_job", async () => {
   const found = chromePath();
 
   if (!found) throw new Error("R8935d needs Chromium: an unmeasured stage is exit 2, never a pass");
 
-  const dist = await mkdtemp(join(tmpdir(), "roundup-start-"));
+  const scratch = await mkdtemp(join(tmpdir(), "roundup-start-"));
+  const checkout = join(REPO, "target", `start-base-${process.pid}`);
   let browser: Browser | undefined;
-  let server: Awaited<ReturnType<typeof preview>> | undefined;
+  const servers: Awaited<ReturnType<typeof preview>>[] = [];
 
   try {
-    await build({ configFile: join(process.cwd(), "vite.config.ts"), root: process.cwd(), logLevel: "silent", build: { outDir: dist, emptyOutDir: true, rolldownOptions: { input: { harness: join(process.cwd(), HARNESS) } } } });
-    server = await preview({ root: process.cwd(), configFile: false, logLevel: "silent", build: { outDir: dist }, preview: { port: 0, host: "127.0.0.1" } });
+    await mkdir(join(REPO, "target"), { recursive: true });
+    git("worktree", "add", "--detach", checkout, baseCommit());
+    await symlink(join(REPO, "node_modules"), join(checkout, "node_modules"));
+    await symlink(join(process.cwd(), "node_modules"), join(checkout, "apps/desktop/node_modules"));
+
+    const baseApp = join(checkout, "apps/desktop");
+
+    await buildHarness(baseApp, join(scratch, "base"));
+    await buildHarness(process.cwd(), join(scratch, "head"));
+
+    const base = await serve(baseApp, join(scratch, "base"));
+    const head = await serve(process.cwd(), join(scratch, "head"));
+
+    servers.push(base.server, head.server);
     browser = await chromium.launch({ executablePath: found });
 
-    const report = judgeStart(await measureStart(browser, server.resolvedUrls?.local[0] ?? "", LOADS), baseline);
-    const out = join(process.cwd(), "../../target");
+    const report = judgeStart(await measureStart(browser, { base: base.origin, head: head.origin }, LOADS));
 
-    await mkdir(out, { recursive: true });
-    await writeFile(join(out, "start-measure.json"), JSON.stringify(report, null, 2));
+    await writeFile(join(REPO, "target", "start-measure.json"), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report, null, 2));
     expect(report.diagnostic).toEqual([]);
     expect(report.exit).toBe(0);
   } finally {
     await browser?.close();
-    await server?.close();
-    await rm(dist, { recursive: true, force: true });
+    await Promise.all(servers.map(server => server.close()));
+    await rm(scratch, { recursive: true, force: true });
+    await rm(checkout, { recursive: true, force: true });
+    git("worktree", "prune");
   }
-}, 240_000);
+}, 480_000);
 
-it("r8935d_a_stage_with_no_reading_exits_2_and_a_reading_over_its_baseline_plus_10_percent_exits_1", () => {
-  const base = { firstRailRowMs: 800, clickToLayoutP95Ms: { pad: 100, todo: 100, changes: 100 } };
-  const ok = { firstRailRowMs: [800], clickToLayoutMs: { pad: [100], todo: [100], changes: [100] } };
+it("r8935d_a_stage_with_no_reading_exits_2_and_head_over_10_percent_slower_than_base_exits_1", () => {
+  const readings = (rail: number, pad: number, todo: number, changes: number): StartReadings => ({ firstRailRowMs: [rail], clickToLayoutMs: { pad: [pad], todo: [todo], changes: [changes] } });
+  const base = readings(800, 100, 100, 100);
 
-  expect(judgeStart(ok, base).exit).toBe(0);
-  expect(judgeStart(ok, base).overTarget).toHaveLength(4);
-  expect(judgeStart({ ...ok, clickToLayoutMs: { ...ok.clickToLayoutMs, todo: [] } }, base).exit).toBe(2);
-  expect(judgeStart({ ...ok, firstRailRowMs: [] }, base).exit).toBe(2);
-  expect(judgeStart({ ...ok, firstRailRowMs: [881] }, base).exit).toBe(1);
-  expect(judgeStart({ ...ok, clickToLayoutMs: { ...ok.clickToLayoutMs, pad: [100, 111] } }, base).exit).toBe(1);
-  expect(judgeStart({ firstRailRowMs: [250], clickToLayoutMs: { pad: [10], todo: [10], changes: [10] } }, base).overTarget).toEqual([]);
+  expect(judgeStart({ base, head: readings(800, 100, 100, 100) }).exit).toBe(0);
+  expect(judgeStart({ base, head: readings(800, 100, 100, 100) }).overTarget).toHaveLength(4);
+  expect(judgeStart({ base, head: readings(880, 110, 110, 110) }).exit).toBe(0);
+  expect(judgeStart({ base, head: readings(881, 100, 100, 100) }).exit).toBe(1);
+  expect(judgeStart({ base, head: readings(800, 100, 100, 111) }).exit).toBe(1);
+  expect(judgeStart({ base, head: { ...readings(800, 100, 100, 100), clickToLayoutMs: { pad: [100], todo: [], changes: [100] } } }).exit).toBe(2);
+  expect(judgeStart({ base: { ...base, firstRailRowMs: [] }, head: readings(800, 100, 100, 100) }).exit).toBe(2);
+  expect(judgeStart({ base: readings(250, 10, 10, 10), head: readings(250, 10, 10, 10) }).overTarget).toEqual([]);
 });

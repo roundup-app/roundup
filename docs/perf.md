@@ -635,15 +635,8 @@ The Linux runner spawns a process in about 1 ms, so the cut there (29%) understa
 
 ## R8935d page start and first opens (web harness on CI)
 
-`apps/desktop/src/perf/r8935d_start_browser.test.ts` builds the harness page, serves it and drives it in Playwright's Chromium with the fake Daemon (`src/perf/startRun.ts`, judged by `src/perf/startMeasure.ts`). Per page start it records the time to the first `.rail-row` and, once the page is idle, the click-to-first-layout of one Pad, Todo or Changes open; the Rail row is judged on its median and each open on its p95. The gate fails a stage more than 10% over its baseline below (`apps/desktop/budgets/start-baseline.json`), as `just perf` does for AGENTS.md rule 7. The target stays 300 ms for the first Rail row and 16 ms p95 for each open; the report lists every stage over it under `overTarget`. #8935 works toward the Rail row, #9119 toward the three opens. A stage with no reading is exit 2 (`scenarios/perf.md` R7). The report is written to `target/start-measure.json`. The Mac window timing is no CI gate.
+`apps/desktop/src/perf/r8935d_start_browser.test.ts` builds the harness page, serves it and drives it in Playwright's Chromium with the fake Daemon (`src/perf/startRun.ts`, judged by `src/perf/startMeasure.ts`). Per page start it records the time to the first `.rail-row` and, once the page is idle, the click-to-first-layout of one Pad, Todo or Changes open; the Rail row is judged on its median and each open on its p95. The test builds the merge-base's harness (`BASE`, the main-side parent of the tested merge in CI, else `git merge-base origin/main HEAD`) beside head's and interleaves their page starts, base then head, 8 each, in one job; a stage fails when head is more than 10% slower than the merge-base's same stage, the same-job pair of this table's `Regression above 10% fails` row, so runner speed cancels. The target stays 300 ms for the first Rail row and 16 ms p95 for each open; the report lists every stage over it under `overTarget`. #8935 works toward the Rail row, #9119 toward the three opens. A stage with no reading is exit 2 (`scenarios/perf.md` R7). The report is written to `target/start-measure.json`. The Mac window timing is no CI gate.
 
 `entryGzipBytes` in `apps/desktop/budgets/startup.json` is 656393: the entry graph of `pnpm --filter desktop build` at `f8eb6645a` is 625136 gzip bytes (1809617 raw), plus 5%. `check:startup` exits 0 against it.
 
-Baseline: the median of 5 runs of the `check.yml` web lane on GitHub-hosted runners, head `0d12dae1b` (production build of the harness, Chromium, fake Daemon, 8 page starts per surface, 2026-12-07). A PR that speeds a stage lowers its baseline here and in `start-baseline.json`; none raises one to pass.
-
-| Stage | Baseline (median of 5) | Range of the 5 | Target |
-|---|---|---|---|
-| Page start to first Rail row (median) | 686 ms | 583 to 912 ms | 300 ms |
-| Pad click to layout (p95) | 163 ms | 118 to 222 ms | 16 ms |
-| Todo click to layout (p95) | 64 ms | 54 to 88 ms | 16 ms |
-| Changes click to layout (p95) | 428 ms | 344 to 562 ms | 16 ms |
+Measured on CI (check.yml web lane, five runs of one job, 2026-12-07; for reading only, none gates): Rail row median 583 to 912 ms, Pad p95 118 to 222 ms, Todo p95 54 to 88 ms, Changes p95 344 to 562 ms. A reading from one run alone moves by 1.6 to 1.9 times between runners, which is why the gate pairs.

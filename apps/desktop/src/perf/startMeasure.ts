@@ -7,60 +7,60 @@ export type Surface = (typeof SURFACES)[number];
 /** R8935d: the target of `scenarios/perf-app-start.md`; the first Rail row is read on its median, an open on its p95. A reading over it is reported, never a failure. */
 export const START_TARGETS = { firstRailRowMs: 300, clickToLayoutP95Ms: 16 } as const;
 
-/** R8935d: the recorded baseline per stage (`budgets/start-baseline.json`, with its build and runner in `docs/perf.md`); a stage fails over `REGRESSION` above it, as `just perf` does (rule 7). */
-export type StartBaseline = { firstRailRowMs: number; clickToLayoutP95Ms: Record<Surface, number> };
-
-export const REGRESSION = 1.1;
+/** R8935d: a stage fails when head is more than this much slower than the merge-base's same stage, measured in the same job (rule 7, R16's pair). */
+export const SLOWER = 1.1;
 
 export type StartReadings = { firstRailRowMs: number[]; clickToLayoutMs: Record<Surface, number[]> };
 
+export type StartPair = { base: StartReadings; head: StartReadings };
+
+export type Stage = "firstRailRow" | Surface;
+
+export type StageReport = { n: number; base: number | null; head: number | null; ratio: number | null };
+
 export type StartReport = {
   exit: 0 | 1 | 2;
-  firstRailRow: { n: number; median: number | null };
-  clickToLayout: Record<Surface, { n: number; p95: number | null }>;
+  stages: Record<Stage, StageReport>;
   diagnostic: string[];
-  /** Stages over their target: the work of the Issues toward 300 ms / 16 ms. */
+  /** Head's stages over their target: the work of the Issues toward 300 ms / 16 ms. */
   overTarget: string[];
 };
 
 const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
 
-/** R7: a stage with no reading is exit 2, never a pass; a reading more than 10% over its baseline is exit 1. */
-export const judgeStart = (readings: StartReadings, baseline: StartBaseline): StartReport => {
+const read = (values: number[], at: number) => (values.length === 0 ? null : percentile(sorted(values), at));
+
+/** R7: a stage with no reading on either side is exit 2, never a pass; head more than 10% slower than base is exit 1. */
+export const judgeStart = ({ base, head }: StartPair): StartReport => {
   const diagnostic: string[] = [];
   const overTarget: string[] = [];
-  const rows = sorted(readings.firstRailRowMs);
-  const median = rows.length === 0 ? null : percentile(rows, 0.5);
   let over = false;
 
-  if (median === null) diagnostic.push("unmeasured: first Rail row");
-  else {
-    const limit = baseline.firstRailRowMs * REGRESSION;
+  const stage = (name: Stage, baseValues: number[], headValues: number[], at: number, target: number): StageReport => {
+    const b = read(baseValues, at);
+    const h = read(headValues, at);
 
-    if (median > limit) { over = true; diagnostic.push(`first Rail row median ${median.toFixed(1)} ms is over its baseline ${baseline.firstRailRowMs} ms plus 10%`); }
+    if (b === null || h === null) { diagnostic.push(`unmeasured: ${name}`);
 
-    if (median > START_TARGETS.firstRailRowMs) overTarget.push(`first Rail row median ${median.toFixed(1)} ms, target ${START_TARGETS.firstRailRowMs} ms`);
-  }
+ return { n: headValues.length, base: b, head: h, ratio: null }; }
 
-  const surfaceReport = (surface: Surface) => {
-    const samples = sorted(readings.clickToLayoutMs[surface]);
-    const p95 = samples.length === 0 ? null : percentile(samples, 0.95);
+    const ratio = h / b;
 
-    if (p95 === null) diagnostic.push(`unmeasured: ${surface} click to layout`);
-    else {
-      const base = baseline.clickToLayoutP95Ms[surface];
+    if (ratio > SLOWER) { over = true; diagnostic.push(`${name} ${h.toFixed(1)} ms is ${ratio.toFixed(2)} times the merge-base's ${b.toFixed(1)} ms, over ${SLOWER}`); }
 
-      if (p95 > base * REGRESSION) { over = true; diagnostic.push(`${surface} click-to-layout p95 ${p95.toFixed(1)} ms is over its baseline ${base} ms plus 10%`); }
+    if (h > target) overTarget.push(`${name} ${h.toFixed(1)} ms, target ${target} ms`);
 
-      if (p95 > START_TARGETS.clickToLayoutP95Ms) overTarget.push(`${surface} click-to-layout p95 ${p95.toFixed(1)} ms, target ${START_TARGETS.clickToLayoutP95Ms} ms`);
-    }
-
-    return { n: samples.length, p95 };
+    return { n: headValues.length, base: b, head: h, ratio };
   };
 
-  const clickToLayout = { pad: surfaceReport("pad"), todo: surfaceReport("todo"), changes: surfaceReport("changes") };
+  const stages = {
+    firstRailRow: stage("firstRailRow", base.firstRailRowMs, head.firstRailRowMs, 0.5, START_TARGETS.firstRailRowMs),
+    pad: stage("pad", base.clickToLayoutMs.pad, head.clickToLayoutMs.pad, 0.95, START_TARGETS.clickToLayoutP95Ms),
+    todo: stage("todo", base.clickToLayoutMs.todo, head.clickToLayoutMs.todo, 0.95, START_TARGETS.clickToLayoutP95Ms),
+    changes: stage("changes", base.clickToLayoutMs.changes, head.clickToLayoutMs.changes, 0.95, START_TARGETS.clickToLayoutP95Ms),
+  };
 
   const unmeasured = diagnostic.some(line => line.startsWith("unmeasured"));
 
-  return { exit: unmeasured ? 2 : over ? 1 : 0, firstRailRow: { n: rows.length, median }, clickToLayout, diagnostic, overTarget };
+  return { exit: unmeasured ? 2 : over ? 1 : 0, stages, diagnostic, overTarget };
 };
