@@ -259,14 +259,12 @@ pub fn with_defaults(mut pair: Resolved, role: Role, child: bool, scout: bool) -
 /// name a listed Engine; one the Daemon does not list is `INVALID_PARAMS`. This reads the call's
 /// own param, never an Engine roundup materialized.
 pub fn check_engine(engine: Option<&str>) -> Result<(), RpcError> {
-    if let Some(id) = engine {
-        if !list().engines.iter().any(|offer| offer.id == id) {
-            return Err(invalid(format!(
-                "engine {id:?} is not one the Daemon lists"
-            )));
-        }
+    match engine {
+        Some(id) if !list().engines.iter().any(|offer| offer.id == id) => Err(invalid(format!(
+            "engine {id:?} is not one the Daemon lists"
+        ))),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// U3801: an Agent cannot select broader launch permissions on the user's behalf.
