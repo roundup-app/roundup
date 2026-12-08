@@ -66,7 +66,7 @@ export type RailState = {
   /** U5991a: show Row `id`'s program as stopped (`exit`) or running (`null`) at once; the returned call lifts it. */
   drawExit(id: string, exit: ExitState | null): () => void;
   /** U5991a: show a new Row of `kind` named `name` under `parent` at once; the returned call lifts it once the refreshed tree holds the Daemon's Row. */
-  drawNew(kind: "agent" | "workstream", name: string, parent: string | null): () => void;
+  drawNew(kind: "agent" | "workstream", name: string, parent: string | null, selecting?: boolean): () => void;
   /** U5991a: show Rows `ids` grouped under a new Workstream at the first one's place at once. */
   drawGroup(ids: readonly string[], name: string): () => void;
   /** U5991a: remember the Rows `ids` that a removal took, as they stood, for the undo that returns them. */
@@ -196,13 +196,15 @@ let provisionalCount = 0;
 
 const PROVISIONAL = "provisional-";
 
+const nextProvisionalId = () => `${PROVISIONAL}${++provisionalCount}`;
+
 /** U5991a: whether `node` is a drawn Row that the Daemon does not hold yet. */
 export const isProvisional = (node: RailNode): boolean => node.id.startsWith(PROVISIONAL);
 
 /** U5991a: the Row a new Agent or Workstream shows until the Daemon's own arrives; it carries no Terminal. */
-const provisionalRow = (tree: readonly RailNode[], kind: "agent" | "workstream", name: string, parent: string | null): DoorNode => {
+const provisionalRow = (tree: readonly RailNode[], kind: "agent" | "workstream", name: string, parent: string | null, id = nextProvisionalId()): DoorNode => {
   const door = {
-    id: `${PROVISIONAL}${++provisionalCount}`,
+    id,
     name,
     parent,
     order: tree.reduce((next, each) => each.parent === parent ? Math.max(next, each.order + 1) : next, 0),
@@ -429,13 +431,14 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
     selectionRevision++;
     seenAtSelect = new Set(untrack(() => latest(() => model.tree.map(node => node.id))));
     // A refresh may have written the tree while async work still holds the write back: `latest` sees the row `refresh` just fetched.
-    const next = id !== null && untrack(() => latest(() => model.tree.some((node) => node.id === id))) ? id : null;
+    const next = id !== null && (id.startsWith(PROVISIONAL) || untrack(() => latest(() => model.tree.some((node) => node.id === id)))) ? id : null;
 
     setTerminalFocus(() => focus);
     setSelectionIntent(intent ?? "select");
     setRestored(false);
     setSelected(next);
-    save({ selected: next, collapsed: [...reveal(next)] });
+
+    if (!next?.startsWith(PROVISIONAL)) save({ selected: next, collapsed: [...reveal(next)] });
   };
 
   const hasLiveTerminal = (node: RailNode) => isDoor(node) && node.terminal_id !== null && !(node.terminal_id in model.exited);
@@ -475,7 +478,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
   const reselect = (tree: readonly RailNode[], before: readonly Pick<RailNode, "id" | "kind" | "parent">[]) => {
     const id = selected();
 
-    if (id === null || tree.some((node) => node.id === id)) return;
+    if (id === null || id.startsWith(PROVISIONAL) || tree.some((node) => node.id === id)) return;
 
     const taker = handoffTaker(before, tree, id, seenAtSelect);
 
@@ -507,7 +510,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
   };
 
   /** U7916: the one step every user add goes through. */
-  const wantedRows = createWantedRows(() => untrack(() => latest(() => model.tree)), () => selectionRevision, select);
+  const wantedRows = createWantedRows(() => untrack(() => latest(() => model.tree)), () => selectionRevision, select, selected);
 
   /** Once the tree holds the Workstream just created, start its Door; its selection is `adding`'s. */
   const openWanted = (tree: readonly RailNode[]) => {
@@ -734,7 +737,7 @@ export const createRailState = (app: AppSeam, events: Events, storage?: RailStor
         try { await state.refresh(); } finally { lift(); }
       };
     },
-    drawNew: (kind, name, parent) => state.draw(tree => [...tree, provisionalRow(tree, kind, name, parent)], { kind, parent }),
+    drawNew: (kind, name, parent, selecting = false) => wantedRows.drawn(selecting, kind, parent, nextProvisionalId(), id => state.draw(tree => [...tree, provisionalRow(tree, kind, name, parent, id)], { kind, parent })),
     drawGroup: (ids, name) => state.draw(tree => {
       const first = tree.find(each => ids.includes(each.id));
       const row = { ...provisionalRow(tree, "workstream", name, first?.parent ?? null), order: first?.order ?? 0 };

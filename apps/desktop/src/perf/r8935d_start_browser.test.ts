@@ -1,0 +1,92 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright";
+import type { Browser } from "playwright";
+import { build, preview } from "vite";
+import { expect, it } from "vitest";
+import { chromePath } from "../testing/chromePage";
+import { judgeStart } from "./startMeasure";
+import type { StartReadings } from "./startMeasure";
+import { measureStart } from "./startRun";
+
+const LOADS = 20;
+
+const HARNESS = "/harness.html";
+
+const REPO = join(process.cwd(), "../..");
+
+const git = (...args: string[]) => execFileSync("git", args, { cwd: REPO, encoding: "utf8" }).trim();
+
+/** The merge-base's commit: CI's `BASE` (the main-side parent of the tested merge), else where this branch left origin/main. */
+const baseCommit = () => git("rev-parse", "--verify", `${process.env["BASE"] || git("merge-base", "origin/main", "HEAD")}^{commit}`);
+
+/** Builds the harness page of the app in `app` into `dist`. */
+const buildHarness = (app: string, dist: string) => build({ configFile: join(app, "vite.config.ts"), root: app, logLevel: "silent", build: { outDir: dist, emptyOutDir: true, rolldownOptions: { input: { harness: join(app, HARNESS) } } } });
+
+const serve = async (app: string, dist: string) => {
+  const server = await preview({ root: app, configFile: false, logLevel: "silent", build: { outDir: dist }, preview: { port: 0, host: "127.0.0.1" } });
+
+  return { server, origin: server.resolvedUrls?.local[0] ?? "" };
+};
+
+it("r8935d_the_first_rail_row_and_first_opens_stay_within_10_percent_of_the_merge_base_in_one_chromium_job", async () => {
+  const found = chromePath();
+
+  if (!found) throw new Error("R8935d needs Chromium: an unmeasured stage is exit 2, never a pass");
+
+  const scratch = await mkdtemp(join(tmpdir(), "roundup-start-"));
+  const checkout = join(REPO, "target", `start-base-${process.pid}`);
+  let browser: Browser | undefined;
+  const servers: Awaited<ReturnType<typeof preview>>[] = [];
+
+  try {
+    await mkdir(join(REPO, "target"), { recursive: true });
+    git("worktree", "add", "--detach", checkout, baseCommit());
+    await symlink(join(REPO, "node_modules"), join(checkout, "node_modules"));
+    await symlink(join(process.cwd(), "node_modules"), join(checkout, "apps/desktop/node_modules"));
+
+    const baseApp = join(checkout, "apps/desktop");
+
+    await buildHarness(baseApp, join(scratch, "base"));
+    await buildHarness(process.cwd(), join(scratch, "head"));
+
+    const base = await serve(baseApp, join(scratch, "base"));
+    const head = await serve(process.cwd(), join(scratch, "head"));
+
+    servers.push(base.server, head.server);
+    browser = await chromium.launch({ executablePath: found });
+
+    const report = judgeStart(await measureStart(browser, { base: base.origin, head: head.origin }, LOADS));
+
+    await writeFile(join(REPO, "target", "start-measure.json"), JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(report, null, 2));
+    expect(report.diagnostic).toEqual([]);
+    expect(report.exit).toBe(0);
+  } finally {
+    await browser?.close();
+    await Promise.all(servers.map(server => server.close()));
+    await rm(scratch, { recursive: true, force: true });
+    await rm(checkout, { recursive: true, force: true });
+    git("worktree", "prune");
+  }
+}, 480_000);
+
+it("r8935d_a_stage_with_no_reading_exits_2_and_head_over_10_percent_slower_than_base_exits_1", () => {
+  const readings = (rail: number, pad: number, todo: number, changes: number): StartReadings => ({ firstRailRowMs: [rail], clickToLayoutMs: { pad: [pad], todo: [todo], changes: [changes] } });
+  const slowStart = (values: StartReadings): StartReadings => ({ ...values, clickToLayoutMs: { ...values.clickToLayoutMs, pad: [100, 100, 100, 100, 500] } });
+  const base = readings(800, 100, 100, 100);
+
+  expect(judgeStart({ base, head: readings(800, 100, 100, 100) }).exit).toBe(0);
+  expect(judgeStart({ base, head: readings(800, 100, 100, 100) }).overTarget).toHaveLength(4);
+  expect(judgeStart({ base, head: readings(880, 110, 110, 110) }).exit).toBe(0);
+  expect(judgeStart({ base, head: readings(881, 100, 100, 100) }).exit).toBe(1);
+  expect(judgeStart({ base, head: readings(800, 100, 100, 111) }).exit).toBe(1);
+  expect(judgeStart({ base, head: { ...readings(800, 100, 100, 100), clickToLayoutMs: { pad: [100], todo: [], changes: [100] } } }).exit).toBe(2);
+  expect(judgeStart({ base: { ...base, firstRailRowMs: [] }, head: readings(800, 100, 100, 100) }).exit).toBe(2);
+  expect(judgeStart({ base: slowStart(base), head: slowStart(base) }).exit).toBe(0);
+  expect(judgeStart({ base: slowStart(base), head: { ...base, clickToLayoutMs: { ...base.clickToLayoutMs, pad: [100, 100, 100, 100, 5000] } } }).exit).toBe(1);
+  expect(judgeStart({ base, head: slowStart(base) }).exit).toBe(1);
+  expect(judgeStart({ base: readings(250, 10, 10, 10), head: readings(250, 10, 10, 10) }).overTarget).toEqual([]);
+});

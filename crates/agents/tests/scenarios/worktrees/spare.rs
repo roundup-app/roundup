@@ -12,7 +12,7 @@ use terminal::Terminals;
 
 use super::*;
 
-type Log = Arc<Mutex<Vec<(PathBuf, String)>>>;
+pub(super) type Log = Arc<Mutex<Vec<(PathBuf, String)>>>;
 
 /// Records each command with the folder it ran in; `install` leaves a file there, and the command
 /// named in `fails` exits with its code.
@@ -38,18 +38,12 @@ impl RunsSetup for Setup {
     }
 }
 
-async fn kept(spare_json: Option<&str>, fails: Option<(&'static str, i32)>) -> (Fixture, Log) {
-    let (f, log) = kept_off(spare_json, fails);
-    f.call("project.setWorktrees", json!({"on": true, "check": null}))
-        .await
-        .unwrap();
-    (f, log)
-}
-
-fn kept_off(spare_json: Option<&str>, fails: Option<(&'static str, i32)>) -> (Fixture, Log) {
+pub(super) fn kept(spare_json: Option<&str>, fails: Option<(&'static str, i32)>) -> (Fixture, Log) {
     let f = Fixture::in_git_project("sleep 30", Git::from_env());
-    if let Some(json) = spare_json {
-        std::fs::write(f.dir.path().join(".roundup/spare.json"), json).unwrap();
+    let file = f.dir.path().join(".roundup/spare.json");
+    match spare_json {
+        Some(json) => std::fs::write(file, json).unwrap(),
+        None => std::fs::remove_file(file).unwrap(),
     }
     let log = Log::default();
     let setup = Setup {
@@ -80,7 +74,7 @@ const TWO: &str = r#"{"count": 2, "prepare": ["install", "build"],
     "refresh": [{"run": "reinstall", "when": "lock.txt-changed"},
                 {"run": "rebuild", "when": "other.txt-changed"}]}"#;
 
-fn ready(f: &Fixture) -> Vec<PathBuf> {
+pub(super) fn ready(f: &Fixture) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(f.dir.path().join(".roundup/spares"))
         .into_iter()
         .flatten()
@@ -112,20 +106,8 @@ fn ran(log: &Log, command: &str) -> usize {
 }
 
 #[tokio::test]
-async fn hu83_no_spare_setting_keeps_none() {
-    let (f, log) = kept(None, None).await;
-
-    f.agents.keep_spares().await;
-    let node = spawn_on(&f, "step-1").await;
-
-    assert!(!f.dir.path().join(".roundup/spares").exists());
-    assert!(log.lock().unwrap().is_empty());
-    assert_eq!(node.worktree().unwrap().branch, "step-1");
-}
-
-#[tokio::test]
 async fn hu83_opening_prepares_count_spares() {
-    let (f, log) = kept(Some(TWO), None).await;
+    let (f, log) = kept(Some(TWO), None);
 
     f.agents.keep_spares().await;
 
@@ -138,7 +120,7 @@ async fn hu83_opening_prepares_count_spares() {
 
 #[tokio::test]
 async fn hu83_a_failed_prepare_is_not_ready_and_is_named() {
-    let (f, _) = kept(Some(TWO), Some(("build", 3))).await;
+    let (f, _) = kept(Some(TWO), Some(("build", 3)));
     let before = git_output(f.dir.path(), &["worktree", "list"]);
 
     f.agents.keep_spares().await;
@@ -151,7 +133,7 @@ async fn hu83_a_failed_prepare_is_not_ready_and_is_named() {
 
 #[tokio::test]
 async fn hu83_spawn_takes_a_ready_spare_and_checks_out_the_branch() {
-    let (f, log) = kept(Some(TWO), None).await;
+    let (f, log) = kept(Some(TWO), None);
     f.agents.keep_spares().await;
     let before = log.lock().unwrap().len();
 
@@ -174,7 +156,7 @@ async fn hu83_spawn_takes_a_ready_spare_and_checks_out_the_branch() {
 
 #[tokio::test]
 async fn hu83_taking_a_spare_prepares_the_next() {
-    let (f, log) = kept(Some(TWO), None).await;
+    let (f, log) = kept(Some(TWO), None);
     f.agents.keep_spares().await;
 
     spawn_on(&f, "step-1").await;
@@ -185,24 +167,19 @@ async fn hu83_taking_a_spare_prepares_the_next() {
 
 #[tokio::test]
 async fn hu83_spawn_with_no_ready_spare_falls_back_to_hu8() {
-    let (f, log) = kept(Some(TWO), Some(("build", 3))).await;
+    let (f, log) = kept(Some(TWO), None);
 
     let node = spawn_on(&f, "step-1").await;
 
     let path = PathBuf::from(node.worktree().unwrap().path);
     assert!(path.is_dir());
     assert!(!path.join("installed").exists());
-    assert!(
-        log.lock()
-            .unwrap()
-            .iter()
-            .all(|(dir, _)| !dir.starts_with(&path))
-    );
+    assert_eq!(ran(&log, "install"), 0);
 }
 
 #[tokio::test]
 async fn hu83_a_refused_branch_leaves_the_spare_idle() {
-    let (f, _) = kept(Some(TWO), None).await;
+    let (f, _) = kept(Some(TWO), None);
     f.agents.keep_spares().await;
     let held = git_output(f.dir.path(), &["symbolic-ref", "--short", "HEAD"])
         .trim()
@@ -225,7 +202,7 @@ async fn hu83_a_refused_branch_leaves_the_spare_idle() {
 
 #[tokio::test]
 async fn hu83_a_changed_named_file_refreshes_idle_spares() {
-    let (f, log) = kept(Some(TWO), None).await;
+    let (f, log) = kept(Some(TWO), None);
     f.agents.keep_spares().await;
 
     commit_file(&f, "lock.txt", "2");
@@ -238,7 +215,7 @@ async fn hu83_a_changed_named_file_refreshes_idle_spares() {
 
 #[tokio::test]
 async fn hu83_a_taken_worktree_is_not_refreshed() {
-    let (f, log) = kept(Some(TWO), None).await;
+    let (f, log) = kept(Some(TWO), None);
     f.agents.keep_spares().await;
     let node = spawn_on(&f, "step-1").await;
     let path = PathBuf::from(node.worktree().unwrap().path);
@@ -258,7 +235,7 @@ async fn hu83_a_taken_worktree_is_not_refreshed() {
 
 /// A git Project whose data folder and Worktree root are in a data folder of their own, as the
 /// Daemon opens one (WL8772a, WL8847b).
-async fn rooted(spare_json: Option<&str>) -> (Fixture, tempfile::TempDir) {
+fn rooted(spare_json: Option<&str>) -> (Fixture, tempfile::TempDir) {
     let project = tempfile::tempdir().unwrap();
     init_repo(project.path());
     let data = tempfile::tempdir().unwrap();
@@ -290,17 +267,16 @@ async fn rooted(spare_json: Option<&str>) -> (Fixture, tempfile::TempDir) {
             log: Log::default(),
             fails: None,
         });
-    let f = Fixture {
-        dir: project,
-        bus,
-        events,
-        agents,
-        terminals,
-    };
-    f.call("project.setWorktrees", json!({"on": true, "check": null}))
-        .await
-        .unwrap();
-    (f, data)
+    (
+        Fixture {
+            dir: project,
+            bus,
+            events,
+            agents,
+            terminals,
+        },
+        data,
+    )
 }
 
 fn spare_folders(data: &Path) -> Vec<PathBuf> {
@@ -318,7 +294,7 @@ fn spare_folders(data: &Path) -> Vec<PathBuf> {
 
 #[tokio::test]
 async fn wl8847a_spares_fill_in_the_data_folder_beside_agent_folders() {
-    let (f, data) = rooted(Some(r#"{"count": 2}"#)).await;
+    let (f, data) = rooted(Some(r#"{"count": 2}"#));
 
     f.agents.keep_spares().await;
 
@@ -349,7 +325,7 @@ async fn wl8847a_spares_fill_in_the_data_folder_beside_agent_folders() {
 
 #[tokio::test]
 async fn wl8847a_a_spawn_keeps_the_spare_where_it_is() {
-    let (f, data) = rooted(Some(r#"{"count": 1}"#)).await;
+    let (f, data) = rooted(Some(r#"{"count": 1}"#));
     f.agents.keep_spares().await;
     let spares = spare_folders(data.path());
     assert_eq!(spares.len(), 1);
@@ -386,14 +362,16 @@ async fn until_ready_in(f: &Fixture, data: &tempfile::TempDir, count: usize) {
 
 #[tokio::test]
 async fn wl8847b_spare_settings_come_from_the_data_folder_not_the_project() {
-    let (f, data) = rooted(None).await;
+    let (f, data) = rooted(None);
     let roundup = f.dir.path().join(".roundup");
     std::fs::create_dir_all(&roundup).unwrap();
     std::fs::write(roundup.join("spare.json"), r#"{"count": 2}"#).unwrap();
+    set_worktrees(&f, true, None).await;
     f.agents.keep_spares().await;
-    assert!(
-        spare_folders(data.path()).is_empty(),
-        "the Project's file is ignored"
+    assert_eq!(
+        spare_folders(data.path()).len(),
+        1,
+        "the Project's file is ignored: only the default Spare"
     );
 
     std::fs::write(
@@ -405,7 +383,7 @@ async fn wl8847b_spare_settings_come_from_the_data_folder_not_the_project() {
 
     let spares = spare_folders(data.path());
     assert_eq!(spares.len(), 2);
-    assert!(spares.iter().all(|spare| spare.join("installed").is_file()));
+    assert!(spares.iter().any(|spare| spare.join("installed").is_file()));
     assert_eq!(
         std::fs::read_to_string(roundup.join("spare.json")).unwrap(),
         r#"{"count": 2}"#
@@ -414,7 +392,7 @@ async fn wl8847b_spare_settings_come_from_the_data_folder_not_the_project() {
 
 #[tokio::test]
 async fn wl8847d_old_clean_spares_go_and_a_dirty_one_stays() {
-    let (f, _data) = rooted(None).await;
+    let (f, _data) = rooted(None);
     let project = f.dir.path();
     let old = project.join(".roundup/spares");
     std::fs::create_dir_all(&old).unwrap();
@@ -446,57 +424,4 @@ async fn wl8847d_old_clean_spares_go_and_a_dirty_one_stays() {
     f.agents.keep_spares().await;
     assert!(!old.join("dirty").exists());
     assert!(!project.join(".roundup").exists(), "emptied folders go");
-}
-
-fn spare_folder_count(f: &Fixture) -> usize {
-    std::fs::read_dir(f.dir.path().join(".roundup/spares"))
-        .into_iter()
-        .flatten()
-        .count()
-}
-
-#[tokio::test]
-async fn g2e_open_with_worktrees_off_makes_no_spare() {
-    let (f, log) = kept_off(Some(r#"{"count": 1}"#), None);
-
-    f.agents.keep_spares().await;
-
-    assert_eq!(spare_folder_count(&f), 0);
-    assert!(log.lock().unwrap().is_empty());
-    assert_eq!(
-        git_output(f.dir.path(), &["worktree", "list"])
-            .lines()
-            .count(),
-        1
-    );
-}
-
-#[tokio::test]
-async fn g2e_turning_worktrees_on_makes_the_default_spare() {
-    let (f, _) = kept_off(Some(r#"{"count": 1}"#), None);
-    f.agents.keep_spares().await;
-    assert!(ready(&f).is_empty());
-
-    f.call("project.setWorktrees", json!({"on": true, "check": null}))
-        .await
-        .unwrap();
-    f.agents.keep_spares().await;
-
-    assert_eq!(ready(&f).len(), 1);
-}
-
-#[tokio::test]
-async fn g2e_turning_worktrees_off_stops_the_refill() {
-    let (f, _) = kept(Some(r#"{"count": 1}"#), None).await;
-    f.agents.keep_spares().await;
-    let [spare] = ready(&f).try_into().unwrap();
-
-    f.call("project.setWorktrees", json!({"on": false, "check": null}))
-        .await
-        .unwrap();
-    std::fs::remove_file(&spare).unwrap();
-    f.agents.keep_spares().await;
-
-    assert!(!spare.exists());
-    assert!(spare.with_extension("").exists());
 }

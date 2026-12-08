@@ -216,7 +216,12 @@ impl Agents {
         };
         if let Some(order) = &order {
             let first = order::steer(order, spawn_prompt.as_deref());
-            if first.len() > crate::context_fit::MAX_BODY_BYTES {
+            let pin_len = params
+                .pin
+                .as_ref()
+                .and_then(order::pin_line)
+                .map_or(0, |line| "\n\n".len() + line.len());
+            if first.len() + pin_len > crate::context_fit::MAX_BODY_BYTES {
                 return Err(RpcError::new(
                     code::INVALID_PARAMS,
                     format!(
@@ -328,7 +333,7 @@ impl Agents {
             }
         }
         let size = terminal::window(params.cols.unwrap_or(80), params.rows.unwrap_or(24))?;
-        models::check_engine(&ctx.actor, params.engine.as_deref())?;
+        models::check_engine(params.engine.as_deref())?;
         models::check_permissions(&ctx.actor, params.permission_mode)?;
         if let Some(settings) = &params.launch.settings {
             // ST4: the Daemon refuses any caller but the user and the program before this; an

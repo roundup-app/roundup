@@ -92,7 +92,7 @@ Under rule 10 the implementation deletes these clauses and their tests; it migra
 | `⌘1`, `⌘2` focus the Rail and the pane | U41 | the keys |
 | `⇧⌘]`, `⇧⌘[` change Project | U186; `scenarios/project-tabs.md` Keys | the keys; the tabs stay clickable |
 | `⌘,` Models | U377, U480's Models test | the key and the Models button; U377 retires the sheet |
-| `⌘J`, `⇧⌘J` | U30, U45, U186 | replaced by leader `J`, `⇧J` (U2239) |
+| `⌘J` | U30, U45, U186 | replaced by leader `J` (U2239); `⇧⌘J` returned as U186b |
 | `⌘.`, `⇧⌘⌫` | U165 | replaced by leader `M`, `W` (U2239) |
 | `⌘\` | U370 | replaced by leader `B` (U2239, #4966) |
 | `⌘K` opens the switcher | U51 | replaced by leader `K` (U2239) |
@@ -100,7 +100,7 @@ Under rule 10 the implementation deletes these clauses and their tests; it migra
 
 U504's Ask bar shortcut is not in this set; a later scenario adds it as a leader key, never as a direct chord. U54's order list, U32's "same keys with Shift, Ctrl or Alt do nothing" and U358's modifier clauses stay for the keys that remain.
 
-Policy observer: `u2241_no_other_chord_is_taken_at_app_scope` fails a chord added beyond U2241’s allowlist, including its explicit later amendments. Builder validation follows the current Code recipe (`just ready` and changed-file related tests); named new tests above are implementation obligations, not asserted to exist on main.
+Policy observer: `u2241_no_other_chord_is_taken_at_app_scope` fails a chord added beyond U2241’s allowlist, including its explicit later amendments. U186b (2026-12-08) amends it with `⇧⌘J` (`meta+shift+KeyJ`), the direct route to leader `⇧J`. Builder validation follows the current Code recipe (`just ready` and changed-file related tests); named new tests above are implementation obligations, not asserted to exist on main.
 
 ## One press to what needs you (U4692)
 
