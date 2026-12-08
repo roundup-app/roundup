@@ -1,6 +1,8 @@
+import type { RailNode } from "@contracts/agent/RailNode";
 import { provideFocusTarget } from "../keys/focus";
 import { ChangesView } from "../changes/ChangesView";
 import { siblingsOf } from "../state/railTopology";
+import { isProvisional } from "../state/rail";
 import { EmptyState } from "../ink/EmptyState";
 import { makeEventListener } from "@solid-primitives/event-listener";
 import { makeResizeObserver } from "@solid-primitives/resize-observer";
@@ -72,6 +74,12 @@ const paneNotice = ({ given, retry, rail, screens, terminal }: {
  * `createEmulator` is the edge tests replace; the App passes none, except the keystroke run (`scenarios/perf.md` K3).
  * `over` floats over the Terminal's fixed top inset (LH6, LH12), out of the layout flow, so it never resizes the Terminal (U4590).
  */
+/** U6000f: a drawn Agent Row shows its name and `Starting…`; any other Agent without a Terminal says its output was not kept. */
+const emptyOutput = (node: RailNode) => isProvisional(node) ? { art: "meditating", title: node.name, line: copy.starting } as const : { art: "sitting-reading", title: copy.noOutputKeptFromAnEarlierRun, line: copy.emptyOutputLine } as const;
+
+/** A launch's terminal preparation hides the empty view, except for the drawn Row, which has no Terminal to wait for. */
+const hidesEmptyOutput = (node: RailNode, preparing: boolean) => preparing && !isProvisional(node);
+
 export const Pane = (props: { notice?: string | null; retryNotice?: (() => void) | undefined; createEmulator?: EmulatorFactory | undefined; screensRef?: (screens: Screens) => void; observeTerminal?: ((id: string | null) => void) | undefined; openObject?: ((url: string, surface: string) => void) | undefined; over?: JSX.Element; /** LH6: the links header laid over the Terminal's top edge. */ header?: JSX.Element }) => {
   const connected = useConnectedProject();
   const { rail } = connected;
@@ -156,7 +164,7 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
     }
   };
 
-  createEffect(rail.selected, () => { preparation?.abort(); }, { defer: true });
+  createEffect(rail.selected, id => { if (!untrack(() => rail.nodes.some(node => node.id === id && isProvisional(node)))) preparation?.abort(); }, { defer: true });
   onCleanup(() => { preparation?.abort(); rail.prepareTerminal = undefined; });
   let pendingFrame: number | null = null;
 
@@ -304,8 +312,8 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
       >
         <div class="pane-screen" {...centreState(connected, selected())} ref={element => { setScreen(element); resizeObserver?.observe(element); }} />
         <div class="pane-over">{props.over}</div><ReadOnlyMark selected={selected()} terminal={terminalId()} />{props.header}<PlayMarksHost connected={connected} selected={selected} screens={screens} screen={screen} /><StoppedBar selected={selected} />
-        <Show when={!preparing() && selected()?.kind === "agent" && terminalId() === null && (notice() === null || notice()?.kind === "command")}>
-          <EmptyState art="sitting-reading" {...{ title: copy.noOutputKeptFromAnEarlierRun }} line={copy.emptyOutputLine} />
+        <Show when={selected()?.kind === "agent" && !hidesEmptyOutput(selected()!, preparing()) && terminalId() === null && (notice() === null || notice()?.kind === "command")}>
+          <EmptyState {...emptyOutput(selected()!)} />
         </Show>
         <Show when={selected() === null && !["attention", "workstreams", "made"].some(connected.hasView)}>
           <EmptyState art="strolling" {...{ title: copy.noSelectionTitle }} line={copy.noSelectionLine} actions={[
