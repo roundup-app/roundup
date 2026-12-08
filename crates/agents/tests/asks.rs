@@ -544,7 +544,10 @@ async fn a42_dropping_a_placing_part_delivers_nothing() {
         .await
         .unwrap()
         .unwrap();
-    assert!(matches!(event.data, contracts::EventData::AskChanged { .. }));
+    assert!(matches!(
+        event.data,
+        contracts::EventData::AskChanged { .. }
+    ));
     let again = h
         .asks
         .call(
@@ -585,7 +588,11 @@ async fn a42_a_placement_answer_for_a_dropped_part_is_ignored() {
     let list = h.list().await;
     assert_eq!(list[0]["parts"].as_array().unwrap().len(), 1);
     assert_eq!(list[0]["parts"][0]["state"], "dropped");
-    let tree = h.agents.call(&h.ctx, "rail.tree", Value::Null).await.unwrap();
+    let tree = h
+        .agents
+        .call(&h.ctx, "rail.tree", Value::Null)
+        .await
+        .unwrap();
     assert_eq!(tree.as_array().unwrap().len(), 0);
 }
 
