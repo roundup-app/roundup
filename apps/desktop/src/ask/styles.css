@@ -86,7 +86,7 @@
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
 
 .ask-state:has(.ask-stop) {
@@ -196,7 +196,7 @@
   color: var(--grey);
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
 
 /* The picker's visible label would repeat its trigger; the accessible name stays. */
@@ -212,7 +212,7 @@
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
 
 .project-overview,
@@ -258,7 +258,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
 
 .overview-state {
@@ -360,7 +360,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
 
 .call-agent {
@@ -378,7 +378,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
 
 .call-state,
@@ -542,7 +542,6 @@
 
 .ask-body {
   position: relative;
-  display: grid;
   flex: 1;
   min-width: 0;
 }
@@ -558,8 +557,8 @@
 }
 
 .ask-tint {
-  grid-area: 1 / 1;
-  max-height: var(--order-field-max-height);
+  position: absolute;
+  inset: 0;
   box-sizing: border-box;
   padding: 0;
   font: inherit;
@@ -570,6 +569,11 @@
   pointer-events: none;
 }
 
+.ask-tint:has(.ask-ghost) {
+  display: flex;
+  white-space: pre;
+}
+
 .ask-token {
   visibility: visible;
   color: var(--row-open-wash);
@@ -577,8 +581,12 @@
 }
 
 .ask-ghost {
+  min-width: 0;
+  overflow: hidden;
   visibility: visible;
   color: var(--grey);
+  text-overflow: ellipsis;
+  white-space: pre;
 }
 
 .ask-tab-mark {
@@ -588,7 +596,6 @@
 }
 
 .ask-field .ask-input {
-  grid-area: 1 / 1;
   position: relative;
   min-height: 1lh;
   padding: 0;
