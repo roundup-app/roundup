@@ -18,6 +18,7 @@ mod read_only;
 mod reattach;
 pub mod reconcile;
 mod remote;
+mod slots;
 mod stream;
 pub use stream::InputEnded;
 mod recorder;
@@ -199,12 +200,14 @@ struct Entry {
     /// HU17: no PTY and no input; fed by `append`.
     read_only: bool,
     screen: Arc<Mutex<ScreenState>>,
+    /// ISE8838b: when the user last typed into this Terminal, by the Daemon's (tokio) clock.
+    last_user_input: Option<tokio::time::Instant>,
 }
 
 struct Shared {
     clock: Arc<dyn Fn() -> f64 + Send + Sync>,
     bus: Bus,
-    table: Mutex<BTreeMap<u64, Entry>>,
+    table: Mutex<slots::Table<Entry>>,
     /// Wait registrations exist until the original program ends, independently of its PTY.
     program_ends: Mutex<BTreeMap<u64, watch::Receiver<bool>>>,
     /// Env var names stripped from every spawned program's environment, however they reached the
@@ -217,12 +220,10 @@ struct Shared {
     /// PS5: whether `ESC ] 7501 ; ? ST` gets its reply. Off until the daemon reads the records (#5229): a
     /// program that sees the reply stops moving its title, which the Daemon's interrupt ack reads.
     answer_status_query: AtomicBool,
-    /// ISE8838b: when the user last typed into each Terminal, by the Daemon's (tokio) clock.
-    user_input: Mutex<BTreeMap<u64, tokio::time::Instant>>,
 }
 
 impl Shared {
-    fn table(&self) -> Result<MutexGuard<'_, BTreeMap<u64, Entry>>, Error> {
+    fn table(&self) -> Result<MutexGuard<'_, slots::Table<Entry>>, Error> {
         self.table.locked("terminal table lock")
     }
 
@@ -310,7 +311,7 @@ impl Terminals {
             shared: Arc::new(Shared {
                 bus,
                 clock: recorder::clock(),
-                table: Mutex::new(BTreeMap::new()),
+                table: Mutex::default(),
                 program_ends: Mutex::new(BTreeMap::new()),
                 clean_env: clean_env
                     .iter()
@@ -319,7 +320,6 @@ impl Terminals {
                 scheme: Mutex::new(None),
                 status: broadcast::channel(EVENT_BACKLOG).0,
                 answer_status_query: AtomicBool::new(false),
-                user_input: Mutex::new(BTreeMap::new()),
             }),
             integration_dir: dir.join("shell-integration"),
             next: AtomicU64::new(1),
@@ -523,6 +523,12 @@ impl Terminals {
         Ok(self.snapshot_in(id)?)
     }
 
+    /// The screen's `after` once the chunk it counts is in the log: `publish` holds the log's lock from
+    /// before it releases the screen, so the wait here makes `after` the log's end.
+    fn settled_after(state: &ScreenState) -> Result<u64, Error> {
+        Ok(state.log.locked("terminal log lock")?.end())
+    }
+
     fn snapshot_in(&self, id: &str) -> Result<Snapshot, Error> {
         let screen = self.screen(id)?;
         let mut state = screen.locked("terminal screen lock")?;
@@ -531,7 +537,7 @@ impl Terminals {
                 "terminal {id} screen is too large to snapshot"
             )));
         }
-        let after = state.after;
+        let after = Self::settled_after(&state)?;
         let parser = state
             .ensure_parser()
             .ok_or_else(|| Error::internal("terminal screen parser stopped"))?;
@@ -567,7 +573,7 @@ impl Terminals {
                 "terminal {id} screen is too large to read"
             )));
         }
-        let offset = state.log.end();
+        let offset = Self::settled_after(&state)?;
         let parser = state
             .ensure_parser()
             .ok_or_else(|| Error::internal("terminal screen parser stopped"))?;
@@ -598,7 +604,7 @@ impl Terminals {
                 .and_then(|r| state.cursors.get(r).copied())
                 .unwrap_or(0)
         });
-        let window = state.log.from(start)?;
+        let window = state.log.locked("terminal log lock")?.from(start)?;
         let read = output::read(&window, cap);
         if let Some(reader) = reader {
             state.cursors.insert(reader.to_owned(), read.next);
@@ -620,8 +626,8 @@ impl Terminals {
 
     fn window(&self, id: &str, after: u64) -> Result<output::Window, Error> {
         let screen = self.screen(id)?;
-        let state = screen.locked("terminal screen lock")?;
-        state.log.from(after)
+        let log = Arc::clone(&screen.locked("terminal screen lock")?.log);
+        log.locked("terminal log lock")?.from(after)
     }
 
     fn screen(&self, id: &str) -> Result<Arc<Mutex<ScreenState>>, Error> {
@@ -642,19 +648,17 @@ impl Terminals {
 
     /// ISE8838b: record that the user typed into Terminal `id` now.
     pub fn note_user_input(&self, id: &str) {
-        if let (Ok(number), Ok(mut input)) = (
-            parse_terminal_number(id),
-            self.shared.user_input.locked("user input lock"),
-        ) {
-            input.insert(number, tokio::time::Instant::now());
+        if let (Ok(number), Ok(mut table)) = (parse_terminal_number(id), self.shared.table())
+            && let Some(entry) = table.get_mut(&number)
+        {
+            entry.last_user_input = Some(tokio::time::Instant::now());
         }
     }
 
     /// ISE8838b: when the user last typed into Terminal `id`, if they did.
     pub fn last_user_input(&self, id: &str) -> Option<tokio::time::Instant> {
         let number = parse_terminal_number(id).ok()?;
-        let input = self.shared.user_input.locked("user input lock").ok()?;
-        input.get(&number).copied()
+        self.shared.table().ok()?.get(&number)?.last_user_input
     }
 
     /// U7889c: the oldest running Terminal of `owner` whose shell waits at its prompt by X15's
@@ -720,13 +724,10 @@ impl Terminals {
                 .output
                 .as_ref()
                 .ok_or_else(|| Error::not_found(format!("terminal {id}")))?;
-            // The reader sends a chunk under this lock, so the end read here is where the receiver starts.
-            let screen = Arc::clone(&entry.screen);
-            let state = screen.locked("terminal screen lock")?;
-            let start = state.after;
-            let receiver = sender.subscribe();
-            drop(state);
-            (start, receiver)
+            // The reader sends a chunk under the log's lock, so the end read here is where the receiver starts.
+            let log = Arc::clone(&entry.screen.locked("terminal screen lock")?.log);
+            let log = log.locked("terminal log lock")?;
+            (log.end(), sender.subscribe())
         };
         Ok(OutputStream {
             receiver,
