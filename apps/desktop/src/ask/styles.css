@@ -569,11 +569,6 @@
   pointer-events: none;
 }
 
-.ask-tint:has(.ask-ghost) {
-  display: flex;
-  white-space: pre;
-}
-
 .ask-token {
   visibility: visible;
   color: var(--row-open-wash);
@@ -581,7 +576,8 @@
 }
 
 .ask-ghost {
-  min-width: 0;
+  position: absolute;
+  width: -webkit-fill-available;
   overflow: hidden;
   visibility: visible;
   color: var(--grey);

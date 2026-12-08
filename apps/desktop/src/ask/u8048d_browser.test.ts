@@ -25,4 +25,7 @@ it.skipIf(!captureDir("U8048d")).each([1512, 388])("u8048d_the_guess_and_the_gho
   await lane.browser("type", ".ask-input", "Review the");
   await lane.until("!!document.querySelector('.ask-ghost')");
   await lane.capture("U8048d", "ghost");
+  await lane.browser("type", ".ask-input", " header sketch and compare the Rail rows against");
+  await lane.until("!!document.querySelector('.ask-ghost')");
+  await lane.capture("U8048d", "wrapped");
 }, 180_000);
