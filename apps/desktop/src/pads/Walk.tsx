@@ -64,7 +64,7 @@ const stripSide = (event: MouseEvent, area: HTMLElement, hasBack: boolean) => {
   return box.right - event.clientX < STRIP ? "right" : null;
 };
 
-/** U8081: a chevron in a strip of the step area; on the last step the right one is the Finish check mark and stays shown. */
+/** U8081: a chevron in a strip of the step area; on the last step the Finish check mark sits at the end of the step heading, clear of the text. */
 const Arrow = (props: { at: "left" | "right"; label: string; keyName: string; shown: boolean; finish?: boolean; onFocus: (at: "left" | "right" | null) => void; onPress: () => void }) => (
   <Tip kind="changing" text={`${props.label} (${props.keyName})`}>
     {trigger => (
@@ -245,6 +245,7 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
         <div class="walk-step" ref={slide}>
           <Show when={!bare()}><header class="walk-head">
             <h2 class="walk-title"><Marks marks={stepAt(index()).marks} /></h2>
+            <Show when={index() === last}><Arrow at="right" finish label={copy.walkFinish} keyName="Enter" shown onFocus={setFocused} onPress={next} /></Show>
           </header></Show>
           <div class="walk-body pad-body" ref={el => { body = el; makeEventListener(el, "scroll", measure, { capture: true }); }} data-more={more() ? "" : undefined}>
             <DrawerExpandContext value={null}><Loading>
@@ -253,7 +254,7 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
           </div>
         </div>
         <Show when={index() > 0}><Arrow at="left" label={copy.walkBack} keyName="←" shown={side() === "left" || focused() === "left"} onFocus={setFocused} onPress={() => go(index() - 1)} /></Show>
-        <Show when={!bare()}><Arrow at="right" finish={index() === last} label={index() === last ? copy.walkFinish : copy.walkNext} keyName={index() === last ? "Enter" : "→"} shown={side() === "right" || focused() === "right"} onFocus={setFocused} onPress={next} /></Show>
+        <Show when={!bare() && index() < last}><Arrow at="right" label={copy.walkNext} keyName="→" shown={side() === "right" || focused() === "right"} onFocus={setFocused} onPress={next} /></Show>
       </div>
     </section>
   );

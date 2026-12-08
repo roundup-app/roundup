@@ -75,7 +75,14 @@
 }
 
 .walk-arrow[data-finish] {
-  top: auto;
-  bottom: var(--space-4);
+  position: static;
+  flex: none;
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
   transform: none;
+}
+
+.walk-arrow[data-finish] svg {
+  inline-size: var(--space-5);
+  block-size: var(--space-5);
 }
