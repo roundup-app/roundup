@@ -293,6 +293,17 @@ pub(super) fn kept_agent(node: &RailNode, reason: KeptReason) -> KeptItem {
 }
 
 impl Agents {
+    /// RM9142d: delete the folders removals set aside and a stopped Daemon did not finish
+    /// deleting. Call once at the Daemon's start; it runs on a thread of its own.
+    pub fn delete_leftover_worktrees(&self) {
+        let (git, project) = (self.shared.git.clone(), self.shared.project_dir.clone());
+        tokio::task::spawn_blocking(move || {
+            for failure in git.delete_leftovers(&project) {
+                log::warn!("agents: could not delete a set-aside folder: {failure}");
+            }
+        });
+    }
+
     /// Read the retained operation after an uncertain reply, without repeating removal.
     pub fn rail_deletion(
         &self,
@@ -541,7 +552,8 @@ impl Shared {
                 .await?;
         }
         if let Some(worktree) = end.worktree {
-            let git = self.git.bounded();
+            // RM9142c: the reply has gone; this work has the unwatched budget.
+            let git = self.git.unwatched();
             let project = self.project_dir.clone();
             // SF8922a: another Agent may have taken the folder since the last refresh.
             self.refresh_occupied(&end.id);
