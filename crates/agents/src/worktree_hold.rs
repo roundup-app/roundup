@@ -138,7 +138,6 @@ impl Holds {
             .unwrap_or_else(|e| e.into_inner())
             .insert(id.to_owned(), kept);
     }
-
 }
 
 /// Which changes of the Worktree's own files matter: build output and the Daemon's own folder do not.
@@ -351,7 +350,11 @@ impl Shared {
             }
         };
         vec![
-            stream.register(&common.join("refs"), Scope::Tree, react(self.me.clone(), false)),
+            stream.register(
+                &common.join("refs"),
+                Scope::Tree,
+                react(self.me.clone(), false),
+            ),
             stream.register(&common, Scope::Folder, {
                 let packed = react(self.me.clone(), true);
                 move |change| {
@@ -368,10 +371,13 @@ impl Shared {
 /// and the evidence also when it names a head other than the branch's `head`.
 fn with_github(state: &mut WorktreeState, github: &github_fold::Folded, head: Option<&str>) {
     let behind = github.behind;
-    let moved = github.evidence.as_ref().is_some_and(|evidence| match evidence {
-        Evidence::Complete(read) | Evidence::Pending(read) => head != Some(read.head.as_str()),
-        Evidence::Incomplete(_) => false,
-    });
+    let moved = github
+        .evidence
+        .as_ref()
+        .is_some_and(|evidence| match evidence {
+            Evidence::Complete(read) | Evidence::Pending(read) => head != Some(read.head.as_str()),
+            Evidence::Incomplete(_) => false,
+        });
     state.evidence = github
         .evidence
         .clone()
@@ -475,7 +481,11 @@ impl Shared {
                 continue;
             }
             let Some(record) = self.node(&id).ok().and_then(|node| node.worktree()) else {
-                holds.asking.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+                holds
+                    .asking
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&id);
                 continue;
             };
             let me = self.me.clone();
@@ -495,7 +505,11 @@ impl Shared {
                     // Marked before the ask ends, so no moment shows neither.
                     let holds = &shared.worktree_holds;
                     holds.mark(&id, |_| {});
-                    holds.asking.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+                    holds
+                        .asking
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&id);
                 }
             });
         }

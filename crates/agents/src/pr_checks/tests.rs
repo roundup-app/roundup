@@ -65,7 +65,11 @@ printf 'HTTP/2.0 200 OK\nEtag: %s\n\n%s' "$tag" "$body"
     /// The branch's open PR at `url` on `head`, with auto-merge `armed` or not.
     pub(crate) fn pull(&self, url: &str, head: &str, armed: bool) {
         let number = url.rsplit('/').next().unwrap();
-        let auto = if armed { r#"{"merge_method":"merge"}"# } else { "null" };
+        let auto = if armed {
+            r#"{"merge_method":"merge"}"#
+        } else {
+            "null"
+        };
         self.put(
             "pull.json",
             &format!(
@@ -318,8 +322,20 @@ fn z3742o_remote_hosts_keep_their_classification() {
 
 #[test]
 fn nr10_same_pr_number_in_two_repositories_stays_distinct() {
-    let a = Gh::new("https://github.com/acme/widgets/pull/42", HEAD, PASS, REQUIRED).read();
-    let b = Gh::new("https://github.com/acme/gadgets/pull/42", HEAD, PASS, REQUIRED).read();
+    let a = Gh::new(
+        "https://github.com/acme/widgets/pull/42",
+        HEAD,
+        PASS,
+        REQUIRED,
+    )
+    .read();
+    let b = Gh::new(
+        "https://github.com/acme/gadgets/pull/42",
+        HEAD,
+        PASS,
+        REQUIRED,
+    )
+    .read();
     let (Evidence::Complete(a), Evidence::Complete(b)) = (a, b) else {
         panic!("both complete");
     };

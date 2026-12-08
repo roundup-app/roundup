@@ -175,10 +175,15 @@ fn read(
 ) -> Result<Folded, Gap> {
     let known = branch.folded.pull.as_ref().map(|pull| pull.number);
     let mut pull = match known {
-        Some(number) => get(asker, dir, branch, &format!("repos/{{owner}}/{{repo}}/pulls/{number}"))?
-            .map(|body| serde_json::from_slice::<Pull>(&body).map_err(|_| Gap::ReadFailed))
-            .transpose()?
-            .filter(|pull| pull.state == "open"),
+        Some(number) => get(
+            asker,
+            dir,
+            branch,
+            &format!("repos/{{owner}}/{{repo}}/pulls/{number}"),
+        )?
+        .map(|body| serde_json::from_slice::<Pull>(&body).map_err(|_| Gap::ReadFailed))
+        .transpose()?
+        .filter(|pull| pull.state == "open"),
         None => None,
     };
     if pull.is_none() {

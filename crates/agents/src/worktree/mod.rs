@@ -878,10 +878,10 @@ mod location;
 pub(crate) use error::{MISSING_REFUSAL, WorktreeError};
 use exclude::exclude_worktrees;
 #[cfg(test)]
+pub(crate) use fold::Reads as FoldReads;
+#[cfg(test)]
 pub(crate) use fold::tests::repository;
 pub(crate) use fold::{Changes, Fold};
-#[cfg(test)]
-pub(crate) use fold::Reads as FoldReads;
 pub use fresh::map_cwd;
 pub(crate) use fresh::spawn_trace;
 mod adopt;

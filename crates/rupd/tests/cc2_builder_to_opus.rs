@@ -55,7 +55,12 @@ fn forge(dir: &Path) {
     );
     git(
         dir,
-        &["remote", "add", "origin", "https://github.com/acme/widgets.git"],
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/widgets.git",
+        ],
     );
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();

@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
 use crate::github_fold::GithubFold;
-use crate::pr_checks::{Answer, Evidence, PrChecks};
 use crate::pr_checks::tests::{Gh, HEAD};
+use crate::pr_checks::{Answer, Evidence, PrChecks};
 use serde_json::{Value, json};
 use std::process::Command;
 use std::time::Instant;
@@ -79,16 +79,11 @@ impl Fixture {
     /// GitHub through `github`. `adopted` marks the first as an Adopted Worktree.
     async fn new(count: usize, github: GithubFold, adopted: bool) -> Self {
         let repo = repository();
-        git(repo.path(), &["remote", "add", "origin", "https://github.com/acme/one.git"]);
-        let (data, _bus, mut shared) = crate::store::tests::shared_over_temp_dir(Arc::new(|| {
-            i64::try_from(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_millis(),
-            )
-            .unwrap()
-        }));
+        git(
+            repo.path(),
+            &["remote", "add", "origin", "https://github.com/acme/one.git"],
+        );
+        let (data, _bus, mut shared) = crate::store::tests::shared_over_temp_dir(Arc::new(|| 0));
         {
             let shared = Arc::get_mut(&mut shared).unwrap();
             shared.project_dir = repo.path().to_owned();
@@ -106,7 +101,14 @@ impl Fixture {
             let branch = format!("branch-{index}");
             git(
                 repo.path(),
-                &["worktree", "add", "-q", "-b", &branch, path.to_str().unwrap()],
+                &[
+                    "worktree",
+                    "add",
+                    "-q",
+                    "-b",
+                    &branch,
+                    path.to_str().unwrap(),
+                ],
             );
             let node = shared
                 .rail()
@@ -217,7 +219,12 @@ fn status_calls() -> u64 {
 async fn cs8908e_one_edit_starts_no_git_status_for_any_worktree() {
     let fixture = Fixture::new(10, no_pull(), false).await;
     let before = status_calls();
-    let record = fixture.shared.node(&fixture.ids[0]).unwrap().worktree().unwrap();
+    let record = fixture
+        .shared
+        .node(&fixture.ids[0])
+        .unwrap()
+        .worktree()
+        .unwrap();
     std::fs::write(Path::new(&record.path).join("edited"), "x").unwrap();
     spin(Duration::from_millis(1000)).await;
     assert!(
@@ -236,7 +243,12 @@ async fn cs8908e_one_edit_starts_no_git_status_for_any_worktree() {
 async fn wf8928d_reads_start_no_child() {
     let fixture = Fixture::new(10, no_pull(), false).await;
     // A change the worker has not folded yet is still not read by a read.
-    let record = fixture.shared.node(&fixture.ids[0]).unwrap().worktree().unwrap();
+    let record = fixture
+        .shared
+        .node(&fixture.ids[0])
+        .unwrap()
+        .worktree()
+        .unwrap();
     let edited = Path::new(&record.path).join("edited");
     std::fs::write(&edited, "x").unwrap();
     fixture
@@ -309,7 +321,14 @@ async fn wf8928f_other_tool_worktrees_are_never_read() {
     let other = fixture._dirs[2].path().join("other");
     git(
         &fixture.repo,
-        &["worktree", "add", "-q", "-b", "other", other.to_str().unwrap()],
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "other",
+            other.to_str().unwrap(),
+        ],
     );
     spin(Duration::from_millis(1000)).await;
     let reads: Vec<_> = fixture.ids.iter().map(|id| fixture.reads(id)).collect();
@@ -322,19 +341,28 @@ async fn wf8928f_other_tool_worktrees_are_never_read() {
         paths.sort();
         paths
     };
-    assert!(
-        kept.iter().all(|path| !path.ends_with("other")),
-        "{kept:?}"
-    );
+    assert!(kept.iter().all(|path| !path.ends_with("other")), "{kept:?}");
     assert_eq!(kept.len(), 2);
     let after: Vec<_> = fixture.ids.iter().map(|id| fixture.reads(id)).collect();
     assert_eq!(after, reads, "an other-tool Worktree's change was folded");
     // The Adopted Worktree is read as a roundup one: an edit in it folds.
-    let adopted = fixture.shared.node(&fixture.ids[0]).unwrap().worktree().unwrap();
+    let adopted = fixture
+        .shared
+        .node(&fixture.ids[0])
+        .unwrap()
+        .worktree()
+        .unwrap();
     assert!(adopted.adopted);
     std::fs::write(Path::new(&adopted.path).join("edited"), "x").unwrap();
     spin(Duration::from_millis(1000)).await;
-    assert!(fixture.agents.worktree_state(&fixture.ids[0], false).await.unwrap().dirty);
+    assert!(
+        fixture
+            .agents
+            .worktree_state(&fixture.ids[0], false)
+            .await
+            .unwrap()
+            .dirty
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -357,13 +385,13 @@ async fn wf8928h_user_actions_run_git_without_waiting_for_the_fold() {
     let fold = fixture.fold(id);
     let before = spawn_calls();
     // Another thread keeps the fold busy for both actions: neither waits for it.
-    let (held, release) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
+    let (parked, release) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
     let busy = std::thread::spawn(move || {
         let _busy = fold.lock().unwrap();
-        held.0.send(()).unwrap();
+        parked.0.send(()).unwrap();
         release.1.recv().unwrap();
     });
-    held.1.recv().unwrap();
+    parked.1.recv().unwrap();
     let changed = fixture
         .agents
         .changed_files(id, contracts::agent::CompareTarget::Tree)
@@ -372,11 +400,17 @@ async fn wf8928h_user_actions_run_git_without_waiting_for_the_fold() {
     fixture.agents.land(id).await.unwrap();
     release.0.send(()).unwrap();
     busy.join().unwrap();
-    assert!(spawn_calls() > before, "the actions ran no git of their own");
+    assert!(
+        spawn_calls() > before,
+        "the actions ran no git of their own"
+    );
     spin(Duration::from_millis(1000)).await;
     let kept = fixture.agents.worktree_state(id, false).await.unwrap();
     assert_eq!(kept, fixture.agents.worktree_state(id, true).await.unwrap());
-    assert_eq!(git(&fixture.repo, &["rev-parse", "main"]), git(path, &["rev-parse", "HEAD"]));
+    assert_eq!(
+        git(&fixture.repo, &["rev-parse", "main"]),
+        git(path, &["rev-parse", "HEAD"])
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -397,7 +431,12 @@ async fn wf8928g_asks_only_while_a_check_runs_or_auto_merge_is_armed() {
     gh.pull(url, HEAD, true);
     tokio::time::advance(PENDING).await;
     fixture.settle().await;
-    assert_eq!(fixture.wire(id).await["ci"]["state"], "passed", "{:?}", gh.calls());
+    assert_eq!(
+        fixture.wire(id).await["ci"]["state"],
+        "passed",
+        "{:?}",
+        gh.calls()
+    );
     tokio::time::advance(PENDING).await;
     fixture.settle().await;
     let armed = asks(&gh);
@@ -434,14 +473,17 @@ async fn wf8928g_push_and_agent_gh_command_trigger_one_ask() {
         &fixture.repo,
         &["remote", "add", "mirror", remote.path().to_str().unwrap()],
     );
-    git(Path::new(&record.path), &["push", "-q", "mirror", &record.branch]);
+    git(
+        Path::new(&record.path),
+        &["push", "-q", "mirror", &record.branch],
+    );
     fixture.settle().await;
     assert_eq!(asks(&gh), 2);
     // An Agent's finished `gh` command asks once; another command asks nothing.
-    fixture
-        .shared
-        .runs()
-        .put(&id, crate::Slot::Running(crate::Run::fixture(Arc::new(|| 0), true)));
+    fixture.shared.runs().put(
+        &id,
+        crate::Slot::Running(crate::Run::fixture(Arc::new(|| 0), true)),
+    );
     for (call, command) in [("a", "ls -la"), ("b", "cd x && gh pr merge 23 --auto")] {
         for payload in [
             json!({"hook_event_name":"PreToolUse","tool_use_id":call,"tool_name":"Bash","tool_input":{"command":command}}),
@@ -449,7 +491,12 @@ async fn wf8928g_push_and_agent_gh_command_trigger_one_ask() {
         ] {
             fixture
                 .shared
-                .observe(contracts::Actor::daemon(), &id, "1", crate::Observation::Signal(payload))
+                .observe(
+                    contracts::Actor::daemon(),
+                    &id,
+                    "1",
+                    crate::Observation::Signal(payload),
+                )
                 .unwrap();
         }
         fixture.settle().await;
@@ -513,15 +560,27 @@ fn wf8928g_folded_state_shows_its_age() {
         serde_json::to_value(state).unwrap()
     };
     let fresh = wire(HEAD);
-    assert_eq!(fresh["pr"], json!({"number":23,"stale":false,"draft":false,"read_at":100}));
-    assert_eq!(fresh["ci"], json!({"state":"passed","stale":false,"read_at":100}));
+    assert_eq!(
+        fresh["pr"],
+        json!({"number":23,"stale":false,"draft":false,"read_at":100})
+    );
+    assert_eq!(
+        fresh["ci"],
+        json!({"state":"passed","stale":false,"read_at":100})
+    );
     assert_eq!(fresh["evidence"]["stale"], false);
     // The next ask gets no answer: every mark keeps its state and shows the older read.
     gh.put("fail", "1");
     github.ask("agent", gh.dir.path(), "work", 700);
     let behind = wire(HEAD);
-    assert_eq!(behind["pr"], json!({"number":23,"stale":true,"draft":false,"read_at":100}));
-    assert_eq!(behind["ci"], json!({"state":"passed","stale":true,"read_at":100}));
+    assert_eq!(
+        behind["pr"],
+        json!({"number":23,"stale":true,"draft":false,"read_at":100})
+    );
+    assert_eq!(
+        behind["ci"],
+        json!({"state":"passed","stale":true,"read_at":100})
+    );
     assert_eq!(behind["evidence"]["stale"], true);
     assert_eq!(behind["evidence"]["read_at"], 100);
 }
@@ -564,7 +623,11 @@ async fn u2556a_base_state_is_authoritative_with_optional_wire_facts() {
     std::fs::create_dir(path.join(".roundup")).unwrap();
     std::fs::write(path.join(".roundup/only"), "internal").unwrap();
     assert_eq!(wire(true).await["dirty"], false);
-    for (name, staged) in [("tracked", false), ("committed", true), ("untracked", false)] {
+    for (name, staged) in [
+        ("tracked", false),
+        ("committed", true),
+        ("untracked", false),
+    ] {
         std::fs::write(path.join(name), "changed").unwrap();
         if staged {
             git(path, &["add", name]);
@@ -587,7 +650,10 @@ async fn u2556a_base_state_is_authoritative_with_optional_wire_facts() {
     std::fs::remove_file(gh.dir.path().join("pull.json")).unwrap();
     fixture.shared.worktree_holds.ask(id);
     fixture.settle().await;
-    assert_eq!(wire(false).await, json!({"ahead":1,"behind":1,"dirty":false}));
+    assert_eq!(
+        wire(false).await,
+        json!({"ahead":1,"behind":1,"dirty":false})
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -595,7 +661,10 @@ async fn u7371a_gh_is_draft_reaches_the_contract() {
     for (draft, want) in [("true", Some(true)), ("false", Some(false)), ("null", None)] {
         let gh = Gh::new("https://github.com/acme/one/pull/23", HEAD, &[], &[]);
         let pull = std::fs::read_to_string(gh.dir.path().join("pull.json")).unwrap();
-        gh.put("pull.json", &pull.replace(r#""draft":false"#, &format!(r#""draft":{draft}"#)));
+        gh.put(
+            "pull.json",
+            &pull.replace(r#""draft":false"#, &format!(r#""draft":{draft}"#)),
+        );
         let fixture = Fixture::new(1, through(&gh), false).await;
         let pr = fixture.wire(&fixture.ids[0]).await["pr"].clone();
         assert_eq!(pr["number"], 23);
@@ -607,7 +676,12 @@ async fn u7371a_gh_is_draft_reaches_the_contract() {
 /// Base already, picked or squashed; a branch at its Base or ahead of it is not.
 #[tokio::test(start_paused = true)]
 async fn u7371b_integrated_state_reaches_the_contract() {
-    for (case, want) in [("picked", Some(true)), ("squashed", Some(true)), ("empty", None), ("ahead", None)] {
+    for (case, want) in [
+        ("picked", Some(true)),
+        ("squashed", Some(true)),
+        ("empty", None),
+        ("ahead", None),
+    ] {
         let fixture = Fixture::new(1, no_pull(), false).await;
         let id = &fixture.ids[0];
         let record = fixture.shared.node(id).unwrap().worktree().unwrap();
@@ -627,7 +701,10 @@ async fn u7371b_integrated_state_reaches_the_contract() {
         }
         match case {
             "picked" => {
-                git(&fixture.repo, &["cherry-pick", &format!("main..{}", record.branch)]);
+                git(
+                    &fixture.repo,
+                    &["cherry-pick", &format!("main..{}", record.branch)],
+                );
             }
             "squashed" => {
                 git(&fixture.repo, &["merge", "-q", "--squash", &record.branch]);
@@ -635,7 +712,8 @@ async fn u7371b_integrated_state_reaches_the_contract() {
             }
             _ => {}
         }
-        let wire = serde_json::to_value(fixture.agents.worktree_state(id, true).await.unwrap()).unwrap();
+        let wire =
+            serde_json::to_value(fixture.agents.worktree_state(id, true).await.unwrap()).unwrap();
         assert_eq!(wire["integrated"].as_bool(), want, "{case}");
     }
 }
@@ -657,18 +735,33 @@ async fn nr10_public_worktree_evidence_preserves_head_and_completeness() {
         fixture.settle().await;
         fixture.wire(&id).await["evidence"].clone()
     };
-    let one = ask("https://github.com/acme/one/pull/23", &[("check", "success")]).await;
+    let one = ask(
+        "https://github.com/acme/one/pull/23",
+        &[("check", "success")],
+    )
+    .await;
     assert_eq!(one["state"], "complete");
     assert_eq!(one["repository"], "github.com/acme/one");
     assert_eq!(one["head"], head.as_str());
-    assert_eq!(one["checks"], json!([{"name":"check","conclusion":"passed"}]));
+    assert_eq!(
+        one["checks"],
+        json!([{"name":"check","conclusion":"passed"}])
+    );
     assert_eq!(one["stale"], false);
 
-    let two = ask("https://github.com/acme/two/pull/23", &[("check", "success")]).await;
+    let two = ask(
+        "https://github.com/acme/two/pull/23",
+        &[("check", "success")],
+    )
+    .await;
     assert_eq!(two["repository"], "github.com/acme/two");
     assert_ne!(one["revision"], two["revision"]);
 
-    let waiting = ask("https://github.com/acme/two/pull/23", &[("check", "pending")]).await;
+    let waiting = ask(
+        "https://github.com/acme/two/pull/23",
+        &[("check", "pending")],
+    )
+    .await;
     assert_eq!(waiting["state"], "incomplete");
     assert_eq!(waiting["stale"], false);
     assert_eq!(waiting["checks"], json!([]));
@@ -677,7 +770,11 @@ async fn nr10_public_worktree_evidence_preserves_head_and_completeness() {
     assert!(waiting["revision"].is_null());
 
     // A fix is committed: the evidence names a head the branch has left, so it cannot authorize.
-    let complete = ask("https://github.com/acme/two/pull/23", &[("check", "success")]).await;
+    let complete = ask(
+        "https://github.com/acme/two/pull/23",
+        &[("check", "success")],
+    )
+    .await;
     assert_eq!(complete["state"], "complete");
     git(path, &["commit", "-q", "--allow-empty", "-m", "fix"]);
     spin(Duration::from_millis(1000)).await;
@@ -689,13 +786,19 @@ async fn nr10_public_worktree_evidence_preserves_head_and_completeness() {
     fixture.shared.worktree_holds.ask(&id);
     fixture.settle().await;
     let current = fixture.wire(&id).await["evidence"].clone();
-    assert_eq!((&current["head"], &current["stale"]), (&json!(pushed), &json!(false)));
+    assert_eq!(
+        (&current["head"], &current["stale"]),
+        (&json!(pushed), &json!(false))
+    );
     // An ask that gets no answer keeps the evidence and marks it stale.
     gh.put("fail", "4");
     fixture.shared.worktree_holds.ask(&id);
     fixture.settle().await;
     let stale = fixture.wire(&id).await["evidence"].clone();
-    assert_eq!((&stale["state"], &stale["stale"]), (&json!("complete"), &json!(true)));
+    assert_eq!(
+        (&stale["state"], &stale["stale"]),
+        (&json!("complete"), &json!(true))
+    );
 }
 
 /// NR10: with no pull request ever read, an unusable `gh` is evidence that says why, never a pass.

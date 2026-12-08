@@ -177,7 +177,9 @@ pub(crate) struct Side {
 
 impl Pull {
     pub(crate) fn armed(&self) -> bool {
-        self.auto_merge.as_ref().is_some_and(|value| !value.is_null())
+        self.auto_merge
+            .as_ref()
+            .is_some_and(|value| !value.is_null())
     }
 }
 
@@ -244,9 +246,10 @@ fn buckets(runs: &[u8], statuses: &[u8]) -> Result<Vec<(String, Option<Bucket>)>
         .map(|run| {
             let bucket = match (run.status.as_str(), run.conclusion.as_deref()) {
                 ("completed", Some("success")) => Some(Bucket::Pass),
-                ("completed", Some("failure" | "timed_out" | "action_required" | "startup_failure" | "stale")) => {
-                    Some(Bucket::Fail)
-                }
+                (
+                    "completed",
+                    Some("failure" | "timed_out" | "action_required" | "startup_failure" | "stale"),
+                ) => Some(Bucket::Fail),
                 ("completed", Some("skipped" | "neutral")) => Some(Bucket::Skipping),
                 ("completed", Some("cancelled")) => Some(Bucket::Cancel),
                 ("queued" | "in_progress" | "waiting" | "requested" | "pending", _) => {
@@ -320,7 +323,11 @@ fn required(
     let names: BTreeSet<String> = rules
         .into_iter()
         .filter(|rule| rule.kind == "required_status_checks")
-        .flat_map(|rule| rule.parameters.map(|p| p.required_status_checks).unwrap_or_default())
+        .flat_map(|rule| {
+            rule.parameters
+                .map(|p| p.required_status_checks)
+                .unwrap_or_default()
+        })
         .map(|check| check.context)
         .collect();
     if names.is_empty() {
