@@ -185,6 +185,20 @@ impl Rail {
         Ok(json.as_deref().map(serde_json::from_str).transpose()?)
     }
 
+    /// A8646a: the latest verdict on each pin fact of `id`, in fact order; `None` until a check.
+    pub fn pin_checks(
+        &self,
+        id: AgentId,
+    ) -> Result<Option<Vec<contracts::agent::PinCheck>>, StoreError> {
+        self.node(id)?;
+        let json: Option<String> = self.db.query_row(
+            "SELECT pin_checks FROM nodes WHERE id = ?",
+            params![id.get()],
+            |row| row.get(0),
+        )?;
+        Ok(json.as_deref().map(serde_json::from_str).transpose()?)
+    }
+
     /// RS8854: keep the cause `id`'s Attempt `attempt` ended with.
     pub fn record_run_end(
         &mut self,

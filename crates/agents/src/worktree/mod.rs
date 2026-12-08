@@ -448,37 +448,35 @@ impl Git {
         let expected_path = self.listed_path(&plan.worktree.path);
         let mut registered = None;
         for entry in self.listed(project)? {
-            let reference = entry.branch.map(|b| format!("refs/heads/{b}"));
+            let reference = entry.branch.as_ref().map(|b| format!("refs/heads/{b}"));
             if entry.path == expected_path {
                 if reference.as_deref() != Some(&branch_ref) {
                     return Err(failed("provisioning path belongs to another branch"));
                 }
-                registered = Some(entry.locked);
+                registered = Some(entry);
             } else if reference.as_deref() == Some(&branch_ref) {
                 return Err(failed("provisioning branch belongs to another path"));
             }
         }
-        let path = plan.worktree.path.to_string_lossy();
-        let mut cut_short = false;
         if self.exists(&plan.worktree.path) {
             if registered.is_none() {
                 return Err(failed("provisioning path is not its registered Worktree"));
             }
-            cut_short = self.unfinished_checkout(plan)?;
+            // A folder holding edits is refused; a clean or cut-short checkout goes.
+            self.refuse_edited_checkout(plan)?;
         }
-        if let Some(locked) = registered {
-            // G2b: git locks a folder `initializing` until its checkout ends.
-            if locked.as_deref() == Some("initializing") {
-                self.run(project, &["worktree", "unlock", &path])
-                    .map_err(failed)?;
+        if let Some(entry) = registered {
+            // G2b: git locks a folder `initializing` until its checkout ends; any other lock is
+            // someone's, and keeps the folder.
+            if entry
+                .locked
+                .as_deref()
+                .is_some_and(|lock| lock != "initializing")
+            {
+                return Err(failed("provisioning Worktree is locked; preserving it"));
             }
-            let mut remove = vec!["worktree", "remove"];
-            if cut_short {
-                remove.push("--force");
-            }
-            remove.push(&path);
-            self.run_while_changing(project, &remove, &plan.worktree.path)
-                .map_err(failed)?;
+            // RM9142d: the folder's size never counts against the budget.
+            self.drop_worktree(project, &plan.worktree.path, Some(&entry))?;
         }
         let after = self.renewed();
         if branch.is_some() && !plan.keeps_branch() {
@@ -490,16 +488,16 @@ impl Git {
         after.finish(project, plan)
     }
 
-    /// G2b: whether the plan's folder is a checkout cut short, holding only files of the plan's
-    /// commit with some missing; a complete clean checkout is not. Any other change refuses.
-    fn unfinished_checkout(&self, plan: &Provision) -> Result<bool, RpcError> {
+    /// G2b: refuse unless the plan's folder is a complete clean checkout or one cut short,
+    /// holding only files of the plan's commit with some missing.
+    fn refuse_edited_checkout(&self, plan: &Provision) -> Result<(), RpcError> {
         let folder = &plan.worktree.path;
         let status = || {
             self.run_raw(folder, &["status", "--porcelain"])
                 .map_err(failed)
         };
         if status()?.is_empty() {
-            return Ok(false);
+            return Ok(());
         }
         // git writes the index last; with none, nobody staged anything there to lose.
         if !self.run(folder, &["ls-files"]).map_err(failed)?.is_empty() {
@@ -508,7 +506,7 @@ impl Git {
         self.run(folder, &["read-tree", &plan.commit])
             .map_err(failed)?;
         if status()?.lines().all(|line| line.starts_with(" D ")) {
-            Ok(true)
+            Ok(())
         } else {
             Err(failed("unfinished Worktree has edits; preserving it"))
         }
@@ -938,6 +936,8 @@ mod command;
 #[cfg(test)]
 mod ia8643;
 mod remote;
+#[cfg(test)]
+mod rm9142;
 pub use remote::Machines;
 mod landed;
 mod landing;

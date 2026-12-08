@@ -106,9 +106,17 @@ pub(super) fn launch_with(
         // `--` keeps a prompt that starts with a dash from reading as a flag.
         argv.extend(["--".to_owned(), prompt.to_owned()]);
     }
-    let env = BTreeMap::from([
+    let mut env = BTreeMap::from([
         ("ROUNDUP_AGENT_ID".to_owned(), id.to_string()),
+        ("ROUNDUP_AGENT".to_owned(), id.to_string()),
         ("PATH".to_owned(), path_with(rup_dir, var("PATH"))),
     ]);
+    // AMG7: the guard marks an Agent's processes by its Daemon's socket, set or default.
+    if let Ok(socket) = rpc::socket_path() {
+        env.insert(
+            "RUPD_SOCKET".to_owned(),
+            socket.to_string_lossy().into_owned(),
+        );
+    }
     Ok((argv, env))
 }
