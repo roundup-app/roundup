@@ -35,12 +35,13 @@ async fn state(f: &Fixture, id: &str) -> Result<Value, rpc::RpcError> {
 /// The state once the ref watch has told the fold of a commit, or the last read after 5 s.
 async fn folded(f: &Fixture, id: &str, expected: Value) -> Value {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
     loop {
         let read = state(f, id).await.unwrap();
         if read == expected || std::time::Instant::now() > deadline {
             return read;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        tick.tick().await;
     }
 }
 

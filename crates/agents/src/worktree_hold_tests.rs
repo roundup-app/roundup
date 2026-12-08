@@ -151,7 +151,7 @@ impl Fixture {
         while quiet < 6 {
             tokio::time::advance(QUIET).await;
             tokio::task::yield_now().await;
-            std::thread::sleep(Duration::from_millis(10));
+            std::thread::park_timeout(Duration::from_millis(10));
             let idle = holds.asks.lock().unwrap().is_empty()
                 && holds.asking.lock().unwrap().is_empty()
                 && holds.dirty.lock().unwrap().is_empty();
