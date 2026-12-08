@@ -185,14 +185,19 @@ async fn hu83_taking_a_spare_prepares_the_next() {
 
 #[tokio::test]
 async fn hu83_spawn_with_no_ready_spare_falls_back_to_hu8() {
-    let (f, log) = kept(Some(TWO), None).await;
+    let (f, log) = kept(Some(TWO), Some(("build", 3))).await;
 
     let node = spawn_on(&f, "step-1").await;
 
     let path = PathBuf::from(node.worktree().unwrap().path);
     assert!(path.is_dir());
     assert!(!path.join("installed").exists());
-    assert_eq!(ran(&log, "install"), 0);
+    assert!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .all(|(dir, _)| !dir.starts_with(&path))
+    );
 }
 
 #[tokio::test]
