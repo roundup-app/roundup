@@ -22,10 +22,12 @@ impl Agents {
         let folded = self.shared.worktree_holds.folded(id, &record);
         if marked.is_some() || fresh || folded {
             // WF8928b: a ref the change stream has not told of yet still counts. A folded read
-            // looks the counted refs up in process and walks only when one moved.
+            // looks the counted refs up in process and walks only when one moved. A read that
+            // settles a change reads the whole status, in process: its paths can trail it.
+            let rescan = fresh || marked.is_some();
             let mut changes = marked.unwrap_or_default();
             changes.refs = true;
-            changes.rescan |= fresh;
+            changes.rescan |= rescan;
             self.shared.recompute(id, changes).await;
         }
         if let Some(state) = self.shared.worktree_holds.kept(id, &record) {
