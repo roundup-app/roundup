@@ -1,8 +1,8 @@
 <img src="crates/desktop/icons/icon.png" width="128" alt="">
 
-# roundup
+# A Mac space for the coding agents you already run
 
-roundup is a Mac App for your Agents (Claude Code, Codex, OpenCode). It optimises your attention and keeps you in the loop, for minimal cost. Your Agents work in their own Terminals and come to you one at a time, when you are free: ⌃⌘J opens the next one that needs you.
+roundup writes no code. Claude Code, Codex and OpenCode do the work in their own terminals; roundup brings you the next one that needs you, when you have capacity. No tab-checking.
 
 https://github.com/user-attachments/assets/9d7c0eb9-8add-4064-bc84-b8d1306a37ee
 
@@ -10,10 +10,28 @@ https://github.com/user-attachments/assets/9d7c0eb9-8add-4064-bc84-b8d1306a37ee
 curl -fsSL https://raw.githubusercontent.com/roundup-app/roundup/main/install.sh | sh
 ```
 
-Needs macOS on Apple Silicon and Claude Code; the script installs herdr-core.
+Needs macOS on Apple Silicon and Claude Code. The script also installs herdr-core, the terminal engine roundup runs on.
+
+## Who it is for
+
+- You run two or more terminal coding agents at once: Claude Code, Codex, OpenCode.
+- You are tired of tab-hunting to find the one that is waiting on you.
+- You want the agents to wait for you, not interrupt you.
+
+Not for you if you want an assistant that writes code itself (roundup writes none), or if you are not on a Mac with Apple Silicon.
+
+## What changes
+
+| Today | With roundup |
+|---|---|
+| You lose track of which terminal is blocked on a prompt. | Each agent keeps its own terminal. ⌃⌘J opens the next one that needs you. |
+| You scan five windows for the one that is waiting. | The one that needs you comes to you; the rest wait. |
+| Alerts and context switches break your flow. | Nothing pushes at you. You pull the next one when you have capacity. |
+
+## Facts
 
 - Local only: no accounts, sync or telemetry.
-- Claude Code Agents come with the [moo.md](https://github.com/saadshahd/moo.md) plugins hope, hunch and hold.
+- For Claude Code, the [moo.md](https://github.com/saadshahd/moo.md) plugins hope, hunch and hold come along.
 - Update from Settings › Updates.
 - Public beta: expect rough edges.
 - License: MIT.

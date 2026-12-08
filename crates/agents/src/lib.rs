@@ -442,6 +442,7 @@ mod removal;
 mod resume_wait;
 pub use resume_wait::RESUME_BODY;
 mod branch_worktree;
+mod context_fit;
 mod order_retry;
 mod printed_run;
 mod remote_wiring;
