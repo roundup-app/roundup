@@ -16,13 +16,15 @@ import { BusyButton } from "../ui/BusyButton";
 import { dismissable } from "../ink/recovery";
 import { DialogFailure, MountedStatus } from "../ink/MountedLine";
 import { Line } from "../ink/FailureLine";
-import { ASK_CLOSE, CHORDS, chordsOf } from "../keys/chords";
+import { ASK_CLOSE, ASK_KEYS, CHORDS, chordsOf } from "../keys/chords";
 import { modalOpen, modalOutside, registerKeys, type KeyScope } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
 import { createProjectPick } from "./projectPick";
 import { replaceToken } from "../state/askTokens";
 import { createAskSlash, isSlashRow, SlashRowView } from "./slashField";
 import { createTokenLists } from "./tokenLists";
+import { KeyChip } from "../keys/KeyChip";
+import { askGuess } from "../state/askGuess";
 import { createSuggestions } from "./suggest";
 import { createModeList, watchAsks } from "./modeAsks";
 import { Mentions } from "../ui/Mentions";
@@ -197,14 +199,13 @@ export const AskBar = () => {
   const [treeReady, setTreeReady] = createSignal(false); void rail.settled().then(() => setTreeReady(true));
   const names = createMemo(() => rail.nodes.filter((node) => node.kind === "workstream").map((node) => ({ value: node.id, label: node.name })));
   const { caret, setCaret, workstreams, modeRows, typing, matching, tinted } = createTokenLists({ text, dismissed, names, projects: asks.projects, known: asks.workstreams, modes: createModeList(connected, over), slash: createAskSlash(connected, text, copy.askCommandSource) });
+  const suggest = createSuggestions({ text, over, lines: () => asks.entries().map(entry => entry.text), guess: () => askGuess(connected.app), typing, caret, setText, setCaret, field: () => field, retain: retainSelection });
 
   const [highlighted, setHighlighted] = createWritableMemo<string | null>(previous => {
     const list = matching();
 
     return list.some((item) => item.value === previous) ? previous : list[0]?.value ?? null;
   }, null);
-
-  const suggest = createSuggestions({ text, over, lines: () => asks.entries().map(entry => entry.text), guess: asks.guess, typing, caret, setText, setCaret, field: () => field, retain: retainSelection });
 
   const close = (restore: boolean): void => {
     if (untrack(() => optionalViews.some(connected.hasView))) optionalViews.forEach(view => connected.hideView(view));
@@ -287,8 +288,6 @@ export const AskBar = () => {
   };
 
   const onKey = (event: KeyboardEvent): void => {
-    if (suggest.takeTab(event, matching().length > 0)) return;
-
     if (event.key === "Escape" && matching().length > 0) {
       event.preventDefault();
       event.stopPropagation();
@@ -312,10 +311,8 @@ export const AskBar = () => {
         <div class="ask-compose">
         <Mentions.Root inputValue={text()} onDismiss={() => setDismissed(true)} items={matching()} highlightedValue={highlighted()} onHighlightChange={setHighlighted} onSelect={complete}>
           <div class="ask-field"><div class="ask-body"><div class="ask-tint" role="presentation"><For each={tinted()} keyed={false}>{segment => <Show when={segment().mark} fallback={segment().text}>{mark => <mark class="ask-token" data-token={mark()} aria-label={mark() === "project" ? copy.askProjectToken(segment().text.slice(1)) : mark() === "mode" ? copy.askModeToken(segment().text.slice(1)) : mark() === "command" ? copy.askCommandToken(segment().text.slice(1)) : copy.askWorkstreamToken(segment().text.slice(1))}>{segment().text}</mark>}</Show>}</For><Show when={suggest.ghost()}>{rest => <span class="ask-ghost" aria-hidden="true">{rest()}</span>}</Show></div>
-          <Mentions.Field class="ask-input" ref={restoreSelection}
-            rows={1} aria-label={copy.askBarLabel} placeholder={suggest.shown() ?? copy.askBarPlaceholder} value={text()} open={matching().length > 0}
-            onInput={(event) => { setDismissed(false); suggest.dropGuess(); setText(event.currentTarget.value); setCaret(event.currentTarget.selectionStart); followScroll(event.currentTarget); }} onScroll={(event) => followScroll(event.currentTarget)} onSelect={retainSelection} onKeyUp={retainSelection} onClick={retainSelection} onKey={onKey} /></div>
-          <Show when={suggest.shown()}><kbd class="ask-tab-mark" aria-hidden="true">{copy.askTabKey}</kbd></Show>
+          <Mentions.Field class="ask-input" ref={restoreSelection} rows={1} aria-label={copy.askBarLabel} placeholder={suggest.shown() ?? copy.askBarPlaceholder} value={text()} open={matching().length > 0}
+            onInput={(event) => { setDismissed(false); suggest.dropGuess(); setText(event.currentTarget.value); setCaret(event.currentTarget.selectionStart); followScroll(event.currentTarget); }} onScroll={(event) => followScroll(event.currentTarget)} onSelect={retainSelection} onKeyUp={retainSelection} onClick={retainSelection} onKey={event => { if (!suggest.takeTab(event, matching().length > 0)) onKey(event); }} /></div><Show when={suggest.shown()}><span class="ask-tab-mark" aria-hidden="true"><KeyChip keys={ASK_KEYS.take} /></span></Show>
           <Show when={projectPick.label()}>{label => <span class="ask-pick">{label()}</span>}</Show></div>
           <Show when={matching().length > 0}><Mentions.List label={typing()?.sigil === "/" ? copy.askCommands : typing()?.sigil === "#" ? copy.askProjectMentions : copy.askMentions} items={matching()} wide={typing()?.sigil === "/"} row={item => {
             if (isSlashRow(item)) return <SlashRowView row={item} word={typing()?.word ?? ""} />;

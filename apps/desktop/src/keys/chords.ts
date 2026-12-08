@@ -245,6 +245,9 @@ export const SWITCHER_RECORD = [["Meta", "Enter"].join("+")];
 /** U8070: the key that fires an Extension panel's default action. */
 export const PANEL_KEYS = { act: textOf("⏎") };
 
+/** U8048c: the key that takes the Ask bar's ghost text or guess. */
+export const ASK_KEYS = { take: textOf("Tab") };
+
 export const SWITCHER_KEYS = { move: textOf("↑ ↓"), choose: textOf("⏎"), close: textOf("Esc"), record: textOf("⌘⏎") };
 
 export const ASK_CLOSE = "Escape".split(" ");
