@@ -32,6 +32,18 @@ async fn state(f: &Fixture, id: &str) -> Result<Value, rpc::RpcError> {
     f.call("agent.worktreeState", json!({"id": id})).await
 }
 
+/// The state once the change stream has told the fold of a write, or the last read after 5 s.
+async fn folded(f: &Fixture, id: &str, expected: Value) -> Value {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let read = state(f, id).await.unwrap();
+        if read == expected || std::time::Instant::now() > deadline {
+            return read;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
 async fn on(f: &Fixture) -> (String, std::path::PathBuf) {
     f.call("project.setWorktrees", json!({"on": true, "check": null}))
         .await
@@ -64,8 +76,9 @@ async fn g3_counts_commits_both_ways_and_untracked_files() {
     );
     std::fs::write(path.join("loose.txt"), "x").unwrap();
     let status = git(&path, &["status", "--porcelain=v2"]);
+    // WF8928a: a file write reaches the fold through the change stream, not through the read.
     assert_eq!(
-        state(&f, &id).await.unwrap(),
+        folded(&f, &id, json!({"ahead": 1, "behind": 1, "dirty": true})).await,
         json!({"ahead": 1, "behind": 1, "dirty": true})
     );
     assert_eq!(git(&path, &["status", "--porcelain=v2"]), status);
@@ -196,6 +209,9 @@ async fn d9_worktree_state_returns_a_daemon_error_before_the_app_bound() {
         std::env::var("PATH").unwrap()
     ));
     let f = Fixture::in_git_project("exec sleep 30", holder);
+    // WF8928: git2 folds a files-backed repository in process with no `git` child; a reftable one,
+    // which libgit2 cannot open, still reads through `git`, and that read keeps the Daemon's bound.
+    git(f.dir.path(), &["refs", "migrate", "--ref-format=reftable"]);
     let (id, _) = on(&f).await;
     std::fs::write(enabled, "hold").unwrap();
     let result = tokio::time::timeout(Duration::from_secs(8), state(&f, &id)).await;
