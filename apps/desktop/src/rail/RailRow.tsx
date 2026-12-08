@@ -144,7 +144,7 @@ const ContinueButton = (props: { node: RailNode; onFailure: (message: string) =>
 const createRemovalToast = (id: () => string, onRetry: () => void) => {
   const connected = useConnectedProject();
 
-  createMessageToast({ started: true, get message() { return connected.removalFailures.of(id()); }, dismiss: () => connected.removalFailures.clear(id()), recover: { run: () => { connected.removalFailures.clear(id()); onRetry(); }, label: copy.retry } });
+  createMessageToast({ started: true, get message() { return connected.removalFailures.of(id()); }, get details() { return connected.removalFailures.causeOf(id()); }, dismiss: () => connected.removalFailures.clear(id()), recover: { run: () => { connected.removalFailures.clear(id()); onRetry(); }, label: copy.retry } });
 };
 
 // ISE8838c: the Status label the Daemon gives a Job it ended after ten idle minutes (`IDLE_END_LABEL`).

@@ -16,6 +16,7 @@ import type { PadName } from "./pad/PadName";
 import type { PrCheck } from "./todo/PrCheck";
 import type { PrintedCommandsEvent } from "./agent/PrintedCommandsEvent";
 import type { RailNode } from "./agent/RailNode";
+import type { RemovalCause } from "./RemovalCause";
 import type { Requested } from "./project/Requested";
 import type { Route } from "./message/Route";
 import type { StatusEvent } from "./agent/StatusEvent";
@@ -95,6 +96,8 @@ export type EventData = { "name": "workstream.updated", "data": AutoParams } | {
 	operation: string,
 	ids: string[],
 	text: string,
+	/**  RM9142a: the step that failed and its error, per failed Agent; the App shows it only in a details line. */
+	causes: RemovalCause[],
 } } | 
 /**  AF1, AF2: an Agent's draft report was saved (`draft` set) or discarded (`draft` absent). */
 { "name": "feedback.drafted", "data": {
