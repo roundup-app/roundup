@@ -186,6 +186,16 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
     return box.right - event.clientX < STRIP ? "right" : null;
   };
 
+  const onTextLine = (event: MouseEvent, target: Element) => {
+    if (!body?.contains(target) || target === body) return false;
+
+    const range = document.createRange();
+
+    range.selectNodeContents(target);
+
+    return [...range.getClientRects()].some(box => event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom);
+  };
+
   const onStripClick = (event: MouseEvent) => {
     const target = event.target;
 
@@ -194,6 +204,8 @@ export const Walk = (props: { name: string; text: string; storage: ReturnType<ty
     const scrolled = scroller();
 
     if (scrolled && target === scrolled && event.clientX >= scrolled.getBoundingClientRect().left + scrolled.clientWidth) return;
+
+    if (onTextLine(event, target)) return;
 
     const at = sideAt(event, event.currentTarget);
 

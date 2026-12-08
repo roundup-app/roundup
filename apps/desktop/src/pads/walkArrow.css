@@ -40,7 +40,7 @@
 }
 
 .walk-arrow:active {
-  opacity: 0.6;
+  color: var(--ink-pressed);
 }
 
 .walk-arrow[data-side="left"]:active svg {
@@ -72,4 +72,10 @@
 
 @keyframes walk-arrow-in-right {
   from { transform: translateX(var(--space-1)); }
+}
+
+.walk-arrow[data-finish] {
+  top: auto;
+  bottom: var(--space-4);
+  transform: none;
 }
