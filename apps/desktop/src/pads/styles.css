@@ -67,10 +67,11 @@
 .pad-actions [data-button="icon"] {
   inline-size: calc(var(--space-5) + var(--space-1));
   block-size: calc(var(--space-5) + var(--space-1));
-  transition: color var(--duration-press) var(--easing-out), scale var(--duration-press) var(--easing-out);
+  border-radius: var(--radius-control);
+  transition: background-color var(--duration-press) var(--easing-out), color var(--duration-press) var(--easing-out), scale var(--duration-press) var(--easing-out);
 }
 
-.pad-actions [data-button="icon"]:is(:hover, :focus-visible):not([aria-disabled="true"], :disabled) { color: var(--text); }
+.pad-actions [data-button="icon"]:is(:hover, :focus-visible):not([aria-disabled="true"], :disabled) { background: var(--sunken); color: var(--text); }
 
 .pad-actions [data-press-source=pointer] { scale: 0.94; }
 

@@ -430,7 +430,7 @@
 details[data-pad-agents] summary {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: calc(var(--space-1) * 1.5);
   min-height: calc(var(--space-5) + var(--space-1));
   list-style: none;
   transition: color var(--duration-press) var(--easing-out);
