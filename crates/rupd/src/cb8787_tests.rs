@@ -186,59 +186,32 @@ mod reads {
         ),
         ("agent.made", None),
         ("import.list", None),
+        ("action.list", None),
+        ("api.list", None),
+        ("config.read", None),
+        ("link.read", None),
+        ("machine.list", None),
+        ("models.list", None),
+        ("pad.read", None),
+        ("panel.read", None),
+        ("phone.list", None),
+        ("terminal.read", None),
     ];
 
     /// Reads left out of `GUARDED`, each with why; a read method in neither fails
-    /// `rc8901g_every_read_method_is_guarded`.
+    /// `rc8901g_every_read_method_is_guarded`, and a reason starting "unmeasured" fails it too.
     const EXEMPT: &[(&str, &str)] = &[
-        (
-            "action.list",
-            "unmeasured: returns the Actions the caller may run",
-        ),
-        (
-            "api.list",
-            "unmeasured: returns the API's static method table",
-        ),
         ("ask.list", "payload grows by design: one row per open ask"),
-        ("config.read", "unmeasured: returns one config record"),
         (
             "deliverable.list",
             "payload grows by design: one row per deliverable",
         ),
         (
-            "link.read",
-            "unmeasured: returns the one link the caller names",
-        ),
-        (
-            "machine.list",
-            "unmeasured: reads external Machines, not the store",
-        ),
-        (
             "message.list",
             "payload grows by design: one row per Message returned",
         ),
-        (
-            "models.list",
-            "unmeasured: returns the Model table, not the store",
-        ),
         ("pad.list", "payload grows by design: one row per Pad"),
-        (
-            "pad.read",
-            "unmeasured: returns the one Pad the caller names",
-        ),
-        (
-            "panel.read",
-            "unmeasured: returns the one panel the caller names",
-        ),
-        (
-            "phone.list",
-            "unmeasured: reads paired phones, not the store",
-        ),
         ("route.list", "payload grows by design: one row per Route"),
-        (
-            "terminal.read",
-            "unmeasured: returns the one terminal's screen",
-        ),
     ];
 
     #[test]
@@ -250,6 +223,10 @@ mod reads {
         };
         for (method, reason) in EXEMPT {
             assert!(!reason.is_empty(), "{method} names no reason");
+            assert!(
+                !reason.starts_with("unmeasured"),
+                "{method} is exempt as unmeasured"
+            );
             assert!(
                 !GUARDED.iter().any(|(guarded, _)| guarded == method),
                 "{method} is guarded and exempt"
@@ -329,6 +306,10 @@ mod reads {
                 "agent.signal" => signal.clone(),
                 "agent.made" | "project.resources" => json!({"id": id}),
                 "import.list" => json!({"period": "day"}),
+                "pad.read" => json!({"name": "p0"}),
+                "link.read" => json!({"url": "roundup://pad/p0"}),
+                "panel.read" => json!({"dir": "x"}),
+                "terminal.read" => json!({"id": signal["id"], "after": 0}),
                 _ => Value::Null,
             };
             let request = json!({"id":1,"method":method,"params":params}).to_string();
