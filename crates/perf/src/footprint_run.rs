@@ -38,25 +38,26 @@ fn content_pid() -> Option<u32> {
 }
 
 fn main() -> ExitCode {
+    perf::report::init();
     let args = Args::parse();
     let Some(pid) = args.pid.or_else(content_pid) else {
-        eprintln!("no single WebKit content process found; pass --pid");
+        log::warn!("no single WebKit content process found; pass --pid");
         return ExitCode::from(2);
     };
     let printed = match Command::new("footprint").arg(pid.to_string()).output() {
         Ok(output) => String::from_utf8_lossy(&output.stdout).into_owned(),
         Err(error) => {
-            eprintln!("footprint {pid} did not run: {error}");
+            log::warn!("footprint {pid} did not run: {error}");
             return ExitCode::from(2);
         }
     };
     if let Err(error) = std::fs::write(&args.out, &printed) {
-        eprintln!("cannot write {}: {error}", args.out.display());
+        log::warn!("cannot write {}: {error}", args.out.display());
         return ExitCode::from(2);
     }
     let (code, line) = judge(&printed, pid, args.agents, args.terminals);
     if code == 2 {
-        eprintln!("{line}");
+        log::warn!("{line}");
     } else {
         println!("{line}");
     }
