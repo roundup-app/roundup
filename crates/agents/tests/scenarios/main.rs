@@ -19,6 +19,7 @@ mod dcl3g;
 mod dcl9;
 mod door;
 mod fork_open;
+mod fpc;
 mod g10;
 mod g15;
 mod hu19_ci_changes;

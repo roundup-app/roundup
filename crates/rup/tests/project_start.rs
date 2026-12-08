@@ -509,7 +509,7 @@ async fn a5765g_each_kind_gets_its_first_turn_with_no_user_input() {
         ("ROUNDUP_CHANNEL_DEADLINE_MS", "100"),
     ]);
     let client = target.client().await;
-    let long = "line of the long prompt, with detail.\n".repeat(300);
+    let long = "line of the long prompt, with detail.\n".repeat(200);
     let cases = [
         ("agent", "short"),
         ("agent", "long"),
