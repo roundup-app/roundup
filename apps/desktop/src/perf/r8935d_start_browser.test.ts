@@ -73,8 +73,9 @@ it("r8935d_the_first_rail_row_and_first_opens_stay_within_10_percent_of_the_merg
   }
 }, 480_000);
 
-it("r8935d_a_stage_with_no_reading_exits_2_and_head_over_10_percent_slower_than_base_exits_1", () => {
+it("r8935d_a_stage_with_no_reading_exits_2_and_the_median_of_head_over_10_percent_slower_than_base_exits_1", () => {
   const readings = (rail: number, pad: number, todo: number, changes: number): StartReadings => ({ firstRailRowMs: [rail], clickToLayoutMs: { pad: [pad], todo: [todo], changes: [changes] } });
+  const slowStart = (values: StartReadings): StartReadings => ({ ...values, clickToLayoutMs: { ...values.clickToLayoutMs, pad: [100, 100, 100, 100, 500] } });
   const base = readings(800, 100, 100, 100);
 
   expect(judgeStart({ base, head: readings(800, 100, 100, 100) }).exit).toBe(0);
@@ -84,5 +85,7 @@ it("r8935d_a_stage_with_no_reading_exits_2_and_head_over_10_percent_slower_than_
   expect(judgeStart({ base, head: readings(800, 100, 100, 111) }).exit).toBe(1);
   expect(judgeStart({ base, head: { ...readings(800, 100, 100, 100), clickToLayoutMs: { pad: [100], todo: [], changes: [100] } } }).exit).toBe(2);
   expect(judgeStart({ base: { ...base, firstRailRowMs: [] }, head: readings(800, 100, 100, 100) }).exit).toBe(2);
+  expect(judgeStart({ base: slowStart(base), head: slowStart(base) }).exit).toBe(0);
+  expect(judgeStart({ base: slowStart(base), head: { ...base, clickToLayoutMs: { ...base.clickToLayoutMs, pad: [100, 100, 100, 100, 5000] } } }).exit).toBe(0);
   expect(judgeStart({ base: readings(250, 10, 10, 10), head: readings(250, 10, 10, 10) }).overTarget).toEqual([]);
 });
