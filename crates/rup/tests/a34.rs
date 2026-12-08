@@ -802,12 +802,14 @@ async fn n18_removal_commits_all_concerns_once() {
             EventData::RailChanged,
             EventData::TodoDeleted(contracts::todo::TodoId { id: done }),
             EventData::TodoUpdated(
-                todos(&client)
-                    .await
-                    .into_iter()
-                    .find(|t| t.id == open)
-                    .unwrap()
-                    .into()
+                serde_json::from_value::<contracts::todo::Todo>(
+                    client
+                        .request("todo.get", json!({"id": open}))
+                        .await
+                        .unwrap()
+                )
+                .unwrap()
+                .into()
             ),
             EventData::PadDeleted(contracts::pad::PadName {
                 name: "deleted".into()

@@ -70,7 +70,7 @@ impl Terminals {
             }))
         });
         if matches!(parsed, Some(Err(_))) {
-            eprintln!("terminal {number}: screen parser panicked; snapshots are off");
+            log::error!("terminal {number}: screen parser panicked; snapshots are off");
             state.parser = ScreenParser::Failed;
         }
         state.after += bytes.len() as u64;

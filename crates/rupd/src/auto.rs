@@ -6,7 +6,7 @@ use crate::rail_index::RailIndex;
 use crate::route::policy::{Serial, policy};
 use contracts::agent::{NodeKind, RailNode};
 use contracts::message::Message;
-use contracts::todo::{History, Todo};
+use contracts::todo::{History, TodoRow};
 
 #[derive(Default)]
 pub(crate) struct Auto {
@@ -39,7 +39,7 @@ impl Auto {
                 }
                 let _guard = gate.lock().await;
                 if let Err(err) = tell(&reader).await {
-                    eprintln!("Auto notices for the Door were not retained: {err}");
+                    log::warn!("Auto notices for the Door were not retained: {err}");
                 }
             }
         }
@@ -115,7 +115,7 @@ impl Daemon {
 pub(super) async fn tell(reader: &digest::Reader) -> Result<(), RpcError> {
     // RT8881b: only an open unowned Todo with a Door can be told, so an event that leaves none
     // must not read the whole Rail.
-    let todos: Result<Vec<Todo>, RpcError> = reader
+    let todos: Result<Vec<TodoRow>, RpcError> = reader
         .call("todo", "todo.list", Value::Null, Actor::daemon())
         .await;
     if let Ok(todos) = &todos

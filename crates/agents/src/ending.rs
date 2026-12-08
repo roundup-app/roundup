@@ -74,7 +74,11 @@ impl Shared {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return;
         };
-        let (git, project, id) = (self.git.bounded(), self.project_dir.clone(), id.to_owned());
+        let (git, project, id) = (
+            self.git.unwatched(),
+            self.project_dir.clone(),
+            id.to_owned(),
+        );
         let me = self.me.clone();
         runtime.spawn_blocking(move || {
             let _turn = FOLDER_TURN.lock().unwrap_or_else(|e| e.into_inner());
@@ -85,11 +89,11 @@ impl Shared {
             match git.release_ended(&project, &worktree) {
                 Ok(Some(aside)) => {
                     if let Err(err) = worktree::delete_aside(&aside) {
-                        eprintln!("agents: could not delete {id}'s ended folder: {err}");
+                        log::warn!("agents: could not delete {id}'s ended folder: {err}");
                     }
                 }
                 Ok(None) => {}
-                Err(err) => eprintln!("agents: could not release {id}'s ended folder: {err}"),
+                Err(err) => log::warn!("agents: could not release {id}'s ended folder: {err}"),
             }
         });
     }
@@ -142,7 +146,7 @@ impl Shared {
             let volume = worktree::PathVolume(project.clone());
             let (_, failed) = git.sweep_low_disk(&project, &volume, worktree::DISK_FLOOR, entries);
             for failure in failed {
-                eprintln!("agents: low-disk sweep: {failure}");
+                log::warn!("agents: low-disk sweep: {failure}");
             }
         });
     }
@@ -173,7 +177,7 @@ impl Shared {
         let terminals = Arc::clone(&self.terminals);
         tokio::spawn(async move {
             if let Err(err) = kill_or_already_gone(&*kill, &terminals, &terminal_id).await {
-                eprintln!(
+                log::warn!(
                     "agents: could not stop terminal {terminal_id} after a conversation save \
                      failure: {err}"
                 );
@@ -490,13 +494,13 @@ pub(super) async fn exit_through_claude_code(
         // It ended between the subscribe and a press.
         Ok(Some(err)) if err.code == code::NOT_FOUND => true,
         Ok(Some(err)) => {
-            eprintln!(
+            log::warn!(
                 "agents: could not type Claude Code's exit into terminal {terminal_id}: {err}; killing it"
             );
             false
         }
         Err(_) => {
-            eprintln!(
+            log::warn!(
                 "agents: Claude Code did not exit within {CLEAN_EXIT_BOUND:?} of its exit keys in terminal {terminal_id}; killing it"
             );
             false

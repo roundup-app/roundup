@@ -7,14 +7,15 @@ import { createEffect, createMemo, createSignal, flush, For, Loading, onSettled,
 import type { ChangedFile } from "@contracts/agent/ChangedFile";
 import type { Events } from "../app/events";
 import type { AppSeam } from "../app/seam";
-import { BlockedFailure, StatusNote } from "../ink/MountedLine";
+import { BlockedFailure } from "../ink/MountedLine";
+import { StateMark } from "../ink/StateMark";
 import { captureFocus, focusTarget, returnFocus } from "../keys/focus";
 import { activationSource, registerKeys, type ActivationSource } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
 import type { JSX } from "@solidjs/web";
 import { SegmentGroup } from "../ui/SegmentGroup";
 import { copy } from "./copy";
-import { causeOf, createRemoteMain } from "./remote";
+import { createRemoteMain } from "./remote";
 import { RemoteChip } from "./RemoteChip";
 import { loadReader } from "./chunks";
 import { isItem, notesFor, type Note } from "./notes";
@@ -520,22 +521,21 @@ const Surface = (props: { id: string; name: string }) => {
 
   createEffect(empty, isEmpty => { if (isEmpty) firstScreenDrawn(); });
 
-  // The first row's last cell, in the row's own flow: the remote chip and Close each keep their width, so neither covers a control of the row (CVF1b).
+  // U8889b: the corner's one state, most pressing first.
+  const cornerNote = () => failure() !== null && missing() && checked() ? copy.stillMissing : pending() && late() ? copy.comparing : empty() ? copy.noChangesAgainst(from()) : gone(left());
+  const gone = (path: string | undefined) => path ? copy.fileGone(path.slice(2), from()) : null;
+
+  // The first row's last cell, in the row's own flow: the remote chip, the state mark and Close each keep their width, so none covers a control of the row (CVF1b).
   const corner = <div class="changes-corner">
     <Show when={remote.chip()}>{chip => <Show when={chip().kind === "moved" || chip().kind === "fetching" || chip().kind === "failed"}><RemoteChip chip={chip()} fetch={remote.fetch} retry={remote.retry} /></Show>}</Show>
+    <StateMark text={cornerNote()} />
     <IconButton aria-label={copy.closeChanges} onClick={event => close(activationSource(event))}><Icon name="x" /></IconButton>
   </div>;
 
   return <section class="changes-view" hidden={!hasView("changes")} aria-label={copy.changes} tabindex="-1" onKeyDown={onKeyDown} ref={element => { section = element; }}>
-    <Show when={remote.chip()}>{chip => <Show when={chip().kind === "moved" || chip().kind === "fetching" || chip().kind === "failed"}>
-      <Show when={causeOf(chip()) !== ""}><p class="changes-remote-cause">{causeOf(chip())}</p></Show>
-    </Show>}</Show>
     <Show when={failure() !== null}>
       <BlockedFailure message={missing() ? copy.folderGone(props.name) : `${copy.compareFailed(from(), copy.changes)}: ${failure()}`} recover={{ run: retry }} />
-      <StatusNote text={missing() && checked() ? copy.stillMissing : null} />
     </Show>
-    <StatusNote text={pending() && late() ? copy.comparing : empty() ? copy.noChangesAgainst(from()) : null} />
-    <Show when={left()}>{gone => <StatusNote text={copy.fileGone(gone().slice(2), from())} />}</Show>
     <Show when={help()}><KeysHelp /></Show>
     {jump.list()}
     <div class="changes-body">

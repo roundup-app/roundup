@@ -70,7 +70,7 @@ pub(super) async fn type_queued(
 }
 
 /// Type one queued input; false once the writer can take no more.
-fn type_one(
+pub(super) fn type_one(
     number: u64,
     input: Input,
     writer: &mut (dyn Write + Send),
@@ -79,7 +79,7 @@ fn type_one(
     match input {
         Input::Bytes(bytes, samples) => {
             if let Err(err) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
-                eprintln!("terminal {number}: input stopped: {err}");
+                log::warn!("terminal {number}: input stopped: {err}");
                 return false;
             }
             let written = if samples.is_empty() {
@@ -91,7 +91,7 @@ fn type_one(
                 match sample.locked("sample lock") {
                     Ok(mut sample) => sample.written = written,
                     Err(err) => {
-                        eprintln!("terminal {number}: input stopped: {err}");
+                        log::warn!("terminal {number}: input stopped: {err}");
                         return false;
                     }
                 }
@@ -156,7 +156,7 @@ pub(super) fn publish(
                     seen
                 }
                 Some(Err(_)) => {
-                    eprintln!("terminal {number}: screen parser panicked; snapshots are off");
+                    log::error!("terminal {number}: screen parser panicked; snapshots are off");
                     state.parser = ScreenParser::Failed;
                     Seen::default()
                 }
@@ -184,14 +184,16 @@ impl Shared {
         let handle = match self.table() {
             Ok(table) => table.get(&number).and_then(|entry| entry.handle.clone()),
             Err(err) => {
-                eprintln!("terminal {number}: reply dropped: {err}");
+                log::warn!("terminal {number}: reply dropped: {err}");
                 return;
             }
         };
         if let Some(handle) = handle
-            && let Err(err) = handle.input.try_send(Input::Bytes(bytes, Vec::new()))
+            && let Err(err) = handle
+                .input
+                .try_send(Input::Bytes(Keys::from_slice(&bytes), Vec::new()))
         {
-            eprintln!("terminal {number}: scheme reply dropped: {err}");
+            log::warn!("terminal {number}: scheme reply dropped: {err}");
         }
     }
 
@@ -200,7 +202,7 @@ impl Shared {
         let palette = match self.scheme.locked("terminal scheme lock") {
             Ok(palette) => *palette,
             Err(err) => {
-                eprintln!("terminal {number}: replies dropped: {err}");
+                log::warn!("terminal {number}: replies dropped: {err}");
                 return;
             }
         };

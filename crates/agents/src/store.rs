@@ -74,13 +74,13 @@ impl Agents {
             if let Err(error) = crate::worktree_wiring::reconcile_closed(
                 &mut rail, &recovery, project, dir, &launcher, &source,
             ) {
-                eprintln!("agents: closed source {source}: {}; kept", error.message);
+                log::warn!("agents: closed source {source}: {}; kept", error.message);
             }
         }
         for (source, copy) in rail.closed_copies()?.into_iter().filter(|_| !forked) {
             match launcher.finish_conversation(&copy) {
                 Ok(()) => rail.release_closed_copy(&source)?,
-                Err(error) => eprintln!(
+                Err(error) => log::warn!(
                     "agents: closed source {source}: {}; ownership release deferred",
                     error.message
                 ),
@@ -97,7 +97,7 @@ impl Agents {
                 continue;
             }
             let Some(plan) = plan else {
-                eprintln!("agents: {}: {UNPROVEN}; kept", node.id);
+                log::warn!("agents: {}: {UNPROVEN}; kept", node.id);
                 continue;
             };
             let settled = if ready {
@@ -116,7 +116,7 @@ impl Agents {
             };
             // G6: a record recovery refuses keeps its work and its row; the Project still opens.
             if let Err(error) = settled {
-                eprintln!("agents: {}: {}; kept", node.id, error.message);
+                log::warn!("agents: {}: {}; kept", node.id, error.message);
             }
         }
         let agents = Self {
@@ -428,7 +428,7 @@ impl Agents {
                 self.shared
                     .observe(Actor::daemon(), id, &attempt, crate::Observation::Delivered)
         {
-            eprintln!("agents: could not read {id}'s Message delivery as a turn start: {err}");
+            log::warn!("agents: could not read {id}'s Message delivery as a turn start: {err}");
         }
         // Claude Code may have taken the entries up before they were in flight.
         self.shared.events.inbox.rescan(id);
@@ -449,7 +449,7 @@ impl Agents {
             // The `submitted` seam cannot carry an error: a failed save is logged and the input
             // is not admitted, so nothing treats it as started.
             if let Err(err) = self.shared.save_input_started(id, run.attempt()) {
-                eprintln!("agents: could not persist explicit inbox input for {id}: {err}");
+                log::warn!("agents: could not persist explicit inbox input for {id}: {err}");
                 return;
             }
             run.start_input();
@@ -457,7 +457,7 @@ impl Agents {
                 return;
             };
             if let Err(err) = run.publish(&self.shared.bus, Actor::daemon(), id, status) {
-                eprintln!("agents: could not announce {id}'s admitted input: {err}");
+                log::warn!("agents: could not announce {id}'s admitted input: {err}");
             }
         }
     }

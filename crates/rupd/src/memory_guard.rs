@@ -1,4 +1,5 @@
-//! AMG2–AMG4: starts the memory guard's sampler and tells the Agent and its Door of each end.
+//! AMG2–AMG4, AMG9, AMG10: starts the memory guard's sampler, tells the Agent and its Door of
+//! each end, and logs each ended Agent whose left processes it ended.
 
 use std::collections::HashSet;
 
@@ -12,42 +13,86 @@ use crate::digest::Reader;
 
 impl Daemon {
     /// Start the sampler on its own thread, and a task that sends each end's note. The thread
-    /// lives as long as the Daemon process.
-    pub fn start_memory_guard(&self) -> std::io::Result<()> {
+    /// lives as long as the Daemon process. `retained` are the sockets this Daemon also answers
+    /// on for programs an earlier run started; call it after the reattach, so a retained Agent
+    /// is live before the sampler first looks (AMG10).
+    pub fn start_memory_guard(&self, retained: &[std::path::PathBuf]) -> std::io::Result<()> {
         let (ends, mut ended) = tokio::sync::mpsc::unbounded_channel::<End>();
+        let (counts, mut counted) = tokio::sync::mpsc::unbounded_channel::<(String, usize)>();
         let agents = std::sync::Arc::clone(&self.agents);
         let named = std::sync::Arc::clone(&self.agents);
+        let live = std::sync::Arc::clone(&self.agents);
         // AMG6: Agents inherit the Daemon's `RUPD_SOCKET`; no other Daemon's Agent is this guard's.
-        let socket = rpc::socket_path()?;
-        let source = Live::new(socket, self.agents.claude_program(), move || {
-            agents
-                .running_programs()
-                .into_iter()
-                .map(|(_, pid)| pid)
-                .collect::<HashSet<u32>>()
-        });
+        let sockets = std::iter::once(rpc::socket_path()?)
+            .chain(retained.iter().cloned())
+            .map(std::path::PathBuf::into_os_string)
+            .collect();
+        let source = Live::new(
+            sockets,
+            self.agents.claude_program(),
+            move || {
+                agents
+                    .running_programs()
+                    .into_iter()
+                    .map(|(_, pid)| pid)
+                    .collect::<HashSet<u32>>()
+            },
+            move || live.live_agents(),
+        );
+        let agent_ended = source.agent_ended();
         // ISE8838e: with no Agent program the sampler parks; an owned Terminal opening or an Agent's status
-        // change, which follows the program's registration, wakes it.
+        // change, which follows the program's registration, wakes it. AMG10: an Agent's end is a
+        // status change too, so the sampler reads what the Agent left even when it was the last.
+        // AMG9: the sampler reads on a change, not on a tick.
+        let (notify, changes) = std::sync::mpsc::channel::<()>();
         let park = guard::Park::default();
         let present = std::sync::Arc::clone(&self.agents);
         let tick = guard::parked_without_program(
             park.clone(),
             move || !present.running_programs().is_empty(),
-            guard::every_second(),
+            guard::on_changes(changes),
         );
+        // The platform's process and pressure notices wake the guard like the events below.
+        let notices = {
+            let (park, notify) = (park.clone(), notify.clone());
+            guard::notices(move || {
+                park.wake();
+                let _ = notify.send(());
+            })?
+        };
+        let tracked = std::sync::Arc::clone(&self.agents);
         let mut events = self.bus.subscribe();
         tokio::spawn(async move {
             loop {
-                match events.recv().await {
-                    Ok(event)
-                        if !matches!(
-                            event.data,
-                            EventData::TerminalChanged | EventData::AgentStatus(_)
-                        ) => {}
-                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        park.wake();
+                let changed = match events.recv().await {
+                    Ok(event) => match &event.data {
+                        EventData::AgentStatus(status) => {
+                            // AMG10: a status of an Agent whose run is no longer live is its end.
+                            if !tracked.live_agents().contains(&status.id) {
+                                agent_ended();
+                            }
+                            true
+                        }
+                        EventData::TerminalChanged => true,
+                        _ => false,
+                    },
+                    // A lagged receiver may have missed an end.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        agent_ended();
+                        true
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                };
+                if changed {
+                    notices.track(
+                        &tracked
+                            .running_programs()
+                            .into_iter()
+                            .map(|(_, pid)| pid)
+                            .collect(),
+                    );
+                    park.wake();
+                    let _ = notify.send(());
                 }
             }
         });
@@ -60,7 +105,16 @@ impl Daemon {
                 named.note_guard_end(&end.agent);
                 let _ = ends.send(end);
             },
+            move |agent, n| {
+                let _ = counts.send((agent, n));
+            },
         )?;
+        // AMG4: the sampler hands the count over, so its thread writes no log.
+        tokio::spawn(async move {
+            while let Some((agent, n)) = counted.recv().await {
+                log::info!("memory guard: ended {n} processes left by Agent {agent}");
+            }
+        });
         let reader = self.reader();
         tokio::spawn(async move {
             while let Some(end) = ended.recv().await {
@@ -98,7 +152,7 @@ async fn tell(reader: &Reader, end: &End) {
             )
             .await;
         if let Err(err) = sent {
-            eprintln!("memory guard: note to {to} not sent: {err}");
+            log::warn!("memory guard: note to {to} not sent: {err}");
         }
     }
 }

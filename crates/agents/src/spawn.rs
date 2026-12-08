@@ -214,6 +214,18 @@ impl Agents {
                 order::order_of(params.prompt, params.launch.order, by_agent)?,
             )
         };
+        if let Some(order) = &order {
+            let first = order::steer(order, spawn_prompt.as_deref());
+            if first.len() > crate::context_fit::MAX_BODY_BYTES {
+                return Err(RpcError::new(
+                    code::INVALID_PARAMS,
+                    format!(
+                        "body must be 1 to {} bytes",
+                        crate::context_fit::MAX_BODY_BYTES
+                    ),
+                ));
+            }
+        }
         let given = params
             .name
             .as_deref()

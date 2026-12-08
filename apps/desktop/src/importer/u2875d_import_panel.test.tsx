@@ -1,5 +1,6 @@
 import { appServer } from "../testing/appServer";
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { copy } from "./copy";
 import { join } from "node:path";
 import { openProjectPage } from "../testing/menuProbe";
 import { openLane } from "../todos/laneBrowser";
@@ -203,7 +204,7 @@ it("u3037d_discovery_deadline_and_retry", async () => {
   expect(screen.getByRole("button", { name: "Close" })).toHaveProperty("disabled", false);
   await vi.advanceTimersByTimeAsync(20_000);
   expect(notice("alert")).toBeTruthy();
-  expect(within(screen.getByRole("region", { name: "Import Claude Code" })).queryByRole("status")).toBeNull();
+  expect(within(screen.getByRole("region", { name: "Import Claude Code" })).queryByLabelText(copy.importLooking)).toBeNull();
   expect(calls(app, "project.importCommit")).toHaveLength(0);
   app.handlers["project.importDiscover"] = () => ({ candidates, excluded: [] });
   await connected.importing.refresh();

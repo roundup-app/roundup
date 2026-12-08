@@ -1,6 +1,6 @@
 import { rowTypeahead } from "../ui/RowCollection";
 import { captureFocus, layerHoldsKeys } from "../keys/focus";
-import type { Todo } from "@contracts/todo/Todo";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import { createEffect, createSignal, untrack, type Accessor } from "solid-js";
 import type { Actor } from "@contracts/Actor";
 import type { ConnectedProject } from "../state/connectedProject";
@@ -143,14 +143,14 @@ export const createOwnerPicker = (source: {
 };
 
 /** The available owners, leaving out the Todo's current owner; HU6: the Extensions turned on come before Unassigned. */
-export const ownersToOffer = (connected: ConnectedProject, current: Todo | undefined, extensions: readonly Owner[] = []) => {
+export const ownersToOffer = (connected: ConnectedProject, current: TodoRow | undefined, extensions: readonly Owner[] = []) => {
   const owners = ownersOnRail(connected).filter(owner => !current || !sameOwner(owner.actor, current.owner));
   const at = owners.findIndex(owner => owner.id === "unassigned");
 
   return [...owners.slice(0, at < 0 ? owners.length : at), ...extensions.filter(owner => !current || !sameOwner(owner.actor, current.owner)), ...owners.slice(at < 0 ? owners.length : at)];
 };
 
-export const createOwnersToOffer = (connected: ConnectedProject, current: () => Todo | undefined) => {
+export const createOwnersToOffer = (connected: ConnectedProject, current: () => TodoRow | undefined) => {
   const extensions = createExtensionOwners(connected);
 
   return () => ownersToOffer(connected, current(), extensions());

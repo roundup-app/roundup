@@ -102,6 +102,9 @@ export const prepareFixture = async (app: Pick<AppSeam, "rpc">, cwd: string, ter
     app.rpc("rail.tree", null), app.rpc("todo.list", null), app.rpc("pad.list", null), app.rpc("terminal.list", null),
   ]);
 
+  const bodies = new Map((await Promise.all(actualTodos.map(row => app.rpc("todo.get", { id: row.id })))).map(todo => [todo.id, todo.body]));
+  const texts = new Map((await Promise.all(actualPads.map(row => app.rpc("pad.read", { name: row.name })))).map(pad => [pad.name, pad.text]));
+
   const compatible = actualTree.length === 40 && fixture.rail.every(row => {
     const wanted = description.rail.find(other => other.name === row.name)!;
     const actual = actualTree.find(other => other.id === row.id);
@@ -111,9 +114,9 @@ export const prepareFixture = async (app: Pick<AppSeam, "rpc">, cwd: string, ter
   }) && actualTodos.length === 8 && made.every(row => {
     const actual = actualTodos.find(other => other.id === row.id);
 
-    return actual && !actual.done && actual.home === home.id && actual.title === row.title && actual.body === "body text"
+    return actual && !actual.done && actual.home === home.id && actual.title === row.title && bodies.get(actual.id) === "body text"
       && JSON.stringify(actual.owner) === JSON.stringify(row.owner) && JSON.stringify(actual.blockers) === JSON.stringify(row.blockers);
-  }) && actualPads.length === 4 && description.pads.every(row => actualPads.some(pad => pad.name === row.name && pad.text === row.text && pad.home === home.id))
+  }) && actualPads.length === 4 && description.pads.every(row => actualPads.some(pad => pad.name === row.name && texts.get(pad.name) === row.text && pad.home === home.id))
     && fixture.working.every(id => actualTree.some(node => node.id === id && isDoor(node) && node.status?.kind === "working"))
     && terminals.some(row => row.id === terminal && row.running);
 

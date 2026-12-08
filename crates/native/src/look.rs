@@ -9,7 +9,7 @@ pub enum Tone {
 }
 
 impl Tone {
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(all(feature = "app", target_os = "macos")), allow(dead_code))]
     pub(crate) fn srgb(self, dark: bool) -> (f64, f64, f64) {
         let hex: u32 = match (self, dark) {
             (Self::Amber, false) => 0xab6400,

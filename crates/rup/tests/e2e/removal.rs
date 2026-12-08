@@ -50,7 +50,7 @@ pub(super) async fn todo_in(
     id
 }
 
-pub(super) async fn todos(client: &rpc::Client) -> Vec<Todo> {
+pub(super) async fn todos(client: &rpc::Client) -> Vec<contracts::todo::TodoRow> {
     serde_json::from_value(client.request("todo.list", json!(null)).await.unwrap()).unwrap()
 }
 

@@ -13,7 +13,7 @@ impl Agents {
         let list = match self.launcher.commands(&self.dir, id, cwd).await {
             Ok(list) => list,
             Err(err) => {
-                eprintln!("agents: {id}: no session commands: {err}");
+                log::warn!("agents: {id}: no session commands: {err}");
                 Vec::new()
             }
         };

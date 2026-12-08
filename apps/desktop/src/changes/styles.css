@@ -12,7 +12,7 @@
 }
 
 .diff-actions { display: flex; justify-content: flex-end; gap: var(--space-3); }
-.diff-reader { flex: 1; display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; min-width: 0; }
+.diff-reader { position: relative; flex: 1; display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; min-width: 0; }
 .diff-path { margin: 0; overflow-wrap: anywhere; }
 .diff-content { overflow-anchor: none; flex: 1; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
 /* U7677a, U8035: the diff follows the App's theme; a note drawn under its lines takes the diff's colours, the notes bar keeps the App's. */
@@ -117,26 +117,18 @@
 /* The list's first row: the lens tabs. */
 .changes-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); block-size: var(--changes-row); box-sizing: border-box; padding-inline-end: var(--space-2); }
 
+/* U8889b: the remote state's mark and its one button sit in the corner, so the state never takes a row. */
 .changes-remote {
   display: flex;
   align-items: center;
   flex: none;
-  gap: var(--space-3);
-  padding: var(--space-1) var(--space-3);
-  color: var(--amber);
-  font-size: var(--text-small);
-  white-space: nowrap;
-}
-
-.changes-remote-cause {
-  margin: 0;
-  padding: var(--space-1) var(--space-3);
-  color: var(--grey);
-  font-size: var(--text-small);
-  overflow-wrap: anywhere;
+  gap: var(--space-2);
 }
 
 .changes-remote button { flex: none; }
+
+/* A state keeps --space-3 from any action beside it: the row's gap plus this margin. */
+.changes-corner .state-mark { margin-inline: var(--space-1); }
 
 .changes-groups {
   display: flex;

@@ -8,6 +8,7 @@ version.workspace = true
 test-support = ["agents/test-support", "terminal/test-support"]
 
 [dependencies]
+log = { version = "0.4", features = ["std"] }
 async-trait.workspace = true
 backon = "1"
 agents = { path = "../agents" }
@@ -50,11 +51,12 @@ hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"
+file-rotate = { version = "0.9", default-features = false }
 
 [dev-dependencies]
-notify = "8"
 rusqlite = { workspace = true, features = ["trace"] }
 stats_alloc = "0.1"
+notify = "8"
 rusqlite_migration.workspace = true
 rupd = { path = ".", features = ["test-support"] }
 allocation-counter = "0.8.1"

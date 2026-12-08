@@ -24,6 +24,7 @@ mod context_handoff;
 mod contract_handlers;
 #[cfg(test)]
 mod contract_tests;
+pub mod daemon_log;
 pub mod data;
 #[cfg(test)]
 mod dcl5_tests;
@@ -284,7 +285,7 @@ impl Daemon {
         &self,
         _conn: &mut Conn,
     ) -> Result<contracts::project::Resources, RpcError> {
-        let now = self.sample_resources().await?;
+        let now = self.sample_resources(resources::DiskRead::Walk).await?;
         self.resources.changed(&now);
         Ok(now)
     }
@@ -295,7 +296,7 @@ impl Daemon {
         if self.agents.running_programs().is_empty() {
             return;
         }
-        let Ok(now) = self.sample_resources().await else {
+        let Ok(now) = self.sample_resources(resources::DiskRead::AsWalked).await else {
             return;
         };
         for id in self.resources.changed(&now) {
@@ -306,7 +307,10 @@ impl Daemon {
         }
     }
 
-    async fn sample_resources(&self) -> Result<contracts::project::Resources, RpcError> {
+    async fn sample_resources(
+        &self,
+        disk: resources::DiskRead,
+    ) -> Result<contracts::project::Resources, RpcError> {
         let worktrees = self
             .rail()
             .await?
@@ -317,7 +321,7 @@ impl Daemon {
             })
             .collect();
         let running = self.agents.running_programs();
-        Ok(self.resources.sample(&running, &worktrees).await)
+        Ok(self.resources.sample(&running, &worktrees, disk).await)
     }
 
     async fn rail(&self) -> Result<Vec<contracts::agent::RailNode>, RpcError> {
@@ -478,11 +482,11 @@ impl Daemon {
                     .collect())
             });
             if let Err(err) = marked {
-                eprintln!("rupd: could not record cut-off Jobs: {}", err.message);
+                log::warn!("rupd: could not record cut-off Jobs: {}", err.message);
             }
         }
         if let Err(err) = self.agents.exit_running().await {
-            eprintln!(
+            log::warn!(
                 "rupd: could not end Agents through their own exit: {}",
                 err.message
             );
@@ -583,6 +587,15 @@ fn test_daemon_with_agents(
 )]
 pub mod test_support {
     use super::*;
+
+    /// TF8931e: serve in-memory Terminal output on `socket` as binary frames; see `output::serve_memory`.
+    pub async fn serve_memory_output(
+        socket: tokio::net::UnixStream,
+        outputs: Vec<(String, mpsc::Receiver<terminal::Output>)>,
+    ) -> io::Result<()> {
+        output::serve_memory(socket, outputs).await
+    }
+
     use async_trait::async_trait;
     use contracts::agent::{Inbox, RailNode};
     use contracts::{Kind, Status};
