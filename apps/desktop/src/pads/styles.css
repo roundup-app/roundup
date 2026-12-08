@@ -521,6 +521,10 @@ li[aria-selected="true"] svg {
   outline: none;
 }
 
+.walk[data-bare] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .walk[data-folded] {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
@@ -537,14 +541,6 @@ li[aria-selected="true"] svg {
   border-bottom: var(--hairline-width) solid var(--hairline);
   padding-inline: var(--reading-gutter);
   padding-bottom: var(--space-2);
-}
-
-.walk-name {
-  margin: 0 0 var(--space-3);
-  color: var(--grey);
-  font-size: var(--text-small);
-  font-weight: 600;
-  overflow-wrap: anywhere;
 }
 
 .walk-steps {
@@ -604,6 +600,7 @@ li[aria-selected="true"] svg {
 }
 
 .walk-main {
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -620,19 +617,12 @@ li[aria-selected="true"] svg {
   align-items: center;
 }
 
-.walk-head,
-.walk-foot {
+.walk-head {
   box-sizing: border-box;
   width: 100%;
   max-width: var(--pad-reading-width, var(--reading-width));
   padding-inline: var(--reading-gutter);
   font-size: var(--pad-text-body);
-}
-
-.walk-count,
-.walk-keys,
-.walk-foot [data-button] {
-  font-size: var(--text-body);
 }
 
 .walk-head {
@@ -651,12 +641,6 @@ li[aria-selected="true"] svg {
   overflow-wrap: anywhere;
 }
 
-.walk-count {
-  flex: none;
-  color: var(--grey);
-  font-variant-numeric: tabular-nums;
-}
-
 .walk-body {
   box-sizing: border-box;
   width: 100%;
@@ -669,13 +653,6 @@ li[aria-selected="true"] svg {
 /* PW10: the bottom edge fades while more of the step lies below. */
 .walk-body[data-more] {
   mask-image: linear-gradient(to bottom, var(--ground) calc(100% - var(--space-6)), var(--transparent));
-}
-
-.walk-foot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
 }
 
 /* U7499a: one dot slot before the age on every row above the folds, so the dots line up down the list. */
@@ -736,12 +713,6 @@ li[aria-selected="true"] svg {
 
 .pad-fold[aria-expanded="true"] svg {
   transform: rotate(90deg);
-}
-
-.walk-keys {
-  flex: 1;
-  text-align: end;
-  color: var(--grey);
 }
 
 .visual-statechart {
