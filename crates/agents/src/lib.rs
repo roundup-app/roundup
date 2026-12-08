@@ -57,6 +57,7 @@ mod models;
 pub(crate) mod opencode;
 pub mod placement;
 mod pr_checks;
+pub use pr_checks::split_response;
 mod program_fold;
 mod reach;
 pub use asks::{Asks, ExtensionModes, ExtensionSlot, with_attestation};

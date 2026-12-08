@@ -83,7 +83,8 @@ impl Fixture {
             repo.path(),
             &["remote", "add", "origin", "https://github.com/acme/one.git"],
         );
-        let (data, _bus, mut shared) = crate::store::tests::shared_over_temp_dir(Arc::new(|| 0));
+        let (data, _bus, mut shared) =
+            crate::store::tests::shared_over_temp_dir(Arc::new(|| 100_000));
         {
             let shared = Arc::get_mut(&mut shared).unwrap();
             shared.project_dir = repo.path().to_owned();

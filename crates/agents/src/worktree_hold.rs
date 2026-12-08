@@ -493,7 +493,7 @@ impl Shared {
             tokio::spawn(async move {
                 let asked = me.clone();
                 let ask_id = id.clone();
-                let _ = tokio::task::spawn_blocking(move || {
+                let result = tokio::task::spawn_blocking(move || {
                     if let Some(shared) = asked.upgrade() {
                         shared
                             .github
@@ -501,6 +501,9 @@ impl Shared {
                     }
                 })
                 .await;
+                if let Err(err) = result {
+                    log::warn!("agents: GitHub ask for {id} failed: {err}");
+                }
                 if let Some(shared) = me.upgrade() {
                     // Marked before the ask ends, so no moment shows neither.
                     let holds = &shared.worktree_holds;

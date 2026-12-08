@@ -132,7 +132,7 @@ pub(crate) fn ask(
 }
 
 /// `gh api --include` output: the status code, the ETag header and the body after the blank line.
-fn split_response(text: &str) -> (Option<u16>, Option<String>, &str) {
+pub fn split_response(text: &str) -> (Option<u16>, Option<String>, &str) {
     let (head, body) = text
         .split_once("\r\n\r\n")
         .or_else(|| text.split_once("\n\n"))
