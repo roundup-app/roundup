@@ -250,8 +250,11 @@ fn env(spec: &Spec<'_>, facts: &Facts, agent_id: String) -> Map<String, Value> {
             env.insert(key.into(), default.into());
         }
     }
-    // A3516f: a fullscreen user keeps fullscreen after Claude Code counted failed starts.
-    if facts.carried.get("tui").and_then(Value::as_str) == Some("fullscreen")
+    // A3516f: a user who did not pick another renderer keeps fullscreen after failed starts.
+    if facts
+        .carried
+        .get("tui")
+        .is_none_or(|tui| tui.as_str() == Some("fullscreen"))
         && facts
             .carried
             .pointer("/env/CLAUDE_CODE_NO_FLICKER")
