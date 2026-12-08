@@ -170,7 +170,7 @@ mod tests {
             .collect();
         let target = ids[11].clone();
         let number: u64 = target.parse().unwrap();
-        let (slot, screen, output) = held(&terminals, number);
+        let (slot, screen, output) = grab(&terminals, number);
         let before = lookups(&terminals);
         for n in 0..1000 {
             let chunk = format!("chunk {n}\r\n");
@@ -207,16 +207,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tl9170b_held_handle_is_refused_after_reuse() {
+    async fn tl9170b_kept_handle_is_refused_after_reuse() {
         let dir = tempfile::tempdir().unwrap();
         let terminals = crate::Terminals::open(dir.path(), rpc::Bus::new()).unwrap();
         let old = terminals.open_read_only("old", 80, 24).unwrap();
         let old_number: u64 = old.parse().unwrap();
-        let (slot, screen, output) = held(&terminals, old_number);
+        let (slot, screen, output) = grab(&terminals, old_number);
         terminals.shared.table().unwrap().remove(&old_number);
         let fresh = terminals.open_read_only("new", 80, 24).unwrap();
         let fresh_number: u64 = fresh.parse().unwrap();
-        let (fresh_slot, ..) = held(&terminals, fresh_number);
+        let (fresh_slot, ..) = grab(&terminals, fresh_number);
         assert_eq!(fresh_slot.index, slot.index, "the freed slot is reused");
 
         let mut events = terminals.subscribe_in(&fresh).unwrap();
@@ -250,13 +250,13 @@ mod tests {
         assert!(terminals.shared.table().unwrap().at(fresh_slot).is_some());
     }
 
-    type Held = (
+    type Grabbed = (
         Slot,
         std::sync::Arc<std::sync::Mutex<crate::ScreenState>>,
         tokio::sync::broadcast::Sender<crate::Chunk>,
     );
 
-    fn held(terminals: &crate::Terminals, number: u64) -> Held {
+    fn grab(terminals: &crate::Terminals, number: u64) -> Grabbed {
         let table = terminals.shared.table().unwrap();
         let slot = table.slot(number).unwrap();
         let entry = table.at(slot).unwrap();
