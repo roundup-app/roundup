@@ -32,11 +32,6 @@ pub struct Provision {
 }
 
 impl Provision {
-    /// The Agent id its ownership ref `refs/roundup/provisioning/<id>/…` names.
-    pub(crate) fn agent_id(&self) -> &str {
-        self.owner.split('/').nth(3).unwrap_or_default()
-    }
-
     /// The branch existed before this plan, so no failure path may delete it (HU8).
     fn keeps_branch(&self) -> bool {
         self.owner.contains("/existing-")
@@ -345,7 +340,7 @@ impl Git {
             "start\n{create_branch}create {} {}\nprepare\ncommit\n",
             plan.owner, plan.commit
         );
-        let branching = Instant::now();
+        let started = Instant::now();
         self.update_refs(project, &input)?;
         if !plan.keeps_branch() {
             self.record_made(
@@ -354,7 +349,7 @@ impl Git {
                 &format!("refs/heads/{}", plan.worktree.branch),
             )?;
         }
-        spawn_trace(plan.agent_id(), "branch", branching);
+        spawn_trace(plan.agent_id(), "branch", started);
         let taking = Instant::now();
         let result = (|| {
             match spare {
@@ -382,11 +377,8 @@ impl Git {
             }
             Ok(plan.worktree.clone())
         })();
-        spawn_trace(
-            plan.agent_id(),
-            if spare.is_some() { "take" } else { "add" },
-            taking,
-        );
+        let stage = if spare.is_some() { "take" } else { "add" };
+        spawn_trace(plan.agent_id(), stage, taking);
         if result.is_err() {
             self.renewed().recover(project, plan)?;
         }
@@ -934,26 +926,13 @@ fn failed(detail: impl std::fmt::Display) -> RpcError {
     WorktreeError::Failed(detail.to_string()).into()
 }
 
-/// G2d: one stage of a spawn, with the Agent's id and the milliseconds it took.
-pub(crate) fn spawn_trace(id: &str, stage: &str, since: Instant) {
-    log::info!(
-        "agents: spawn_trace id={id} stage={stage} ms={}",
-        since.elapsed().as_millis()
-    );
-}
-
-/// `cwd` mapped into `worktree_path`, the same subpath it was of `project`; `None` when `cwd` is
-/// not under `project` at all (left for the usual cwd validation to reject).
-pub fn map_cwd(project: &Path, cwd: &Path, worktree_path: &Path) -> Option<PathBuf> {
-    let relative = cwd.strip_prefix(project).ok()?;
-    Some(worktree_path.join(relative))
-}
-
 mod error;
 mod exclude;
 mod fresh;
 pub(crate) use error::{MISSING_REFUSAL, WorktreeError};
 use exclude::exclude_worktrees;
+pub use fresh::map_cwd;
+pub(crate) use fresh::spawn_trace;
 mod adopt;
 mod command;
 #[cfg(test)]

@@ -1,18 +1,24 @@
 //! G2d a new Agent starts within 300 ms when a Spare Worktree is free (`scenarios/worktrees.md`).
 
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use super::g2c::Remote;
 use super::spare::{kept, ready};
-use crate::common::{PATIENCE, log_to_stderr, logged};
+use crate::common::{log_to_stderr, logged, until_holds};
 
 use super::*;
 
+/// The wall clock the fake tools stamp with, read the way they read it.
 fn now_ns() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
+    let out = std::process::Command::new("date")
+        .arg("+%s%N")
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout)
         .unwrap()
-        .as_nanos()
+        .trim()
+        .parse()
+        .unwrap()
 }
 
 fn lines(path: &Path) -> Vec<String> {
@@ -21,14 +27,6 @@ fn lines(path: &Path) -> Vec<String> {
         .lines()
         .map(str::to_owned)
         .collect()
-}
-
-async fn until(what: &str, mut done: impl FnMut() -> bool) {
-    let end = Instant::now() + PATIENCE;
-    while !done() {
-        assert!(Instant::now() < end, "never: {what}");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
 }
 
 /// A bare `origin` for the Fixture's Project, with the Base tracking it.
@@ -62,15 +60,15 @@ async fn g2d_the_refresh_runs_on_open_on_turn_on_and_every_two_minutes() {
     let _origin = with_origin(&f);
 
     f.agents.keep_fresh();
-    until("the refresh on open", || lines(&fetches).len() == 1).await;
+    until_holds("the refresh on open", || lines(&fetches).len() == 1).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(lines(&fetches).len(), 1, "off: no refresh but the first");
 
     set_worktrees(&f, true, None).await;
-    until("the refresh on turn on", || lines(&fetches).len() == 2).await;
+    until_holds("the refresh on turn on", || lines(&fetches).len() == 2).await;
 
     f.agents.keep_fresh_every(Duration::from_millis(50));
-    until("periodic refreshes while on", || lines(&fetches).len() >= 5).await;
+    until_holds("periodic refreshes while on", || lines(&fetches).len() >= 5).await;
 }
 
 #[test]
@@ -194,7 +192,7 @@ async fn g2d_a_spawn_with_a_free_spare_starts_claude_within_300_ms() {
 
     let called = now_ns();
     spawn_in(&f, f.dir.path(), None).await.unwrap();
-    until("claude started", || started.exists()).await;
+    until_holds("claude started", || started.exists()).await;
 
     let ms = (lines(&started)[0].parse::<u128>().unwrap() - called) / 1_000_000;
     assert!(ms < 300, "claude started {ms} ms after the call");
@@ -224,7 +222,7 @@ async fn g2d_the_spare_refills_after_the_exec_without_a_lock() {
     std::fs::remove_file(&adds).unwrap();
 
     let first = spawn_in(&f, f.dir.path(), None).await.unwrap();
-    until("the refill's checkout began", || began.exists()).await;
+    until_holds("the refill's checkout began", || began.exists()).await;
     assert!(ready(&f).is_empty(), "the next Spare is not ready yet");
 
     let at = Instant::now();
@@ -238,7 +236,7 @@ async fn g2d_the_spare_refills_after_the_exec_without_a_lock() {
         second.worktree().unwrap().path
     );
     assert!(PathBuf::from(second.worktree().unwrap().path).is_dir());
-    until("the refill ended", || ready(&f).len() == 1).await;
+    until_holds("the refill ended", || ready(&f).len() == 1).await;
 }
 
 #[tokio::test]
@@ -256,7 +254,7 @@ async fn g2d_a_spawn_during_the_refill_falls_back_to_g2() {
     f.agents.keep_spares().await;
     std::fs::write(&slow, "").unwrap();
     spawn_in(&f, f.dir.path(), None).await.unwrap();
-    until("the refill's checkout began", || began.exists()).await;
+    until_holds("the refill's checkout began", || began.exists()).await;
     std::fs::remove_file(&adds).ok();
 
     let node = spawn_in(&f, f.dir.path(), None).await.unwrap();

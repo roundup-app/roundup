@@ -190,11 +190,8 @@ impl Shared {
     /// the budget logs one line and leaves the refs as they were.
     pub(crate) async fn refresh_remote(&self) {
         let (git, project) = (self.git.clone(), self.project_dir.clone());
-        match tokio::task::spawn_blocking(move || git.refresh(&project)).await {
-            Ok(Err(line)) => {
-                log::warn!("agents: refresh: refs left as they were, the fetch failed: {line}");
-            }
-            Ok(Ok(())) | Err(_) => {}
+        if let Ok(Err(line)) = tokio::task::spawn_blocking(move || git.refresh(&project)).await {
+            log::warn!("agents: refresh: refs left as they were, the fetch failed: {line}");
         }
     }
 

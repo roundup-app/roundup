@@ -1,10 +1,10 @@
 //! G2c, G2d: where a new branch starts, read from refs a background refresh fetched into `refs/remotes/` alone, so the Project's
 //! `HEAD`, branch, index and files stay as they were.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::Git;
+use super::{Git, Provision};
 
 const FETCH_BUDGET: Duration = Duration::from_secs(5);
 
@@ -136,5 +136,27 @@ impl Git {
             return Err("the 5 s budget is spent".to_owned());
         }
         self.network(project, args, left).map_err(|err| err.message)
+    }
+}
+
+/// G2d: one stage of a spawn, with the Agent's id and the milliseconds it took.
+pub(crate) fn spawn_trace(id: &str, stage: &str, since: Instant) {
+    log::info!(
+        "agents: spawn_trace id={id} stage={stage} ms={}",
+        since.elapsed().as_millis()
+    );
+}
+
+/// `cwd` mapped into `worktree_path`, the same subpath it was of `project`; `None` when `cwd` is
+/// not under `project` at all (left for the usual cwd validation to reject).
+pub fn map_cwd(project: &Path, cwd: &Path, worktree_path: &Path) -> Option<PathBuf> {
+    let relative = cwd.strip_prefix(project).ok()?;
+    Some(worktree_path.join(relative))
+}
+
+impl Provision {
+    /// The Agent id its ownership ref `refs/roundup/provisioning/<id>/…` names.
+    pub(crate) fn agent_id(&self) -> &str {
+        self.owner.split('/').nth(3).unwrap_or_default()
     }
 }
