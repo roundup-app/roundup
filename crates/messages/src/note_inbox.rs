@@ -8,6 +8,11 @@ use super::*;
 /// What the adapter exposes for an Agent's Claude inbox; the Daemon passes `Agents`.
 #[async_trait]
 pub trait NoteInbox: Send + Sync {
+    /// B51, B3563c, AY9: whether `agent`'s Engine has a Claude inbox (else Messages are typed when
+    /// idle).
+    fn has_inbox(&self, _agent: &str) -> bool {
+        true
+    }
     /// B51: check the inbox of `agent` and show the outcome on the Rail.
     async fn check(&self, agent: &str) -> Inbox;
     /// A5556: automatic entries wait for first input; authenticated user entries may start it.
@@ -43,10 +48,19 @@ pub trait NoteInbox: Send + Sync {
     }
     /// B50: write `notes` as entries; the answer names the failed state.
     fn write(&self, agent: &str, notes: &[Entry]) -> Result<(), Inbox>;
+    /// AY9: type `text` into an inboxless Agent's Terminal as `agent.prompt` does, returning once
+    /// the write and its receipt land.
+    async fn prompt(&self, _agent: &str, _text: &str) -> Result<(), RpcError> {
+        Err(RpcError::internal("typed delivery is not supported"))
+    }
 }
 
 #[async_trait]
 impl NoteInbox for agents::Agents {
+    fn has_inbox(&self, agent: &str) -> bool {
+        self.has_inbox(agent)
+    }
+
     async fn check(&self, agent: &str) -> Inbox {
         self.inbox_check(agent)
     }
@@ -95,5 +109,334 @@ impl NoteInbox for agents::Agents {
 
     fn write(&self, agent: &str, notes: &[Entry]) -> Result<(), Inbox> {
         self.inbox_write(agent, notes)
+    }
+
+    async fn prompt(&self, agent: &str, text: &str) -> Result<(), RpcError> {
+        self.prompt(agent, agents::Steer::Instruction(text))
+            .await
+            .map_err(RpcError::from)
+    }
+}
+
+/// Removes its Messages from `Inner::typing` when the typed delivery that carries them ends.
+struct TypedGuard<'a> {
+    set: &'a Mutex<std::collections::HashSet<u32>>,
+    ids: Vec<u32>,
+}
+
+impl Drop for TypedGuard<'_> {
+    fn drop(&mut self) {
+        let mut set = lock(self.set);
+        for id in &self.ids {
+            set.remove(id);
+        }
+    }
+}
+
+fn load_typed_queue(
+    inner: &Inner,
+    agent: &str,
+    at: store::Binding,
+    pick: Pick,
+) -> Result<Vec<Message>, Error> {
+    let store = lock(&inner.store);
+    let reserved = store.is_reserved(agent)?;
+    if matches!(
+        step::retirement_event(
+            store.retirement(agent)?.is_some(),
+            step::restart_event(reserved, Event::Idle)
+        ),
+        Event::Busy
+    ) || store.require_generation(agent, at).is_err()
+    {
+        if reserved {
+            let ids: Vec<u32> = store.list_pending_to(agent)?.iter().map(|m| m.id).collect();
+            failure::hold(inner, &ids, Some(failure::RESTART_RESERVED));
+        }
+        return Ok(Vec::new());
+    }
+    let upto = (at.0, at.1.saturating_add(i64::from(pick == Pick::Fresh)));
+    let typing = lock(&inner.typing);
+    let pending: Vec<Message> = store
+        .pending_queue(agent, upto)?
+        .into_iter()
+        .filter(|m| !typing.contains(&m.id))
+        .collect();
+    drop(typing);
+    let batch_ids = idle_batch(&pending);
+    let mut keep = Vec::new();
+    for m in pending {
+        if !batch_ids.contains(&m.id) || store.in_flight(m.id)? {
+            continue;
+        }
+        if !failure::admitted(inner, agent, &m) {
+            failure::hold(inner, &[m.id], Some(failure::AWAITING_INPUT));
+            continue;
+        }
+        failure::hold(inner, &[m.id], None);
+        keep.push(m);
+    }
+    Ok(keep)
+}
+
+async fn render_typed_batch(
+    inner: &Arc<Inner>,
+    notes: &[Message],
+) -> Result<Option<(Vec<u32>, Vec<u32>, String)>, Error> {
+    let senders: std::collections::HashSet<&str> = notes
+        .iter()
+        .filter(|m| m.from.kind == ActorKind::Agent)
+        .map(|m| m.from.id.as_str())
+        .collect();
+    if !senders.is_empty() && observe_rail_nodes(inner).await.is_err() {
+        return Ok(None);
+    }
+    let (names, payloads) = {
+        let store = lock(&inner.store);
+        let mut names = std::collections::HashMap::new();
+        for id in senders {
+            let Ok(name) = store.sender_name(id) else {
+                return Ok(None);
+            };
+            names.insert(id.to_owned(), name);
+        }
+        let payloads = store.payloads(notes)?;
+        (names, payloads)
+    };
+    let mut empty_ids = Vec::new();
+    let mut typed_ids = Vec::new();
+    let mut parts = Vec::new();
+    for (note, text) in notes.iter().zip(pushes::bodies_of(notes, &payloads)) {
+        if text.is_empty() {
+            empty_ids.push(note.id);
+            continue;
+        }
+        let from = if note.from.kind == ActorKind::Agent {
+            names
+                .get(&note.from.id)
+                .map_or(note.from.id.as_str(), String::as_str)
+        } else {
+            note.from.id.as_str()
+        };
+        let header = if note.kind == MessageKind::Question {
+            format!("[from {from}, question, replyTo: {}]", note.id)
+        } else {
+            format!("[from {from}]")
+        };
+        parts.push(format!("{header}\n{text}"));
+        typed_ids.push(note.id);
+    }
+    Ok(Some((empty_ids, typed_ids, parts.join("\n\n"))))
+}
+
+/// AY9: deliver pending Messages to an Engine without an inbox by typing them as one batch into its
+/// Terminal through `agent.prompt`, confirming on its receipt.
+pub(crate) async fn deliver_typed(
+    inner: &Arc<Inner>,
+    agent: &str,
+    at: store::Binding,
+    pick: Pick,
+) -> Result<(), Error> {
+    failure::forget_settled(inner)?;
+    let notes = load_typed_queue(inner, agent, at, pick)?;
+    if notes.is_empty() {
+        return Ok(());
+    }
+    let Some((empty_ids, typed_ids, text)) = render_typed_batch(inner, &notes).await? else {
+        return Ok(());
+    };
+    let ids: Vec<u32> = notes.iter().map(|m| m.id).collect();
+    let _typing = {
+        let mut store = lock(&inner.store);
+        let bounds = ids
+            .iter()
+            .map(|id| store.bound(*id))
+            .collect::<Result<Vec<_>, _>>()?;
+        if crate::plan::is_stale(
+            at,
+            pick,
+            store.require_generation(agent, at).is_ok(),
+            &bounds,
+        ) {
+            return Ok(());
+        }
+        {
+            let mut typing = lock(&inner.typing);
+            if ids.iter().any(|id| typing.contains(id)) {
+                return Ok(());
+            }
+            typing.extend(ids.iter().copied());
+        }
+        let guard = TypedGuard {
+            set: &inner.typing,
+            ids: ids.clone(),
+        };
+        if store.record_flight_all(&ids)?.is_none() {
+            return Ok(());
+        }
+        guard
+    };
+    if !empty_ids.is_empty() {
+        confirm_ids(inner, agent, &empty_ids);
+    }
+    if typed_ids.is_empty() {
+        failure::forget_settled(inner)?;
+        return Ok(());
+    }
+    let Some(inbox) = inner.inbox.get() else {
+        return Ok(());
+    };
+    match inbox.prompt(agent, &text).await {
+        Ok(()) => {
+            confirm_ids(inner, agent, &typed_ids);
+            for note in &notes {
+                if typed_ids.contains(&note.id) {
+                    inbox.submitted(agent, &note.from);
+                    if note.from.kind == ActorKind::User {
+                        failure::rail_changed(inner);
+                    }
+                }
+            }
+            failure::forget_settled(inner)?;
+        }
+        Err(err) if err.code == code::BUSY => {
+            for id in &typed_ids {
+                lock(&inner.store).clear_flight(*id)?;
+            }
+            failure::hold(inner, &typed_ids, Some(failure::RECEIVER_BUSY));
+        }
+        Err(err) if err.code == code::NOT_FOUND => {
+            for id in &typed_ids {
+                lock(&inner.store).clear_flight(*id)?;
+            }
+            failure::record(inner, agent, failure::WRITE_FAILED);
+        }
+        Err(_) => {
+            // Bytes may have reached the Terminal: keep flight so nothing is typed twice (B3563).
+            failure::record(inner, agent, failure::WRITE_FAILED);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod ay9_tests {
+    use super::*;
+    use crate::inbox::tests::{BatchRail, live};
+    use contracts::message::SendParams;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Default)]
+    struct TypedOnlyInbox {
+        checks: AtomicUsize,
+        typed: Mutex<Vec<(String, String)>>,
+    }
+
+    #[async_trait]
+    impl NoteInbox for TypedOnlyInbox {
+        fn has_inbox(&self, _: &str) -> bool {
+            false
+        }
+        async fn check(&self, _: &str) -> Inbox {
+            self.checks.fetch_add(1, Ordering::SeqCst);
+            Inbox::Missing
+        }
+        fn write(&self, _: &str, _: &[Entry]) -> Result<(), Inbox> {
+            Err(Inbox::Missing)
+        }
+        async fn prompt(&self, agent: &str, text: &str) -> Result<(), RpcError> {
+            lock(&self.typed).push((agent.to_owned(), text.to_owned()));
+            Ok(())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ay9_a_message_to_a_working_agy_agent_waits_for_idle_not_for_an_inbox() {
+        let dir = tempfile::tempdir().unwrap();
+        let rail = Arc::new(BatchRail::default());
+        let mut child = live("agy-1");
+        child.door_mut().unwrap().status_revision = Some(contracts::agent::Ordinal::first());
+        child.door_mut().unwrap().attempt = Some(contracts::agent::Ordinal::first());
+        lock(&rail.nodes).push(child);
+        let touches = Arc::new(provenance::Touches::in_memory().unwrap());
+        let env = Env {
+            touches: Arc::clone(&touches),
+            clock: Arc::new(|| 100_000),
+            fault: Arc::new(|_| Ok(())),
+        };
+        let bus = Bus::new();
+        let messages = Messages::open_with(dir.path(), bus.clone(), rail.clone(), env).unwrap();
+        messages.listen();
+        let inbox = Arc::new(TypedOnlyInbox::default());
+        messages.set_inbox(inbox.clone());
+        let ctx = Ctx {
+            actor: Actor::user(),
+            bus,
+            touches,
+        };
+        let sent = messages
+            .send(
+                &ctx,
+                SendParams {
+                    to: "agy-1".into(),
+                    kind: MessageKind::Note,
+                    body: "check when idle".into(),
+                    reply_to: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(sent.status, MessageStatus::Pending);
+        assert_eq!(sent.waiting.as_deref(), Some(failure::RECEIVER_BUSY));
+        assert_ne!(sent.waiting.as_deref(), Some(failure::INBOX_NOT_READY));
+        assert_eq!(inbox.checks.load(Ordering::SeqCst), 0);
+        assert!(lock(&inbox.typed).is_empty());
+
+        lock(&rail.nodes)[0].door_mut().unwrap().status = Some(contracts::Status {
+            kind: Kind::Idle,
+            label: "idle".into(),
+            since: 100_000,
+            finished: "1".into(),
+        });
+        lock(&rail.nodes)[0].door_mut().unwrap().status_revision =
+            Some(contracts::agent::Ordinal::parse("2").unwrap());
+        crate::delivery::on_status(&messages.inner, "agy-1", "1", "2", Kind::Idle).await;
+
+        assert_eq!(inbox.checks.load(Ordering::SeqCst), 0);
+        let typed = lock(&inbox.typed).clone();
+        assert_eq!(typed.len(), 1);
+        assert_eq!(typed[0].0, "agy-1");
+        assert!(typed[0].1.contains("check when idle"), "{typed:?}");
+        let got = lock(&messages.inner.store).get(sent.id).unwrap().unwrap();
+        assert_eq!(got.status, MessageStatus::Delivered);
+        assert_eq!(failure::with_waiting(&messages.inner, got).waiting, None);
+
+        // No Terminal attached: refused with its cause, never left pending without a reason.
+        lock(&rail.nodes)[0].door_mut().unwrap().terminal_id = None;
+        lock(&rail.nodes)[0].door_mut().unwrap().status = Some(contracts::Status {
+            kind: Kind::Done,
+            label: "stopped".into(),
+            since: 100_001,
+            finished: "1".into(),
+        });
+        let err = messages
+            .send(
+                &ctx,
+                SendParams {
+                    to: "agy-1".into(),
+                    kind: MessageKind::Note,
+                    body: "no terminal".into(),
+                    reply_to: None,
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("Terminal"), "{err}");
+        assert!(
+            lock(&messages.inner.store)
+                .list_pending_to("agy-1")
+                .unwrap()
+                .is_empty()
+        );
     }
 }

@@ -156,7 +156,10 @@ impl Agents {
                 worktree_holds: Default::default(),
                 steer_bound: STEER_BOUND,
                 receipt_bound: crate::RECEIPT_BOUND,
-                first_prompt_bound: crate::FIRST_PROMPT_BOUND,
+                first_prompt_bound: events::bound_from_env(
+                    "ROUNDUP_FIRST_PROMPT_BOUND_MS",
+                    crate::FIRST_PROMPT_BOUND,
+                ),
                 order_pause: crate::ORDER_PAUSE,
                 ready_bound: crate::MODE_READY_BOUND,
                 steer: crate::SteerSettings {
@@ -346,6 +349,15 @@ impl Agents {
             ),
             None => std::borrow::Cow::Borrowed(&self.launcher),
         }
+    }
+
+    /// B51, B3563c, AY9: whether Agent `id`'s Engine delivers Messages through an inbox.
+    pub fn has_inbox(&self, id: &str) -> bool {
+        crate::rail::agent_id(id)
+            .and_then(|agent| self.shared.rail().node(agent))
+            .ok()
+            .and_then(|node| models::adapter(node.engine().as_deref()).ok())
+            .is_none_or(models::Adapter::has_inbox)
     }
 
     /// B51: check Agent `id`'s Claude inbox and keep the outcome as its Rail fact `inbox`.

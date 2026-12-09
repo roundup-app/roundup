@@ -139,6 +139,8 @@ enum Progress {
     Reserved,
     Written,
     Acknowledged,
+    /// AY8: the launch carried the opening prompt; waiting for the vendor's first receipt Signal.
+    LaunchSent,
 }
 
 /// B6, H12: an Agent's first Steer, from the prompt it is spawned with to its accounted result.
@@ -172,9 +174,19 @@ impl FirstSteer {
         }
     }
 
-    /// OA4: the launch carried the opening prompt, so no Steer is owed and none holds a Message.
-    fn delivered_at_launch() -> Self {
-        Self::reattached()
+    /// OA4, AY8: the launch carried the opening prompt, so no Steer is owed and none holds a
+    /// Message; when a prompt rode the argv, the first receipt Signal marks its delivery submitted.
+    fn delivered_at_launch(has_prompt: bool) -> Self {
+        Self {
+            prompt: None,
+            pending: false,
+            completion: None,
+            progress: Some(if has_prompt {
+                Progress::LaunchSent
+            } else {
+                Progress::Acknowledged
+            }),
+        }
     }
 
     /// An Agent reattached after a Daemon restart: nothing is owed.
@@ -221,6 +233,18 @@ impl FirstSteer {
     /// A receiver of the result, when the first Steer is tracked.
     pub(crate) fn subscribe(&self) -> Option<watch::Receiver<Option<FirstSteerCompletion>>> {
         self.completion.as_ref().map(watch::Sender::subscribe)
+    }
+
+    /// AY8: whether a launch-carried opening prompt is waiting for its first receipt Signal.
+    pub(crate) fn awaiting_launch_receipt(&self) -> bool {
+        self.progress == Some(Progress::LaunchSent)
+    }
+
+    /// AY8: the vendor's first receipt Signal arrived for the launch-carried opening prompt.
+    pub(crate) fn acknowledge_launch(&mut self) {
+        if self.progress == Some(Progress::LaunchSent) {
+            self.progress = Some(Progress::Acknowledged);
+        }
     }
 
     /// Whether the first Steer's physical write was acknowledged.
@@ -368,14 +392,20 @@ impl Run {
         startup_context: bool,
         named: bool,
     ) -> Self {
-        let input_started = prompt.is_some();
+        let has_prompt = prompt.is_some();
+        let input_started = has_prompt;
         let first = if adapter.delivers_prompt() {
-            FirstSteer::delivered_at_launch()
+            FirstSteer::delivered_at_launch(has_prompt)
         } else {
             FirstSteer::spawned(prompt)
         };
+        let fold = if has_prompt {
+            adapter.starting_prompted(move || clock())
+        } else {
+            adapter.starting(move || clock())
+        };
         Self::new(
-            Fold::new(adapter.starting(move || clock())),
+            Fold::new(fold),
             attempt,
             terminal_id,
             cwd,
@@ -398,14 +428,20 @@ impl Run {
         prompt: Option<String>,
         continued: bool,
     ) -> Self {
-        let input_started = prompt.is_some() || continued;
+        let has_prompt = prompt.is_some();
+        let input_started = has_prompt || continued;
         let first = if adapter.delivers_prompt() {
-            FirstSteer::delivered_at_launch()
+            FirstSteer::delivered_at_launch(has_prompt)
         } else {
             FirstSteer::resumed(prompt)
         };
+        let fold = if has_prompt {
+            adapter.starting_prompted(move || clock())
+        } else {
+            adapter.starting(move || clock())
+        };
         let mut run = Self::new(
-            Fold::new(adapter.starting(move || clock())),
+            Fold::new(fold),
             attempt,
             terminal_id,
             cwd,

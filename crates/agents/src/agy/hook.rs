@@ -35,6 +35,7 @@ pub(crate) fn see(payload: &Value) -> Option<Seen<'_>> {
         prompt: text(payload, "lastUserInput")
             .filter(|_| name == "PreInvocation")
             .filter(|input| !input.is_empty()),
+        turn_start: name == "PreInvocation",
         session_start: name == "SessionStart",
         conversation: text(payload, "conversationId").filter(|id| is_uuid(id)),
         source: Some(if resumed {

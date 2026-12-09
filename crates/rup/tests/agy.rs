@@ -256,3 +256,273 @@ async fn ay6_an_agy_agent_delivers_moo_and_keeps_user_gemini_byte_identical() {
         .unwrap();
     assert_eq!(tree_bytes(&gemini), before);
 }
+
+async fn rail_node(client: &rpc::Client, id: &str) -> Value {
+    let tree = client.request("rail.tree", Value::Null).await.unwrap();
+    tree.as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["id"] == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("node {id} missing from rail.tree: {tree}"))
+}
+
+async fn wait_status(client: &rpc::Client, id: &str, kind: &str) -> Value {
+    daemon::poll_until(&format!("node {id} kind {kind}"), async || {
+        let node = rail_node(client, id).await;
+        (node["status"]["kind"] == kind).then_some(node)
+    })
+    .await
+}
+
+async fn start_door_client(project: &daemon::Project, user: &rpc::Client) -> (String, rpc::Client) {
+    let ws = user
+        .request(
+            "rail.createWorkstream",
+            json!({"name": "team", "parent": null}),
+        )
+        .await
+        .unwrap();
+    let door = user
+        .request("rail.startDoor", json!({"id": ws["id"]}))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let agent = project.client().await;
+    agent
+        .request(
+            "daemon.identify",
+            json!({"actor": {"kind": "agent", "id": door}}),
+        )
+        .await
+        .unwrap();
+    (door, agent)
+}
+
+#[tokio::test]
+async fn ay8_an_agy_spawn_sends_the_parent_no_undelivered_message() {
+    let scratch = tempfile::tempdir().unwrap();
+    let log = scratch.path().join("launches");
+    let project = start(&[
+        ("FAKE_AGY_LAUNCH_LOG", log.to_str().unwrap()),
+        ("FAKE_AGY_INTERACTIVE", "1"),
+        ("ROUNDUP_FIRST_PROMPT_BOUND_MS", "400"),
+    ]);
+    let user = project.client().await;
+    let cwd = project.dir.path().to_string_lossy().into_owned();
+    let (door, door_client) = start_door_client(&project, &user).await;
+
+    let child = door_client
+        .request(
+            "agent.spawn",
+            json!({
+                "name": "agy-worker",
+                "cwd": cwd,
+                "engine": "agy",
+                "role": "job",
+                "order": {"kind": "work", "ask": "check the parser", "limits": []}
+            }),
+        )
+        .await
+        .unwrap();
+    let child_id = child["id"].as_str().unwrap().to_owned();
+
+    wait_status(&user, &child_id, "idle").await;
+    // Wait past the shortened FIRST_PROMPT_BOUND to prove the bound does not expire the receipt.
+    tokio::time::sleep(std::time::Duration::from_millis(650)).await;
+
+    let instructions = user
+        .request("agent.instructions", json!({"id": child_id}))
+        .await
+        .unwrap();
+    assert_eq!(instructions["deliveries"][0]["state"], "submitted");
+    assert!(instructions["deliveries"][0]["cause"].is_null());
+
+    let node = rail_node(&user, &child_id).await;
+    assert!(node["undelivered"].is_null(), "{node}");
+
+    let digest = door_client
+        .request("agent.digest", json!({"id": door}))
+        .await
+        .unwrap();
+    let entry = digest["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == "agy-worker")
+        .unwrap();
+    assert!(
+        !entry["last"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("order not delivered"),
+        "{entry}"
+    );
+
+    let messages = user
+        .request("message.list", json!({"to": door}))
+        .await
+        .unwrap();
+    assert!(
+        !messages.as_array().unwrap().iter().any(|msg| msg["body"]
+            .as_str()
+            .is_some_and(|b| b.contains("[undelivered]"))),
+        "unexpected [undelivered] message: {messages}"
+    );
+}
+
+#[tokio::test]
+async fn ay9_a_message_to_an_idle_agy_agent_is_typed_and_delivered() {
+    let scratch = tempfile::tempdir().unwrap();
+    let prompt_log = scratch.path().join("prompts");
+    let project = start(&[
+        ("FAKE_AGY_INTERACTIVE", "1"),
+        ("FAKE_AGY_PROMPT_LOG", prompt_log.to_str().unwrap()),
+    ]);
+    let client = project.client().await;
+    let cwd = project.dir.path().to_string_lossy().into_owned();
+    let node = client
+        .request(
+            "agent.spawn",
+            json!({"cwd": cwd, "engine": "agy", "prompt": "opening task"}),
+        )
+        .await
+        .unwrap();
+    let id = node["id"].as_str().unwrap().to_owned();
+    wait_status(&client, &id, "idle").await;
+
+    let sent = client
+        .request(
+            "message.send",
+            json!({"to": id, "kind": "note", "body": "follow up note"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sent["status"], "delivered", "{sent}");
+    assert!(sent["waiting"].is_null(), "{sent}");
+
+    let prompts: Vec<String> = std::fs::read_to_string(&prompt_log)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(prompts.len(), 1, "{prompts:?}");
+    assert!(prompts[0].contains("follow up note"), "{prompts:?}");
+
+    // Once stopped with no Terminal, sending a Message is refused with its cause.
+    client
+        .request("agent.stop", json!({"id": id}))
+        .await
+        .unwrap();
+    daemon::poll_until("stopped node has no terminal", async || {
+        let node = rail_node(&client, &id).await;
+        node["terminal_id"].is_null().then_some(())
+    })
+    .await;
+    let err = client
+        .request(
+            "message.send",
+            json!({"to": id, "kind": "note", "body": "after stop"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.message.contains("Terminal"), "{err}");
+}
+
+#[tokio::test]
+async fn ay9_an_agent_prompt_to_an_agy_agent_answers_with_its_delivery() {
+    let scratch = tempfile::tempdir().unwrap();
+    let prompt_log = scratch.path().join("prompts");
+    let project = start(&[
+        ("FAKE_AGY_INTERACTIVE", "1"),
+        ("FAKE_AGY_PROMPT_LOG", prompt_log.to_str().unwrap()),
+    ]);
+    let client = project.client().await;
+    let cwd = project.dir.path().to_string_lossy().into_owned();
+    let node = client
+        .request("agent.spawn", json!({"cwd": cwd, "engine": "agy"}))
+        .await
+        .unwrap();
+    let id = node["id"].as_str().unwrap().to_owned();
+    wait_status(&client, &id, "idle").await;
+
+    let reply = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        client.request(
+            "agent.prompt",
+            json!({"id": id, "text": "direct steer to agy"}),
+        ),
+    )
+    .await
+    .expect("agent.prompt must answer well within the 10 s RPC bound");
+    assert!(reply.is_ok(), "agent.prompt failed: {reply:?}");
+
+    let prompts: Vec<String> = std::fs::read_to_string(&prompt_log)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(prompts.len(), 1, "{prompts:?}");
+    assert!(prompts[0].contains("direct steer to agy"), "{prompts:?}");
+}
+
+#[tokio::test]
+async fn ay10_a_spawned_agy_child_with_a_prompt_is_working_so_a_wake_waits_for_its_first_stop() {
+    let scratch = tempfile::tempdir().unwrap();
+    let trigger = scratch.path().join("finish-turn");
+    let project = start(&[
+        ("FAKE_AGY_INTERACTIVE", "1"),
+        ("FAKE_AGY_HOLD_FIRST_TURN", trigger.to_str().unwrap()),
+    ]);
+    let user = project.client().await;
+    let cwd = project.dir.path().to_string_lossy().into_owned();
+
+    // An agy Agent started with no prompt still starts Idle.
+    let unprompted = user
+        .request("agent.spawn", json!({"cwd": cwd, "engine": "agy"}))
+        .await
+        .unwrap();
+    assert_eq!(unprompted["status"]["kind"], "idle", "{unprompted}");
+
+    let (door, door_client) = start_door_client(&project, &user).await;
+    let child = door_client
+        .request(
+            "agent.spawn",
+            json!({
+                "name": "agy-busy",
+                "cwd": cwd,
+                "engine": "agy",
+                "role": "job",
+                "order": {"kind": "work", "ask": "hold first turn", "limits": []}
+            }),
+        )
+        .await
+        .unwrap();
+    let child_id = child["id"].as_str().unwrap().to_owned();
+    assert_eq!(child["status"]["kind"], "working", "{child}");
+
+    let wake = door_client
+        .request("agent.wake", json!({"ids": [child_id], "any": true}))
+        .await
+        .unwrap();
+    assert_eq!(wake["fired"], false, "{wake}");
+    assert_eq!(wake["why"], "already working", "{wake}");
+
+    std::fs::write(&trigger, "go").unwrap();
+    wait_status(&user, &child_id, "idle").await;
+
+    daemon::poll_until("wake note reaches the Door on Stop", async || {
+        let list = user
+            .request("message.list", json!({"to": door}))
+            .await
+            .unwrap();
+        list.as_array()
+            .unwrap()
+            .iter()
+            .any(|msg| msg["body"].as_str().is_some_and(|b| b.contains("[wake]")))
+            .then_some(())
+    })
+    .await;
+}
