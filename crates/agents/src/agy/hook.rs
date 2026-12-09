@@ -15,6 +15,8 @@ const LAUNCH_MARK: &str = "roundupLaunch";
 const SHORT: usize = 64;
 /// An error shown whole.
 const LABEL: usize = 256;
+/// The head of the user's text; `name::from_prompt` reads its first words.
+const PROMPT: usize = 1024;
 
 /// Whether `payload` is one agy's hook sent: it names its event as `hookEventName`.
 pub(crate) fn owns(payload: &Value) -> bool {
@@ -31,7 +33,10 @@ pub(crate) fn see(payload: &Value) -> Option<Seen<'_>> {
     let resumed = text(payload, LAUNCH_MARK) == Some("resume");
     Some(Seen {
         name,
-        prompt: None,
+        prompt: text(payload, "lastUserInput")
+            .filter(|_| name == "PreInvocation")
+            .filter(|input| !input.is_empty()),
+        turn_start: name == "PreInvocation",
         session_start: name == "SessionStart",
         conversation: text(payload, "conversationId").filter(|id| is_uuid(id)),
         source: Some(if resumed {
@@ -60,6 +65,7 @@ pub(crate) fn cut(payload: &Value) -> Value {
     };
     for (field, max) in [
         ("hookEventName", SHORT),
+        ("lastUserInput", PROMPT),
         ("conversationId", SHORT),
         ("terminationReason", SHORT),
         (LAUNCH_MARK, SHORT),

@@ -31,6 +31,12 @@ import "@xterm/xterm/css/xterm.css";
 
 export type Size = { cols: number; rows: number };
 
+/** U9272a–c: saved viewport place in scrollback, kept across snapshot restores and emulator release. */
+export type ScrollPlace = { line: number; anchor: string };
+
+/** U9272d–e: xterm's virtual scrollbar range in rows, from its scrollable element dimensions. */
+export type ScrollRange = { visibleRows: number; totalRows: number };
+
 /** U7211a: the view's row grid as the emulator last drew it: one row's height in CSS px, the row count, and the cursor's row in the view, or null while the view is scrolled away from it. */
 export type ViewRows = { height: number; count: number; cursor: number | null };
 
@@ -53,7 +59,7 @@ export type Emulator = {
   setFontSize(size: number): void;
   /** Clears the last complete screen before a replacement snapshot is written. */
   reset(): void;
-  /** Input bytes in emission order; `userInput=false` identifies protocol replies that need no keyboard focus. */
+  /** Input bytes in emission order; `userInput=false` identifies protocol replies and wheel steps that need no keyboard focus. */
   onInput(listener: (bytes: Uint8Array, userInput?: boolean) => void): void;
   /** Live output event arrival, before buffering or snapshot recovery; snapshots never call it. */
   outputArrived?: ((bytes: Uint8Array) => void) | undefined;
@@ -90,6 +96,12 @@ export type Emulator = {
   onResize?: ((listener: (size: Size) => void) => void) | undefined;
   /** Whether the view sits at the newest line; false once the user has scrolled up. */
   isAtBottom(): boolean;
+  /** U9272a–c: current scrolled-up viewport place, or null while at the newest line. */
+  scrollPlace?(): ScrollPlace | null;
+  /** U9272d–e: xterm's scrollbar range in rows as its viewport scrollable element holds it. */
+  scrollRange?(): ScrollRange;
+  /** U9272a–c: restores a previously captured scroll place after a snapshot rebuild. */
+  restoreScroll?(place: ScrollPlace): void;
   /** Fires whenever the view's scroll position changes. */
   onScroll(listener: () => void): void;
   /** U7211a: fires after a drawn frame that changed the view's row grid. */
@@ -130,14 +142,172 @@ const onProgramData = (terminal: Terminal, listener: (data: string) => void) => 
 });
 
 /** xterm's render service: its public `refresh` waits an animation frame, its `sync` flag does not; `_isPaused` is what its IntersectionObserver sets for a Terminal outside the viewport. */
-type RenderRows = Terminal & { _core: { _renderService?: { _isPaused: boolean; dimensions: { css: { cell: { width: number; height: number } } }; refreshRows(start: number, end: number, sync: boolean): void } } };
+type RenderRows = Terminal & { _core: { _renderService?: { _isPaused: boolean; _pausedResizeTask?: { flush(): void }; onRender?: (listener: () => void) => { dispose(): void }; dimensions: { css: { cell: { width: number; height: number } } }; refreshRows(start: number, end: number, sync: boolean): void } } };
+
+/** xterm 6.1's Viewport updates its scroll dimensions on buffer resize/scroll, never on `RenderService.setRenderer` or un-pause after a deferred resize. */
+type ViewportSync = Terminal & { _core: {
+  _bufferService: { scrollLines(disp: number, suppressScrollEvent?: boolean): void };
+  _viewport?: {
+    _latestYDisp: number | undefined;
+    _scrollableElement: { getScrollDimensions(): { height: number; scrollHeight: number; scrollTop: number } };
+    _sync(): void;
+  };
+} };
+
+/** U9272d–e: reconciles xterm's scroll dimensions with the rendered canvas and buffer height when a renderer swap or off-screen un-pause left them stale. */
+const syncViewport = (terminal: Terminal, resetPosition = false): void => {
+  // SAFETY: pinned xterm 6.1 holds `_core._viewport` once opened; its public API has no hook to re-measure scroll dimensions after `setRenderer` or un-pause.
+  const viewport = (terminal as ViewportSync)._core._viewport;
+  const dims = terminal.dimensions;
+
+  if (!viewport || !dims || dims.css.canvas.height <= 0 || dims.css.cell.height <= 0) return;
+
+  const current = viewport._scrollableElement.getScrollDimensions();
+  const height = Math.trunc(dims.css.canvas.height);
+  const scrollHeight = Math.trunc(dims.css.cell.height * terminal.buffer.active.length);
+  const expectedTop = Math.trunc(terminal.buffer.active.viewportY * dims.css.cell.height);
+
+  if (current.height !== height || current.scrollHeight !== scrollHeight || (resetPosition && current.scrollTop !== expectedTop)) {
+    viewport._latestYDisp = undefined;
+    viewport._sync();
+  }
+};
+
+/** U9272a–c: finds the restored row closest to `place.line` that matches `place.anchor`, or row 0 if the anchor was trimmed from the top. */
+const resolveScrollLine = (terminal: Terminal, place: ScrollPlace): number => {
+  const buffer = terminal.buffer.active;
+  const clamped = Math.max(0, Math.min(place.line, buffer.baseY));
+
+  if (place.anchor === "" || buffer.getLine(clamped)?.translateToString(true) === place.anchor) return clamped;
+
+  let best = -1;
+  let distance = Infinity;
+
+  for (let line = 0; line <= buffer.baseY; line += 1) {
+    if (buffer.getLine(line)?.translateToString(true) !== place.anchor) continue;
+
+    const delta = Math.abs(line - place.line);
+
+    if (delta < distance) {
+      best = line;
+      distance = delta;
+    }
+  }
+
+  return best === -1 ? 0 : best;
+};
+
+/** U9272a–c: reads the current scrolled-up viewport place, or null while at the bottom. */
+const readScrollPlace = (terminal: Terminal): ScrollPlace | null => {
+  const buffer = terminal.buffer.active;
+
+  return buffer.viewportY >= buffer.baseY ? null : { line: buffer.viewportY, anchor: buffer.getLine(buffer.viewportY)?.translateToString(true) ?? "" };
+};
+
+/** U9272d–e: reads xterm's virtual scrollbar range in rows from its viewport scrollable element. */
+const readScrollRange = (terminal: Terminal): ScrollRange => {
+  // SAFETY: pinned xterm 6.1 holds the viewport's scrollable dimensions on `_core._viewport._scrollableElement`.
+  const viewport = (terminal as ViewportSync)._core._viewport;
+  const cellHeight = terminal.dimensions?.css.cell.height ?? 0;
+
+  if (!viewport || cellHeight <= 0) return { visibleRows: 0, totalRows: 0 };
+
+  const dims = viewport._scrollableElement.getScrollDimensions();
+
+  return { visibleRows: Math.round(dims.height / cellHeight), totalRows: Math.round(dims.scrollHeight / cellHeight) };
+};
+
+/** U9272a–c: restores a saved scroll place without flashing the scrollbar, falling back to BufferService when cell height is not yet measured. */
+const applyScrollRestore = (terminal: Terminal, place: ScrollPlace, setRestoring: (active: boolean) => void): void => {
+  if (terminal.buffer.active.baseY <= 0) return;
+
+  const target = resolveScrollLine(terminal, place);
+
+  setRestoring(true);
+
+  try {
+    syncViewport(terminal, true);
+    terminal.scrollToLine(target);
+
+    if (terminal.buffer.active.viewportY !== target) {
+      // SAFETY: pinned xterm 6.1 keeps `_core._bufferService.scrollLines` to move `ydisp` and set `isUserScrolling` without pixel division.
+      (terminal as ViewportSync)._core._bufferService.scrollLines(target - terminal.buffer.active.viewportY);
+      terminal.refresh(0, terminal.rows - 1);
+    }
+
+    syncViewport(terminal, true);
+  } finally {
+    setRestoring(false);
+  }
+};
+
+/** U9272d–e: reconciles viewport scroll dimensions on every render, including renderer-initiated redraws (`isRedrawOnly`) that public `onRender` skips. */
+const watchRenderSync = (terminal: Terminal, disposers: (() => void)[]): void => {
+  // SAFETY: pinned xterm 6.1 exposes `_core._renderService.onRender` once opened.
+  const sub = (terminal as RenderRows)._core._renderService?.onRender?.(() => syncViewport(terminal));
+
+  if (sub) disposers.push(() => sub.dispose());
+};
+
+/** U9272f: flags active wheel dispatch through xterm's public hook so only wheel steps pass the unfocused guard. */
+const trackWheel = (terminal: Terminal) => {
+  const wheel = { active: false };
+
+  terminal.attachCustomWheelEventHandler(() => {
+    wheel.active = true;
+    queueMicrotask(() => { wheel.active = false; });
+
+    return true;
+  });
+
+  return wheel;
+};
+
+/** U9272f: forwards xterm input with keyboard/wheel provenance so protocol replies and alternate-screen wheel steps need no focus. */
+const attachInput = (
+  terminal: Terminal,
+  disposers: (() => void)[],
+  wheel: { active: boolean },
+  listener: (bytes: Uint8Array, userInput?: boolean) => void,
+  refit: () => boolean,
+  probe: EchoProbe | undefined,
+  getId: () => string,
+): void => {
+  // SAFETY: pinned xterm 6.0 CoreService fires onUserInput immediately before onData for keys, IME and paste.
+  const core = (terminal as InputOrigin)._core.coreService;
+  let userInput = false;
+  const input = core.onUserInput(() => { userInput = true; });
+
+  disposers.push(() => input.dispose());
+  onProgramData(terminal, (text) => {
+    const accepted = userInput && !wheel.active;
+
+    userInput = false;
+    wheel.active = false;
+    refit();
+    const id = getId();
+
+    probe?.input(id);
+    listener(encoder.encode(probe?.frame?.(text, id) ?? text), accepted);
+  });
+  terminal.onBinary((text) => {
+    const accepted = !wheel.active;
+
+    wheel.active = false;
+    refit();
+    listener(Uint8Array.from(text, (char) => char.charCodeAt(0)), accepted);
+  });
+};
 
 /** Draws every row now. With `resume`, past xterm's pause for a Terminal outside the viewport (IP7168d): that pause lifts from an observer task, a frame late. */
 const drawNow = (terminal: Terminal, resume = false): void => {
   // SAFETY: pinned xterm 6.1 holds `_core._renderService` on its Terminal; the optional chain covers its absence, and its own observer then resumes as before.
   const service = (terminal as RenderRows)._core._renderService;
 
-  if (resume && service) service._isPaused = false;
+  if (resume && service) {
+    service._isPaused = false;
+    service._pausedResizeTask?.flush();
+  }
 
   service?.refreshRows(0, terminal.rows - 1, true);
 };
@@ -316,6 +486,8 @@ export const createXtermEmulators = (
     let fontChanged = false;
     let fontViewport: IMarker | null = null;
     let fontFrame: number | null = null;
+    let restoringScroll = false;
+    const wheel = trackWheel(terminal);
     let renderer: Renderer = { kind: "dom" };
     const disposers: (() => void)[] = [];
 
@@ -331,6 +503,7 @@ export const createXtermEmulators = (
     // U6283a: only a size, font, pixel-ratio or renderer change moves the fit; a scroll or a redraw of the same cells cannot.
     let fitKey = "";
     terminal.onRender(() => {
+      syncViewport(terminal);
       const buffer = terminal.buffer.active;
       const scrollback = buffer.baseY > 0;
 
@@ -347,7 +520,7 @@ export const createXtermEmulators = (
     terminal.onScroll(() => {
       flag("data-scrollback", terminal.buffer.active.baseY > 0);
 
-      if (opened && terminal.buffer.active.baseY > 0) showScrollbars(element);
+      if (opened && !restoringScroll && terminal.buffer.active.baseY > 0) showScrollbars(element);
     });
 
     // X17: the Daemon answers a program's colour query and DA1 from the App's scheme, shown or not; a second reply from here would reach the program twice.
@@ -361,6 +534,7 @@ export const createXtermEmulators = (
 
     // xterm also asks about the keypress that follows a keydown it did not handle, so both are refused.
     terminal.attachCustomKeyEventHandler((event) => {
+      wheel.active = false;
       const bytes = isShiftEnter(event) ? NEWLINE : macEditingBytes(event);
 
       if (bytes === null) return true;
@@ -541,7 +715,7 @@ export const createXtermEmulators = (
         terminal.open(element);
         const { element: terminalElement } = terminal;
 
-        if (terminalElement) within(() => attachNativeMenu(terminal, terminalElement));
+        if (terminalElement) within(() => { attachNativeMenu(terminal, terminalElement); makeEventListener(terminalElement, "wheel", () => { wheel.active = false; }); });
         const ligatures = new LigaturesAddon();
         terminal.loadAddon(ligatures);
         // Deregister while the renderer is alive: addon disposal requests a final refresh.
@@ -572,7 +746,7 @@ export const createXtermEmulators = (
 
         if (terminal.textarea) within(() => makeEventListener(terminal.textarea!, "blur", discardComposition));
         dropInlineGround(element, disposers);
-
+        watchRenderSync(terminal, disposers);
         loadRenderer();
       }
     };
@@ -659,6 +833,8 @@ export const createXtermEmulators = (
 
         // Recreate after the snapshot resize so the old renderer never reads the reflowing buffer.
         if (opened && renderer.kind === "dom") loadRenderer();
+
+        if (opened) { terminal.refresh(0, terminal.rows - 1); syncViewport(terminal); }
       },
       setFontSize: (size) => {
         if (terminal.options.fontSize === size) return;
@@ -671,26 +847,7 @@ export const createXtermEmulators = (
       outputArrived: probe ? (bytes) => probe.arrived(bytes, id) : undefined,
       inputEncoding: probe ? (bytes) => probe.encoding(id, bytes) : undefined,
       inputEncoded: probe ? (bytes) => probe.encoded(id, bytes) : undefined,
-      onInput: (listener) => {
-        // SAFETY: pinned xterm 6.0 CoreService fires onUserInput immediately before
-        // onData for keys, IME and paste. Public onData also carries protocol replies;
-        // retain that provenance so background reports need no keyboard focus.
-        const core = (terminal as InputOrigin)._core.coreService;
-        let userInput = false;
-        const input = core.onUserInput(() => { userInput = true; });
-        disposers.push(() => input.dispose());
-        onProgramData(terminal, (text) => {
-          const accepted = userInput;
-          userInput = false;
-          refit();
-          probe?.input(id);
-          listener(encoder.encode(probe?.frame?.(text, id) ?? text), accepted);
-        });
-        terminal.onBinary((text) => {
-          refit();
-          listener(Uint8Array.from(text, (char) => char.charCodeAt(0)));
-        });
-      },
+      onInput: (listener) => attachInput(terminal, disposers, wheel, listener, refit, probe, () => id),
       onLink: (listener) => { linkListener = listener; },
       serialize: () => ({ cols: terminal.cols, rows: terminal.rows, data: serializer.serialize({ scrollback: SCROLLBACK_LINES }) }),
       selection: () => terminal.getSelection(),
@@ -705,6 +862,9 @@ export const createXtermEmulators = (
       focus: () => terminal.focus(),
       blur: () => terminal.blur(),
       isAtBottom: () => terminal.buffer.active.viewportY === terminal.buffer.active.baseY,
+      scrollPlace: () => readScrollPlace(terminal),
+      scrollRange: () => readScrollRange(terminal),
+      restoreScroll: (place) => applyScrollRestore(terminal, place, (active) => { restoringScroll = active; }),
       onScroll: (listener) => terminal.onScroll(() => listener()),
       onRows: (listener) => reportRows(terminal, listener),
       scrollToBottom: () => {

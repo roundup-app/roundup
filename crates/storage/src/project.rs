@@ -65,6 +65,13 @@ pub fn connect(dir: &Path) -> rusqlite::Result<Connection> {
         Ok(db)
     };
     run().map_err(|e| {
+        if e.sqlite_error_code() == Some(rusqlite::ErrorCode::ReadOnly) {
+            return error(format!(
+                "{}: attempt to write a readonly database. The file or its folder is read-only; make it writable (chmod u+w on {} and its folder), then reopen the Project. Its data is kept.",
+                path.display(),
+                path.display()
+            ));
+        }
         error(format!(
             "{}: {e} To start fresh, close roundup and delete {}.",
             path.display(),
@@ -150,6 +157,14 @@ pub(crate) fn apply(db: &mut Connection, migrations: Vec<M<'_>>) -> rusqlite::Re
             rusqlite_migration::Error::MigrationDefinition(
                 rusqlite_migration::MigrationDefinitionError::DatabaseTooFarAhead,
             ) => format!("database version {stored}; this build supports through {count}. This database came from a newer or branch build. Use the build that wrote it, or reset this disposable pre-release database after closing roundup."),
+            rusqlite_migration::Error::RusqliteError { err, .. }
+                if err.sqlite_error_code() == Some(rusqlite::ErrorCode::ReadOnly) =>
+            {
+                return rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY),
+                    None,
+                );
+            }
             rusqlite_migration::Error::RusqliteError { query, .. } => {
                 // The library returns the full failed entry's SQL, not only its failed statement.
                 let position = migrations.iter().enumerate().find(|(index, migration)| {
@@ -168,4 +183,33 @@ pub(crate) fn apply(db: &mut Connection, migrations: Vec<M<'_>>) -> rusqlite::Re
 
 pub(crate) fn error(message: impl Into<String>) -> rusqlite::Error {
     rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(message.into())))
+}
+
+#[cfg(test)]
+mod readonly_tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn s9313a_readonly_project_database_is_reported_without_a_delete_instruction() {
+        let dir = tempfile::tempdir().unwrap();
+        drop(connect(dir.path()).unwrap());
+        let file = dir.path().join("project.db");
+        for side in ["-wal", "-shm"] {
+            let _ = std::fs::remove_file(dir.path().join(format!("project.db{side}")));
+        }
+        let before = std::fs::read(&file).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        let refused = connect(dir.path());
+
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let text = refused.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(text.contains("project.db"), "{text}");
+        assert!(text.contains("read-only"), "{text}");
+        assert!(!text.contains("To start fresh"), "{text}");
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
 }

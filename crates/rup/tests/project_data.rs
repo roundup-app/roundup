@@ -292,7 +292,12 @@ fn refused_with(
     let rupd = PathBuf::from(env!("CARGO_BIN_EXE_rup")).with_file_name("rupd");
     let socket = dir.join("refused.sock");
     let mut command = Command::new(rupd);
-    daemon::rupd_harness::isolate(&mut command, dir, std::env::vars_os().map(|(name, _)| name));
+    daemon::rupd_harness::isolate(
+        &mut command,
+        dir,
+        dir,
+        std::env::vars_os().map(|(name, _)| name),
+    );
     let child = command
         .arg(dir)
         .env("RUPD_SOCKET", &socket)
@@ -395,6 +400,7 @@ async fn n1_fallback_uses_a_nested_temporary_home() {
     daemon::rupd_harness::isolate(
         &mut command,
         dir.path(),
+        &home,
         std::env::vars_os().map(|(name, _)| name),
     );
     let mut daemon = Refused {

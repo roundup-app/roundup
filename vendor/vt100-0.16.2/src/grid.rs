@@ -180,6 +180,10 @@ impl Grid {
         self.rows.iter()
     }
 
+    pub fn scrollback_rows(&self) -> impl Iterator<Item = &crate::row::Row> {
+        self.scrollback.iter()
+    }
+
     pub fn drawing_rows_mut(
         &mut self,
     ) -> impl Iterator<Item = &mut crate::row::Row> {

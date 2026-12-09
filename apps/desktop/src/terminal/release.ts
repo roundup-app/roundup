@@ -14,7 +14,7 @@ type Releasable = {
 export const HIDDEN_RELEASE_MS = 30_000;
 
 /** Keeps a Terminal's screen for its next show, and lets go of its output subscription. */
-export const createRelease = ({ shownTo, exited, disposed, holders, reconcile }: { shownTo: Map<string, number>; exited: (id: string) => boolean; disposed: () => boolean; holders: Map<string, Releasable & { releaseTimer: ReturnType<typeof setTimeout> | null; stopClipboard: (() => void) | null }>; reconcile: () => void }) => {
+export const createRelease = ({ shownTo, exited, disposed, holders, reconcile, forgetView }: { shownTo: Map<string, number>; exited: (id: string) => boolean; disposed: () => boolean; holders: Map<string, Releasable & { releaseTimer: ReturnType<typeof setTimeout> | null; stopClipboard: (() => void) | null }>; reconcile: () => void; forgetView?: (id: string) => void }) => {
   const release = async (id: string, holder: Releasable): Promise<void> => {
     const stream = holder.stream;
 
@@ -52,7 +52,10 @@ export const createRelease = ({ shownTo, exited, disposed, holders, reconcile }:
     holder.stopClipboard?.();
     holder.emulator.dispose();
 
-    if (forget) shownTo.delete(id);
+    if (forget) {
+      shownTo.delete(id);
+      forgetView?.(id);
+    }
   };
 
   const scheduleRelease = (id: string, holder: Releasable & { releaseTimer: ReturnType<typeof setTimeout> | null }): void => {

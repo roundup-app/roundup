@@ -27,7 +27,7 @@ impl Facts {
         let (prompt, session_start) = match observation {
             Observation::Signal(payload) => {
                 let seen = crate::hooks::see(payload);
-                (seen.prompt.is_some(), seen.session_start)
+                (seen.prompt.is_some() || seen.turn_start, seen.session_start)
             }
             _ => (false, false),
         };
@@ -54,6 +54,8 @@ impl Facts {
 pub(crate) enum Effect {
     /// H11: a submitted prompt ends the Steer's wait, once its slash command is written.
     SubmitSteer,
+    /// AY8: the vendor's first receipt Signal marks a launch-carried opening prompt submitted.
+    AckLaunchPrompt,
     /// Show the Agent on the Rail; announce when that changed it.
     ShowOnRail,
     /// Announce that the Rail changed.
@@ -89,13 +91,16 @@ pub(crate) fn decide(
     first_prompt: Option<Option<String>>,
 ) -> Vec<Effect> {
     let mut effects = Vec::new();
-    // H11: the Steer's wait ends with the Signal that names it, or with the Agent.
+    // H11, AY9: the Steer's wait ends with the Signal that names it, or with the Agent.
     if facts.prompt {
         effects.push(Effect::SubmitSteer);
     } else if facts.over {
         // No Steer or Interrupt waits on it. A prompt no writer owns is refused; a released or
         // queued writer must publish its own completion instead.
         run.finish_waits();
+    }
+    if (facts.session_start || facts.prompt) && run.first().awaiting_launch_receipt() {
+        effects.push(Effect::AckLaunchPrompt);
     }
     let was = run.view().clone();
     let was_kind = was.status.as_ref().map(|status| status.kind);

@@ -3,7 +3,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::disallowed_methods // a test reads its own HOME and PATH
 )]
 
 #[path = "support/rupd_harness.rs"]
@@ -101,6 +102,7 @@ fn mc59a_a_test_daemon_gets_none_of_the_live_roundup_env_and_its_own_session() {
         rupd_harness::isolate(
             &mut command,
             Path::new(project),
+            Path::new("/tmp/scratch-home"),
             inherited.map(std::ffi::OsString::from),
         );
         let envs: std::collections::HashMap<String, Option<String>> = command
@@ -170,4 +172,83 @@ fn mc59a_every_rust_test_starts_rupd_through_the_harness() {
         unguarded.is_empty(),
         "start rupd through rupd_harness: {unguarded:?}"
     );
+}
+
+/// MC59b: on the command the harness builds, the core's `HOME` is a scratch folder, not the caller's.
+#[test]
+fn mc59b_the_harness_core_state_is_under_a_scratch_home() {
+    let mut command = std::process::Command::new("rupd");
+    let caller = std::env::var_os("HOME");
+    rupd_harness::isolate(
+        &mut command,
+        Path::new("/tmp/one"),
+        Path::new("/tmp/scratch-home"),
+        Vec::new(),
+    );
+    let home = command
+        .get_envs()
+        .find_map(|(name, value)| (name == "HOME").then_some(value).flatten())
+        .expect("the harness sets HOME");
+    assert_ne!(Some(home.to_owned()), caller);
+    assert_eq!(home, "/tmp/scratch-home");
+}
+
+/// MC59b: a fake `herdr-core` on `PATH` stands for the launchd job that outlives `rupd`; a handle
+/// dropped normally or by unwinding ends the process its `server status` names.
+#[test]
+fn mc59b_a_dropped_harness_rupd_leaves_no_core() {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = tempfile::tempdir().unwrap();
+    let fake = bin.path().join("herdr-core");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\n[ \"$1 $2\" = \"server status\" ] && echo \"{\\\"pid\\\":$(cat \"$HOME/core.pid\")}\"\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.path().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+
+    let run = |unwind: bool| {
+        let project = tempfile::tempdir().unwrap();
+        let mut core = std::process::Command::new("sleep")
+            .arg("5")
+            .spawn()
+            .unwrap();
+        let pid = core.id();
+        let start = || {
+            rupd_harness::start(
+                Path::new(env!("CARGO_BIN_EXE_rupd")),
+                project.path(),
+                true,
+                |command| {
+                    command.env("PATH", &path);
+                },
+            )
+        };
+        let daemon = start();
+        // The harness owns the scratch HOME; point the fake core at its pid through it.
+        let scratch = daemon.home().to_owned();
+        std::fs::write(scratch.join("core.pid"), pid.to_string()).unwrap();
+        if unwind {
+            let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                let _held = daemon;
+                panic!("a failing test");
+            }));
+            assert!(caught.is_err());
+        } else {
+            drop(daemon);
+        }
+        let killed = core.try_wait().unwrap_or(None).is_some() || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            core.try_wait().unwrap().is_some()
+        };
+        let _ = core.kill();
+        assert!(killed, "the core outlived its handle");
+    };
+    run(false);
+    run(true);
 }

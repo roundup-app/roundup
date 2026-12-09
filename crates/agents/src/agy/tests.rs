@@ -147,14 +147,27 @@ fn ay3_the_cut_keeps_what_the_readers_read_and_drops_the_rest() {
         .keys()
         .map(String::as_str)
         .collect();
-    assert!(keys.iter().all(|key| !matches!(
-        *key,
-        "lastUserInput" | "cwd" | "transcriptPath" | "workspacePaths"
-    )));
+    assert!(
+        keys.iter()
+            .all(|key| !matches!(*key, "cwd" | "transcriptPath" | "workspacePaths"))
+    );
 }
 
 fn moved_of(payload: &Value) -> Option<(Kind, String)> {
     super::hook::moved(None, payload)
+}
+
+#[test]
+fn a9254a_only_a_pre_invocation_with_words_carries_a_prompt() {
+    let payload = recorded("PreInvocation");
+    assert_eq!(
+        see(&cut(&payload)).and_then(|seen| seen.prompt.map(str::to_owned)),
+        Some("Reply with the single word ok. Use no tools.".into())
+    );
+    let mut empty = payload.clone();
+    empty["lastUserInput"] = json!("");
+    assert!(see(&empty).unwrap().prompt.is_none());
+    assert!(see(&recorded("Stop")).unwrap().prompt.is_none());
 }
 
 #[test]

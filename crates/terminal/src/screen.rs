@@ -106,40 +106,64 @@ impl vt100::Callbacks for Seen {
 pub(super) fn formatted_snapshot(screen: &vt100::Screen) -> Result<Vec<u8>, Error> {
     let visible = screen.state_formatted();
     let alternate = screen.alternate_screen();
-    let prefix = if alternate {
-        b"\x1b[?1049h".as_slice()
+    // DECSET 47 enters the alternate buffer without clobbering the normal buffer's saved cursor.
+    let alt_enter = if alternate {
+        b"\x1b[?47h".as_slice()
     } else {
         &[]
     };
-    if prefix.len() + visible.len() > SNAPSHOT_MAX_BYTES {
+    if alt_enter.len() + visible.len() > SNAPSHOT_MAX_BYTES {
         return Err(Error::conflict(
             "terminal visible screen exceeds snapshot limit",
         ));
     }
 
-    let mut history = Vec::new();
-    if !alternate {
-        let mut prior = screen.clone();
-        prior.set_scrollback(SNAPSHOT_SCROLLBACK);
-        let count = prior.scrollback();
-        let (_, cols) = prior.size();
-        for offset in (1..=count).rev() {
-            prior.set_scrollback(offset);
-            let row = prior.rows(0, cols).next().unwrap_or_default();
-            let mut line = row.into_bytes();
-            line.extend_from_slice(b"\r\n");
-            history.push(line);
+    let (rows, _) = screen.size();
+    let normal = if alternate {
+        let state = screen.normal_state_formatted();
+        if state.len() + alt_enter.len() + visible.len() <= SNAPSHOT_MAX_BYTES {
+            state
+        } else {
+            Vec::new()
+        }
+    } else {
+        Vec::new()
+    };
+
+    let mut history: std::collections::VecDeque<Vec<u8>> = if !alternate || !normal.is_empty() {
+        screen
+            .scrollback_rows_formatted()
+            .map(|mut line| {
+                line.extend_from_slice(b"\r\n");
+                line
+            })
+            .collect()
+    } else {
+        std::collections::VecDeque::new()
+    };
+    while history.len() > SNAPSHOT_SCROLLBACK {
+        history.pop_front();
+    }
+
+    // Push every emitted history row out of the visible grid into scrollback before ClearScreen.
+    let flush_len = usize::from(rows.saturating_sub(1));
+    let mut history_bytes: usize = history.iter().map(Vec::len).sum();
+    let base = normal.len() + alt_enter.len() + visible.len();
+    while !history.is_empty() && base + history_bytes + flush_len > SNAPSHOT_MAX_BYTES {
+        if let Some(dropped) = history.pop_front() {
+            history_bytes -= dropped.len();
         }
     }
-    let mut total = prefix.len() + visible.len() + history.iter().map(Vec::len).sum::<usize>();
-    while total > SNAPSHOT_MAX_BYTES {
-        total -= history.remove(0).len();
-    }
+    let flush = if history.is_empty() { 0 } else { flush_len };
+
+    let total = base + history_bytes + flush;
     let mut data = Vec::with_capacity(total);
-    data.extend_from_slice(prefix);
     for line in history {
         data.extend_from_slice(&line);
     }
+    data.resize(data.len() + flush, b'\n');
+    data.extend_from_slice(&normal);
+    data.extend_from_slice(alt_enter);
     data.extend_from_slice(&visible);
     Ok(data)
 }
@@ -256,5 +280,217 @@ mod tests {
             .build()
             .unwrap()
             .block_on(future)
+    }
+
+    fn assert_cell_eq(
+        context: &str,
+        row: usize,
+        col: u16,
+        actual: &vt100::Cell,
+        expected: &vt100::Cell,
+    ) {
+        assert_eq!(
+            (
+                actual.contents(),
+                actual.fgcolor(),
+                actual.bgcolor(),
+                actual.bold(),
+                actual.dim(),
+                actual.italic(),
+                actual.underline(),
+                actual.inverse(),
+                actual.is_wide(),
+                actual.is_wide_continuation(),
+            ),
+            (
+                expected.contents(),
+                expected.fgcolor(),
+                expected.bgcolor(),
+                expected.bold(),
+                expected.dim(),
+                expected.italic(),
+                expected.underline(),
+                expected.inverse(),
+                expected.is_wide(),
+                expected.is_wide_continuation(),
+            ),
+            "{context} cell ({row}, {col})",
+        );
+    }
+
+    fn assert_rows_eq(context: &str, actual: &vt100::Screen, expected: &vt100::Screen) {
+        let (rows, cols) = expected.size();
+        assert_eq!(actual.size(), (rows, cols), "{context} size");
+        for row in 0..rows {
+            for col in 0..cols {
+                assert_cell_eq(
+                    context,
+                    usize::from(row),
+                    col,
+                    actual.cell(row, col).unwrap(),
+                    expected.cell(row, col).unwrap(),
+                );
+            }
+        }
+    }
+
+    fn assert_snapshot_state_eq(
+        context: &str,
+        actual: &vt100::Parser,
+        expected: &vt100::Parser,
+        snapshot_len: usize,
+    ) {
+        let a = actual.screen();
+        let e = expected.screen();
+        assert_eq!(
+            (
+                a.alternate_screen(),
+                a.application_cursor(),
+                a.application_keypad(),
+                a.bracketed_paste(),
+                a.mouse_protocol_mode(),
+                a.mouse_protocol_encoding(),
+                a.hide_cursor(),
+                a.cursor_position(),
+            ),
+            (
+                e.alternate_screen(),
+                e.application_cursor(),
+                e.application_keypad(),
+                e.bracketed_paste(),
+                e.mouse_protocol_mode(),
+                e.mouse_protocol_encoding(),
+                e.hide_cursor(),
+                e.cursor_position(),
+            ),
+            "{context} modes and cursor",
+        );
+        assert_rows_eq(&format!("{context} visible"), a, e);
+
+        // Inspect normal-buffer rows and history even while the alternate buffer is active.
+        let mut actual_normal = actual.clone();
+        let mut expected_normal = expected.clone();
+        if e.alternate_screen() {
+            actual_normal.process(b"\x1b[?47l");
+            expected_normal.process(b"\x1b[?47l");
+            assert_rows_eq(
+                &format!("{context} normal-under-alt"),
+                actual_normal.screen(),
+                expected_normal.screen(),
+            );
+        }
+
+        let mut a_hist = actual_normal.screen().clone();
+        let mut e_hist = expected_normal.screen().clone();
+        a_hist.set_scrollback(usize::MAX);
+        e_hist.set_scrollback(usize::MAX);
+        let a_count = a_hist.scrollback();
+        let e_count = e_hist.scrollback();
+        assert!(
+            a_count <= e_count,
+            "{context} history count {a_count} exceeded reference {e_count}",
+        );
+        if snapshot_len < SNAPSHOT_MAX_BYTES {
+            assert_eq!(
+                a_count, e_count,
+                "{context} history count lost rows below 1 MB budget",
+            );
+        }
+        let (_, cols) = e_hist.size();
+        for offset in 1..=a_count {
+            a_hist.set_scrollback(offset);
+            e_hist.set_scrollback(offset);
+            for col in 0..cols {
+                assert_cell_eq(
+                    &format!("{context} history-{offset}"),
+                    offset,
+                    col,
+                    a_hist.cell(0, col).unwrap(),
+                    e_hist.cell(0, col).unwrap(),
+                );
+            }
+        }
+    }
+
+    fn x9270_stream(seed_init: u32) -> Vec<Vec<u8>> {
+        let mut seed = seed_init;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) as u8
+        };
+        let mut chunks = Vec::new();
+        // Phase 1: coloured lines with truecolour fg/bg, bold, trailing attrs, and default cells
+        // scrolled deep into history plus visible normal-screen rows.
+        for i in 0..18u8 {
+            let (r, g, b) = (next(), next(), next());
+            let (br, bg, bb) = (next(), next(), next());
+            let chunk = match i % 4 {
+                0 => format!(
+                    "\x1b[1;38;2;{r};{g};{b};48;2;{br};{bg};{bb}mline-{i:02} 漢\x1b[0m plain\r\n"
+                ),
+                1 => format!(
+                    "  \x1b[2;7;38;2;{r};{g};{b}mindented-{i:02} \x1b[48;2;{br};{bg};{bb}m\x1b[K\x1b[0m\r\n"
+                ),
+                // Deliberately ends with attributes active before CRLF.
+                2 => format!("\x1b[3;4;38;2;{r};{g};{b}mtrailing-{i:02}\r\n"),
+                _ => format!("\x1b[0mdefault-{i:02} \x1b[1;32mbold\x1b[0m\r\n"),
+            };
+            chunks.push(chunk.into_bytes());
+        }
+        chunks.push(b"\x1b[38;2;200;120;40mnormal-bottom".to_vec());
+
+        // Phase 2: agy's start sequences + input modes + alternate-screen drawing.
+        chunks.push(b"\x1b[?1049h\x1b[?25l\x1b[?2004h".to_vec());
+        chunks.push(b"\x1b[?1h\x1b[?1000h\x1b[?1006h".to_vec());
+        chunks.push(b"\x1b[2J\x1b[H\x1b[1;38;2;120;200;255magy alt header\x1b[0m".to_vec());
+        chunks.push(b"\x1b[4;3H\x1b[48;2;40;50;60mstatus bar\x1b[K\x1b[0m".to_vec());
+        chunks.push(b"\x1b[?1002h\x1b[6;1Halt-body".to_vec());
+
+        // Phase 3: leave alternate screen and write more coloured lines on the normal buffer.
+        chunks.push(b"\x1b[?1002l\x1b[?1006l\x1b[?1l\x1b[?2004l\x1b[?25h\x1b[?1049l".to_vec());
+        chunks.push(b" continued\r\n\x1b[1;38;2;255;90;30mafter-alt-1\x1b[0m\r\n".to_vec());
+        chunks.push(b"\x1b[48;2;10;30;90m\x1b[38;2;240;240;240mafter-alt-2\x1b[0m\r\n".to_vec());
+        chunks.push(b"final-plain-line".to_vec());
+        chunks
+    }
+
+    #[test]
+    fn x9270_formatted_snapshot_matches_live_stream_at_every_chunk_boundary() {
+        let (rows, cols) = (8, 48);
+        for seed in [0x9270_u32, 0x51a7_u32] {
+            let chunks = x9270_stream(seed);
+            let mut reference = vt100::Parser::new(rows, cols, SNAPSHOT_SCROLLBACK);
+            for chunk in &chunks {
+                reference.process(chunk);
+            }
+
+            let mut prefix = vt100::Parser::new(rows, cols, SNAPSHOT_SCROLLBACK);
+            for k in 0..=chunks.len() {
+                if k > 0 {
+                    prefix.process(&chunks[k - 1]);
+                }
+                let snapshot = formatted_snapshot(prefix.screen()).unwrap();
+                assert!(snapshot.len() <= SNAPSHOT_MAX_BYTES);
+
+                let mut restored = vt100::Parser::new(rows, cols, SNAPSHOT_SCROLLBACK);
+                restored.process(&snapshot);
+                assert_snapshot_state_eq(
+                    &format!("seed={seed:#x} cut={k} at-cut"),
+                    &restored,
+                    &prefix,
+                    snapshot.len(),
+                );
+
+                for tail in &chunks[k..] {
+                    restored.process(tail);
+                }
+                assert_snapshot_state_eq(
+                    &format!("seed={seed:#x} cut={k} final"),
+                    &restored,
+                    &reference,
+                    snapshot.len(),
+                );
+            }
+        }
     }
 }

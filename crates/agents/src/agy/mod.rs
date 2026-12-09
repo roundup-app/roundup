@@ -21,6 +21,15 @@ pub(crate) fn starting(
     program_fold::hooked(clock, hook::moved, hook::program_moved)
 }
 
+/// AY10: agy's fold when spawned with a prompt, working from its launch until its first `Stop`.
+pub(crate) fn starting_prompted(
+    clock: impl Fn() -> i64 + Send + 'static,
+) -> (Box<dyn AgentAdapter + Send>, View) {
+    program_fold::hooked_working(clock, hook::moved, hook::program_moved)
+}
+
+#[cfg(test)]
+mod receipt_tests;
 #[cfg(test)]
 mod blocked_tests;
 #[cfg(test)]
