@@ -1,5 +1,7 @@
 use super::*;
+use crate::Role;
 use crate::agy::launch::{Request, launch_with};
+use crate::claude_code::Permission;
 use crate::{AgentAdapter, Folded, Observation};
 use contracts::{Kind, Status};
 use rpc::code;
@@ -243,16 +245,16 @@ fn ay1_a_list_the_parser_refuses_leaves_the_builtin_list_in_force() {
     assert_eq!(engine(), ("agy", "Antigravity"));
 }
 
-struct Setup {
+pub(super) struct Setup {
     root: tempfile::TempDir,
     data: PathBuf,
     cwd: PathBuf,
-    rup: PathBuf,
+    pub(super) rup: PathBuf,
     temp: PathBuf,
 }
 
 impl Setup {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().canonicalize().unwrap();
         let (data, cwd, bin, temp) = (
@@ -278,7 +280,7 @@ impl Setup {
         }
     }
 
-    fn var(&self) -> impl Fn(&str) -> Option<OsString> + use<> {
+    pub(super) fn var(&self) -> impl Fn(&str) -> Option<OsString> + use<> {
         let (path, temp) = (self.rup.parent().unwrap().to_owned(), self.temp.clone());
         move |name| match name {
             "PATH" => Some(path.clone().into_os_string()),
@@ -287,7 +289,7 @@ impl Setup {
         }
     }
 
-    fn request(&self) -> Request<'_> {
+    pub(super) fn request(&self) -> Request<'_> {
         Request {
             data: &self.data,
             id: "7",
@@ -300,11 +302,13 @@ impl Setup {
             rup: &self.rup,
             resume: None,
             machine: None,
+            permission: Permission::Inherit,
+            role: Role::Agent,
         }
     }
 
     /// The launch folder of the one Agent launched.
-    fn dir(&self) -> PathBuf {
+    pub(super) fn dir(&self) -> PathBuf {
         let mut found = self
             .temp
             .read_dir()
@@ -316,7 +320,7 @@ impl Setup {
     }
 }
 
-fn read(path: &Path) -> Value {
+pub(super) fn read(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
@@ -346,7 +350,7 @@ fn ay2_the_hooks_run_rup_signal_with_the_attempt_and_answer_json() {
     let events = hooks["roundup"].as_object().unwrap();
     assert_eq!(
         events.keys().collect::<Vec<_>>(),
-        ["SessionStart", "PreInvocation", "Stop"]
+        ["SessionStart", "PreInvocation", "Stop", "PreToolUse"]
     );
     let command = events["Stop"][0]["command"].as_str().unwrap();
     assert_eq!(
