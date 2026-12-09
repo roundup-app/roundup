@@ -390,6 +390,23 @@ impl Rail {
         )? == 1)
     }
 
+    /// AY8: the launch carried the first prompt and the vendor's first Signal says it took it, so
+    /// a delivery not yet `submitted` is, and its cause clears.
+    pub(super) fn receive_first_instruction(
+        &mut self,
+        agent: AgentId,
+        attempt: &str,
+    ) -> Result<(), StoreError> {
+        let Some(delivery) = self.first_instruction(agent, attempt)? else {
+            return Ok(());
+        };
+        self.db.execute(
+            "UPDATE instruction_deliveries SET state='submitted', cause=NULL WHERE id=? AND state IN ('prepared','uncertain')",
+            [delivery],
+        )?;
+        Ok(())
+    }
+
     /// U7946b: Rail id to the cause of its first prompt's delivery, for each one that did not land.
     pub(super) fn undelivered_prompts(&self) -> Result<Vec<(String, String)>, StoreError> {
         let mut query = self.db.prepare(

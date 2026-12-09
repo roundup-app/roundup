@@ -316,9 +316,17 @@ async fn on_idle(
             .filter(|m| ids.contains(&m.id))
             .collect::<Vec<_>>()
     };
-    if !found.is_empty() {
-        inbox::send(inner, agent, at, pick, found, state).await?;
+    if found.is_empty() {
+        return Ok(());
     }
+    if inner
+        .inbox
+        .get()
+        .is_some_and(|inbox| inbox.types_notes(agent))
+    {
+        return inbox::type_next(inner, agent, found).await;
+    }
+    inbox::send(inner, agent, at, pick, found, state).await?;
     Ok(())
 }
 

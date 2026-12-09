@@ -28,11 +28,37 @@ impl Messages {
         if uses_inbox {
             self.refuse_repeat(ctx, &p).await?;
         }
+        if uses_inbox {
+            self.refuse_untypable(&p.to).await?;
+        }
         let message = self.send_message(ctx, p, false, Payload::Note).await?;
         if uses_inbox {
             inbox::refuse_mismatch(&self.inner, &message).await?;
         }
         Ok(message)
+    }
+
+    /// AY9: a Message to an Engine with no inbox is typed, so a receiver with no Terminal refuses it.
+    async fn refuse_untypable(&self, to: &str) -> Result<(), Error> {
+        if !self
+            .inner
+            .inbox
+            .get()
+            .is_some_and(|inbox| inbox.types_notes(to))
+        {
+            return Ok(());
+        }
+        let Ok(Some(receiver)) = self.resolve_receiver(to).await else {
+            return Ok(());
+        };
+        if receiver
+            .role
+            .door()
+            .is_some_and(|door| door.terminal_id.is_none())
+        {
+            return Err(Error::conflict(failure::NOT_TYPABLE));
+        }
+        Ok(())
     }
 
     /// B51(g): a new send is refused before allocating a Message or question chain.

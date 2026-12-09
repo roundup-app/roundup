@@ -355,6 +355,8 @@ impl Shared {
     ) -> Result<Option<i64>, RpcError> {
         let name = self.rail().name_or_gone(id)?;
         let first_prompt = fold::first_prompt(&observation);
+        let received =
+            matches!(&observation, Observation::Signal(payload) if crate::agy::receipt(payload));
         // Taken before `runs`, as every other path does, so a rename and a prompt cannot deadlock.
         // U3566c: any Observation may end a turn, and the finish count is saved with its Status.
         let mut rail = Some(self.rail());
@@ -412,6 +414,9 @@ impl Shared {
                         return Err(RpcError::not_found(&name));
                     };
                     hold(id, parked, actor, payload);
+                    if received {
+                        self.mark_received(rail.as_deref_mut(), id, attempt);
+                    }
                     return Ok(None);
                 }
                 // A22: a non-ack Signal is parked exactly as `Starting`'s; the ack promotes to
@@ -435,7 +440,22 @@ impl Shared {
         if let Some(prompt) = prompt {
             self.steer_first_prompt(id, attempt, prompt);
         }
+        if received {
+            self.mark_received(rail.as_deref_mut(), id, attempt);
+        }
         Ok(tick_at)
+    }
+
+    /// AY8: the vendor's first Signal of `attempt` is its receipt of the launch's opening prompt.
+    fn mark_received(&self, rail: Option<&mut rail::Rail>, id: &str, attempt: &str) {
+        let Some(rail) = rail else {
+            return;
+        };
+        if let Err(err) =
+            rail::agent_id(id).and_then(|agent| rail.receive_first_instruction(agent, attempt))
+        {
+            log::warn!("agents: first delivery of {id} not marked received: {err}");
+        }
     }
 
     /// Fold `observation` into `run`, which `observe` has already found `Running`; `rail`, when

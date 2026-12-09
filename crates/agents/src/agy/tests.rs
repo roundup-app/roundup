@@ -879,3 +879,31 @@ fn ay6_recorded_session_lists_moo_skills_and_runs_hope_hook() {
                 .is_some_and(|text| text.contains("Keep the user's open asks in an Asks list"))
     }));
 }
+
+#[test]
+fn ay8_the_first_pre_invocation_submits_the_opening_prompt_without_a_write() {
+    assert!(receipt(&recorded("PreInvocation")));
+    assert!(receipt(&recorded("SessionStart")));
+    assert!(!receipt(&recorded("Stop")));
+    assert!(see(&recorded("PreInvocation")).unwrap().prompt.is_some());
+    assert!(see(&recorded("PostInvocation")).unwrap().prompt.is_none());
+}
+
+#[test]
+fn ay10_a_spawned_agy_child_with_a_prompt_is_working_so_a_wake_waits_for_its_first_stop() {
+    let now = Arc::new(AtomicI64::new(1));
+    let (mut adapter, view) = starting_working(move || now.load(Ordering::SeqCst));
+    assert_eq!(view.status.as_ref().map(|s| s.kind), Some(Kind::Working));
+    assert_eq!(
+        kind(&signal(&mut adapter, recorded("Stop"))),
+        Some(Kind::Idle)
+    );
+    assert_eq!(
+        fold()
+            .observe(Observation::Finished(0))
+            .view
+            .status
+            .map(|s| s.kind),
+        Some(Kind::Idle)
+    );
+}

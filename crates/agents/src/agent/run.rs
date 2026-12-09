@@ -375,7 +375,7 @@ impl Run {
             FirstSteer::spawned(prompt)
         };
         Self::new(
-            Fold::new(adapter.starting(move || clock())),
+            Fold::new(adapter.starting_with(move || clock(), input_started)),
             attempt,
             terminal_id,
             cwd,

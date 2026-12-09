@@ -41,6 +41,14 @@ pub trait NoteInbox: Send + Sync {
     fn in_reach(&self, _door: &str, _job: &str) -> bool {
         true
     }
+    /// AY9: whether `agent` has no inbox, so a Message is typed into its Terminal once it is idle.
+    fn types_notes(&self, _agent: &str) -> bool {
+        false
+    }
+    /// AY9: type `text` into `agent`'s Terminal as one prompt; the answer is the refusal's cause.
+    async fn type_note(&self, _agent: &str, _text: &str) -> Result<(), String> {
+        Err("no Terminal to type into".to_owned())
+    }
     /// B50: write `notes` as entries; the answer names the failed state.
     fn write(&self, agent: &str, notes: &[Entry]) -> Result<(), Inbox>;
 }
@@ -91,6 +99,16 @@ impl NoteInbox for agents::Agents {
 
     fn in_reach(&self, door: &str, job: &str) -> bool {
         agents::Agents::in_reach(self, door, job)
+    }
+
+    fn types_notes(&self, agent: &str) -> bool {
+        agents::Agents::takes_typed_notes(self, agent)
+    }
+
+    async fn type_note(&self, agent: &str, text: &str) -> Result<(), String> {
+        self.prompt(agent, text)
+            .await
+            .map_err(|err| err.to_string())
     }
 
     fn write(&self, agent: &str, notes: &[Entry]) -> Result<(), Inbox> {

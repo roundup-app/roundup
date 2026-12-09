@@ -368,6 +368,56 @@ fn commit(
     Ok(Committed::Written)
 }
 
+/// AY9: an idle receiver with no inbox is typed the first of its `found` Messages as `agent.prompt`
+/// types, one write; its turn leaves the rest waiting for the next idle.
+pub(crate) async fn type_next(
+    inner: &Arc<Inner>,
+    agent: &str,
+    found: Vec<Message>,
+) -> Result<(), Error> {
+    let Some(inbox) = inner.inbox.get() else {
+        return Ok(());
+    };
+    let (note, text) = {
+        let store = lock(&inner.store);
+        let Some(note) = found.first() else {
+            return Ok(());
+        };
+        let payloads = store.payloads(std::slice::from_ref(note))?;
+        let body = pushes::bodies_of(std::slice::from_ref(note), &payloads).remove(0);
+        let from = if note.from.kind == ActorKind::Agent {
+            store
+                .sender_name(&note.from.id)
+                .unwrap_or_else(|_| note.from.id.clone())
+        } else {
+            note.from.id.clone()
+        };
+        let label = if note.kind == MessageKind::Question {
+            format!("question from {from}, replyTo: {}", note.id)
+        } else {
+            format!("message from {from}")
+        };
+        (note.clone(), format!("[{label}] {body}"))
+    };
+    let rest: Vec<u32> = found.iter().skip(1).map(|m| m.id).collect();
+    failure::hold(inner, &rest, Some(failure::RECEIVER_BUSY));
+    failure::hold(inner, &[note.id], None);
+    if lock(&inner.store).record_flight_all(&[note.id])?.is_none() {
+        return Ok(());
+    }
+    match inbox.type_note(agent, &text).await {
+        Ok(()) => {
+            inbox.submitted(agent, &note.from);
+            confirm_ids(inner, agent, &[note.id]);
+        }
+        Err(_) => {
+            lock(&inner.store).clear_flight(note.id)?;
+            failure::hold(inner, &[note.id], Some(failure::NOT_TYPABLE));
+        }
+    }
+    Ok(())
+}
+
 impl Messages {
     /// B50: send every Message to an Agent through `inbox`. Set once, before any Message.
     pub fn set_inbox(&self, inbox: Arc<dyn NoteInbox>) {

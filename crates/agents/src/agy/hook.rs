@@ -30,7 +30,8 @@ pub(crate) fn see(payload: &Value) -> Option<Seen<'_>> {
     let resumed = text(payload, LAUNCH_MARK) == Some("resume");
     Some(Seen {
         name,
-        prompt: None,
+        // AY9: agy has no submit hook; its first model call of a turn says the typed prompt landed.
+        prompt: (name == "PreInvocation").then_some(""),
         session_start: name == "SessionStart",
         conversation: text(payload, "conversationId").filter(|id| is_uuid(id)),
         source: Some(if resumed {
@@ -40,6 +41,15 @@ pub(crate) fn see(payload: &Value) -> Option<Seen<'_>> {
         }),
         transcript: None,
     })
+}
+
+/// AY8: whether `payload` says agy took its launch's opening prompt: its first model call or its
+/// session start.
+pub(crate) fn receipt(payload: &Value) -> bool {
+    matches!(
+        text(payload, "hookEventName"),
+        Some("PreInvocation" | "SessionStart")
+    )
 }
 
 /// The Signal that stands for a resumed launch's `SessionStart`.

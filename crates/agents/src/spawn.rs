@@ -562,6 +562,12 @@ impl Agents {
         })
     }
 
+    /// AY9: whether `id`'s Engine has no inbox, so a Message reaches it as typed input.
+    pub fn takes_typed_notes(&self, id: &str) -> bool {
+        self.adapter_of(id)
+            .is_ok_and(models::Adapter::takes_typed_notes)
+    }
+
     /// OA4: the Adapter node `id`'s Engine names.
     fn adapter_of(&self, id: &str) -> Result<models::Adapter, RpcError> {
         let node = self.shared.rail().node(crate::rail::agent_id(id)?)?;

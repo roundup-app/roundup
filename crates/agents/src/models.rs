@@ -32,7 +32,17 @@ impl Adapter {
         self,
         clock: impl Fn() -> i64 + Send + 'static,
     ) -> (Box<dyn crate::AgentAdapter + Send>, crate::View) {
+        self.starting_with(clock, false)
+    }
+
+    /// `starting`, where `prompted` says the launch carries a prompt (AY10).
+    pub(crate) fn starting_with(
+        self,
+        clock: impl Fn() -> i64 + Send + 'static,
+        prompted: bool,
+    ) -> (Box<dyn crate::AgentAdapter + Send>, crate::View) {
         match self {
+            Self::Agy if prompted => agy::starting_working(clock),
             Self::ClaudeCode => claude_code::starting(clock),
             Self::OpenCode => opencode::starting(clock),
             Self::Codex => codex::starting(clock),
@@ -47,6 +57,11 @@ impl Adapter {
     }
 
     /// OA4: whether the launch carries the opening prompt, so no first Steer is owed.
+    /// AY9: whether the Engine has no inbox, so a Message reaches it as typed input.
+    pub(crate) fn takes_typed_notes(self) -> bool {
+        self == Self::Agy
+    }
+
     pub(crate) fn delivers_prompt(self) -> bool {
         self != Self::ClaudeCode
     }
