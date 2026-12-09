@@ -34,7 +34,7 @@ const focusCloseWhenPainted = (host: HTMLElement | undefined, isOpen: () => bool
   requestAnimationFrame(() => setTimeout(() => {
     pending = false;
 
-    if (isOpen() && !host?.contains(document.activeElement)) captureFocus()(() => host?.querySelector<HTMLElement>(".close")?.focus({ preventScroll: true }));
+    if (typeof document !== "undefined" && isOpen() && !host?.contains(document.activeElement)) captureFocus()(() => host?.querySelector<HTMLElement>(".close")?.focus({ preventScroll: true }));
   }));
 
   return { stayed: (current: HTMLElement | undefined) => pending || (current?.contains(document.activeElement) ?? false) };
