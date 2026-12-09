@@ -1,6 +1,6 @@
 # Idle power
 
-Module: `crates/messages`, `crates/perf`, `apps/desktop` (`settings/styles.css`, `terminal/`). Ids: IP7168a–IP7168d. Work order: [#7168](https://github.com/roundup-app/roundup/issues/7168). Terms: Daemon, Message, Project (`GLOSSARY.md`). Principles: P10.
+Module: `crates/messages`, `crates/perf`, `apps/desktop` (`settings/styles.css`, `terminal/`). Ids: IP7168a–IP7168d. Work order: [#7168](https://github.com/saadshahd/roundup/issues/7168). Terms: Daemon, Message, Project (`GLOSSARY.md`). Principles: P10.
 
 A Daemon with nothing to do writes nothing and wakes rarely. Before this work each Daemon's push clock committed an unchanged ledger twice a second and scanned every pending Message on each tick, so an idle laptop spent its battery on empty work. A Project's Pane kept mounted but hidden (U7155a) draws nothing either. No RPC or contract changes.
 

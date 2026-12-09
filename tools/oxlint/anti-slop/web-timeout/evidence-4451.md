@@ -8,7 +8,7 @@ expand to their runtime cases. An empty results array is missing evidence, not a
 
 ## Complete seven-shard CI extraction
 
-Run: [40781133074](https://github.com/roundup-app/roundup/actions/runs/40781133074),
+Run: [40781133074](https://github.com/saadshahd/roundup/actions/runs/40781133074),
 at SHA `01e71280951cdbbbec6e09b325c2e5b3165d2be0`, attempt 1, all seven web jobs successful.
 This is historical evidence for that SHA, not a measurement of this PR's head.
 
@@ -19,7 +19,7 @@ this run, despite the jobs succeeding. The raw job API retains all seven.
 set -euo pipefail
 run=40781133074
 for job in $(gh run view "$run" --json jobs --jq '.jobs[] | select(.name | startswith("web ")) | .databaseId'); do
-  gh api --allow-escape-sequences "repos/roundup-app/roundup/actions/jobs/$job/logs"
+  gh api --allow-escape-sequences "repos/saadshahd/roundup/actions/jobs/$job/logs"
 done > /tmp/complete-web.log
 python3 loop/web-durations.py < /tmp/complete-web.log > /tmp/durations.json
 ```
@@ -129,7 +129,7 @@ Validation: reuse `node --test tools/oxlint/anti-slop/web-timeout/timeout.test.m
 
 ## Requested observation attempt and repair prerequisite
 
-[Build run 40783012875](https://github.com/roundup-app/roundup/actions/runs/40783012875)
+[Build run 40783012875](https://github.com/saadshahd/roundup/actions/runs/40783012875)
 started the 46 retained files with the existing capture flags, App/test source
 `747edad92dea4ab2a4cf82770f3fa81377434831`, and unchanged caps/retries.
 `capture-40783012875.json` records the exact command, environment flags,
@@ -146,7 +146,7 @@ marked; they are not first-attempt callback measurements. This incomplete log
 is **not** timing-bound evidence and is not fed into the committed shard map.
 It changes no cap decision and grants no exception.
 
-[Repair prerequisite #4712](https://github.com/roundup-app/roundup/issues/4712)
+[Repair prerequisite #4712](https://github.com/saadshahd/roundup/issues/4712)
 blocks #4451. It preserves the existing scenario clauses/assertions and repairs
 the requested paths before collecting successful complete timing evidence.
 The files and observers not completed here remain unmeasured.

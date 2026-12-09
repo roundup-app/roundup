@@ -20,7 +20,7 @@ The rolling `dev` release holds one `roundup-dev_0.1.0-dev.<n>_aarch64.app.tar.g
 
 ```sh
 mkdir -p ~/Applications
-gh release download dev -R roundup-app/roundup -p 'roundup-dev_*_aarch64.app.tar.gz' -O - | tar -xz -C ~/Applications
+gh release download dev -R saadshahd/roundup -p 'roundup-dev_*_aarch64.app.tar.gz' -O - | tar -xz -C ~/Applications
 ```
 
 Without a Fork, Dev starts nothing. Install Stable and open it first, then run this in a Terminal inside Stable (it copies the live data through Stable's Daemon, whose socket a plain shell cannot find: "no Daemon answered at ~/.roundup/rupd.sock"; `echo $RUPD_SOCKET` there prints a path):

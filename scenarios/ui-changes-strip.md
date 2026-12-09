@@ -1,6 +1,6 @@
 # UI: the Changes view shows code, notes and nothing else per file (U8702a–U8702c)
 
-Module: `apps/desktop/src/changes/`, the fake App. Work order: [#8702](https://github.com/roundup-app/roundup/issues/8702). Owner: "I hate this in change view I think we should remove it", "added files should be fully green". No Daemon method, Message or contract change (#8703 removes the Daemon side).
+Module: `apps/desktop/src/changes/`, the fake App. Work order: [#8702](https://github.com/saadshahd/roundup/issues/8702). Owner: "I hate this in change view I think we should remove it", "added files should be fully green". No Daemon method, Message or contract change (#8703 removes the Daemon side).
 
 **U8702a a file has no row above its diff.** Given the open view and an item of one or of several files, then no `.diff-path`, `.diff-header` or New/Deleted word draws above a diff. Asserted in `u8702_no_file_has_a_path_row_of_its_own`.
 
