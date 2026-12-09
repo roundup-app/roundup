@@ -15,11 +15,12 @@
   padding: var(--space-3);
   overflow: hidden;
   background: var(--ground);
-  border: var(--hairline-width) solid var(--hairline);
-  border-radius: var(--radius-control);
   cursor: pointer;
   transform-origin: 50% 0;
-  transition: transform var(--duration-instant) var(--easing-out), border-color var(--duration-instant) var(--easing-out);
+}
+
+.pick-option:hover {
+  background: var(--hover);
 }
 
 .pick-option:first-child {
@@ -32,16 +33,16 @@
 
 .pick-option.is-selected {
   z-index: 1;
-  border-color: var(--accent);
+  background: var(--ground);
   transform: scale(1.25);
 }
 
-.pick-option.is-picked {
-  background: var(--selected);
+.pick-option.is-selected :is(.pick-letter, .pick-caption) {
+  color: var(--accent);
 }
 
 .pick-option:focus-visible {
-  border-color: var(--text);
+  outline: var(--hairline-width) solid var(--text);
 }
 
 .pick-letter {
@@ -82,12 +83,19 @@
 
 .pick-table :is(th, td) {
   padding: var(--space-1) var(--space-2);
+  font-size: var(--text-small);
   border: var(--hairline-width) solid var(--hairline);
   text-align: left;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pick-option {
-    transition-duration: var(--duration-reduced);
+  .pick-option.is-selected {
+    animation: pick-fade var(--duration-reduced) var(--easing-out);
+  }
+}
+
+@keyframes pick-fade {
+  from {
+    opacity: 0;
   }
 }

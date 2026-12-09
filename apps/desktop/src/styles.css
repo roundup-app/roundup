@@ -416,6 +416,8 @@ p {
 /* U7638a: a Todo or a Pad takes the main area at once: the Terminal is hidden, not unmounted, so its program runs on and its size never changes; closed, the panel is gone with no exit. */
 .drawer[data-fill="true"][data-open="false"] { display: none; }
 .window[data-main-area] .centre { visibility: hidden; }
+/* PK3: a pick in a Pad that covers the centre opens the Ask bar over the Pad, as a floating surface the hidden centre does not take with it. */
+.window[data-main-area] .centre .ask-bar[data-mode="over"] { position: fixed; z-index: var(--layer-popover); visibility: visible; }
 
 /* U430, U3721b: the columns end where the Drawer begins, taking that width once when its slide ends; a width never interpolates. */
 .window[data-shelf-mode]:has(.drawer[data-reserve="true"]:not([data-fill="true"])) .columns,
