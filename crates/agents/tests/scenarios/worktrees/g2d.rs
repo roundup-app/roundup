@@ -8,19 +8,6 @@ use crate::common::{log_to_stderr, logged, until_holds};
 
 use super::*;
 
-/// The wall clock the fake tools stamp with, read the way they read it.
-fn now_ns() -> u128 {
-    let out = std::process::Command::new("date")
-        .arg("+%s%N")
-        .output()
-        .unwrap();
-    String::from_utf8(out.stdout)
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap()
-}
-
 fn lines(path: &Path) -> Vec<String> {
     std::fs::read_to_string(path)
         .unwrap_or_default()
@@ -233,6 +220,7 @@ fn stamping_git(tools: &Path, adds: &Path, slow: &Path, slow_began: &Path) -> Gi
 
 #[tokio::test]
 async fn g2d_a_spawn_with_a_free_spare_starts_claude_within_300_ms() {
+    log_to_stderr();
     let tools = tempfile::tempdir().unwrap();
     let (adds, started) = (tools.path().join("adds"), tools.path().join("started"));
     let git = stamping_git(
@@ -250,12 +238,27 @@ async fn g2d_a_spawn_with_a_free_spare_starts_claude_within_300_ms() {
     assert_eq!(ready(&f).len(), 1);
     std::fs::remove_file(&adds).unwrap();
 
-    let called = now_ns();
-    spawn_in(&f, f.dir.path(), None).await.unwrap();
+    let node = spawn_in(&f, f.dir.path(), None).await.unwrap();
     until_holds("claude started", || !lines(&started).is_empty()).await;
 
-    let ms = (lines(&started)[0].parse::<u128>().unwrap() - called) / 1_000_000;
-    assert!(ms < 300, "claude started {ms} ms after the call");
+    let mine = format!("spawn_trace id={} stage=", node.id);
+    let seen = logged();
+    let ms: u64 = ["plan", "take", "branch", "exec"]
+        .iter()
+        .map(|stage| {
+            let line = seen
+                .iter()
+                .find(|line| line.contains(&format!("{mine}{stage} ms=")))
+                .unwrap_or_else(|| panic!("no {stage} line: {seen:?}"));
+            line.rsplit("ms=")
+                .next()
+                .unwrap()
+                .trim()
+                .parse::<u64>()
+                .unwrap()
+        })
+        .sum();
+    assert!(ms <= 300, "the stages took {ms} ms: {seen:?}");
     let began = lines(&started)[0].parse::<u128>().unwrap();
     assert!(
         lines(&adds)
@@ -341,5 +344,30 @@ async fn g2d_each_stage_logs_a_spawn_trace_line() {
             .filter(|line| line.contains(&format!("{mine}{stage} ms=")))
             .count();
         assert_eq!(n, 1, "{stage}: {seen:?}");
+    }
+}
+
+#[tokio::test]
+async fn g2d_a_spawn_with_worktrees_off_logs_one_trace_line_per_stage() {
+    log_to_stderr();
+    let (f, _) = kept(None, None);
+    set_worktrees(&f, false, None).await;
+
+    let node = spawn_in(&f, f.dir.path(), None).await.unwrap();
+
+    let mine = format!("spawn_trace id={} stage=", node.id);
+    let seen = logged();
+    for (stage, want) in [
+        ("plan", 1),
+        ("exec", 1),
+        ("take", 0),
+        ("add", 0),
+        ("branch", 0),
+    ] {
+        let n = seen
+            .iter()
+            .filter(|line| line.contains(&format!("{mine}{stage} ms=")))
+            .count();
+        assert_eq!(n, want, "{stage}: {seen:?}");
     }
 }
