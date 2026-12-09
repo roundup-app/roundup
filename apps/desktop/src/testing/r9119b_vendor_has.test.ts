@@ -15,6 +15,8 @@ test("r9119b_vendor_has drops unused widget selectors, keeps the rest and rewrit
     :is([data-slot="file-input-item-remove"], [data-slot="toast-close"]):not(:has(svg))::before { content: "x" }
     :is([data-slot="pagination-next"], [data-slot="otp-input-slot"]):not(:has(:not(svg))) { a: b }
     & > [data-slot="file-input-trigger"] { c: d }
+    [data-slot="combobox-trigger"]:not(:has(> svg))::after { e: f }
+    [data-slot="resizable-panel"] { g: h }
     :has(> ui-combobox-input + ui-combobox-trigger) { display: flex }
   `);
 
@@ -22,6 +24,8 @@ test("r9119b_vendor_has drops unused widget selectors, keeps the rest and rewrit
   expect(out).not.toContain("file-input");
   expect(out).not.toContain("ui-combobox");
   expect(out).not.toContain("carousel");
+  expect(out).not.toContain("combobox-trigger");
+  expect(out).not.toContain("resizable");
   expect(out).not.toContain("[data-slot=\"calendar-next\"], ");
   expect(out).toContain('[data-slot="select-trigger"]:hover');
   expect(out).toContain(':is([data-slot="button"])');
