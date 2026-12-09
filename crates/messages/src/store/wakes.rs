@@ -25,11 +25,12 @@ impl Store {
         any_of: bool,
         finished: &[String],
         seen: u64,
+        due_at: i64,
     ) -> Result<Wake, Error> {
         self.db
             .execute(
-                "INSERT INTO wakes (waiter, any_of, ids, finished, seen) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![waiter, any_of, list_text(ids), list_text(finished), seen as i64],
+                "INSERT INTO wakes (waiter, any_of, ids, finished, seen, due_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![waiter, any_of, list_text(ids), list_text(finished), seen as i64, due_at],
             )
             .map_err(Error::internal)?;
         let id = u32::try_from(self.db.last_insert_rowid()).map_err(Error::internal)?;
@@ -39,7 +40,9 @@ impl Store {
 
     pub(crate) fn wakes(&self) -> Result<Vec<Wake>, Error> {
         self.db
-            .prepare("SELECT id, waiter, any_of, ids, finished, seen FROM wakes ORDER BY id")
+            .prepare(
+                "SELECT id, waiter, any_of, ids, finished, seen, due_at FROM wakes ORDER BY id",
+            )
             .and_then(|mut stmt| stmt.query_map([], row_to_wake)?.collect())
             .map_err(Error::internal)
     }
@@ -47,7 +50,7 @@ impl Store {
     pub(crate) fn wake(&self, id: u32) -> Result<Option<Wake>, Error> {
         self.db
             .query_row(
-                "SELECT id, waiter, any_of, ids, finished, seen FROM wakes WHERE id = ?1",
+                "SELECT id, waiter, any_of, ids, finished, seen, due_at FROM wakes WHERE id = ?1",
                 params![id],
                 row_to_wake,
             )
@@ -105,5 +108,6 @@ fn row_to_wake(row: &rusqlite::Row<'_>) -> rusqlite::Result<Wake> {
         ids: from_list(3, &ids)?,
         finished: from_list(4, &finished)?,
         seen: u64::try_from(row.get::<_, i64>(5)?).unwrap_or(0),
+        due_at: row.get(6)?,
     })
 }

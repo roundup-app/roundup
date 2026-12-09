@@ -44,7 +44,7 @@ The `roundup` MCP server offers these tools. They are deferred: load a tool befo
 - `agent_context`: ask where you stand now: who you report to, whom to ask, your peers and your open Todos, for instance after you were moved.
 - `api_list`: list every method the Daemon serves with a one-line summary.
 - `api_describe`: describe one method: its summary, params and result schemas and an example.
-- `agent_wake`: ask to be woken when the Agents you name finish, all of them or with `any` the first, then end your turn instead of polling `terminal_read` or `rail_tree`; one note brings each one's Kind and last words; a child in `error` or `needs-you` tells you without asking.
+- `agent_wake`: ask to be woken when the Agents you name finish, all of them or with `any` the first, then end your turn instead of polling `terminal_read` or `rail_tree`; one note brings each one's Kind and last words; a child in `error` or `needs-you` tells you without asking; due in 60 minutes unless `--within <minutes>` (`within`) is sized to the work.
 - `agent_set_order`: replace your own order: a Work order once the ask is clear, or a Clarification order while a question is open.
 - `message_send`: send a note, question or request to another Agent or the user; it is delivered when the receiver is next idle.
 - `message_progress`: inspect retained instructions, reports, user acceptance and declared verification; reading starts nothing.

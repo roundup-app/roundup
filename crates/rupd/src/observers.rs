@@ -132,6 +132,18 @@ fn gate_dir(gate: &std::path::Path) -> &std::path::Path {
         .unwrap_or(std::path::Path::new("."))
 }
 
+/// Shared fake clock when `RUPD_MESSAGES_CLOCK` is set; `None` in production.
+pub(crate) fn file_clock(observers: &Observers) -> Option<messages::Clock> {
+    let path = observers.messages_clock.clone()?;
+    let system = || provenance::now_ms().max(0);
+    Some(Arc::new(move || {
+        std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+            .unwrap_or_else(system)
+    }))
+}
+
 /// `RUPD_MESSAGES_FAULT=<operation>` makes the first such Messages operation fail with an error
 /// (B28's observer through a real Daemon).
 pub(crate) fn messages_env(
@@ -139,15 +151,9 @@ pub(crate) fn messages_env(
     touches: Arc<provenance::Touches>,
 ) -> messages::Env {
     let mut env = messages::Env::system(touches);
-    // B21/B22's real-Daemon observer supplies time and records send attempts without a new RPC.
-    if let Some(path) = observers.messages_clock.clone() {
-        let system = env.clock.clone();
-        env.clock = Arc::new(move || {
-            std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|text| text.trim().parse().ok())
-                .unwrap_or_else(|| system())
-        });
+    // B21/B22/B56b: real-Daemon observers supply time and record send attempts without a new RPC.
+    if let Some(clock) = file_clock(observers) {
+        env.clock = clock;
     }
     let op = observers.messages_fault.clone();
     let observer = observers.messages_observer.clone();

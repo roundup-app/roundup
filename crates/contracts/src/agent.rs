@@ -610,7 +610,7 @@ pub struct ContextTodo {
     pub blocked: bool,
 }
 
-/// B41: ask to be woken when the named Agents finish.
+/// B41, B56a: ask to be woken when the named Agents finish, or after a deadline.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct WakeParams {
     /// The Agents to wait on, one to twenty, none of them yourself.
@@ -619,6 +619,10 @@ pub struct WakeParams {
     #[serde(default)]
     #[specta(optional, type = bool)]
     pub any: Option<bool>,
+    /// Minutes until the request fires as a deadline if unfinished, 1 to 1440; default 60.
+    #[serde(default)]
+    #[specta(optional, type = u32)]
+    pub within: Option<u32>,
 }
 
 /// What `agent.wake` returns (B41, B48): the request's number, whether it already fired, and,

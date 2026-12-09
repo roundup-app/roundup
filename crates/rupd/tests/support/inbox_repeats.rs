@@ -374,7 +374,14 @@ async fn b5763d_all_inbox_producers_share_the_repeat_rule() {
     for _ in 0..2 {
         let wake = h
             .messages
-            .save_wake("receiver", &["child".into()], false, &["child".into()], 0)
+            .save_wake(
+                "receiver",
+                &["child".into()],
+                false,
+                &["child".into()],
+                0,
+                None,
+            )
             .unwrap();
         assert!(
             h.messages
@@ -623,7 +630,14 @@ async fn b50_a_long_note_shows_as_one_line() {
     let h = Delivery::new();
     let wake = h
         .messages
-        .save_wake("receiver", &["child".into()], false, &["child".into()], 0)
+        .save_wake(
+            "receiver",
+            &["child".into()],
+            false,
+            &["child".into()],
+            0,
+            None,
+        )
         .unwrap();
     let body = format!("[wake] {}", "é".repeat(300));
     assert!(

@@ -23,11 +23,11 @@ pub(super) fn agent_digest() -> Offered {
     }
 }
 
-/// B41: ask to be woken when named Agents finish. The caller is the Agent itself, so `id` is not a parameter.
+/// B41, B56a: ask to be woken when named Agents finish, or after a deadline. The caller is the Agent itself, so `id` is not a parameter.
 pub(super) fn agent_wake() -> Offered {
     offered::<agent::WakeParams>(
         "agent.wake",
-        "Ask to be woken when all, or with `any` the first, of the named Agents finish (idle, done, error or needs-you). Returns at once with `{id, fired}`, and `why` when it did not fire; then end your turn instead of polling. You get one note with each Agent's Kind and last words, and the request is gone.",
+        "Ask to be woken when all, or with `any` the first, of the named Agents finish (idle, done, error or needs-you). Due in 60 minutes unless `within` (1 to 1440 minutes) is set. Returns at once with `{id, fired}`, and `why` when it did not fire; then end your turn instead of polling. You get one note with each Agent's Kind and last words, and the request is gone.",
     )
 }
 
