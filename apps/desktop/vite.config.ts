@@ -8,6 +8,7 @@ import { compression } from "vite-plugin-compression2";
 import { configDefaults, defineConfig } from "vitest/config";
 import { realDaemon, realDaemonFromEnv } from "./src/testing/realDaemonPlugin.ts";
 import { captureTests } from "./src/testing/captures.ts";
+import { cheapVendorHas } from "./src/testing/vendorHas.ts";
 import { browserTests } from "./src/testing/browserTests.ts";
 import TimedSequencer from "./src/testing/shardSequencer.ts";
 
@@ -117,24 +118,7 @@ export default defineConfig({
   css: {
     postcss: {
       plugins: [
-        {
-          // R9119b: these :has() selectors have an unconstrained or label subject, and re-matching them over the Todo drawer's 700 elements was about 20 ms of the first open's style recalc.
-          postcssPlugin: "roundup-cheap-vendor-has",
-          Once(root) {
-            if (!root.source?.input.file?.includes("@ui-sdk/core")) return;
-
-            const unusedWidget = /:has\([^]*(?:date-picker|combobox|otp-input|calendar|carousel|pagination|color-)/;
-            const labelledControl = /:is\(label,\s*\[data-slot="label"\]\):has\(\s*>\s*:is\(\[data-slot="checkbox"\],\s*\[data-slot="radio"\],\s*\[data-slot="switch"\]\)\s*\)/g;
-            const appControl = ":is(.app-checkbox, .app-radio, .app-switch):is(.app-checkbox, .app-radio, .app-switch)";
-
-            root.walkRules(rule => {
-              const kept = rule.selectors.filter(selector => !unusedWidget.test(selector)).map(selector => selector.replace(labelledControl, appControl));
-
-              if (kept.length === 0) rule.remove();
-              else rule.selectors = kept;
-            });
-          },
-        },
+        cheapVendorHas(),
         {
           postcssPlugin: "roundup-query-tokens",
           Once(root) {
