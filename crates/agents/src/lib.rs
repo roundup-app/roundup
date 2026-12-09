@@ -56,6 +56,7 @@ mod model_listing;
 mod models;
 pub(crate) mod opencode;
 pub mod placement;
+pub mod plugins;
 mod pr_checks;
 pub use pr_checks::split_response;
 mod program_fold;
