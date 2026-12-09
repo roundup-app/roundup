@@ -233,8 +233,6 @@ pub fn configure(config: &Path, cwd: &Path) {
     std::fs::create_dir_all(config).unwrap();
     let settings = json!({
         "apiKeyHelper": "printf sk-mock-key-000000000000000000000001",
-        // A3516f: roundup sets `CLAUDE_CODE_NO_FLICKER=1` for a user who picked no other renderer.
-        "tui": "default",
     });
     std::fs::write(config.join("settings.json"), settings.to_string()).unwrap();
     // A lean child (LC2) reads no user `permissions.defaultMode`; the Project's settings pin it.
