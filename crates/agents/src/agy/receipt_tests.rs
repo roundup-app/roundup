@@ -124,3 +124,82 @@ async fn ay8_an_agy_child_that_never_starts_still_leaves_prepared_with_a_cause()
             .any(|(a, _)| a == &id)
     );
 }
+
+fn delivery_state(shared: &crate::Shared, id: &str) -> InstructionState {
+    let agent = crate::rail::agent_id(id).unwrap();
+    shared.rail().instructions(agent, "/").unwrap().deliveries[0].state
+}
+
+#[tokio::test(start_paused = true)]
+async fn ay13_a_first_tool_signal_without_pre_invocation_submits_the_opening_prompt() {
+    let (_dir, _bus, shared) = crate::tests::shared_over_temp_dir(Arc::new(|| 0));
+    for event in ["PreToolUse", "PostToolUse"] {
+        let (id, attempt, _) = start_agy_with_order(&shared, event);
+        let mut payload = recorded("PreInvocation");
+        payload["hookEventName"] = event.into();
+        payload["modelName"] = "gemini-4-neon-high".into();
+        shared
+            .observe(
+                contracts::Actor::daemon(),
+                &id,
+                &attempt,
+                Observation::Signal(payload),
+            )
+            .unwrap();
+        assert_eq!(delivery_state(&shared, &id), InstructionState::Submitted);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn ay13_a_working_osc_report_submits_the_opening_prompt() {
+    let (_dir, _bus, shared) = crate::tests::shared_over_temp_dir(Arc::new(|| 0));
+    let (id, attempt, _) = start_agy_with_order(&shared, "go");
+    let status = |kind| contracts::Status {
+        kind,
+        label: "x".into(),
+        since: 1,
+        finished: "0".into(),
+    };
+    shared
+        .observe(
+            contracts::Actor::daemon(),
+            &id,
+            &attempt,
+            Observation::Program {
+                status: status(Kind::Idle),
+                blocked: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(delivery_state(&shared, &id), InstructionState::Prepared);
+    shared
+        .observe(
+            contracts::Actor::daemon(),
+            &id,
+            &attempt,
+            Observation::Program {
+                status: status(Kind::Working),
+                blocked: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(delivery_state(&shared, &id), InstructionState::Submitted);
+}
+
+#[tokio::test(start_paused = true)]
+async fn ay13_a_non_default_model_spawn_sends_the_parent_no_undelivered_message() {
+    let (_dir, _bus, shared) = crate::tests::shared_over_temp_dir(Arc::new(|| 0));
+    let (id, attempt, _) = start_agy_with_order(&shared, "go");
+    let mut payload = recorded("PreInvocation");
+    payload["hookEventName"] = "PostToolUse".into();
+    payload["modelName"] = "gemini-4-neon-high".into();
+    shared
+        .observe(
+            contracts::Actor::daemon(),
+            &id,
+            &attempt,
+            Observation::Signal(payload),
+        )
+        .unwrap();
+    assert!(shared.rail().undelivered_prompts().unwrap().is_empty());
+}

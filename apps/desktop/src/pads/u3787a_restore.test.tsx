@@ -435,7 +435,7 @@ it.each(["todos", "pads", "shelf-todos", "shelf-pads", "clear-done", "drawer-tod
     fireEvent.keyDown(row, { key: "Enter", code: "Enter" });
     flush();
     const panel = screen.getByLabelText("Drawer", { selector: "aside" });
-    const button = await within(panel).findByLabelText(isPad ? "Delete" : "More actions", { selector: "button" });
+    const button = await within(panel).findByRole("button", { name: isPad ? "Delete" : "More actions" });
     button.focus(); fireEvent.click(button);
 
     if (!isPad) fireEvent.click(await screen.findByText("Delete Todo", { selector: '[role="menuitem"]' }));
@@ -485,7 +485,7 @@ it.each(["todos", "pads", "shelf-todos", "shelf-pads", "clear-done", "drawer-tod
     const restoredRow = isPad ? (await screen.findByText(name, { selector: ".pad-name .shelf-title" })).closest<HTMLElement>(".pad-name")! : await screen.findByLabelText(new RegExp(`^(?:Idle|Blocked|Done) #${todo!.id} `));
     restoredRow.focus();
     fireEvent.keyDown(restoredRow, { key: "Enter", code: "Enter" });
-    const button = await within(screen.getByLabelText("Drawer", { selector: "aside" })).findByLabelText(isPad ? "Delete" : "More actions", { selector: "button" });
+    const button = await within(screen.getByLabelText("Drawer", { selector: "aside" })).findByRole("button", { name: isPad ? "Delete" : "More actions" });
     button.focus();
   }
 
