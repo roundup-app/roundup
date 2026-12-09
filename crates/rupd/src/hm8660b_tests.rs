@@ -1,9 +1,9 @@
 //! HM8660b: each hot method replies within 100 ms while another connection holds a write lock on
 //! `project.db` and a Todo write queues behind it.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::Daemon as Opened;
 use rpc::Client;
 use serde_json::{Value, json};
 use tokio::net::UnixListener;
@@ -29,9 +29,9 @@ fn params(method: &str, id: &str) -> Value {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hm8660b_a_hot_read_answers_while_a_write_is_held() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("rupd.sock");
-    let (daemon, watchers) = rupd::Daemon::open(dir.path()).unwrap();
-    let server = tokio::spawn(rupd::serve(
+    let socket = dir.path().join("rpc.sock");
+    let (daemon, watchers) = Opened::open_in(dir.path(), dir.path()).unwrap();
+    let server = tokio::spawn(crate::serve(
         UnixListener::bind(&socket).unwrap(),
         Arc::new(daemon),
         watchers,
