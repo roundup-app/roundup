@@ -13,13 +13,14 @@
 //! and the server removes that file once done. The server ends once `herdr-core-persist` is gone.
 use std::collections::HashMap;
 use std::io::{self, BufRead, Read, Write};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde_json::{Value, json};
 
 const DATA: u8 = 0;
+const CREDIT: u8 = 1;
 const CLOSE: u8 = 2;
 const RESIZE: u8 = 3;
 
@@ -93,12 +94,51 @@ struct Core {
     store: Arc<Store>,
     attached: Mutex<HashMap<u32, Arc<Terminal>>>,
     next_channel: AtomicU32,
+    dead: AtomicBool,
+    /// X14: the bytes each channel may still be sent; the viewer's CREDIT frames refill it.
+    credit: Mutex<HashMap<u32, i64>>,
+    refilled: Condvar,
 }
 
+/// The bytes a channel is granted when it opens.
+const WINDOW: i64 = 256 * 1024;
+
 impl Core {
+    /// Wait until every channel of `channels` on this connection holds credit, so a viewer that
+    /// takes nothing stops the PTY read, and the program behind it, instead of growing a backlog.
+    fn await_credit(&self, channels: &[u32]) {
+        let mut credit = lock(&self.credit);
+        while !self.dead.load(Ordering::Relaxed)
+            && channels
+                .iter()
+                .any(|c| credit.get(c).is_some_and(|left| *left <= 0))
+        {
+            credit = self
+                .refilled
+                .wait_timeout(credit, std::time::Duration::from_millis(100))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    fn credit_back(&self, channel: u32, bytes: u32) {
+        if let Some(left) = lock(&self.credit).get_mut(&channel) {
+            *left += i64::from(bytes);
+        }
+        self.refilled.notify_all();
+    }
+
+    fn spend(&self, channel: u32, bytes: usize) {
+        if let Some(left) = lock(&self.credit).get_mut(&channel) {
+            *left -= bytes as i64;
+        }
+    }
+
     fn send(&self, bytes: &[u8]) {
         let mut out = lock(&self.out);
-        let _ = out.write_all(bytes).and_then(|()| out.flush());
+        if out.write_all(bytes).and_then(|()| out.flush()).is_err() {
+            self.dead.store(true, Ordering::Relaxed);
+        }
     }
 
     fn reply(&self, id: &Value, result: Result<Value, Value>) {
@@ -234,9 +274,14 @@ impl Core {
             while let Ok(n @ 1..) = reader.read(&mut buf) {
                 let chunk = buf.get(..n).unwrap_or_default();
                 answer_pixel_queries(&t, chunk);
+                let waiting: Vec<_> = lock(&t.live).channels.clone();
+                for (core, channel) in &waiting {
+                    core.await_credit(&[*channel]);
+                }
                 let mut live = lock(&t.live);
                 live.output.extend_from_slice(chunk);
                 for (core, channel) in &live.channels {
+                    core.spend(*channel, chunk.len());
                     core.send(&frame(*channel, DATA, chunk));
                 }
             }
@@ -330,6 +375,7 @@ impl Core {
         }
         let channel = self.next_channel.fetch_add(1, Ordering::Relaxed);
         lock(&self.attached).insert(channel, t.clone());
+        lock(&self.credit).insert(channel, WINDOW);
         let mut live = lock(&t.live);
         self.reply(id, Ok(json!({"channel":channel})));
         if !live.output.is_empty() {
@@ -430,6 +476,9 @@ impl Core {
             (DATA, bytes) => {
                 let _ = lock(&t.input).send(bytes.to_vec());
             }
+            (CREDIT, [b0, b1, b2, b3]) => {
+                self.credit_back(channel, u32::from_le_bytes([*b0, *b1, *b2, *b3]));
+            }
             (RESIZE, [c0, c1, r0, r1]) => resize(
                 &t,
                 u16::from_le_bytes([*c0, *c1]).into(),
@@ -440,6 +489,8 @@ impl Core {
                     .channels
                     .retain(|(core, c)| !(std::ptr::eq(Arc::as_ptr(core), self) && *c == channel));
                 lock(&self.attached).remove(&channel);
+                lock(&self.credit).remove(&channel);
+                self.refilled.notify_all();
             }
             _ => {}
         }
@@ -528,6 +579,9 @@ fn new_core(out: Box<dyn Write + Send>, store: Arc<Store>) -> Arc<Core> {
         store,
         attached: Mutex::default(),
         next_channel: AtomicU32::new(1),
+        dead: AtomicBool::new(false),
+        credit: Mutex::default(),
+        refilled: Condvar::new(),
     })
 }
 
