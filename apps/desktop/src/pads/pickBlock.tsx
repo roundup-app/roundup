@@ -1,4 +1,8 @@
 import "./pickBlock.css";
+import { render } from "@solidjs/web";
+import { createSignal, untrack } from "solid-js";
+import { ToggleChoices } from "../ui/ToggleChoices";
+import type { ToggleChoice } from "../ui/ToggleChoices";
 import { copy } from "./copy";
 import type { VisualKind, VisualMount } from "./visualBlocks";
 
@@ -83,10 +87,9 @@ const tableOf = (body: string) => {
   return table;
 };
 
-/** PK1 to PK3: the options of a `pick` block in one row, one selected at a time; a second click or Enter on the selected one picks it. `kinds` draws each option's content as the Pad draws it alone. */
+/** PK1 to PK3: the options of a `pick` block in one row, one selected at a time; pressing the selected one again, or Enter on it, picks it. `kinds` draws each option's content as the Pad draws it alone. */
 export const mountPick = (kinds: () => ReadonlyMap<string, VisualKind>, onPick: (agent: string | null, letter: string) => void): VisualMount => (host, { text }) => {
   const parsed = readPick(text);
-  const releases: (() => void)[] = [];
 
   host.classList.add("visual-pick");
 
@@ -99,79 +102,72 @@ export const mountPick = (kinds: () => ReadonlyMap<string, VisualKind>, onPick: 
     return () => {};
   }
 
-  const row = element("div", "pick-row");
-  const buttons: HTMLElement[] = [];
-  let selected = -1;
+  const releases: (() => void)[] = [];
+  const [selected, setSelected] = createSignal<string | null>(null);
+  const [picked, setPicked] = createSignal<string | null>(null);
 
-  const mark = (at: number) => {
-    selected = at;
-    buttons.forEach((button, index) => {
-      button.setAttribute("aria-pressed", String(index === at));
-      button.classList.toggle("is-selected", index === at);
-
-      if (index !== at) button.classList.remove("is-picked");
-    });
-  };
-
-  const pick = (at: number) => {
-    buttons[at]?.classList.add("is-picked");
-    onPick(parsed.agent, parsed.options[at]?.letter ?? "");
-  };
-
-  const choose = (at: number) => {
-    if (selected === at) pick(at);
-    else mark(at);
-  };
-
-  parsed.options.forEach((option, at) => {
-    const cell = element("div", "pick-option");
-    const body = element("div", "pick-content");
-    const caption = element("span", "pick-caption", option.caption);
+  const mountContent = (option: PickOption) => (body: HTMLElement) => {
     const kind = kinds().get(option.kind);
-
-    cell.setAttribute("role", "button");
-    cell.tabIndex = 0;
-    cell.setAttribute("aria-pressed", "false");
-    cell.setAttribute("aria-label", copy.pickOption(option.letter, option.caption));
-    cell.style.setProperty("--pick-column", String(at));
-    caption.title = option.caption;
-    cell.append(element("span", "pick-letter", option.letter), caption, body);
 
     if (kind) releases.push(kind.mount(body, { text: option.body, readonly: true, replace: () => {} }));
     else if (option.kind === "table") body.appendChild(tableOf(option.body));
     else body.appendChild(element("pre", undefined, option.body));
+  };
 
-    // listener-owner: the cell belongs to this block's host, which the Pad drops with it.
-    cell.addEventListener("click", () => choose(at));
-    // listener-owner: as the click above.
-    cell.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        choose(at);
-      } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-        event.preventDefault();
-        buttons[(at + (event.key === "ArrowRight" ? 1 : buttons.length - 1)) % buttons.length]?.focus();
-      } else if (event.key === "Escape" && selected >= 0) {
-        event.stopPropagation();
-        mark(-1);
-      }
-    });
-    buttons.push(cell);
-    row.appendChild(cell);
-  });
+  const choices = parsed.options.map((option): ToggleChoice => ({
+    value: option.letter,
+    label: copy.pickOption(option.letter, option.caption),
+    get class() {
+      return picked() === option.letter ? "pick-option is-picked" : "pick-option";
+    },
+    content: <>
+      <span class="pick-letter">{option.letter}</span>
+      <span class="pick-caption">{option.caption}</span>
+      <div class="pick-content" ref={mountContent(option)} />
+    </>,
+  }));
 
-  host.replaceChildren(row);
+  const choose = (letter: string | null) => {
+    const was = untrack(selected);
+
+    if (letter === null && was !== null) {
+      setPicked(was);
+      onPick(parsed.agent, was);
+
+      return;
+    }
+
+    setPicked(null);
+    setSelected(letter);
+  };
 
   const outside = (event: Event) => {
     // SAFETY: a pointerdown's target is a Node or null.
-    if (!host.contains(event.target as Node | null)) mark(-1);
+    if (!host.contains(event.target as Node | null)) setSelected(null);
   };
 
   // listener-owner: removed by the release below.
   document.addEventListener("pointerdown", outside);
 
+  const dispose = render(() => (
+    <ToggleChoices
+      class="pick-row"
+      label={copy.pickBlock}
+      choices={choices}
+      value={selected()}
+      onValueChange={choose}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && untrack(selected) !== null) {
+          event.stopPropagation();
+          setSelected(null);
+        }
+      }}
+    />
+  ), host);
+
   return () => {
     document.removeEventListener("pointerdown", outside);
+    dispose();
     releases.forEach((release) => release());
   };
 };

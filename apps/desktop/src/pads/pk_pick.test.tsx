@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mountAskBar, input, press } from "../ask/askFixture";
 import { ConnectedProjectContext } from "../state/connectedProject";
 import { ToastHost } from "../testing/toastHost";
@@ -124,11 +125,14 @@ it("pk2_a_click_selects_one_option_and_a_second_click_picks_it", async () => {
 });
 
 it("pk2_enter_on_the_selected_option_picks_it", async () => {
+  const user = userEvent.setup();
+
   await mountPad(three());
-  fireEvent.keyDown(at(1), { key: "Enter" });
+  at(1).focus();
+  await user.keyboard("{Enter}");
   expect(options()[1]?.getAttribute("aria-pressed")).toBe("true");
   expect(document.querySelector(".is-picked")).toBeNull();
-  fireEvent.keyDown(at(1), { key: "Enter" });
+  await user.keyboard("{Enter}");
   expect(options()[1]?.classList.contains("is-picked")).toBe(true);
 });
 
@@ -159,7 +163,7 @@ it("pk2_the_options_are_buttons_with_a_pressed_state", async () => {
   await mountPad(three());
   const buttons = options();
 
-  expect(buttons.every((each) => each.getAttribute("role") === "button" && each.tabIndex === 0 && each.hasAttribute("aria-pressed"))).toBe(true);
+  expect(buttons.every((each) => each.tagName === "BUTTON" && each.hasAttribute("aria-pressed"))).toBe(true);
   at(0).focus();
   fireEvent.keyDown(at(0), { key: "ArrowRight" });
   expect(document.activeElement).toBe(buttons[1]);
@@ -224,4 +228,19 @@ it("pk6_a_pick_block_raises_no_toast_alert_or_badge", async () => {
   await waitFor(() => expect(input()?.value).toBe("@docs picked B: "));
 
   expect(document.querySelector("[role=alert]:not([data-ui-sdk-announcer]), [data-toast], .toast, [data-unseen]")).toBeNull();
+});
+
+it("pk6_a_resting_pick_block_starts_no_timer", async () => {
+  vi.useFakeTimers();
+
+  try {
+    await mountPad(three());
+    const before = vi.getTimerCount();
+
+    vi.advanceTimersByTime(60_000);
+    expect(vi.getTimerCount()).toBeLessThanOrEqual(before);
+    expect(options().every((each) => each.getAttribute("aria-pressed") === "false")).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

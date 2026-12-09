@@ -31,13 +31,13 @@
   transform-origin: 100% 0;
 }
 
-.pick-option.is-selected {
+.pick-option[aria-pressed="true"] {
   z-index: 1;
   background: var(--ground);
   transform: scale(1.25);
 }
 
-.pick-option.is-selected :is(.pick-letter, .pick-caption) {
+.pick-option[aria-pressed="true"] :is(.pick-letter, .pick-caption) {
   color: var(--accent);
 }
 
@@ -85,7 +85,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pick-option.is-selected {
+  .pick-option[aria-pressed="true"] {
     animation: pick-fade var(--duration-reduced) var(--easing-out);
   }
 }
