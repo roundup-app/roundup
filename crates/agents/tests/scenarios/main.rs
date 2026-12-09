@@ -10,6 +10,7 @@ mod a33;
 mod a34;
 mod a8473e;
 mod a8473g;
+mod ate;
 mod c7684_repeat_scan;
 mod c7704_spots;
 mod common;

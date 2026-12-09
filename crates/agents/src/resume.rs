@@ -4,6 +4,8 @@ use super::*;
 use crate::claude_code::{Holder, Permission};
 use crate::id::AgentId;
 
+mod ack_timeout;
+
 /// How one A22 resume runs: how long it waits for the ack and what it continues.
 pub(super) struct Resumption<'a> {
     pub ack_bound: Duration,
@@ -372,25 +374,7 @@ impl Agents {
     /// conversation (a Claude Code background session naming its settings file), so the new run
     /// is the only one. The conversation is on disk, so nothing is lost (P9).
     async fn stop_outside_holders(&self, id: &str) -> Result<(), RpcError> {
-        let Some(marker) = claude_code::settings_marker(&self.dir, id) else {
-            return Ok(());
-        };
-        let own: Vec<u32> = self
-            .shared
-            .terminals
-            .list()
-            .await
-            .iter()
-            .filter_map(|info| self.shared.terminals.program_pid(&info.id))
-            .collect();
-        let launcher = self.launcher.clone();
-        let holders = tokio::task::spawn_blocking(move || {
-            let table = scan::read_table()?;
-            Ok::<_, std::io::Error>(launcher.outside_holders(&marker, &table, &own))
-        })
-        .await
-        .map_err(RpcError::internal)?
-        .map_err(|err| RpcError::conflict(format!("cannot read the process table: {err}")))?;
+        let holders = self.outside_holders(id).await?;
         for Holder { pid, .. } in &holders {
             let target =
                 nix::unistd::Pid::from_raw(i32::try_from(*pid).map_err(RpcError::internal)?);
@@ -484,12 +468,7 @@ impl Agents {
             ack = &mut reserved.done_rx => Ended::Acked(ack.unwrap_or_else(|_| {
                 Err(RpcError::unknown_outcome(format!("{id}: resume completion lost; do not retry")))
             })),
-            () = tokio::time::sleep(ack_bound) => Ended::Failed(RpcError::conflict(format!(
-                "{id}: acknowledge failed: no acknowledgement within {}s; the new run sent no start \
-                 signal: {} (another live copy of the conversation may hold it)",
-                ack_bound.as_secs(),
-                self.shared.ack_timeout_cause(id),
-            ))),
+            () = tokio::time::sleep(ack_bound) => self.ack_bound_ended(id, reserved, &terminal_id, ack_bound).await,
         }
     }
 
@@ -617,15 +596,13 @@ impl Shared {
         }
     }
 
-    /// A8473e: the cause a failed resume's end record names: the ack timeout's, else the step's.
+    /// A8473e, ATE1: the cause a failed resume's end record names: the ack timeout's evidence, else
+    /// the step's.
     fn start_end_cause(&self, id: &str, err: &RpcError) -> String {
-        [START_FOR_OTHER_ATTEMPT, START_NEVER_ARRIVED]
-            .into_iter()
-            .find(|cause| err.message.contains(cause))
-            .map_or_else(
-                || format!("{id}: resume rolled back: {}", err.message),
-                str::to_owned,
-            )
+        err.message.split_once(TIMEOUT_EVIDENCE).map_or_else(
+            || format!("{id}: resume rolled back: {}", err.message),
+            |(_, evidence)| evidence.to_owned(),
+        )
     }
 
     /// A8473e: the new Attempt of a resume that did not start ends with a record of its own;
