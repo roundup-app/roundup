@@ -48,8 +48,7 @@ fn ask(entry: &Value) -> Option<CardAsk> {
 fn numbers(text: &str) -> Vec<u32> {
     let mut found = Vec::new();
     let mut before = None;
-    let mut chars = text.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
+    for (at, c) in text.char_indices() {
         if c == '#' && !before.is_some_and(|b: char| b.is_alphanumeric() || b == '/' || b == '_') {
             let digits: String = text[at + 1..]
                 .chars()
