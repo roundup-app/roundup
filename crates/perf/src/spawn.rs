@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use rpc::Client;
 use serde::Serialize;
@@ -124,7 +124,13 @@ pub fn record(out: &Path, run: &Run) -> io::Result<()> {
         .iter()
         .map(|(mode, samples)| (mode, summarize(samples)))
         .collect();
-    report["spawn"] = serde_json::to_value(spawn).map_err(io::Error::other)?;
+    let spawn = serde_json::to_value(spawn).map_err(io::Error::other)?;
+    match report.as_object_mut() {
+        Some(fields) => {
+            fields.insert("spawn".to_owned(), spawn);
+        }
+        None => report = json!({ "spawn": spawn }),
+    }
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -158,9 +164,7 @@ pub fn read_trace(log: &str, id: &str) -> io::Result<(BTreeMap<String, f64>, i12
 }
 
 fn now_ns() -> i128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_nanos() as i128)
+    OffsetDateTime::now_utc().unix_timestamp_nanos()
 }
 
 fn find_log(data: &Path) -> io::Result<PathBuf> {
@@ -193,6 +197,7 @@ fn has_ready_spare(dir: &Path) -> bool {
 /// The Agent's first Terminal frame: the Terminal's log is no longer empty.
 async fn wait_for_first_frame(client: &Client, id: &str) -> io::Result<i128> {
     let give_up = Instant::now() + FIRST_FRAME_WITHIN;
+    let mut poll = tokio::time::interval(Duration::from_millis(1));
     loop {
         let screen = ask(client, "terminal.screen", json!({ "id": id })).await?;
         if field(&screen, "offset").as_u64().unwrap_or(0) > 0 {
@@ -201,7 +206,7 @@ async fn wait_for_first_frame(client: &Client, id: &str) -> io::Result<i128> {
         if Instant::now() > give_up {
             return Err(io::Error::other(format!("{id} drew no first frame")));
         }
-        tokio::time::sleep(Duration::from_millis(1)).await;
+        poll.tick().await;
     }
 }
 
@@ -271,8 +276,9 @@ async fn one_mode(
             if worktrees {
                 // The user starts Agents at their own pace, so each finds the Spare the last one's refill made.
                 let give_up = Instant::now() + SPARE_WITHIN;
+                let mut poll = tokio::time::interval(Duration::from_millis(50));
                 while !has_ready_spare(&data) && Instant::now() < give_up {
-                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    poll.tick().await;
                 }
             }
             let called = Instant::now();
