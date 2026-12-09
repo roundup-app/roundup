@@ -203,6 +203,7 @@ impl Fixture {
     fn request(&self) -> Request<'_> {
         Request {
             id: "7",
+            attempt: "3",
             cwd: &self.cwd,
             prompt: None,
             model: None,
@@ -230,14 +231,18 @@ fn ca2_a_start_carries_its_cwd_agent_id_and_path() {
     let fx = fixture();
     let (argv, env) = launch_with(fx.var(), &fx.request()).unwrap();
     assert_eq!(
-        argv,
+        argv[..3],
         [
             fx.bin.to_string_lossy(),
             "--cd".into(),
             fx.cwd.to_string_lossy()
         ]
     );
+    assert_eq!(argv.len(), 5);
+    assert_eq!(argv[3], "-c");
+    assert!(argv[4].starts_with("hooks.UserPromptSubmit="));
     assert_eq!(env["ROUNDUP_AGENT_ID"], "7");
+    assert_eq!(env["ROUNDUP_ATTEMPT"], "3");
     assert_eq!(
         env["PATH"],
         format!("{}:/usr/bin", fx.rup.parent().unwrap().display())
@@ -265,11 +270,15 @@ fn ca2_the_model_and_effort_ride_the_argv() {
     };
     let (argv, _) = launch_with(fx.var(), &request).unwrap();
     assert_eq!(
-        argv[3..],
+        argv[3..7],
         ["-c", "model=gpt-5", "-c", "model_reasoning_effort=high"]
     );
     let (bare, _) = launch_with(fx.var(), &fx.request()).unwrap();
-    assert!(!bare.iter().any(|arg| arg == "-c"));
+    assert!(
+        !bare
+            .iter()
+            .any(|arg| arg.starts_with("model=") || arg.starts_with("model_reasoning_effort="))
+    );
 }
 
 #[test]
@@ -293,7 +302,7 @@ fn ca2_mcp_on_adds_the_roundup_overrides_and_off_adds_none() {
     };
     let (argv, _) = launch_with(fx.var(), &on).unwrap();
     assert_eq!(
-        argv[3..],
+        argv[3..7],
         [
             "-c".to_owned(),
             format!("mcp_servers.roundup.command={:?}", fx.rup.to_string_lossy()),
@@ -378,4 +387,99 @@ fn ca4_a_prompt_the_launch_carries_is_owed_no_steer() {
     assert!(!carried.first().pending());
     assert!(carried.first().subscribe().is_none());
     assert!(carried.input_started());
+}
+
+fn recorded(event: &str) -> serde_json::Value {
+    let text = match event {
+        "UserPromptSubmit" => include_str!("recorded/user_prompt_submit.json"),
+        "SessionStart" => include_str!("recorded/session_start.json"),
+        other => panic!("no recording of {other}"),
+    };
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn a9254b_launch_wires_user_prompt_submit_hook_and_attempt() {
+    let fx = fixture();
+    let spaced = fx
+        ._tmp
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("with space/rup");
+    std::fs::create_dir_all(spaced.parent().unwrap()).unwrap();
+    std::fs::write(&spaced, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&spaced, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let request = Request {
+        rup: &spaced,
+        attempt: "9",
+        ..fx.request()
+    };
+    let (argv, env) = launch_with(fx.var(), &request).unwrap();
+    let hook = argv
+        .iter()
+        .find(|arg| arg.starts_with("hooks.UserPromptSubmit="))
+        .expect("UserPromptSubmit hook override");
+    let expected_command = format!(
+        "'{}' signal \"$ROUNDUP_AGENT_ID\"; echo '{{}}'",
+        spaced.display()
+    );
+    let expected_value = serde_json::to_string(&expected_command).unwrap();
+    assert_eq!(
+        hook,
+        &format!(
+            "hooks.UserPromptSubmit=[{{hooks=[{{type=\"command\",command={expected_value},timeout=5}}]}}]"
+        )
+    );
+    assert_eq!(env["ROUNDUP_ATTEMPT"], "9");
+    assert!(!env.contains_key("CODEX_HOME"));
+}
+
+#[test]
+fn a9254b_codex_hook_reads_only_user_prompt_submit_and_cuts_extra_fields() {
+    let payload = recorded("UserPromptSubmit");
+    assert!(owns(&payload));
+    let cut = crate::hooks::cut_payload(&payload);
+    assert!(owns(&cut));
+    let keys: Vec<_> = cut
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys, ["hook_event_name", "turn_id", "prompt"]);
+    let seen = crate::hooks::see(&cut);
+    assert_eq!(seen.name, "UserPromptSubmit");
+    assert_eq!(seen.prompt, Some("Fix the refresh race in token.ts"));
+    assert!(seen.turn_start);
+    assert!(!seen.session_start);
+    assert!(seen.conversation.is_none() && seen.transcript.is_none());
+
+    let mut empty = payload.clone();
+    empty["prompt"] = serde_json::json!("");
+    assert!(crate::hooks::see(&empty).prompt.is_none());
+
+    let mut pre_tool = payload.clone();
+    pre_tool["hook_event_name"] = serde_json::json!("PreToolUse");
+    assert!(owns(&pre_tool));
+    assert!(crate::hooks::see(&pre_tool).prompt.is_none());
+
+    assert!(
+        crate::hooks::see(&recorded("SessionStart"))
+            .prompt
+            .is_none()
+    );
+
+    // CA3: the recorded Signal still folds no Status or Kind change.
+    let (mut adapter, _) = fold();
+    adapter.observe(Observation::Program {
+        status: status(Kind::Idle),
+        blocked: None,
+    });
+    assert!(
+        adapter
+            .observe(Observation::Signal(payload))
+            .changed
+            .is_none()
+    );
 }

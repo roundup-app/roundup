@@ -189,6 +189,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Ref (`todo.addRef`, `todo.removeRef`, `todo.refs`, `refs`) | same | — |
 | Sketch | same | — |
 | Drawing | same | — |
+| Pick block (the fenced `pick` block of a Pad or Todo body: 2 to 6 options the user picks from, PK1) | pick | — |
 | Pad visibility (`Pad.visibility`, `pad.setVisibility`, `pad_setVisibility`, `SetVisibilityParams` in `contracts::pad`; the value is a `RailVisibility`) | shown, internal | — |
 | Pad source (`PadSource`, `source`) | same | — |
 | Pad incarnation (`incarnation`, `expectedIncarnation`, `expected_incarnation`) | same | — |
