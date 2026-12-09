@@ -1,0 +1,10 @@
+.asks-drawer { padding: var(--space-4, 16px); overflow: auto; }
+.asks-title { margin: 0 0 var(--space-3, 12px); font-size: var(--text-title); font-weight: 600; }
+.asks-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--text-body); }
+.asks-table th { text-align: left; font-weight: 400; font-size: var(--text-caption); color: var(--grey); padding: 4px 8px; }
+.asks-table td { padding: 6px 8px; vertical-align: top; border-top: var(--hairline-width) solid var(--hairline); }
+.asks-agent th { padding-top: 12px; }
+.asks-words { all: unset; display: block; max-width: 100%; font-style: italic; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asks-row[data-whole="true"] .asks-words { white-space: normal; overflow-wrap: anywhere; }
+.asks-where { overflow-wrap: anywhere; }
+.asks-done { all: unset; display: block; margin-top: 12px; cursor: pointer; font-size: var(--text-small); color: var(--grey); }
