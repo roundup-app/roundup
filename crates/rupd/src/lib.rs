@@ -662,6 +662,30 @@ pub mod test_support {
         output::serve_memory(socket, outputs).await
     }
 
+    /// MC59b, MC59c: a `herdr-core` command isolated to `home` and `session` (`env_clear()`,
+    /// `HOME`, `HC_SESSION`, and `PATH` only), so test harnesses can end their scratch core
+    /// without reaching the user's live core (MC57).
+    pub fn core_command(
+        home: &Path,
+        session: &str,
+        path: &std::ffi::OsStr,
+        args: &[&str],
+    ) -> rpc::busy::Command {
+        assert!(
+            !session.is_empty() && session != "roundup",
+            "test core session must be isolated, got {session:?}"
+        );
+        let mut command = rpc::busy::command("herdr-core");
+        command
+            .env_clear()
+            .env("HOME", home)
+            .env("HC_SESSION", session)
+            .env("PATH", path)
+            .args(args)
+            .stderr(std::process::Stdio::null());
+        command
+    }
+
     use async_trait::async_trait;
     use contracts::agent::{Inbox, RailNode};
     use contracts::{Kind, Status};

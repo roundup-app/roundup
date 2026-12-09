@@ -48,6 +48,7 @@ mod rb8811;
 mod remove;
 pub(crate) mod resume;
 mod rm9142;
+mod rn9318;
 mod rq1;
 mod rq2;
 mod rs8854;

@@ -48,6 +48,7 @@ mod convert;
 pub mod file_stream;
 pub mod guard;
 mod hooks;
+pub use agy::decision as agy_decision;
 pub use hooks::cut_payload;
 mod id;
 mod launch_files;
