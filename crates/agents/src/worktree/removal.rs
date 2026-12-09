@@ -126,10 +126,12 @@ impl Git {
             .drop_worktree(project, &worktree.path, entry.as_ref())
             .and_then(|()| self.delete_made(project, made.as_deref(), tip.as_deref()));
         if let Err(err) = pruned {
-            let _ = rename_directory(&aside, &worktree.path);
+            if let Some(aside) = &aside {
+                let _ = rename_directory(aside, &worktree.path);
+            }
             return Err(err);
         }
-        Ok(Some(aside))
+        Ok(aside)
     }
 
     pub fn remove_landed(&self, project: &Path, worktree: &Worktree) -> Result<(), RpcError> {
@@ -297,7 +299,7 @@ impl Git {
                 // As git lists it, read before the folder moves: a symlinked parent still resolves.
                 let listed = self.listed_path(path);
                 let aside = if local && path.try_exists().map_err(failed)? {
-                    Some(set_aside(path)?)
+                    set_aside(path)?
                 } else {
                     None
                 };
@@ -317,7 +319,9 @@ impl Git {
                 }
             }
             None if local && path.try_exists().map_err(failed)? => {
-                delete_aside_later(set_aside(path)?);
+                if let Some(aside) = set_aside(path)? {
+                    delete_aside_later(aside);
+                }
             }
             None if self.exists(path) => std::fs::remove_dir_all(path).map_err(failed)?,
             None => {}
@@ -409,7 +413,7 @@ pub(super) const ASIDE_PREFIX: &str = ".roundup-removing-";
 
 /// IA8643e, RM9142d: rename the folder at `path` to a hidden sibling on the same volume, one
 /// rename whatever its size, and return the sibling's path.
-pub(super) fn set_aside(path: &Path) -> Result<PathBuf, RpcError> {
+pub(super) fn set_aside(path: &Path) -> Result<Option<PathBuf>, RpcError> {
     let aside = path
         .parent()
         .ok_or_else(|| failed("Worktree has no parent"))?
@@ -418,8 +422,12 @@ pub(super) fn set_aside(path: &Path) -> Result<PathBuf, RpcError> {
             std::process::id(),
             ASIDE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
-    rename_directory(path, &aside).map_err(failed)?;
-    Ok(aside)
+    // RN9318a: a folder gone before the rename is what the removal wants.
+    match rename_directory(path, &aside) {
+        Ok(()) => Ok(Some(aside)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(failed(err)),
+    }
 }
 
 /// Delete a directory `remove_aside` set aside; a failure leaves a hidden sibling, never a Worktree.

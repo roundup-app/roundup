@@ -781,10 +781,12 @@ impl Git {
     /// The entries the Worktree's directory changed, and the commits its work holds that the Base
     /// lacks. A directory already gone has no entries.
     pub fn unlanded(&self, project: &Path, worktree: &Worktree) -> Result<(usize, u64), RpcError> {
-        // A folder git no longer lists cannot be read; its files count as work to keep.
+        // A folder git no longer lists, or whose `.git` pointer is gone, cannot be read; its files count as work to keep.
         let dirty = if !self.exists(&worktree.path) {
             0
-        } else if self.listed_at(project, &worktree.path)?.is_some() {
+        } else if self.listed_at(project, &worktree.path)?.is_some()
+            && worktree.path.join(".git").exists()
+        {
             self.leftovers(project, worktree, false)?.0
         } else {
             1
