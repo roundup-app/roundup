@@ -260,17 +260,23 @@ impl Shared {
             }
             let kept = self.refresh_one(settings, &spare, &made_at, &head).await;
             if !kept {
-                self.drop_spare(&spare);
+                self.drop_spare(&spare).await;
             }
             self.release_spare(&spare);
         }
     }
 
     async fn refresh_one(&self, settings: &Settings, spare: &Path, from: &str, head: &str) -> bool {
-        let changed = self.git.spare_changes(&self.project_dir, from, head);
-        if self.git.sync_spare(spare, head).is_err() {
+        let (target, from, at) = (spare.to_owned(), from.to_owned(), head.to_owned());
+        let synced = self
+            .read_git(move |git, project| {
+                let changed = git.spare_changes(project, &from, &at);
+                git.sync_spare(&target, &at).is_ok().then_some(changed)
+            })
+            .await;
+        let Some(Some(changed)) = synced else {
             return false;
-        }
+        };
         for entry in settings
             .refresh
             .iter()
@@ -286,10 +292,16 @@ impl Shared {
         std::fs::write(marker(spare), head).is_ok()
     }
 
-    fn drop_spare(&self, spare: &Path) {
+    async fn drop_spare(&self, spare: &Path) {
         let _ = std::fs::remove_file(marker(spare));
-        if let Err(err) = self.git.remove_spare(&self.project_dir, spare) {
-            log::warn!("agents: spare not removed: {}", err.message);
+        let target = spare.to_owned();
+        match self
+            .read_git(move |git, project| git.remove_spare(project, &target))
+            .await
+        {
+            Some(Ok(())) => {}
+            Some(Err(err)) => log::warn!("agents: spare not removed: {}", err.message),
+            None => log::warn!("agents: spare not removed: the git task failed"),
         }
     }
 
@@ -299,11 +311,12 @@ impl Shared {
         }
         // A folder with no ready file is a preparation a crash cut short.
         for spare in self.idle_spares() {
-            if !marker(&spare).is_file()
-                && !self.spares.busy().contains(&spare)
-                && self.git.is_detached(&spare)
-            {
-                self.drop_spare(&spare);
+            if marker(&spare).is_file() || self.spares.busy().contains(&spare) {
+                continue;
+            }
+            let target = spare.clone();
+            if self.read_git(move |git, _| git.is_detached(&target)).await == Some(true) {
+                self.drop_spare(&spare).await;
             }
         }
         let mut idle = self
@@ -346,16 +359,16 @@ impl Shared {
     }
 
     async fn prepare_spare(&self, settings: &Settings, path: &Path) -> Result<String, String> {
-        let git = self.git.clone();
-        let (project, at) = (self.project_dir.clone(), path.to_owned());
-        let commit = tokio::task::spawn_blocking(move || git.add_spare(&project, &at))
+        let at = path.to_owned();
+        let commit = self
+            .read_git(move |git, project| git.add_spare(project, &at))
             .await
-            .map_err(|err| err.to_string())?
+            .ok_or("the git task failed")?
             .map_err(|err| format!("spare worktree: {}", err.message))?;
         for command in &settings.prepare {
             let code = self.spares.runner.run(path, command).await;
             if code != 0 {
-                self.drop_spare(path);
+                self.drop_spare(path).await;
                 return Err(format!("spare prepare `{command}` exited {code}"));
             }
         }
