@@ -133,3 +133,99 @@ fn ps8_a_removed_terminal_loses_its_status_once() {
     // A Terminal that never had a status sends nothing when removed.
     assert!(statuses.changed("9", &[], 700).is_empty());
 }
+
+#[tokio::test]
+async fn ay12_lagged_program_status_resyncs_current_mirror_records_to_agents_and_bus() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path().join(".roundup");
+    std::fs::create_dir(&dir).unwrap();
+    let db = storage::connect(&dir).unwrap();
+    db.execute(
+        "INSERT OR IGNORE INTO nodes(id,kind,name,parent,ord) VALUES(1,'agent','Agy',NULL,0)",
+        [],
+    )
+    .unwrap();
+    drop(db);
+
+    let bus = rpc::Bus::new();
+    let mut bus_rx = bus.subscribe();
+    let terminals = Arc::new(terminal::Terminals::open(&dir, bus.clone()).unwrap());
+    let agents = Arc::new(
+        agents::Agents::open(
+            project.path(),
+            &dir,
+            bus.clone(),
+            terminals.clone(),
+            agents::Quiet::default().shared(),
+        )
+        .unwrap(),
+    );
+    let t1 = terminals.open_read_only("1", 80, 24).unwrap();
+    let t2 = terminals.open_read_only("2", 80, 24).unwrap();
+    agents
+        .start_in_terminal_for_test("1", &t1, Some("agy"), None)
+        .unwrap();
+
+    let changes = terminals.subscribe_status();
+    // Terminal 1 enters `blocked` before Terminal 2 overflows the 1024-entry broadcast channel.
+    terminals.feed_status_for_test(
+        &t1,
+        b"\x1b]7501;state=blocked:kind=permission:app=antigravity:msg=QXBwcm92ZSBNY3BUb29sOiBwcm9iZW1jcF9wcm9iZW1jcC9wcm9iZV9waW5n\x07",
+    );
+    for step in 0..1_040 {
+        let report = format!("\x1b]7501;state=working:app=antigravity:id=s{step}\x07");
+        terminals.feed_status_for_test(&t2, report.as_bytes());
+    }
+
+    let statuses = Arc::new(Statuses::default());
+    let task = tokio::spawn(Arc::clone(&statuses).run(
+        changes,
+        bus.clone(),
+        Arc::clone(&terminals),
+        Arc::clone(&agents),
+    ));
+
+    let (mut agent_needs_you, mut terminal_needs_you) = (false, false);
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while !(agent_needs_you && terminal_needs_you) {
+            let Ok(event) = bus_rx.recv().await else {
+                continue;
+            };
+            match &event.data {
+                EventData::AgentStatus(status)
+                    if status.id == "1"
+                        && status.status.kind == Kind::NeedsYou
+                        && status.status.label
+                            == "Approve McpTool: probemcp_probemcp/probe_ping" =>
+                {
+                    agent_needs_you = true;
+                }
+                EventData::TerminalStatus(status)
+                    if status.id == t1
+                        && status.status.as_ref().is_some_and(|s| {
+                            s.kind == Kind::NeedsYou
+                                && s.label == "Approve McpTool: probemcp_probemcp/probe_ping"
+                        }) =>
+                {
+                    terminal_needs_you = true;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("lagged program_status must resync needs-you to agents and bus");
+
+    let listed = terminals.list().await;
+    let t1_status = listed
+        .into_iter()
+        .find(|entry| entry.id == t1)
+        .and_then(|entry| entry.status)
+        .expect("terminal.list carries resynced status");
+    assert_eq!(t1_status.kind, Kind::NeedsYou);
+    assert_eq!(
+        t1_status.label,
+        "Approve McpTool: probemcp_probemcp/probe_ping"
+    );
+    task.abort();
+}

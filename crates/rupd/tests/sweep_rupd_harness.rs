@@ -252,3 +252,22 @@ fn mc59b_a_dropped_harness_rupd_leaves_no_core() {
     run(false);
     run(true);
 }
+
+/// MC59c: a `configure` that sets its own `HOME` is the one `end_core` reaches the core in.
+#[test]
+fn mc59c_a_configured_home_is_the_one_the_core_is_ended_in() {
+    let project = tempfile::tempdir().unwrap();
+    let own = tempfile::tempdir().unwrap();
+    let mut daemon = rupd_harness::spawn(Path::new("true"), project.path(), false, |command| {
+        command
+            .env("HOME", own.path())
+            .env("RUPD_CORE_SESSION", "mc59c");
+    });
+    let _ = daemon.child.wait();
+    let command = daemon.core_command(&["server", "stop"]).unwrap();
+    let home = command
+        .get_envs()
+        .find_map(|(name, value)| (name == "HOME").then_some(value).flatten())
+        .expect("end_core sets HOME");
+    assert_eq!(home, own.path());
+}

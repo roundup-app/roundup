@@ -24,6 +24,8 @@ pub struct Rupd {
     pub data: Option<tempfile::TempDir>,
     /// The core's `HOME`: its socket and state live here, never under the caller's (MC59b).
     home: tempfile::TempDir,
+    /// The `HOME` `rupd` ran under: the scratch one unless `configure` set its own (MC59c).
+    core_home: PathBuf,
     session: Option<String>,
     /// The `PATH` the Daemon ran with, where it found its core.
     path: std::ffi::OsString,
@@ -95,6 +97,10 @@ pub fn spawn(
         .find_map(|(key, value)| (key == "RUPD_SOCKET").then_some(value).flatten())
         .map(PathBuf::from)
         .expect("the harness sets RUPD_SOCKET");
+    let core_home = command
+        .get_envs()
+        .find_map(|(key, value)| (key == "HOME").then_some(value).flatten())
+        .map_or_else(|| home.path().to_owned(), PathBuf::from);
     let session = command
         .get_envs()
         .find_map(|(key, value)| (key == "RUPD_CORE_SESSION").then_some(value).flatten())
@@ -129,6 +135,7 @@ pub fn spawn(
         socket,
         data,
         home,
+        core_home,
         session,
         path,
     }
@@ -229,28 +236,30 @@ impl Drop for Rupd {
 }
 
 impl Rupd {
-    /// The scratch `HOME` the Daemon and its core run under.
+    /// The `HOME` the Daemon and its core run under.
     pub fn home(&self) -> &Path {
-        self.home.path()
+        &self.core_home
+    }
+
+    /// The `herdr-core` command that reaches this Daemon's core, or `None` without a session.
+    pub fn core_command(&self, args: &[&str]) -> Option<Command> {
+        let session = self.session.as_ref()?;
+        let mut command = Command::new("herdr-core");
+        command
+            .env_clear()
+            .env("HOME", &self.core_home)
+            .env("HC_SESSION", session)
+            .env("PATH", &self.path)
+            .args(args)
+            .stderr(Stdio::null());
+        Some(command)
     }
 
     /// On macOS the core runs under a one-shot launchd job that outlives `rupd`: ask the core in
-    /// this Daemon's scratch HOME and session for its pid, and end it.
+    /// the HOME and session `rupd` ran under for its pid, and end it.
     fn end_core(&self) {
-        let Some(session) = &self.session else {
-            return;
-        };
-        let core = |args: &[&str]| {
-            Command::new("herdr-core")
-                .env_clear()
-                .env("HOME", self.home.path())
-                .env("HC_SESSION", session)
-                .env("PATH", &self.path)
-                .args(args)
-                .stderr(Stdio::null())
-                .output()
-        };
-        let Ok(status) = core(&["server", "status", "--json"]) else {
+        let core = |args: &[&str]| self.core_command(args)?.output().ok();
+        let Some(status) = core(&["server", "status", "--json"]) else {
             return;
         };
         let pid = serde_json::from_slice::<serde_json::Value>(&status.stdout)
