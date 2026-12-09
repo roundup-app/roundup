@@ -11,7 +11,7 @@ import { Icon } from "../ink/Icon";
 import { appSettings } from "../settings/preferences";
 import { createCut } from "../ink/Tip";
 import { Collapsible } from "../ui/Collapsible";
-import { Tip } from "../ui/Tip";
+import { Tip, type Trigger } from "../ui/Tip";
 import { durationMs, easingOutCurve } from "../ui/reorderMotion";
 import { copy } from "./copy";
 import { stepOfHeading, walkSteps, type WalkStep } from "./walkSteps";
@@ -41,19 +41,21 @@ const Marks = (props: { marks: readonly Tokens.Generic[] }) => <For each={props.
   return inner();
 }}</For>;
 
+/** A row is a plain button until its title measures cut; only then does a Tip wrap it, so the outline's first render builds no tooltip for a title that fits. The Tip stays once mounted, whatever the width later. */
 const Row = (props: { step: WalkStep; done: boolean; current: boolean; onPick: () => void }) => {
   const [ref, cut] = createCut();
+  const [tipped, setTipped] = createSignal(false);
 
-  return (
-    <Tip kind="changing" text={props.step.title} cut={cut}>
-      {trigger => (
-        <button {...trigger()} type="button" data-button="quiet" data-wrap class="walk-item" data-done={props.done ? "" : undefined} aria-current={props.current ? "step" : undefined} onClick={props.onPick}>
-          <span class="walk-mark" aria-hidden="true"><Show when={props.done}><Icon name="check" /></Show></span>
-          <span class="walk-item-title" ref={ref}><Marks marks={props.step.marks} /></span>
-        </button>
-      )}
-    </Tip>
+  createEffect(cut, isCut => { if (isCut) setTipped(true); });
+
+  const button = (trigger?: Trigger) => (
+    <button {...trigger?.()} type="button" data-button="quiet" data-wrap class="walk-item" data-done={props.done ? "" : undefined} aria-current={props.current ? "step" : undefined} onClick={props.onPick}>
+      <span class="walk-mark" aria-hidden="true"><Show when={props.done}><Icon name="check" /></Show></span>
+      <span class="walk-item-title" ref={ref}><Marks marks={props.step.marks} /></span>
+    </button>
   );
+
+  return <Show when={tipped()} fallback={button()}><Tip kind="changing" text={props.step.title}>{trigger => button(trigger)}</Tip></Show>;
 };
 
 /** U8081: which strip of the step area a point falls in; the left strip exists only after step 1 and the right one only before the last. */
