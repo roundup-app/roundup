@@ -50,33 +50,35 @@ impl Cutter {
         work.extend_from_slice(bytes);
         let mut at = 0;
         loop {
-            let Some(start) = find(&work[at..], APC_START).map(|n| at + n) else {
+            let rest = tail(&work, at);
+            let Some(start) = find(rest, APC_START).map(|n| at + n) else {
                 // A bare ESC passes, since holding it would stall a program's own escape; only inside a
                 // chunked picture is the next APC's start expected, so only there is its start held.
                 let keep = if self.assembling.is_some() {
-                    partial_start(&work[at..])
+                    partial_start(rest)
                 } else {
                     0
                 };
-                out.extend_from_slice(&work[at..work.len() - keep]);
-                self.held = work[work.len() - keep..].to_vec();
+                let (pass, held) = rest.split_at(rest.len() - keep);
+                out.extend_from_slice(pass);
+                self.held = held.to_vec();
                 return out;
             };
-            out.extend_from_slice(&work[at..start]);
+            out.extend_from_slice(work.get(at..start).unwrap_or_default());
             let from = if start == 0 {
                 resume.max(APC_START.len())
             } else {
                 start + APC_START.len()
             };
-            let Some(end) = find(&work[from..], ST).map(|n| from + n) else {
+            let Some(end) = find(tail(&work, from), ST).map(|n| from + n) else {
                 if work.len() - start > MAX_BASE64 + 4096 {
                     self.assembling = None;
                     return out;
                 }
-                self.held = work[start..].to_vec();
+                self.held = tail(&work, start).to_vec();
                 return out;
             };
-            let body = &work[start + APC_START.len()..end];
+            let body = work.get(start + APC_START.len()..end).unwrap_or_default();
             out.extend_from_slice(&self.cut(body));
             at = end + ST.len();
         }
@@ -84,7 +86,7 @@ impl Cutter {
 
     fn cut(&mut self, body: &[u8]) -> Vec<u8> {
         let (head, payload) = match body.iter().position(|b| *b == b';') {
-            Some(n) => (&body[..n], &body[n + 1..]),
+            Some(n) => (body.get(..n).unwrap_or_default(), tail(body, n + 1)),
             None => (body, &[][..]),
         };
         let keys = parse_keys(head);
@@ -223,6 +225,10 @@ fn parse_keys(head: &[u8]) -> Vec<(String, String)> {
         .collect()
 }
 
+fn tail(bytes: &[u8], from: usize) -> &[u8] {
+    bytes.get(from..).unwrap_or_default()
+}
+
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
@@ -231,7 +237,11 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 fn partial_start(bytes: &[u8]) -> usize {
     (1..APC_START.len())
         .rev()
-        .find(|n| bytes.len() >= *n && bytes[bytes.len() - n..] == APC_START[..*n])
+        .find(|n| {
+            APC_START
+                .get(..*n)
+                .is_some_and(|prefix| bytes.ends_with(prefix))
+        })
         .unwrap_or(0)
 }
 
