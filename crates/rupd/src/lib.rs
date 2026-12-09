@@ -669,12 +669,12 @@ pub mod test_support {
         session: &str,
         path: &std::ffi::OsStr,
         args: &[&str],
-    ) -> std::process::Command {
+    ) -> rpc::busy::Command {
         assert!(
             !session.is_empty() && session != "roundup",
             "test core session must be isolated, got {session:?}"
         );
-        let mut command = std::process::Command::new("herdr-core");
+        let mut command = rpc::busy::command("herdr-core");
         command
             .env_clear()
             .env("HOME", home)
