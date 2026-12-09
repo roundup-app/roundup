@@ -161,6 +161,7 @@ mod scaling {
 mod reads {
     //! CB8787g: each read the App repeats on a timer or an event costs the same at 100x the store.
     use serde_json::{Value, json};
+    use std::time::{Duration, Instant};
 
     use crate::auto_tests::call;
     use crate::oc8734_tests::allocated;
@@ -196,6 +197,20 @@ mod reads {
         ("panel.read", None),
         ("phone.list", None),
         ("terminal.read", None),
+    ];
+
+    /// RC8901j's ten reads, each answered under 50 ms at 100x the store.
+    const APP_READS: &[&str] = &[
+        "action.list",
+        "api.list",
+        "config.read",
+        "link.read",
+        "machine.list",
+        "models.list",
+        "pad.read",
+        "panel.read",
+        "phone.list",
+        "terminal.read",
     ];
 
     /// Reads left out of `GUARDED`, each with why; a read method in neither fails
@@ -250,7 +265,7 @@ mod reads {
     async fn store(
         workstreams: usize,
         todos: usize,
-    ) -> (tempfile::TempDir, crate::Daemon, String, Value) {
+    ) -> (tempfile::TempDir, crate::Daemon, String, Value, String) {
         let dir = tempfile::tempdir().unwrap();
         let daemon = crate::auto_tests::running_daemon(dir.path());
         let mut first = String::new();
@@ -292,12 +307,55 @@ mod reads {
             .clone();
         let signal =
             json!({"id":agent,"attempt":node["attempt"],"payload":{"hook_event_name":"Stop"}});
-        (dir, daemon, first, signal)
+        let rows: Vec<String> = (0..200).map(|index| format!("r{index}")).collect();
+        let elements = rows
+            .iter()
+            .map(|id| {
+                (
+                    id.clone(),
+                    contracts::extension::Element::Text { text: id.clone() },
+                )
+            })
+            .chain([(
+                "root".to_string(),
+                contracts::extension::Element::Stack {
+                    children: rows.clone(),
+                },
+            )])
+            .collect();
+        daemon.extensions.show_for_test(
+            "hum",
+            contracts::extension::Panel {
+                root: "root".into(),
+                elements,
+            },
+        );
+        let spawned = call(
+            &daemon,
+            "terminal.spawn",
+            json!({"cwd": dir.path(), "command": ["sh", "-c", "echo hi; sleep 600"], "env": {}, "cols": 80, "rows": 24}),
+        )
+        .await;
+        let terminal: String = spawned["id"].as_str().unwrap().into();
+        let mut ticks = tokio::time::interval(Duration::from_millis(50));
+        for _ in 0..100 {
+            ticks.tick().await;
+            let read = call(
+                &daemon,
+                "terminal.read",
+                json!({"id": terminal, "after": 0}),
+            )
+            .await;
+            if read["text"].as_str().is_some_and(|text| !text.is_empty()) {
+                break;
+            }
+        }
+        (dir, daemon, first, signal, terminal)
     }
 
     /// The bytes one answer allocates, per method, over a store of this size.
-    async fn bytes(workstreams: usize, todos: usize) -> Vec<u64> {
-        let (_dir, daemon, id, signal) = store(workstreams, todos).await;
+    async fn bytes(workstreams: usize, todos: usize) -> Vec<(u64, Duration)> {
+        let (_dir, daemon, id, signal, terminal) = store(workstreams, todos).await;
         let daemon = std::sync::Arc::new(daemon);
         let mut sizes = Vec::new();
         for (method, _) in GUARDED {
@@ -308,22 +366,44 @@ mod reads {
                 "import.list" => json!({"period": "day"}),
                 "pad.read" => json!({"name": "p0"}),
                 "link.read" => json!({"url": "roundup://pad/p0"}),
-                "panel.read" => json!({"dir": "x"}),
-                "terminal.read" => json!({"id": signal["id"], "after": 0}),
+                "panel.read" => json!({"dir": "hum"}),
+                "terminal.read" => json!({"id": terminal, "after": 0}),
                 _ => Value::Null,
             };
             let request = json!({"id":1,"method":method,"params":params}).to_string();
             let _ = crate::tests::ask(&daemon, &request).await;
             let daemon = daemon.clone();
-            sizes.push(
-                tokio::task::spawn_blocking(move || {
-                    allocated(async move {
-                        let _ = crate::tests::ask(&daemon, &request).await;
-                    })
+            let method = *method;
+            let took = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let timed = took.clone();
+            let bytes = tokio::task::spawn_blocking(move || {
+                allocated(async move {
+                    let began = Instant::now();
+                    let reply = crate::tests::ask(&daemon, &request).await;
+                    timed.store(
+                        began.elapsed().as_micros() as u64,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                    if matches!(method, "terminal.read" | "panel.read") {
+                        assert!(reply.get("error").is_none(), "{method}: {reply}");
+                    }
+                    if method == "panel.read" {
+                        assert!(reply["result"]["panel"].is_object(), "{reply}");
+                    }
+                    if method == "terminal.read" {
+                        assert!(
+                            reply["result"]["text"]
+                                .as_str()
+                                .is_some_and(|t| !t.is_empty()),
+                            "{reply}"
+                        );
+                    }
                 })
-                .await
-                .unwrap(),
-            );
+            })
+            .await
+            .unwrap();
+            let took = Duration::from_micros(took.load(std::sync::atomic::Ordering::Relaxed));
+            sizes.push((bytes, took));
         }
         sizes
     }
@@ -365,7 +445,11 @@ mod reads {
     #[tokio::test(flavor = "multi_thread")]
     async fn cb8787g_an_app_read_costs_the_same_at_100x_the_store() {
         let (small, big) = (bytes(10, 20).await, bytes(100, 2_000).await);
-        for (((method, grows), small), big) in GUARDED.iter().zip(small).zip(big) {
+        for (((method, grows), (small, _)), (big, took)) in GUARDED.iter().zip(small).zip(big) {
+            assert!(
+                !APP_READS.contains(method) || took < Duration::from_millis(50),
+                "{method} answered in {took:?} at 100x"
+            );
             let allowed = match grows {
                 Some((_, factor)) => small * factor * 11 / 10,
                 None => small + small / 10,
