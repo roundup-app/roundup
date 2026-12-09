@@ -33,6 +33,8 @@ pub(crate) fn starting_prompted(
 #[cfg(test)]
 mod approval_tests;
 #[cfg(test)]
+mod blocked_tests;
+#[cfg(test)]
 mod receipt_tests;
 #[cfg(test)]
 mod tests;

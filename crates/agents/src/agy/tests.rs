@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 const CONVERSATION: &str = "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01";
 
-fn recorded(event: &str) -> Value {
+pub(super) fn recorded(event: &str) -> Value {
     let text = match event {
         "SessionStart" => include_str!("recorded/session_start.json"),
         "PreInvocation" => include_str!("recorded/pre_invocation.json"),
@@ -25,16 +25,16 @@ fn recorded(event: &str) -> Value {
     serde_json::from_str(text).unwrap()
 }
 
-fn kind(folded: &Folded) -> Option<Kind> {
+pub(super) fn kind(folded: &Folded) -> Option<Kind> {
     folded.changed.as_ref().map(|status| status.kind)
 }
 
-fn fold() -> Box<dyn AgentAdapter + Send> {
+pub(super) fn fold() -> Box<dyn AgentAdapter + Send> {
     let now = Arc::new(AtomicI64::new(1));
     starting(move || now.load(Ordering::SeqCst)).0
 }
 
-fn signal(adapter: &mut Box<dyn AgentAdapter + Send>, payload: Value) -> Folded {
+pub(super) fn signal(adapter: &mut Box<dyn AgentAdapter + Send>, payload: Value) -> Folded {
     adapter.observe(Observation::Signal(payload))
 }
 
@@ -532,7 +532,7 @@ fn ay5_a_listed_model_id_passes_through_as_given() {
     assert_eq!(argv[5..], ["--model", "gemini-4-neon-low"]);
 }
 
-fn osc_observation(raw: &str) -> Observation {
+pub(super) fn osc_observation(raw: &str) -> Observation {
     use base64::Engine;
     let body = raw.strip_prefix("7501;").expect("OSC 7501 prefix");
     let mut kind = None;
@@ -581,7 +581,7 @@ fn osc_observation(raw: &str) -> Observation {
     }
 }
 
-fn replay(recorded: &str) -> (Vec<(Kind, String)>, u64) {
+pub(super) fn replay(recorded: &str) -> (Vec<(Kind, String)>, u64) {
     let events: Vec<Value> = serde_json::from_str(recorded).unwrap();
     let mut adapter = fold();
     let mut transitions = Vec::new();
@@ -681,10 +681,11 @@ fn ay7_routine_work_startup_auth_flash_and_unreadable_labels_never_raise_needs_y
     );
     assert_eq!(finished, 1);
 
-    // NY4: an unreadable `needs-you` label leaves the Status as it was.
+    // NY4: a non-empty unreadable `needs-you` label leaves the Status as it was (empty/blank
+    // `msg` gets a readable fallback label under AY12).
     let mut adapter = fold();
     signal(&mut adapter, recorded("PreInvocation"));
-    for bad in ["", "   ", "{}", "[]", "..."] {
+    for bad in ["{}", "[]", "..."] {
         let status = Status {
             kind: Kind::NeedsYou,
             label: bad.into(),
