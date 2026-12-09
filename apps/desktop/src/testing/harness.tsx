@@ -25,6 +25,7 @@ import type { AppSeam } from "../app/seam";
 import { setLinkOpener } from "../pads/boxLines";
 import { boxLinkOpener } from "../terminal/boxLink";
 import { trackScrollbars } from "../scrollHover";
+import { loadChunksOnIdle } from "../app/idleChunks";
 import "./todoWorstCase.styles.css";
 
 declare global {
@@ -159,6 +160,9 @@ const mount = (app: AppSeam) => {
 
   render(() => query.has("storage-recovery") ? <StorageRecovery>{content()}</StorageRecovery> : content(), root);
 };
+
+// R9119a: the first-open timing starts past the idle chunk load, as main.tsx does it.
+if (query.has("idle-chunks")) loadChunksOnIdle();
 
 window.__checks = () => runChecks();
 

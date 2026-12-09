@@ -15,7 +15,7 @@ const OPEN: Record<Surface, { target: string; ready: string; event: "dblclick" |
   changes: { target: ".changes-icon", ready: ".changes-side .changes-tree [data-row]", event: "click", prepare: "changes" },
 };
 
-const HARNESS = "harness.html?seed=tree-40&view=workstreams&items=1&tabs=1";
+const HARNESS = "harness.html?seed=tree-40&view=workstreams&items=1&tabs=1&idle-chunks=1";
 
 /** Click to the first layout read of the ready element: the click dispatches in the page, so no DevTools round trip is in the time. */
 const timeOpen = (page: Page, { target, ready, event }: (typeof OPEN)[Surface]) => page.evaluate(({ target, ready, event }) => new Promise<number>((resolve, reject) => {
@@ -60,6 +60,7 @@ const measureLoad = async (context: BrowserContext, origin: string, surface: Sur
     await page.goto(new URL(HARNESS, origin).href);
     await page.waitForSelector(".rail-row");
     await page.waitForLoadState("networkidle");
+    await page.waitForFunction(() => performance.getEntriesByType("resource").some(entry => entry.name.includes("PadContent")));
     await page.waitForSelector("#shelf-tab-pads");
 
     const firstRailRow = await page.evaluate(() => window.__firstRailRow);
