@@ -3,9 +3,12 @@
 //! launch flag for either, so a launch carries them in a workspace of roundup's own, added with
 //! `--add-dir`; the Agent's project and the user's agy setup are never written.
 
+use crate::Role;
+use crate::claude_code::Permission;
 use crate::id::{AgentId, is_uuid};
 use crate::launch_files::{is_symlink, path_with, replace_file, resolve};
 use crate::plugins::{PLUGINS, materialize_selected};
+use contracts::agent::PermissionMode;
 use rpc::{RpcError, code};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -49,6 +52,9 @@ pub(crate) struct Request<'a> {
     /// The saved conversation this launch continues.
     pub resume: Option<&'a str>,
     pub machine: Option<&'a str>,
+    /// AY11: the permission mode this launch runs in.
+    pub permission: Permission,
+    pub role: Role,
 }
 
 /// `ROUNDUP_AGY_BIN`, else `agy`; a variable set to nothing counts as unset.
@@ -139,7 +145,12 @@ pub(super) fn launch_with(
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
     write_launch_files(&dir, request, id, home.as_deref())?;
-    let settings = json!({"trustedWorkspaces": [cwd, dir]});
+    let mut settings = json!({"trustedWorkspaces": [cwd, dir]});
+    if request.permission == Permission::Selected(PermissionMode::Default)
+        && let Some(settings) = settings.as_object_mut()
+    {
+        settings.insert("agentMode".to_owned(), json!(""));
+    }
     let mut argv = vec![
         program.to_string_lossy().into_owned(),
         "--add-dir".to_owned(),
@@ -147,6 +158,15 @@ pub(super) fn launch_with(
         "--settings".to_owned(),
         settings.to_string(),
     ];
+    match request.permission {
+        Permission::Bypass => argv.push("--dangerously-skip-permissions".to_owned()),
+        Permission::Selected(PermissionMode::Auto) => argv.extend(["--mode".into(), "auto".into()]),
+        Permission::Selected(PermissionMode::AcceptEdits) => {
+            argv.extend(["--mode".into(), "accept-edits".into()]);
+        }
+        Permission::Selected(PermissionMode::Plan) => argv.extend(["--mode".into(), "plan".into()]),
+        Permission::Selected(PermissionMode::Default) | Permission::Inherit => {}
+    }
     if let Some(model) = request.model {
         argv.extend([
             "--model".to_owned(),
@@ -208,10 +228,26 @@ fn write_launch_files(
         "command": format!("ROUNDUP_ATTEMPT={attempt} {rup} signal {id_arg}; echo '{{}}'"),
         "timeout": 5,
     }]);
-    let hooks: serde_json::Map<String, Value> = EVENTS
+    let mut hooks: serde_json::Map<String, Value> = EVENTS
         .iter()
         .map(|event| ((*event).to_owned(), handler.clone()))
         .collect();
+    if request.mcp {
+        let door = if request.role == Role::Door {
+            " --door"
+        } else {
+            ""
+        };
+        hooks.insert(
+            "PreToolUse".to_owned(),
+            json!([{
+                "type": "command",
+                "matcher": super::approval::MATCHER,
+                "command": format!("{rup} agy-approve{door}"),
+                "timeout": 5,
+            }]),
+        );
+    }
     let root = dir.join(".agents");
     replace_file(&root.join("hooks.json"), &json!({ "roundup": hooks }))
         .map_err(RpcError::internal)?;

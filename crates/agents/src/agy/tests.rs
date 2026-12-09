@@ -1,5 +1,7 @@
 use super::*;
+use crate::Role;
 use crate::agy::launch::{Request, launch_with};
+use crate::claude_code::Permission;
 use crate::{AgentAdapter, Folded, Observation};
 use contracts::{Kind, Status};
 use rpc::code;
@@ -247,7 +249,7 @@ pub(super) struct Setup {
     root: tempfile::TempDir,
     data: PathBuf,
     cwd: PathBuf,
-    rup: PathBuf,
+    pub(super) rup: PathBuf,
     temp: PathBuf,
 }
 
@@ -300,11 +302,13 @@ impl Setup {
             rup: &self.rup,
             resume: None,
             machine: None,
+            permission: Permission::Inherit,
+            role: Role::Agent,
         }
     }
 
     /// The launch folder of the one Agent launched.
-    fn dir(&self) -> PathBuf {
+    pub(super) fn dir(&self) -> PathBuf {
         let mut found = self
             .temp
             .read_dir()
@@ -316,7 +320,7 @@ impl Setup {
     }
 }
 
-fn read(path: &Path) -> Value {
+pub(super) fn read(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
@@ -346,7 +350,7 @@ fn ay2_the_hooks_run_rup_signal_with_the_attempt_and_answer_json() {
     let events = hooks["roundup"].as_object().unwrap();
     assert_eq!(
         events.keys().collect::<Vec<_>>(),
-        ["SessionStart", "PreInvocation", "Stop"]
+        ["SessionStart", "PreInvocation", "Stop", "PreToolUse"]
     );
     let command = events["Stop"][0]["command"].as_str().unwrap();
     assert_eq!(
