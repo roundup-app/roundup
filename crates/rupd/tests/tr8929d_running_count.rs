@@ -14,7 +14,7 @@ mod door_terminals;
 #[path = "support/rupd_harness.rs"]
 mod rupd_harness;
 
-use child_run::{BOUND, Run};
+use child_run::Run;
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -56,14 +56,14 @@ async fn tr8929d_the_running_count_follows_the_agent_flag() {
             .unwrap();
         state["running"].as_u64().unwrap()
     };
-    let until = |want: u64| async move {
-        tokio::time::timeout(BOUND, async {
-            while running().await != want {
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .unwrap_or_else(|_| panic!("running never read {want}"));
+    let id = child["id"].as_str().unwrap().to_owned();
+    let until = |want: u64| {
+        let id = id.clone();
+        let (running, dir) = (&running, run.dir.path());
+        async move {
+            rupd_harness::agent_spool_drained(dir, &id).await;
+            assert_eq!(running().await, want);
+        }
     };
 
     signal(json!({"hook_event_name":"UserPromptSubmit","prompt":"go"})).await;
