@@ -128,9 +128,12 @@ pub enum Observation {
     Stopped,
     /// The Agent's program ended. `None` when it was killed by a signal.
     Exit { code: Option<i32> },
-    /// PS9.2: the Status its Terminal's program reports (PS7); read only by an adapter with no
-    /// hook Signal.
-    Program(Status),
+    /// PS9.2, AY7: the Status its Terminal's program reports (PS7) and the winning record's
+    /// `BlockedKind` when `state=blocked`.
+    Program {
+        status: Status,
+        blocked: Option<terminal::BlockedKind>,
+    },
     /// U3566c: the Agent's published finishes, carried across Attempts by its caller.
     Finished(u64),
     /// A21: roundup could not save the Agent's conversation; the Status settles to `error` with
@@ -167,6 +170,32 @@ pub struct Folded {
     pub(crate) view: View,
 }
 
+/// How an Adapter reads status updates: hook Signals alone (PS9.1), hooks plus Terminal program
+/// status (AY7), or Terminal program status alone (PS9.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StatusSource {
+    Hooks,
+    HooksAndProgram,
+    Program,
+}
+
+impl StatusSource {
+    /// Hooks alone (`true`) or Terminal program status alone (`false`).
+    pub(crate) fn from_hooked(hooked: bool) -> Self {
+        if hooked { Self::Hooks } else { Self::Program }
+    }
+
+    /// Whether `Shared::observe_program` delivers `Observation::Program` to this Adapter.
+    pub(crate) fn reads_program(self) -> bool {
+        matches!(self, Self::HooksAndProgram | Self::Program)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_hooked(self) -> bool {
+        matches!(self, Self::Hooks | Self::HooksAndProgram)
+    }
+}
+
 /// The Agent's state after a fold, vendor-neutral.
 #[derive(Clone)]
 pub struct View {
@@ -184,8 +213,8 @@ pub struct View {
     /// DCL3c: background work a reopen keeps.
     pub(crate) retained: Option<claude_code::background::Retained>,
     pub(crate) ended: bool,
-    /// PS9.1: whether the Agent's tooling pushes Signals.
-    pub(crate) hooked: bool,
+    /// PS9.1, PS9.2, AY7: which observations move this Adapter's Status.
+    pub(crate) status_source: StatusSource,
     /// When the adapter wants an `Observation::Tick`.
     pub(crate) next_due: Option<i64>,
     /// DCL3: a Stop came, so a process snapshot decides whether work outlives it.
@@ -565,10 +594,16 @@ impl Agents {
             .map(drop)
     }
 
-    /// PS9.2: Terminal `terminal` now reports `status`; the Agent running in it takes it as an
-    /// Observation when its adapter has no hook Signal, and no other Agent changes.
-    pub fn observe_program_status(&self, terminal: &str, status: Status) {
-        self.shared.observe_program(terminal, status);
+    /// PS9.2, AY7: Terminal `terminal` now reports `status` (with `blocked` when its winning
+    /// record is `blocked`); the Agent running in it takes it when its adapter reads program
+    /// status, and no other Agent changes.
+    pub fn observe_program_status(
+        &self,
+        terminal: &str,
+        status: Status,
+        blocked: Option<terminal::BlockedKind>,
+    ) {
+        self.shared.observe_program(terminal, status, blocked);
     }
 }
 
