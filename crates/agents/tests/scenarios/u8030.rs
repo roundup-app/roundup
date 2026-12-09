@@ -102,12 +102,15 @@ fn others() -> Vec<(&'static str, Observation, Option<i64>)> {
         ),
         (
             "program report",
-            Observation::Program(contracts::Status {
-                kind: Kind::Idle,
-                label: "idle".into(),
-                since: 1,
-                finished: "0".into(),
-            }),
+            Observation::Program {
+                status: contracts::Status {
+                    kind: Kind::Idle,
+                    label: "idle".into(),
+                    since: 1,
+                    finished: "0".into(),
+                },
+                blocked: None,
+            },
             None,
         ),
     ]

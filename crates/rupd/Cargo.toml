@@ -54,6 +54,9 @@ http-body-util = "0.1"
 bytes = "1"
 file-rotate = { version = "0.9", default-features = false }
 
+[target.'cfg(target_vendor = "apple")'.dependencies]
+libproc = "0.15"
+
 [dev-dependencies]
 rusqlite = { workspace = true, features = ["trace"] }
 stats_alloc = "0.1"

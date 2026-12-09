@@ -4517,6 +4517,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "jsonschema",
+ "libproc",
  "log",
  "memchr",
  "messages",

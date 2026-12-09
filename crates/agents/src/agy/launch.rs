@@ -15,6 +15,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 const BIN_VARIABLE: &str = "ROUNDUP_AGY_BIN";
+/// AY7: enables agy 1.5.27's OSC 7501 status reports without waiting on the startup probe,
+/// unless the user already configured it in their environment (P4).
+const OSC7501_VARIABLE: &str = "AGY_CLI_OSC7501";
 const MANIFEST: &str = ".antigravity-plugin/plugin.json";
 const USER_MANIFESTS: [&str; 5] = [
     "plugin.json",
@@ -157,11 +160,14 @@ pub(super) fn launch_with(
         // `=` keeps a prompt that starts with a dash from reading as a flag.
         argv.push(format!("--prompt-interactive={prompt}"));
     }
-    let env = BTreeMap::from([
+    let mut env = BTreeMap::from([
         ("ROUNDUP_AGENT_ID".to_owned(), id.to_string()),
         ("ROUNDUP_AGENT".to_owned(), id.to_string()),
         ("PATH".to_owned(), path_with(rup_dir, var("PATH"))),
     ]);
+    if var(OSC7501_VARIABLE).is_none() {
+        env.insert(OSC7501_VARIABLE.to_owned(), "on".to_owned());
+    }
     Ok((argv, env))
 }
 
