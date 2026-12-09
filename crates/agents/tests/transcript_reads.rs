@@ -183,7 +183,10 @@ fn tr8929c_a_restart_reads_only_after_the_stored_offset() {
     let line = reply(2000, "two");
     f.append(1, &line);
     let after = restarted.overview(1);
-    assert_eq!(restarted.launcher.overview_bytes_parsed(), line.len() as u64);
+    assert_eq!(
+        restarted.launcher.overview_bytes_parsed(),
+        line.len() as u64
+    );
     assert_eq!(after["used"], 2000);
     assert_eq!(before["used"], 10);
 }
