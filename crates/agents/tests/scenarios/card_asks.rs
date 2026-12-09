@@ -55,13 +55,13 @@ fn ask(said: &str, at: Option<&str>, proof: Option<&str>) -> CardAsk {
 async fn a8666a_the_last_card_with_asks_replaces_the_list() {
     let f = Fixture::new();
     let (id, attempt) = started(&f).await;
-    let first = card(r##"{"asks":[{"said":"land it","where":"#12","proof":null}]}"##);
+    let first = card(r##"{"asks":[{"ask":"land it","where":"#12","proof":null}]}"##);
     let second = format!(
         "{}{}",
-        card(r##"{"asks":[{"said":"old","where":"x"}]}"##),
+        card(r##"{"asks":[{"ask":"old","where":"x"}]}"##),
         card(r##"{"facts":["a"]}"##)
             + &card(
-                r##"{"asks":[{"said":"land it","where":"#12","proof":"merged"},{"said":"look at the Rail","where":"","proof":""}]}"##
+                r##"{"asks":[{"ask":"land it","where":"#12","proof":"merged"},{"ask":"look at the Rail","where":"","proof":""}]}"##
             )
     );
     stop(&f, &id, &attempt, "t1", &first).await;
@@ -78,7 +78,7 @@ async fn a8666a_the_last_card_with_asks_replaces_the_list() {
         asks_of(&tree, &id).unwrap(),
         vec![
             ask("land it", Some("#12"), Some("merged")),
-            ask("look at the Rail", None, None)
+            ask("look at the Rail", Some(""), Some(""))
         ]
     );
 }
@@ -92,7 +92,7 @@ async fn a8666a_a_card_without_asks_and_plain_text_change_nothing() {
         &id,
         &attempt,
         "t1",
-        &card(r#"{"asks":[{"said":"keep me"}]}"#),
+        &card(r#"{"asks":[{"ask":"keep me"}]}"#),
     )
     .await;
     f.until(|t| asks_of(t, &id).is_some()).await;
@@ -114,11 +114,11 @@ async fn a8666a_a_broken_card_changes_nothing() {
         &id,
         &attempt,
         "t1",
-        &card(r#"{"asks":[{"said":"keep me"}]}"#),
+        &card(r#"{"asks":[{"ask":"keep me"}]}"#),
     )
     .await;
     f.until(|t| asks_of(t, &id).is_some()).await;
-    stop(&f, &id, &attempt, "t2", &card(r#"{"asks":[{"said":"#)).await;
+    stop(&f, &id, &attempt, "t2", &card(r#"{"asks":[{"ask":"#)).await;
     stop(&f, &id, &attempt, "t3", &card(r#"{"asks":"not a list"}"#)).await;
     let tree = f.tree().await;
     assert_eq!(
@@ -136,7 +136,7 @@ async fn a8666a_an_empty_asks_list_clears_the_row() {
         &id,
         &attempt,
         "t1",
-        &card(r#"{"asks":[{"said":"one"},{"where":"no words"}]}"#),
+        &card(r#"{"asks":[{"ask":"one"},{"where":"no words"}]}"#),
     )
     .await;
     let tree = f.until(|t| asks_of(t, &id).is_some()).await;
@@ -157,7 +157,7 @@ async fn a8666a_the_list_survives_clear_resume_and_reopen() {
         &id,
         &attempt,
         "t1",
-        &card(r#"{"asks":[{"said":"keep me"}]}"#),
+        &card(r#"{"asks":[{"ask":"keep me"}]}"#),
     )
     .await;
     f.until(|t| asks_of(t, &id).is_some()).await;

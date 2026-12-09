@@ -4,7 +4,7 @@ use contracts::agent::CardAsk;
 use serde_json::Value;
 
 /// The asks of the last ```` ```card ```` block of `text` that holds an `asks` key; `None` when no
-/// block does, or when that block's `asks` is no list (logged once). A block that does not parse is skipped.
+/// block does, or when that block's `asks` is no list (logged once). A block is YAML or JSON; one that does not parse is skipped.
 pub(crate) fn read(text: &str) -> Option<Vec<CardAsk>> {
     let mut found = None;
     let mut open: Option<Vec<&str>> = None;
@@ -12,7 +12,7 @@ pub(crate) fn read(text: &str) -> Option<Vec<CardAsk>> {
         match (&mut open, line.trim()) {
             (None, "```card") => open = Some(Vec::new()),
             (Some(body), "```") => {
-                let card = serde_json::from_str::<Value>(&body.join("\n"));
+                let card = serde_norway::from_str::<Value>(&body.join("\n"));
                 open = None;
                 match card {
                     Ok(card) if card.get("asks").is_some() => found = Some(card),
@@ -33,15 +33,9 @@ pub(crate) fn read(text: &str) -> Option<Vec<CardAsk>> {
 }
 
 fn ask(entry: &Value) -> Option<CardAsk> {
-    let text = |key: &str| {
-        entry
-            .get(key)
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned)
-    };
+    let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
     Some(CardAsk {
-        ask: text("said").or_else(|| text("ask"))?,
+        ask: text("ask").filter(|text| !text.is_empty())?,
         where_: text("where"),
         proof: text("proof"),
     })
