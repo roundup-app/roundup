@@ -2,6 +2,7 @@ import { $node, $remark, $view } from "@milkdown/kit/utils";
 import type { MarkdownNode } from "@milkdown/kit/transformer";
 import { copy } from "./copy";
 import { foldClosing, foldOpening } from "../plain/fold";
+import { renderMarkdown } from "../plain/renderMarkdown";
 
 /** U5561: retain each attribute-free toggle as one opaque, source-preserving block. */
 export const agentDetailsRemark = $remark("pad-agent-details", () => () => (tree, file) => {
@@ -79,6 +80,12 @@ export const agentDetailsView = $view(agentDetailsNode, () => (node, view, getPo
   input.readOnly = !view.editable;
   const body = (source: string) => source.replace(/^<details>\s*<summary>[^\r\n]*<\/summary>\r?\n\r?\n/, "").replace(/\r?\n\r?\n<\/details>$/, "");
   input.value = body(node.textContent);
+  // PV3: the walk shows the body as the Markdown it is; the source field is Edit's.
+  const rendered = document.createElement("div");
+  rendered.className = "pad-agents-body";
+  const draw = (source: string) => { rendered.innerHTML = renderMarkdown(body(source)); };
+
+  draw(node.textContent);
 
   const save = () => {
     const pos = getPos();
@@ -99,7 +106,7 @@ export const agentDetailsView = $view(agentDetailsNode, () => (node, view, getPo
   dom.append(summary);
 
   if (view.editable) dom.append(title);
-  dom.append(input);
+  dom.append(view.editable ? input : rendered);
 
   return {
     dom,
@@ -112,6 +119,9 @@ export const agentDetailsView = $view(agentDetailsNode, () => (node, view, getPo
 
       if (view.editable && !title.isConnected) summary.after(title);
       else if (!view.editable) title.remove();
+
+      if (view.editable && !input.isConnected) rendered.replaceWith(input);
+      else if (!view.editable && !rendered.isConnected) input.replaceWith(rendered);
       const nextLabel = label(next.textContent);
 
       if (document.activeElement !== title) title.value = nextLabel;
@@ -123,6 +133,7 @@ export const agentDetailsView = $view(agentDetailsNode, () => (node, view, getPo
       }
 
       if (input.value !== body(next.textContent)) input.value = body(next.textContent);
+      draw(next.textContent);
 
       return true;
     },

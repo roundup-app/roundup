@@ -29,20 +29,30 @@ pub(crate) struct Proc {
     cpu_secs: f64,
 }
 
-/// The program table: `/proc` where there is one, else `ps`.
+/// The program table: `/proc` where there is one, else the operating system's own table through
+/// `sysinfo`, which starts no process.
 pub(crate) fn read_procs() -> Vec<Proc> {
     if Path::new("/proc/self/stat").exists() {
         return read_proc_fs();
     }
-    let Ok(out) = rpc::busy::command("ps")
-        .args(["-ax", "-o", "pid=,ppid=,rss=,time="])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-    else {
-        return Vec::new();
-    };
-    parse_ps(&String::from_utf8_lossy(&out.stdout))
+    let mut system = sysinfo::System::new();
+    system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::All,
+        true,
+        sysinfo::ProcessRefreshKind::nothing()
+            .with_memory()
+            .with_cpu(),
+    );
+    system
+        .processes()
+        .values()
+        .map(|process| Proc {
+            pid: process.pid().as_u32(),
+            ppid: process.parent().map_or(0, |parent| parent.as_u32()),
+            rss_bytes: process.memory(),
+            cpu_secs: process.accumulated_cpu_time() as f64 / 1000.0,
+        })
+        .collect()
 }
 
 fn read_proc_fs() -> Vec<Proc> {
@@ -72,37 +82,6 @@ fn read_proc_fs() -> Vec<Proc> {
             })
         })
         .collect()
-}
-
-/// `pid ppid rss-in-KiB cputime` rows, `cputime` as `[[dd-]hh:]mm:ss[.cc]`.
-pub(crate) fn parse_ps(table: &str) -> Vec<Proc> {
-    table
-        .lines()
-        .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            let pid = words.next()?.parse().ok()?;
-            let ppid = words.next()?.parse().ok()?;
-            let kib: u64 = words.next()?.parse().ok()?;
-            Some(Proc {
-                pid,
-                ppid,
-                rss_bytes: kib * 1024,
-                cpu_secs: parse_clock(words.next()?)?,
-            })
-        })
-        .collect()
-}
-
-fn parse_clock(text: &str) -> Option<f64> {
-    let (days, rest) = match text.split_once('-') {
-        Some((days, rest)) => (days.parse::<f64>().ok()?, rest),
-        None => (0.0, text),
-    };
-    let mut secs = 0.0;
-    for part in rest.split(':') {
-        secs = secs * 60.0 + part.parse::<f64>().ok()?;
-    }
-    Some(days * 86400.0 + secs)
 }
 
 /// What the tree below `root` (itself included, however deep) holds: its programs' pids, their
@@ -440,15 +419,6 @@ mod tests {
         assert_eq!(cpu_percent(&members, &HashMap::new(), false, 1.0), 0.0);
         // A program started since the last sample counts all it has used.
         assert_eq!(cpu_percent(&members, &HashMap::new(), true, 10.0), 50.0);
-    }
-
-    #[test]
-    fn d8_ps_rows_and_clocks_parse() {
-        let rows = parse_ps("  10     1   2048   1:02.50\n  11    10    100 1-00:00:01\nnoise\n");
-
-        assert_eq!(rows[0], proc(10, 1, 2048 * 1024, 62.5));
-        assert_eq!(rows[1].cpu_secs, 86401.0);
-        assert_eq!(rows.len(), 2);
     }
 
     #[test]

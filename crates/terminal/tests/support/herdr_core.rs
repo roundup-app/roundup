@@ -321,6 +321,7 @@ impl Core {
     /// It answers `id` itself, so the reply precedes the first paint on the channel.
     fn attach(self: &Arc<Self>, id: &Value, params: &Value) -> Result<(), Value> {
         let t = self.terminal(params)?;
+        record_attach_display(params);
         if let (Some(cols), Some(rows)) = (
             params.get("cols").and_then(Value::as_u64),
             params.get("rows").and_then(Value::as_u64),
@@ -442,6 +443,21 @@ impl Core {
             }
             _ => {}
         }
+    }
+}
+
+/// U7029c: each `terminal.attach`'s `display`, one JSON line apiece, in the scratch folder.
+fn record_attach_display(params: &Value) {
+    let Some(tmp) = std::env::var_os("TMPDIR") else {
+        return;
+    };
+    let line = format!("{}\n", params.get("display").unwrap_or(&Value::Null));
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::path::Path::new(&tmp).join("herdr-core-attach-displays"))
+    {
+        let _ = file.write_all(line.as_bytes());
     }
 }
 

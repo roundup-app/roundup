@@ -62,7 +62,7 @@ it("u7413b_each_screen_icon_button_follows_the_tooltip_rule", () => {
     "rail/RowIcons.tsx": ['"more"'],
     "rail/RailRow.tsx": ['icon="expand"'],
     "drawer/DrawerHost.tsx": ['icon="close"'],
-    "pads/PadContent.tsx": ['icon="delete"'],
+    "pads/PadHead.tsx": ['icon="delete"'],
     "todos/Todos.tsx": ['icon="expand"'],
     "todos/TodoHeader.tsx": ['icon="more"'],
     "todos/TodoRefs.tsx": ['icon="delete"'],

@@ -53,10 +53,7 @@ pub use launch::{
     ExtensionSkills, Folders, INTENT_MISSING, Launcher, Request, STATE_EVENTS, settings_marker,
 };
 pub use models::{LaunchFacts, Lean, Permission, efforts, engines, models};
-pub use profiles::{
-    DOOR_TOOLS, DOOR_TOOLS_NO_MCP, PROFILES, Profile, SCOUT_TOOLS, SCOUT_TOOLS_NO_MCP,
-    WORKER_TOOLS, WORKER_TOOLS_NO_MCP, profile,
-};
+pub use profiles::{PROFILES, Profile, SCOUT_TOOLS, SCOUT_TOOLS_NO_MCP, profile};
 pub use skills::{BANNED, skill_body, skills};
 pub use status_label::transient_cause;
 use status_label::{Wait, hook_status};
@@ -94,6 +91,15 @@ pub const STAR_HOLD: i64 = 200;
 /// 0.96 s (largest gap 0.99 s across `spikes/hooks-state/screen*.jsonl`, outside a dialog); 3000 ms
 /// is about 3 times that. Claude Code can draw one spinner after `Stop` with no star after it.
 pub const SPINNER_HOLD: i64 = 3000;
+
+/// DCL5: how long a working turn may show no activity, with no tool call or background work
+/// running, before it is stalled.
+pub const STALL_MS: i64 = 10 * 60 * 1000;
+
+/// The label of a stalled turn. Claude Code redraws its spinner about once a second and every
+/// hook and title is activity, so ten silent minutes mean the turn is not running: the program
+/// sits at its prompt, or is hung. Either way a Message typed to it is taken or queued.
+pub const STALLED: &str = "stalled";
 
 /// What Claude Code takes as its own exit: three Ctrl+C presses. A fullscreen session that ends
 /// any other way within 10 s of its first frame counts as a failed start, and two failed starts
@@ -291,7 +297,16 @@ impl ClaudeCode {
         let work =
             (self.ending == Ending::Running && self.background.stopped && self.background.holds())
                 .then(|| (self.clock)() + background::POLL_MS);
-        star.into_iter().chain(spinner).chain(work).min()
+        // DCL5: a quiet working turn is told as stalled once, when its quiet reaches `STALL_MS`.
+        let stall = self
+            .quiet_since()
+            .filter(|_| self.status.as_ref().is_some_and(|s| s.label != STALLED))
+            .map(|at| at + STALL_MS);
+        star.into_iter()
+            .chain(spinner)
+            .chain(work)
+            .chain(stall)
+            .min()
     }
 
     /// Claude Code spins ◐/◑ while it works and shows ✳ whenever it is not, a permission dialog
@@ -363,10 +378,30 @@ impl ClaudeCode {
             self.spinner_at = None;
             return self.settle(Kind::Idle, "idle".into());
         }
-        self.star_parked_since
-            .filter(|since| (self.clock)() - since >= STAR_HOLD)?;
-        self.star_parked_since = None;
-        self.settle(Kind::Idle, "idle".into())
+        if self
+            .star_parked_since
+            .is_some_and(|since| (self.clock)() - since >= STAR_HOLD)
+        {
+            self.star_parked_since = None;
+            return self.settle(Kind::Idle, "idle".into());
+        }
+        let stalled = self
+            .quiet_since()
+            .is_some_and(|at| (self.clock)() - at >= STALL_MS);
+        stalled
+            .then(|| self.settle(Kind::Working, STALLED.into()))
+            .flatten()
+    }
+
+    /// DCL5: a Signal or title is activity, so it ends a stall the clock told.
+    fn clear_stall(&mut self) -> Option<Status> {
+        let stalled = self
+            .status
+            .as_ref()
+            .is_some_and(|s| s.kind == Kind::Working && s.label == STALLED);
+        stalled
+            .then(|| self.settle(Kind::Working, "working".into()))
+            .flatten()
     }
 
     fn signal(&mut self, payload: &Value, completion_changed: &mut bool) -> Option<Status> {
@@ -472,8 +507,12 @@ impl ClaudeCode {
         }
         let (mut kind, mut label) = hook_status(payload)?;
         self.waiting = Wait::opened_by(payload);
-        if event == Some("Stop") {
-            self.background.stopped = true;
+        // A tool call after a Stop is a turn the Stop did not end: a process read that lands
+        // after it must not end that turn (TS8).
+        match event {
+            Some("Stop") => self.background.stopped = true,
+            Some("PreToolUse") => self.background.stopped = false,
+            _ => {}
         }
         // DCL3: a Stop while background work runs does not finish the Agent.
         if self.background.stopped && kind == Kind::Idle && self.background.holds() {
@@ -574,7 +613,17 @@ impl ClaudeCode {
 
     /// The Stop kept Working by background work is over once nothing runs.
     fn release_hold(&mut self) -> Option<Status> {
-        if self.background.stopped && !self.background.holds() && self.ending == Ending::Running {
+        // A Stop that kept nothing running already ended the turn; work that starts after it still
+        // needs its next read, so only a turn kept running is released.
+        let kept = self
+            .status
+            .as_ref()
+            .is_some_and(|s| s.kind == Kind::Working);
+        if kept
+            && self.background.stopped
+            && !self.background.holds()
+            && self.ending == Ending::Running
+        {
             self.background.stopped = false;
             return self.end_turn();
         }
@@ -707,11 +756,13 @@ impl ClaudeCode {
             }
             Observation::Signal(payload) => {
                 self.active_at = (self.clock)();
-                self.signal(&payload, &mut completion_changed)
+                let ended = self.clear_stall();
+                self.signal(&payload, &mut completion_changed).or(ended)
             }
             Observation::Title(title) => {
                 self.active_at = (self.clock)();
-                self.retitle(&title)
+                let ended = self.clear_stall();
+                self.retitle(&title).or(ended)
             }
             Observation::Program(_) if self.waiting.is_some() => None,
             Observation::Program(status) => self.settle(status.kind, status.label),
@@ -903,7 +954,7 @@ const SUBMIT_PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
 /// Write `bytes` from `steer_bytes` or `verbatim_bytes`: everything up to the final `\r`, a
 /// flush, `SUBMIT_PAUSE`, then the `\r` on its own. The Terminal's input thread runs this whole,
 /// so no other write comes between the two.
-pub(super) fn write_submitted(
+pub fn write_submitted(
     writer: &mut dyn std::io::Write,
     bytes: &[u8],
     accepted: Option<&std::sync::Mutex<bool>>,

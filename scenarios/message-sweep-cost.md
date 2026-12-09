@@ -1,6 +1,6 @@
 # The Message sweep reads what changed (OC8721)
 
-Module: `crates/messages` (`src/delivery.rs`, `src/failure.rs`). Ids: OC8721a–OC8721b. Work order: [#8721](https://github.com/roundup-app/roundup/issues/8721) (follows #8711; extends OC8711's class, `scenarios/daemon-owed-cost-class.md`). Terms: Message, Rail, Daemon (`GLOSSARY.md`). Principles: P10 (one idle batch). Rule 7 holds.
+Module: `crates/messages` (`src/delivery.rs`, `src/failure.rs`). Ids: OC8721a–OC8721b. Work order: [#8721](https://github.com/saadshahd/roundup/issues/8721) (follows #8711; extends OC8711's class, `scenarios/daemon-owed-cost-class.md`). Terms: Message, Rail, Daemon (`GLOSSARY.md`). Principles: P10 (one idle batch). Rule 7 holds.
 
 The owner: "prevent it from happening again or any kind of that cluster of issues". The class is SP8684's: a Daemon's periodic pass costs, per tick, what this Daemon owes now, never what the store holds in total. `spawn_push_clock` runs `failure::sweep` every 500 ms while a Message is `pending`, and each pass reads the whole Rail and every pending receiver's list, so a Message whose receiver never goes idle keeps the Daemon paying for the Rail. Measured on the owner's Mac (`rup busy` over 10 s): `sweep` 24 passes, 362 ms busy, about 15 ms a pass. The fixture is generated at 100x the owner's Rail, never committed.
 

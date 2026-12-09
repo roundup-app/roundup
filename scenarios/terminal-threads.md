@@ -1,6 +1,6 @@
 # Terminals share threads (TT9051)
 
-Module: `crates/terminal` (`src/spawn.rs`, `src/stream.rs`, `src/host.rs`) and `scenarios/` only for this specification. Ids: TT9051a–TT9051b. Work order: [#9051](https://github.com/roundup-app/roundup/issues/9051) (completes FE8927a's whole-Daemon thread bar). Terms: Daemon, Agent, Terminal (`GLOSSARY.md`). Principles: P10 (idle cost).
+Module: `crates/terminal` (`src/spawn.rs`, `src/stream.rs`, `src/host.rs`) and `scenarios/` only for this specification. Ids: TT9051a–TT9051b. Work order: [#9051](https://github.com/saadshahd/roundup/issues/9051) (completes FE8927a's whole-Daemon thread bar). Terms: Daemon, Agent, Terminal (`GLOSSARY.md`). Principles: P10 (idle cost).
 
 The Daemon starts two OS threads per Terminal, `terminal-<n>-input` and `terminal-<n>`, so its thread count was 25 at 1 Agent, 43 at 10 and 103 at 40. Terminal input and output move onto a shared pool or one async task per Terminal. No public RPC or contract changes. The test names below are implementation acceptance, not claims that tests exist.
 

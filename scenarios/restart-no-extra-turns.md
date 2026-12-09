@@ -1,6 +1,6 @@
 # A Daemon restart starts no turn nobody asked for (RT8907)
 
-Modules: `crates/rupd`, `crates/rup` (the e2e tests). Ids: RT8907a–RT8907b. Work order: [#8907](https://github.com/roundup-app/roundup/issues/8907).
+Modules: `crates/rupd`, `crates/rup` (the e2e tests). Ids: RT8907a–RT8907b. Work order: [#8907](https://github.com/saadshahd/roundup/issues/8907).
 
 After a Daemon restart, `dcl7_restart_resumes_only_jobs_selected_by_door` failed 3 of 4 local runs with "extra model requests after relaunch", and `b47_a_replay_of_status_flips_starts_no_door_turn` timed out at about 45 s on CI, while main's check #27910 passed both. Each extra model request costs a user tokens and CPU on every App update.
 

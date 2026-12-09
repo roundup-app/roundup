@@ -1,6 +1,6 @@
 # UI: acknowledged Todo deletion survives a failed list refresh
 
-Acceptance for [#5127](https://github.com/roundup-app/roundup/issues/5127), Journey Review. Extends U3787a (`scenarios/ui-mac-expectations.md`) for the Todo Drawer only. These are implementation obligations, not claims about main.
+Acceptance for [#5127](https://github.com/saadshahd/roundup/issues/5127), Journey Review. Extends U3787a (`scenarios/ui-mac-expectations.md`) for the Todo Drawer only. These are implementation obligations, not claims about main.
 
 Policy: retain the existing Project-owned deletion/Undo history, `todo.delete` contract and Todo list failure surface. No new RPC, App seam command, Token, domain term, confirmation, success feedback or motion. A failed list read cannot turn an acknowledged deletion into an unknown or refused deletion. Bulk deletion, Pad deletion and lost deletion acknowledgements keep their existing acceptance.
 

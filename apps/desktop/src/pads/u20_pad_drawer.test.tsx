@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flush } from "solid-js";
 import {
@@ -64,7 +64,7 @@ describe("u20 open and edit", () => {
     expect(app.calls.slice(before).find(call => call.method === "provenance.history")?.params).toEqual({ item: "pad:auth-notes" });
   });
 
-  it("u20_pad_changed_for_the_open_pad_calls_pad_list_not_pad_read_and_refreshes_its_text", async () => {
+  it("u20_pad_changed_for_the_open_pad_calls_pad_get_not_pad_list_and_refreshes_its_text", async () => {
     const { app, state, calls } = await openShelf([
       padOf("auth-notes", AGENT, "v1"),
     ]);
@@ -78,9 +78,9 @@ describe("u20 open and edit", () => {
       name: "pad.changed",
       data: { name: "auth-notes" },
     });
-    await waitFor(() => expect(screen.getByLabelText("Pad body").textContent).toContain("v2"));
+    await within(screen.getByLabelText("Pad body")).findByText(/v2/);
 
-    expect(calls().slice(before).sort()).toEqual(["pad.list", "pad.read", "provenance.history"]);
+    expect(calls().slice(before).sort()).toEqual(["pad.get", "pad.read", "provenance.history"]);
   });
 
   it("u20_focusing_an_agents_read_only_text_does_not_stop_it_refreshing", async () => {
@@ -130,7 +130,7 @@ describe("u20 open and edit", () => {
     app.emit({ actor: AGENT, name: "pad.changed", data: { name: "other" } });
     await waitFor(() => expect(calls().length).toBeGreaterThan(before));
 
-    expect(calls().slice(before)).toEqual(["pad.list"]);
+    expect(calls().slice(before)).toEqual(["pad.get", "pad.list"]);
   });
 
   // Rule 10: p2544b_inflight_edits_are_not_lost proves the retained draft, selection and subsequent write.
@@ -241,13 +241,13 @@ describe("u20 open and edit", () => {
     expect(screen.queryByText(/does not exist/)).not.toBeNull();
   });
 
-  it("u20_an_older_pad_list_reply_that_arrives_late_never_wins", async () => {
+  it("u20_an_older_pad_get_reply_that_arrives_late_never_wins", async () => {
     const { app, state } = await openShelf([padOf("auth-notes", AGENT, "v0")]);
     const field = await openPad("auth-notes");
     state.pads = [{ ...padOf("auth-notes", AGENT, "newest"), revision: 3 }];
-    const replies: ReturnType<typeof deferred<Pad[]>>[] = [];
-    app.handlers["pad.list"] = () => {
-      const reply = deferred<Pad[]>();
+    const replies: ReturnType<typeof deferred<Pad>>[] = [];
+    app.handlers["pad.get"] = () => {
+      const reply = deferred<Pad>();
       replies.push(reply);
 
       return reply.promise;
@@ -267,15 +267,15 @@ describe("u20 open and edit", () => {
     await waitFor(() => expect(replies.length).toBe(2));
     const newest = replies.length - 1;
 
-    replies.at(-1)?.resolve([{ ...padOf("auth-notes", AGENT, "newest"), revision: 3 }]);
-    await waitFor(() => expect(screen.getByLabelText("Pad body").textContent).toContain("newest"));
+    replies.at(-1)?.resolve({ ...padOf("auth-notes", AGENT, "newest"), revision: 3 });
+    await within(screen.getByLabelText("Pad body")).findByText(/newest/);
     replies
       .slice(0, newest)
-      .forEach((older) => older.resolve([{ ...padOf("auth-notes", AGENT, "older"), revision: 2 }]));
+      .forEach((older) => older.resolve({ ...padOf("auth-notes", AGENT, "older"), revision: 2 }));
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(field.textContent).toContain("newest");
+    within(field).getByText(/newest/);
   });
 
   // Rule 10: p2544b_deletion_cancels_a_queued_save still observes the deleted Pad; the rendered observer owns its exact copy.

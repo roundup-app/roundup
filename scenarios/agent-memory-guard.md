@@ -1,6 +1,6 @@
 # The Daemon ends the largest Agent process when Agents hold too much memory, and every process an ended Agent left (AMG)
 
-Module: `crates/agents` (reader, decision, note), `crates/rupd` (starts the sampler). Ids: AMG1–AMG10 (AMG9: #9106; AMG10: #8917). Work orders: #6759, #6800, #8809, #8816, #8994, #9106, #8917. Adds no RPC method and no public type beyond the guard's own (policy).
+Module: `crates/agents` (reader, decision, note), `crates/rupd` (starts the sampler). Ids: AMG1–AMG11 (AMG9: #9106; AMG10: #8917; AMG11: #9077). Work orders: #6759, #6800, #8809, #8816, #8994, #9106, #8917, #9077. Adds no RPC method and no public type beyond the guard's own (policy).
 
 On 2026-11-07 one Agent started 87 `python3.13` processes at once; they held 160 GB on a 64 GB Mac, and the Mac panicked twice. macOS refuses `setrlimit` memory limits (`ulimit -v` fails with EINVAL), Claude Code has no memory control, and an instruction capped by count failed. The Daemon starts every Agent and runs all the time, so the guard lives there (policy).
 
@@ -41,6 +41,8 @@ Tests: `amg2_replays_the_panic_logs_at_64_gb` (`crates/agents/src/`) replays the
 (e) the guard reads only the Agents' trees (IC8900b), so the reading that follows N's end also reads the init process's children and takes each marked N as a root: a process N left re-parented to the init process before any reading saw it in N's tree is found.
 This holds for every way N ends: a stop, a kill, a Remove, its program exiting, and a Daemon restart that does not reattach it.
 Tests: `amg10_stopping_an_agent_ends_the_process_it_left` (`crates/rupd/tests/`) starts a Door and an Agent on a real Daemon, starts `sh -c 'sleep 600 & echo $!'` from a new process group with the Agent's marker, so the `sleep` is re-parented to the init process, and two sentinels, one marked for the Door and one unmarked; it stops the Agent and asserts the Daemon logs the line of (c) with a count of 1 within 5 s, the `sleep` is gone, and both sentinels still run. `amg10_an_ended_agents_processes_get_term_then_kill`, `amg10_a_reused_pid_is_termed_afresh` and `amg10_a_hidden_parent_up_to_init_is_the_agents` (`crates/agents/src/`) drive the reaper and the reader through their seams with fake readings and a fake clock, and start no process.
+
+**AMG11 a leftover helper that is also an Agent's marked process is counted in no sum.** Given a process list holding a Chrome for Testing marked for this Daemon's Agent N with parent pid 1 and age 10 hours, and a marked `python3.13` of N, when the sampler reads, then the reading's `readings` omit the helper and its `helpers` hold it, so the budget sum of AMG2 and the pids `decide` returns hold only the `python3.13`, and the helper is sent SIGKILL once (AMG8). Failing input: with a budget the `python3.13` alone fits under, the helper's size pushes the sum over and `decide` ends the `python3.13`. Test: `amg11_a_marked_leftover_helper_is_not_a_reading` (`crates/agents/src/`) feeds `Live::sample`, through its seam, the two processes and asserts the helper's pid is in `helpers` and in no reading; it starts no process.
 
 ## Observer and regression policy
 

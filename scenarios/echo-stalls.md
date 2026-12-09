@@ -1,6 +1,6 @@
 # Echo stalls record
 
-Module: `crates/storage` (`migrations/project/`), `crates/messages` (`store.rs`: the pending reads of `delivery.rs` `spawn_push_clock`, `failure.rs` `sweep` and `pushes.rs`), `crates/terminal` (`spawn.rs`) and `crates/rupd` (`main.rs`). Ids: ES8859a–ES8859b. Work order: [#8859](https://github.com/roundup-app/roundup/issues/8859) (refs #8493). Terms: Daemon, Project, Message, Terminal (`GLOSSARY.md`).
+Module: `crates/storage` (`migrations/project/`), `crates/messages` (`store.rs`: the pending reads of `delivery.rs` `spawn_push_clock`, `failure.rs` `sweep` and `pushes.rs`), `crates/terminal` (`spawn.rs`) and `crates/rupd` (`main.rs`). Ids: ES8859a–ES8859b. Work order: [#8859](https://github.com/saadshahd/roundup/issues/8859) (refs #8493). Terms: Daemon, Project, Message, Terminal (`GLOSSARY.md`).
 
 Found by the user on 2026-12-06: typing in an Agent's Terminal echoed far slower than in another terminal app on the same Mac. Two causes held up the Daemon's threads that carry a keystroke and its echo. Reads of the `pending` Messages walked the Project's whole Message history several times a second, and the threads ran at default QoS, behind the Mac's builds. Neither cause or fix changes a contract, an App seam command or a Token.
 

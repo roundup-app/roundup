@@ -50,7 +50,7 @@ async fn amg3_an_end_notes_the_agent_and_its_door() {
             .env("FAKE_CLAUDE_LAUNCH_LOG", dir.path().join("launches"))
             .env("FAKE_CLAUDE_INPUT_LOG", dir.path().join("inputs"))
             .env(
-                "FAKE_CLAUDE_DOOR_PROCESS",
+                "FAKE_CLAUDE_CHILD_PROCESS",
                 json!([
                     "sh",
                     "-c",

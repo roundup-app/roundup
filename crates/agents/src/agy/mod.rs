@@ -9,7 +9,7 @@ mod models;
 
 pub(crate) use hook::{cut, launch_ack, owns, see};
 pub(crate) use launch::{Request, discard, launch};
-pub(crate) use models::{engine, models};
+pub(crate) use models::{engine, is_tier, models};
 
 use crate::program_fold;
 use crate::{AgentAdapter, View};

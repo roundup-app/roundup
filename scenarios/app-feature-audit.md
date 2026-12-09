@@ -1,6 +1,6 @@
 # App feature audit
 
-Specification for [#5741](https://github.com/roundup-app/roundup/issues/5741), mode `specify`. Source: the owner's 2026-11-02 request to audit the whole App for unused features, including features Agents already cover through monitoring. This specification defines the audit and the subsequent owner-authorized retirements; it claims neither an inventory nor a deletion has been delivered.
+Specification for [#5741](https://github.com/saadshahd/roundup/issues/5741), mode `specify`. Source: the owner's 2026-11-02 request to audit the whole App for unused features, including features Agents already cover through monitoring. This specification defines the audit and the subsequent owner-authorized retirements; it claims neither an inventory nor a deletion has been delivered.
 
 Journey: Enter, Request, Understand, Intervene and Review in `.agents/data/journey.md`, heading “What must work”. Terms use `GLOSSARY.md`; an audit row is a document row, not a new product object, RPC or setting.
 

@@ -106,6 +106,15 @@ impl Pads {
         Ok(pad)
     }
 
+    pub(super) async fn row(
+        &self,
+        _ctx: &Ctx,
+        p: contracts::pad::PadName,
+    ) -> Result<contracts::pad::PadRow, Error> {
+        let store = self.store()?;
+        Ok(get(&store, &p.name)?.into())
+    }
+
     pub(super) async fn list(&self, _ctx: &Ctx) -> Result<Vec<contracts::pad::PadRow>, Error> {
         let pads = self.store()?.list().map_err(Error::internal)?;
         Ok(pads.into_iter().map(Into::into).collect())

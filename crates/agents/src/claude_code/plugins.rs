@@ -13,7 +13,7 @@ use rpc::busy::AsyncCommand as Command;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-const PIN: &str = "d0c2fd37c7a2ecca8256fc8cfb2c1e37fcb9815b";
+const PIN: &str = "dbbbc5ed2b9ad9a788862ad3522cb0c936222619";
 const PACKED: &[u8] = include_bytes!("../../assets/plugins/moo.json.gz");
 const CHECKSUM: &str = include_str!("../../assets/plugins/moo.sha256");
 const PROBE: &str = include_str!("../../assets/plugins/runtime.test.ts.in");
@@ -28,7 +28,7 @@ const OWN: [(&str, &str); 2] = [
         include_str!("../../assets/plugins/roundup/handoff.md"),
     ),
 ];
-const PLUGINS: [(&str, &str); 3] = [("hope", "14.0.0"), ("hunch", "0.33.0"), ("hold", "2.0.0")];
+const PLUGINS: [(&str, &str); 3] = [("hope", "14.2.0"), ("hunch", "0.38.0"), ("hold", "3.2.0")];
 
 #[derive(Debug)]
 pub enum Error {
@@ -303,7 +303,7 @@ fn source() -> Result<Source, Error> {
         serde_json::from_slice(&bytes).map_err(|e| Error::Integrity(e.to_string()))?;
     if source.commit != PIN
         || source.repository != "https://github.com/saadshahd/moo.md"
-        || source.assets.len() != 192
+        || source.assets.len() != 198
     {
         return Err(Error::Integrity("pinned source provenance".into()));
     }

@@ -1,6 +1,6 @@
 # Shared Rust time and retired test code
 
-Source: [#5462](https://github.com/roundup-app/roundup/issues/5462). Id: Z5462. The Issue's deletion inventory is canonical; identifiers being removed are not repeated here so repository-wide absence checks remain meaningful.
+Source: [#5462](https://github.com/saadshahd/roundup/issues/5462). Id: Z5462. The Issue's deletion inventory is canonical; identifiers being removed are not repeated here so repository-wide absence checks remain meaningful.
 
 **Z5462 one wall clock and no retired helpers.** Given the clock copies, unused helpers and retired selection Message tests inventoried in #5462, when the cleanup lands, the following policies hold. These are source/configuration observations held by review, not new tests that reread source.
 

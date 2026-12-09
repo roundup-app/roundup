@@ -377,13 +377,19 @@ fn stop_recorded(kind: Kind, label: &str) -> bool {
     kind == Kind::Working && label.starts_with("waiting on ")
 }
 
-/// A7180c: a Stop that asked the user in text leaves the receiver at its prompt, as a hold does.
-fn at_prompt(kind: Kind, label: &str) -> bool {
-    stop_recorded(kind, label) || agents::stop_asks(kind, label)
+/// TS10: a stalled turn (TS9) runs nothing and shows no activity: its receiver takes input.
+fn stalled(kind: Kind, label: &str) -> bool {
+    kind == Kind::Working && label == agents::STALLED
 }
 
-/// Whether the receiver's status lets a Message be written: idle, blocked, a live error, or a Stop
-/// under a hold (U6404a).
+/// A7180c: a Stop that asked the user in text leaves the receiver at its prompt, as a hold does,
+/// and a stalled turn leaves it there too.
+fn at_prompt(kind: Kind, label: &str) -> bool {
+    stop_recorded(kind, label) || agents::stop_asks(kind, label) || stalled(kind, label)
+}
+
+/// Whether the receiver's status lets a Message be written: idle, blocked, a live error, a Stop
+/// under a hold (U6404a), or a stalled turn (TS10).
 pub(super) fn ready(status: &contracts::Status) -> bool {
     matches!(status.kind, Kind::Idle | Kind::Blocked | Kind::Error)
         || at_prompt(status.kind, &status.label)

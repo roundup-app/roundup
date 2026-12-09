@@ -1,6 +1,6 @@
 # A folder a live Agent uses is never released, and a killed re-make leaves no half folder (SF8878a–SF8878c)
 
-Module: `crates/agents` (`src/worktree/`, `src/ending.rs`, `src/events.rs`, `src/resume.rs`). Ids: SF8878a–SF8878c. Work order: [#8878](https://github.com/roundup-app/roundup/issues/8878). Adds no RPC method and no public type outside `crates/agents`. Terms: Worktree, Saved work (`GLOSSARY.md`). Amends AF8717e and AF8717f (`scenarios/agent-folders.md`) by one added condition: the folder has no other live holder. Builds on RS8854 (`scenarios/resume-after-signal.md`).
+Module: `crates/agents` (`src/worktree/`, `src/ending.rs`, `src/events.rs`, `src/resume.rs`). Ids: SF8878a–SF8878c. Work order: [#8878](https://github.com/saadshahd/roundup/issues/8878). Adds no RPC method and no public type outside `crates/agents`. Terms: Worktree, Saved work (`GLOSSARY.md`). Amends AF8717e and AF8717f (`scenarios/agent-folders.md`) by one added condition: the folder has no other live holder. Builds on RS8854 (`scenarios/resume-after-signal.md`).
 
 Policy: two nodes may record the same folder (`agent.spawn {worktree: {branch}}` of an existing branch answers `adopted: false` with the same path); the release paths assume it. A folder is released only when no other node whose run is live records its path.
 
@@ -22,4 +22,4 @@ Policy: two nodes may record the same folder (`agent.spawn {worktree: {branch}}`
 
 ## Gates
 
-Applies P5 (no work leaves with a folder unless the Base or a saved ref holds it) and P11 (an action never leaves a half state). Contract change: none. Implementation is one work order: SF8878a–SF8878c and SF8922a (work order [#8922](https://github.com/roundup-app/roundup/issues/8922)). Rule 7 gains no number; no visual Check moves.
+Applies P5 (no work leaves with a folder unless the Base or a saved ref holds it) and P11 (an action never leaves a half state). Contract change: none. Implementation is one work order: SF8878a–SF8878c and SF8922a (work order [#8922](https://github.com/saadshahd/roundup/issues/8922)). Rule 7 gains no number; no visual Check moves.

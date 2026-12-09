@@ -41,6 +41,8 @@ impl Terminals {
         if *handle.ended.borrow() {
             return Err(Error::not_found(format!("running terminal {id}")));
         }
+        let number = parse_terminal_number(id)?;
+        self.shared.mark_stopping(number, true);
         match handle
             .conn()?
             .call(
@@ -53,7 +55,10 @@ impl Terminals {
             Err(herdr::Error::Rpc(err)) if err.kind == "not_found" => {
                 return Err(Error::not_found("running terminal"));
             }
-            Err(err) => return Err(Error::core(&err)),
+            Err(err) => {
+                self.shared.mark_stopping(number, false);
+                return Err(Error::core(&err));
+            }
         }
         let mut ended = handle.ended.clone();
         tokio::time::timeout(KILL_WAIT, ended.wait_for(|ended| *ended))

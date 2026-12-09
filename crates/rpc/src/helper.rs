@@ -3,7 +3,6 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use rustix::process::{Pid, Signal, kill_process, test_kill_process};
@@ -143,14 +142,18 @@ fn alive(pid: u32) -> bool {
                 .next()
                 .is_some_and(|rest| rest.trim_start().starts_with('Z'))
         })
-        .unwrap_or_else(|_| zombie_by_ps(pid))
+        .unwrap_or_else(|_| zombie_by_table(pid))
 }
 
-fn zombie_by_ps(pid: u32) -> bool {
-    Command::new("ps")
-        .args(["-o", "stat=", "-p", &pid.to_string()])
-        .stderr(Stdio::null())
-        .output()
-        .map(|out| String::from_utf8_lossy(&out.stdout).trim().starts_with('Z'))
-        .unwrap_or(false)
+fn zombie_by_table(pid: u32) -> bool {
+    let pid = sysinfo::Pid::from_u32(pid);
+    let mut system = sysinfo::System::new();
+    system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&[pid]),
+        true,
+        sysinfo::ProcessRefreshKind::nothing(),
+    );
+    system
+        .process(pid)
+        .is_some_and(|process| process.status() == sysinfo::ProcessStatus::Zombie)
 }

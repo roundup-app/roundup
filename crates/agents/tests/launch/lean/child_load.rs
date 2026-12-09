@@ -2,17 +2,40 @@
 use super::*;
 
 #[test]
-fn cc3_a_child_starts_with_strict_mcp_and_a_tools_list() {
+fn cc7_no_agent_argv_holds_tools_or_strict_mcp_config() {
     for (row, role, pair) in lean_children() {
         let s = setup();
         let argv = s.prepare_lean("7", role, &pair, None).unwrap();
+        assert!(!has(&argv, "--strict-mcp-config"), "{row:?}");
         assert_eq!(
-            has(&argv, "--strict-mcp-config"),
-            row != Role::Door,
+            Setup::after(&argv, "--tools").is_some(),
+            row == Role::Scout,
             "{row:?}"
         );
+    }
+}
+
+#[test]
+fn cc7_a_scout_keeps_its_read_only_tools() {
+    let s = setup();
+    let pair = lean_children()
+        .into_iter()
+        .find(|(row, ..)| *row == Role::Scout)
+        .unwrap();
+    let argv = s.prepare_lean("7", pair.1, &pair.2, None).unwrap();
+    assert_eq!(
+        Setup::after(&argv, "--tools"),
+        Some(agents::claude_code::SCOUT_TOOLS)
+    );
+}
+
+#[test]
+fn cc7_roundup_adds_its_mcp_server_beside_the_users() {
+    for (row, role, pair) in lean_children() {
+        let s = setup();
+        let argv = s.prepare_lean("7", role, &pair, None).unwrap();
         assert!(has(&argv, "--mcp-config"), "{row:?}");
-        assert!(Setup::after(&argv, "--tools").is_some(), "{row:?}");
+        assert!(!has(&argv, "--strict-mcp-config"), "{row:?}");
     }
 }
 

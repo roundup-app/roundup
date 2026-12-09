@@ -80,13 +80,13 @@ describe("u3718 a Todo dragged to another owner's group", () => {
     expect(await lane.calls("todo.reorder")).toEqual([]);
   }, 120_000);
 
-  it("u3718_the_row_moves_only_after_the_refetch", async () => {
+  it("u3718_the_row_moves_only_after_the_row_read", async () => {
     await lane.seedTodos(["first", "second", "third"], true, "empty-project");
 
     const [one] = await lane.order();
 
     await seedDestination(lane);
-    await lane.evaluate(`(() => { const app = window.__fake.app; const real = app.handlers["todo.list"]; window.__gate = new Promise(open => { window.__open = open; }); app.handlers["todo.list"] = async (params) => { await window.__gate; return real(params); }; return true; })()`);
+    await lane.evaluate(`(() => { const app = window.__fake.app; const real = app.handlers["todo.get"]; window.__gate = new Promise(open => { window.__open = open; }); app.handlers["todo.get"] = async (params) => { await window.__gate; return real(params); }; return true; })()`);
     await lift(lane, one!);
     const to = await centre(lane, HEAD);
 

@@ -35,7 +35,8 @@ import { createSave, type Save } from "./padSave";
 import { usePadList } from "./padList";
 import { PadTitle } from "./PadTitle";
 import { usePadRead } from "./padRead";
-import { PadChangesAction, PadChangesView, usePadChanges } from "./PadChanges";
+import { PadChangesView, usePadChanges } from "./PadChanges";
+import { PadHead } from "./PadHead";
 import { wholeWord } from "./nameLine";
 
 import type { PadEditorHandle } from "./PadRichEditor";
@@ -104,6 +105,8 @@ const PadBody = (props: {
   initialFocus: ReturnType<typeof captureFocus>;
   initial: Pad;
   pads: Accessor<readonly PadRow[]>;
+  /** PV2: the Pad's touch line, drawn under the title. */
+  touch: Accessor<string | null>;
   /** T27: a Todo's section link opens the Pad scrolled to this heading. */
   heading?: string | undefined;
   onLateFailure: (message: string) => void;
@@ -491,31 +494,22 @@ const PadBody = (props: {
         <Show when={conflictActor()}><button data-button="quiet" type="button" class="word" onClick={() => keepMine()}>{copy.keepMine}</button><BusyButton kind="quiet" class="word" busyLabel={copy.discarding} onClick={useTheirs}>{copy.useTheirs}</BusyButton></Show>
       </>; } });
 
+  /** The diff hides the walk, so the header then stands above it; otherwise the walk holds it in its own column. */
+  const headAbove = () => !reading() || changes.showing();
+
+  const head = () => (
+    <PadHead
+      touch={props.touch} reading={reading()} deleted={deleted()} changes={changes}
+      deleteBlocked={connected.drafts.undo.pending() || connected.drafts.undo.uncertain()}
+      onExport={() => void exportToFile()} onDelete={() => { actionFailure.clear(); void remove("key"); }} onEdit={edit} onDone={() => done()}
+      heading={<Show when={reading()} fallback={<PadTitle name={name} incarnation={destination.object} onRenamed={props.onRenamed} locked={deleted()} reload={list.reload} returnFocus={() => editor?.focus()} fail={message => { if (message === null) actionFailure.clear(); else actionFailure.show(message); }} />}><span class="pad-head-name">{name}</span></Show>}
+    />
+  );
+
   return (
     <div class="pad-body" ref={holdingPlace(host => host.querySelector(".pad-editor"))} data-pad-width={maximised() ? width() : undefined} data-history-region={`pad:${destination.object}`}>
-      <div class="pad-head">
-        <span class="pad-head-title">
-          <Show when={reading()} fallback={<PadTitle name={name} incarnation={destination.object} onRenamed={props.onRenamed} locked={deleted()} reload={list.reload} returnFocus={() => editor?.focus()} fail={message => { if (message === null) actionFailure.clear(); else actionFailure.show(message); }} />}><span class="pad-head-name">{name}</span></Show>
-        </span>
-        <IconButton style={wholeWord} aria-label={copy.exportMd} onClick={() => void exportToFile()}>
-          <Icon name="export" />
-        </IconButton><PadChangesAction changes={changes} />
-        <Show when={!deleted()}>
-          <IconButton
-            icon="delete" style={wholeWord}
-            aria-label={copy.delete}
-            disabled={connected.drafts.undo.pending() || connected.drafts.undo.uncertain()}
-            onClick={() => {
-              actionFailure.clear();
-              void remove("key");
-            }}
-          >
-            <Icon name="trash" />
-          </IconButton>
-        </Show>
-        <Show when={reading()} fallback={<BusyButton kind="primary" busyLabel={copy.saving} onClick={() => done()}>{copy.done}</BusyButton>}><button type="button" data-button="primary" disabled={deleted()} onClick={edit}>{copy.edit}</button></Show>
-      </div>
-      <PadChangesView changes={changes}><Show when={!reading()} fallback={<Walk name={name} text={origin()} storage={walkStorage(connected.project.path)} reducedMotion={connected.reducedMotion} heading={props.heading} at={walkAt()} onEdit={edit} onFinish={finish} />}><Loading>
+      <Show when={headAbove()}>{head()}</Show>
+      <PadChangesView changes={changes}><Show when={!reading()} fallback={<Walk head={headAbove() ? undefined : head()} name={name} text={origin()} storage={walkStorage(connected.project.path)} reducedMotion={connected.reducedMotion} heading={props.heading} at={walkAt()} onEdit={edit} onFinish={finish} />}><Loading>
         <PadRichEditor
           toolbar={<Show when={maximised()}><SegmentGroup label={copy.padWidth} segments={copy.padWidths} value={width()} onValueChange={setWidth} /></Show>}
           initialFocus={editFocus()}
@@ -575,8 +569,9 @@ export const PadDrawer = (props: {
       sentence
       touchedBy={(event) => (event.name === "pad.changed" || event.name === "pad.deleted") && event.data.name === props.name}
     >
-      {(pad) => (
+      {(pad, touch) => (
         <PadBody
+          touch={touch}
           initialFocus={initialFocus}
           initial={pad}
           pads={props.pads}

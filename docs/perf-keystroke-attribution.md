@@ -150,7 +150,7 @@ is requested here.
 
 ### Flood recorder frame wait (2026-10-25)
 
-The [Mac attempt at `02a40553a020f9d48f9e4bdef12e335c42a4002b`](https://github.com/roundup-app/roundup/issues/3550#issuecomment-6400874363)
+The [Mac attempt at `02a40553a020f9d48f9e4bdef12e335c42a4002b`](https://github.com/saadshahd/roundup/issues/3550#issuecomment-6400874363)
 retains all three failed runs and the immediate idle control. Each flood run
 exited 2 at the 10 s display-frame setup bound, before its first activity sample;
 the same build's idle runs reported p95 11/11/11 ms and zero drops. Empty activity
@@ -170,7 +170,7 @@ the production repair and R21's final acceptance remain outstanding on #3550.
 
 ### Flood duplicates and scheduling repair (2026-10-29)
 
-The [Mac observation at `04bafbf18`](https://github.com/roundup-app/roundup/issues/3550#issuecomment-6483287948)
+The [Mac observation at `04bafbf18`](https://github.com/saadshahd/roundup/issues/3550#issuecomment-6483287948)
 completed all three runs with 1000 measured keys and zero drops at about
 8.5 MB/s. Every run exited 2 because the runner rejected repeated producer
 samples; end-to-end p95 was 43–45 ms. Run 2's largest hop p95 values were

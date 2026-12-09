@@ -89,7 +89,7 @@ These discovery/observer failures were repaired without changing product behavio
 | `rg ... scenarios/ui-project-tabs.md` | 2 | Guessed file absent; owning visual/macOS acceptance found through the scenario census instead. |
 | `agent-browser wait .todo-detail` | 1 | Todo group was collapsed, so clicking its hidden descendant opened no detail. Repaired the observer to expand the real group control before clicking its visible Open action; no pass claimed from the hidden control attempt. |
 
-The Project rename input omits its type attribute. `testing/checks.ts::d6` tests the explicit type attribute instead of the browser's effective text type and demands button hover/cursor behavior. [#5786](https://github.com/roundup-app/roundup/issues/5786) owns this observer repair under U133. The audit does not change that observer or add button styling to a text field.
+The Project rename input omits its type attribute. `testing/checks.ts::d6` tests the explicit type attribute instead of the browser's effective text type and demands button hover/cursor behavior. [#5786](https://github.com/saadshahd/roundup/issues/5786) owns this observer repair under U133. The audit does not change that observer or add button styling to a text field.
 
 No owner choice has been requested. The remaining work is the full App/local-library key reconciliation, per-row three-criterion assessment and linked owner direction. This evidence slice keeps #5758 open; it is not retirement permission or complete U5741 acceptance.
 
@@ -141,7 +141,7 @@ Final code-recipe checks: `just ready` passed (exit 0), including web lint/typec
 
 ## Required-check repair — builder-41546242110
 
-PR #5796's `pre` run [41543913546](https://github.com/roundup-app/roundup/actions/runs/41543913546) failed in Clippy: `crates/agents/src/lib.rs` defined the test global allocator twice (E0428 and “cannot define multiple global allocators”; recipe exit 101). The duplicate is inherited from main, also tracked by #5798. This continuation merges main `fc5d51ad8` cleanly and removes only the second declaration. The retained shared allocator, allocation observers and thresholds are unchanged. #5758's scope records the required-check repair; audit sources remain pinned to their original revision.
+PR #5796's `pre` run [41543913546](https://github.com/saadshahd/roundup/actions/runs/41543913546) failed in Clippy: `crates/agents/src/lib.rs` defined the test global allocator twice (E0428 and “cannot define multiple global allocators”; recipe exit 101). The duplicate is inherited from main, also tracked by #5798. This continuation merges main `fc5d51ad8` cleanly and removes only the second declaration. The retained shared allocator, allocation observers and thresholds are unchanged. #5758's scope records the required-check repair; audit sources remain pinned to their original revision.
 
 | Command / observer | Exit | Result |
 | --- | ---: | --- |

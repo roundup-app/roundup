@@ -1,6 +1,6 @@
 # Capture-only browser work
 
-Source: [#5719](https://github.com/roundup-app/roundup/issues/5719). Scope: only `apps/desktop/src/pads/u4698b_browser.test.ts` and `apps/desktop/src/rail/u4547a_browser.test.ts`. Existing supporting tests run unchanged. Files owned by #5659–#5666, shared helpers, production code, shard assignment, seven-shard selection, budgets, timeouts and retries are unchanged.
+Source: [#5719](https://github.com/saadshahd/roundup/issues/5719). Scope: only `apps/desktop/src/pads/u4698b_browser.test.ts` and `apps/desktop/src/rail/u4547a_browser.test.ts`. Existing supporting tests run unchanged. Files owned by #5659–#5666, shared helpers, production code, shard assignment, seven-shard selection, budgets, timeouts and retries are unchanged.
 
 All acceptance below is policy for implementation and independent review. Use the existing behavioral tests, capture observers and Vitest reports; add no test that rereads test source, this document or an inventory. This scoped repair preserves T3779c (`scenarios/test-cost.md`) and CI5527a–c (`scenarios/ci-web-budget.md`), without taking over their audits or budget work.
 

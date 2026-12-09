@@ -1,4 +1,5 @@
 import type { RailNode } from "@contracts/agent/RailNode";
+import { viewOpening } from "../state/viewHold";
 import { provideFocusTarget } from "../keys/focus";
 import { ChangesView } from "../changes/ChangesView";
 import { siblingsOf } from "../state/railTopology";
@@ -196,9 +197,10 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
     const focusPermission = rail.terminalFocus();
     const doorNotRunning = doorState() !== null;
 
-    return { host, id, focusPermission, doorNotRunning, preparing: host !== undefined && preparing() };
-  }, ({ host, id, focusPermission, doorNotRunning, preparing }) => {
-    if (!host || preparing) return;
+    return { host, id, focusPermission, doorNotRunning, preparing: host !== undefined && preparing(), opening: viewOpening() };
+  }, ({ host, id, focusPermission, doorNotRunning, preparing, opening }) => {
+    // The Terminal the Changes open covers is mounted once the view has cut in, not in the click's task.
+    if (!host || preparing || opening) return;
 
     if (id === null) {
       host.replaceChildren();
@@ -210,7 +212,7 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
       screens.resize(id, screens.show(id, host, false));
 
       // A modal layer keeps its focus; the Dialog's close returns focus to the pane.
-      if (!rail.restored() && !doorNotRunning && !modalOpen()) {
+      if (!rail.restored() && !doorNotRunning && !modalOpen() && !connected.hasView("changes")) {
         // A mounted Drawer may still cover the centre until its dismissal effects settle.
         const focus = () => focusPermission(() => screens.emulatorFor(id).focus());
 
@@ -227,7 +229,7 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
   const latest = createMemo(() => {
     const id = terminalId();
 
-    if (id === null) return null;
+    if (id === null || viewOpening()) return null;
 
     screens.emulatorFor(id);
 

@@ -34,8 +34,8 @@ Agent-owned Pad names retain their ownership restriction. `pads/u3789a_pad_renam
 Gates: P3/P9 forbid attention or starts from selection; P6/P11 preserve original identities, exact drafts, recovery and Terminal input ownership; P14 forbids usage/cost data. Observers assert focus, selection, call counts and contracts. Rendered captures judge D2/D5/D6/D9; behavioral tests make no layout assertions. All keyboard/pointer feedback remains instant, using existing Tokens and controls.
 
 The final App inventory has 18 behavioral cases. The retained P11 observer repair
-merged in [#4741](https://github.com/roundup-app/roundup/pull/4741), completing
-[#4733](https://github.com/roundup-app/roundup/issues/4733). NameField uses Ark's
+merged in [#4741](https://github.com/saadshahd/roundup/pull/4741), completing
+[#4733](https://github.com/saadshahd/roundup/issues/4733). NameField uses Ark's
 `selectOnFocus={false}` because its existing draft holder restores the selection;
 Ark's deferred select-all must not overwrite that range.
 
@@ -45,9 +45,9 @@ Ark's deferred select-all must not overwrite that range.
 | Mounted App-seam Project-name restoration after remount: exact Unicode/whitespace, selection and original Project identity, with zero rename calls; no real-Daemon reload coverage | `header/u183_rename.test.tsx`: `u3787c_escape_restores_the_name_project_%s` |
 | Real Terminal-name restoration, exact selection and refusal to rename an ended original | `bubbles/u511a_browser.test.ts`: `u2773a_bubbles_real_project_reload_and_u2773c_ended_original_recovery` |
 
-The repair's [check run](https://github.com/roundup-app/roundup/actions/runs/40800954408)
+The repair's [check run](https://github.com/saadshahd/roundup/actions/runs/40800954408)
 passed all six web lanes and Chromium. Its
-[Issue evidence](https://github.com/roundup-app/roundup/issues/4733#issuecomment-6485381820)
+[Issue evidence](https://github.com/saadshahd/roundup/issues/4733#issuecomment-6485381820)
 records passing real-Terminal restoration and six dark 1512×950 Rail/Shelf captures
 on tree-40, tabs-8 and conflict, including visible failure text and D2/D5/D6/D9.
 Earlier observer failures remain recorded there; they are not acceptance passes.
@@ -59,5 +59,5 @@ Completion validation on 2026-10-29, including main `618cb1169`: the combined
 (`vitest run`, two workers, no retries). This includes all 18 final App inventory
 cases and the real-Project header observer. The real-Terminal reload/ended-original
 observer passed separately with one worker and no retries. Existing native evidence
-is retained: [check 40716930383](https://github.com/roundup-app/roundup/actions/runs/40716930383)
+is retained: [check 40716930383](https://github.com/saadshahd/roundup/actions/runs/40716930383)
 passed `mac` and `mac-clippy`; the user reports what they meet on the Mac.

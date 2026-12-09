@@ -30,6 +30,6 @@ export default defineConfig({
     sidebar: pages.map(([text, slug]) => ({ text, link: `/${slug}` })),
   },
   vite: {
-    plugins: [llmstxt({ domain: 'https://roundup-app.github.io' })],
+    plugins: [llmstxt({ domain: 'https://saadshahd.github.io' })],
   },
 })

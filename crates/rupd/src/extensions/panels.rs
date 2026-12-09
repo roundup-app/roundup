@@ -155,6 +155,31 @@ impl Host {
         Ok(render)
     }
 
+    /// A loaded Extension `dir` that shows `panel`, with no process behind it.
+    #[cfg(test)]
+    pub(crate) fn show_for_test(&self, dir: &str, panel: Panel) {
+        self.state.lock().loaded.insert(
+            dir.into(),
+            super::Loaded {
+                fingerprint: String::new(),
+                name: dir.into(),
+                uses: Vec::new(),
+                granted: vec![Capability::Panel],
+                declared: Vec::new(),
+                live: None,
+                shown: Some(Shown {
+                    render: 1,
+                    panel,
+                    used: false,
+                }),
+                health: None,
+                settings: Vec::new(),
+                description: None,
+                off: false,
+            },
+        );
+    }
+
     /// EP8: the panel `dir` shows now and its `health` note.
     pub(crate) fn panel(&self, dir: &str) -> CurrentPanel {
         let state = self.state.lock();

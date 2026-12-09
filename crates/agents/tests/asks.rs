@@ -4,6 +4,8 @@
     clippy::panic,
     clippy::indexing_slicing
 )]
+#[path = "asks/dropped.rs"]
+mod dropped;
 #[path = "asks/guess.rs"]
 mod guess;
 #[path = "asks/placement.rs"]

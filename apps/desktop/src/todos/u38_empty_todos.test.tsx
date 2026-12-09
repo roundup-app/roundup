@@ -10,6 +10,7 @@ import { ToastHost } from "../testing/toastHost";
 import { notice, notices } from "../testing/notices";
 import { event } from "../testing/nodes";
 import { mountTodos, todo } from "./testHarness";
+import { useTodoList } from "./todoList";
 import { Todos } from "./Todos";
 
 const render = (view: () => JSX.Element) => renderWithoutClock(() => <DisplayClockContext value={() => () => 0}><ToastHost>{view()}</ToastHost></DisplayClockContext>);
@@ -73,27 +74,33 @@ describe("u38 empty Todos", () => {
     const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0);
     await showEverything(connected);
 
+    let list!: ReturnType<typeof useTodoList>;
+
+    const Probe = () => { list = useTodoList();
+
+ return <Todos />; };
+
     render(() => (
       <ConnectedProjectContext value={connected}>
-        <Todos />
+        <Probe />
       </ConnectedProjectContext>
     ));
     flush();
 
     await waitFor(() => expect(replies.length).toBe(1));
 
-    app.emit(event({ name: "todo.created", data: todo(1) }));
+    void list.reload();
     await waitFor(() => expect(replies.length).toBe(2));
 
     replies[0]?.resolve([]);
     await new Promise((done) => setTimeout(done, 0));
 
-    expect(screen.queryByText("No Todos yet")).toBeNull();
+    expect(list.isLoaded()).toBe(false);
 
     replies[1]?.resolve([todo(1)]);
 
-    expect(await screen.findByText(/todo 1/)).toBeTruthy();
-    expect(screen.queryByText("No Todos yet")).toBeNull();
+    await waitFor(() => expect(list.all().map((row) => row.id)).toEqual([1]));
+    expect(list.isLoaded()).toBe(true);
   });
 
   it("u38_no_todos_yet_returns_once_the_last_todo_is_deleted", async () => {

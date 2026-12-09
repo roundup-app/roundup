@@ -1,6 +1,6 @@
 # UI: compact Todo groups and blocker choices
 
-Work order: [#5644](https://github.com/roundup-app/roundup/issues/5644). Journey: Review; preserve inspection and completion of the resulting Todos in the selected scope. This specification adds work-count and storage acceptance to the existing tree, dependency-group and blocker-menu behavior. It changes no visible design, dependency semantics, RPC, App seam command, Token or domain term.
+Work order: [#5644](https://github.com/saadshahd/roundup/issues/5644). Journey: Review; preserve inspection and completion of the resulting Todos in the selected scope. This specification adds work-count and storage acceptance to the existing tree, dependency-group and blocker-menu behavior. It changes no visible design, dependency semantics, RPC, App seam command, Token or domain term.
 
 Implementation scope (policy): `apps/desktop/src/todos/`, principally `todoView.ts`, `dependencyGroups.ts`, `TodoMeta.tsx`, `Todos.tsx` and the existing tests below; target 700–800 changed lines. Retain public row objects where consumers need them. Ark's existing TreeView and Combobox primitives continue to own keyboard semantics; introduce neither another tree widget nor a graph engine. Research installed Solid/Ark and platform capabilities before adding machinery; the implementation PR supplies rule 9's library evidence. No loop machinery changes.
 

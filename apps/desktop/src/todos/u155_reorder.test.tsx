@@ -113,7 +113,8 @@ for (const unchangedEvent of [false, true]) {
     expect(document.activeElement).toBe(focused);
     expect(notices("alert")).toEqual([]);
     mounted.store.todos = [initial[2]!, initial[0]!, initial[1]!];
-    refetch(mounted);
+    // A push patches one row in place; an order the Daemon changed reaches the App by a list read (RE8934f's resync).
+    await mounted.todos.reload();
     await waitFor(() => expect(order()).toEqual([3, 1, 2]));
     expect(document.activeElement).toBe(focused);
     expect(callsTo(mounted.app, "todo.reorder")).toEqual([{ method: "todo.reorder", params: { id: 1, before: 3 } }]);

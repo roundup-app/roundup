@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use agents::claude_code::{ClaudeCode, STAR_HOLD};
 use agents::{AgentAdapter, Observation};
+use agents::{STALL_MS, STALLED};
 use contracts::Kind;
 use serde_json::json;
 
@@ -16,6 +17,7 @@ struct Turn {
     /// The Kinds the Adapter announced, as the wake path would read them.
     announced: Vec<Kind>,
     kind: Option<Kind>,
+    label: String,
 }
 
 impl Turn {
@@ -28,12 +30,16 @@ impl Turn {
             adapter,
             announced: Vec::new(),
             kind: None,
+            label: String::new(),
         }
     }
 
     fn at(&mut self, ms: i64, observation: Observation) -> Kind {
         self.now.store(ms, Ordering::SeqCst);
         let folded = self.adapter.observe(observation);
+        if let Some(status) = &folded.changed {
+            self.label.clone_from(&status.label);
+        }
         self.announced.extend(folded.changed.map(|s| s.kind));
         self.kind = self.announced.last().copied();
         self.kind.unwrap()
@@ -161,4 +167,46 @@ fn ts6_an_unacknowledged_interrupt_does_not_skip_the_star_hold() {
     turn.event(3_500, "PreToolUse");
     assert_eq!(turn.title(4_000, "✳ Claude Code"), Kind::Working);
     assert_eq!(turn.tick(4_000 + STAR_HOLD), Kind::Idle);
+}
+
+/// TS9: the vendor redraws its spinner about once a second and every hook and title is activity, so
+/// a turn silent for `STALL_MS` with no tool call or background work running is not running.
+#[test]
+fn ts9_a_turn_quiet_for_the_stall_limit_is_stalled_until_the_next_activity() {
+    let mut turn = Turn::idle();
+    turn.event(1_000, "UserPromptSubmit");
+    assert_eq!(
+        turn.adapter.tick_at(),
+        Some(1_000 + STALL_MS),
+        "the stall is told by the clock"
+    );
+    assert_eq!(turn.tick(1_000 + STALL_MS - 1), Kind::Working);
+    assert_ne!(turn.label, STALLED);
+    assert_eq!(turn.tick(1_000 + STALL_MS), Kind::Working);
+    assert_eq!(turn.label, STALLED);
+    assert_eq!(turn.woke(), 0, "a stall finishes nothing");
+    assert_eq!(
+        turn.adapter.tick_at(),
+        None,
+        "a told stall asks for no second tick"
+    );
+    // A hook is activity: the turn runs again, and is stalled again after another quiet stretch.
+    turn.event(2 * STALL_MS, "PostToolUse");
+    assert_eq!(
+        (turn.kind, turn.label.as_str()),
+        (Some(Kind::Working), "working")
+    );
+    assert_eq!(turn.tick(3 * STALL_MS), Kind::Working);
+    assert_eq!(turn.label, STALLED);
+    // Its Stop ends the turn as any other.
+    assert_eq!(turn.event(3 * STALL_MS + 1, "Stop"), Kind::Idle);
+    assert_eq!(turn.woke(), 1);
+
+    // A tool call that runs is not a stall.
+    let mut turn = Turn::idle();
+    turn.event(1_000, "UserPromptSubmit");
+    turn.event(1_100, "PreToolUse");
+    assert_eq!(turn.adapter.tick_at(), None);
+    assert_eq!(turn.tick(2 * STALL_MS), Kind::Working);
+    assert_ne!(turn.label, STALLED);
 }

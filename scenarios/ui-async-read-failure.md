@@ -1,6 +1,6 @@
 # UI: an async read that rejects shows its failure (U7776a)
 
-Module: `apps/desktop/src/changes/`, `apps/desktop/src/settings/`, `apps/desktop/src/pads/` and `apps/desktop/src/state/`, plus the lint that flags the pattern. Ids: U7776a, U7776b. Work order: [#7776](https://github.com/roundup-app/roundup/issues/7776). Found while fixing #7758 (#7671): when `project.compareRefs` rejects, the Changes view shows only its header and Solid logs `REACTIVITY_HALTED`.
+Module: `apps/desktop/src/changes/`, `apps/desktop/src/settings/`, `apps/desktop/src/pads/` and `apps/desktop/src/state/`, plus the lint that flags the pattern. Ids: U7776a, U7776b. Work order: [#7776](https://github.com/saadshahd/roundup/issues/7776). Found while fixing #7758 (#7671): when `project.compareRefs` rejects, the Changes view shows only its header and Solid logs `REACTIVITY_HALTED`.
 
 **U7776a a rejected read shows its failure and a Retry.** Given an async read behind a `createMemo` or `createSignal` body (the Changes view's `project.compareRefs` choices, and each read in the Scope of #7776 that can reject uncaught), when its call rejects with an `RpcError`, then:
 - **Failure in place.** The view shows the failure message where the result would show, as the `agent.changedFiles` read beside it already does through `failureOf`, and a `Retry` that reads again. Asserted per read in `u7776a_<read>_rejection_shows_failure_and_retry`, the Changes view's being the S3806b rejected-call case (`scenarios/app.md`).

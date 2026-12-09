@@ -298,7 +298,8 @@ it("u2744a_shelf_scope_unassigned_starts_folded_when_first_added_after_folding",
   await waitFor(() => expect(groupIds()).toContain("unassigned"));
   store.todos = store.todos.filter(todo => ![4, 6, 7, 8, 9, 10, 12].includes(todo.id));
   pads.pads = pads.pads.filter(pad => !["pad-4", "pad-9", "pad-10"].includes(pad.name));
-  app.emit(event({ name: "todo.deleted", data: { id: 4 } }));
+
+  for (const id of [4, 6, 7, 8, 9, 10, 12]) app.emit(event({ name: "todo.deleted", data: { id } }));
   await waitFor(() => expect(groupIds()).not.toContain("unassigned"));
   fireEvent.click(disclosure("me"));
   await app.rpc("todo.create", { title: "unassigned arrives", body: null, blockers: null });

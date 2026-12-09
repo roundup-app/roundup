@@ -24,7 +24,7 @@ Q1: vendor equivalence. Q2: no required five-stage journey action needs this ind
 
 ## Dated direction
 
-Owner, 2026-10-18: [#2539](https://github.com/roundup-app/roundup/issues/2539) (Orca changed files and open-at-line), [#2540](https://github.com/roundup-app/roundup/issues/2540) (Orca and Paseo diffs and notes) and [#2556](https://github.com/roundup-app/roundup/issues/2556) (Worktree state read in roundup, not a Terminal running `wt list`). `direction.md` rows 7, 9 and 10 hold the sources. Deleting any row reverses that direction.
+Owner, 2026-10-18: [#2539](https://github.com/saadshahd/roundup/issues/2539) (Orca changed files and open-at-line), [#2540](https://github.com/saadshahd/roundup/issues/2540) (Orca and Paseo diffs and notes) and [#2556](https://github.com/saadshahd/roundup/issues/2556) (Worktree state read in roundup, not a Terminal running `wt list`). `direction.md` rows 7, 9 and 10 hold the sources. Deleting any row reverses that direction.
 
 ## Remaining
 

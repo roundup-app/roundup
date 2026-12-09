@@ -21,11 +21,10 @@ use crate::rail_index::RailIndex;
 type Starting<'a> = Pin<Box<dyn Future<Output = Result<(), RpcError>> + Send + 'a>>;
 
 /// What the Queue remembers in memory: the Workstreams it started whose Door has not yet
-/// reported a Status, and the running set the last count was taken from.
+/// reported a Status.
 #[derive(Default)]
 pub(crate) struct Memory {
     pub(super) launching: Mutex<HashSet<String>>,
-    running: Mutex<HashSet<String>>,
     pub(super) pass: tokio::sync::Mutex<()>,
 }
 
@@ -392,13 +391,10 @@ impl Queuer {
         let Ok(nodes) = self.nodes().await else {
             return false;
         };
-        let now = running(&nodes, &self.memory.launching.lock());
-        let mut last = self.memory.running.lock();
-        if *last == now {
-            return false;
-        }
-        *last = now;
-        true
+        let now: Vec<String> = running(&nodes, &self.memory.launching.lock())
+            .into_iter()
+            .collect();
+        self.agents.running_replace(&now).unwrap_or(false)
     }
 }
 

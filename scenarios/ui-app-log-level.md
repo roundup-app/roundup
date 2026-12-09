@@ -1,6 +1,6 @@
 # UI: the App log tells a handled failure from a bug (U8886a to U8886d)
 
-Module: `apps/desktop` (the webview). Ids: U8886a–U8886d. Work order: [#8886](https://github.com/roundup-app/roundup/issues/8886). Extends U8004a; adds no contract, RPC method, App command or Token, and changes nothing the user sees: no new toast, banner or notice.
+Module: `apps/desktop` (the webview). Ids: U8886a–U8886d. Work order: [#8886](https://github.com/saadshahd/roundup/issues/8886). Extends U8004a; adds no contract, RPC method, App command or Token, and changes nothing the user sees: no new toast, banner or notice.
 
 **U8886a a handled failure logs at warn.** Given a fake App whose `plugin:log|log` command records `{ level, message }`, when `logFailure` or `logFailureAs` runs for a failure the code handles (a Terminal failure without a user start, a clipboard write, a 30 s extension reply timeout, a rejected read the caller retries or shows as copy), then one line is recorded at level 4 (`warn`) holding the raw cause, and `logFailureAs` still returns its fallback. Test: `u8886a_a_handled_failure_logs_at_warn` in `apps/desktop/src/app/`.
 

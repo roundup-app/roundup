@@ -1,6 +1,6 @@
 # UI: the Changes view reads whole, insets its text, labels a new file New and fails inside its pane (U7854a–U7854f)
 
-Module: `apps/desktop/src/changes/`, the fake App and the U26 harness. Ids: U7854a, U7854b, U7854c, U7854d, U7854e, U7854f. Work order: [#7854](https://github.com/roundup-app/roundup/issues/7854). Owner, 2026-11-20: the approved prototype wins over a design-critic Check it breaks; 2026-11-21: keep new files listed and label them New. The view of #7674, #7675 and #7678 holds; this brings its rows, insets, new-file word and failure to the approved prototype (`changes-redesign`, 11-18/19). No Daemon method, Message or contract change.
+Module: `apps/desktop/src/changes/`, the fake App and the U26 harness. Ids: U7854a, U7854b, U7854c, U7854d, U7854e, U7854f. Work order: [#7854](https://github.com/saadshahd/roundup/issues/7854). Owner, 2026-11-20: the approved prototype wins over a design-critic Check it breaks; 2026-11-21: keep new files listed and label them New. The view of #7674, #7675 and #7678 holds; this brings its rows, insets, new-file word and failure to the approved prototype (`changes-redesign`, 11-18/19). No Daemon method, Message or contract change.
 
 **Precedence.** A design check (the critic, a D-check) that reads a decision here as a defect changes how it is drawn, never the decision. When both cannot hold, `ask` (`flag:needs-user`).
 
@@ -46,7 +46,7 @@ Checks on main (numbered references, not claims that this specification implemen
 
 # UI: the Changes view draws a file before it scrolls in, on one ground, with one bar (U8031a–U8031d)
 
-Module: `apps/desktop/src/changes/`, the fake App and `loop/`. Ids: U8031a, U8031b, U8031c, U8031d. Work order: [#8031](https://github.com/roundup-app/roundup/issues/8031). Owner, 2026-11-27: the Changes view "flashes a lot when I scroll", near the file bar, as new files come in. No Daemon method, Message or contract change. Implementation is a dependent Issue; this PR specifies.
+Module: `apps/desktop/src/changes/`, the fake App and `loop/`. Ids: U8031a, U8031b, U8031c, U8031d. Work order: [#8031](https://github.com/saadshahd/roundup/issues/8031). Owner, 2026-11-27: the Changes view "flashes a lot when I scroll", near the file bar, as new files come in. No Daemon method, Message or contract change. Implementation is a dependent Issue; this PR specifies.
 
 **The class.** A region that starts preparing only when it is visible, with a placeholder whose ground or height differs from what replaces it. Every lazily mounted list or reader under `apps/desktop/src/` is audited for it and each hit is fixed.
 

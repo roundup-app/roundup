@@ -124,7 +124,8 @@ it("u3311_a_door_hand_off_reveals_folded_destinations_without_stealing_focus", a
   fireEvent.input(input, { target: { value: "keep writing" } });
   input.focus();
   m.store.todos = m.store.todos.map(todo => todo.id === 3 ? { ...todo, owner } : todo.id === 4 ? { ...todo, owner: other } : todo);
-  m.app.emit({ ...todoEvent("todo.updated", m.store.todos[2]!), actor: owner });
+
+  for (const row of [m.store.todos[2]!, m.store.todos[3]!]) m.app.emit({ ...todoEvent("todo.updated", row), actor: owner });
   await waitFor(() => expect(document.querySelector('[data-shelf-group="a"] [data-todo="3"]')).toBeTruthy());
   await waitFor(() => expect(document.querySelector('[data-shelf-group="b"] [data-todo="4"]')).toBeTruthy());
   expect(document.querySelector('[data-shelf-group="a"] .shelf-group-body')?.hasAttribute("hidden")).toBe(false);

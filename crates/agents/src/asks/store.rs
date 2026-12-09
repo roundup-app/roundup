@@ -171,13 +171,25 @@ impl Store {
         })
     }
 
-    pub(super) fn replace(&mut self, id: &str, parts: &[Part]) -> Result<(), StoreError> {
-        let tx = self.0.transaction()?;
+    /// U8047f: writes nothing and returns false when the owner dropped a part since the caller read it.
+    pub(super) fn replace(&mut self, id: &str, parts: &[Part]) -> Result<bool, StoreError> {
+        let tx = self
+            .0
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let dropped: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM ask_parts WHERE ask=? AND state=?",
+            params![id, state(State::Dropped)?],
+            |row| row.get(0),
+        )?;
+        if dropped > 0 {
+            return Ok(false);
+        }
         tx.execute("DELETE FROM ask_parts WHERE ask=?", [id])?;
         for (ord, part) in parts.iter().enumerate() {
             write_part(&tx, id, ord, part)?;
         }
-        Ok(tx.commit()?)
+        tx.commit()?;
+        Ok(true)
     }
 
     pub(super) fn update(

@@ -111,7 +111,7 @@ describe("u138 two rows leaving together fall back when each named the other as 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Complete todo 2" }));
     await waitFor(() => expect(todoCallsTo(mounted.app, "todo.complete")).toHaveLength(2));
 
-    mounted.app.emit(todoEvent("todo.updated", { ...mounted.store.todos.find((candidate) => candidate.id === 1)! }));
+    for (const id of [1, 2]) mounted.app.emit(todoEvent("todo.updated", { ...mounted.store.todos.find((candidate) => candidate.id === id)! }));
 
     await waitFor(() => expect(screen.queryByRole("button", { name: /^(?:Idle|Blocked|Done) #1 / })).toBeNull());
     await waitFor(() => expect(screen.queryByRole("button", { name: /^(?:Idle|Blocked|Done) #2 / })).toBeNull());

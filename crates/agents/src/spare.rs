@@ -44,9 +44,6 @@ impl Refresh {
     }
 }
 
-/// G2d: how often the Project's remote is fetched while `worktrees` is on.
-const REFRESH_EVERY: Duration = Duration::from_secs(120);
-
 /// Runs one command of `prepare` or `refresh` in a Spare Worktree and answers its exit code.
 #[async_trait]
 pub trait RunsSetup: Send + Sync {
@@ -404,29 +401,15 @@ impl Agents {
         self.shared.keep_spares().await;
     }
 
-    /// G2d: refresh the Project's remote refs now and every two minutes while `worktrees` is on.
-    /// Call once after `Agents::open`.
-    pub fn keep_fresh(&self) {
-        self.keep_fresh_every(REFRESH_EVERY);
+    /// G2d: refresh the Project's remote refs once, as the Project opens. Later refreshes run on
+    /// a change signal: a turn-on, a spawn's exec or `pushed`, never a timer.
+    pub fn refresh_on_open(&self) {
+        self.shared.refresh_remote_later();
     }
 
-    /// `keep_fresh` on the period `every`, which a test shortens to watch several rounds.
-    pub fn keep_fresh_every(&self, every: Duration) {
-        let shared = self.shared.me.clone();
-        tokio::spawn(async move {
-            let mut tick = tokio::time::interval(every);
-            let mut opened = true;
-            loop {
-                tick.tick().await;
-                let Some(shared) = shared.upgrade() else {
-                    return;
-                };
-                if opened || shared.worktrees_on() {
-                    shared.refresh_remote().await;
-                }
-                opened = false;
-            }
-        });
+    /// G2d: roundup pushed to the Project's remote, so its refs are fetched once.
+    pub fn pushed(&self) {
+        self.shared.refresh_remote_later();
     }
 
     /// The command and exit code the last failed `prepare` or `refresh` named.

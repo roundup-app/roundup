@@ -427,10 +427,6 @@ fn lean_args(spec: &Spec<'_>, facts: &Facts) -> Vec<String> {
             if spec.mcp() { with } else { without }.into(),
         ]);
     }
-    // CC3: a child reads only the servers in its own config; the user-started Agent never gets here.
-    if spec.role != Role::Door {
-        argv.push("--strict-mcp-config".into());
-    }
     if !facts.delivery.skills.is_empty() {
         argv.extend(["--plugin-dir".into(), path(&spec.paths.extras)]);
     }

@@ -1,6 +1,6 @@
 # Choosing work focuses its Terminal
 
-Acceptance for [#5742](https://github.com/roundup-app/roundup/issues/5742). Journey: Intervene — choose the requesting Agent and type into its Terminal without another click. This specification changes acceptance only; every test named below as planned belongs to implementation.
+Acceptance for [#5742](https://github.com/saadshahd/roundup/issues/5742). Journey: Intervene — choose the requesting Agent and type into its Terminal without another click. This specification changes acceptance only; every test named below as planned belongs to implementation.
 
 ## Precedence
 

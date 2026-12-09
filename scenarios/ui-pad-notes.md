@@ -2,7 +2,7 @@
 
 Module: `apps/desktop/src/pads/`, the fake App and fixtures. Ids: U7705a–U7705f.
 
-Work order: [#7705](https://github.com/roundup-app/roundup/issues/7705). Owner, 2026-11-18: select text in a Pad an Agent wrote, add a note, and send it back quoting the selection. Rejected by the owner: Plannotator or any browser tab, a plan-approval step, a thread, an outline for long Pads, notes stored in the Pad text.
+Work order: [#7705](https://github.com/saadshahd/roundup/issues/7705). Owner, 2026-11-18: select text in a Pad an Agent wrote, add a note, and send it back quoting the selection. Rejected by the owner: Plannotator or any browser tab, a plan-approval step, a thread, an outline for long Pads, notes stored in the Pad text.
 
 ```text
 Pad Drawer → select text → Add note → Save → Send note: <Agent>

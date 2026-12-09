@@ -166,5 +166,23 @@
     "file": "crates/rpc/tests/sp8684c_spool.rs",
     "symbol": "oc8711i_a_spool_folder_unseen_for_the_window_is_removed",
     "reason": "Test backdates Spool folder mtimes to exercise the expiry window."
+  },
+  {
+    "telltale": "system-time",
+    "file": "crates/agents/src/claude_code/overview_cache.rs",
+    "symbol": "read_new",
+    "reason": "Wall-clock instant of a file read, carried to the App for a stale chip's age; TR8929e."
+  },
+  {
+    "telltale": "system-time",
+    "file": "crates/agents/src/claude_code/printed.rs",
+    "symbol": "PrintedCache::advance",
+    "reason": "Wall-clock instant of a file read, carried to the App for a stale chip's age; TR8929e."
+  },
+  {
+    "telltale": "system-time",
+    "file": "crates/agents/tests/transcript_reads.rs",
+    "symbol": "tr8929e_a_copy_carries_the_time_of_its_read",
+    "reason": "Test brackets the wall-clock instant of a read between two reference clocks."
   }
 ]

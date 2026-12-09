@@ -37,7 +37,7 @@ jobs:
           key: rupd-${{ runner.os }}-${{ env.ROUNDUP_COMMIT }}
       - if: steps.rupd.outputs.cache-hit != 'true'
         run: |
-          git clone https://github.com/roundup-app/roundup "$RUNNER_TEMP/roundup"
+          git clone https://github.com/saadshahd/roundup "$RUNNER_TEMP/roundup"
           git -C "$RUNNER_TEMP/roundup" checkout "$ROUNDUP_COMMIT"
           cargo build --release -p rupd --manifest-path "$RUNNER_TEMP/roundup/Cargo.toml"
           install -D "$RUNNER_TEMP/roundup/target/release/rupd" ~/.roundup/bin/rupd
@@ -69,7 +69,7 @@ jobs:
           key: rupd-${{ runner.os }}-${{ env.ROUNDUP_COMMIT }}
       - if: steps.rupd.outputs.cache-hit != 'true'
         run: |
-          git clone https://github.com/roundup-app/roundup "$RUNNER_TEMP/roundup"
+          git clone https://github.com/saadshahd/roundup "$RUNNER_TEMP/roundup"
           git -C "$RUNNER_TEMP/roundup" checkout "$ROUNDUP_COMMIT"
           cargo build --release -p rupd --manifest-path "$RUNNER_TEMP/roundup/Cargo.toml"
           install -D "$RUNNER_TEMP/roundup/target/release/rupd" ~/.roundup/bin/rupd

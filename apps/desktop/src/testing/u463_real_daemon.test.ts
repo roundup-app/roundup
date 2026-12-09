@@ -133,7 +133,7 @@ const width = 1280;
         ["type", ".pane-screen textarea", "u463 real request"],
         ["press", "Enter"],
         ["wait", "--fn", `window.__u463Calls.some(call => call.method === 'terminal.write' && call.params.id === '${doorOf(workstream)!.terminal_id}')`],
-        ["wait", "--fn", `window.__u463Calls.some(call => call.method === 'todo.list' && call.outcome.result?.some(todo => todo.title === 'u463 real request'))`]
+        ["wait", "--fn", `window.__u463Calls.some(call => call.method === 'todo.get' && call.outcome.result?.title === 'u463 real request')`]
       );
       expect((await app.rpc("message.list", { to: null, status: null })).map((message) => message.body)).not.toContain("u463 real request");
       expect((await app.rpc("todo.list", null)).map((todo) => todo.title)).toContain("u463 real request");

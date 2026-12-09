@@ -1,6 +1,6 @@
 # What users feel is measured, and rule 7's budgets sit at the owner's bars (FC8936)
 
-Module: `crates/rpc` (`src/busy.rs`), `crates/rupd`, `crates/perf`, `tools/release/` (`soak.py`), the `justfile`, `docs/perf.md`. Ids: FC8936a–FC8936e. Work order: [#8936](https://github.com/roundup-app/roundup/issues/8936) (extends CB8787, HD8493). Terms: Daemon, Project, Agent, Terminal (`GLOSSARY.md`). Principles: P10. Rule 7 holds; the owner picked the bars below.
+Module: `crates/rpc` (`src/busy.rs`), `crates/rupd`, `crates/perf`, `tools/release/` (`soak.py`), the `justfile`, `docs/perf.md`. Ids: FC8936a–FC8936e. Work order: [#8936](https://github.com/saadshahd/roundup/issues/8936) (extends CB8787, HD8493). Terms: Daemon, Project, Agent, Terminal (`GLOSSARY.md`). Principles: P10. Rule 7 holds; the owner picked the bars below.
 
 On 2026-12-07 `rup busy` named 134 s of 599 s of Daemon CPU (22%), 76% sat in no row, children's CPU appeared in no figure, and the web view held 1.39 GB footprint that no run measures. Every CPU figure below is a process CPU-time delta, never `ps` %CPU or `rup busy` alone. Tests inject the clock, the CPU reading and the footprint reading unless a row names a real process.
 

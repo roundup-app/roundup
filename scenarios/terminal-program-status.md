@@ -1,6 +1,6 @@
 # Terminal program status
 
-Module: `crates/terminal` (PS1–PS6), `crates/rupd` with `crates/contracts` (PS7–PS9) and `apps/desktop` (PS10–PS12). Ids: PS1–PS12. Work order: [#5227](https://github.com/roundup-app/roundup/issues/5227); implementation Issues #5228 (parse), #5229 (fold), #5230 (App), in that order. Principles served: P3, P4 (`PRINCIPLES.md`). Term: **Program status** (`GLOSSARY.md`).
+Module: `crates/terminal` (PS1–PS6), `crates/rupd` with `crates/contracts` (PS7–PS9) and `apps/desktop` (PS10–PS12). Ids: PS1–PS12. Work order: [#5227](https://github.com/saadshahd/roundup/issues/5227); implementation Issues #5228 (parse), #5229 (fold), #5230 (App), in that order. Principles served: P3, P4 (`PRINCIPLES.md`). Term: **Program status** (`GLOSSARY.md`).
 
 Outside evidence: the Program Status Protocol, OSC 7501, rev 0.4 (https://www.superlogical.com/rex/docs/build/program-status), read by Rex. Any program in a Terminal can report that it is working, waiting on the user, done or failed, and why; roundup shows that state as it shows an Agent's Kind. This file fixes the wire syntax, limits and lifetime (PS1–PS6), how records become one Terminal Status (PS7), how it is published (PS8), how it meets Agents (PS9) and how the App shows it (PS10, PS11). Merging this specification delivers no runtime change.
 

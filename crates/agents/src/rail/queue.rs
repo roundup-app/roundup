@@ -53,6 +53,32 @@ impl Rail {
             .collect::<Result<_, _>>()?)
     }
 
+    /// Replace the Workstreams flagged running with `now`; whether the set differed.
+    pub fn running_replace(&mut self, now: &[String]) -> Result<bool, StoreError> {
+        let mut ids = now
+            .iter()
+            .map(|id| id.parse::<i64>())
+            .collect::<Result<Vec<_>, _>>()?;
+        ids.sort_unstable();
+        let tx = self.db.transaction()?;
+        let last = tx
+            .prepare("SELECT workstream FROM workstream_running ORDER BY workstream")?
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        if last == ids {
+            return Ok(false);
+        }
+        tx.execute("DELETE FROM workstream_running", [])?;
+        for id in ids {
+            tx.execute(
+                "INSERT INTO workstream_running (workstream) VALUES (?)",
+                [id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Append `workstream` (a Rail id) last; `after` is the Todo it waits for.
     pub fn queue_push(&mut self, workstream: &str, after: Option<u32>) -> Result<(), StoreError> {
         let id: i64 = workstream.parse()?;

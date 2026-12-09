@@ -37,12 +37,12 @@ class Release(unittest.TestCase):
         return path
 
     def test_c9b_binary_size_boundary(self):
-        for size, code in [(20_999_999, 0), (21_000_000, 1), (21_000_001, 1)]:
+        for size, code in [(24_999_999, 0), (25_000_000, 1), (25_000_001, 1)]:
             with self.subTest(size=size):
                 result = self.run_check("binary", self.file("daemon-bin", size))
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertIn(str(size), result.stdout)
-                self.assertIn("21000000", result.stdout)
+                self.assertIn("25000000", result.stdout)
 
     def test_c9b_missing_binary_is_an_observer_error(self):
         path = self.root / "absent"

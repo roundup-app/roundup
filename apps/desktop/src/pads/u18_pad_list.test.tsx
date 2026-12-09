@@ -13,7 +13,7 @@ afterEach(cleanup);
 
 describe("u18 list and ownership", () => {
   // u3736_pads_group_by_home_once_each replaces the simple name-list proof.
-  it("u18_pad_changed_refetches_pad_list_and_logs_no_touch", async () => {
+  it("u18_pad_changed_for_a_new_pad_refetches_pad_list_after_pad_get_and_logs_no_touch", async () => {
     const { app, state, calls } = await openShelf([padOf("auth-notes", AGENT)]);
     await screen.findByText("auth-notes");
     state.pads = [...state.pads, padOf("migrate-plan", AGENT)];
@@ -29,7 +29,7 @@ describe("u18 list and ownership", () => {
       calls().filter(
         (method) => method !== "daemon.ping" && method !== "terminal.scheme" && method !== "rail.tree" && method !== "terminal.list" && method !== "workstream.queue" && method !== "deliverable.list",
       ),
-    ).toEqual(["pad.list", "pad.list"]);
+    ).toEqual(["pad.list", "pad.get", "pad.list"]);
     await waitFor(() => expect(calls()).not.toContain("pad.read"));
   });
 
@@ -69,48 +69,13 @@ describe("u18 list and ownership", () => {
 
     await screen.findByText("added");
   });
-
-  it("u18_an_older_pad_list_reply_that_arrives_late_never_wins", async () => {
-    const { app } = await openShelf([padOf("auth-notes", AGENT)]);
-    await screen.findByText("auth-notes");
-    const replies: ReturnType<typeof deferred<Pad[]>>[] = [];
-    app.handlers["pad.list"] = () => {
-      const reply = deferred<Pad[]>();
-      replies.push(reply);
-
-      return reply.promise;
-    };
-
-    app.emit({
-      actor: AGENT,
-      name: "pad.changed",
-      data: { name: "auth-notes" },
-    });
-    await waitFor(() => expect(replies.length).toBe(1));
-    app.emit({
-      actor: AGENT,
-      name: "pad.changed",
-      data: { name: "auth-notes" },
-    });
-    await waitFor(() => expect(replies.length).toBe(2));
-    const newest = replies.length - 1;
-
-    replies.at(-1)?.resolve([padOf("newest", AGENT)]);
-    await screen.findByText("newest");
-    replies
-      .slice(0, newest)
-      .forEach((older) => older.resolve([padOf("older", AGENT)]));
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(screen.queryByText("older")).toBeNull();
-  });
+  // Rule 10: u20_an_older_pad_get_reply_that_arrives_late_never_wins proves a late older reply never wins.
 });
 
 it("u3736_pads_group_by_home_once_each", async () => {
   const { app, connected } = await openShelf([
-    { ...padOf("Beta", AGENT), home: "w1" },
     { ...padOf("alpha", USER), home: "w1" },
+    { ...padOf("Beta", AGENT), home: "w1" },
     { ...padOf("Elsewhere", AGENT), home: "w2" },
     padOf("Root", AGENT),
   ]);
@@ -118,10 +83,6 @@ it("u3736_pads_group_by_home_once_each", async () => {
   const tree = [workstream("w2", { name: "Second", order: 0 }), workstream("w1", { name: "First", order: 1 }), workstream("empty", { order: 2 }), agent("maker", "done", "stopped", { parent: "w1" })];
   app.handlers["rail.tree"] = () => tree;
   // pad.list already guarantees P3 order; this connected observer checks that grouping keeps it.
-  app.handlers["pad.list"] = () => [
-    { ...padOf("alpha", USER), home: "w1" }, { ...padOf("Beta", AGENT), home: "w1" },
-    { ...padOf("Elsewhere", AGENT), home: "w2" }, padOf("Root", AGENT),
-  ];
   await connected.rail.refresh();
   app.emit({ actor: USER, name: "pad.changed", data: { name: "alpha" } });
   const membership = () => [...document.querySelectorAll('.pads-tab [data-shelf-group]')].map(group => [group.getAttribute("data-shelf-group"), [...group.querySelectorAll("[data-pad]")].map(row => row.getAttribute("data-pad"))]);
@@ -137,7 +98,7 @@ it("u3736_pads_group_by_home_once_each", async () => {
   fireEvent.click(control);
   await waitFor(() => expect(control.getAttribute("aria-expanded")).toBe("false"));
   app.emit({ actor: USER, name: "pad.changed", data: { name: "alpha" } });
-  await waitFor(() => expect(app.calls.filter(call => call.method === "pad.list")).toHaveLength(3));
+  await waitFor(() => expect(app.calls.filter(call => call.method === "pad.get")).toHaveLength(2));
   expect(control.getAttribute("aria-expanded")).toBe("false");
 });
 

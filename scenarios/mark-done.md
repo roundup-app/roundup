@@ -1,6 +1,6 @@
 # The user marks a `needs-you` done (U7915a to U7915f)
 
-Module: `apps/desktop/src/rail` and `apps/desktop/src/state`. Ids: U7915a to U7915f. Work order: [#7915](https://github.com/roundup-app/roundup/issues/7915). Journey: Understand → Intervene (`.agents/data/journey.md`).
+Module: `apps/desktop/src/rail` and `apps/desktop/src/state`. Ids: U7915a to U7915f. Work order: [#7915](https://github.com/saadshahd/roundup/issues/7915). Journey: Understand → Intervene (`.agents/data/journey.md`).
 
 Source: the owner, 2026-11-24: "there should always be a way for the user to mark needs input like these as checked/done". A plain report that closed with "stays your call" showed the amber dot, and only the Agent's next turn could clear it (A7180c). This amends A7180c, U5502 and U3566a only so far as the owner may clear a `needs-you` mark by choice; opening an Agent still leaves it set. Words: **Mark done** is the action; a **mark** is a `needs-you` Status the owner marked done. It reuses U5151c's dismissal: the same key (Agent id, Attempt, Status revision), the same per-Project storage, no new RPC, no contract change and no new Status kind. The implementation PR adds the code term for the action to `GLOSSARY.md`.
 

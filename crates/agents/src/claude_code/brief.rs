@@ -474,7 +474,7 @@ const FEEDBACK_RULE: &str = "\
 ## Reporting a roundup problem
 
 When a roundup tool, a roundup hook or the App fails or misbehaves, call `feedback_draft` with the text of a report: which roundup tool, hook or App action failed, its error text and what you were doing. A failure of your own project's code (its build, tests or commands) gets no draft. \
-Before you draft, search the open Issues on roundup-app/roundup with your own tools; when one matches, pass its number as `issue`. The draft waits for the user, who reads it and sends it; a later call replaces it.
+Before you draft, search the open Issues on saadshahd/roundup with your own tools; when one matches, pass its number as `issue`. The draft waits for the user, who reads it and sends it; a later call replaces it.
 
 ";
 

@@ -75,7 +75,7 @@ describe("u17 Todo detail", () => {
     expect(app.calls.map((call) => call.method).filter((method) => method === "todo.getHistory" || method === "todo.readHistory")).toEqual(["todo.getHistory", "todo.readHistory"]);
   });
 
-  it("u17_a_background_refresh_never_calls_todo_get_again", async () => {
+  it("u17_a_background_refresh_calls_todo_get_once_for_the_list_and_never_again_for_the_drawer", async () => {
     const { app, store } = await openDrawerOf(/#5/);
     const reads = callsTo(app, "todo.get").length;
     store.todos = shelf().map((each) => (each.id === 5 ? { ...each, title: "renamed" } : each));
@@ -83,7 +83,7 @@ describe("u17 Todo detail", () => {
     app.emit(todoEvent("todo.updated", { ...blocked(), title: "renamed" }));
     await within(drawer()).findByText("renamed", { selector: ":not(.todo-breadcrumb-title)" });
 
-    expect(callsTo(app, "todo.get")).toHaveLength(reads);
+    expect(callsTo(app, "todo.get")).toHaveLength(reads + 1);
   });
 
   it("u17_an_event_changes_what_the_open_drawer_shows", async () => {

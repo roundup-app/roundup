@@ -1,6 +1,6 @@
 # Desktop: shell commands do no file or process work on the main thread (U8894a–U8894c)
 
-Module: `crates/desktop/src/` (`commands.rs`, `feedback.rs`, `projects.rs`) and `crates/desktop/tests/`. Ids: U8894a, U8894b, U8894c. Work order: [#8894](https://github.com/roundup-app/roundup/issues/8894). No contract, RPC, App seam command, Token or glossary term; no command's reply changes. Tauri runs a plain `fn` command on the main thread, and an `async fn` or `#[tauri::command(async)]` off it.
+Module: `crates/desktop/src/` (`commands.rs`, `feedback.rs`, `projects.rs`) and `crates/desktop/tests/`. Ids: U8894a, U8894b, U8894c. Work order: [#8894](https://github.com/saadshahd/roundup/issues/8894). No contract, RPC, App seam command, Token or glossary term; no command's reply changes. Tauri runs a plain `fn` command on the main thread, and an `async fn` or `#[tauri::command(async)]` off it.
 
 **U8894a a command that reads, writes or spawns runs off the main thread.** Given the shell's `#[tauri::command]` functions, when the Project, capture and path commands below are called, then each is `async` (or `#[tauri::command(async)]`) and returns the reply it returned before (test: `u8894a_*` in `crates/desktop/tests/`; the shell's existing command tests stay green):
 

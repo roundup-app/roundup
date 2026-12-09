@@ -145,7 +145,7 @@ impl Fixture {
     }
 
     /// Waits until no GitHub ask is queued or running and the worker folded what they marked: idle
-    /// for several turns, as a recompute in flight shows none of them. Far less than `PENDING`
+    /// for several turns, and none is being folded. Far less than `PENDING`
     /// passes, so a settle never starts a periodic ask of its own.
     async fn settle(&self) {
         let holds = &self.shared.worktree_holds;
@@ -157,9 +157,22 @@ impl Fixture {
             std::thread::park_timeout(Duration::from_millis(10));
             let idle = holds.asks.lock().unwrap().is_empty()
                 && holds.asking.lock().unwrap().is_empty()
-                && holds.dirty.lock().unwrap().is_empty();
+                && holds.dirty.lock().unwrap().is_empty()
+                && holds.folding.lock().unwrap().is_empty();
             quiet = if idle { quiet + 1 } else { 0 };
             assert!(Instant::now() < deadline, "GitHub asks did not finish");
+        }
+    }
+
+    /// Waits, in real time, for `done`: a change the OS reports to a watcher thread reaches the
+    /// hold only when that thread runs, which `settle` cannot see.
+    async fn until(&self, what: &str, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what} never arrived");
+            tokio::time::advance(Duration::from_millis(10)).await;
+            tokio::task::yield_now().await;
+            std::thread::park_timeout(Duration::from_millis(10));
         }
     }
 
@@ -269,6 +282,38 @@ async fn wf8928d_reads_start_no_child() {
     assert_eq!(spawn_calls(), spawns, "{:?}", spawn_rows());
     let after: Vec<_> = fixture.ids.iter().map(|id| fixture.reads(id)).collect();
     assert_eq!(after, reads);
+}
+
+#[tokio::test(start_paused = true)]
+async fn cs8908d_a_head_move_reads_that_worktree_once() {
+    let fixture = Fixture::new(10, no_pull(), false).await;
+    let reads: Vec<_> = fixture.ids.iter().map(|id| fixture.reads(id)).collect();
+    let before = spawn_calls();
+    let record = fixture
+        .shared
+        .node(&fixture.ids[0])
+        .unwrap()
+        .worktree()
+        .unwrap();
+    let path = Path::new(&record.path);
+    std::fs::write(path.join("work"), "x").unwrap();
+    git(path, &["add", "work"]);
+    git(path, &["commit", "-q", "-m", "work"]);
+    spin(Duration::from_millis(1000)).await;
+    assert_eq!(
+        fixture
+            .agents
+            .worktree_state(&fixture.ids[0], false)
+            .await
+            .unwrap()
+            .ahead,
+        1
+    );
+    assert_eq!(fixture.reads(&fixture.ids[0]).counts, reads[0].counts + 1);
+    for (id, before) in fixture.ids.iter().zip(&reads).skip(1) {
+        assert_eq!(fixture.reads(id), *before);
+    }
+    assert_eq!(spawn_calls(), before);
 }
 
 #[tokio::test(start_paused = true)]
@@ -478,6 +523,7 @@ async fn wf8928g_push_and_agent_gh_command_trigger_one_ask() {
         Path::new(&record.path),
         &["push", "-q", "mirror", &record.branch],
     );
+    fixture.until("the push's ask", || asks(&gh) >= 2).await;
     fixture.settle().await;
     assert_eq!(asks(&gh), 2);
     // An Agent's finished `gh` command asks once; another command asks nothing.

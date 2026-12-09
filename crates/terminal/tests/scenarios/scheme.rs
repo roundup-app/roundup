@@ -197,6 +197,29 @@ async fn u7029_the_daemon_sends_no_pixel_size_reply() {
 }
 
 #[tokio::test]
+async fn u7029c_a_reattach_after_a_restart_gives_the_core_a_zero_cell() {
+    let dir = tempfile::tempdir().unwrap();
+    let (terminals, _) = open(&dir);
+    terminals.keep_programs_across_restarts().unwrap();
+    let spawned = terminals.spawn(sh(dir.path(), "sleep 60")).await.unwrap();
+    let (core_id, adopted) = terminals.core_record(&spawned.id).unwrap().unwrap();
+    terminals.restart_core().await.unwrap();
+    terminals.reattach(&core_id, adopted, None).await.unwrap();
+    let log = terminals
+        .scratch_file("herdr-core-attach-displays")
+        .unwrap();
+    let displays: Vec<serde_json::Value> = std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    assert_eq!(displays.len(), 2, "{displays:?}");
+    for display in displays {
+        assert_eq!(display["cell"], serde_json::json!([0, 0]));
+    }
+}
+
+#[tokio::test]
 async fn u6144b_a_terminal_claims_only_this_emulator() {
     let dir = tempfile::tempdir().unwrap();
     let (terminals, _) = open(&dir);

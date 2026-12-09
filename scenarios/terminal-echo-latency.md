@@ -1,6 +1,6 @@
 # Terminal typing echo through the Daemon
 
-Module: `crates/herdr`, `crates/rupd` (`output.rs`) and `crates/rpc` (`client.rs`). Ids: TE9112a–TE9112c. Work order: [#9112](https://github.com/roundup-app/roundup/issues/9112); the Observer of TF8931d in `scenarios/terminal-binary-output.md` waits on it. Terms: Terminal, Daemon (`GLOSSARY.md`).
+Module: `crates/herdr`, `crates/rupd` (`output.rs`) and `crates/rpc` (`client.rs`). Ids: TE9112a–TE9112c. Work order: [#9112](https://github.com/saadshahd/roundup/issues/9112); the Observer of TF8931d in `scenarios/terminal-binary-output.md` waits on it. Terms: Terminal, Daemon (`GLOSSARY.md`).
 
 A keystroke echoed by a Terminal reaches the App through herdr, the Daemon and the shell. Measured on the Mac with 10 working Agents, the Daemon path's p50 is about 1.5 ms against 0.1 ms for a plain PTY, its p95 is 2.4 to 3.4 ms above the plain PTY's, and one echo in a Terminal beside a starting flood waits about 80 ms. The echo's p95 is at most 2 ms above a plain PTY's in every round, with a flood running in another Terminal included.
 

@@ -1,6 +1,6 @@
 # The panel catalogue grows by nine kinds for hum's waits, and rupd validates a `show` against it (EPC8068a–EPC8068e)
 
-Module: `crates/rupd` (`src/extensions/`, `hello`), `crates/contracts` (`src/extension.rs`), `contracts/generated/`, `contracts/extension/history/`, `crates/rupd/tests/`. Ids: EPC8068a–EPC8068e. Work order: [#8068](https://github.com/roundup-app/roundup/issues/8068). Part of the Extension panels chain (spec [#8049](https://github.com/roundup-app/roundup/issues/8049), `scenarios/extension-panels.md`); it builds on EP3, EP8, EP9 and EP11. No App drawing: the App draws the kinds in #8069 and #8070.
+Module: `crates/rupd` (`src/extensions/`, `hello`), `crates/contracts` (`src/extension.rs`), `contracts/generated/`, `contracts/extension/history/`, `crates/rupd/tests/`. Ids: EPC8068a–EPC8068e. Work order: [#8068](https://github.com/saadshahd/roundup/issues/8068). Part of the Extension panels chain (spec [#8049](https://github.com/saadshahd/roundup/issues/8049), `scenarios/extension-panels.md`); it builds on EP3, EP8, EP9 and EP11. No App drawing: the App draws the kinds in #8069 and #8070.
 
 Decided by the owner (2026-11-28):
 

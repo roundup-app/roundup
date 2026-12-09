@@ -1,6 +1,6 @@
 # Retire skill setup and show a plain cause for a blank Project path
 
-Work order: [#7505](https://github.com/roundup-app/roundup/issues/7505). Ids: A7505a, A7505b, A7505c. Module: `crates/agents` (`src/claude_code/`), `crates/rup`, `crates/rupd`, `crates/contracts`, `contracts/generated`, `crates/desktop` (Project routing), `apps/desktop/src/settings/`. Principles served: P4, P9 (`PRINCIPLES.md`).
+Work order: [#7505](https://github.com/saadshahd/roundup/issues/7505). Ids: A7505a, A7505b, A7505c. Module: `crates/agents` (`src/claude_code/`), `crates/rup`, `crates/rupd`, `crates/contracts`, `contracts/generated`, `crates/desktop` (Project routing), `apps/desktop/src/settings/`. Principles served: P4, P9 (`PRINCIPLES.md`).
 
 Decision (owner, 2026-11-18, from Settings › Agents showing "no Project is open at" and "Check that the path is writable, then try again." beside the switch "Teach other Claude Code sessions about roundup"): the whole feature goes. roundup's own Agents are unchanged: they get their tools, hooks and Brief at launch (`--settings`, `--mcp-config`, `--plugin-dir`). A Claude Code the user starts by hand in a roundup Terminal no longer reports its state to roundup. No code cleans up the skill or hook on a machine that ran `rup skill setup` (pre-release).
 

@@ -43,7 +43,8 @@ it("u6550d_escape_after_a_pointer_lift_slides_each_row_once", async () => {
   await wait(`document.querySelector('[data-dnd-placeholder]')`);
   await mouse("move", from.x + 6, from.y + 90);
   await wait(`!document.querySelector('.rail-row[data-id="auth"]')`);
-  // The sortable and the lift motion have run; a frame later the lifted layout is still.
+  // The lift slides the other rows; on a loaded runner they are still sliding two frames on, so the read below would take a place a row only passes through. Wait until no row has a translate animation left.
+  await wait(`[...document.querySelectorAll('.rail-row[data-id]')].every(row => row.getAnimations().every(animation => animation.playState === 'finished' || !/translate/.test(String(animation.effect?.getKeyframes().map(frame => Object.keys(frame))))))`);
   await page.until(`() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
 
   const lifted = await read<Record<string, number>>(`Object.fromEntries([...document.querySelectorAll('.rail-row[data-id]')].map(row => [row.dataset.id, row.getBoundingClientRect().top]))`);

@@ -179,12 +179,7 @@ async fn f8_the_door_keeps_f2_on_start_and_resume() {
 async fn assert_f8_argv(f: &Fixture, resume: bool) {
     let argv = crate::common::until_file(&f.dir.path().join("argv.txt")).await;
     let args: Vec<_> = argv.lines().collect();
-    assert_eq!(args.iter().filter(|&&arg| arg == "--tools").count(), 1);
-    let at = args.iter().position(|&arg| arg == "--tools").unwrap();
-    assert_eq!(
-        args[at + 1],
-        "Read,Grep,Glob,Bash,Write,Edit,Agent,ToolSearch,Skill,AskUserQuestion"
-    );
+    assert!(!args.contains(&"--tools"));
     assert_eq!(args.contains(&"--resume"), resume);
 }
 

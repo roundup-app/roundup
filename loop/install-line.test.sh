@@ -13,7 +13,7 @@ for path in /Applications/roundup.app "$HOME/.local/bin/herdr-core"; do
   if xattr -p com.apple.quarantine "$path" >/dev/null 2>&1; then echo "$path carries com.apple.quarantine" >&2; exit 1; fi
 done
 
-want="$(curl -fsSL https://github.com/roundup-app/roundup/releases/download/alpha/latest.json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
+want="$(curl -fsSL https://github.com/saadshahd/roundup/releases/download/alpha/latest.json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
 got="$(plutil -extract CFBundleShortVersionString raw -o - /Applications/roundup.app/Contents/Info.plist)"
 [ "$got" = "$want" ] || { echo "the App is $got, latest.json names $want" >&2; exit 1; }
 

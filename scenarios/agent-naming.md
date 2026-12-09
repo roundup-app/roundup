@@ -86,6 +86,24 @@ Observer: `un1b_a_rename_makes_no_message` in `crates/rupd/tests/` (real Daemon,
 
 Policy: Implementation scope is `crates/agents` (about 20 lines) and `crates/rupd`, with the `crates/rup` tests of the removed note, in one PR (rule 3): removing the note fails tests in both crates. `tell_renames` and its wiring are removed. No contract, App seam command or Token changes; U6380c, U6414a, U6747, A9 and A28 tests pass unchanged.
 
+## An agy, Codex or OpenCode Agent is named by its first prompt
+
+Acceptance for #9254. Specification only; the implementation is built from the Issue once these scenarios are on `main`. Extends A9 and A4688a to the three Engines whose Rail row keeps its starting name today. Policy — precedence: A4688a's switch, A28's explicit name and U6380c's user-given name apply to each unchanged. Policy — fold: a Signal from Codex or OpenCode carries the first prompt for naming only; CA3's and OA3's clauses that their Status and Kind fold nothing from a Signal stay as written. The vendor's prompt event is the source of the prompt, whether the user typed it or the launch passed it (`--prompt-interactive`, `--prompt`).
+
+**A9254a An agy Agent is named by its first prompt.** Given an agy Agent with Automatic renaming on and no name given, when its first `PreInvocation` payload arrives with `lastUserInput` `Fix the refresh race in token.ts`, then it is renamed by A9's rule (`Fix Refresh Race`, U6380a) and `rail.changed` is emitted; a later `PreInvocation` renames nothing. With the switch off, a given name or a user rename before the prompt, no rename is made. A payload with no `lastUserInput` consumes nothing.
+
+Observer: `a9254a_an_agy_agent_is_named_by_its_first_prompt` in `crates/agents/tests/scenarios/naming.rs` replays `crates/agents/src/agy/recorded/pre_invocation.json` through the Adapter and fails on `main`, where `agy::see` sets `prompt: None`; its off, given-name and user-rename cases extend the A4688a and A28 tests. Scope: `crates/agents/src/agy/` (policy).
+
+**A9254b A Codex Agent is named by its first prompt.** Given a Codex Agent with Automatic renaming on and no name given, when its `UserPromptSubmit` hook event arrives from `hooks.json` with the user's text, or the prompt the launch passed, then it is renamed by A9's rule and `rail.changed` is emitted, once; with the switch off, a given name or a user rename, no rename is made. `SessionStart` and `PreToolUse` events change no name.
+
+Observer: `a9254b_a_codex_agent_is_named_by_its_first_prompt` replays a payload recorded from codex-cli's real binary, kept under `crates/agents/src/codex/recorded/`, and fails on `main`, where the Adapter takes no Signal. The build records it; when the runner cannot run the binary, its `ask` requests a Mac recording (policy).
+
+**A9254c An OpenCode Agent is named by its first prompt.** Given an OpenCode Agent with Automatic renaming on and no name given, when its `chat.message` plugin event arrives with the user's text, or the prompt the launch passed, then it is renamed by A9's rule and `rail.changed` is emitted, once; with the switch off, a given name or a user rename, no rename is made. `session.created` and `session.updated` change no name.
+
+Observer: `a9254c_an_opencode_agent_is_named_by_its_first_prompt` replays a payload recorded from opencode's real binary, kept under `crates/agents/src/opencode/recorded/`, and fails on `main`, where the Adapter takes no Signal. Recording as for A9254b (policy).
+
+Policy — split: Codex's and OpenCode's Signal sources each need an install of the vendor's hook or plugin file in the Agent's launch folder. If either does not fit one run, it is filed as a child Issue blocked by #9254, and A9254b or A9254c is built there. Claude Code's naming tests (`a9_*`, `a28_*`, `u176_*` in `naming.rs`) stay green.
+
 ## Regression checks on main
 
 1. `scenarios/agents.md`, headings A9 and A28, and `crates/agents/tests/scenarios/naming.rs`, tests `a9_later_prompts_never_rename_the_agent`, `a9_a_rename_before_the_first_prompt_wins`, `a9_a_rename_while_the_agent_is_still_starting_wins_over_the_first_prompt` and `a28_a_given_name_survives_the_first_prompt`, hold first-prompt finality and explicit-name precedence.

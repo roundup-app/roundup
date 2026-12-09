@@ -150,7 +150,7 @@ Daemon stamps, echo identity, calibration bounds, retained hops and window-free
 proofs. The native observations above are unchanged; #3550 still owns full-chain
 native evidence and the production repair.
 
-The [2026-10-25 full-chain attempt](https://github.com/roundup-app/roundup/issues/3550#issuecomment-6396746360)
+The [2026-10-25 full-chain attempt](https://github.com/saadshahd/roundup/issues/3550#issuecomment-6396746360)
 at `7bf79624673a1e9b4823f9a99e3160435873a1db` exited 2: all three quiet-Mac
 runs timed out collecting a complete PERF line. Its complete report and console
 output are retained in [the observations](perf-keystroke-mac-observations.json).
@@ -168,7 +168,7 @@ Successful measurements continue to report through their measured shell.
 These are recorder repairs; #3550 remains open for full-chain observations,
 the measured production repair, shared Agent/shell input proof and idle/flood acceptance.
 
-The [2026-10-25 unlocked-screen attempt](https://github.com/roundup-app/roundup/issues/3550#issuecomment-6399443183)
+The [2026-10-25 unlocked-screen attempt](https://github.com/saadshahd/roundup/issues/3550#issuecomment-6399443183)
 at `c28f5bb554b038e065e0ab89b74a23a94efa4cf9` delivered all three reports, but
 exited 2: each Daemon hop had zero samples. The full owner report and all three
 run diagnostic directories' text are retained in
@@ -196,7 +196,7 @@ remain retained; the first valid full-chain observation follows.
 ### Valid full-chain idle baseline (2026-10-25)
 
 After #4047 merged, the [Mac observation at
-`8ec5a124f28f570bb980b73c8061242d0863e19e`](https://github.com/roundup-app/roundup/issues/3550#issuecomment-6399945881)
+`8ec5a124f28f570bb980b73c8061242d0863e19e`](https://github.com/saadshahd/roundup/issues/3550#issuecomment-6399945881)
 exited 0. The [retained observations](perf-keystroke-mac-observations.json)
 include the complete report, console output and all three diagnostic directories'
 text. All earlier observations remain. The command was
@@ -231,7 +231,7 @@ serialization or replacing base64. The dominant wait is consistent with the
 
 These are before-repair idle observations. The reported slowdown beside another
 Terminal's `yes` output has no full-chain native attribution yet.
-[#4067](https://github.com/roundup-app/roundup/issues/4067) supplies the missing
+[#4067](https://github.com/saadshahd/roundup/issues/4067) supplies the missing
 isolated flood observer before another native request. R20's repeatable
 Solo comparisons and R21's measured production repair, shared Agent/shell path
 proof and final idle/flood observations remain open in #3550. Passing idle runs
@@ -241,7 +241,7 @@ no production scheduling and requests no repeat of this idle baseline.
 
 ### Flood repair attempt (2026-10-29)
 
-The [flood observation at `b6fe73f7`](https://github.com/roundup-app/roundup/issues/3550#issuecomment-6400874363)
+The [flood observation at `b6fe73f7`](https://github.com/saadshahd/roundup/issues/3550#issuecomment-6400874363)
 (p95 19–20 ms, 0 dropped, `parsed_to_frame` p95 13 ms) is retained above. The
 flooding Terminal is a visible Bubble in the same webview, so its parse loop
 competes with the typing Terminal's frame. `screens.ts` now rests a backlogged

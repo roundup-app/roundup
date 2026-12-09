@@ -87,7 +87,13 @@ const open = (connected: ConnectedProject): Shared =>
       },
     });
 
-    const settled = () => reading ? new Promise<void>((resolve) => { waiting.push(resolve); }) : Promise.resolve();
+    const patching = new Set<Promise<void>>();
+
+    const settled = async () => {
+      if (reading) await new Promise<void>((resolve) => { waiting.push(resolve); });
+
+      while (patching.size > 0) await Promise.all(patching);
+    };
 
     // The write of an event handler lands before the read it asks for; a burst waits one microtask and shares one read.
     const reload = async (landed?: Landing) => {
@@ -98,21 +104,59 @@ const open = (connected: ConnectedProject): Shared =>
       await settled();
     };
 
+    const named = new Set<string>();
+
+    // RE8934a: a push reads the one row it names. A Pad the list does not hold, another creation under the name, or a failed read leaves the order to the Daemon: one `pad.list`.
+    const patch = (name: string) => {
+      if (named.has(name)) return;
+
+      named.add(name);
+
+      const patched = (async () => {
+        await Promise.resolve();
+        named.delete(name);
+
+        // A list read already asked may answer after this row's read; it answers first, so it never overwrites the newer row.
+        if (reading) await new Promise<void>((resolve) => { waiting.push(resolve); });
+
+        // `reload` waits for every patch, so a patch that falls back to it leaves the set first or it would wait on itself.
+        const fallback = () => {
+          patching.delete(patched);
+
+          return untrack(reload);
+        };
+
+        try {
+          const row = await connected.app.rpc("pad.get", { name });
+          const at = untrack(() => shelf.findIndex((pad) => pad.name === name));
+
+          if (at < 0 || untrack(() => shelf[at]?.incarnation) !== row.incarnation) return await fallback();
+
+          setShelf((draft) => { reconcile(row, "incarnation")(draft[at]); });
+          setRows(shelf);
+        } catch {
+          await fallback();
+        }
+      })();
+
+      patching.add(patched);
+      void patched.finally(() => patching.delete(patched));
+    };
+
     // An Event arrives outside every owner, so `reload` runs untracked.
     onCleanup(
       connected.events.subscribe((event) => {
         if (event.name === "pad.deleted") {
           setShelf((draft) => { reconcile(draft.filter((pad) => pad.name !== event.data.name), "incarnation")(draft); });
           setRows(shelf);
-          void untrack(reload);
-        } else if (event.name === "pad.changed") void untrack(reload);
+        } else if (event.name === "pad.changed") patch(event.data.name);
       }),
     );
 
     return { list: { pads: () => rows() ?? [], loaded: () => rows() !== undefined, failure, reload, settled }, users: 0, dispose };
   }));
 
-/** One `pad.list`, refetched on every `pad.changed` or `pad.deleted`, serves the Shelf and every Rail row (U58, U18); it logs no Touch. The fetch and the subscription end with the last reader. */
+/** One `pad.list`, patched by one `pad.get` per `pad.changed` and by removing the row on `pad.deleted`, serves the Shelf and every Rail row (U58, U18); it logs no Touch. The fetch and the subscription end with the last reader. */
 export const usePadList = (): PadList => {
   const connected = useConnectedProject();
   const entry = shared.get(connected) ?? open(connected);

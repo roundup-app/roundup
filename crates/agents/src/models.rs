@@ -161,6 +161,7 @@ pub fn check_listed(
     ] {
         if let Some(id) = id
             && !listed.iter().any(|choice| choice.id == *id)
+            && !(what == "model" && offer.id == agy::engine().0 && agy::is_tier(id))
         {
             return Err(invalid(format!(
                 "{what} {id:?} is not one the Engine lists"
@@ -311,6 +312,14 @@ mod tests {
             let err = check_engine(Some(engine)).unwrap_err();
             assert_eq!(err.code, code::INVALID_PARAMS);
         }
+    }
+
+    #[test]
+    fn ay5_agy_lists_its_tier_names_as_models_and_no_other_engine_does() {
+        assert!(check_listed(Some("agy"), Some("sonnet"), None).is_ok());
+        let err = check_listed(Some("agy"), Some("gpt-9"), None).unwrap_err();
+        assert_eq!(err.code, code::INVALID_PARAMS);
+        assert!(check_listed(Some("codex"), Some("sonnet"), None).is_err());
     }
 
     fn project() -> ProjectModels {

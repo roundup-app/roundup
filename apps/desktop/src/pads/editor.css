@@ -426,8 +426,65 @@
   margin-block: var(--space-4);
 }
 
+/* PV3: the whole 28 px row toggles; the chevron follows the label and turns to point down as the fold opens. */
 details[data-pad-agents] summary {
-  min-height: var(--space-5);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: calc(var(--space-5) + var(--space-1));
+  list-style: none;
+  transition: color var(--duration-press) var(--easing-out);
+}
+
+details[data-pad-agents] summary::-webkit-details-marker { display: none; }
+
+details[data-pad-agents] summary::after {
+  content: "";
+  flex: none;
+  inline-size: var(--space-3);
+  block-size: var(--space-3);
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / var(--space-3) no-repeat;
+  transition: transform var(--duration-fold) var(--easing-out);
+}
+
+details[data-pad-agents][open] summary::after { transform: rotate(90deg); }
+
+details[data-pad-agents] { interpolate-size: allow-keywords; }
+
+details[data-pad-agents]::details-content {
+  block-size: 0;
+  opacity: 0;
+  transform: translateY(calc(var(--space-1) * -1));
+  overflow: clip;
+  transition:
+    block-size var(--duration-layout) var(--easing-out),
+    opacity var(--duration-layout) var(--easing-out),
+    transform var(--duration-layout) var(--easing-out);
+}
+
+details[data-pad-agents][open]::details-content {
+  block-size: auto;
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  details[data-pad-agents] summary::after { transition: none; }
+
+  details[data-pad-agents]::details-content {
+    block-size: auto;
+    transform: none;
+    transition: opacity var(--duration-reduced) linear;
+  }
+}
+
+/* PV3: in the walk the body is the Markdown the Agent wrote, 20 px lines in a softer ink. */
+details[data-pad-agents] .pad-agents-body {
+  font-size: var(--pad-text-small);
+  line-height: calc(var(--space-5) - var(--space-1));
+  color: var(--grey);
+  padding-block: var(--space-1) var(--space-2);
 }
 
 details[data-pad-agents] textarea {
@@ -494,9 +551,38 @@ details[data-pad-heading] {
   text-indent: var(--length-zero);
 }
 
+/* PV1: a heading's fold mark is a chevron, shown on the heading's hover or focus and kept while it is folded; it turns to point down as the fold opens. */
 details[data-pad-heading] summary {
+  display: inline-flex;
+  align-items: center;
   min-height: var(--space-5);
+  list-style: none;
   cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--duration-fold) var(--easing-out);
+}
+
+details[data-pad-heading] summary::-webkit-details-marker { display: none; }
+
+details[data-pad-heading] summary::before {
+  content: "";
+  inline-size: var(--space-3);
+  block-size: var(--space-3);
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / var(--space-3) no-repeat;
+  transition: transform var(--duration-fold) var(--easing-out);
+}
+
+details[data-pad-heading][open] summary::before { transform: rotate(90deg); }
+
+:is(h1, h2, h3, h4, h5, h6):hover summary,
+details[data-pad-heading]:not([open]) summary,
+details[data-pad-heading] summary:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  details[data-pad-heading] summary { opacity: 1; }
 }
 
 details[data-pad-heading] summary:focus-visible,

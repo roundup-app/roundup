@@ -1,6 +1,6 @@
 # Start a Workstream's Door by Rail name
 
-Acceptance for [#4700](https://github.com/roundup-app/roundup/issues/4700). Extends A7 (`scenarios/agents.md`) to Workstream-name inputs of `rail.startDoor`, exposed as `rail_startDoor` through MCP. The Workstream's id remains its Door's canonical identity. This is a Workstream selection, including before its first Attempt, not an expansion of U4593's Agent-only selection (policy).
+Acceptance for [#4700](https://github.com/saadshahd/roundup/issues/4700). Extends A7 (`scenarios/agents.md`) to Workstream-name inputs of `rail.startDoor`, exposed as `rail_startDoor` through MCP. The Workstream's id remains its Door's canonical identity. This is a Workstream selection, including before its first Attempt, not an expansion of U4593's Agent-only selection (policy).
 
 **A4700a a newly created Workstream starts by Rail name.** Given an authorized caller and a fresh Project, when it calls `rail_createWorkstream {name: "todo-pad-views", parent: null}` and immediately calls `rail_startDoor {id: <selector>}`, then both `"todo-pad-views"` and `"name:todo-pad-views"` select that created Workstream and start its Door. Run each selector against a fresh fixture whose Workstream has no Attempt or Terminal before the start. The successful result identifies the created Workstream, and `rail.tree` and `terminal.list` show its live Door using that same identity and the returned Terminal; no replacement Workstream is created. Planned test: `a4700a_a_new_workstream_starts_by_rail_name`, parameterized by these two selectors.
 

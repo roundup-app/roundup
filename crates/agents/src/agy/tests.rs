@@ -279,6 +279,7 @@ impl Setup {
             cwd: &self.cwd,
             prompt: None,
             model: None,
+            effort: None,
             mcp: true,
             rup: &self.rup,
             resume: None,
@@ -465,4 +466,38 @@ fn ay2_discard_removes_the_launch_folder_and_nothing_beside_it() {
                 .any(|name| name.to_string_lossy().ends_with("-8"))
     );
     launch::discard_with(setup.var(), &setup.data, "7").unwrap();
+}
+
+#[test]
+fn ay5_a_tier_name_starts_its_gemini_model_at_the_resolved_effort() {
+    let cases = [
+        ("sonnet", Some("medium"), "gemini-4-hydrogen-medium"),
+        ("sonnet", Some("xhigh"), "gemini-4-hydrogen-high"),
+        ("haiku", Some("low"), "gemini-3.8-flash-low"),
+        ("haiku", None, "gemini-3.8-flash-medium"),
+        ("opus", Some("xhigh"), "gemini-4-neon-xhigh"),
+        ("opus", Some("high"), "gemini-4-neon-high"),
+    ];
+    for (tier, effort, id) in cases {
+        let setup = Setup::new();
+        let request = Request {
+            model: Some(tier),
+            effort,
+            ..setup.request()
+        };
+        let (argv, _) = launch_with(setup.var(), &request).unwrap();
+        assert_eq!(argv[5..], ["--model", id], "{tier} at {effort:?}");
+    }
+}
+
+#[test]
+fn ay5_a_listed_model_id_passes_through_as_given() {
+    let setup = Setup::new();
+    let request = Request {
+        model: Some("gemini-4-neon-low"),
+        effort: Some("high"),
+        ..setup.request()
+    };
+    let (argv, _) = launch_with(setup.var(), &request).unwrap();
+    assert_eq!(argv[5..], ["--model", "gemini-4-neon-low"]);
 }

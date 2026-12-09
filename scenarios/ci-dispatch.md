@@ -1,6 +1,6 @@
 # Manually dispatched check
 
-Acceptance for [#5915](https://github.com/roundup-app/roundup/issues/5915). Implementation scope: `.github/workflows/check.yml`, its aggregate-job comment and result predicate, plus a focused behavioral regression test beside the workflow at `.github/workflows/check.test.mjs`. No packaging cadence, lane selection, permissions, concurrency, draft admission or other workflow changes.
+Acceptance for [#5915](https://github.com/saadshahd/roundup/issues/5915). Implementation scope: `.github/workflows/check.yml`, its aggregate-job comment and result predicate, plus a focused behavioral regression test beside the workflow at `.github/workflows/check.test.mjs`. No packaging cadence, lane selection, permissions, concurrency, draft admission or other workflow changes.
 
 ## Checks on main
 

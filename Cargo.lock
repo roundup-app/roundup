@@ -3838,6 +3838,7 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "tokio",
 ]
 
@@ -4450,6 +4451,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -4540,6 +4542,7 @@ dependencies = [
  "stats_alloc",
  "storage",
  "subtle",
+ "sysinfo",
  "tempfile",
  "terminal",
  "thiserror 2.0.21",

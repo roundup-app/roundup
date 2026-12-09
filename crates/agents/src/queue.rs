@@ -19,6 +19,10 @@ impl Agents {
         Ok(self.shared.rail().queue_push(workstream, after)?)
     }
 
+    pub fn running_replace(&self, now: &[String]) -> Result<bool, RpcError> {
+        Ok(self.shared.rail().running_replace(now)?)
+    }
+
     pub fn queue_remove(&self, workstream: &str) -> Result<bool, RpcError> {
         Ok(self.shared.rail().queue_remove(workstream)?)
     }

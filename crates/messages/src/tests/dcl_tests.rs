@@ -278,6 +278,31 @@ async fn u6404a_a_stopped_receiver_gets_its_message_under_a_hold_and_a_running_o
     assert_eq!(written(&inbox), vec![vec![note.id]]);
 }
 
+/// TS10: an Agent shown working with nothing running (a lost title, an Esc the vendor left
+/// unreported) takes its Messages typed as input, and the Status change alone delivers them.
+#[tokio::test]
+async fn ts10_a_stalled_receiver_gets_its_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let (messages, rail, inbox, _) = open(dir.path());
+    let inner = &messages.inner;
+    let idle = lock(&rail.nodes)[0].clone();
+    let mut working = idle;
+    let status = working.door_mut().unwrap().status.as_mut().unwrap();
+    status.kind = Kind::Working;
+    status.label = "working".into();
+    lock(&rail.nodes)[0] = working.clone();
+    let note = pending(&messages, &Actor::daemon(), "are you there");
+    crate::nudge(inner, "m").await;
+    let seen = failure::with_waiting(inner, lock(&inner.store).get(note.id).unwrap().unwrap());
+    assert_eq!(seen.waiting.as_deref(), Some(failure::RECEIVER_BUSY));
+    assert!(written(&inbox).is_empty());
+
+    working.door_mut().unwrap().status.as_mut().unwrap().label = agents::STALLED.into();
+    lock(&rail.nodes)[0] = working;
+    crate::nudge(inner, "m").await;
+    assert_eq!(written(&inbox), vec![vec![note.id]]);
+}
+
 #[tokio::test]
 async fn u6307a_a_busy_receiver_keeps_the_messages_own_reason() {
     let dir = tempfile::tempdir().unwrap();

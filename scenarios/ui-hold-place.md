@@ -1,6 +1,6 @@
 # UI: A list holds the user's place when rows change above it (U8890a, U8890b, U8890c)
 
-Module: `apps/desktop` (the webview). Ids: U8890a, U8890b, U8890c. Work order: [#8890](https://github.com/roundup-app/roundup/issues/8890). Journey stage: Daily use (`.agents/data/journey.md`).
+Module: `apps/desktop` (the webview). Ids: U8890a, U8890b, U8890c. Work order: [#8890](https://github.com/saadshahd/roundup/issues/8890). Journey stage: Daily use (`.agents/data/journey.md`).
 
 When a Daemon push adds, removes or resizes rows above the part of a list the user reads, the rows read move. Only the Changes view (`changes/ModuleScroll.tsx`) and folds (`ui/fold.ts`) keep their place; the Rail, the Todos list, the Inbox, Pad content and Todo comments do not. The App runs in a WebKit view that may ignore native scroll anchoring, so the fix is code, not `overflow-anchor` CSS.
 

@@ -1,6 +1,6 @@
 # Resume unfinished work after a signal (RS8854)
 
-Module: `crates/agents` (`agent/run.rs`, `rail_view.rs`), `crates/storage` (the stored end). Ids: RS8854. Work order: [#8854](https://github.com/roundup-app/roundup/issues/8854), found by the review of #8826. Amends U7211d. Changes no RPC method, App seam command or Token (rule 4). Terms: Daemon, Agent, Terminal (`GLOSSARY.md`).
+Module: `crates/agents` (`agent/run.rs`, `rail_view.rs`), `crates/storage` (the stored end). Ids: RS8854. Work order: [#8854](https://github.com/saadshahd/roundup/issues/8854), found by the review of #8826. Amends U7211d. Changes no RPC method, App seam command or Token (rule 4). Terms: Daemon, Agent, Terminal (`GLOSSARY.md`).
 
 ## Checks on main
 

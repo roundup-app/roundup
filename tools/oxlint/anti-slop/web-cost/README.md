@@ -1,6 +1,6 @@
 # Web test cost inventory
 
-T3779c preparation for [#3828](https://github.com/roundup-app/roundup/issues/3828).
+T3779c preparation for [#3828](https://github.com/saadshahd/roundup/issues/3828).
 This inventories static runtime consumers of the two existing real-Daemon fixture
 roots. It does not enforce T3779a/b, create assertion/timeout exceptions, select a
 smoke, or cut tests. Those parts of the Issue remain open.
@@ -64,14 +64,14 @@ removed by other merged work; this PR claims no reduction for them.
 
 ## CI observations
 
-Source: successful [check run 40151611415](https://github.com/roundup-app/roundup/actions/runs/40151611415),
+Source: successful [check run 40151611415](https://github.com/saadshahd/roundup/actions/runs/40151611415),
 SHA `2698de9260d4dc273528c24d25f47eb971ec0be7`. Fetch each raw web job log with
 `--allow-escape-sequences`; `gh run view --log` did not preserve the complete
 machine reports in this observation.
 
 ```sh
 for job in 121044197456 121044197464 121044197487 121044197501 121044197509 121044197512 121044197524; do
-  gh api --allow-escape-sequences "repos/roundup-app/roundup/actions/jobs/$job/logs"
+  gh api --allow-escape-sequences "repos/saadshahd/roundup/actions/jobs/$job/logs"
 done > /tmp/base-web.log
 python3 loop/web-durations.py < /tmp/base-web.log > /tmp/base-durations.json
 ```

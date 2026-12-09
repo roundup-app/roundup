@@ -1,6 +1,6 @@
 # Terminal echo through herdr under a flood
 
-Module: `crates/herdr`, `crates/rupd` (`output.rs`) and `crates/terminal`. Ids: TE9163a–TE9163c. Work order: [#9163](https://github.com/roundup-app/roundup/issues/9163), which blocks [#9112](https://github.com/roundup-app/roundup/issues/9112) and [#9038](https://github.com/roundup-app/roundup/issues/9038). Terms: Terminal, Daemon (`GLOSSARY.md`).
+Module: `crates/herdr`, `crates/rupd` (`output.rs`) and `crates/terminal`. Ids: TE9163a–TE9163c. Work order: [#9163](https://github.com/saadshahd/roundup/issues/9163), which blocks [#9112](https://github.com/saadshahd/roundup/issues/9112) and [#9038](https://github.com/saadshahd/roundup/issues/9038). Terms: Terminal, Daemon (`GLOSSARY.md`).
 
 With one Terminal printing a 100 MB flood, a keystroke echoed by another Terminal waits up to 16.6 ms at p95 and 83–90 ms at max (Mac, load 8 or less, release build of `d031f85b38`, which holds the per-Terminal queues of TE9112b), against 0.07 ms for a plain PTY. The Daemon's own hops (TE9112a) take microseconds, so the wait sits in herdr's hop. Idle, the Daemon's p95 is 0.5–0.9 ms over a plain PTY and holds the bar. Neither cause nor fix changes a contract, an App seam command or a Token.
 

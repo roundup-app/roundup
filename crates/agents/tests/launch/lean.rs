@@ -80,18 +80,11 @@ fn lc1_each_role_launches_as_its_row() {
             };
             let argv = s.prepare_lean("7", role, &pair, None).unwrap();
             let tools = match (row, mcp) {
-                (Role::Door, true) => {
-                    Some("Read,Grep,Glob,Bash,Write,Edit,Agent,ToolSearch,Skill,AskUserQuestion")
-                }
-                (Role::Door, false) => {
-                    Some("Read,Grep,Glob,Bash,Write,Edit,Agent,Skill,AskUserQuestion")
-                }
                 (Role::Scout, true) => {
                     Some("Read,Grep,Glob,Write,Edit,Bash,ToolSearch,AskUserQuestion")
                 }
                 (Role::Scout, false) => Some("Read,Grep,Glob,Write,Edit,Bash,AskUserQuestion"),
-                (_, true) => Some(agents::claude_code::WORKER_TOOLS),
-                (_, false) => Some(agents::claude_code::WORKER_TOOLS_NO_MCP),
+                _ => None,
             };
             assert_eq!(Setup::after(&argv, "--tools"), tools, "{row:?} mcp={mcp}");
             assert!(!has(&argv, "--disable-slash-commands"), "{row:?}");
@@ -125,7 +118,7 @@ fn lc2_a_child_starts_from_its_own_settings() {
         );
         let argv = s.prepare_lean("7", role, &pair, None).unwrap();
         assert!(!has(&argv, "--setting-sources"));
-        assert_eq!(has(&argv, "--strict-mcp-config"), row != Role::Door);
+        assert!(!has(&argv, "--strict-mcp-config"));
         assert!(has(&argv, "--mcp-config"));
         let settings = read(Path::new(Setup::after(&argv, "--settings").unwrap()));
         if row == Role::Door {
@@ -202,16 +195,8 @@ async fn lc2_the_users_output_style_shapes_a_child() {
             }
             assert!(!env.contains_key("CLAUDE_CODE_DISABLE_AUTO_MEMORY"));
             assert_eq!(argv.iter().filter(|arg| *arg == "--plugin-dir").count(), 4);
-            let tools = match row {
-                Role::Door => {
-                    Some("Read,Grep,Glob,Bash,Write,Edit,Agent,ToolSearch,Skill,AskUserQuestion")
-                }
-                Role::Scout => Some("Read,Grep,Glob,Write,Edit,Bash,ToolSearch,AskUserQuestion"),
-                Role::Agent => pair
-                    .lean
-                    .is_some()
-                    .then_some(agents::claude_code::WORKER_TOOLS),
-            };
+            let tools = (row == Role::Scout)
+                .then_some("Read,Grep,Glob,Write,Edit,Bash,ToolSearch,AskUserQuestion");
             assert_eq!(Setup::after(&argv, "--tools"), tools);
             let settings = read(Path::new(Setup::after(&argv, "--settings").unwrap()));
             for key in user.as_object().unwrap().keys() {
@@ -259,10 +244,7 @@ async fn lc3_the_door_launches_with_the_users_setup_and_its_brief_omits_the_plai
         })
         .await
         .unwrap();
-    assert_eq!(
-        Setup::after(&argv, "--tools"),
-        Some("Read,Grep,Glob,Bash,Write,Edit,Agent,ToolSearch,Skill,AskUserQuestion")
-    );
+    assert_eq!(Setup::after(&argv, "--tools"), None);
     assert!(!has(&argv, "--disable-slash-commands"));
     assert!(!has(&argv, "--setting-sources"));
     assert_eq!(argv.iter().filter(|arg| *arg == "--plugin-dir").count(), 4);
@@ -718,7 +700,7 @@ fn lc11_the_doors_start_allows_no_shell_or_terminal_start() {
             "terminal_open",
             "terminal_write",
         ] {
-            assert!(!Setup::after(&argv, "--tools").unwrap().contains(forbidden));
+            assert!(Setup::after(&argv, "--tools").is_none_or(|tools| !tools.contains(forbidden)));
             assert!(
                 !allowed
                     .iter()

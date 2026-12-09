@@ -1,6 +1,6 @@
 # A failed side call leaves a quiet, useful log (SN1 to SN4)
 
-Module: `crates/agents`. Ids: SN1, SN2, SN3, SN4. Acceptance for [#8887](https://github.com/roundup-app/roundup/issues/8887), key `issue-noise-side-call-logs`. Terms: Agent, Daemon (`GLOSSARY.md`). Extends LH17 (`scenarios/links-header.md`) and A7180b (`scenarios/stop-needs-you.md`). Source: the owner's Project logs on a Mac, 2026-12-07: 567 lines of `links.log` and `stop-check.log` ended in `exit: exit status 1` with no cause, 44 in `timed out after N seconds`, 8 in `no answer in 20 seconds`, in bursts (four lines in 15 s for one Agent). No change to what an Agent's links or stop state show (LH4, A7180b); no turn or message text in a line (LH17); no contract, RPC method or Token.
+Module: `crates/agents`. Ids: SN1, SN2, SN3, SN4. Acceptance for [#8887](https://github.com/saadshahd/roundup/issues/8887), key `issue-noise-side-call-logs`. Terms: Agent, Daemon (`GLOSSARY.md`). Extends LH17 (`scenarios/links-header.md`) and A7180b (`scenarios/stop-needs-you.md`). Source: the owner's Project logs on a Mac, 2026-12-07: 567 lines of `links.log` and `stop-check.log` ended in `exit: exit status 1` with no cause, 44 in `timed out after N seconds`, 8 in `no answer in 20 seconds`, in bursts (four lines in 15 s for one Agent). No change to what an Agent's links or stop state show (LH4, A7180b); no turn or message text in a line (LH17); no contract, RPC method or Token.
 
 Policy, Must not: the side calls themselves, their limits (LH16) and their results are unchanged; the logs keep their last 200 lines.
 

@@ -1,8 +1,8 @@
 # Transcript reads
 
-Module: `crates/agents` (`src/events.rs`, `src/links.rs`, `src/claude_code/printed.rs`, `src/claude_code/overview_cache.rs`, `src/guard/marks.rs`) and `crates/rupd` (`src/queue.rs`). Ids: TR8929a–TR8929f. Work order: [#8929](https://github.com/roundup-app/roundup/issues/8929), blocked by [#8927](https://github.com/roundup-app/roundup/issues/8927) (`scenarios/file-event-stream.md`). Terms: Daemon, Agent, Rail, Printed command, Hook, Event (`GLOSSARY.md`). Principles: P10 (idle cost). Rule 7 holds.
+Module: `crates/agents` (`src/events.rs`, `src/links.rs`, `src/claude_code/printed.rs`, `src/claude_code/overview_cache.rs`, `src/guard/marks.rs`) and `crates/rupd` (`src/queue.rs`). Ids: TR8929a–TR8929f. Work order: [#8929](https://github.com/saadshahd/roundup/issues/8929), blocked by [#8927](https://github.com/saadshahd/roundup/issues/8927) (`scenarios/file-event-stream.md`). Terms: Daemon, Agent, Rail, Printed command, Hook, Event (`GLOSSARY.md`). Principles: P10 (idle cost). Rule 7 holds.
 
-Each Agent's transcript is read once, from where the last read stopped, when the file-event stream reports a change to it or a Hook signal for that Agent arrives. The stored offset replaces the 500 ms poll and the caches that re-derived what was read. What a transcript shows does not change; no public RPC or contract changes. The test names below are implementation acceptance, not claims that tests exist.
+Each Agent's transcript is read once, from where the last read stopped, when the file-event stream reports a change to it or a Hook signal for that Agent arrives. The stored offset replaces the 500 ms poll and the caches that re-derived what was read. What a transcript shows does not change; the one contract change is TR8929e: each overview and Printed command list carries `read_at`. The test names below are implementation acceptance, not claims that tests exist.
 
 ## Checks on main
 

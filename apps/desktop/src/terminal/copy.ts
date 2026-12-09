@@ -3,6 +3,7 @@ import { copy as sharedCopy } from "../sharedCopy";
 export const copy = {
   emulatorReadyLog: "Emulator start failed",
   starting: sharedCopy.starting,
+  readAgo: sharedCopy.readAgo,
   runPrinted: (command: string) => `Run ${command}`,
   terminalFocusChanged: "Terminal focus changed",
   terminalDestinationUnavailable: "Terminal could not open: its font or layout was not ready.",

@@ -143,7 +143,7 @@ Observer: on the owner's Mac with Zed chosen, a click on a source file path in a
 
 ## OpenCode Engine surfaces
 
-Module: `crates/desktop/src/facts.rs`, `apps/desktop/src/` (`app/`, `rail/`, `settings/`). Work order: [#8485](https://github.com/roundup-app/roundup/issues/8485). PR #8456 merged the engine-scoped seam (`models.list` returns one `EngineOffer` per Engine; `withAppSettings` injects the saved Engine choice into `agent.spawn`, `rail.startDoor` and `agent.restartMode`); these three surfaces ride it.
+Module: `crates/desktop/src/facts.rs`, `apps/desktop/src/` (`app/`, `rail/`, `settings/`). Work order: [#8485](https://github.com/saadshahd/roundup/issues/8485). PR #8456 merged the engine-scoped seam (`models.list` returns one `EngineOffer` per Engine; `withAppSettings` injects the saved Engine choice into `agent.spawn`, `rail.startDoor` and `agent.restartMode`); these three surfaces ride it.
 
 Contract (policy, by the Contract recipe of `.agents/builder.md`): one App seam command `opencode_binary` is added beside `claude_binary`, registered in the App seam table of `scenarios/project-tabs.md`, kept from Agents in `scenarios/mcp.md`, and covered by this PR's review; no Daemon method and nothing under `contracts/generated/` changes (`SEAM_COMMANDS` in `apps/desktop/src/app/seam.ts` is hand-maintained).
 

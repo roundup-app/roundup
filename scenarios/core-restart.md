@@ -1,6 +1,6 @@
 # A terminal core restart ends no Agent (CR8718)
 
-Modules: `crates/agents` (the run's stream end), `crates/terminal`, `crates/contracts` (one RPC method, CR8718c), `apps/desktop` (the webview). Ids: CR8718a–CR8718c, CR8733a, LP8753a–LP8753c. Work orders: [#8718](https://github.com/roundup-app/roundup/issues/8718), [#8733](https://github.com/roundup-app/roundup/issues/8733), [#8753](https://github.com/roundup-app/roundup/issues/8753) (LP8753). Terms: Agent, Terminal, Daemon (`GLOSSARY.md`). Extends MC52, MC53 and MC56 (`scenarios/machine-terminal-host.md`) and A5335a (`scenarios/daemon-restart-children.md`); their other clauses hold.
+Modules: `crates/agents` (the run's stream end), `crates/terminal`, `crates/contracts` (one RPC method, CR8718c), `apps/desktop` (the webview). Ids: CR8718a–CR8718c, CR8733a, LP8753a–LP8753c. Work orders: [#8718](https://github.com/saadshahd/roundup/issues/8718), [#8733](https://github.com/saadshahd/roundup/issues/8733), [#8753](https://github.com/saadshahd/roundup/issues/8753) (LP8753). Terms: Agent, Terminal, Daemon (`GLOSSARY.md`). Extends MC52, MC53 and MC56 (`scenarios/machine-terminal-host.md`) and A5335a (`scenarios/daemon-restart-children.md`); their other clauses hold.
 
 Measured 2026-12-06 02:49Z: the core's registry writer stopped when the disk filled, so every `agent.spawn` failed; `herdr-core server restart` kept every program alive in its holder, yet the Daemon marked three live Agents "exited by signal: host died", dropped their Terminals and refused their Messages.
 

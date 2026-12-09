@@ -89,7 +89,7 @@ pub(crate) fn present(
         if let Some(workstream) = node.workstream_mut() {
             workstream.waiting = waiting;
             if stall && let Some(status) = workstream.door.status.as_mut() {
-                status.label = "stalled".into();
+                status.label = agents::STALLED.into();
             }
         }
     }
@@ -106,7 +106,7 @@ pub(crate) fn told_of(nodes: &[RailNode]) -> Told {
         .iter()
         .map(|n| {
             let stalled = n.kind() == NodeKind::Workstream
-                && n.status().is_some_and(|s| s.label == "stalled");
+                && n.status().is_some_and(|s| s.label == agents::STALLED);
             (
                 n.id.clone(),
                 (

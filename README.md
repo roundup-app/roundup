@@ -4,10 +4,10 @@
 
 roundup writes no code. Claude Code, Codex and OpenCode do the work in their own terminals; roundup brings you the next one that needs you, when you have capacity. No tab-checking.
 
-https://github.com/user-attachments/assets/9d7c0eb9-8add-4064-bc84-b8d1306a37ee
+https://github.com/user-attachments/assets/c8faabfe-e099-4466-b145-775dad02394f
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/roundup-app/roundup/main/install.sh | sh
+curl -fsSL https://roundup.sh/install | sh
 ```
 
 Needs macOS on Apple Silicon and Claude Code. The script also installs herdr-core, the terminal engine roundup runs on.

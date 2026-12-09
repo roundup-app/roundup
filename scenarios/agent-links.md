@@ -1,6 +1,6 @@
 # A Door names an Agent with its link, and every Terminal makes the link clickable (AL1 to AL6)
 
-Module: `crates/messages`, `crates/agents`, `crates/rup`, `apps/desktop/src`. Ids: AL1, AL2, AL3, AL4, AL5, AL6, AL7. Acceptance for [#6173](https://github.com/roundup-app/roundup/issues/6173). Terms: Door, Agent, Terminal, Rail, link (`GLOSSARY.md`). Source: the owner, 2026-11-04, on a Door that wrote "open the researcher-checks-free-routes pane" in plain text. No implementation is claimed by this specification.
+Module: `crates/messages`, `crates/agents`, `crates/rup`, `apps/desktop/src`. Ids: AL1, AL2, AL3, AL4, AL5, AL6, AL7. Acceptance for [#6173](https://github.com/saadshahd/roundup/issues/6173). Terms: Door, Agent, Terminal, Rail, link (`GLOSSARY.md`). Source: the owner, 2026-11-04, on a Door that wrote "open the researcher-checks-free-routes pane" in plain text. No implementation is claimed by this specification.
 
 Policy, Must not: no new link scheme, contract field or RPC method beyond what carrying the link in the digest needs (a contract change follows the Contract recipe of `.agents/builder.md`); `http(s)` and path links keep working as U365 says (`scenarios/ui-terminal-links.md`); LK1's form is the only link form (`scenarios/rup-ext.md`).
 

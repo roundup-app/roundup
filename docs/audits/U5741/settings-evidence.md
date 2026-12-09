@@ -115,11 +115,11 @@ Creation dates below date the owner's work order, not every subsequently edited 
 
 | Rows | Required reversal wording / accepted outcome |
 | --- | --- |
-| S01–S03, S07/S09, S12/S14 | Reverses owner direction: 2026-10-22 — [#3281](https://github.com/roundup-app/roundup/issues/3281), App-wide Settings and permission/engine/model, Terminal family/size, quick-add chord and System/Dark/Light choice; `ui-app-settings.md` U3799–U3806. The original engine request mentioning Codex does not make that Adapter implemented. |
-| S07–S11, S14–S16 and their previews | Reverses owner direction: 2026-10-28 — [#4687](https://github.com/roundup-app/roundup/issues/4687), fitting controls/live appearance and Terminal preview; U4687a–d. Specific later clauses retain their own acceptance; creation time alone does not date each clause. |
-| S04/S05 | Reverses owner direction: 2026-10-28 — [#4688](https://github.com/roundup-app/roundup/issues/4688), global automatic Rail naming and owner guide; `agent-naming.md` U4688a/b and A4688a–d. |
-| S22–S36 | Reverses owner direction: 2026-10-31 — [#5232](https://github.com/roundup-app/roundup/issues/5232), state-specific Alert/Sound/Dock badge choice and original-Agent alert click; U5232. Rex is comparison background, not blanket deletion approval. |
-| Binding/reference rows, S19/S20 | Reverses owner direction: 2026-10-31 — [#5239](https://github.com/roundup-app/roundup/issues/5239), list action keys, record a key, find its owner and export overrides; U5239a–e. |
+| S01–S03, S07/S09, S12/S14 | Reverses owner direction: 2026-10-22 — [#3281](https://github.com/saadshahd/roundup/issues/3281), App-wide Settings and permission/engine/model, Terminal family/size, quick-add chord and System/Dark/Light choice; `ui-app-settings.md` U3799–U3806. The original engine request mentioning Codex does not make that Adapter implemented. |
+| S07–S11, S14–S16 and their previews | Reverses owner direction: 2026-10-28 — [#4687](https://github.com/saadshahd/roundup/issues/4687), fitting controls/live appearance and Terminal preview; U4687a–d. Specific later clauses retain their own acceptance; creation time alone does not date each clause. |
+| S04/S05 | Reverses owner direction: 2026-10-28 — [#4688](https://github.com/saadshahd/roundup/issues/4688), global automatic Rail naming and owner guide; `agent-naming.md` U4688a/b and A4688a–d. |
+| S22–S36 | Reverses owner direction: 2026-10-31 — [#5232](https://github.com/saadshahd/roundup/issues/5232), state-specific Alert/Sound/Dock badge choice and original-Agent alert click; U5232. Rex is comparison background, not blanket deletion approval. |
+| Binding/reference rows, S19/S20 | Reverses owner direction: 2026-10-31 — [#5239](https://github.com/saadshahd/roundup/issues/5239), list action keys, record a key, find its owner and export overrides; U5239a–e. |
 
 Searched the owning settings, shortcut and naming scenarios, Principles, wireframes, the recovered direction report, and all body/comments of the five linked owner work orders. Further linked direction for S06, S13, S17/S18 and S21 remains to reconcile before the final ask. [direction.md](direction.md) retains Orca/Paseo/Bise accepted outcomes: none is superseded by these Settings findings. No dated direction is invented for a row without a verified owner source.
 

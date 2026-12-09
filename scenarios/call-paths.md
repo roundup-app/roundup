@@ -1,6 +1,6 @@
 # Call paths: which calls an Agent added, removed or changed, read from the code (CP1–CP7)
 
-Module: `crates/agents` (one module: the language-server client, the server table, hunk-to-symbol mapping, call sets, the export cache), `crates/contracts`, `crates/rupd` (route and policy). Ids: CP1, CP2, CP3, CP4, CP5, CP6, CP7. Work order: [#7681](https://github.com/roundup-app/roundup/issues/7681), blocked by #7680. Rust is #7682; the Flows lens that draws the result is #7683; the symbol list is #7695; marking moves is #7696.
+Module: `crates/agents` (one module: the language-server client, the server table, hunk-to-symbol mapping, call sets, the export cache), `crates/contracts`, `crates/rupd` (route and policy). Ids: CP1, CP2, CP3, CP4, CP5, CP6, CP7. Work order: [#7681](https://github.com/saadshahd/roundup/issues/7681), blocked by #7680. Rust is #7682; the Flows lens that draws the result is #7683; the symbol list is #7695; marking moves is #7696.
 
 Owner, 2026-11-18 and 2026-11-19: a tree shows which function calls were added, removed or changed between the old and the new code, read from the code with no model; call paths are built before the readback so Flows is never empty; proper tools resolve each call to its real symbol, never by name matching. Precedence: when a design check reads one of these as a defect, the drawing changes, never the decision.
 

@@ -1,6 +1,6 @@
 # UI: a note the user did not raise never pushes the layout (U8889a to U8889d)
 
-Module: `apps/desktop` (the webview). Ids: U8889a–U8889d. Work order: [#8889](https://github.com/roundup-app/roundup/issues/8889), one Issue; its slices a, b, c, d land in that order, each in its own PR if one run cannot hold them.
+Module: `apps/desktop` (the webview). Ids: U8889a–U8889d. Work order: [#8889](https://github.com/saadshahd/roundup/issues/8889), one Issue; its slices a, b, c, d land in that order, each in its own PR if one run cannot hold them.
 
 Owner, 2026-12-06: nothing temporary pushes the layout. U7314a to U7314h (`ui-failure-toasts.md`) moved failures to toasts but let a status or notice mount in the page flow (`StatusNote`, `MountedStatus`, `InlineStatus`, `.mounted-line` in `ink/failureLine.css`); that clause no longer holds for a note the user did not raise, and U8889 replaces it.
 

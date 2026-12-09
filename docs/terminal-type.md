@@ -363,7 +363,7 @@ run was stopped after it selected unrelated App/Daemon observers; the changed
 capture file's related run and the focused regression runs above completed.
 Raw logs are retained uncommitted in `artifacts/ux/U4592/validation.tar.gz`.
 
-The latest completed main CI run [40754668320](https://github.com/roundup-app/roundup/actions/runs/40754668320)
+The latest completed main CI run [40754668320](https://github.com/saadshahd/roundup/actions/runs/40754668320)
 on `155648f3f55136049f2ed5e2cdd1d6c497a0aea2` passed both `mac` and
 `mac-clippy`. No native timing is inferred; the existing K1/K2 tests above retain
 the opt-in build and echoed-character timing boundaries. Native appearance and
@@ -467,7 +467,7 @@ with `AGENT_BROWSER_EXECUTABLE_PATH` selecting bundled Chrome 156.0.8078.73 and
 `AGENT_BROWSER_ARGS='--no-sandbox,--disable-gpu,--enable-unsafe-swiftshader,--force-device-scale-factor=2'`.
 All failures remain observer failures, never visual evidence.
 
-Latest completed main CI [40781133074](https://github.com/roundup-app/roundup/actions/runs/40781133074)
+Latest completed main CI [40781133074](https://github.com/saadshahd/roundup/actions/runs/40781133074)
 passed `mac` and `mac-clippy` on `01e71280951cdbbbec6e09b325c2e5b3165d2be0`.
 No native appearance or WKWebView timing is inferred; the owner reports native
 appearance after merge under the unchanged observation policy.

@@ -20,7 +20,8 @@ type Props<Value> = {
   sentence?: boolean;
   /** U190: an Event that makes a new Touch, so the line is read again. */
   touchedBy?: (event: Event) => boolean;
-  children: (value: Value) => JSX.Element;
+  /** PV2: a sentence line is the child's to draw, under the title; the Drawer's foot holds none. */
+  children: (value: Value, line: () => string | null) => JSX.Element;
 };
 
 export const ItemDrawer = <Value,>(props: Props<Value>) => (
@@ -76,8 +77,8 @@ const ItemDrawerBody = <Value,>(props: Props<Value>) => {
       <Loading><Show when={loaded()}>
         {(item) => (
           <>
-            {props.children(item().value)}
-            <Show when={newer() ?? item().line}>
+            {props.children(item().value, () => newer() ?? item().line)}
+            <Show when={!props.sentence && (newer() ?? item().line)}>
               {(line) => (
                 <p class="light item-drawer-footer" style={props.sentence ? { "font-family": "var(--font-ui)" } : { "white-space": "pre" }}>
                   {line()}

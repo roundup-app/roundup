@@ -11,8 +11,7 @@ use serde_json::json;
 
 use crate::digest::{Reader, World};
 
-/// How long a working turn may show no activity before it is stalled.
-pub const STALL_MS: i64 = 10 * 60 * 1000;
+pub use agents::STALL_MS;
 
 /// What was already published, so each fact reaches its Door once while it holds.
 #[derive(Default)]

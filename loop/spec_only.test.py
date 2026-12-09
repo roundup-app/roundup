@@ -21,8 +21,8 @@ class SpecOnlyPr(unittest.TestCase):
         self.assertIn('#8081', message)
 
     def test_l125_every_closing_keyword_form_fails(self):
-        for line in ('Fixes #7', 'resolved: #7', 'CLOSED roundup-app/roundup#7',
-                     'closes https://github.com/roundup-app/roundup/issues/7'):
+        for line in ('Fixes #7', 'resolved: #7', 'CLOSED saadshahd/roundup#7',
+                     'closes https://github.com/saadshahd/roundup/issues/7'):
             with self.subTest(line=line):
                 self.assertTrue(spec_only.violation(['scenarios/a.md', 'scenarios/b.md'], line))
 

@@ -1,6 +1,6 @@
 # `rup busy` splits CPU by thread kind on macOS (BT9027)
 
-Module: `crates/rpc` (`src/busy.rs`) and `scenarios/` only for this specification. Ids: BT9027a–BT9027b. Work order: [#9027](https://github.com/roundup-app/roundup/issues/9027) (extends FC8936a). Terms: Daemon, Busy counters (`GLOSSARY.md`). Rule 7 holds.
+Module: `crates/rpc` (`src/busy.rs`) and `scenarios/` only for this specification. Ids: BT9027a–BT9027b. Work order: [#9027](https://github.com/saadshahd/roundup/issues/9027) (extends FC8936a). Terms: Daemon, Busy counters (`GLOSSARY.md`). Rule 7 holds.
 
 `os_threads` lists no thread off Linux, so on macOS every thread's CPU counted as `runtime` and the `watcher` and `blocking` rows read 0.
 

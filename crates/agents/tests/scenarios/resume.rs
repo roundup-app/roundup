@@ -391,6 +391,10 @@ async fn a22_no_acknowledgement_within_ten_seconds_times_out_and_rolls_back() {
         tokio::spawn(async move { f.resume(&id).await })
     };
     f.until_attempt_changed(&id, &old_attempt).await;
+    // The resume registers its deadline on a real thread's schedule; let it before time moves.
+    tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(300)))
+        .await
+        .unwrap();
     tokio::time::advance(Duration::from_secs(11)).await;
     // Cleanup waits on the real PTY reader; its exit bound needs the real clock.
     tokio::time::resume();
@@ -430,6 +434,10 @@ async fn parked_as_not_the_ack(session_id: &str, source: &str) {
     f.until_attempt_changed(&id, &old_attempt).await;
 
     f.session_start(&id, session_id, source).await.unwrap();
+    // The resume registers its deadline on a real thread's schedule; let it before time moves.
+    tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(300)))
+        .await
+        .unwrap();
     tokio::time::advance(Duration::from_secs(11)).await;
     // Cleanup waits on the real PTY reader; its exit bound needs the real clock.
     tokio::time::resume();

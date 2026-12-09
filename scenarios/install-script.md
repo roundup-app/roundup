@@ -1,6 +1,6 @@
 # Install script
 
-Module: `install.sh`. Ids: IS8906a–IS8906i. Work order: [#8906](https://github.com/roundup-app/roundup/issues/8906). Terms: Channel (`GLOSSARY.md`). Describes `scenarios/install-guide.md` (IG7150a, IG7150b) and `scenarios/automatic-updates.md`. The public beta installs with the one line `curl -fsSL https://raw.githubusercontent.com/roundup-app/roundup/main/install.sh | sh`; it replaces Developer ID signing and notarization for the beta. It needs no `gh`, Homebrew, Apple Developer account or signing secret, and turns no Gatekeeper setting off.
+Module: `install.sh`. Ids: IS8906a–IS8906i. Work order: [#8906](https://github.com/saadshahd/roundup/issues/8906). Terms: Channel (`GLOSSARY.md`). Describes `scenarios/install-guide.md` (IG7150a, IG7150b) and `scenarios/automatic-updates.md`. The public beta installs with the one line `curl -fsSL https://roundup.sh/install | sh`; `roundup.sh` serves `install.sh` from `main` unchanged; it replaces Developer ID signing and notarization for the beta. It needs no `gh`, Homebrew, Apple Developer account or signing secret, and turns no Gatekeeper setting off.
 
 **IS8906a One line installs both.** Given a Mac on Apple Silicon with no roundup and no `herdr-core`, when the user runs the line, then `/Applications/roundup.app` and `herdr-core` are installed and the script opens the App (policy, observer: IS8906g). On any other OS or CPU it prints one line naming the need and installs nothing (test: `is8906a_unsupported_host`, a `loop/*.test.sh` run with `uname` stubbed).
 
