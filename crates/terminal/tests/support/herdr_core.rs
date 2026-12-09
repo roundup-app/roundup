@@ -13,7 +13,7 @@
 //! and the server removes that file once done. The server ends once `herdr-core-persist` is gone.
 use std::collections::HashMap;
 use std::io::{self, BufRead, Read, Write};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
@@ -103,6 +103,8 @@ struct Core {
     credit_back: Condvar,
     /// The connection has ended: nothing will return credit.
     gone: AtomicBool,
+    /// Where the most bytes any channel held unreturned are recorded, for a test to read.
+    backlog_mark: Option<(std::path::PathBuf, AtomicI64)>,
 }
 
 impl Core {
@@ -128,6 +130,12 @@ impl Core {
     fn spend(&self, channel: u32, len: usize) {
         if let Some(c) = lock(&self.credit).get_mut(&channel) {
             *c -= i64::try_from(len).unwrap_or(i64::MAX);
+            if let Some((path, mark)) = &self.backlog_mark {
+                let held = CREDIT_WINDOW - *c;
+                if held > mark.fetch_max(held, Ordering::Relaxed) {
+                    let _ = std::fs::write(path, held.to_string());
+                }
+            }
         }
     }
 
@@ -601,8 +609,20 @@ fn main() -> io::Result<()> {
     }
 }
 
+/// A test that creates `/tmp/herdr-core-backlog-<session>` finds in it the most bytes a channel of
+/// that session ever held unreturned; the Daemon starts the core with a clean environment, so the
+/// path is fixed.
+fn backlog_mark() -> Option<(std::path::PathBuf, AtomicI64)> {
+    let mut args = std::env::args();
+    args.find(|arg| arg == "--session")?;
+    let session = args.next()?;
+    let path = std::path::Path::new("/tmp").join(format!("herdr-core-backlog-{session}"));
+    path.exists().then_some((path, AtomicI64::new(0)))
+}
+
 fn new_core(out: Box<dyn Write + Send>, store: Arc<Store>) -> Arc<Core> {
     Arc::new(Core {
+        backlog_mark: backlog_mark(),
         out: Mutex::new(out),
         store,
         attached: Mutex::default(),

@@ -246,16 +246,35 @@ async fn x14_all_output_callers_use_selected_streams() {
     fixture.finish().await;
 }
 
+/// Where the test-support core records the most bytes it held unread by this Daemon's viewer.
+fn backlog_file() -> std::path::PathBuf {
+    std::path::Path::new("/tmp").join(format!(
+        "herdr-core-backlog-roundup-test-{}",
+        std::process::id()
+    ))
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn x14_stop_of_a_flood_does_not_wait_for_the_backlog() {
     const KILL_WAIT: Duration = Duration::from_secs(10);
+    // The core's credit window (64 KiB) plus the one read in flight; a core reading without credit
+    // holds megabytes after a second of ten floods.
+    const BACKLOG_BOUND: i64 = 128 * 1024;
+    let file = backlog_file();
+    std::fs::write(&file, "").unwrap();
     let fixture = Fixture::open().await;
     for _ in 0..10 {
         fixture.spawn("exec yes").await;
     }
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
     let began = std::time::Instant::now();
     fixture.daemon.stop_terminals().await.unwrap();
     assert!(began.elapsed() < KILL_WAIT, "{:?}", began.elapsed());
+    let held: i64 = std::fs::read_to_string(&file)
+        .unwrap()
+        .parse()
+        .expect("the core recorded no backlog");
+    std::fs::remove_file(&file).unwrap();
+    assert!(held <= BACKLOG_BOUND, "{held} bytes held unread");
     fixture.server.abort();
 }
