@@ -417,6 +417,12 @@ impl Terminals {
         std::fs::write(home.path().join("herdr-core-refuse-saves"), "")
     }
 
+    /// A file in the test-support core's scratch `HOME`.
+    #[cfg(feature = "test-support")]
+    pub fn scratch_file(&self, name: &str) -> Option<std::path::PathBuf> {
+        self.scratch.get().map(|home| home.path().join(name))
+    }
+
     /// MC59: a test-support core whose programs outlive its connections, as a restarted core's do.
     #[cfg(feature = "test-support")]
     pub fn keep_programs_across_restarts(&self) -> std::io::Result<()> {
