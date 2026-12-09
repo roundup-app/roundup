@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(adapter(Some("opencode")).unwrap(), Adapter::OpenCode);
         assert_eq!(adapter(Some("codex")).unwrap(), Adapter::Codex);
         assert_eq!(adapter(Some("pi")).unwrap_err().code, code::INVALID_PARAMS);
-        let hooked = |adapter: Adapter| adapter.starting(|| 0).1.hooked;
+        let hooked = |adapter: Adapter| adapter.starting(|| 0).1.status_source.is_hooked();
         assert!(hooked(Adapter::ClaudeCode));
         assert!(!hooked(Adapter::OpenCode));
     }
@@ -509,7 +509,7 @@ mod tests {
     #[test]
     fn ca4_the_fold_sites_dispatch_to_codex() {
         assert_eq!(adapter(Some("codex")).unwrap(), Adapter::Codex);
-        assert!(!Adapter::Codex.starting(|| 0).1.hooked);
+        assert!(!Adapter::Codex.starting(|| 0).1.status_source.is_hooked());
     }
 
     #[test]

@@ -13,7 +13,7 @@ impl Observation {
             Self::Processes { .. } => "processes",
             Self::Stopped => "stop",
             Self::Exit { .. } => "exit",
-            Self::Program(_) => "program status",
+            Self::Program { .. } => "program status",
             Self::Finished(_) => "finished",
             Self::Failed(_) => "failed",
             Self::Resumed(_) => "resumed",
@@ -226,22 +226,34 @@ impl Shared {
         }
     }
 
-    /// PS9.2: Terminal `terminal`'s program status reaches the Agent that runs in it, if its
-    /// adapter has no hook Signal; any other Agent keeps the Kind its Signals give (PS9.1).
-    pub(super) fn observe_program(&self, terminal: &str, status: Status) {
+    /// PS9.2, AY6: Terminal `terminal`'s program status reaches the Agent running in it when its
+    /// Adapter opts into `Observation::Program`; hooked Claude Code keeps only its Signals (PS9.1).
+    pub(super) fn observe_program(
+        &self,
+        terminal: &str,
+        status: Status,
+        blocked: Option<terminal::BlockedKind>,
+    ) {
         let found = self
             .runs()
             .iter()
             .find_map(|(id, agent)| match &agent.slot {
                 Slot::Running(run)
-                    if run.terminal_id() == terminal && !run.ended() && !run.view().hooked =>
+                    if run.terminal_id() == terminal
+                        && !run.ended()
+                        && run.view().status_source.reads_program() =>
                 {
                     Some((id.to_string(), run.attempt().to_string()))
                 }
                 _ => None,
             });
         if let Some((id, attempt)) = found {
-            let _ = self.observe(Actor::daemon(), &id, &attempt, Observation::Program(status));
+            let _ = self.observe(
+                Actor::daemon(),
+                &id,
+                &attempt,
+                Observation::Program { status, blocked },
+            );
         }
     }
 

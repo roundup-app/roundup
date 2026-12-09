@@ -1,7 +1,7 @@
 //! AY3: agy's hook payloads (camelCase JSON on stdin of a `hooks.json` command), read once where
 //! they enter. Vendor facts: agy 1.5.25, 2026-12-07, from payloads recorded in a real session.
 
-use contracts::Kind;
+use contracts::{Kind, Status};
 use serde_json::{Map, Value, json};
 
 use crate::id::is_uuid;
@@ -76,9 +76,11 @@ pub(crate) fn cut(payload: &Value) -> Value {
 
 /// What one Signal says agy is doing: a model call starts a turn's work, and the `Stop` that ends
 /// the loop ends it, in an `error` when agy says it stopped on one. A `Stop` with background
-/// tasks still running leaves the work going; every other event says nothing.
-pub(crate) fn moved(payload: &Value) -> Option<(Kind, String)> {
+/// tasks still running leaves the work going; a late `PreInvocation` draining from the Spool
+/// while an OSC 7501 prompt holds `needs-you` leaves it open; every other event says nothing.
+pub(crate) fn moved(current: Option<Kind>, payload: &Value) -> Option<(Kind, String)> {
     match text(payload, "hookEventName")? {
+        "PreInvocation" if current == Some(Kind::NeedsYou) => None,
         "PreInvocation" => Some((Kind::Working, "working".to_owned())),
         "Stop" if payload.get("fullyIdle") == Some(&Value::Bool(false)) => None,
         "Stop" if text(payload, "terminationReason") == Some("ERROR") => {
@@ -86,6 +88,29 @@ pub(crate) fn moved(payload: &Value) -> Option<(Kind, String)> {
             Some((Kind::Error, why.unwrap_or("error").to_owned()))
         }
         "Stop" => Some((Kind::Idle, "idle".to_owned())),
+        _ => None,
+    }
+}
+
+/// AY6: agy 1.5.27 reports permission and `ask_question` prompts via OSC 7501
+/// (`state=blocked:kind=permission|question` -> `Kind::NeedsYou`) and clears them with
+/// `state=working` (answered) or `state=idle` (cancelled). Startup flashes
+/// `state=blocked:kind=auth` while loading credentials and turn completion emits `state=done`
+/// beside `Stop`, so only `Permission` and `Question` open `needs-you` and routine program
+/// reports outside `NeedsYou` change nothing.
+pub(crate) fn program_moved(
+    current: Option<Kind>,
+    status: Status,
+    blocked: Option<terminal::BlockedKind>,
+) -> Option<(Kind, String)> {
+    match (current, status.kind, blocked) {
+        (
+            _,
+            Kind::NeedsYou,
+            Some(terminal::BlockedKind::Permission | terminal::BlockedKind::Question),
+        ) => Some((Kind::NeedsYou, status.label)),
+        (Some(Kind::NeedsYou), Kind::Working, _) => Some((Kind::Working, "working".to_owned())),
+        (Some(Kind::NeedsYou), Kind::Idle | Kind::Done, _) => Some((Kind::Idle, "idle".to_owned())),
         _ => None,
     }
 }

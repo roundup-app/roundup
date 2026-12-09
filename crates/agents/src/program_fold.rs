@@ -19,12 +19,20 @@ enum Ending {
     Failed,
 }
 
-/// What one Signal says the program is doing; `None` when it says nothing new.
-pub(crate) type Reader = fn(&Value) -> Option<(Kind, String)>;
+/// What one Signal says the program is doing given its current Kind; `None` when it says nothing
+/// new.
+pub(crate) type Reader = fn(Option<Kind>, &Value) -> Option<(Kind, String)>;
+
+/// What one Terminal program status says given the Agent's current Kind and `BlockedKind`; `None`
+/// when it says nothing new.
+pub(crate) type ProgramReader =
+    fn(Option<Kind>, Status, Option<terminal::BlockedKind>) -> Option<(Kind, String)>;
 
 pub(crate) struct ProgramFold {
     /// The Adapter's hook Signal reader; `None` for an Adapter whose tooling pushes none.
     reader: Option<Reader>,
+    /// Optional filter for Terminal program status alongside hook Signals (AY6).
+    program_reader: Option<ProgramReader>,
     status: Option<Status>,
     ending: Ending,
     /// U3566c: the Agent's published finishes, carried across Attempts by its caller.
@@ -36,6 +44,7 @@ impl ProgramFold {
     fn new(clock: impl Fn() -> i64 + Send + 'static) -> Self {
         Self {
             reader: None,
+            program_reader: None,
             status: None,
             ending: Ending::Running,
             finished: 0,
@@ -53,6 +62,10 @@ impl ProgramFold {
     /// Adopt `kind` and `label`; `since` moves only when the Kind does. A working turn that
     /// reaches `idle` or `done` counts one finish.
     fn settle(&mut self, kind: Kind, label: String, finishing: bool) -> Option<Status> {
+        // NY4: every `needs-you` carries a question the user can read, or the Status stays.
+        if kind == Kind::NeedsYou && !crate::stop_judge::readable_label(&label) {
+            return None;
+        }
         let finish = finishing
             && self
                 .status
@@ -113,13 +126,20 @@ impl ProgramFold {
                 self.ending = Ending::Failed;
                 self.settle(Kind::Error, label, false)
             }
-            Observation::Program(status)
-                if self.ending == Ending::Running && self.reader.is_none() =>
-            {
-                self.settle(status.kind, status.label, true)
+            Observation::Program { status, blocked } if self.ending == Ending::Running => {
+                if let Some(read) = self.program_reader {
+                    let current = self.status.as_ref().map(|s| s.kind);
+                    let (kind, label) = read(current, status, blocked)?;
+                    self.settle(kind, label, false)
+                } else if self.reader.is_none() {
+                    self.settle(status.kind, status.label, true)
+                } else {
+                    None
+                }
             }
             Observation::Signal(payload) if self.ending == Ending::Running => {
-                let (kind, label) = self.reader.and_then(|read| read(&payload))?;
+                let current = self.status.as_ref().map(|s| s.kind);
+                let (kind, label) = self.reader.and_then(|read| read(current, &payload))?;
                 self.settle(kind, label, true)
             }
             Observation::Delivered => self.delivered(),
@@ -152,7 +172,11 @@ impl ProgramFold {
             compactions: 0,
             retained: None,
             ended: self.ending != Ending::Running,
-            hooked: self.reader.is_some(),
+            status_source: match (self.reader.is_some(), self.program_reader.is_some()) {
+                (true, true) => crate::StatusSource::HooksAndProgram,
+                (true, false) => crate::StatusSource::Hooks,
+                (false, _) => crate::StatusSource::Program,
+            },
             next_due: None,
             needs_snapshot: false,
             quiet_since: None,
@@ -175,14 +199,16 @@ impl AgentAdapter for ProgramFold {
     }
 }
 
-/// The spawn seam: the adapter of a program whose hooks push Signals `read` reads, waiting for
-/// its first turn, and its first view.
+/// The spawn seam: the adapter of a program whose hooks push Signals `read` reads, with optional
+/// Terminal program status folding `program`, waiting for its first turn, and its first view.
 pub(crate) fn hooked(
     clock: impl Fn() -> i64 + Send + 'static,
     read: Reader,
+    program: ProgramReader,
 ) -> (Box<dyn AgentAdapter + Send>, View) {
     let mut adapter = ProgramFold::new(clock);
     adapter.reader = Some(read);
+    adapter.program_reader = Some(program);
     adapter.settle(Kind::Idle, "idle".into(), false);
     let view = adapter.view();
     (Box::new(adapter), view)

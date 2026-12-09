@@ -41,7 +41,7 @@ fn ay3_a_turn_is_working_from_its_first_model_call_to_its_stop() {
     let mut adapter = fold();
     let first = adapter.observe(Observation::Finished(0));
     assert_eq!(first.view.status.as_ref().map(|s| s.kind), Some(Kind::Idle));
-    assert!(first.view.hooked);
+    assert!(first.view.status_source.is_hooked());
     assert!(
         signal(&mut adapter, recorded("SessionStart"))
             .changed
@@ -94,7 +94,10 @@ fn ay3_the_terminal_program_status_never_moves_a_hooked_agent() {
     };
     assert!(
         adapter
-            .observe(Observation::Program(program))
+            .observe(Observation::Program {
+                status: program,
+                blocked: None,
+            })
             .changed
             .is_none()
     );
@@ -151,7 +154,7 @@ fn ay3_the_cut_keeps_what_the_readers_read_and_drops_the_rest() {
 }
 
 fn moved_of(payload: &Value) -> Option<(Kind, String)> {
-    super::hook::moved(payload)
+    super::hook::moved(None, payload)
 }
 
 #[test]
@@ -193,7 +196,7 @@ fn ay4_a_resume_is_acknowledged_by_the_launch_with_the_saved_conversation() {
 fn ay4_the_fold_sites_dispatch_to_agy() {
     use crate::models::{Adapter, adapter};
     assert_eq!(adapter(Some("agy")).unwrap(), Adapter::Agy);
-    assert!(Adapter::Agy.starting(|| 0).1.hooked);
+    assert!(Adapter::Agy.starting(|| 0).1.status_source.is_hooked());
     assert!(Adapter::Agy.delivers_prompt() && Adapter::Agy.acks_resume_at_launch());
     assert!(
         !Adapter::Codex.acks_resume_at_launch() && !Adapter::ClaudeCode.acks_resume_at_launch()
@@ -500,4 +503,191 @@ fn ay5_a_listed_model_id_passes_through_as_given() {
     };
     let (argv, _) = launch_with(setup.var(), &request).unwrap();
     assert_eq!(argv[5..], ["--model", "gemini-4-neon-low"]);
+}
+
+fn osc_observation(raw: &str) -> Observation {
+    use base64::Engine;
+    let body = raw.strip_prefix("7501;").expect("OSC 7501 prefix");
+    let mut kind = None;
+    let mut blocked = None;
+    let mut label = String::new();
+    for pair in body.split(':') {
+        let Some((key, value)) = pair.split_once('=') else {
+            continue;
+        };
+        match key {
+            "state" => {
+                kind = Some(match value {
+                    "idle" => Kind::Idle,
+                    "working" => Kind::Working,
+                    "done" => Kind::Done,
+                    "blocked" => Kind::NeedsYou,
+                    "error" => Kind::Error,
+                    other => panic!("unexpected OSC 7501 state {other}"),
+                });
+            }
+            "kind" => {
+                blocked = Some(match value {
+                    "permission" => terminal::BlockedKind::Permission,
+                    "question" => terminal::BlockedKind::Question,
+                    "auth" => terminal::BlockedKind::Auth,
+                    other => panic!("unexpected OSC 7501 kind {other}"),
+                });
+            }
+            "msg" => {
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(value)
+                    .expect("valid base64 msg");
+                label = String::from_utf8(bytes).expect("utf8 msg");
+            }
+            _ => {}
+        }
+    }
+    Observation::Program {
+        status: Status {
+            kind: kind.expect("OSC 7501 state"),
+            label,
+            since: 1,
+            finished: "0".into(),
+        },
+        blocked,
+    }
+}
+
+fn replay(recorded: &str) -> (Vec<(Kind, String)>, u64) {
+    let events: Vec<Value> = serde_json::from_str(recorded).unwrap();
+    let mut adapter = fold();
+    let mut transitions = Vec::new();
+    let mut finished = 0;
+    for entry in events {
+        let folded = if let Some(osc) = entry.get("osc").and_then(Value::as_str) {
+            adapter.observe(osc_observation(osc))
+        } else {
+            signal(&mut adapter, entry["hook"].clone())
+        };
+        finished = folded.view.finished;
+        if let Some(status) = folded.changed {
+            transitions.push((status.kind, status.label));
+        }
+    }
+    (transitions, finished)
+}
+
+#[test]
+fn ay6_permission_and_ask_question_prompts_set_needs_you_and_clear_on_answer() {
+    let (permission, finished) = replay(include_str!("recorded/permission_prompt.json"));
+    assert_eq!(
+        permission,
+        vec![
+            (Kind::Working, "working".into()),
+            (Kind::NeedsYou, "Approve Bash: echo probe-bypass-ok".into()),
+            (Kind::Working, "working".into()),
+            (Kind::Idle, "idle".into()),
+        ]
+    );
+    assert_eq!(finished, 1);
+
+    let (question, finished) = replay(include_str!("recorded/ask_question.json"));
+    assert_eq!(
+        question,
+        vec![
+            (Kind::Working, "working".into()),
+            (Kind::NeedsYou, "Which color should we use?".into()),
+            (Kind::Working, "working".into()),
+            (Kind::Idle, "idle".into()),
+        ]
+    );
+    assert_eq!(finished, 1);
+
+    let (cancelled, finished) = replay(include_str!("recorded/permission_cancelled.json"));
+    assert_eq!(
+        cancelled,
+        vec![
+            (Kind::Working, "working".into()),
+            (Kind::NeedsYou, "Approve Bash: echo probe-bypass-ok".into()),
+            (Kind::Idle, "idle".into()),
+        ]
+    );
+    assert_eq!(finished, 0);
+
+    // A late PreInvocation draining from the Spool after a permission prompt arrived keeps
+    // `needs-you` open until agy emits `state=working`.
+    let mut adapter = fold();
+    let prompt = osc_observation(
+        "7501;state=blocked:kind=permission:app=antigravity:msg=QXBwcm92ZSBCYXNoOiBlY2hvIHByb2JlLWJ5cGFzcy1vaw==",
+    );
+    assert_eq!(kind(&adapter.observe(prompt)), Some(Kind::NeedsYou));
+    assert!(
+        signal(&mut adapter, recorded("PreInvocation"))
+            .changed
+            .is_none()
+    );
+    assert_eq!(
+        kind(&adapter.observe(osc_observation("7501;state=working:app=antigravity"))),
+        Some(Kind::Working)
+    );
+}
+
+#[test]
+fn ay6_routine_work_startup_auth_flash_and_unreadable_labels_never_raise_needs_you() {
+    let (routine, finished) = replay(include_str!("recorded/routine_tool.json"));
+    assert_eq!(
+        routine,
+        vec![
+            (Kind::Working, "working".into()),
+            (Kind::Idle, "idle".into()),
+        ]
+    );
+    assert_eq!(finished, 1);
+
+    // Startup's transient `state=blocked:kind=auth` must not raise needs-you, while the real
+    // ask_question prompt during the turn still does.
+    let (with_flash, finished) = replay(include_str!("recorded/startup_auth_flash.json"));
+    assert_eq!(
+        with_flash,
+        vec![
+            (Kind::Working, "working".into()),
+            (Kind::NeedsYou, "Pick one?".into()),
+            (Kind::Working, "working".into()),
+            (Kind::Idle, "idle".into()),
+        ]
+    );
+    assert_eq!(finished, 1);
+
+    // NY4: an unreadable `needs-you` label leaves the Status as it was.
+    let mut adapter = fold();
+    signal(&mut adapter, recorded("PreInvocation"));
+    for bad in ["", "   ", "{}", "[]", "..."] {
+        let status = Status {
+            kind: Kind::NeedsYou,
+            label: bad.into(),
+            since: 1,
+            finished: "0".into(),
+        };
+        assert!(
+            adapter
+                .observe(Observation::Program {
+                    status,
+                    blocked: Some(terminal::BlockedKind::Permission),
+                })
+                .changed
+                .is_none(),
+            "unreadable label {bad:?} must not set needs-you"
+        );
+    }
+}
+
+#[test]
+fn ay6_launch_enables_osc7501_only_when_unset() {
+    let setup = Setup::new();
+    let (_, env) = launch_with(setup.var(), &setup.request()).unwrap();
+    assert_eq!(env.get("AGY_CLI_OSC7501").map(String::as_str), Some("on"));
+
+    let base = setup.var();
+    let custom = |name: &str| match name {
+        "AGY_CLI_OSC7501" => Some(OsString::from("off")),
+        other => base(other),
+    };
+    let (_, env) = launch_with(custom, &setup.request()).unwrap();
+    assert!(!env.contains_key("AGY_CLI_OSC7501"));
 }

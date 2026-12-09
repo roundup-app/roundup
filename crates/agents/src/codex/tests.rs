@@ -32,11 +32,14 @@ fn fold() -> (Box<dyn AgentAdapter + Send>, Arc<AtomicI64>) {
 fn ca3_the_program_status_gives_the_kind() {
     let (mut adapter, _) = fold();
     let (adapter, view) = {
-        let folded = adapter.observe(Observation::Program(status(Kind::Idle)));
+        let folded = adapter.observe(Observation::Program {
+            status: status(Kind::Idle),
+            blocked: None,
+        });
         assert_eq!(kind(&folded), Some(Kind::Idle));
         (adapter, folded.view)
     };
-    assert!(!view.hooked);
+    assert!(!view.status_source.is_hooked());
     drop(adapter);
 }
 
@@ -63,7 +66,10 @@ fn ca3_exit_and_stop_fold_as_every_engine_does() {
     );
     assert!(
         stopped
-            .observe(Observation::Program(status(Kind::Idle)))
+            .observe(Observation::Program {
+                status: status(Kind::Idle),
+                blocked: None
+            })
             .changed
             .is_none()
     );
@@ -73,7 +79,10 @@ fn ca3_exit_and_stop_fold_as_every_engine_does() {
 fn ca3_a_delivery_starts_a_turn_only_from_idle() {
     let (mut adapter, _) = fold();
     assert!(adapter.observe(Observation::Delivered).changed.is_none());
-    adapter.observe(Observation::Program(status(Kind::Idle)));
+    adapter.observe(Observation::Program {
+        status: status(Kind::Idle),
+        blocked: None,
+    });
     assert_eq!(
         kind(&adapter.observe(Observation::Delivered)),
         Some(Kind::Working)
@@ -84,7 +93,10 @@ fn ca3_a_delivery_starts_a_turn_only_from_idle() {
 #[test]
 fn ca3_signals_titles_ticks_and_snapshots_fold_nothing() {
     let (mut adapter, _) = fold();
-    adapter.observe(Observation::Program(status(Kind::Idle)));
+    adapter.observe(Observation::Program {
+        status: status(Kind::Idle),
+        blocked: None,
+    });
     for observation in [
         Observation::Signal(serde_json::json!({"hook_event_name": "UserPromptSubmit"})),
         Observation::Title("◐ working".into()),
@@ -124,11 +136,23 @@ fn ca3_a_reopen_restores_the_saved_status_and_keeps_the_finish_count() {
 fn ca3_the_finish_count_survives_and_a_working_turn_counts_once() {
     let (mut adapter, _) = fold();
     adapter.observe(Observation::Finished(2));
-    adapter.observe(Observation::Program(status(Kind::Working)));
-    adapter.observe(Observation::Program(status(Kind::Working)));
-    let folded = adapter.observe(Observation::Program(status(Kind::Idle)));
+    adapter.observe(Observation::Program {
+        status: status(Kind::Working),
+        blocked: None,
+    });
+    adapter.observe(Observation::Program {
+        status: status(Kind::Working),
+        blocked: None,
+    });
+    let folded = adapter.observe(Observation::Program {
+        status: status(Kind::Idle),
+        blocked: None,
+    });
     assert_eq!(folded.view.finished, 3);
-    let folded = adapter.observe(Observation::Program(status(Kind::Idle)));
+    let folded = adapter.observe(Observation::Program {
+        status: status(Kind::Idle),
+        blocked: None,
+    });
     assert_eq!(folded.view.finished, 3);
 }
 
@@ -141,7 +165,10 @@ fn ca3_a_failed_save_is_final() {
     for observation in [
         Observation::Exit { code: Some(0) },
         Observation::Stopped,
-        Observation::Program(status(Kind::Idle)),
+        Observation::Program {
+            status: status(Kind::Idle),
+            blocked: None,
+        },
     ] {
         assert!(adapter.observe(observation).changed.is_none());
     }
