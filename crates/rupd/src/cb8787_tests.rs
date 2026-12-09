@@ -44,7 +44,6 @@ mod scaling {
     //! CB8787f: a periodic pass over an unchanged store costs the same at 100x the store.
     use std::sync::Arc;
 
-    use crate::facts::Facts;
     use crate::oc8734_tests::{Fixture, allocated, fixture_of};
     use crate::workstream_state::Tell;
 
@@ -53,10 +52,10 @@ mod scaling {
 
     fn digest(f: Arc<Fixture>) -> (usize, u64) {
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let (mut facts, mut last) = (Facts::default(), None);
-        runtime.block_on(f.digest(&mut facts, &mut last));
+        let (mut fold, seen, settlements) = runtime.block_on(f.seed_digest());
+        let event = contracts::EventData::TodoDeleted(contracts::todo::TodoId { id: 999_999 });
         let before = f.read_count();
-        let bytes = allocated(f.digest(&mut facts, &mut last));
+        let bytes = allocated(f.fold_digest(&mut fold, &seen, &settlements, &event));
         (f.read_count() - before, bytes)
     }
 

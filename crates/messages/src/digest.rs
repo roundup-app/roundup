@@ -13,7 +13,14 @@ use contracts::todo::TodoRow;
 use contracts::{Actor, ActorKind, Kind};
 
 mod projection;
+mod state;
+mod view;
 use projection::Projection;
+pub use state::{
+    DigestNode, DigestState, InitialInputs, MessageSummary, PadSummary, RailDelta, TodoDelta,
+    TodoSummary,
+};
+use view::{NodeRef, View};
 
 const LAST_BYTES: usize = 120;
 const PAD_NAME_BYTES: usize = 32;
@@ -276,8 +283,20 @@ impl Seen {
 
     /// B20: the digest of Door `id`, asked for by `caller`.
     pub fn ask(&self, caller: &Actor, id: &str, from: &Sources) -> Result<Digest, Error> {
-        let projection = Projection::new(from);
-        let from = &projection;
+        self.ask_view(caller, id, &Projection::new(from))
+    }
+
+    /// RC8901h: [`Seen::ask`] over an event-folded [`DigestState`].
+    pub fn ask_state(
+        &self,
+        caller: &Actor,
+        id: &str,
+        state: &DigestState,
+    ) -> Result<Digest, Error> {
+        self.ask_view(caller, id, state)
+    }
+
+    fn ask_view(&self, caller: &Actor, id: &str, from: &impl View) -> Result<Digest, Error> {
         let allowed = match caller.kind {
             ActorKind::User => true,
             ActorKind::Agent => caller.id == id,
@@ -285,7 +304,7 @@ impl Seen {
         };
         let name = |id: &str| {
             from.node(id)
-                .map_or("an Agent that is gone", |node| node.name.as_str())
+                .map_or("an Agent that is gone", |node| node.name)
         };
         if !allowed {
             let caller_name = if caller.kind == ActorKind::Agent {
@@ -299,17 +318,14 @@ impl Seen {
             )));
         }
         let node = from.node(id).ok_or_else(|| Error::not_found(name(id)))?;
-        if node.kind() != NodeKind::Workstream {
+        if node.kind != NodeKind::Workstream {
             return Err(Error::conflict(format!("{} is no Door", node.name)));
         }
         let children = from.children(id);
         let mut book = self.book();
         let mut items: Vec<DigestItem> = Vec::new();
-        for &(_, index) in children.iter().take(CHILDREN) {
-            let Some(&child) = from.nodes.get(index) else {
-                continue;
-            };
-            let key = (id.to_owned(), child.id.clone());
+        for &child in children.iter().take(CHILDREN) {
+            let key = (id.to_owned(), child.id.to_owned());
             let after = book.named.get(&key).copied();
             let (entry, newest) = entry(child, id, from, after, false);
             if caller.kind == ActorKind::Agent {
@@ -331,10 +347,22 @@ impl Seen {
     /// records it as told and its Pads as named, as a digest read by the parent would, so no push
     /// repeats it.
     pub fn entry_of(&self, child: &str, from: &Sources, tell: bool) -> Option<DigestEntry> {
-        let projection = Projection::new(from);
-        let from = &projection;
-        let node = from.node(child).filter(|node| node.status().is_some())?;
-        let parent = node.parent.clone().unwrap_or_default();
+        self.entry_of_view(child, &Projection::new(from), tell)
+    }
+
+    /// RC8901h: [`Seen::entry_of`] over an event-folded [`DigestState`].
+    pub fn entry_of_state(
+        &self,
+        child: &str,
+        state: &DigestState,
+        tell: bool,
+    ) -> Option<DigestEntry> {
+        self.entry_of_view(child, state, tell)
+    }
+
+    fn entry_of_view(&self, child: &str, from: &impl View, tell: bool) -> Option<DigestEntry> {
+        let node = from.node(child).filter(|node| node.status.is_some())?;
+        let parent = node.parent.unwrap_or_default().to_owned();
         let mut book = self.book();
         let key = (parent.clone(), child.to_owned());
         let after = book.named.get(&key).copied();
@@ -357,14 +385,21 @@ impl Seen {
     /// B21: what the Daemon records as told without sending it, so that only a change after now
     /// is pushed. Children that already have an entry keep it.
     pub fn baseline(&self, from: &Sources) {
-        let projection = Projection::new(from);
-        let from = &projection;
+        self.baseline_view(&Projection::new(from));
+    }
+
+    /// RC8901h: [`Seen::baseline`] over an event-folded [`DigestState`].
+    pub fn baseline_state(&self, state: &DigestState) {
+        self.baseline_view(state);
+    }
+
+    fn baseline_view(&self, from: &impl View) {
         let mut book = self.book();
         for (meta, child) in from.pairs() {
-            let key = (meta.id.clone(), child.id.clone());
+            let key = (meta.id.to_owned(), child.id.to_owned());
             if !book.told.contains_key(&key) {
                 let after = book.named.get(&key).copied();
-                let (entry, _) = entry(child, &meta.id, from, after, false);
+                let (entry, _) = entry(child, meta.id, from, after, false);
                 let seen = told(&entry, child, from);
                 book.told.record(key, seen, None);
             }
@@ -376,109 +411,56 @@ impl Seen {
     /// is none. Each one is recorded as told and its Pads as named before it is returned, under one
     /// lock, so no digest can name them again while the Message is sent.
     pub fn changed(&self, from: &Sources) -> Vec<Push> {
-        let projection = Projection::new(from);
-        let from = &projection;
+        self.changed_view(&Projection::new(from))
+    }
+
+    /// RC8901h: full comparison over [`DigestState`] (startup and lag recovery).
+    pub fn changed_state(&self, state: &DigestState) -> Vec<Push> {
+        self.changed_view(state)
+    }
+
+    /// RC8901h: compare only `children` and farewell only `removed` `(door, child)` pairs, in O(1)
+    /// per event, without scanning unrelated children or `door_told` keys.
+    pub fn changed_for(
+        &self,
+        state: &DigestState,
+        children: &[&str],
+        removed: &[(String, String)],
+    ) -> Vec<Push> {
+        if children.is_empty() && removed.is_empty() {
+            return Vec::new();
+        }
+        let mut book = self.book();
+        let mut pushes = Vec::new();
+        for &child_id in children {
+            let Some(child) = View::node(state, child_id).filter(|node| node.status.is_some())
+            else {
+                continue;
+            };
+            let Some(parent_id) = child.parent else {
+                continue;
+            };
+            let Some(meta) = View::node(state, parent_id) else {
+                continue;
+            };
+            if let Some(push) = compare_pair(&mut book, meta, child, state) {
+                pushes.push(push);
+            }
+        }
+        for key in removed {
+            if let Some(push) = farewell_key(&mut book, key.clone(), state) {
+                pushes.push(push);
+            }
+        }
+        pushes
+    }
+
+    fn changed_view(&self, from: &impl View) -> Vec<Push> {
         let mut book = self.book();
         let mut pushes = Vec::new();
         for (meta, child) in from.pairs() {
-            let key = (meta.id.clone(), child.id.clone());
-            let after = book.named.get(&key).copied();
-            let (entry, newest) = entry(child, &meta.id, from, after, false);
-            let now = told(&entry, child, from);
-            // A snapshot read before an attention note must not supersede that newer Status.
-            if book
-                .told
-                .get(&key)
-                .is_some_and(|was| was.binding > now.binding)
-            {
-                continue;
-            }
-            let new_final = now.completed.is_some()
-                && book
-                    .told
-                    .get(&key)
-                    .is_none_or(|was| was.completed != now.completed);
-            if meta.kind() != NodeKind::Workstream && !new_final {
-                continue;
-            }
-            // B43: the change into `error` or `needs-you` is the parent's note, not a push.
-            let attention = matches!(now.entry.kind, Kind::Error | Kind::NeedsYou);
-            let question_turn = from
-                .completed_of(child)
-                .is_some_and(|(_, started, _, _)| question_since(child, from, *started));
-            let moved = book.told.get(&key).is_none_or(|was| {
-                (was.entry.kind != now.entry.kind
-                    && !is_flip(was, &now)
-                    && !attention
-                    && !(question_turn && matches!(now.entry.kind, Kind::Idle | Kind::Working)))
-                    || (now.completed.is_some() && was.completed != now.completed)
-                    || was.entry.todos != now.entry.todos
-                    || (!entry.pads.is_empty() && now.pads > was.pads)
-            });
-            if !moved
-                && attention
-                && book
-                    .told
-                    .get(&key)
-                    .is_some_and(|was| was.entry.kind != now.entry.kind)
-            {
-                book.told.record(key.clone(), now.clone(), None);
-            }
-            if moved {
-                let noted = book.noted.get(&key).copied();
-                // B47(c): the end note of a Kind the last note already told is not made again.
-                let repeated = now.entry.kind == Kind::Done
-                    && book
-                        .told
-                        .get(&key)
-                        .is_none_or(|was| was.entry.kind != Kind::Done)
-                    && book.noted.insert(key.clone(), Kind::Done) == Some(Kind::Done);
-                // B49: the change into an end carries the child's own summary.
-                let ends = book
-                    .told
-                    .get(&key)
-                    .is_none_or(|was| was.entry.kind != now.entry.kind);
-                let mut pushed = if ends {
-                    self::entry(child, &meta.id, from, after, true).0
-                } else {
-                    entry
-                };
-                // DTC5: the Door already holds the summary as the child's own Message.
-                let repeats = ends && repeats_report(child, &meta.id, from, &pushed);
-                if repeats {
-                    pushed.last = cut(&child_label(child), LAST_BYTES);
-                }
-                let nothing_else = repeats
-                    && pushed.todos == 0
-                    && pushed.pads.is_empty()
-                    && child.status().is_some_and(|s| s.kind != Kind::Error);
-                let repeated = repeated || nothing_else;
-                let before = (after, book.told.get(&key).cloned());
-                // DCL10a: a refused write leaves the change untold, to be offered again.
-                let waking = ends && is_end(child);
-                let queued = (!repeated).then_some((&pushed, waking));
-                if !book.told.record(key.clone(), now.clone(), queued) {
-                    match noted {
-                        Some(kind) => book.noted.insert(key, kind),
-                        None => book.noted.remove(&key),
-                    };
-                    continue;
-                }
-                if let Some(newest) = newest {
-                    book.name(&key, newest);
-                }
-                if repeated {
-                    continue;
-                }
-                pushes.push(Push {
-                    key,
-                    meta: meta.id.clone(),
-                    entry: pushed,
-                    waking,
-                    told: now,
-                    before,
-                    gone: false,
-                });
+            if let Some(push) = compare_pair(&mut book, meta, child, from) {
+                pushes.push(push);
             }
         }
         pushes.extend(farewells(&mut book, from));
@@ -591,11 +573,119 @@ pub fn push_body(entry: &DigestEntry) -> String {
     format!("[digest] {}", entry_text(entry))
 }
 
-fn told(entry: &DigestEntry, child: &RailNode, from: &Projection) -> Told {
+fn compare_pair(
+    book: &mut Book,
+    meta: NodeRef<'_>,
+    child: NodeRef<'_>,
+    from: &impl View,
+) -> Option<Push> {
+    let key = (meta.id.to_owned(), child.id.to_owned());
+    let after = book.named.get(&key).copied();
+    let (entry, newest) = entry(child, meta.id, from, after, false);
+    let now = told(&entry, child, from);
+    // A snapshot read before an attention note must not supersede that newer Status.
+    if book
+        .told
+        .get(&key)
+        .is_some_and(|was| was.binding > now.binding)
+    {
+        return None;
+    }
+    let new_final = now.completed.is_some()
+        && book
+            .told
+            .get(&key)
+            .is_none_or(|was| was.completed != now.completed);
+    if meta.kind != NodeKind::Workstream && !new_final {
+        return None;
+    }
+    // B43: the change into `error` or `needs-you` is the parent's note, not a push.
+    let attention = matches!(now.entry.kind, Kind::Error | Kind::NeedsYou);
+    let question_turn = from
+        .completed_of(child.id)
+        .is_some_and(|(_, started, _, _)| question_since(child, from, *started));
+    let moved = book.told.get(&key).is_none_or(|was| {
+        (was.entry.kind != now.entry.kind
+            && !is_flip(was, &now)
+            && !attention
+            && !(question_turn && matches!(now.entry.kind, Kind::Idle | Kind::Working)))
+            || (now.completed.is_some() && was.completed != now.completed)
+            || was.entry.todos != now.entry.todos
+            || (!entry.pads.is_empty() && now.pads > was.pads)
+    });
+    if !moved
+        && attention
+        && book
+            .told
+            .get(&key)
+            .is_some_and(|was| was.entry.kind != now.entry.kind)
+    {
+        book.told.record(key.clone(), now.clone(), None);
+    }
+    if !moved {
+        return None;
+    }
+    let noted = book.noted.get(&key).copied();
+    // B47(c): the end note of a Kind the last note already told is not made again.
+    let repeated = now.entry.kind == Kind::Done
+        && book
+            .told
+            .get(&key)
+            .is_none_or(|was| was.entry.kind != Kind::Done)
+        && book.noted.insert(key.clone(), Kind::Done) == Some(Kind::Done);
+    // B49: the change into an end carries the child's own summary.
+    let ends = book
+        .told
+        .get(&key)
+        .is_none_or(|was| was.entry.kind != now.entry.kind);
+    let mut pushed = if ends {
+        self::entry(child, meta.id, from, after, true).0
+    } else {
+        entry
+    };
+    // DTC5: the Door already holds the summary as the child's own Message.
+    let repeats = ends && repeats_report(child, meta.id, from, &pushed);
+    if repeats {
+        pushed.last = cut(&child.label(), LAST_BYTES);
+    }
+    let nothing_else = repeats
+        && pushed.todos == 0
+        && pushed.pads.is_empty()
+        && child.status.is_some_and(|s| s.kind != Kind::Error);
+    let repeated = repeated || nothing_else;
+    let before = (after, book.told.get(&key).cloned());
+    // DCL10a: a refused write leaves the change untold, to be offered again.
+    let waking = ends && child.is_end();
+    let queued = (!repeated).then_some((&pushed, waking));
+    if !book.told.record(key.clone(), now.clone(), queued) {
+        match noted {
+            Some(kind) => book.noted.insert(key, kind),
+            None => book.noted.remove(&key),
+        };
+        return None;
+    }
+    if let Some(newest) = newest {
+        book.name(&key, newest);
+    }
+    if repeated {
+        return None;
+    }
+    Some(Push {
+        key,
+        meta: meta.id.to_owned(),
+        entry: pushed,
+        waking,
+        told: now,
+        before,
+        gone: false,
+    })
+}
+
+fn told(entry: &DigestEntry, child: NodeRef<'_>, from: &impl View) -> Told {
     Told {
-        binding: crate::binding(child),
+        binding: child.binding(),
         completed: final_text(child, from).map(|(turn, _, _, _)| turn.clone()),
-        pads: newest_pad(child, from),
+        pads: from.newest_pad(child.id),
         entry: entry.clone(),
     }
 }
@@ -603,75 +693,63 @@ fn told(entry: &DigestEntry, child: &RailNode, from: &Projection) -> Told {
 /// B23: one last push for each child told of that no longer has a node, to its Door if that
 /// is still a Door, with the entry as it was last told; none when that already said the child
 /// ended (`done`, `error`). A child that only moved to another Door has nothing to say.
-fn farewells(book: &mut Book, from: &Projection) -> Vec<Push> {
-    let child_of = |key: &(String, String)| from.node(&key.1);
+fn farewells(book: &mut Book, from: &impl View) -> Vec<Push> {
     let stale: Vec<(String, String)> = book
         .told
         .keys()
-        .filter(|key| child_of(key).is_none_or(|node| node.parent.as_deref() != Some(&key.0)))
+        .filter(|key| {
+            from.node(&key.1)
+                .is_none_or(|node| node.parent != Some(key.0.as_str()))
+        })
         .cloned()
         .collect();
-    let mut pushes = Vec::new();
-    for key in stale {
-        let removed = book.told.remove(&key);
-        let Some(told) = (match removed {
-            Ok(told) => told,
-            Err(err) => {
-                crate::log_failure("told", &format!("{}/{}: {err}", key.0, key.1));
-                continue;
-            }
-        }) else {
-            continue;
-        };
-        book.forget(&key);
-        if child_of(&key).is_some() {
-            continue;
-        }
-        let door = from
-            .node(&key.0)
-            .is_some_and(|node| node.kind() == NodeKind::Workstream);
-        if door && !matches!(told.entry.kind, Kind::Done | Kind::Error) {
-            pushes.push(Push {
-                meta: key.0.clone(),
-                entry: told.entry.clone(),
-                waking: true,
-                before: (None, Some(told.clone())),
-                told,
-                key,
-                gone: true,
-            });
-        }
-    }
-    pushes
+    stale
+        .into_iter()
+        .filter_map(|key| farewell_key(book, key, from))
+        .collect()
 }
 
-fn newest_pad(child: &RailNode, from: &Projection) -> i64 {
-    from.written(child)
-        .last()
-        .map_or(i64::MIN, |&(_, pad)| from.pad_time(pad))
+fn farewell_key(book: &mut Book, key: (String, String), from: &impl View) -> Option<Push> {
+    let child_now = from.node(&key.1);
+    if child_now.is_some_and(|node| node.parent == Some(key.0.as_str())) {
+        return None;
+    }
+    let removed = book.told.remove(&key);
+    let told = match removed {
+        Ok(Some(told)) => told,
+        Ok(None) => return None,
+        Err(err) => {
+            crate::log_failure("told", &format!("{}/{}: {err}", key.0, key.1));
+            return None;
+        }
+    };
+    book.forget(&key);
+    if child_now.is_some() {
+        return None;
+    }
+    let door = from
+        .node(&key.0)
+        .is_some_and(|node| node.kind == NodeKind::Workstream);
+    (door && !matches!(told.entry.kind, Kind::Done | Kind::Error)).then(|| Push {
+        meta: key.0.clone(),
+        entry: told.entry.clone(),
+        waking: true,
+        before: (None, Some(told.clone())),
+        told,
+        key,
+        gone: true,
+    })
 }
 
 /// DTC5: whether the end note of `child` would carry, as its summary, the whole body of a Message
 /// the child sent `meta` that the Door was not refused (`dropped`): the same text twice.
-fn repeats_report(child: &RailNode, meta: &str, from: &Projection, pushed: &DigestEntry) -> bool {
-    if !is_end(child) {
+fn repeats_report(child: NodeRef<'_>, meta: &str, from: &impl View, pushed: &DigestEntry) -> bool {
+    if !child.is_end() {
         return false;
     }
-    from.ids
-        .get(child.id.as_str())
-        .and_then(|&index| from.messages.get(&(index, meta)))
-        .and_then(|&(_, index)| from.message_text.get(index))
-        .is_some_and(|message| {
-            message.status != contracts::message::MessageStatus::Dropped
-                && message.body == pushed.last
-        })
-}
-
-/// B19's fallback `last` for `child`: its Status label.
-fn child_label(child: &RailNode) -> String {
-    child
-        .status()
-        .map_or_else(String::new, |status| status.label.clone())
+    from.latest_message(child.id, meta).is_some_and(|message| {
+        message.status != contracts::message::MessageStatus::Dropped && message.body == pushed.last
+    })
 }
 
 /// An Agent, or a Workstream whose Door has run.
@@ -686,27 +764,24 @@ fn is_agent(node: &RailNode) -> bool {
 /// B19: the entry for `child` as told to `meta`, and the newest Pad write it names. `after` is the
 /// newest Pad write an earlier envelope named.
 fn entry(
-    child: &RailNode,
+    child: NodeRef<'_>,
     meta: &str,
-    from: &Projection,
+    from: &impl View,
     after: Option<i64>,
     end: bool,
 ) -> (DigestEntry, Option<i64>) {
-    let Some(status) = child.status() else {
+    let Some(status) = child.status else {
         unreachable!("the caller keeps only children that have a Status");
     };
-    let index = from.ids.get(child.id.as_str()).copied();
-    let told = index
-        .and_then(|index| from.messages.get(&(index, meta)))
-        .and_then(|&(_, index)| from.message_text.get(index).copied());
+    let told = from.latest_message(child.id, meta);
     // B49: an end note carries the child's own summary, whole, or says there was none.
-    let end = end && is_end(child);
+    let end = end && child.is_end();
     let final_reply = (!end)
         .then(|| final_text(child, from))
         .flatten()
         .filter(|(_, _, ended, _)| told.is_none_or(|message| message.at <= *ended));
     let last = match (told, end) {
-        (Some(message), true) => message.body.as_str(),
+        (Some(message), true) => message.body,
         (None, true) => NO_FINDING,
         (Some(message), false) => message.body.lines().next().unwrap_or_default(),
         (None, false) => status.label.as_str(),
@@ -714,7 +789,7 @@ fn entry(
     let last = final_reply.map_or(last, |(_, _, _, text)| text.as_str());
     // U7946b: a prompt that never landed is the child's line, never a plain `idle`.
     let stuck = (!end)
-        .then(|| from.undelivered_of(child))
+        .then(|| from.undelivered_of(child.id))
         .flatten()
         .map(|cause| format!("order not delivered: {cause}"));
     let last = stuck.as_deref().unwrap_or(last);
@@ -723,37 +798,12 @@ fn entry(
     } else {
         last.to_owned()
     };
-    let todos = index
-        .and_then(|index| from.todos.get(index))
-        .copied()
-        .unwrap_or(0);
-    let written = from.written(child);
-    let first =
-        written.partition_point(|&(_, pad)| after.is_some_and(|after| from.pad_time(pad) <= after));
-    let written = written.get(first..).unwrap_or_default();
-    let newest = written.last().map(|&(_, pad)| from.pad_time(pad));
-    let mut pads: Vec<String> = Vec::new();
-    if written.len() > PADS {
-        pads.extend(
-            written
-                .iter()
-                .skip(written.len().saturating_sub(PADS))
-                .map(|&(_, pad)| cut(from.pad_name(pad), PAD_NAME_BYTES)),
-        );
-        pads.push(CUT.to_owned());
-    } else {
-        pads.extend(
-            written
-                .iter()
-                .map(|&(_, pad)| cut(from.pad_name(pad), PAD_NAME_BYTES)),
-        );
-    }
+    let todos = from.todos_of(child.id);
+    let (pads, newest) = from.pads_after(child.id, after, PADS, PAD_NAME_BYTES, CUT);
     let entry = DigestEntry {
-        name: child.name.clone(),
+        name: child.name.to_owned(),
         kind: status.kind,
-        link: (!from.project_key.is_empty())
-            .then(|| contracts::link::node_link(from.project_key, child))
-            .flatten(),
+        link: child.link(from.project_key()),
         last: cut(&last, if end { END_LAST_BYTES } else { LAST_BYTES }),
         todos,
         pads,
@@ -766,23 +816,21 @@ fn entry(
 
 /// Explicit question Messages already carry this turn's choice; never duplicate them as fallback.
 fn final_text<'a>(
-    child: &RailNode,
-    from: &'a Projection,
+    child: NodeRef<'_>,
+    from: &'a impl View,
 ) -> Option<&'a (String, i64, i64, String)> {
-    if is_end(child) {
+    if child.is_end() {
         return None;
     }
-    let text = from.completed_of(child)?;
-    if !text.0.starts_with(&format!("{}:", child.attempt()?)) {
+    let text = from.completed_of(child.id)?;
+    if !text.0.starts_with(&format!("{}:", child.attempt?)) {
         return None;
     }
     (!question_since(child, from, text.1)).then_some(text)
 }
 
-fn question_since(child: &RailNode, from: &Projection, started: i64) -> bool {
-    from.ids
-        .get(child.id.as_str())
-        .and_then(|&index| from.questions.get(index).copied().flatten())
+fn question_since(child: NodeRef<'_>, from: &impl View, started: i64) -> bool {
+    from.latest_question_at(child.id)
         .is_some_and(|at| at >= started)
 }
 
@@ -796,13 +844,6 @@ pub(crate) fn cut(text: &str, max: usize) -> String {
         end -= 1;
     }
     format!("{}{CUT}", &text[..end])
-}
-
-/// B49: whether `node` has ended: Kind `done`, or an Attempt that exited with no Terminal.
-fn is_end(node: &RailNode) -> bool {
-    node.status().is_some_and(|status| {
-        status.kind == Kind::Done || (status.kind == Kind::Error && node.terminal_id().is_none())
-    })
 }
 
 /// B49: `entry` as a Rollup or a merge holds it: B19's 120-byte `last` and 512-byte bound.

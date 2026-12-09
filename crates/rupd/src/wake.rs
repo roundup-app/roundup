@@ -10,7 +10,7 @@ use contracts::{Actor, ActorKind, Event, EventData, Kind};
 use rpc::{Bus, RpcError, code};
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::digest::{Reader, World};
+use crate::digest::Reader;
 
 /// `WakeParams` whose `ids` list was checked while parsing: one to twenty.
 #[derive(serde::Deserialize)]
@@ -64,17 +64,15 @@ pub(crate) fn is_agent(node: &RailNode) -> bool {
     }
 }
 
-fn kind_of(world: &World, id: &str) -> Option<Kind> {
-    world
-        .nodes()
+fn kind_of(nodes: &[RailNode], id: &str) -> Option<Kind> {
+    nodes
         .iter()
         .find(|node| node.id == id && is_agent(node))
         .and_then(|node| node.status().map(|status| status.kind))
 }
 
-fn label_of(world: &World, id: &str) -> Option<String> {
-    world
-        .nodes()
+fn label_of(nodes: &[RailNode], id: &str) -> Option<String> {
+    nodes
         .iter()
         .find(|node| node.id == id && is_agent(node))
         .and_then(|node| node.status().map(|status| status.label.clone()))
@@ -113,13 +111,13 @@ impl Waker {
         let mut gate = self.gate.lock().await;
         // The head is read before the Rail, so a finish between the two is replayed below.
         let head = self.bus.subscribe_after(Default::default())?.head();
-        let world = self.reader.world().await?;
-        if ids.iter().any(|id| kind_of(&world, id).is_none()) {
+        let nodes = self.reader.rail().await?;
+        if ids.iter().any(|id| kind_of(&nodes, id).is_none()) {
             return Err(RpcError::not_found("an Agent that is gone"));
         }
         let present: Vec<String> = ids
             .iter()
-            .filter(|id| kind_of(&world, id).is_some_and(messages::wake::finished))
+            .filter(|id| kind_of(&nodes, id).is_some_and(messages::wake::finished))
             .cloned()
             .collect();
         let wake =
@@ -127,11 +125,11 @@ impl Waker {
                 .save_wake(&caller.id, &ids, any.unwrap_or(false), &present, head)?;
         let id = wake.id;
         let replay = self.replay(&wake);
-        self.decide(&mut gate, wake, &replay, &world).await;
+        self.decide(&mut gate, wake, &replay, &nodes).await;
         let fired = self.messages.wake(id)?.is_none();
         // B48(a): the one reason a request is saved and waits.
         let why = (!fired)
-            .then(|| why_working(ids.iter().filter_map(|id| label_of(&world, id)).collect()));
+            .then(|| why_working(ids.iter().filter_map(|id| label_of(&nodes, id)).collect()));
         Ok(Woken { id, fired, why })
     }
 
@@ -155,7 +153,7 @@ impl Waker {
         _gate: &mut Gate,
         mut wake: messages::wake::Wake,
         events: &[Event],
-        world: &World,
+        nodes: &[RailNode],
     ) -> Option<Fired> {
         let before = (wake.finished.clone(), wake.seen);
         for event in events {
@@ -172,7 +170,7 @@ impl Waker {
         }
         for id in wake.ids.clone() {
             // B41(c): an Agent that is gone counts as finished, with Kind `done`.
-            let finished = kind_of(world, &id).is_none_or(messages::wake::finished);
+            let finished = kind_of(nodes, &id).is_none_or(messages::wake::finished);
             if finished && !wake.finished.contains(&id) {
                 wake.finished.push(id);
             }
@@ -185,14 +183,21 @@ impl Waker {
             }
             return None;
         }
-        if kind_of(world, &wake.waiter) == Some(Kind::Done) {
+        if kind_of(nodes, &wake.waiter) == Some(Kind::Done) {
             if (wake.finished.clone(), wake.seen) != before {
                 let _ = self.messages.keep_wake(wake.id, &wake.finished, wake.seen);
             }
             return None;
         }
+        let state = match self.reader.load_state().await {
+            Ok(state) => state,
+            Err(err) => {
+                log::warn!("rupd: wake: not fired: {err}");
+                return None;
+            }
+        };
         let entries: Result<Vec<DigestEntry>, _> =
-            wake.ids.iter().map(|id| self.entry(id, world)).collect();
+            wake.ids.iter().map(|id| self.entry(id, &state)).collect();
         let entries = match entries {
             Ok(entries) => entries,
             Err(err) => {
@@ -203,7 +208,7 @@ impl Waker {
         // DTC3: the change that finished these Agents is a digest the waiter gets in the Message
         // this request fires, not in a second turn after it, so it is stored before the request is.
         self.messages
-            .push_changes(&self.digests, &world.sources())
+            .push_changes_state(&self.digests, &state)
             .await;
         let body = messages::wake::note_body(&entries);
         match self
@@ -223,8 +228,12 @@ impl Waker {
         }
     }
 
-    fn entry(&self, id: &str, world: &World) -> Result<DigestEntry, RpcError> {
-        if let Some(entry) = self.digests.entry_of(id, &world.sources(), false) {
+    fn entry(
+        &self,
+        id: &str,
+        state: &messages::digest::DigestState,
+    ) -> Result<DigestEntry, RpcError> {
+        if let Some(entry) = self.digests.entry_of_state(id, state, false) {
             return Ok(entry);
         }
         Ok(DigestEntry {
@@ -239,9 +248,6 @@ impl Waker {
 
     /// B44: decides every open request again, from the log and the present Kinds.
     async fn recover(&self) {
-        let Ok(world) = self.reader.world().await else {
-            return;
-        };
         let wakes = match self.messages.wakes() {
             Ok(wakes) => wakes,
             Err(err) => {
@@ -249,10 +255,16 @@ impl Waker {
                 return;
             }
         };
+        if wakes.is_empty() {
+            return;
+        }
+        let Ok(nodes) = self.reader.rail().await else {
+            return;
+        };
         let mut gate = self.gate.lock().await;
         for wake in wakes {
             let replay = self.replay(&wake);
-            self.decide(&mut gate, wake, &replay, &world).await;
+            self.decide(&mut gate, wake, &replay, &nodes).await;
         }
     }
 
@@ -265,33 +277,38 @@ impl Waker {
             _ => return,
         };
         let mut gate = self.gate.lock().await;
-        let Ok(world) = self.reader.world().await else {
+        let wakes = self.messages.wakes().unwrap_or_default();
+        let attention_due = status.is_some_and(|status| {
+            let previous = gate.kinds.insert(status.id.clone(), status.status.kind);
+            previous != Some(status.status.kind)
+                && matches!(status.status.kind, Kind::Error | Kind::NeedsYou)
+        });
+        if wakes.is_empty() && !attention_due {
+            return;
+        }
+        let Ok(nodes) = self.reader.rail().await else {
             return;
         };
-        let wakes = self.messages.wakes().unwrap_or_default();
         let mut fired = Vec::new();
         for wake in wakes {
             // B41(f): a removed waiter ends its requests. One that stopped keeps them, unfired,
             // since a resume of it (B36) is the same Agent; nothing is sent to a `done` Agent.
-            if kind_of(&world, &wake.waiter).is_none() {
+            if kind_of(&nodes, &wake.waiter).is_none() {
                 if let Err(err) = self.messages.drop_wakes_of(&wake.waiter) {
                     log::warn!("rupd: wake: not dropped: {}", err);
                 }
                 continue;
             }
             fired.extend(
-                self.decide(&mut gate, wake, std::slice::from_ref(&event), &world)
+                self.decide(&mut gate, wake, std::slice::from_ref(&event), &nodes)
                     .await,
             );
         }
-        let Some(status) = status else { return };
-        let previous = gate.kinds.insert(status.id.clone(), status.status.kind);
-        if previous == Some(status.status.kind)
-            || !matches!(status.status.kind, Kind::Error | Kind::NeedsYou)
-        {
+        if !attention_due {
             return;
         }
-        let Some(child) = world.nodes().iter().find(|node| node.id == status.id) else {
+        let Some(status) = status else { return };
+        let Some(child) = nodes.iter().find(|node| node.id == status.id) else {
             return;
         };
         // A7494b: a nested Mode asks the user, never its parent, so no push reaches the parent.
@@ -304,15 +321,13 @@ impl Waker {
         let told_by_wake = fired
             .iter()
             .any(|f| f.waiter == parent && f.ids.contains(&status.id));
-        if told_by_wake
-            || !world
-                .nodes()
-                .iter()
-                .any(|node| node.id == parent && is_agent(node))
-        {
+        if told_by_wake || !nodes.iter().any(|node| node.id == parent && is_agent(node)) {
             return;
         }
-        if let Some(entry) = self.digests.entry_of(&status.id, &world.sources(), true)
+        let Ok(state) = self.reader.load_state().await else {
+            return;
+        };
+        if let Some(entry) = self.digests.entry_of_state(&status.id, &state, true)
             && !self
                 .digests
                 .repeats_last_note(&parent, &status.id, status.status.kind)
@@ -324,9 +339,9 @@ impl Waker {
 
     /// Runs until the Bus closes.
     pub async fn run(self, mut events: rpc::Live) {
-        if let Ok(world) = self.reader.world().await {
+        if let Ok(nodes) = self.reader.rail().await {
             let mut gate = self.gate.lock().await;
-            for node in world.nodes().iter().filter(|node| is_agent(node)) {
+            for node in nodes.iter().filter(|node| is_agent(node)) {
                 if let Some(status) = &node.status() {
                     gate.kinds.insert(node.id.clone(), status.kind);
                 }

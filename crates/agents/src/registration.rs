@@ -435,6 +435,8 @@ impl Shared {
             Observation::Signal(payload),
             None,
         );
+        let quiet = (!run.ended()).then(|| run.view().quiet_since).flatten();
+        self.rail_view.set_quiet(id, quiet);
         runs.put(id, Slot::Running(run));
         let _ = done.send(Ok(()));
         applied

@@ -812,6 +812,79 @@ impl Messages {
         }
     }
 
+    /// RC8901h: [`Messages::push_changes`] over a full [`crate::digest::DigestState`] (startup,
+    /// lag recovery and Wake fire).
+    pub async fn push_changes_state(
+        &self,
+        seen: &crate::digest::Seen,
+        state: &crate::digest::DigestState,
+    ) {
+        let _one = self.inner.comparing.lock().await;
+        for push in seen.changed_state(state) {
+            self.push_digest(&push.meta, push.subagent(), &push.entry, push.waking)
+                .await;
+        }
+    }
+
+    /// RC8901h: push only changes for `children` and farewells for `removed`, in O(1) per event.
+    pub async fn push_changes_for(
+        &self,
+        seen: &crate::digest::Seen,
+        state: &crate::digest::DigestState,
+        children: &[&str],
+        removed: &[(String, String)],
+    ) {
+        if children.is_empty() && removed.is_empty() {
+            return;
+        }
+        let _one = self.inner.comparing.lock().await;
+        for push in seen.changed_for(state, children, removed) {
+            self.push_digest(&push.meta, push.subagent(), &push.entry, push.waking)
+                .await;
+        }
+    }
+
+    /// RC8901h: one Door's unquiet waiting count, without scanning other Doors.
+    pub async fn waiting_count_unquiet(&self, door: &str) -> Result<u32, Error> {
+        let ledger = self.inner.pushes.lock().await;
+        let store = lock(&self.inner.store);
+        let mut count = store.door_waiting_one(door, false)?;
+        if let Some(slot) = ledger.metas.get(door)
+            && !slot.all_quiet
+            && !slot.waiting.is_empty()
+        {
+            let digested: Vec<DigestEntry> = store
+                .open_digests(door)?
+                .into_iter()
+                .flat_map(|(_, payload)| payload.entries().to_vec())
+                .collect();
+            for (_, entry, weight) in &slot.waiting {
+                if !digested.contains(entry) {
+                    count += weight;
+                }
+            }
+        }
+        Ok(count)
+    }
+
+    /// RC8901h: whether any recipient in `ids` has a pending Message that is not a deferred digest,
+    /// reading only those recipients' pending rows.
+    pub async fn has_non_deferred_pending(&self, ids: &[&str]) -> Result<bool, Error> {
+        let store = lock(&self.inner.store);
+        for &id in ids {
+            let pending = store.list_pending_to(id)?;
+            if pending.is_empty() {
+                continue;
+            }
+            let payloads = store.payloads(&pending)?;
+            let deferred = deferred_digests_in(&store, &pending, &payloads)?;
+            if pending.iter().any(|m| !deferred.contains(&m.id)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// DCL10: per Door, how many changes it has not received, read from the stored backlog.
     pub async fn waiting_counts(&self) -> Result<HashMap<String, u32>, Error> {
         waiting_counts(&self.inner, true).await

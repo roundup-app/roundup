@@ -20,6 +20,8 @@ pub(crate) use row::NewAgent;
 use view::load_nodes;
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use contracts::agent::{
     CapturedOrder, NodeKind, Order, PinCheckKind, RailNode, StartAttribution, Worktree,
@@ -39,6 +41,7 @@ pub(crate) fn agent_id(id: &str) -> Result<AgentId, StoreError> {
 pub struct Rail {
     db: Connection,
     tree_capacity: std::cell::Cell<usize>,
+    undelivered_rev: Arc<AtomicU64>,
 }
 
 pub(super) struct ClosedPreparation {
@@ -69,7 +72,12 @@ impl Rail {
         Ok(Self {
             db,
             tree_capacity: Default::default(),
+            undelivered_rev: Arc::new(AtomicU64::new(0)),
         })
+    }
+
+    pub(crate) fn undelivered_rev(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.undelivered_rev)
     }
 
     /// OC8734a: rises with each commit to `agents.db`, whoever makes it.
@@ -384,10 +392,14 @@ impl Rail {
         let Some(delivery) = self.first_instruction(agent, attempt)? else {
             return Ok(false);
         };
-        Ok(self.db.execute(
+        let changed = self.db.execute(
             "UPDATE instruction_deliveries SET state='uncertain', cause=? WHERE id=? AND state='prepared'",
             params![cause, delivery],
-        )? == 1)
+        )? == 1;
+        if changed {
+            self.undelivered_rev.fetch_add(1, Ordering::Release);
+        }
+        Ok(changed)
     }
 
     /// U7946b: Rail id to the cause of its first prompt's delivery, for each one that did not land.
@@ -444,6 +456,7 @@ impl Rail {
             "UPDATE instruction_deliveries SET state='refused', cause=COALESCE(cause,?) WHERE id=? AND state IN ('prepared','refused')",
             params![cause, delivery],
         )?;
+        self.undelivered_rev.fetch_add(1, Ordering::Release);
         Ok(())
     }
 
@@ -457,6 +470,7 @@ impl Rail {
             "UPDATE instruction_deliveries SET state=?, cause=NULL WHERE id=?",
             params![state.as_str(), delivery],
         )?;
+        self.undelivered_rev.fetch_add(1, Ordering::Release);
         Ok(())
     }
 

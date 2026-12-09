@@ -466,6 +466,20 @@ impl Store {
             .map_err(Error::internal)
     }
 
+    /// RC8901h: one Door's waiting count by primary key, without scanning other Doors.
+    pub(crate) fn door_waiting_one(&self, door: &str, with_quiet: bool) -> Result<u32, Error> {
+        let column = if with_quiet { "total" } else { "unquiet" };
+        self.db
+            .query_row(
+                &format!("SELECT {column} FROM door_waiting WHERE door = ?1"),
+                [door],
+                |row| row.get(0),
+            )
+            .optional()
+            .map(|count| count.unwrap_or(0))
+            .map_err(Error::internal)
+    }
+
     /// Every `pending` Message, oldest first.
     pub(crate) fn pending_all(&self) -> Result<Vec<Message>, Error> {
         // ES8859a: left to itself, SQLite walks the whole table to skip the sort by id.

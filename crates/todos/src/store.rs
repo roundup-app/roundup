@@ -1,7 +1,7 @@
 //! SQLite persistence for Todos. `blocked` is computed on read, never stored.
 
 use provenance::now_ms;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -589,13 +589,24 @@ impl Store {
         .collect()
     }
 
-    pub(crate) fn blocked_ids(&self) -> Result<BTreeSet<u32>, Error> {
-        Ok(self
-            .list()?
-            .into_iter()
-            .filter(|t| t.blocked)
-            .map(|t| t.id)
-            .collect())
+    /// Todos whose blocker list names `blocker`, in id order.
+    pub(crate) fn dependents_of(&self, blocker: u32) -> Result<Vec<u32>, Error> {
+        self.db
+            .prepare("SELECT todo FROM blockers WHERE blocker = ?1 ORDER BY todo")
+            .and_then(|mut stmt| stmt.query_map([blocker], |r| r.get(0))?.collect())
+            .map_err(Error::from)
+    }
+
+    /// Whether `id` still has an open blocker.
+    pub(crate) fn is_blocked(&self, id: u32) -> Result<bool, Error> {
+        self.db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM blockers b JOIN todos o ON o.id = b.blocker \
+                 WHERE b.todo = ?1 AND o.done = 0)",
+                [id],
+                |r| r.get(0),
+            )
+            .map_err(Error::from)
     }
 
     pub(crate) fn edges(&self) -> Result<HashMap<u32, Vec<u32>>, Error> {
@@ -606,7 +617,7 @@ impl Store {
             .collect())
     }
 
-    fn blockers_of(&self, id: u32) -> Result<Vec<u32>, Error> {
+    pub(crate) fn blockers_of(&self, id: u32) -> Result<Vec<u32>, Error> {
         self.db
             .prepare("SELECT blocker FROM blockers WHERE todo = ?1 ORDER BY blocker")
             .and_then(|mut stmt| stmt.query_map([id], |r| r.get(0))?.collect())

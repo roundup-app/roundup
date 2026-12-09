@@ -3,13 +3,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use contracts::agent::{NodeKind, RailNode};
 use contracts::message::Message;
-use contracts::todo::TodoRow;
-use contracts::{Actor, ActorKind, Kind};
+use contracts::{Actor, Kind};
+use messages::digest::{DigestNode, DigestState};
 use serde_json::json;
 
-use crate::digest::{Reader, World};
+use crate::digest::Reader;
 
 pub use agents::STALL_MS;
 
@@ -32,171 +31,160 @@ struct Fact {
     count: u64,
 }
 
-fn owned_by(todo: &TodoRow, child: &str) -> bool {
-    !todo.done
-        && todo
-            .owner
-            .as_ref()
-            .is_some_and(|o| o.kind == ActorKind::Agent && o.id == child)
-}
-
 impl Facts {
-    /// The ended facts not yet published. A Daemon note already in the Door's inbox with the same
-    /// body counts as published, so a reopen does not repeat it.
-    fn ended(&self, nodes: &[RailNode], todos: &[TodoRow], messages: &[Message]) -> Vec<Fact> {
-        let doors: HashMap<&str, &RailNode> = nodes
-            .iter()
-            .filter(|n| n.kind() == NodeKind::Workstream)
-            .map(|n| (n.id.as_str(), n))
-            .collect();
-        let mut facts = Vec::new();
-        for child in nodes {
-            let Some(door) = child.parent.as_deref().filter(|id| doors.contains_key(id)) else {
-                continue;
-            };
-            if !child
-                .status()
-                .is_some_and(|s| matches!(s.kind, Kind::Done | Kind::Error))
-            {
-                continue;
-            }
-            let open = todos.iter().filter(|t| owned_by(t, &child.id)).count();
-            let reported = messages
-                .iter()
-                .any(|m| m.from.kind == ActorKind::Agent && m.from.id == child.id && m.to == door);
-            if open == 0 || reported {
-                continue;
-            }
-            let unassigned = todos
-                .iter()
-                .filter(|t| !t.done && t.owner.is_none() && t.home.as_deref() == Some(door))
-                .count();
-            let body = format!(
-                "[ended] {} ended with {open} open Todos it owns and no report. Their owner is unchanged until you assign them; {unassigned} open Todos of this Workstream are unassigned. Reconcile them.",
+    fn door_of<'a>(&self, state: &'a DigestState, child: &'a DigestNode) -> Option<&'a str> {
+        child
+            .parent
+            .as_deref()
+            .filter(|id| state.doors().contains(*id))
+    }
+
+    /// Ended fact for one `child`, if due.
+    fn ended_one(&self, state: &DigestState, child: &DigestNode) -> Option<Fact> {
+        let door = self.door_of(state, child)?;
+        if !child
+            .status
+            .as_ref()
+            .is_some_and(|s| matches!(s.kind, Kind::Done | Kind::Error))
+        {
+            return None;
+        }
+        let open = state.open_owned_count(&child.id);
+        if open == 0 || state.has_agent_reported(&child.id, door) {
+            return None;
+        }
+        let unassigned = state.open_unassigned_count(door);
+        let body = format!(
+            "[ended] {} ended with {open} open Todos it owns and no report. Their owner is unchanged until you assign them; {unassigned} open Todos of this Workstream are unassigned. Reconcile them.",
+            child.name
+        );
+        let key = format!(
+            "{door}/{}/{}",
+            child.id,
+            child
+                .attempt
+                .as_ref()
+                .map_or("", contracts::agent::Ordinal::as_str)
+        );
+        if self.ended.contains(&key) || state.has_daemon_fact_note(door, &body) {
+            return None;
+        }
+        Some(Fact {
+            door: door.to_owned(),
+            child: key,
+            body,
+            count: 0,
+        })
+    }
+
+    fn stall_one(&self, state: &DigestState, child: &DigestNode) -> Option<Fact> {
+        if !state.stalled().contains(&child.id) || self.stalled.contains(&child.id) {
+            return None;
+        }
+        let door = self.door_of(state, child)?;
+        Some(Fact {
+            door: door.to_owned(),
+            child: child.id.clone(),
+            body: format!(
+                "[stalled] {} is working but has shown no activity for ten minutes and runs no tool or background work. Decide whether to nudge, replace or accept it.",
                 child.name
-            );
-            let key = format!(
-                "{door}/{}/{}",
-                child.id,
-                child
-                    .attempt()
-                    .as_ref()
-                    .map_or("", contracts::agent::Ordinal::as_str)
-            );
-            if self.ended.contains(&key)
-                || messages
-                    .iter()
-                    .any(|m| m.from == Actor::daemon() && m.to == door && m.body == body)
-            {
-                continue;
-            }
-            facts.push(Fact {
-                door: door.to_owned(),
+            ),
+            count: 0,
+        })
+    }
+
+    /// U7946b: one fact for a child whose first prompt was not delivered, to its parent.
+    fn undelivered_one(&self, state: &DigestState, child: &DigestNode) -> Option<Fact> {
+        let cause = state.undelivered().get(&child.id)?;
+        let parent = child.parent.as_deref()?;
+        let body = format!(
+            "[undelivered] {} never received its first prompt: {cause}. Decide whether to send it again or replace it.",
+            child.name
+        );
+        let key = format!("{}/{cause}", child.id);
+        (!self.undelivered.contains(&key) && !state.has_daemon_fact_note(parent, &body)).then(
+            || Fact {
+                door: parent.to_owned(),
                 child: key,
                 body,
                 count: 0,
-            });
+            },
+        )
+    }
+
+    fn compaction_one(&self, state: &DigestState, child: &DigestNode) -> Option<Fact> {
+        let count = *state.compactions().get(&child.id)?;
+        if count <= self.compacted.get(&child.id).copied().unwrap_or(0) {
+            return None;
         }
-        facts
+        let door = self.door_of(state, child)?;
+        Some(Fact {
+            door: door.to_owned(),
+            child: child.id.clone(),
+            body: format!(
+                "[compacted] {} finished compacting its context (compaction {count}). Decide whether to hand off or continue.",
+                child.name
+            ),
+            count,
+        })
     }
 
-    fn stalls(&mut self, nodes: &[RailNode], stalled: &HashSet<String>) -> Vec<Fact> {
+    /// Re-arm published stall and compaction trackers for ids whose condition cleared.
+    pub(crate) fn prune_stalled(&mut self, stalled: &HashSet<String>) {
         self.stalled.retain(|id| stalled.contains(id));
-        let doors: HashSet<&str> = nodes
-            .iter()
-            .filter(|n| n.kind() == NodeKind::Workstream)
-            .map(|n| n.id.as_str())
-            .collect();
-        nodes
-            .iter()
-            .filter(|n| stalled.contains(&n.id) && !self.stalled.contains(&n.id))
-            .filter_map(|child| {
-                let door = child.parent.as_deref().filter(|id| doors.contains(id))?;
-                Some(Fact {
-                    door: door.to_owned(),
-                    child: child.id.clone(),
-                    body: format!(
-                        "[stalled] {} is working but has shown no activity for ten minutes and runs no tool or background work. Decide whether to nudge, replace or accept it.",
-                        child.name
-                    ),
-                    count: 0,
-                })
-            })
-            .collect()
     }
 
-    /// U7946b: one fact for each child whose first prompt was not delivered, to its parent. A
-    /// Daemon note already in the parent's inbox with the same body counts as published.
-    fn undeliveries(
-        &self,
-        nodes: &[RailNode],
-        undelivered: &HashMap<String, String>,
-        messages: &[Message],
-    ) -> Vec<Fact> {
-        nodes
-            .iter()
-            .filter_map(|child| {
-                let cause = undelivered.get(&child.id)?;
-                let parent = child.parent.as_deref()?;
-                let body = format!(
-                    "[undelivered] {} never received its first prompt: {cause}. Decide whether to send it again or replace it.",
-                    child.name
-                );
-                let key = format!("{}/{cause}", child.id);
-                (!self.undelivered.contains(&key)
-                    && !messages
-                        .iter()
-                        .any(|m| m.from == Actor::daemon() && m.to == parent && m.body == body))
-                .then(|| Fact {
-                    door: parent.to_owned(),
-                    child: key,
-                    body,
-                    count: 0,
-                })
-            })
-            .collect()
-    }
-
-    /// One fact for each child whose finished-compaction count rose past what was published; a
-    /// count that fell is a new run and starts over.
-    fn compactions(&mut self, nodes: &[RailNode], counts: &HashMap<String, u64>) -> Vec<Fact> {
+    pub(crate) fn prune_compactions(&mut self, counts: &HashMap<String, u64>) {
         self.compacted
             .retain(|id, seen| counts.get(id).is_some_and(|count| count >= seen));
-        let doors: HashSet<&str> = nodes
-            .iter()
-            .filter(|n| n.kind() == NodeKind::Workstream)
-            .map(|n| n.id.as_str())
-            .collect();
-        nodes
-            .iter()
-            .filter_map(|child| {
-                let count = *counts.get(&child.id)?;
-                if count <= self.compacted.get(&child.id).copied().unwrap_or(0) {
-                    return None;
-                }
-                let door = child.parent.as_deref().filter(|id| doors.contains(id))?;
-                Some(Fact {
-                    door: door.to_owned(),
-                    child: child.id.clone(),
-                    body: format!(
-                        "[compacted] {} finished compacting its context (compaction {count}). Decide whether to hand off or continue.",
-                        child.name
-                    ),
-                    count,
-                })
-            })
-            .collect()
     }
 
-    /// Sends each fact due as a `note` from the Daemon; one that fails stays due.
-    pub async fn publish(&mut self, reader: &Reader, world: &World) {
-        let mut due = self.ended(world.nodes(), &world.todos(), world.messages());
+    /// Publish facts for every node in `state` (used at startup and after lag recovery).
+    pub async fn publish_all(&mut self, reader: &Reader, state: &DigestState) {
+        self.prune_stalled(state.stalled());
+        self.prune_compactions(state.compactions());
+        let nodes = state.nodes_in_order();
+        let ids: Vec<&str> = nodes.iter().map(|node| node.id.as_str()).collect();
+        self.publish_for(reader, state, &ids).await;
+    }
+
+    /// RC8901h: publish facts only for `children`, in O(children.len()).
+    pub async fn publish_for(&mut self, reader: &Reader, state: &DigestState, children: &[&str]) {
+        if children.is_empty() {
+            return;
+        }
+        let mut due = Vec::new();
+        for &id in children {
+            if let Some(child) = state.node(id)
+                && let Some(fact) = self.ended_one(state, child)
+            {
+                due.push(fact);
+            }
+        }
         let ended = due.len();
-        due.extend(self.stalls(world.nodes(), world.stalled()));
+        for &id in children {
+            if let Some(child) = state.node(id)
+                && let Some(fact) = self.stall_one(state, child)
+            {
+                due.push(fact);
+            }
+        }
         let stalls = due.len();
-        due.extend(self.undeliveries(world.nodes(), world.undelivered(), world.messages()));
+        for &id in children {
+            if let Some(child) = state.node(id)
+                && let Some(fact) = self.undelivered_one(state, child)
+            {
+                due.push(fact);
+            }
+        }
         let undelivered = due.len();
-        due.extend(self.compactions(world.nodes(), world.compactions()));
+        for &id in children {
+            if let Some(child) = state.node(id)
+                && let Some(fact) = self.compaction_one(state, child)
+            {
+                due.push(fact);
+            }
+        }
         for (index, fact) in due.into_iter().enumerate() {
             let sent = reader
                 .call::<Message>(
@@ -227,6 +215,9 @@ impl Facts {
 
 #[cfg(test)]
 mod tests {
+    use contracts::agent::RailNode;
+    use messages::digest::InitialInputs;
+
     use super::*;
 
     fn node(id: &str, kind: &str, parent: Option<&str>, status: &str) -> RailNode {
@@ -239,6 +230,25 @@ mod tests {
         .unwrap()
     }
 
+    fn state_with(
+        nodes: &[RailNode],
+        stalled: HashSet<String>,
+        undelivered: HashMap<String, String>,
+    ) -> DigestState {
+        DigestState::build(InitialInputs {
+            nodes,
+            todos: &[],
+            pads: &[],
+            touches: &[],
+            messages: &[],
+            completed: HashMap::new(),
+            undelivered,
+            stalled,
+            compactions: HashMap::new(),
+            project_key: String::new(),
+        })
+    }
+
     #[test]
     fn u7946b_an_undelivered_prompt_is_told_to_its_parent_once() {
         let nodes = [
@@ -246,14 +256,24 @@ mod tests {
             node("sub", "agent", Some("door"), "idle"),
         ];
         let mut facts = Facts::default();
-        let undelivered: HashMap<String, String> =
-            [("sub".to_owned(), "no SessionStart".to_owned())].into();
-        let due = facts.undeliveries(&nodes, &undelivered, &[]);
+        let state = state_with(
+            &nodes,
+            HashSet::new(),
+            [("sub".to_owned(), "no SessionStart".to_owned())].into(),
+        );
+        let due: Vec<Fact> = ["door", "sub"]
+            .into_iter()
+            .filter_map(|id| facts.undelivered_one(&state, state.node(id)?))
+            .collect();
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].door, "door");
         assert!(due[0].body.contains("sub") && due[0].body.contains("no SessionStart"));
         facts.undelivered.insert(due[0].child.clone());
-        assert!(facts.undeliveries(&nodes, &undelivered, &[]).is_empty());
+        assert!(
+            facts
+                .undelivered_one(&state, state.node("sub").unwrap())
+                .is_none()
+        );
     }
 
     #[test]
@@ -264,17 +284,26 @@ mod tests {
         ];
         let mut facts = Facts::default();
         let stalled: HashSet<String> = ["sub".to_owned(), "door".to_owned()].into();
-        let due = facts.stalls(&nodes, &stalled);
+        let state = state_with(&nodes, stalled.clone(), HashMap::new());
+        let due: Vec<Fact> = ["door", "sub"]
+            .into_iter()
+            .filter_map(|id| facts.stall_one(&state, state.node(id)?))
+            .collect();
         // The stalled Door has a row fact, not a Message to itself; only the child's reaches it.
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].door, "door");
         assert!(due[0].body.contains("sub"));
         facts.stalled.insert(due[0].child.clone());
-        assert!(facts.stalls(&nodes, &stalled).is_empty());
-        assert!(facts.stalls(&nodes, &HashSet::new()).is_empty());
-        assert_eq!(
-            facts.stalls(&nodes, &stalled).len(),
-            1,
+        assert!(
+            facts
+                .stall_one(&state, state.node("sub").unwrap())
+                .is_none()
+        );
+        facts.prune_stalled(&HashSet::new());
+        assert!(
+            facts
+                .stall_one(&state, state.node("sub").unwrap())
+                .is_some(),
             "a new stall after activity is new"
         );
     }

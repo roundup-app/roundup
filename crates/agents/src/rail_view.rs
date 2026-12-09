@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+
 use super::*;
 use crate::id::AgentId;
 use contracts::agent::{Ordinal, Role};
@@ -39,7 +42,7 @@ pub(super) fn agent_lock<T>(mutex: &Mutex<T>) -> std::sync::LockResult<MutexGuar
 /// `runs` under its lock; taking it by `&mut` counts as a write (OC8734a).
 pub(super) struct RunsGuard<'a> {
     guard: MutexGuard<'a, HashMap<AgentId, Agent>>,
-    moved: &'a std::sync::atomic::AtomicU64,
+    rail_view: &'a State,
 }
 
 /// B1's cap on a Message body.
@@ -57,21 +60,124 @@ impl std::ops::Deref for RunsGuard<'_> {
 
 impl std::ops::DerefMut for RunsGuard<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.moved.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.rail_view
+            .moved
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         &mut self.guard
     }
+}
+
+impl crate::agent::Runs for RunsGuard<'_> {
+    fn slot(&self, id: &str) -> Option<&Slot> {
+        self.guard.slot(id)
+    }
+
+    fn slot_mut(&mut self, id: &str) -> Option<&mut Slot> {
+        self.rail_view
+            .moved
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.guard.slot_mut(id)
+    }
+
+    fn put(&mut self, id: &str, slot: Slot) {
+        let quiet = match &slot {
+            Slot::Running(run) if !run.ended() => run.view().quiet_since,
+            _ => None,
+        };
+        self.rail_view.set_quiet(id, quiet);
+        self.rail_view
+            .moved
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.guard.put(id, slot);
+    }
+
+    fn take(&mut self, id: &str) -> Option<Slot> {
+        self.rail_view.set_quiet(id, None);
+        self.rail_view
+            .moved
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.guard.take(id)
+    }
+
+    fn agent(&self, id: &str) -> Option<&Agent> {
+        self.guard.agent(id)
+    }
+
+    fn agent_mut(&mut self, id: &str) -> Option<&mut Agent> {
+        self.rail_view
+            .moved
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.guard.agent_mut(id)
+    }
+
+    fn forget(&mut self, id: &str) -> Option<Agent> {
+        self.rail_view.set_quiet(id, None);
+        self.rail_view
+            .moved
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.guard.forget(id)
+    }
+}
+
+/// Tracks active working Agents' `quiet_since` timestamps in order so stall checks are O(1)
+/// when no Agent has crossed `STALL_MS`.
+#[derive(Default)]
+pub(super) struct QuietIndex {
+    by_agent: HashMap<String, i64>,
+    ordered: BTreeSet<(i64, String)>,
 }
 
 pub(super) struct State {
     pub(super) statuses: Mutex<HashMap<String, Status>>,
     /// OC8734a: how many times `runs` was taken to write or a Status was shown, which no store of
     /// `agents.db` sees.
-    pub(super) moved: std::sync::atomic::AtomicU64,
+    pub(super) moved: AtomicU64,
+    /// RC8901h: bumps when a `PostCompact` raises an Agent's compaction count.
+    pub(super) compactions_rev: AtomicU64,
+    /// RC8901h: bumps when an instruction delivery's state or refusal cause changes.
+    pub(super) undelivered_rev: Arc<AtomicU64>,
+    /// RC8901h: earliest `quiet_since` across active working runs, or `i64::MAX` when none.
+    pub(super) earliest_quiet: AtomicI64,
+    pub(super) quiet: Mutex<QuietIndex>,
     /// Since when an Agent without a Terminal has been `done`.
     pub(super) opened: i64,
     /// The Project's data folder (N1), where an Agent's launch record lives.
     pub(super) data_dir: PathBuf,
     pub(super) launcher: Launcher,
+}
+
+impl State {
+    pub(super) fn new(
+        opened: i64,
+        data_dir: PathBuf,
+        launcher: Launcher,
+        undelivered_rev: Arc<AtomicU64>,
+    ) -> Self {
+        Self {
+            statuses: Default::default(),
+            moved: AtomicU64::new(0),
+            compactions_rev: AtomicU64::new(0),
+            undelivered_rev,
+            earliest_quiet: AtomicI64::new(i64::MAX),
+            quiet: Default::default(),
+            opened,
+            data_dir,
+            launcher,
+        }
+    }
+
+    pub(super) fn set_quiet(&self, id: &str, quiet_since: Option<i64>) {
+        let mut index = agent_lock(&self.quiet).unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(prev) = index.by_agent.remove(id) {
+            index.ordered.remove(&(prev, id.to_owned()));
+        }
+        if let Some(at) = quiet_since {
+            index.by_agent.insert(id.to_owned(), at);
+            index.ordered.insert((at, id.to_owned()));
+        }
+        let earliest = index.ordered.first().map_or(i64::MAX, |(at, _)| *at);
+        self.earliest_quiet.store(earliest, Ordering::Release);
+    }
 }
 
 /// U5151d: the Status label of an Agent whose Terminal is not running, as an action.
@@ -101,28 +207,43 @@ impl Shared {
         let mut runs = self.runs();
         for (id, agent) in runs.iter_mut() {
             let wait = next.get(&id.to_string()).copied();
-            let before = std::mem::replace(&mut agent.facts.wait, wait);
-            let Slot::Running(run) = &mut agent.slot else {
-                continue;
-            };
-            let Some(status) = run.view().status.as_ref() else {
-                continue;
-            };
-            let before = waiting_on(status, before);
-            let after = waiting_on(status, wait);
-            if run.ended() || (before.kind, &before.label) == (after.kind, &after.label) {
-                continue;
-            }
-            if let Err(err) = run.publish(&self.bus, Actor::daemon(), &id.to_string(), after) {
-                log::warn!("agents: could not announce {id}'s wait: {err}");
-            }
+            self.apply_wait_to(&id.to_string(), agent, wait);
+        }
+    }
+
+    /// RC8901h: update one Agent's open blocker in O(1), without cloning or scanning every Agent.
+    pub(super) fn set_wait(&self, wire: &str, wait: Option<u32>) {
+        let Some(id) = AgentId::parse(wire) else {
+            return;
+        };
+        let mut runs = self.runs();
+        if let Some(agent) = runs.get_mut(&id) {
+            self.apply_wait_to(wire, agent, wait);
+        }
+    }
+
+    fn apply_wait_to(&self, wire: &str, agent: &mut Agent, wait: Option<u32>) {
+        let before = std::mem::replace(&mut agent.facts.wait, wait);
+        let Slot::Running(run) = &mut agent.slot else {
+            return;
+        };
+        let Some(status) = run.view().status.as_ref() else {
+            return;
+        };
+        let before = waiting_on(status, before);
+        let after = waiting_on(status, wait);
+        if run.ended() || (before.kind, &before.label) == (after.kind, &after.label) {
+            return;
+        }
+        if let Err(err) = run.publish(&self.bus, Actor::daemon(), wire, after) {
+            log::warn!("agents: could not announce {wire}'s wait: {err}");
         }
     }
 
     pub(super) fn runs(&self) -> RunsGuard<'_> {
         RunsGuard {
             guard: agent_lock(&self.runs).unwrap_or_else(std::sync::PoisonError::into_inner),
-            moved: &self.rail_view.moved,
+            rail_view: &self.rail_view,
         }
     }
 
@@ -440,6 +561,11 @@ impl Agents {
     /// A33: `waits` maps each Agent to the lowest open blocker of its blocked Todos.
     pub fn set_waits(&self, waits: HashMap<String, u32>) {
         self.shared.set_waits(waits);
+    }
+
+    /// RC8901h: update one Agent's open blocker without touching unrelated Agents.
+    pub fn set_wait(&self, wire: &str, wait: Option<u32>) {
+        self.shared.set_wait(wire, wait);
     }
 
     /// A8646a, A8646b: record a parent's verdicts on the pin facts of its child's report and

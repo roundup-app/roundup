@@ -467,9 +467,28 @@ impl Shared {
         if let Observation::Signal(payload) = &observation {
             self.announce_tool_call(agent_facts, actor, id, run.cwd(), payload);
         }
+        let before_compactions = run.view().compactions;
+        let before_quiet = if run.ended() {
+            None
+        } else {
+            run.view().quiet_since
+        };
         let now = (self.clock)();
         for effect in fold::decide(run, id, observation, &facts, now, first_prompt) {
             self.perform(rail.as_deref_mut(), run, agent_facts, id, actor, effect)?;
+        }
+        if run.view().compactions != before_compactions {
+            self.rail_view
+                .compactions_rev
+                .fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
+        let after_quiet = if run.ended() {
+            None
+        } else {
+            run.view().quiet_since
+        };
+        if after_quiet != before_quiet {
+            self.rail_view.set_quiet(id, after_quiet);
         }
         let prompt = run.release_prompt();
         Ok((prompt, run.view().next_due))
@@ -915,6 +934,79 @@ impl Agents {
             attempt: run.attempt().to_string(),
             turn: run.view().turn.as_deref()?.to_owned(),
         })
+    }
+
+    /// RC8901h: O(1) check whether any live Agent has crossed `limit_ms`.
+    pub fn has_stalled(&self, limit_ms: i64) -> bool {
+        let earliest = self
+            .shared
+            .rail_view
+            .earliest_quiet
+            .load(std::sync::atomic::Ordering::Acquire);
+        earliest != i64::MAX && (self.shared.clock)() - earliest >= limit_ms
+    }
+
+    /// RC8901h: whether one Agent is currently stalled.
+    pub fn is_stalled(&self, id: &str, limit_ms: i64) -> bool {
+        let Some(agent_id) = crate::id::AgentId::parse(id) else {
+            return false;
+        };
+        match self.shared.runs().get(&agent_id).map(|agent| &agent.slot) {
+            Some(Slot::Running(run)) => {
+                !run.ended()
+                    && run
+                        .view()
+                        .quiet_since
+                        .is_some_and(|at| (self.shared.clock)() - at >= limit_ms)
+            }
+            _ => false,
+        }
+    }
+
+    /// RC8901h: revision incremented whenever a `PostCompact` raises a compaction count.
+    pub fn compactions_revision(&self) -> u64 {
+        self.shared
+            .rail_view
+            .compactions_rev
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// RC8901h: revision incremented whenever an instruction delivery state changes.
+    pub fn undelivered_revision(&self) -> u64 {
+        self.shared
+            .rail_view
+            .undelivered_rev
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// RC8901h: one Agent's completed-compaction count.
+    pub fn compactions_of(&self, id: &str) -> u64 {
+        let Some(agent_id) = crate::id::AgentId::parse(id) else {
+            return 0;
+        };
+        match self.shared.runs().get(&agent_id).map(|agent| &agent.slot) {
+            Some(Slot::Running(run)) if !run.ended() => run.view().compactions,
+            _ => 0,
+        }
+    }
+
+    /// RC8901h: one Agent's last completed turn text, without scanning every Agent.
+    pub fn completed_text_of(&self, id: &str) -> Option<(String, i64, i64, String)> {
+        let agent_id = crate::id::AgentId::parse(id)?;
+        let runs = self.shared.runs();
+        let Slot::Running(run) = &runs.get(&agent_id)?.slot else {
+            return None;
+        };
+        if run.ended() {
+            return None;
+        }
+        let (turn, started, ended, text) = run.view().completed.as_deref()?;
+        Some((
+            format!("{}:{turn}", run.attempt()),
+            *started,
+            *ended,
+            text.clone(),
+        ))
     }
 
     /// DCL5: the live Agents whose turn has shown no activity for `limit_ms` and has no tool call
