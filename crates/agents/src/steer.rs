@@ -789,6 +789,10 @@ impl Shared {
                     })
             })
             .await;
+        if written.is_ok() {
+            // TS11: the Esc may leave no title, so the watcher reads the Adapter's next Tick now.
+            self.wake_table_read(id);
+        }
         let error = match written {
             Err(err) => {
                 let name = self.rail().name_or_gone(id)?;

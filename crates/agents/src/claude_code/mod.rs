@@ -158,6 +158,8 @@ pub struct ClaudeCode {
     spun_at: Option<i64>,
     /// H8790: this Daemon wrote an Esc and no title has followed: the next star is its answer.
     interrupted: bool,
+    /// The last title was a ✳.
+    star_showing: bool,
     /// TS1: between `PreCompact` and `PostCompact` the vendor shows a star with the turn running.
     compacting: bool,
     /// DCL3: work still running after the foreground turn.
@@ -203,6 +205,7 @@ impl ClaudeCode {
             delivered: false,
             spun_at: None,
             interrupted: false,
+            star_showing: false,
             compacting: false,
             background: Box::default(),
             compactions: 0,
@@ -325,6 +328,7 @@ impl ClaudeCode {
         let first = title.chars().next()?;
         let mut esc = false;
         let interrupted = self.interrupted;
+        self.star_showing = first == '✳';
         if first == '✳' {
             self.spinner_at = None;
             esc = std::mem::take(&mut self.interrupted)
@@ -443,6 +447,7 @@ impl ClaudeCode {
             self.background.stopped = false;
             self.turn_started = (self.clock)();
             self.interrupted = false;
+            self.star_showing = false;
             self.final_text = FinalTextKind::Unknown;
             self.asking = None;
             self.unclear = None;
@@ -646,6 +651,7 @@ impl ClaudeCode {
         self.spinner_at = None;
         self.spun_at = None;
         self.interrupted = false;
+        self.star_showing = false;
         self.asking = None;
         self.unclear = None;
         self.settle(Kind::Working, "working".into())
@@ -773,6 +779,11 @@ impl ClaudeCode {
                 self.delivered = false;
                 self.compacting = false;
                 self.interrupted = true;
+                // TS11: an Esc that finds the star already shown brings no later title, so the
+                // next Tick reads it as the idle the star meant.
+                if self.star_showing {
+                    self.star_parked_since = Some((self.clock)() - STAR_HOLD);
+                }
                 None
             }
             Observation::Finished(finished) => {
