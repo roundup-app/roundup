@@ -1,0 +1,93 @@
+[
+  {
+    "osc": "7501;state=blocked:kind=auth:app=antigravity:msg=U2lnbiBpbiByZXF1aXJlZA=="
+  },
+  {
+    "osc": "7501;state=idle:app=antigravity"
+  },
+  {
+    "osc": "7501;state=working:app=antigravity"
+  },
+  {
+    "hook": {
+      "artifactDirectoryPath": "/home/me/.gemini/antigravity-cli/brain/ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+      "conversationId": "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+      "cwd": "/work/agent",
+      "hookEventName": "SessionStart",
+      "lastUserInput": "Create the file /private/var/tmp/probe-agy-out-ovccgm2c/created.txt with the exact contents 'probe-ok\\n' using write_file. Do not use run_command or any other tool. After it runs, reply with just the word done.",
+      "modelName": "gemini-4-hydrogen-low",
+      "rootConversationId": "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+      "transcriptPath": "/home/me/.gemini/antigravity-cli/brain/ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01/.system_generated/logs/transcript_full.jsonl",
+      "workspacePaths": [
+        "/work/agent",
+        "/tmp/roundup-agy"
+      ]
+    }
+  },
+  {
+    "hook": {
+      "artifactDirectoryPath": "/home/me/.gemini/antigravity-cli/brain/ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+      "conversationId": "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+      "cwd": "/work/agent",
+      "hookEventName": "PreInvocation",
+      "initialNumSteps": 1,
+      "invocationNum": 0,
+      "lastUserInput": "Create the file /private/var/tmp/probe-agy-out-ovccgm2c/created.txt with the exact contents 'probe-ok\\n' using write_file. Do not use run_command or any other tool. After it runs, reply with just the word done.",
+      "modelName": "gemini-4-hydrogen-low",
+      "rootConversationId": "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+      "transcriptPath": "/home/me/.gemini/antigravity-cli/brain/ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01/.system_generated/logs/transcript_full.jsonl",
+      "workspacePaths": [
+        "/work/agent",
+        "/tmp/roundup-agy"
+      ]
+    }
+  },
+  {
+    "osc": "7501;state=blocked:kind=permission:app=antigravity:msg=QXBwcm92ZSBFZGl0OiBXcml0ZTogL3ByaXZhdGUvdmFyL3RtcC9wcm9iZS1hZ3ktb3V0LW92Y2NnbTJjL2NyZWF0ZWQudHh0"
+  },
+  {
+    "osc": "7501;state=working:app=antigravity"
+  },
+  {
+    "hook": {
+      "artifactDirectoryPath": "/home/me/.gemini/antigravity-cli/brain/ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+      "conversationId": "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+      "cwd": "/work/agent",
+      "hookEventName": "PreInvocation",
+      "initialNumSteps": 6,
+      "invocationNum": 1,
+      "lastUserInput": "Create the file /private/var/tmp/probe-agy-out-ovccgm2c/created.txt with the exact contents 'probe-ok\\n' using write_file. Do not use run_command or any other tool. After it runs, reply with just the word done.",
+      "modelName": "gemini-4-hydrogen-low",
+      "rootConversationId": "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+      "transcriptPath": "/home/me/.gemini/antigravity-cli/brain/ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01/.system_generated/logs/transcript_full.jsonl",
+      "workspacePaths": [
+        "/work/agent",
+        "/tmp/roundup-agy"
+      ]
+    }
+  },
+  {
+    "hook": {
+      "artifactDirectoryPath": "/home/me/.gemini/antigravity-cli/brain/ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+      "continuationActive": false,
+      "conversationId": "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+      "cwd": "/work/agent",
+      "error": "",
+      "executionNum": 0,
+      "fullyIdle": true,
+      "hookEventName": "Stop",
+      "lastUserInput": "Create the file /private/var/tmp/probe-agy-out-ovccgm2c/created.txt with the exact contents 'probe-ok\\n' using write_file. Do not use run_command or any other tool. After it runs, reply with just the word done.",
+      "modelName": "gemini-4-hydrogen-low",
+      "rootConversationId": "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01",
+      "terminationReason": "NO_TOOL_CALL",
+      "transcriptPath": "/home/me/.gemini/antigravity-cli/brain/ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01/.system_generated/logs/transcript_full.jsonl",
+      "workspacePaths": [
+        "/work/agent",
+        "/tmp/roundup-agy"
+      ]
+    }
+  },
+  {
+    "osc": "7501;state=done:app=antigravity:msg=ZG9uZQ=="
+  }
+]

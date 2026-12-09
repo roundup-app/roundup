@@ -225,6 +225,11 @@ impl Mirror {
         std::mem::take(&mut self.prompt_free)
     }
 
+    /// PS1: the Terminal's current program status records, oldest update first.
+    pub fn records(&self) -> Vec<Arc<Record>> {
+        self.records.clone()
+    }
+
     /// PS4: the program exited, so what it was doing or waiting on is over.
     pub fn exited(&mut self) -> Option<Vec<Arc<Record>>> {
         self.drop_running().then(|| self.records.clone())
@@ -412,5 +417,52 @@ impl Terminals {
     /// PS1: every change to any Terminal's program status records, one per applied report.
     pub fn subscribe_status(&self) -> tokio::sync::broadcast::Receiver<Arc<Change>> {
         self.shared.status.subscribe()
+    }
+
+    /// PS1, AY11: every live Terminal's current mirror records, for resync after broadcast lag.
+    pub fn status_records(&self) -> Vec<Change> {
+        let Ok(table) = self.shared.table() else {
+            return Vec::new();
+        };
+        let screens: Vec<(u64, Arc<std::sync::Mutex<super::ScreenState>>)> = table
+            .iter()
+            .map(|(number, entry)| (*number, Arc::clone(&entry.screen)))
+            .collect();
+        drop(table);
+        screens
+            .into_iter()
+            .filter_map(|(number, screen)| {
+                let records = screen.locked("terminal screen lock").ok()?.status.records();
+                Some(Change {
+                    terminal: number.to_string(),
+                    records,
+                })
+            })
+            .collect()
+    }
+
+    /// AY11: feed OSC 7501 bytes straight into Terminal `id`'s mirror and status broadcast, with
+    /// no PTY or child process.
+    #[cfg(feature = "test-support")]
+    pub fn feed_status_for_test(&self, id: &str, bytes: &[u8]) {
+        let Ok(number) = id.parse::<u64>() else {
+            return;
+        };
+        let screen = self
+            .shared
+            .table()
+            .ok()
+            .and_then(|table| table.get(&number).map(|entry| Arc::clone(&entry.screen)));
+        let Some(screen) = screen else {
+            return;
+        };
+        let Ok(mut state) = screen.locked("terminal screen lock") else {
+            return;
+        };
+        let outcome = state.status.feed(bytes, (self.shared.clock)());
+        drop(state);
+        for records in outcome.changes {
+            self.shared.changed(number, records);
+        }
     }
 }

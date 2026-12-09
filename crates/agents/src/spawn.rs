@@ -723,6 +723,18 @@ impl Agents {
 impl Agents {
     /// Controlled launch completion at the production lifecycle seam, without a vendor or PTY.
     pub fn start_for_test(&self, id: &str, first: Option<String>) -> Result<(), RpcError> {
+        self.start_in_terminal_for_test(id, "fixture", None, first)
+    }
+
+    /// AY11: controlled launch completion attached to `terminal_id` on `engine`, without a PTY.
+    pub fn start_in_terminal_for_test(
+        &self,
+        id: &str,
+        terminal_id: &str,
+        engine: Option<&str>,
+        first: Option<String>,
+    ) -> Result<(), RpcError> {
+        let adapter = models::adapter(engine)?;
         let (attempt, prompt) = {
             let mut rail = self.shared.rail();
             let agent = crate::rail::agent_id(id)?;
@@ -736,16 +748,16 @@ impl Agents {
                 rail.order_revision(agent)?.is_some(),
                 &attempt,
             );
-            rail.attach_terminal(agent, "fixture")?;
+            rail.attach_terminal(agent, terminal_id)?;
             (attempt, prompt)
         };
         self.shared.mark_starting(id, attempt.clone());
         let prompts = self.shared.finish_starting(id, &attempt, |named| {
             Run::starting(
-                models::Adapter::ClaudeCode,
+                adapter,
                 Arc::clone(&self.shared.clock),
                 attempt.clone(),
-                "fixture".into(),
+                terminal_id.to_owned(),
                 self.project_dir().to_string_lossy().into_owned(),
                 prompt,
                 true,

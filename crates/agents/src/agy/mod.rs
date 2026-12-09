@@ -22,4 +22,6 @@ pub(crate) fn starting(
 }
 
 #[cfg(test)]
+mod blocked_tests;
+#[cfg(test)]
 mod tests;
