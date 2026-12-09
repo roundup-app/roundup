@@ -6050,6 +6050,7 @@ dependencies = [
  "regex",
  "rpc",
  "serde_json",
+ "sha2",
  "smallvec",
  "stats_alloc",
  "tempfile",
