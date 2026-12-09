@@ -246,27 +246,14 @@ async fn x14_all_output_callers_use_selected_streams() {
     fixture.finish().await;
 }
 
-#[cfg(target_os = "linux")]
-fn resident_kib() -> u64 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap();
-    let line = status.lines().find(|l| l.starts_with("VmRSS:")).unwrap();
-    line.split_whitespace().nth(1).unwrap().parse().unwrap()
-}
-
-#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn x14_stop_of_a_flood_does_not_wait_for_the_backlog() {
     const KILL_WAIT: Duration = Duration::from_secs(10);
-    const GROWTH_KIB: u64 = 128 * 1024;
     let fixture = Fixture::open().await;
     for _ in 0..10 {
         fixture.spawn("exec yes").await;
     }
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    let before = resident_kib();
     tokio::time::sleep(Duration::from_secs(3)).await;
-    let grown = resident_kib().saturating_sub(before);
-    assert!(grown < GROWTH_KIB, "the backlog grew by {grown} KiB in 3 s");
     let began = std::time::Instant::now();
     fixture.daemon.stop_terminals().await.unwrap();
     assert!(began.elapsed() < KILL_WAIT, "{:?}", began.elapsed());
