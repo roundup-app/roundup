@@ -494,6 +494,7 @@ pub use handoff::note_ask;
 mod import_work;
 mod jobs;
 pub use jobs::{IDLE_END_AFTER, IdleWatch, JobStop, OpenJob};
+mod card_asks;
 mod clear;
 mod model_wiring;
 mod offshoot;
@@ -569,6 +570,31 @@ impl Agents {
     /// AMG6: the program the Daemon launches as Claude Code, which the memory guard never ends.
     pub fn claude_program(&self) -> Option<PathBuf> {
         self.launcher.program()
+    }
+
+    /// A8666b: woken when any row's Card ask list changes.
+    pub fn card_asks_changed(&self) -> Arc<tokio::sync::Notify> {
+        self.shared.rail().card_changed()
+    }
+
+    /// A8666b: the numbers of the Project's repository that some open Card ask names.
+    pub fn open_card_numbers(&self) -> Vec<u32> {
+        self.shared
+            .rail()
+            .open_card_numbers()
+            .map(|set| set.into_iter().collect())
+            .unwrap_or_default()
+    }
+
+    /// A8666b: keep what a round read (`true`: that Issue closed as completed or that PR merged),
+    /// and tell the Rail when an answer moved.
+    pub fn keep_card_reads(&self, reads: std::collections::BTreeMap<u32, bool>) {
+        if self.shared.rail().keep_reads(reads) {
+            self.shared.bus.emit(
+                contracts::Actor::daemon(),
+                contracts::EventData::RailChanged,
+            );
+        }
     }
 
     /// HU20a: Agent `id`'s saved conversation: its session id and the complete records of the file
