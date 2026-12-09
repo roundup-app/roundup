@@ -18,7 +18,7 @@ use crate::{AgentAdapter, View};
 pub(crate) fn starting(
     clock: impl Fn() -> i64 + Send + 'static,
 ) -> (Box<dyn AgentAdapter + Send>, View) {
-    program_fold::hooked(clock, hook::moved)
+    program_fold::hooked(clock, hook::moved, hook::program_moved)
 }
 
 #[cfg(test)]

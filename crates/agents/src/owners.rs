@@ -194,12 +194,13 @@ impl Agents {
             .ok()
             .and_then(|body| serde_json::from_slice::<Stored>(&body).ok())
             .filter(|stored| stored.core_id == listed.address && stored.attempt == attempt);
+        let (cols, rows) = self.default_terminal_size();
         let stored = saved.unwrap_or_else(|| Stored {
             attempt,
             core_id: listed.address.clone(),
             cwd: listed.cwd.clone(),
-            cols: 80,
-            rows: 24,
+            cols,
+            rows,
             program: listed.program.clone(),
             input_started: self.shared.owner_input_started(id),
             inbox: self.launcher.socket_path(id).ok(),

@@ -137,6 +137,9 @@ mod g2c;
 #[path = "worktrees/g2d.rs"]
 mod g2d;
 
+#[path = "worktrees/g2h.rs"]
+mod g2h;
+
 #[path = "worktrees/provisioning.rs"]
 mod provisioning;
 

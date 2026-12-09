@@ -179,7 +179,7 @@ fn clone_observation(observation: &Observation) -> Observation {
         | Observation::Processes { .. }
         | Observation::Stopped
         | Observation::Exit { .. }
-        | Observation::Program(_)
+        | Observation::Program { .. }
         | Observation::Finished(_)
         | Observation::Failed(_)
         | Observation::Resumed(_)

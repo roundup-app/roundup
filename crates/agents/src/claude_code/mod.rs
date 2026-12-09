@@ -739,13 +739,13 @@ impl ClaudeCode {
                 self.commands_asked = false;
                 None
             }
-            Observation::Program(_) if self.hooked => None,
+            Observation::Program { .. } if self.hooked => None,
             Observation::Signal(_)
             | Observation::Title(_)
             | Observation::Tick
             | Observation::Processes { .. }
             | Observation::Judged { .. }
-            | Observation::Program(_)
+            | Observation::Program { .. }
                 if self.ending != Ending::Running =>
             {
                 None
@@ -764,8 +764,8 @@ impl ClaudeCode {
                 let ended = self.clear_stall();
                 self.retitle(&title).or(ended)
             }
-            Observation::Program(_) if self.waiting.is_some() => None,
-            Observation::Program(status) => self.settle(status.kind, status.label),
+            Observation::Program { .. } if self.waiting.is_some() => None,
+            Observation::Program { status, .. } => self.settle(status.kind, status.label),
             Observation::Delivered => self.delivered(),
             Observation::Interrupted => {
                 self.waiting = None;
@@ -835,7 +835,7 @@ impl ClaudeCode {
             compactions: self.compactions,
             retained: self.retained(),
             ended: self.ending != Ending::Running,
-            hooked: self.hooked,
+            status_source: crate::StatusSource::from_hooked(self.hooked),
             next_due: self.tick_at(),
             needs_snapshot: self.ending == Ending::Running && self.background.stopped,
             quiet_since: self.quiet_since(),

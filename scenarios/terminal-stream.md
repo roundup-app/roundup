@@ -101,6 +101,18 @@ not tests claimed to exist in this specification PR.
    still delivered. Test: `x14_selected_terminal_echo_and_rail_updates_survive_output_flood`
    in `apps/desktop/src/terminal/`. Policy: preserve D2, D5 and D6 and every
    Check passing on main; retain rendered results under the harness rules.
+9. **A stop of a flooding Terminal returns at once.** Given ten Terminals each running an
+   endless `yes` whose output the Mac side consumes slower than the PTY produces, when
+   `stop_terminals` runs, then it returns in under 1 s on the user's Mac and within `KILL_WAIT`
+   on CI, however long the flood ran. The core reads a PTY only while the Mac side holds
+   credit, so the unread backlog per Terminal stays bounded (a constant, not growing with the
+   flood's duration) and `terminal.kill` never waits on a backlog drain. No fixture yields or
+   skips work to hide the backlog. Output kept for X13's log and snapshots stays within its
+   existing cap. Test: `x14_stop_of_a_flood_does_not_wait_for_the_backlog` in
+   `crates/rup/tests/x14.rs` (real Daemon, endless `yes`, asserts the stop time and the
+   backlog bound). Policy: the buffer that holds output without credit is found by the
+   implementation (the stream queue is bounded at 64 frames in `crates/herdr/src/stream.rs`);
+   the 1 s Mac figure is observed once by the user's Mac and CI asserts the `KILL_WAIT` bound.
 
 **Output stream** (`Output`, `OutputStream`, `Terminals::subscribe_output`, `terminal.output`, `terminal.outputStop`, `OutputStarted`, `OutputEvent`, `OutputGap`, `terminal.gap`): One Terminal's bytes with their offsets, delivered only to a connection that selected that Terminal (`scenarios/terminal-stream.md` X14). `terminal.output` selects it and answers the offset of the first byte; the Daemon then pushes `terminal.output` notifications with the bytes and, when the connection fell behind, a `terminal.gap` naming the offsets it dropped, so the App recovers with `terminal.snapshot`. `terminal.outputStop` or closing the connection releases it. Output never enters the Bus.
 

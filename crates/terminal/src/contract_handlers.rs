@@ -35,12 +35,13 @@ impl Terminals {
         }
     }
 
-    pub(super) async fn resize_terminal(
-        &self,
-        _ctx: &Ctx,
-        p: ResizeParams,
-    ) -> Result<(), RpcError> {
-        self.resize(&p.id, p.cols, p.rows).await
+    pub(super) async fn resize_terminal(&self, ctx: &Ctx, p: ResizeParams) -> Result<(), RpcError> {
+        let size = window(p.cols, p.rows)?;
+        self.resize(&p.id, size.cols, size.rows).await?;
+        if ctx.actor.kind == contracts::ActorKind::User {
+            self.remember_size(size);
+        }
+        Ok(())
     }
 
     pub(super) async fn close_terminal(&self, _ctx: &Ctx, p: TerminalId) -> Result<(), RpcError> {
