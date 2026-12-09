@@ -137,7 +137,10 @@ export const Walk = (props: { /** PV1: the Pad's header, drawn in the step's col
     if (el) el.scrollTop = 0;
     queueMicrotask(measure);
   });
-  createEffect(index, () => { if (root && !root.contains(document.activeElement)) root.focus({ preventScroll: true }); });
+  // The focus() forces a style recalculation of the whole window; it waits for the frame that paints the step (R9119a).
+  createEffect(index, () => {
+    requestAnimationFrame(() => setTimeout(() => { if (root?.isConnected && !root.contains(document.activeElement)) root.focus({ preventScroll: true }); }));
+  });
   onCleanup(() => motion?.stop());
 
   const go = (to: number) => {

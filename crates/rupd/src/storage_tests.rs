@@ -324,6 +324,8 @@ async fn n16_all_stores_share_one_project_database() {
     actual.remove("nodes_conversation");
     // RC8901c: the per-Door pending weight is the Project's own; RC8901c's test proves it through the Messages store.
     actual.retain(|name, _| !name.starts_with("door_waiting"));
+    // TR8929d: the Workstreams the Queue counted as running are the Project's own; the Queue test proves them through `workstream.queue`.
+    actual.remove("workstream_running");
     // C7707c: the search index and its triggers are the Project's own; `search.find` proves them through the Daemon.
     actual.retain(|name, _| {
         !["todos_fts", "messages_fts", "pads_fts"]
