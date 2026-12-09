@@ -607,10 +607,9 @@ pub mod flood {
         }
     }
 
-    /// Each Terminal's flood ends by itself at this size: one chunk is at most 8192 bytes, so the
-    /// bytes carry more than the Bus capacity of chunks, and an endless flood's backlog, which a
-    /// stop must drain, stays bounded however loaded the runner is.
-    const FLOOD_BYTES: usize = 9 << 20;
+    /// Each Terminal's program makes this many separate writes with a pause between, then ends: more than the Bus
+    /// capacity of chunks, as the core reads each as its own frame, with little data for a loaded runner to drain.
+    const FLOOD_WRITES: usize = 2000;
 
     async fn call(client: &Client, method: &str, params: Value) -> Result<Value, Error> {
         Ok(timeout(Duration::from_secs(10), client.request(method, params)).await??)
@@ -667,7 +666,7 @@ pub mod flood {
             let rail = call(&client, "rail.createWorkstream", json!({"name":"flood"})).await?;
             for _ in 0..10 {
                 let terminal = call(&client, "terminal.spawn", json!({
-                    "cwd":project, "command":["/bin/sh","-c",format!("stty -echo; read -r start; yes | head -c {FLOOD_BYTES}")],
+                    "cwd":project, "command":["/bin/sh","-c",format!("stty -echo; read -r start; i=0; while [ $i -lt {FLOOD_WRITES} ]; do echo flood; sleep 0.002; i=$((i+1)); done")],
                     "env":{},"cols":80,"rows":24
                 })).await?;
                 let id = crate::measure::field(&terminal, "id")
