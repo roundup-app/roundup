@@ -307,10 +307,29 @@ mod reads {
             .clone();
         let signal =
             json!({"id":agent,"attempt":node["attempt"],"payload":{"hook_event_name":"Stop"}});
-        let panel = dir.path().join("data/extensions/hum");
-        std::fs::create_dir_all(&panel).unwrap();
-        std::fs::write(panel.join("rup-extension.json"), "{}").unwrap();
-        std::fs::write(panel.join("panel.json"), "{}").unwrap();
+        let rows: Vec<String> = (0..200).map(|index| format!("r{index}")).collect();
+        let elements = rows
+            .iter()
+            .map(|id| {
+                (
+                    id.clone(),
+                    contracts::extension::Element::Text { text: id.clone() },
+                )
+            })
+            .chain([(
+                "root".to_string(),
+                contracts::extension::Element::Stack {
+                    children: rows.clone(),
+                },
+            )])
+            .collect();
+        daemon.extensions.show_for_test(
+            "hum",
+            contracts::extension::Panel {
+                root: "root".into(),
+                elements,
+            },
+        );
         let spawned = call(
             &daemon,
             "terminal.spawn",
@@ -367,6 +386,17 @@ mod reads {
                     );
                     if matches!(method, "terminal.read" | "panel.read") {
                         assert!(reply.get("error").is_none(), "{method}: {reply}");
+                    }
+                    if method == "panel.read" {
+                        assert!(reply["result"]["panel"].is_object(), "{reply}");
+                    }
+                    if method == "terminal.read" {
+                        assert!(
+                            reply["result"]["text"]
+                                .as_str()
+                                .is_some_and(|t| !t.is_empty()),
+                            "{reply}"
+                        );
                     }
                 })
             })
