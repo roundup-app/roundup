@@ -245,6 +245,57 @@ impl Screen {
         contents
     }
 
+    /// Return escape codes reproducing the normal (main) screen's visible
+    /// contents, saved cursor, scroll region, origin mode and cursor position,
+    /// even while the alternate screen is active. Export does not modify the
+    /// screen or invoke parser callbacks.
+    #[must_use]
+    pub fn normal_state_formatted(&self) -> Vec<u8> {
+        let mut contents = vec![];
+        crate::term::OriginMode(false).write_buf(&mut contents);
+        contents.extend_from_slice(b"\x1b[r");
+        crate::term::ClearAttrs.write_buf(&mut contents);
+        self.saved_attrs.write_escape_code_diff(
+            &mut contents,
+            &crate::attrs::Attrs::default(),
+        );
+        self.grid.write_saved_cursor_formatted(&mut contents);
+        let prev_attrs = self.grid.write_contents_formatted(&mut contents);
+        if prev_attrs != crate::attrs::Attrs::default() {
+            crate::term::ClearAttrs.write_buf(&mut contents);
+        }
+        self.grid.write_drawing_state_formatted(
+            &mut contents,
+            crate::attrs::Attrs::default(),
+        );
+        contents
+    }
+
+    /// Returns the formatted normal-screen scrollback rows, oldest first, even
+    /// while the alternate screen is active. Each row resets attributes with
+    /// SGR 0 when it ends with non-default attributes.
+    pub fn scrollback_rows_formatted(
+        &self,
+    ) -> impl Iterator<Item = Vec<u8>> + '_ {
+        let cols = self.grid.size().cols;
+        self.grid.scrollback_rows().map(move |row| {
+            let mut contents = vec![];
+            let (_, attrs) = row.write_contents_formatted(
+                &mut contents,
+                0,
+                cols,
+                0,
+                false,
+                None,
+                None,
+            );
+            if attrs != crate::attrs::Attrs::default() {
+                crate::term::ClearAttrs.write_buf(&mut contents);
+            }
+            contents
+        })
+    }
+
     /// Return escape codes sufficient to turn the terminal state of the
     /// screen `prev` into the current terminal state. This is a convenience
     /// wrapper around [`contents_diff`](Self::contents_diff) and
