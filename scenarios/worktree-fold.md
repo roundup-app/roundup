@@ -1,6 +1,6 @@
 # Worktree and GitHub state fold
 
-Module: `crates/agents` and `crates/rupd`, the Worktree state readers (`crates/agents/src/worktrunk.rs`, `crates/agents/src/worktree/reads.rs`, `crates/agents/src/worktree_hold.rs`) and the stream owner registration of `crates/agents/src/file_stream.rs`. Ids: WF8928a–WF8928h. Work order: [#8928](https://github.com/roundup-app/roundup/issues/8928). Terms: Daemon, Agent, Project, Worktree, Adopted Worktree (`GLOSSARY.md`). Principles: P17 (G1, G3).
+Module: `crates/agents` and `crates/rupd`, the Worktree state readers (`crates/agents/src/worktrunk.rs`, `crates/agents/src/worktree/reads.rs`, `crates/agents/src/worktree_hold.rs`) and the stream owner registration of `crates/agents/src/file_stream.rs`. Ids: WF8928a–WF8928h. Work order: [#8928](https://github.com/saadshahd/roundup/issues/8928). Terms: Daemon, Agent, Project, Worktree, Adopted Worktree (`GLOSSARY.md`). Principles: P17 (G1, G3).
 
 These clauses move Worktree and GitHub state from readers that start `wt` and `git` children on a timer or a call to a fold written by the change stream (FE8927b, `scenarios/file-event-stream.md`). A read returns the folded state and starts no child. No public RPC or contract field changes except the fold's age (WF8928g). The test names below are implementation acceptance, not claims that tests exist.
 

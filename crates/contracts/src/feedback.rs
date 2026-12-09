@@ -25,7 +25,7 @@ pub struct SendParams {
 pub struct DraftParams {
     /// Free text: which roundup tool, hook or App action failed, its error text and what you were doing.
     pub text: String,
-    /// The number of an open Issue on roundup-app/roundup that matches; omit when none does.
+    /// The number of an open Issue on saadshahd/roundup that matches; omit when none does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = Option<specta_typescript::Number>)]
     pub issue: Option<u64>,

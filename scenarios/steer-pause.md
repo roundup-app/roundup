@@ -1,6 +1,6 @@
 # A Steer's pause holds no runtime thread (SP9076)
 
-Module: `crates/agents` (`src/claude_code/mod.rs`, `src/steer.rs`) and `crates/terminal` (`src/stream.rs`), and `scenarios/` only for this specification. Ids: SP9076a. Work order: [#9076](https://github.com/roundup-app/roundup/issues/9076) (extends TT9051). Terms: Daemon, Agent, Steer, Terminal (`GLOSSARY.md`). Principles: P10 (idle cost). Rule 7 holds.
+Module: `crates/agents` (`src/claude_code/mod.rs`, `src/steer.rs`) and `crates/terminal` (`src/stream.rs`), and `scenarios/` only for this specification. Ids: SP9076a. Work order: [#9076](https://github.com/saadshahd/roundup/issues/9076) (extends TT9051). Terms: Daemon, Agent, Steer, Terminal (`GLOSSARY.md`). Principles: P10 (idle cost). Rule 7 holds.
 
 A Steer writes its paste, waits `SUBMIT_PAUSE` (100 ms) and writes the `\r` (`write_submitted`). The wait must hold no runtime worker, so a Steer to many Agents at once leaves RPCs and timers on time. `type_queued` runs each input on the blocking pool (TT9051); this scenario pins that for the pause.
 

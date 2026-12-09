@@ -1,6 +1,6 @@
 # File-event stream
 
-Module: `crates/agents` and `crates/rupd`, one new stream module owning the Daemon's file watching. Ids: FE8927a–FE8927f. Work order: [#8927](https://github.com/roundup-app/roundup/issues/8927). Terms: Daemon, Agent, Project, Worktree, Adopted Worktree (`GLOSSARY.md`). Principles: P10 (idle cost).
+Module: `crates/agents` and `crates/rupd`, one new stream module owning the Daemon's file watching. Ids: FE8927a–FE8927f. Work order: [#8927](https://github.com/saadshahd/roundup/issues/8927). Terms: Daemon, Agent, Project, Worktree, Adopted Worktree (`GLOSSARY.md`). Principles: P10 (idle cost).
 
 These clauses move file watching from one `notify` watcher per owner to one stream per Daemon. Owner behaviour is unchanged: git, overview and transcript state keep their own readers and move onto the stream in #8928 and #8929. No public RPC or contract changes. The test names below are implementation acceptance, not claims that tests exist.
 

@@ -1,6 +1,6 @@
 # Spike: rupd drives herdr-core on a boxd machine
 
-Only this report and `raw/` are on `main`. The code it names (`src/`, `remote/`, including `corebench` and the fake agent) is on branch [`spike/herdr-core`](https://github.com/roundup-app/roundup/tree/spike/herdr-core/spikes/herdr-core-client) (PR #6705).
+Only this report and `raw/` are on `main`. The code it names (`src/`, `remote/`, including `corebench` and the fake agent) is on branch [`spike/herdr-core`](https://github.com/saadshahd/roundup/tree/spike/herdr-core/spikes/herdr-core-client) (PR #6705).
 
 Ran 2026-11-07. herdr-core 0.1.18 (protocol generation 1) on a temporary boxd machine `herdr-spike` (Ubuntu 24.04, 2 vCPU, 8 GB, delete-after 3 h), installed with herdr's official installer. rupd's side is a Rust client (`src/lib.rs`) that runs `ssh herdr-spike.boxd herdr-core connect` and speaks the framed protocol. `src/bin/spike/` holds one proof per question; raw output is in `raw/`. A fake agent, `fsignal`, `fshim`, `fqueue` and `corebench` ran on the machine (`remote/`). `bridge` and `fake-rupd` ran on the Mac.
 

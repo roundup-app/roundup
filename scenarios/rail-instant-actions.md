@@ -2,7 +2,7 @@
 
 Module: apps/desktop/src/rail; U5991a, U5991b, U5991c, U5991d, U5991e, U5991f.
 
-Acceptance for [#5991](https://github.com/roundup-app/roundup/issues/5991). The owner: "removing something from the rail is too slow the UI should be fast even if the actual removal still happens in the BG". Tests marked planned belong to implementation; this specification changes no runtime behavior and no contract.
+Acceptance for [#5991](https://github.com/saadshahd/roundup/issues/5991). The owner: "removing something from the rail is too slow the UI should be fast even if the actual removal still happens in the BG". Tests marked planned belong to implementation; this specification changes no runtime behavior and no contract.
 
 ## Boundaries
 

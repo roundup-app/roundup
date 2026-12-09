@@ -2,7 +2,7 @@
 
 **U7696e retired by U8702.** Moved-code marks are gone, so a Repeat keeps every line it names.
 
-Module: `apps/desktop/src/changes/` (the read, the mark, the row counts, the end group, the states), the fake App's `agent.spots` fixture. Ids: U7704a, U7704b, U7704c, U7704d, U7704e, U7704f, U7704g, U7704h. Work order: [#7704](https://github.com/roundup-app/roundup/issues/7704); the Daemon's half is `scenarios/spots.md` (C7704). Owner, 2026-11-18: other tools, such as a linter or a test run, place marks on lines, and the view shows each mark with the tool it came from. The marks of #7685 are the same thing with the repeat scan as their source (`scenarios/ui-changes-repeats.md`).
+Module: `apps/desktop/src/changes/` (the read, the mark, the row counts, the end group, the states), the fake App's `agent.spots` fixture. Ids: U7704a, U7704b, U7704c, U7704d, U7704e, U7704f, U7704g, U7704h. Work order: [#7704](https://github.com/saadshahd/roundup/issues/7704); the Daemon's half is `scenarios/spots.md` (C7704). Owner, 2026-11-18: other tools, such as a linter or a test run, place marks on lines, and the view shows each mark with the tool it came from. The marks of #7685 are the same thing with the repeat scan as their source (`scenarios/ui-changes-repeats.md`).
 
 **Precedence.** A design check (the critic, a D-check) that reads a decision here as a defect changes how it is drawn, never the decision. When both cannot hold, `ask` (`flag:needs-user`).
 
