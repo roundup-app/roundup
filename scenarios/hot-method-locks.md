@@ -1,0 +1,11 @@
+# Hot method locks
+
+Module: `crates/messages` (`src/pushes.rs`), `crates/rupd` (`src/route/`, `tests/`), `crates/agents`. Ids: HM8660a–HM8660c. Work order: [#8660](https://github.com/saadshahd/roundup/issues/8660) (refs IA8643c, HD8493). Terms: Daemon, Agent, Message (`GLOSSARY.md`). Principles: P9 (a read takes no turn behind a write).
+
+Measured with `rup busy` on the meta-harness Daemon: `rail.tree` 141 ms and `agent.signal` 108 ms per call against 4 ms of CPU each; `agent.worktreeState` 613 ms against 4 ms. The wait is a lock held across an await. Refines IA8643c.
+
+**HM8660a a reply never waits for a delivery.** Given a Message flush that is sending a digest to a Terminal and is held on a gate, when `rail.tree` is asked, then it replies within 100 ms with the same Rail an idle Daemon gives. `flush_locked` copies what the flush needs out of the ledger, drops the `inner.pushes` guard, then awaits `load_rail_nodes` and `send_digest`; `waiting_counts` (the call of `with_waiting`) finds the ledger free. `tell_once` and `push_once` take the ledger the same way. Test: `hm8660a_rail_tree_answers_while_a_flush_sends`, in `crates/messages/src/pushes.rs`, with a Terminal whose write blocks on a gate.
+
+**HM8660b each lock holder on a hot read names its await.** Given the methods `rail.tree`, `agent.signal`, `agent.worktreeState`, `agent.made`, `pad.list`, `pad.delete`, `message.reconcileWork`, `agent.printedCommands`, `link.read` and `import.list`, when each is called while a held write sits on the path (a flush sending, a `git worktree remove`, a process stop), then each replies within 100 ms. Each holder the PR changed is listed in its body with the await it no longer spans; a method that stays slow for a cause other than a lock is named with that cause on the Issue. Tests: `hm8660b_a_hot_read_answers_while_a_write_is_held`, in `crates/rupd/tests`, one case per method over the gate of HM8660a.
+
+**HM8660c a guarded method stays guarded.** Given the methods HM8660b lists, when the guard list of `crates/rupd/src/cb8787_tests.rs` (`GUARDED`) is read, then it names each method that replies under 100 ms, and a method absent from `GUARDED` and from `UNGUARDED` fails. Test: `cb8787f_every_listed_pass_has_a_scaling_guard`, in `crates/rupd/src/cb8787_tests.rs`, which holds today for passes; the PR extends it to these methods.
