@@ -208,7 +208,7 @@ fn tr8929d_a_thousand_appended_lines_equal_a_fresh_full_read() {
         f.append(n, &reply(line as u64 + 2, &text));
         if line % 4 == 0 {
             f.overview(n);
-            f.launcher.printed_changed_at(&f.path(n)).unwrap();
+            f.launcher.printed_changed_at(&id(n), &f.path(n)).unwrap();
         }
     }
     let fresh = fixture_over(&f);

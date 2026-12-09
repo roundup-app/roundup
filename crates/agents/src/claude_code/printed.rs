@@ -1,6 +1,7 @@
 //! U7889a: the shell commands an Agent printed, read from its conversation record. Claude Code
 //! prints a fenced block without its fences, so the screen cannot say which lines were a block.
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::Launcher;
@@ -84,12 +85,14 @@ fn collect(record: &[u8], found: &mut Vec<String>) -> usize {
 }
 
 /// RWM1c: what one conversation record's last read found, so the next parses only what it gained.
+#[derive(Serialize, Deserialize)]
 struct Seen {
     inode: u64,
     len: u64,
     offset: u64,
     commands: Vec<String>,
     /// The list the last Event carried, so an Event goes out only when the list differs.
+    #[serde(skip)]
     told: Vec<String>,
     /// TR8929e: when the last read that parsed bytes happened.
     read_at: Option<std::time::SystemTime>,
@@ -103,20 +106,52 @@ pub(super) struct PrintedCache {
     parsed: AtomicUsize,
 }
 
+impl Seen {
+    /// TR8929c: where the Agent keeps what its last read left, so a restart parses only after it.
+    fn path(dir: &Path, id: &str) -> Option<PathBuf> {
+        id.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            .then(|| dir.join("agents").join(format!("{id}.printed.json")))
+    }
+
+    fn load(dir: &Path, id: &str) -> Option<Self> {
+        serde_json::from_slice(&std::fs::read(Self::path(dir, id)?).ok()?).ok()
+    }
+
+    fn save(&self, dir: &Path, id: &str) {
+        let Some(path) = Self::path(dir, id) else {
+            return;
+        };
+        if let Ok(value) = serde_json::to_value(self) {
+            // A snapshot that cannot be written only costs the next restart a whole read.
+            let _ = crate::launch_files::replace_file(&path, &value);
+        }
+    }
+}
+
 impl PrintedCache {
     /// Bring the record at `path` up to date and hand its state to `take`. A record that grew is
     /// parsed from where the last read ended; one that shrank or was replaced, whole.
-    fn advance<T>(&self, path: &Path, take: impl FnOnce(&mut Seen) -> T) -> Result<T, RpcError> {
+    fn advance<T>(
+        &self,
+        stored: Option<(&Path, &str)>,
+        path: &Path,
+        take: impl FnOnce(&mut Seen) -> T,
+    ) -> Result<T, RpcError> {
         let fail = |err: std::io::Error| RpcError::internal(format!("{}: {err}", path.display()));
         let meta = std::fs::metadata(path).map_err(fail)?;
         let mut records = self.records.lock().unwrap_or_else(|e| e.into_inner());
-        let seen = records.entry(path.to_owned()).or_insert(Seen {
-            inode: meta.ino(),
-            len: 0,
-            offset: 0,
-            commands: Vec::new(),
-            told: Vec::new(),
-            read_at: None,
+        let seen = records.entry(path.to_owned()).or_insert_with(|| {
+            stored
+                .and_then(|(dir, id)| Seen::load(dir, id))
+                .unwrap_or(Seen {
+                    inode: meta.ino(),
+                    len: 0,
+                    offset: 0,
+                    commands: Vec::new(),
+                    told: Vec::new(),
+                    read_at: None,
+                })
         });
         if seen.inode != meta.ino() || meta.len() < seen.offset {
             *seen = Seen {
@@ -150,12 +185,15 @@ impl PrintedCache {
         seen.offset += end as u64;
         seen.len = meta.len();
         seen.read_at = Some(std::time::SystemTime::now());
+        if let (true, Some((dir, id))) = (end > 0, stored) {
+            seen.save(dir, id);
+        }
         Ok(take(seen))
     }
 
     /// Every shell command the record at `path` printed, in order, each once.
-    fn read(&self, path: &Path) -> Result<Vec<String>, RpcError> {
-        self.advance(path, |seen| seen.commands.clone())
+    fn read(&self, stored: Option<(&Path, &str)>, path: &Path) -> Result<Vec<String>, RpcError> {
+        self.advance(stored, path, |seen| seen.commands.clone())
     }
 
     fn read_at(&self, path: &Path) -> Option<std::time::SystemTime> {
@@ -167,8 +205,12 @@ impl PrintedCache {
     }
 
     /// OC8788d: the list when it differs from the last one this returned, else none.
-    fn changed(&self, path: &Path) -> Result<Option<Vec<String>>, RpcError> {
-        self.advance(path, |seen| {
+    fn changed(
+        &self,
+        stored: Option<(&Path, &str)>,
+        path: &Path,
+    ) -> Result<Option<Vec<String>>, RpcError> {
+        self.advance(stored, path, |seen| {
             (seen.told != seen.commands).then(|| {
                 seen.told = seen.commands.clone();
                 seen.commands.clone()
@@ -191,12 +233,15 @@ impl Launcher {
     /// The shell commands the conversation `id` printed; a missing record is an error, as for
     /// every read of a saved conversation.
     pub fn printed_commands(&self, cwd: &Path, id: &str) -> Result<Vec<String>, RpcError> {
-        self.printed.read(&self.printed.path_of(self, cwd, id)?)
+        let dir = self.rup_dir();
+        let path = self.printed.path_of(self, cwd, id)?;
+        self.printed
+            .read(dir.as_deref().map(|dir| (dir, id)), &path)
     }
 
     /// The commands of the record at `path`, read on from where the last read of it ended.
     pub fn printed_commands_at(&self, path: &Path) -> Result<Vec<String>, RpcError> {
-        self.printed.read(path)
+        self.printed.read(None, path)
     }
 
     /// TR8929e: when the read behind the list of the record at `path` happened.
@@ -205,9 +250,15 @@ impl Launcher {
     }
 
     /// OC8788d: the commands of the record at `path` when they differ from the last list this
-    /// returned for it, else none.
-    pub fn printed_changed_at(&self, path: &Path) -> Result<Option<Vec<String>>, RpcError> {
-        self.printed.changed(path)
+    /// returned for it, else none. The read's offset is kept with Agent `id`.
+    pub fn printed_changed_at(
+        &self,
+        id: &str,
+        path: &Path,
+    ) -> Result<Option<Vec<String>>, RpcError> {
+        let dir = self.rup_dir();
+        self.printed
+            .changed(dir.as_deref().map(|dir| (dir, id)), path)
     }
 }
 
@@ -245,10 +296,10 @@ mod tests {
         let path = dir.path().join("record.jsonl");
         let cache = PrintedCache::default();
         std::fs::write(&path, record("```sh\none\n```")).unwrap();
-        assert_eq!(cache.read(&path).unwrap(), ["one"]);
+        assert_eq!(cache.read(None, &path).unwrap(), ["one"]);
         assert_eq!(cache.parsed.load(Ordering::Relaxed), 1);
 
-        assert_eq!(cache.read(&path).unwrap(), ["one"]);
+        assert_eq!(cache.read(None, &path).unwrap(), ["one"]);
         assert_eq!(
             cache.parsed.load(Ordering::Relaxed),
             1,
@@ -258,7 +309,7 @@ mod tests {
         let mut grown = std::fs::read(&path).unwrap();
         grown.extend(record("```sh\ntwo\n```"));
         std::fs::write(&path, grown).unwrap();
-        assert_eq!(cache.read(&path).unwrap(), ["one", "two"]);
+        assert_eq!(cache.read(None, &path).unwrap(), ["one", "two"]);
         assert_eq!(
             cache.parsed.load(Ordering::Relaxed),
             2,
@@ -266,7 +317,7 @@ mod tests {
         );
 
         std::fs::write(&path, record("```sh\nthree\n```")).unwrap();
-        assert_eq!(cache.read(&path).unwrap(), ["three"]);
+        assert_eq!(cache.read(None, &path).unwrap(), ["three"]);
         assert_eq!(
             cache.parsed.load(Ordering::Relaxed),
             3,
@@ -275,23 +326,46 @@ mod tests {
     }
 
     #[test]
+    fn tr8929c_a_restart_parses_printed_commands_only_after_the_stored_offset() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("record.jsonl");
+        let stored = Some((dir.path(), "00000001-aaaa"));
+        std::fs::create_dir_all(dir.path().join("agents")).unwrap();
+        std::fs::write(&path, record("```sh\none\n```")).unwrap();
+        assert_eq!(
+            PrintedCache::default().read(stored, &path).unwrap(),
+            ["one"]
+        );
+
+        let mut grown = std::fs::read(&path).unwrap();
+        grown.extend(record("```sh\ntwo\n```"));
+        std::fs::write(&path, grown).unwrap();
+        let restarted = PrintedCache::default();
+        assert_eq!(restarted.read(stored, &path).unwrap(), ["one", "two"]);
+        assert_eq!(restarted.parsed.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
     fn oc8788e_a_list_is_told_once_and_again_only_when_it_changes() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("record.jsonl");
         let cache = PrintedCache::default();
         std::fs::write(&path, record("```sh\none\n```")).unwrap();
-        assert_eq!(cache.changed(&path).unwrap(), Some(vec!["one".to_owned()]));
-        assert_eq!(cache.changed(&path).unwrap(), None);
+        assert_eq!(
+            cache.changed(None, &path).unwrap(),
+            Some(vec!["one".to_owned()])
+        );
+        assert_eq!(cache.changed(None, &path).unwrap(), None);
 
         let mut grown = std::fs::read(&path).unwrap();
         grown.extend(record("prose only"));
         std::fs::write(&path, &grown).unwrap();
-        assert_eq!(cache.changed(&path).unwrap(), None, "no new command");
+        assert_eq!(cache.changed(None, &path).unwrap(), None, "no new command");
 
         grown.extend(record("```sh\ntwo\n```"));
         std::fs::write(&path, grown).unwrap();
         assert_eq!(
-            cache.changed(&path).unwrap(),
+            cache.changed(None, &path).unwrap(),
             Some(vec!["one".to_owned(), "two".to_owned()])
         );
     }
