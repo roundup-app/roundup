@@ -57,7 +57,9 @@ export const TodoHeader = (props: {
   const closeHome = () => { setMoving(null); trigger?.focus(); };
 
   // R9119b: the first frame holds the two navigation buttons without their tooltips; the tooltips mount a frame later.
+
   const bareProps = (bare: boolean) => bare ? { bare: true as const } : {};
+
   const step = (bare: boolean) => <>
     <IconButton {...bareProps(bare)} data-todo-navigation ref={button => { if (props.navigation === copy.previousTodo) returnFocus(button); }} aria-label={copy.previousTodo} disabled={at() <= 0} onClick={() => go(-1)}><Icon name="left" /></IconButton>
     <IconButton {...bareProps(bare)} data-todo-navigation ref={button => { if (props.navigation === copy.nextTodo) returnFocus(button); }} aria-label={copy.nextTodo} disabled={at() < 0 || at() >= props.order.length - 1} onClick={() => go(1)}><Icon name="right" /></IconButton>
