@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use contracts::Actor;
-use contracts::message::{Delivery, Message, MessageKind, MessageStatus, Reason, Route};
+use contracts::message::{Message, MessageKind, MessageStatus, Reason};
 use rpc::OpenError;
 
 use crate::pushes::{Payload, Payloads};
@@ -873,65 +873,9 @@ impl Store {
             .map_err(Error::internal)?;
         Ok(changed == 1)
     }
-
-    pub(crate) fn set_route(
-        &self,
-        from: &str,
-        to: &str,
-        delivery: Delivery,
-        set_by: &str,
-    ) -> Result<(), Error> {
-        self.db
-            .execute(
-                "INSERT INTO routes (from_id, to_id, delivery, set_by) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(from_id, to_id) DO UPDATE SET
-                     delivery = excluded.delivery, set_by = excluded.set_by",
-                params![from, to, text_of(delivery), set_by],
-            )
-            .map_err(Error::internal)?;
-        Ok(())
-    }
-
-    /// M14: whether an Agent set the Route `from` to `to`; false for none, the user's or an Extension's.
-    pub(crate) fn route_set_by_agent(&self, from: &str, to: &str) -> Result<bool, Error> {
-        self.db
-            .query_row(
-                "SELECT set_by FROM routes WHERE from_id = ?1 AND to_id = ?2",
-                params![from, to],
-                |row| Ok(row.get::<_, String>(0)? == "agent"),
-            )
-            .optional()
-            .map(|set| set.unwrap_or(false))
-            .map_err(Error::internal)
-    }
-
-    pub(crate) fn get_route(&self, from: &str, to: &str) -> Result<Option<Delivery>, Error> {
-        self.db
-            .query_row(
-                "SELECT delivery FROM routes WHERE from_id = ?1 AND to_id = ?2",
-                params![from, to],
-                |row| from_text(0, &row.get::<_, String>(0)?),
-            )
-            .optional()
-            .map_err(Error::internal)
-    }
-
-    pub(crate) fn list_routes(&self) -> Result<Vec<Route>, Error> {
-        self.db
-            .prepare("SELECT from_id, to_id, delivery FROM routes ORDER BY from_id, to_id")
-            .and_then(|mut stmt| {
-                stmt.query_map([], |row| {
-                    Ok(Route {
-                        from: row.get(0)?,
-                        to: row.get(1)?,
-                        delivery: from_text(2, &row.get::<_, String>(2)?)?,
-                    })
-                })?
-                .collect()
-            })
-            .map_err(Error::internal)
-    }
 }
+
+mod routes;
 
 fn list_text(list: &[String]) -> String {
     serde_json::to_string(list).unwrap_or_else(|_| "[]".to_owned())

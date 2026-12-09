@@ -523,7 +523,7 @@ async fn rc8901h_folded_parts_equal_a_fresh_build() {
     use crate::auto_tests::{as_door, call};
 
     let dir = tempfile::tempdir().unwrap();
-    let (daemon, _watchers) = Daemon::open(&dir.path().join("data")).unwrap();
+    let daemon = crate::tests::daemon_in(&dir.path().join("data"));
     let mut events = daemon.bus.subscribe();
 
     let door = call(&daemon, "rail.createWorkstream", json!({"name": "ship"})).await["id"]

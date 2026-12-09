@@ -9,9 +9,9 @@ use contracts::pad::PadRow;
 use contracts::todo::{Todo, TodoRow};
 use contracts::{Actor, ActorKind, Kind, Status, Touch, Verb};
 
-/// Where a settled note names the child changes it answers (`crates/rupd/src/settlement.rs`).
+/// Where a settled note names the child changes it answers.
 const SETTLED_TOKEN: &str = "settlement:";
-/// Where a stop note names the child changes it answers (`crates/rupd/src/settlement.rs`).
+/// Where a stop note names the child changes it answers.
 const STOP_TOKEN: &str = "settlement-stop:";
 
 /// The Rail fields a digest, fact or settlement decision reads.
@@ -546,9 +546,7 @@ impl DigestState {
                 self.pending_to.remove(&message.to);
             }
         }
-        if message.from == Actor::daemon()
-            && (message.body.starts_with("[ended]") || message.body.starts_with("[undelivered]"))
-        {
+        if message.from == Actor::daemon() && message.kind == MessageKind::Note {
             self.daemon_fact_notes
                 .insert((message.to.clone(), message.body.clone()));
         }
