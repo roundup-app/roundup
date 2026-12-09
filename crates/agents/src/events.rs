@@ -234,26 +234,24 @@ impl Shared {
         status: Status,
         blocked: Option<terminal::BlockedKind>,
     ) {
-        let found = self
-            .runs()
-            .iter()
-            .find_map(|(id, agent)| match &agent.slot {
-                Slot::Running(run)
-                    if run.terminal_id() == terminal
-                        && !run.ended()
-                        && run.view().status_source.reads_program() =>
-                {
-                    Some((id.to_string(), run.attempt().to_string()))
-                }
-                _ => None,
-            });
-        if let Some((id, attempt)) = found {
-            let _ = self.observe(
+        let found = self.runs().iter().find_map(|(id, agent)| {
+            let Slot::Running(run) = &agent.slot else {
+                return None;
+            };
+            let view = run.view();
+            (run.terminal_id() == terminal && !run.ended() && view.status_source.reads_program())
+                .then(|| (id.to_string(), run.attempt().to_string(), view.next_due))
+        });
+        if let Some((id, attempt, before_due)) = found
+            && let Ok(after_due) = self.observe(
                 Actor::daemon(),
                 &id,
                 &attempt,
                 Observation::Program { status, blocked },
-            );
+            )
+            && after_due != before_due
+        {
+            self.table_read_of(&id).notify_one();
         }
     }
 
@@ -774,11 +772,10 @@ pub(super) async fn watch(
     let polled = shared.table_read_of(&id);
     loop {
         let observation = tokio::select! {
-            // DCL3: a Signal (the Stop) left work to look for and no title or tick follows it.
+            // DCL3, AY12: a Signal (the Stop) or a deferred program status changed what the watcher waits on.
             () = polled.notified() => {
                 match shared.poll_processes(&id, &attempt, None).await {
-                    Ok(Some(tick_at)) => tick = tick_after(&shared, Some(tick_at)),
-                    Ok(None) => {}
+                    Ok(tick_at) => tick = tick_after(&shared, tick_at),
                     Err(err) if matches!(err.code, code::NOT_FOUND | code::CONFLICT) => return,
                     Err(err) => return log::warn!("agents: {REGISTERED}: {err}"),
                 }
@@ -873,7 +870,7 @@ impl Shared {
                 return Ok(tick_at);
             };
             if run.ended() || !run.view().needs_snapshot {
-                return Ok(tick_at);
+                return Ok(tick_at.or(run.view().next_due));
             }
             // A program that is gone has no work; its Exit follows.
             self.terminals.program_pid(run.terminal_id())

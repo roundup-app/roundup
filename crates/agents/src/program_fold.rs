@@ -23,17 +23,41 @@ enum Ending {
 /// new.
 pub(crate) type Reader = fn(Option<Kind>, &Value) -> Option<(Kind, String)>;
 
-/// What one Terminal program status says given the Agent's current Kind and `BlockedKind`; `None`
-/// when it says nothing new.
+/// What a hooked Adapter's program-status reader asks `ProgramFold` to do.
+pub(crate) enum ProgramAction {
+    /// Leave Status unchanged and clear any deferred transition.
+    Ignore,
+    /// Move to `(kind, label)` immediately.
+    Move(Kind, String),
+    /// Defer `(kind, label)` until `defer_ms` elapses without a clearing report or Signal.
+    Defer {
+        kind: Kind,
+        label: String,
+        defer_ms: i64,
+    },
+}
+
+/// What one Terminal program status says given the Agent's current Kind, whether this Attempt has
+/// already started working, and `BlockedKind`.
 pub(crate) type ProgramReader =
-    fn(Option<Kind>, Status, Option<terminal::BlockedKind>) -> Option<(Kind, String)>;
+    fn(Option<Kind>, bool, Status, Option<terminal::BlockedKind>) -> ProgramAction;
+
+struct Deferred {
+    at: i64,
+    kind: Kind,
+    label: String,
+}
 
 pub(crate) struct ProgramFold {
     /// The Adapter's hook Signal reader; `None` for an Adapter whose tooling pushes none.
     reader: Option<Reader>,
-    /// Optional filter for Terminal program status alongside hook Signals (AY7).
+    /// Optional filter for Terminal program status alongside hook Signals (AY7, AY12).
     program_reader: Option<ProgramReader>,
     status: Option<Status>,
+    /// Whether this Attempt has reached `Kind::Working` (or was restored after restart).
+    worked: bool,
+    /// Deferred transition waiting for `Observation::Tick` at `deferred.at`.
+    deferred: Option<Deferred>,
     ending: Ending,
     /// U3566c: the Agent's published finishes, carried across Attempts by its caller.
     finished: u64,
@@ -46,6 +70,8 @@ impl ProgramFold {
             reader: None,
             program_reader: None,
             status: None,
+            worked: false,
+            deferred: None,
             ending: Ending::Running,
             finished: 0,
             clock: Box::new(clock),
@@ -65,6 +91,10 @@ impl ProgramFold {
         // NY4: every `needs-you` carries a question the user can read, or the Status stays.
         if kind == Kind::NeedsYou && !crate::stop_judge::readable_label(&label) {
             return None;
+        }
+        self.deferred = None;
+        if kind == Kind::Working {
+            self.worked = true;
         }
         let finish = finishing
             && self
@@ -95,6 +125,7 @@ impl ProgramFold {
         if matches!(self.ending, Ending::Stopped | Ending::Failed) {
             return None;
         }
+        self.deferred = None;
         self.ending = Ending::Exited;
         match code {
             Some(0) if self.status.as_ref().is_some_and(|s| s.kind == Kind::Done) => None,
@@ -118,24 +149,65 @@ impl ProgramFold {
             Observation::Exit { code } => self.exit(code),
             Observation::Stopped if self.ending != Ending::Running => None,
             Observation::Stopped => {
+                self.deferred = None;
                 self.ending = Ending::Stopped;
                 self.settle(Kind::Done, "stopped".into(), false)
             }
             Observation::Failed(_) if self.ending != Ending::Running => None,
             Observation::Failed(label) => {
+                self.deferred = None;
                 self.ending = Ending::Failed;
                 self.settle(Kind::Error, label, false)
             }
             Observation::Program { status, blocked } if self.ending == Ending::Running => {
                 if let Some(read) = self.program_reader {
                     let current = self.status.as_ref().map(|s| s.kind);
-                    let (kind, label) = read(current, status, blocked)?;
-                    self.settle(kind, label, false)
+                    match read(current, self.worked, status, blocked) {
+                        ProgramAction::Ignore => {
+                            self.deferred = None;
+                            None
+                        }
+                        ProgramAction::Move(kind, label) => self.settle(kind, label, false),
+                        ProgramAction::Defer {
+                            kind,
+                            label,
+                            defer_ms,
+                        } => {
+                            if kind == Kind::NeedsYou && !crate::stop_judge::readable_label(&label)
+                            {
+                                self.deferred = None;
+                                return None;
+                            }
+                            let now = (self.clock)();
+                            let at = self
+                                .deferred
+                                .as_ref()
+                                .filter(|entry| entry.kind == kind)
+                                .map_or(now + defer_ms, |entry| entry.at);
+                            if now >= at {
+                                self.settle(kind, label, false)
+                            } else {
+                                self.deferred = Some(Deferred { at, kind, label });
+                                None
+                            }
+                        }
+                    }
                 } else if self.reader.is_none() {
                     self.settle(status.kind, status.label, true)
                 } else {
                     None
                 }
+            }
+            Observation::Tick if self.ending == Ending::Running => {
+                let due = self
+                    .deferred
+                    .as_ref()
+                    .is_some_and(|entry| (self.clock)() >= entry.at);
+                if !due {
+                    return None;
+                }
+                let entry = self.deferred.take()?;
+                self.settle(entry.kind, entry.label, false)
             }
             Observation::Signal(payload) if self.ending == Ending::Running => {
                 let current = self.status.as_ref().map(|s| s.kind);
@@ -151,6 +223,7 @@ impl ProgramFold {
                 None
             }
             Observation::Restored(status) => {
+                self.worked = true;
                 self.status = Some(Status {
                     finished: self.finished.to_string(),
                     ..status
@@ -177,7 +250,7 @@ impl ProgramFold {
                 (true, false) => crate::StatusSource::Hooks,
                 (false, _) => crate::StatusSource::Program,
             },
-            next_due: None,
+            next_due: self.deferred.as_ref().map(|entry| entry.at),
             needs_snapshot: false,
             quiet_since: None,
             unclear: None,
@@ -215,6 +288,8 @@ pub(crate) fn hooked(
 }
 
 /// AY10: as [`hooked`], starting `Working` because the launch already carried an opening prompt.
+/// Keeps `worked = false` until the first real turn signal arrives, so AY12's startup auth flash
+/// suppression still holds before the vendor finishes booting.
 pub(crate) fn hooked_working(
     clock: impl Fn() -> i64 + Send + 'static,
     read: Reader,
@@ -224,6 +299,7 @@ pub(crate) fn hooked_working(
     adapter.reader = Some(read);
     adapter.program_reader = Some(program);
     adapter.settle(Kind::Working, "working".into(), false);
+    adapter.worked = false;
     let view = adapter.view();
     (Box::new(adapter), view)
 }
