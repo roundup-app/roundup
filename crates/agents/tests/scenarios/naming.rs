@@ -86,6 +86,94 @@ async fn a9254a_an_agy_agent_is_named_by_its_first_prompt() {
     assert_eq!(f.name_of(&empty.id).await, "Fix Build");
 }
 
+const OPENCODE_CHAT_MESSAGE: &str = include_str!("../../src/opencode/recorded/chat_message.json");
+const OPENCODE_SESSION_CREATED: &str =
+    include_str!("../../src/opencode/recorded/session_created.json");
+const OPENCODE_SESSION_UPDATED: &str =
+    include_str!("../../src/opencode/recorded/session_updated.json");
+
+impl Fixture {
+    async fn opencode_signal(&self, id: &str, payload: serde_json::Value) {
+        self.call(
+            "agent.signal",
+            json!({
+                "id": id,
+                "attempt": self.attempt(id).await,
+                "payload": agents::cut_payload(&payload),
+            }),
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn opencode_prompt(&self, id: &str, text: &str) {
+        let mut payload: serde_json::Value = serde_json::from_str(OPENCODE_CHAT_MESSAGE).unwrap();
+        payload["output"]["parts"][0]["text"] = json!(text);
+        self.opencode_signal(id, payload).await;
+    }
+}
+
+#[tokio::test]
+async fn a9254c_an_opencode_agent_is_named_by_its_first_prompt() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let enabled = Arc::new(AtomicBool::new(true));
+    let switch = Arc::clone(&enabled);
+    let mut f = Fixture::running_switched("sleep 30", move || switch.load(Ordering::SeqCst));
+
+    let node = f.spawn(None, None).await.unwrap();
+    f.changed();
+    for raw in [OPENCODE_SESSION_CREATED, OPENCODE_SESSION_UPDATED] {
+        f.opencode_signal(&node.id, serde_json::from_str(raw).unwrap())
+            .await;
+    }
+    assert_eq!(f.name_of(&node.id).await, "New Agent");
+    assert_eq!(f.changed(), 0);
+
+    let recorded: serde_json::Value = serde_json::from_str(OPENCODE_CHAT_MESSAGE).unwrap();
+    f.opencode_signal(&node.id, recorded).await;
+    assert_eq!(f.name_of(&node.id).await, "Fix Refresh Race");
+    assert_eq!(f.changed(), 1);
+
+    f.opencode_prompt(&node.id, "now write the docs").await;
+    assert_eq!(f.name_of(&node.id).await, "Fix Refresh Race");
+    assert_eq!(f.changed(), 0);
+
+    let given = f.spawn_named(Some("given"), None).await.unwrap();
+    f.changed();
+    f.opencode_prompt(&given.id, "fix the build").await;
+    assert_eq!(f.name_of(&given.id).await, "given");
+    assert_eq!(f.changed(), 0);
+
+    let renamed = f.spawn(None, None).await.unwrap();
+    f.call("rail.rename", json!({"id": renamed.id, "name": "mine"}))
+        .await
+        .unwrap();
+    f.changed();
+    f.opencode_prompt(&renamed.id, "fix the build").await;
+    assert_eq!(f.name_of(&renamed.id).await, "mine");
+    assert_eq!(f.changed(), 0);
+
+    let empty = f.spawn(None, None).await.unwrap();
+    f.opencode_prompt(&empty.id, "").await;
+    f.opencode_prompt(&empty.id, "fix the build").await;
+    assert_eq!(f.name_of(&empty.id).await, "Fix Build");
+
+    enabled.store(false, Ordering::SeqCst);
+    let off = f.spawn(None, None).await.unwrap();
+    f.changed();
+    f.opencode_prompt(&off.id, "Fix the refresh race in token.ts")
+        .await;
+    assert_eq!(f.name_of(&off.id).await, "New Agent");
+    assert_eq!(f.changed(), 0);
+    enabled.store(true, Ordering::SeqCst);
+    f.opencode_prompt(&off.id, "now write the docs").await;
+    assert_eq!(f.name_of(&off.id).await, "New Agent");
+    assert_eq!(f.changed(), 0);
+}
+
 #[tokio::test]
 async fn a9_later_prompts_never_rename_the_agent() {
     let mut f = Fixture::running("sleep 30");
