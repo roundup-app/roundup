@@ -48,7 +48,7 @@ fn ask(said: &str, at: Option<&str>, proof: Option<&str>) -> CardAsk {
         ask: said.into(),
         where_: at.map(Into::into),
         proof: proof.map(Into::into),
-        state: if proof.is_some() {
+        state: if proof.is_some_and(|p| !p.is_empty()) {
             contracts::agent::CardAskState::Done
         } else {
             contracts::agent::CardAskState::Open
