@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { firstScreenDrawn, holdThenCut } from "./viewHold";
+import { firstScreenDrawn, holdThenCut, viewOpening } from "./viewHold";
 
 afterEach(() => { Reflect.deleteProperty(document, "startViewTransition"); vi.useRealTimers(); });
 
@@ -66,4 +66,22 @@ it("cf1e_a_close_runs_its_after_step_in_a_task_after_the_cut", async () => {
   expect(order).toEqual(["apply"]);
   await new Promise(resolve => setTimeout(resolve));
   expect(order).toEqual(["apply", "after"]);
+});
+
+it("r9119c_the_open_marks_its_hold_so_a_covered_terminal_mounts_after_the_cut", async () => {
+  vi.useFakeTimers();
+
+  const settled = transitions();
+
+  holdThenCut(() => {});
+  await vi.advanceTimersByTimeAsync(1);
+  expect(viewOpening()).toBe(true);
+  firstScreenDrawn();
+  await vi.advanceTimersByTimeAsync(0);
+  await settled[0];
+  expect(viewOpening()).toBe(false);
+
+  holdThenCut(() => {}, false);
+  expect(viewOpening()).toBe(false);
+  await vi.advanceTimersByTimeAsync(10);
 });
