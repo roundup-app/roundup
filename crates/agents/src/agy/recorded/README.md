@@ -9,7 +9,9 @@ Payloads, plugin observations and OSC 7501 sequences of agy hooks and PTY output
   `sound`) from `.agents/moo/<plugin>`, and the `PreInvocation` transcript entries record `hope`'s
   reach and memory hooks and `hunch`'s asks hook running in that session. Only paths are replaced.
 - `permission_prompt.json`, `ask_question.json`, `permission_cancelled.json`, `routine_tool.json`,
-  `startup_auth_flash.json`: recorded 2026-12-09 from real `agy` 1.5.27 interactive PTY runs with
-  roundup's launch `hooks.json` and OSC 7501 enabled. Each file lists the exact OSC 7501 bodies
-  (BEL-terminated on the wire) and hook payloads in arrival order, with only local paths and the
-  conversation id replaced.
+  `startup_auth_flash.json`, `mcp_permission.json`, `file_create_permission.json`: recorded
+  2026-12-09 from real `agy` 1.5.27 interactive PTY runs with roundup's launch `hooks.json` and
+  OSC 7501 enabled (`mcp_permission.json` covers MCP tool approval `Allow calling this tool?`;
+  `file_create_permission.json` covers outside-workspace file creation `Allow creation of this
+  file?`). Each file lists the exact OSC 7501 bodies (BEL-terminated on the wire) and hook
+  payloads in arrival order, with only local paths and the conversation id replaced.

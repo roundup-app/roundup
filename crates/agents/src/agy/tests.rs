@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 const CONVERSATION: &str = "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01";
 
-fn recorded(event: &str) -> Value {
+pub(super) fn recorded(event: &str) -> Value {
     let text = match event {
         "SessionStart" => include_str!("recorded/session_start.json"),
         "PreInvocation" => include_str!("recorded/pre_invocation.json"),
@@ -23,16 +23,16 @@ fn recorded(event: &str) -> Value {
     serde_json::from_str(text).unwrap()
 }
 
-fn kind(folded: &Folded) -> Option<Kind> {
+pub(super) fn kind(folded: &Folded) -> Option<Kind> {
     folded.changed.as_ref().map(|status| status.kind)
 }
 
-fn fold() -> Box<dyn AgentAdapter + Send> {
+pub(super) fn fold() -> Box<dyn AgentAdapter + Send> {
     let now = Arc::new(AtomicI64::new(1));
     starting(move || now.load(Ordering::SeqCst)).0
 }
 
-fn signal(adapter: &mut Box<dyn AgentAdapter + Send>, payload: Value) -> Folded {
+pub(super) fn signal(adapter: &mut Box<dyn AgentAdapter + Send>, payload: Value) -> Folded {
     adapter.observe(Observation::Signal(payload))
 }
 
@@ -243,7 +243,7 @@ fn ay1_a_list_the_parser_refuses_leaves_the_builtin_list_in_force() {
     assert_eq!(engine(), ("agy", "Antigravity"));
 }
 
-struct Setup {
+pub(super) struct Setup {
     root: tempfile::TempDir,
     data: PathBuf,
     cwd: PathBuf,
@@ -252,7 +252,7 @@ struct Setup {
 }
 
 impl Setup {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().canonicalize().unwrap();
         let (data, cwd, bin, temp) = (
@@ -278,7 +278,7 @@ impl Setup {
         }
     }
 
-    fn var(&self) -> impl Fn(&str) -> Option<OsString> + use<> {
+    pub(super) fn var(&self) -> impl Fn(&str) -> Option<OsString> + use<> {
         let (path, temp) = (self.rup.parent().unwrap().to_owned(), self.temp.clone());
         move |name| match name {
             "PATH" => Some(path.clone().into_os_string()),
@@ -287,7 +287,7 @@ impl Setup {
         }
     }
 
-    fn request(&self) -> Request<'_> {
+    pub(super) fn request(&self) -> Request<'_> {
         Request {
             data: &self.data,
             id: "7",
@@ -528,7 +528,7 @@ fn ay5_a_listed_model_id_passes_through_as_given() {
     assert_eq!(argv[5..], ["--model", "gemini-4-neon-low"]);
 }
 
-fn osc_observation(raw: &str) -> Observation {
+pub(super) fn osc_observation(raw: &str) -> Observation {
     use base64::Engine;
     let body = raw.strip_prefix("7501;").expect("OSC 7501 prefix");
     let mut kind = None;
@@ -577,7 +577,7 @@ fn osc_observation(raw: &str) -> Observation {
     }
 }
 
-fn replay(recorded: &str) -> (Vec<(Kind, String)>, u64) {
+pub(super) fn replay(recorded: &str) -> (Vec<(Kind, String)>, u64) {
     let events: Vec<Value> = serde_json::from_str(recorded).unwrap();
     let mut adapter = fold();
     let mut transitions = Vec::new();
@@ -677,10 +677,11 @@ fn ay7_routine_work_startup_auth_flash_and_unreadable_labels_never_raise_needs_y
     );
     assert_eq!(finished, 1);
 
-    // NY4: an unreadable `needs-you` label leaves the Status as it was.
+    // NY4: a non-empty unreadable `needs-you` label leaves the Status as it was (empty/blank
+    // `msg` gets a readable fallback label under AY12).
     let mut adapter = fold();
     signal(&mut adapter, recorded("PreInvocation"));
-    for bad in ["", "   ", "{}", "[]", "..."] {
+    for bad in ["{}", "[]", "..."] {
         let status = Status {
             kind: Kind::NeedsYou,
             label: bad.into(),

@@ -280,6 +280,13 @@ async fn on_idle(
     crate::pushes::catch_up(inner, agent).await;
     // Preserve physical write order through comparison, inbox write and durable history.
     let _delivery = inner.delivery.write().await;
+    if inner
+        .inbox
+        .get()
+        .is_some_and(|inbox| !inbox.has_inbox(agent))
+    {
+        return crate::note_inbox::deliver_typed(inner, agent, at, pick).await;
+    }
     let state = match inner.inbox.get() {
         Some(inbox) => inbox.check(agent).await,
         None => contracts::agent::Inbox::Missing,

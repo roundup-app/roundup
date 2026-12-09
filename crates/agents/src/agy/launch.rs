@@ -165,7 +165,7 @@ pub(super) fn launch_with(
         ("ROUNDUP_AGENT".to_owned(), id.to_string()),
         ("PATH".to_owned(), path_with(rup_dir, var("PATH"))),
     ]);
-    if var(OSC7501_VARIABLE).is_none() {
+    if var(OSC7501_VARIABLE).is_none_or(|value| value.is_empty()) {
         env.insert(OSC7501_VARIABLE.to_owned(), "on".to_owned());
     }
     Ok((argv, env))

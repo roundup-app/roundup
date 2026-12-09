@@ -5,7 +5,7 @@ import { fromBase64 } from "./base64";
 import { nextChunk, takeFirst } from "./chunks";
 import type { Backlog } from "./chunks";
 import { copy as appCopy } from "./copy";
-import type { Emulator, Size } from "./emulator";
+import type { Emulator, ScrollPlace, Size } from "./emulator";
 import type { Failures } from "./failures";
 import { restoreScrollback } from "./scrollback";
 import type { Watches } from "./watch";
@@ -49,6 +49,11 @@ export type PumpHolder = {
   complete: boolean;
   /** The size the Daemon's PTY last had, as sent or as a snapshot reported; null when unknown. */
   resizeSize: Size | null;
+  /** U9272a–c: saved scroll place kept across snapshot rebuilds, and restore synchronization state. */
+  scrollPlace: () => ScrollPlace | null;
+  syncScroll: () => void;
+  restoringScroll: boolean;
+  restoreToken: number;
 };
 
 export type PumpDeps<H extends PumpHolder> = {
@@ -89,6 +94,41 @@ export const place = (stream: Stream, message: OutputMessage): void => {
   while (stream.queued > MAX_BUFFERED_BYTES) {
     takeFirst(stream);
     stream.lost = true;
+  }
+};
+
+/** U9272a–c: rebuilds the emulator from a snapshot while preserving the user's scrolled-up viewport place. */
+const applySnapshot = <H extends PumpHolder>(
+  id: string,
+  holder: H,
+  snapshot: { cols: number; rows: number; data: string },
+  reflow: (id: string, holder: H) => void,
+): void => {
+  const target = holder.scrollPlace();
+  const token = ++holder.restoreToken;
+
+  holder.restoringScroll = true;
+
+  try {
+    if (holder.complete) holder.emulator.reset();
+
+    holder.emulator.setSize({ cols: snapshot.cols, rows: snapshot.rows });
+    holder.resizeSize = { cols: snapshot.cols, rows: snapshot.rows };
+    holder.emulator.write(fromBase64(snapshot.data), () => {
+      if (token === holder.restoreToken) {
+        holder.restoringScroll = false;
+
+        if (target !== null) holder.emulator.restoreScroll?.(target);
+
+        holder.syncScroll();
+      }
+
+      requestAnimationFrame(() => reflow(id, holder));
+    });
+  } catch (thrown) {
+    if (token === holder.restoreToken) holder.restoringScroll = false;
+
+    throw thrown;
   }
 };
 
@@ -181,12 +221,7 @@ export const createPump = <H extends PumpHolder>({ connected, failures, watches,
 
     if (!isOpen(stream)) return false;
 
-    if (holder.complete) holder.emulator.reset();
-
-    holder.emulator.setSize({ cols: snapshot.cols, rows: snapshot.rows });
-    holder.resizeSize = { cols: snapshot.cols, rows: snapshot.rows };
-    holder.emulator.write(fromBase64(snapshot.data), () => requestAnimationFrame(() => reflow(id, holder)));
-
+    applySnapshot(id, holder, snapshot, reflow);
     stream.after = snapshot.after;
 
     return true;

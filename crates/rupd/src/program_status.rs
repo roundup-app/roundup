@@ -143,6 +143,16 @@ impl Statuses {
             .min()
     }
 
+    /// Terminals whose current rolled-up Status is non-empty, so a lag resync can clear any
+    /// Terminal removed while the broadcast receiver was behind.
+    fn tracked_terminals(&self) -> Vec<String> {
+        self.slots()
+            .iter()
+            .filter(|(_, slot)| slot.status.is_some())
+            .map(|(terminal, _)| terminal.clone())
+            .collect()
+    }
+
     fn release(terminal: &str, slot: &mut Slot, now: i64) -> Option<EventData> {
         if slot.status == slot.sent {
             return None;
@@ -160,6 +170,58 @@ impl Statuses {
 }
 
 impl Statuses {
+    fn apply(
+        &self,
+        terminal: &str,
+        records: &[Arc<Record>],
+        terminals: &terminal::Terminals,
+        agents: &agents::Agents,
+        bus: &rpc::Bus,
+        now: i64,
+    ) {
+        let events = self.changed(terminal, records, now);
+        let status = self.current(terminal);
+        terminals.set_program_status(terminal, status.clone());
+        if let Some(status) = status {
+            let blocked = winner(records).and_then(|record| record.kind);
+            agents.observe_program_status(terminal, status, blocked);
+        }
+        for event in events {
+            bus.emit(contracts::Actor::daemon(), event);
+        }
+    }
+
+    /// AY12: rebuild every Terminal's rolled-up status from `terminals`' live mirrors after
+    /// broadcast lag, and clear any previously tracked Terminal that has since been removed.
+    fn resync(
+        &self,
+        terminals: &terminal::Terminals,
+        agents: &agents::Agents,
+        bus: &rpc::Bus,
+        now: i64,
+    ) {
+        let snapshot = terminals.status_records();
+        let live: std::collections::BTreeSet<&str> = snapshot
+            .iter()
+            .map(|change| change.terminal.as_str())
+            .collect();
+        for change in &snapshot {
+            self.apply(
+                &change.terminal,
+                &change.records,
+                terminals,
+                agents,
+                bus,
+                now,
+            );
+        }
+        for tracked in self.tracked_terminals() {
+            if !live.contains(tracked.as_str()) {
+                self.apply(&tracked, &[], terminals, agents, bus, now);
+            }
+        }
+    }
+
     /// Publish every Terminal's changes to the Bus until the stream closes.
     pub(crate) async fn run(
         self: Arc<Self>,
@@ -169,11 +231,6 @@ impl Statuses {
         agents: Arc<agents::Agents>,
     ) {
         use tokio::sync::broadcast::error::RecvError;
-        let send = |events: Vec<EventData>| {
-            for event in events {
-                bus.emit(contracts::Actor::daemon(), event);
-            }
-        };
         loop {
             let wait = self.next_due().map(|at| {
                 std::time::Duration::from_millis(u64::try_from(at - now_ms().max(0)).unwrap_or(0))
@@ -181,21 +238,28 @@ impl Statuses {
             tokio::select! {
                 change = changes.recv() => match change {
                     Ok(change) => {
-                        let events = self.changed(&change.terminal, &change.records, now_ms().max(0));
-                        let status = self.current(&change.terminal);
-                        terminals.set_program_status(&change.terminal, status.clone());
-                        if let Some(status) = status {
-                            let blocked = winner(&change.records).and_then(|record| record.kind);
-                            agents.observe_program_status(&change.terminal, status, blocked);
-                        }
-                        send(events);
+                        self.apply(
+                            &change.terminal,
+                            &change.records,
+                            &terminals,
+                            &agents,
+                            &bus,
+                            now_ms().max(0),
+                        );
                     }
-                    Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Lagged(_)) => {
+                        // Resubscribe before snapshotting mirrors so stale buffered updates are
+                        // skipped while every change after the snapshot still arrives in order.
+                        changes = changes.resubscribe();
+                        self.resync(&terminals, &agents, &bus, now_ms().max(0));
+                    }
                     Err(RecvError::Closed) => return,
                 },
                 () = async { tokio::time::sleep(wait.unwrap_or_default()).await }, if wait.is_some() => {
                     let _busy = rpc::busy::pass("program_status_due");
-                    send(self.due(now_ms().max(0)));
+                    for event in self.due(now_ms().max(0)) {
+                        bus.emit(contracts::Actor::daemon(), event);
+                    }
                 }
             }
         }

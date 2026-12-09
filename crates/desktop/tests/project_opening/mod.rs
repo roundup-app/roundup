@@ -65,3 +65,47 @@ fn real_rupd() -> PathBuf {
     assert!(rupd.is_file(), "build rupd before this observer");
     rupd
 }
+
+#[test]
+fn s9313b_readonly_project_first_line_names_the_permission_fault() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let mut config = desktop::Config::locate(
+        Some(real_rupd().into_os_string()),
+        Path::new("/unused/roundup"),
+        dir.path(),
+        std::process::id(),
+    )
+    .unwrap();
+    config.data_dir = Some(dir.path().join("data"));
+    let (_app, webview) = app(config.clone(), None);
+    let _ = invoke(&webview, "open_project", path_arg(&project));
+    let db = std::fs::read_dir(dir.path().join("data/projects"))
+        .unwrap()
+        .map(|e| e.unwrap().path().join("project.db"))
+        .find(|p| p.is_file())
+        .expect("first open creates project.db");
+    drop(_app);
+    for side in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{side}", db.display()));
+    }
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o444)).unwrap();
+    std::fs::set_permissions(db.parent().unwrap(), std::fs::Permissions::from_mode(0o555)).unwrap();
+    let (_app, webview) = app(config, None);
+
+    let error = invoke(&webview, "open_project", path_arg(&project)).unwrap_err();
+
+    std::fs::set_permissions(db.parent().unwrap(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let first = error["message"]
+        .as_str()
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .to_owned();
+    assert!(first.contains("read-only"), "{first}");
+    assert!(first.contains("project"), "{first}");
+    assert!(!first.contains("To start fresh"), "{first}");
+}

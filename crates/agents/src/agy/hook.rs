@@ -5,6 +5,7 @@ use contracts::{Kind, Status};
 use serde_json::{Map, Value, json};
 
 use crate::id::is_uuid;
+use crate::program_fold::ProgramAction;
 use crate::{Seen, Source};
 
 /// A launch's own acknowledgement of a resume: agy fires no `SessionStart` for `-r`, so the
@@ -35,6 +36,7 @@ pub(crate) fn see(payload: &Value) -> Option<Seen<'_>> {
         prompt: text(payload, "lastUserInput")
             .filter(|_| name == "PreInvocation")
             .filter(|input| !input.is_empty()),
+        turn_start: name == "PreInvocation",
         session_start: name == "SessionStart",
         conversation: text(payload, "conversationId").filter(|id| is_uuid(id)),
         source: Some(if resumed {
@@ -97,25 +99,50 @@ pub(crate) fn moved(current: Option<Kind>, payload: &Value) -> Option<(Kind, Str
     }
 }
 
-/// AY7: agy 1.5.27 reports permission and `ask_question` prompts via OSC 7501
-/// (`state=blocked:kind=permission|question` -> `Kind::NeedsYou`) and clears them with
-/// `state=working` (answered) or `state=idle` (cancelled). Startup flashes
-/// `state=blocked:kind=auth` while loading credentials and turn completion emits `state=done`
-/// beside `Stop`, so only `Permission` and `Question` open `needs-you` and routine program
-/// reports outside `NeedsYou` change nothing.
+/// AY12: startup credential loading flashes `state=blocked:kind=auth` for ~15–50 ms before
+/// clearing to `idle`. Defer it only before the first turn; if it persists for 1 s, open `needs-you`.
+const STARTUP_AUTH_DEFER_MS: i64 = 1_000;
+
+fn blocked_label(label: String, blocked: Option<terminal::BlockedKind>) -> String {
+    if !label.trim().is_empty() {
+        return label;
+    }
+    match blocked {
+        Some(terminal::BlockedKind::Permission) => "needs permission",
+        Some(terminal::BlockedKind::Question) => "asks a question",
+        Some(terminal::BlockedKind::Auth) => "needs sign-in",
+        None => "needs input",
+    }
+    .to_owned()
+}
+
+/// AY7, AY12: agy 1.5.27 reports permission (command, MCP tool, file edit/create), `ask_question`,
+/// and sign-in prompts via OSC 7501 `state=blocked` and clears them with `state=working`
+/// (answered) or `state=idle` / `state=done` (cancelled). Fail-safe: any `state=blocked` opens
+/// `needs-you` (including omitted/unknown `kind` and mid-session `auth`), falling back to a
+/// readable label when `msg` is empty; only a startup `kind=auth` flash (< 1 s before the first
+/// turn) is suppressed, and routine reports outside `NeedsYou` change nothing.
 pub(crate) fn program_moved(
     current: Option<Kind>,
+    worked: bool,
     status: Status,
     blocked: Option<terminal::BlockedKind>,
-) -> Option<(Kind, String)> {
+) -> ProgramAction {
     match (current, status.kind, blocked) {
-        (
-            _,
-            Kind::NeedsYou,
-            Some(terminal::BlockedKind::Permission | terminal::BlockedKind::Question),
-        ) => Some((Kind::NeedsYou, status.label)),
-        (Some(Kind::NeedsYou), Kind::Working, _) => Some((Kind::Working, "working".to_owned())),
-        (Some(Kind::NeedsYou), Kind::Idle | Kind::Done, _) => Some((Kind::Idle, "idle".to_owned())),
-        _ => None,
+        (_, Kind::NeedsYou, Some(terminal::BlockedKind::Auth)) if !worked => ProgramAction::Defer {
+            kind: Kind::NeedsYou,
+            label: blocked_label(status.label, blocked),
+            defer_ms: STARTUP_AUTH_DEFER_MS,
+        },
+        (_, Kind::NeedsYou, _) => {
+            ProgramAction::Move(Kind::NeedsYou, blocked_label(status.label, blocked))
+        }
+        (Some(Kind::NeedsYou), Kind::Working, _) => {
+            ProgramAction::Move(Kind::Working, "working".to_owned())
+        }
+        (Some(Kind::NeedsYou), Kind::Idle | Kind::Done, _) => {
+            ProgramAction::Move(Kind::Idle, "idle".to_owned())
+        }
+        _ => ProgramAction::Ignore,
     }
 }
