@@ -25,7 +25,8 @@ Each ref is fetched before it is read, within 5 s in all. When the remote does n
 
 | Clause | Then | Test |
 |---|---|---|
-| A refresh | The Daemon fetches the Project's remote in the background: when the Project opens, when `worktrees` turns on, and every 120 s while it is on. It runs outside every spawn and holds no lock a spawn waits for; a remote that does not answer within G2c's 5 s logs one line and leaves the refs as they were. | `g2d_the_refresh_runs_on_open_on_turn_on_and_every_two_minutes`, `g2d_an_unreachable_remote_leaves_the_refs_and_logs_one_line` |
+| A refresh | The Daemon fetches the Project's remote in the background on a change signal, never on a timer: when the Project opens, when `worktrees` turns on, right after roundup's own push to that remote, and once after each spawn's exec beside the Refill, so the next spawn reads refs no older than the last spawn. It runs outside every spawn and holds no lock a spawn waits for; a remote that does not answer within G2c's 5 s logs one line and leaves the refs as they were. | `g2d_the_refresh_runs_on_open_on_turn_on_after_a_push_and_after_a_spawn`, `g2d_an_unreachable_remote_leaves_the_refs_and_logs_one_line` |
+| No timer | With `worktrees` on and no spawn, push or turn-on, 30 min on a fake clock run 0 `git fetch`; one spawn runs exactly 1 fetch, after its exec; one push runs exactly 1. A ref write the change stream sees, such as the user's own `git fetch`, starts no fetch. | `g2d_thirty_idle_minutes_run_no_fetch`, `g2d_one_spawn_runs_one_fetch_after_its_exec`, `g2d_one_push_runs_one_fetch`, `g2d_a_ref_write_starts_no_fetch` |
 | Planning | G2 plans from the refs the last refresh fetched, and runs no `git fetch` itself. G2c's start table and its untouched-checkout rule hold, read from those refs (G2c's tests, with the refresh run first). | `g2d_planning_runs_no_fetch`, `g2d_a_spawn_starts_at_the_last_fetched_tip` |
 | Default pool | With no Spare setting (WL8847b) the pool holds one bare Spare Worktree (no `prepare`, no `refresh` entry); a `count` of 0 set by the user keeps none, as HU83 says. | `g2d_no_setting_keeps_one_bare_spare`, `g2d_a_count_of_zero_keeps_none` |
 | Spawn with a free Spare | `agent.spawn` takes the Spare, moves it to the planned commit and the Agent's branch, and starts Claude Code within 300 ms of the call, with a fake `claude` that exits at once on a Project of 6,000 files. The call runs no `git worktree add` and no full checkout. | `g2d_a_spawn_with_a_free_spare_starts_claude_within_300_ms` |
@@ -33,7 +34,7 @@ Each ref is fetched before it is read, within 5 s in all. When the remote does n
 | Trace | Each stage of a spawn (plan, take or add, branch, exec) logs one `spawn_trace` line with the Agent's id, the stage and its milliseconds. | `g2d_each_stage_logs_a_spawn_trace_line` |
 | Regression | A setup that stops part way, whether in a taken Spare, a fallback Worktree or a refill, leaves no row, folder, branch or `refs/roundup/provisioning/<id>/…` ref (G2b, job 451). Every HU83 clause holds with one Spare by default. | G2b's and HU83's tests |
 
-The tests are in `crates/agents/src/worktree/` and `crates/rupd/`, over a temporary git Project with a bare remote, a fake `claude` and a real `git`.
+The tests are in `crates/agents/src/worktree/` and `crates/rupd/`, over a temporary git Project with a bare remote, a fake `claude` and a real `git`; the No timer tests use a fake clock and a counting git runner.
 
 **G2e no Spare Worktree while `worktrees` is off.** Given a Project with `worktrees` off (G1) and no `spare.json`, then:
 
