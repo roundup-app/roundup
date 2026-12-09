@@ -58,6 +58,6 @@ async fn a8666a_rail_tree_carries_card_asks() {
     .unwrap();
     assert_eq!(
         agent(&user, id).await["card_asks"],
-        json!([{"ask": "land it", "where": "#12"}])
+        json!([{"ask": "land it", "where": "#12", "state": "open"}])
     );
 }

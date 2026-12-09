@@ -40,6 +40,8 @@ pub(crate) fn agent_id(id: &str) -> Result<AgentId, StoreError> {
 pub struct Rail {
     db: Connection,
     tree_capacity: std::cell::Cell<usize>,
+    /// A8666b: whether each number a Card ask names has finished, as last read; empty until the first read.
+    reads: std::collections::BTreeMap<u32, bool>,
 }
 
 pub(super) struct ClosedPreparation {
@@ -70,6 +72,7 @@ impl Rail {
         Ok(Self {
             db,
             tree_capacity: Default::default(),
+            reads: Default::default(),
         })
     }
 
