@@ -164,6 +164,18 @@ impl Fixture {
         }
     }
 
+    /// Waits, in real time, for `done`: a change the OS reports to a watcher thread reaches the
+    /// hold only when that thread runs, which `settle` cannot see.
+    async fn until(&self, what: &str, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what} never arrived");
+            tokio::time::advance(Duration::from_millis(10)).await;
+            tokio::task::yield_now().await;
+            std::thread::park_timeout(Duration::from_millis(10));
+        }
+    }
+
     fn fold(&self, id: &str) -> Arc<Mutex<Fold>> {
         self.shared.worktree_holds.kept.lock().unwrap()[id]
             .fold
@@ -511,6 +523,7 @@ async fn wf8928g_push_and_agent_gh_command_trigger_one_ask() {
         Path::new(&record.path),
         &["push", "-q", "mirror", &record.branch],
     );
+    fixture.until("the push's ask", || asks(&gh) >= 2).await;
     fixture.settle().await;
     assert_eq!(asks(&gh), 2);
     // An Agent's finished `gh` command asks once; another command asks nothing.
