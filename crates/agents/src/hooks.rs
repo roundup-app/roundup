@@ -3,12 +3,13 @@
 
 use serde_json::Value;
 
-use crate::{Seen, agy, claude_code, codex};
+use crate::{Seen, agy, claude_code, codex, opencode};
 
 /// What the supervisor reads from `payload`.
 pub(crate) fn see(payload: &Value) -> Seen<'_> {
     agy::see(payload)
         .or_else(|| codex::see(payload))
+        .or_else(|| opencode::see(payload))
         .unwrap_or_else(|| claude_code::see(payload))
 }
 
@@ -18,6 +19,8 @@ pub fn cut_payload(payload: &Value) -> Value {
         agy::cut(payload)
     } else if codex::owns(payload) {
         codex::cut(payload)
+    } else if opencode::owns(payload) {
+        opencode::cut(payload)
     } else {
         claude_code::cut::payload(payload)
     }

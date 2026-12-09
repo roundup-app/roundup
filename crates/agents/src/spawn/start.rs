@@ -173,6 +173,7 @@ impl Agents {
             opencode::launch(&opencode::Request {
                 data: &data,
                 id: &id_text,
+                attempt: &attempt_text,
                 cwd: &cwd_path,
                 prompt: prompt.as_deref(),
                 model: model.as_deref(),

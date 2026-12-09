@@ -3,7 +3,7 @@
 //! user's own (no Effort, permission mode or Brief seam exists, P4).
 
 use crate::id::AgentId;
-use crate::launch_files::{is_symlink, path_with, replace_file, resolve};
+use crate::launch_files::{is_symlink, path_with, replace_file, replace_text, resolve};
 use rpc::{RpcError, code};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -18,6 +18,7 @@ pub(crate) struct Request<'a> {
     /// The Project's data folder (N1), where the config dir goes.
     pub data: &'a Path,
     pub id: &'a str,
+    pub attempt: &'a str,
     pub cwd: &'a Path,
     /// The opening prompt, when one is owed.
     pub prompt: Option<&'a str>,
@@ -97,11 +98,17 @@ pub(super) fn launch_with(
     // anywhere, so refuse before anything is written.
     let agents = agents_dir(request.data);
     let dir = config_dir(request.data, id);
-    for path in [&agents, &dir] {
+    let plugins = dir.join("plugins");
+    for path in [&agents, &dir, &plugins] {
         if is_symlink(path) {
             return Err(invalid(format!("{} is a symlink", path.display())));
         }
     }
+    let rup = request
+        .rup
+        .to_str()
+        .ok_or_else(|| RpcError::internal("rup path is not UTF-8"))?;
+    let plugin = plugin_script(rup, id, request.attempt)?;
     let mut config = serde_json::Map::new();
     if let Some(model) = request.model {
         config.insert("model".into(), json!(model));
@@ -118,6 +125,7 @@ pub(super) fn launch_with(
     }
     std::fs::create_dir_all(&dir).map_err(RpcError::internal)?;
     replace_file(&dir.join("opencode.json"), &Value::Object(config)).map_err(RpcError::internal)?;
+    replace_text(&plugins.join("roundup.js"), &plugin).map_err(RpcError::internal)?;
     let mut argv = vec![
         program.to_string_lossy().into_owned(),
         cwd.to_string_lossy().into_owned(),
@@ -144,6 +152,31 @@ pub(super) fn launch_with(
         );
     }
     Ok((argv, env))
+}
+
+/// A9254c: zero-dependency OpenCode plugin that pipes `chat.message` to `rup signal` so the
+/// Daemon names the Agent from its first prompt; swallows errors so a failed signal never blocks
+/// the turn.
+fn plugin_script(rup: &str, id: AgentId, attempt: &str) -> Result<String, RpcError> {
+    let rup = serde_json::to_string(rup).map_err(RpcError::internal)?;
+    let id = serde_json::to_string(&id.to_string()).map_err(RpcError::internal)?;
+    let attempt = serde_json::to_string(attempt).map_err(RpcError::internal)?;
+    Ok(format!(
+        "import {{ spawnSync }} from \"node:child_process\";\n\
+         \n\
+         export const RoundupSignal = async () => ({{\n\
+         \x20 \"chat.message\": async (input, output) => {{\n\
+         \x20   try {{\n\
+         \x20     spawnSync({rup}, [\"signal\", {id}], {{\n\
+         \x20       input: JSON.stringify({{ type: \"chat.message\", input, output }}),\n\
+         \x20       env: {{ ...process.env, ROUNDUP_ATTEMPT: {attempt} }},\n\
+         \x20       stdio: [\"pipe\", \"ignore\", \"ignore\"],\n\
+         \x20       timeout: 5000,\n\
+         \x20     }});\n\
+         \x20   }} catch {{}}\n\
+         \x20 }},\n\
+         }});\n"
+    ))
 }
 
 /// Delete what `launch` wrote for Agent `id`, and nothing beside it.
